@@ -86,9 +86,11 @@ export function Section() {
         The app keeps you signed in. If it opens with no signal (or the sign-in service can&apos;t be
         reached) it says <strong>Couldn&apos;t check your sign-in just now</strong> with{' '}
         <strong>Try again</strong>: you are still signed in, so tap Try again once you have signal. It
-        signs you out only when your sign-in has really ended (an owner removed you, or it ran out after a
-        long time unused); then a page asks the app to sign you in again and comes back to where you were.
-        This needs the app from 13 Dec 2026 or later: update it from Google Play, then sign in once more.
+        signs you out only when your sign-in has really come to an end (it wasn&apos;t used for a long while,
+        it reached its time limit, or it was ended in Auth0, the sign-in service). Then the page you are on
+        asks the app to sign you in again; once you&apos;re back the page is as you left it, so if you were
+        saving, press Save again. This needs the app from 13 Dec 2026 or later: update it from Google Play,
+        then sign in once more.
       </P>
       <P>
         The home screen and Today have a <strong>Capture</strong> button (a photo, a picture from the phone, a

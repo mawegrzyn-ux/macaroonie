@@ -406,7 +406,8 @@ export function Section() {
         <Mono>App.js</Mono>: at start-up an <Mono>UNREACHABLE</Mono> answer shows Couldn&apos;t check your sign-in just
         now with <strong>Try again</strong> (<Mono>check()</Mono> again) and Sign out, never the Sign in screen or an
         endless spinner. The bridge carries the code to the page (<Mono>{"{ message, error }"}</Mono>), where{' '}
-        <Mono>shared/signIn.js</Mono> reads it: <Mono>login_required</Mono> asks the app to sign in and reloads,{' '}
+        <Mono>shared/signIn.js</Mono> reads it: <Mono>login_required</Mono> asks the app to sign in and keeps the page as it was (no reload:{' '}
+        <Mono>onSignedInAgain</Mono>),{' '}
         <Mono>network_error</Mono> only fails the call (Authentication, Refresh tokens and signing in again).{' '}
         <Mono>office-app/test/authCore.test.mjs</Mono> checks both codes against <Mono>needsSignIn()</Mono>, and{' '}
         <Mono>bridge.test.mjs</Mono> that the code crosses the bridge. This needs a new Office build and a Google

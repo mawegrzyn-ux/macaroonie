@@ -46,3 +46,27 @@ export function mayRenew(stamp, now = Date.now()) {
 
 /** What a page shows for such an error, in place of the SDK's words. */
 export const SIGN_IN_WORDS = 'Your sign-in needs renewing. Sign in again to carry on.'
+
+// A page with changes not saved (13 Dec 2026, fix round): the admin's
+// designers and editors (the report builder and page editor, the page
+// builder, the voucher designer, Vouchers' settings) add a beforeunload
+// listener that cancels the event while they hold changes not saved. An
+// automatic trip to sign in in a browser would leave such a page, so it
+// doesn't go: the page stays and Your sign-in needs renewing shows over it,
+// and Sign in again meets the page's own leave warning. leaveGuarded() asks
+// those listeners with a synthetic, cancelable beforeunload event: a handler
+// that calls preventDefault() or sets returnValue = '' cancels it, and the
+// browser never shows its own question for an event a page dispatched. So a
+// beforeunload listener in the admin only cancels, with nothing else to do.
+
+/** Whether a listener on target (the page's window) holds a leave guard now. */
+export function leaveGuarded(target) {
+  if (!target || typeof target.dispatchEvent !== 'function' || typeof Event !== 'function') return false
+  try {
+    const ev = new Event('beforeunload', { cancelable: true })
+    target.dispatchEvent(ev)
+    return ev.defaultPrevented
+  } catch {
+    return false
+  }
+}

@@ -5,7 +5,7 @@
 // (an Error with `error`, office-app/bridge.js).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SIGN_IN_AGAIN, needsSignIn, mayRenew, RENEWAL_GUARD_MS, RENEWAL_KEY, SIGN_IN_WORDS } from '../signIn.js'
+import { SIGN_IN_AGAIN, needsSignIn, mayRenew, RENEWAL_GUARD_MS, RENEWAL_KEY, SIGN_IN_WORDS, leaveGuarded } from '../signIn.js'
 
 const sdkError = (error, description) => Object.assign(new Error(description), { error, error_description: description })
 
@@ -49,4 +49,38 @@ test('the guard: once, then not again for two minutes', () => {
 test('the words a page shows are plain, never the SDK\'s', () => {
   assert.match(SIGN_IN_WORDS, /sign-in needs renewing/i)
   assert.doesNotMatch(SIGN_IN_WORDS, /refresh token|audience|scope/i)
+})
+
+// A page with changes not saved holds a leave guard: a beforeunload listener
+// that cancels the event (the designers' `e.preventDefault(); e.returnValue = ''`).
+// leaveGuarded() asks the listeners with a synthetic event, which the browser
+// never turns into its own Leave site? question.
+test('a page whose leave guard holds is seen; one without, or with a listener that lets go, is not', () => {
+  const designer = new EventTarget()
+  designer.addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = '' })
+  assert.equal(leaveGuarded(designer), true, 'the designers\' guard')
+
+  const oldStyle = new EventTarget()
+  oldStyle.addEventListener('beforeunload', e => { e.returnValue = '' })
+  assert.equal(leaveGuarded(oldStyle), true, 'returnValue alone cancels too')
+
+  const onlyPrevent = new EventTarget()
+  onlyPrevent.addEventListener('beforeunload', e => { e.preventDefault() })
+  assert.equal(leaveGuarded(onlyPrevent), true)
+
+  const clean = new EventTarget()
+  assert.equal(leaveGuarded(clean), false, 'no listener: nothing to keep')
+
+  const lets = new EventTarget()
+  lets.addEventListener('beforeunload', () => {})
+  assert.equal(leaveGuarded(lets), false, 'a listener that doesn\'t cancel')
+
+  const removed = new EventTarget()
+  const warn = e => { e.preventDefault() }
+  removed.addEventListener('beforeunload', warn)
+  removed.removeEventListener('beforeunload', warn)
+  assert.equal(leaveGuarded(removed), false, 'saved: the guard was taken off')
+
+  assert.equal(leaveGuarded(null), false, 'no window (a worker, the server)')
+  assert.equal(leaveGuarded({}), false, 'not an event target')
 })

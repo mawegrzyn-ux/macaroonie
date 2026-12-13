@@ -22,7 +22,9 @@
 // context from the bridge, so every useAuth0() (useApi(), TenantGate, the
 // shells' sign out) works unchanged. A sign-in error from auth.token() goes
 // through lib/api.js as anywhere else: 'login_required' calls loginWithRedirect
-// (the app's sign-in) once, then the page reloads with the new token;
+// (the app's sign-in) once; it never leaves the page, so when it resolves with
+// the person the page stays as it was (no reload: lib/api.js onSignedInAgain,
+// TenantGate closes its box and reads the failed queries again);
 // 'network_error' never does (shared/signIn.js needsSignIn()). Builds of the
 // app before 13 Dec 2026 send a message only, so their errors never sign in.
 

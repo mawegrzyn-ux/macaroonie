@@ -1,16 +1,19 @@
 // src/components/TenantGate.jsx
 // After Auth0 identity login, pick a restaurant. The pick is stored in
 // localStorage and sent as X-Tenant-Id — no second Auth0 login.
-// A sign-in that needs renewing (shared/signIn.js) replaces the app with Your
-// sign-in needs renewing and Sign in again (13 Dec 2026): lib/api.js has
-// usually sent the person to sign in already, and shows this when its guard
-// holds a second trip back.
+// A sign-in that needs renewing (shared/signIn.js) shows Your sign-in needs
+// renewing with Sign in again and Sign out over the page (13 Dec 2026; a box
+// over the page since the fix round, so the page and what it holds stay):
+// lib/api.js has usually sent the person to sign in already, and the box shows
+// when its guard holds a second trip back or the page has changes not saved.
+// Only when GET /me itself fails is there no page behind it.
 
 import { useEffect, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { needsSignIn } from '@shared/signIn.js'
-import { useApi, getSelectedTenant, setSelectedTenant, onSignInNeeded, renewSignIn } from '@/lib/api'
+import { useApi, getSelectedTenant, setSelectedTenant, onSignInNeeded, onSignedInAgain, renewSignIn } from '@/lib/api'
+import { inOfficeApp } from '@/lib/officeApp'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 
 // The organisation picked on Auth0's login screen wins once per login:
@@ -30,15 +33,58 @@ function Screen({ children }) {
   )
 }
 
+// Your sign-in needs renewing, with Sign in again and Sign out (48 px).
+// held: a browser page with changes not saved, which the automatic trip left
+// alone; Sign in again leaves it, and the page's own leave warning asks first.
+function Renewal({ held, onAgain, onSignOut }) {
+  const words = inOfficeApp()
+    ? 'Sign in again to carry on. You\u2019ll come back to this page as you left it: if you were saving, press Save again.'
+    : held
+      ? 'This page has changes that aren\u2019t saved, so Macaroonie hasn\u2019t left it. They can\u2019t be saved until you sign in again, and signing in leaves the page: your browser asks first.'
+      : 'Sign in again to carry on. You\u2019ll come back to this page, usually without typing anything.'
+  return (
+    <div data-testid="signin-renewal">
+      <h1 id="signin-renewal-title" className="text-lg font-semibold mb-1">Your sign-in needs renewing</h1>
+      <p className="text-sm text-muted-foreground mb-4">{words}</p>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          data-testid="signin-again"
+          autoFocus
+          onClick={onAgain}
+          className="flex-1 min-h-[48px] text-sm font-medium rounded px-3 py-2 bg-primary text-primary-foreground touch-manipulation"
+        >
+          Sign in again
+        </button>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="flex-1 min-h-[48px] text-sm rounded px-3 py-2 border touch-manipulation"
+        >
+          Sign out
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function TenantGate({ children }) {
   const { user, logout, getIdTokenClaims, loginWithRedirect } = useAuth0()
   const api = useApi()
   const [selected, setSelected] = useState(() => getSelectedTenant())
   const tried = useRef(new Set())
 
-  // Any call, on any page, that found the sign-in needs renewing.
-  const [renewal, setRenewal] = useState(false)
-  useEffect(() => onSignInNeeded(() => setRenewal(true)), [])
+  // Any call, on any page, that found the sign-in needs renewing: { held }
+  // while the box shows, null when it doesn't. The Office app's sign-in, made
+  // in the app without leaving the page, closes it and reads again whatever
+  // failed meanwhile; the page itself is kept, so a Save can be pressed again.
+  const qc = useQueryClient()
+  const [renewal, setRenewal] = useState(null)
+  useEffect(() => onSignInNeeded(err => setRenewal({ held: !!err?.held })), [])
+  useEffect(() => onSignedInAgain(() => {
+    setRenewal(null)
+    qc.refetchQueries({ type: 'active', predicate: q => q.state.status === 'error' })
+  }), [qc])
 
   // { org, key } of this login; undefined until read, null when none.
   const [login, setLogin] = useState(undefined)
@@ -112,47 +158,46 @@ export default function TenantGate({ children }) {
     logout({ logoutParams: { returnTo: window.location.origin } })
   }
 
-  if (renewal || needsSignIn(error)) {
+  const again = () => renewSignIn(loginWithRedirect, { force: true })
+
+  // GET /me itself found the sign-in ended: there is no page to keep yet.
+  if (!me && needsSignIn(error)) {
     return (
       <Screen>
-        <div data-testid="signin-renewal">
-          <h1 className="text-lg font-semibold mb-1">Your sign-in needs renewing</h1>
-          <p className="text-sm text-muted-foreground mb-4">
-            Sign in again to carry on. You&apos;ll come back to this page, usually without typing anything.
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              data-testid="signin-again"
-              onClick={() => renewSignIn(loginWithRedirect, { force: true })}
-              className="flex-1 min-h-[48px] text-sm font-medium rounded px-3 py-2 bg-primary text-primary-foreground touch-manipulation"
-            >
-              Sign in again
-            </button>
-            <button
-              type="button"
-              onClick={signOut}
-              className="flex-1 min-h-[48px] text-sm rounded px-3 py-2 border touch-manipulation"
-            >
-              Sign out
-            </button>
-          </div>
-        </div>
+        <Renewal held={false} onAgain={again} onSignOut={signOut} />
       </Screen>
     )
   }
 
+  // Any other call: the box goes over whatever shows, which stays mounted.
+  const over = renewal || needsSignIn(error)
+    ? (
+      <div
+        className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 px-4"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="signin-renewal-title"
+      >
+        <div className="w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-lg border bg-background p-5 shadow-lg">
+          <Renewal held={!!renewal?.held} onAgain={again} onSignOut={signOut} />
+        </div>
+      </div>
+    )
+    : null
+  // Always the same shape, so the page under it keeps its place in the tree.
+  const withBox = node => <>{node}{over}</>
+
   if (!error && (login === undefined || switchingToLogin
       || (!selectedIsValid && (isLoading || isFetching || !me || willAutoSelect)))) {
-    return (
+    return withBox(
       <Screen>
         <p className="text-sm text-muted-foreground animate-pulse text-center">Loading…</p>
       </Screen>
     )
   }
 
-  if (error) {
-    return (
+  if (error && !needsSignIn(error)) {
+    return withBox(
       <Screen>
         <h1 className="text-lg font-semibold mb-1">Couldn’t load your restaurants</h1>
         <p className="text-sm text-muted-foreground mb-4">{error.message || 'Please try again.'}</p>
@@ -175,10 +220,10 @@ export default function TenantGate({ children }) {
   }
 
   // Platform admin with no tenants yet — let them through to /platform.
-  if (me.is_platform_admin && tenants.length === 0) return children
+  if (me.is_platform_admin && tenants.length === 0) return withBox(children)
 
   if (tenants.length === 0) {
-    return (
+    return withBox(
       <Screen>
         <h1 className="text-lg font-semibold mb-1">No restaurant yet</h1>
         <p className="text-sm text-muted-foreground mb-4">
@@ -198,7 +243,7 @@ export default function TenantGate({ children }) {
   // there's nothing behind it yet, but it's still the same dismissible-free
   // component AppShell's "Change tenant" button reuses later.
   if (!selectedIsValid) {
-    return (
+    return withBox(
       <TenantSwitcherModal
         tenants={tenants}
         currentTenantId={selected}
@@ -217,5 +262,5 @@ export default function TenantGate({ children }) {
     )
   }
 
-  return children
+  return withBox(children)
 }

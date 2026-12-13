@@ -25,7 +25,7 @@ import {
   Ban, RotateCcw, Loader2, Volume2, VolumeX, ChevronDown, ChevronUp, Banknote, CreditCard, MapPin,
   Pause, Play, Clock3,
 } from 'lucide-react'
-import { useApi } from '@/lib/api'
+import { useApi, onSignedInAgain } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import { formatPence } from '@shared/orderPricing.js'
@@ -97,10 +97,13 @@ export function useRealtimeOrders(venueId) {
     let ws
     let timer
     let closed = false
+    let waiting = () => {}
     // The venue's orders room (topic=orders: Online orders at View). Not
     // retried after 4003 (no Online orders for this person): it would only be
     // refused again; nor when the sign-in needs renewing (shared/signIn.js):
-    // the page's own calls take the person to sign in.
+    // the page's own calls take the person to sign in, and it connects again
+    // once the Office app has signed them in without leaving the page
+    // (lib/api.js onSignedInAgain; a browser comes back by loading the page).
     async function connect() {
       try {
         const token = await getAccessTokenSilently()
@@ -122,11 +125,14 @@ export function useRealtimeOrders(venueId) {
         ws.onclose = e => { if (!closed && e.code !== 4003) timer = setTimeout(connect, 3000) }
         ws.onerror = () => ws.close()
       } catch (err) {
-        if (!closed && !needsSignIn(err)) timer = setTimeout(connect, 5000)
+        if (closed) return
+        if (!needsSignIn(err)) { timer = setTimeout(connect, 5000); return }
+        waiting()
+        waiting = onSignedInAgain(() => { waiting(); waiting = () => {}; if (!closed) connect() })
       }
     }
     connect()
-    return () => { closed = true; clearTimeout(timer); ws?.close() }
+    return () => { closed = true; clearTimeout(timer); waiting(); ws?.close() }
   }, [venueId, getAccessTokenSilently, qc])
 }
 

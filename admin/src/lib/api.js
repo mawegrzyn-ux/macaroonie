@@ -4,7 +4,7 @@
 
 import { useAuth0 } from '@auth0/auth0-react'
 import { useCallback } from 'react'
-import { needsSignIn, mayRenew, RENEWAL_KEY, SIGN_IN_WORDS } from '@shared/signIn.js'
+import { needsSignIn, mayRenew, leaveGuarded, RENEWAL_KEY, SIGN_IN_WORDS } from '@shared/signIn.js'
 import { sharedHeaders, askWho, forgetDevice, PERSON_CODES } from './sharedDevice'
 import { inOfficeApp } from './officeApp'
 
@@ -102,18 +102,33 @@ async function request(token, method, path, body) {
 // appState.returnTo); Auth0 usually still has their session, so it is a
 // quick bounce. sessionStorage keeps when that last happened in this tab:
 // inside two minutes it doesn't go again, and TenantGate shows Your sign-in
-// needs renewing with Sign in again instead, so it can never loop. Without
-// sessionStorage nothing goes by itself (it couldn't be guarded). Inside the
-// Office app loginWithRedirect is the app's own sign-in (lib/officeApp.jsx),
-// which the bridge asks for only when the app's sign-in was dropped, never
-// for no signal (office-app/authCore.js NO_SIGNAL).
+// needs renewing with Sign in again over the page instead, so it can never
+// loop. Without sessionStorage nothing goes by itself (it couldn't be
+// guarded). Nor does it go from a page with changes not saved (its leave
+// guard holds, shared/signIn.js leaveGuarded()): the trip would leave the
+// page, so the box shows over it and the person decides, meeting the page's
+// own leave warning if they sign in again (fix round, 13 Dec 2026).
+// Inside the Office app loginWithRedirect is the app's own sign-in
+// (lib/officeApp.jsx), which never leaves the page: when it resolves with the
+// person, onSignedInAgain's watchers hear it (TenantGate closes the box and
+// reads the failed queries again, the live-updates hooks reconnect), and the
+// page stays as it was, so a Save that met the sign-in can be pressed again.
+// The bridge asks for it only when the app's sign-in was dropped, never for
+// no signal (office-app/authCore.js NO_SIGNAL).
 let renewing = false
 const signInWatchers = new Set()
+const signedInWatchers = new Set()
 
-/** fn(err) whenever a call needs the person to sign in again (TenantGate's renewal screen). Returns the unsubscribe. */
+/** fn(err) whenever a call needs the person to sign in again (TenantGate's renewal box). err.held: the page's leave guard kept the trip from going. Returns the unsubscribe. */
 export function onSignInNeeded(fn) {
   signInWatchers.add(fn)
   return () => { signInWatchers.delete(fn) }
+}
+
+/** fn(person) when the Office app has signed the person in again without leaving the page. Returns the unsubscribe. */
+export function onSignedInAgain(fn) {
+  signedInWatchers.add(fn)
+  return () => { signedInWatchers.delete(fn) }
 }
 
 /**
@@ -134,10 +149,14 @@ export function renewSignIn(loginWithRedirect, { force = false } = {}) {
   renewing = true
   Promise.resolve()
     .then(() => loginWithRedirect({ appState: { returnTo: window.location.pathname + window.location.search } }))
-    // The browser has left for Auth0 by now. In the Office app the sign-in
-    // happened in the app (the person, or null if they backed out): load the
-    // page again where it was, as the browser's sign-in comes back to it.
-    .then(who => { if (who && typeof who === 'object' && inOfficeApp()) window.location.reload() })
+    // In a browser the page has left for Auth0 by now (or the person stayed,
+    // at the page's leave warning). In the Office app the sign-in happened in
+    // the app (the person, or null if they backed out) and the page is still
+    // here: tell the watchers, and nothing is reloaded.
+    .then(who => {
+      if (!who || typeof who !== 'object' || !inOfficeApp()) return
+      for (const fn of signedInWatchers) { try { fn(who) } catch { /* one watcher never stops the others */ } }
+    })
     .catch(() => {})
     .finally(() => { renewing = false })
   return true
@@ -147,7 +166,10 @@ function signInNeeded(cause, loginWithRedirect) {
   const err = new Error(SIGN_IN_WORDS)
   err.error = cause?.error || 'login_required'
   err.cause = cause
-  err.renewing = renewSignIn(loginWithRedirect)
+  // A browser page with changes not saved stays: the box asks instead. The
+  // Office app's sign-in doesn't leave the page, so it always goes.
+  err.held = !inOfficeApp() && typeof window !== 'undefined' && leaveGuarded(window)
+  err.renewing = err.held ? false : renewSignIn(loginWithRedirect)
   for (const fn of signInWatchers) { try { fn(err) } catch { /* a watcher never stops the call's own error */ } }
   return err
 }

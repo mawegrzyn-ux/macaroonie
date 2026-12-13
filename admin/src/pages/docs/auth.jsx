@@ -196,22 +196,46 @@ export function Section() {
         <Mono>main.jsx</Mono>&apos;s <Mono>onRedirectCallback</Mono> brings back to the same page. The guard is a time
         in <Mono>sessionStorage</Mono> under <Mono>maca_signin_renewal</Mono>: one automatic trip per tab every two
         minutes (<Mono>RENEWAL_GUARD_MS</Mono>). Within that time, or when <Mono>sessionStorage</Mono> can&apos;t be
-        written, nothing goes by itself. <Mono>onSignInNeeded(fn)</Mono> tells <Mono>TenantGate</Mono>, which replaces
-        the app with Your sign-in needs renewing, <strong>Sign in again</strong> (<Mono>{"renewSignIn(..., { force: true })"}</Mono>:
-        the person asked, so the guard doesn&apos;t hold it) and Sign out, 48 px. The same screen shows when{' '}
-        <Mono>{'GET /me'}</Mono> fails with a sign-in error; every other error keeps Couldn&apos;t load your restaurants
-        with Retry. The live-updates hooks (<Mono>useRealtimeBookings</Mono>, <Mono>useRealtimeOrders</Mono>) stop
-        retrying their socket on a sign-in error instead of asking Auth0 every 5 s.
+        written, nothing goes by itself. Nor does it from a browser page with changes not saved:{' '}
+        <Mono>leaveGuarded(window)</Mono> (<Mono>shared/signIn.js</Mono>) dispatches a synthetic, cancelable{' '}
+        <Mono>beforeunload</Mono> and reports whether a listener cancelled it (the designers&apos; leave guards:{' '}
+        <Mono>ReportBuilder</Mono>, <Mono>ReportPageEditor</Mono>, <Mono>PageBuilder</Mono>, <Mono>VoucherDesigner</Mono>,{' '}
+        <Mono>Vouchers</Mono>), and then the error carries <Mono>held: true</Mono> and nothing goes, since the trip
+        would leave the page. The browser never shows its own question for an event the page dispatched, so a{' '}
+        <Mono>beforeunload</Mono> listener in the admin only cancels, with no other work. <Mono>onSignInNeeded(fn)</Mono>{' '}
+        tells <Mono>TenantGate</Mono>, which shows Your sign-in needs renewing as a box over whatever it renders
+        (<Mono>role=&quot;dialog&quot;</Mono>, <Mono>z-[200]</Mono>), never in its place, so the page stays mounted
+        with what it holds: <strong>Sign in again</strong> (<Mono>{"renewSignIn(..., { force: true })"}</Mono>: the person
+        asked, so the guard doesn&apos;t hold it, and a page with changes not saved meets its own leave warning) and
+        Sign out, 48 px. With <Mono>held</Mono> the box says the page has changes not saved. Only when{' '}
+        <Mono>{'GET /me'}</Mono> fails with a sign-in error and has no answer yet is there no page: the same box then
+        stands alone; every other error of <Mono>{'GET /me'}</Mono> keeps Couldn&apos;t load your restaurants with
+        Retry. The live-updates hooks (<Mono>useRealtimeBookings</Mono>, <Mono>useRealtimeOrders</Mono>) stop
+        retrying their socket on a sign-in error instead of asking Auth0 every 5 s, and connect again on{' '}
+        <Mono>onSignedInAgain</Mono>.
       </P>
       <P>
         Inside the Office app <Mono>loginWithRedirect</Mono> is the app&apos;s own sign-in (<Mono>auth.signIn()</Mono>,
-        in the phone&apos;s browser); when it resolves with the person, <Mono>renewSignIn</Mono> reloads the page, which
-        takes the new token. The bridge carries an error&apos;s code: the app&apos;s <Mono>makeHandler()</Mono> answers{' '}
+        in the phone&apos;s browser), which never leaves the page, so the automatic trip goes whatever the page holds.
+        When it resolves with the person, <Mono>renewSignIn</Mono> calls the <Mono>onSignedInAgain(fn)</Mono>{' '}
+        watchers and reloads nothing: <Mono>TenantGate</Mono> closes the box and refetches the active queries that
+        failed (<Mono>{"refetchQueries({ type: 'active', predicate: q => q.state.status === 'error' })"}</Mono>), and
+        the two socket hooks reconnect. A Save that met the sign-in failed with <Mono>SIGN_IN_WORDS</Mono> and is
+        pressed again. The bridge carries an error&apos;s code: the app&apos;s <Mono>makeHandler()</Mono> answers{' '}
         <Mono>{"{ message, error }"}</Mono> for an error with a string <Mono>error</Mono>, and the page&apos;s side sets{' '}
         <Mono>error</Mono> on the <Mono>Error</Mono> it rejects with. <Mono>auth.token()</Mono> throws{' '}
         <Mono>login_required</Mono> only when the app&apos;s sign-in was dropped and <Mono>network_error</Mono> for no
         signal, so a network failure never starts a sign-in. Builds of the app before 13 Dec 2026 send the message
         only: their errors never sign in. The app&apos;s side is in Mobile app, Office app staying signed in.
+      </P>
+      <P>
+        What ends a sign-in is Auth0&apos;s: the refresh token&apos;s inactivity or absolute lifetime, a revocation or a
+        block in Auth0 (<Mono>invalid_grant</Mono>), or no refresh token at all (signed in before Allow Offline Access,{' '}
+        <Mono>missing_refresh_token</Mono>). Taking someone off Team (<Mono>DELETE /team/:userId</Mono>) only sets{' '}
+        <Mono>users.is_active</Mono> false and removes their Auth0 organisation membership (<Mono>removeUserFromOrg()</Mono>):
+        sign-in is identity-only, so their refresh token keeps working, and the API stops letting them into that group
+        (an <Mono>X-Tenant-Id</Mono> naming it is ignored, and <Mono>/me</Mono> no longer lists it). Signing out in one browser ends
+        that browser&apos;s Auth0 session and cache, not another device&apos;s refresh token.
       </P>
     </section>
   )
