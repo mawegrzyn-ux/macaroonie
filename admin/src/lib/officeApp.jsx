@@ -6,7 +6,10 @@
 // phone pages (ops.<domain>/mobile) in a web view and puts a bridge on the
 // page before it loads: window.MacaroonieOffice, with
 //   auth.token()        the access token, refreshed by the app   -> Promise<string>
+//                       never an expired one: it rejects with error 'login_required'
+//                       (signed out) or 'network_error' (no signal), office-app/authCore.js
 //   auth.user()         { sub, email, name }                     -> Promise<object>
+//   auth.signIn()       the app's own sign-in, in the phone's browser -> Promise<user|null>
 //   auth.signOut()      signs out in the app
 //   push.token()        the app's Expo push token (lib/push.js)
 //   speech.*            the phone's recognition and voice (lib/speech.js)
@@ -17,7 +20,11 @@
 //
 // OfficeAuthProvider stands in for Auth0Provider there: it fills Auth0's own
 // context from the bridge, so every useAuth0() (useApi(), TenantGate, the
-// shells' sign out) works unchanged.
+// shells' sign out) works unchanged. A sign-in error from auth.token() goes
+// through lib/api.js as anywhere else: 'login_required' calls loginWithRedirect
+// (the app's sign-in) once, then the page reloads with the new token;
+// 'network_error' never does (shared/signIn.js needsSignIn()). Builds of the
+// app before 13 Dec 2026 send a message only, so their errors never sign in.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Auth0Context } from '@auth0/auth0-react'

@@ -1,0 +1,7 @@
+# A sign-in that needs renewing takes you to sign in and back; the Office app stays signed in with no signal
+
+- When your sign-in runs out, Macaroonie takes you to the sign-in page and straight back to the page you were on, usually without typing anything. If it happens again within a couple of minutes it stops and shows Your sign-in needs renewing with Sign in again and Sign out, so it can never go round in circles. Before, the page showed an error with Auth0's own words and nothing to do but sign out. No signal or a slow connection never sends you to sign in: the page says it couldn't load, with Retry.
+- The live booking and order updates stop trying to reconnect when the sign-in needs renewing, rather than asking every 5 seconds.
+- Macaroonie Office: opening the app with no signal no longer signs you out. It shows Couldn't check your sign-in just now with Try again (and Sign out); you are still signed in. Checking the sign-in gives up after 15 seconds instead of spinning for ever, and the pages never get an expired sign-in: they say there is no signal, or ask the app to sign you in again when your sign-in has really ended. This needs a new Office build and a Google Play release; people update the app, then sign in once more.
+- Auth0 (owner, 13 Dec 2026): Allow Offline Access is on for the Macaroonie API, so the admin and the Office app get refresh tokens, and the Rotation Overlap Period is 60 s on both applications. Staff sign in once more to get one. Token lifetimes unchanged.
+- No migration.

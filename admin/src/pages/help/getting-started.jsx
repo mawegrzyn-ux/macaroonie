@@ -84,6 +84,22 @@ export function Section() {
         to remove them.
       </P>
 
+      <H3>If your sign-in needs renewing</H3>
+      <P>
+        Macaroonie keeps you signed in for days at a time. Now and then your sign-in runs out (you
+        haven&apos;t used it for a long while, an owner removed you, or you signed out somewhere else). When
+        that happens Macaroonie takes you to the sign-in page and straight back to the page you were on,
+        usually without typing anything, as Auth0 still knows you. Anything you hadn&apos;t saved on that page
+        is lost, so save as you go.
+      </P>
+      <P>
+        If it happens again within a couple of minutes, Macaroonie stops instead and shows{' '}
+        <strong>Your sign-in needs renewing</strong> with a <strong>Sign in again</strong> button (and Sign
+        out), so it can never go round in circles. Tap Sign in again; if it keeps coming back, sign out and in
+        again, or ask your owner to check your account on the Team page. No signal or a slow connection is
+        different: the page says it couldn&apos;t load and you stay signed in.
+      </P>
+
       <H3>Menu on tablets</H3>
       <P>
         On a tablet (or any touch screen) the menu stays tucked away behind the{' '}

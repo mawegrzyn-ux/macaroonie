@@ -35,6 +35,7 @@ import * as Notifications from 'expo-notifications'
 import * as Speech from 'expo-speech'
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition'
 import { createAuth } from './auth'
+import { UNREACHABLE } from './authCore'
 import { bridgeScript, makeHandler, sharedScript } from './bridge'
 import { opsUrl, staysInApp, bridgeAllowed, noticeUrl, onPhonePages } from './links'
 import { ShareIntentModule } from 'expo-share-intent'
@@ -192,6 +193,8 @@ function Office() {
   const insets = useSafeAreaInsets()
   const keyboard = useKeyboardHeight()
   const [user, setUser] = useState(undefined)   // undefined while the kept sign-in is checked
+  // The kept sign-in couldn't be checked (no signal, Auth0 down): still signed in, Try again.
+  const [unreachable, setUnreachable] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
   const [problem, setProblem] = useState(null)
   const [scanning, setScanning] = useState(null) // the scan's resolve while the camera is open
@@ -202,13 +205,25 @@ function Office() {
   const canGoBack = useRef(false)
   const pageUrl = useRef(startUrl)
 
-  useEffect(() => { auth.restore().then(u => setUser(u)).catch(() => setUser(null)) }, [])
+  // The kept sign-in, checked at start and by Try again. restore() gives up
+  // after 15 s, so the spinner never stays.
+  const check = useCallback(() => {
+    setUser(undefined); setUnreachable(false)
+    auth.restore()
+      .then(u => { if (u === UNREACHABLE) { setUnreachable(true); setUser(null) } else setUser(u) })
+      .catch(() => setUser(null))
+  }, [])
+  useEffect(() => { check() }, [check])
+  const signOutHere = useCallback(async () => {
+    await auth.signOut()
+    setUnreachable(false); setUser(null)
+  }, [])
 
   const signIn = useCallback(async () => {
     setSigningIn(true); setProblem(null)
     try {
       const u = await auth.signIn()
-      if (u) setUser(u)
+      if (u) { setUnreachable(false); setUser(u) }
     } catch (e) {
       setProblem(e?.message || 'Couldn\'t sign in.')
     }
@@ -274,6 +289,22 @@ function Office() {
   if (user === undefined) {
     return <View style={[s.screen, s.center, clear]}><ActivityIndicator color={PINK} size="large" /><StatusBar style="light" /></View>
   }
+  if (unreachable) {
+    return (
+      <View style={[s.screen, s.center, clear]}>
+        <StatusBar style="light" />
+        <Text style={s.title}>Macaroonie Office</Text>
+        <Text style={s.lead}>Couldn&apos;t check your sign-in just now. Check the phone&apos;s signal, then try again. You&apos;re still signed in.</Text>
+        <Pressable style={s.button} onPress={check} accessibilityRole="button">
+          <Text style={s.buttonText}>Try again</Text>
+        </Pressable>
+        <Pressable style={s.secondary} onPress={signOutHere} accessibilityRole="button">
+          <Text style={s.secondaryText}>Sign out</Text>
+        </Pressable>
+        {shareWaiting && <Text style={s.small}>Once you&apos;re back in, what you shared opens in Capture.</Text>}
+      </View>
+    )
+  }
   if (!user) {
     return (
       <View style={[s.screen, s.center, clear]}>
@@ -329,6 +360,8 @@ const s = StyleSheet.create({
   lead: { color: '#dbe1ee', fontSize: 16, textAlign: 'center', marginBottom: 28, lineHeight: 22 },
   button: { minHeight: 56, minWidth: 220, borderRadius: 14, backgroundColor: PINK, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
   buttonText: { color: NAVY, fontSize: 18, fontWeight: '700' },
+  secondary: { minHeight: 48, minWidth: 220, marginTop: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
+  secondaryText: { color: '#dbe1ee', fontSize: 16, fontWeight: '600' },
   problem: { color: '#ffb4b4', marginTop: 16, textAlign: 'center' },
   small: { color: '#9aa6bf', marginTop: 24, fontSize: 13, textAlign: 'center' },
 })

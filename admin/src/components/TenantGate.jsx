@@ -1,11 +1,16 @@
 // src/components/TenantGate.jsx
 // After Auth0 identity login, pick a restaurant. The pick is stored in
 // localStorage and sent as X-Tenant-Id — no second Auth0 login.
+// A sign-in that needs renewing (shared/signIn.js) replaces the app with Your
+// sign-in needs renewing and Sign in again (13 Dec 2026): lib/api.js has
+// usually sent the person to sign in already, and shows this when its guard
+// holds a second trip back.
 
 import { useEffect, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery } from '@tanstack/react-query'
-import { useApi, getSelectedTenant, setSelectedTenant } from '@/lib/api'
+import { needsSignIn } from '@shared/signIn.js'
+import { useApi, getSelectedTenant, setSelectedTenant, onSignInNeeded, renewSignIn } from '@/lib/api'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 
 // The organisation picked on Auth0's login screen wins once per login:
@@ -26,10 +31,14 @@ function Screen({ children }) {
 }
 
 export default function TenantGate({ children }) {
-  const { user, logout, getIdTokenClaims } = useAuth0()
+  const { user, logout, getIdTokenClaims, loginWithRedirect } = useAuth0()
   const api = useApi()
   const [selected, setSelected] = useState(() => getSelectedTenant())
   const tried = useRef(new Set())
+
+  // Any call, on any page, that found the sign-in needs renewing.
+  const [renewal, setRenewal] = useState(false)
+  useEffect(() => onSignInNeeded(() => setRenewal(true)), [])
 
   // { org, key } of this login; undefined until read, null when none.
   const [login, setLogin] = useState(undefined)
@@ -101,6 +110,36 @@ export default function TenantGate({ children }) {
 
   function signOut() {
     logout({ logoutParams: { returnTo: window.location.origin } })
+  }
+
+  if (renewal || needsSignIn(error)) {
+    return (
+      <Screen>
+        <div data-testid="signin-renewal">
+          <h1 className="text-lg font-semibold mb-1">Your sign-in needs renewing</h1>
+          <p className="text-sm text-muted-foreground mb-4">
+            Sign in again to carry on. You&apos;ll come back to this page, usually without typing anything.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              data-testid="signin-again"
+              onClick={() => renewSignIn(loginWithRedirect, { force: true })}
+              className="flex-1 min-h-[48px] text-sm font-medium rounded px-3 py-2 bg-primary text-primary-foreground touch-manipulation"
+            >
+              Sign in again
+            </button>
+            <button
+              type="button"
+              onClick={signOut}
+              className="flex-1 min-h-[48px] text-sm rounded px-3 py-2 border touch-manipulation"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </Screen>
+    )
   }
 
   if (!error && (login === undefined || switchingToLogin

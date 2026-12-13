@@ -8,7 +8,7 @@ do well inside an app, through a bridge (`bridge.js`, the page's side is
 
 | Bridge | What for | Page side |
 |---|---|---|
-| `auth.token()`, `auth.user()`, `auth.signOut()` | Sign-in (Google refuses sign-in inside a web view) | `lib/officeApp.jsx` fills Auth0's context |
+| `auth.token()`, `auth.user()`, `auth.signIn()`, `auth.signOut()` | Sign-in (Google refuses sign-in inside a web view); a failure carries `error` (`login_required`, `network_error`) | `lib/officeApp.jsx` fills Auth0's context |
 | `push.token()` | The Today task notices (due soon, late) | `lib/push.js`, `components/notices/NoticeSettings.jsx` |
 | `speech.listen()`, `speech.speak()` | Pepper's dictation and talk mode (`continuous`: one listening through pauses until stopped, Android 13 and up; rules in `speechCore.js`; `hints`: the venue's own words, given to the recogniser as contextual strings) | `lib/speech.js` |
 | `scanner.scan()` | Barcodes into the order form's search | `components/purchasing/ordering.jsx` |
@@ -28,6 +28,14 @@ keyboard is up, above it; the scanner's Cancel sits above the buttons too.
 The pages themselves change with every deploy; a new build of the app is only
 needed when the app's own code changes (the bridge, sign-in, the scanner, the
 layout, speech, the share target).
+
+Staying signed in (13 Dec 2026, needs a new build): the refresh token is
+dropped only when Auth0 refuses it (`authCore.js` `dropsSignIn()`), never for
+no signal; the refresh gives up after 15 s; start-up with no signal shows
+Couldn't check your sign-in just now with Try again and Sign out; and
+`auth.token()` never gives the pages an expired token, failing with the code
+`network_error` or `login_required`, which the bridge carries to the page
+(`shared/signIn.js` reads it). Builds before it sign out on any refresh error.
 
 ## Sharing to the app (Android)
 
@@ -64,8 +72,14 @@ modules): nothing to set on expo.dev, the build from GitHub picks it up.
 1. **Auth0: a Native application** for this app (Applications → Create
    Application → Native). Note its Client ID. Settings:
    - Allowed Callback URLs and Allowed Logout URLs: `macaroonie-office://callback`
-   - Refresh Token Rotation on; Grant Types: Authorization Code, Refresh Token
-   - APIs: allow it the Macaroonie API (the same audience the office uses)
+   - Refresh Token Rotation on, Rotation Overlap Period 60 s (set 13 Dec 2026:
+     a refresh whose answer was lost, or two at once, doesn't trip reuse
+     detection); Grant Types: Authorization Code, Refresh Token
+   - APIs: allow it the Macaroonie API (the same audience the office uses).
+     The API itself needs **Allow Offline Access** on (Applications → APIs →
+     the Macaroonie API → Access Settings; on since 13 Dec 2026, with Allow
+     Skipping User Consent): without it Auth0 issues no refresh token, and the
+     app signs people out each time the access token runs out.
    - Login Experience → Types of Users = **Business Users**, as the office's
      application has: this is what keeps it invitation-only.
 2. **EAS project**: `gomono-london/macaroonie-office`. `app.json` has its id
@@ -279,7 +293,9 @@ The Android build is unchanged by any of this.
 
 `npm test` (Node only, no phone): the bridge both ways (`test/bridge.test.mjs`),
 which addresses stay in the app and where a tapped notice opens
-(`test/links.test.mjs`), the sign-in rules (`test/authCore.test.mjs`),
+(`test/links.test.mjs`), the sign-in rules, with when the refresh token is
+dropped, the 15 s timeout and the codes checked against `shared/signIn.js`
+(`test/authCore.test.mjs`),
 one listening's rules (`test/speechCore.test.mjs`), what differs on an
 iPhone with the iOS settings (`test/ios.test.mjs`), and sharing to the app:
 the bridge's share part, what was shared, shrinking and the inbox

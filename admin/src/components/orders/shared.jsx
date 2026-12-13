@@ -30,6 +30,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import { formatPence } from '@shared/orderPricing.js'
 import { countParts } from '@shared/combos.js'
+import { needsSignIn } from '@shared/signIn.js'
 
 export const STATUS = {
   pending_payment: { label: 'Awaiting payment', cls: 'bg-gray-100 text-gray-700' },
@@ -98,7 +99,8 @@ export function useRealtimeOrders(venueId) {
     let closed = false
     // The venue's orders room (topic=orders: Online orders at View). Not
     // retried after 4003 (no Online orders for this person): it would only be
-    // refused again.
+    // refused again; nor when the sign-in needs renewing (shared/signIn.js):
+    // the page's own calls take the person to sign in.
     async function connect() {
       try {
         const token = await getAccessTokenSilently()
@@ -119,8 +121,8 @@ export function useRealtimeOrders(venueId) {
         }
         ws.onclose = e => { if (!closed && e.code !== 4003) timer = setTimeout(connect, 3000) }
         ws.onerror = () => ws.close()
-      } catch {
-        if (!closed) timer = setTimeout(connect, 5000)
+      } catch (err) {
+        if (!closed && !needsSignIn(err)) timer = setTimeout(connect, 5000)
       }
     }
     connect()

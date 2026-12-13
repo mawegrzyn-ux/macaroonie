@@ -83,6 +83,14 @@ export function Section() {
         macaroonie.com/delete-account in any browser) says how, without the app.
       </P>
       <P>
+        The app keeps you signed in. If it opens with no signal (or the sign-in service can&apos;t be
+        reached) it says <strong>Couldn&apos;t check your sign-in just now</strong> with{' '}
+        <strong>Try again</strong>: you are still signed in, so tap Try again once you have signal. It
+        signs you out only when your sign-in has really ended (an owner removed you, or it ran out after a
+        long time unused); then a page asks the app to sign you in again and comes back to where you were.
+        This needs the app from 13 Dec 2026 or later: update it from Google Play, then sign in once more.
+      </P>
+      <P>
         The home screen and Today have a <strong>Capture</strong> button (a photo, a picture from the phone, a
         voice note or a line kept for For review: see the AI assistant section). In the Android app,{' '}
         <strong>Share</strong> a picture from your gallery to <strong>Macaroonie Office</strong> and it opens in
