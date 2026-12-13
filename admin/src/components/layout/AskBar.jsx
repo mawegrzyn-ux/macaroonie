@@ -191,12 +191,14 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
 
   const pageRows = rows.filter(r => r.kind === 'menu')
   const reportRows = rows.filter(r => r.kind === 'report')
-  // A chip lights under the mouse only when the mouse really moves over it.
-  // The window opens in the same place, so a chip is often drawn under a
-  // pointer left resting there: the browser then sends mouseenter (and may send
-  // a mousemove that hasn't moved) with no hand on the mouse, and a chip lit
-  // that way would make Ctrl K, Down, Enter skip the last page and Enter alone
-  // open a page nobody picked.
+  // A chip or a result row lights under the mouse only when the mouse really
+  // moves over it. The window opens in the same place and the rows redraw as
+  // each letter is typed, so one is often drawn under a pointer left resting
+  // there: the browser then sends mouseenter (and may send a mousemove that
+  // hasn't moved) with no hand on the mouse. A chip lit that way made Ctrl K,
+  // Down, Enter skip the last page; a row lit that way made Enter open a page
+  // instead of asking Pepper. Nothing has a hover shade either: what looks lit
+  // is what Enter opens (cur), never a pointer at rest.
   const movedOver = i => e => { if (e.movementX || e.movementY) setCur(i) }
   const rowProps = row => {
     const i = rows.indexOf(row)
@@ -204,10 +206,10 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
       id: 'ask-row-' + i,
       role: 'option',
       'aria-selected': i === cur,
-      onMouseEnter: () => setCur(i),
+      onMouseMove: movedOver(i),
       onClick: () => openRow(row),
       className: cn('w-full flex items-start gap-3 px-3 py-2 min-h-[48px] rounded-md text-left text-sm touch-manipulation',
-        i === cur ? 'bg-accent text-foreground' : 'text-foreground hover:bg-accent'),
+        i === cur ? 'bg-accent text-foreground' : 'text-foreground'),
     }
   }
 
@@ -275,7 +277,7 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
                   onMouseMove={movedOver(i)} onClick={() => openRow(r)}
                   data-testid="ask-recent-page" data-route={r.route}
                   className={cn('inline-flex items-center gap-1.5 max-w-full min-h-[48px] rounded-full border px-4 text-sm text-left touch-manipulation',
-                    i === cur ? 'bg-accent' : 'bg-background hover:bg-accent')}>
+                    i === cur ? 'bg-accent' : 'bg-background')}>
                   <Icon className="w-3.5 h-3.5 text-primary shrink-0" />
                   <span className="min-w-0 break-words">{r.label}</span>
                 </button>

@@ -102,7 +102,9 @@ export function Section() {
         on a move that moved (<Mono>onMouseMove</Mono> with <Mono>movementX</Mono> or <Mono>movementY</Mono>,{' '}
         <Mono>movedOver()</Mono>): the window opens in the same place, so a chip is often drawn under a pointer left
         resting there, and the browser sends it <Mono>mouseenter</Mono> with no hand on the mouse, which lit it and sent
-        Ctrl K, Down, Enter to the second chip. Its hover shade is CSS only and lights nothing. The first letter typed
+        Ctrl K, Down, Enter to the second chip. The result rows follow the same rule (13 Dec 2026): typing redraws them
+        under a resting pointer, which lit the second row and sent Enter to that page instead of to Pepper. Chips and
+        rows have no hover shade: what looks lit is the one Enter opens, never a pointer at rest. The first letter typed
         replaces them with the results. With nothing to show nothing is drawn. The box&apos;s{' '}
         <Mono>aria-expanded</Mono> is true while chips show and <Mono>aria-controls</Mono> names{' '}
         <Mono>ask-recent</Mono> while the box is empty. A chip opened is a page opened (<Mono>usePageUse()</Mono>), never
