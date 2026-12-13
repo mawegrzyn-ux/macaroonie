@@ -54,9 +54,10 @@ export function useKeySetForTests(fetcher) {
 /**
  * The issuers a staff token may carry, each 'https://<host>/': the Auth0
  * tenant's own domain, and its custom domain when one is set. One tenant and
- * one key set either way, so a token issued before a switch to the custom
- * domain (a cached access token, a refresh token from the tenant domain)
- * keeps working through it. Pure: the defaults are the API's own settings.
+ * one key set either way, so a token issued on the tenant domain keeps
+ * working through a switch to the custom domain: an access token already
+ * held, or one from an app still built for the tenant domain (an Office app
+ * not yet updated). Pure: the defaults are the API's own settings.
  */
 export function allowedIssuers(domain = env.AUTH0_DOMAIN, customDomain = env.AUTH0_CUSTOM_DOMAIN) {
   const custom = authHost(customDomain)

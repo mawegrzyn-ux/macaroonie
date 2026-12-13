@@ -50,9 +50,9 @@ export function Section() {
         <Mono>{"'https://' + AUTH0_DOMAIN + '/'"}</Mono>, the Auth0 tenant&apos;s own domain, and, when{' '}
         <Mono>AUTH0_CUSTOM_DOMAIN</Mono> is set (an Auth0 custom domain such as auth.macaroonie.com),{' '}
         <Mono>{"'https://' + AUTH0_CUSTOM_DOMAIN + '/'"}</Mono> too, each once. A token&apos;s <Mono>iss</Mono> must be
-        one of them exactly; any other is 401. Both are one Auth0 tenant with one key set, so accepting both lets
-        sessions made before a switch to the custom domain (an access token already held, a refresh token issued on the
-        tenant domain) keep working through it. <Mono>AUTH0_DOMAIN</Mono> stays the tenant domain: the key set is read
+        one of them exactly; any other is 401. Both are one Auth0 tenant with one key set, so a token issued on the
+        tenant domain keeps working through a switch to the custom domain: an access token already held, or one from
+        an app still built for the tenant domain (an Office app not yet updated). <Mono>AUTH0_DOMAIN</Mono> stays the tenant domain: the key set is read
         there and the Management API (<Mono>services/auth0MgmtSvc.js</Mono>) is called there, its token&apos;s audience
         being the tenant domain&apos;s <Mono>/api/v2/</Mono>; a custom domain never goes in it. Both values are made
         plain once in <Mono>config/env.js</Mono> (<Mono>authHost()</Mono>: no leading <Mono>{'https://'}</Mono> or{' '}
