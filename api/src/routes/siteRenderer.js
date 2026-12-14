@@ -83,6 +83,9 @@ export const RESERVED_SUBDOMAINS = new Set([
   'installer',
   // Every tenant's loyalty web app (routes/loyaltySite.js).
   'loyalty',
+  // Sign-in addresses, never served here: auth. for an Auth0 custom domain,
+  // login. for the Cognito plan's sign-in domain.
+  'auth', 'login',
 ])
 
 // The staging environment for a tenant always lives at

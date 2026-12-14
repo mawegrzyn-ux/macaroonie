@@ -279,12 +279,23 @@ function Toggle({ value, onChange, label }) {
   )
 }
 
+// Why a save was refused, in words: the API's Zod check answers
+// { error: 'Validation error', issues: { field: [reason] } }, and ApiError's
+// message is only that error, so a field's own reason ("That subdomain is
+// reserved") is read from the issues first.
+function refusalText(err) {
+  const issues = err?.body?.issues
+  const reason = issues && typeof issues === 'object'
+    ? Object.values(issues).flat().find(m => typeof m === 'string' && m) : null
+  return reason || err?.message || 'something went wrong'
+}
+
 function SaveBar({ dirty, onSave, onReset, saving, error }) {
   if (!dirty) return null
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t">
       {error && !saving && (
-        <span className="mr-auto text-xs text-destructive">Not saved: {error.message || 'something went wrong'}</span>
+        <span className="mr-auto text-xs text-destructive">Not saved: {refusalText(error)}</span>
       )}
       <button
         type="button" onClick={onReset}
@@ -1330,7 +1341,8 @@ function TenantDomainSection({ tenantSite }) {
   const [slug,   setSlug]   = useState(tenantSite.subdomain_slug || '')
   const [domain, setDomain] = useState(tenantSite.custom_domain  || '')
   const [pubd,   setPubd]   = useState(!!tenantSite.is_published)
-  // Whether a typed address is free: { slug, ok } from slug-available.
+  // Whether a typed address is free: { slug, ok, msg? } from slug-available
+  // (msg: the API's reason when it refuses the address, e.g. reserved).
   const [availability, setAvailability] = useState(null)
   const [verifying,  setVerifying]  = useState(false)
   const [verifyResult, setVerifyResult] = useState(null)
@@ -1367,7 +1379,9 @@ function TenantDomainSection({ tenantSite }) {
   const [stopped, setStopped] = useState(null)
 
   // What a new address can't be, worked out as it is typed (the API's
-  // SlugSchema refuses the same). Only whether it is free asks the API, in
+  // SlugSchema refuses the same). Whether it is free asks the API, which also
+  // says why it refuses one the field lets through (a reserved name such as
+  // auth or office: the list is the API's alone, RESERVED_SUBDOMAINS), in
   // an effect that sets state once its answer comes: setting a fresh object
   // in the effect itself re-ran it on every render (useApi() is a new object
   // each render), and React stopped with "Maximum update depth exceeded".
@@ -1386,12 +1400,17 @@ function TenantDomainSection({ tenantSite }) {
       try {
         const r = await apiRef.current.get(`/website/tenant-site/slug-available?slug=${encodeURIComponent(slug)}`)
         if (!gone) setAvailability({ slug, ok: !!r.available })
-      } catch { if (!gone) setAvailability(null) }
+      } catch (e) {
+        // A 400 is the address refused, with its reason; anything else (the
+        // network, a server error) says nothing either way.
+        if (!gone) setAvailability(e?.status === 400 && e.body?.error ? { slug, ok: false, msg: e.body.error } : null)
+      }
     }, 400)
     return () => { gone = true; clearTimeout(id) }
   }, [slug, slugNew, slugRefusal])
   const slugCheck = slugRefusal ? { ok: false, msg: slugRefusal }
-    : slugNew && availability?.slug === slug ? { ok: availability.ok, msg: availability.ok ? 'Available' : 'Already taken' }
+    : slugNew && availability?.slug === slug
+      ? { ok: availability.ok, msg: availability.msg || (availability.ok ? 'Available' : 'Already taken') }
     : null
   // The address goes in a save only when it changed: an address the site
   // already has may be longer than today's 55 (migration 341), and the API
@@ -1433,7 +1452,7 @@ function TenantDomainSection({ tenantSite }) {
       qc.invalidateQueries({ queryKey: ['tenant-dns-setup'] })
       qc.invalidateQueries({ queryKey: ['preview-links'] })
     },
-    onError:    (e) => setVerifyResult({ verified: false, error: e?.body?.error || e.message }),
+    onError:    (e) => setVerifyResult({ verified: false, error: refusalText(e) }),
   })
 
   function onReset() {
