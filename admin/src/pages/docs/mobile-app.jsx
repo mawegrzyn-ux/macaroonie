@@ -1,7 +1,7 @@
 // src/pages/docs/mobile-app.jsx
 // The Docs page's "Mobile App (/mobile)" section. Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
-import { H2, H3, P, Mono, InfoBox } from './parts.jsx'
+import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'mobile-app'
 export const label = 'Mobile App (/mobile)'
@@ -382,6 +382,37 @@ export function Section() {
         opens <Mono>CaptureButton</Mono> with it, or shows <Mono>shared-no-capture</Mono> to a role without Pepper.
         Everything is feature-detected, so builds of the app from before this behave as they did. Tests:{' '}
         <Mono>office-app/test/share.test.mjs</Mono>.
+      </P>
+      <H3>The Office app staying signed in (13 Dec 2026)</H3>
+      <P>
+        <Mono>office-app/auth.js</Mono> keeps the refresh token in the secure store and refreshes the access token
+        through <Mono>AuthSession.refreshAsync</Mono>, one refresh at a time (<Mono>restore()</Mono> shares the one
+        under way), keeping the newest refresh token Auth0 sends (rotation, with a 60 s overlap). Until 13 Dec 2026
+        any refresh error deleted the refresh token, so opening the app with no signal signed people out, and{' '}
+        <Mono>token()</Mono> handed the pages the old, expired token when the refresh failed. The rules are pure, in{' '}
+        <Mono>authCore.js</Mono>:
+      </P>
+      <DataTable
+        head={['Rule', 'What it does']}
+        rows={[
+          ['dropsSignIn(err)', 'True only for an OAuth invalid_grant or access_denied (expo-auth-session 58 throws a TokenError: code and params.error are the OAuth error). Then the refresh token is deleted. A TypeError (no signal), the timeout, a SyntaxError (a 5xx page that isn\'t JSON), server_error, too_many_requests and anything else keep it.'],
+          ['withTimeout(promise, 15 s)', 'expo-auth-session\'s requests have no timeout, so a hanging network left the start-up spinner for ever. After REFRESH_TIMEOUT_MS it rejects with error network_error; the request itself carries on.'],
+          ['keepsLate({ sent, kept, sameSignIn })', 'A refresh that answers after the timeout is kept (with rotation the token it sent is spent once Auth0 answered), unless the person signed in or out since, or a newer refresh token is kept.'],
+          ['restore()', 'The person; null when signed out (nothing kept, or Auth0 refused it); UNREACHABLE when it couldn\'t be checked (the refresh token is kept).'],
+          ['token()', 'Never an expired token: throws error network_error (NO_SIGNAL_WORDS) when unreachable, and login_required (SIGNED_OUT_WORDS) when there is no fresh token after the refresh (dropped, or signed in before Allow Offline Access was on, so no refresh token).'],
+        ]}
+      />
+      <P>
+        <Mono>App.js</Mono>: at start-up an <Mono>UNREACHABLE</Mono> answer shows Couldn&apos;t check your sign-in just
+        now with <strong>Try again</strong> (<Mono>check()</Mono> again) and Sign out, never the Sign in screen or an
+        endless spinner. The bridge carries the code to the page (<Mono>{"{ message, error }"}</Mono>), where{' '}
+        <Mono>shared/signIn.js</Mono> reads it: <Mono>login_required</Mono> asks the app to sign in and keeps the page as it was (no reload:{' '}
+        <Mono>onSignedInAgain</Mono>; a different person signing in reloads it, <Mono>officeApp.jsx</Mono>{' '}
+        <Mono>signInHere()</Mono>),{' '}
+        <Mono>network_error</Mono> only fails the call (Authentication, Refresh tokens and signing in again).{' '}
+        <Mono>office-app/test/authCore.test.mjs</Mono> checks both codes against <Mono>needsSignIn()</Mono>, and{' '}
+        <Mono>bridge.test.mjs</Mono> that the code crosses the bridge. This needs a new Office build and a Google
+        Play release; until people update, the old build keeps its old behaviour.
       </P>
     </section>
   )

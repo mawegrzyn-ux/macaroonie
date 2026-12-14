@@ -84,6 +84,40 @@ export function Section() {
         to remove them.
       </P>
 
+      <H3>If your sign-in needs renewing</H3>
+      <P>
+        Macaroonie keeps you signed in for days at a time. Now and then your sign-in comes to an end: you
+        haven&apos;t used it for a long while, it has reached its time limit, or it was ended in Auth0, the sign-in
+        service Macaroonie uses. Everyone who signed in before 13 December 2026 also signs in once more. Being taken
+        off a restaurant&apos;s Team doesn&apos;t end it: you stay signed in, but that restaurant is no longer yours
+        to open.
+      </P>
+      <P>
+        Whatever you do next finds it, and that is often your own <strong>Save</strong>. On a page with nothing
+        waiting to be saved, Macaroonie takes you to the sign-in page and straight back to the page you were on,
+        usually without typing anything, as Auth0 still knows you.
+      </P>
+      <P>
+        On a page that asks before you leave it with changes not saved (the report builder and report page editor, the
+        page builder, the gift voucher card designer and settings), Macaroonie doesn&apos;t leave by itself: it shows{' '}
+        <strong>Your sign-in needs renewing</strong> over the page, which stays as it is. Those changes can&apos;t be
+        saved until you sign in again, and in a browser signing in leaves the page: <strong>Sign in again</strong>{' '}
+        brings up your browser&apos;s own Leave site? question first. If you stay, the page stays as it is behind the
+        box, but it can&apos;t be used or saved until you sign in again. On other pages anything not saved is lost on
+        the trip, so save as you go.
+      </P>
+      <P>
+        If it happens again within a couple of minutes, Macaroonie stays put and shows the same box, with Sign in
+        again and Sign out, so it can never go round in circles. If it keeps coming back after you sign
+        in again, sign out and in once more; if that doesn&apos;t help, ask your owner to contact Macaroonie support,
+        who can check your sign-in in Auth0 (the Team page can&apos;t). No signal or a slow connection is different:
+        the page says it couldn&apos;t load and you stay signed in.
+      </P>
+      <P>
+        In the Macaroonie Office app the app signs you in again without leaving the page: once you&apos;re back the
+        box closes and the page is as you left it, so if you were saving, press Save again (Mobile App).
+      </P>
+
       <H3>Menu on tablets</H3>
       <P>
         On a tablet (or any touch screen) the menu stays tucked away behind the{' '}

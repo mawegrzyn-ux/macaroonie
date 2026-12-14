@@ -6,7 +6,10 @@
 // phone pages (ops.<domain>/mobile) in a web view and puts a bridge on the
 // page before it loads: window.MacaroonieOffice, with
 //   auth.token()        the access token, refreshed by the app   -> Promise<string>
+//                       never an expired one: it rejects with error 'login_required'
+//                       (signed out) or 'network_error' (no signal), office-app/authCore.js
 //   auth.user()         { sub, email, name }                     -> Promise<object>
+//   auth.signIn()       the app's own sign-in, in the phone's browser -> Promise<user|null>
 //   auth.signOut()      signs out in the app
 //   push.token()        the app's Expo push token (lib/push.js)
 //   speech.*            the phone's recognition and voice (lib/speech.js)
@@ -17,13 +20,25 @@
 //
 // OfficeAuthProvider stands in for Auth0Provider there: it fills Auth0's own
 // context from the bridge, so every useAuth0() (useApi(), TenantGate, the
-// shells' sign out) works unchanged.
+// shells' sign out) works unchanged. A sign-in error from auth.token() goes
+// through lib/api.js as anywhere else: 'login_required' calls loginWithRedirect
+// (the app's sign-in) once; it never leaves the page, so when it resolves with
+// the person the page stays as it was (no reload: lib/api.js onSignedInAgain,
+// TenantGate closes its box and reads the failed queries again);
+// 'network_error' never does (shared/signIn.js needsSignIn()). Builds of the
+// app before 13 Dec 2026 send a message only, so their errors never sign in.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Auth0Context } from '@auth0/auth0-react'
 
 export const officeBridge = () => (typeof window !== 'undefined' ? window.MacaroonieOffice || null : null)
 export const inOfficeApp = () => !!officeBridge()?.auth?.token
+
+async function signInHere(user) {
+  const who = await officeBridge().auth.signIn?.()
+  if (who?.sub && user?.sub && who.sub !== user.sub) window.location.reload()
+  return who
+}
 
 export function OfficeAuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -44,9 +59,12 @@ export function OfficeAuthProvider({ children }) {
     getAccessTokenSilently: () => officeBridge().auth.token(),
     getAccessTokenWithPopup: () => officeBridge().auth.token(),
     getIdTokenClaims: async () => user || undefined,
-    // Signing in and out happen in the app, outside the page.
-    loginWithRedirect: async () => officeBridge().auth.signIn?.(),
-    loginWithPopup: async () => officeBridge().auth.signIn?.(),
+    // Signing in and out happen in the app, outside the page. The same person
+    // signing in again keeps the page (lib/api.js onSignedInAgain); a
+    // different person starts it afresh, so nothing of the first person's
+    // stays on screen.
+    loginWithRedirect: () => signInHere(user),
+    loginWithPopup: () => signInHere(user),
     logout: () => officeBridge().auth.signOut(),
     handleRedirectCallback: async () => ({}),
     connectAccountWithRedirect: async () => {},

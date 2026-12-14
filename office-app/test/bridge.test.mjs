@@ -77,6 +77,21 @@ test('a failure comes back as the page\'s error; an unknown call is refused', as
   assert.ok(!CALLS['auth.steal'])
 })
 
+test('a sign-in error keeps its code across the bridge; other errors have none (13 Dec 2026)', async () => {
+  const signedOut = Object.assign(new Error('Signed out. Sign in again in the app.'), { error: 'login_required' })
+  const { window } = wire({ ...services, auth: { ...services.auth, token: async () => { throw signedOut } } })
+  const err = await window.MacaroonieOffice.auth.token().then(() => null, e => e)
+  assert.equal(err.message, 'Signed out. Sign in again in the app.')
+  assert.equal(err.error, 'login_required', 'the admin reads the code (shared/signIn.js needsSignIn())')
+  const plain = await wire({ ...services, scanner: { scan: async () => { throw new Error('No camera') } } })
+    .window.MacaroonieOffice.scanner.scan().then(() => null, e => e)
+  assert.equal(plain.message, 'No camera')
+  assert.equal(plain.error, undefined, 'a plain failure is never read as a sign-in')
+  const odd = await wire({ ...services, scanner: { scan: async () => { throw Object.assign(new Error('x'), { error: 7 }) } } })
+    .window.MacaroonieOffice.scanner.scan().then(() => null, e => e)
+  assert.equal(odd.error, undefined, 'only a string code crosses')
+})
+
 test('a page that isn\'t ours gets nothing', async () => {
   const { window } = wire(services, { allowed: () => false, url: 'https://evil.example/' })
   await assert.rejects(window.MacaroonieOffice.auth.token(), /Not on a Macaroonie page/)

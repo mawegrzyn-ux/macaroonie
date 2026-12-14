@@ -8,11 +8,19 @@
 // - once the effect is cleaned up (the page left, the venue changed): the
 //   close that cleanup causes must not schedule a socket for the old venue;
 // - after 4003 (the person's role has no Bookings, or not in this group):
-//   retrying would only be refused again, each time after database checks.
+//   retrying would only be refused again, each time after database checks;
+// - when there is no token because the sign-in needs renewing
+//   (shared/signIn.js): the page's own calls take the person to sign in
+//   (lib/api.js), and retrying would ask Auth0 every 5 s for nothing. It
+//   connects again once the Office app has signed the person in without
+//   leaving the page (lib/api.js onSignedInAgain); a browser comes back by
+//   loading the page again.
 
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth0 } from '@auth0/auth0-react'
+import { needsSignIn } from '@shared/signIn.js'
+import { onSignedInAgain } from '@/lib/api'
 
 export function useRealtimeBookings(venueId) {
   const queryClient = useQueryClient()
@@ -25,6 +33,7 @@ export function useRealtimeBookings(venueId) {
     let ws
     let reconnectTimer
     let stopped = false
+    let waiting = () => {}
 
     async function connect() {
       try {
@@ -54,7 +63,10 @@ export function useRealtimeBookings(venueId) {
         ws.onerror = () => ws.close()
 
       } catch (err) {
-        if (!stopped) reconnectTimer = setTimeout(connect, 5000)
+        if (stopped) return
+        if (!needsSignIn(err)) { reconnectTimer = setTimeout(connect, 5000); return }
+        waiting()
+        waiting = onSignedInAgain(() => { waiting(); waiting = () => {}; if (!stopped) connect() })
       }
     }
 
@@ -63,6 +75,7 @@ export function useRealtimeBookings(venueId) {
     return () => {
       stopped = true
       clearTimeout(reconnectTimer)
+      waiting()
       ws?.close()
     }
   }, [venueId, getAccessTokenSilently, queryClient])

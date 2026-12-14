@@ -4,7 +4,9 @@
 
 import { useAuth0 } from '@auth0/auth0-react'
 import { useCallback } from 'react'
+import { needsSignIn, mayRenew, leaveGuarded, RENEWAL_KEY, SIGN_IN_WORDS } from '@shared/signIn.js'
 import { sharedHeaders, askWho, forgetDevice, PERSON_CODES } from './sharedDevice'
+import { inOfficeApp } from './officeApp'
 
 const BASE = '/api'
 
@@ -93,17 +95,115 @@ async function request(token, method, path, body) {
   return data
 }
 
+// ── Signing in again (shared/signIn.js, 13 Dec 2026) ───────────
+// A token error that means signing in again (the refresh token missing or
+// refused, or the Office app's sign-in dropped) takes the person to sign in
+// once and back to the same page (main.jsx's onRedirectCallback reads
+// appState.returnTo); Auth0 usually still has their session, so it is a
+// quick bounce. sessionStorage keeps when that last happened in this tab:
+// inside two minutes it doesn't go again, and TenantGate shows Your sign-in
+// needs renewing with Sign in again over the page instead, so it can never
+// loop. Without sessionStorage nothing goes by itself (it couldn't be
+// guarded). Nor does it go from a page with changes not saved (its leave
+// guard holds, shared/signIn.js leaveGuarded()): the trip would leave the
+// page, so the box shows over it and the person decides, meeting the page's
+// own leave warning if they sign in again (fix round, 13 Dec 2026).
+// Inside the Office app loginWithRedirect is the app's own sign-in
+// (lib/officeApp.jsx), which never leaves the page: when it resolves with the
+// person, onSignedInAgain's watchers hear it (TenantGate closes the box and
+// reads the failed queries again, the live-updates hooks reconnect), and the
+// page stays as it was, so a Save that met the sign-in can be pressed again.
+// The bridge asks for it only when the app's sign-in was dropped, never for
+// no signal (office-app/authCore.js NO_SIGNAL).
+let renewing = false
+const signInWatchers = new Set()
+const signedInWatchers = new Set()
+
+/** fn(err) whenever a call needs the person to sign in again (TenantGate's renewal box). err.held: the page's leave guard kept the trip from going. Returns the unsubscribe. */
+export function onSignInNeeded(fn) {
+  signInWatchers.add(fn)
+  return () => { signInWatchers.delete(fn) }
+}
+
+/** fn(person) when the Office app has signed the person in again without leaving the page. Returns the unsubscribe. */
+export function onSignedInAgain(fn) {
+  signedInWatchers.add(fn)
+  return () => { signedInWatchers.delete(fn) }
+}
+
+/**
+ * Goes to sign in and back to this page. Automatic (the default): at most
+ * once in RENEWAL_GUARD_MS per tab. force: the person tapped Sign in again,
+ * so the guard doesn't hold it (it still stamps). Returns whether it went.
+ */
+export function renewSignIn(loginWithRedirect, { force = false } = {}) {
+  if (renewing) return true
+  const now = String(Date.now())
+  try {
+    if (!force && !mayRenew(sessionStorage.getItem(RENEWAL_KEY))) return false
+    sessionStorage.setItem(RENEWAL_KEY, now)
+    if (!force && sessionStorage.getItem(RENEWAL_KEY) !== now) return false
+  } catch {
+    if (!force) return false
+  }
+  renewing = true
+  Promise.resolve()
+    .then(() => loginWithRedirect({ appState: { returnTo: window.location.pathname + window.location.search } }))
+    // In a browser the page has left for Auth0 by now (or the person stayed,
+    // at the page's leave warning). In the Office app the sign-in happened in
+    // the app (the person, or null if they backed out) and the page is still
+    // here: tell the watchers, and nothing is reloaded.
+    .then(who => {
+      if (!who || typeof who !== 'object' || !inOfficeApp()) return
+      for (const fn of signedInWatchers) { try { fn(who) } catch { /* one watcher never stops the others */ } }
+    })
+    .catch(() => {})
+    .finally(() => { renewing = false })
+  return true
+}
+
+function signInNeeded(cause, loginWithRedirect) {
+  const err = new Error(SIGN_IN_WORDS)
+  err.error = cause?.error || 'login_required'
+  err.cause = cause
+  // A browser page with changes not saved stays: the box asks instead. The
+  // Office app's sign-in doesn't leave the page, so it always goes.
+  err.held = !inOfficeApp() && typeof window !== 'undefined' && leaveGuarded(window)
+  err.renewing = err.held ? false : renewSignIn(loginWithRedirect)
+  for (const fn of signInWatchers) { try { fn(err) } catch { /* a watcher never stops the call's own error */ } }
+  return err
+}
+
+/** The access token for a call; a sign-in error becomes SIGN_IN_WORDS with its code, after starting the renewal. */
+async function freshToken(getAccessTokenSilently, loginWithRedirect) {
+  let token
+  try {
+    token = await getAccessTokenSilently()
+  } catch (err) {
+    if (needsSignIn(err)) throw signInNeeded(err, loginWithRedirect)
+    throw err
+  }
+  // auth0-spa-js answers with no token once it has ended its own sign-in
+  // (a session_expiry ceiling): only signing in again helps.
+  if (!token) throw signInNeeded({ error: 'login_required' }, loginWithRedirect)
+  return token
+}
+
 export function useApi() {
-  const { getAccessTokenSilently } = useAuth0()
+  const { getAccessTokenSilently, loginWithRedirect } = useAuth0()
+  const getToken = useCallback(
+    () => freshToken(getAccessTokenSilently, loginWithRedirect),
+    [getAccessTokenSilently, loginWithRedirect],
+  )
 
   const call = useCallback(async (method, path, body) => {
-    const token = await getAccessTokenSilently()
+    const token = await getToken()
     return sharedRetry(() => request(token, method, path, body))
-  }, [getAccessTokenSilently])
+  }, [getToken])
 
   // download: fetches a binary resource with auth and triggers a browser Save dialog.
   const download = useCallback(async (path, filename) => {
-    const token = await getAccessTokenSilently()
+    const token = await getToken()
     const res   = await fetch(`${BASE}${path}`, {
       headers: authHeaders(token),
     })
@@ -116,13 +216,13 @@ export function useApi() {
     a.click()
     // Some browsers start the save after this tick: let go of the blob later.
     setTimeout(() => URL.revokeObjectURL(url), 30_000)
-  }, [getAccessTokenSilently])
+  }, [getToken])
 
   // upload: posts multipart/form-data (file + optional fields) to the API.
   //   api.upload('/website/upload', file, { kind: 'images' })
   // Returns the parsed JSON response (e.g. { url, kind, bytes, mimetype }).
   const upload = useCallback(async (path, file, extraFields = {}) => {
-    const token = await getAccessTokenSilently()
+    const token = await getToken()
     return sharedRetry(async () => {
       const fd    = new FormData()
       fd.append('file', file)
@@ -138,21 +238,21 @@ export function useApi() {
       if (!res.ok) throw new ApiError(res.status, data)
       return data
     })
-  }, [getAccessTokenSilently])
+  }, [getToken])
 
   // blob: fetches a file the API serves behind auth (an image to show, a PDF
   // to open), as a Blob.
   const blob = useCallback(async (path) => {
-    const token = await getAccessTokenSilently()
+    const token = await getToken()
     const res   = await fetch(`${BASE}${path}`, { headers: authHeaders(token) })
     if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
     return res.blob()
-  }, [getAccessTokenSilently])
+  }, [getToken])
 
   // postBlob: POSTs JSON and returns the file the API sends back (an export
   // built from what's on screen), as a Blob.
   const postBlob = useCallback(async (path, body) => {
-    const token = await getAccessTokenSilently()
+    const token = await getToken()
     const res   = await fetch(`${BASE}${path}`, {
       method: 'POST',
       headers: authHeaders(token, { 'Content-Type': 'application/json' }),
@@ -160,12 +260,12 @@ export function useApi() {
     })
     if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null))
     return res.blob()
-  }, [getAccessTokenSilently])
+  }, [getToken])
 
   // postDownload: POSTs JSON and saves the file the API sends back under the
   // name the API gave it (content-disposition), else `fallbackName`.
   const postDownload = useCallback(async (path, body, fallbackName) => {
-    const token = await getAccessTokenSilently()
+    const token = await getToken()
     const res   = await fetch(`${BASE}${path}`, {
       method: 'POST',
       headers: authHeaders(token, { 'Content-Type': 'application/json' }),
@@ -184,7 +284,7 @@ export function useApi() {
     // Some browsers start the save after this tick: let go of the blob later.
     setTimeout(() => URL.revokeObjectURL(url), 30000)
     return a.download
-  }, [getAccessTokenSilently])
+  }, [getToken])
 
   // stream: POSTs JSON asking for server-sent events and calls onEvent with
   // each one ({ type, ...data }). Resolves with the `done` event's data;
@@ -192,7 +292,7 @@ export function useApi() {
   // `lost` set when the connection ends without either. A server that
   // answers with plain JSON (an early refusal) is handled like post().
   const stream = useCallback(async (path, body, onEvent) => {
-    const token = await getAccessTokenSilently()
+    const token = await getToken()
     const controller = new AbortController()
     const res   = await fetch(`${BASE}${path}`, {
       method: 'POST',
@@ -206,7 +306,7 @@ export function useApi() {
       return data
     }
     return readEvents(res.body, onEvent, controller)
-  }, [getAccessTokenSilently])
+  }, [getToken])
 
   return {
     get:      (path)        => call('GET',    path),

@@ -1,7 +1,9 @@
 // The bridge between the phone pages and the app (admin/src/lib/officeApp.jsx
 // is the page's side). BRIDGE_SCRIPT runs in the page before it loads and
 // makes window.MacaroonieOffice; each call posts { id, type, args } to the
-// app, which answers through window.__macaOffice.reply(id, ok, value), and
+// app, which answers through window.__macaOffice.reply(id, ok, value) (a
+// failure's value is its message, or { message, error } for an error with a
+// code, which the page's Error carries as `error`: 13 Dec 2026), and
 // sends speech events through window.__macaOffice.event(id, name, value).
 // makeHandler() is the app's side: it routes a message to the app's own
 // services and says what to run in the page. Kept apart from App.js (no
@@ -46,7 +48,11 @@ export function bridgeScript(version, platform = 'android') {
   window.__macaOffice = {
     reply: function (id, ok, value) {
       var w = waiting[id]; if (!w) return; delete waiting[id];
-      if (ok) w.resolve(value); else w.reject(new Error(value || 'The app could not do that.'));
+      if (ok) { w.resolve(value); return; }
+      var coded = !!value && typeof value === 'object';
+      var e = new Error((coded ? value.message : value) || 'The app could not do that.');
+      if (coded && typeof value.error === 'string') e.error = value.error;
+      w.reject(e);
     },
     event: function (id, name, value) {
       var l = listeners[id]; if (!l) return;
@@ -141,7 +147,10 @@ export function makeHandler({ services, run, allowed }) {
     try {
       run(replyScript(msg.id, true, await fn(services, msg.args || {})))
     } catch (e) {
-      run(replyScript(msg.id, false, e?.message || String(e)))
+      // An error with a code the page reads keeps it (auth.token's SIGNED_OUT
+      // or NO_SIGNAL, authCore.js): the page's Error gets it as `error`.
+      const message = e?.message || String(e)
+      run(replyScript(msg.id, false, typeof e?.error === 'string' ? { message, error: e.error } : message))
     }
   }
 }
