@@ -226,9 +226,15 @@ export function Section() {
 
       <H3>Live updates</H3>
       <P>
-        The Timeline updates automatically via WebSocket when bookings are created, modified, or
-        cancelled by another user. You do not need to refresh the page. The refresh button in the
-        toolbar forces an immediate re-fetch if you suspect the view is out of sync.
+        The Timeline updates on its own when someone else makes, changes or cancels a booking at
+        the venue you are looking at, on another tablet, a phone or the booking widget: you do not
+        need to reload the page. This works for everyone whose role has Bookings at View or above
+        (Team, Access). If the connection drops (the internet, or a long shift past your sign-in),
+        it connects again by itself within a few seconds, and the Timeline also checks for changes
+        every minute. Someone taken off the team, or moved to a role without Bookings, stops getting
+        live updates on a Timeline they already have open within the hour. If your own role is given
+        Bookings while the Timeline is open, open the page again to get them. The refresh button in
+        the toolbar forces an immediate re-fetch if you suspect the view is out of sync.
       </P>
 
       <H3>Current time indicator</H3>

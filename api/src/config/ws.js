@@ -1,12 +1,15 @@
 // src/config/ws.js
 // WebSocket server attached to the Fastify HTTP server.
-// Authenticates connections via JWT query param.
-// Rooms are keyed by venue_id — each admin client subscribes to one venue.
-// Broadcasts: booking.created | booking.updated | booking.deleted
+// Staff connections are checked by the API's own token check (verifyAccessToken).
+// A staff client listens to one venue's bookings or one venue's orders
+// (?topic=bookings | orders): rooms 'bookings:<venueId>' and 'orders:<venueId>'.
+// Devices, screens and links have rooms of their own ('pos:', 'screens:', ...).
 //
 // Usage from route handlers / webhook:
 //   import { broadcast } from '../config/ws.js'
 //   broadcast(venueId, { type: 'booking.created', data: booking })
+// A message sent to a bare venue id goes to the staff room of its type
+// (staffRoom(): booking.* to bookings, order.* and ordering.* to orders).
 
 //
 // The API runs as several processes (PM2 cluster), and a client's socket is
@@ -16,15 +19,55 @@
 
 import { WebSocketServer } from 'ws'
 import IORedis from 'ioredis'
-import { sql, systemSql } from './db.js'
+import { sql, systemSql, withTenant } from './db.js'
 import { env } from './env.js'
-import { isMember } from '../services/membershipSvc.js'
+import { permissionAtLeast } from './modules.js'
+import { verifyAccessToken, levelsForUser } from '../middleware/auth.js'
 import { verifyDevice } from '../routes/posApi.js'
 import { verifyScreen } from '../services/screenAuth.js'
 import { readLink } from '../services/previewLinks.js'
 import { openAgent, openViewer } from '../services/remoteRelay.js'
 
-const CLAIM_NS = 'https://macaroonie.com/claims/'
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+// A staff socket is checked once, when it connects, so it lives an hour at
+// most (or less, to its token's expiry), then closes and the admin reconnects
+// and is checked again: someone taken off Team, or moved to a role without
+// the room's module, stops hearing it within the hour, though Auth0's access
+// tokens last a day by default (fix round, 13 Dec 2026).
+const MAX_SOCKET_MS = 60 * 60 * 1000
+
+// The staff socket's topics (?topic=, bookings when none is given): the
+// module whose View it needs and the room it joins. The bookings room carries
+// every booking with the guest's name, email, phone and notes; the orders
+// room an order's number and status, sold out and the ordering settings.
+// Each needs its own module: never one check for both rooms.
+const STAFF_TOPICS = new Map([
+  ['bookings', { module: 'bookings', room: venueId => 'bookings:' + venueId }],
+  ['orders', { module: 'web_orders', room: venueId => 'orders:' + venueId }],
+])
+
+/**
+ * The staff room a message sent to a bare venue id belongs to: booking.* to
+ * the venue's bookings room, order.* and ordering.* to its orders room, any
+ * other type nowhere (null).
+ */
+function staffRoom(venueId, message) {
+  const type = typeof message?.type === 'string' ? message.type : ''
+  if (type.startsWith('booking.')) return 'bookings:' + venueId
+  if (type.startsWith('order.') || type.startsWith('ordering.')) return 'orders:' + venueId
+  return null
+}
+
+/**
+ * How long a staff socket may stay open from `now` (ms) with a token that
+ * expires at `exp` (seconds): to the expiry ('Token expired'), or an hour
+ * when that is sooner ('Check again'). ms is not above 0 when the token has
+ * expired (or has no usable exp).
+ */
+export function socketLife(exp, now) {
+  const left = exp * 1000 - now
+  return left > MAX_SOCKET_MS ? { ms: MAX_SOCKET_MS, reason: 'Check again' } : { ms: left, reason: 'Token expired' }
+}
 
 // Map<venueId, Set<WebSocket>>
 const rooms = new Map()
@@ -62,7 +105,7 @@ function startRelay() {
  * Attach WS server to an existing Fastify server instance.
  * Call once from server.js after app.listen().
  */
-export function attachWss(httpServer, jwtVerify) {
+export function attachWss(httpServer) {
   startRelay()
   wss = new WebSocketServer({ server: httpServer, path: '/ws' })
 
@@ -157,6 +200,14 @@ export function attachWss(httpServer, jwtVerify) {
       return
     }
 
+    // The staff socket: /ws?token=<sign-in token>&venue=<id>&topic=<t>, the
+    // Timeline's and the phone's bookings (useRealtimeBookings, topic
+    // bookings, the default) or the Online orders board's (useRealtimeOrders,
+    // topic orders). Anything that fails closes it: the token (the API's own
+    // check), the topic, then the person by sub (never by email), then the
+    // topic's module (Bookings or Online orders) at View or above for anyone
+    // but a platform admin. It closes itself at the token's expiry or after an
+    // hour (socketLife()); the admin reconnects and the checks run again.
     const token  = url.searchParams.get('token')
     const venueId = url.searchParams.get('venue')
 
@@ -165,38 +216,68 @@ export function attachWss(httpServer, jwtVerify) {
       return
     }
 
-    // Verify JWT + that this identity may see this venue's restaurant
+    let payload
     try {
-      const payload = await jwtVerify(token)
-      const sub     = payload.sub
-      const email   = payload[`${CLAIM_NS}email`] ?? payload.email ?? null
-
-      // System mode: the venue is what says which tenant this is.
-      const [venue] = await systemSql`
-        SELECT v.id, v.tenant_id FROM venues v WHERE v.id = ${venueId} LIMIT 1
-      `
-      if (!venue) { ws.close(4003, 'Forbidden'); return }
-
-      const [platformAdmin] = await sql`
-        SELECT id FROM platform_admins
-         WHERE auth0_user_id = ${sub} AND is_active = true
-         LIMIT 1
-      `
-      if (!platformAdmin) {
-        const member = await isMember(sub, email, venue.tenant_id)
-        if (!member) { ws.close(4003, 'Forbidden'); return }
-      }
-
+      payload = await verifyAccessToken(token)
     } catch {
       ws.close(4001, 'Invalid token')
       return
     }
+    const topic = STAFF_TOPICS.get(url.searchParams.get('topic') || 'bookings')
+    if (!topic) { ws.close(4003, 'Forbidden'); return }
+    let allowed
+    try {
+      allowed = await staffMayListen(payload.sub, venueId, topic.module)
+    } catch {
+      ws.close(1011, 'Try again')
+      return
+    }
+    if (!allowed) { ws.close(4003, 'Forbidden'); return }
+    // Closed by the client while the checks ran: never join a room.
+    if (ws.readyState !== ws.OPEN) return
+    const life = socketLife(payload.exp, Date.now())
+    if (!(life.ms > 0)) { ws.close(4001, 'Token expired'); return }
 
-    joinRoom(ws, venueId)
+    joinRoom(ws, topic.room(venueId))
+    const expiry = setTimeout(() => ws.close(4001, life.reason), life.ms)
+    ws.on('close', () => clearTimeout(expiry))
     ws.send(JSON.stringify({ type: 'connected', venueId }))
   })
 
   return wss
+}
+
+/**
+ * May this sub hear one of a venue's staff rooms? A platform admin may;
+ * anyone else needs an active users row in the venue's group, found by sub,
+ * whose role has the room's module (bookings or web_orders) at View or above
+ * (a module the group switched off is none). An inactive group's venues are
+ * refused. Throws when the database fails (the socket then closes).
+ */
+async function staffMayListen(sub, venueId, moduleKey) {
+  if (typeof sub !== 'string' || !sub || !UUID_RE.test(venueId)) return false
+  // System mode: the venue is what says which group this is.
+  const [venue] = await systemSql`
+    SELECT v.id, v.tenant_id FROM venues v
+      JOIN tenants t ON t.id = v.tenant_id AND t.is_active = true
+     WHERE v.id = ${venueId}
+     LIMIT 1
+  `
+  if (!venue) return false
+  const [platformAdmin] = await sql`
+    SELECT id FROM platform_admins
+     WHERE auth0_user_id = ${sub} AND is_active = true
+     LIMIT 1
+  `
+  if (platformAdmin) return true
+  const [user] = await withTenant(venue.tenant_id, tx => tx`
+    SELECT id FROM users
+     WHERE tenant_id = ${venue.tenant_id} AND auth0_user_id = ${sub} AND is_active = true
+     LIMIT 1
+  `)
+  if (!user) return false
+  const levels = await levelsForUser(venue.tenant_id, user.id, [moduleKey])
+  return permissionAtLeast(levels[moduleKey], 'view')
 }
 
 function joinRoom(ws, room) {
@@ -232,13 +313,17 @@ function deliver(room, payload) {
 }
 
 /**
- * Broadcast a message to all clients subscribed to a venue (or room), on
- * every API process. Safe to call even when no clients are connected.
+ * Broadcast a message to every client in a room, on every API process. A
+ * bare venue id means that venue's staff room for the message's type
+ * (staffRoom()); a type of no staff room goes nowhere. Safe to call even
+ * when no clients are connected.
  */
-export function broadcast(venueId, message) {
+export function broadcast(venueOrRoom, message) {
+  const room = UUID_RE.test(venueOrRoom) ? staffRoom(venueOrRoom, message) : venueOrRoom
+  if (!room) return
   const payload = JSON.stringify(message)
-  deliver(venueId, payload)
+  deliver(room, payload)
   if (pub?.status === 'ready') {
-    pub.publish(CHANNEL, JSON.stringify({ origin: ORIGIN, room: venueId, payload })).catch(() => {})
+    pub.publish(CHANNEL, JSON.stringify({ origin: ORIGIN, room, payload })).catch(() => {})
   }
 }

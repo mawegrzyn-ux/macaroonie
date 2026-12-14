@@ -96,11 +96,15 @@ export function useRealtimeOrders(venueId) {
     let ws
     let timer
     let closed = false
+    // The venue's orders room (topic=orders: Online orders at View). Not
+    // retried after 4003 (no Online orders for this person): it would only be
+    // refused again.
     async function connect() {
       try {
         const token = await getAccessTokenSilently()
+        if (closed) return
         const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-        ws = new WebSocket(`${proto}://${window.location.host}/ws?venue=${venueId}&token=${token}`)
+        ws = new WebSocket(`${proto}://${window.location.host}/ws?venue=${venueId}&topic=orders&token=${token}`)
         ws.onmessage = e => {
           try {
             const msg = JSON.parse(e.data)
@@ -113,7 +117,7 @@ export function useRealtimeOrders(venueId) {
             }
           } catch {}
         }
-        ws.onclose = () => { if (!closed) timer = setTimeout(connect, 3000) }
+        ws.onclose = e => { if (!closed && e.code !== 4003) timer = setTimeout(connect, 3000) }
         ws.onerror = () => ws.close()
       } catch {
         if (!closed) timer = setTimeout(connect, 5000)

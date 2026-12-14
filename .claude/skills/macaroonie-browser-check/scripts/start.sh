@@ -55,8 +55,9 @@ redis-cli ping >/dev/null 2>&1 || redis-server --daemonize yes >/dev/null
 export HARNESS_REPO="$REPO"
 
 # The stand-in and a Vite config that merges the admin's own. A config outside
-# admin/ finds vite through a node_modules link to admin's. /ws is not proxied:
-# live updates need a real sign-in token (see the SKILL's traps).
+# admin/ finds vite through a node_modules link to admin's. /ws goes to the API
+# too: the staff socket checks its token with verifyAccessToken(), which the
+# test stub answers for "test:<sub>" as the API's requests are (13 Dec 2026).
 cp "$here/auth0-stand-in.jsx" "$H/auth0-stand-in.jsx"
 ln -sfn "$REPO/admin/node_modules" "$H/node_modules"
 cat > "$H/vite.harness.config.mjs" <<EOF
@@ -68,7 +69,7 @@ const merged = mergeConfig(base, {
   server: { fs: { strict: false } },
 })
 // The API's own paths, as nginx sends them (CLAUDE.md rule 21).
-merged.server.proxy = { '/api': API, '/webhooks': API, '/manage': API, '/reservations': API, '/widget-api': API, '/order-api': API, '/uploads': API, '/template-assets': API }
+merged.server.proxy = { '/api': API, '/webhooks': API, '/manage': API, '/reservations': API, '/widget-api': API, '/order-api': API, '/uploads': API, '/template-assets': API, '/ws': { target: 'ws://localhost:$API_PORT', ws: true } }
 export default merged
 EOF
 

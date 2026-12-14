@@ -173,6 +173,11 @@ export function Section() {
         <Mono>is_active=false</Mono> → reject with 403 even if Auth0 still trusts
         the user. The local DB is the source of truth for <Mono>req.user.role</Mono>,
         so role changes take effect immediately without waiting for an Auth0 token refresh.
+        The link and the reads are per group: a sub is unique per group (migration 348), so a
+        person invited to a second group is linked there too, with that group&apos;s role. When the
+        database doesn&apos;t answer (a timeout, a lost connection) or the link fails, the request is
+        a 503 (try again), never 401 and never a role taken from the token (Authentication, The
+        token check).
       </P>
     </section>
   )

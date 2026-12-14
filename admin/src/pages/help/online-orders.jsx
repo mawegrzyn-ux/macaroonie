@@ -266,6 +266,7 @@ export function Section() {
       <DataTable
         head={['To', 'Do this']}
         rows={[
+          ['See new orders', "The board updates by itself when an order comes in or changes, when orders are paused or resumed and when a dish is sold out, on every tablet and phone showing it, for everyone whose role has Online orders at View or above. It also checks every 30 seconds."],
           ['Hear new orders', "Tap Sound on once when you open the board (browsers only play sound after a tap)."],
           ['Accept', "Tap Accept on the card, or open it and pick a ready time: Accept now, or 10 to 45 minutes."],
           ['Move it along', "Preparing, then Ready to collect (the guest gets an email), then Collected."],

@@ -6,7 +6,6 @@ import { sql, systemSql, reportSql }         from './config/db.js'
 import { env }                               from './config/env.js'
 import { attachWss }                         from './config/ws.js'
 import { loadJobs }                          from './jobs/queues.js'
-import jwksClient                            from 'jwks-rsa'
 import { checkVault, sealStoredSecrets }     from './services/vault.js'
 import { startProcessBeat, watchWorker }     from './services/platformStatus.js'
 import { startPlatformAlerts }               from './services/platformAlerts.js'
@@ -21,17 +20,6 @@ try {
 }
 
 const app = await buildApp()
-
-// ── JWKS verifier for WS auth ────────────────────────────────
-const jwks = jwksClient({
-  jwksUri: `https://${env.AUTH0_DOMAIN}/.well-known/jwks.json`,
-  cache: true,
-})
-
-async function verifyWsToken(token) {
-  // Re-use fastify/jwt verify for simplicity
-  return app.jwt.verify(token)
-}
 
 // ── Background workers ───────────────────────────────────────
 // One file per job in src/jobs (loadJobs(), jobs/queues.js): each starts its
@@ -66,8 +54,9 @@ try {
   // Emails platform admins when the platform turns red (one process of the cluster).
   stopAlerts = startPlatformAlerts(app.log)
 
-  // Attach WS server to the same HTTP server
-  attachWss(app.server, verifyWsToken)
+  // Attach WS server to the same HTTP server (staff sockets are checked
+  // by middleware/auth.js's verifyAccessToken, as the API's requests are)
+  attachWss(app.server)
   app.log.info('WebSocket server attached at /ws')
 
   // Menus made before menu publishing get their first release (migration 165).
