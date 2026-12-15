@@ -1,5 +1,6 @@
 // Local info (migration 240): captures, a typed-in event, findings, a flag,
-// merged findings and a bulk delete's dry run.
+// merged findings and a bulk delete's dry run. The events capture carries an
+// icon (migration 350).
 import { sql } from '../app.mjs'
 
 export const order = 100
@@ -29,7 +30,7 @@ export async function fill(ctx) {
   // The same event found three times and put into one entry (migration 249:
   // written here, merging only happens after a run), then one report taken
   // out again (Not the same), so the sweep tries that as the other tenant.
-  const liEvents = await step('local info events capture', () => post(`/api/local-info/venues/${V}/sources`, { kind: 'events', place: mark + ' Ware', enabled: false, learn_auto: false }))
+  const liEvents = await step('local info events capture', () => post(`/api/local-info/venues/${V}/sources`, { kind: 'events', icon: 'market', place: mark + ' Ware', enabled: false, learn_auto: false }))
   const merged = liEvents?.source && await step('local info merged findings', async () => {
     const S = liEvents.source.id
     const [e] = await sql`

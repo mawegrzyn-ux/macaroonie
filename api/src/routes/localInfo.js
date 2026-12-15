@@ -27,6 +27,11 @@
 //   POST   /items/:id/separate             Not the same (migration 249): a finding merged into
 //                                          another entry becomes its own entry again, never merged
 //
+// A capture can carry an icon (migration 350): one of CAPTURE_ICONS in
+// shared/localInfo.js, or null for its kind's own. Weather has none (a
+// weather day is drawn by its condition): a weather capture refuses one, and
+// a capture changed to weather drops it. Items carry their capture's icon.
+//
 // One entry per real event (migration 249): a finding merged into another
 // (merged_into) isn't listed, flagged, hidden or deleted on its own; it is
 // shown under its entry as Also reported as (listItems' `also`).
@@ -37,7 +42,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
 import { claimSource, runClaimed, listItems, itemFeedback, learnNow, lockMerges } from '../services/localInfoSvc.js'
 import { pepperOn } from '../services/aiJson.js'
-import { KINDS, SEVERITIES, FREQUENCIES, addDays, localDateTime, FLAG_NOTE_MAX, cleanFlagNote } from '../../../shared/localInfo.js'
+import { KINDS, SEVERITIES, FREQUENCIES, addDays, localDateTime, FLAG_NOTE_MAX, cleanFlagNote, isCaptureIcon } from '../../../shared/localInfo.js'
 import { webLink } from '../../../shared/links.js'
 
 const UUID = z.string().uuid()
@@ -54,6 +59,7 @@ const SourceFields = {
   query:       z.string().trim().max(300).nullable(),
   enabled:     z.boolean(),
   learn_auto:  z.boolean(),
+  icon:        z.string().max(40).nullable(),   // checked by checkIcon()
 }
 const NewSource = z.object({
   ...SourceFields,
@@ -63,6 +69,7 @@ const NewSource = z.object({
   query:       SourceFields.query.optional(),
   enabled:     SourceFields.enabled.optional(),
   learn_auto:  SourceFields.learn_auto.optional(),
+  icon:        SourceFields.icon.optional(),
 })
 const EditSource = z.object(Object.fromEntries(Object.entries(SourceFields).map(([k, v]) => [k, v.optional()])))
 
@@ -128,6 +135,15 @@ function cleanSite(site) {
   return host
 }
 
+// The icon a capture of this kind is saved with (migration 350): one of the
+// list, or null for the kind's own. Weather takes none.
+function checkIcon(kind, icon) {
+  if (icon == null) return null
+  if (kind === 'weather') throw httpError(422, 'A weather capture has no icon: each day shows its own weather.')
+  if (!isCaptureIcon(icon)) throw httpError(422, 'Pick one of the icons in the list, or Default.')
+  return icon
+}
+
 function checkDates(starts, ends) {
   if (ends && ends <= starts) throw httpError(422, 'The last day must be after the first')
 }
@@ -167,7 +183,7 @@ async function ownVenue(tx, tenantId, venueId) {
 
 const MERGED_COPY = 'This finding is part of another entry: change that one, or say it isn\'t the same'
 
-const SOURCE_COLS = `id, venue_id, kind, enabled, frequency, every_hours, place, site, query,
+const SOURCE_COLS = `id, venue_id, kind, icon, enabled, frequency, every_hours, place, site, query,
   next_run_at, last_run_at, last_error, learn_auto, learned, learned_at, learn_error, merge_error,
   (running_until IS NOT NULL AND running_until > now()) AS running,
   (flags_at IS NOT NULL AND (learned_at IS NULL OR flags_at > learned_at)) AS flags_changed,
@@ -187,7 +203,7 @@ async function loadSource(tx, tenantId, id) {
 // `merged` is how many of its findings are in another entry.
 async function sourcesOf(tx, tenantId, venueId) {
   return tx`
-    SELECT s.id, s.venue_id, s.kind, s.enabled, s.frequency, s.every_hours, s.place, s.site, s.query,
+    SELECT s.id, s.venue_id, s.kind, s.icon, s.enabled, s.frequency, s.every_hours, s.place, s.site, s.query,
            s.next_run_at, s.last_run_at, s.last_error, s.learn_auto, s.learned, s.learned_at, s.learn_error,
            s.merge_error,
            (s.running_until IS NOT NULL AND s.running_until > now()) AS running,
@@ -220,13 +236,14 @@ export default async function localInfoRoutes(app) {
   app.post('/venues/:venueId/sources', { preHandler: canManage }, async req => {
     const b = NewSource.parse(req.body)
     const site = cleanSite(b.site)
+    const icon = checkIcon(b.kind, b.icon)
     return withTenant(req.tenantId, async tx => {
       const venue = await ownVenue(tx, req.tenantId, req.params.venueId)
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM local_info_sources WHERE tenant_id = ${req.tenantId} AND venue_id = ${venue.id}`
       if (n >= MAX_SOURCES) throw httpError(422, `A venue can have at most ${MAX_SOURCES} captures`)
       const [row] = await tx`
-        INSERT INTO local_info_sources (tenant_id, venue_id, kind, enabled, frequency, every_hours, place, site, query, learn_auto, next_run_at)
-        VALUES (${req.tenantId}, ${venue.id}, ${b.kind}, ${b.enabled ?? true}, ${b.frequency},
+        INSERT INTO local_info_sources (tenant_id, venue_id, kind, icon, enabled, frequency, every_hours, place, site, query, learn_auto, next_run_at)
+        VALUES (${req.tenantId}, ${venue.id}, ${b.kind}, ${icon}, ${b.enabled ?? true}, ${b.frequency},
                 ${b.frequency === 'hours' ? (b.every_hours ?? 4) : null}, ${b.place}, ${site}, ${b.query ?? null},
                 ${b.learn_auto ?? true}, now())
         RETURNING ${tx.unsafe(SOURCE_COLS)}`
@@ -250,6 +267,10 @@ export default async function localInfoRoutes(app) {
       next.every_hours = next.frequency === 'hours'
         ? (b.every_hours ?? before.every_hours ?? 4)
         : null
+      // The icon: the one sent, else the one it had; a capture that is (or
+      // turns into) weather has none.
+      next.icon = 'icon' in b ? checkIcon(next.kind, b.icon)
+        : next.kind === 'weather' ? null : before.icon
       // A changed schedule, place or search runs again soon; the capture
       // re-geocodes itself when the place no longer matches the cached one.
       const changed = ['kind', 'frequency', 'every_hours', 'place', 'site', 'query'].some(k => String(next[k] ?? '') !== String(before[k] ?? ''))
@@ -259,7 +280,7 @@ export default async function localInfoRoutes(app) {
       const newKind = next.kind !== before.kind
       const [row] = await tx`
         UPDATE local_info_sources
-           SET kind = ${next.kind}, enabled = ${next.enabled}, frequency = ${next.frequency},
+           SET kind = ${next.kind}, icon = ${next.icon}, enabled = ${next.enabled}, frequency = ${next.frequency},
                every_hours = ${next.every_hours}, place = ${next.place}, site = ${next.site},
                query = ${next.query}, learn_auto = ${next.learn_auto},
                learned = ${newKind ? null : tx`learned`}, learned_at = ${newKind ? null : tx`learned_at`},

@@ -7,9 +7,10 @@
 // updates rather than repeats), what a captured weather day says
 // (weatherText / weatherSummary / weatherSeverity from Open-Meteo's WMO
 // codes), which items sit on a day (itemOnDay), their order on a day
-// (sortDayItems), the calendar's month of whole weeks (monthGrid) and the
-// Today page's week ahead (weekAhead). Which links may be opened is
-// webLink() in shared/links.js.
+// (sortDayItems), the calendar's month of whole weeks (monthGrid), the
+// Today page's week ahead (weekAhead) and the icon an entry shows (iconFor:
+// its capture's icon from CAPTURE_ICONS, else its kind's, migration 350).
+// Which links may be opened is webLink() in shared/links.js.
 
 import { webLink } from './links.js'
 
@@ -289,6 +290,74 @@ const numOrNull = v => (v === null || v === undefined || v === '' || !Number.isF
 /** A captured weather day, forecast or recorded (the weather capture's items carry the numbers). */
 export const isWeatherDay = it => it?.kind === 'weather' && it.data != null && it.data.weather_code != null
 
+// ── An icon per capture (migration 350) ──────────────────────────────────
+// Each traffic, events or incidents capture can carry an icon the person
+// picks (local_info_sources.icon), and everything it finds shows it. Keys
+// only: the admin draws each key (components/localInfo/icons.jsx), the API
+// stores and checks it. `kind` is the kind of capture it suits best, which
+// the picker lists first. Weather has no icon: a weather day is drawn by its
+// condition (the day's weather code).
+export const CAPTURE_ICONS = [
+  { key: 'event', label: 'Event', kind: 'events' },
+  { key: 'music', label: 'Music and concerts', kind: 'events' },
+  { key: 'sport', label: 'Football and sport', kind: 'events' },
+  { key: 'theatre', label: 'Theatre and shows', kind: 'events' },
+  { key: 'film', label: 'Film and cinema', kind: 'events' },
+  { key: 'market', label: 'Markets', kind: 'events' },
+  { key: 'festival', label: 'Festivals and fairs', kind: 'events' },
+  { key: 'party', label: 'Parties and celebrations', kind: 'events' },
+  { key: 'fireworks', label: 'Fireworks', kind: 'events' },
+  { key: 'food', label: 'Food and drink', kind: 'events' },
+  { key: 'christmas', label: 'Christmas', kind: 'events' },
+  { key: 'school', label: 'School holidays', kind: 'events' },
+  { key: 'conference', label: 'Conferences and talks', kind: 'events' },
+  { key: 'holiday', label: 'Public and religious holidays', kind: 'events' },
+  { key: 'parade', label: 'Parades', kind: 'events' },
+  { key: 'race', label: 'Runs and races', kind: 'events' },
+  { key: 'crowd', label: 'Crowds', kind: 'events' },
+  { key: 'traffic', label: 'Traffic', kind: 'traffic' },
+  { key: 'roadworks', label: 'Roadworks', kind: 'traffic' },
+  { key: 'closure', label: 'Road closures', kind: 'traffic' },
+  { key: 'congestion', label: 'Queues and congestion', kind: 'traffic' },
+  { key: 'trains', label: 'Trains', kind: 'traffic' },
+  { key: 'buses', label: 'Buses', kind: 'traffic' },
+  { key: 'strike', label: 'Transport strikes', kind: 'traffic' },
+  { key: 'warning', label: 'Warning', kind: 'incidents' },
+  { key: 'protest', label: 'Protests', kind: 'incidents' },
+  { key: 'police', label: 'Police', kind: 'incidents' },
+  { key: 'fire', label: 'Fire', kind: 'incidents' },
+  { key: 'flood', label: 'Flooding', kind: 'incidents' },
+  { key: 'power', label: 'Power cuts', kind: 'incidents' },
+  { key: 'storm', label: 'Storms', kind: 'incidents' },
+  { key: 'snow', label: 'Snow and ice', kind: 'incidents' },
+]
+const ICON_KEYS = new Set(CAPTURE_ICONS.map(i => i.key))
+
+/** The icon each kind shows when its capture has none picked (and a typed-in entry always). */
+export const KIND_DEFAULT_ICON = { traffic: 'traffic', events: 'event', incidents: 'warning' }
+
+/** Is this one of the icons a capture can carry? (The API's check.) */
+export const isCaptureIcon = key => typeof key === 'string' && ICON_KEYS.has(key)
+
+/** An icon's words ('Markets'), or '' for a key not in the list. */
+export const iconLabel = key => CAPTURE_ICONS.find(i => i.key === key)?.label || ''
+
+/**
+ * The icon to draw for an entry or a capture (anything with `kind` and
+ * `icon`): its own icon when it is one of the list, else its kind's. Null
+ * for weather, which is drawn by its condition.
+ */
+export function iconFor(x) {
+  if (!x || x.kind === 'weather') return null
+  if (isCaptureIcon(x.icon)) return x.icon
+  return KIND_DEFAULT_ICON[x.kind] || 'event'
+}
+
+/** The icons in the order the picker shows them for a kind of capture: that kind's first. */
+export function iconsForKind(kind) {
+  return [...CAPTURE_ICONS.filter(i => i.kind === kind), ...CAPTURE_ICONS.filter(i => i.kind !== kind)]
+}
+
 // A flag's note: why a finding is relevant, or isn't. One short line.
 export const FLAG_NOTE_MAX = 200
 
@@ -331,7 +400,7 @@ export function weekAhead(items = [], from, { days = 7, headlines = 5 } = {}) {
     const end = String(it.ends_on || it.starts_on || '').slice(0, 10)
     if (!start || end < from || start > to) continue
     news.push({
-      id: it.id, kind: it.kind, title: it.title, details: it.details || null, severity: it.severity || 'info',
+      id: it.id, kind: it.kind, icon: it.icon || null, title: it.title, details: it.details || null, severity: it.severity || 'info',
       starts_on: start, ends_on: end !== start ? end : null, time_text: it.time_text || null,
       place: it.place || null, url: webLink(it.url), venue_wide: !it.venue_id, typed: !it.source_id,
       day: start < from ? from : start,

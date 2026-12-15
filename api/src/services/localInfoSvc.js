@@ -287,13 +287,15 @@ async function upsertItem(source, it) {
  * The items between two days ('YYYY-MM-DD', both included), for one venue
  * (its own plus whole-group items) or the whole group (venueId null).
  * Multi-day items count on every day they cover. Dates go out as text
- * (the date-column-as-Date trap).
+ * (the date-column-as-Date trap). Each item, and each of an entry's other
+ * reports, carries its capture's icon (migration 350; null for a typed-in
+ * one or a capture with none picked: iconFor() in shared/localInfo.js).
  */
 export async function listItems(tx, tenantId, { venueId = null, from, to, kinds = null, includeHidden = false, userSub = null }) {
   // Entries only: a finding merged into another (migration 249) is listed
   // under it as `also`, oldest first.
   return tx`
-    SELECT i.id, i.venue_id, i.source_id, i.kind, i.title, i.details, i.place, i.url,
+    SELECT i.id, i.venue_id, i.source_id, i.kind, src.icon, i.title, i.details, i.place, i.url,
            i.starts_on::text AS starts_on, i.ends_on::text AS ends_on, i.time_text, i.severity, i.data,
            i.external_key, i.hidden, i.created_by, i.captured_at, i.updated_at,
            CASE WHEN i.source_id IS NULL THEN NULL
@@ -303,6 +305,7 @@ export async function listItems(tx, tenantId, { venueId = null, from, to, kinds 
            END AS feedback,
            COALESCE(al.also, '[]'::json) AS also
       FROM local_info_items i
+      LEFT JOIN local_info_sources src ON src.id = i.source_id AND src.tenant_id = i.tenant_id
       LEFT JOIN LATERAL (
         SELECT count(*) FILTER (WHERE f.relevant)::int AS relevant,
                count(*) FILTER (WHERE NOT f.relevant)::int AS not_relevant,
@@ -313,10 +316,11 @@ export async function listItems(tx, tenantId, { venueId = null, from, to, kinds 
          WHERE f.item_id = i.id AND f.tenant_id = i.tenant_id) fb ON i.source_id IS NOT NULL
       LEFT JOIN LATERAL (
         SELECT json_agg(json_build_object(
-                 'id', c.id, 'source_id', c.source_id, 'title', c.title, 'details', c.details,
+                 'id', c.id, 'source_id', c.source_id, 'kind', c.kind, 'icon', cs.icon, 'title', c.title, 'details', c.details,
                  'place', c.place, 'url', c.url, 'starts_on', c.starts_on::text, 'ends_on', c.ends_on::text,
                  'time_text', c.time_text, 'severity', c.severity) ORDER BY c.captured_at, c.id) AS also
           FROM local_info_items c
+          LEFT JOIN local_info_sources cs ON cs.id = c.source_id AND cs.tenant_id = c.tenant_id
          WHERE c.tenant_id = i.tenant_id AND c.merged_into = i.id) al ON i.source_id IS NOT NULL
      WHERE i.tenant_id = ${tenantId} AND i.merged_into IS NULL
        AND i.starts_on <= ${to} AND COALESCE(i.ends_on, i.starts_on) >= ${from}

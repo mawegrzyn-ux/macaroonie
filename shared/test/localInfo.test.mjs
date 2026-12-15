@@ -5,6 +5,7 @@ import {
   weatherText, weatherSummary, weatherSeverity, itemOnDay, sortDayItems,
   monthGrid, addDays, weekAhead, isWeatherDay, weatherCodes, WEATHER_GROUPS, weatherGroup,
   mergeWeatherDay, hourText, WEATHER_PAST_DAYS,
+  CAPTURE_ICONS, KIND_DEFAULT_ICON, KINDS, isCaptureIcon, iconFor, iconLabel, iconsForKind,
 } from '../localInfo.js'
 
 const iso = d => d.toISOString().slice(0, 16) + 'Z'
@@ -254,4 +255,49 @@ test('weekAhead carries a weather day\'s hours and whether it is recorded', () =
   const out = weekAhead([it], '2026-11-22')
   assert.equal(out.weather[0].recorded, false)
   assert.equal(out.weather[0].hours.length, 1)
+})
+
+test('an icon per capture: the list, the check, and the icon an entry draws (migration 350)', () => {
+  const keys = CAPTURE_ICONS.map(i => i.key)
+  assert.equal(new Set(keys).size, keys.length, 'each key once')
+  assert.ok(keys.length >= 24 && keys.length <= 32, 'about 24 to 32 icons')
+  for (const i of CAPTURE_ICONS) {
+    assert.match(i.key, /^[a-z]{1,30}$/, 'a key the database CHECK takes: ' + i.key)
+    assert.ok(i.label && i.label === i.label.trim(), 'words for ' + i.key)
+    assert.ok(['traffic', 'events', 'incidents'].includes(i.kind), 'a search kind for ' + i.key)
+  }
+  // Every kind but weather has a default, and it is in the list.
+  assert.deepEqual(Object.keys(KIND_DEFAULT_ICON).sort(), KINDS.filter(k => k !== 'weather').sort())
+  for (const key of Object.values(KIND_DEFAULT_ICON)) assert.ok(isCaptureIcon(key), key)
+
+  assert.equal(isCaptureIcon('music'), true)
+  for (const bad of ['Music', 'nope', '', null, undefined, 3, 'music ']) assert.equal(isCaptureIcon(bad), false, String(bad))
+  assert.equal(iconLabel('market'), 'Markets')
+  assert.equal(iconLabel('nope'), '')
+
+  // A capture's own icon; none picked, or one no longer in the list: its kind's.
+  assert.equal(iconFor({ kind: 'events', icon: 'music' }), 'music')
+  assert.equal(iconFor({ kind: 'events', icon: null }), 'event')
+  assert.equal(iconFor({ kind: 'traffic' }), 'traffic')
+  assert.equal(iconFor({ kind: 'incidents', icon: 'gone' }), 'warning')
+  // An icon picked for another kind still shows (a capture whose kind changed).
+  assert.equal(iconFor({ kind: 'traffic', icon: 'music' }), 'music')
+  // Weather draws its condition, never an icon from the list.
+  assert.equal(iconFor({ kind: 'weather', icon: 'music' }), null)
+  assert.equal(iconFor(null), null)
+  assert.equal(iconFor({ kind: 'unknown' }), 'event')
+
+  // The picker: the capture's kind first, every icon once.
+  const order = iconsForKind('traffic')
+  assert.equal(order.length, CAPTURE_ICONS.length)
+  assert.deepEqual(new Set(order.map(i => i.key)), new Set(keys))
+  const firstOther = order.findIndex(i => i.kind !== 'traffic')
+  assert.ok(firstOther > 0 && order.slice(firstOther).every(i => i.kind !== 'traffic'))
+})
+
+test('weekAhead carries each headline\'s capture icon', () => {
+  const ev = { id: 'e', kind: 'events', title: 'Gig', starts_on: '2026-11-22', severity: 'info', source_id: 's', icon: 'music' }
+  const typed = { id: 't', kind: 'events', title: 'Quiz', starts_on: '2026-11-22', severity: 'info', source_id: null }
+  const out = weekAhead([ev, typed], '2026-11-22')
+  assert.deepEqual(out.headlines.map(h => [h.id, h.icon]), [['e', 'music'], ['t', null]])
 })

@@ -49,7 +49,7 @@ import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 export { FormSheet }
 import { addDays } from '@shared/localInfo.js'
-import { KIND_ICONS, SEV_CHIP } from '@/components/localInfo/shared'
+import { LocalInfoIcon, SEV_CHIP } from '@/components/localInfo/shared'
 import { WeatherIcon, HourStrip, HourLegend, hoursFrom } from '@/components/localInfo/weather'
 
 export const VENUE_KEY = 'maca_today_venue'
@@ -340,11 +340,11 @@ export function WeekAhead({ d, linkFor, canSetUp = false }) {
           {w.headlines.length > 0 && (
             <ul className={cn('divide-y', w.weather.length > 0 && 'border-t')} data-testid="today-headlines">
               {w.headlines.map(h => {
-                const Icon = KIND_ICONS[h.kind] || CalendarDays
                 return (
-                  <li key={h.id} className="flex items-center gap-3 pl-4 pr-2 py-1.5" data-testid="today-headline" data-kind={h.kind} data-severity={h.severity}>
+                  <li key={h.id} className="flex items-center gap-3 pl-4 pr-2 py-1.5" data-testid="today-headline" data-kind={h.kind} data-severity={h.severity} data-icon={h.icon || ''}>
                     <span className={cn('w-8 h-8 rounded-full border inline-flex items-center justify-center shrink-0', SEV_CHIP[h.severity] || SEV_CHIP.info)}>
-                      <Icon className="w-4 h-4" aria-hidden="true" />
+                      {/* The headline's capture icon, else its kind's (migration 350). */}
+                      <LocalInfoIcon item={h} className="w-4 h-4" />
                     </span>
                     <div className="min-w-0 flex-1 py-1">
                       <p className="text-sm font-medium break-words" data-testid="today-headline-title">{h.title}</p>

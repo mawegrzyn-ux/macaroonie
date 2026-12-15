@@ -458,3 +458,69 @@ test('deleting a capture takes what it captured with it', async () => {
   const manual = await items(owner, '?venue_id=' + V)
   assert.ok(manual.some(i => i.title === 'Zqx quiz night (moved)'), 'typed-in events stay')
 })
+
+test('an icon per capture (migration 350): saved, checked, dropped for weather, carried by what it found', async () => {
+  // Saved with a new capture; none picked is null (the kind's own icon).
+  const ev = (await ok(owner.post(SRC(V2), { kind: 'events', place: 'Hertford', icon: 'music', enabled: false }))).source
+  assert.equal(ev.icon, 'music')
+  const tr = (await ok(owner.post(SRC(V2), { kind: 'traffic', place: 'Hertford', enabled: false }))).source
+  assert.equal(tr.icon, null)
+  // Changed, and kept when a change doesn't send it; an icon alone never reruns the capture.
+  let row = (await ok(owner.patch('/api/local-info/sources/' + tr.id, { icon: 'roadworks' }))).source
+  assert.equal(row.icon, 'roadworks')
+  assert.equal(new Date(row.next_run_at).getTime(), new Date(tr.next_run_at).getTime(), 'an icon change is not a schedule change')
+  row = (await ok(owner.patch('/api/local-info/sources/' + tr.id, { place: 'Hertford, Herts' }))).source
+  assert.equal(row.icon, 'roadworks', 'kept when the change does not send it')
+  assert.equal((await ok(owner.get(SRC(V2)))).sources.find(s => s.id === tr.id).icon, 'roadworks', 'the list gives it')
+
+  // An icon not in the list, in words.
+  const bad = await owner.post(SRC(V2), { kind: 'events', place: 'Hertford', icon: 'unicorn' })
+  assert.equal(bad.status, 422)
+  assert.match(bad.json.error, /icons in the list/)
+  assert.equal((await owner.patch('/api/local-info/sources/' + ev.id, { icon: 'Music' })).status, 422)
+  // Weather takes none: a new one, a change to one, and a capture turned into one with an icon.
+  const wx = await owner.post(SRC(V2), { kind: 'weather', place: 'Hertford', icon: 'storm' })
+  assert.equal(wx.status, 422)
+  assert.match(wx.json.error, /weather capture has no icon/)
+  const wxS = (await ok(owner.post(SRC(V2), { kind: 'weather', place: 'Hertford', enabled: false, icon: null }))).source
+  assert.equal(wxS.icon, null)
+  assert.equal((await owner.patch('/api/local-info/sources/' + wxS.id, { icon: 'storm' })).status, 422)
+  assert.equal((await owner.patch('/api/local-info/sources/' + tr.id, { kind: 'weather', icon: 'storm' })).status, 422)
+  // Who may: View can't, another group can't find the capture.
+  assert.equal((await viewer.patch('/api/local-info/sources/' + ev.id, { icon: 'sport' })).status, 403)
+  assert.equal((await other.patch('/api/local-info/sources/' + ev.id, { icon: 'sport' })).status, 404)
+  assert.equal((await ok(owner.get(SRC(V2)))).sources.find(s => s.id === ev.id).icon, 'music')
+
+  // What each capture found carries its icon, an entry's other reports
+  // theirs; a typed-in event none (it shows its kind's).
+  const on = day(20)
+  const [gig] = await sql`
+    INSERT INTO local_info_items (tenant_id, venue_id, source_id, kind, title, starts_on, severity, external_key, merge_checked_at)
+    VALUES (${ids.a}, ${V2}, ${ev.id}, 'events', 'Zqx icon gig', ${on}, 'info', 'events:icon-gig', now()) RETURNING id`
+  await sql`
+    INSERT INTO local_info_items (tenant_id, venue_id, source_id, kind, title, starts_on, severity, external_key, merge_checked_at, merged_into)
+    VALUES (${ids.a}, ${V2}, ${tr.id}, 'events', 'Zqx icon gig traffic', ${on}, 'info', 'events:icon-gig-2', now(), ${gig.id})`
+  const [works] = await sql`
+    INSERT INTO local_info_items (tenant_id, venue_id, source_id, kind, title, starts_on, severity, external_key, merge_checked_at)
+    VALUES (${ids.a}, ${V2}, ${tr.id}, 'traffic', 'Zqx icon roadworks', ${on}, 'notice', 'traffic:icon-works', now()) RETURNING id`
+  const typed = (await ok(owner.post('/api/local-info/items', { venue_id: V2, title: 'Zqx icon quiz', starts_on: on }))).id
+  let got = await items(owner, `?venue_id=${V2}&from=${on}&to=${on}`)
+  const byId = id => got.find(i => i.id === id)
+  assert.equal(byId(gig.id).icon, 'music')
+  assert.deepEqual(byId(gig.id).also.map(a => [a.title, a.kind, a.icon]), [['Zqx icon gig traffic', 'events', 'roadworks']])
+  assert.equal(byId(works.id).icon, 'roadworks')
+  assert.equal(byId(typed).icon, null)
+  assert.ok(!got.some(i => i.title === 'Zqx icon gig traffic'), 'a merged report is still not an entry')
+
+  // The capture turned into weather: its icon goes, and what it found shows its kind's again.
+  row = (await ok(owner.patch('/api/local-info/sources/' + tr.id, { kind: 'weather' }))).source
+  assert.equal(row.icon, null)
+  got = await items(owner, `?venue_id=${V2}&from=${on}&to=${on}`)
+  assert.equal(byId(works.id).icon, null)
+  assert.equal(byId(gig.id).also[0].icon, null)
+  // Back to Default.
+  assert.equal((await ok(owner.patch('/api/local-info/sources/' + ev.id, { icon: null }))).source.icon, null)
+
+  for (const id of [ev.id, tr.id, wxS.id]) await ok(owner.delete('/api/local-info/sources/' + id))
+  await ok(owner.delete('/api/local-info/items/' + typed))
+})
