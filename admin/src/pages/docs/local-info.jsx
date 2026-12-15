@@ -317,7 +317,8 @@ export function Section() {
         beside it. The sources POST and PATCH take <Mono>icon</Mono>: one not in the list, or any icon on a
         weather capture, is a 422 in words; a PATCH without <Mono>icon</Mono> keeps it, a kind changed to
         weather clears it, and an icon change alone does not run the capture again. <Mono>listItems()</Mono>{' '}
-        joins each item&apos;s capture for <Mono>icon</Mono> (null when typed in), and each{' '}
+        joins each item&apos;s capture for <Mono>icon</Mono> (null when typed in; a merged entry&apos;s is its kept
+        report&apos;s capture, <Mono>pickKeeper()</Mono>), and each{' '}
         <Mono>also</Mono> report carries its capture&apos;s <Mono>kind</Mono> and <Mono>icon</Mono>;{' '}
         <Mono>weekAhead()</Mono> passes <Mono>icon</Mono> to the Today headlines.
       </P>
@@ -330,8 +331,10 @@ export function Section() {
         key with its count (<Mono>li-cell-icon</Mono>, <Mono>data-count</Mono>, <Mono>data-severity</Mono>);
         narrower the icons alone, with the weather under the day&apos;s number. <Mono>li-grid</Mono> carries{' '}
         <Mono>data-mode</Mono> (titles | icons | narrow). The weather is <Mono>li-cell-weather</Mono>{' '}
-        (<Mono>data-code</Mono>, <Mono>data-recorded</Mono>; grey recorded, dashed forecast). Each cell&apos;s{' '}
-        <Mono>aria-label</Mono> says the day, the weather and the first three titles. The Captures form&apos;s
+        (<Mono>data-code</Mono>, <Mono>data-recorded</Mono>, <Mono>data-severity</Mono>; filled recorded, dashed
+        forecast, red or amber by the item&apos;s <Mono>severity</Mono> from <Mono>weatherSeverity()</Mono>, as
+        every other entry). Each cell&apos;s <Mono>aria-label</Mono> says the day, the weather with its severity
+        and the first three titles. The Captures form&apos;s
         picker: <Mono>li-cap-icon</Mono> (<Mono>data-value</Mono>), <Mono>li-cap-icon-name</Mono>,{' '}
         <Mono>li-cap-icon-default</Mono> and <Mono>li-cap-icon-option</Mono> (<Mono>data-key</Mono>,{' '}
         <Mono>aria-pressed</Mono>, 48 px), hidden for weather; each capture row shows{' '}

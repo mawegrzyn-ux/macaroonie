@@ -18,5 +18,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Sales in the calendar's day cells (the same ask) is not built: it comes with the shared daily sales-by-channel reader the sales forecasting design needs, so the calendar and the forecast read the same figures.
 - A typed-in event has no icon of its own: it shows its kind's default (events: a calendar). An icon on `local_info_items` and a picker in Add an event would follow the same rule (`iconFor()` reading the item's own icon first).
 - The icons are a fixed list of 32 lucide icons (`CAPTURE_ICONS`); no uploaded or custom icons, and one icon per capture, so one capture that finds both gigs and football shows one icon for both (set up a capture per kind of event).
+- A merged entry shows the icon of its kept report's capture (`pickKeeper()` chooses by severity, span and age, never by capture), so a gig the football capture found too can show the trophy; the other capture's icon shows only beside its report under Other reports. Help says so.
 - Pepper's `local_info` tool and the reports don't carry the icon (it adds nothing to words); `add_local_event` takes none.
 - The cell's mode (titles, icons with counts, icons alone) follows the measured cell width: 112 px and 60 px. Tried in Chromium at 1280, 1015, 820 and 420 px only.

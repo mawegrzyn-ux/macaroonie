@@ -303,8 +303,9 @@ export default function LocalInfo() {
 
 /**
  * The month as whole weeks, Monday first. Each day: its number, its weather
- * (the condition's icon with the high and low; recorded grey, forecast
- * dashed, as the hour strip draws them), then the other entries as their
+ * (the condition's icon with the high and low; recorded filled, forecast
+ * dashed, as the hour strip draws them, red or amber for a warning or
+ * notice as every other entry), then the other entries as their
  * icons in their severity colours. How much fits depends on the cell's own
  * width, measured: titles when there is room, else icons with how many.
  */
@@ -325,19 +326,36 @@ function useCellWidth(ref) {
   return w
 }
 
-/** A day's weather in a cell: the condition and the high / low. */
+// A day's weather in its severity (weatherSeverity(): red a warning, amber
+// worth knowing), filled once recorded and dashed while a forecast.
+const WEATHER_SEV = {
+  warning: { icon: 'text-red-600', recorded: 'bg-red-100 border-red-300', forecast: 'bg-red-50 border-red-500' },
+  notice:  { icon: 'text-amber-600', recorded: 'bg-amber-100 border-amber-300', forecast: 'bg-amber-50 border-amber-500' },
+  info:    { icon: 'text-sky-700', recorded: 'bg-muted border-transparent', forecast: 'border-muted-foreground/40' },
+}
+
+/** A day's weather in words: recorded or forecast, the summary, and how loud. */
+function weatherWords(it) {
+  const d = it.data || {}
+  return (d.recorded ? 'Recorded: ' : 'Forecast: ') + weatherSummary(d)
+    + (it.severity === 'warning' ? '. Warning' : it.severity === 'notice' ? '. Worth knowing' : '')
+}
+
+/** A day's weather in a cell: the condition and the high / low, in its severity colour. */
 function CellWeather({ it, narrow }) {
   const d = it.data || {}
   const hi = d.temp_max != null ? Math.round(d.temp_max) + '°' : null
   const lo = d.temp_min != null ? Math.round(d.temp_min) + '°' : null
-  const words = (d.recorded ? 'Recorded: ' : 'Forecast: ') + weatherSummary(d)
+  const words = weatherWords(it)
+  const sev = WEATHER_SEV[it.severity] ? it.severity : 'info'
+  const look = WEATHER_SEV[sev]
   return (
-    <span data-testid="li-cell-weather" data-code={d.weather_code} data-recorded={d.recorded ? '1' : '0'} title={words}
-      className={cn('inline-flex items-center rounded px-0.5 leading-4 tabular-nums max-w-full overflow-hidden',
+    <span data-testid="li-cell-weather" data-code={d.weather_code} data-recorded={d.recorded ? '1' : '0'} data-severity={sev} title={words}
+      className={cn('inline-flex items-center rounded border px-0.5 leading-4 tabular-nums max-w-full overflow-hidden',
         narrow ? 'gap-0 text-[10px]' : 'gap-0.5 text-[11px]',
-        d.recorded ? 'bg-muted' : 'border border-dashed border-muted-foreground/40',
+        d.recorded ? look.recorded : cn('border-dashed', look.forecast),
         it.hidden && 'opacity-50')}>
-      <WeatherIcon code={d.weather_code} className={cn('shrink-0 text-sky-700', narrow ? 'w-3.5 h-3.5' : 'w-4 h-4')} />
+      <WeatherIcon code={d.weather_code} className={cn('shrink-0', look.icon, narrow ? 'w-3.5 h-3.5' : 'w-4 h-4')} />
       {hi != null && <span className="font-semibold text-foreground">{hi}</span>}
       {!narrow && lo != null && <span className="text-muted-foreground">/{lo}</span>}
       <span className="sr-only">{words}</span>
@@ -395,7 +413,7 @@ function MonthCalendar({ grid, items, onOpenDay }) {
 /** A day cell for a screen reader: the day, its weather and what else is on. */
 function cellWords(date, weather, rest) {
   const parts = [format(new Date(date + 'T12:00:00'), 'EEEE d MMMM')]
-  if (weather) parts.push((weather.data?.recorded ? 'Recorded: ' : 'Forecast: ') + weatherSummary(weather.data))
+  if (weather) parts.push(weatherWords(weather))
   if (rest.length) {
     parts.push(rest.slice(0, 3).map(it => it.title).join('; ')
       + (rest.length > 3 ? '; and ' + (rest.length - 3) + ' more' : ''))
@@ -421,9 +439,9 @@ function CellTitles({ items }) {
 }
 
 /**
- * Narrower cells: one icon for each kind of entry the day holds (the same
- * icon once), loudest first, with how many when there is room; the titles
- * are in the day window.
+ * Narrower cells: one icon for each icon the day's entries use (entries
+ * sharing an icon share it), loudest first, with how many when there is
+ * room; the titles are in the day window.
  */
 function CellIcons({ items, withCounts }) {
   const groups = useMemo(() => {
