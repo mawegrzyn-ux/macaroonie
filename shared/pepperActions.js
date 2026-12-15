@@ -89,4 +89,8 @@ export const ACTION_LABELS = {
   save_scenario: 'Saved a cost scenario',
   read_product_allergens: 'Saved a product\'s allergens from its spec sheet',
   write_role_description: 'Wrote a role\'s description', suggest_pages_to_role: 'Suggested pages to a role',
+  // The platform backlog's (platform admins only): their rows belong to no
+  // group, so no group's Activity tab or report shows them.
+  add_backlog_item: 'Added a platform backlog item', move_backlog_item: 'Moved a platform backlog item',
+  update_backlog_item: 'Changed a platform backlog item',
 }

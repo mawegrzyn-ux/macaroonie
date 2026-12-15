@@ -1291,7 +1291,10 @@ async function undoCard(ctx, conv, actionId) {
   const [first] = await withTenant(conv.tenant_id, tx => tx`
     SELECT venue_id FROM ai_actions WHERE tenant_id = ${conv.tenant_id} AND action_id = ${action.id} AND venue_id IS NOT NULL LIMIT 1
   `)
-  const row = { tool: tool.name, input: { undo: title }, undoOf: action.id, venueId: first?.venue_id ?? null }
+  // A platform-only tool's Undo is the platform's, kept out of the group's
+  // records as its change was (tools/backlog.js platformAudited()).
+  const row = { tool: tool.name, input: { undo: title }, undoOf: action.id, venueId: first?.venue_id ?? null,
+    ...(tool.platform ? { tenantId: null } : {}) }
   ctx.action = null
   try {
     const out = await tool.inverse(ctx, action.result._undo)

@@ -930,6 +930,7 @@
     "api/test/menu-import.test.mjs",
     "api/test/pepper-actions.test.mjs",
     "api/test/pepper-backlog-tools.test.mjs",
+    "api/test/pepper-backlog-write.test.mjs",
     "api/test/pepper-business-names.test.mjs",
     "api/test/pepper-captures.test.mjs",
     "api/test/pepper-chat-names.test.mjs",
