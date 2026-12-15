@@ -10,14 +10,16 @@
 //   registryKnown()        what the API knows, for registryProblems():
 //                          Pepper's staff tools, the catalogue's subjects
 //                          and every table with a catalogue decision
-//   objectActions(o)       a record's actions as the tools declare them
-//   actionAllowed(t, lv)   may a person with these module levels use it
+//   objectActions(o, p)    a record's actions as the tools declare them, for
+//                          principal p (a platform-only tool for a platform
+//                          admin only)
+//   actionAllowed(t, lv, p) may a person with these module levels use it
 //
 // It imports tools/index.js, so no tool file may import it at load time
 // (the registry would be read half-built): Pepper's what_can_i_do
 // (tools/general.js) imports it when it runs.
 
-import { audienceTools, SECTION_MODULES, toolAllowed, toolDescription } from './tools/index.js'
+import { audienceTools, SECTION_MODULES, toolAllowed, toolDescription, platformAllows } from './tools/index.js'
 import { CATALOGUE } from '../reports/catalogue/index.js'
 import { tableDecisions } from '../reports/catalogue/decisions.js'
 import { OBJECT_LIST } from '../../../shared/registry/index.js'
@@ -40,17 +42,19 @@ export const toolModules = t => t.modules ?? SECTION_MODULES[t.section] ?? []
 /** The level a tool needs on those modules. */
 export const toolNeeds = t => t.needs ?? (t.confirm ? 'manage' : 'view')
 
-/** Can a person with these module levels use this tool (the staff connector's rule). */
-export const actionAllowed = (tool, levels) => toolAllowed(tool, levels)
+/** Can a person with these module levels use this tool (the staff connector's
+ *  rule; a platform-only tool needs a platform admin as the principal). */
+export const actionAllowed = (tool, levels, principal = null) => toolAllowed(tool, levels, principal)
 
 /**
  * A record's actions as their tools declare them: [{ tool, name, title,
  * class, preconditions, undo, modules, needs, description }]. A name the
- * tools don't have is left out (the registry test fails on it).
+ * tools don't have is left out (the registry test fails on it), and so is a
+ * platform-only tool unless `principal` is a platform admin.
  */
-export function objectActions(record) {
+export function objectActions(record, principal = null) {
   const tools = byName()
-  return record.actions.map(name => tools.get(name)).filter(Boolean).map(t => ({
+  return record.actions.map(name => tools.get(name)).filter(t => t && platformAllows(t, principal)).map(t => ({
     tool: t,
     name: t.name,
     title: t.title || t.name,

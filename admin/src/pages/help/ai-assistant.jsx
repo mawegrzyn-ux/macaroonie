@@ -901,6 +901,11 @@ export function Section() {
         a new one. Revoke a token with its bin button when you no longer need it.
       </P>
       <P>
+        Make a token or connect an app signed in as yourself. On a shared tablet with someone
+        switched in by PIN, Macaroonie says so and makes nothing: the app would belong to the
+        tablet&apos;s signed-in account, not to the person switched in.
+      </P>
+      <P>
         Your AI app then has Pepper&apos;s tools for the areas you can use, with your
         permissions: only the tools for areas your role can see, and only the ones that change
         things where your role can change them (a read-only token gets none of those). There are
@@ -1036,6 +1041,30 @@ export function Section() {
         and <strong>Remove</strong> (asks you to confirm) deletes it; pictures already made stay
         in the group&apos;s Media library. The row shows the makers set up and how many pictures
         the group made this month.
+      </P>
+      <H3>Reading the Backlog board (platform admins)</H3>
+      <P>
+        Platform admins can ask Pepper, or an AI app connected to the staff connector, about the
+        platform&apos;s <strong>Backlog</strong> board: what is in a column, the open bugs, the items
+        with a label, or one item&apos;s whole description by its title. It only reads the board:
+        adding, moving and changing items is still done on the Backlog page. Done items are left
+        out unless you ask for them, and a long list says how many more items matched, so ask for a
+        column, a type, a priority, a label or some words to narrow it. When only Done items, or
+        items in another column, match what you asked, Pepper says so rather than that there is
+        nothing. When two items have exactly the same title (an issue reported twice and promoted
+        twice), asking for that title gives you all of them, each with its column and its whole
+        description.
+      </P>
+      <P>
+        Nobody else gets these tools: they aren&apos;t in anyone else&apos;s chat or connected app,
+        whatever their role. An access token or connected app gets them while the person who made
+        it is a platform admin; if they stop being one, the tools go from their apps straight away.
+        Everything else the app can do is still that person&apos;s own role in the restaurant
+        group, as with anyone&apos;s token: a platform admin who is an operator there gets an
+        operator&apos;s tools and these two, not a platform admin&apos;s full access. The token must
+        belong to a team member of the restaurant group it was made in, as any token does. A chat in which a platform admin asked about the Backlog board carries on for
+        whoever uses it next (someone switched in on a shared tablet, or the admin after they stop
+        being one), but Pepper can&apos;t read the board for them.
       </P>
     </section>
   )

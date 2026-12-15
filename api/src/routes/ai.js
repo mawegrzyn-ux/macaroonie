@@ -436,6 +436,10 @@ export default async function aiRoutes(app) {
   })
 
   app.post('/tokens', { preHandler: requirePermission('ai_assistant', 'view') }, async (req, reply) => {
+    // A token is the signed-in account's (req.user.sub), with that account's
+    // role and platform admin: never made by someone switched in on a shared
+    // device (req.acting), who would take them off the device for months.
+    if (req.acting) throw httpError(403, 'Make an access token signed in as yourself, not switched in on a shared device.')
     // Every token expires (migration 179); a read-only one offers and runs
     // only the tools that read.
     const { name, expires_in_days, read_only } = z.object({

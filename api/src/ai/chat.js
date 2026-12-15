@@ -18,8 +18,12 @@
 // them with the tool search tool (tool_search_tool_bm25). The search runs on
 // Anthropic's side: its server_tool_use and tool_search_tool_result blocks
 // come back in the reply and are stored and replayed with it like any other
-// block (they need no tool_result from us). The guest chat's few tools are
-// all sent in full.
+// block (they need no tool_result from us). The API reads each tool_reference
+// in a search result as its tool's definition on every later request, so a
+// tool the history found stays in the list even when the person asking now
+// doesn't have it (toolDefs(): a platform-only tool, for someone switched in
+// on a shared device or a platform admin taken off the list), and is never
+// run for them. The guest chat's few tools are all sent in full.
 //
 // Web search (migration 242): when the group has switched it on
 // (ai_settings.web_search), staff chats also carry Anthropic's web search
@@ -508,15 +512,48 @@ const TOOL_SEARCH = { type: 'tool_search_tool_bm25_20251119', name: 'tool_search
 export const WEB_SEARCH_MAX = 5
 const WEB_SEARCH = { type: 'web_search_20250305', name: 'web_search', max_uses: WEB_SEARCH_MAX }
 
-/** The tools for a chat. `web`: the staff chat's web search tool as well. */
-export function toolDefs(ctx, { web = false } = {}) {
-  const tools = toolsFor(ctx)
-  const defs = tools.map(t => ({ name: t.name, description: toolDescription(t), input_schema: jsonSchemaOf(t) }))
+/**
+ * The tools a chat's history found through tool search: the names in its
+ * tool_reference blocks (each tool_search_tool_result's tool_references).
+ * The API expands each reference into its tool's definition on every
+ * request, and refuses the request (400, "Tool reference ... not found in
+ * available tools") when that tool isn't in `tools`.
+ */
+export function referencedTools(rows) {
+  const names = new Set()
+  for (const r of rows) {
+    if (r.role !== 'assistant' || !Array.isArray(r.content)) continue
+    for (const b of r.content) {
+      if (b?.type !== 'tool_search_tool_result' || !Array.isArray(b.content?.tool_references)) continue
+      for (const ref of b.content.tool_references) if (ref?.tool_name) names.add(ref.tool_name)
+    }
+  }
+  return names
+}
+
+/**
+ * The tools for a chat. `web`: the staff chat's web search tool as well.
+ * `referenced`: the tools the chat's history found (referencedTools()). The
+ * list is the person's own (toolsFor()), and may be shorter than the one an
+ * earlier turn ran with: a platform-only tool is left out for someone
+ * switched in on a shared device a platform admin signed in, or for a
+ * platform admin taken off the list. A staff tool the history references but
+ * the person doesn't have is still sent, deferred, so the history stays valid
+ * (the history is never edited). It is never run for them: findTool() goes by
+ * the person's own list, so a call to it is "There is no tool called ...".
+ */
+export function toolDefs(ctx, { web = false, referenced = null } = {}) {
+  const own = toolsFor(ctx)
+  const have = new Set(own.map(t => t.name))
+  const kept = ctx.channel === 'staff_chat' && referenced?.size
+    ? audienceTools('staff').filter(t => referenced.has(t.name) && !have.has(t.name))
+    : []
+  const defs = [...own, ...kept].map(t => ({ name: t.name, description: toolDescription(t), input_schema: jsonSchemaOf(t) }))
   if (ctx.channel !== 'staff_chat') return defs
   return [
     TOOL_SEARCH,
     ...(web ? [WEB_SEARCH] : []),
-    ...defs.map(d => (CORE_TOOLS.has(d.name) ? d : { ...d, defer_loading: true })),
+    ...defs.map(d => (CORE_TOOLS.has(d.name) && have.has(d.name) ? d : { ...d, defer_loading: true })),
   ]
 }
 
@@ -888,7 +925,10 @@ async function turn(ctx, conv, text, attachments, emit, page, voice = false) {
   // Reading a photo, a PDF or a spreadsheet is the main model's job.
   if (files.length) await upgradeChat(ctx, conv, 'files')
 
-  let tools = toolDefs(ctx, { web })
+  // The tools the history already found through tool search stay in the
+  // list, the person's or not (toolDefs()).
+  const referenced = staff ? referencedTools(await loadMessages(conv)) : null
+  let tools = toolDefs(ctx, { web, referenced })
   let era = thinkingFor(conv, tools, userSeq)
   let webNotice = null
   const searches = new Map()   // this turn's web searches, for their lines as they happen
@@ -914,7 +954,7 @@ async function turn(ctx, conv, text, attachments, emit, page, voice = false) {
       // line is put right first.
       if (web && !replied && err instanceof Anthropic.BadRequestError) {
         web = false
-        tools = toolDefs(ctx, { web })
+        tools = toolDefs(ctx, { web, referenced })
         era = thinkingFor(conv, tools, userSeq)
         await replaceMessage(conv, userSeq, userBlocks())
         rows = await loadMessages(conv)

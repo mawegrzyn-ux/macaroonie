@@ -1,0 +1,9 @@
+# Platform admins can ask Pepper about the Backlog board
+
+- Platform admins can ask Pepper, in the chat or from an AI app on the staff connector, what is on the platform's Backlog board: a column, the open bugs, the items with a label or some words, or one item's whole description by its title. Done items are left out unless asked for, and a long list says how many more matched. It only reads: adding, moving and changing items stays on the Backlog page.
+- When only Done items, or items in another column, match what was asked, Pepper says so instead of saying nothing matches. Asking for a title that two or more items share gives all of them, each with its column and whole description.
+- A chat in which a platform admin read the Backlog board carries on for whoever uses it next (someone switched in on a shared tablet, or the admin once taken off the platform admins) instead of failing on every message; Pepper doesn't read the board for them.
+- Nobody else gets these tools, in the chat or in a connected AI app, whatever their role, and a person switched in on a shared device a platform admin signed in doesn't either.
+- An access token or connected AI app made by a platform admin gets the Backlog tools while they are one, and taking someone off the platform admins reaches their apps on the next request. Everything else the app can do is still that person's own role in the restaurant group (a platform admin who is an operator there gets an operator's tools and these two). The sign-in change behind it is its own entry, which goes first (2026-12-15-core-token-platform-gate).
+- Someone switched in by PIN on a shared tablet can't make an access token or connect an AI app there: it would belong to the tablet's signed-in account (its role in the group, and a platform admin's Backlog tools), so Macaroonie asks them to do it signed in as themselves.
+- No migration.

@@ -21,7 +21,10 @@
 //                                   modules, Manage for a change tool), and a
 //                                   read-only access token gets and runs only
 //                                   the reading tools (migration 179). Tokens
-//                                   expire (auth.js).
+//                                   expire (auth.js). A platform-only tool
+//                                   (the platform's Backlog board) is listed
+//                                   and found only for a platform admin
+//                                   (staffToolsFor(), toolAllowed()).
 //   GET  /.well-known/oauth-protected-resource/mcp/staff/:tenantSlug
 //                                   OAuth protected-resource metadata pointing
 //                                   at Macaroonie's own sign-in
@@ -37,7 +40,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { sql, withTenant } from '../config/db.js'
 import { requireAuth, permissionLevel, permissionLevels, ACCESS_TOKEN_PREFIX } from '../middleware/auth.js'
 import { makeContext, addUsage, ToolError } from '../ai/context.js'
-import { audienceTools, jsonSchemaOf, parseInput, errorText, toolAllowed, TOOL_MODULE_KEYS, toolDescription, shownResult } from '../ai/tools/index.js'
+import { audienceTools, staffToolsFor, jsonSchemaOf, parseInput, errorText, toolAllowed, TOOL_MODULE_KEYS, toolDescription, shownResult } from '../ai/tools/index.js'
 import { getAiSettings } from '../ai/settings.js'
 import { guestInstructions, staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
@@ -182,7 +185,13 @@ export default async function mcpRoutes(app) {
       return reply.code(403).send({ error: 'You don\'t have access to ' + ASSISTANT_NAME })
     }
 
-    const principal = { sub: req.user.sub, email: req.user.email, isPlatformAdmin: !!req.isPlatformAdmin }
+    // A platform admin's access token is `platformAdminToken`, never
+    // `isPlatformAdmin` (auth.js): it gets the platform-only tools
+    // (isPlatformAdminPerson()), and its levels below stay its person's own.
+    const principal = {
+      sub: req.user.sub, email: req.user.email, isPlatformAdmin: !!req.isPlatformAdmin,
+      platformAdminToken: !!req.platformAdminToken,
+    }
     const readOnly = !!req.user.accessTokenReadOnly
     // The group's Brand name by the names rule (docs/BUSINESS_NAMES.md
     // decision 10); the connector's instructions are built per request.
@@ -190,13 +199,16 @@ export default async function mcpRoutes(app) {
     const server = buildServer({
       name: 'macaroonie-staff-' + tenant.slug,
       instructions: staffInstructions({ brand: names?.brand.name || null, ownFields: await ownFieldsFor(req) }),
-      tools: audienceTools('staff'),
+      // The person's tools: a platform-only one (the platform's Backlog
+      // board) isn't there for anyone but a platform admin, so a call by its
+      // name is an unknown tool.
+      tools: staffToolsFor(principal),
       // Only the tools this person can use (their module levels, the same
       // check each tool makes when it runs), and only the reading ones for a
       // read-only access token (migration 179).
       listed: async tools => {
         const levels = await permissionLevels(req, TOOL_MODULE_KEYS)
-        return tools.filter(t => toolAllowed(t, levels) && !(readOnly && t.confirm))
+        return tools.filter(t => toolAllowed(t, levels, principal) && !(readOnly && t.confirm))
       },
       refuse: tool => (readOnly && tool.confirm
         ? 'This access token can only read. To make changes, make a token without "Read only" on the ' + ASSISTANT_NAME + ' page (Connect).'

@@ -25,7 +25,7 @@ export function Section() {
         head={['Channel', 'Entry point', 'Who / scope', 'Model']}
         rows={[
           ['staff_chat', 'POST /api/ai/chat (Ask Pepper drawer, /ai page, /mobile/assistant)', 'A logged-in staff member, their tenant', 'Ours (Claude, platform pays)'],
-          ['staff_mcp', 'POST /mcp/staff/:tenantSlug (routes/mcp.js)', 'Bearer access token (mcp_..., expires; can be read only) or Auth0 JWT, one tenant. Lists only the tools the person can use: toolAllowed() in tools/index.js (the tool\'s own needs level on one of the area\'s SECTION_MODULES, else View for a reading tool and Manage for a change tool, via permissionLevels() in auth.js), and for a read-only token no change tools (a call to one is refused)', 'The client\'s own AI app'],
+          ['staff_mcp', 'POST /mcp/staff/:tenantSlug (routes/mcp.js)', 'Bearer access token (mcp_..., expires; can be read only) or Auth0 JWT, one tenant. Lists only the tools the person can use: toolAllowed() in tools/index.js (the tool\'s own needs level on one of the area\'s SECTION_MODULES, else View for a reading tool and Manage for a change tool, via permissionLevels() in auth.js), and for a read-only token no change tools (a call to one is refused). A platform-only tool (the Backlog tools) is listed and run only for a platform admin in person: staffToolsFor() leaves it out for anyone else, so a call to one by name is Unknown tool', 'The client\'s own AI app'],
           ['guest_chat', 'POST /ai-api/chat (website ai_chat block, routes/aiApi.js)', 'A guest on one tenant\'s site', 'Ours'],
           ['guest_mcp', 'POST /mcp (routes/mcp.js)', 'Anyone, every tenant with guest_mcp_enabled', 'The guest\'s own AI app'],
         ]}
@@ -61,7 +61,9 @@ export function Section() {
         sorted by its <Mono>order</Mono> export, then file name. Each file also exports{' '}
         <Mono>sections</Mono> (the areas it adds:{' '}
         <Mono>{'{ key: { label, modules } }'}</Mono>, or{' '}
-        <Mono>{'{ label, open: true }'}</Mono> for an area anyone with Pepper can use),{' '}
+        <Mono>{'{ label, open: true }'}</Mono> for an area anyone with Pepper can use, or{' '}
+        <Mono>{'{ label, platform: true }'}</Mono> for an area only platform admins get: see
+        Staff: platform-only tools, below),{' '}
         <Mono>promptLines</Mono> (its lines in the prompt&apos;s list of what Pepper can do) and{' '}
         <Mono>promptNotes</Mono> (its paragraphs on how to use them). From them the registry
         builds <Mono>SECTIONS</Mono>, <Mono>SECTION_MODULES</Mono>, <Mono>CORE_TOOLS</Mono>,{' '}
@@ -778,7 +780,7 @@ export function Section() {
           ['POST /api/ai/actions/:id/undo', 'Undo on a done card (step 4d): a reversible tool with an inverse, within UNDO_MINUTES (10) of decided_at, the caller\'s own chat only (404 otherwise, also for another tenant). 410 once the window has closed, 422 for a change without Undo. Runs once (undone_at claimed); ai_assistant above none, no model key needed.'],
           ['GET /api/ai/done', 'Done by Pepper (step 4e): ai_actions of staff_chat and staff_mcp, newest first, 200 at most; venue_id (the tenant\'s, else 404), day (YYYY-MM-DD in the venue\'s time zone; 422 for a date that isn\'t real), who mine (default; ai_assistant view) | all (manage, else 403). Rows: label (ACTION_LABELS), class, title / lines / before / after from the card, message, venue, undo (an Undo\'s row), undone, card_id + undo_until on the caller\'s own open Undo. No counts per person (decision 8).'],
           ['GET/PATCH /api/ai/settings', 'GET: settings, usage (channels, each with web_searches, + chat_units + web_searches for the month), daily_share (units or null), people (peopleUsage(): name or email, requests, units this month, today; everyone for ai_assistant manage, else only the caller\'s own line), MCP addresses. PATCH (ai_assistant manage): the switches (staff_enabled, web_search, guest_mcp_enabled, guest_chat_enabled), person_daily_pct (1-100 or null), chat_retention_days (30 | 90 | 180 | 365); answers { settings } as saved.'],
-          ['GET/POST/DELETE /api/ai/tokens[/:id]', 'Own tokens; ai_assistant manage sees and revokes everyone\'s. POST returns the token once.'],
+          ['GET/POST/DELETE /api/ai/tokens[/:id]', 'Own tokens; ai_assistant manage sees and revokes everyone\'s. POST returns the token once, and is refused (403) for someone switched in on a shared device (req.acting): the token would be the signed-in account\'s (req.user.sub), with its role and platform admin.'],
           ['GET /api/ai/activity', 'ai_actions, last 100 (manage).'],
           ['GET/PATCH /api/ai/platform/tenants[/:id]', 'Platform admin: chat_units, mcp_calls, web_search (the group\'s switch), web_searches (this month, chats and local info captures) and monthly_token_limit (an allowance in units; Platform page, AI usage tab).'],
           ['GET/PUT/DELETE /api/ai/platform/key, POST /api/ai/platform/key/test', 'Platform admin: the Anthropic key. GET = source (platform | env | null), saved hint/by/at, env_hint, model, fast_model (null when routing is off). PUT { api_key } checks it with Anthropic (models.retrieve of AI_MODEL and AI_MODEL_FAST, free) and saves it, 422 with the reason if rejected, warning naming the setting if the key can\'t use a model. DELETE goes back to .env. Never returns the key.'],
@@ -788,7 +790,7 @@ export function Section() {
           ['GET /.well-known/oauth-authorization-server (also openid-configuration, and with a path after it)', 'RFC 8414 metadata from routes/mcpOauth.js: issuer = the origin the app used (publicOrigin()), code flow only, S256 PKCE, public clients (auth method none), scope pepper.'],
           ['POST /oauth/register', 'Dynamic client registration (RFC 7591): redirect_uris (1-10, https, or http on localhost / 127.0.0.1 / [::1], no fragment), client_name; a secret-based auth method is refused. ai_oauth_clients (global, no tenant). 20 a minute per IP.'],
           ['GET /oauth/authorize', 'Unknown client_id or a redirect_uri it didn\'t register: a plain page (never a redirect). Then errors go back to the app (unsupported_response_type, invalid_request without S256 PKCE, invalid_target for a resource that isn\'t /mcp/staff/<an active slug>). Otherwise an ai_oauth_grants row (15 minutes; tenant from resource) and 302 to office /connect-ai?request=<id>.'],
-          ['GET /api/ai/oauth/requests/:id, POST .../allow | .../deny', 'The Connect page, as the person (requireAuth). GET: client_name, redirect_host, tenant, member (an active users row in the grant\'s tenant), needs_switch (the selected tenant is another one), problem (Pepper off, no ai_assistant, not a team member), days. allow { read_only, expires_in_days 30 | 90 | 180 | 365 } (409 for another tenant, 403 with problem) stores the person, a code hash and a 5-minute expiry and returns the redirect with code, state and iss (RFC 9207). deny returns error=access_denied. A request is answered once (409), expires (410).'],
+          ['GET /api/ai/oauth/requests/:id, POST .../allow | .../deny', 'The Connect page, as the person (requireAuth). GET: client_name, redirect_host, tenant, member (an active users row in the grant\'s tenant), needs_switch (the selected tenant is another one), problem (Pepper off, no ai_assistant, not a team member, someone switched in on a shared device), days. allow { read_only, expires_in_days 30 | 90 | 180 | 365 } (409 for another tenant, 403 with problem) stores the person, a code hash and a 5-minute expiry and returns the redirect with code, state and iss (RFC 9207). deny returns error=access_denied. A request is answered once (409), expires (410).'],
           ['POST /oauth/token', 'Form or JSON; grant_type authorization_code only. client_id, redirect_uri and the code must match, code_verifier must hash (S256) to the challenge, the person and tenant must still be active. Makes an ordinary ai_access_tokens row (name "<app> (connected app)", the chosen days and read only, oauth_client_id, oauth_grant_id) and returns it as access_token with expires_in. A code used twice gets invalid_grant and revokes the token the first use made. No refresh tokens: the app signs in again when the token expires. Cache-Control no-store.'],
         ]}
       />
@@ -1346,6 +1348,70 @@ export function Section() {
           ['Tests', 'api/test/pepper-business-names.test.mjs (the staff chat and connector before and after a Brand name, a chat keeping its name, the website chat, the search and get_restaurant with and without a location\'s own look, the Account name once the Brand name is emptied, one-line names) and api/test/venue-wizard.test.mjs (the planner\'s company).'],
         ]}
       />
+      <H3>Staff: platform-only tools (the Backlog board)</H3>
+      <P>
+        No migration, no new route (15 Dec 2026). <Mono>tools/backlog.js</Mono> adds two reading
+        tools on the platform&apos;s own development board (<Mono>backlog_items</Mono>, the /backlog
+        page, Docs: Dev tools) in the area <Mono>backlog</Mono>, declared{' '}
+        <Mono>{'{ label, platform: true }'}</Mono>. Both read through{' '}
+        <Mono>{"callApi(ctx, 'GET', '/api/backlog')"}</Mono>, so the route&apos;s{' '}
+        <Mono>requirePlatformAdmin</Mono> stays the real gate, and the model gets titles, never ids.
+      </P>
+      <DataTable
+        head={['Tool', 'Input', 'Output']}
+        rows={[
+          ['list_backlog', 'column (backlog | todo | in_progress | in_review | done), type, priority, label (one of the item\'s labels, any case), words (every word in the title or description), include_done (default false)', 'counts per column of the items matching the other filters (Done included); items in board order (column, then the board\'s own order) with title, column, type, priority, labels, story_points, the description clipped to 200 characters and created/updated days; Done left out unless asked for (done_left_out says how many); at most MAX_LIST = 50, with left_out and a note saying how many more matched. When nothing is listed the note says why (emptyNote()): the board is empty, nothing matches, only Done items match (Done left out), or what matches is in other columns than the one asked for (each named with its count); never that nothing matches while counts has items'],
+          ['get_backlog_item', 'title (words from it)', 'Titles aren\'t unique, so pickByName() runs over the board\'s titles, each once (any case): several different titles matching is a 409 naming them, none a 404. Then every item with the picked title: one comes back as itself with its whole description and place (N of M in a column); several (a promoted issue or feature request copies its title word for word) come back as { title, same_title, note, items }, each whole with its column and place, in board order, at most MAX_SAME = 10. Done items are found too'],
+        ]}
+      />
+      <P>
+        <Mono>platform: true</Mono> on a section marks every tool in it <Mono>platform</Mono> when
+        the registry gathers them (a platform section with <Mono>open</Mono> or modules, a
+        platform tool that is core, or a platform guest tool throws at start-up). Who passes:{' '}
+        <Mono>isPlatformAdminPerson(principal)</Mono> in <Mono>ai/context.js</Mono>, a principal with{' '}
+        <Mono>isPlatformAdmin</Mono> (a platform admin&apos;s sign-in) or{' '}
+        <Mono>platformAdminToken</Mono> (a platform admin&apos;s access token) who is not{' '}
+        <Mono>acting</Mono> (a person switched in on a shared device a platform admin signed in
+        never gets them). It is honoured in every path that lists, finds or runs a tool:
+      </P>
+      <DataTable
+        head={['Where', 'How']}
+        rows={[
+          ['tools/index.js', 'platformAllows(tool, principal); toolAllowed(tool, levels, principal) refuses first on it; staffToolsFor(principal) = every staff tool, or those without platform; toolsFor(ctx) uses it, so findTool() (handleToolUse answers There is no tool called ...) never finds one for anyone else, and the chat\'s toolDefs() starts from the person\'s own list. audienceTools() returns every tool, platform-only ones included: a list a person sees is never taken from it as it is. It builds the maps by name (ACTIVITY, DISPLAY_TOOLS and UNDOABLE in ai/chat.js, the Done by Pepper classes in routes/ai.js), the registry\'s byName() and registryKnown() (objectActions() filters with platformAllows()), and the tools a chat keeps for its history (next row)'],
+          ['ai/chat.js (the chat\'s history)', 'The API expands each tool_reference in a stored tool_search_tool_result into its tool\'s definition on every request, and refuses the whole request (400, Tool reference ... not found in available tools) when that tool isn\'t in tools. A chat\'s tool list can get shorter than the one an earlier turn ran with: a person switched in on a shared device a platform admin signed in carries on in the device account\'s chat, or a platform admin is taken off the list. So turn() reads referencedTools(rows) from the history and toolDefs(ctx, { referenced }) also sends, deferred, every staff tool it names that the person doesn\'t have. The history is never edited; the kept tool is never run for them (findTool() goes by the person\'s list), and thinkingFor() moves the thinking line as for any change of list'],
+          ['routes/mcp.js (staff connector)', 'The principal carries req.platformAdminToken as platformAdminToken beside the sign-in\'s isPlatformAdmin. buildServer gets tools: staffToolsFor(principal), so tools/call by name is Unknown tool for anyone else; listed uses toolAllowed(t, levels, principal) with the levels of permissionLevels(req), the person\'s own for a token. Read-only tokens still get reading tools only (both Backlog tools read)'],
+          ['ai/registry.js', 'actionAllowed(tool, levels, principal) and objectActions(record, principal) drop a platform tool; what_can_i_do passes ctx.principal'],
+          ['Rule runners and services/rules', 'Call findTool() without a principal, so a platform tool is never found there'],
+          ['tools/backlog.js run()', 'Refuses with a 403 (Only Macaroonie\'s platform admins can read the platform backlog.) unless the staff principal is a platform admin in person, and the route refuses again'],
+        ]}
+      />
+      <P>
+        Access tokens (<Mono>mcp_</Mono>): a platform admin&apos;s token passes the platform-admin
+        gate and nothing else of a platform admin&apos;s. That is core&apos;s change, its own pull
+        request, which goes to main first (rule 30; Docs: Authentication, Access tokens and the
+        platform-admin gate): <Mono>authenticateAccessToken()</Mono> in{' '}
+        <Mono>middleware/auth.js</Mono> looks the token&apos;s person up in{' '}
+        <Mono>platform_admins</Mono> (active) on every request and sets{' '}
+        <Mono>req.platformAdminToken</Mono>, which <Mono>requirePlatformAdmin</Mono> honours, so
+        the Backlog tools&apos; <Mono>callApi()</Mono> passes the route&apos;s gate;{' '}
+        <Mono>req.isPlatformAdmin</Mono> stays false for every token. On the Pepper side the
+        connector&apos;s principal carries the flag as <Mono>platformAdminToken</Mono>, read by{' '}
+        <Mono>isPlatformAdminPerson()</Mono> alone (<Mono>staffPrincipalOf()</Mono> sets it too);{' '}
+        <Mono>staffReq()</Mono> passes only <Mono>isPlatformAdmin</Mono> to the permission checks
+        and <Mono>navTreeFor()</Mono>, so everything else stays the person&apos;s role in the
+        token&apos;s group: an operator&apos;s token lists an operator&apos;s tools and the two
+        Backlog tools, and a change tool an operator lacks is refused if called by name. Never put
+        the token&apos;s flag in <Mono>principal.isPlatformAdmin</Mono>: that is Manage on every
+        module. Taking someone off <Mono>platform_admins</Mono> reaches their tokens on the next
+        request. Tests: <Mono>api/test/pepper-backlog-tools.test.mjs</Mono> (the connector with
+        full and read-only admin tokens and an owner&apos;s, the staff chat, the registry rules,
+        the run() refusals, an admin taken off, the cap; since the fix round, the empty
+        list&apos;s notes, items with one title, and a chat whose tool search found{' '}
+        <Mono>list_backlog</Mono> carrying on after its admin is taken off, against a stand-in API
+        that refuses a reference to a tool missing from <Mono>tools</Mono>; on the narrow gate, a
+        platform admin who is an operator gets an operator&apos;s tools and the two Backlog tools
+        on their token), and core&apos;s own test in <Mono>api/test/core-signin.test.mjs</Mono>.
+      </P>
     </section>
   )
 }

@@ -14,6 +14,13 @@
 //                              Only for the everyday questions: each one is
 //                              sent in full in every staff chat request
 //   open                       anyone with Pepper can use it (no area's permission)
+//   platform                   for platform admins only (the platform's own
+//                              Backlog board): left out of every list and
+//                              look-up for anyone else (toolsFor(), findTool(),
+//                              toolAllowed(): the chat, its tool search, the
+//                              staff connector, the object registry), and
+//                              refused by its own run(). Every tool of an area
+//                              marked `platform` is; never a core tool
 //   input                      Zod object schema (validated before run;
 //                              sent to the model / MCP client as JSON Schema)
 //   run(ctx, input)            does the work, returns a plain object
@@ -66,7 +73,8 @@
 //                 depends on nothing but the files
 //   sections      the areas it adds: { key: { label, modules } }, modules
 //                 being the ones its tools check (requireStaffPermission),
-//                 or { label, open: true } for an area anyone can use
+//                 { label, open: true } for an area anyone can use, or
+//                 { label, platform: true } for one only platform admins have
 //   promptLines   its line(s) in the prompt's list of what Pepper can do
 //   promptNotes   its paragraph(s) on how to use them (prompts.js)
 //
@@ -80,12 +88,13 @@
 // (website, promotions, reviews, menu screens, booking emails, support),
 // general.js (open_page, how_do_i, what_can_i_do), forms.js (open_form), briefing.js
 // (day_briefing) and artifacts.js (make_picture, and the tables, charts and
-// diagrams shown in the chat).
+// diagrams shown in the chat), backlog.js (the platform's Backlog board, for
+// platform admins only).
 
 import { FILES } from './files.js'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import { ZodError } from 'zod'
-import { ToolError, isStaff } from '../context.js'
+import { ToolError, isStaff, isPlatformAdminPerson } from '../context.js'
 import { MODULE_KEYS, permissionAtLeast } from '../../config/modules.js'
 import { guestTools } from './guest.js'
 
@@ -108,12 +117,19 @@ toolFiles.sort((a, b) => a.order - b.order)   // stable: the same order keeps fi
 export const SECTIONS = {}
 export const SECTION_MODULES = {}
 const OPEN_SECTIONS = new Set()
+// Areas only platform admins have (the platform's own Backlog board): no
+// module of a group's gates them, the platform flag does.
+const PLATFORM_SECTIONS = new Set()
 for (const f of toolFiles) {
   for (const [key, s] of Object.entries(f.sections || {})) {
     if (SECTIONS[key]) throw new Error('Two tool files add the area ' + key)
     if (!s.label) throw new Error('Area ' + key + ' (' + f.file + ') has no label')
     SECTIONS[key] = s.label
-    if (s.open) OPEN_SECTIONS.add(key)
+    if (s.platform) {
+      if (s.open || s.modules) throw new Error('Area ' + key + ' (' + f.file + ') is for platform admins: it is neither open nor gated by modules')
+      PLATFORM_SECTIONS.add(key)
+    }
+    else if (s.open) OPEN_SECTIONS.add(key)
     else if (s.modules?.length) SECTION_MODULES[key] = s.modules
     else throw new Error('Area ' + key + ' (' + f.file + ') names no modules')
   }
@@ -174,10 +190,18 @@ export function shownResult(out) {
   return rest
 }
 
+/** May this person have the tool at all? A platform-only tool is for platform
+ *  admins in person (isPlatformAdminPerson()); every other tool is. */
+export const platformAllows = (tool, principal) => !tool.platform || isPlatformAdminPerson(principal)
+
 /** Can a person with these module levels use this staff tool (connector list)?
  *  A reading tool needs View on one of its area's modules, a change tool Manage,
- *  or the level it names itself (`needs: 'use'`: the everyday H&S work). */
-export function toolAllowed(tool, levels) {
+ *  or the level it names itself (`needs: 'use'`: the everyday H&S work). A
+ *  platform-only tool needs a platform admin (`principal`, as on the tool
+ *  context), whatever the levels say: a platform admin's levels are all Manage,
+ *  but so may an owner's be. */
+export function toolAllowed(tool, levels, principal = null) {
+  if (!platformAllows(tool, principal)) return false
   // An open area's tools are for everyone, unless a tool names its own modules (the task
   // change tools: Use on a module that has tasks, never View).
   if (tool.open || (OPEN_SECTIONS.has(tool.section) && !tool.modules)) return true
@@ -188,16 +212,25 @@ export function toolAllowed(tool, levels) {
   return modules.some(m => permissionAtLeast(levels[m], need))
 }
 
-// Pepper's tools, every area. A tool that doesn't name its area gets its file's only one.
+// Pepper's tools, every area. A tool that doesn't name its area gets its file's
+// only one; every tool of a platform area is platform-only.
 const staffTools = toolFiles.flatMap(f => {
   const own = Object.keys(f.sections || {})
   return f.tools.map(t => {
-    if (t.section) return t
-    if (own.length !== 1) throw new Error('Tool ' + t.name + ' (' + f.file + ') has no section')
-    return { ...t, section: own[0] }
+    let tool = t
+    if (!t.section) {
+      if (own.length !== 1) throw new Error('Tool ' + t.name + ' (' + f.file + ') has no section')
+      tool = { ...t, section: own[0] }
+    }
+    return PLATFORM_SECTIONS.has(tool.section) && !tool.platform ? { ...tool, platform: true } : tool
   })
 })
 for (const t of [...staffTools, ...guestTools]) checkClass(t)
+// A core tool goes in every staff chat request, so it is everyone's.
+for (const t of staffTools) if (t.platform && t.core) throw new Error('Tool ' + t.name + ' is for platform admins only, so it can\'t be core')
+for (const t of guestTools) if (t.platform) throw new Error('Guest tool ' + t.name + ' can\'t be for platform admins')
+// The staff tools a person who isn't a platform admin has.
+const everyoneTools = staffTools.filter(t => !t.platform)
 // The guest chat has no typed word on its cards: a guest tool is never destructive.
 for (const t of guestTools) if (t.class === 'destructive' || t.escalate) throw new Error('Guest tool ' + t.name + ' can\'t be destructive')
 const BY_AUDIENCE = { guest: guestTools, staff: staffTools }
@@ -241,14 +274,25 @@ export const TOOL_MODULE_KEYS = [...new Set([
   }
 }
 
+/** The staff tools this person may have: every tool for a platform admin,
+ *  the rest without the platform-only ones (the staff connector's list). */
+export function staffToolsFor(principal) {
+  return isPlatformAdminPerson(principal) ? staffTools : everyoneTools
+}
+
+/** The tools of a context: guest tools, or the person's staff tools (so the
+ *  chat, its tool search and findTool() never offer a platform-only tool to
+ *  anyone else, and a call by its name is "no such tool"). */
 export function toolsFor(ctx) {
-  return isStaff(ctx) ? staffTools : guestTools
+  return isStaff(ctx) ? staffToolsFor(ctx.principal) : guestTools
 }
 
 export function findTool(ctx, name) {
   return toolsFor(ctx).find(t => t.name === name) ?? null
 }
 
+/** Every tool of an audience, platform-only ones included: for the maps built
+ *  from the tools (activity lines, cards, Undo), never for a person's list. */
 export function audienceTools(audience) {
   return BY_AUDIENCE[audience] || []
 }
