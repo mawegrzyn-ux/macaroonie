@@ -69,7 +69,9 @@ export function Section() {
         saved, asks Pepper to pick pages from the description for the people in that role: they show on
         their Home as team suggestions, which each person pins or dismisses (Help, Home, Suggest a page to
         a role). Pepper reads the saved description, so after a change, Save first; the button waits until
-        you do. The buttons show only when Pepper is on for you. The Owner can also have Pepper save the
+        you do. Only the Owner sees the two buttons, and only when Pepper is on for them.{' '}
+        <strong>Save changes</strong> saves the description only when you changed it in the box, so saving a
+        role&apos;s other changes never puts back an older description. The Owner can also have Pepper save the
         description itself, on a card to confirm with Undo for 10 minutes; reload the Access page afterwards
         to see it, as Save changes would put back what the page still shows (Help, Pepper, Role descriptions
         and pages suggested to a role).

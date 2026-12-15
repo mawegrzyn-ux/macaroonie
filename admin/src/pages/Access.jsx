@@ -337,7 +337,14 @@ function RoleEditor({ role, modules, onClose }) {
   const save = useMutation({
     mutationFn: () => isNew
       ? api.post('/access/roles', { key: key.trim(), label: label.trim(), description: description.trim() || null, role_description: roleDescription, is_active: active, sort_order: 99, permissions })
-      : api.patch(`/access/roles/${role.id}`, { label: label.trim(), description: description.trim() || null, role_description: roleDescription, is_active: active, permissions }),
+      // The role description only when it was changed here: one saved since this
+      // role was opened (Pepper's write_role_description, from the Ask Pepper
+      // button beside it) stays, rather than going back to the copy opened with.
+      // The route keeps the stored one when the field is left out.
+      : api.patch(`/access/roles/${role.id}`, {
+          label: label.trim(), description: description.trim() || null, is_active: active, permissions,
+          ...(descriptionSaved ? {} : { role_description: roleDescription }),
+        }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['access-roles'] })
       qc.invalidateQueries({ queryKey: ['me'] })
