@@ -171,7 +171,10 @@ export async function requireStaffPermission(ctx, moduleKey, level) {
 //  sub) and the venue the tool worked at (ctx.venue, set by venueFor()), for
 //  the Done by Pepper log; an Undo's own row names the card it undid (undoOf).
 export async function audit(ctx, { tenantId, tool, input, ok, result, bookingId, undoOf, venueId }) {
-  const tid = tenantId ?? ctx.tenantId ?? null
+  // An explicit null keeps the row out of every restaurant group (the
+  // platform backlog's changes, tools/backlog.js): no group's Activity tab,
+  // Done by Pepper or reports reads it.
+  const tid = tenantId !== undefined ? tenantId : (ctx.tenantId ?? null)
   const isUuid = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
   const venue = venueId ?? ctx.venue?.id ?? null
   // On a shared device the change is the switched-in person's (migration 280):

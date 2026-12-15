@@ -114,12 +114,14 @@ test('the connector lists both tools to a platform admin\'s token, full or read-
   }
 })
 
-test('a platform admin who is an operator in the group gets, on their token, an operator\'s tools and the two Backlog tools only', async () => {
+test('a platform admin who is an operator in the group gets, on their token, an operator\'s tools and the Backlog tools only', async () => {
   // The token passes the platform-admin gate and nothing else of a platform
   // admin's: no Manage on every module, so no change tool an operator lacks.
   const operator = (await listed(tokens.operator)).map(x => x.name)
   const adminNames = (await listed(tokens.admin)).map(x => x.name)
-  assert.deepEqual([...adminNames].sort(), [...operator, 'list_backlog', 'get_backlog_item'].sort())
+  // The two reading ones, and the three change ones (pepper-backlog-write.test.mjs).
+  const backlog = ['list_backlog', 'get_backlog_item', 'add_backlog_item', 'move_backlog_item', 'update_backlog_item']
+  assert.deepEqual([...adminNames].sort(), [...operator, ...backlog].sort())
   const ownerNames = (await listed(tokens.owner)).map(x => x.name)
   assert.equal(idx.audienceTools('staff').find(t => t.name === 'anonymise_customer').confirm, true, 'a change tool (Customers at Manage)')
   assert.ok(ownerNames.includes('anonymise_customer'), 'an owner can')

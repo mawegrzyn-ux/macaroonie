@@ -1351,10 +1351,10 @@ export function Section() {
       <H3>Staff: platform-only tools (the Backlog board)</H3>
       <P>
         No migration, no new route (15 Dec 2026). <Mono>tools/backlog.js</Mono> adds two reading
-        tools on the platform&apos;s own development board (<Mono>backlog_items</Mono>, the /backlog
+        tools and three change tools (each a card first) on the platform&apos;s own development board (<Mono>backlog_items</Mono>, the /backlog
         page, Docs: Dev tools) in the area <Mono>backlog</Mono>, declared{' '}
-        <Mono>{'{ label, platform: true }'}</Mono>. Both read through{' '}
-        <Mono>{"callApi(ctx, 'GET', '/api/backlog')"}</Mono>, so the route&apos;s{' '}
+        <Mono>{'{ label, platform: true }'}</Mono>. All five go through{' '}
+        <Mono>{"callApi()"}</Mono> and the board&apos;s routes, so the route&apos;s{' '}
         <Mono>requirePlatformAdmin</Mono> stays the real gate, and the model gets titles, never ids.
       </P>
       <DataTable
@@ -1362,8 +1362,38 @@ export function Section() {
         rows={[
           ['list_backlog', 'column (backlog | todo | in_progress | in_review | done), type, priority, label (one of the item\'s labels, any case), words (every word in the title or description), include_done (default false)', 'counts per column of the items matching the other filters (Done included); items in board order (column, then the board\'s own order) with title, column, type, priority, labels, story_points, the description clipped to 200 characters and created/updated days; Done left out unless asked for (done_left_out says how many); at most MAX_LIST = 50, with left_out and a note saying how many more matched. When nothing is listed the note says why (emptyNote()): the board is empty, nothing matches, only Done items match (Done left out), or what matches is in other columns than the one asked for (each named with its count); never that nothing matches while counts has items'],
           ['get_backlog_item', 'title (words from it)', 'Titles aren\'t unique, so pickByName() runs over the board\'s titles, each once (any case): several different titles matching is a 409 naming them, none a 404. Then every item with the picked title: one comes back as itself with its whole description and place (N of M in a column); several (a promoted issue or feature request copies its title word for word) come back as { title, same_title, note, items }, each whole with its column and place, in board order, at most MAX_SAME = 10. Done items are found too'],
+          ['add_backlog_item (confirm, reversible)', 'title (1 to 300), description (plain text, up to 5,000), type (default task), priority (default medium), labels (up to 10 of up to 50, each once in any case), story_points (1 to 100), column (default backlog), at (top | bottom, default bottom)', 'POST /api/backlog with status and sort_order: the bottom is one past the column\'s last item (0 in an empty one); the top is the bottom first, then PATCH /api/backlog/:id/move to moveOrder(column, 1). The card lists every field; an item with exactly that title is a warning (where each is), never a refusal. Result { added, at, message }; Undo: DELETE /api/backlog/:id, refused (409) when any field or the column changed since, 404 when it is gone'],
+          ['move_backlog_item (confirm, reversible)', 'title, column and place (only to tell items with one title apart), to_column (default its own), to_place (top | bottom | a place number as it will be after the move, default bottom)', 'PATCH /api/backlog/:id/move with moveOrder(the column without the item, place). Refused: where it is already, past the bottom, a place moveOrder() can\'t reach (with the nearest places it can, never the item\'s own place in its own column: nearestPlaces()). The card is From and To (column, place N of M); it pins the item by its id (item, a schema field the model is told to leave out) and to_column, so Confirm moves that item wherever it is by then, or refuses (404) when it is gone. Undo: refused when its status or sort order isn\'t what the move left (moved since, or an item moved in above it shifted it), or (409) when the column now has fewer items than its old place; else PATCH /api/backlog/:id with its old status and a sort order backOrder() finds that placeAt() puts back at its old place (its own old one, else one next to or at the sort orders of the items either side: the move made room, so they may all have gone up one, and ties go by when each was made); else the move route with moveOrder(); else refused (409) when neither can (the items either side share one sort order and the board\'s order of making doesn\'t put it between them)'],
+          ['update_backlog_item (confirm, reversible)', 'title, column and place (as above), new_title, description (the whole new text; empty clears it), type, priority, add_labels, remove_labels (any case; a label it hasn\'t got is refused), story_points (null clears them). Never the column', 'PATCH /api/backlog/:id with only the fields that differ, in the board\'s order of fields; nothing that differs is refused. The card is Before and After per field, a description whole (no clip: a change anywhere in it shows); it pins the item by its id as move_backlog_item\'s does. Undo: PATCH with the old values of those fields, refused when one of them changed again since (other fields may have changed: they stay)'],
         ]}
       />
+      <P>
+        The change tools (outstanding 197, 15 Dec 2026). A place is 1 at the top of a column, in
+        GET&apos;s order (sort_order, then created_at). The move route shifts every other item of
+        the column at or after the sort order sent down one, so an item moved to sort order s
+        lands just after the items below s. <Mono>moveOrder(others, place)</Mono> gives{' '}
+        <Mono>max(0, sort order of the item above + 1)</Mono>, or 0 at the top, and returns null
+        when that isn&apos;t at most the sort order of the item now at the place (the items either
+        side share one sort order, which the board&apos;s page and a promoted issue make: the route
+        makes room before all of them, never between; or a negative sort order on top). On a
+        column numbered 0, 1, 2 it is the index the page&apos;s drag sends (place - 1). Who may:{' '}
+        <Mono>platformChange(ctx)</Mono> is <Mono>platformAdminsOnly(ctx, &apos;change&apos;)</Mono>{' '}
+        and, before any card, a refusal when <Mono>ctx.auth.shared</Mono> holds a shared
+        device&apos;s headers (a change there needs someone switched in, and{' '}
+        <Mono>requirePlatformAdmin</Mono> refuses anyone switched in). Each run() does every check
+        itself, as the staff connector runs it with no card. The audit rows, the Undo&apos;s too
+        (<Mono>tool.platform</Mono> in <Mono>undoCard()</Mono>), are written with{' '}
+        <Mono>tenantId: null</Mono> (<Mono>platformAudited()</Mono>; <Mono>audit()</Mono> keeps an
+        explicit null), so no group&apos;s Activity tab, Done by Pepper or{' '}
+        <Mono>pepper.actions</Mono> report reads them: the board isn&apos;t a group&apos;s, and a
+        promoted issue copies another group&apos;s title. The card itself stays in the platform
+        admin&apos;s own chat. <Mono>ACTION_LABELS</Mono> (<Mono>shared/pepperActions.js</Mono>) has
+        words for all three; <Mono>registryKnown()</Mono> leaves platform-only tools out (they act
+        on no group&apos;s business object, so no record names them), and{' '}
+        <Mono>changeDetail()</Mono> on the Activity tab has nothing for them, as their rows never
+        reach it. Deleting an item isn&apos;t a tool (outstanding 197). Tests:{' '}
+        <Mono>api/test/pepper-backlog-write.test.mjs</Mono>.
+      </P>
       <P>
         <Mono>platform: true</Mono> on a section marks every tool in it <Mono>platform</Mono> when
         the registry gathers them (a platform section with <Mono>open</Mono> or modules, a
@@ -1379,10 +1409,10 @@ export function Section() {
         rows={[
           ['tools/index.js', 'platformAllows(tool, principal); toolAllowed(tool, levels, principal) refuses first on it; staffToolsFor(principal) = every staff tool, or those without platform; toolsFor(ctx) uses it, so findTool() (handleToolUse answers There is no tool called ...) never finds one for anyone else, and the chat\'s toolDefs() starts from the person\'s own list. audienceTools() returns every tool, platform-only ones included: a list a person sees is never taken from it as it is. It builds the maps by name (ACTIVITY, DISPLAY_TOOLS and UNDOABLE in ai/chat.js, the Done by Pepper classes in routes/ai.js), the registry\'s byName() and registryKnown() (objectActions() filters with platformAllows()), and the tools a chat keeps for its history (next row)'],
           ['ai/chat.js (the chat\'s history)', 'The API expands each tool_reference in a stored tool_search_tool_result into its tool\'s definition on every request, and refuses the whole request (400, Tool reference ... not found in available tools) when that tool isn\'t in tools. A chat\'s tool list can get shorter than the one an earlier turn ran with: a person switched in on a shared device a platform admin signed in carries on in the device account\'s chat, or a platform admin is taken off the list. So turn() reads referencedTools(rows) from the history and toolDefs(ctx, { referenced }) also sends, deferred, every staff tool it names that the person doesn\'t have. The history is never edited; the kept tool is never run for them (findTool() goes by the person\'s list), and thinkingFor() moves the thinking line as for any change of list'],
-          ['routes/mcp.js (staff connector)', 'The principal carries req.platformAdminToken as platformAdminToken beside the sign-in\'s isPlatformAdmin. buildServer gets tools: staffToolsFor(principal), so tools/call by name is Unknown tool for anyone else; listed uses toolAllowed(t, levels, principal) with the levels of permissionLevels(req), the person\'s own for a token. Read-only tokens still get reading tools only (both Backlog tools read)'],
-          ['ai/registry.js', 'actionAllowed(tool, levels, principal) and objectActions(record, principal) drop a platform tool; what_can_i_do passes ctx.principal'],
+          ['routes/mcp.js (staff connector)', 'The principal carries req.platformAdminToken as platformAdminToken beside the sign-in\'s isPlatformAdmin. buildServer gets tools: staffToolsFor(principal), so tools/call by name is Unknown tool for anyone else; listed uses toolAllowed(t, levels, principal) with the levels of permissionLevels(req), the person\'s own for a token. Read-only tokens still get reading tools only (the two reading Backlog tools; the three change tools are left out, and refused if called)'],
+          ['ai/registry.js', 'actionAllowed(tool, levels, principal) and objectActions(record, principal) drop a platform tool; what_can_i_do passes ctx.principal. registryKnown() leaves platform tools out, so no record has to name the Backlog change tools'],
           ['Rule runners and services/rules', 'Call findTool() without a principal, so a platform tool is never found there'],
-          ['tools/backlog.js run()', 'Refuses with a 403 (Only Macaroonie\'s platform admins can read the platform backlog.) unless the staff principal is a platform admin in person, and the route refuses again'],
+          ['tools/backlog.js run()', 'Refuses with a 403 (Only Macaroonie\'s platform admins can read the platform backlog., or can change it for the three change tools, which also refuse on a shared device) unless the staff principal is a platform admin in person, and the route refuses again'],
         ]}
       />
       <P>
@@ -1399,7 +1429,7 @@ export function Section() {
         <Mono>isPlatformAdminPerson()</Mono> alone (<Mono>staffPrincipalOf()</Mono> sets it too);{' '}
         <Mono>staffReq()</Mono> passes only <Mono>isPlatformAdmin</Mono> to the permission checks
         and <Mono>navTreeFor()</Mono>, so everything else stays the person&apos;s role in the
-        token&apos;s group: an operator&apos;s token lists an operator&apos;s tools and the two
+        token&apos;s group: an operator&apos;s token lists an operator&apos;s tools and the five
         Backlog tools, and a change tool an operator lacks is refused if called by name. Never put
         the token&apos;s flag in <Mono>principal.isPlatformAdmin</Mono>: that is Manage on every
         module. Taking someone off <Mono>platform_admins</Mono> reaches their tokens on the next
