@@ -469,6 +469,12 @@ export const platformAdminInPerson = req => !!req.isPlatformAdmin && !req.acting
  * or a platform admin's access token (req.platformAdminToken, read here and
  * nowhere else; a token never has a person switched in).
  *
+ * So no platform change is made on a shared device at all, not even by the
+ * platform admin who signed it in: with nobody switched in a change is
+ * refused first for want of a person (sharedDeviceGuard(), person_needed),
+ * and anyone switched in, the platform admin by their own PIN included, is
+ * refused here. Reads with nobody switched in stay the signed-in account's.
+ *
  * MUST be async. A sync hook with no `done` parameter chains
  * unreliably in Fastify v4 preHandler arrays — the next hook
  * (route handler) sometimes never runs.

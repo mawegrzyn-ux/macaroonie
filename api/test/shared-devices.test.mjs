@@ -441,16 +441,23 @@ test('on a tablet a platform admin signed in, whoever is switched in gets no pla
     assert.equal(me.is_platform_admin, false, 'no Platform links in the menu')
     assert.deepEqual(me.available_tenants.map(t => t.id), [ids.a], 'the device\'s own group only')
 
-    // Lock: the tablet reads as the signed-in account again.
+    // Lock: the tablet reads as the signed-in account again, for reads only:
+    // a platform change still asks for a person first.
     await ok(pa.post('/api/shared-devices/lock', {}, h), 'lock')
     assert.equal((await pa.get('/api/backlog', undefined, h)).status, 200, 'the ended switch is nobody')
     assert.ok(titles(await ok(pa.get('/api/issues?scope=all', undefined, h))).includes('Zqs issue B'))
     assert.equal((await ok(pa.get('/api/me', undefined, h))).is_platform_admin, true)
+    const lockedAdd = await pa.post('/api/backlog', { title: 'Zqs backlog' }, h)
+    assert.equal(lockedAdd.status, 403)
+    assert.equal(lockedAdd.json.code, 'person_needed', 'a change on the tablet needs someone switched in')
 
-    // The platform admin switched in by their own office PIN: refused too.
+    // The platform admin switched in by their own office PIN: refused too, so
+    // no platform change is made on a shared device at all.
     const self = await ok(act(pa, 'user:' + made.member.id, '5862', token), 'platform admin switched in')
     const hs = on(token, self.token)
     assert.equal((await pa.get('/api/backlog', undefined, hs)).status, 403, 'a PIN on a venue\'s tablet is not their sign-in')
+    assert.equal((await pa.post('/api/backlog', { title: 'Zqs backlog' }, hs)).status, 403, 'nor a change by their own PIN')
+    assert.equal((await sql`SELECT count(*)::int AS n FROM backlog_items WHERE title = 'Zqs backlog'`)[0].n, 0)
     assert.ok(!titles(await ok(pa.get('/api/issues?scope=all', undefined, hs))).includes('Zqs issue B'))
     assert.equal((await ok(pa.get('/api/me', undefined, hs))).is_platform_admin, false)
     await ok(pa.post('/api/shared-devices/lock', {}, hs), 'lock')
