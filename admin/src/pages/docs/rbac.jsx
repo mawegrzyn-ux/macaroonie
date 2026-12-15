@@ -23,7 +23,7 @@ export function Section() {
         head={['Table', 'Purpose', 'Key columns']}
         rows={[
           ['tenant_modules', 'Per-tenant on/off switch per module. Disabled modules are hidden from nav AND rejected at the API.', 'tenant_id, module_key, is_enabled, config jsonb. UNIQUE(tenant_id, module_key).'],
-          ['tenant_roles',   'Custom roles per tenant. permissions JSONB maps module_key → "manage" | "use" | "view" | "none" ("use" only on modules that offer it, migration 229).', 'tenant_id, key, label, is_builtin, is_active, permissions, sort_order. UNIQUE(tenant_id, key).'],
+          ['tenant_roles',   'Custom roles per tenant. permissions JSONB maps module_key → "manage" | "use" | "view" | "none" ("use" only on modules that offer it, migration 229).', 'tenant_id, key, label, description, role_description (jsonb, migration 349), is_builtin, is_active, permissions, sort_order. UNIQUE(tenant_id, key).'],
           ['users.custom_role_id (added)', 'Optional FK to tenant_roles. When NULL, the legacy users.role enum is used + mapped to a built-in role with the same key.', 'nullable uuid, ON DELETE SET NULL'],
         ]}
       />
@@ -57,7 +57,8 @@ export function Section() {
           ['PATCH',  '/api/access/modules/:key',      'owner',        'Toggle a single module (internal use)'],
           ['GET',    '/api/access/roles',             'any auth',     'List tenant_roles with permissions'],
           ['POST',   '/api/access/roles',             'owner',        'Create custom role'],
-          ['PATCH',  '/api/access/roles/:id',         'owner',        'Edit role label/description/active/permissions'],
+          ['PATCH',  '/api/access/roles/:id',         'owner',        'Edit role label/description/active/permissions/role_description; only the fields sent change'],
+          ['GET',    '/api/access/roles/:roleId/pages', 'Navigation view', 'The pages a member of the role can open: { role: { id, label }, pages: [{ route, label, description }] } (migration 349)'],
           ['DELETE', '/api/access/roles/:id',         'owner',        'Delete custom role (built-ins protected, refuses if users still reference)'],
         ]}
       />
@@ -170,6 +171,48 @@ export function Section() {
         <Mono>level === &apos;view&apos; || level === &apos;manage&apos;</Mono>, which hides it
         from Use (the dashboards&apos; <Mono>canUseWidget()</Mono> did).
       </P>
+      <H3>Role descriptions and a role&apos;s pages (migration 349)</H3>
+      <P>
+        <Mono>tenant_roles.role_description</Mono> (jsonb, null when empty) holds what the role does
+        day to day, like a job description, as TipTap&apos;s JSON (a ProseMirror document), never HTML. It
+        sits beside the short plain <Mono>description</Mono>. <Mono>POST /roles</Mono> and{' '}
+        <Mono>PATCH /roles/:id</Mono> take it (owner only, built-in roles too: it is not a permission);{' '}
+        <Mono>cleanRoleDescription()</Mono> in <Mono>routes/access.js</Mono> rebuilds the tree with{' '}
+        <Mono>cleanRichText()</Mono> (<Mono>shared/emailRichText.js</Mono>, the one rich text sanitiser,
+        public from the emails area): any node, mark or attribute outside its allow-list goes, a link keeps
+        only an address <Mono>typedLink()</Mono> takes. No words left is <Mono>null</Mono>; more than{' '}
+        <Mono>ROLE_DESCRIPTION_CHARS</Mono> (6000) characters of words or{' '}
+        <Mono>ROLE_DESCRIPTION_STORED</Mono> (30000) of stored JSON is a 422, and the column&apos;s CHECK
+        (40000 of jsonb&apos;s text, an object) is the backstop. A PATCH that sends only{' '}
+        <Mono>role_description</Mono> changes nothing else. A reader wanting plain text (Pepper) uses{' '}
+        <Mono>richTextPlain()</Mono> from the same file.
+      </P>
+      <P>
+        The admin edits it with <Mono>RichTextJsonEditor</Mono> (<Mono>components/RichTextEditor.jsx</Mono>):
+        the same TipTap editor holding JSON, with only what <Mono>cleanRichText()</Mono> keeps (paragraphs,
+        headings 2 and 3, bold, italic, underline, lists), so pasted formatting becomes plain words rather than
+        being dropped with them on save. Access.jsx&apos;s role editor saves it with the role and hands over to
+        Pepper through <Mono>useAsk().askPepper()</Mono> (AppShell&apos;s ask context, shown when{' '}
+        <Mono>canAskAi</Mono> and the caller is the owner): help write it (the label, the short description and
+        the draft as plain text), and suggest pages from it (a saved role with a saved description; off while
+        the description has unsaved changes, compared with keys sorted, since jsonb returns them in its own order).
+        The editor&apos;s PATCH sends <Mono>role_description</Mono> only when it differs from the copy the
+        editor opened with (that same comparison): the editor stays open under Pepper&apos;s drawer and is
+        never refreshed, so sending its copy every time would put back a description saved meanwhile
+        elsewhere (Pepper&apos;s, or another tab&apos;s). A new role sends it with the rest.
+      </P>
+      <P>
+        <Mono>GET /api/access/roles/:roleId/pages</Mono> lists the pages a member of the role can open, each
+        once in menu order, with what each is for (<Mono>navDescription()</Mono>: the entry&apos;s own
+        description, else the page&apos;s standard one). It prunes the menu with{' '}
+        <Mono>navTreeForRole(tenantId, role)</Mono> (<Mono>services/navTree.js</Mono>): the same{' '}
+        <Mono>pruneNavTree()</Mono> as <Mono>navTreeFor(req)</Mono>, with the role&apos;s own levels
+        (<Mono>resolvePermission()</Mono>, a built-in role&apos;s defaults where it has no entry), the modules
+        switched off for the group as none, and the links hidden from the role. Guarded by Navigation view,
+        as <Mono>GET /api/suggestions/team</Mono> is: the pages are read to suggest some to the role. A role id
+        not the group&apos;s, or not a uuid, is 404.
+      </P>
+
       <H3>Allergen lookup (migration 258)</H3>
       <P>
         Module <Mono>allergens</Mono> (label Allergen lookup, group Menus; defaults owner / admin manage,

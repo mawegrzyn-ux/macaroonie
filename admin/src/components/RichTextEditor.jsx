@@ -17,6 +17,11 @@
 // the browser default. Pass it only from a call site whose render path
 // has been wired to self-load the font(s) actually used (see the Menus
 // intro_line + menu_inline.eta / siteDataSvc.js loadInlineMenus pairing).
+//
+// `RichTextJsonEditor` is the same TipTap editor holding TipTap's JSON (a
+// ProseMirror document) instead of HTML, for rich text the API rebuilds
+// with cleanRichText() (shared/emailRichText.js), the one rich text
+// sanitiser: a role's description on Access (migration 349).
 
 import { useEffect, useState } from 'react'
 import { useEditor, EditorContent } from '@tiptap/react'
@@ -269,10 +274,88 @@ export function RichTextEditor({
   }
 }
 
-function ToolBtn({ active, onClick, title, children }) {
+/**
+ * Rich text kept as TipTap's JSON: value is a document or null, onChange
+ * gets one (null when it holds no words). It offers only what
+ * cleanRichText() keeps (paragraphs, two heading sizes, bold, italic,
+ * underline, lists), so formatting pasted in that it doesn't offer becomes
+ * plain words here rather than being dropped with its words on save. The
+ * toolbar's buttons are touch sized; readOnly shows the words without it.
+ */
+export function RichTextJsonEditor({ value, onChange, readOnly = false, placeholder = '', minHeight = 160, label = 'Text', testId }) {
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({ heading: { levels: [2, 3] }, blockquote: false, code: false, codeBlock: false, horizontalRule: false, strike: false }),
+      Underline,
+    ],
+    content: value || '',
+    editable: !readOnly,
+    editorProps: { attributes: { 'aria-label': label, 'aria-multiline': 'true', role: 'textbox' } },
+    onUpdate: ({ editor }) => onChange?.(editor.isEmpty ? null : editor.getJSON()),
+  })
+
+  // false: no update event, which would hand the parent the same words as a change.
+  useEffect(() => { if (editor) editor.setEditable(!readOnly, false) }, [editor, readOnly])
+  useEffect(() => {
+    if (!editor) return
+    const now = editor.isEmpty ? null : editor.getJSON()
+    if (JSON.stringify(value ?? null) !== JSON.stringify(now)) editor.commands.setContent(value || '', false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value])
+
+  if (!editor) return null
+  const style = editor.isActive('heading', { level: 2 }) ? 'h2' : editor.isActive('heading', { level: 3 }) ? 'h3' : 'p'
+
+  return (
+    <div className="border rounded-md overflow-hidden bg-background" data-testid={testId}>
+      {!readOnly && (
+        <div className="flex flex-wrap items-center gap-0.5 border-b px-1 py-1 bg-muted/30" role="toolbar" aria-label={label + ': styles'}>
+          <select value={style} aria-label="Text style"
+            onChange={e => {
+              const v = e.target.value
+              if (v === 'p') editor.chain().focus().setParagraph().run()
+              else editor.chain().focus().setHeading({ level: Number(v.slice(1)) }).run()
+            }}
+            className="text-sm border rounded px-2 h-12 bg-background touch-manipulation">
+            <option value="p">Paragraph</option>
+            <option value="h2">Heading</option>
+            <option value="h3">Subheading</option>
+          </select>
+          <Sep />
+          <ToolBtn big active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Bold"><Bold className="w-4 h-4" /></ToolBtn>
+          <ToolBtn big active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic"><Italic className="w-4 h-4" /></ToolBtn>
+          <ToolBtn big active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline"><UnderlineIcon className="w-4 h-4" /></ToolBtn>
+          <Sep />
+          <ToolBtn big active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Bullet list"><List className="w-4 h-4" /></ToolBtn>
+          <ToolBtn big active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Numbered list"><ListOrdered className="w-4 h-4" /></ToolBtn>
+          <Sep />
+          <ToolBtn big onClick={() => editor.chain().focus().undo().run()} title="Undo"><Undo className="w-4 h-4" /></ToolBtn>
+          <ToolBtn big onClick={() => editor.chain().focus().redo().run()} title="Redo"><Redo className="w-4 h-4" /></ToolBtn>
+        </div>
+      )}
+      <div className="relative">
+        {/* No typography plugin: headings and lists are styled here, as the email editor's are. */}
+        <EditorContent editor={editor}
+          style={{ '--rte-min-h': readOnly ? 'auto' : `${minHeight}px` }}
+          className={cn('px-3 py-2 text-sm [&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-[var(--rte-min-h)]',
+            '[&_.ProseMirror_p]:my-1 [&_.ProseMirror_h2]:text-lg [&_.ProseMirror_h2]:font-bold [&_.ProseMirror_h2]:my-1',
+            '[&_.ProseMirror_h3]:text-base [&_.ProseMirror_h3]:font-bold [&_.ProseMirror_h3]:my-1',
+            '[&_.ProseMirror_ul]:list-disc [&_.ProseMirror_ul]:pl-6 [&_.ProseMirror_ol]:list-decimal [&_.ProseMirror_ol]:pl-6',
+            readOnly && 'bg-muted/20')} />
+        {placeholder && !readOnly && editor.isEmpty && (
+          <p className="absolute top-3 left-3 right-3 text-muted-foreground text-sm italic pointer-events-none select-none">{placeholder}</p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ToolBtn({ active, onClick, title, children, big = false }) {
   return (
     <button type="button" onClick={onClick} title={title}
-      className={cn('p-1.5 rounded text-foreground/70 hover:text-foreground hover:bg-accent',
+      {...(big ? { 'aria-label': title, 'aria-pressed': !!active, onMouseDown: e => e.preventDefault() } : {})}
+      className={cn(big ? 'w-12 h-12 inline-flex items-center justify-center touch-manipulation' : 'p-1.5',
+        'rounded text-foreground/70 hover:text-foreground hover:bg-accent',
         active && 'bg-primary/15 text-foreground')}>
       {children}
     </button>

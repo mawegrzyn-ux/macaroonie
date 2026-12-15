@@ -54,6 +54,25 @@ export function Section() {
         <strong> Keep</strong>); a role someone still has says how many people to move to another
         role first. Assign custom roles in the Team page once they exist.
       </P>
+      <H3>Role description: what the role does day to day</H3>
+      <P>
+        Each role, built-in roles too, has a <strong>Role description</strong> under its short
+        description: write it like a job description, what people in the role do day to day (bold,
+        italic, underline, headings and lists are there in the editor&apos;s bar). It is saved with the
+        role&apos;s own <strong>Save changes</strong>, and only the Owner can change it; everyone else sees
+        it read only. Roles with one show a small <strong>role description</strong> tag in the list.
+      </P>
+      <P>
+        Two buttons under it hand over to Pepper: <strong>Ask Pepper to help write it</strong> sends the
+        role&apos;s name and what you have typed so far, and Pepper helps you word it (copy what you like into
+        the box and Save). <strong>Ask Pepper to suggest pages</strong>, on a role whose description is
+        saved, asks Pepper to pick pages from the description for the people in that role: they show on
+        their Home as team suggestions, which each person pins or dismisses (Help, Home, Suggest a page to
+        a role). Pepper reads the saved description, so after a change, Save first; the button waits until
+        you do. Only the Owner sees the two buttons, and only when Pepper is on for them.{' '}
+        <strong>Save changes</strong> saves the description only when you changed it in the box, so saving a
+        role&apos;s other changes never puts back an older description.
+      </P>
       <InfoBox type="info">
         Disabling a module at the tenant level wins over role permissions — even an
         Owner can&apos;t access a disabled module. To grant access, turn the module on

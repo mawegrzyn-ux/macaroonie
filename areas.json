@@ -261,6 +261,7 @@
     "api/src/services/storageSvc.js",
     "api/src/services/vault.js",
     "api/test/core-moves.test.mjs",
+    "api/test/core-role-description.test.mjs",
     "api/test/core-signin-domains.test.mjs",
     "api/test/core-signin.test.mjs",
     "api/test/shared-devices.test.mjs",
@@ -328,6 +329,7 @@
     "api/src/services/emailSvc.js",
     "api/src/services/guestEmails.js",
     "shared/emailDesign.js",
+    "shared/emailRichText.js",
     "shared/nav/emails.js"
    ]
   },

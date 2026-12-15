@@ -5,15 +5,38 @@
 //   - custom roles + permission matrix
 //   - role catalogue for admin pickers
 //
-// Mounted at /api/access. All routes require auth; mutating
-// routes require the tenant's `team` module to permit "manage"
-// (which by default is owner-only).
+// Mounted at /api/access. All routes require auth; the role and
+// module changes are the owner's (requireRole('owner')).
+//
+// A role's description (migration 349): role_description, what the role
+// does day to day, like a job description, as rich text (TipTap's JSON).
+// POST and PATCH /roles take it, rebuilt by cleanRichText(), the one rich
+// text sanitiser (shared/emailRichText.js); an empty one is null. It is not a
+// permission, so a built-in role takes one too, and a PATCH that sends only
+// it changes nothing else. Pepper reads it to suggest pages to the role.
+//
+//   GET /roles/:roleId/pages   the pages a member of the role can open:
+//     { role: { id, label }, pages: [{ route, label, description }] }, the
+//     role's own menu pruned as they see it (navTreeForRole(), the one
+//     pruning in services/navTree.js). Navigation View, as the team
+//     suggestions are read (routes/suggestions.js). 404: not the group's role.
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requireRole } from '../middleware/auth.js'
+import { requireAuth, requireRole, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { MODULES, MODULE_KEYS, MODULE_GROUPS, PERMISSION_LEVELS, resolvePermission, levelsOf } from '../config/modules.js'
+import { navTreeForRole, navLinksOf } from '../services/navTree.js'
+import { cleanRichText, richTextParts, richTextPlain } from '../../../shared/emailRichText.js'
+
+// A role description's limits: the words, and the JSON stored (formatting
+// adds to it). Migration 349's CHECK is the backstop, above both.
+export const ROLE_DESCRIPTION_CHARS  = 6000
+export const ROLE_DESCRIPTION_STORED = 30000
+
+// What arrives: a TipTap document, or null to clear it. The tree itself is
+// rebuilt by cleanRichText(), so nothing else about it is trusted.
+const RoleDescription = z.object({ type: z.literal('doc') }).passthrough().nullable()
 
 const PermissionSchema = z.record(
   z.string(),
@@ -32,6 +55,7 @@ const RoleBody = z.object({
   is_active:   z.boolean().default(true),
   sort_order:  z.number().int().default(99),
   permissions: PermissionSchema.default({}),
+  role_description: RoleDescription.optional(),
 })
 
 const RolePatch = z.object({
@@ -40,7 +64,20 @@ const RolePatch = z.object({
   is_active:   z.boolean().optional(),
   sort_order:  z.number().int().optional(),
   permissions: PermissionSchema.optional(),
+  role_description: RoleDescription.optional(),
 })
+
+/** A role description as saved: the tree rebuilt from the allow-list, null
+ *  when no words are left, a 422 over the limits. */
+export function cleanRoleDescription(doc) {
+  if (doc == null) return null
+  const clean = cleanRichText(doc)
+  if (!richTextPlain(clean).trim()) return null
+  if (richTextParts(clean).chars > ROLE_DESCRIPTION_CHARS || JSON.stringify(clean).length > ROLE_DESCRIPTION_STORED) {
+    throw httpError(422, `A role description is ${ROLE_DESCRIPTION_CHARS} characters at most: shorten it.`)
+  }
+  return clean
+}
 
 /** Every key a real module, every level one that module offers ('use' only
  *  where it has the everyday-work level), else a 400 naming it. */
@@ -155,7 +192,7 @@ export default async function accessRoutes(app) {
   app.get('/roles', async (req) => {
     if (!req.tenantId) return []
     const rows = await withTenant(req.tenantId, tx => tx`
-      SELECT id, key, label, description, is_builtin, is_active,
+      SELECT id, key, label, description, role_description, is_builtin, is_active,
              permissions, sort_order, created_at, updated_at
         FROM tenant_roles
        WHERE tenant_id = ${req.tenantId}
@@ -180,11 +217,12 @@ export default async function accessRoutes(app) {
 
     // Reject permission keys that aren't real modules, and levels they don't offer
     checkPermissions(body.permissions)
+    const roleDescription = cleanRoleDescription(body.role_description)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
-      INSERT INTO tenant_roles (tenant_id, key, label, description, is_builtin, is_active, sort_order, permissions)
+      INSERT INTO tenant_roles (tenant_id, key, label, description, role_description, is_builtin, is_active, sort_order, permissions)
       VALUES (${req.tenantId}, ${body.key}, ${body.label},
-              ${body.description ?? null}, false, ${body.is_active},
+              ${body.description ?? null}, ${roleDescription ? tx.json(roleDescription) : null}, false, ${body.is_active},
               ${body.sort_order}, ${tx.json(body.permissions)})
       RETURNING *
     `)
@@ -192,9 +230,9 @@ export default async function accessRoutes(app) {
   })
 
   // ── PATCH /api/access/roles/:id ────────────────────────
-  // Update a role's label/description/permissions/active state.
-  // Built-in roles can have permissions edited but their key cannot
-  // be changed.
+  // Update a role's label/description/permissions/active state and its
+  // role description. Only the fields sent change. Built-in roles can have
+  // permissions edited but their key cannot be changed.
   app.patch('/roles/:id', {
     preHandler: requireRole('owner'),
   }, async (req) => {
@@ -204,16 +242,44 @@ export default async function accessRoutes(app) {
     if (!fields.length) throw httpError(400, 'No fields to update')
 
     if (body.permissions) checkPermissions(body.permissions)
+    const roleDescription = 'role_description' in body ? cleanRoleDescription(body.role_description) : undefined
 
-    const [row] = await withTenant(req.tenantId, tx => tx`
+    const [row] = await withTenant(req.tenantId, tx => {
+      const set = { ...body }
+      if (roleDescription !== undefined) set.role_description = roleDescription ? tx.json(roleDescription) : null
+      return tx`
       UPDATE tenant_roles
-         SET ${tx(body, ...fields)}, updated_at = now()
+         SET ${tx(set, ...fields)}, updated_at = now()
        WHERE id = ${req.params.id}
          AND tenant_id = ${req.tenantId}
       RETURNING *
-    `)
+    `
+    })
     if (!row) throw httpError(404, 'Role not found')
     return row
+  })
+
+  // ── GET /api/access/roles/:roleId/pages ────────────────
+  // The pages a member of the role can open, from the role's own menu
+  // (navTreeForRole(): the menu pruned with the role's levels and the links
+  // hidden from it), each page once, in menu order.
+  app.get('/roles/:roleId/pages', {
+    preHandler: requirePermission('nav_designer', 'view'),
+  }, async (req) => {
+    if (!req.tenantId) throw httpError(400, 'No tenant context')
+    const id = z.string().uuid().safeParse(req.params.roleId)
+    if (!id.success) throw httpError(404, 'Role not found')
+    const [role] = await withTenant(req.tenantId, tx => tx`
+      SELECT id, key, label, is_builtin, permissions
+        FROM tenant_roles
+       WHERE id = ${id.data} AND tenant_id = ${req.tenantId}
+    `)
+    if (!role) throw httpError(404, 'Role not found')
+    const seen = new Set()
+    const pages = navLinksOf(await navTreeForRole(req.tenantId, role))
+      .filter(l => !seen.has(l.route) && seen.add(l.route))
+      .map(l => ({ route: l.route, label: l.label, description: l.description }))
+    return { role: { id: role.id, label: role.label }, pages }
   })
 
   // ── DELETE /api/access/roles/:id ───────────────────────
