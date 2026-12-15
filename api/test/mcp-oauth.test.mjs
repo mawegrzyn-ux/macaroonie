@@ -5,7 +5,8 @@
 // the person, the code swapped once with PKCE for a connector token, and
 // that token on the connector. Also the refusals: unknown apps and redirect
 // addresses, no PKCE, a wrong verifier, a code used twice (revokes the
-// token), another tenant's people, Cancel, read only.
+// token), another tenant's people, Cancel, read only, and someone switched
+// in on a shared device (the app would be the signed-in account's).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
@@ -13,6 +14,7 @@ import { as, getApp, ok, closeApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { officeOrigin } from '../src/services/platformHost.js'
 import { env } from '../src/config/env.js'
+import { DEVICE_HEADER, ACT_HEADER } from '../src/middleware/sharedDevice.js'
 
 let ids, owner
 const ROOT = env.PUBLIC_ROOT_DOMAIN.toLowerCase()
@@ -206,4 +208,21 @@ test('Pepper switched off: the Connect page says so and Allow is refused', async
   } finally {
     await ok(owner.patch('/api/ai/settings', { staff_enabled: true }))
   }
+})
+
+test('someone switched in on a shared device: the Connect page says so and Allow is refused', async () => {
+  const venue = await ok(owner.post('/api/venues', { name: 'Connect Bar', slug: 'connect-bar', timezone: 'Europe/London' }))
+  await ok(as(A.operator, ids.a).put('/api/shared-devices/my-pin', { pin: '7391' }), 'the operator\'s office PIN')
+  const device = await ok(owner.post('/api/shared-devices', { venue_id: venue.id, name: 'Office tablet' }), 'mark shared')
+  const [opRow] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`
+  const switched = await ok(owner.post('/api/shared-devices/act', { person: 'user:' + opRow.id, pin: '7391' }, { [DEVICE_HEADER]: device.token }), 'switch in')
+  const on = { [DEVICE_HEADER]: device.token, [ACT_HEADER]: switched.token }
+  const id = requestIdOf(await authorize((await register()).json.client_id, pkce().challenge))
+  const page = await ok(owner.get('/api/ai/oauth/requests/' + id, undefined, on))
+  assert.match(page.problem, /signed in as yourself, not switched in on a shared device/)
+  const allow = await owner.post('/api/ai/oauth/requests/' + id + '/allow', {}, on)
+  assert.equal(allow.status, 403)
+  assert.match(allow.json.error, /not switched in on a shared device/)
+  // Not answered: the account's own sign-in, off the device, still can.
+  assert.equal((await ok(owner.get('/api/ai/oauth/requests/' + id))).problem, null)
 })

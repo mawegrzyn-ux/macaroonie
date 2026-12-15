@@ -20,6 +20,9 @@
 // admin's (core's req.platformAdminToken, the principal's
 // platformAdminToken), so its other tools are its person's own in the group:
 // an operator's, with the two Backlog tools.
+// Token gate fix round (15 Dec 2026): someone switched in on a shared tablet
+// a platform admin signed in can't make an access token, which would be the
+// signed-in account's (its platform admin and its role) off the device.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { startFakeClaude } from './support/fake-claude.mjs'
@@ -32,6 +35,7 @@ const idx = await import('../src/ai/tools/index.js')
 const { objectActions } = await import('../src/ai/registry.js')
 const { MAX_LIST, DESCRIPTION_CLIP, MAX_SAME } = await import('../src/ai/tools/backlog.js')
 const { toolDefs } = await import('../src/ai/chat.js')
+const { DEVICE_HEADER, ACT_HEADER } = await import('../src/middleware/sharedDevice.js')
 
 let ids, admin, owner
 const tokens = {}
@@ -433,4 +437,18 @@ test('the cap: at most MAX_LIST items, and how many more matched', async () => {
   assert.equal(same.same_title, MAX_SAME + 2)
   assert.deepEqual(same.items.map(i => i.description), Array.from({ length: MAX_SAME }, (_, i) => 'Copy ' + (i + 1)))
   assert.match(same.note, new RegExp('^' + (MAX_SAME + 2) + ' items have exactly this title: the first ' + MAX_SAME + ' in board order are below'))
+})
+
+test('someone switched in on a shared tablet a platform admin signed in can\'t make an access token', async () => {
+  const venue = await ok(owner.post('/api/venues', { name: 'Tablet Bar', slug: 'tablet-bar', timezone: 'Europe/London' }))
+  await ok(as(A.operator, ids.a).put('/api/shared-devices/my-pin', { pin: '7391' }), 'the operator\'s office PIN')
+  const device = await ok(admin.post('/api/shared-devices', { venue_id: venue.id, name: 'Office tablet' }), 'mark shared')
+  const [opRow] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`
+  const switched = await ok(admin.post('/api/shared-devices/act', { person: 'user:' + opRow.id, pin: '7391' }, { [DEVICE_HEADER]: device.token }), 'switch in')
+  const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM ai_access_tokens WHERE tenant_id = ${ids.a}`
+  const res = await admin.post('/api/ai/tokens', { name: 'Mine now' }, { [DEVICE_HEADER]: device.token, [ACT_HEADER]: switched.token })
+  assert.equal(res.status, 403)
+  assert.match(res.json.error, /signed in as yourself, not switched in on a shared device/)
+  const [{ n: after }] = await sql`SELECT count(*)::int AS n FROM ai_access_tokens WHERE tenant_id = ${ids.a}`
+  assert.equal(after, before, 'no token made')
 })

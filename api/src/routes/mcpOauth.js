@@ -261,6 +261,10 @@ export default async function mcpOauthRoutes(app) {
   // ── The Connect page (the person's own login) ────────────
   /** Can this person use the connector in their current restaurant group? */
   async function connectProblem(req) {
+    // The app is connected as the signed-in account (req.user.sub), so never
+    // by someone switched in on a shared device (req.acting): see POST
+    // /api/ai/tokens.
+    if (req.acting) return 'Connect an AI app signed in as yourself, not switched in on a shared device.'
     const settings = await getAiSettings(req.tenantId)
     if (!settings.staff_enabled) return ASSISTANT_NAME + ' is switched off for this restaurant group, so its connector is off too.'
     if (await permissionLevel(req, 'ai_assistant') === 'none') return 'Your role doesn\'t include ' + ASSISTANT_NAME + '. Ask an owner or admin.'

@@ -901,6 +901,11 @@ export function Section() {
         a new one. Revoke a token with its bin button when you no longer need it.
       </P>
       <P>
+        Make a token or connect an app signed in as yourself. On a shared tablet with someone
+        switched in by PIN, Macaroonie says so and makes nothing: the app would belong to the
+        tablet&apos;s signed-in account, not to the person switched in.
+      </P>
+      <P>
         Your AI app then has Pepper&apos;s tools for the areas you can use, with your
         permissions: only the tools for areas your role can see, and only the ones that change
         things where your role can change them (a read-only token gets none of those). There are
