@@ -69,7 +69,9 @@ export function Section() {
         saved, asks Pepper to pick pages from the description for the people in that role: they show on
         their Home as team suggestions, which each person pins or dismisses (Help, Home, Suggest a page to
         a role). Pepper reads the saved description, so after a change, Save first; the button waits until
-        you do. The buttons show only when Pepper is on for you.
+        you do. Only the Owner sees the two buttons, and only when Pepper is on for them.{' '}
+        <strong>Save changes</strong> saves the description only when you changed it in the box, so saving a
+        role&apos;s other changes never puts back an older description.
       </P>
       <InfoBox type="info">
         Disabling a module at the tenant level wins over role permissions — even an

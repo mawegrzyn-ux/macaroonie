@@ -196,6 +196,10 @@ export function Section() {
         <Mono>canAskAi</Mono> and the caller is the owner): help write it (the label, the short description and
         the draft as plain text), and suggest pages from it (a saved role with a saved description; off while
         the description has unsaved changes, compared with keys sorted, since jsonb returns them in its own order).
+        The editor&apos;s PATCH sends <Mono>role_description</Mono> only when it differs from the copy the
+        editor opened with (that same comparison): the editor stays open under Pepper&apos;s drawer and is
+        never refreshed, so sending its copy every time would put back a description saved meanwhile
+        elsewhere (Pepper&apos;s, or another tab&apos;s). A new role sends it with the rest.
       </P>
       <P>
         <Mono>GET /api/access/roles/:roleId/pages</Mono> lists the pages a member of the role can open, each
