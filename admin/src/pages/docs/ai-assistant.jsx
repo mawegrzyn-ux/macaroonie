@@ -25,7 +25,7 @@ export function Section() {
         head={['Channel', 'Entry point', 'Who / scope', 'Model']}
         rows={[
           ['staff_chat', 'POST /api/ai/chat (Ask Pepper drawer, /ai page, /mobile/assistant)', 'A logged-in staff member, their tenant', 'Ours (Claude, platform pays)'],
-          ['staff_mcp', 'POST /mcp/staff/:tenantSlug (routes/mcp.js)', 'Bearer access token (mcp_..., expires; can be read only) or Auth0 JWT, one tenant. Lists only the tools the person can use: toolAllowed() in tools/index.js (the tool\'s own needs level on one of the area\'s SECTION_MODULES, else View for a reading tool and Manage for a change tool, via permissionLevels() in auth.js), and for a read-only token no change tools (a call to one is refused)', 'The client\'s own AI app'],
+          ['staff_mcp', 'POST /mcp/staff/:tenantSlug (routes/mcp.js)', 'Bearer access token (mcp_..., expires; can be read only) or Auth0 JWT, one tenant. Lists only the tools the person can use: toolAllowed() in tools/index.js (the tool\'s own needs level on one of the area\'s SECTION_MODULES, else View for a reading tool and Manage for a change tool, via permissionLevels() in auth.js), and for a read-only token no change tools (a call to one is refused). A platform-only tool (the Backlog tools) is listed and run only for a platform admin in person: staffToolsFor() leaves it out for anyone else, so a call to one by name is Unknown tool', 'The client\'s own AI app'],
           ['guest_chat', 'POST /ai-api/chat (website ai_chat block, routes/aiApi.js)', 'A guest on one tenant\'s site', 'Ours'],
           ['guest_mcp', 'POST /mcp (routes/mcp.js)', 'Anyone, every tenant with guest_mcp_enabled', 'The guest\'s own AI app'],
         ]}
@@ -61,7 +61,9 @@ export function Section() {
         sorted by its <Mono>order</Mono> export, then file name. Each file also exports{' '}
         <Mono>sections</Mono> (the areas it adds:{' '}
         <Mono>{'{ key: { label, modules } }'}</Mono>, or{' '}
-        <Mono>{'{ label, open: true }'}</Mono> for an area anyone with Pepper can use),{' '}
+        <Mono>{'{ label, open: true }'}</Mono> for an area anyone with Pepper can use, or{' '}
+        <Mono>{'{ label, platform: true }'}</Mono> for an area only platform admins get: see
+        Staff: platform-only tools, below),{' '}
         <Mono>promptLines</Mono> (its lines in the prompt&apos;s list of what Pepper can do) and{' '}
         <Mono>promptNotes</Mono> (its paragraphs on how to use them). From them the registry
         builds <Mono>SECTIONS</Mono>, <Mono>SECTION_MODULES</Mono>, <Mono>CORE_TOOLS</Mono>,{' '}
@@ -1346,6 +1348,55 @@ export function Section() {
           ['Tests', 'api/test/pepper-business-names.test.mjs (the staff chat and connector before and after a Brand name, a chat keeping its name, the website chat, the search and get_restaurant with and without a location\'s own look, the Account name once the Brand name is emptied, one-line names) and api/test/venue-wizard.test.mjs (the planner\'s company).'],
         ]}
       />
+      <H3>Staff: platform-only tools (the Backlog board)</H3>
+      <P>
+        No migration, no new route (15 Dec 2026). <Mono>tools/backlog.js</Mono> adds two reading
+        tools on the platform&apos;s own development board (<Mono>backlog_items</Mono>, the /backlog
+        page, Docs: Dev tools) in the area <Mono>backlog</Mono>, declared{' '}
+        <Mono>{'{ label, platform: true }'}</Mono>. Both read through{' '}
+        <Mono>{"callApi(ctx, 'GET', '/api/backlog')"}</Mono>, so the route&apos;s{' '}
+        <Mono>requirePlatformAdmin</Mono> stays the real gate, and the model gets titles, never ids.
+      </P>
+      <DataTable
+        head={['Tool', 'Input', 'Output']}
+        rows={[
+          ['list_backlog', 'column (backlog | todo | in_progress | in_review | done), type, priority, label (one of the item\'s labels, any case), words (every word in the title or description), include_done (default false)', 'counts per column of the items matching the other filters (Done included); items in board order (column, then the board\'s own order) with title, column, type, priority, labels, story_points, the description clipped to 200 characters and created/updated days; Done left out unless asked for (done_left_out says how many); at most MAX_LIST = 50, with left_out and a note saying how many more matched'],
+          ['get_backlog_item', 'title (words from it)', 'One item through pickByName() with its whole description and place (N of M in a column). Several matching: a 409 naming the candidates\' titles; none: a 404 saying so. Done items are found too'],
+        ]}
+      />
+      <P>
+        <Mono>platform: true</Mono> on a section marks every tool in it <Mono>platform</Mono> when
+        the registry gathers them (a platform section with <Mono>open</Mono> or modules, a
+        platform tool that is core, or a platform guest tool throws at start-up). Who passes:{' '}
+        <Mono>isPlatformAdminPerson(principal)</Mono> in <Mono>ai/context.js</Mono>, a principal with{' '}
+        <Mono>isPlatformAdmin</Mono> who is not <Mono>acting</Mono> (a person switched in on a
+        shared device a platform admin signed in never gets them). It is honoured in every path
+        that lists, finds or runs a tool:
+      </P>
+      <DataTable
+        head={['Where', 'How']}
+        rows={[
+          ['tools/index.js', 'platformAllows(tool, principal); toolAllowed(tool, levels, principal) refuses first on it; staffToolsFor(principal) = every staff tool, or those without platform; toolsFor(ctx) uses it, so the chat\'s toolDefs() and findTool() (handleToolUse answers There is no tool called ...) never see one for anyone else. audienceTools() still returns every tool: it only builds the ACTIVITY, DISPLAY_TOOLS and UNDOABLE maps'],
+          ['routes/mcp.js (staff connector)', 'buildServer gets tools: staffToolsFor(principal), so tools/call by name is Unknown tool for anyone else; listed uses toolAllowed(t, levels, principal). Read-only tokens still get reading tools only (both Backlog tools read)'],
+          ['ai/registry.js', 'actionAllowed(tool, levels, principal) and objectActions(record, principal) drop a platform tool; what_can_i_do passes ctx.principal'],
+          ['Rule runners and services/rules', 'Call findTool() without a principal, so a platform tool is never found there'],
+          ['tools/backlog.js run()', 'Refuses with a 403 (Only Macaroonie\'s platform admins can read the platform backlog.) unless the staff principal is a platform admin in person, and the route refuses again'],
+        ]}
+      />
+      <P>
+        Access tokens (<Mono>mcp_</Mono>) carry platform admin since this change:{' '}
+        <Mono>authenticateAccessToken()</Mono> in <Mono>middleware/auth.js</Mono> looks the token&apos;s
+        person up in <Mono>platform_admins</Mono> (active) on every request and sets{' '}
+        <Mono>req.user.isPlatformAdmin</Mono> and <Mono>req.isPlatformAdmin</Mono>, as{' '}
+        <Mono>identify()</Mono> does for a sign-in, so a platform admin&apos;s token passes{' '}
+        <Mono>requirePlatformAdmin</Mono> through <Mono>callApi()</Mono>. The tenant stays the
+        token&apos;s own; within it the token now has what that admin&apos;s sign-in has on the
+        connector (Manage on every module, read-only tokens still reading only). Taking someone off{' '}
+        <Mono>platform_admins</Mono> reaches their tokens on the next request. Tests:{' '}
+        <Mono>api/test/pepper-backlog-tools.test.mjs</Mono> (the connector with full and read-only
+        admin tokens and an owner&apos;s, the staff chat, the registry rules, the run() refusals,
+        an admin taken off, the cap).
+      </P>
     </section>
   )
 }

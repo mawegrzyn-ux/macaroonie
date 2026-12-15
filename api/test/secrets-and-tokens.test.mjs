@@ -179,7 +179,8 @@ test('tokens: an expiry, read-only lists and runs only reading tools, an expired
 
   const all = audienceTools('staff')
   const fullList = toolNames(await mcp(full.token, 'tools/list'))
-  assert.equal(fullList.length, all.length, 'the owner sees every tool')
+  // Every tool but the platform admins' own (the platform backlog: pepper-backlog-tools.test.mjs).
+  assert.equal(fullList.length, all.filter(t => !t.platform).length, 'the owner sees every tool')
   const roList = toolNames(await mcp(ro.token, 'tools/list'))
   const changers = new Set(all.filter(t => t.confirm).map(t => t.name))
   assert.ok(roList.length > 20 && roList.every(n => !changers.has(n)), 'read only: no change tools')

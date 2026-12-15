@@ -9,6 +9,7 @@
 // fails if one is left out.
 
 import * as artifacts_ from './artifacts.js'
+import * as backlog_ from './backlog.js'
 import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
 import * as forms_ from './forms.js'
@@ -32,6 +33,7 @@ import * as venue_ from './venue.js'
 
 export const FILES = [
   ['artifacts.js', artifacts_],
+  ['backlog.js', backlog_],
   ['briefing.js', briefing_],
   ['cash.js', cash_],
   ['forms.js', forms_],

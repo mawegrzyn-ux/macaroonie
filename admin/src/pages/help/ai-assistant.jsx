@@ -1037,6 +1037,22 @@ export function Section() {
         in the group&apos;s Media library. The row shows the makers set up and how many pictures
         the group made this month.
       </P>
+      <H3>Reading the Backlog board (platform admins)</H3>
+      <P>
+        Platform admins can ask Pepper, or an AI app connected to the staff connector, about the
+        platform&apos;s <strong>Backlog</strong> board: what is in a column, the open bugs, the items
+        with a label, or one item&apos;s whole description by its title. It only reads the board:
+        adding, moving and changing items is still done on the Backlog page. Done items are left
+        out unless you ask for them, and a long list says how many more items matched, so ask for a
+        column, a type, a priority, a label or some words to narrow it.
+      </P>
+      <P>
+        Nobody else gets these tools: they aren&apos;t in anyone else&apos;s chat or connected app,
+        whatever their role. An access token or connected app works for them while the person who
+        made it is a platform admin; if they stop being one, the tools go from their apps straight
+        away. The token must belong to a team member of the restaurant group it was made in, as any
+        token does.
+      </P>
     </section>
   )
 }

@@ -334,7 +334,7 @@ export const generalTools = [
       // Loaded when it runs: the registry reads every tool (tools/index.js),
       // which a tool file mustn't import while the tools are being gathered.
       const { objectActions } = await import('../registry.js')
-      const actions = objectActions(o)
+      const actions = objectActions(o, ctx.principal)
       const forms = o.forms.map(k => ({ key: k, ...FORMS[k] }))
       const page = ROUTE_CATALOG.find(p => p.route === o.page)
       const modules = [...new Set([...actions.flatMap(a => a.modules), ...forms.map(f => f.module), page?.module].filter(Boolean))]

@@ -35,7 +35,15 @@ test('every staff tool has a known area, and the areas come from the files', () 
   for (const t of idx.audienceTools('staff')) assert.ok(idx.SECTIONS[t.section], t.name + ' has a known section')
   for (const [key, s] of Object.entries(fromFiles)) {
     if (s.open) assert.equal(idx.SECTION_MODULES[key], undefined, key + ' is open to all')
+    else if (s.platform) assert.equal(idx.SECTION_MODULES[key], undefined, key + ' is for platform admins, no module gates it')
     else assert.deepEqual(idx.SECTION_MODULES[key], s.modules, key + "'s modules")
+  }
+  // A platform area's tools are platform-only, never core, and left out of everyone else's list.
+  const platformAreas = Object.keys(fromFiles).filter(k => fromFiles[k].platform)
+  assert.ok(platformAreas.includes('backlog'))
+  for (const t of idx.audienceTools('staff').filter(x => platformAreas.includes(x.section))) {
+    assert.equal(t.platform, true, t.name)
+    assert.ok(!idx.CORE_TOOLS.has(t.name) && !idx.staffToolsFor(null).includes(t), t.name)
   }
 })
 

@@ -1,0 +1,272 @@
+// Pepper's platform backlog tools (list_backlog, get_backlog_item): the
+// platform's own Backlog board read through GET /api/backlog as the person,
+// for platform admins only. Checked here: a platform admin's access token
+// (full and read-only) on the staff connector lists and runs both, passing
+// the route's requirePlatformAdmin through the in-process call; the filters,
+// Done left out unless asked for, the counts, the cap and how many it left
+// out, one item by its title, several matches and none; an owner who isn't a
+// platform admin never sees them (connector list, a call by name, the staff
+// chat's tool list and a call there) and run() refuses them; the registry's
+// rules (toolAllowed(), staffToolsFor(), objectActions()); the route stays
+// the real gate; and a platform admin taken off the list loses them on their
+// tokens at once.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { startFakeClaude } from './support/fake-claude.mjs'
+
+const claude = await startFakeClaude()
+const { as, ok, sql, getApp, closeApp } = await import('./support/app.mjs')
+const { resetAndSeed, A, PLATFORM } = await import('./support/seed.mjs')
+const { makeContext } = await import('../src/ai/context.js')
+const idx = await import('../src/ai/tools/index.js')
+const { objectActions } = await import('../src/ai/registry.js')
+const { MAX_LIST, DESCRIPTION_CLIP } = await import('../src/ai/tools/backlog.js')
+
+let ids, admin, owner
+const tokens = {}
+const itemIds = []
+
+const LONG = 'Two read-only tools on the staff connector so Claude can read the board. ' +
+  'They read through the route as the person, so requirePlatformAdmin stays the gate; titles only, never ids. ' +
+  'The list is capped and says how many it left out, and Done is hidden unless asked for. End of the description.'
+
+// The board, in each column's own order (sort_order), Done last.
+const BOARD = [
+  { title: 'Pepper backlog tools', type: 'story', status: 'backlog', priority: 'high', labels: ['pepper'], story_points: 3, sort_order: 0, description: LONG },
+  { title: 'Kiosk receipts reprint', type: 'bug', status: 'backlog', priority: 'critical', labels: ['kiosk'], sort_order: 1, description: 'Reprint from the done screen.' },
+  { title: 'Rota tip pots export', type: 'task', status: 'todo', priority: 'medium', labels: ['rota'], sort_order: 0 },
+  { title: 'Pepper write tools for the backlog', type: 'story', status: 'todo', priority: 'low', labels: ['pepper', 'later'], sort_order: 1 },
+  { title: 'Stock counts on the phone', type: 'story', status: 'in_progress', priority: 'high', labels: [], sort_order: 0 },
+  { title: 'Email designer blocks', type: 'task', status: 'in_review', priority: 'medium', labels: ['emails'], sort_order: 0 },
+  { title: 'Pepper web search', type: 'story', status: 'done', priority: 'high', labels: ['Pepper'], sort_order: 0, description: 'Shipped.' },
+]
+const NOT_DONE = BOARD.filter(b => b.status !== 'done').map(b => b.title)
+
+/** The staff connector as a real app calls it: a bearer token, no internal header. */
+async function mcp(token, method, params = {}) {
+  const app = await getApp()
+  const res = await app.inject({
+    method: 'POST', url: '/mcp/staff/thai-house',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token },
+    payload: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  })
+  let json = null
+  try { json = res.json() } catch { json = null }
+  return { status: res.statusCode, json, body: res.body }
+}
+const listed = async token => (await mcp(token, 'tools/list')).json.result.tools
+async function call(token, name, args = {}) {
+  const r = (await mcp(token, 'tools/call', { name, arguments: args })).json.result
+  return r.isError ? { error: r.content[0].text } : r.structuredContent
+}
+
+test.before(async () => {
+  ids = await resetAndSeed()
+  admin = as(PLATFORM, ids.a)
+  owner = as(A.owner, ids.a)
+  // A platform admin who is also a team member of the group (an access token is a team member's).
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id) VALUES (${ids.a}, 'platform@test.local', 'operator', ${PLATFORM})`
+  for (const b of BOARD) itemIds.push((await ok(as(PLATFORM, null).post('/api/backlog', b), 'add ' + b.title)).id)
+  tokens.admin = (await ok(admin.post('/api/ai/tokens', { name: 'Claude' }))).token
+  tokens.adminRead = (await ok(admin.post('/api/ai/tokens', { name: 'Claude read', read_only: true }))).token
+  tokens.owner = (await ok(owner.post('/api/ai/tokens', { name: 'Owner app' }))).token
+  tokens.ownerRead = (await ok(owner.post('/api/ai/tokens', { name: 'Owner read', read_only: true }))).token
+})
+test.after(async () => { await claude.close(); await closeApp() })
+
+test('the connector lists both tools to a platform admin\'s token, full or read-only, and never to an owner\'s', async () => {
+  for (const t of [tokens.admin, tokens.adminRead]) {
+    const tools = await listed(t)
+    for (const name of ['list_backlog', 'get_backlog_item']) {
+      const tool = tools.find(x => x.name === name)
+      assert.ok(tool, name + ' listed')
+      assert.equal(tool.annotations.readOnlyHint, true)
+      assert.match(tool.description, /Platform admins only/)
+    }
+  }
+  const all = idx.audienceTools('staff')
+  for (const t of [tokens.owner, tokens.ownerRead]) {
+    const names = (await listed(t)).map(x => x.name)
+    assert.ok(!names.includes('list_backlog') && !names.includes('get_backlog_item'), 'hidden from the owner')
+  }
+  // The owner otherwise sees every tool; the platform admin sees those two more.
+  assert.equal((await listed(tokens.owner)).length, all.filter(t => !t.platform).length)
+  assert.equal((await listed(tokens.admin)).length, all.length)
+  // A call by name is an unknown tool for the owner, and the route was never asked.
+  for (const name of ['list_backlog', 'get_backlog_item']) {
+    const r = await call(tokens.owner, name, { title: 'Pepper backlog tools' })
+    assert.match(r.error, new RegExp('Unknown tool ' + name))
+  }
+})
+
+test('list_backlog: board order, Done left out, counts per column, clipped descriptions, no ids', async () => {
+  for (const t of [tokens.admin, tokens.adminRead]) {
+    const out = await call(t, 'list_backlog')
+    assert.equal(out.error, undefined, out.error)
+    assert.deepEqual(out.items.map(i => i.title), NOT_DONE, 'column by column, each in its own order, no Done')
+    assert.deepEqual(out.counts, { backlog: 2, todo: 2, in_progress: 1, in_review: 1, done: 1 })
+    assert.match(out.done_left_out, /^1 Done item not listed/)
+    assert.equal(out.left_out, undefined)
+    const first = out.items[0]
+    assert.deepEqual(
+      { column: first.column, type: first.type, priority: first.priority, labels: first.labels, story_points: first.story_points },
+      { column: 'backlog', type: 'story', priority: 'high', labels: ['pepper'], story_points: 3 })
+    assert.ok(first.description.length <= DESCRIPTION_CLIP && first.description.endsWith('...'), first.description)
+    assert.match(first.created, /^\d{4}-\d{2}-\d{2}$/)
+    assert.match(first.updated, /^\d{4}-\d{2}-\d{2}$/)
+    const text = JSON.stringify(out)
+    for (const id of itemIds) assert.ok(!text.includes(id), 'no item id reaches the model')
+    assert.ok(!/"id"/.test(text))
+  }
+})
+
+test('list_backlog: column, type, priority, label, words and include_done', async () => {
+  const t = tokens.admin
+  const titles = async args => (await call(t, 'list_backlog', args)).items.map(i => i.title)
+  assert.deepEqual(await titles({ column: 'done' }), ['Pepper web search'], 'Done when asked for')
+  assert.deepEqual(await titles({ include_done: true }), BOARD.map(b => b.title))
+  assert.deepEqual(await titles({ column: 'todo' }), ['Rota tip pots export', 'Pepper write tools for the backlog'])
+  assert.deepEqual(await titles({ type: 'bug' }), ['Kiosk receipts reprint'])
+  assert.deepEqual(await titles({ priority: 'high' }), ['Pepper backlog tools', 'Stock counts on the phone'])
+  // A label in any case; counts follow the filters, Done included.
+  const pepper = await call(t, 'list_backlog', { label: 'PEPPER' })
+  assert.deepEqual(pepper.items.map(i => i.title), ['Pepper backlog tools', 'Pepper write tools for the backlog'])
+  assert.deepEqual(pepper.counts, { backlog: 1, todo: 1, in_progress: 0, in_review: 0, done: 1 })
+  // Every word, in the title or the description.
+  assert.deepEqual(await titles({ words: 'connector PEPPER' }), ['Pepper backlog tools'])
+  assert.deepEqual(await titles({ words: 'done screen' }), ['Kiosk receipts reprint'])
+  const none = await call(t, 'list_backlog', { words: 'unicorns' })
+  assert.deepEqual(none.items, [])
+  assert.equal(none.note, 'No item on the board matches.')
+  assert.match((await call(t, 'list_backlog', { column: 'sideways' })).error, /Invalid input: column/)
+})
+
+test('get_backlog_item: one by its title with the whole description, several named, none said', async () => {
+  const one = await call(tokens.adminRead, 'get_backlog_item', { title: 'backlog tools' })
+  assert.equal(one.title, 'Pepper backlog tools')
+  assert.equal(one.description, LONG, 'the whole description')
+  assert.equal(one.place, '1 of 2 in Backlog')
+  assert.equal(one.story_points, 3)
+  assert.ok(!JSON.stringify(one).includes(itemIds[0]))
+  // Done items are found too.
+  assert.equal((await call(tokens.admin, 'get_backlog_item', { title: 'web search' })).place, '1 of 1 in Done')
+  const several = await call(tokens.admin, 'get_backlog_item', { title: 'pepper' })
+  assert.match(several.error, /More than one backlog item matches "pepper"/)
+  for (const title of ['Pepper backlog tools', 'Pepper write tools for the backlog', 'Pepper web search']) assert.ok(several.error.includes(title), title)
+  assert.match((await call(tokens.admin, 'get_backlog_item', { title: 'unicorn stables' })).error, /^No backlog item called "unicorn stables"/)
+})
+
+// ── The staff chat ────────────────────────────────────────────
+
+const toolNamesSent = () => (claude.requests.at(-1).body.tools || []).map(t => t.name)
+const lastToolResult = () => claude.requests.at(-1).body.messages.at(-1).content.find(b => b.type === 'tool_result')
+
+test('the staff chat: a platform admin gets and runs them, an owner gets neither in the list nor by name', async () => {
+  claude.script.length = 0
+  claude.script.push(
+    () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_b1', name: 'list_backlog', input: { column: 'in_progress' } }] }),
+    () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'One item is in progress.' }] }),
+  )
+  await ok(admin.post('/api/ai/chat', { message: 'what is in progress on the backlog?' }, { accept: 'application/json' }))
+  const first = claude.requests.at(-2).body
+  const sent = first.tools.find(t => t.name === 'list_backlog')
+  assert.ok(sent, 'offered to the platform admin')
+  assert.equal(sent.defer_loading, true, 'found through tool search, never a core tool')
+  const res = lastToolResult()
+  assert.ok(!res.is_error, res.content[0].text)
+  assert.deepEqual(JSON.parse(res.content[0].text).items.map(i => i.title), ['Stock counts on the phone'])
+
+  claude.script.push(
+    () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_b2', name: 'get_backlog_item', input: { title: 'Pepper backlog tools' } }] }),
+    () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'There is no such tool.' }] }),
+  )
+  await ok(owner.post('/api/ai/chat', { message: 'read the backlog' }, { accept: 'application/json' }))
+  const names = claude.requests.at(-2).body.tools.map(t => t.name)
+  assert.ok(names.includes('list_venues') && !names.includes('list_backlog') && !names.includes('get_backlog_item'), 'not in the owner\'s list')
+  const refused = lastToolResult()
+  assert.equal(refused.is_error, true)
+  assert.equal(refused.content[0].text, 'There is no tool called get_backlog_item.')
+  assert.equal(claude.script.length, 0)
+  assert.ok(toolNamesSent().length > 0)
+})
+
+// ── The registry's rules, run(), and the route as the gate ────
+
+const quiet = { info() {}, warn() {}, error() {}, debug() {} }
+async function ctxFor(sub, principal, channel = 'staff_chat') {
+  return makeContext({
+    app: await getApp(), channel, tenantId: ids.a, log: quiet,
+    auth: { authorization: 'Bearer test:' + sub }, principal: { sub, email: sub + '@test.local', ...principal }, actor: sub,
+  })
+}
+const tool = name => idx.audienceTools('staff').find(t => t.name === name)
+
+test('the registry: platform-only everywhere a person\'s tools are listed or found', async () => {
+  const list = tool('list_backlog')
+  assert.equal(list.platform, true)
+  assert.equal(list.section, 'backlog')
+  assert.equal(idx.SECTION_MODULES.backlog, undefined, 'no module of a group gates it')
+  assert.ok(!idx.CORE_TOOLS.has('list_backlog') && !idx.CORE_TOOLS.has('get_backlog_item'))
+  const manageAll = Object.fromEntries(idx.TOOL_MODULE_KEYS.map(k => [k, 'manage']))
+  assert.equal(idx.toolAllowed(list, manageAll), false, 'all Manage is not enough')
+  assert.equal(idx.toolAllowed(list, manageAll, { isPlatformAdmin: false }), false)
+  assert.equal(idx.toolAllowed(list, {}, { isPlatformAdmin: true }), true)
+  // Someone switched in on a shared device a platform admin signed in is not the admin.
+  assert.equal(idx.toolAllowed(list, {}, { isPlatformAdmin: true, acting: { kind: 'office' } }), false)
+  assert.ok(!idx.staffToolsFor(null).includes(list) && idx.staffToolsFor({ isPlatformAdmin: true }).includes(list))
+  assert.equal(idx.findTool(await ctxFor(A.owner, {}), 'list_backlog'), null)
+  assert.equal(idx.findTool(await ctxFor(PLATFORM, { isPlatformAdmin: true }), 'list_backlog'), list)
+  assert.equal(idx.findTool({ channel: 'staff_chat' }, 'list_backlog'), null, 'a rule (no person) never finds it')
+  // A record naming one offers it to platform admins only.
+  assert.deepEqual(objectActions({ actions: ['list_backlog'] }).map(a => a.name), [])
+  assert.deepEqual(objectActions({ actions: ['list_backlog'] }, { isPlatformAdmin: true }).map(a => a.name), ['list_backlog'])
+  assert.equal(MAX_LIST, 50)
+})
+
+test('run() refuses anyone but a platform admin, and the route stays the real gate', async () => {
+  for (const name of ['list_backlog', 'get_backlog_item']) {
+    const t = tool(name)
+    const input = idx.parseInput(t, name === 'get_backlog_item' ? { title: 'Pepper backlog tools' } : {})
+    await assert.rejects(t.run(await ctxFor(A.owner, {}), input), /Only Macaroonie's platform admins can read the platform backlog/)
+    await assert.rejects(t.run(await ctxFor(PLATFORM, { isPlatformAdmin: true, acting: { kind: 'office' } }), input), /Only Macaroonie's platform admins/)
+    // A principal that claims too much doesn't get past the route: the owner's own login is asked.
+    await assert.rejects(t.run(await ctxFor(A.owner, { isPlatformAdmin: true }), input), /Platform admin access required/)
+    // The guest chat never has them.
+    await assert.rejects(t.run(makeContext({ app: await getApp(), channel: 'guest_chat', tenantId: ids.a }), input), /Only Macaroonie's platform admins/)
+  }
+  // The platform admin's own login through the chat's tool path.
+  const out = await tool('list_backlog').run(await ctxFor(PLATFORM, { isPlatformAdmin: true }), idx.parseInput(tool('list_backlog'), { type: 'bug' }))
+  assert.deepEqual(out.items.map(i => i.title), ['Kiosk receipts reprint'])
+})
+
+test('a platform admin taken off the list loses them on their tokens at once', async () => {
+  await sql`UPDATE platform_admins SET is_active = false WHERE auth0_user_id = ${PLATFORM}`
+  try {
+    const names = (await listed(tokens.admin)).map(x => x.name)
+    assert.ok(names.length > 20 && !names.includes('list_backlog'))
+    assert.match((await call(tokens.admin, 'list_backlog')).error, /Unknown tool list_backlog/)
+  } finally {
+    await sql`UPDATE platform_admins SET is_active = true WHERE auth0_user_id = ${PLATFORM}`
+  }
+  assert.ok((await listed(tokens.admin)).some(x => x.name === 'list_backlog'))
+})
+
+test('the cap: at most MAX_LIST items, and how many more matched', async () => {
+  for (let i = 1; i <= MAX_LIST + 5; i++) {
+    await sql`INSERT INTO backlog_items (title, type, status, priority, labels, sort_order)
+              VALUES (${'Filler item ' + i}, 'task', 'todo', 'low', ${['filler']}, ${100 + i})`
+  }
+  const out = await call(tokens.admin, 'list_backlog', { label: 'filler' })
+  assert.equal(out.items.length, MAX_LIST)
+  assert.equal(out.items[0].title, 'Filler item 1')
+  assert.equal(out.items.at(-1).title, 'Filler item ' + MAX_LIST)
+  assert.equal(out.left_out, 5)
+  assert.match(out.note, new RegExp('^Only the first ' + MAX_LIST + ' of ' + (MAX_LIST + 5) + ' matching items are listed: 5 more items matched'))
+  assert.equal(out.counts.todo, MAX_LIST + 5)
+  // The whole board: Done still counted, the cap still said.
+  const all = await call(tokens.admin, 'list_backlog')
+  assert.equal(all.items.length, MAX_LIST)
+  assert.equal(all.left_out, NOT_DONE.length + MAX_LIST + 5 - MAX_LIST)
+  assert.equal(all.counts.done, 1)
+  assert.match(all.done_left_out, /^1 Done item not listed/)
+})

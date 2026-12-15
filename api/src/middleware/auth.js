@@ -155,13 +155,20 @@ async function authenticateAccessToken(req, reply, token) {
   if (!user || !user.is_active || !user.auth0_user_id) {
     return reply.code(403).send({ error: 'The person this access token belongs to no longer has access' })
   }
+  // A token acts as its person, a platform admin included, as their sign-in
+  // does (identify()), but only in the token's own group: Pepper's
+  // platform-only tools (the Backlog board) need it. Looked up on every
+  // request, so taking someone off platform_admins reaches their tokens too.
+  const [platformAdmin] = await sql`
+    SELECT id FROM platform_admins WHERE auth0_user_id = ${user.auth0_user_id} AND is_active = true LIMIT 1
+  `
   req.user = {
     sub: user.auth0_user_id, email: user.email, role: user.role,
-    isPlatformAdmin: false, accessTokenId: row.id, accessTokenReadOnly: !!row.read_only,
+    isPlatformAdmin: !!platformAdmin, accessTokenId: row.id, accessTokenReadOnly: !!row.read_only,
   }
   req.tenantId        = row.tenant_id
   req.auth0OrgId      = null
-  req.isPlatformAdmin = false
+  req.isPlatformAdmin = !!platformAdmin
   systemSql`UPDATE ai_access_tokens SET last_used_at = now() WHERE id = ${row.id} AND tenant_id = ${row.tenant_id}`.catch(() => {})
 }
 

@@ -61,6 +61,12 @@ export const staffPrincipalOf = req => ({
 })
 
 export const isStaff = ctx => ctx.channel === 'staff_mcp' || ctx.channel === 'staff_chat'
+
+/** Is this principal a platform admin in person? A platform-only tool
+ *  (`platform: true`, tools/index.js: the platform's own Backlog board) is
+ *  for nobody else, and never for a person switched in on a shared device
+ *  that a platform admin signed in. */
+export const isPlatformAdminPerson = principal => !!principal?.isPlatformAdmin && !principal?.acting
 export const isChat  = ctx => ctx.channel === 'staff_chat' || ctx.channel === 'guest_chat'
 
 /** In-process call to one of our own routes. Throws ToolError on 4xx/5xx
