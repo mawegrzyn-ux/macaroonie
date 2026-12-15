@@ -1046,8 +1046,8 @@ export function Section() {
       <P>
         Platform admins can ask Pepper, or an AI app connected to the staff connector, about the
         platform&apos;s <strong>Backlog</strong> board: what is in a column, the open bugs, the items
-        with a label, or one item&apos;s whole description by its title. It only reads the board:
-        adding, moving and changing items is still done on the Backlog page. Done items are left
+        with a label, or one item&apos;s whole description by its title. It can also add, move and
+        change items, each on a card you confirm (below). Done items are left
         out unless you ask for them, and a long list says how many more items matched, so ask for a
         column, a type, a priority, a label or some words to narrow it. When only Done items, or
         items in another column, match what you asked, Pepper says so rather than that there is
@@ -1061,10 +1061,39 @@ export function Section() {
         it is a platform admin; if they stop being one, the tools go from their apps straight away.
         Everything else the app can do is still that person&apos;s own role in the restaurant
         group, as with anyone&apos;s token: a platform admin who is an operator there gets an
-        operator&apos;s tools and these two, not a platform admin&apos;s full access. The token must
+        operator&apos;s tools and these, not a platform admin&apos;s full access. The token must
         belong to a team member of the restaurant group it was made in, as any token does. A chat in which a platform admin asked about the Backlog board carries on for
         whoever uses it next (someone switched in on a shared tablet, or the admin after they stop
         being one), but Pepper can&apos;t read the board for them.
+      </P>
+      <H3>Adding, moving and changing Backlog items (platform admins)</H3>
+      <P>
+        A platform admin can ask Pepper to add an item to the Backlog board (its title, and if you
+        like a description, type, priority, labels, story points and column, at the top or the
+        bottom), to move an item to another column or place (the top, the bottom or a place number,
+        1 being the top), or to change an item&apos;s title, description, type, priority, labels
+        (added or taken off, the others stay) or story points. Pepper names an item by its title.
+        Each change shows a card first: the new item with every field, where an item moves from and
+        to, or each field before and after. Nothing changes until you press the card&apos;s button.
+        When an item with exactly the same title is already on the board, the card for a new one
+        says where it is, and you decide. When two items share a title, Pepper asks which one by its
+        column (and its place, when both are in one column).
+      </P>
+      <P>
+        <strong>Undo</strong> on a done card works for 10 minutes: it takes a new item off the board,
+        puts a moved item back where it was, or puts back the fields a change set. It refuses, and
+        says why, when someone changed the item on the board since (or moved items in above it),
+        so their change is never thrown away. Deleting an item is still done on the Backlog page.
+      </P>
+      <P>
+        These changes are made in person only: not on a shared tablet, and never for someone
+        switched in on one. A read-only access token can&apos;t make them; an ordinary access token
+        of a platform admin can, straight away with no card, as with any change a connected app
+        makes. Some places in a column can&apos;t be reached in one move, when the items either side
+        were made with the same place number (new items on the Backlog page are): Pepper says the
+        nearest places it can use, or move it by dragging on the Backlog page. The board is the
+        platform&apos;s, not a restaurant group&apos;s, so these changes aren&apos;t on any
+        group&apos;s Activity tab, Done by Pepper list or reports.
       </P>
       <H3>Role descriptions and pages suggested to a role</H3>
       <P>

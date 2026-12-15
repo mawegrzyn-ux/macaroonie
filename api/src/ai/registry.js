@@ -30,7 +30,9 @@ const byName = () => new Map(staffTools().map(t => [t.name, t]))
 /** What the API knows, in the shape registryProblems() takes. */
 export function registryKnown() {
   return {
-    tools: new Map(staffTools().map(t => [t.name, { readOnly: !!t.readOnly }])),
+    // A platform-only tool (the platform's Backlog board) acts on no group's
+    // business object, so no record names it.
+    tools: new Map(staffTools().filter(t => !t.platform).map(t => [t.name, { readOnly: !!t.readOnly }])),
     subjects: Object.keys(CATALOGUE.subjects),
     tables: [...new Set(tableDecisions(CATALOGUE).map(d => d.table))],
   }
