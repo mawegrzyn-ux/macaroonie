@@ -88,4 +88,5 @@ export const ACTION_LABELS = {
   read_recipes: 'Read recipes in as drafts', make_recipe: 'Wrote a draft recipe', link_recipes: 'Linked dishes to recipes',
   save_scenario: 'Saved a cost scenario',
   read_product_allergens: 'Saved a product\'s allergens from its spec sheet',
+  write_role_description: 'Wrote a role\'s description', suggest_pages_to_role: 'Suggested pages to a role',
 }

@@ -1066,6 +1066,30 @@ export function Section() {
         whoever uses it next (someone switched in on a shared tablet, or the admin after they stop
         being one), but Pepper can&apos;t read the board for them.
       </P>
+      <H3>Role descriptions and pages suggested to a role</H3>
+      <P>
+        Each role in Settings, Access can have a role description: what people in the role do day to
+        day, like a job description. Pepper can read it, and the Owner can ask Pepper to write it:
+        paste a job description or say what the role does, and Pepper drafts it and shows it on a card
+        with the role and, when there is one already, the description it replaces. Confirm saves it;
+        Undo, for 10 minutes, puts the old one back, unless someone changed it on the Access page in the
+        meantime. Pepper writes plain paragraphs and lists (numbered items stay one list, even with blank
+        lines between them); bold, italic, underline and headings are for the editor on the Access page, and
+        neither makes links. Only the Owner can save a description, so Pepper says so to anyone else before
+        any card. A role already open on the Access page shows Pepper&apos;s description once you open it
+        again; its Save changes keeps Pepper&apos;s unless you changed the description box there too.
+      </P>
+      <P>
+        Pepper can also suggest pages from the description to everyone in a role, for example
+        &quot;suggest the Cook role the pages they need&quot;. It picks up to six of the pages people in
+        that role can open, each with a short note saying why, and shows them on a card. Once you
+        confirm, the pages show on Home for everyone in the role, signed with your name, and each person
+        pins them or dismisses them (Help, Home, Suggest a page to a role). A page already suggested to
+        the role is left out, and so is one that isn&apos;t in your own menu, as when you suggest a page on
+        the Navigation page: you can suggest only pages you can open yourself. Undo takes the suggestions
+        off again. Suggesting needs Navigation at Manage (the Owner by default). Home shows only a few
+        suggestions at a time (Help, Home, Suggested for you), so suggest the pages that matter most.
+      </P>
     </section>
   )
 }

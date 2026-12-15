@@ -18,6 +18,8 @@ export const objects = [
     key: 'group.roles', label: 'Role', plural: 'Roles', words: ['permissions', 'access'],
     table: 'tenant_roles', subjects: ['group.roles'],
     page: '/access',
+    // Pepper's (tools/roles.js): a role's description, and pages suggested to everyone in it.
+    actions: ['write_role_description', 'suggest_pages_to_role'],
   },
   {
     key: 'group.issues', label: 'Issue', plural: 'Issues', words: ['fault', 'problem', 'bug'],

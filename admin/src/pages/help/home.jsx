@@ -84,13 +84,14 @@ export function Section() {
       <H3>Suggested for you</H3>
       <P>
         Under your pins, Home suggests up to four more pages (three on a tablet), in dotted boxes so they never
-        pass for pins. Each says why on its second line, and the reasons come from rules, never from Pepper:
+        pass for pins. Each says why on its second line. The reasons come from rules, except the note on a page
+        suggested to your role, which a person wrote, or confirmed on a card from Pepper:
       </P>
       <DataTable
         head={['Reason shown', 'When']}
         rows={[
           ['2 tasks late here, 1 task skipped today', 'Tasks on your list at this venue that are late or were skipped point at that page (Food safety, Cash recon, the Rota...). These come first.'],
-          ['Suggested by Sam: Log the hold checks here', 'Someone who designs the menu suggested the page to everyone in your role, with a note (see Suggest a page to a role).'],
+          ['Suggested by Sam: Log the hold checks here', 'Someone who designs the menu suggested the page to everyone in your role, with a note: their own, or one Pepper drafted from the role\'s description and they confirmed (see Suggest a page to a role).'],
           ['No fridges set up at Ware yet', 'Something isn\'t set up that the day\'s checks need, shown to people who can set it up (Manage on Food safety).'],
           ['You open this most Fridays around now', 'You opened the page within an hour of now on at least three of the last six same weekdays.'],
           ['You open this most days', 'You opened the page on at least five of the last fourteen days.'],
@@ -112,7 +113,9 @@ export function Section() {
         row. Pick the page, the venue and tab it should open at (where the page has them), the role, and a short
         note (140 characters at most), and whether it is signed with your name or your role. Everyone in that
         role sees it on Home as <strong>Suggested by</strong> you, with your note, until they pin the page or
-        dismiss it. Take one back from the same list (it asks first).
+        dismiss it. Take one back from the same list (it asks first). Pepper can also pick pages for a role from
+        its role description, each with a short note; once you confirm its card they show the same way, signed
+        with your name (Help, Pepper, Role descriptions and pages suggested to a role).
       </P>
       <H3>Your sites</H3>
       <P>

@@ -88,7 +88,8 @@
 // (website, promotions, reviews, menu screens, booking emails, support),
 // general.js (open_page, how_do_i, what_can_i_do), forms.js (open_form), briefing.js
 // (day_briefing) and artifacts.js (make_picture, and the tables, charts and
-// diagrams shown in the chat), backlog.js (the platform's Backlog board, for
+// diagrams shown in the chat), roles.js (a role's description and pages
+// suggested to a role), backlog.js (the platform's Backlog board, for
 // platform admins only).
 
 import { FILES } from './files.js'

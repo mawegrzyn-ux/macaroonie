@@ -525,6 +525,8 @@ function changeDetail(r) {
     case 'make_recipe':           return x.made || null
     case 'link_recipes':          return Array.isArray(x.linked) ? x.linked.slice(0, 2).join('; ') + (x.linked.length > 2 ? ' and ' + (x.linked.length - 2) + ' more' : '') : null
     case 'save_scenario':         return x.saved ? x.saved + (x.menu ? ' (' + x.menu + ')' : '') : null
+    case 'write_role_description': return x.role || null
+    case 'suggest_pages_to_role': return x.role ? x.role + (Array.isArray(x.suggested) ? ': ' + x.suggested.join(', ') : '') : null
     case 'add_hs_action':
     case 'complete_hs_action':    return x.task
     case 'add_inventory_item':
