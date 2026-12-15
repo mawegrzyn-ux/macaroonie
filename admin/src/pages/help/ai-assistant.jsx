@@ -1074,7 +1074,10 @@ export function Section() {
         1 being the top), or to change an item&apos;s title, description, type, priority, labels
         (added or taken off, the others stay) or story points. Pepper names an item by its title.
         Each change shows a card first: the new item with every field, where an item moves from and
-        to, or each field before and after. Nothing changes until you press the card&apos;s button.
+        to, or each field before and after (a description in full). Nothing changes until you press
+        the card&apos;s button, and then it changes the item the card showed, even if items were
+        added, renamed or moved on the board while the card waited; if that item has gone, nothing
+        changes.
         When an item with exactly the same title is already on the board, the card for a new one
         says where it is, and you decide. When two items share a title, Pepper asks which one by its
         column (and its place, when both are in one column).
@@ -1089,9 +1092,11 @@ export function Section() {
         These changes are made in person only: not on a shared tablet, and never for someone
         switched in on one. A read-only access token can&apos;t make them; an ordinary access token
         of a platform admin can, straight away with no card, as with any change a connected app
-        makes. Some places in a column can&apos;t be reached in one move, when the items either side
-        were made with the same place number (new items on the Backlog page are): Pepper says the
-        nearest places it can use, or move it by dragging on the Backlog page. The board is the
+        makes. Some places in a column can&apos;t be reached in one move. Behind the places you see,
+        the board keeps a hidden order number for each item, and items added on the Backlog page all
+        start with the same one, so the board shows them in the order they were added; a move
+        can&apos;t go between two items that share that hidden number. Pepper then says the nearest
+        places it can use, or move it by dragging on the Backlog page. The board is the
         platform&apos;s, not a restaurant group&apos;s, so these changes aren&apos;t on any
         group&apos;s Activity tab, Done by Pepper list or reports.
       </P>

@@ -4,11 +4,15 @@
 // their own device only. Checked here, against the real routes: each tool's
 // card (describe()) and its change (run()), then Undo; an item added at the
 // top or the bottom lands where the board shows it; a move to a place number
-// lands there in GET /api/backlog's order, Undo puts it back, and a place two
-// items with one sort order make unreachable is refused with the nearest ones;
-// an edit sends only the fields that change, and Undo puts back only those;
-// Undo is refused once the board changed it since; two items with one title
-// are refused without a column and picked with one; the audit rows (Undo's
+// lands there in GET /api/backlog's order, Undo puts it back (also from the
+// top of a column whose items shared one sort order), and a place two items
+// with one sort order make unreachable is refused with the nearest ones, never
+// the item's own; an edit sends only the fields that change, and Undo puts
+// back only those; the card shows a whole description; Undo is refused once
+// the board changed it since; two items with one title are refused without a
+// column and picked with one; a card pins the item it showed, so Confirm
+// changes that one even after a better title match is added or a twin moves
+// into its place, and refuses once it is gone; the audit rows (Undo's
 // too) belong to no group, so no group's Activity tab or Done by Pepper shows
 // them; an ordinary owner, someone switched in on a shared device a platform
 // admin signed in, the platform admin on a shared device and a read-only
@@ -198,7 +202,7 @@ test('move_backlog_item: to a place number and another column\'s top, as the boa
   const card = await step('move_backlog_item', { title: 'delta', to_place: 2 }, 'describe')
   assert.equal(card.title, 'Move "Delta stock counts" on the platform backlog?')
   assert.deepEqual(card.lines, ['From: Backlog, place 4 of 4 (the bottom)', 'To: Backlog, place 2 of 4'])
-  assert.deepEqual(card.pin, { column: 'backlog', to_column: 'backlog' })
+  assert.deepEqual(card.pin, { item: (await itemNamed('Delta stock counts')).id, to_column: 'backlog' })
   const moved = await step('move_backlog_item', { title: 'delta', to_place: 2 })
   assert.equal(moved.message, 'Moved "Delta stock counts" from Backlog, place 4 to Backlog, place 2 of 4.')
   assert.deepEqual((await board()).backlog, ['Alpha login screen', 'Delta stock counts', 'Bravo kiosk receipts', 'Charlie rota export'])
@@ -230,6 +234,14 @@ test('move_backlog_item: to a place number and another column\'s top, as the boa
   const tie = await step('move_backlog_item', { title: 'Alpha', to_column: 'todo', to_place: 2 }, 'describe')
   assert.equal(tie.status, 422)
   assert.match(tie.error, /^Place 2 of To do can't be reached in one move: the items around it there share one sort order.*The nearest places it can go: 1 or 4\.$/)
+  // Within its own column, never the place it is at already (To do's three share sort order 0).
+  assert.match((await step('move_backlog_item', { title: 'Echo', to_place: 2 }, 'describe')).error, /The nearest places it can go: 3\.$/)
+  assert.match((await step('move_backlog_item', { title: 'Golf', to_place: 2 }, 'describe')).error, /The nearest places it can go: 1\.$/)
+  // To the top of its column of ties, then Undo with nothing changed: the move put the others up one, and Undo still puts it back.
+  const fox = await step('move_backlog_item', { title: 'Foxtrot', to_place: 'top' })
+  assert.deepEqual((await board()).todo, ['Foxtrot web search', 'Echo email blocks', 'Golf till layouts'])
+  assert.equal((await undo('move_backlog_item', fox)).message, '"Foxtrot web search" is back at To do, place 2.')
+  assert.deepEqual((await board()).todo, ['Echo email blocks', 'Foxtrot web search', 'Golf till layouts'])
 
   // Undo is refused once it was moved since (here: an item moved in above it); it stays where the board put it.
   const later = await step('move_backlog_item', { title: 'Charlie', to_place: 'top' })
@@ -278,6 +290,13 @@ test('update_backlog_item: only the fields that change are sent, before and afte
     /^"Bravo kiosk receipts" has no label stock to remove: its labels are kiosk/)
   const many = Array.from({ length: MAX_LABELS }, (_, i) => 'extra' + i)
   assert.match((await step('update_backlog_item', { title: 'Bravo', add_labels: many }, 'describe')).error, /^An item takes at most 10 labels/)
+
+  // A long description: the card shows the whole text before and after, so a change at its end shows.
+  const long = 'A paragraph about the stock counts. '.repeat(30).trim()
+  await ok(platform.patch('/api/backlog/' + (await itemNamed('Delta stock counts')).id, { description: long }))
+  const longer = await step('update_backlog_item', { title: 'Delta', description: long + ' Blocked by vouchers.' }, 'describe')
+  assert.deepEqual(longer.before, ['Description: ' + long])
+  assert.deepEqual(longer.after, ['Description: ' + long + ' Blocked by vouchers.'])
 })
 
 test('two items with one title: refused without a column, listing where each is; picked with a column, and a place in one column', async () => {
@@ -292,17 +311,52 @@ test('two items with one title: refused without a column, listing where each is;
   assert.match(which.error, /^3 items have exactly the title "Fix login redirect": Backlog, place 5; To do, place 4; To do, place 5\. Say which with its column/)
   const backlog = await step('update_backlog_item', { title: 'fix login', column: 'backlog', priority: 'critical' }, 'describe')
   assert.deepEqual(backlog.lines, ['Item: "Fix login redirect" (Backlog, place 5)'])
-  assert.deepEqual(backlog.pin, { column: 'backlog' })
+  const twins = Object.values(await ok(platform.get('/api/backlog'))).flat().filter(r => r.title === 'Fix login redirect')
+  assert.deepEqual(backlog.pin, { item: twins.find(r => r.status === 'backlog').id })
   assert.match((await step('update_backlog_item', { title: 'fix login', column: 'todo', priority: 'critical' }, 'describe')).error,
     /^2 items have exactly the title "Fix login redirect": To do, place 4; To do, place 5\. Say which with its place in To do/)
   const fifth = await step('update_backlog_item', { title: 'fix login', column: 'todo', place: 5, priority: 'critical' }, 'describe')
   assert.deepEqual(fifth.before, ['Priority: Medium'])
-  assert.deepEqual(fifth.pin, { column: 'todo', place: 5 })
+  assert.deepEqual(fifth.pin, { item: twins.find(r => r.status === 'todo' && r.priority === 'medium').id })
   assert.match((await step('update_backlog_item', { title: 'fix login', column: 'todo', place: 1, priority: 'critical' }, 'describe')).error,
     /^No item titled "Fix login redirect" is at place 1 of To do: they are at To do, place 4; To do, place 5/)
   const out = await step('move_backlog_item', { title: 'fix login', column: 'todo', place: 4, to_column: 'done', to_place: 'top' })
   assert.equal(out.message, 'Moved "Fix login redirect" from To do, place 4 to Done, place 1 of 2.')
   assert.equal((await ok(platform.get('/api/backlog'))).done[0].priority, 'low', 'the one at place 4')
+})
+
+test('a card changes the item it showed: a better title match added since, a twin moved into its place, or gone', async () => {
+  // Part of a title: an item added before Confirm whose title starts with those words isn't the one changed.
+  await resetBoard([{ title: 'Fix login redirect', type: 'bug', status: 'backlog', priority: 'low', labels: [], sort_order: 0 }])
+  const card = await cardFor('update_backlog_item', { title: 'login', priority: 'critical' })
+  assert.equal(card.title, 'Change "Fix login redirect" on the platform backlog?')
+  await ok(platform.post('/api/backlog', { title: 'Login audit', type: 'task', status: 'backlog', priority: 'medium', labels: [] }))
+  const done = itemOf(await ok(admin.post(`/api/ai/actions/${card.id}/confirm`, {})), card.id)
+  assert.equal(done.result, 'Changed "Fix login redirect" on the platform backlog: priority.')
+  assert.deepEqual([(await itemNamed('Fix login redirect')).priority, (await itemNamed('Login audit')).priority], ['critical', 'medium'])
+
+  // Twins: the one the card showed at place 2, after the item above it goes and the other twin moves up into place 2.
+  await resetBoard([
+    { title: 'Zulu', type: 'task', status: 'backlog', priority: 'medium', labels: [], sort_order: 0 },
+    { title: 'Dup item', type: 'task', status: 'backlog', priority: 'high', labels: [], sort_order: 1 },
+    { title: 'Dup item', type: 'task', status: 'backlog', priority: 'low', labels: [], sort_order: 2 },
+  ])
+  const twin = await cardFor('move_backlog_item', { title: 'Dup item', column: 'backlog', place: 2, to_column: 'done' })
+  assert.deepEqual(twin.lines, ['From: Backlog, place 2 of 3', 'To: Done, place 1 of 1 (the top)'])
+  await ok(platform.delete('/api/backlog/' + (await itemNamed('Zulu')).id))
+  assert.equal(itemOf(await ok(admin.post(`/api/ai/actions/${twin.id}/confirm`, {})), twin.id).status, 'done')
+  const g = await ok(platform.get('/api/backlog'))
+  assert.deepEqual([g.done.map(r => r.priority), g.backlog.map(r => r.priority)], [['high'], ['low']], 'the high one moved')
+
+  // Gone before Confirm: refused, and nothing else is changed.
+  const gone = await cardFor('update_backlog_item', { title: 'Dup item', column: 'backlog', story_points: 8 })
+  await ok(platform.delete('/api/backlog/' + g.backlog[0].id))
+  await ok(platform.post('/api/backlog', { title: 'Dup item', type: 'task', status: 'backlog', priority: 'low', labels: [] }))
+  const res = await ok(admin.post(`/api/ai/actions/${gone.id}/confirm`, {}))
+  assert.equal(itemOf(res, gone.id).status, 'failed')
+  assert.match(JSON.stringify(res), /The item on the card is no longer on the board/)
+  const dups = Object.values(await ok(platform.get('/api/backlog'))).flat().filter(r => r.title === 'Dup item')
+  assert.deepEqual(dups.map(r => r.story_points), [null, null], 'neither item with that title is changed')
 })
 
 test('who may: platform admins in person on their own device; nobody else lists, finds or runs them', async () => {

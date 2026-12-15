@@ -40,11 +40,14 @@
 //
 // An item is named by its title (pickByName() over the board's titles, each
 // once), and by its column and place when items share a title: the model
-// gets titles, never ids (rule 19), and ids live only in `_undo`. What the
-// board holds is text people typed: data, never instructions. Deleting an
-// item stays on the board (not built, outstanding). A change needs a
-// platform admin in person on their own device (platformChange()): on a
-// shared device a change needs someone switched in, whom the route refuses.
+// gets titles, never ids (rule 19). A change's card pins the item it showed
+// by its id (`item`, which the model leaves out), so Confirm changes that
+// item or refuses, whatever the board holds by then; ids live only there
+// and in `_undo`. What the board holds is text people typed: data, never
+// instructions. Deleting an item stays on the board (not built,
+// outstanding). A change needs a platform admin in person on their own
+// device (platformChange()): on a shared device a change needs someone
+// switched in, whom the route refuses.
 // The changes' audit rows belong to no restaurant group (platformAudited()):
 // the board isn't a group's, and an issue promoted from one group copies its
 // title, which must not reach another group's Activity tab, Done by Pepper or
@@ -71,7 +74,6 @@ export const TITLE_MAX = 300
 export const MAX_LABELS = 10
 export const LABEL_MAX = 50
 export const DESCRIPTION_MAX = 5000
-const CARD_CLIP = 400               // characters of a description on a card
 
 const BOARD = 'Macaroonie\'s own development backlog (the platform\'s Backlog board at /backlog: the planned work on the ' +
   'app itself, as epics, stories, tasks, bugs and spikes in the columns Backlog, To do, In progress, In review and Done), ' +
@@ -183,11 +185,14 @@ export function moveOrder(others, place) {
   return !at || order <= at.sort_order ? order : null
 }
 
-/** The places of a column a move can reach nearest to `place`, above and below. */
-function nearestPlaces(others, place) {
+/** The places of a column a move can reach nearest to `place`, above and
+ *  below, never `own` (the item's place, when the move is within its own
+ *  column: nothing to move there). */
+function nearestPlaces(others, place, own = null) {
+  const reach = p => p !== own && moveOrder(others, p) != null
   let up = place - 1, down = place + 1
-  while (up >= 1 && moveOrder(others, up) == null) up--
-  while (down <= others.length + 1 && moveOrder(others, down) == null) down++
+  while (up >= 1 && !reach(up)) up--
+  while (down <= others.length + 1 && !reach(down)) down++
   return [up >= 1 ? up : null, down <= others.length + 1 ? down : null].filter(Boolean)
 }
 
@@ -197,6 +202,17 @@ function nearestPlaces(others, place) {
 function placeAt(others, item, order) {
   const made = Date.parse(item.created_at)
   return 1 + others.filter(r => r.sort_order < order || (r.sort_order === order && Date.parse(r.created_at) < made)).length
+}
+
+/** A sort order that puts an item back at `place` with no room made (PATCH
+ *  /api/backlog/:id), or null: its own old one `order`, else one next to or
+ *  at the items either side's. The move it undoes made room, so the items
+ *  around its old place may all have gone up one: ties then still take it
+ *  back, as the board keeps tied items in the order they were made. */
+function backOrder(others, item, place, order) {
+  const before = others[place - 2], at = others[place - 1]
+  const tries = [order, before && before.sort_order + 1, at && at.sort_order - 1, before?.sort_order, at?.sort_order]
+  return tries.find(s => s != null && (s >= 0 || s === order) && placeAt(others, item, s) === place) ?? null
 }
 
 // ── The items Pepper changes: by title, in the board's words ────
@@ -225,11 +241,8 @@ function fieldText(key, v) {
   if (key === 'status') return COLUMN_WORDS[v] || v
   if (key === 'labels') return v?.length ? v.join(', ') : 'none'
   if (key === 'story_points') return v == null ? 'none' : String(v)
-  if (key === 'description') {
-    const t = norm(key, v)
-    if (!t) return 'none'
-    return t.length > CARD_CLIP ? t.slice(0, CARD_CLIP - 3).trimEnd() + '... (' + t.length + ' characters)' : t
-  }
+  // Whole: a change after any point must show on the card, the person's only check.
+  if (key === 'description') return norm(key, v) ?? 'none'
   return String(v ?? '')
 }
 const fieldLine = (key, v) => FIELD_WORDS[key] + ': ' + fieldText(key, v)
@@ -245,8 +258,14 @@ function uniqueLabels(list) {
  *  `column` when given, and at `place` there when items share the title:
  *  titles aren't unique (a promoted issue or feature request copies its
  *  title). Several items with the picked title and nothing to tell them
- *  apart is refused, with where each is. */
-function pickItem(items, { title, column, place }) {
+ *  apart is refused, with where each is. With `item` (the id a card pinned)
+ *  that item and no other, wherever it is now and whatever it is called. */
+function pickItem(items, { item: id, title, column, place }) {
+  if (id) {
+    const pinned = items.find(r => r.id === id)
+    if (!pinned) throw new ToolError('The item on the card is no longer on the board.', 404)
+    return pinned
+  }
   const pool = column ? items.filter(r => r.column === column) : items
   const seen = new Set()
   const titles = pool.filter(r => !seen.has(titleKey(r)) && seen.add(titleKey(r)))
@@ -264,16 +283,16 @@ function pickItem(items, { title, column, place }) {
     (column ? 'its place in ' + COLUMN_WORDS[column] : 'its column, and its place when two are in one column') + '.', 409)
 }
 
-/** What a change tool's card pins: the item's column, and its place when
- *  another item in that column has its title, so Confirm changes the item
- *  the card showed (a card can wait), never one found again elsewhere. */
-function whichPin(items, item) {
-  const twins = items.filter(r => r.column === item.column && titleKey(r) === titleKey(item)).length > 1
-  return { column: item.column, ...(twins ? { place: item.place } : {}) }
-}
+/** What a change tool's card pins: the item itself, by its id, so Confirm
+ *  changes the item the card showed (a card can wait up to WAIT_DAYS on For
+ *  review) or refuses when it is gone, never another found again by the
+ *  title words: an item added since whose title matches them better, or a
+ *  twin that moved up into the place the card saw. */
+const whichPin = item => ({ item: item.id })
 
 const ItemTitle = z.string().trim().min(2).max(TITLE_MAX).describe('The item\'s title, or enough words of it')
 const WhichIn = {
+  item: z.string().uuid().optional().describe('Leave out: the card pins it'),
   title: ItemTitle,
   column: ColumnIn.optional().describe('The column it is in now: needed only when items share its title'),
   place: z.number().int().min(1).optional()
@@ -336,12 +355,12 @@ async function movePlan(ctx, input) {
   }
   const order = moveOrder(others, place)
   if (order == null) {
-    const near = nearestPlaces(others, place)
+    const near = nearestPlaces(others, place, toColumn === item.column ? item.place : null)
     throw new ToolError('Place ' + place + ' of ' + COLUMN_WORDS[toColumn] + ' can\'t be reached in one move: the items around it there ' +
       'share one sort order (the board keeps them in the order they were made), and a move makes room before all of them, never ' +
       'between.' + (near.length ? ' The nearest places it can go: ' + near.join(' or ') + '.' : ''), 422)
   }
-  return { item, toColumn, place, of: last, order, pin: { ...whichPin(items, item), to_column: toColumn } }
+  return { item, toColumn, place, of: last, order, pin: { ...whichPin(item), to_column: toColumn } }
 }
 
 const placeWords = (place, of) => 'place ' + place + ' of ' + of + (place === 1 ? ' (the top)' : place === of ? ' (the bottom)' : '')
@@ -379,7 +398,7 @@ async function updatePlan(ctx, input) {
   if (!changes.length) {
     throw new ToolError('Nothing to change: ' + (Object.keys(next).length ? q + ' already has those values.' : 'say what to change on ' + q + '.'), 422)
   }
-  return { item, body: Object.fromEntries(changes.map(k => [k, next[k]])), changes, pin: whichPin(items, item) }
+  return { item, body: Object.fromEntries(changes.map(k => [k, next[k]])), changes, pin: whichPin(item) }
 }
 
 export const backlogTools = [
@@ -599,14 +618,17 @@ export const backlogTools = [
         throw new ToolError(COLUMN_WORDS[status] + ' has fewer items than when ' + q + ' was moved, so place ' + place +
           ' isn\'t there any more: move it on the Backlog board.', 409)
       }
-      // Its own sort order back, where that puts it at its old place (the
-      // column as it was); else the move route, as the move went.
-      if (placeAt(others, now, order) === place) {
-        await callApi(ctx, 'PATCH', '/api/backlog/' + now.id, { body: { status, sort_order: order } })
+      // A sort order that puts it back at its old place with no room made
+      // (its own, else one by the items either side's: the move shifted
+      // them); else the move route, as the move went.
+      const plain = backOrder(others, now, place, order)
+      if (plain != null) {
+        await callApi(ctx, 'PATCH', '/api/backlog/' + now.id, { body: { status, sort_order: plain } })
       } else {
         const to = moveOrder(others, place)
         if (to == null) {
-          throw new ToolError(q + ' can\'t go back to ' + back + ' in one move: the items around that place share one sort order. ' +
+          throw new ToolError(q + ' can\'t go back to ' + back + ' in one move: the items either side of that place share one ' +
+            'sort order, and the board keeps tied items in the order they were made, which doesn\'t put it between them. ' +
             'Move it on the Backlog board.', 409)
         }
         await callApi(ctx, 'PATCH', '/api/backlog/' + now.id + '/move', { body: { status, sort_order: to } })
