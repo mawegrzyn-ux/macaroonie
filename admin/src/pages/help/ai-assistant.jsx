@@ -1044,14 +1044,20 @@ export function Section() {
         with a label, or one item&apos;s whole description by its title. It only reads the board:
         adding, moving and changing items is still done on the Backlog page. Done items are left
         out unless you ask for them, and a long list says how many more items matched, so ask for a
-        column, a type, a priority, a label or some words to narrow it.
+        column, a type, a priority, a label or some words to narrow it. When only Done items, or
+        items in another column, match what you asked, Pepper says so rather than that there is
+        nothing. When two items have exactly the same title (an issue reported twice and promoted
+        twice), asking for that title gives you all of them, each with its column and its whole
+        description.
       </P>
       <P>
         Nobody else gets these tools: they aren&apos;t in anyone else&apos;s chat or connected app,
         whatever their role. An access token or connected app works for them while the person who
         made it is a platform admin; if they stop being one, the tools go from their apps straight
         away. The token must belong to a team member of the restaurant group it was made in, as any
-        token does.
+        token does. A chat in which a platform admin asked about the Backlog board carries on for
+        whoever uses it next (someone switched in on a shared tablet, or the admin after they stop
+        being one), but Pepper can&apos;t read the board for them.
       </P>
     </section>
   )

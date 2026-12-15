@@ -10,6 +10,11 @@
 // rules (toolAllowed(), staffToolsFor(), objectActions()); the route stays
 // the real gate; and a platform admin taken off the list loses them on their
 // tokens at once.
+// Fix round (15 Dec 2026): an empty list says when only Done items or another
+// column's match; items with exactly one title all come back from
+// get_backlog_item (MAX_SAME at most); a chat whose tool search found a
+// backlog tool keeps its definition (deferred, never run) for whoever asks
+// next without it, as the API refuses a reference to a tool not in `tools`.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { startFakeClaude } from './support/fake-claude.mjs'
@@ -20,7 +25,8 @@ const { resetAndSeed, A, PLATFORM } = await import('./support/seed.mjs')
 const { makeContext } = await import('../src/ai/context.js')
 const idx = await import('../src/ai/tools/index.js')
 const { objectActions } = await import('../src/ai/registry.js')
-const { MAX_LIST, DESCRIPTION_CLIP } = await import('../src/ai/tools/backlog.js')
+const { MAX_LIST, DESCRIPTION_CLIP, MAX_SAME } = await import('../src/ai/tools/backlog.js')
+const { toolDefs } = await import('../src/ai/chat.js')
 
 let ids, admin, owner
 const tokens = {}
@@ -156,6 +162,57 @@ test('get_backlog_item: one by its title with the whole description, several nam
   assert.match((await call(tokens.admin, 'get_backlog_item', { title: 'unicorn stables' })).error, /^No backlog item called "unicorn stables"/)
 })
 
+test('list_backlog: when only Done items or another column\'s match, the note says so, never that nothing matches', async () => {
+  // Only the Done item says "Shipped.": Done is left out, and the note says that is all there is.
+  const onlyDone = await call(tokens.admin, 'list_backlog', { words: 'shipped' })
+  assert.deepEqual(onlyDone.items, [])
+  assert.equal(onlyDone.counts.done, 1)
+  assert.match(onlyDone.done_left_out, /^1 Done item not listed/)
+  assert.equal(onlyDone.note, 'Only Done items match: 1 Done item. Ask with column done or include_done to list them.')
+  // The only bug is in Backlog, not In progress.
+  const elsewhere = await call(tokens.admin, 'list_backlog', { column: 'in_progress', type: 'bug' })
+  assert.deepEqual(elsewhere.items, [])
+  assert.equal(elsewhere.counts.backlog, 1)
+  assert.equal(elsewhere.note, 'Nothing in In progress matches. Matching items in other columns: 1 item in Backlog. Ask with one of those columns, or without a column.')
+  // Asked for Done with nothing there, while open items match.
+  const notDone = await call(tokens.admin, 'list_backlog', { column: 'done', label: 'rota' })
+  assert.equal(notDone.note, 'Nothing in Done matches. Matching items in other columns: 1 item in To do. Ask with one of those columns, or without a column.')
+  // Nothing anywhere stays plain.
+  assert.equal((await call(tokens.admin, 'list_backlog', { words: 'unicorns' })).note, 'No item on the board matches.')
+})
+
+test('get_backlog_item: items with exactly the same title all come back, each with its whole description', async () => {
+  // Promoting an issue or a feature request copies its title, so two items can share one.
+  const twins = [
+    { title: 'Fix login redirect', type: 'bug', status: 'done', priority: 'high', labels: [], sort_order: 5, description: 'The first one, fixed.' },
+    { title: 'Fix login redirect', type: 'bug', status: 'todo', priority: 'medium', labels: [], sort_order: 5, description: 'Reopened: it came back.' },
+    { title: 'Fix login page', type: 'bug', status: 'backlog', priority: 'low', labels: [], sort_order: 5 },
+  ]
+  const made = []
+  try {
+    for (const b of twins) made.push((await ok(as(PLATFORM, null).post('/api/backlog', b), 'add ' + b.title)).id)
+    const both = await call(tokens.admin, 'get_backlog_item', { title: 'FIX LOGIN REDIRECT' })
+    assert.equal(both.error, undefined, both.error)
+    assert.equal(both.title, 'Fix login redirect')
+    assert.equal(both.same_title, 2)
+    assert.match(both.note, /^2 items have exactly this title/)
+    assert.deepEqual(both.items.map(i => [i.column, i.place, i.description]), [
+      ['todo', '3 of 3 in To do', 'Reopened: it came back.'],
+      ['done', '2 of 2 in Done', 'The first one, fixed.'],
+    ], 'board order, each whole')
+    for (const id of made) assert.ok(!JSON.stringify(both).includes(id), 'no ids')
+    // Part of a title names each title once, then the whole title reads both.
+    const which = await call(tokens.admin, 'get_backlog_item', { title: 'fix login' })
+    assert.equal(which.error, 'More than one backlog item matches "fix login": Fix login page, Fix login redirect. Which one?')
+    // One item with its title stays one item.
+    const page = await call(tokens.admin, 'get_backlog_item', { title: 'Fix login page' })
+    assert.equal(page.place, '3 of 3 in Backlog')
+    assert.equal(page.items, undefined)
+  } finally {
+    for (const id of made) await ok(as(PLATFORM, null).delete('/api/backlog/' + id), 'remove a twin')
+  }
+})
+
 // ── The staff chat ────────────────────────────────────────────
 
 const toolNamesSent = () => (claude.requests.at(-1).body.tools || []).map(t => t.name)
@@ -188,6 +245,78 @@ test('the staff chat: a platform admin gets and runs them, an owner gets neither
   assert.equal(refused.content[0].text, 'There is no tool called get_backlog_item.')
   assert.equal(claude.script.length, 0)
   assert.ok(toolNamesSent().length > 0)
+})
+
+// What the API does with tool search (Anthropic's tool search docs): each
+// tool_reference in the history is expanded into its tool's definition on
+// every request, and a reference to a tool missing from `tools` is a 400.
+function missingReferences(body) {
+  const have = new Set((body.tools || []).map(t => t.name))
+  return body.messages.filter(m => m.role === 'assistant').flatMap(m => m.content)
+    .filter(b => b?.type === 'tool_search_tool_result').flatMap(b => b.content?.tool_references || [])
+    .map(r => r.tool_name).filter(n => !have.has(n))
+}
+const asTheApi = reply => body => {
+  const [gone] = missingReferences(body)
+  return gone ? { status: 400, type: 'invalid_request_error', message: 'Tool reference \'' + gone + '\' not found in available tools' } : reply
+}
+
+test('a chat whose tool search found a backlog tool carries on for someone who no longer has it', async () => {
+  claude.script.length = 0
+  claude.script.push(
+    asTheApi({ stop_reason: 'tool_use', content: [
+      { type: 'server_tool_use', id: 'srvtoolu_b1', name: 'tool_search_tool_bm25', input: { query: 'backlog board' } },
+      { type: 'tool_search_tool_result', tool_use_id: 'srvtoolu_b1', content: { type: 'tool_search_tool_search_result', tool_references: [{ type: 'tool_reference', tool_name: 'list_backlog' }] } },
+      { type: 'tool_use', id: 'toolu_b3', name: 'list_backlog', input: { column: 'in_review' } },
+    ] }),
+    asTheApi({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Email designer blocks is in review.' }] }),
+  )
+  const first = await ok(admin.post('/api/ai/chat', { message: 'what is in review?' }, { accept: 'application/json' }))
+  assert.equal(claude.script.length, 0)
+  assert.deepEqual(JSON.parse(lastToolResult().content[0].text).items.map(i => i.title), ['Email designer blocks'])
+
+  // Taken off the platform admins, the same person carries on in the same chat.
+  await sql`UPDATE platform_admins SET is_active = false WHERE auth0_user_id = ${PLATFORM}`
+  try {
+    claude.script.push(
+      asTheApi({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_b4', name: 'list_backlog', input: {} }] }),
+      asTheApi({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'I can no longer read the backlog.' }] }),
+    )
+    const again = await ok(admin.post('/api/ai/chat', { conversation_id: first.conversation_id, message: 'and what is in progress?' }, { accept: 'application/json' }))
+    assert.equal(again.stop_reason, 'end_turn')
+    assert.equal(claude.script.length, 0)
+    // list_backlog's definition is kept, deferred, for the history's reference;
+    // get_backlog_item, which the history never named, isn't sent.
+    const sent = claude.requests.at(-2).body.tools
+    assert.equal(sent.find(t => t.name === 'list_backlog')?.defer_loading, true, 'kept for the reference')
+    assert.ok(!sent.some(t => t.name === 'get_backlog_item'), 'nothing the history doesn\'t name')
+    // ...but never run for them.
+    const refused = lastToolResult()
+    assert.equal(refused.is_error, true)
+    assert.equal(refused.content[0].text, 'There is no tool called list_backlog.')
+    // A new chat of theirs has neither.
+    claude.script.push(asTheApi({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Hello.' }] }))
+    await ok(admin.post('/api/ai/chat', { message: 'hello' }, { accept: 'application/json' }))
+    const fresh = claude.requests.at(-1).body.tools.map(t => t.name)
+    assert.ok(fresh.includes('list_venues') && !fresh.includes('list_backlog') && !fresh.includes('get_backlog_item'))
+  } finally {
+    await sql`UPDATE platform_admins SET is_active = true WHERE auth0_user_id = ${PLATFORM}`
+  }
+})
+
+test('the chat\'s tool list for someone switched in on a platform admin\'s shared device: only what the history found', async () => {
+  // A manager's PIN on an office tablet a platform admin signed in: the chat is the device account's.
+  const acting = { channel: 'staff_chat', principal: { sub: PLATFORM, isPlatformAdmin: true, acting: { kind: 'office', name: 'Manager' } } }
+  const plain = toolDefs(acting).map(d => d.name)
+  assert.ok(plain.includes('list_venues') && !plain.includes('list_backlog') && !plain.includes('get_backlog_item'))
+  const kept = toolDefs(acting, { referenced: new Set(['list_backlog', 'list_venues', 'no_such_tool']) })
+  assert.equal(kept.find(d => d.name === 'list_backlog')?.defer_loading, true)
+  assert.equal(kept.filter(d => d.name === 'list_venues').length, 1, 'a tool the person has is sent once')
+  assert.ok(!kept.some(d => d.name === 'get_backlog_item' || d.name === 'no_such_tool'))
+  assert.equal(idx.findTool(acting, 'list_backlog'), null, 'kept for the history, never found to run')
+  // The platform admin in person has both, whatever the history names.
+  const own = toolDefs({ channel: 'staff_chat', principal: { sub: PLATFORM, isPlatformAdmin: true } }).map(d => d.name)
+  assert.ok(own.includes('list_backlog') && own.includes('get_backlog_item'))
 })
 
 // ── The registry's rules, run(), and the route as the gate ────
@@ -269,4 +398,13 @@ test('the cap: at most MAX_LIST items, and how many more matched', async () => {
   assert.equal(all.left_out, NOT_DONE.length + MAX_LIST + 5 - MAX_LIST)
   assert.equal(all.counts.done, 1)
   assert.match(all.done_left_out, /^1 Done item not listed/)
+  // One title on many items: at most MAX_SAME whole items, and how many share it.
+  for (let i = 1; i <= MAX_SAME + 2; i++) {
+    await sql`INSERT INTO backlog_items (title, type, status, priority, labels, sort_order, description)
+              VALUES ('Same title', 'task', 'backlog', 'low', ${[]}, ${200 + i}, ${'Copy ' + i})`
+  }
+  const same = await call(tokens.admin, 'get_backlog_item', { title: 'same title' })
+  assert.equal(same.same_title, MAX_SAME + 2)
+  assert.deepEqual(same.items.map(i => i.description), Array.from({ length: MAX_SAME }, (_, i) => 'Copy ' + (i + 1)))
+  assert.match(same.note, new RegExp('^' + (MAX_SAME + 2) + ' items have exactly this title: the first ' + MAX_SAME + ' in board order are below'))
 })

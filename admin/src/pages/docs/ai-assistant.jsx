@@ -1360,8 +1360,8 @@ export function Section() {
       <DataTable
         head={['Tool', 'Input', 'Output']}
         rows={[
-          ['list_backlog', 'column (backlog | todo | in_progress | in_review | done), type, priority, label (one of the item\'s labels, any case), words (every word in the title or description), include_done (default false)', 'counts per column of the items matching the other filters (Done included); items in board order (column, then the board\'s own order) with title, column, type, priority, labels, story_points, the description clipped to 200 characters and created/updated days; Done left out unless asked for (done_left_out says how many); at most MAX_LIST = 50, with left_out and a note saying how many more matched'],
-          ['get_backlog_item', 'title (words from it)', 'One item through pickByName() with its whole description and place (N of M in a column). Several matching: a 409 naming the candidates\' titles; none: a 404 saying so. Done items are found too'],
+          ['list_backlog', 'column (backlog | todo | in_progress | in_review | done), type, priority, label (one of the item\'s labels, any case), words (every word in the title or description), include_done (default false)', 'counts per column of the items matching the other filters (Done included); items in board order (column, then the board\'s own order) with title, column, type, priority, labels, story_points, the description clipped to 200 characters and created/updated days; Done left out unless asked for (done_left_out says how many); at most MAX_LIST = 50, with left_out and a note saying how many more matched. When nothing is listed the note says why (emptyNote()): the board is empty, nothing matches, only Done items match (Done left out), or what matches is in other columns than the one asked for (each named with its count); never that nothing matches while counts has items'],
+          ['get_backlog_item', 'title (words from it)', 'Titles aren\'t unique, so pickByName() runs over the board\'s titles, each once (any case): several different titles matching is a 409 naming them, none a 404. Then every item with the picked title: one comes back as itself with its whole description and place (N of M in a column); several (a promoted issue or feature request copies its title word for word) come back as { title, same_title, note, items }, each whole with its column and place, in board order, at most MAX_SAME = 10. Done items are found too'],
         ]}
       />
       <P>
@@ -1376,7 +1376,8 @@ export function Section() {
       <DataTable
         head={['Where', 'How']}
         rows={[
-          ['tools/index.js', 'platformAllows(tool, principal); toolAllowed(tool, levels, principal) refuses first on it; staffToolsFor(principal) = every staff tool, or those without platform; toolsFor(ctx) uses it, so the chat\'s toolDefs() and findTool() (handleToolUse answers There is no tool called ...) never see one for anyone else. audienceTools() still returns every tool: it only builds the ACTIVITY, DISPLAY_TOOLS and UNDOABLE maps'],
+          ['tools/index.js', 'platformAllows(tool, principal); toolAllowed(tool, levels, principal) refuses first on it; staffToolsFor(principal) = every staff tool, or those without platform; toolsFor(ctx) uses it, so findTool() (handleToolUse answers There is no tool called ...) never finds one for anyone else, and the chat\'s toolDefs() starts from the person\'s own list. audienceTools() returns every tool, platform-only ones included: a list a person sees is never taken from it as it is. It builds the maps by name (ACTIVITY, DISPLAY_TOOLS and UNDOABLE in ai/chat.js, the Done by Pepper classes in routes/ai.js), the registry\'s byName() and registryKnown() (objectActions() filters with platformAllows()), and the tools a chat keeps for its history (next row)'],
+          ['ai/chat.js (the chat\'s history)', 'The API expands each tool_reference in a stored tool_search_tool_result into its tool\'s definition on every request, and refuses the whole request (400, Tool reference ... not found in available tools) when that tool isn\'t in tools. A chat\'s tool list can get shorter than the one an earlier turn ran with: a person switched in on a shared device a platform admin signed in carries on in the device account\'s chat, or a platform admin is taken off the list. So turn() reads referencedTools(rows) from the history and toolDefs(ctx, { referenced }) also sends, deferred, every staff tool it names that the person doesn\'t have. The history is never edited; the kept tool is never run for them (findTool() goes by the person\'s list), and thinkingFor() moves the thinking line as for any change of list'],
           ['routes/mcp.js (staff connector)', 'buildServer gets tools: staffToolsFor(principal), so tools/call by name is Unknown tool for anyone else; listed uses toolAllowed(t, levels, principal). Read-only tokens still get reading tools only (both Backlog tools read)'],
           ['ai/registry.js', 'actionAllowed(tool, levels, principal) and objectActions(record, principal) drop a platform tool; what_can_i_do passes ctx.principal'],
           ['Rule runners and services/rules', 'Call findTool() without a principal, so a platform tool is never found there'],
@@ -1395,7 +1396,12 @@ export function Section() {
         <Mono>platform_admins</Mono> reaches their tokens on the next request. Tests:{' '}
         <Mono>api/test/pepper-backlog-tools.test.mjs</Mono> (the connector with full and read-only
         admin tokens and an owner&apos;s, the staff chat, the registry rules, the run() refusals,
-        an admin taken off, the cap).
+        an admin taken off, the cap; since the fix round, the empty list&apos;s notes, items with
+        one title, and a chat whose tool search found <Mono>list_backlog</Mono> carrying on after
+        its admin is taken off, against a stand-in API that refuses a reference to a tool missing
+        from <Mono>tools</Mono>). The access token change in <Mono>middleware/auth.js</Mono> is
+        core&apos;s and goes to main as its own small pull request first (rule 30), with a test of
+        its own in <Mono>api/test/core-signin.test.mjs</Mono>.
       </P>
     </section>
   )

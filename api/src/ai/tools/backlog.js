@@ -14,8 +14,10 @@
 //                      priority, label and words; Done left out unless asked
 //                      for; counts per column; at most MAX_LIST items, with
 //                      how many more matched                     read
-//   get_backlog_item   one item by its title words (pickByName()), with its
-//                      whole description                         read
+//   get_backlog_item   one item by its title words (pickByName() over the
+//                      board's titles, each once), with its whole
+//                      description; every item when several have exactly
+//                      that title (MAX_SAME at most)             read
 //
 // Read only: adding, moving and editing items stay on the board (outstanding).
 // The model gets titles, never ids (rule 19). No prompt line: Pepper's prompt
@@ -34,6 +36,7 @@ const PRIORITIES = ['critical', 'high', 'medium', 'low']
 
 export const MAX_LIST = 50          // items in one list_backlog answer
 export const DESCRIPTION_CLIP = 200 // characters of a description in a list
+export const MAX_SAME = 10          // items with one title in one get_backlog_item answer
 
 const BOARD = 'Macaroonie\'s own development backlog (the platform\'s Backlog board at /backlog: the planned work on the ' +
   'app itself, as epics, stories, tasks, bugs and spikes in the columns Backlog, To do, In progress, In review and Done), ' +
@@ -73,6 +76,27 @@ function itemOut(r, { full = false } = {}) {
     created: day(r.created_at),
     updated: day(r.updated_at),
   }
+}
+
+/** An item with its whole description and its place in its column. */
+const wholeItem = r => ({ ...itemOut(r, { full: true }), place: r.place + ' of ' + r.of + ' in ' + COLUMN_WORDS[r.column] })
+
+/** A title as two items are told apart by it: pickByName() matches in any case. */
+const titleKey = r => String(r.title || '').trim().toLowerCase()
+
+/** Why list_backlog lists nothing: the board is empty, nothing matches, or
+ *  what matches is in Done (left out) or in other columns than the one asked
+ *  for. Null when something is listed. */
+function emptyNote(items, matched, listed, counts, column) {
+  if (listed.length) return null
+  if (!items.length) return 'The backlog board is empty.'
+  if (!matched.length) return 'No item on the board matches.'
+  if (column) {
+    const elsewhere = COLUMNS.filter(c => c !== column && counts[c]).map(c => plural(counts[c], 'item') + ' in ' + COLUMN_WORDS[c])
+    return 'Nothing in ' + COLUMN_WORDS[column] + ' matches. Matching items in other columns: ' + elsewhere.join(', ') +
+      '. Ask with one of those columns, or without a column.'
+  }
+  return 'Only Done items match: ' + plural(counts.done, 'Done item') + '. Ask with column done or include_done to list them.'
 }
 
 const ColumnIn = z.enum(COLUMNS)
@@ -124,8 +148,8 @@ export const backlogTools = [
       }
       const doneHidden = !input.column && !input.include_done && counts.done
       if (doneHidden) out.done_left_out = plural(counts.done, 'Done item') + ' not listed: ask with column done or include_done.'
-      if (!items.length) out.note = 'The backlog board is empty.'
-      else if (!listed.length && !out.note) out.note = 'No item on the board matches.'
+      const empty = emptyNote(items, matched, listed, counts, input.column)
+      if (empty) out.note = empty
       return out
     },
   },
@@ -136,8 +160,11 @@ export const backlogTools = [
     title: 'One platform backlog item',
     description:
       BOARD + ' One item by its title, in words (a few words of it are enough; Done items included), with its whole ' +
-      'description, column and place in that column, type, priority, labels, story points and dates. When several ' +
-      'titles match it names them: ask which, or call again with more of the title.',
+      'description, column and place in that column, type, priority, labels, story points and dates. When different ' +
+      'titles match it names them: ask which, or call again with more of the title. When several items have exactly ' +
+      'that title (an issue or a feature request promoted twice, a bug reopened as a new item), all of them come back ' +
+      'in items, in board order, each with its column, place and whole description (same_title says how many): tell ' +
+      'the person how they differ.',
     input: z.object({
       title: z.string().trim().min(2).max(300).describe('The item\'s title, or enough words of it'),
     }),
@@ -145,10 +172,21 @@ export const backlogTools = [
     async run(ctx, input) {
       platformAdminsOnly(ctx)
       const items = await boardItems(ctx)
-      const r = pickByName(items, input.title, x => x.title, 'backlog item', 'The backlog board is empty.')
+      // Titles aren't unique: pick a title (each once, so two items with one
+      // title are never "more than one match"), then read every item with it.
+      const seen = new Set()
+      const titles = items.filter(r => !seen.has(titleKey(r)) && seen.add(titleKey(r)))
+      const picked = pickByName(titles, input.title, x => x.title, 'backlog item', 'The backlog board is empty.')
+      const same = items.filter(r => titleKey(r) === titleKey(picked))
+      if (same.length === 1) return wholeItem(same[0])
+      const shown = same.slice(0, MAX_SAME)
       return {
-        ...itemOut(r, { full: true }),
-        place: r.place + ' of ' + r.of + ' in ' + COLUMN_WORDS[r.column],
+        title: picked.title,
+        same_title: same.length,
+        note: plural(same.length, 'item') + ' have exactly this title' +
+          (same.length > shown.length ? ': the first ' + shown.length + ' in board order are below.' : ', all below in board order.') +
+          ' Tell them apart by column, place, dates and description.',
+        items: shown.map(wholeItem),
       }
     },
   },
