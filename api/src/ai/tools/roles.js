@@ -20,8 +20,9 @@
 //                           lists; every other character is kept as words),
 //                           PATCH /api/access/roles/:id with the description
 //                           only. The owner only: the route refuses anyone
-//                           else (requireRole('owner')), and the tool says so
-//                           in words. Undo puts the old one back, unless it
+//                           else (requireRole('owner')), and the tool checks
+//                           the person's role before the card and says so in
+//                           words. Undo puts the old one back, unless it
 //                           was changed on the page since      reversible
 //   suggest_pages_to_role   1 to MAX_PAGES pages of the role's own page list,
 //                           each with a note, as team suggestions (POST
@@ -39,7 +40,7 @@
 // ids (rule 19): the role's id stays in `_undo`.
 
 import { z } from 'zod'
-import { ToolError, callApi, isStaff, requireStaffPermission, staffPermissionLevel, levelAtLeast, staffReq } from '../context.js'
+import { ToolError, callApi, isStaff, requireStaffPermission, staffReq } from '../context.js'
 import { audited, pickByName, plural } from './util.js'
 import { navTreeFor, navLinksOf } from '../../services/navTree.js'
 import { richTextPlain } from '../../../../shared/emailRichText.js'
@@ -70,35 +71,37 @@ const words = t => ({ type: 'text', text: t })
  * cleans with cleanRichText()): blank lines part paragraphs, lines that
  * start "- ", "* " or a bullet make a bulleted list, "1. " or "1) " a
  * numbered one, and other lines that follow each other stay one paragraph
- * with a line break between. Nothing else is read as formatting: markdown or
- * HTML stays words, exactly as typed.
+ * with a line break between. A list goes on past blank lines between its
+ * items (a pasted job description often has them), so numbered items stay
+ * one list counting 1, 2, 3: cleanRichText() keeps no start number, and a
+ * list cut at each blank line would number every item 1. Nothing else is
+ * read as formatting: markdown or HTML stays words, exactly as typed.
  */
 export function descriptionDoc(text) {
   const blocks = []
-  for (const chunk of String(text ?? '').replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)) {
-    let para = [], list = null
-    const endPara = () => {
-      if (para.length) blocks.push({ type: 'paragraph', content: para.flatMap((l, i) => (i ? [{ type: 'hardBreak' }, words(l)] : [words(l)])) })
-      para = []
-    }
-    const endList = () => { if (list?.content.length) blocks.push(list); list = null }
-    for (const raw of chunk.split('\n')) {
-      if (!raw.trim()) continue
-      const item = raw.match(BULLET) || raw.match(NUMBERED)
-      if (item) {
-        const kind = BULLET.test(raw) ? 'bulletList' : 'orderedList'
-        endPara()
-        if (list?.type !== kind) { endList(); list = { type: kind, content: [] } }
-        const said = item[1].trim()
-        if (said) list.content.push({ type: 'listItem', content: [{ type: 'paragraph', content: [words(said)] }] })
-      } else {
-        endList()
-        para.push(raw.trim())
-      }
-    }
-    endPara()
-    endList()
+  let para = [], list = null
+  const endPara = () => {
+    if (para.length) blocks.push({ type: 'paragraph', content: para.flatMap((l, i) => (i ? [{ type: 'hardBreak' }, words(l)] : [words(l)])) })
+    para = []
   }
+  const endList = () => { if (list?.content.length) blocks.push(list); list = null }
+  for (const raw of String(text ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+    // A blank line ends a paragraph; a list ends only at a line that isn't one of its items.
+    if (!raw.trim()) { endPara(); continue }
+    const item = raw.match(BULLET) || raw.match(NUMBERED)
+    if (item) {
+      const kind = BULLET.test(raw) ? 'bulletList' : 'orderedList'
+      endPara()
+      if (list?.type !== kind) { endList(); list = { type: kind, content: [] } }
+      const said = item[1].trim()
+      if (said) list.content.push({ type: 'listItem', content: [{ type: 'paragraph', content: [words(said)] }] })
+    } else {
+      endList()
+      para.push(raw.trim())
+    }
+  }
+  endPara()
+  endList()
   return { type: 'doc', content: blocks }
 }
 
@@ -151,12 +154,18 @@ function pickPage(pages, text, role) {
 
 // ── write_role_description ───────────────────────────────────────
 
-/** The owner's change: the route refuses anyone else (requireRole('owner')).
- *  Team at Manage is the owner's by default, so the card is refused early;
- *  the route's own 403 says the same at Confirm. */
+/** The owner's change: the route refuses anyone else (requireRole('owner')),
+ *  so the person's own role is checked before the card, as that guard does:
+ *  their role in the group (GET /api/me's `role`, which is 'owner' for a
+ *  platform admin signed in), and on a shared device an office person
+ *  switched in must be the owner too. Not a module level: Team at Manage can
+ *  be given to any role, and the card would then promise what Confirm
+ *  refuses. The route's own 403 is still reworded, as the backstop. */
 async function ownerFirst(ctx) {
   if (!isStaff(ctx)) throw new ToolError('Not available here', 403)
-  if (!levelAtLeast(await staffPermissionLevel(ctx, 'team'), 'manage')) throw new ToolError(OWNER_ONLY, 403)
+  const me = await callApi(ctx, 'GET', '/api/me')
+  const acting = ctx.principal?.acting
+  if (me?.role !== 'owner' || (acting?.kind === 'office' && acting.role !== 'owner')) throw new ToolError(OWNER_ONLY, 403)
 }
 
 async function writePlan(ctx, input) {
@@ -255,8 +264,10 @@ export const roleTools = [
   {
     name: 'write_role_description',
     class: 'reversible',
-    // Changing a role is the owner's (the route's requireRole('owner')); Team
-    // at Manage is the owner's by default, so the connector lists it to them.
+    // Changing a role is the owner's (the route's requireRole('owner')), which
+    // has no module level: Team at Manage, the owner's by default, keeps it off
+    // the connector's list for everyone else by default, and ownerFirst()
+    // checks the role itself before the card.
     modules: ['team'],
     title: 'Write a role\'s description',
     description:

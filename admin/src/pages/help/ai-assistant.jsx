@@ -1073,8 +1073,11 @@ export function Section() {
         paste a job description or say what the role does, and Pepper drafts it and shows it on a card
         with the role and, when there is one already, the description it replaces. Confirm saves it;
         Undo, for 10 minutes, puts the old one back, unless someone changed it on the Access page in the
-        meantime. Pepper writes plain paragraphs and lists; bold, headings and links are for the editor
-        on the Access page. Only the Owner can save a description, so Pepper says so to anyone else.
+        meantime. Pepper writes plain paragraphs and lists (numbered items stay one list, even with blank
+        lines between them); bold, italic, underline and headings are for the editor on the Access page, and
+        neither makes links. Only the Owner can save a description, so Pepper says so to anyone else before
+        any card. A role already open on the Access page shows Pepper&apos;s description once you open it
+        again; its Save changes keeps Pepper&apos;s unless you changed the description box there too.
       </P>
       <P>
         Pepper can also suggest pages from the description to everyone in a role, for example

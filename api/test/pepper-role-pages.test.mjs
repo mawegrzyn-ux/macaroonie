@@ -2,8 +2,9 @@
 // role_description reads a role by its name, with its description as plain
 // text (the group's words, marked as data), only the pages its people can open
 // (GET /api/access/roles/:roleId/pages) and what is already suggested to it;
-// write_role_description saves plain text as the allowed rich text, the owner
-// only (refused in words for anyone else, also when the route refuses), with
+// write_role_description saves plain text as the allowed rich text (a list
+// goes on past blank lines between its items), the owner only (refused in
+// words before the card for anyone else, Team at Manage too), with
 // Undo putting the old one back unless it was changed since;
 // suggest_pages_to_role makes team suggestions (POST /api/suggestions/team)
 // that a member of the role sees on Home, leaves out a page already suggested,
@@ -31,8 +32,9 @@ const text = s => [{ type: 'text', text: s }]
 const doc = (...content) => ({ type: 'doc', content })
 const para = (...content) => ({ type: 'paragraph', content })
 
-/** A tool run straight away as `sub` (the staff connector's way: run(), no card). */
-async function run(sub, name, input) {
+/** A tool run straight away as `sub` (the staff connector's way: run(), no card),
+ *  or with `step` 'describe' the card it would show. */
+async function run(sub, name, input, step = 'run') {
   const app = await getApp()
   const ctx = makeContext({
     app, channel: 'staff_mcp', tenantId: ids.a, log: quiet,
@@ -40,7 +42,7 @@ async function run(sub, name, input) {
   })
   const t = audienceTools('staff').find(x => x.name === name)
   try {
-    return await t.run(ctx, parseInput(t, input))
+    return await t[step](ctx, parseInput(t, input))
   } catch (err) {
     return { error: err.message, status: err.status }
   }
@@ -96,6 +98,16 @@ test('descriptionDoc: blank lines part paragraphs, "- " and "1. " lines are list
     { type: 'orderedList', content: ['One', 'Two'].map(t => ({ type: 'listItem', content: [para({ type: 'text', text: t })] })) },
     para({ type: 'text', text: '**not bold** -5 is cold' }),
   ))
+  // Numbered items with blank lines between them stay one list (1, 2, 3), as do bullets.
+  const item = t => ({ type: 'listItem', content: [para({ type: 'text', text: t })] })
+  assert.deepEqual(descriptionDoc('Duties:\n\n1. Open the kitchen\n\n2. Check the fridges\r\n\r\n3. Order stock\n\n- Tidy\n\n- Lock up\nThen home.\n\n1. Again'), doc(
+    para({ type: 'text', text: 'Duties:' }),
+    { type: 'orderedList', content: ['Open the kitchen', 'Check the fridges', 'Order stock'].map(item) },
+    { type: 'bulletList', content: ['Tidy', 'Lock up'].map(item) },
+    para({ type: 'text', text: 'Then home.' }),
+    { type: 'orderedList', content: ['Again'].map(item) },
+  ))
+  assert.equal(richTextPlain(descriptionDoc('1. One\n\n2. Two\n\n3. Three')), '1. One\n2. Two\n3. Three')
   assert.deepEqual(descriptionDoc('  \n\n  '), doc())
   assert.equal(MAX_PAGES, 6)
   assert.equal(NOTE_MAX, 140)
@@ -190,14 +202,19 @@ test('write_role_description: Undo leaves a description changed on the page sinc
   assert.deepEqual((await roleById(cookRole.id)).role_description, page, 'the page\'s change stays')
 })
 
-test('write_role_description: anyone but the owner is refused in words, also when only the route refuses', async () => {
+test('write_role_description: anyone but the owner is refused in words before the card, Team at Manage too', async () => {
   const before = (await roleById(cookRole.id)).role_description
+  // The Manager has Team at Manage but isn't the owner: no card that Confirm would refuse.
   for (const sub of [A.admin, A.operator, MANAGER]) {
-    const r = await run(sub, 'write_role_description', { role: 'Cook', description: 'Not mine to write.' })
-    assert.equal(r.status, 403, sub)
-    assert.match(r.error, /^Only the group's owner can write a role's description/, sub + ': ' + r.error)
+    for (const step of ['describe', 'run']) {
+      const r = await run(sub, 'write_role_description', { role: 'Cook', description: 'Not mine to write.' }, step)
+      assert.equal(r.status, 403, sub + ' ' + step)
+      assert.match(r.error, /^Only the group's owner can write a role's description/, sub + ' ' + step + ': ' + r.error)
+    }
   }
   assert.deepEqual((await roleById(cookRole.id)).role_description, before, 'unchanged')
+  const card = await run(A.owner, 'write_role_description', { role: 'Cook', description: 'The owner may.' }, 'describe')
+  assert.equal(card.title, 'Save the Cook role\'s description?', JSON.stringify(card))
 })
 
 test('suggest_pages_to_role: suggestions a member of the role sees on Home; an already suggested page left out; Undo takes them off', async () => {

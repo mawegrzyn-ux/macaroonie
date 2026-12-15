@@ -72,9 +72,9 @@ export function Section() {
         you do. Only the Owner sees the two buttons, and only when Pepper is on for them.{' '}
         <strong>Save changes</strong> saves the description only when you changed it in the box, so saving a
         role&apos;s other changes never puts back an older description. The Owner can also have Pepper save the
-        description itself, on a card to confirm with Undo for 10 minutes; reload the Access page afterwards
-        to see it, as Save changes would put back what the page still shows (Help, Pepper, Role descriptions
-        and pages suggested to a role).
+        description itself, on a card to confirm with Undo for 10 minutes. A role left open here shows
+        Pepper&apos;s description once you open it again, and its Save changes keeps Pepper&apos;s unless you
+        changed the box yourself (Help, Pepper, Role descriptions and pages suggested to a role).
       </P>
       <InfoBox type="info">
         Disabling a module at the tenant level wins over role permissions — even an
