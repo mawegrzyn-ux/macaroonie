@@ -1,8 +1,8 @@
 // src/components/localInfo/shared.jsx
 //
 // Local info pieces shared by the page (pages/LocalInfo.jsx) and the
-// dashboard widget (migration 240): the kind icons and severity colours, an
-// item drawn as a row, items grouped by day, and the widget itself (the days
+// dashboard widget (migration 240): the severity colours, an item drawn as a
+// row, items grouped by day, and the widget itself (the days
 // around the dashboard's selected day, ahead or looking back, with kinds the
 // widget's options hide). The rules (which items sit on a day, their order)
 // are shared/localInfo.js, the same the API uses.
@@ -21,22 +21,27 @@
 //
 // A captured weather day says Forecast or Recorded, and opens its hours
 // (./weather.jsx).
+//
+// Each entry shows its icon (LocalInfoIcon in ./icons.jsx, migration 350):
+// a weather day its condition, anything else its capture's icon, else its
+// kind's. Re-exported here for the pages outside this area (Home's week).
 
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { CloudSun, TrafficCone, CalendarDays, AlertTriangle, EyeOff, ExternalLink, Loader2, ThumbsUp, ThumbsDown, ChevronDown, Layers, MessageSquarePlus, Pencil } from 'lucide-react'
+import { EyeOff, ExternalLink, Loader2, ThumbsUp, ThumbsDown, ChevronDown, Layers, MessageSquarePlus, Pencil } from 'lucide-react'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { KIND_LABELS, addDays, itemOnDay, sortDayItems, FLAG_NOTE_MAX, cleanFlagNote } from '@shared/localInfo.js'
+import { KIND_LABELS, addDays, itemOnDay, sortDayItems, FLAG_NOTE_MAX, cleanFlagNote, iconFor } from '@shared/localInfo.js'
 import { webLink } from '@shared/links.js'
 import { WeatherTag, WeatherMore } from './weather'
+import { LocalInfoIcon } from './icons'
+
+export { LocalInfoIcon, IconByKey } from './icons'
 
 // No keyboard popping up by itself on a tablet when the note box opens.
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
-
-export const KIND_ICONS = { weather: CloudSun, traffic: TrafficCone, events: CalendarDays, incidents: AlertTriangle }
 
 // How loudly an item shows: warning red, notice amber, info quiet.
 export const SEV_CHIP = {
@@ -44,7 +49,6 @@ export const SEV_CHIP = {
   notice:  'bg-amber-100 text-amber-900 border-amber-200',
   info:    'bg-muted text-foreground border-transparent',
 }
-export const SEV_DOT = { warning: 'bg-red-500', notice: 'bg-amber-500', info: 'bg-muted-foreground/50' }
 
 export const dayText = d => {
   const today = new Date().toISOString().slice(0, 10)
@@ -232,7 +236,10 @@ function AlsoReported({ item, compact, canSeparate }) {
           <p className="text-[11px] text-muted-foreground">Pepper found the same {item.kind === 'traffic' ? 'news' : item.kind === 'incidents' ? 'incident' : 'event'} under these names too.</p>
           {also.map(a => (
             <div key={a.id} className="text-xs" data-testid="li-also-item" data-id={a.id}>
-              <p className="font-medium">{a.title}</p>
+              <p className="font-medium flex items-start gap-1.5">
+                <LocalInfoIcon item={a} className="w-3.5 h-3.5 mt-px shrink-0 text-muted-foreground" />
+                <span className="min-w-0">{a.title}</span>
+              </p>
               {a.details && <p className="text-muted-foreground line-clamp-2">{a.details}</p>}
               <p className="text-muted-foreground">
                 {[rangeText(a), a.time_text, a.place].filter(Boolean).join(' · ')}
@@ -270,15 +277,15 @@ function AlsoReported({ item, compact, canSeparate }) {
   )
 }
 
-/** One item: kind icon, title, how loud, the details and where it came from. */
+/** One item: its icon, title, how loud, the details and where it came from. */
 export function ItemRow({ item, venueNames = {}, actions = null, compact = false, canSeparate = false }) {
-  const Icon = KIND_ICONS[item.kind] || CalendarDays
   const where = item.venue_id ? (venueNames[item.venue_id] || null) : 'Every venue'
   return (
     <div className={cn('flex items-start gap-3 rounded-lg border bg-background', compact ? 'p-2.5' : 'p-3', item.hidden && 'opacity-60')}
       data-testid="li-item" data-kind={item.kind} data-severity={item.severity} data-hidden={item.hidden ? '1' : '0'}>
-      <span className={cn('mt-0.5 inline-flex items-center justify-center w-8 h-8 rounded-full shrink-0 border', SEV_CHIP[item.severity] || SEV_CHIP.info)}>
-        <Icon className="w-4 h-4" />
+      <span className={cn('mt-0.5 inline-flex items-center justify-center w-8 h-8 rounded-full shrink-0 border', SEV_CHIP[item.severity] || SEV_CHIP.info)}
+        data-testid="li-item-icon" data-icon={item.kind === 'weather' ? 'weather' : iconFor(item)}>
+        <LocalInfoIcon item={item} className="w-4 h-4" />
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">

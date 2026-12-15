@@ -306,6 +306,41 @@ export function Section() {
         clamp is retried a few frames while saving is held off. <Mono>li-today</Mono> goes to this month and, in
         the list, scrolls to the first day on or after today; another month starts at the top.
       </P>
+      <H3>Icons: weather by condition, one per capture (migration 350)</H3>
+      <P>
+        <Mono>local_info_sources.icon</Mono> (text, null = the kind&apos;s default) holds a key from{' '}
+        <Mono>CAPTURE_ICONS</Mono> in <Mono>shared/localInfo.js</Mono> (32 keys, each with a label and the kind it
+        is listed under first); a CHECK keeps it lower-case letters and off weather captures.{' '}
+        <Mono>iconFor(item | source)</Mono> is the one rule: null for weather (drawn by its WMO code), the
+        capture&apos;s own icon when it is in the list, else <Mono>KIND_DEFAULT_ICON</Mono> (traffic, event,
+        warning). <Mono>isCaptureIcon()</Mono>, <Mono>iconLabel()</Mono> and <Mono>iconsForKind()</Mono> sit
+        beside it. The sources POST and PATCH take <Mono>icon</Mono>: one not in the list, or any icon on a
+        weather capture, is a 422 in words; a PATCH without <Mono>icon</Mono> keeps it, a kind changed to
+        weather clears it, and an icon change alone does not run the capture again. <Mono>listItems()</Mono>{' '}
+        joins each item&apos;s capture for <Mono>icon</Mono> (null when typed in; a merged entry&apos;s is its kept
+        report&apos;s capture, <Mono>pickKeeper()</Mono>), and each{' '}
+        <Mono>also</Mono> report carries its capture&apos;s <Mono>kind</Mono> and <Mono>icon</Mono>;{' '}
+        <Mono>weekAhead()</Mono> passes <Mono>icon</Mono> to the Today headlines.
+      </P>
+      <P>
+        Admin: <Mono>components/localInfo/icons.jsx</Mono> maps each key to a lucide icon and draws{' '}
+        <Mono>LocalInfoIcon</Mono> (an item, a source, or a key and kind; weather goes to{' '}
+        <Mono>WeatherIcon</Mono> by <Mono>weather_code</Mono>); <Mono>shared.jsx</Mono> re-exports it for Home.
+        The calendar measures its cell width (ResizeObserver): 112 px or more shows up to three titled chips
+        (<Mono>li-chip</Mono> with <Mono>data-icon</Mono>) and <Mono>li-more</Mono>; 60 px or more one icon per
+        key with its count (<Mono>li-cell-icon</Mono>, <Mono>data-count</Mono>, <Mono>data-severity</Mono>);
+        narrower the icons alone, with the weather under the day&apos;s number. <Mono>li-grid</Mono> carries{' '}
+        <Mono>data-mode</Mono> (titles | icons | narrow). The weather is <Mono>li-cell-weather</Mono>{' '}
+        (<Mono>data-code</Mono>, <Mono>data-recorded</Mono>, <Mono>data-severity</Mono>; filled recorded, dashed
+        forecast, red or amber by the item&apos;s <Mono>severity</Mono> from <Mono>weatherSeverity()</Mono>, as
+        every other entry). Each cell&apos;s <Mono>aria-label</Mono> says the day, the weather with its severity
+        and the first three titles. The Captures form&apos;s
+        picker: <Mono>li-cap-icon</Mono> (<Mono>data-value</Mono>), <Mono>li-cap-icon-name</Mono>,{' '}
+        <Mono>li-cap-icon-default</Mono> and <Mono>li-cap-icon-option</Mono> (<Mono>data-key</Mono>,{' '}
+        <Mono>aria-pressed</Mono>, 48 px), hidden for weather; each capture row shows{' '}
+        <Mono>li-cap-row-icon</Mono>, and <Mono>ItemRow</Mono> <Mono>li-item-icon</Mono>. Saving a capture
+        refetches the items as well as the captures, since the items carry the icon.
+      </P>
     </section>
   )
 }

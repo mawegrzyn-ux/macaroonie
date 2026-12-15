@@ -20,8 +20,15 @@ export function Section() {
       </P>
       <H3>The calendar and the list</H3>
       <P>
-        The page shows a month calendar with a coloured chip per item (red = warning, amber = worth
-        knowing, grey = info); on a phone the chips become dots. Tap a day to see everything on it —
+        The page shows a month calendar. Each day shows its weather as the condition&apos;s icon (sun,
+        cloud, rain, snow and so on) with the high and low: filled once the day is recorded, a dashed
+        outline while it is a forecast, and red for a weather warning (heavy rain or snow, a storm, strong
+        wind), amber for weather worth knowing (fog, drizzle, rain or snow, a strong breeze), grey otherwise. Under it each entry
+        shows its icon (see <strong>Icons</strong> below) and title, in red for a warning, amber for worth
+        knowing and grey for info, up to three a day and then how many more. When the calendar is too
+        narrow for titles, each day shows the icons alone: one for each icon its entries use (entries with
+        the same icon share one), with how many when there is room, then + and the number of entries that
+        don&apos;t fit. Tap a day to see everything on it —
         weather first, then incidents, traffic and events, loudest first. Switch to <strong>List</strong> for
         the same items day by day. Pick a venue at the top right, or <strong>Every venue</strong> to see
         the whole group; an item saved for every venue shows everywhere. Use the arrows to move
@@ -47,6 +54,20 @@ export function Section() {
         or once a week — your choice — and <strong>Run now</strong> runs it in the background straight
         away. If a run fails (a place the map doesn't know, or the search couldn't run), the reason shows
         on the capture's row and it tries again at its next scheduled time.
+      </P>
+      <H3>Icons</H3>
+      <P>
+        Each Traffic, Events or Incidents capture has an <strong>Icon</strong>: open{' '}
+        <strong>Captures</strong>, change the capture and tap one (a music note for gigs, a trophy for
+        football, roadworks, a flood and so on), then <strong>Save</strong>. Everything that capture
+        finds shows that icon on the calendar, the list, a day&apos;s window and Today&apos;s week ahead, so
+        set up one capture per kind of event (one for gigs, one for football) to tell them apart at a
+        glance. When two captures find the same thing and Pepper puts their reports together (see The
+        same event found more than once), the entry shows the icon of the capture whose report is kept on
+        show; the other capture&apos;s icon shows beside its report under it. <strong>Default</strong> uses
+        the kind&apos;s own icon: a cone for traffic, a calendar for events, a warning sign for incidents.
+        Entries you type in yourself show their kind&apos;s icon (a cone for a traffic entry, a warning sign
+        for an incident). A Weather capture has no icon to pick: each day shows its own weather.
       </P>
       <H3>Your own events</H3>
       <P>

@@ -19,6 +19,13 @@
 // end, through POST /api/local-info/items/delete (the route Pepper's
 // delete_local_info uses too): hidden findings stay hidden, flagged ones are
 // hidden instead so Pepper keeps learning from the flags.
+//
+// Icons (migration 350): each traffic, events or incidents capture can carry
+// an icon picked in its form (IconPicker), and what it finds shows it. A day
+// cell on the calendar shows the day's weather as its condition with the high
+// and low, then the other entries as their icons in their severity colours:
+// with their titles when the cells are wide enough, else as icons with how
+// many (the cell width is measured, so it follows the sidebar too).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -26,6 +33,7 @@ import {
   CloudSun, Plus, Settings2, ChevronLeft, ChevronRight, Play, Loader2,
   Eye, EyeOff, Pencil, AlertTriangle, Sparkles, ThumbsUp, ThumbsDown, CalendarX, CalendarDays,
 } from 'lucide-react'
+import { WeatherIcon } from '@/components/localInfo/weather'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -33,9 +41,12 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Modal, Segmented, ConfirmDelete, Field, DateButton } from '@/components/staff/shared'
 import {
-  KIND_ICONS, SEV_CHIP, SEV_DOT, dayText, useLocalInfoItems, ItemRow, DayGroups,
+  SEV_CHIP, dayText, useLocalInfoItems, ItemRow, DayGroups, LocalInfoIcon, IconByKey,
 } from '@/components/localInfo/shared'
-import { KINDS, KIND_LABELS, FREQUENCIES, frequencyText, itemOnDay, sortDayItems, monthGrid, localDateTime } from '@shared/localInfo.js'
+import {
+  KINDS, KIND_LABELS, FREQUENCIES, frequencyText, itemOnDay, sortDayItems, monthGrid, localDateTime,
+  isWeatherDay, weatherSummary, iconFor, iconLabel, iconsForKind, KIND_DEFAULT_ICON,
+} from '@shared/localInfo.js'
 import { webLink } from '@shared/links.js'
 
 const VENUE_KEY = 'maca_local_info_venue'
@@ -290,13 +301,77 @@ export default function LocalInfo() {
   )
 }
 
-/** The month as whole weeks, Monday first: chips on big screens, dots on a phone. */
+/**
+ * The month as whole weeks, Monday first. Each day: its number, its weather
+ * (the condition's icon with the high and low; recorded filled, forecast
+ * dashed, as the hour strip draws them, red or amber for a warning or
+ * notice as every other entry), then the other entries as their
+ * icons in their severity colours. How much fits depends on the cell's own
+ * width, measured: titles when there is room, else icons with how many.
+ */
+const CELL_TITLES = 112      // px: a cell this wide shows titles
+const CELL_ICONS = 60        // px: this wide shows icons with counts; narrower, icons alone
+const SEV_ICON = { warning: 'text-red-600', notice: 'text-amber-600', info: 'text-muted-foreground' }
+const SEV_RANK = { warning: 0, notice: 1, info: 2 }
+
+function useCellWidth(ref) {
+  const [w, setW] = useState(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width / 7)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return w
+}
+
+// A day's weather in its severity (weatherSeverity(): red a warning, amber
+// worth knowing), filled once recorded and dashed while a forecast.
+const WEATHER_SEV = {
+  warning: { icon: 'text-red-600', recorded: 'bg-red-100 border-red-300', forecast: 'bg-red-50 border-red-500' },
+  notice:  { icon: 'text-amber-600', recorded: 'bg-amber-100 border-amber-300', forecast: 'bg-amber-50 border-amber-500' },
+  info:    { icon: 'text-sky-700', recorded: 'bg-muted border-transparent', forecast: 'border-muted-foreground/40' },
+}
+
+/** A day's weather in words: recorded or forecast, the summary, and how loud. */
+function weatherWords(it) {
+  const d = it.data || {}
+  return (d.recorded ? 'Recorded: ' : 'Forecast: ') + weatherSummary(d)
+    + (it.severity === 'warning' ? '. Warning' : it.severity === 'notice' ? '. Worth knowing' : '')
+}
+
+/** A day's weather in a cell: the condition and the high / low, in its severity colour. */
+function CellWeather({ it, narrow }) {
+  const d = it.data || {}
+  const hi = d.temp_max != null ? Math.round(d.temp_max) + '°' : null
+  const lo = d.temp_min != null ? Math.round(d.temp_min) + '°' : null
+  const words = weatherWords(it)
+  const sev = WEATHER_SEV[it.severity] ? it.severity : 'info'
+  const look = WEATHER_SEV[sev]
+  return (
+    <span data-testid="li-cell-weather" data-code={d.weather_code} data-recorded={d.recorded ? '1' : '0'} data-severity={sev} title={words}
+      className={cn('inline-flex items-center rounded border px-0.5 leading-4 tabular-nums max-w-full overflow-hidden',
+        narrow ? 'gap-0 text-[10px]' : 'gap-0.5 text-[11px]',
+        d.recorded ? look.recorded : cn('border-dashed', look.forecast),
+        it.hidden && 'opacity-50')}>
+      <WeatherIcon code={d.weather_code} className={cn('shrink-0', look.icon, narrow ? 'w-3.5 h-3.5' : 'w-4 h-4')} />
+      {hi != null && <span className="font-semibold text-foreground">{hi}</span>}
+      {!narrow && lo != null && <span className="text-muted-foreground">/{lo}</span>}
+      <span className="sr-only">{words}</span>
+    </span>
+  )
+}
+
 function MonthCalendar({ grid, items, onOpenDay }) {
   const byDay = useMemo(() => {
     const map = {}
     for (const cell of grid) map[cell.date] = sortDayItems(items.filter(it => itemOnDay(it, cell.date)))
     return map
   }, [grid, items])
+  const gridRef = useRef(null)
+  const cellW = useCellWidth(gridRef)
+  const mode = cellW == null || cellW >= CELL_TITLES ? 'titles' : cellW >= CELL_ICONS ? 'icons' : 'narrow'
   const now = today()
   return (
     <div className="bg-background border rounded-xl overflow-hidden">
@@ -305,38 +380,96 @@ function MonthCalendar({ grid, items, onOpenDay }) {
           <div key={d} className="px-1.5 py-1.5 text-[11px] font-semibold text-muted-foreground text-center">{d}</div>
         ))}
       </div>
-      <div className="grid grid-cols-7">
+      <div className="grid grid-cols-7" ref={gridRef} data-testid="li-grid" data-mode={mode}>
         {grid.map(cell => {
           const on = byDay[cell.date] || []
+          // The day's weather (the loudest when two captures cover it) goes
+          // at the top; everything else is drawn by its icon.
+          const weather = on.find(isWeatherDay) || null
+          const rest = on.filter(it => it !== weather)
           return (
             <button key={cell.date} type="button" onClick={() => onOpenDay(cell.date)}
               data-testid="li-cell" data-date={cell.date} data-count={on.length}
-              className={cn('min-h-[64px] sm:min-h-[96px] border-b border-r p-1 sm:p-1.5 text-left align-top touch-manipulation hover:bg-muted/40',
+              aria-label={cellWords(cell.date, weather, rest)}
+              className={cn('min-w-0 overflow-hidden min-h-[72px] sm:min-h-[104px] border-b border-r p-1 sm:p-1.5 text-left align-top touch-manipulation hover:bg-muted/40 flex flex-col gap-1',
                 !cell.inMonth && 'bg-muted/20 text-muted-foreground')}>
-              <span className={cn('inline-flex items-center justify-center text-[11px] sm:text-xs font-medium w-5 h-5 rounded-full',
-                cell.date === now && 'bg-primary text-primary-foreground')}>
-                {Number(cell.date.slice(8, 10))}
+              {/* Narrow cells stack the weather under the day's number. */}
+              <span className={cn('flex gap-1 min-w-0', mode === 'narrow' ? 'flex-col items-start' : 'items-center justify-between')}>
+                <span className={cn('inline-flex items-center justify-center text-[11px] sm:text-xs font-medium w-5 h-5 rounded-full shrink-0',
+                  cell.date === now && 'bg-primary text-primary-foreground')}>
+                  {Number(cell.date.slice(8, 10))}
+                </span>
+                {weather && <CellWeather it={weather} narrow={mode === 'narrow'} />}
               </span>
-              <div className="hidden sm:block mt-0.5 space-y-0.5">
-                {on.slice(0, 3).map(it => {
-                  const Icon = KIND_ICONS[it.kind] || CloudSun
-                  return (
-                    <div key={it.id} data-testid="li-chip" data-kind={it.kind}
-                      className={cn('flex items-center gap-1 text-[10px] leading-4 px-1 py-0.5 rounded border truncate', SEV_CHIP[it.severity] || SEV_CHIP.info, it.hidden && 'opacity-50')}>
-                      <Icon className="w-3 h-3 shrink-0" /><span className="truncate">{it.title}</span>
-                    </div>
-                  )
-                })}
-                {on.length > 3 && <div className="text-[10px] text-muted-foreground px-1" data-testid="li-more">+{on.length - 3} more</div>}
-              </div>
-              <div className="sm:hidden mt-1 flex flex-wrap gap-0.5">
-                {on.slice(0, 6).map(it => <span key={it.id} className={cn('w-1.5 h-1.5 rounded-full', SEV_DOT[it.severity] || SEV_DOT.info)} />)}
-              </div>
+              {mode === 'titles' ? <CellTitles items={rest} /> : <CellIcons items={rest} withCounts={mode === 'icons'} />}
             </button>
           )
         })}
       </div>
     </div>
+  )
+}
+
+/** A day cell for a screen reader: the day, its weather and what else is on. */
+function cellWords(date, weather, rest) {
+  const parts = [format(new Date(date + 'T12:00:00'), 'EEEE d MMMM')]
+  if (weather) parts.push(weatherWords(weather))
+  if (rest.length) {
+    parts.push(rest.slice(0, 3).map(it => it.title).join('; ')
+      + (rest.length > 3 ? '; and ' + (rest.length - 3) + ' more' : ''))
+  } else if (!weather) parts.push('nothing held')
+  return parts.join('. ')
+}
+
+/** Wide cells: the first three entries with their titles, then how many more. */
+function CellTitles({ items }) {
+  if (!items.length) return null
+  return (
+    <span className="block space-y-0.5 min-w-0">
+      {items.slice(0, 3).map(it => (
+        <span key={it.id} data-testid="li-chip" data-kind={it.kind} data-icon={iconFor(it) || 'weather'}
+          className={cn('flex items-center gap-1 text-[10px] leading-4 px-1 py-0.5 rounded border min-w-0', SEV_CHIP[it.severity] || SEV_CHIP.info, it.hidden && 'opacity-50')}>
+          <LocalInfoIcon item={it} className={cn('w-3 h-3 shrink-0', SEV_ICON[it.severity] || SEV_ICON.info)} />
+          <span className="truncate">{it.title}</span>
+        </span>
+      ))}
+      {items.length > 3 && <span className="block text-[10px] text-muted-foreground px-1" data-testid="li-more">+{items.length - 3} more</span>}
+    </span>
+  )
+}
+
+/**
+ * Narrower cells: one icon for each icon the day's entries use (entries
+ * sharing an icon share it), loudest first, with how many when there is
+ * room; the titles are in the day window.
+ */
+function CellIcons({ items, withCounts }) {
+  const groups = useMemo(() => {
+    const map = new Map()
+    for (const it of items) {
+      const key = iconFor(it) || 'weather:' + (it.data?.weather_code ?? '')
+      const g = map.get(key) || { key, item: it, count: 0, severity: it.severity, hidden: true }
+      g.count++
+      if ((SEV_RANK[it.severity] ?? 9) < (SEV_RANK[g.severity] ?? 9)) g.severity = it.severity
+      if (!it.hidden) g.hidden = false
+      map.set(key, g)
+    }
+    return [...map.values()].sort((a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9) || b.count - a.count)
+  }, [items])
+  if (!groups.length) return null
+  const shown = groups.slice(0, withCounts ? 4 : 3)
+  const left = groups.slice(shown.length).reduce((n, g) => n + g.count, 0)
+  return (
+    <span className="flex flex-wrap items-center gap-0.5 min-w-0">
+      {shown.map(g => (
+        <span key={g.key} data-testid="li-cell-icon" data-icon={g.key} data-count={g.count} data-severity={g.severity}
+          className={cn('inline-flex items-center gap-px rounded border px-0.5 text-[10px] leading-4 tabular-nums', SEV_CHIP[g.severity] || SEV_CHIP.info, g.hidden && 'opacity-50')}>
+          <LocalInfoIcon item={g.item} className={cn('w-3.5 h-3.5 shrink-0', SEV_ICON[g.severity] || SEV_ICON.info)} />
+          {withCounts && g.count > 1 && <span>{g.count}</span>}
+        </span>
+      ))}
+      {left > 0 && <span className="text-[10px] text-muted-foreground" data-testid="li-more">+{left}</span>}
+    </span>
   )
 }
 
@@ -437,7 +570,7 @@ function EventModal({ api, venues, item, defaultVenueId, onClose, onSaved }) {
   )
 }
 
-const CAP_BLANK = { kind: 'weather', place: '', site: '', query: '', frequency: 'daily', every_hours: 4, enabled: true, learn_auto: true }
+const CAP_BLANK = { kind: 'weather', icon: null, place: '', site: '', query: '', frequency: 'daily', every_hours: 4, enabled: true, learn_auto: true }
 const when = t => format(new Date(t), 'EEE d MMM HH:mm')
 
 /**
@@ -652,10 +785,12 @@ function CapturesModal({ api, venues, defaultVenueId, onClose }) {
         query: draft.kind === 'weather' ? null : (draft.query.trim() || null),
         enabled: draft.enabled,
         learn_auto: draft.learn_auto !== false,
+        icon: draft.kind === 'weather' ? null : (draft.icon || null),
       }
       return draft.id ? api.patch(`/local-info/sources/${draft.id}`, body) : api.post(`/local-info/venues/${venueId}/sources`, body)
     },
-    onSuccess: done,
+    // What a capture found carries its icon: a changed icon or kind redraws them.
+    onSuccess: () => { done(); qc.invalidateQueries({ queryKey: ['local-info-items'] }) },
     onError: e => setError(errText(e)),
   })
   const remove = useMutation({
@@ -729,11 +864,13 @@ function CapturesModal({ api, venues, defaultVenueId, onClose }) {
           ) : (
             <div className="space-y-2">
               {sources.map(s => {
-                const Icon = KIND_ICONS[s.kind] || CloudSun
                 return (
                   <div key={s.id} className={cn('border rounded-lg p-3 space-y-1.5', !s.enabled && 'opacity-60')} data-testid="li-cap-row" data-kind={s.kind}>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Icon className="w-4 h-4 text-primary shrink-0" />
+                      <span data-testid="li-cap-row-icon" data-icon={iconFor(s) || 'weather'} title={s.kind === 'weather' ? 'Each day shows its weather' : iconLabel(iconFor(s))}
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary shrink-0">
+                        <LocalInfoIcon source={s} className="w-4 h-4" />
+                      </span>
                       <span className="text-sm font-medium">{KIND_LABELS[s.kind]} — {s.place}</span>
                       {!s.enabled && <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground">Off</span>}
                       {s.running && <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-800" data-testid="li-cap-running"><Loader2 className="w-3 h-3 animate-spin" />Running</span>}
@@ -760,7 +897,7 @@ function CapturesModal({ api, venues, defaultVenueId, onClose }) {
                         <Play className="w-3.5 h-3.5" /> Run now
                       </button>
                       <button type="button" className={cn(btn, 'min-h-[48px] px-2.5 text-xs')} data-testid="li-cap-edit"
-                        onClick={() => { setDraft({ id: s.id, kind: s.kind, place: s.place, site: s.site || '', query: s.query || '', frequency: s.frequency, every_hours: s.every_hours || 4, enabled: s.enabled, learn_auto: s.learn_auto !== false }); setMode('edit'); setError(null); setNotice(null); setClearing(null) }}>
+                        onClick={() => { setDraft({ id: s.id, kind: s.kind, icon: s.icon || null, place: s.place, site: s.site || '', query: s.query || '', frequency: s.frequency, every_hours: s.every_hours || 4, enabled: s.enabled, learn_auto: s.learn_auto !== false }); setMode('edit'); setError(null); setNotice(null); setClearing(null) }}>
                         <Pencil className="w-3.5 h-3.5" /> Edit
                       </button>
                       <button type="button" className={cn(btn, 'min-h-[48px] px-2.5 text-xs')} data-testid="li-cap-toggle" onClick={() => toggle.mutate(s)}>
@@ -793,6 +930,9 @@ function CapturesModal({ api, venues, defaultVenueId, onClose }) {
           </Field>
           {draft.kind !== 'weather' && (
             <>
+              <Field label="Icon" group>
+                <IconPicker kind={draft.kind} value={draft.icon} onChange={v => setDraft(p => ({ ...p, icon: v }))} />
+              </Field>
               <Field label="Only this site (optional)">
                 <input value={draft.site} onChange={e => setDraft(p => ({ ...p, site: e.target.value }))} maxLength={100} data-testid="li-cap-site"
                   placeholder="hertfordshiremercury.co.uk" className={input} />
@@ -836,5 +976,42 @@ function CapturesModal({ api, venues, defaultVenueId, onClose }) {
         </div>
       )}
     </Modal>
+  )
+}
+
+/**
+ * The capture form's icon (migration 350): Default (the kind's own icon) or
+ * one of the list, the capture's kind first. Tapping one picks it and names
+ * it above the grid; saved with the form's own Save. Weather has none.
+ */
+function IconPicker({ kind, value, onChange }) {
+  const picked = value || null
+  const list = useMemo(() => iconsForKind(kind), [kind])
+  const name = picked ? iconLabel(picked) : 'Default (' + iconLabel(KIND_DEFAULT_ICON[kind]).toLowerCase() + ')'
+  return (
+    <div data-testid="li-cap-icon" data-value={picked || ''} className="space-y-1.5">
+      <p className="text-sm flex items-center gap-2" data-testid="li-cap-icon-name">
+        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary shrink-0">
+          <LocalInfoIcon kind={kind} iconKey={picked} className="w-4 h-4" />
+        </span>
+        <span><span className="font-medium">{name}</span>
+          <span className="block text-xs text-muted-foreground">Everything this capture finds shows this icon on the calendar.</span></span>
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" onClick={() => onChange(null)} aria-pressed={!picked} data-testid="li-cap-icon-default"
+          className={cn('inline-flex items-center justify-center gap-1.5 h-12 min-w-[48px] px-3 rounded-lg border text-xs font-medium touch-manipulation',
+            !picked ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
+          <LocalInfoIcon kind={kind} className="w-5 h-5" /> Default
+        </button>
+        {list.map(i => (
+          <button key={i.key} type="button" onClick={() => onChange(i.key)} aria-pressed={picked === i.key}
+            aria-label={i.label} title={i.label} data-testid="li-cap-icon-option" data-key={i.key}
+            className={cn('inline-flex items-center justify-center w-12 h-12 rounded-lg border touch-manipulation',
+              picked === i.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
+            <IconByKey iconKey={i.key} className="w-5 h-5" />
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }

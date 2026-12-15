@@ -154,14 +154,14 @@ export function Section() {
         (<Mono>gridColumnStart</Mono> from its offset, so a day without a forecast is a gap), with{' '}
         <Mono>WeatherIcon</Mono> (<Mono>components/localInfo/weather.jsx</Mono>) from the WMO code, the high, the
         low and the rain from 1 mm, red or amber for a
-        warning or a notice; then the headlines with the kind icon in its severity chip (<Mono>KIND_ICONS</Mono>,{' '}
-        <Mono>SEV_CHIP</Mono>), when (a day, Until a day, or a day to a day), time and place, and a 48 px Source link;
+        warning or a notice; then the headlines with their icon in its severity chip (<Mono>LocalInfoIcon</Mono>:
+        the capture&apos;s icon, else the kind&apos;s, migration 350; <Mono>SEV_CHIP</Mono>), when (a day, Until a day, or a day to a day), time and place, and a 48 px Source link;
         then the more link to Local info. Day names come from the feed&apos;s own <Mono>date</Mono> and{' '}
         <Mono>is_today</Mono> (the venue&apos;s day), never the browser&apos;s clock. With nothing held, Local info
         Manage gets a line pointing at Local info and everyone else no card. Test ids <Mono>today-week</Mono>,{' '}
         <Mono>today-week-open</Mono>, <Mono>today-weather</Mono>, <Mono>today-weather-day</Mono>{' '}
         (<Mono>data-date</Mono>, <Mono>data-severity</Mono>), <Mono>today-headlines</Mono>,{' '}
-        <Mono>today-headline</Mono> (<Mono>data-kind</Mono>, <Mono>data-severity</Mono>),{' '}
+        <Mono>today-headline</Mono> (<Mono>data-kind</Mono>, <Mono>data-severity</Mono>, <Mono>data-icon</Mono>),{' '}
         <Mono>today-headline-source</Mono>, <Mono>today-week-more</Mono>, <Mono>today-week-empty</Mono>.
       </P>
       <H3>The page</H3>
