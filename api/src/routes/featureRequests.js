@@ -5,7 +5,7 @@
 
 import { z }          from 'zod'
 import { sql, withTenant, withSystem } from '../config/db.js'
-import { requireAuth, requirePlatformAdmin, requirePermission } from '../middleware/auth.js'
+import { requireAuth, requirePlatformAdmin, requirePermission, platformAdminInPerson } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
 
 // Feature requests permission: view reads, manage submits, edits and upvotes
@@ -87,7 +87,7 @@ export default async function featureRequestsRoutes(app) {
   app.patch('/:id', { preHandler: PERM.manage }, async (req) => {
     const body = RequestPatch.parse(req.body)
 
-    if (!req.isPlatformAdmin) {
+    if (!platformAdminInPerson(req)) {
       /* tenants can only edit title/description of their own submitted requests */
       const [existing] = await sql`
         SELECT tenant_id, status FROM feature_requests WHERE id = ${req.params.id}
@@ -109,7 +109,7 @@ export default async function featureRequestsRoutes(app) {
     // A platform admin changes any tenant's request (system mode); a tenant
     // only its own (the board is read by everyone, written by its owner).
     const values = Object.fromEntries(fields.map(k => [k, body[k]]))
-    const [item] = req.isPlatformAdmin
+    const [item] = platformAdminInPerson(req)
       ? await withSystem(tx => tx`
           UPDATE feature_requests SET ${tx(values, ...fields)}, updated_at = now()
            WHERE id = ${req.params.id}

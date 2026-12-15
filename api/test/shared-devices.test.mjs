@@ -6,11 +6,13 @@
 // group's device token is not found. The server is the judge throughout.
 // A supervisor (Purchasing Use) switched in on an account that may place
 // orders: what the order offers is theirs, and the request they send is
-// recorded under them, for them to take back (29 Nov 2026).
+// recorded under them, for them to take back (29 Nov 2026). Whoever is
+// switched in on a tablet a platform admin signed in gets no platform-admin
+// powers, a platform admin by their own PIN included (15 Dec 2026).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp, sql } from './support/app.mjs'
-import { resetAndSeed, A, B } from './support/seed.mjs'
+import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { PIN_TRIES, ACT_IDLE_SECONDS, DEVICE_HEADER, ACT_HEADER } from '../src/middleware/sharedDevice.js'
 import { CHECK_TOOLS } from '../src/ai/chat.js'
@@ -378,4 +380,94 @@ test('an office PIN is set on the person\'s own device only, never too easy, nev
   const me = await ok(act(owner, 'user:' + ownerRow.id, '5928'))
   const withPin = await ok(owner.delete('/api/shared-devices/' + device.device.id, undefined, on(device.token, me.token)), 'the owner with their PIN')
   assert.equal(withPin.sign_out, false, 'the owner proved who they are: no sign out')
+})
+
+// Someone switched in on a shared tablet a platform admin signed in gets no
+// platform-admin powers (15 Dec 2026): requirePlatformAdmin() refuses while a
+// person is switched in (req.acting), and the cross-tenant branches ask
+// platformAdminInPerson() (middleware/auth.js): every group's issues
+// (?scope=all), status changes on another group's issue or feature request,
+// unpublished changelog entries, /me's is_platform_admin and its list of
+// groups. With nobody switched in the tablet reads as the signed-in account,
+// by design; after Lock it does again. A platform admin switched in by their
+// own office PIN is refused too: a PIN on a venue's tablet is not their
+// sign-in (Pepper's isPlatformAdminPerson() says the same).
+test('on a tablet a platform admin signed in, whoever is switched in gets no platform-admin powers', async () => {
+  const pa = as(PLATFORM, ids.a)
+  const titles = list => list.map(i => i.title)
+  const made = {}
+  try {
+    // The platform admin is a member of group A and marks a tablet shared.
+    ;[made.member] = await sql`
+      INSERT INTO users (tenant_id, email, role, auth0_user_id)
+      VALUES (${ids.a}, 'platform@test.local', 'operator', ${PLATFORM}) RETURNING id`
+    await ok(pa.put('/api/shared-devices/my-pin', { pin: '5862' }), 'platform admin office PIN')
+    made.tablet = await ok(pa.post('/api/shared-devices', { venue_id: V, name: 'Platform tablet' }), 'mark shared')
+    // Rows only group B, or only the platform, may see or change.
+    made.issueA = (await ok(owner.post('/api/issues', { title: 'Zqs issue A' }), 'issue A')).id
+    made.issueB = (await ok(other.post('/api/issues', { title: 'Zqs issue B' }), 'issue B')).id
+    made.request = (await ok(other.post('/api/feature-requests', { title: 'Zqs request B' }), 'request B')).id
+    made.entry = (await ok(pa.post('/api/changelog', { title: 'Zqs unpublished' }), 'changelog draft')).id
+    const token = made.tablet.token
+
+    // Nobody switched in: the signed-in platform admin, by design.
+    const nobody = on(token)
+    assert.equal((await pa.get('/api/backlog', undefined, nobody)).status, 200)
+    assert.ok(titles(await ok(pa.get('/api/issues?scope=all', undefined, nobody))).includes('Zqs issue B'), 'every group\'s issues')
+    assert.ok(titles(await ok(pa.get('/api/changelog', undefined, nobody))).includes('Zqs unpublished'))
+    const meNobody = await ok(pa.get('/api/me', undefined, nobody))
+    assert.equal(meNobody.is_platform_admin, true)
+    assert.ok(meNobody.available_tenants.some(t => t.id === ids.b), 'the platform\'s list of groups')
+
+    // An operator switched in by office PIN.
+    const sw = await ok(act(pa, operatorKey, '7391', token), 'operator switched in')
+    const h = on(token, sw.token)
+    const backlog = await pa.get('/api/backlog', undefined, h)
+    assert.equal(backlog.status, 403)
+    assert.match(backlog.json.error, /switched in on a shared device/)
+    assert.equal((await pa.post('/api/backlog', { title: 'Zqs backlog' }, h)).status, 403)
+    assert.equal((await sql`SELECT count(*)::int AS n FROM backlog_items WHERE title = 'Zqs backlog'`)[0].n, 0)
+    assert.equal((await pa.get('/api/platform/tenants', undefined, h)).status, 403)
+    const issues = titles(await ok(pa.get('/api/issues?scope=all', undefined, h), 'issues'))
+    assert.ok(issues.includes('Zqs issue A'))
+    assert.ok(!issues.includes('Zqs issue B'), 'not another group\'s issues')
+    assert.notEqual((await pa.patch('/api/issues/' + made.issueB, { status: 'resolved' }, h)).status, 200)
+    assert.equal((await sql`SELECT status FROM issue_log WHERE id = ${made.issueB}`)[0].status, 'new', 'another group\'s issue unchanged')
+    assert.notEqual((await pa.patch('/api/feature-requests/' + made.request, { status: 'planned', admin_notes: 'Zqs' }, h)).status, 200)
+    const [request] = await sql`SELECT status, admin_notes FROM feature_requests WHERE id = ${made.request}`
+    assert.deepEqual([request.status, request.admin_notes], ['submitted', null], 'another group\'s request unchanged')
+    assert.ok(!titles(await ok(pa.get('/api/changelog', undefined, h))).includes('Zqs unpublished'), 'published entries only')
+    const me = await ok(pa.get('/api/me', undefined, h))
+    assert.equal(me.is_platform_admin, false, 'no Platform links in the menu')
+    assert.deepEqual(me.available_tenants.map(t => t.id), [ids.a], 'the device\'s own group only')
+
+    // Lock: the tablet reads as the signed-in account again, for reads only:
+    // a platform change still asks for a person first.
+    await ok(pa.post('/api/shared-devices/lock', {}, h), 'lock')
+    assert.equal((await pa.get('/api/backlog', undefined, h)).status, 200, 'the ended switch is nobody')
+    assert.ok(titles(await ok(pa.get('/api/issues?scope=all', undefined, h))).includes('Zqs issue B'))
+    assert.equal((await ok(pa.get('/api/me', undefined, h))).is_platform_admin, true)
+    const lockedAdd = await pa.post('/api/backlog', { title: 'Zqs backlog' }, h)
+    assert.equal(lockedAdd.status, 403)
+    assert.equal(lockedAdd.json.code, 'person_needed', 'a change on the tablet needs someone switched in')
+
+    // The platform admin switched in by their own office PIN: refused too, so
+    // no platform change is made on a shared device at all.
+    const self = await ok(act(pa, 'user:' + made.member.id, '5862', token), 'platform admin switched in')
+    const hs = on(token, self.token)
+    assert.equal((await pa.get('/api/backlog', undefined, hs)).status, 403, 'a PIN on a venue\'s tablet is not their sign-in')
+    assert.equal((await pa.post('/api/backlog', { title: 'Zqs backlog' }, hs)).status, 403, 'nor a change by their own PIN')
+    assert.equal((await sql`SELECT count(*)::int AS n FROM backlog_items WHERE title = 'Zqs backlog'`)[0].n, 0)
+    assert.ok(!titles(await ok(pa.get('/api/issues?scope=all', undefined, hs))).includes('Zqs issue B'))
+    assert.equal((await ok(pa.get('/api/me', undefined, hs))).is_platform_admin, false)
+    await ok(pa.post('/api/shared-devices/lock', {}, hs), 'lock')
+    assert.equal((await pa.get('/api/backlog')).status, 200, 'their own sign-in on their own device')
+  } finally {
+    if (made.tablet) await sql`DELETE FROM shared_devices WHERE id = ${made.tablet.device.id} AND tenant_id = ${ids.a}`
+    await sql`DELETE FROM issue_log WHERE title LIKE 'Zqs %'`
+    await sql`DELETE FROM feature_requests WHERE title LIKE 'Zqs %'`
+    await sql`DELETE FROM changelog_entries WHERE title LIKE 'Zqs %'`
+    await sql`DELETE FROM backlog_items WHERE title LIKE 'Zqs %'`
+    if (made.member) await sql`DELETE FROM users WHERE id = ${made.member.id} AND tenant_id = ${ids.a}`
+  }
 })
