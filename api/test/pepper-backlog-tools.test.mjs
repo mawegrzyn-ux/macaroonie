@@ -15,6 +15,11 @@
 // get_backlog_item (MAX_SAME at most); a chat whose tool search found a
 // backlog tool keeps its definition (deferred, never run) for whoever asks
 // next without it, as the API refuses a reference to a tool not in `tools`.
+// The narrow gate (15 Dec 2026, core's own pull request first): a platform
+// admin's token passes requirePlatformAdmin and nothing else of a platform
+// admin's (core's req.platformAdminToken, the principal's
+// platformAdminToken), so its other tools are its person's own in the group:
+// an operator's, with the two Backlog tools.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { startFakeClaude } from './support/fake-claude.mjs'
@@ -22,7 +27,7 @@ import { startFakeClaude } from './support/fake-claude.mjs'
 const claude = await startFakeClaude()
 const { as, ok, sql, getApp, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, PLATFORM } = await import('./support/seed.mjs')
-const { makeContext } = await import('../src/ai/context.js')
+const { makeContext, staffPermissionLevel } = await import('../src/ai/context.js')
 const idx = await import('../src/ai/tools/index.js')
 const { objectActions } = await import('../src/ai/registry.js')
 const { MAX_LIST, DESCRIPTION_CLIP, MAX_SAME } = await import('../src/ai/tools/backlog.js')
@@ -77,6 +82,7 @@ test.before(async () => {
   tokens.adminRead = (await ok(admin.post('/api/ai/tokens', { name: 'Claude read', read_only: true }))).token
   tokens.owner = (await ok(owner.post('/api/ai/tokens', { name: 'Owner app' }))).token
   tokens.ownerRead = (await ok(owner.post('/api/ai/tokens', { name: 'Owner read', read_only: true }))).token
+  tokens.operator = (await ok(as(A.operator, ids.a).post('/api/ai/tokens', { name: 'Operator app' }))).token
 })
 test.after(async () => { await claude.close(); await closeApp() })
 
@@ -95,14 +101,28 @@ test('the connector lists both tools to a platform admin\'s token, full or read-
     const names = (await listed(t)).map(x => x.name)
     assert.ok(!names.includes('list_backlog') && !names.includes('get_backlog_item'), 'hidden from the owner')
   }
-  // The owner otherwise sees every tool; the platform admin sees those two more.
+  // The owner otherwise sees every tool.
   assert.equal((await listed(tokens.owner)).length, all.filter(t => !t.platform).length)
-  assert.equal((await listed(tokens.admin)).length, all.length)
   // A call by name is an unknown tool for the owner, and the route was never asked.
   for (const name of ['list_backlog', 'get_backlog_item']) {
     const r = await call(tokens.owner, name, { title: 'Pepper backlog tools' })
     assert.match(r.error, new RegExp('Unknown tool ' + name))
   }
+})
+
+test('a platform admin who is an operator in the group gets, on their token, an operator\'s tools and the two Backlog tools only', async () => {
+  // The token passes the platform-admin gate and nothing else of a platform
+  // admin's: no Manage on every module, so no change tool an operator lacks.
+  const operator = (await listed(tokens.operator)).map(x => x.name)
+  const adminNames = (await listed(tokens.admin)).map(x => x.name)
+  assert.deepEqual([...adminNames].sort(), [...operator, 'list_backlog', 'get_backlog_item'].sort())
+  const ownerNames = (await listed(tokens.owner)).map(x => x.name)
+  assert.equal(idx.audienceTools('staff').find(t => t.name === 'anonymise_customer').confirm, true, 'a change tool (Customers at Manage)')
+  assert.ok(ownerNames.includes('anonymise_customer'), 'an owner can')
+  assert.ok(!operator.includes('anonymise_customer') && !adminNames.includes('anonymise_customer'), 'an operator, and the admin\'s token, can\'t')
+  // Called by name all the same, the tool's own check reads the operator's level.
+  const r = await call(tokens.admin, 'anonymise_customer', { customer: 'Nobody Of That Name' })
+  assert.match(r.error, /You don't have permission to change customers/)
 })
 
 test('list_backlog: board order, Done left out, counts per column, clipped descriptions, no ids', async () => {
@@ -343,6 +363,12 @@ test('the registry: platform-only everywhere a person\'s tools are listed or fou
   // Someone switched in on a shared device a platform admin signed in is not the admin.
   assert.equal(idx.toolAllowed(list, {}, { isPlatformAdmin: true, acting: { kind: 'office' } }), false)
   assert.ok(!idx.staffToolsFor(null).includes(list) && idx.staffToolsFor({ isPlatformAdmin: true }).includes(list))
+  // A platform admin's token (platformAdminToken) gets the platform-only tools,
+  // and its module levels stay the person's own (an operator's here).
+  assert.equal(idx.toolAllowed(list, {}, { platformAdminToken: true }), true)
+  assert.ok(idx.staffToolsFor({ platformAdminToken: true }).includes(list))
+  assert.equal(await staffPermissionLevel(await ctxFor(PLATFORM, { platformAdminToken: true }), 'customers'), 'view')
+  assert.equal(await staffPermissionLevel(await ctxFor(PLATFORM, { isPlatformAdmin: true }), 'customers'), 'manage')
   assert.equal(idx.findTool(await ctxFor(A.owner, {}), 'list_backlog'), null)
   assert.equal(idx.findTool(await ctxFor(PLATFORM, { isPlatformAdmin: true }), 'list_backlog'), list)
   assert.equal(idx.findTool({ channel: 'staff_chat' }, 'list_backlog'), null, 'a rule (no person) never finds it')

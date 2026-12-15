@@ -1052,10 +1052,12 @@ export function Section() {
       </P>
       <P>
         Nobody else gets these tools: they aren&apos;t in anyone else&apos;s chat or connected app,
-        whatever their role. An access token or connected app works for them while the person who
-        made it is a platform admin; if they stop being one, the tools go from their apps straight
-        away. The token must belong to a team member of the restaurant group it was made in, as any
-        token does. A chat in which a platform admin asked about the Backlog board carries on for
+        whatever their role. An access token or connected app gets them while the person who made
+        it is a platform admin; if they stop being one, the tools go from their apps straight away.
+        Everything else the app can do is still that person&apos;s own role in the restaurant
+        group, as with anyone&apos;s token: a platform admin who is an operator there gets an
+        operator&apos;s tools and these two, not a platform admin&apos;s full access. The token must
+        belong to a team member of the restaurant group it was made in, as any token does. A chat in which a platform admin asked about the Backlog board carries on for
         whoever uses it next (someone switched in on a shared tablet, or the admin after they stop
         being one), but Pepper can&apos;t read the board for them.
       </P>

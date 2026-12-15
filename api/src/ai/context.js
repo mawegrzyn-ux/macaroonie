@@ -41,9 +41,12 @@ export class ToolError extends Error {
  *   auth            staff only: { authorization, shared } (the caller's own
  *                   header, and on a shared device its X-Shared-Device and
  *                   X-Acting-Person, passed on to every in-process call)
- *   principal       staff only: { sub, email, isPlatformAdmin, acting } for
- *                   permission checks (same shape permissionLevel() reads;
- *                   acting = the person switched in on a shared device)
+ *   principal       staff only: { sub, email, isPlatformAdmin, acting,
+ *                   platformAdminToken } for permission checks (same shape
+ *                   permissionLevel() reads; acting = the person switched in
+ *                   on a shared device; platformAdminToken = an access
+ *                   token's person is a platform admin, auth.js, which only
+ *                   isPlatformAdminPerson() reads)
  *   actor           text for the audit log (staff email, or 'guest')
  *   conversationId  chats only
  *   rule            a rule's run (step 8B2): { id, name }, named in the audit
@@ -58,6 +61,7 @@ export function makeContext(fields) {
 export const staffAuthOf = req => ({ authorization: req.headers.authorization, shared: sharedHeaders(req) })
 export const staffPrincipalOf = req => ({
   sub: req.user.sub, email: req.user.email, isPlatformAdmin: !!req.isPlatformAdmin, acting: req.acting ?? null,
+  platformAdminToken: !!req.platformAdminToken,
 })
 
 export const isStaff = ctx => ctx.channel === 'staff_mcp' || ctx.channel === 'staff_chat'
@@ -65,8 +69,13 @@ export const isStaff = ctx => ctx.channel === 'staff_mcp' || ctx.channel === 'st
 /** Is this principal a platform admin in person? A platform-only tool
  *  (`platform: true`, tools/index.js: the platform's own Backlog board) is
  *  for nobody else, and never for a person switched in on a shared device
- *  that a platform admin signed in. */
-export const isPlatformAdminPerson = principal => !!principal?.isPlatformAdmin && !principal?.acting
+ *  that a platform admin signed in. A platform admin's access token counts
+ *  (`platformAdminToken`, the staff connector): its route passes
+ *  requirePlatformAdmin(), and this is all the flag gives a token, since
+ *  staffReq() reads `isPlatformAdmin` alone (false for a token), so the
+ *  token's module levels and roles stay its person's own in the group. */
+export const isPlatformAdminPerson = principal =>
+  !!(principal?.isPlatformAdmin || principal?.platformAdminToken) && !principal?.acting
 export const isChat  = ctx => ctx.channel === 'staff_chat' || ctx.channel === 'guest_chat'
 
 /** In-process call to one of our own routes. Throws ToolError on 4xx/5xx
@@ -132,7 +141,9 @@ export async function staffPermissionLevels(ctx, moduleKeys) {
 }
 
 // The person behind a staff context, in the shape the permission checks take
-// (and navTreeFor(): open_page reads the person's own menu with it).
+// (and navTreeFor(): open_page reads the person's own menu with it). Only a
+// sign-in's `isPlatformAdmin` goes in (Manage on every module): never a
+// token's `platformAdminToken`, which is for the platform-only tools alone.
 export const staffReq = ctx => ({
   isPlatformAdmin: !!ctx.principal?.isPlatformAdmin,
   tenantId: ctx.tenantId,

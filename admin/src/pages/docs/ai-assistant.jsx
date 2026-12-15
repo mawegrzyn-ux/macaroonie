@@ -1369,39 +1369,48 @@ export function Section() {
         the registry gathers them (a platform section with <Mono>open</Mono> or modules, a
         platform tool that is core, or a platform guest tool throws at start-up). Who passes:{' '}
         <Mono>isPlatformAdminPerson(principal)</Mono> in <Mono>ai/context.js</Mono>, a principal with{' '}
-        <Mono>isPlatformAdmin</Mono> who is not <Mono>acting</Mono> (a person switched in on a
-        shared device a platform admin signed in never gets them). It is honoured in every path
-        that lists, finds or runs a tool:
+        <Mono>isPlatformAdmin</Mono> (a platform admin&apos;s sign-in) or{' '}
+        <Mono>platformAdminToken</Mono> (a platform admin&apos;s access token) who is not{' '}
+        <Mono>acting</Mono> (a person switched in on a shared device a platform admin signed in
+        never gets them). It is honoured in every path that lists, finds or runs a tool:
       </P>
       <DataTable
         head={['Where', 'How']}
         rows={[
           ['tools/index.js', 'platformAllows(tool, principal); toolAllowed(tool, levels, principal) refuses first on it; staffToolsFor(principal) = every staff tool, or those without platform; toolsFor(ctx) uses it, so findTool() (handleToolUse answers There is no tool called ...) never finds one for anyone else, and the chat\'s toolDefs() starts from the person\'s own list. audienceTools() returns every tool, platform-only ones included: a list a person sees is never taken from it as it is. It builds the maps by name (ACTIVITY, DISPLAY_TOOLS and UNDOABLE in ai/chat.js, the Done by Pepper classes in routes/ai.js), the registry\'s byName() and registryKnown() (objectActions() filters with platformAllows()), and the tools a chat keeps for its history (next row)'],
           ['ai/chat.js (the chat\'s history)', 'The API expands each tool_reference in a stored tool_search_tool_result into its tool\'s definition on every request, and refuses the whole request (400, Tool reference ... not found in available tools) when that tool isn\'t in tools. A chat\'s tool list can get shorter than the one an earlier turn ran with: a person switched in on a shared device a platform admin signed in carries on in the device account\'s chat, or a platform admin is taken off the list. So turn() reads referencedTools(rows) from the history and toolDefs(ctx, { referenced }) also sends, deferred, every staff tool it names that the person doesn\'t have. The history is never edited; the kept tool is never run for them (findTool() goes by the person\'s list), and thinkingFor() moves the thinking line as for any change of list'],
-          ['routes/mcp.js (staff connector)', 'buildServer gets tools: staffToolsFor(principal), so tools/call by name is Unknown tool for anyone else; listed uses toolAllowed(t, levels, principal). Read-only tokens still get reading tools only (both Backlog tools read)'],
+          ['routes/mcp.js (staff connector)', 'The principal carries req.platformAdminToken as platformAdminToken beside the sign-in\'s isPlatformAdmin. buildServer gets tools: staffToolsFor(principal), so tools/call by name is Unknown tool for anyone else; listed uses toolAllowed(t, levels, principal) with the levels of permissionLevels(req), the person\'s own for a token. Read-only tokens still get reading tools only (both Backlog tools read)'],
           ['ai/registry.js', 'actionAllowed(tool, levels, principal) and objectActions(record, principal) drop a platform tool; what_can_i_do passes ctx.principal'],
           ['Rule runners and services/rules', 'Call findTool() without a principal, so a platform tool is never found there'],
           ['tools/backlog.js run()', 'Refuses with a 403 (Only Macaroonie\'s platform admins can read the platform backlog.) unless the staff principal is a platform admin in person, and the route refuses again'],
         ]}
       />
       <P>
-        Access tokens (<Mono>mcp_</Mono>) carry platform admin since this change:{' '}
-        <Mono>authenticateAccessToken()</Mono> in <Mono>middleware/auth.js</Mono> looks the token&apos;s
-        person up in <Mono>platform_admins</Mono> (active) on every request and sets{' '}
-        <Mono>req.user.isPlatformAdmin</Mono> and <Mono>req.isPlatformAdmin</Mono>, as{' '}
-        <Mono>identify()</Mono> does for a sign-in, so a platform admin&apos;s token passes{' '}
-        <Mono>requirePlatformAdmin</Mono> through <Mono>callApi()</Mono>. The tenant stays the
-        token&apos;s own; within it the token now has what that admin&apos;s sign-in has on the
-        connector (Manage on every module, read-only tokens still reading only). Taking someone off{' '}
-        <Mono>platform_admins</Mono> reaches their tokens on the next request. Tests:{' '}
-        <Mono>api/test/pepper-backlog-tools.test.mjs</Mono> (the connector with full and read-only
-        admin tokens and an owner&apos;s, the staff chat, the registry rules, the run() refusals,
-        an admin taken off, the cap; since the fix round, the empty list&apos;s notes, items with
-        one title, and a chat whose tool search found <Mono>list_backlog</Mono> carrying on after
-        its admin is taken off, against a stand-in API that refuses a reference to a tool missing
-        from <Mono>tools</Mono>). The access token change in <Mono>middleware/auth.js</Mono> is
-        core&apos;s and goes to main as its own small pull request first (rule 30), with a test of
-        its own in <Mono>api/test/core-signin.test.mjs</Mono>.
+        Access tokens (<Mono>mcp_</Mono>): a platform admin&apos;s token passes the platform-admin
+        gate and nothing else of a platform admin&apos;s. That is core&apos;s change, its own pull
+        request, which goes to main first (rule 30; Docs: Authentication, Access tokens and the
+        platform-admin gate): <Mono>authenticateAccessToken()</Mono> in{' '}
+        <Mono>middleware/auth.js</Mono> looks the token&apos;s person up in{' '}
+        <Mono>platform_admins</Mono> (active) on every request and sets{' '}
+        <Mono>req.platformAdminToken</Mono>, which <Mono>requirePlatformAdmin</Mono> honours, so
+        the Backlog tools&apos; <Mono>callApi()</Mono> passes the route&apos;s gate;{' '}
+        <Mono>req.isPlatformAdmin</Mono> stays false for every token. On the Pepper side the
+        connector&apos;s principal carries the flag as <Mono>platformAdminToken</Mono>, read by{' '}
+        <Mono>isPlatformAdminPerson()</Mono> alone (<Mono>staffPrincipalOf()</Mono> sets it too);{' '}
+        <Mono>staffReq()</Mono> passes only <Mono>isPlatformAdmin</Mono> to the permission checks
+        and <Mono>navTreeFor()</Mono>, so everything else stays the person&apos;s role in the
+        token&apos;s group: an operator&apos;s token lists an operator&apos;s tools and the two
+        Backlog tools, and a change tool an operator lacks is refused if called by name. Never put
+        the token&apos;s flag in <Mono>principal.isPlatformAdmin</Mono>: that is Manage on every
+        module. Taking someone off <Mono>platform_admins</Mono> reaches their tokens on the next
+        request. Tests: <Mono>api/test/pepper-backlog-tools.test.mjs</Mono> (the connector with
+        full and read-only admin tokens and an owner&apos;s, the staff chat, the registry rules,
+        the run() refusals, an admin taken off, the cap; since the fix round, the empty
+        list&apos;s notes, items with one title, and a chat whose tool search found{' '}
+        <Mono>list_backlog</Mono> carrying on after its admin is taken off, against a stand-in API
+        that refuses a reference to a tool missing from <Mono>tools</Mono>; on the narrow gate, a
+        platform admin who is an operator gets an operator&apos;s tools and the two Backlog tools
+        on their token), and core&apos;s own test in <Mono>api/test/core-signin.test.mjs</Mono>.
       </P>
     </section>
   )

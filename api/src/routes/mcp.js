@@ -185,7 +185,13 @@ export default async function mcpRoutes(app) {
       return reply.code(403).send({ error: 'You don\'t have access to ' + ASSISTANT_NAME })
     }
 
-    const principal = { sub: req.user.sub, email: req.user.email, isPlatformAdmin: !!req.isPlatformAdmin }
+    // A platform admin's access token is `platformAdminToken`, never
+    // `isPlatformAdmin` (auth.js): it gets the platform-only tools
+    // (isPlatformAdminPerson()), and its levels below stay its person's own.
+    const principal = {
+      sub: req.user.sub, email: req.user.email, isPlatformAdmin: !!req.isPlatformAdmin,
+      platformAdminToken: !!req.platformAdminToken,
+    }
     const readOnly = !!req.user.accessTokenReadOnly
     // The group's Brand name by the names rule (docs/BUSINESS_NAMES.md
     // decision 10); the connector's instructions are built per request.

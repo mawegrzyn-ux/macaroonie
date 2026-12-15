@@ -4,5 +4,5 @@
 - When only Done items, or items in another column, match what was asked, Pepper says so instead of saying nothing matches. Asking for a title that two or more items share gives all of them, each with its column and whole description.
 - A chat in which a platform admin read the Backlog board carries on for whoever uses it next (someone switched in on a shared tablet, or the admin once taken off the platform admins) instead of failing on every message; Pepper doesn't read the board for them.
 - Nobody else gets these tools, in the chat or in a connected AI app, whatever their role, and a person switched in on a shared device a platform admin signed in doesn't either.
-- An access token or connected AI app made by a platform admin now works as a platform admin, as their sign-in does, while they are one; taking someone off the platform admins reaches their apps on the next request.
+- An access token or connected AI app made by a platform admin gets the Backlog tools while they are one, and taking someone off the platform admins reaches their apps on the next request. Everything else the app can do is still that person's own role in the restaurant group (a platform admin who is an operator there gets an operator's tools and these two). The sign-in change behind it is its own entry, which goes first (2026-12-15-core-token-platform-gate).
 - No migration.
