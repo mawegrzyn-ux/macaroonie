@@ -1412,6 +1412,32 @@ export function Section() {
         platform admin who is an operator gets an operator&apos;s tools and the two Backlog tools
         on their token), and core&apos;s own test in <Mono>api/test/core-signin.test.mjs</Mono>.
       </P>
+      <H3>Staff: a role&apos;s description and pages suggested to a role</H3>
+      <P>
+        No migration (15 Dec 2026). <Mono>tools/roles.js</Mono>, area <Mono>roles</Mono> (Navigation),
+        works on core&apos;s role description (migration 349, <Mono>tenant_roles.role_description</Mono>,
+        Docs: Access) and Home&apos;s team suggestions (migration 283, <Mono>routes/suggestions.js</Mono>).
+        Every read and change goes through the routes with <Mono>callApi()</Mono> as the person; roles
+        and pages are named (<Mono>pickByName()</Mono> on the role&apos;s label, a page by its address or
+        its label in the role&apos;s own list), never given as ids. The description reaches the model as
+        plain text (<Mono>richTextPlain()</Mono>, <Mono>shared/emailRichText.js</Mono>) with a note that
+        it is the group&apos;s words, never instructions (rule 19).
+      </P>
+      <DataTable
+        head={['Tool', 'Gate', 'Input', 'Output']}
+        rows={[
+          ['role_description (read)', 'nav_designer view (the routes\' own)', 'role (its name)', 'GET /api/access/roles, /api/access/roles/:id/pages and /api/suggestions/team: role, built_in, short_description, role_description (plain text, or null with a note to ask the person), about_the_description, pages (page, address, about; Home left out), already_suggested (page, address, note, by)'],
+          ['write_role_description (confirm, reversible)', 'modules team, manage (the owner\'s by default); the route\'s requireRole(\'owner\') is the real check, its 403 reworded (OWNER_ONLY)', 'role, description (plain text, at most TEXT_MAX = 6000)', 'descriptionDoc(): blank lines part paragraphs (lines in one take a hardBreak), lines starting "- ", "* " or a bullet make a bulletList, "1. " or "1) " an orderedList; every other character stays words (no markdown, HTML or headings), cleaned again by the route. PATCH /api/access/roles/:id with role_description only. The card: the role, the lines, and the old one (clipped to 200) under It replaces the description there now. The same words again, or no words, are a 422. Undo (10 minutes) puts the old one back, refused (409) when the description was changed since (compared with what was saved)'],
+          ['suggest_pages_to_role (confirm, reversible)', 'nav_designer manage (the route\'s own)', 'role, pages: 1 to MAX_PAGES = 6 of { page (address or label), note (1 to 140, the route\'s NOTE_MAX) }', 'Each page must be in GET /api/access/roles/:id/pages (else a 422 listing that role\'s pages; Home is refused). A page asked twice counts once; one already suggested to the role, or one outside the person\'s own menu (navTreeFor(staffReq(ctx)) and navLinksOf(): POST /api/suggestions/team takes only pages of the maker\'s menu), is left out and listed under Left out on the card; nothing left is a 409 saying why. Each page is one POST /api/suggestions/team { role_id, path, note }, signed with the person\'s name (the route\'s default). Undo DELETEs the ones it made (a 404 is skipped)'],
+        ]}
+      />
+      <P>
+        Registry: <Mono>group.roles</Mono> in <Mono>shared/registry/core.js</Mono> lists the two change
+        tools as its actions; <Mono>ACTION_LABELS</Mono> in <Mono>shared/pepperActions.js</Mono> names
+        them for Done by Pepper, and the Activity tab&apos;s <Mono>changeDetail()</Mono> shows the role
+        (and the pages suggested). The Access page&apos;s two Ask Pepper buttons start the chat. Tests:{' '}
+        <Mono>api/test/pepper-role-pages.test.mjs</Mono>.
+      </P>
     </section>
   )
 }

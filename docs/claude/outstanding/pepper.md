@@ -222,3 +222,13 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **The Backlog tools only read.** Adding an item, moving one between columns or in its column, and editing one (title, description, type, priority, labels, story points) are not built: platform admins do those on the Backlog page. They would be confirm tools in `ai/tools/backlog.js` calling the existing `POST /api/backlog`, `PATCH /api/backlog/:id` and `PATCH /api/backlog/:id/move` through `callApi()`, with a card, Undo where the route allows it, and an item named by title through `pickByName()`, never an id. A read-only token would still not get them.
 - **A platform admin's tools are in one restaurant group at a time.** The connector and the chat are per tenant, so the Backlog tools sit in whichever group the admin's token or chat is for; the board itself is global, so the answer is the same in each.
 - **The list is capped at 50 items** (`MAX_LIST`), with the number left out said; there is no paging, so a long column is read by narrowing (type, priority, label, words).
+
+**199. A role's description and pages suggested to a role, follow-ups** *(noted 15 Dec 2026, no migration)*
+
+- **Not built, by the owner's choice (15 Dec 2026)**: Pepper setting a person's own pins from a role description, setting pins for everyone in a role, and recommending pages in the chat only. Each would be its own tool in `ai/tools/roles.js` (own pins through the person's Home pins route; pins for a role would need a route that writes other people's pins, which doesn't exist).
+- **The Access page doesn't see Pepper's save until it is reloaded**: a role editor left open with unsaved changes would put its own copy back with Save changes. Help says to reload; the page could refetch the role when it gets focus.
+- **Pepper writes paragraphs and lists only**: no bold, headings or links in what it saves (`descriptionDoc()`); those are for the editor on the Access page.
+- **A suggestion carries the page alone**: the route also takes a venue, a tab and signing with the role's name (`sign_as`), which the tool doesn't offer; it always signs with the person's name.
+- **Only pages in the suggester's own menu**: the route's rule, so a page the role has but the owner hid from their own menu can't be suggested, by Pepper or on the Navigation page.
+- **The limits are copied, not imported**: `NOTE_MAX` (140) and `TEXT_MAX` (6000) in `ai/tools/roles.js` repeat `NOTE_MAX` in `services/suggestions.js` and `ROLE_DESCRIPTION_CHARS` in core's `routes/access.js` (the routes check them again); moving both to `shared/` would keep them as one.
+- **Core's item 198, first point** (Pepper's side is the next pull request) is done with this one; core's file is left to core.
