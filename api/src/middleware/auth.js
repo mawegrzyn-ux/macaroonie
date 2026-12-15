@@ -155,13 +155,24 @@ async function authenticateAccessToken(req, reply, token) {
   if (!user || !user.is_active || !user.auth0_user_id) {
     return reply.code(403).send({ error: 'The person this access token belongs to no longer has access' })
   }
+  // A platform admin's token passes requirePlatformAdmin() and nothing else
+  // of a platform admin's: a token is not a sign-in, so Manage on every
+  // module, every requireRole() and the cross-tenant views
+  // (req.isPlatformAdmin) stay with the sign-in, and the token has its
+  // person's own role and levels in its group. Looked up on every request,
+  // never kept on the token row, so taking someone off platform_admins
+  // reaches their tokens on the next call.
+  const [platformAdmin] = await sql`
+    SELECT id FROM platform_admins WHERE auth0_user_id = ${user.auth0_user_id} AND is_active = true LIMIT 1
+  `
   req.user = {
     sub: user.auth0_user_id, email: user.email, role: user.role,
     isPlatformAdmin: false, accessTokenId: row.id, accessTokenReadOnly: !!row.read_only,
   }
-  req.tenantId        = row.tenant_id
-  req.auth0OrgId      = null
-  req.isPlatformAdmin = false
+  req.tenantId           = row.tenant_id
+  req.auth0OrgId         = null
+  req.isPlatformAdmin    = false
+  req.platformAdminToken = !!platformAdmin
   systemSql`UPDATE ai_access_tokens SET last_used_at = now() WHERE id = ${row.id} AND tenant_id = ${row.tenant_id}`.catch(() => {})
 }
 
@@ -233,7 +244,10 @@ async function resolveEmail(sub, tokenEmail, accessToken, issuer) {
  *   req.user            = { sub, email, role, isPlatformAdmin }
  *   req.tenantId        = uuid from our tenants table (null until a restaurant is picked)
  *   req.auth0OrgId      = Auth0 org ID if the token has one (invites / old sessions)
- *   req.isPlatformAdmin = true if the user is in platform_admins
+ *   req.isPlatformAdmin = true if the user is in platform_admins (a sign-in;
+ *                         always false for an access token)
+ *   req.platformAdminToken = an access token's person is in platform_admins
+ *                         (honoured by requirePlatformAdmin() alone)
  */
 export async function requireAuth(req, reply) {
   const authHeader = req.headers.authorization
@@ -434,14 +448,16 @@ export function requireRole(...roles) {
 }
 
 /**
- * Platform admin guard — only platform admins pass.
+ * Platform admin guard — only platform admins pass: a sign-in
+ * (req.isPlatformAdmin) or a platform admin's access token
+ * (req.platformAdminToken, read here and nowhere else).
  *
  * MUST be async. A sync hook with no `done` parameter chains
  * unreliably in Fastify v4 preHandler arrays — the next hook
  * (route handler) sometimes never runs.
  */
 export async function requirePlatformAdmin(req, reply) {
-  if (!req.isPlatformAdmin) {
+  if (!req.isPlatformAdmin && !req.platformAdminToken) {
     return reply.code(403).send({ error: 'Platform admin access required' })
   }
 }

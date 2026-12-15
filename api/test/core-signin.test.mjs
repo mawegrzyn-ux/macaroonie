@@ -31,7 +31,7 @@ import { createSigner } from 'fast-jwt'
 
 process.env.AUTH0_CUSTOM_DOMAIN = ''
 
-const { as, ok, sql, closeApp } = await import('./support/app.mjs')
+const { as, ok, sql, closeApp, getApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B, PLATFORM } = await import('./support/seed.mjs')
 const real = await import('../src/middleware/auth.js?real')
 const wsMod = await import('../src/config/ws.js')
@@ -397,4 +397,63 @@ test('socketLife: an hour at most, the token\'s expiry when that is sooner', () 
   assert.deepEqual(wsMod.socketLife(exp, (exp - 3600) * 1000), { ms: 3_600_000, reason: 'Token expired' })
   assert.deepEqual(wsMod.socketLife(exp, (exp - 600) * 1000), { ms: 600_000, reason: 'Token expired' })
   assert.ok(!(wsMod.socketLife(exp, exp * 1000 + 1).ms > 0))
+})
+
+// A platform admin's access token (mcp_..., the staff connector's) passes
+// requirePlatformAdmin() and nothing else of a platform admin's (15 Dec 2026,
+// for Pepper's Backlog tools, which read GET /api/backlog through callApi()):
+// its role, module levels and the cross-tenant views stay its person's own
+// membership in the token's group (req.platformAdminToken; req.isPlatformAdmin
+// stays false). Only the connector and the server's own in-process calls take
+// a token, so the routes are asked in process. Looked up on every request.
+test('a platform admin\'s access token passes the platform-admin gate and nothing else', async () => {
+  const app = await getApp()
+  const call = (tok, url, internal = true) => app.inject({
+    method: 'GET', url,
+    headers: { authorization: 'Bearer ' + tok, ...(internal ? { [real.INTERNAL_CALL_HEADER]: real.INTERNAL_CALL_SECRET } : {}) },
+  })
+  // The platform admin is an operator of group A (a token is a team member's).
+  const [member] = await sql`
+    INSERT INTO users (tenant_id, email, role, auth0_user_id) VALUES (${ids.a}, 'platform@test.local', 'operator', ${PLATFORM}) RETURNING id`
+  const issues = [], tokens = []
+  const made = async (sub, name) => {
+    const row = await ok(as(sub, ids.a).post('/api/ai/tokens', { name }), name)
+    tokens.push(row.id)
+    return row.token
+  }
+  try {
+    const adminToken = await made(PLATFORM, 'Claude')
+    const ownerToken = await made(A.owner, 'Owner app')
+    assert.equal((await call(adminToken, '/api/backlog')).statusCode, 200, 'the platform admin\'s token passes requirePlatformAdmin')
+    assert.equal((await call(ownerToken, '/api/backlog')).statusCode, 403, 'an owner\'s token doesn\'t')
+    // Still only for the connector and in-process calls.
+    assert.equal((await call(adminToken, '/api/backlog', false)).statusCode, 401)
+    await sql`UPDATE platform_admins SET is_active = false WHERE auth0_user_id = ${PLATFORM}`
+    try {
+      assert.equal((await call(adminToken, '/api/backlog')).statusCode, 403, 'taken off the platform admins: the next request')
+    } finally {
+      await sql`UPDATE platform_admins SET is_active = true WHERE auth0_user_id = ${PLATFORM}`
+    }
+    assert.equal((await call(adminToken, '/api/backlog')).statusCode, 200, 'back on: the next request')
+
+    // Nothing else: requireRole('admin', 'owner') (GET /api/team) passes the
+    // platform admin's sign-in and refuses their token, an operator's.
+    assert.equal((await as(PLATFORM, ids.a).get('/api/team')).status, 200, 'the sign-in passes')
+    assert.equal((await as(A.operator, ids.a).get('/api/team')).status, 403, 'an operator doesn\'t')
+    assert.equal((await call(adminToken, '/api/team')).statusCode, 403, 'the token has its person\'s role')
+    // ...and the cross-tenant view (GET /api/issues?scope=all) stays the sign-in's.
+    issues.push((await ok(as(A.owner, ids.a).post('/api/issues', { title: 'Token gate A' }), 'issue A')).id)
+    issues.push((await ok(as(B.owner, ids.b).post('/api/issues', { title: 'Token gate B' }), 'issue B')).id)
+    const all = await ok(as(PLATFORM, ids.a).get('/api/issues?scope=all'), 'all groups')
+    assert.ok(all.some(i => i.title === 'Token gate B'), 'the sign-in sees every group\'s issues')
+    const res = await call(adminToken, '/api/issues?scope=all')
+    assert.equal(res.statusCode, 200)
+    const titles = res.json().map(i => i.title)
+    assert.ok(titles.includes('Token gate A'))
+    assert.ok(!titles.includes('Token gate B'), 'the token sees its own group\'s only')
+  } finally {
+    if (issues.length) await sql`DELETE FROM issue_log WHERE id IN ${sql(issues)}`
+    if (tokens.length) await sql`DELETE FROM ai_access_tokens WHERE tenant_id = ${ids.a} AND id IN ${sql(tokens)}`
+    await sql`DELETE FROM users WHERE id = ${member.id}`
+  }
 })

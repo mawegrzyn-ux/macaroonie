@@ -78,6 +78,20 @@ export function Section() {
         <Mono>TenantGate</Mono> shows Couldn&apos;t load your restaurants with Retry and Sign out when <Mono>{'GET /me'}</Mono>{' '}
         fails.
       </P>
+      <H3>Access tokens and the platform-admin gate (15 Dec 2026)</H3>
+      <P>
+        An access token (<Mono>mcp_</Mono>, the staff connector&apos;s) is checked by{' '}
+        <Mono>authenticateAccessToken()</Mono> and is its person in the token&apos;s group, with their own role and
+        module levels: <Mono>req.isPlatformAdmin</Mono> and <Mono>req.user.isPlatformAdmin</Mono> are always false for
+        it. When the person is an active platform admin (<Mono>platform_admins</Mono>, looked up on every request, never
+        kept on the token row), the token sets <Mono>req.platformAdminToken</Mono>, which{' '}
+        <Mono>requirePlatformAdmin()</Mono> honours and nothing else reads. So a platform admin&apos;s AI app can read
+        a platform route such as <Mono>GET /api/backlog</Mono> through Pepper&apos;s in-process calls, but a token never
+        gets what <Mono>req.isPlatformAdmin</Mono> gives a sign-in: Manage on every module, every{' '}
+        <Mono>requireRole()</Mono>, and the branches across groups (the issue log&apos;s All restaurant groups, status
+        changes to any group&apos;s issues and feature requests, the changelog&apos;s unpublished entries). Sign-ins and
+        internal act-as calls never set it.
+      </P>
       <H3>One person in several groups (migration 348)</H3>
       <P>
         A sign-in&apos;s sub (<Mono>users.auth0_user_id</Mono>) is unique per group: migration 348 dropped{' '}
