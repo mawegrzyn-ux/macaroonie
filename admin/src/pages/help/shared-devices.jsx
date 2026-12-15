@@ -59,7 +59,9 @@ export function Section() {
       />
       <P>
         A change a till PIN can&apos;t make asks again for an office PIN. Pay, tips, allergen data and anything
-        deleted still ask for their typed word or a named person on top, the same as anywhere else.
+        deleted still ask for their typed word or a named person on top, the same as anywhere else. On a
+        device a platform admin signed in, whoever switches in never gets the platform&apos;s pages or other
+        groups&apos; data: those are for the platform admin&apos;s own sign-in, with nobody switched in.
       </P>
       <H3>Your office PIN</H3>
       <P>

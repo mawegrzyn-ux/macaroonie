@@ -24,7 +24,7 @@ import { z } from 'zod'
 import { groupWordFor } from '../services/menuReleases.js'
 import { renameMenusLinks } from '../../../shared/catalogue.js'
 import { sql, withTenant, systemSql } from '../config/db.js'
-import { requireAuth, requirePlatformAdmin } from '../middleware/auth.js'
+import { requireAuth, requirePlatformAdmin, platformAdminInPerson } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import {
   isConfigured as auth0IsConfigured,
@@ -167,14 +167,16 @@ export default async function platformRoutes(app) {
       permissions[k] = resolvePermission(k, effectiveRole?.permissions, effectiveRole?.key)
     }
 
-    // Available tenants — for platform admins, all active tenants.
+    // Available tenants — for platform admins, all active tenants; for
+    // someone switched in on a platform admin's shared tablet, the device's
+    // own group only (never the platform's list).
     // For everyone else, every restaurant they have a users row in
     // (matched by Auth0 sub and/or email). Bypasses RLS via 071.
     let availableTenants
     if (isPlatformAdmin) {
       availableTenants = await sql`
         SELECT id, name, slug, plan, auth0_org_id, is_active FROM tenants
-         WHERE is_active = true
+         WHERE is_active = true ${platformAdminInPerson(req) ? sql`` : sql`AND id = ${req.tenantId}`}
          ORDER BY name
       `
     } else {
@@ -224,7 +226,11 @@ export default async function platformRoutes(app) {
       auth0_sub:        sub,
       email,
       role,
-      is_platform_admin: isPlatformAdmin,
+      // The platform's pages and views (the menu's Platform section, Backlog,
+      // every group's issues): in person only, never someone switched in on a
+      // shared device. The group's own menu and levels above stay the
+      // account's, as for any account; the API holds the person to theirs.
+      is_platform_admin: platformAdminInPerson(req),
       full_name:         localUser?.full_name || null,
       current_tenant:    currentTenant,
       available_tenants: availableTenants,
