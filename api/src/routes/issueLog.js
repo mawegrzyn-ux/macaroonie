@@ -5,7 +5,7 @@
 
 import { z }          from 'zod'
 import { sql, withTenant, systemSql, withSystem } from '../config/db.js'
-import { requireAuth, requirePlatformAdmin, requirePermission } from '../middleware/auth.js'
+import { requireAuth, requirePlatformAdmin, requirePermission, platformAdminInPerson } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
 
 // Issue log permission: view reads, manage reports and edits (platform
@@ -79,8 +79,9 @@ export default async function issueLogRoutes(app) {
 
     // A platform admin sees every tenant's issues when asking for them
     // (?scope=all, the page's "All restaurant groups") or outside a tenant;
-    // inside a tenant's view, that tenant's only, like everyone else.
-    if (req.isPlatformAdmin && (scope === 'all' || !req.tenantId)) {
+    // inside a tenant's view, that tenant's only, like everyone else. Never
+    // someone switched in on a platform admin's shared tablet (in person only).
+    if (platformAdminInPerson(req) && (scope === 'all' || !req.tenantId)) {
       return systemSql`
         SELECT i.*, t.name AS tenant_name
           FROM issue_log i
@@ -124,7 +125,7 @@ export default async function issueLogRoutes(app) {
     const body = IssuePatch.parse(req.body)
 
     /* tenants can only update title / description */
-    if (!req.isPlatformAdmin) {
+    if (!platformAdminInPerson(req)) {
       delete body.status
       delete body.resolution_notes
     }
@@ -134,7 +135,7 @@ export default async function issueLogRoutes(app) {
 
     const setResolved = body.status === 'resolved' || body.status === 'closed'
 
-    if (req.isPlatformAdmin) {
+    if (platformAdminInPerson(req)) {
       const [issue] = await systemSql`
         UPDATE issue_log
            SET ${systemSql(

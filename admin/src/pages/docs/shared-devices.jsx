@@ -68,6 +68,14 @@ export function Section() {
         <Mono>req.acting</Mono> then holds the person. <Mono>permissionLevel()</Mono> /{' '}
         <Mono>permissionLevels()</Mono> return the lower of the account&apos;s level and an office PIN
         person&apos;s own (platform admins included), and <Mono>requireRole()</Mono> checks both roles.{' '}
+        A platform admin&apos;s powers are for the platform admin in person: <Mono>requirePlatformAdmin()</Mono>{' '}
+        refuses while anyone is switched in (an office or till PIN, a platform admin&apos;s own PIN included), and
+        the cross-tenant branches (the issue log&apos;s <Mono>scope=all</Mono> and status changes, feature request
+        changes, unpublished changelog entries, <Mono>/me</Mono>&apos;s <Mono>is_platform_admin</Mono> and its list
+        of groups) ask <Mono>platformAdminInPerson(req)</Mono> (<Mono>middleware/auth.js</Mono>). So no
+        platform change is made on a shared device at all: with nobody switched in a change gets 403{' '}
+        <Mono>person_needed</Mono> first, and anyone switched in is refused by the guard; reads with nobody
+        switched in stay the account&apos;s.{' '}
         <Mono>whoDid(req, said)</Mono> is the name a change is recorded under (food safety{' '}
         <Mono>recorded_by</Mono>, whatever the body says; the checklist&apos;s <Mono>completed_by</Mono>; an H&amp;S
         action&apos;s <Mono>created_by</Mono> and completion); the task log takes the person&apos;s sub and name. The stock

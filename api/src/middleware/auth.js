@@ -248,6 +248,10 @@ async function resolveEmail(sub, tokenEmail, accessToken, issuer) {
  *                         always false for an access token)
  *   req.platformAdminToken = an access token's person is in platform_admins
  *                         (honoured by requirePlatformAdmin() alone)
+ *
+ * A person switched in on a shared device (req.acting, set by
+ * sharedDeviceGuard() below) gets none of req.isPlatformAdmin's platform-wide
+ * powers: those branches ask platformAdminInPerson(req).
  */
 export async function requireAuth(req, reply) {
   const authHeader = req.headers.authorization
@@ -448,16 +452,38 @@ export function requireRole(...roles) {
 }
 
 /**
- * Platform admin guard — only platform admins pass: a sign-in
- * (req.isPlatformAdmin) or a platform admin's access token
- * (req.platformAdminToken, read here and nowhere else).
+ * A platform admin in person: the sign-in is one (req.isPlatformAdmin) and
+ * nobody is switched in on a shared device (req.acting, a till or office
+ * PIN). Someone switched in on a tablet a platform admin signed in is held
+ * to their own place in the group, never the platform's (15 Dec 2026), even
+ * when they are a platform admin themselves: a PIN on a venue's tablet is not
+ * their sign-in (Pepper's isPlatformAdminPerson() says the same). Every
+ * branch that opens something platform-wide (other groups' rows, platform
+ * pages, platform-only fields) asks this, never req.isPlatformAdmin alone.
+ */
+export const platformAdminInPerson = req => !!req.isPlatformAdmin && !req.acting
+
+/**
+ * Platform admin guard — only platform admins pass: a sign-in in person
+ * (platformAdminInPerson(): never someone switched in on a shared device)
+ * or a platform admin's access token (req.platformAdminToken, read here and
+ * nowhere else; a token never has a person switched in).
+ *
+ * So no platform change is made on a shared device at all, not even by the
+ * platform admin who signed it in: with nobody switched in a change is
+ * refused first for want of a person (sharedDeviceGuard(), person_needed),
+ * and anyone switched in, the platform admin by their own PIN included, is
+ * refused here. Reads with nobody switched in stay the signed-in account's.
  *
  * MUST be async. A sync hook with no `done` parameter chains
  * unreliably in Fastify v4 preHandler arrays — the next hook
  * (route handler) sometimes never runs.
  */
 export async function requirePlatformAdmin(req, reply) {
-  if (!req.isPlatformAdmin && !req.platformAdminToken) {
+  if (req.acting) {
+    return reply.code(403).send({ error: 'Platform admin access required: not as someone switched in on a shared device' })
+  }
+  if (!platformAdminInPerson(req) && !req.platformAdminToken) {
     return reply.code(403).send({ error: 'Platform admin access required' })
   }
 }

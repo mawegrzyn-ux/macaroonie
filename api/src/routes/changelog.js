@@ -5,7 +5,7 @@
 
 import { z }          from 'zod'
 import { sql }        from '../config/db.js'
-import { requireAuth, requirePlatformAdmin } from '../middleware/auth.js'
+import { requireAuth, requirePlatformAdmin, platformAdminInPerson } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
 
 // ── Schemas ───────────────────────────────────────────────────
@@ -34,9 +34,9 @@ export default async function changelogRoutes(app) {
 
   // ── GET /changelog ────────────────────────────────────────
   // Non-platform-admins: only published entries, published_at DESC.
-  // Platform admins: all entries, created_at DESC.
+  // Platform admins in person: all entries, created_at DESC.
   app.get('/', async (req) => {
-    if (req.isPlatformAdmin) {
+    if (platformAdminInPerson(req)) {
       return sql`
         SELECT * FROM changelog_entries
          ORDER BY created_at DESC
