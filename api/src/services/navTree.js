@@ -10,13 +10,16 @@
 //   buildNavTree(items)                        flat nav_items rows -> tree
 //   pruneNavTree(nodes, permissions, roleId, isPlatformAdmin)
 //   navTreeFor(req)                            the caller's pruned tree
+//   navTreeForRole(tenantId, role)             the tree a member of one of the
+//                                              group's roles sees (GET /api/access/
+//                                              roles/:roleId/pages)
 //   navLinksOf(tree)                           its links, flat, with where they sit
 //                                              and what each page is for
 
 import { withTenant } from '../config/db.js'
 import { groupWordFor } from './menuReleases.js'
 import { renameMenusLinks } from '../../../shared/catalogue.js'
-import { MODULE_KEYS } from '../config/modules.js'
+import { MODULE_KEYS, resolvePermission } from '../config/modules.js'
 import { permissionLevels } from '../middleware/auth.js'
 import { effectiveRoleId } from './roles.js'
 import { navDescription, placeText } from '../../../shared/navSearch.js'
@@ -54,6 +57,26 @@ export function pruneNavTree(nodes, permissions, effectiveRoleId, isPlatformAdmi
   return out
 }
 
+// The group's menu as stored: its links, the modules switched off and the
+// word for menus (renameMenusLinks()).
+async function loadMenu(tenantId) {
+  return withTenant(tenantId, async tx => ({
+    words: await groupWordFor(tx, tenantId),
+    items: await tx`SELECT * FROM nav_items WHERE tenant_id = ${tenantId} AND is_active = true`,
+    off: new Set((await tx`
+      SELECT module_key FROM tenant_modules WHERE tenant_id = ${tenantId} AND NOT is_enabled
+    `).map(r => r.module_key)),
+  }))
+}
+
+// The stored menu pruned for one set of levels and role: a module switched
+// off for the group is 'none' whatever the role says.
+function menuFor({ items, off, words }, levels, roleId, isPlatformAdmin) {
+  const permissions = {}
+  for (const k of MODULE_KEYS) permissions[k] = off.has(k) ? 'none' : levels[k]
+  return renameMenusLinks(pruneNavTree(buildNavTree(items), permissions, roleId, isPlatformAdmin), words.word)
+}
+
 /**
  * The caller's menu, pruned exactly as /api/me prunes it: a module switched
  * off for the group is 'none', else the caller's role decides; platform
@@ -62,20 +85,26 @@ export function pruneNavTree(nodes, permissions, effectiveRoleId, isPlatformAdmi
 export async function navTreeFor(req) {
   if (!req.tenantId) return []
   const isPlatformAdmin = !!req.isPlatformAdmin
-  const { items, off, words } = await withTenant(req.tenantId, async tx => ({
-    words: await groupWordFor(tx, req.tenantId),
-    items: await tx`SELECT * FROM nav_items WHERE tenant_id = ${req.tenantId} AND is_active = true`,
-    off: new Set((await tx`
-      SELECT module_key FROM tenant_modules WHERE tenant_id = ${req.tenantId} AND NOT is_enabled
-    `).map(r => r.module_key)),
-  }))
+  const menu = await loadMenu(req.tenantId)
   const levels = isPlatformAdmin
     ? Object.fromEntries(MODULE_KEYS.map(k => [k, 'manage']))
     : await permissionLevels(req, MODULE_KEYS)
-  const permissions = {}
-  for (const k of MODULE_KEYS) permissions[k] = off.has(k) ? 'none' : levels[k]
   const roleId = isPlatformAdmin ? null : await effectiveRoleId(req)
-  return renameMenusLinks(pruneNavTree(buildNavTree(items), permissions, roleId, isPlatformAdmin), words.word)
+  return menuFor(menu, levels, roleId, isPlatformAdmin)
+}
+
+/**
+ * The menu a member of one of the group's roles sees, pruned the same way:
+ * the role's own levels (resolvePermission(), a built-in role's defaults
+ * where it has no entry, as GET /api/access/roles shows them) and its
+ * hidden_role_ids. role: a tenant_roles row ({ id, key, is_builtin,
+ * permissions }) the caller has already checked is the group's.
+ */
+export async function navTreeForRole(tenantId, role) {
+  if (!tenantId || !role?.id) return []
+  const menu = await loadMenu(tenantId)
+  const levels = Object.fromEntries(MODULE_KEYS.map(k => [k, resolvePermission(k, role.permissions, role.is_builtin ? role.key : null)]))
+  return menuFor(menu, levels, role.id, false)
 }
 
 /**

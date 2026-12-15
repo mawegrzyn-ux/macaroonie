@@ -5,19 +5,33 @@
 //
 // RBAC: owner only for mutations (the API enforces).
 // Available to anyone for viewing the matrix.
+//
+// A role's description (migration 349): rich text, like a job description,
+// kept as TipTap's JSON (RichTextJsonEditor) and saved with the role's own
+// Save. Two buttons hand over to Pepper (askPepper() from AppShell's ask
+// context): help write it, and suggest pages from it to the people in the
+// role (a saved description).
 
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Shield, Plus, Loader2, X, Trash2, Lock,
+  Shield, Plus, Loader2, X, Trash2, Lock, Sparkles,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { RichTextJsonEditor } from '@/components/RichTextEditor'
+import { useAsk } from '@/components/layout/AskBar'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { richTextPlain } from '@shared/emailRichText.js'
 
 // Every module offers none / view / manage; a few (checklists, food safety,
 // the H&S action log) also offer use: the everyday work without the setup.
 // GET /access/modules sends each module's own `levels`.
 const LEVELS = ['none', 'view', 'manage']
+
+// A value as JSON with every object's keys in order, to compare two documents.
+const sortedJson = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x))
 
 const LEVEL_COLOURS = {
   none:   'bg-gray-100 text-gray-500',
@@ -242,6 +256,9 @@ function RolesPanel() {
                 {!r.is_active && (
                   <span className="text-[10px] rounded-full bg-gray-200 text-gray-600 px-1.5 py-0.5">inactive</span>
                 )}
+                {r.role_description && (
+                  <span className="text-[10px] rounded-full bg-emerald-100 text-emerald-700 px-1.5 py-0.5" data-testid="access-role-described">role description</span>
+                )}
               </div>
               <p className="text-xs text-muted-foreground truncate">
                 {r.description || <span className="italic">(no description)</span>}
@@ -290,20 +307,37 @@ function RoleEditor({ role, modules, onClose }) {
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const isOwner = me?.role === 'owner' || me?.is_platform_admin
+  const ask = useAsk()
+  const canAsk = isOwner && !!ask?.canAskAi
 
   const [label, setLabel]             = useState(role?.label || '')
   const [key, setKey]                 = useState(role?.key   || '')
   const [description, setDescription] = useState(role?.description || '')
+  const [roleDescription, setRoleDescription] = useState(role?.role_description ?? null)
   const [active, setActive]           = useState(role?.is_active ?? true)
   const [permissions, setPermissions] = useState(role?.permissions || {})
   const [error, setError]             = useState(null)
 
   const setPerm = (modKey, level) => setPermissions(p => ({ ...p, [modKey]: level }))
+  // Pepper reads the saved description, so suggesting waits for a Save. The
+  // keys are sorted first: the saved one comes back from jsonb in its order.
+  const descriptionSaved = sortedJson(roleDescription) === sortedJson(role?.role_description ?? null)
+
+  function askToWrite() {
+    const name = label.trim() || 'new'
+    const draft = roleDescription ? richTextPlain(roleDescription).trim() : ''
+    ask.askPepper('Help me write the role description for the ' + name + ' role, like a job description: what they do day to day.'
+      + (description.trim() ? ' In short: ' + description.trim() + '.' : '')
+      + (draft ? ' Here is what I have so far:\n\n' + draft : ' Ask me what they do.'))
+  }
+  function askToSuggest() {
+    ask.askPepper('Suggest pages from the ' + role.label + ' role description to the people in that role.')
+  }
 
   const save = useMutation({
     mutationFn: () => isNew
-      ? api.post('/access/roles', { key: key.trim(), label: label.trim(), description: description.trim() || null, is_active: active, sort_order: 99, permissions })
-      : api.patch(`/access/roles/${role.id}`, { label: label.trim(), description: description.trim() || null, is_active: active, permissions }),
+      ? api.post('/access/roles', { key: key.trim(), label: label.trim(), description: description.trim() || null, role_description: roleDescription, is_active: active, sort_order: 99, permissions })
+      : api.patch(`/access/roles/${role.id}`, { label: label.trim(), description: description.trim() || null, role_description: roleDescription, is_active: active, permissions }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['access-roles'] })
       qc.invalidateQueries({ queryKey: ['me'] })
@@ -353,6 +387,36 @@ function RoleEditor({ role, modules, onClose }) {
             <textarea value={description} onChange={e => setDescription(e.target.value)} disabled={!isOwner}
               rows={2}
               className="w-full border rounded-md px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50" />
+          </div>
+          <div data-testid="access-role-description">
+            <p className="text-sm font-medium mb-0.5">Role description</p>
+            <p className="text-xs text-muted-foreground mb-1">
+              Like a job description: what this role does day to day. {ASSISTANT_NAME} reads it to suggest pages to the people in this role.
+            </p>
+            {!isOwner && !roleDescription ? (
+              <p className="text-sm text-muted-foreground italic border rounded-md px-3 py-2 bg-muted/20">No role description yet.</p>
+            ) : (
+              <RichTextJsonEditor value={roleDescription} onChange={setRoleDescription} readOnly={!isOwner}
+                label="Role description" testId="access-role-description-editor"
+                placeholder="For example: runs the pass at lunch, checks the fridges, orders from the suppliers on Mondays." />
+            )}
+            {canAsk && (
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button type="button" onClick={askToWrite} data-testid="access-role-ask-write"
+                  className="inline-flex items-center gap-2 rounded-md border px-4 min-h-[48px] text-sm font-medium touch-manipulation hover:bg-accent">
+                  <Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to help write it
+                </button>
+                {!isNew && role.role_description && (
+                  <button type="button" onClick={askToSuggest} disabled={!descriptionSaved} data-testid="access-role-ask-suggest"
+                    className="inline-flex items-center gap-2 rounded-md border px-4 min-h-[48px] text-sm font-medium touch-manipulation hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed">
+                    <Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to suggest pages
+                  </button>
+                )}
+              </div>
+            )}
+            {canAsk && !isNew && role.role_description && !descriptionSaved && (
+              <p className="text-xs text-muted-foreground mt-1">Save first: {ASSISTANT_NAME} suggests pages from the saved description.</p>
+            )}
           </div>
           {!isNew && (
             <label className="inline-flex items-center gap-2 text-sm">
