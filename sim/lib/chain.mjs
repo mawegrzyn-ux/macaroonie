@@ -160,7 +160,7 @@ export async function runChain({ http: client, scenario, worlds, tag, log, atOnc
   // ── Pass 1: every office write; pass 2: every device (9.3, set-up 2 and 3) ──
   t0 = Date.now()
   await pool(worlds, atOnce, w => phase(w, 'setup', async () => {
-    w.v = await setupVenueOffice({ http, tenant: chain.tenant, scenario: w.s, name: w.name, slug: w.slug, log, who: w.who('office') })
+    w.v = await setupVenueOffice({ http, tenant: chain.tenant, scenario: w.s, name: w.name, slug: w.slug, log, who: w.who('office'), clock: scenario.clock || null })
   }))
   await pool(worlds, atOnce, w => phase(w, 'setup', async () => {
     await pairVenue({ http, v: w.v, scenario: w.s, log, whoOf: (key, role) => w.who(key, role) })

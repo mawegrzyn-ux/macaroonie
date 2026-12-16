@@ -117,6 +117,16 @@ test('P1 fails when the devices share a base, or the kitchen screen did not hear
   assert.equal(counter[0].venue, 1)
 })
 
+test('P1 with online orders (S3a): one placed on another base than the kitchen screen, and A10 passed', () => {
+  assert.deepEqual(checkP1({ bases, venues: [{ ...pins3, online_bases: [0, 2, 1], a10_ok: true }] }), [])
+  assert.deepEqual(checkP1({ bases, venues: [{ ...pins3, online_bases: [], a10_ok: false }] }), [], 'no online orders placed: nothing to check')
+  assert.deepEqual(checkP1({ bases: bases.slice(0, 1), venues: [{ n: 1, till: 0, kitchen: 0, counter: 0, a5_ok: true, online_bases: [0], a10_ok: false }] }), [], 'with one base A10 is A10\'s own business')
+  const same = checkP1({ bases, venues: [{ ...pins3, online_bases: [2, 2], a10_ok: true }] })
+  assert.deepEqual(same.map(m => [m.what, m.actual]), [['an online order placed on another base than the kitchen screen', 'all on base 2']])
+  const failed = checkP1({ bases, venues: [{ ...pins3, online_bases: [0, 2], a10_ok: false }] })
+  assert.deepEqual(failed.map(m => m.what), ['A10 passed with online orders placed on another base than the kitchen screen'])
+})
+
 test('the run checks\' rows, and any mismatch gives exit 1', () => {
   assert.deepEqual(RUN_CHECKS.map(([id]) => id), ['C1', 'C2', 'C3', 'K1', 'P1'])
   const clean = runCheckRows([])

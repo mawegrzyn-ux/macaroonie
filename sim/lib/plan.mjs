@@ -120,7 +120,42 @@ export function buildPlan(s, seed) {
   walkIns.sort((a, b) => a.at - b.at || a.n - b.n)
   counter.sort((a, b) => a.at - b.at || a.n - b.n)
 
-  return { version: 1, scenario: s.name, seed: r.seed, guests, walkIns, counter }
+  const plan = { version: 1, scenario: s.name, seed: r.seed, guests, walkIns, counter }
+  // S3a's online orders, on forks of their own; the key is left off a plan
+  // that has none, so a scenario without them keeps its hash (9.3, the plan).
+  if ((s.guests.online || 0) > 0) plan.online = onlineOrders(r, s, names, opens, closes)
+  return plan
+}
+
+/**
+ * Online collection orders (9.4 story 2): each guest's moment, basket (the
+ * scenario's online.basket dishes, any section), how they pay (pay at the
+ * venue, else the demo gateway, failing for the planned share), how a
+ * pay-at-venue order is paid at collection, and how the kitchen finishes it.
+ */
+function onlineOrders(r, s, names, opens, closes) {
+  const o = s.online || {}
+  const basket = o.basket || [1, 4]
+  const out = []
+  for (let i = 0; i < s.guests.online; i++) {
+    const g = r.fork('online:' + i)
+    const picks = []
+    const k = g.int(basket[0], basket[1])
+    for (let j = 0; j < k; j++) picks.push(g.pick(names))
+    const method = g.chance(o.pay_at_venue ?? 0.5) ? 'pay_at_venue' : 'demo'
+    const order = {
+      n: i + 1,
+      at: g.int(opens, closes - 30),
+      lines: countDishes(picks, names),
+      method,
+      cook: [span(g, s.dwell.cook)],
+      kitchen: [g.chance(0.5) ? 'items' : 'bump'],
+    }
+    if (method === 'demo') order.demo_fail = g.chance(o.demo_fail ?? 0)
+    else order.collect = g.chance(s.pay.cash) ? 'cash' : 'card_terminal'
+    out.push(order)
+  }
+  return out.sort((a, b) => a.at - b.at || a.n - b.n)
 }
 
 /** A short hash of the plan, for the report: same plan, same hash. */

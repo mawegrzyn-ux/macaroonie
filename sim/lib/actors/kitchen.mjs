@@ -5,7 +5,9 @@
 // kitchen_poll_ms; the app itself waits 20 s while its socket is open and 3 s
 // while it is not). It waits each round's cook time on the fast clock, then
 // finishes the round one way: every dish done (the last tap is the bump) or
-// one kitchen.bumped. Never both.
+// one kitchen.bumped. Never both. Online orders (S3a, 9.4 story 4) arrive as
+// web-<uuid> after the order's commit and are finished the same way, by the
+// online guest's plan (found by the order's number).
 
 import { setTimeout as sleep } from 'node:timers/promises'
 import { event, send } from '../events.mjs'
@@ -47,6 +49,24 @@ export function makePuller(pullOnce) {
   }
 }
 
+/** Whether a kitchen order is an online order (shared/pos/kitchen.js onlineOrderId()). */
+export const isOnlineOrder = id => String(id || '').startsWith('web-')
+
+/**
+ * The ledger's record a kitchen order belongs to: a check by its id, or an
+ * online order placed, by the number the kitchen shows (the guest's page has
+ * no id); null while the guest has not had the order's answer yet.
+ */
+export function ownerOf(ledger, order, id = order?.id) {
+  if (ledger.checks[id]) return ledger.checks[id]
+  if (!isOnlineOrder(id)) return null
+  const rows = Object.values(ledger.online || {})
+  const row = rows.find(r => r.kitchen_id === id) ||
+    rows.find(r => r.kitchen_id == null && r.order_number != null && order && Number(order.number) === Number(r.order_number) && ['placed', 'started'].includes(r.state))
+  if (row) row.kitchen_id = id
+  return row || null
+}
+
 export function startKitchen(world) {
   const device = world.v.devices.kitchen
   const stationId = world.v.stationId
@@ -61,7 +81,10 @@ export function startKitchen(world) {
       for (const o of data?.orders || []) st.orders.set(o.id, o)
       if (Number(data?.seq) > st.since) st.since = Number(data.seq)
       for (const [id, o] of st.orders) {
-        if (!st.scheduled.has(id) && pendingAt(o, stationId).length) schedule(id)
+        if (st.scheduled.has(id) || !pendingAt(o, stationId).length) continue
+        // An online order the guest has no answer for yet waits for a later pull.
+        if (isOnlineOrder(id) && !ownerOf(world.ledger, o, id)) continue
+        schedule(id)
       }
     } catch (err) {
       addFailure(world.ledger, 'kitchen', 'sync', err)
@@ -73,7 +96,7 @@ export function startKitchen(world) {
       await sync()
       const items = pendingAt(st.orders.get(orderId), stationId)
       if (!items.length) return
-      const check = world.ledger.checks[orderId]
+      const check = ownerOf(world.ledger, st.orders.get(orderId), orderId)
       const round = check ? check.kitchen.length : 0
       const path = check?.plan?.kitchen?.[round] || 'bump'
       const events = finishEvents(orderId, stationId, items, path)
@@ -92,7 +115,7 @@ export function startKitchen(world) {
 
   function schedule(orderId) {
     st.scheduled.add(orderId)
-    const check = world.ledger.checks[orderId]
+    const check = ownerOf(world.ledger, st.orders.get(orderId), orderId)
     const round = check ? check.kitchen.length : 0
     const cook = check?.plan?.cook?.[round] ?? 8
     setTimeout(() => { finish(orderId) }, world.clock.realMs(cook))
@@ -120,7 +143,10 @@ export function startKitchen(world) {
         await sync()
         const sent = Object.values(world.ledger.checks).filter(c => c.rounds.length)
         const waiting = sent.some(c => pendingAt(st.orders.get(c.id), stationId).length || !st.orders.has(c.id))
-        if (!waiting && !st.scheduled.size) return true
+        // Each online order placed has reached the kitchen and been finished.
+        const online = Object.values(world.ledger.online || {}).filter(r => r.state === 'placed')
+        const onlineWaiting = online.some(r => !r.kitchen_id || !st.orders.has(r.kitchen_id) || pendingAt(st.orders.get(r.kitchen_id), stationId).length)
+        if (!waiting && !onlineWaiting && !st.scheduled.size) return true
         await sleep(500)
       }
       return false

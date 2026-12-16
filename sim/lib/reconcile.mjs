@@ -1,4 +1,5 @@
-// The checks (docs/SIMULATOR.md section 5, A1 to A7): what the simulator did
+// The checks (docs/SIMULATOR.md section 5 and 9.7, A1 to A7 and A10 online
+// orders): what the simulator did
 // (the ledger) and the scenario against what Macaroonie reports (read back
 // through the same doors). Pure: every input is passed in, so the tests can
 // feed recorded answers with faults put in.
@@ -8,7 +9,8 @@
 // and skips the comparisons that need it, so a run stopped before the
 // read-back names its real fault instead of a mismatch per booking and check.
 
-import { checkTotal, checkPaid, checkTips, expectedDay, findOverlaps, lastStatus } from './ledger.mjs'
+import { vatIncluded } from '../../shared/orderPricing.js'
+import { checkTotal, checkPaid, checkTips, expectedDay, findOverlaps, lastStatus, onlinePlaced } from './ledger.mjs'
 import { outcomeFloor } from './scenario.mjs'
 
 export const CHECKS = [
@@ -19,11 +21,22 @@ export const CHECKS = [
   ['A5', 'Kitchen'],
   ['A6', 'The Z'],
   ['A7', 'HTTP'],
+  ['A10', 'Online'],
 ]
+
+/** Online order statuses that count as a sale (the forecast reader's, onlineSalesSvc.js OWN_COUNTED). */
+export const ONLINE_COUNTED = new Set(['placed', 'accepted', 'preparing', 'ready', 'completed'])
+/** The only domain a simulated guest's email may have (D-g). */
+export const SIM_MAIL = '@sim.invalid'
+const isSimMail = v => typeof v === 'string' && v.toLowerCase().endsWith(SIM_MAIL)
 
 const n = v => Number(v) || 0
 
-/** Each check's inputs from the read-back, with the words for one it could not read. */
+/**
+ * Each check's inputs from the read-back, with the words for one it could
+ * not read, and (online's) whether the scenario needs it.
+ */
+const online = s => (s?.guests?.online || 0) > 0
 const INPUTS = [
   ['A1', 'setup', 'the set-up snapshot'],
   ['A1', 'config', 'the till config'],
@@ -34,6 +47,9 @@ const INPUTS = [
   ['A5', 'kitchenOrders', 'the kitchen orders'],
   ['A5', 'syncSeq', 'the till sync'],
   ['A6', 'day', 'the day report'],
+  ['A1', 'ordering', 'the ordering settings', online],
+  ['A10', 'online', 'the online orders', online],
+  ['A10', 'emails', 'the email log', online],
 ]
 
 export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
@@ -43,7 +59,7 @@ export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
 
   // ── Not read: once per check, naming each input it lacks ──
   for (const [id] of CHECKS) {
-    const lacking = INPUTS.filter(([check, key]) => check === id && !has(key)).map(([, , words]) => words)
+    const lacking = INPUTS.filter(([check, key, , when]) => check === id && (!when || when(scenario)) && !has(key)).map(([, , words]) => words)
     if (lacking.length) miss(id, 'read back: ' + lacking.join(', '), 'read', 'not read')
   }
 
@@ -75,6 +91,19 @@ export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
   for (const t of read.taxes || []) {
     if (t.vat_rate !== 20) miss('A1', 'VAT rate of ' + t.dish + ' (' + t.context + ')', 20, t.vat_rate)
     if (t.rate_name && t.rate_name !== 'Standard') miss('A1', 'tax rate of ' + t.dish + ' (' + t.context + ')', 'Standard', t.rate_name)
+  }
+  // Online ordering (S3a, 9.4 story 1): the settings as sent, both payment
+  // methods kept (the PUT drops one it does not know), the menu online.
+  if (online(scenario) && read.ordering) {
+    const ex = read.expect || {}
+    const got = read.ordering.settings || {}
+    const sent = read.ordering.sent || {}
+    if (got.is_enabled !== true) miss('A1', 'online ordering is on', true, got.is_enabled ?? null)
+    for (const m of sent.payment_methods || []) if (!(got.payment_methods || []).includes(m)) miss('A1', 'the payment method ' + m + ' was kept', m, got.payment_methods ?? null)
+    if (got.auto_accept !== true) miss('A1', 'online orders are accepted by themselves', true, got.auto_accept ?? null)
+    if ((got.order_type_ids?.collection ?? null) !== (ex.collection_id ?? null)) miss('A1', 'online orders are the Collection order type', ex.collection_id ?? null, got.order_type_ids?.collection ?? null)
+    if ((got.revenue_stream_id ?? null) !== (ex.stream_id ?? null)) miss('A1', 'online orders count under the venue\'s stream', ex.stream_id ?? null, got.revenue_stream_id ?? null)
+    if (!(read.ordering.online_menus || []).includes(ex.menu_id)) miss('A1', 'the menu is online', ex.menu_id, read.ordering.online_menus ?? null)
   }
 
   // ── A2 Bookings ──
@@ -202,6 +231,9 @@ export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
     if (vatSum !== n(f.sales?.vat_total)) miss('A6', 'VAT lines add up to the VAT total', n(f.sales?.vat_total), vatSum)
   }
 
+  // ── A10 Online ──
+  if (online(scenario)) checkOnline({ scenario, ledger, read, has, miss })
+
   // ── A7 HTTP ──
   for (const e of httpErrors) miss('A7', 'an expected answer to ' + e.method + ' ' + e.path, 'expected', e.status + (e.error ? ' ' + e.error : ''), [e.actor])
 
@@ -210,4 +242,100 @@ export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
     return { id, name, ok: count === 0, mismatches: count }
   })
   return { checks, mismatches, expected: want }
+}
+
+/**
+ * A10 (9.7): every order placed is in the day's list with the ledger's
+ * lines, total and VAT, completed and paid by the planned method; a failed
+ * demo payment left no placed order, no kitchen order and no sale; each
+ * placed order reached the kitchen once as web-<id> and was finished once,
+ * the planned way; no order is a check; every email is at sim.invalid and
+ * none was sent; the floor (only slot_unavailable is a turn-away).
+ */
+function checkOnline({ scenario, ledger, read, has, miss }) {
+  const rows = Object.values(ledger.online || {})
+  const placed = onlinePlaced(ledger)
+  const declined = rows.filter(r => r.state === 'declined')
+  const away = ledger.onlineTurnedAway || []
+  const floor = outcomeFloor(scenario)
+  if (placed.length < floor.min_online_orders) miss('A10', 'online orders placed (at least)', floor.min_online_orders, placed.length, away.map(t => t.who))
+  if (floor.max_online_turned_away != null && away.length > floor.max_online_turned_away) {
+    miss('A10', 'online guests turned away (at most)', floor.max_online_turned_away, away.length, away.map(t => t.who))
+  }
+  const list = has('online') ? (read.online.orders || []).filter(o => o.source !== 'gloriafood') : null
+  const details = read.online?.details || {}
+  const byToken = new Map((list || []).map(o => [o.public_token, o]))
+  const kitchen = has('kitchenOrders') ? read.kitchenOrders : null
+  const station = read.station_id
+  if (list) {
+    for (const r of placed) {
+      const o = byToken.get(r.token)
+      if (!o) { miss('A10', 'an online order placed is in the day\'s orders', r.order_number, null, [r.token]); continue }
+      const ids = [o.id]
+      if (o.status !== 'completed') miss('A10', 'online order status', 'completed', o.status, ids)
+      if (Number(o.total_pence) !== r.total) miss('A10', 'online order total', r.total, Number(o.total_pence), ids)
+      if (Number(o.vat_pence) !== r.vat) miss('A10', 'online order VAT', r.vat, Number(o.vat_pence), ids)
+      if (o.payment_method !== r.method) miss('A10', 'online order payment method', r.method, o.payment_method, ids)
+      if (o.payment_status !== 'paid') miss('A10', 'online order paid', 'paid', o.payment_status, ids)
+      if (!isSimMail(o.guest_email)) miss('A10', 'the guest\'s email is at sim.invalid', SIM_MAIL, o.guest_email ?? null, ids)
+      const items = o.items || []
+      if (items.length !== r.lines.length) miss('A10', 'lines on the online order', r.lines.length, items.length, ids)
+      for (const l of r.lines) {
+        const it = items.find(i => i.menu_item_id === l.item_id)
+        if (!it) { miss('A10', 'a dish ordered is on the online order', l.dish, null, ids); continue }
+        const want = { qty: l.qty, unit_price: l.unit_price, line_total: l.qty * l.unit_price, vat_rate: l.vat_rate, vat: vatIncluded(l.qty * l.unit_price, l.vat_rate) }
+        const got = { qty: Number(it.qty), unit_price: Number(it.unit_price_pence), line_total: Number(it.line_total_pence), vat_rate: Number(it.vat_rate), vat: Number(it.vat_pence) }
+        if (Object.keys(want).some(k => want[k] !== got[k])) miss('A10', 'an online order line as ordered (' + l.dish + ')', want, got, ids)
+      }
+      const d = details[o.id]
+      if (!d) miss('A10', 'the online order reads whole', o.id, null, ids)
+      else {
+        const gateway = r.method === 'pay_at_venue' ? r.collect : 'demo'
+        const ok = (d.payments || []).filter(p => p.status === 'succeeded')
+        if (ok.length !== 1 || ok[0].gateway !== gateway || Number(ok[0].amount_pence) !== r.total) {
+          miss('A10', 'paid once by the planned method', { gateway, amount: r.total }, ok.map(p => ({ gateway: p.gateway, amount: Number(p.amount_pence) })), ids)
+        }
+      }
+      if (kitchen) {
+        const kid = 'web-' + o.id
+        const ko = kitchen.filter(k => k.id === kid)
+        if (ko.length !== 1) { miss('A10', 'the online order reached the kitchen once as web-<id>', 1, ko.length, [kid]); continue }
+        const live = (ko[0].bumps || []).filter(b => b.station_id === station && !b.recalled_at)
+        if (live.length !== 1 || r.kitchen.length !== 1) miss('A10', 'the online order was finished once', 1, { bumps: live.length, finished: r.kitchen.length }, [kid])
+        else if (!!live[0].by_items !== (r.kitchen[0].path === 'items')) miss('A10', 'how the online order was finished', r.kitchen[0].path === 'items' ? 'by_items' : 'bumped', live[0].by_items ? 'by_items' : 'bumped', [kid])
+      }
+    }
+    for (const r of declined) {
+      const o = byToken.get(r.token)
+      const ids = o ? [o.id] : [r.token]
+      if (o && ONLINE_COUNTED.has(o.status)) miss('A10', 'a failed demo payment left no placed order', 'not placed', o.status, ids)
+      if (o && o.payment_status === 'paid') miss('A10', 'a failed demo payment left no sale', 'not paid', o.payment_status, ids)
+      if (o && kitchen && kitchen.some(k => k.id === 'web-' + o.id)) miss('A10', 'a failed demo payment left no kitchen order', 'none', 'web-' + o.id, ids)
+    }
+    const mine = new Set(rows.map(r => r.token).filter(Boolean))
+    for (const o of list) if (!mine.has(o.public_token)) miss('A10', 'an online order the simulator did not place', null, o.order_number, [o.id])
+    // No online order is a check (the Z reads checks only: A6).
+    const orderIds = new Set(list.map(o => o.id))
+    for (const c of read.checks || []) if (orderIds.has(c.id) || String(c.id).startsWith('web-')) miss('A10', 'no online order is a check', 'none', c.id, [c.id])
+  }
+  if (has('emails')) {
+    const local = read.emails.summary?.local || {}
+    if (Number(local.sent) > 0) miss('A10', 'emails sent (none may be: the stack has no mail key)', 0, Number(local.sent))
+    for (const e of read.emails.log || []) {
+      if (!isSimMail(e.recipient)) miss('A10', 'an email to an address outside sim.invalid', SIM_MAIL, e.recipient ?? null, [e.id])
+      if (e.status === 'sent') miss('A10', 'an email logged as sent', 'failed', e.status, [e.id])
+    }
+  }
+}
+
+/**
+ * What the email log says for the report (A10): its totals by status and the
+ * rows read. Both are the group's, not the venue's: the summary counts the
+ * whole tenant's log (emailMonitoring.js), and the log is read without a
+ * venue (its newest 500 rows), so every venue shows the same.
+ */
+export function emailCounts(read) {
+  const local = read?.emails?.summary?.local || null
+  const log = read?.emails?.log || []
+  return local || log.length ? { group_wide: true, by_status: local, failed: Number(local?.failed) || 0, sent: Number(local?.sent) || 0, rows_read: log.length } : null
 }

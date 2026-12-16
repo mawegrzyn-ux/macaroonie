@@ -1,7 +1,8 @@
 // The simulator's own record of what it did (docs/SIMULATOR.md D7): the
 // bookings with their status times, the checks with their lines, payments,
-// kitchen rounds, and every event with its answer. Reconciliation compares
-// this, and the scenario, with what Macaroonie reports.
+// kitchen rounds, every event with its answer, and (S3a) the online orders
+// with their payment attempts. Reconciliation compares this, and the
+// scenario, with what Macaroonie reports.
 
 import { vatIncluded } from '../../shared/orderPricing.js'
 
@@ -19,7 +20,48 @@ export function makeLedger() {
     failures: [],
     overlaps: [],
     maxSeq: 0,
+    // S3a: each online guest's order by plan number, and who was turned away.
+    online: {},
+    onlineTurnedAway: [],
   }
+}
+
+/** The VAT rate every dish is sold at (the scenario's Standard rate; A1 checks the till's). */
+export const ONLINE_VAT_RATE = 20
+
+/**
+ * An online guest's order, as the guest starts it: the plan's lines priced
+ * from the scenario (quantity times price, VAT inside each line by
+ * vatIncluded(), as the server's priceBasket() does), how it is paid and how
+ * the kitchen finishes it. state: 'started', then 'placed', 'declined' (a
+ * failed demo payment: the guest leaves) or 'turned_away' (422
+ * slot_unavailable).
+ */
+export function addOnline(ledger, o) {
+  const lines = (o.lines || []).map(l => ({ dish: l.dish, item_id: l.item_id ?? null, qty: l.qty, unit_price: l.unit_price, vat_rate: l.vat_rate ?? ONLINE_VAT_RATE }))
+  const row = {
+    n: o.n, who: o.who ?? null, base: o.base ?? null, method: o.method, collect: o.collect ?? null, demo_fail: !!o.demo_fail,
+    plan: { cook: o.cook || [], kitchen: o.kitchen || [] },
+    lines, total: onlineTotal(lines), vat: onlineVat(lines),
+    state: 'started', asap_offered: null, page_date: null, token: null, order_number: null, payment_id: null, attempts: [],
+    id: null, service_date: null, kitchen: [], paid: null, completed: false, statuses: [],
+  }
+  ledger.online[o.n] = row
+  return row
+}
+
+export const onlineTotal = lines => lines.reduce((s, l) => s + l.qty * l.unit_price, 0)
+export const onlineVat = lines => lines.reduce((s, l) => s + vatIncluded(l.qty * l.unit_price, l.vat_rate), 0)
+
+/** The online orders placed (not declined, not turned away). */
+export function onlinePlaced(ledger) {
+  return Object.values(ledger.online || {}).filter(o => o.state === 'placed')
+}
+
+/** What the online channel should hold: the orders placed, their total and VAT (on one service date when given). */
+export function expectedOnline(ledger, date = null) {
+  const placed = onlinePlaced(ledger).filter(o => date == null || o.service_date == null || o.service_date === date)
+  return { orders: placed.length, total: sum(placed, o => o.total), vat: sum(placed, o => o.vat) }
 }
 
 /** A booking made: by the widget (confirmed) or a walk-in (staff hold). */

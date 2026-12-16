@@ -46,7 +46,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Each API process keeps its own rate-limit counts (200 a minute per address), so with three processes an address may make up to three times the limit. The simulator pins each actor to one process and keeps each address under 150 a minute (address pools), so it never shows the gap. S4's `--venue-address` (a venue's devices behind one address) measures it; a shared count in Redis would be core's change.
 
 **263. The online order lock** *(left by S2 for S3a and S4; open question Q9; a finding for ordering if S4 shows it)*
-- One advisory lock per venue and day places online orders one at a time, the live menu loaded inside it, so a busy venue's `/order-api` latency is the lock's. S3a's online orders and S4's load show whether it matters.
+- One advisory lock per venue and day places online orders one at a time, the live menu loaded inside it, so a busy venue's `/order-api` latency is the lock's. S3a's online orders and S4's load show whether it matters. (S3a part 1, 16 Dec 2026: up to 12 online orders a venue on a Friday stack with three processes showed nothing; S4 measures it.)
 
 **264. Friday runs on a Mac** *(left by S2; v3 9.9)*
 - `stack.sh` is Linux only in every mode, with or without `--at`: it reads `/proc` to tell its own processes, and `--at` needs libfaketime too. It refuses elsewhere (exit 2, with what is missing). A Mac would run it through a Linux container. On a Mac only the real-clock path (`local-api.sh`) works today. (Corrected in S2's review round: this said a stack without `--at` works there.)
@@ -63,3 +63,19 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **268. The simulator's APIs listen on every interface** *(found by S2's review, 16 Dec 2026; a finding for core, reported, not made)*
 - `api/src/server.js` listens on `0.0.0.0`, so the APIs that `local-api.sh` and `stack.sh` start answer on every interface of the machine, with the test sign-in on (`api/test/support/register.mjs` swaps the Auth0 check for the test one). On a shared or untrusted network another machine could sign in as anyone on them. Until core changes, run the simulator only on a trusted machine and network (`sim/README.md`). The change, for core as its own small pull request: an optional `HOST` in `api/src/config/env.js`, default `0.0.0.0`, that `server.js` listens on; then `sim_api_env` in `sim/scripts/common.sh` sets `HOST=127.0.0.1` for both launchers.
+
+**269. Online orders the simulator does not place** *(left by S3a part 1, 16 Dec 2026; S3b and S5)*
+- Every online order is collection, for `asap` (D-d: a compressed run cannot wait for a slot's time; a slot's `at` waits for S5's `--real-time`), accepted by itself (`auto_accept: true`) and paid at the venue or by the demo gateway. Not run: chosen collection times, delivery and eat-in, tips, promotions, Stripe, refunds, cancellations and rejections by staff, a paused venue, `max_orders_per_slot` and the lead time's edges, a basket with modifiers or a combo, and an order changed after it is placed.
+
+**270. The email log is read whole at every venue** *(left by S3a part 1, 16 Dec 2026; a finding for emails, reported, not made)*
+- A10 reads `GET /api/email-monitoring/summary?venue_id&days=1` and `GET /api/email-monitoring/log?limit=500` at each venue. The summary's `local` counts the whole tenant's log although the route asks for a `venue_id` (`api/src/routes/emailMonitoring.js`, the totals query has no venue in it), and the log is read without a venue, so every venue reads and reports the same rows (the report marks them `group_wide`). At a big chain the log holds more than 500 rows, so the per-row checks (every address at `sim.invalid`, no row `sent`) see only the newest 500; the summary's `sent` count still covers every row. For the simulator: read the log once in the chain's read-back, by pages if the route gets an offset. For emails, if wanted: the summary's totals filtered by the venue it asks for (by the booking's or order's venue), or the parameter made optional.
+
+**271. On the real clock an online order near midnight is turned away** *(S3a part 1 limit)*
+- Without a scenario `clock`, the ordering hours are 00:00 to 23:59 every day, so an `asap` order placed in the last quarter hour of the day (the lead time is 15 minutes) has no collection time left and is answered 422 `slot_unavailable`, which counts as a turn-away (A10's `max_online_turned_away`). A real-clock run with online guests started near midnight can fail on that floor. Run online scenarios on a Friday stack, or on the real clock away from midnight.
+
+**272. A10 does not hold the slots answer against the order's outcome** *(S3a part 1 limit)*
+- The guest reads the day's collection times before ordering and the ledger records whether `asap` was offered (`asap_offered`), but always orders. A10 does not yet fail an order placed (201) when the slots said `asap` was not available, or a `slot_unavailable` when they said it was; the two reads are moments apart, so a check would need a tolerance for a slot filled between them.
+
+
+**273. Two runs started in the same second with the same seed share a run id** *(found by S3a part 1's runs, 16 Dec 2026; small, in sim)*
+- `run.mjs` names a run by its start time to the second and its seed (`20261216T132559-42`), and writes the report to `sim/.runs/<run id>/report.json` unless `--out` says otherwise. `s1-small.json` and `chain-small.json` started side by side in the same second wrote to the same folder, and the later report replaced the earlier one. Until the id carries something of the run's own (the process id, or a few random characters), give each run started alongside another its own `--out`.

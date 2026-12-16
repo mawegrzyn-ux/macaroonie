@@ -1545,3 +1545,29 @@ P5). Two were not taken in this round, for the reason given: each changes a file
 
 **Found while fixing** (not in the review's list): once `expect_chain` left the keys a template may not
 hold, a template holding it would have been read without a word; it is refused with the same reason.
+
+### 9.12 S3a part 1 as built: online collection orders (16 Dec 2026)
+
+S3a is built in two parts: this one is 9.4's stories 1 to 4 and the online half of 6; the kiosk
+(stories 5 and its half of 6), story 7's committed Friday scenarios and the 50-venue run come in part
+2. Where part 1 differs from 9.4 or 9.7, or settles something they left open:
+
+| Where | As built | Why |
+|---|---|---|
+| Story 1 | Online ordering is set up only at a venue whose scenario has `guests.online` (`hasOnline()`); every earlier scenario makes the same calls as before. On a Friday stack only the clock's weekday gets the scenario's windows (`weekday % 7`, the settings' day 0 is Sunday); the other days have none | A venue with no online guests has nothing to check; the clock never leaves its one day |
+| Story 1 | `max_orders_per_slot: null`, `max_days_ahead: 0`, `min_order_pence: 0`, tips off, lead time and slot length from `ordering` (15 and 15 by default) | Every key is sent (the body is replaced whole); none of these is tried yet (outstanding 269) |
+| Story 2 | The guest always posts its order; the slots read records whether `asap` was offered but does not decide | The only turn-away is the server's 422 `slot_unavailable`, as 9.4 says; holding the slots answer against the outcome is outstanding 272 |
+| Story 3 | The order-api answer has no order id, so the office finds it by token in `GET /api/orders?venue_id&include_unpaid=1`. It waits for the simulator's own record of the kitchen finishing the order (the cook time on the fast clock plus 60 s) before polling for `ready` every 2 s for 30 s. The office actor sits at place 8 of the venue's block | `ready` follows the bump, so polling before it would only spend the 30 s |
+| Story 4 | The kitchen screen matches a `web-<uuid>` order to the guest's record by its number (unique per venue and service date); one it cannot match yet (the guest has no answer) waits for a later pull | The kitchen order carries the number, not the guest's token |
+| Story 6 | Online orders sit in the ledger beside the checks (`addOnline()`, `expectedOnline()`), never in `expectedDay()` | The Z reads checks only |
+| A1 | Also the ordering settings read back: on, both methods kept, auto accept, the Collection type, the venue's stream, the menu online | 9.4 story 1 asks for the read-back; A1 is the set-up check |
+| A10 | As 9.7, with the list read per service date. Also: no order the simulator did not place, each order read whole with one succeeded payment by the planned gateway (cash or card terminal for pay at the venue, demo otherwise), and an online order's id or `web-` id never a check (an order made a check also fails A3). The email totals and the newest 500 log rows are the tenant's, so every venue reads and reports the same (`group_wide`; outstanding 270) | The summary route counts the whole tenant's log although it asks for a venue |
+| C2 | The online channel per venue equals the orders placed, the venue's total is till plus online, the group's online channel is the sum, and every online order is on the venue's closed day | 9.7 names the channel; the date ties it to the day the till closed |
+| C3 | "passed A1 to A7 and A10" | A10 joins the per-venue checks |
+| P1 | With two or more bases, a venue with online orders placed had one placed on another base than its kitchen screen, and its A10 passed | As 9.7 |
+| Report | Per venue `counts.online_*` (placed, turned away, failed payment, not placed, completed, finished by the kitchen, by method, total) and `emails`; `plan_size.online`; `chain.totals` ledger `online_orders`, `online` and forecast `online`. Each only when online orders are planned, so an earlier report keeps its shape | 9.4's report additions |
+| Plan | `plan.online`: per order on `fork('online:' + i)`, its moment, basket, method, how it is paid at collection or whether the demo payment fails, its cook time and how the kitchen finishes it; the key is left off a plan without online guests | S1's hash `4a3f0097be87d860` and chain-small's `5325ad4512978b5f` unchanged |
+| Done when | Part 1's proof is a scratch copy of `friday-small.json` with 8 or 12 online guests a venue (not committed), once on a fresh Friday stack with three processes, and `s1-small` and `chain-small` again on the real clock. The two `friday-small.json` runs with online and kiosk, and `friday-chain.json`, are part 2's | The committed Friday scenarios carry both channels |
+
+No new `shared/` file: online orders use `vatIncluded()` from `shared/orderPricing.js`, already
+imported. The boundary test's count of seven comes with the kiosk's `shared/kiosk.js`.

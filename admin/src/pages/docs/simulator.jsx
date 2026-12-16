@@ -43,12 +43,12 @@ const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minute
               events_sent, events_refused, highest_seq, socket_messages,
               turned_away_list },
   expected: { closed, covers, total, tips, tenders, cash_expected, vat, vat_total },
-  checks:   [{ id: 'A1'..'A7', name, ok, mismatches }],
+  checks:   [{ id: 'A1'..'A7', 'A10', name, ok, mismatches }],
   mismatches: [{ check, what, expected, actual, ids, venue }],
   refused, failures, http_errors, http: { calls, byStatus },
   timings:  { tenant_ms, setup_ms, bookings_ms, service_ms, close_ms,
               read_back_ms, chain_read_back_ms, total_ms },
-  plan_size: { guests, walk_ins, counter },
+  plan_size: { guests, walk_ins, counter, online },   // online only when planned
   // from S2
   mismatches_more, bases, failed: ['A2 at v03', 'C3 at v03', ...],
   venues:   [{ n, name, slug, template, ok, plan_hash, ids, dates, counts, expected,
@@ -56,7 +56,12 @@ const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minute
                dates: { service_date, booked_on, early_hours, trading_day,
                         till_date, warnings },
                devices: { till: { id, name, base }, ... },
-               addresses: { pooled, spare_left }, plan_size, timings }],
+               addresses: { pooled, spare_left }, plan_size, timings,
+               // from S3a, with online guests: counts.online_placed,
+               // online_turned_away, online_failed_payment, online_not_placed,
+               // online_completed, online_kitchen_finished, online_pay_at_venue,
+               // online_demo, online_total; and the group's email log
+               emails: { group_wide, by_status, failed, sent, rows_read } }],
   chain:    { tenant, venues, venues_ok, at_once, booking_peak_in_flight, dates,
               totals: { ledger, forecast, reports }, checks: [C1, C2, C3],
               failures, timings },
@@ -142,12 +147,12 @@ export function Section() {
         rows={[
           ['0 guard', 'baseProblem() on every base: http only, to localhost, 127.0.0.1 or [::1], no path. The plan and every venue\'s addresses are worked out before any request. GET /api/me probes the sign-in and the clock on each base. A warning when the venue is before its trading day turns (K1 then allows the day before; a scenario with a clock refuses that hour).'],
           ['1 plan', 'buildPlan(scenario, seed): who books for when, party sizes, dishes, dwell times, tenders, tips and how each kitchen round is finished. Plain data, no requests; planHash() names it. A chain picks each venue\'s template on a fork of its own, so a venue added moves no other venue\'s plan; S1\'s scenarios keep S1\'s hash.'],
-          ['2 set-up', 'The tenant once, with one tenant-wide menu (whole tree) published. Then pass 1, a few venues at a time: venue, schedule and rules, tables and a combination, the revenue stream with the shared menu, staff with till roles, the kitchen station and flow. Then pass 2: each venue\'s tills, counters and kitchen screen paired, each with its socket, after every office write.'],
+          ['2 set-up', 'The tenant once, with one tenant-wide menu (whole tree) published. Then pass 1, a few venues at a time: venue, schedule and rules, tables and a combination, the revenue stream with the shared menu, staff with till roles, the kitchen station and flow, and (S3a, a venue with online guests) online ordering: every setting, pay at the venue and the demo gateway, accepted by itself, the Collection order type and the stream, the hours (the chain\'s ordering windows on a Friday stack, all day on the real clock), the menu put online through Menu times, the settings read back. Then pass 2: each venue\'s tills, counters and kitchen screen paired, each with its socket, after every office write.'],
           ['3 bookings', "Widget guests on the venue's next open day (with a scenario that has a clock, today): slots, the nearest open one, a hold (starts_at a full instant with Z), confirm or leave. Every venue at once, at most 32 requests in flight across the chain. A guest who loses a race (409) re-reads the slots once; a 422 on a hold is never right here and counts as an unexpected answer."],
-          ['4 service', 'On a sped-up clock, every venue at once: the host seats parties and walk-ins (a staff hold, then a walk-in booking), servers open checks on the venue\'s tills, send rounds and take payment, the counter takes orders, the kitchen screen pulls on each kitchen signal and every 3 s and finishes each round by items or by a bump, no-shows are marked.'],
+          ['4 service', 'On a sped-up clock, every venue at once: the host seats parties and walk-ins (a staff hold, then a walk-in booking), servers open checks on the venue\'s tills, send rounds and take payment, the counter takes orders, the kitchen screen pulls on each kitchen signal and every 3 s and finishes each round by items or by a bump, no-shows are marked. Online guests (S3a) order through /order-api for asap, with an email at sim.invalid and the privacy words, paying at the venue or by the demo gateway (a planned share fails and leaves); the kitchen finishes each web- order the planned way; the venue\'s orders actor (v07/orders) waits for ready (every 2 s, up to 30 s), takes a pay-at-venue order\'s payment in cash or by the card terminal and completes the order. A 422 slot_unavailable is the only online turn-away.'],
           ['5 close', 'Each manager closes the day with the cash expected from the venue\'s ledger.'],
-          ['6 read back', "Per venue, six at a time: bookings, checks and their states (read by up to six auditors, each kept under 150 calls a minute), kitchen orders, conflicts, the day's figures and /pos-api/sync. It runs whatever the run reached. Then the chain's: the venues, the menus, the forecast reader's day and the reports engine's till.checks and till.days by venue."],
-          ['7 reconcile', 'Checks A1 to A7 per venue against its ledger and template, then C1 to C3, K1 and P1; the report; the exit code.'],
+          ['6 read back', "Per venue, six at a time: bookings, checks and their states (read by up to six auditors, each kept under 150 calls a minute), kitchen orders, conflicts, the day's figures and /pos-api/sync; with online guests also the ordering settings, the day's orders (each read whole) and the email log. It runs whatever the run reached. Then the chain's: the venues, the menus, the forecast reader's day and the reports engine's till.checks and till.days by venue."],
+          ['7 reconcile', 'Checks A1 to A7 and A10 per venue against its ledger and template, then C1 to C3, K1 and P1; the report; the exit code.'],
         ]}
       />
 
@@ -155,22 +160,24 @@ export function Section() {
       <DataTable
         head={['Check', 'Holds when']}
         rows={[
-          ['A1 Set-up', "The stream sells the menu; the staff have till roles; the devices are linked; the till's config holds exactly the scenario's dishes at its prices, each Standard 20% by posTax()."],
+          ['A1 Set-up', "The stream sells the menu; the staff have till roles; the devices are linked; the till's config holds exactly the scenario's dishes at its prices, each Standard 20% by posTax(). With online guests: ordering on, both payment methods kept (the PUT drops one it does not know without an error), accepted by itself, the Collection type, the venue\'s stream, the menu online."],
           ['A2 Bookings', "Every booking made is listed with the status last set and its covers, none other; no two occupying bookings share a physical table, checked after the booking phase, at each seat, and at the end by the ledger's own times (the server frees a table at checked_out, no_show and cancelled). The outcome floor: at least the scenario's expect.min_widget_bookings and min_walk_ins (one of each by default), at most its max_turned_away, so a server that turns every guest away does not pass."],
           ['A3 Checks', "Every check opened exists, closed, with the ledger's covers, table, lines (item, qty, unit price, VAT rate), total, paid and tips; none other; none open."],
           ['A4 Events', 'Every event answered ok; no conflicts at the venue; every step finished.'],
           ['A5 Kitchen', "Each check's sent lines are on its kitchen order and done at the station; one live bump record per round, made the way the ledger says; each socket heard the highest seq and /pos-api/sync's final one."],
           ['A6 The Z', "Closed; closed checks, covers, sales total, each tender's count, amount and tips, cash expected and VAT per rate equal the ledger; no open checks; the VAT lines add up to the VAT total."],
           ['A7 HTTP', 'No 5xx, no 429, no answer a call did not expect (per venue, by the actor that made the call).'],
+          ['A10 Online', "S3a, a venue with online guests. Every order placed is in the venue's orders of its day with the ledger's lines, total and VAT, completed, paid once by the planned method; a failed demo payment left no placed order, no sale and no kitchen order; each order reached the kitchen once as web-<id> and was finished once, the planned way; no order is a check; no order the simulator did not place. The email log holds no sent row and only sim.invalid addresses. The floor: expect.min_online_orders (one by default) and max_online_turned_away."],
           ['C1 Chain set-up', 'One tenant; GET /api/venues holds exactly the venues made, with their names and slugs; one tenant-wide menu, published, named by every venue\'s stream; every tenant-level call answered as expected.'],
-          ['C2 Group figures', 'Per venue, the ledger equals the forecast reader\'s till channel and the reports engine\'s sales, checks and covers (till.checks) and cash expected (till.days); each reader\'s group total equals the sum of the ledgers. The till is final or so far: on the venue\'s trading day the reader marks every channel so far.'],
-          ['C3 Every venue', 'Every venue passed A1 to A7 (there is no floor); the report names each one that did not.'],
+          ['C2 Group figures', 'Per venue, the ledger equals the forecast reader\'s till channel (and from S3a its online channel: the orders placed, on the venue\'s day) and the reports engine\'s sales, checks and covers (till.checks) and cash expected (till.days); each reader\'s group total equals the sum of the ledgers. The till is final or so far: on the venue\'s trading day the reader marks every channel so far.'],
+          ['C3 Every venue', 'Every venue passed A1 to A7 and A10 (there is no floor); the report names each one that did not.'],
           ['K1 Clock', 'Each base within 5 s of the runner at the start and the end. With a clock: bookings and the day closed on one date, on the weekday asked. Without: bookings on the next open day after the venue\'s date when they were made, and the day closed on that date, or the day before when the run started before the trading day turned.'],
-          ['P1 Processes', 'Every base answered the probe and the health check at the end and served calls; with two or more, each venue\'s till and kitchen screen on different bases and its A5 passed; with three, the counter on a third.'],
+          ['P1 Processes', 'Every base answered the probe and the health check at the end and served calls; with two or more, each venue\'s till and kitchen screen on different bases and its A5 passed, and with online orders one placed on another base than the kitchen screen and its A10 passed; with three, the counter on a third.'],
         ]}
       />
       <P>
-        The top-level A1 to A7 hold when every venue&apos;s do. Each venue keeps all of its mismatches; the top
+        The top-level A1 to A7 and A10 hold when every venue&apos;s do (A10 holds trivially at a venue with no
+        online guests). Each venue keeps all of its mismatches; the top
         level keeps the first 200 and counts the rest in <Mono>mismatches_more</Mono>.
       </P>
 
@@ -217,6 +224,17 @@ export function Section() {
         refused past 100 venues, a template with a menu, a venue whose guests do not fit its block of addresses,
         or one whose plan passes the read-back caps (500 checks, 800 kitchen orders).
       </P>
+      <P>
+        Online guests (S3a): a template&apos;s <Mono>guests.online</Mono> (up to 250, the address block&apos;s
+        online places) with an <Mono>online</Mono> block (<Mono>pay_at_venue</Mono> and{' '}
+        <Mono>demo_fail</Mono> as shares, <Mono>basket</Mono> as the fewest and most dishes), and floors in{' '}
+        <Mono>expect</Mono> (<Mono>min_online_orders</Mono>, <Mono>max_online_turned_away</Mono>). The chain&apos;s
+        own <Mono>ordering</Mono> (<Mono>hours</Mono> as one to six [open, close] windows, <Mono>lead_time_mins</Mono>,{' '}
+        <Mono>slot_interval_mins</Mono>) sets the hours on a Friday stack. Online orders are planned on forks of
+        their own and their key is left off a plan without them, so every earlier scenario keeps its hash. No
+        committed scenario has online guests yet: the Friday scenarios with online and kiosk orders come with
+        the kiosk.
+      </P>
 
       <H3>Limits</H3>
       <P>
@@ -224,9 +242,11 @@ export function Section() {
         Friday stack puts both on one date, but its clock runs at real speed, so kitchen times are real seconds.
         An app-level clock per tenant, for a deployed environment, is the Deployed wave&apos;s (outstanding 222).
         Device prices are trusted, so A1 checks figures agree with the scenario, not the server&apos;s pricing.
-        One kitchen screen a venue. No integrated card, kiosk, online orders, modifiers, discounts, voids or
-        refunds yet (online and the kiosk are S3a, the rest S3b). Outstanding items 220 to 230 and 260 to 268
-        in <Mono>docs/claude/outstanding/sim.md</Mono>.
+        One kitchen screen a venue. Online orders are collection for asap only, accepted by themselves, paid at
+        the venue or by the demo gateway (outstanding 269); the email totals are the group&apos;s (270). No
+        integrated card, kiosk, modifiers, discounts, voids or refunds yet (the kiosk is S3a&apos;s second part,
+        the rest S3b). Outstanding items 220 to 230 and 260 to 273 in{' '}
+        <Mono>docs/claude/outstanding/sim.md</Mono>.
       </P>
     </section>
   )

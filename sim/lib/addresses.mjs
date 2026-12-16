@@ -8,8 +8,8 @@
 import { toMins } from './clock.mjs'
 
 export const BLOCK = 600
-/** Places in a venue's block: office, host, six auditors, devices, spare (pools), guests. */
-export const K = { office: 0, host: 1, auditor: 2, auditors: 6, till: 10, counter: 20, kitchen: 30, spare: 40, spareEnd: 99, guest: 100, online: 350 }
+/** Places in a venue's block: office, host, six auditors, the online orders' office side, devices, spare (pools), guests. */
+export const K = { office: 0, host: 1, auditor: 2, auditors: 6, orders: 8, till: 10, counter: 20, kitchen: 30, spare: 40, spareEnd: 99, guest: 100, online: 350 }
 /** The most calls a minute one simulated address is planned to make. */
 export const PER_ADDRESS = 150
 
@@ -33,8 +33,11 @@ export function poolSize(peak, limit = PER_ADDRESS) {
  * - till (each): per party 1 post to open, 1 a round, 1 to pay;
  * - counter (each): 1 post an order;
  * - kitchen: its timer, one pull per post it hears, and per round finished a
- *   pull, a post and a pull.
- * Returns { host, 'till', 'till-2', ..., 'counter', ..., kitchen }.
+ *   pull, a post and a pull;
+ * - orders (S3a, the online orders' office side): per order placed, a list
+ *   and up to 3 reads when it is cooked, a payment and a status (6), and the
+ *   kitchen hears each order arrive (a pull) and finishes it (3).
+ * Returns { host, 'till', 'till-2', ..., 'counter', ..., kitchen, orders }.
  */
 export function plannedPeaks({ plan, scenario: s, minutes, devices = {}, pollMs = 3000 }) {
   const opens = toMins(s.service.opens)
@@ -82,6 +85,14 @@ export function plannedPeaks({ plan, scenario: s, minutes, devices = {}, pollMs 
     add('kitchen', o.at + (o.cook[0] || 0), 3)
     posts.push(o.at + (o.cook[0] || 0))
   }
+  for (const o of plan.online || []) {
+    if (o.demo_fail) continue
+    const done = o.at + (o.cook[0] || 0)
+    posts.push(o.at)
+    add('kitchen', done, 3)
+    posts.push(done)
+    add('orders', done, 6)
+  }
   // The kitchen screen pulls on each post it hears, and on its timer.
   for (const t of posts) add('kitchen', t)
   const timer = Math.ceil(60000 / pollMs)
@@ -98,7 +109,7 @@ export function plannedPeaks({ plan, scenario: s, minutes, devices = {}, pollMs 
  * { names: { [role]: [numbers] }, pooled: { [role]: { peak, addresses } }, spareLeft }.
  */
 export function venueAddresses(n, { peaks = {}, devices = {}, limit = PER_ADDRESS } = {}) {
-  const names = { office: [placeOf(n, K.office)], host: [placeOf(n, K.host)] }
+  const names = { office: [placeOf(n, K.office)], host: [placeOf(n, K.host)], orders: [placeOf(n, K.orders)] }
   for (let i = 0; i < K.auditors; i++) names['auditor-' + (i + 1)] = [placeOf(n, K.auditor + i)]
   for (let i = 0; i < (devices.tills || 1); i++) names[i === 0 ? 'till' : 'till-' + (i + 1)] = [placeOf(n, K.till + i)]
   for (let i = 0; i < (devices.counters || 1); i++) names[i === 0 ? 'counter' : 'counter-' + (i + 1)] = [placeOf(n, K.counter + i)]
@@ -121,4 +132,10 @@ export function venueAddresses(n, { peaks = {}, devices = {}, limit = PER_ADDRES
 export function guestPlace(n, g) {
   if (!(g >= 1 && g <= 250)) throw new Error('A widget guest is 1 to 250: ' + g)
   return placeOf(n, K.guest + g - 1)
+}
+
+/** An online guest's address number in venue n's block (online guests 1 to 250, places 350 to 599). */
+export function onlinePlace(n, g) {
+  if (!(g >= 1 && g <= 250)) throw new Error('An online guest is 1 to 250: ' + g)
+  return placeOf(n, K.online + g - 1)
 }

@@ -7,7 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { CHECKS } from './reconcile.mjs'
+import { CHECKS, emailCounts } from './reconcile.mjs'
 import { RUN_CHECKS, runCheckRows } from './reconcileChain.mjs'
 
 /** The top level keeps this many mismatches and counts the rest (each venue keeps all of its own). */
@@ -21,7 +21,7 @@ export function exitCode({ mismatches = [], refused = [], failures = [], httpErr
   return mismatches.length || refused.length || failures.length || httpErrors.length ? 1 : 0
 }
 
-/** A1 to A7 over every venue: a check is ok when it is ok at every venue. */
+/** A1 to A7 and A10 over every venue: a check is ok when it is ok at every venue. */
 export function rollUp(venueChecks) {
   return CHECKS.map(([id, name]) => {
     const rows = venueChecks.map(list => (list || []).find(c => c.id === id))
@@ -35,12 +35,35 @@ export function capList(list, cap = MISMATCH_CAP) {
   return { kept: list.slice(0, cap), more: Math.max(0, list.length - cap) }
 }
 
-/** S1's counts for one venue, from its world. */
+/**
+ * The online counts for one venue (9.4, report additions): placed, turned
+ * away, failed at payment, completed, finished by the kitchen. Empty for a
+ * venue without online orders, so S1's counts keep their shape.
+ */
+export function onlineCounts(ledger) {
+  const rows = Object.values(ledger.online || {})
+  if (!rows.length) return {}
+  const placed = rows.filter(r => r.state === 'placed')
+  return {
+    online_placed: placed.length,
+    online_turned_away: (ledger.onlineTurnedAway || []).length,
+    online_failed_payment: rows.filter(r => r.state === 'declined').length,
+    online_not_placed: rows.filter(r => r.state === 'started').length,
+    online_completed: placed.filter(r => r.completed).length,
+    online_kitchen_finished: placed.filter(r => r.kitchen.length).length,
+    online_pay_at_venue: placed.filter(r => r.method === 'pay_at_venue').length,
+    online_demo: placed.filter(r => r.method === 'demo').length,
+    online_total: placed.reduce((s, r) => s + r.total, 0),
+  }
+}
+
+/** S1's counts for one venue, from its world, with the online counts (S3a) where it has them. */
 export function venueCounts(world) {
   const { ledger } = world
   const checks = Object.values(ledger.checks)
   const bookings = Object.values(ledger.bookings)
   return {
+    ...onlineCounts(ledger),
     widget_bookings: bookings.filter(b => b.source === 'widget').length,
     walk_ins: bookings.filter(b => b.source === 'walk_in').length,
     turned_away: ledger.turnedAway.length,
@@ -117,14 +140,16 @@ export function venueReport(world, { bases = [] } = {}) {
     http_errors: world.httpErrors || [],
     devices,
     addresses: { pooled: world.addresses?.pooled || {}, spare_left: world.addresses?.spareLeft ?? null },
-    plan_size: { guests: world.plan.guests.length, walk_ins: world.plan.walkIns.length, counter: world.plan.counter.length },
+    plan_size: { guests: world.plan.guests.length, walk_ins: world.plan.walkIns.length, counter: world.plan.counter.length, ...(world.plan.online ? { online: world.plan.online.length } : {}) },
+    // A10's email log: totals by status (each guest email fails for want of a key).
+    ...(world.plan.online ? { emails: emailCounts(world.readBack) } : {}),
     timings: world.timings || {},
   }
 }
 
 /**
  * What failed, for the last line of a failed run: each failing check with the
- * venues it failed at ('A2 at v03', 'C3 at v03', 'K1'), A1 to A7 then the run's
+ * venues it failed at ('A2 at v03', 'C3 at v03', 'K1'), A1 to A7 and A10 then the run's
  * checks, at most five venues named each. When no check failed but the run
  * still did (an event refused, a step failed, an answer not expected), those
  * counts. venues: venueReport()s; runMismatches: C1 to C3, K1 and P1.
@@ -224,6 +249,7 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
       guests: venues.reduce((s, v) => s + v.plan_size.guests, 0),
       walk_ins: venues.reduce((s, v) => s + v.plan_size.walk_ins, 0),
       counter: venues.reduce((s, v) => s + v.plan_size.counter, 0),
+      ...(venues.some(v => v.plan_size.online != null) ? { online: venues.reduce((s, v) => s + (v.plan_size.online || 0), 0) } : {}),
     },
     venues,
     chain: {

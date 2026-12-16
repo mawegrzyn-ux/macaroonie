@@ -6,7 +6,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { vatIncluded } from '../../../shared/orderPricing.js'
-import { addBooking, addCheck, makeLedger, recordResults, setBookingStatus } from '../../lib/ledger.mjs'
+import { addBooking, addCheck, addOnline, makeLedger, recordResults, setBookingStatus } from '../../lib/ledger.mjs'
 import { dishesOf, loadScenario } from '../../lib/scenario.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -96,4 +96,64 @@ export function world() {
     },
   }
   return { scenario, ledger, read, httpErrors: [] }
+}
+
+/**
+ * The same service with online collection orders (A10, S3a): one paid at the
+ * venue in cash and bumped, one paid by demo and finished by items, and one
+ * whose demo payment failed (the guest left). Every answer the read-back gave
+ * for them: the ordering settings, the day's orders, each order whole, the
+ * kitchen orders web-<id> and the email log (failed, never sent).
+ */
+export function onlineWorld() {
+  const w = world()
+  w.scenario = { ...scenario, guests: { ...scenario.guests, online: 3 }, online: { pay_at_venue: 0.5, demo_fail: 0.3, basket: [1, 3] } }
+  const { ledger, read } = w
+  const id = name => Object.values(read.config.items).find(i => i.name === name).id
+  const line = (dish, qty) => ({ dish, item_id: id(dish), qty, unit_price: read.config.items[id(dish)].price_pence, vat_rate: 20 })
+  const done = { k1: '2026-12-17T18:40:00Z' }
+
+  const o1 = addOnline(ledger, { n: 1, who: 'Online 1', method: 'pay_at_venue', collect: 'cash', lines: [line('Tomato soup', 1)], cook: [8], kitchen: ['bump'] })
+  Object.assign(o1, { state: 'placed', token: 'tok1', order_number: 101, id: 'o1', service_date: '2026-12-17', kitchen: [{ path: 'bump' }], paid: 'cash', completed: true })
+  const o2 = addOnline(ledger, { n: 2, who: 'Online 2', method: 'demo', lines: [line('Steak frites', 2)], cook: [12], kitchen: ['items'] })
+  Object.assign(o2, { state: 'placed', token: 'tok2', order_number: 102, id: 'o2', service_date: '2026-12-17', payment_id: 'p2', kitchen: [{ path: 'items' }], paid: 'demo', completed: true })
+  o2.attempts.push({ payment_id: 'p2', outcome: 'succeed', ok: true })
+  const o3 = addOnline(ledger, { n: 3, who: 'Online 3', method: 'demo', demo_fail: true, lines: [line('Chocolate brownie', 1)], cook: [5], kitchen: ['bump'] })
+  Object.assign(o3, { state: 'declined', token: 'tok3', order_number: 103, payment_id: 'p3' })
+  o3.attempts.push({ payment_id: 'p3', outcome: 'fail', ok: false })
+
+  const order = (r, status, payment_status) => ({
+    id: r.id || 'o3', public_token: r.token, order_number: r.order_number, source: 'online', status, payment_status,
+    payment_method: r.method, total_pence: r.total, vat_pence: r.vat, guest_email: 'online-sim-' + r.n + '@sim.invalid', service_date: '2026-12-17',
+    items: r.lines.map((l, i) => ({
+      id: r.n + '-' + i, menu_item_id: l.item_id, name: l.dish, qty: l.qty, unit_price_pence: l.unit_price,
+      line_total_pence: l.qty * l.unit_price, discount_pence: 0, vat_rate: l.vat_rate, vat_pence: vatIncluded(l.qty * l.unit_price, l.vat_rate),
+    })),
+  })
+  read.expect.collection_id = 'ot1'
+  read.ordering = {
+    sent: { payment_methods: ['pay_at_venue', 'demo'] },
+    settings: { is_enabled: true, payment_methods: ['pay_at_venue', 'demo'], auto_accept: true, order_type_ids: { collection: 'ot1', delivery: null, eat_in: null }, revenue_stream_id: 's1' },
+    online_menus: ['m1'],
+  }
+  read.online = {
+    dates: ['2026-12-17'],
+    orders: [order(o1, 'completed', 'paid'), order(o2, 'completed', 'paid'), order(o3, 'pending_payment', 'failed')],
+    details: {
+      o1: { payments: [{ id: 'pay1', gateway: 'cash', amount_pence: o1.total, refunded_pence: 0, status: 'succeeded' }] },
+      o2: { payments: [{ id: 'p2', gateway: 'demo', amount_pence: o2.total, refunded_pence: 0, status: 'succeeded' }] },
+    },
+  }
+  read.kitchenOrders.push(
+    { id: 'web-o1', items: [{ id: '1-0', done }], bumps: [{ station_id: 'k1', by_items: false, recalled_at: null }] },
+    { id: 'web-o2', items: [{ id: '2-0', done }], bumps: [{ station_id: 'k1', by_items: true, recalled_at: null }] },
+  )
+  read.emails = {
+    summary: { local: { failed: 2 } },
+    log: [
+      { id: 'm1', order_id: 'o1', recipient: 'online-sim-1@sim.invalid', status: 'failed' },
+      { id: 'm2', order_id: 'o2', recipient: 'online-sim-2@sim.invalid', status: 'failed' },
+    ],
+  }
+  return w
 }

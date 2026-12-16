@@ -3,7 +3,8 @@
 // tenant from nothing (a single-venue scenario is a chain of one), each
 // venue's sped-up dinner service at the same time through the doors real
 // guests, staff and devices use, then the read-back and the checks: A1 to A7
-// per venue, C1 to C3 for the chain, K1 the clock and P1 the processes.
+// and A10 (online orders) per venue, C1 to C3 for the chain, K1 the clock
+// and P1 the processes.
 // Local API only: one API process, or several (a comma list of bases, each
 // actor pinned to one), on the real clock or on a stack's faked one
 // (stack.sh run).
@@ -26,7 +27,7 @@ import { MAX_VENUES, isChain, loadScenario } from './lib/scenario.mjs'
 import { planRun } from './lib/plan.mjs'
 import { clockProblems, scenarioClockProblem, skewMs, tradingDayWarning } from './lib/clock.mjs'
 import { checkC1, checkC2, checkC3, checkK1, checkP1, groupFigures } from './lib/reconcileChain.mjs'
-import { addFailure, expectedDay, makeLedger } from './lib/ledger.mjs'
+import { addFailure, expectedDay, expectedOnline, makeLedger, onlinePlaced } from './lib/ledger.mjs'
 import { SIM_AUTH } from './lib/setup.mjs'
 import { AT_ONCE, businessDateOf, makeWorlds, runChain } from './lib/chain.mjs'
 import { venueReconcile } from './lib/venue.mjs'
@@ -159,7 +160,7 @@ for (const z of zones) {
 log(`${bases.length} base(s): ${bases.join(', ')}; clock ${clock.mode}${clock.offset ? ' (' + clock.offset + ')' : ''}, ${venueNow.date} ${venueNow.time} at the venue`)
 const warning = tradingDayWarning(new Date(), zone)
 if (warning) log('warning: ' + warning)
-log(`plan ${planned.hash}: ${worlds.length} venue(s), ` + worlds.map(w => `${w.tag} ${w.template || scenario.name} (${w.plan.guests.length} widget, ${w.plan.walkIns.length} walk-in, ${w.plan.counter.length} counter)`).join('; ') + `; ${minutes} real minutes`)
+log(`plan ${planned.hash}: ${worlds.length} venue(s), ` + worlds.map(w => `${w.tag} ${w.template || scenario.name} (${w.plan.guests.length} widget, ${w.plan.walkIns.length} walk-in, ${w.plan.counter.length} counter${w.plan.online ? ', ' + w.plan.online.length + ' online' : ''})`).join('; ') + `; ${minutes} real minutes`)
 
 // ── 1. The chain's day: the tenant, the venues in two passes, every booking
 // phase, every service, every close, each read-back, the chain's read-back ──
@@ -190,10 +191,14 @@ clock.skew_ms.end = ends.map(e => ({ base: e.base, skew_ms: e.skew_ms }))
 for (const w of worlds) clock.warnings.push(...w.warnings.map(x => w.tag + ': ' + x))
 const timings = { ...chain.timings, total_ms: Date.now() - started }
 
-// ── 3. The checks: A1 to A7 per venue, then C1 to C3, K1 and P1 ──
+// ── 3. The checks: A1 to A7 and A10 per venue, then C1 to C3, K1 and P1 ──
 for (const w of worlds) venueReconcile(w, record.errors)
 const made = worlds.filter(w => w.v)
-const c2Venues = made.map(w => ({ n: w.n, id: w.v.venueId, name: w.name, date: businessDateOf(w), expected: expectedDay(w.ledger) }))
+const anyOnline = worlds.some(w => w.plan.online?.length)
+const c2Venues = made.map(w => ({
+  n: w.n, id: w.v.venueId, name: w.name, date: businessDateOf(w), expected: expectedDay(w.ledger),
+  ...(w.plan.online?.length ? { online: { ...expectedOnline(w.ledger), dates: [...new Set(onlinePlaced(w.ledger).map(r => r.service_date).filter(Boolean))] } } : {}),
+}))
 const runMismatches = [
   ...checkC1({
     tenantId: chain.tenant?.tenantId || null, planned: worlds.length,
@@ -203,7 +208,7 @@ const runMismatches = [
     errors: record.errors.filter(e => String(e.actor).startsWith('chain/')),
     failures: chain.ledger.failures,
   }),
-  ...checkC2({ venues: c2Venues, forecast: chain.read?.forecast, reports: chain.read?.reports }),
+  ...checkC2({ venues: c2Venues, forecast: chain.read?.forecast, reports: chain.read?.reports, channels: anyOnline ? ['till', 'online'] : ['till'] }),
   ...checkC3({ venues: worlds.map(w => ({ n: w.n, name: w.name, checks: w.result?.checks })) }),
   ...checkK1({
     clock: scenario.clock || null, skews: clock.skew_ms,
@@ -214,6 +219,7 @@ const runMismatches = [
     venues: made.filter(w => w.v.devices).map(w => ({
       n: w.n, till: w.v.devices.till.who.base, kitchen: w.v.devices.kitchen.who.base, counter: w.v.devices.counter.who.base,
       a5_ok: !!w.result?.checks.find(c => c.id === 'A5')?.ok,
+      online_bases: onlinePlaced(w.ledger).map(r => r.base), a10_ok: !!w.result?.checks.find(c => c.id === 'A10')?.ok,
     })),
   }),
 ]

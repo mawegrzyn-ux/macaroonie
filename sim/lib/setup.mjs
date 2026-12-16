@@ -54,11 +54,69 @@ export async function setupTenant({ http, name, slug, menu, log, who }) {
   const eatIn = types.find(t => t.name === 'Eat in')
   const takeOut = types.find(t => t.name === 'Take out')
   if (!eatIn || !takeOut) throw new Error('The tenant has no Eat in or Take out order type')
+  // Online collection orders' type (S3a), named as an owner's set-up names it.
+  const collection = types.find(t => t.name === 'Collection')
 
   return {
     office, tenantId: tenant.id, tenantSlug: slug, menuId: made.id,
     serverRole: serverRole.id, managerRole: managerRole.id, eatIn: eatIn.id, takeOut: takeOut.id,
+    collection: collection?.id || null,
   }
+}
+
+/** Whether a venue's scenario has online orders (S3a): only then is ordering set up. */
+export const hasOnline = s => (s?.guests?.online || 0) > 0
+
+/** The payment methods an online venue offers (9.4 story 1). */
+export const ONLINE_METHODS = ['pay_at_venue', 'demo']
+
+/**
+ * The ordering settings body, every key (orders.js SettingsBody). Hours: on
+ * a scenario clock the scenario's ordering windows on that weekday (Friday
+ * is day 5; days are 0 Sunday to 6 Saturday), else 00:00 to 23:59 every day,
+ * so asap is open at any hour on the real clock.
+ */
+export function orderingBody(s, { clock = null, streamId, collectionId }) {
+  const o = s.ordering || {}
+  const windows = (o.hours || [['00:00', '23:59']]).map(([open, close]) => ({ open, close }))
+  const hours = clock && o.hours
+    ? [{ day: clock.weekday % 7, windows }]
+    : [0, 1, 2, 3, 4, 5, 6].map(day => ({ day, windows: [{ open: '00:00', close: '23:59' }] }))
+  return {
+    is_enabled: true,
+    is_paused: false,
+    pause_message: null,
+    hours,
+    allow_asap: true,
+    lead_time_mins: o.lead_time_mins ?? 15,
+    slot_interval_mins: o.slot_interval_mins ?? 15,
+    max_orders_per_slot: null,
+    max_days_ahead: 0,
+    min_order_pence: 0,
+    auto_accept: true,
+    order_type_ids: { collection: collectionId, delivery: null, eat_in: null },
+    revenue_stream_id: streamId,
+    tips_enabled: false,
+    tip_percents: [10, 12, 15],
+    payment_methods: ONLINE_METHODS,
+    collection_instructions: null,
+    confirmation_note: null,
+  }
+}
+
+/**
+ * Pass 1's online set-up for one venue (9.4 story 1): the ordering settings,
+ * the menu put online by Menus > Menu times (the only route that does), then
+ * the settings read back (the PUT drops a payment method it does not know
+ * without an error, so A1 checks both were kept, and that the menu is online).
+ */
+export async function setupOnline({ office, venueId, scenario: s, clock, streamId, collectionId, menuId }) {
+  if (!collectionId) throw new Error('The tenant has no Collection order type')
+  const body = orderingBody(s, { clock, streamId, collectionId })
+  await office.call('PUT', `/api/orders/settings/${venueId}`, body)
+  await office.call('PUT', `/api/menu-times/venues/${venueId}`, { rows: [{ menu_id: menuId, web: { use: 'menu' } }] })
+  const read = await office.call('GET', `/api/orders/settings/${venueId}`)
+  return { sent: body, settings: read?.settings || null, online_menus: (read?.online_menus || []).map(m => m.id) }
 }
 
 /**
@@ -70,7 +128,7 @@ export async function setupTenant({ http, name, slug, menu, log, who }) {
  * (no PINs: D3); a kitchen station linked from the start in the venue's own
  * flow. Returns the venue's ids for the actors.
  */
-export async function setupVenueOffice({ http, tenant, scenario: s, name, slug, log, who }) {
+export async function setupVenueOffice({ http, tenant, scenario: s, name, slug, log, who, clock = null }) {
   const office = makeOffice(http, who)
   office.tenant = tenant.tenantId
   const call = office.call
@@ -140,10 +198,17 @@ export async function setupVenueOffice({ http, tenant, scenario: s, name, slug, 
     layout: { start: { x: 28, y: 28 }, [station.id]: { x: 378, y: 28 } },
   })
 
+  // Online collection orders (S3a), only for a venue whose scenario has them.
+  let ordering = null
+  if (hasOnline(s)) {
+    log(`set-up: ${name}: online ordering`)
+    ordering = await setupOnline({ office, venueId: V, scenario: s, clock, streamId: stream.id, collectionId: tenant.collection, menuId: tenant.menuId })
+  }
+
   return {
     office, name, slug, tenantId: tenant.tenantId, tenantSlug: tenant.tenantSlug, venueId: V, timezone: s.venue.timezone,
     tables, unallocated, combos, menuId: tenant.menuId, streamId: stream.id,
-    eatIn: tenant.eatIn, takeOut: tenant.takeOut, staff, stationId: station.id, flowId,
+    eatIn: tenant.eatIn, takeOut: tenant.takeOut, collection: tenant.collection, staff, stationId: station.id, flowId, ordering,
   }
 }
 

@@ -60,12 +60,23 @@ A Friday stack's clock runs on at real speed, so start a fresh stack for each Fr
 cluster (`/tmp/sim-stack-<name>-<hash>`) and folders carry a hash of the checkout's path, so a stack
 of the same name started from another checkout is never seen, stopped or removed from this one.
 
+A venue template may have online guests (S3a part 1): `guests.online` with an `online` block
+(`{"pay_at_venue": 0.5, "demo_fail": 0.2, "basket": [1, 3]}`) and floors in `expect`
+(`min_online_orders`, `max_online_turned_away`); a chain's own `ordering`
+(`{"hours": [["16:00", "22:30"]], "lead_time_mins": 15, "slot_interval_mins": 15}`) sets the hours
+on a Friday stack, and on the real clock they are all day. The venue's online ordering is set up in
+pass 1; each guest orders through `/order-api` for as soon as possible with an email at
+`sim.invalid`, paying at the venue or by the demo gateway; the venue's `orders` actor waits for
+ready, takes the payment at collection and completes the order. A10 checks it all, and that no email
+was sent. No committed scenario has online guests yet (they come with the kiosk); on the real clock
+an order placed in the last quarter hour before midnight is turned away (outstanding 271).
+
 `--base` also takes a comma list (each base one API process); each actor keeps to one base: a venue's
 till, host and office on one, its kitchen screen on the next, its counter on the one before. Both
 launchers start each API under `env -i` with a fixed list of variables, so no mail or model key in your
 shell reaches it.
 
-Exit 0 when everything matched (every venue's A1 to A7, and C1 to C3, K1 and P1), 1 on any mismatch,
+Exit 0 when everything matched (every venue's A1 to A7 and A10, and C1 to C3, K1 and P1), 1 on any mismatch,
 refused event, failed step or unexpected answer, 2 when the run could not start (a bad or unknown
 option too, with the usage; `--help` prints it and exits 0). The report (JSON) goes to stdout and to
 `--out`, or `sim/.runs/<run id>/report.json`; progress goes to stderr.
@@ -89,8 +100,8 @@ option too, with the usage; `--help` prints it and exits 0). The report (JSON) g
 | `lib/clock.mjs` | The sped-up service clock, the service date, the trading-day warning, the FAKETIME offset and the clock checks |
 | `lib/scenario.mjs`, `scenarios/` | Scenario files, chain scenarios and venue templates (`scenarios/venues/`), their checks and outcome floors |
 | `lib/setup.mjs`, `lib/devices.mjs` | The tenant once, each venue's office writes, then its devices paired; their sockets |
-| `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager |
-| `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record per venue, checks A1 to A7 per venue, the report |
+| `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager, and online guests with the venue's orders actor (`actors/online.mjs`) |
+| `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record per venue, checks A1 to A7 and A10 (online orders and the email log) per venue, the report |
 | `lib/reconcileChain.mjs` | The run's own checks: C1 the chain's set-up, C2 the group figures, C3 every venue, K1 the clock, P1 the processes |
 | `scripts/local-api.sh` | Starts and stops a local test-mode API of its own, on the real clock |
 | `scripts/stack.sh`, `scripts/common.sh` | A stack of its own on a faked clock with one to three APIs; the refusal and the API's variables both launchers share |
