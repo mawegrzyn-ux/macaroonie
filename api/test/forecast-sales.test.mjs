@@ -1,0 +1,383 @@
+// Sales by channel (forecast step F1, docs/FORECAST.md section 1): the one
+// reader salesByChannel() (api/src/services/channelSalesSvc.js) and the
+// calendar's route GET /api/forecast/sales. Checked here:
+//   - our till and kiosks from the till's test sales generator: counted
+//     (decision D2) and left out when asked, the kiosk's checks apart, and
+//     each day's till plus kiosk equal to the Z's Net sales (dayFigures());
+//   - checks written as the till stores them: guests once per check (two
+//     checks with the same count), sales on checks with guests, a check
+//     opened after midnight on its trading day and in its slot, voided lines
+//     and open checks out, ex VAT from the lines' VAT;
+//   - online orders: after discounts, ex VAT per rate, each order once, the
+//     slot of when it is wanted, cancelled orders out;
+//   - GloriaFood orders sent through the push webhook: their subtotal, ex VAT
+//     not known; a push link never sets last_poll_at; when the day is final
+//     for a push link and for a polling one (no poll yet, a poll before the
+//     day's end, a failed poll, a poll after it, 24 hours on);
+//   - the other till (the stand-in Loyverse synced by the fixtures) against
+//     dayFiguresFromStored(): its net sales with refunds added back and
+//     ignored lines taken off; final from the sync (dayCovered());
+//   - the till's final day: waiting with no day row, final after three days,
+//     an open day, a venue whose till doesn't trade; today so far, days to
+//     come not yet;
+//   - the route: the channels each person may see (the default Viewer sees
+//     online orders only; a custom role with the Till group switched off
+//     still sees Loyverse and GloriaFood), sees_sales false with 200, another
+//     group's venue and a venue that isn't one refused, at most 62 days.
+// The reader's `now` is pinned to noon on the venue's trading day found at
+// the start, so the final rules read the same at any hour.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { as, ok, getApp, sql, closeApp } from './support/app.mjs'
+import { resetAndSeed, A, B } from './support/seed.mjs'
+import { fillTenant } from './support/fixtures.mjs'
+import { linkDevice } from './support/devices.mjs'
+import { withTenant } from '../src/config/db.js'
+import { salesByChannel } from '../src/services/channelSalesSvc.js'
+import { venueTradingDay } from '../src/services/stockSvc.js'
+import { tradingDay } from '../src/services/loyverseSvc.js'
+import { remapConnection } from '../src/services/itemMappingSvc.js'
+import { dayFigures } from '../../shared/pos/reports.js'
+import { dayFiguresFromStored } from '../../shared/externalSales.js'
+import { vatIncluded } from '../../shared/orderPricing.js'
+import { addDays } from '../../shared/reports/period.js'
+
+const TZ = 'Europe/London'
+let ids, filled, owner, bOwner, V, W, X, bVenue, today, now, conn
+const ago = n => addDays(today, -n)
+// A moment on a trading day at a clock time in London.
+const at = (day, hhmm) => tradingDay(day, TZ, hhmm).start
+
+const read = (opts) => withTenant(ids.a, tx => salesByChannel(tx, ids.a, { now, ...opts }))
+const rowsOf = (r, venueId, channel, day) => r.rows.filter(x => x.venue_id === venueId && x.channel === channel && (!day || x.day === day))
+const sum = (list, f = 'sales_pence') => list.reduce((s, x) => s + (x[f] || 0), 0)
+
+/** A till day at a venue, closed unless open. */
+async function tillDay(venueId, day, { open = false } = {}) {
+  const [d] = await sql`
+    INSERT INTO pos_days (tenant_id, venue_id, business_date, opened_at, closed_at)
+    VALUES (${ids.a}, ${venueId}, ${day}, ${at(day, '08:00')}, ${open ? null : at(day, '23:00')})
+    RETURNING id`
+  return d.id
+}
+/** A check as the till stores it: lines [{ net, vat, status? }]. */
+async function tillCheck(venueId, dayId, openedAt, lines, { covers = null, status = 'closed' } = {}) {
+  const id = 'c-' + randomUUID()
+  const total = lines.reduce((s, l) => s + l.net, 0)
+  await sql`
+    INSERT INTO pos_checks (id, tenant_id, venue_id, day_id, mode, status, opened_at, closed_at, subtotal, total, state, last_seq, covers)
+    VALUES (${id}, ${ids.a}, ${venueId}, ${dayId}, ${covers ? 'table' : 'counter'}, ${status}, ${openedAt}, ${status === 'closed' ? openedAt : null},
+            ${total}, ${total}, ${sql.json({ lines: [] })}, 1, ${covers})`
+  for (const l of lines) {
+    await sql`
+      INSERT INTO pos_check_lines (id, tenant_id, venue_id, check_id, day_id, name, qty, gross, net, vat, status)
+      VALUES (${'l-' + randomUUID()}, ${ids.a}, ${venueId}, ${id}, ${dayId}, 'Dish', 1, ${l.net}, ${l.net}, ${l.vat || 0}, ${l.status || 'sent'})`
+  }
+  return id
+}
+/** An online order: items [{ total, discount, rate }]. */
+async function onlineOrder(venueId, day, items, { status = 'completed', wanted = null } = {}) {
+  const total = items.reduce((s, i) => s + i.total - (i.discount || 0), 0)
+  const [{ max }] = await sql`SELECT COALESCE(max(order_number), 0)::int AS max FROM orders WHERE venue_id = ${venueId}`
+  const [o] = await sql`
+    INSERT INTO orders (tenant_id, venue_id, service_date, order_number, status, promised_at, requested_for, guest_name, subtotal_pence, total_pence, payment_method)
+    VALUES (${ids.a}, ${venueId}, ${day}, ${max + 1}, ${status}, ${wanted || at(day, '12:00')}, ${wanted}, 'Guest', ${total}, ${total}, 'demo')
+    RETURNING id`
+  for (const i of items) {
+    await sql`
+      INSERT INTO order_items (order_id, tenant_id, name, qty, unit_price_pence, line_total_pence, discount_pence, vat_rate)
+      VALUES (${o.id}, ${ids.a}, 'Dish', 1, ${i.total}, ${i.total}, ${i.discount || 0}, ${i.rate})`
+  }
+}
+
+before(async () => {
+  ids = await resetAndSeed()
+  filled = await fillTenant(A.owner, ids.a)
+  assert.deepEqual(filled.failed, [], 'fixtures')
+  owner = as(A.owner, ids.a)
+  bOwner = as(B.owner, ids.b)
+  V = filled.ids.venue
+  conn = filled.ids.posConnection
+  const [v] = await sql`
+    SELECT v.timezone, ps.day_starts_at FROM venues v LEFT JOIN pos_settings ps ON ps.venue_id = v.id WHERE v.id = ${V}`
+  assert.equal(v.timezone, TZ)
+  today = venueTradingDay(v)
+  now = at(today, '12:00')
+  // Our own venues for the rows written as the till and online ordering
+  // store them, and one whose till never traded.
+  W = (await ok(owner.post('/api/venues', { name: 'Fc Wells', slug: 'fc-wells', timezone: TZ, currency: 'GBP' }))).id
+  X = (await ok(owner.post('/api/venues', { name: 'Fc Exeter', slug: 'fc-exeter', timezone: TZ, currency: 'GBP' }))).id
+  bVenue = (await ok(bOwner.post('/api/venues', { name: 'Theirs', slug: 'fc-theirs', timezone: TZ, currency: 'GBP' }))).id
+})
+after(closeApp)
+
+test('the till and kiosks from the test sales generator: counted, left out when asked, the Z\'s Net sales', { timeout: 120_000 }, async () => {
+  await linkDevice(owner, V, { kind: 'kiosk', name: 'Fc kiosk' })
+  const from = ago(12), to = ago(10)
+  const out = await ok(owner.post(`/api/venues/${V}/test-data/till/generate`, { date_from: from, date_to: to, per_day: 40, seed: 'fc', skip_closed: false }))
+
+  const r = await read({ venueIds: [V], from, to })
+  const days = await sql`SELECT id, business_date::text AS day FROM pos_days WHERE venue_id = ${V} AND business_date BETWEEN ${from} AND ${to} AND is_generated`
+  assert.equal(days.length, 3)
+  for (const d of days) {
+    const till = rowsOf(r, V, 'till', d.day), kiosk = rowsOf(r, V, 'kiosk', d.day)
+    assert.equal(till.length, 1, d.day)
+    // Every till and kiosk sale here is a test sale.
+    assert.equal(till[0].test_pence, till[0].sales_pence)
+    // The day's till plus kiosk is the Z's Net sales.
+    const states = (await sql`SELECT state FROM pos_checks WHERE day_id = ${d.id}`).map(c => c.state)
+    assert.equal(sum(till) + sum(kiosk), dayFigures(states, d.id).sales.net, 'Net sales on ' + d.day)
+    // The orders are the closed checks with a line not voided; guests only
+    // on the till's (not the kiosk's) checks.
+    const [{ n, covers }] = await sql`
+      SELECT count(*)::int AS n,
+             COALESCE(sum(c.covers) FILTER (WHERE NOT EXISTS (SELECT 1 FROM pos_devices k WHERE k.id = c.server_id AND k.kind = 'kiosk')), 0)::int AS covers
+        FROM pos_checks c
+       WHERE c.day_id = ${d.id} AND c.status = 'closed'
+         AND EXISTS (SELECT 1 FROM pos_check_lines l WHERE l.check_id = c.id AND l.status <> 'voided')`
+    assert.equal(till[0].orders + sum(kiosk, 'orders'), n)
+    assert.equal(till[0].covers, covers, 'guests')
+    for (const k of kiosk) assert.equal(k.covers, undefined)
+    assert.equal(r.final[V][d.day].till, true)
+  }
+  assert.ok(sum(rowsOf(r, V, 'kiosk')) > 0, 'the kiosk sold')
+  // Test sales left out when asked.
+  const real = await read({ venueIds: [V], from, to, test: false })
+  assert.equal(rowsOf(real, V, 'till').length + rowsOf(real, V, 'kiosk').length, 0)
+
+  // The route says it includes test sales.
+  const ans = await ok(owner.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${V}`))
+  assert.equal(ans.sees_sales, true)
+  assert.equal(ans.includes_test_sales, true)
+  assert.equal(ans.today[V], today)
+  const d0 = ans.days[from]
+  assert.equal(d0.channels.till + (d0.channels.kiosk || 0), sum(rowsOf(r, V, 'till', from)) + sum(rowsOf(r, V, 'kiosk', from)))
+  assert.equal(d0.venues[V].total_pence, d0.total_pence)
+})
+
+test('checks as the till stores them: guests once per check, a check after midnight, slots, ex VAT', async () => {
+  const day = ago(5)
+  const d = await tillDay(W, day)
+  // Two table checks with the same guest count, two lines on the first.
+  await tillCheck(W, d, at(day, '19:00'), [{ net: 1000, vat: 167 }, { net: 2000, vat: 333 }], { covers: 4 })
+  await tillCheck(W, d, at(day, '19:20'), [{ net: 1500, vat: 250 }, { net: 900, vat: 150, status: 'voided' }], { covers: 4 })
+  // A counter check (no guests) and an open check (not a sale yet).
+  await tillCheck(W, d, at(day, '12:10'), [{ net: 500, vat: 83 }])
+  await tillCheck(W, d, at(day, '20:00'), [{ net: 7000, vat: 0 }], { covers: 2, status: 'open' })
+  // Opened at 01:10 the next calendar day, still on this trading day.
+  await tillCheck(W, d, at(addDays(day, 1), '01:10'), [{ net: 800, vat: 133 }], { covers: 1 })
+
+  const r = await read({ venueIds: [W], from: day, to: addDays(day, 1) })
+  const [t] = rowsOf(r, W, 'till', day)
+  assert.equal(t.orders, 4)
+  assert.equal(t.covers, 9)                         // 4 + 4 + 1, each check once
+  assert.equal(t.seated_pence, 1000 + 2000 + 1500 + 800)
+  assert.equal(t.sales_pence, 5800)
+  assert.equal(t.ex_vat_pence, 5800 - (167 + 333 + 250 + 83 + 133))
+  assert.equal(t.test_pence, 0)
+  assert.equal(rowsOf(r, W, 'till', addDays(day, 1)).length, 0, 'the 01:10 check is on its trading day')
+
+  const s = await read({ venueIds: [W], from: day, to: day, by: 'slot' })
+  const slot = n => rowsOf(s, W, 'till', day).find(x => x.slot === n)
+  assert.equal(slot(38).sales_pence, 4500)          // 19:00 and 19:20
+  assert.equal(slot(38).covers, 8)
+  assert.equal(slot(24).sales_pence, 500)           // 12:10
+  assert.equal(slot(2).sales_pence, 800)            // 01:10
+  assert.equal(sum(rowsOf(s, W, 'till', day)), 5800)
+})
+
+test('online orders: after discounts, ex VAT per rate, each order once, the slot it is wanted for', async () => {
+  const day = ago(6)
+  await onlineOrder(W, day, [{ total: 1200, discount: 200, rate: 20 }, { total: 600, rate: 20 }, { total: 500, rate: 0 }], { wanted: at(day, '18:30') })
+  await onlineOrder(W, day, [{ total: 900, rate: 20 }], { status: 'cancelled' })
+  const r = await read({ venueIds: [W], from: day, to: day })
+  const [o] = rowsOf(r, W, 'online', day)
+  assert.equal(o.orders, 1)
+  assert.equal(o.sales_pence, 1000 + 600 + 500)
+  assert.equal(o.ex_vat_pence, 1600 - vatIncluded(1600, 20) + 500)
+  const s = await read({ venueIds: [W], from: day, to: day, by: 'slot' })
+  const [os] = rowsOf(s, W, 'online', day)
+  assert.equal(os.slot, 37)
+  assert.equal(os.orders, 1)
+})
+
+test('GloriaFood through the push webhook; final for a push link and a polling one', async () => {
+  const { push_url } = await ok(owner.get(`/api/gloriafood/venues/${V}/push-url`))
+  const token = push_url.split('/').pop()
+  const day = ago(4)
+  const order = id => ({
+    id, restaurant_id: 5150, restaurant_name: 'Fc Ware', status: 'accepted', type: 'pickup', source: 'website',
+    payment: 'ONLINE', currency: 'GBP', total_price: 24, sub_total_price: 21.5,
+    accepted_at: at(day, '13:00').toISOString(), fulfill_at: at(day, '13:00').toISOString(), updated_at: at(day, '13:00').toISOString(),
+    for_later: false, client_first_name: 'Ann', client_last_name: 'Example',
+    items: [{ type: 'item', name: 'Pad thai', quantity: 1, total_item_price: 21.5, options: [] },
+      { type: 'delivery_fee', name: 'Delivery', quantity: 1, total_item_price: 2.5 }],
+  })
+  const app = await getApp()
+  const res = await app.inject({
+    method: 'POST', url: '/webhooks/gloriafood/' + token, headers: { 'content-type': 'application/json' },
+    payload: JSON.stringify({ count: 2, orders: [order(880001), order(880002)] }),
+  })
+  assert.equal(res.statusCode, 200, res.body)
+  // A link that only receives pushes never sets last_poll_at.
+  const [link] = await sql`SELECT method, last_poll_at FROM gloriafood_venue_links WHERE venue_id = ${V}`
+  assert.equal(link.method, 'push')
+  assert.equal(link.last_poll_at, null)
+
+  const r = await read({ venueIds: [V], from: day, to: today })
+  const [g] = rowsOf(r, V, 'gloriafood', day)
+  assert.equal(g.orders, 2)
+  assert.equal(g.sales_pence, 4300)                 // the subtotal: no delivery fee
+  assert.equal(g.ex_vat_pence, null)                // not known
+  // A push link: final a day after the day's end.
+  assert.equal(r.final[V][day].gloriafood, true)
+  assert.equal(r.final[V][ago(1)].gloriafood, 'Waiting a day for late GloriaFood orders')
+  assert.equal(r.final[V][today].gloriafood, 'so far')
+
+  // A polling link: waiting until a poll after the day's end.
+  const end = tradingDay(ago(1), TZ, '00:00').end
+  const mark = async (set) => {
+    await sql`UPDATE gloriafood_venue_links SET method = 'poll', last_poll_at = ${set.poll}, last_error_at = ${set.error || null} WHERE venue_id = ${V}`
+    return (await read({ venueIds: [V], from: ago(4), to: ago(1) })).final[V]
+  }
+  try {
+    let f = await mark({ poll: null })
+    assert.equal(f[ago(1)].gloriafood, "Waiting for GloriaFood's first check")
+    assert.equal(f[ago(4)].gloriafood, true, 'final 24 hours after the day whatever the link')
+    f = await mark({ poll: new Date(end.getTime() - 3600_000) })
+    assert.equal(f[ago(1)].gloriafood, "Waiting for GloriaFood's next check")
+    f = await mark({ poll: new Date(end.getTime() + 600_000) })
+    assert.equal(f[ago(1)].gloriafood, true)
+    const failed = new Date(end.getTime() + 600_000)
+    f = await mark({ poll: failed, error: failed })
+    assert.equal(f[ago(1)].gloriafood, "GloriaFood's last check failed")
+  } finally {
+    await sql`UPDATE gloriafood_venue_links SET method = 'push', last_poll_at = NULL, last_error_at = NULL WHERE venue_id = ${V}`
+  }
+})
+
+test('the other till against dayFiguresFromStored(): refunds added back, ignored lines taken off; final from the sync', async () => {
+  // Ignore the croissant, so a sale line is ignored.
+  await ok(owner.post(`/api/integrations/mapping/${conn}/rules`, { kind: 'ignore', item_ref: 'it-croissant' }))
+  await remapConnection(ids.a, conn)
+  const dates = (await sql`SELECT DISTINCT business_date::text AS d FROM ext_checks WHERE venue_id = ${V} ORDER BY 1`).map(r => r.d)
+  assert.ok(dates.length >= 2, 'stored days')
+  const r = await read({ venueIds: [V], from: dates[0], to: dates[dates.length - 1] })
+  let ignoredSeen = 0, refundSeen = 0
+  for (const day of dates) {
+    const checks = await sql`
+      SELECT id, kind, cancelled, discount_pence, tax_pence, tip_pence, charge_pence, total_pence
+        FROM ext_checks WHERE venue_id = ${V} AND business_date = ${day}`
+    const lines = await sql`
+      SELECT l.check_id, l.line_kind, l.item_ref, l.name, l.gross_pence, l.net_pence, l.map_state
+        FROM ext_check_lines l JOIN ext_checks c ON c.id = l.check_id WHERE c.venue_id = ${V} AND c.business_date = ${day}`
+    const list = checks.map(c => ({ ...c, lines: lines.filter(l => l.check_id === c.id), payments: [] }))
+    const fig = dayFiguresFromStored(list)
+    const live = list.filter(c => !c.cancelled)
+    const items = (c, f) => c.lines.filter(l => l.line_kind === 'item' && f(l)).reduce((s, l) => s + Math.abs(l.net_pence), 0)
+    const refundNet = live.filter(c => c.kind === 'refund').reduce((s, c) => s + items(c, () => true), 0)
+    const ignoredNet = live.filter(c => c.kind === 'sale').reduce((s, c) => s + items(c, l => l.map_state === 'ignored'), 0)
+    ignoredSeen += ignoredNet; refundSeen += refundNet
+    const reader = sum(rowsOf(r, V, 'imported', day))
+    assert.equal(reader, fig.net_sales + refundNet - ignoredNet, 'the other till on ' + day)
+    for (const x of rowsOf(r, V, 'imported', day)) assert.equal(x.system, 'loyverse')
+  }
+  assert.ok(ignoredSeen > 0, 'an ignored line')
+  assert.ok(refundSeen > 0, 'a refund')
+
+  // Final once the sync has passed the day's end.
+  const [old] = await sql`SELECT sales_synced_to FROM pos_connections WHERE id = ${conn}`
+  try {
+    await sql`UPDATE pos_connections SET sales_synced_to = ${at(ago(1), '14:00')} WHERE id = ${conn}`
+    await sql`UPDATE pos_connection_venues SET history_done_at = now() WHERE venue_id = ${V}`
+    const f = (await read({ venueIds: [V], from: ago(3), to: ago(1) })).final[V]
+    assert.equal(f[ago(1)].imported, 'Loyverse not synced past 14:00')
+    assert.equal(f[ago(3)].imported, true)
+    await sql`UPDATE pos_connections SET sales_synced_to = NULL WHERE id = ${conn}`
+    const g = (await read({ venueIds: [V], from: ago(3), to: ago(3) })).final[V]
+    assert.equal(g[ago(3)].imported, 'Loyverse has not synced yet')
+  } finally {
+    await sql`UPDATE pos_connections SET sales_synced_to = ${old.sales_synced_to} WHERE id = ${conn}`
+  }
+})
+
+test('the till\'s final day: waiting with no day row, final after three days, an open day; so far and not yet', async () => {
+  // W traded (its day five days ago); an open day two days ago.
+  await tillDay(W, ago(2), { open: true })
+  const r = await read({ venueIds: [W, X], from: ago(4), to: addDays(today, 1) })
+  const f = r.final[W]
+  assert.equal(f[ago(1)].till, 'Waiting for the till to send its day')
+  assert.equal(f[ago(2)].till, "The till's day is still open")
+  assert.equal(f[ago(3)].till, true, 'no day row after three days: the till did not trade')
+  assert.equal(f[ago(4)].till, true)
+  assert.equal(f[today].till, 'so far')
+  assert.equal(f[addDays(today, 1)].till, 'not yet')
+  assert.equal(f[ago(1)].online, true)
+  assert.equal(f[ago(1)].kiosk, undefined, 'no kiosk at this venue')
+  assert.equal(f[ago(1)].gloriafood, undefined)
+  // A venue whose till has not traded: final when the day is over.
+  assert.equal(r.final[X][ago(1)].till, true)
+  assert.equal(r.final[X][today].till, 'so far')
+})
+
+test('who sees which channel: the Viewer, a custom role with the Till group off, nobody', async () => {
+  const from = ago(12), to = ago(1)
+  // The default Viewer: online orders only.
+  const viewer = await ok(as(A.viewer, ids.a).get(`/api/forecast/sales?from=${from}&to=${to}`))
+  assert.equal(viewer.sees_sales, true)
+  assert.deepEqual(viewer.channels.map(c => c.key), ['online'])
+  assert.deepEqual(viewer.hidden_channels, ['till', 'kiosk', 'gloriafood', 'imported'])
+  for (const d of Object.values(viewer.days)) assert.deepEqual(Object.keys(d.channels).filter(k => k !== 'online'), [])
+
+  // A custom role with Cash Recon and Till reports view, then the Till group switched off.
+  const role = await ok(owner.post('/api/access/roles', { key: 'fcmgr', label: 'Fc manager', permissions: { cash_recon: 'view', pos_reports: 'view', web_orders: 'none' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'fc-mgr@test.local', 'operator', 'a-fc-mgr', ${role.id})`
+  const mgr = as('a-fc-mgr', ids.a)
+  const on = await ok(mgr.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${V}`))
+  assert.deepEqual(on.channels.map(c => c.key), ['till', 'kiosk', 'gloriafood', 'imported'])
+  await ok(owner.patch('/api/access/module-groups/pos', { is_enabled: false }))
+  try {
+    const off = await ok(mgr.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${V}`))
+    assert.deepEqual(off.channels.map(c => c.key), ['gloriafood', 'imported'])
+    assert.equal(off.channels.find(c => c.key === 'imported').label, 'Loyverse')
+    const loyverse = Object.values(off.days).reduce((s, d) => s + (d.channels.imported || 0), 0)
+    assert.ok(loyverse > 0, 'Loyverse sales still seen')
+    for (const d of Object.values(off.days)) assert.equal(d.channels.till, undefined)
+    // The owner too.
+    const own = await ok(owner.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${V}`))
+    assert.deepEqual(own.hidden_channels, ['till', 'kiosk'])
+  } finally {
+    await ok(owner.patch('/api/access/module-groups/pos', { is_enabled: true }))
+  }
+
+  // Nobody: a role with none of the three modules gets sees_sales false, not an error.
+  const none = await ok(owner.post('/api/access/roles', { key: 'fcnone', label: 'Fc none', permissions: { cash_recon: 'none', pos_reports: 'none', web_orders: 'none', local_info: 'view' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'fc-none@test.local', 'operator', 'a-fc-none', ${none.id})`
+  const res = await as('a-fc-none', ids.a).get(`/api/forecast/sales?from=${from}&to=${to}`)
+  assert.equal(res.status, 200)
+  assert.equal(res.json.sees_sales, false)
+  assert.deepEqual(res.json.days, {})
+})
+
+test('venues and ranges: another group\'s venue and a venue that isn\'t one refused, at most 62 days', async () => {
+  const from = ago(3), to = ago(1)
+  assert.equal((await owner.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${bVenue}`)).status, 404)
+  assert.equal((await owner.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${randomUUID()}`)).status, 404)
+  assert.equal((await bOwner.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${V}`)).status, 404)
+  // The other group sees only its own (nothing of A's) with every venue.
+  const theirs = await ok(bOwner.get(`/api/forecast/sales?from=${ago(12)}&to=${to}`))
+  assert.deepEqual(Object.keys(theirs.today), [bVenue])
+  assert.deepEqual(theirs.days, {})
+  assert.equal((await owner.get(`/api/forecast/sales?from=${to}&to=${from}`)).status, 400)
+  assert.equal((await owner.get(`/api/forecast/sales?from=${ago(62)}&to=${ago(1)}`)).status, 200)
+  assert.equal((await owner.get(`/api/forecast/sales?from=${ago(63)}&to=${ago(1)}`)).status, 400)
+  assert.equal((await owner.get(`/api/forecast/sales?from=x&to=${to}`)).status, 400)
+  // Every venue: one currency, each venue's today; days after today left out.
+  const all = await ok(owner.get(`/api/forecast/sales?from=${ago(6)}&to=${addDays(today, 3)}`))
+  assert.equal(all.currency, 'GBP')
+  assert.equal(all.today[W], today)
+  assert.ok(Object.keys(all.days).every(d => d <= today))
+  assert.equal(all.days[ago(5)].venues[W].total_pence, 5800)
+  assert.equal(all.days[ago(6)].venues[W].channels.online, 2100)
+})

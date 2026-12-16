@@ -333,6 +333,34 @@
     "shared/nav/emails.js"
    ]
   },
+  "forecast": {
+   "paths": [
+    "admin/src/components/forecast/**",
+    "admin/src/pages/Forecast.jsx",
+    "admin/src/pages/docs/forecast.jsx",
+    "admin/src/pages/help/forecast.jsx",
+    "api/src/ai/tools/forecast.js",
+    "api/src/jobs/sales-forecast.js",
+    "api/src/routes/forecastAi.js",
+    "api/src/routes/salesForecast.js",
+    "api/src/services/channelSalesSvc.js",
+    "api/src/services/salesForecastSvc.js",
+    "api/test/forecast-*.test.mjs",
+    "docs/FORECAST.md",
+    "shared/channelSales.js",
+    "shared/salesForecast.js",
+    "shared/test/channelSales.test.mjs",
+    "shared/test/salesForecast.test.mjs"
+   ],
+   "public": [
+    "admin/src/components/forecast/shared.jsx",
+    "api/src/services/channelSalesSvc.js",
+    "api/src/services/salesForecastSvc.js",
+    "shared/channelSales.js",
+    "shared/nav/forecast.js",
+    "shared/salesForecast.js"
+   ]
+  },
   "general": {
    "paths": [],
    "public": []
