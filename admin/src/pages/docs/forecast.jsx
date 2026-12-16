@@ -28,7 +28,19 @@ const ANSWER = `GET /api/forecast/sales?from=&to=[&venue_id=]     (at most 62 da
   currencies: { [venue_id]: code }, today: { [venue_id]: day }, includes_test_sales,
   days: { [day]: { total_pence, final, so_far?, waiting?: { [channel]: reason },
                    channels: { [channel]: pence },
-                   venues: { [venue_id]: { total_pence, final, channels, waiting? } } } } }`
+                   venues: { [venue_id]: { total_pence, final, channels, waiting? } } } },
+  weeks? }
+With Forecast View (calendarForecasts()), every figure as the person sees it:
+  a day to come:     to_come: true, forecast_pence (the venues' shown figures added up),
+                     forecast_whose: yours | pepper | mixed, forecast_missing?: [venue_id] (active, none that day)
+    venues[id]:      forecast_pence, forecast_whose, yours_pence?, yours_hidden?, pepper_pence?,
+                     closed? (Pepper's run has the venue closed)
+  a day up to today, venues[id]: yours_pence?, yours_hidden? (a total typed for every channel),
+                     pepper_pence? (Pepper at the day's start), closed?, left_out?: unusual | possibly_unusual,
+                     vs?: { yours, pepper } ("9% high", once final and not left out)
+  weeks: { [monday]: { [venue_id]: { yours_pence, yours_hidden, pepper_pence (its 7 days added up),
+           actual_pence (all 7 days in the range and up to today, else null), final, vs?,
+           left_out?: 'unusual' } } }      only weeks at Weekly; left out of the answer when none`
 
 const ACCURACY = `accuracy(rows, { level, unusual, top = MISSES_SHOWN })        shared/salesForecast.js, pure
   rows: [{ day, span?: day | week, forecast | null, actual, closed?, channels?: { [ch]: { forecast, actual } } }]
@@ -59,7 +71,11 @@ GET  /venues/:venueId/weeks/:weekStart[?pepper_at=ISO]   the week (a Monday); pe
        last_year: { [day]: { day, holiday, total_pence, ... } }, last_save,
        holidays: { [day]: name | null }, closed: { [day]: bool },             (F3)
        pepper: the latest run as the person sees it | null, marks: { [day]: { kind, reason, by_name, at } },
-       proposal: { proposed_on, error, can_propose },
+         (pepper.days[d].inputs.events only with Local info View; bookings.scaled: covers were compared)
+       proposal: { proposed_on, error, can_propose,
+         nightly (the nightly run makes this week), offered_from (the day Make takes it from),
+         nightly_from (the Monday the nightly run first makes it; null at an inactive venue),
+         past, weeks_ahead (PROPOSE_WEEKS_AHEAD) },                                        (follow-up)
        notes, review: the week's latest weekly notes and review as notesView() shows them | null  (F5)
        notes_state: { on (pepper_notes), error, error_week }, ai: { on, why? } (Pepper on for the group) (F5)
        includes_test_sales: the till's test sales in the actual, last year or the run's history }
@@ -121,7 +137,10 @@ export function Section() {
         venue&apos;s settings, the Delivery apps channel and the forecast on the calendar&apos;s days to come.
         Step F3 (migration 353) adds Pepper&apos;s proposal: the shared rule, the runs it keeps, day marks, the
         nightly job, Take Pepper&apos;s figures and each day&apos;s detail. Accuracy, the bias and judgement
-        steps and Pepper&apos;s words come in wave 3. Sales are read live from the tables each channel already
+        steps and Pepper&apos;s words come in wave 3. The follow-up (outstanding 215, 212, 219 and 235, no
+        migration) puts Pepper&apos;s figures and the past days&apos; forecasts on the Local info calendar,
+        Local info and the bookings pace under the Week grid&apos;s day names, and words for a week Pepper
+        doesn&apos;t make. Sales are read live from the tables each channel already
         writes; the forecast&apos;s own tables hold the settings, parts, figures, Pepper&apos;s runs and the
         marks.
       </P>
@@ -208,7 +227,9 @@ export function Section() {
         who may see no channel gets <Mono>{'{ sees_sales: false, days: {} }'}</Mono> with 200. Another
         tenant&apos;s <Mono>venue_id</Mono> is refused by <Mono>refuseOtherTenantsVenues</Mono>; an id that is no
         venue of the tenant answers 404. A range that ends before it starts, or is over 62 days, answers 400.
-        Days after every venue&apos;s today are left out, and so are final days with no sales.
+        Days after every venue&apos;s today are left out, and so are final days with no sales, except, for
+        people with Forecast View, a day to come with a forecast and a final day with no sales that a
+        forecast put above 0 (kept as 0, so the miss shows): below, Forecasts on the calendar.
       </P>
       <Code>{ANSWER}</Code>
 
@@ -224,7 +245,44 @@ export function Section() {
         currency whenever the answer covers more than one venue, a note when the person can&apos;t see every
         channel, a link to Till reports). A past day, channel or venue that is not final with nothing counted
         yet reads <strong>Waiting</strong> with the reason, never 0 (design 1.6). The calendar places them in
-        step L1.
+        step L1. From the follow-up they also show the forecasts (Forecasts on the calendar, below):{' '}
+        <Mono>CellSales</Mono> puts Pepper&apos;s sparkle (<Mono>li-cell-sales-pepper</Mono>, not in the narrow
+        width) before a figure that is not all the manager&apos;s and &quot;+&quot; after it when a venue has
+        none, with <Mono>data-whose</Mono> and <Mono>data-missing</Mono>; <Mono>salesWords()</Mono> says
+        whose and &quot;at least&quot;; <Mono>DaySales</Mono> on a past day has the Forecast group
+        (<Mono>day-sales-forecast</Mono>, <Mono>day-sales-yours</Mono>, <Mono>day-sales-pepper</Mono>, the why
+        line <Mono>day-sales-forecast-why</Mono>) with one venue and a line per venue
+        (<Mono>day-sales-venue-forecast</Mono>) with Every venue, and the week block{' '}
+        (<Mono>day-sales-week</Mono>) for a Weekly week on any of its days.
+      </P>
+      <P>
+        <Mono>admin/src/components/forecast/dayHead.jsx</Mono> (the forecast area&apos;s, used by{' '}
+        <Mono>ForecastWeek.jsx</Mono>, <Mono>PepperDay.jsx</Mono> and <Mono>PepperNotes.jsx</Mono>):{' '}
+        <Mono>useWeekLocal(venueId, week)</Mono> reads the week&apos;s Local info through Local info&apos;s
+        public <Mono>useLocalInfoItems()</Mono> (<Mono>components/localInfo/shared.jsx</Mono>: its own route,{' '}
+        <Mono>GET /api/local-info/items</Mono>, its own permission and query cache), only with Local info View
+        (<Mono>usePermission(&apos;local_info&apos;)</Mono>), and answers{' '}
+        <Mono>{'{ sees, days: { [day]: { weather, entries } } }'}</Mono> by the calendar&apos;s rules in{' '}
+        <Mono>shared/localInfo.js</Mono> (<Mono>itemOnDay()</Mono>, <Mono>sortDayItems()</Mono>,{' '}
+        <Mono>isWeatherDay()</Mono>: the day&apos;s first captured weather day, the rest as entries). The
+        head&apos;s parts are <Mono>HeadWeather</Mono> (<Mono>fc-head-weather</Mono>, the icon and high in the
+        severity&apos;s colour), <Mono>LocalMark</Mono> (<Mono>fc-head-local</Mono>, by the loudest entry: a
+        triangle for a warning, a filled dot for a notice, a ring for the rest) and <Mono>PaceChip</Mono>{' '}
+        (<Mono>fc-head-pace</Mono>, from <Mono>paceOf()</Mono>: a run&apos;s day&apos;s{' '}
+        <Mono>bookings.pct</Mono> where <Mono>bookings.scaled</Mono>, on today and the days to come);{' '}
+        <Mono>headWords()</Mono> gives the head button&apos;s label, and the grid&apos;s legend
+        (<Mono>fc-head-legend</Mono>) names only what the person can see. <Mono>weatherWords()</Mono> and{' '}
+        <Mono>WEATHER_ICON</Mono> are copied from <Mono>pages/LocalInfo.jsx</Mono> (outstanding 320).{' '}
+        <Mono>missingWords(data, canUse)</Mono> words a week with no figures of Pepper&apos;s from the
+        week&apos;s <Mono>proposal</Mono> (past, nightly, in the window with <Mono>nightly_from</Mono>, or
+        beyond it with <Mono>offered_from</Mono>; never a date worked out in the browser), with the Make
+        button&apos;s words for Use, who can press it without, or neither (<Mono>null</Mono>, the day&apos;s
+        detail): the Pepper line (<Mono>fc-pepper-missing</Mono>), the day&apos;s detail
+        (<Mono>fc-detail-missing</Mono>) and the review card (<Mono>fc-review-missing</Mono>). The day&apos;s
+        detail lists the live entries (<Mono>fc-detail-event</Mono>, an event, traffic or incident entry not in
+        the run&apos;s <Mono>inputs.events</Mono> marked <Mono>fc-detail-event-after</Mono>), the weather now
+        and as the run read it (<Mono>fc-detail-weather-now</Mono>, <Mono>fc-detail-weather-run</Mono>) and
+        when the bookings were read (<Mono>fc-detail-bookings-at</Mono>).
       </P>
 
       <H3>The module and tables (F2)</H3>
@@ -292,15 +350,70 @@ export function Section() {
         Manage.
       </P>
 
-      <H3>Forecasts on the calendar (F2)</H3>
+      <H3>Forecasts on the calendar</H3>
       <P>
-        <Mono>GET /api/forecast/sales</Mono> adds, for people with Forecast View, each day to come (after the
-        venue&apos;s today) that has a manager&apos;s figure: <Mono>to_come: true</Mono>,{' '}
-        <Mono>forecast_pence</Mono> (the venues&apos; figures added up) and{' '}
-        <Mono>venues[id].forecast_pence</Mono>, from <Mono>calendarForecasts()</Mono>: a day&apos;s own figure,
-        else its parts added up, as the person sees it (<Mono>forecastSum()</Mono>). Weekly figures have no
-        day and don&apos;t show. <Mono>CellSales</Mono> shows it muted and italic (<Mono>data-forecast</Mono>),{' '}
-        <Mono>DaySales</Mono> a Forecast block with a link to the page.
+        <Mono>GET /api/forecast/sales</Mono> adds the forecasts for people with Forecast View (the fields are
+        in the answer above), from <Mono>calendarForecasts(tx, tenantId, venues, from, to, {'{ channels, now }'})</Mono>{' '}
+        in <Mono>salesForecastSvc.js</Mono>, folded into days and weeks by <Mono>daySalesAnswer()</Mono>. It
+        reads the manager&apos;s figures for the whole weeks the range touches (from{' '}
+        <Mono>mondayOf(from)</Mono> to the Sunday of <Mono>to</Mono>&apos;s week, so a week&apos;s level, its
+        figures&apos; span by <Mono>weekLevel()</Mono>, is known for a week the range cuts), each as the person
+        sees it (<Mono>forecastSum()</Mono>: a day&apos;s own figure, else its parts added up; null with{' '}
+        <Mono>yours_hidden</Mono> where only a total for every channel was typed). Pepper&apos;s figure is{' '}
+        <Mono>pepperDayFigure()</Mono> (<Mono>shared/salesForecast.js</Mono>), the one rule for a run&apos;s day
+        as one person sees it, also used by <Mono>pepperView()</Mono> and <Mono>readAccuracy()</Mono>: the
+        day&apos;s own figure only for someone who sees every channel the venue has and when the run split it
+        into no channel they can&apos;t see (a run made while Delivery apps were on still holds delivery), else
+        their channels added up.
+      </P>
+      <P>
+        The day-start rule: on a day to come Pepper&apos;s is the week&apos;s latest run made by now, and the
+        day shows the manager&apos;s figure where there is one, else Pepper&apos;s (<Mono>forecast_whose</Mono>;
+        a venue at Weekly shows Pepper&apos;s days). On a day up to the venue&apos;s today both are given, with
+        Pepper&apos;s as the latest run made before <Mono>dayStart(venue, day)</Mono>, as the Accuracy tab
+        reads it, so the calendar&apos;s past days and the tab agree (the Week grid&apos;s Pepper row is the
+        latest run and can differ on a day that has started). A final day not left out gets{' '}
+        <Mono>vs</Mono> from <Mono>offWords(forecast, actual, {'{ span, day, leftOut }'})</Mono>, the Accuracy
+        tab&apos;s &quot;9% high&quot; through <Mono>accuracy()</Mono> and <Mono>accuracyWords()</Mono>; a day
+        left out has <Mono>left_out</Mono> from <Mono>unusualDays(tx, tenantId, venueIds, from, to)</Mono>, the
+        reader <Mono>readAccuracy()</Mono> uses too: marked unusual, or in the venue&apos;s latest run&apos;s{' '}
+        <Mono>inputs.screened</Mono> and marked neither way (three queries: the marks, the latest run&apos;s id
+        per venue with no jsonb read, its screened days). A Weekly week&apos;s Pepper per cent is{' '}
+        <Mono>accuracy()</Mono> over its seven day rows, By week&apos;s rule; the manager&apos;s is the week
+        against the week and none when a day of it is left out. An active venue with nothing to show on a day
+        to come, and not closed, is in <Mono>forecast_missing</Mono>.
+      </P>
+      <P>
+        Pepper&apos;s figures for every venue and day come in one query, <Mono>pepperAsOfMany(tx, tenantId,
+        probes)</Mono> (<Mono>[{'{ venue_id, day, at }'}]</Mono>, answered in the probes&apos; order): the
+        LATERAL picks each probe&apos;s run by id only (<Mono>made_at DESC, id DESC</Mono>; <Mono>id</Mono> is
+        not in <Mono>sales_forecast_proposals_week</Mono>, so Postgres sorts, and every jsonb it projects is
+        read and decompressed first), then the run&apos;s <Mono>days</Mono> is read once, joined back by id: one
+        detoast a probe, not one for every run of the week. <Mono>pepperAsOf()</Mono> is now a thin wrapper on
+        it. <Mono>dayStart()</Mono> builds date formats (about 0.3 ms a call), so the calendar caches it by
+        time zone, day start and day. The reader&apos;s venues carry <Mono>day_starts_at</Mono>,{' '}
+        <Mono>active</Mono> and <Mono>level</Mono> for it, from its existing venue query.
+      </P>
+      <P>
+        Measured (16 Dec 2026, ten venues, 15 runs a week a venue over 26 weeks: 3,900 runs; the month view
+        of 42 days, 17 past and 25 to come; medians of 9): <Mono>pepperAsOfMany()</Mono> for 420 probes runs in
+        5.4 ms in Postgres (3,159 shared buffers hit; a backward index scan, an incremental sort and limit 1 a
+        probe, Memoize on the join back) and 13.8 ms from JS; <Mono>calendarForecasts()</Mono> 34.9 ms (past
+        days 20.3, days to come 10.2). The route for the 42 days took 45.5 ms for the owner against 11.8 ms for
+        a role without Forecast View: the forecasts add 33.7 ms (past days 21.9, days to come 12.4), within the
+        50 ms target, and the past days under the 40 ms line at which their Pepper figure would have been cut.
+        The reader itself is outstanding 208.
+      </P>
+      <P>
+        <Mono>CellSales</Mono> shows a day to come muted and italic (<Mono>data-forecast</Mono>), with
+        Pepper&apos;s sparkle and &quot;+&quot;; <Mono>DaySales</Mono> a Forecast block saying whose the figure
+        is, each venue as the manager&apos;s or Pepper&apos;s, Closed, and the venues with none (&quot;Forecast
+        for the whole week: below&quot; for a Weekly week), with a link to the page; on a past day the Forecast
+        group and on any day of a Weekly week the week block (Admin parts, above).{' '}
+        <Mono>sales_by_channel</Mono> carries the same: <Mono>forecast_from</Mono> (whose; the{' '}
+        <Mono>sales_forecast</Mono> tool&apos;s <Mono>forecast_by</Mono> is the level), <Mono>no_forecast</Mono>{' '}
+        (the venues with none), <Mono>closed</Mono>, and with one venue the past days&apos; manager&apos;s and
+        Pepper&apos;s figures with how far each was off and a Weekly week once as <Mono>week_forecast</Mono>.
       </P>
 
       <H3>Pepper&apos;s proposal (F3)</H3>
@@ -353,10 +466,15 @@ export function Section() {
         <Mono>proposeWeek()</Mono> is one week, with the 8 weeks ahead check for the page;{' '}
         <Mono>pepperAsOf(tx, tenantId, venueId, days, at)</Mono> reads each day from the latest run of its week
         made by <Mono>at</Mono> (one moment, or from F4 a moment per day, <Mono>{'{ [day]: at }'}</Mono>, in one
-        LATERAL query); <Mono>pepperView()</Mono> shows a run as one
-        person may see it (decision D5): their channels&apos; sum, the steps&apos; pounds and the base step&apos;s
-        words (which name the whole day&apos;s takings) only for someone who sees every channel, cover counts
-        only with Bookings View.
+        LATERAL query; from the follow-up a wrapper on <Mono>pepperAsOfMany()</Mono>, which picks runs by id
+        and reads each run&apos;s days once); <Mono>pepperView()</Mono> shows a run as one
+        person may see it (decision D5): their channels&apos; sum (<Mono>pepperDayFigure()</Mono>), the
+        steps&apos; pounds and the base step&apos;s words (which name the whole day&apos;s takings) only for
+        someone who sees every channel and when the run split the day into no channel they can&apos;t see,
+        cover counts only with Bookings View, and the Local info entries the run read (each day&apos;s{' '}
+        <Mono>inputs.events</Mono>) only with Local info View (<Mono>seesLocalInfo</Mono>, which{' '}
+        <Mono>mustSeeSales</Mono> sets from <Mono>permissionAtLeast(levels.local_info, &apos;view&apos;)</Mono>;
+        the weather stays, as the weather step names it anyway).
       </P>
       <P>
         The job <Mono>api/src/jobs/sales-forecast.js</Mono> runs <Mono>sweepSalesForecast()</Mono> every 15
@@ -364,15 +482,24 @@ export function Section() {
         a venue past 06:00 local claims its local date with one statement,{' '}
         <Mono>INSERT INTO forecast_venue_settings ... ON CONFLICT (venue_id) DO UPDATE SET proposed_on = ...
         WHERE proposed_on IS DISTINCT FROM ... RETURNING</Mono>, so a venue with no settings row is claimed too
-        and two sweeps at once run it once. It then makes this week and next (from the venue&apos;s trading day)
-        and writes a failure into <Mono>proposal_error</Mono>; it never touches the manager&apos;s figures.
+        and two sweeps at once run it once. It then makes <Mono>nightlyWeeks(today)</Mono>, this week and next
+        (from the venue&apos;s trading day), and writes a failure into <Mono>proposal_error</Mono>; it never
+        touches the manager&apos;s figures. The week&apos;s <Mono>proposal</Mono> carries that window in dates
+        (<Mono>nightly</Mono>, <Mono>offered_from</Mono>, <Mono>nightly_from</Mono>, <Mono>past</Mono>,{' '}
+        <Mono>weeks_ahead</Mono>), so the page never works one out, and <Mono>windowWords(proposal)</Mono>{' '}
+        gives the server&apos;s words for a week outside it (&quot;Pepper makes figures for this week and the
+        next 8 weeks only: it can make this week&apos;s from Monday 25 January.&quot;, or &quot;Pepper made no
+        figures for this week.&quot;), used by <Mono>set_sales_forecast</Mono>&apos;s take <Mono>pepper</Mono>{' '}
+        and <Mono>reviewWeek()</Mono>&apos;s 422 (before its model call).
       </P>
       <P>
         The page: a Pepper row above Yours (each part block and the day&apos;s total at Per part of the day;
         its Week cell is the days&apos; sum, blank when a day has none, as Take at Weekly), a
         line with when and by whom, the quality and a failed run, <Mono>Make Pepper&apos;s figures</Mono> and{' '}
         <Mono>Take Pepper&apos;s figures</Mono> (into the draft for every place not started, in the form on
-        screen; saves nothing), the holiday and Closed under each day&apos;s name, last year&apos;s matched date
+        screen; saves nothing), the holiday and Closed under each day&apos;s name (from the follow-up also the
+        weather, the Local info mark and the bookings pace: <Mono>dayHead.jsx</Mono>, Admin parts above), last
+        year&apos;s matched date
         under its figure on a holiday match, and the day&apos;s detail,{' '}
         <Mono>admin/src/components/forecast/PepperDay.jsx</Mono>, with the marks for Manage on a day that has
         ended. The detail&apos;s Actual follows the grid: a day or channel still waiting with nothing counted
@@ -388,8 +515,9 @@ export function Section() {
         yesterday (that one so far), up to yesterday. A day is compared only when it is final on every channel
         the person sees; the rest are in <Mono>waiting</Mono> with each channel&apos;s reason. Days marked
         unusual and the latest run&apos;s <Mono>inputs.screened</Mono> days nobody has marked since are left out
-        (accuracy()&apos;s <Mono>unusual</Mono>), with a weekly figure&apos;s whole week. Pepper&apos;s record:
-        each day against <Mono>pepperAsOf()</Mono> at <Mono>dayStart(venue, day)</Mono> (local midnight plus the
+        (accuracy()&apos;s <Mono>unusual</Mono>; <Mono>unusualDays()</Mono>, shared with the calendar), with a
+        weekly figure&apos;s whole week. Pepper&apos;s record: each day&apos;s{' '}
+        <Mono>pepperDayFigure()</Mono> against <Mono>pepperAsOf()</Mono> at <Mono>dayStart(venue, day)</Mono> (local midnight plus the
         till&apos;s <Mono>day_starts_at</Mono>, <Mono>DAY_STARTS_AT</Mono> when none: the same moment{' '}
         <Mono>businessDate()</Mono> turns the day on clock-change days too). The manager&apos;s record: each
         figure as stored (it can&apos;t change once its day starts) through <Mono>forecastSum()</Mono>, with
@@ -509,7 +637,10 @@ export function Section() {
         own currency with no total; <Mono>talk_about</Mono> covers only days not started;{' '}
         <Mono>notes_not_written</Mono> only on the week the error was for; and take <Mono>pepper</Mono> at part
         level writes each part and the Rest of the day (<Mono>part_id</Mono> null) from the run&apos;s{' '}
-        <Mono>parts</Mono>, refusing a run not split into parts (422).
+        <Mono>parts</Mono>, refusing a run not split into parts (422: make them again, or, at a venue with no
+        active parts, add them on Settings, since its runs have none). A week with no run outside the window
+        gets <Mono>windowWords()</Mono>. <Mono>sales_by_channel</Mono> carries the calendar&apos;s forecasts
+        (Forecasts on the calendar, above).
       </P>
       <P>
         The page: <Mono>admin/src/components/forecast/PepperNotes.jsx</Mono> (<Mono>PepperNotes</Mono>, the
