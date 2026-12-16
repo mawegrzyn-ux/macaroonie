@@ -20,12 +20,12 @@
 // problems under it before Save (signupProblems()); nothing is cut short.
 
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import {
   Gift, Loader2, Plus, ArrowLeft, Search, Copy, ExternalLink, Download, Stamp, Users, Wallet, Settings2, LayoutDashboard,
-  AlertTriangle, CircleCheck, Palette,
+  AlertTriangle, CircleCheck, Palette, Mail,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -200,6 +200,7 @@ function CopyLink({ url, testId }) {
 
 function Overview({ data, onTab }) {
   const { programme, figures, rewards, stamp_cards: cards, wallet } = data
+  const { canView: canSeeEmails } = usePermission('email_templates')
   const s = programme.settings
   const label = s.points.label
   const problems = [
@@ -264,6 +265,15 @@ function Overview({ data, onTab }) {
             <CopyLink url={data.hub_url} testId="loy-hub-url" />
           </div>
         ) : <p className="text-sm text-muted-foreground">The loyalty web app is switched off in Programme. Guests can still join at the till or the kiosk.</p>}
+        {canSeeEmails && (
+          <p className="text-sm text-muted-foreground mt-3" data-testid="loy-email-link">
+            The sign-in code email is one design for the whole group. Change its words and layout on the Emails page:{' '}
+            <Link to="/email-templates?kind=loyalty.code"
+              className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+              <Mail className="w-4 h-4" /> Sign-in code
+            </Link>
+          </p>
+        )}
       </Card>
       <Card title="What's on" icon={CircleCheck}>
         <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">

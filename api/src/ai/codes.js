@@ -13,11 +13,23 @@
 // Codes and keys are stored only as hashes. A code is good for CODE_MINUTES
 // and MAX_ATTEMPTS wrong guesses; at most MAX_CODES_PER_HOUR are sent per
 // booking.
+//
+// The code email is the guest email designer's kind pepper.booking_code
+// (shared/emails/pepper.js), designed per venue on the Guest emails page:
+// its fields (the guest's name, the minutes, the location's) from
+// fieldsFor(), the code in its details from detailsFor() (never a field, so
+// no subject carries it). sendCodeEmail() builds it inside the tenant's
+// transaction (buildGuestEmail(), services/guestEmails.js), then draws and
+// compiles it after (renderGuestEmail(), soft) and sends the HTML with its
+// plain-text part through the booking venue's provider (mailFrom(): its
+// settings, else the platform's). email_log keeps template_type
+// 'ai_access_code'.
 
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { sql, systemSql, withTenant } from '../config/db.js'
-import { env } from '../config/env.js'
-import { sendEmail, emailCredentials } from '../services/emailSvc.js'
+import { systemSql, withTenant } from '../config/db.js'
+import { sendEmail } from '../services/emailSvc.js'
+import { buildGuestEmail, renderGuestEmail, mailFrom } from '../services/guestEmails.js'
+import { CODE_KIND, fieldsFor, detailsFor } from '../../../shared/emails/pepper.js'
 import { ToolError } from './context.js'
 
 const CODE_MINUTES       = 15
@@ -83,44 +95,49 @@ export async function requestCode({ reference, email, tenantId, guestMcp, log })
   return booking
 }
 
+/**
+ * Builds the code email inside the tenant's transaction (the booking venue's
+ * design of pepper.booking_code, else the group's, else the built-in, with
+ * the look and the brand), then draws it (soft: a markup slip is logged, the
+ * email still goes), sends it with its plain-text part and logs it. Never
+ * inside a transaction. Throws the provider's error, after the log row.
+ */
 async function sendCodeEmail(booking, code) {
-  const { venue, settings } = await withTenant(booking.tenant_id, async tx => {
-    const [venue] = await tx`SELECT id, name FROM venues WHERE id = ${booking.venue_id}`
-    const [settings] = await tx`
-      SELECT * FROM venue_email_settings WHERE venue_id = ${booking.venue_id} AND tenant_id = ${booking.tenant_id}
-    `
-    return { venue, settings }
+  const tenantId = booking.tenant_id
+  const { email, settings, venue } = await withTenant(tenantId, async tx => {
+    const [[venue], [settings]] = await Promise.all([
+      tx`
+        SELECT v.id, v.name, wc.phone, wc.email, wc.address_line1, wc.city, wc.postcode
+          FROM venues v
+          LEFT JOIN website_config wc ON wc.venue_id = v.id AND wc.tenant_id = v.tenant_id
+         WHERE v.id = ${booking.venue_id} AND v.tenant_id = ${tenantId}`,
+      tx`SELECT * FROM venue_email_settings WHERE venue_id = ${booking.venue_id} AND tenant_id = ${tenantId}`,
+    ])
+    const email = await buildGuestEmail(tx, {
+      tenantId, venueId: booking.venue_id, kindId: CODE_KIND,
+      fields: fieldsFor({ booking, venue, minutes: CODE_MINUTES }),
+      details: detailsFor({ code }),
+    })
+    return { email, settings: settings || null, venue: venue || null }
   })
-  const name = venue?.name || 'the restaurant'
-  const subject = 'Your code to change your booking at ' + name
-  const html =
-    '<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1f2937">' +
-    '<p>Hi ' + escapeHtml(booking.guest_name || '') + ',</p>' +
-    '<p>Someone asked an AI assistant to change or cancel your booking at ' + escapeHtml(name) + '. ' +
-    'If that was you, give it this code:</p>' +
-    '<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:24px 0">' + code + '</p>' +
-    '<p>The code works for ' + CODE_MINUTES + ' minutes. If it wasn\'t you, ignore this email: nothing changes without the code.</p>' +
-    '</div>'
-  const { provider, credentials } = emailCredentials(settings, env)
-  const from = { name: settings?.from_name || name, email: settings?.from_email || env.EMAIL_FROM }
+
+  // Draw and compile (MJML loads on the first one in a process), then send and log.
+  const { subject, html, text } = await renderGuestEmail(email)
+  const { provider, credentials, from, replyTo } = mailFrom(settings, venue?.name || 'the restaurant')
   let result = null
   let error = null
   try {
-    result = await sendEmail({ provider, credentials, from, to: booking.guest_email, replyTo: settings?.reply_to || null, subject, html })
+    result = await sendEmail({ provider, credentials, from, to: booking.guest_email, replyTo, subject, html, text })
   } catch (err) {
     error = err
   }
-  await withTenant(booking.tenant_id, tx => tx`
+  await withTenant(tenantId, tx => tx`
     INSERT INTO email_log (tenant_id, booking_id, template_type, recipient, subject, provider, provider_id, status, error, sent_at)
-    VALUES (${booking.tenant_id}, ${booking.id}, 'ai_access_code', ${booking.guest_email}, ${subject},
+    VALUES (${tenantId}, ${booking.id}, 'ai_access_code', ${booking.guest_email}, ${subject},
             ${result?.provider ?? provider}, ${result?.providerId ?? null}, ${error ? 'failed' : 'sent'},
             ${error?.message ?? null}, ${error ? null : new Date()})
   `).catch(() => {})
   if (error) throw error
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 /** Step 2. Returns { accessKey, bookingId, tenantId } or throws ToolError. */

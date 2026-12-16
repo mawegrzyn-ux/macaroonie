@@ -61,7 +61,6 @@
     "api/src/jobs/emailWorker.js",
     "api/src/jobs/hold-sweep.js",
     "api/src/jobs/notifications.js",
-    "api/src/jobs/orderEmailWorker.js",
     "api/src/routes/bookings.js",
     "api/src/routes/customers.js",
     "api/src/routes/manageBooking.js",
@@ -329,6 +328,7 @@
     "api/src/services/emailSvc.js",
     "api/src/services/guestEmails.js",
     "shared/emailDesign.js",
+    "shared/emailMjml.js",
     "shared/emailRichText.js",
     "shared/nav/emails.js"
    ]
@@ -838,6 +838,7 @@
     "admin/src/pages/help/online-orders.jsx",
     "admin/src/pages/mobile/MobileOrders.jsx",
     "android-app/index.js",
+    "api/src/jobs/orderEmailWorker.js",
     "api/src/routes/orderApi.js",
     "api/src/routes/orders.js",
     "api/src/routes/promotions.js",
@@ -853,6 +854,7 @@
     "api/src/views/site/blocks/online_ordering.eta",
     "api/src/views/site/shared/ordering.eta",
     "api/test/online-sales.test.mjs",
+    "api/test/ordering-emails.test.mjs",
     "api/test/ordering-hours.test.mjs",
     "api/test/ordering-privacy.test.mjs",
     "api/test/stripe-connect.test.mjs",
@@ -861,10 +863,12 @@
     "api/test/support/onlineDays.mjs",
     "office-app/index.js",
     "shared/nav/index.js",
-    "shared/promotions.js"
+    "shared/promotions.js",
+    "shared/test/ordering-emails.test.mjs"
    ],
    "public": [
     "admin/src/components/orders/StripeAccountCard.jsx",
+    "api/src/jobs/orderEmailWorker.js",
     "api/src/services/cardSvc.js",
     "api/src/services/onlineSalesSvc.js",
     "api/src/services/promoSvc.js",
@@ -999,6 +1003,7 @@
     "shared/test/chatExport.test.mjs",
     "shared/test/diagram.test.mjs",
     "shared/test/imageMakers.test.mjs",
+    "shared/test/pepper-emails.test.mjs",
     "shared/test/plainForm.test.mjs",
     "shared/test/registry.test.mjs",
     "shared/test/venueWords.test.mjs",
@@ -1524,7 +1529,8 @@
      "node:util": ["sim/**"],
      "node:timers/promises": ["sim/**"],
      "node:fs": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"],
-     "node:fs/promises": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"]
+     "node:fs/promises": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"],
+     "node:perf_hooks": ["sim/lib/load.mjs"]
     }
    }
   },

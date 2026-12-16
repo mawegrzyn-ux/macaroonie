@@ -34,6 +34,7 @@ export const USE_LABELS = {
   allergen_reader: 'Reading a product\'s allergens',
   alt_text: 'Writing a picture\'s alt text',
   forecast: 'Sales forecast',
+  email_writer: 'Writing a guest email\'s words',
   other: 'Something else',
 }
 

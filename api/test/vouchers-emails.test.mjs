@@ -16,6 +16,9 @@
 // emails back until it is taken off hold; a gift that went to its recipient
 // never goes to the buyer, even once the recipient is forgotten; the buyer's
 // receipt says Sending on for a send date still to come.
+// The email designer's PR 3: the three kinds (voucher.gift, voucher.own,
+// voucher.receipt) through the minute job, each with its plain-text part; the
+// receipt carries no code, QR or page in either part (D15).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -27,6 +30,7 @@ import { pageToken, tokenHash, sweepVouchers } from '../src/services/voucherSvc.
 import { printScale, voucherPageData, PRINT_WIDTH, PRINT_GAP, PRINT_FACE_H } from '../src/services/voucherPage.js'
 import { sendDueEmails, voucherEmail, senderName, EMAIL_TRIES } from '../src/services/voucherEmails.js'
 import { formatCode, normaliseCode, localDay, addMonths, dayEnd, RESENDS_A_DAY, EMAIL_HELD, GIFT_SENT_WORDS } from '../../shared/vouchers.js'
+import { GIFT_KIND, OWN_KIND, RECEIPT_KIND, KEEP_SAFE } from '../../shared/emails/vouchers.js'
 
 const LOOKER = 'a-voucher-looker'
 let ids, mine, owner, operator, viewer, looker, bOwner
@@ -95,7 +99,9 @@ before(async () => {
   globalThis.fetch = async (url, opts) => {
     if (String(url).startsWith('https://api.sendgrid.com/')) {
       const body = JSON.parse(opts.body)
-      const mail = { to: body.personalizations[0].to[0].email, subject: body.subject, html: body.content[0].value, from: body.from }
+      // The plain-text part goes first, then the HTML (emailSvc's SendGrid).
+      const part = type => (body.content.find(c => c.type === type) || {}).value || ''
+      const mail = { to: body.personalizations[0].to[0].email, subject: body.subject, html: part('text/html'), text: part('text/plain'), from: body.from }
       if (delayMs) await new Promise(r => setTimeout(r, delayMs))
       if (onSend) await onSend(mail)
       if (failWith) return failWith(mail)
@@ -178,15 +184,19 @@ test('the buyer\'s copy of a gift has no code; bought for themselves it is the v
   const toBuyer = out.find(m => m.to === 'bea.copy@zqx.test')
   const toRay = out.find(m => m.to === 'ray.copy@zqx.test')
   assert.ok(toBuyer && toRay, 'both sent: ' + out.map(m => m.to))
-  // The receipt: the number, the value, the recipient's first name; never the code, the QR or the page (D15).
-  for (const secret of [code, formatCode(code), token]) assert.ok(!toBuyer.html.includes(secret), 'no ' + secret + ' in the buyer\'s copy')
-  assert.match(toBuyer.html, new RegExp(v.voucher_no))
-  assert.match(toBuyer.html, /£50/)
-  assert.match(toBuyer.html, /Ray\b/)
-  assert.doesNotMatch(toBuyer.html, /Recipient/, 'the first name only')
+  // The receipt: the number, the value, the recipient's first name; never the code, the QR or the page (D15), in either part.
+  for (const part of [toBuyer.html, toBuyer.text]) {
+    for (const secret of [code, formatCode(code), token]) assert.ok(!part.includes(secret), 'no ' + secret + ' in the buyer\'s copy')
+    assert.ok(!part.includes('/v/') && !part.includes('/voucher-api/qr/'), 'no page and no QR in the buyer\'s copy')
+    assert.match(part, new RegExp(v.voucher_no))
+    assert.match(part, /£50/)
+    assert.match(part, /Ray\b/)
+    assert.doesNotMatch(part, /Recipient/, 'the first name only')
+  }
   assert.match(toBuyer.subject, /receipt/)
   // The recipient's: the code as text, the hosted QR, the page, the message escaped.
   assert.ok(toRay.html.includes(formatCode(code)))
+  assert.ok(toRay.text.includes(formatCode(code)), 'the code in the plain-text part too')
   assert.ok(toRay.html.includes('/voucher-api/qr/' + token + '.png'))
   assert.ok(toRay.html.includes('/v/' + token))
   assert.ok(toRay.html.includes('&lt;script&gt;'), 'every value escaped')
@@ -225,9 +235,11 @@ test('the From name (business names): the settings\' own, else the venue\'s emai
   }
   // No From name in the settings or the venue's: the Brand name by the names rule (brand().names.brand).
   const b = { names: { brand: { name: 'One Thai', source: 'brand' } } }
+  // sender: guestEmails.js mailVenue()'s { venue, settings }.
   assert.deepEqual(senderName('', null, b), { name: 'One Thai', source: 'brand', venue: null })
-  assert.deepEqual(senderName('  ', { from_name: ' ', venue_name: 'Ware' }, b), { name: 'One Thai', source: 'brand', venue: null })
-  assert.deepEqual(senderName('', { from_name: 'Ware kitchen', venue_name: 'Ware' }, b), { name: 'Ware kitchen', source: 'venue', venue: 'Ware' })
+  assert.deepEqual(senderName('', { venue: { name: 'Ware' }, settings: null }, b), { name: 'One Thai', source: 'brand', venue: null })
+  assert.deepEqual(senderName('  ', { venue: { name: 'Ware' }, settings: { from_name: ' ' } }, b), { name: 'One Thai', source: 'brand', venue: null })
+  assert.deepEqual(senderName('', { venue: { name: 'Ware' }, settings: { from_name: 'Ware kitchen' } }, b), { name: 'Ware kitchen', source: 'venue', venue: 'Ware' })
   assert.deepEqual(senderName('', null, null, 'Ware'), { name: 'Ware', source: 'none', venue: null })
 })
 
@@ -368,8 +380,8 @@ test('the code is never in email_log or last_error; a failed send is tried again
   const token = await tokenOf(v.id)
   // A provider that refuses and echoes what it was sent (the code and the page link) in its error.
   failWith = mail => {
-    const at = mail.html.indexOf('Your code')
-    const near = mail.html.slice(at, at + 160).replace(/<[^>]+>/g, ' ')
+    const at = mail.text.indexOf(KEEP_SAFE)
+    const near = mail.text.slice(Math.max(0, at - 40), at)
     const link = (mail.html.match(/https?:\/\/[^"]+\/v\/[A-Za-z0-9_-]+/) || [''])[0]
     return new Response(JSON.stringify({ errors: [{ message: 'Rejected near ' + near + ' and ' + link }] }), { status: 400 })
   }
@@ -581,15 +593,83 @@ test('the buyer\'s receipt for a gift still to be sent says Sending on; once it 
   })))).vouchers[0]
   const [receipt] = (await flush()).filter(m => m.to === 'bea.later@zqx.test')
   assert.ok(receipt, 'the receipt goes now')
-  assert.match(receipt.html, />Sending on</)
-  assert.doesNotMatch(receipt.html, />Sent on</, 'not for a day still to come')
-  assert.match(receipt.html, /We'll email it to Ray on /)
-  // The same receipt built once the gift went.
+  assert.match(receipt.text, /^Sending on: /m)
+  assert.doesNotMatch(receipt.text, /Sent on/, 'not for a day still to come')
+  assert.match(receipt.text, /We'll email it to Ray on /)
+  assert.match(receipt.html, /email it to Ray on /)
+  // The same receipt built once the gift went; handed a code, a page and a QR it shows none of them (D15).
   const [row] = await sql`SELECT *, deliver_on::text AS deliver_on_text FROM vouchers WHERE id = ${v.id}`
-  const sentNow = voucherEmail({ kind: 'buyer', role: 'buyer', voucher: { ...row, delivered_at: new Date() } })
-  assert.match(sentNow.html, />Sent on</)
-  assert.doesNotMatch(sentNow.html, />Sending on</)
-  assert.match(sentNow.html, /We've emailed it to Ray/)
+  const code = await codeOf(v.id)
+  const sentNow = voucherEmail({ kind: 'buyer', role: 'buyer', voucher: { ...row, delivered_at: new Date() }, code, origin: 'https://' + host(siteA), token: 't'.repeat(32) })
+  assert.equal(sentNow.kindId, RECEIPT_KIND)
+  assert.equal(sentNow.showCode, false)
+  const labels = sentNow.details[0].rows.map(r => r.label)
+  assert.ok(labels.includes('Sent on') && !labels.includes('Sending on'), labels.join())
+  assert.match(sentNow.fields.send_line, /^We've emailed it to Ray\.$/)
+  const all = JSON.stringify(sentNow)
+  for (const secret of [code, formatCode(code), 't'.repeat(32), '/v/', '/voucher-api/']) assert.ok(!all.includes(secret), 'no ' + secret + ' in the receipt')
+  assert.deepEqual(sentNow.details.map(d => d.type), ['rows'], 'rows only: no card and no code part')
+})
+
+test('the three kinds through the minute job: the gift on its send date, the voucher to its holder, Send again, the receipt; their voucher_emails rows', async () => {
+  const day = plusDays(localDay(new Date()), 6)
+  const v = (await ok(owner.post('/api/vouchers/issue', issueBody({
+    buyer: { name: 'Gina Giver', email: 'gina.kinds@zqx.test' }, recipient: { name: 'Hal Holder', email: 'hal.kinds@zqx.test' },
+    from_name: 'Gina', message: 'Enjoy *dinner* & <b>more</b>', deliver_on: day, copy_to_buyer: true,
+  })))).vouchers[0]
+  // The receipt goes at once: the voucher.receipt kind, no code anywhere.
+  const [receipt] = (await flush()).filter(m => /\.kinds@/.test(m.to))
+  assert.equal(receipt.to, 'gina.kinds@zqx.test')
+  assert.match(receipt.subject, /gift voucher receipt$/)
+  assert.match(receipt.text, /Thank you for your gift voucher/)
+  assert.match(receipt.text, /^For: Hal$/m)
+  const code = await codeOf(v.id)
+  for (const part of [receipt.html, receipt.text]) assert.ok(!part.includes(code) && !part.includes(formatCode(code)), 'no code in the receipt')
+  // The gift on its send date: voucher.gift, from Gina, with the code, the QR, the page and the message escaped.
+  const [due] = (await emailsOf(v.id)).filter(e => e.kind === 'recipient')
+  assert.deepEqual(await flush(new Date(Date.parse(due.due_at) - 60_000)), [], 'not before its send hour')
+  const [gift] = (await flush(new Date(Date.parse(due.due_at) + 1000))).filter(m => /\.kinds@/.test(m.to))
+  const token = await tokenOf(v.id)
+  assert.equal(gift.to, 'hal.kinds@zqx.test')
+  assert.match(gift.subject, /^You've been sent a .*gift voucher$/)
+  assert.ok(!/Gina|Hal/.test(gift.subject), 'no names in a subject')
+  assert.match(gift.text, /Gina sent you a gift voucher/)
+  assert.match(gift.text, /^Hello Hal,$/m)
+  assert.match(gift.text, /^From Gina$/m)
+  assert.ok(gift.text.includes(formatCode(code)) && gift.html.includes(formatCode(code)))
+  assert.ok(gift.text.includes(KEEP_SAFE))
+  assert.ok(gift.html.includes('/voucher-api/qr/' + token + '.png'), 'the hosted QR')
+  assert.ok(gift.html.includes('/v/' + token) && gift.text.includes('/v/' + token), 'the page in both parts')
+  assert.ok(gift.html.includes('&lt;b&gt;more&lt;/b&gt;') && !gift.html.includes('<b>more</b>'), 'the message escaped')
+  assert.ok((await ok(owner.get('/api/vouchers/' + v.id))).delivered_at, 'delivered')
+  // Send again: voucher.own to the holder, the code again.
+  await ok(operator.post(`/api/vouchers/${v.id}/resend`, {}))
+  const [again] = (await flush()).filter(m => /\.kinds@/.test(m.to))
+  assert.equal(again.to, 'hal.kinds@zqx.test')
+  assert.match(again.subject, /^Your .*gift voucher$/)
+  assert.doesNotMatch(again.subject, /receipt|sent/)
+  assert.match(again.text, /^Your gift voucher$/m)
+  assert.ok(again.text.includes(formatCode(code)))
+  // Bought for themselves: voucher.own to the buyer.
+  const self = (await ok(owner.post('/api/vouchers/issue', issueBody({ buyer: { name: 'Ivy Own', email: 'ivy.kinds@zqx.test' }, copy_to_buyer: true })))).vouchers[0]
+  const [mineMail] = (await flush()).filter(m => m.to === 'ivy.kinds@zqx.test')
+  assert.match(mineMail.subject, /^Your .*gift voucher$/)
+  assert.match(mineMail.text, /^Hello Ivy,$/m)
+  assert.doesNotMatch(mineMail.text, /^From /m, 'no From line to the buyer')
+  assert.ok(mineMail.text.includes(formatCode(await codeOf(self.id))))
+  // The rows: what went, each sent once, the address gone and its hint kept, no code.
+  const rows = await emailsOf(v.id)
+  const byKind = (a, b) => a[0].localeCompare(b[0])
+  assert.deepEqual(rows.map(e => [e.kind, e.to_role, e.to_hint, !!e.sent_at, e.to_secret, e.last_error, e.failed_at]).sort(byKind), [
+    ['buyer', 'buyer', 'g***@zqx.test', true, null, null, null],
+    ['recipient', 'recipient', 'h***@zqx.test', true, null, null, null],
+    ['resend', 'recipient', 'h***@zqx.test', true, null, null, null],
+  ])
+  const stored = JSON.stringify(rows)
+  assert.ok(!stored.includes(code) && !stored.includes(formatCode(code)) && !stored.includes(token), 'voucher_emails never holds the code or the token')
+  // Which kind each row was: the rule the sender uses.
+  const [vrow] = await sql`SELECT * FROM vouchers WHERE id = ${v.id}`
+  assert.deepEqual(rows.map(e => voucherEmail({ kind: e.kind, role: e.to_role, voucher: vrow }).kindId), rows.map(e => ({ buyer: RECEIPT_KIND, recipient: GIFT_KIND, resend: OWN_KIND })[e.kind]))
 })
 
 // ── The wave 3 merge review fixes ───────────────────────────────────────────
@@ -623,7 +703,8 @@ test('the guest\'s page and email show what is on the voucher: value added, used
   assert.deepEqual(topped.history.map(h => h.amount), ['+£10', '+£50'])
   await ok(operator.post(`/api/vouchers/${v.id}/resend`, {}))
   const [mail] = (await flush()).filter(m => m.to === 'top.up@zqx.test')
-  assert.match(mail.html, />£60</, 'the email\'s value band')
+  assert.match(mail.text, /^Gift voucher: £60$/m, 'the email\'s value card')
+  assert.match(mail.text, /left \(sold for £50\)/)
   assert.match(mail.html, /left \(sold for £50\)/)
   // Used up: £0 under "used", never the £50 it sold for.
   await ok(owner.post(`/api/vouchers/${v.id}/adjust`, { amount_pence: -6000, reason: 'Spent while the till was offline' }))

@@ -21,6 +21,8 @@ const ROOT = path.resolve(SIM, '..')
 const BUILTINS_ANYWHERE = new Set(['node:test', 'node:assert', 'node:assert/strict', 'node:crypto', 'node:path', 'node:url', 'node:util', 'node:timers/promises'])
 const BUILTINS_FS = new Set(['node:fs', 'node:fs/promises'])
 const FS_FILES = new Set(['lib/report.mjs', 'lib/scenario.mjs'])
+// A built-in for one file only, the tests included (S4, 9.5 story 5: the runner's event-loop lag).
+const BUILTINS_ONE = { 'node:perf_hooks': ['lib/load.mjs'] }
 // The shared/ files sim/ imports directly (each pulls in only shared/ files, checked below).
 const SHARED_USED = ['shared/kiosk.js', 'shared/localInfo.js', 'shared/menuSave.js', 'shared/orderPricing.js', 'shared/pos/ids.js', 'shared/pos/numbers.js', 'shared/pos/pricing.js']
 const FORBIDDEN = ['child_process', 'net', 'http', 'https', 'http2', 'worker_threads', 'vm', 'cluster', 'dgram', 'module']
@@ -168,6 +170,7 @@ export function problemsOf(file, src, allowShared) {
       const name = spec.slice(5).split('/')[0]
       if (FORBIDDEN.includes(name)) out.push(`${file}: ${spec} is never allowed`)
       else if (BUILTINS_FS.has(spec)) { if (!FS_FILES.has(file) && !file.startsWith('test/')) out.push(`${file}: ${spec} only in lib/report.mjs, lib/scenario.mjs and the tests`) }
+      else if (BUILTINS_ONE[spec]) { if (!BUILTINS_ONE[spec].includes(file)) out.push(`${file}: ${spec} only in ${BUILTINS_ONE[spec].join(', ')}`) }
       else if (!BUILTINS_ANYWHERE.has(spec)) out.push(`${file}: ${spec} is not on the allowed list`)
       continue
     }
@@ -254,6 +257,7 @@ test('areas.json gives check-areas.mjs the same rule for sim/', () => {
   const want = {}
   for (const b of BUILTINS_ANYWHERE) want[b] = ['sim/**']
   for (const b of BUILTINS_FS) want[b] = [...[...FS_FILES].map(f => 'sim/' + f), 'sim/test/**']
+  for (const [b, files] of Object.entries(BUILTINS_ONE)) want[b] = files.map(f => 'sim/' + f)
   assert.deepEqual(rule.builtins, want, 'the built-ins and their files in areas.json match this test\'s lists')
   for (const b of Object.keys(rule.builtins)) assert.ok(!FORBIDDEN.includes(b.slice(5).split('/')[0]), b + ' is never allowed')
 })
@@ -298,6 +302,7 @@ test('self-test: what is refused', () => {
     'a path in a template': 'const p = `' + UP + UP + 'api/${x}.js`',
     'a shared file claimed and not public': 'import { a } from ' + q(UP + UP + 'shared/pos/checks.js'),
     'createRequire': 'const r = createRequire(import.meta.url)',
+    'perf_hooks outside load.mjs': 'import { monitorEventLoopDelay } from ' + q('node:perf_hooks'),
   }
   for (const [what, src] of Object.entries(bad)) {
     assert.ok(problemsOf('lib/x.mjs', src, fakeRule).length > 0, what + ' was not refused')
@@ -322,6 +327,13 @@ test('self-test: what is allowed', () => {
   for (const src of good) assert.deepEqual(problemsOf('lib/x.mjs', src, fakeRule), [], src)
   assert.deepEqual(problemsOf('lib/report.mjs', 'import fs from ' + q('node:fs'), fakeRule), [])
   assert.deepEqual(problemsOf('test/a.test.mjs', 'import fs from ' + q('node:fs/promises'), fakeRule), [])
+})
+
+test('self-test: node:perf_hooks in lib/load.mjs only, not even in a test', () => {
+  const src = 'import { monitorEventLoopDelay } from ' + q('node:perf_hooks')
+  assert.deepEqual(problemsOf('lib/load.mjs', src, fakeRule), [])
+  assert.match(problemsOf('lib/http.mjs', src, fakeRule)[0], /node:perf_hooks only in lib\/load\.mjs/)
+  assert.match(problemsOf('test/load.test.mjs', src, fakeRule)[0], /node:perf_hooks only in lib\/load\.mjs/)
 })
 
 test('self-test: tokens keep strings and drop comments', () => {

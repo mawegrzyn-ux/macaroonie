@@ -74,10 +74,11 @@ steps, section 7 says which checks run while building each step and which once f
    `node --test hub/test/*.test.mjs` from the repo root (CI's Shared unit tests check runs both;
    the hub imports `shared/pos/`).
 3. The API test files the change touches, one at a time, then `test/tenant-sweep.test.mjs`.
-4. `npx vite build` in `admin/`, and check the main bundle is under 6 MiB:
-   `ls -l dist/assets/index-*.js`. Then `rm -rf dist`.
+4. `npm run build` in `admin/` (the office's build and the kiosk demo's, as the deploy runs
+   them), and check the main bundle is under 6 MiB: `ls -l dist/assets/index-*.js`. Then
+   `rm -rf dist dist-demo`.
    - Build in a Bash call that has not sourced the test env, or use
-     `env -u NODE_ENV npx vite build`. With `NODE_ENV=test`, Vite makes a development bundle of
+     `env -u NODE_ENV npm run build`. With `NODE_ENV=test`, Vite makes a development bundle of
      about 8 MB, a false over-limit (`infra.md`, "Build the admin ... without the API test env").
    - In a worktree, link `admin/node_modules`; never copy it.
    - Also build `pos/` when a device app changed.

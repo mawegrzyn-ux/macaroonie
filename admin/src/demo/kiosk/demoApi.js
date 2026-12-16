@@ -168,3 +168,9 @@ export function getSelectedTenant() { return null }
 export function setSelectedTenant() {}
 export function getPlatformTenantOverride() { return null }
 export function setPlatformTenantOverride() {}
+// Sign-in renewal (src/lib/api.js): the demo has no sign-in, so nothing ever
+// needs renewing and no watcher is ever called. Each returns what the real one
+// does: the unsubscribe, or whether a trip to sign in went.
+export function onSignInNeeded() { return () => {} }
+export function onSignedInAgain() { return () => {} }
+export function renewSignIn() { return false }

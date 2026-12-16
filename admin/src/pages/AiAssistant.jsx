@@ -7,12 +7,14 @@
 //             each person's daily share, how long chats are kept (manage)
 //   Activity  every booking change made through AI (manage)
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import {
-  Sparkles, Plus, Copy, Check, Loader2, KeyRound, Trash2, CircleAlert, History,
+  Sparkles, Plus, Copy, Check, Loader2, KeyRound, Trash2, CircleAlert, History, Mail,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import ChatView, { useAiStatus } from '@/components/ai/ChatView'
 import { ConversationList, useRememberedConversation } from '@/components/ai/AssistantDrawer'
@@ -149,6 +151,7 @@ function CopyField({ value, label }) {
 }
 
 function ConnectTab({ info }) {
+  const { canView: canSeeEmails } = usePermission('email_templates')
   if (!info) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto" />
   return (
     <>
@@ -185,6 +188,15 @@ function ConnectTab({ info }) {
           {info.settings.guest_mcp_enabled ? ' This is on for your restaurants.' : ' This is off for your restaurants.'}
         </p>
         <CopyField label="Public booking connector" value={info.guest_mcp_url} />
+        {canSeeEmails && (
+          <p className="text-sm text-muted-foreground" data-testid="ai-code-email-link">
+            The code email is designed on the Emails page, for each location or the whole group:{' '}
+            <Link to="/email-templates?kind=pepper.booking_code"
+              className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+              <Mail className="w-4 h-4" /> Booking change code
+            </Link>
+          </p>
+        )}
       </Card>
     </>
   )

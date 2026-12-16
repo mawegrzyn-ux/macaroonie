@@ -2,11 +2,24 @@
 // 9.3). One of the two files allowed node:fs (the boundary test holds this).
 // A scenario is one venue (S1's body) or a chain: one tenant, N venues, each
 // from a venue template in sim/scenarios/venues/ (S1's body without name,
-// menu and real_minutes, which are the chain's own).
+// menu and real_minutes, which are the chain's own). From S4 (9.5) a scenario
+// may hold `load` (the arrival multiplier, the waves, the thresholds) and may
+// start from one other scenario file (`extends`).
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { clockShapeProblem } from './clock.mjs'
+import { thresholdsProblems } from './load.mjs'
+
+/** The scenarios' folder: a scenario extends only a file inside it (S4 story 8). */
+export const SCENARIOS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scenarios')
+/** The arrival multiplier's range (S4 story 2): 1 leaves the plan as it was. */
+export const MAX_ARRIVALS_X = 10
+/** The waves' latest start, in real minutes after the first (S4 story 3). */
+export const MAX_WAVE_MINS = 60
+/** The keys of `load` (the thresholds' own keys are load.mjs's THRESHOLD_KEYS). */
+const LOAD_KEYS = ['arrivals_x', 'waves', 'thresholds']
 
 /** The most venues a chain may have: 100 blocks of 600 addresses fit 10.77.x.y (9.3 step 4). */
 export const MAX_VENUES = 100
@@ -15,7 +28,7 @@ export const BLOCK_GUESTS = { widget: 250, online: 250 }
 /** The read-back caps: the checks route's limit and one kitchen sync call (9.3, scenarios). */
 export const READ_CAPS = { checks: 500, kitchen_orders: 800 }
 /** Keys a template may not hold: the chain's own. */
-const CHAIN_KEYS = ['menu', 'real_minutes', 'chain', 'clock', 'ordering']
+const CHAIN_KEYS = ['menu', 'real_minutes', 'chain', 'clock', 'ordering', 'load']
 /** Collection slot lengths the ordering settings take (orders.js SettingsBody). */
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60]
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -163,6 +176,61 @@ export function scenarioProblems(s) {
   }
   out.push(...onlineProblems(s))
   out.push(...kioskProblems(s))
+  out.push(...loadProblems(s, { chain: false }))
+  return out
+}
+
+/** Why an arrival multiplier is refused, or null: a number from 1 to 10. */
+export function arrivalsXProblem(x) {
+  return typeof x === 'number' && Number.isFinite(x) && x >= 1 && x <= MAX_ARRIVALS_X
+    ? null
+    : 'the arrival multiplier is a number from 1 to ' + MAX_ARRIVALS_X
+}
+
+/**
+ * What is wrong with load.waves (S4 story 3), as sentences: one to twenty
+ * waves, each { venues: 1 or more, after_mins: 0 to 60 real minutes after
+ * the first }, the first at 0, none before the one ahead of it.
+ */
+export function wavesProblems(waves) {
+  const out = []
+  const need = (cond, what) => { if (!cond) out.push(what) }
+  if (!Array.isArray(waves) || waves.length < 1 || waves.length > 20) return ['load.waves is a list of one to twenty waves']
+  waves.forEach((w, i) => {
+    const at = 'load.waves[' + i + ']'
+    need(w && typeof w === 'object' && !Array.isArray(w), at + ' is an object (venues, after_mins)')
+    if (!w || typeof w !== 'object') return
+    for (const k of Object.keys(w)) need(['venues', 'after_mins'].includes(k), at + '.' + k + ' is not a wave key (venues, after_mins)')
+    need(Number.isInteger(w.venues) && w.venues >= 1, at + '.venues is a whole number, 1 or more')
+    need(typeof w.after_mins === 'number' && Number.isFinite(w.after_mins) && w.after_mins >= 0 && w.after_mins <= MAX_WAVE_MINS, at + '.after_mins is 0 to ' + MAX_WAVE_MINS + ' real minutes')
+    if (i === 0) need(w.after_mins === 0, 'load.waves[0].after_mins is 0 (each wave starts after_mins after the first)')
+    else if (typeof w.after_mins === 'number' && typeof waves[i - 1]?.after_mins === 'number') need(w.after_mins >= waves[i - 1].after_mins, at + ' starts no earlier than the wave before it')
+  })
+  return out
+}
+
+/**
+ * What is wrong with a scenario's `load` (S4, 9.5), as sentences: an object
+ * of arrivals_x, waves (a chain's only) and thresholds (thresholdsProblems()
+ * in load.mjs: the keys of THRESHOLD_KEYS, a route group's ms above 0, counts
+ * whole and 0 or more).
+ */
+export function loadProblems(s, { chain = false } = {}) {
+  if (s?.load === undefined) return []
+  const out = []
+  const need = (cond, what) => { if (!cond) out.push(what) }
+  const l = s.load
+  if (!l || typeof l !== 'object' || Array.isArray(l)) return ['load is an object (arrivals_x, waves, thresholds)']
+  for (const k of Object.keys(l)) need(LOAD_KEYS.includes(k), 'load.' + k + ' is not a load key (' + LOAD_KEYS.join(', ') + ')')
+  if (l.arrivals_x !== undefined) {
+    const why = arrivalsXProblem(l.arrivals_x)
+    if (why) out.push('load.arrivals_x: ' + why)
+  }
+  if (l.waves !== undefined) {
+    if (!chain) out.push('load.waves is for a chain: a single venue has one service')
+    else out.push(...wavesProblems(l.waves))
+  }
+  if (l.thresholds !== undefined) out.push(...(l.thresholds === null ? ['load.thresholds is an object'] : thresholdsProblems(l.thresholds)))
   return out
 }
 
@@ -210,6 +278,7 @@ export function chainProblems(s) {
   if (clockWhy) out.push(clockWhy)
   // No floor of venues: C3 asks every venue to pass (9.7), so a floor could change nothing.
   need(s.expect_chain === undefined, 'expect_chain: there is no floor of venues; C3 asks every venue to pass')
+  out.push(...loadProblems(s, { chain: true }))
   return out
 }
 
@@ -219,6 +288,7 @@ export function templateProblems(t, key) {
   if (!t || typeof t !== 'object' || Array.isArray(t)) return [key + ' is not an object']
   for (const k of CHAIN_KEYS) if (t[k] !== undefined) out.push(key + ' holds ' + k + ', which is the chain\'s own')
   if (t.expect_chain !== undefined) out.push(key + ' holds expect_chain: there is no floor of venues; C3 asks every venue to pass')
+  if (t.extends !== undefined) out.push(key + ' holds extends: only a scenario may start from another')
   return out
 }
 
@@ -228,17 +298,61 @@ export function venueScenario(template, chain, key) {
 }
 
 /**
- * Reads a scenario. One venue (S1's body): checked as S1. A chain: its own
- * keys checked, each template read from the scenario's folder (never outside
- * it), checked as a template and, with the chain's menu, as S1's body; the
- * result carries `templates`, each a venue scenario by its mix key.
+ * A scenario that names another to start from (S4 story 8): the other file's
+ * keys, then this one's in their place, with `load` this one's own (the
+ * other's is dropped). One level only, no loop, the other file inside `root`
+ * (sim/scenarios/). Returns { scenario, from (the other file's path), dir
+ * (the folder of whichever file holds `chain`: its templates are read from
+ * there) }. Throws a sentence.
  */
-export function loadScenario(file) {
-  const s = JSON.parse(fs.readFileSync(file, 'utf8'))
+export function extendScenario(abs, own, root = SCENARIOS) {
+  const e = own.extends
+  const say = what => new Error('Scenario ' + abs + ': extends: ' + what)
+  if (typeof e !== 'string' || !/\.json$/.test(e)) throw say('names one scenario file (.json), relative to this one')
+  const from = path.resolve(path.dirname(abs), e)
+  const top = path.resolve(root)
+  if (!from.startsWith(top + path.sep)) throw say(e + ' is outside sim/scenarios/')
+  if (from === abs) throw say(e + ' is this file (a loop)')
+  let base
+  try { base = JSON.parse(fs.readFileSync(from, 'utf8')) } catch (err) {
+    throw say(e + ' cannot be read (' + (err.code || err.message) + ')')
+  }
+  if (!base || typeof base !== 'object' || Array.isArray(base)) throw say(e + ' is not a scenario object')
+  if (base.extends !== undefined) {
+    const next = typeof base.extends === 'string' ? path.resolve(path.dirname(from), base.extends) : null
+    throw say(next === abs || next === from
+      ? e + ' extends ' + base.extends + ' back (a loop)'
+      : e + ' extends ' + base.extends + ' (a second level: a scenario starts from one other file only)')
+  }
+  const { load: _theirs, ...theirs } = base
+  const { extends: _name, ...mine } = own
+  const holder = mine.chain !== undefined ? abs : from
+  return { scenario: { ...theirs, ...mine }, from, dir: path.dirname(holder) }
+}
+
+/**
+ * Reads a scenario. With `extends`, the other file's keys and then its own
+ * (extendScenario()), checked as a whole. One venue (S1's body): checked as
+ * S1. A chain: its own keys checked, each template read from the folder of
+ * the file that holds `chain` (never outside it), checked as a template and,
+ * with the chain's menu, as S1's body; the result carries `templates`, each a
+ * venue scenario by its mix key. `load` is checked with either.
+ */
+export function loadScenario(file, { root = SCENARIOS } = {}) {
+  const abs = path.resolve(file)
+  let s = JSON.parse(fs.readFileSync(abs, 'utf8'))
+  let dir = path.dirname(abs)
+  let extendedFrom = null
+  if (s && typeof s === 'object' && !Array.isArray(s) && s.extends !== undefined) {
+    const x = extendScenario(abs, s, root)
+    s = x.scenario
+    dir = x.dir
+    extendedFrom = path.relative(path.resolve(root), x.from).split(path.sep).join('/')
+  }
+  const mark = out => (extendedFrom ? { ...out, extended_from: extendedFrom } : out)
   if (s && s.chain !== undefined) {
     const problems = chainProblems(s)
     if (problems.length) throw new Error('Scenario ' + file + ': ' + problems.join('; '))
-    const dir = path.dirname(path.resolve(file))
     const templates = {}
     for (const m of s.chain.mix) {
       if (templates[m.template]) continue
@@ -254,11 +368,11 @@ export function loadScenario(file) {
       if (own.length || body.length) throw new Error('Scenario ' + file + ', template ' + m.template + ': ' + [...own, ...body].join('; '))
       templates[m.template] = vs
     }
-    return { ...s, templates }
+    return mark({ ...s, templates })
   }
   const problems = scenarioProblems(s)
   if (problems.length) throw new Error('Scenario ' + file + ': ' + problems.join('; '))
-  return s
+  return mark(s)
 }
 
 /** Whether a loaded scenario is a chain. */

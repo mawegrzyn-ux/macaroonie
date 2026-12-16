@@ -127,6 +127,49 @@ test('every mj-table is role="presentation"; no background-color="none"', () => 
   assert.ok(!draw().mjml.includes('>Empty<'), 'an empty row left out')
 })
 
+test('a line or a total with an option shows only while the block has it on, as a row does', () => {
+  const details = [{
+    type: 'lines',
+    lines: [{ qty: 1, name: 'Pad thai', amount: '9.50' }, { qty: 1, name: 'Staff meal', amount: '0.00', option: 'show_notes' }],
+    totals: [{ label: 'Total', amount: '9.50', kind: 'total' }, { label: 'Includes VAT at 20%', amount: '1.58', kind: 'small', option: 'show_notes' }],
+  }]
+  const withOption = on => DESIGN.blocks.map(x => (x.type === 'details' ? { ...x, data: { ...x.data, options: { show_notes: on } } } : x))
+  const off = draw({ details })
+  for (const out of [off.mjml, off.text]) {
+    assert.ok(out.includes('Pad thai') && out.includes('Total'), 'lines and totals without an option always show')
+    assert.ok(!out.includes('Staff meal') && !out.includes('Includes VAT'), 'hidden by the option default')
+  }
+  const on = draw({ details, design: { ...DESIGN, blocks: withOption(true) } })
+  for (const out of [on.mjml, on.text]) assert.ok(out.includes('Staff meal') && out.includes('Includes VAT at 20%'), 'shown with the option on')
+  const offAgain = draw({ details, design: { ...DESIGN, blocks: withOption(false) } })
+  assert.ok(!offAgain.text.includes('Includes VAT'), 'hidden with the option off')
+})
+
+test('a code part: its label above the code, the QR picture, the caption under it; escaped; no label, the code alone', () => {
+  const part = { type: 'code', label: 'Your <b>code</b>', code: 'ABCD-EFGH', qr_url: 'https://thai.test/qr/x.png', caption: 'Keep it safe & sound' }
+  const { mjml, text } = draw({ details: [part] })
+  const at = s => mjml.indexOf(s)
+  assert.ok(at('Your &lt;b&gt;code&lt;/b&gt;') > 0 && !mjml.includes('<b>code'), 'the label escaped')
+  assert.ok(at('Your &lt;b&gt;code&lt;/b&gt;') < at('>ABCD-EFGH</p>') && at('>ABCD-EFGH</p>') < at('src="https://thai.test/qr/x.png"')
+    && at('src="https://thai.test/qr/x.png"') < at('Keep it safe &amp; sound'), 'label, code, QR, caption in that order')
+  assert.ok(text.includes('Your <b>code</b>: ABCD-EFGH\nKeep it safe & sound'), 'the plain text: the label before the code, the caption under it')
+  const bare = draw({ details: [{ type: 'code', code: 'ABCD-EFGH' }] })
+  assert.match(bare.text, /^ABCD-EFGH$/m, 'no label: the code on its own line')
+  assert.ok(!bare.mjml.includes('Keep it safe'))
+  assert.ok(!draw({ details: [{ ...part, code: ' ' }] }).mjml.includes('Your &lt;b&gt;code'), 'no code: the label goes with it')
+})
+
+test('a pre part: its lines as typed, spaces kept, escaped; a caption under it in the HTML and the plain text', () => {
+  const out = draw({ details: [{ type: 'pre', text: 'A  <b>1</b>\nTOTAL  £2', caption: 'We don\'t keep it & that\'s <i>that</i>' }] })
+  assert.ok(out.mjml.includes('A&nbsp;&nbsp;&lt;b&gt;1&lt;/b&gt;<br>TOTAL&nbsp;&nbsp;£2'))
+  assert.ok(!out.mjml.includes('<i>that'), 'the caption escaped')
+  assert.ok(out.mjml.indexOf('TOTAL') < out.mjml.indexOf('&amp; that'), 'the caption under the lines')
+  assert.ok(out.text.includes('A  <b>1</b>\nTOTAL  £2\n\nWe don\'t keep it & that\'s <i>that</i>'))
+  const blank = draw({ details: [{ type: 'pre', text: 'A', caption: '  ' }] }), none = draw({ details: [{ type: 'pre', text: 'A' }] })
+  assert.equal(blank.text, none.text, 'a blank caption is no caption')
+  assert.equal(blank.mjml, none.mjml)
+})
+
 test('dark rules: inside prefers-color-scheme for auto, unconditional for dark, none for light; each !important', () => {
   const auto = styleOf(draw().mjml)
   assert.match(auto, /@media \(prefers-color-scheme: dark\) \{\n\.e-body, \.e-body > div\[role="article"\]\{background:#111111 !important;background-color:#111111 !important;\}/)

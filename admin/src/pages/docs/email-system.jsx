@@ -34,7 +34,7 @@ export function Section() {
           ['Rich text', 'shared/emailRichText.js', "TipTap JSON in a text or footer block's data.doc. cleanRichText() rebuilds it from the allow-list; richTextHtml() and richTextPlain() write it; esc() is the one escape."],
           ['Markup', 'shared/emailMjml.js', 'designToMjml({ kind, design, subject, preheader, look, brand, fields, details, scheme }) -> { mjml, text, subject, preheader, problems }. Pure: imports nothing but shared/.'],
           ['Compile', 'api/src/services/guestEmails.js', "compileEmail(mjml, { strict }) -> { html, bytes, errors }: the codebase's only MJML call (mjml 5.4.1, loaded lazily on the first compile in a process)."],
-          ['Send', 'the kind\'s sender (booking emails: api/src/jobs/emailWorker.js)', 'buildGuestEmail() inside the tenant transaction, renderGuestEmail() after it, then sendEmail() with html and text.'],
+          ['Send', 'the kind\'s sender, in its own area (The kinds, below)', 'buildGuestEmail() inside the tenant transaction, renderGuestEmail() after it, then sendEmail() with html and text.'],
         ]}
       />
       <P>
@@ -46,6 +46,26 @@ export function Section() {
         fails when a file in the folder is left out. No area claims <Mono>files.js</Mono> or{' '}
         <Mono>index.js</Mono> (rule 31).
       </P>
+
+      <H3>The kinds</H3>
+      <P>
+        Every guest email is a kind (Emails PR 1 for the bookings, PRs 2 to 6 for the rest, 12 to
+        16 Dec 2026): no guest email is written as HTML in a sender any more. Each kinds file and its
+        sender belong to its area. Per venue: a location can have its own design, else the
+        group&apos;s, else the built-in. Group-only: one design for every location, sent with the
+        settings <Mono>mailVenue()</Mono> picks.
+      </P>
+      <DataTable
+        head={['Kinds file (group)', 'Kinds', 'Sender', 'Logged']}
+        rows={[
+          ['shared/emails/bookings.js (Table bookings)', 'booking.confirmation, .reminder, .modification, .cancellation; per venue', 'processEmailJob(), api/src/jobs/emailWorker.js (bookings)', "email_log, the job type (confirmation ...)"],
+          ['shared/emails/ordering.js (Online orders)', 'order.confirmation, .ready, .cancelled; per venue', 'processOrderEmailJob(), api/src/jobs/orderEmailWorker.js (ordering)', "email_log, the job type (order_confirmation, order_ready, order_cancelled), with order_id"],
+          ['shared/emails/vouchers.js (Gift vouchers)', 'voucher.gift, voucher.own, voucher.receipt; group-only, subjects {brand} only', 'sendDueEmails(), api/src/services/voucherEmails.js (vouchers)', 'voucher_emails rows, not email_log'],
+          ['shared/emails/loyalty.js (Loyalty)', 'loyalty.code; group-only, the code in the subject', 'requestSignInCode(), api/src/services/loyaltySvc.js (loyalty)', 'not logged'],
+          ['shared/emails/kiosk.js (Kiosk)', 'kiosk.receipt; per venue', 'kioskReceipt() and sendWaitingReceipts(), api/src/services/receiptSvc.js (kiosk)', 'pos_receipts (the address is not kept), not email_log'],
+          ['shared/emails/pepper.js (Pepper)', 'pepper.booking_code; per venue, the code in the details only (never a field, so never in a subject)', 'sendCodeEmail(), api/src/ai/codes.js (pepper), for request_booking_code', "email_log, 'ai_access_code', with booking_id"],
+        ]}
+      />
 
       <H3>The block model</H3>
       <DataTable
@@ -154,7 +174,7 @@ export function Section() {
         rows={[
           ['email_templates', 'id, tenant_id, venue_id (NULL: the group), kind, subject, preheader, design jsonb, updated_by, created_at, updated_at', "One row per group or location and kind: unique (tenant_id, venue_id, kind) NULLS NOT DISTINCT. kind CHECK '^[a-z]+\\.[a-z_]+$'. design is stored as the server cleaned it. Migration 347 deleted the old HTML rows and dropped body_html and is_active; type was renamed kind. Forced RLS (migration 176)."],
           ['email_look', 'tenant_id (primary key), look jsonb, updated_by, updated_at', 'The look round every kind. No row: the built-in look. Forced RLS (migration 347).'],
-          ['email_log', 'template_type, recipient, subject, provider, provider_id, status, error', "A booking email logs its job type (confirmation ...); a designer test logs '<kind>_test', the Widget test page '<type>_test', both with booking_id NULL."],
+          ['email_log', 'template_type, recipient, subject, provider, provider_id, status, error', "A booking email logs its job type (confirmation ...), an order email its job type (order_confirmation ...) with order_id, Pepper's booking code 'ai_access_code' with booking_id; voucher, loyalty and kiosk emails are not logged here (The kinds). A designer test logs '<kind>_test', the Widget test page '<type>_test', both with booking_id NULL."],
         ]}
       />
 

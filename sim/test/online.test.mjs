@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { buildPlan, planHash, planRun } from '../lib/plan.mjs'
 import { loadScenario, outcomeFloor, scenarioProblems, venueScenario } from '../lib/scenario.mjs'
 import { orderingBody, hasOnline, ONLINE_METHODS } from '../lib/setup.mjs'
-import { isTurnAway, onlineEmail, orderBody, pageItems } from '../lib/actors/online.mjs'
+import { isTurnAway, kitchenNotFinished, makeOrdersDesk, onlineEmail, orderBody, pageItems } from '../lib/actors/online.mjs'
 import { isOnlineOrder, ownerOf } from '../lib/actors/kitchen.mjs'
 import { addCheck, addOnline, expectedOnline, makeLedger, onlinePlaced } from '../lib/ledger.mjs'
 import { onlineCounts } from '../lib/report.mjs'
@@ -147,6 +147,22 @@ test('the kitchen finds an online order\'s owner by its number once the guest ha
   assert.equal(ownerOf(ledger, { id: 'web-o1' }), row, 'by its kitchen id from then on')
   assert.equal(row.plan.kitchen[0], 'items')
   assert.equal(ownerOf(ledger, { id: 'web-o2', number: '102' }), null)
+})
+
+test('the orders desk that stops waiting for the kitchen says it was its own wait, with how long (S4\'s review round)', async () => {
+  assert.equal(kitchenNotFinished(43, 74_000), 'The kitchen screen had not finished order 43 after 74 s (its cook time on the run\'s clock and a minute), so the orders desk stopped waiting')
+  const calls = []
+  const world = {
+    v: { venueId: 'V1' },
+    ordersOffice: { call: async (method, url) => { calls.push(method + ' ' + url); return { orders: [{ public_token: 'tok', id: 'o1' }] } } },
+  }
+  const desk = makeOrdersDesk(world)
+  const row = { token: 'tok', order_number: 43, kitchen: [], statuses: [] }
+  await assert.rejects(desk.collect(row, { kitchenWaitMs: 300 }), err => {
+    assert.match(err.message, /^The kitchen screen had not finished order 43 after 0 s \(its cook time on the run's clock and a minute\), so the orders desk stopped waiting$/)
+    return true
+  })
+  assert.deepEqual(calls, ['GET /api/orders?venue_id=V1&include_unpaid=1'], 'it read the list for the id, then only waited')
 })
 
 test('the ledger\'s online figures and the report\'s counts', () => {

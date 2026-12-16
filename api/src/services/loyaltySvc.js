@@ -45,10 +45,12 @@ import {
 import { loadBusinessNames } from './businessNamesSvc.js'
 import { checkTotals, isActiveLine } from '../../../shared/pos/pricing.js'
 import { upsertCustomer } from '../routes/customers.js'
-import { sendEmail, emailCredentials } from './emailSvc.js'
+import { sendEmail } from './emailSvc.js'
+import { buildGuestEmail, renderGuestEmail, mailVenue, mailFrom } from './guestEmails.js'
 import { seal, unseal } from './vault.js'
 import { makeLink, readLink } from './previewLinks.js'
 import { cardColours } from '../../../shared/loyalty.js'
+import { CODE_KIND, fieldsFor as codeFields, detailsFor as codeDetails } from '../../../shared/emails/loyalty.js'
 
 export const CODE_MINUTES = 15
 const MAX_ATTEMPTS = 5
@@ -854,35 +856,27 @@ export async function sweepLoyalty({ log } = {}) {
 
 // ── The web app's sign-in: an emailed 6-digit code ──────────────────────────
 
-/** The venue whose email settings send loyalty emails: the default widget venue, else one with settings. */
-async function mailVenue(tx, tenantId) {
-  const [v] = await tx`
-    SELECT v.id, v.name FROM venues v
-      LEFT JOIN venue_email_settings s ON s.venue_id = v.id AND s.tenant_id = v.tenant_id
-      LEFT JOIN tenant_site ts ON ts.tenant_id = v.tenant_id
-     WHERE v.tenant_id = ${tenantId}
-     ORDER BY (v.id = ts.default_widget_venue_id) DESC NULLS LAST, (s.email_provider IS NOT NULL) DESC, v.created_at
-     LIMIT 1`
-  if (!v) return { venue: null, settings: null }
-  const [settings] = await tx`SELECT * FROM venue_email_settings WHERE venue_id = ${v.id} AND tenant_id = ${tenantId}`
-  return { venue: v, settings: settings || null }
-}
-
-function esc(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-}
-
 /**
  * Email a sign-in code. The reply is the same whether or not the email is a
  * member (joining needs the code too). At most a few codes an hour per address.
  * Open while accounts are (the programme on, or accounts_open for vouchers).
+ *
+ * The email is the guest email designer's loyalty.code kind
+ * (shared/emails/loyalty.js), one design for the group: read and built in
+ * the transaction that stores the code (buildGuestEmail(): the group's
+ * design, else the built-in, the look and the brand), drawn after it with
+ * its plain-text part and sent, not awaited, through the email settings
+ * guestEmails.js mailVenue() picks (a venue with settings first, then the
+ * booking widget's, then the oldest; none: the platform's sender). From:
+ * the settings' From name, else the brand. brandName: the group's Brand name
+ * by the names rule (tenantSite().name).
  */
 export async function requestSignInCode({ tenantId, brandName, email, log }) {
   const mail = cleanEmail(email)
   if (!looksLikeEmail(mail)) throw httpError(400, 'Enter a valid email address')
   const hash = emailHash(mail)
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
-  const mailParts = await withTenant(tenantId, async tx => {
+  const parts = await withTenant(tenantId, async tx => {
     const programme = await ensureProgramme(tx, tenantId)
     if (!accountsOpen(programme)) throw httpError(422, 'Loyalty isn\'t switched on here')
     const [{ n }] = await tx`
@@ -891,22 +885,17 @@ export async function requestSignInCode({ tenantId, brandName, email, log }) {
     await tx`
       INSERT INTO loyalty_codes (tenant_id, email_hash, code_hash, expires_at)
       VALUES (${tenantId}, ${hash}, ${sha256(hash + ':' + code)}, now() + make_interval(mins => ${CODE_MINUTES}))`
-    return { ...(await mailVenue(tx, tenantId)), name: programme.settings.name, loyalty: programme.enabled }
+    const sender = await mailVenue(tx, tenantId)
+    const business = brandName || sender.venue?.name || 'us'
+    // With the programme off it is the guest's account (gift vouchers), not loyalty.
+    const fields = codeFields({ loyalty: programme.enabled, programmeName: programme.settings.name, business, minutes: CODE_MINUTES, code })
+    const built = await buildGuestEmail(tx, { tenantId, kindId: CODE_KIND, fields, details: codeDetails(fields) })
+    return { built, mail: mailFrom(sender.settings, business) }
   })
-  if (!mailParts) return { sent: false }
-  const business = brandName || mailParts.venue?.name || 'us'
-  // With the programme off it is the guest's account (gift vouchers), not loyalty.
-  const what = mailParts.loyalty ? mailParts.name + ' at ' + business : 'your account at ' + business
-  const subjectName = mailParts.loyalty ? mailParts.name : business + ' account'
-  const html =
-    '<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1f2937">' +
-    '<p>Your code for ' + esc(what) + ':</p>' +
-    '<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:24px 0">' + code + '</p>' +
-    '<p>It works for ' + CODE_MINUTES + ' minutes. If you didn\'t ask for it, ignore this email: nothing happens without the code.</p>' +
-    '</div>'
-  const { provider, credentials } = emailCredentials(mailParts.settings, env)
-  const from = { name: mailParts.settings?.from_name || business, email: mailParts.settings?.from_email || env.EMAIL_FROM }
-  sendEmail({ provider, credentials, from, to: mail, replyTo: mailParts.settings?.reply_to || null, subject: 'Your ' + subjectName + ' code: ' + code, html })
+  if (!parts) return { sent: false }
+  const { provider, credentials, from, replyTo } = parts.mail
+  renderGuestEmail(parts.built)
+    .then(({ subject, html, text }) => sendEmail({ provider, credentials, from, to: mail, replyTo, subject, html, text }))
     .catch(err => log?.warn({ err: err?.message }, 'loyalty code email failed'))
   return { sent: true }
 }
