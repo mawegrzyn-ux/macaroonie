@@ -1,10 +1,12 @@
-// The simulator's boundary (docs/SIMULATOR.md section 2), the only gate in
-// S1: sim/ reaches Macaroonie only through the doors real clients use, and
-// imports nothing from the app but shared/ files that areas.json marks
-// public for their area or that no area claims. It reads every sim/**/*.mjs
-// and fails on a bare npm name, a built-in the file may not use, a path that
-// climbs out of sim/ to anything but such a shared/ file (in an import,
-// import(), require() or any string), and createRequire.
+// The simulator's boundary (docs/SIMULATOR.md section 2): sim/ reaches
+// Macaroonie only through the doors real clients use, and imports nothing from
+// the app but shared/ files that areas.json marks public for their area or that
+// no area claims. It reads every sim/**/*.mjs and fails on a bare npm name, a
+// built-in the file may not use, a path that climbs out of sim/ to anything but
+// such a shared/ file (in an import, import(), require() or any string), and
+// createRequire. Since P0, node scripts/check-areas.mjs imports (run by CI)
+// checks the same rule from the sim area's "imports" key in areas.json; the
+// test below keeps that key and this file's lists the same.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -238,6 +240,17 @@ test('the sim area is claimed in areas.json and exports nothing', () => {
   assert.ok(sim, 'areas.json has the sim area')
   assert.ok(sim.paths.includes('sim/**'))
   assert.deepEqual(sim.public || [], [])
+})
+
+test('areas.json gives check-areas.mjs the same rule for sim/', () => {
+  const rule = map.areas.sim.imports
+  assert.ok(rule, 'the sim area has an imports key')
+  assert.equal(rule.root, 'sim/')
+  const want = {}
+  for (const b of BUILTINS_ANYWHERE) want[b] = ['sim/**']
+  for (const b of BUILTINS_FS) want[b] = [...[...FS_FILES].map(f => 'sim/' + f), 'sim/test/**']
+  assert.deepEqual(rule.builtins, want, 'the built-ins and their files in areas.json match this test\'s lists')
+  for (const b of Object.keys(rule.builtins)) assert.ok(!FORBIDDEN.includes(b.slice(5).split('/')[0]), b + ' is never allowed')
 })
 
 // ── The scanner's own tests, on made-up files ──

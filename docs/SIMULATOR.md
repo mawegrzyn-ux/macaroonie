@@ -3,7 +3,7 @@
 **Status: design v3, 16 Dec 2026, after its attack round (section 9.10). S1 is built, reviewed, fixed
 (section 8) and merged (PR #618). v3 (section 9) answers the owner's next ask, a chain of 50 venues on a
 busy Friday: S2 (a chain, a Friday clock, several API processes), S3a (online and kiosk orders, the
-50-venue Friday), S4 (load, local), after P0; a CI job only if the owner wants it (an addition, 9.6).
+50-venue Friday), S4 (load, local), after P0 (built the same day, section 2); a CI job only if the owner wants it (an addition, 9.6).
 None of them is started.** v1 and v2 were written from two read-only maps of the code
 (the device and till side; guests, bookings and set-up), v3 from three more (the simulator for a chain;
 the clock, with experiments; the online and kiosk doors). What each wave did goes in
@@ -67,21 +67,27 @@ Node built-ins: `node:test`, `node:assert`, `node:crypto`, `node:path`, `node:ur
 `sim/lib/scenario.mjs` (the scenario loader) and the tests. Never `child_process`, `net`, `http`, `https`,
 `worker_threads`, `vm` or `createRequire`.
 
-**How it is enforced.** `sim/test/boundary.test.mjs` is the only gate in S1. It reads every
+**How it is enforced.** `sim/test/boundary.test.mjs` was the only gate in S1. It reads every
 `sim/**/*.mjs`, finds each static `import`/`export ... from`, each `import(` and each `require(`, and
 fails on: a bare npm name; a built-in not allowed in that file; a relative path that climbs out of
 `sim/` other than into an allowed `shared/` file; a `shared/` file that `areas.json` (read as data) claims
 for an area without marking it public; any string literal path that climbs out of `sim/` (`'../../api'`)
-even outside an import. `node scripts/check-areas.mjs` does not read `sim/` at all today (corrected in
-the review round): its map covers only files under `api`, `admin`, `pos`, `hub`, `screen`, `shared`,
+even outside an import. In S1 `node scripts/check-areas.mjs` did not read `sim/` at all (corrected in
+the review round): its map covered only files under `api`, `admin`, `pos`, `hub`, `screen`, `shared`,
 `android-app`, `office-app`, `docs/claude` and `scripts` (its `CODE` pattern), and its imports scan only
-the apps' source. So a sim file claimed twice or by no area, and `docs/SIMULATOR.md`, go unseen; of the
-sim area's paths it checks only `admin/src/pages/docs/simulator.jsx` and the notes files.
+the apps' source. So a sim file claimed twice or by no area, and `docs/SIMULATOR.md`, went unseen.
 
 P0 (outstanding 220, its own small pull request; `scripts/check-areas.mjs` is a shared file): add `sim`
 to the map's `CODE` pattern (and `docs/SIMULATOR.md` with it), and add `sim/` to the imports scan with
 the same rule as `boundary.test.mjs` (public or unclaimed `shared/` files only, no core files), so CI
 enforces both. S1 leaves the `imports` key out of `areas.json` until then.
+
+**Built in P0 (16 Dec 2026).** The map's `CODE` pattern takes in `sim/` and `docs/SIMULATOR.md`. The sim
+area's `imports` key in `areas.json` gives the folder (`root`: `sim/`) and each allowed `node:` built-in
+with the globs of the files that may use it; an area with the key has a closed folder, which `node
+scripts/check-areas.mjs imports` (CI's `areas` job) reads the way the boundary test does and fails on
+anything outside the rule, with no baseline. The test checks that its own lists and the key agree, and
+keeps two checks of its own: the never-list and the cap on how many `shared/` files `sim/` imports.
 
 **No npm dependencies.** Node 22's `fetch`, global `WebSocket` (22.4 or later) and `node:test`; no
 `node_modules`, no lockfile. It runs wherever Node runs and does not drift with the API's packages. Its
@@ -420,9 +426,9 @@ bash scripts/local-api.sh stop sim1
 - A8 The run: the small scenario with seed 42 exits 0 three times in a row, and so does the busy one
   (about 30 real minutes in all; `--minutes 2` for repeat runs); `https://x.macaroonie.com` or
   `http://10.0.0.5:3000` exits 2 with no request; `reconcile.test.mjs` shows each kind of fault gives exit 1.
-- A9 Boundary: `boundary.test.mjs` passes (the only gate). `node scripts/check-areas.mjs` shows no file
-  claimed twice and none unclaimed among the files it reads, which today leaves out `sim/` and
-  `docs/SIMULATOR.md` (section 2, P0).
+- A9 Boundary: `boundary.test.mjs` passes (the only gate in S1). `node scripts/check-areas.mjs` shows no
+  file claimed twice and none unclaimed among the files it reads, which in S1 left out `sim/` and
+  `docs/SIMULATOR.md`; since P0 it reads both, and `imports` checks `sim/` (section 2).
 
 **Left out of S1:** integrated card, kiosk, online orders, modifiers, combos, discounts, charges, voids,
 refunds, transfers, the hub, loyalty, vouchers, guest contacts, more than one venue, load, backdating, a
@@ -457,7 +463,8 @@ touches in its title.
   and is thrown away at stop.
 - One address per actor works only on loopback. Elsewhere, rate limits need the deployed wave's answer.
 - Widget holds can move unlocked bookings, so the host re-reads before seating and A2 reads tables after.
-- Until P0 merges the boundary holds only where `sim/` tests run; CI runs them only from v3's CI wave.
+- Until P0 merges the boundary holds only where `sim/` tests run. From P0 CI's `areas` job checks the
+  import rule; the test's never-list and cap wait for v3's CI wave, which runs `sim/` tests.
 - Order numbers are not unique on the server; checks are matched by id only.
 - A run repeats its plan, not its outcome (D6): a failure is reported with its seed and ids and may take
   a few runs to show again.

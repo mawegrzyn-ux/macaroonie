@@ -31,4 +31,4 @@ Exit 0 when everything matched, 1 on any mismatch, refused event, failed step or
 | `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager |
 | `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record, checks A1 to A7, the report |
 | `scripts/local-api.sh` | Starts and stops a local test-mode API of its own |
-| `test/` | Unit tests, with `boundary.test.mjs`: imports only its own files, allowed built-ins and public or unclaimed `shared/` files |
+| `test/` | Unit tests, with `boundary.test.mjs`: imports only its own files, allowed built-ins and public or unclaimed `shared/` files (also checked by `node scripts/check-areas.mjs imports` from the sim area's `imports` key in `areas.json`) |

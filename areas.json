@@ -1507,7 +1507,23 @@
     "docs/SIMULATOR.md",
     "admin/src/pages/docs/simulator.jsx"
    ],
-   "public": []
+   "public": [],
+   "imports": {
+    "about": "A closed folder (docs/SIMULATOR.md section 2): a file under root imports only files under root, the node: built-ins below (each in the files its globs match) and shared/ files that are public for their area or that no area claims. No npm package, no core file. Checked by node scripts/check-areas.mjs imports; sim/test/boundary.test.mjs checks the same lists.",
+    "root": "sim/",
+    "builtins": {
+     "node:test": ["sim/**"],
+     "node:assert": ["sim/**"],
+     "node:assert/strict": ["sim/**"],
+     "node:crypto": ["sim/**"],
+     "node:path": ["sim/**"],
+     "node:url": ["sim/**"],
+     "node:util": ["sim/**"],
+     "node:timers/promises": ["sim/**"],
+     "node:fs": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"],
+     "node:fs/promises": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"]
+    }
+   }
   },
   "stock": {
    "paths": [
