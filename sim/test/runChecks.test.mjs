@@ -98,12 +98,13 @@ test('P1 fails when the devices share a base, or the kitchen screen did not hear
 })
 
 test('the run checks\' rows, and any mismatch gives exit 1', () => {
-  assert.deepEqual(RUN_CHECKS.map(([id]) => id), ['K1', 'P1'])
+  assert.deepEqual(RUN_CHECKS.map(([id]) => id), ['C1', 'C2', 'C3', 'K1', 'P1'])
   const clean = runCheckRows([])
-  assert.deepEqual(clean, [{ id: 'K1', name: 'Clock', ok: true, mismatches: 0 }, { id: 'P1', name: 'Processes', ok: true, mismatches: 0 }])
+  assert.deepEqual(clean.slice(3), [{ id: 'K1', name: 'Clock', ok: true, mismatches: 0 }, { id: 'P1', name: 'Processes', ok: true, mismatches: 0 }])
+  assert.ok(clean.every(r => r.ok))
   const mismatches = checkP1({ bases: bases.slice(0, 2), venues: [{ n: 1, till: 1, kitchen: 1, counter: 1, a5_ok: true }] })
   const rows = runCheckRows(mismatches)
-  assert.deepEqual(rows.map(r => [r.id, r.ok, r.mismatches]), [['K1', true, 0], ['P1', false, 1]])
+  assert.deepEqual(rows.map(r => [r.id, r.ok, r.mismatches]), [['C1', true, 0], ['C2', true, 0], ['C3', true, 0], ['K1', true, 0], ['P1', false, 1]])
   assert.equal(exitCode({ checks: clean, mismatches: [] }), 0)
   assert.equal(exitCode({ checks: rows, mismatches }), 1)
   assert.equal(only(mismatches, 'K1').length, 0)

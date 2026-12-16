@@ -70,13 +70,28 @@ export class HttpError extends Error {
   }
 }
 
+/** The address of number n in 10.77.x.y (64,000 of them: the third byte is floor(n / 250)). */
+export function ipOf(n) {
+  if (!(Number.isInteger(n) && n >= 0 && n < 64000)) throw new Error('No address number ' + n)
+  return `10.77.${Math.floor(n / 250)}.${(n % 250) + 1}`
+}
+
 /**
  * An actor: who calls (its name, for the record), from which address, and on
  * which base (an index into the client's bases; 0 with one). The API trusts
- * X-Forwarded-For from loopback, so each actor gets its own rate limit.
+ * X-Forwarded-For from loopback, so each actor gets its own rate limit. n is
+ * one address number, or a list (an address pool, docs/SIMULATOR.md 9.3 step
+ * 4): the client then uses them in turn, one call each.
  */
 export function actor(name, n, base = 0) {
-  return { name, ip: `10.77.${Math.floor(n / 250)}.${(n % 250) + 1}`, base }
+  const ips = (Array.isArray(n) ? n : [n]).map(ipOf)
+  return { name, ip: ips[0], ...(ips.length > 1 ? { ips } : {}), base }
+}
+
+/** The venue an actor's name is tagged with ('v07/till' is venue 7), or null for the chain's own. */
+export function venueOfActor(name) {
+  const m = /^v(\d+)\//.exec(String(name || ''))
+  return m ? Number(m[1]) : null
 }
 
 /**
@@ -101,6 +116,9 @@ export function makeClient({ base, bases, record }) {
   const counts = record.counts || (record.counts = { calls: 0, byStatus: {} })
   const byBase = record.byBase || (record.byBase = roots.map(r => ({ base: r.origin, calls: 0, errors: 0, byStatus: {} })))
   const actors = record.actors || (record.actors = {})
+  // Calls per real minute per actor and per address, and its 429s (9.3,
+  // report: each actor's busiest minute, so a 429 names its address).
+  const load = record.load || (record.load = {})
   const rootOf = who => {
     const i = who?.base ?? 0
     if (!Number.isInteger(i) || !roots[i]) throw new Error(`No base ${i} for ${who?.name} (there are ${roots.length})`)
@@ -114,8 +132,10 @@ export function makeClient({ base, bases, record }) {
     const url = new URL(path, root)
     if (url.origin !== root.origin) throw new Error('A call left the base address: ' + path)
     const seen = actors[who.name] || (actors[who.name] = { base: bi, addresses: [], calls: 0 })
-    if (!seen.addresses.includes(who.ip)) seen.addresses.push(who.ip)
-    const headers = { 'x-forwarded-for': who.ip, accept: 'application/json' }
+    const busy = load[who.name] || (load[who.name] = { turn: 0, minutes: {}, byAddress: {}, s429: 0 })
+    const ip = who.ips ? who.ips[busy.turn++ % who.ips.length] : who.ip
+    if (!seen.addresses.includes(ip)) seen.addresses.push(ip)
+    const headers = { 'x-forwarded-for': ip, accept: 'application/json' }
     if (auth) headers.authorization = auth
     if (tenant) headers['x-tenant-id'] = tenant
     if (body !== undefined) headers['content-type'] = 'application/json'
@@ -148,6 +168,11 @@ export function makeClient({ base, bases, record }) {
     byBase[bi].calls++
     byBase[bi].byStatus[res.status] = (byBase[bi].byStatus[res.status] || 0) + 1
     seen.calls++
+    const minute = Math.floor(t1 / 60000)
+    busy.minutes[minute] = (busy.minutes[minute] || 0) + 1
+    const perIp = busy.byAddress[ip] || (busy.byAddress[ip] = {})
+    perIp[minute] = (perIp[minute] || 0) + 1
+    if (res.status === 429) busy.s429++
     const allowed = res.status !== 429 && res.status < 500 && expect.includes(res.status)
     if (!allowed) {
       const err = { ...entry, error: data?.error || data?.message || data?.raw || null }
@@ -167,4 +192,24 @@ export function makeClient({ base, bases, record }) {
     baseOf: who => roots[rootOf(who)].origin,
     call,
   }
+}
+
+/**
+ * Each actor's calls and busiest real minute from a client's record (9.3,
+ * report additions): [{ name, venue, base, addresses, calls, peak_per_min,
+ * address_peak, s429 }], address_peak being the busiest minute of its
+ * busiest address (with a pool, what the API's limit counts).
+ */
+export function actorLoad(record, bases = []) {
+  const out = []
+  for (const [name, a] of Object.entries(record.actors || {})) {
+    const busy = record.load?.[name] || { minutes: {}, byAddress: {}, s429: 0 }
+    const peak = Math.max(0, ...Object.values(busy.minutes))
+    const addressPeak = Math.max(0, ...Object.values(busy.byAddress).map(m => Math.max(0, ...Object.values(m))))
+    out.push({
+      name, venue: venueOfActor(name), base: bases[a.base] ?? a.base, addresses: a.addresses,
+      calls: a.calls, peak_per_min: peak, address_peak: addressPeak, s429: busy.s429,
+    })
+  }
+  return out.sort((x, y) => (x.venue ?? 0) - (y.venue ?? 0) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))
 }

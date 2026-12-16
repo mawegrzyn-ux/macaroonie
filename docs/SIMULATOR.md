@@ -4,7 +4,8 @@
 (section 8) and merged (PR #618). v3 (section 9) answers the owner's next ask, a chain of 50 venues on a
 busy Friday: S2 (a chain, a Friday clock, several API processes), S3a (online and kiosk orders, the
 50-venue Friday), S4 (load, local), after P0 (built the same day, section 2); a CI job only if the owner wants it (an addition, 9.6).
-None of them is started.** v1 and v2 were written from two read-only maps of the code
+S2 is built (16 Dec 2026, in two parts; where it found this document wrong, the text below is corrected and
+says so); S3a, S4 and the CI job are not started.** v1 and v2 were written from two read-only maps of the code
 (the device and till side; guests, bookings and set-up), v3 from three more (the simulator for a chain;
 the clock, with experiments; the online and kiosk doors). What each wave did goes in
 `docs/claude/history/sim.md`, what is left in `docs/claude/outstanding/sim.md` (S1's items are 220 to
@@ -284,7 +285,7 @@ breakdown.
 |---|---|---|---|
 | P0 | `check-areas.mjs` maps `sim/` and scans its imports with `boundary.test.mjs`'s rule | Its own small PR (shared file, named in the title) | S, about 0.5 h |
 | S1 | One venue from nothing, one sped-up service, reconciled, local only | Nothing | Built (PR #618) |
-| S2 | A chain: one tenant, N venues at once; Friday on a local stack under a faked clock; one to three API processes; both launchers made safe (no keys, never on the server) | Nothing | L, about 5.25 h |
+| S2 | A chain: one tenant, N venues at once; Friday on a local stack under a faked clock; one to three API processes; both launchers made safe (no keys, never on the server) | Nothing | Built (16 Dec 2026; L, about 5.25 h estimated) |
 | S3a | Online collection orders and the kiosk; the 50-venue Friday scenario | Nothing | L, about 4.25 h |
 | S4 | Load mode, local: a ramp, an arrival multiplier, latency per route group, 429 and 5xx counts, events per second, the runner's own lag, thresholds | Nothing | L, about 5 h |
 | CI | Only if the owner asks (an addition): the sim unit tests in CI; an advisory job, not a required check, that runs the small scenarios on pull requests touching the simulator or the code under its doors | Its own small PR (`.github/workflows/`, infra; shared, named in the title) | S, about 1 h |
@@ -878,7 +879,8 @@ bash sim/scripts/stack.sh stop <name>
    before the first device pairs, so the `pos.config` signal a menu write sends to every venue with devices
    (`posNotify.js:29-33`) reaches none during set-up.
 4. Addresses: venue n (1 to 100) has the block `600 * n` to `600 * n + 599`, so its actors are
-   `actor('v07/<name>', 600 * n + k)`: k 0 to 99 for the office, host, auditors and devices, 100 to 349 for
+   `actor('v07/<name>', 600 * n + k)` (built in S2 as office 0, host 1, auditors 2 to 7, tills from 10,
+   counters from 20, the kitchen screen 30, spares for pools 40 to 99): k 0 to 99 for the office, host, auditors and devices, 100 to 349 for
    widget guests, 350 to 599 for online guests (S3a). The `10.77.x.y` range holds 64,000 (the third byte
    is `floor(i / 250)`), so 100 venues end at 60,599, under it (corrected in the attack round: v3 gave each
    venue 1,000, which passes 255 in the third byte from venue 64 on). Block 0 is the chain's own
@@ -900,7 +902,10 @@ then every venue's service at once (`Promise.all`), then each venue's close. Eac
 the kitchen app does (`pos/src/kitchen/store.js`): when its socket hears a `pos.seq` for the kitchen, one
 pull at a time, and every 3 s besides (changed in the attack round from S1's pull every second, D13: 50
 screens at once a second would be 3,000 calls a minute of polling the real app never makes). A template may
-set `kitchen_poll_ms` for the timer.
+set `kitchen_poll_ms` for the timer. (Corrected in S2: the app's own timer is 20 s while its socket is open
+and 3 s without, `store.js` about line 590, so "every 3 s" is the app with no socket. The simulator keeps
+3 s while its socket is open: a signal missed on a sped-up service would otherwise cost minutes of service
+time. The signal is a `pos.seq` from another device whose `kinds` include `kitchen`, or carry none.)
 
 **Read-back.** Per venue, S1's read-back by that venue's auditors, six venues at a time; sync reads from
 the venue's own `maxSeq`. The check states (one `GET /api/pos/checks/:id` each, as the list route carries
@@ -927,14 +932,21 @@ read-back:
 - A chain scenario: `buildChainPlan(scenario, seed)`: `makeRandom(seed)`; a `fork('venue:' + n)` per venue
   picks its template from the mix by weight (from S4 also its wave), then `buildPlan(template, seed +
   ':v' + n)`. Adding a venue moves no other venue's plan. The chain's hash is over `{version: 2, venues}`;
-  each venue's own `plan_hash` is `planHash()` of its plan.
+  each venue's own `plan_hash` is `planHash()` of its plan. (Built in S2 over `{version: 2, scenario, seed,
+  venues}`, each venue as `{n, template, plan}`, so two chains with the same venue plans but another name or
+  seed have different hashes.)
 
 `buildPlan()` itself is unchanged. S3a's new keys (online and kiosk orders) are drawn on forks of their
 own and are left off the plan object when a scenario has none, since `JSON.stringify` would otherwise
 change the hash of a plan that draws nothing new.
 
 **Scenarios.** A chain scenario names venue templates in `sim/scenarios/venues/`; a template is S1's body
-without `name`, `menu` and `real_minutes` (the chain's own). S1's two files stay as they are.
+without `name`, `menu` and `real_minutes` (the chain's own). S1's two files stay as they are. (Built in S2:
+a template also may not hold `chain`, `clock` or `expect_chain`, the chain's own too, and is read only from
+the chain scenario's own folder; `devices` gives one to four tills and counters and exactly one kitchen
+screen, outstanding 266; `venues/busy.json` has two tills; `venues/small.json` has three tables more than
+S1's room, as the first runs found S1's eight tables short of a walk-in for venue 3 of seed 42 and, by a count
+from the plans alone, for about a third of venue plans, outstanding 267.)
 
 ```json
 {
@@ -1346,7 +1358,7 @@ is its "Done when" list.
 | A10 Online | each venue | S3a | Every order placed is in `GET /api/orders?venue_id&date&include_unpaid=1` with the ledger's lines, total and VAT (quantity times the scenario's price; VAT by `vatIncluded()`), `completed`, paid by the planned method; a failed demo payment left no placed order, no kitchen order and no sale; each placed order reached the kitchen once as `web-<id>` and was finished once; no order is in a check or the Z; every email is at `sim.invalid`; and nothing was sent (changed in the attack round, D-g): the email log's totals by status (`GET /api/email-monitoring/summary?venue_id&days=1`, whose `local` counts the tenant's whole log) hold no `sent`, the `failed` count is reported (each guest email fails at the provider step for want of a key), and the latest rows (`GET /api/email-monitoring/log?limit=500`) are all to `sim.invalid` addresses; the floor (`min_online_orders`, `max_online_turned_away`), where only `slot_unavailable` is a turn-away |
 | A11 Kiosk | each venue | S3a | Every kiosk order is a closed counter check from the kiosk with the ledger's lines and total; a card order has one `card_integrated` payment naming an approved attempt for its amount (each attempt read by id as the kiosk: a kiosk may call only its listed routes, `posApi.js:178`); a decline not retried left no check; a counter-paid order was closed by the counter's cash payment; the floor (`min_kiosk_orders`) |
 | C1 Chain set-up | chain | S2 | One tenant; `GET /api/venues` holds exactly the N venues made, with their names and slugs; one tenant-wide menu, published, named by every venue's stream; every tenant-level call answered as expected |
-| C2 Group figures | chain | S2 (kiosk and online channels from S3a) | Per venue, the ledger equals the forecast reader's channels (till: table and counter checks; kiosk: kiosk checks; online: orders placed) and the reports engine's sales, checks and covers (`till.checks`) and cash expected (`till.days`); each reader's group total equals the sum of the ledgers; till and kiosk `final` at every venue (online stays "so far" until the day is over) |
+| C2 Group figures | chain | S2 (kiosk and online channels from S3a) | Per venue, the ledger equals the forecast reader's channels (till: table and counter checks; kiosk: kiosk checks; online: orders placed) and the reports engine's sales, checks and covers (`till.checks`) and cash expected (`till.days`); each reader's group total equals the sum of the ledgers; till and kiosk `final` or `so far` at every venue, anything else fails (corrected in S2: v3 asked for `final`, but on the venue's trading day the reader marks every channel `so far`, even after the day is closed, `channelSalesSvc.js` about line 394, and every run reads the day it sells; `final` waits for days back to back, outstanding 261) |
 | C3 Every venue | chain | S2 | Every venue passed A1 to A7 (and A10, A11 from S3a); the report names each venue that did not |
 | K1 Clock | run | S2 | Each base's clock within 5 s of the runner's at the start and the end. With a `clock` (a Friday stack, the same-day service date): per venue, the service date of the bookings equals the business date of the day closed, and that date is on the weekday asked. Without one (the real clock, S1's next-open-day date): per venue, the bookings are on the venue's next open day after the business date of the day closed, and the report gives both dates (corrected in the attack round: v3 asked for the two dates to be equal on every run, which no real-clock run can meet) |
 | P1 Processes | run | S2 | Every base answered the probe and `/api/health` with 200 at the end and served calls; with two or more, each venue's till and kitchen screen were on different bases and that venue's A5 passed (from S3a also A10: an online order placed on one base reached a kitchen screen on another); with three or more, each venue's till and counter were on different bases too, so the sequencer's locks were tried across processes (with two, the counter shares the kitchen screen's base) |
@@ -1411,7 +1423,10 @@ the CI job). Each wave's estimates row logs every run's real time.
   (S4 flags it).
 
 **Later** (filed by S2 in `docs/claude/outstanding/sim.md` at the next free numbers after the highest in the
-folder, 231 today; changed in the attack round from numbers 260 to 266 reserved in advance):
+folder, 231 today; changed in the attack round from numbers 260 to 266 reserved in advance. Filed by S2 as
+260 to 267, as another branch was taking 231 upward: S3b is 227 rewritten, the Friday job is folded into
+225, and 266, more than one kitchen screen a venue, and 267, a template that can miss its walk-in floor, are
+S2's own):
 
 - **S3b**: till extras, the second oracle, integrated card on the till, loyalty, vouchers, deliveries, rota,
   the hub offline, the scenario library (227's list less online and the kiosk; 227 is rewritten to say so).

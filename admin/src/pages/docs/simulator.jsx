@@ -16,10 +16,21 @@ bash sim/scripts/local-api.sh start sim1 3093          # add --fresh to remake t
 node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 5 \\
   --scenario sim/scenarios/s1-small.json --out /path/to/report.json
 
-# the unit tests (random, plan, guard, ledger, reconcile, boundary)
+# a chain of three venues of one tenant on the real clock (ten with --venues 10)
+node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 5 \\
+  --scenario sim/scenarios/chain-small.json
+
+# the unit tests (random, plan, guard, ledger, reconcile, clock, bases, chain, boundary)
 node --test sim/test/*.test.mjs
 
 bash sim/scripts/local-api.sh stop sim1                # stops that API's pid only`
+
+const STACK = `# Friday 16:30 at the venue, three API processes, a stack of its own (Linux only)
+bash sim/scripts/stack.sh start fri --at 'friday 16:30' --processes 3 --port 3111
+bash sim/scripts/stack.sh status fri                   # each process's clock against the target
+bash sim/scripts/stack.sh run fri -- node sim/run.mjs --seed 42 --minutes 5 \\
+  --scenario sim/scenarios/friday-small.json
+bash sim/scripts/stack.sh stop fri                     # stops what it started; logs stay`
 
 const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minutes,
   started_at, finished_at,
@@ -34,8 +45,24 @@ const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minute
   checks:   [{ id: 'A1'..'A7', name, ok, mismatches }],
   mismatches: [{ check, what, expected, actual, ids }],
   refused, failures, http_errors, http: { calls, byStatus },
-  timings:  { setup_ms, bookings_ms, service_ms, close_ms, read_back_ms, total_ms },
-  plan_size: { guests, walk_ins, counter } }`
+  timings:  { tenant_ms, setup_ms, bookings_ms, service_ms, close_ms,
+              read_back_ms, chain_read_back_ms, total_ms },
+  plan_size: { guests, walk_ins, counter },
+  // from S2
+  mismatches_more, bases,
+  venues:   [{ n, name, slug, template, ok, plan_hash, ids, dates, counts, expected,
+               checks, mismatches, refused, failures, http_errors,
+               devices: { till: { id, name, base }, ... },
+               addresses: { pooled, spare_left }, plan_size, timings }],
+  chain:    { tenant, venues, venues_ok, at_once, booking_peak_in_flight, dates,
+              totals: { ledger, forecast, reports }, checks: [C1, C2, C3],
+              failures, timings },
+  clock:    { mode, at, offset, zone, venue_date, weekday, server_now, same_day,
+              skew_ms, warnings },
+  processes: [{ base, actors, calls, errors, by_status, probe, health_at_end }],
+  assign:   { 'v01/till': { base, addresses, calls }, ... },
+  actors:   [{ name, venue, base, addresses, calls, peak_per_min, address_peak,
+               s429, planned_peak }] }`
 
 export function Section() {
   return (
@@ -49,8 +76,10 @@ export function Section() {
         <Mono>docs/SIMULATOR.md</Mono>; the notes in <Mono>docs/claude/areas/sim.md</Mono>.
       </P>
       <InfoBox type="warn">
-        S1 runs only against an API on this computer. It refuses any other address before making a request
-        (exit 2), and signs in with the test-mode sign-in, which a production API does not accept.
+        Never on the server. The simulator runs only against an API on this computer: it refuses any other
+        address before making a request (exit 2), and signs in with the test-mode sign-in, which a production
+        API does not accept. Both launchers refuse a deployed checkout (exit 2) and start the API with a fixed
+        list of variables, so no mail or model key in the shell reaches it.
       </InfoBox>
 
       <H3>The boundary</H3>
@@ -81,19 +110,36 @@ export function Section() {
         (<Mono>sim-&lt;date&gt;-&lt;seed&gt;-&lt;4 hex&gt;</Mono>); use the simulator&apos;s own database, as
         background jobs run over every tenant in it.
       </P>
+      <P>
+        A chain scenario (<Mono>chain-small.json</Mono>, from S2) is one tenant with several venues, each running
+        S1&apos;s day at the same time; <Mono>--venues N</Mono> (1 to 100) changes the count and{' '}
+        <Mono>--at-once N</Mono> how many are set up at a time. Each venue&apos;s template is in{' '}
+        <Mono>sim/scenarios/venues/</Mono>, picked by weight from the chain&apos;s mix. A single-venue scenario is
+        a chain of one, and its report keeps S1&apos;s fields.
+      </P>
+      <Code>{STACK}</Code>
+      <P>
+        <Mono>stack.sh</Mono> runs a stack of its own: a Postgres cluster and a Redis, one to three API processes,
+        and with <Mono>--at</Mono> every process on one faked clock (libfaketime, one signed offset, so Linux
+        only), checked after start. <Mono>run</Mono> runs the simulator on the same clock with the stack&apos;s
+        bases. A scenario with a <Mono>clock</Mono> (<Mono>friday-small.json</Mono>: a Friday, before 17:15)
+        books and sells on the same day, and exits 2 when the server&apos;s day is not that one or the
+        runner&apos;s clock is more than 5 s off. Each actor keeps to one API process: a venue&apos;s till on
+        one, its kitchen screen on the next, its counter on the one before.
+      </P>
 
       <H3>What a run does</H3>
       <DataTable
         head={['Step', 'What happens']}
         rows={[
-          ['0 guard', 'baseProblem(): http only, to localhost, 127.0.0.1 or [::1], no path; GET /api/me probes the sign-in. A warning when the venue is before its trading day turns.'],
-          ['1 plan', 'buildPlan(scenario, seed): who books for when, party sizes, dishes, dwell times, tenders, tips and how each kitchen round is finished. Plain data, no requests; planHash() names it.'],
-          ['2 set-up', 'From an empty tenant: venue, schedule and rules, tables and a combination, the menu (whole tree), the revenue stream with the menu, staff with till roles, the kitchen station and flow; a till, a counter till and a kitchen screen paired, each with its socket.'],
-          ['3 bookings', "Widget guests on the venue's next open day: slots, the nearest open one, a hold (starts_at a full instant with Z), confirm or leave. A guest who loses a race (409) re-reads the slots once; a 422 on a hold is never right here and counts as an unexpected answer."],
-          ['4 service', 'On a sped-up clock: the host seats parties and walk-ins (a staff hold, then a walk-in booking), servers open checks, send rounds and take payment, the counter takes orders, the kitchen screen finishes each round by items or by a bump, no-shows are marked. Parties, walk-ins and counter orders run at once.'],
-          ['5 close', 'The manager closes the day with the cash expected from the ledger.'],
-          ['6 read back', "Bookings, checks and their states, kitchen orders, conflicts, the day's figures and /pos-api/sync, through the same doors. It runs whatever the run reached: when the close fails, everything but the day report is still read and compared."],
-          ['7 reconcile', 'Checks A1 to A7 against the ledger and the scenario; the report; the exit code.'],
+          ['0 guard', 'baseProblem() on every base: http only, to localhost, 127.0.0.1 or [::1], no path. The plan and every venue\'s addresses are worked out before any request. GET /api/me probes the sign-in and the clock on each base. A warning when the venue is before its trading day turns.'],
+          ['1 plan', 'buildPlan(scenario, seed): who books for when, party sizes, dishes, dwell times, tenders, tips and how each kitchen round is finished. Plain data, no requests; planHash() names it. A chain picks each venue\'s template on a fork of its own, so a venue added moves no other venue\'s plan; S1\'s scenarios keep S1\'s hash.'],
+          ['2 set-up', 'The tenant once, with one tenant-wide menu (whole tree) published. Then pass 1, a few venues at a time: venue, schedule and rules, tables and a combination, the revenue stream with the shared menu, staff with till roles, the kitchen station and flow. Then pass 2: each venue\'s tills, counters and kitchen screen paired, each with its socket, after every office write.'],
+          ['3 bookings', "Widget guests on the venue's next open day (on a Friday stack, today): slots, the nearest open one, a hold (starts_at a full instant with Z), confirm or leave. Every venue at once, at most 32 requests in flight across the chain. A guest who loses a race (409) re-reads the slots once; a 422 on a hold is never right here and counts as an unexpected answer."],
+          ['4 service', 'On a sped-up clock, every venue at once: the host seats parties and walk-ins (a staff hold, then a walk-in booking), servers open checks on the venue\'s tills, send rounds and take payment, the counter takes orders, the kitchen screen pulls on each kitchen signal and every 3 s and finishes each round by items or by a bump, no-shows are marked.'],
+          ['5 close', 'Each manager closes the day with the cash expected from the venue\'s ledger.'],
+          ['6 read back', "Per venue, six at a time: bookings, checks and their states (read by up to six auditors, each kept under 150 calls a minute), kitchen orders, conflicts, the day's figures and /pos-api/sync. It runs whatever the run reached. Then the chain's: the venues, the menus, the forecast reader's day and the reports engine's till.checks and till.days by venue."],
+          ['7 reconcile', 'Checks A1 to A7 per venue against its ledger and template, then C1 to C3, K1 and P1; the report; the exit code.'],
         ]}
       />
 
@@ -107,9 +153,18 @@ export function Section() {
           ['A4 Events', 'Every event answered ok; no conflicts at the venue; every step finished.'],
           ['A5 Kitchen', "Each check's sent lines are on its kitchen order and done at the station; one live bump record per round, made the way the ledger says; each socket heard the highest seq and /pos-api/sync's final one."],
           ['A6 The Z', "Closed; closed checks, covers, sales total, each tender's count, amount and tips, cash expected and VAT per rate equal the ledger; no open checks; the VAT lines add up to the VAT total."],
-          ['A7 HTTP', 'No 5xx, no 429, no answer a call did not expect.'],
+          ['A7 HTTP', 'No 5xx, no 429, no answer a call did not expect (per venue, by the actor that made the call).'],
+          ['C1 Chain set-up', 'One tenant; GET /api/venues holds exactly the venues made, with their names and slugs; one tenant-wide menu, published, named by every venue\'s stream; every tenant-level call answered as expected.'],
+          ['C2 Group figures', 'Per venue, the ledger equals the forecast reader\'s till channel and the reports engine\'s sales, checks and covers (till.checks) and cash expected (till.days); each reader\'s group total equals the sum of the ledgers. The till is final or so far: on the venue\'s trading day the reader marks every channel so far.'],
+          ['C3 Every venue', 'Every venue passed A1 to A7; the report names each one that did not.'],
+          ['K1 Clock', 'Each base within 5 s of the runner at the start and the end. With a clock: bookings and the day closed on one date, on the weekday asked. Without: bookings on the next open day after the day closed.'],
+          ['P1 Processes', 'Every base answered the probe and the health check at the end and served calls; with two or more, each venue\'s till and kitchen screen on different bases and its A5 passed; with three, the counter on a third.'],
         ]}
       />
+      <P>
+        The top-level A1 to A7 hold when every venue&apos;s do. Each venue keeps all of its mismatches; the top
+        level keeps the first 200 and counts the rest in <Mono>mismatches_more</Mono>.
+      </P>
 
       <H3>The report and exit codes</H3>
       <P>
@@ -132,14 +187,25 @@ export function Section() {
         every table there, so its floor waives walk-ins (outstanding 227). <Mono>scenarioProblems()</Mono>{' '}
         refuses a scenario whose longest stay would overrun a booking, or whose floor asks for more than it plans.
       </P>
-
-      <H3>Limits in S1</H3>
       <P>
-        The server&apos;s clock is real: bookings go on the venue&apos;s next open day, sales on today&apos;s trading
-        day, and kitchen times are real seconds (a clock the simulator controls is S2, outstanding 222). Device
-        prices are trusted, so A1 checks figures agree with the scenario, not the server&apos;s pricing. No
-        integrated card, kiosk, online orders, modifiers, discounts, voids or refunds yet (S3). Outstanding items
-        220 to 230 in <Mono>docs/claude/outstanding/sim.md</Mono>.
+        <Mono>chain-small.json</Mono>: three venues of Sim Group, two small and one busy by weight, S1&apos;s menu
+        shared by all, every venue expected to pass. <Mono>friday-small.json</Mono>: the same on a Friday before
+        17:15. Templates (<Mono>venues/small.json</Mono> with three tables more than S1&apos;s room, so walk-ins
+        still find one whatever a venue&apos;s plan; <Mono>venues/busy.json</Mono> with two tills) are
+        S1&apos;s scenarios without the chain&apos;s own keys (name, menu, real minutes, clock). A chain is
+        refused past 100 venues, a template with a menu, a venue whose guests do not fit its block of addresses,
+        or one whose plan passes the read-back caps (500 checks, 800 kitchen orders).
+      </P>
+
+      <H3>Limits</H3>
+      <P>
+        On the real clock bookings go on the venue&apos;s next open day and sales on today&apos;s trading day; a
+        Friday stack puts both on one date, but its clock runs at real speed, so kitchen times are real seconds.
+        An app-level clock per tenant, for a deployed environment, is the Deployed wave&apos;s (outstanding 222).
+        Device prices are trusted, so A1 checks figures agree with the scenario, not the server&apos;s pricing.
+        One kitchen screen a venue. No integrated card, kiosk, online orders, modifiers, discounts, voids or
+        refunds yet (online and the kiosk are S3a, the rest S3b). Outstanding items 220 to 230 and 260 to 267
+        in <Mono>docs/claude/outstanding/sim.md</Mono>.
       </P>
     </section>
   )

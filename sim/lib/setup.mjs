@@ -1,9 +1,12 @@
-// The venue from nothing, through the admin API only, as an owner would
-// (docs/SIMULATOR.md D9), then the devices paired (D3). Returns what the
-// actors need: ids, the tables and combinations, the devices.
+// The set-up, through the admin API only, as an owner would (docs/SIMULATOR.md
+// D9, 9.3 set-up for a chain): the tenant once (with the one tenant-wide menu,
+// saved whole and published, and the till roles and order types read), then
+// each venue in two passes: every office write first (setupVenueOffice), then
+// every device paired (pairVenue, D3), so the pos.config signal a menu write
+// sends to every venue with devices reaches none during set-up. A
+// single-venue scenario is a chain of one and runs the same steps.
 
 import { menuSaveBody } from '../../shared/menuSave.js'
-import { actor } from './http.mjs'
 import { pairDevice } from './devices.mjs'
 
 export const SIM_AUTH = 'Bearer test:sim-platform'
@@ -18,25 +21,64 @@ export function makeOffice(http, who) {
   return office
 }
 
-/**
- * pin(role) gives the base (an index into the client's bases) an actor of
- * this venue is pinned to (pinOf() in http.mjs); with one base, all on 0.
- */
-export async function setupVenue({ http, scenario: s, tag, log, pin = () => 0 }) {
-  const office = makeOffice(http, actor('office', 1, pin('office')))
-  const call = office.call
+const listOf = (answer, key) => (Array.isArray(answer) ? answer : answer?.[key] || [])
 
-  // 1. The tenant (no tenant header): seeds till roles, courses, tax rates and order types.
-  log('set-up: tenant')
-  const tenant = await call('POST', '/api/platform/tenants', { name: 'Sim ' + tag, slug: tag, auto_provision: false }, { noTenant: true })
+/**
+ * The tenant, once (no tenant header): it seeds till roles, courses, tax
+ * rates and order types. Then the menu, tenant-wide (no venue), saved whole
+ * and published; the till roles and order types read. who: the chain's own
+ * office actor (block 0).
+ */
+export async function setupTenant({ http, name, slug, menu, log, who }) {
+  const office = makeOffice(http, who)
+  const call = office.call
+  log('set-up: tenant ' + slug)
+  const tenant = await call('POST', '/api/platform/tenants', { name, slug, auto_provision: false }, { noTenant: true })
   office.tenant = tenant.id
 
-  // 2. The venue, on London time so venue time differs from the API's UTC.
-  log('set-up: venue, tables, schedule, rules')
-  const venue = await call('POST', '/api/venues', { name: s.venue.name, slug: 'sim-venue', timezone: s.venue.timezone, currency: s.venue.currency || 'GBP' })
+  log('set-up: the menu, tenant-wide')
+  const made = await call('POST', '/api/menus', { name: menu.name, slug: 'sim-menu' })
+  const full = await call('GET', `/api/menus/${made.id}`)
+  full.sections = menu.sections.map(sec => ({
+    title: sec.title,
+    items: sec.items.map(d => ({ name: d.name, price_pence: d.price_pence, is_orderable: true })),
+  }))
+  await call('PATCH', `/api/menus/${made.id}`, menuSaveBody(full))
+  await call('POST', `/api/menus/${made.id}/publish`, {})
+
+  const roles = listOf(await call('GET', '/api/pos/roles'), 'roles')
+  const serverRole = roles.find(x => x.name === 'Server')
+  const managerRole = roles.find(x => x.name === 'Manager')
+  if (!serverRole || !managerRole) throw new Error('The tenant has no Server or Manager till role')
+  const types = listOf(await call('GET', '/api/order-types'), 'order_types')
+  const eatIn = types.find(t => t.name === 'Eat in')
+  const takeOut = types.find(t => t.name === 'Take out')
+  if (!eatIn || !takeOut) throw new Error('The tenant has no Eat in or Take out order type')
+
+  return {
+    office, tenantId: tenant.id, tenantSlug: slug, menuId: made.id,
+    serverRole: serverRole.id, managerRole: managerRole.id, eatIn: eatIn.id, takeOut: takeOut.id,
+  }
+}
+
+/**
+ * Pass 1 for one venue: S1's steps 2 to 10 by the venue's own office (who),
+ * in the tenant. The venue (on its template's zone, so venue time differs
+ * from the API's UTC); a section, the tables, one combination; open every
+ * day; the booking rules; the till set-up page read (it makes the till's
+ * settings); a revenue stream naming the shared menu; staff with till roles
+ * (no PINs: D3); a kitchen station linked from the start in the venue's own
+ * flow. Returns the venue's ids for the actors.
+ */
+export async function setupVenueOffice({ http, tenant, scenario: s, name, slug, log, who }) {
+  const office = makeOffice(http, who)
+  office.tenant = tenant.tenantId
+  const call = office.call
+
+  log(`set-up: ${name}: venue, tables, schedule, rules`)
+  const venue = await call('POST', '/api/venues', { name, slug, timezone: s.venue.timezone, currency: s.venue.currency || 'GBP' })
   const V = venue.id
 
-  // 3. One venue section, the tables, one combination.
   const section = await call('POST', `/api/venues/${V}/sections`, { name: s.venue.section || 'Main room' })
   const tables = {}
   for (const t of s.tables) {
@@ -49,22 +91,20 @@ export async function setupVenue({ http, scenario: s, tag, log, pin = () => 0 })
       min_covers: s.combination.min, max_covers: s.combination.max,
     })
   }
-  const allTables = await call('GET', `/api/venues/${V}/tables`)
-  const unallocated = (Array.isArray(allTables) ? allTables : allTables.tables || []).filter(t => t.is_unallocated).map(t => t.id)
-  const comboRows = await call('GET', `/api/venues/${V}/combinations`)
+  const unallocated = listOf(await call('GET', `/api/venues/${V}/tables`), 'tables').filter(t => t.is_unallocated).map(t => t.id)
   const combos = {}
-  for (const c of Array.isArray(comboRows) ? comboRows : comboRows.combinations || []) {
+  for (const c of listOf(await call('GET', `/api/venues/${V}/combinations`), 'combinations')) {
     combos[c.id] = c.table_ids || (c.members || []).map(m => m.table_id || m.id)
   }
 
-  // 4. Open every day: the template first, then its sitting.
+  // Open every day: the template first, then its sitting.
   const S = `/api/venues/${V}/schedule`
   for (let dow = 0; dow < 7; dow++) {
     await call('PUT', `${S}/template/${dow}`, { is_open: true, slot_interval_mins: s.service.slot_mins })
     await call('POST', `${S}/template/${dow}/sittings`, { opens_at: s.service.opens, closes_at: s.service.closes, name: 'Dinner', default_max_covers: s.service.max_covers || 200 })
   }
 
-  // 5. Booking rules, all fourteen fields: no deposits, no unconfirmed flow, no buffer.
+  // Booking rules, all fourteen fields: no deposits, no unconfirmed flow, no buffer.
   const r = s.rules || {}
   await call('POST', `/api/venues/${V}/rules`, {
     slot_duration_mins: s.service.table_mins, buffer_after_mins: 0,
@@ -76,45 +116,21 @@ export async function setupVenue({ http, scenario: s, tag, log, pin = () => 0 })
     enable_reconfirmed_status: false, enable_arrived_status: true,
   })
 
-  // 6. The menu: three menu sections of plain dishes, saved whole, published.
-  log('set-up: menu')
-  const made = await call('POST', '/api/menus', { name: s.menu.name, slug: 'sim-menu' })
-  const full = await call('GET', `/api/menus/${made.id}`)
-  full.sections = s.menu.sections.map(sec => ({
-    title: sec.title,
-    items: sec.items.map(d => ({ name: d.name, price_pence: d.price_pence, is_orderable: true })),
-  }))
-  await call('PATCH', `/api/menus/${made.id}`, menuSaveBody(full))
-  await call('POST', `/api/menus/${made.id}/publish`, {})
+  log(`set-up: ${name}: till`)
+  await call('GET', `/api/pos/venues/${V}/setup`)
+  // A revenue stream selling the chain's one menu (no venue has one by default).
+  const stream = await call('POST', `/api/pos/venues/${V}/revenue-streams`, { name: 'Restaurant', menu_ids: [tenant.menuId], covers: 'ask', courses: false })
 
-  // 7. The till set-up page makes the till's settings; read order types, roles, the flow.
-  log('set-up: till')
-  const first = await call('GET', `/api/pos/venues/${V}/setup`)
-  const orderTypes = first.order_types || []
-  const eatIn = orderTypes.find(t => t.name === 'Eat in')
-  const takeOut = orderTypes.find(t => t.name === 'Take out')
-  if (!eatIn || !takeOut) throw new Error('The tenant has no Eat in or Take out order type')
-
-  // 8. A revenue stream selling the menu (no venue has one by default).
-  const stream = await call('POST', `/api/pos/venues/${V}/revenue-streams`, { name: 'Restaurant', menu_ids: [made.id], covers: 'ask', courses: false })
-
-  // 9. Staff with till roles (no PINs: D3). Two servers and a manager who can close the day.
-  const roles = await call('GET', '/api/pos/roles')
-  const roleList = Array.isArray(roles) ? roles : roles.roles || []
-  const serverRole = roleList.find(x => x.name === 'Server')
-  const managerRole = roleList.find(x => x.name === 'Manager')
-  if (!serverRole || !managerRole) throw new Error('The tenant has no Server or Manager till role')
   const staff = { servers: [], manager: null }
-  for (const name of s.staff.servers) {
-    const p = await call('POST', `/api/rota/venues/${V}/staff`, { name })
-    await call('PUT', `/api/pos/venues/${V}/staff/${p.id}/pos`, { pos_role_id: serverRole.id })
+  for (const person of s.staff.servers) {
+    const p = await call('POST', `/api/rota/venues/${V}/staff`, { name: person })
+    await call('PUT', `/api/pos/venues/${V}/staff/${p.id}/pos`, { pos_role_id: tenant.serverRole })
     staff.servers.push(p.id)
   }
   const boss = await call('POST', `/api/rota/venues/${V}/staff`, { name: s.staff.manager })
-  await call('PUT', `/api/pos/venues/${V}/staff/${boss.id}/pos`, { pos_role_id: managerRole.id })
+  await call('PUT', `/api/pos/venues/${V}/staff/${boss.id}/pos`, { pos_role_id: tenant.managerRole })
   staff.manager = boss.id
 
-  // 10. A kitchen station, linked from the start in the flow in use.
   const station = await call('POST', `/api/pos/venues/${V}/kds-stations`, { name: 'Kitchen', kind: 'prep' })
   const withFlows = await call('GET', `/api/pos/venues/${V}/setup`)
   const flowId = withFlows.kds_active_flow_id || withFlows.kds_flows?.[0]?.id
@@ -124,22 +140,42 @@ export async function setupVenue({ http, scenario: s, tag, log, pin = () => 0 })
     layout: { start: { x: 28, y: 28 }, [station.id]: { x: 378, y: 28 } },
   })
 
-  // 11. The devices: settings given at link, never changed.
-  log('set-up: pairing the till, the counter and the kitchen screen')
-  // Each device on its own base (9.3, set-up step 5); its socket opens there.
-  const till = await pairDevice({ http, office, venueId: V, app: 'terminal', name: 'Till', settings: { mode: 'table', revenue_stream_id: stream.id }, who: actor('till', 10, pin('till')) })
-  const counter = await pairDevice({ http, office, venueId: V, app: 'terminal', name: 'Counter', settings: { mode: 'counter', revenue_stream_id: stream.id }, who: actor('counter', 11, pin('counter')) })
-  const kitchen = await pairDevice({ http, office, venueId: V, app: 'kds', name: 'Kitchen', settings: { station_ids: [station.id] }, who: actor('kitchen', 12, pin('kitchen')) })
-  for (const d of [till, counter, kitchen]) await d.loadConfig()
-  for (const d of [till, counter, kitchen]) await d.openSocket(http.baseOf(d.who))
-
-  // 12. The snapshot for A1.
-  const snapshot = await call('GET', `/api/pos/venues/${V}/setup`)
-
   return {
-    office, tenantId: tenant.id, tenantSlug: tag, venueId: V, timezone: s.venue.timezone,
-    tables, unallocated, combos, menuId: made.id, streamId: stream.id,
-    eatIn: eatIn.id, takeOut: takeOut.id, staff, stationId: station.id, flowId,
-    devices: { till, counter, kitchen }, snapshot,
+    office, name, slug, tenantId: tenant.tenantId, tenantSlug: tenant.tenantSlug, venueId: V, timezone: s.venue.timezone,
+    tables, unallocated, combos, menuId: tenant.menuId, streamId: stream.id,
+    eatIn: tenant.eatIn, takeOut: tenant.takeOut, staff, stationId: station.id, flowId,
   }
+}
+
+/** The devices a template asks for: tills and counters (one each by default) and one kitchen screen. */
+export function deviceList(s) {
+  const tills = s.devices?.tills || 1
+  const counters = s.devices?.counters || 1
+  const out = []
+  for (let i = 0; i < tills; i++) out.push({ key: i ? 'till-' + (i + 1) : 'till', role: 'till', name: i ? 'Till ' + (i + 1) : 'Till', app: 'terminal', mode: 'table' })
+  for (let i = 0; i < counters; i++) out.push({ key: i ? 'counter-' + (i + 1) : 'counter', role: 'counter', name: i ? 'Counter ' + (i + 1) : 'Counter', app: 'terminal', mode: 'counter' })
+  out.push({ key: 'kitchen', role: 'kitchen', name: 'Kitchen', app: 'kds' })
+  return out
+}
+
+/**
+ * Pass 2 for one venue: its devices paired (settings given at link, never
+ * changed), each on its own actor and base (whoOf(key, role)), their configs
+ * loaded and sockets opened on their bases; then the snapshot for A1 (S1's
+ * step 12). Fills v.devices (by key), v.tills and v.counters.
+ */
+export async function pairVenue({ http, v, scenario: s, log, whoOf }) {
+  log(`set-up: ${v.name}: pairing ` + deviceList(s).map(d => d.name).join(', '))
+  const devices = {}
+  for (const d of deviceList(s)) {
+    const settings = d.app === 'kds' ? { station_ids: [v.stationId] } : { mode: d.mode, revenue_stream_id: v.streamId }
+    devices[d.key] = await pairDevice({ http, office: v.office, venueId: v.venueId, app: d.app, name: d.name, settings, who: whoOf(d.key, d.role) })
+  }
+  for (const d of Object.values(devices)) await d.loadConfig()
+  for (const d of Object.values(devices)) await d.openSocket(http.baseOf(d.who))
+  v.devices = devices
+  v.tills = deviceList(s).filter(d => d.role === 'till').map(d => devices[d.key])
+  v.counters = deviceList(s).filter(d => d.role === 'counter').map(d => devices[d.key])
+  v.snapshot = await v.office.call('GET', `/api/pos/venues/${v.venueId}/setup`)
+  return v
 }

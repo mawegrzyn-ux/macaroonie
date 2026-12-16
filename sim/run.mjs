@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// The restaurant simulator (docs/SIMULATOR.md): one venue from nothing,
-// one sped-up dinner service through the doors real guests, staff and
-// devices use, then the read-back and the checks. Local API only: one API
-// process, or several (a comma list of bases, each actor pinned to one), on
-// the real clock or on a stack's faked one (stack.sh run).
+// The restaurant simulator (docs/SIMULATOR.md): a chain of venues of one
+// tenant from nothing (a single-venue scenario is a chain of one), each
+// venue's sped-up dinner service at the same time through the doors real
+// guests, staff and devices use, then the read-back and the checks: A1 to A7
+// per venue, C1 to C3 for the chain, K1 the clock and P1 the processes.
+// Local API only: one API process, or several (a comma list of bases, each
+// actor pinned to one), on the real clock or on a stack's faked one
+// (stack.sh run).
 //
 //   node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/s1-small.json --seed 42 --minutes 5
-//   bash scripts/stack.sh run fri -- node run.mjs --seed 42 --minutes 5   (the stack's bases and clock)
+//   node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/chain-small.json --venues 10 --minutes 5
+//   bash scripts/stack.sh run fri -- node run.mjs --scenario scenarios/friday-small.json --seed 42 --minutes 5
 //
 // Prints one JSON report to stdout (progress to stderr) and writes it to
 // --out or .runs/<run id>/report.json. Exit 0 all matched, 1 any fault, 2
@@ -17,21 +21,15 @@ import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { localDateTime } from '../shared/localInfo.js'
-import { posTax } from '../shared/pos/pricing.js'
-import { actor, makeClient, parseBases, pinOf } from './lib/http.mjs'
-import { loadScenario } from './lib/scenario.mjs'
-import { buildPlan, planHash } from './lib/plan.mjs'
-import { bookingPhaseWarning, clockProblems, makeServiceClock, scenarioClockProblem, serviceDate, skewMs, toMins, tradingDayWarning } from './lib/clock.mjs'
-import { checkK1, checkP1, runCheckRows } from './lib/reconcileChain.mjs'
-import { addFailure, makeLedger } from './lib/ledger.mjs'
-import { SIM_AUTH, makeOffice, setupVenue } from './lib/setup.mjs'
-import { bookGuests } from './lib/actors/guest.mjs'
-import { checkOccupancy, readBookings, setStatus, walkIn } from './lib/actors/host.mjs'
-import { serveTable } from './lib/actors/server.mjs'
-import { serveCounter } from './lib/actors/counter.mjs'
-import { startKitchen } from './lib/actors/kitchen.mjs'
-import { closeDay } from './lib/actors/manager.mjs'
-import { reconcile } from './lib/reconcile.mjs'
+import { actor, actorLoad, makeClient, parseBases } from './lib/http.mjs'
+import { MAX_VENUES, isChain, loadScenario, venuesOkFloor } from './lib/scenario.mjs'
+import { planRun } from './lib/plan.mjs'
+import { clockProblems, scenarioClockProblem, skewMs, tradingDayWarning } from './lib/clock.mjs'
+import { checkC1, checkC2, checkC3, checkK1, checkP1, groupFigures } from './lib/reconcileChain.mjs'
+import { addFailure, expectedDay, makeLedger } from './lib/ledger.mjs'
+import { SIM_AUTH } from './lib/setup.mjs'
+import { AT_ONCE, businessDateOf, makeWorlds, runChain } from './lib/chain.mjs'
+import { venueReconcile } from './lib/venue.mjs'
 import { buildReport, writeReport } from './lib/report.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -45,6 +43,9 @@ const { values: args } = parseArgs({
     seed: { type: 'string', default: '42' },
     minutes: { type: 'string' },
     out: { type: 'string' },
+    // A chain's venue count and its set-up pool, over the scenario's.
+    venues: { type: 'string' },
+    'at-once': { type: 'string' },
   },
 })
 
@@ -54,8 +55,8 @@ function stop(code, error, extra = {}) {
   process.exit(code)
 }
 
-// ── 0. Guard every address (no request yet), then probe each base's sign-in
-// and clock (D1, D-a rule 2) ──
+// ── 0. Guard every address (no request yet), read the scenario and plan the
+// run (pure), then probe each base's sign-in and clock (D1, D-a rule 2) ──
 const { bases, problems: baseProblems } = parseBases(args.base, process.env)
 if (baseProblems.length) stop(2, baseProblems.join('; '), { base: args.base ?? process.env.SIM_BASES ?? null })
 
@@ -63,12 +64,36 @@ let scenario
 try { scenario = loadScenario(path.resolve(args.scenario)) } catch (err) { stop(2, String(err.message || err)) }
 const minutes = Number(args.minutes ?? scenario.real_minutes ?? 5)
 if (!(minutes > 0 && minutes <= 60)) stop(2, '--minutes must be more than 0 and at most 60')
+const whole = (text, lo, hi) => (/^\d+$/.test(String(text)) && Number(text) >= lo && Number(text) <= hi ? Number(text) : null)
+let venueCount
+if (args.venues != null) {
+  if (!isChain(scenario)) stop(2, '--venues is for a chain scenario; ' + scenario.name + ' is one venue')
+  venueCount = whole(args.venues, 1, MAX_VENUES)
+  if (venueCount == null) stop(2, `--venues must be a whole number from 1 to ${MAX_VENUES}`)
+}
+let atOnce = scenario.chain?.at_once ?? AT_ONCE
+if (args['at-once'] != null) {
+  atOnce = whole(args['at-once'], 1, 32)
+  if (atOnce == null) stop(2, '--at-once must be a whole number from 1 to 32')
+}
+
+const seedText = String(args.seed)
+const planned = planRun(scenario, seedText, { venues: venueCount })
+const zones = [...new Set(planned.venues.map(v => v.scenario.venue.timezone))]
+const zone = planned.venues[0].scenario.venue.timezone
 
 const record = { errors: [], counts: { calls: 0, byStatus: {} } }
 const http = makeClient({ bases, record })
 const started = Date.now()
-const seedText = String(args.seed)
 const runId = new Date(started).toISOString().replace(/[-:]/g, '').slice(0, 15) + '-' + seedText.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)
+
+// Every venue's world, its addresses and their pools, before any request.
+let worlds
+try {
+  worlds = makeWorlds({ http, scenario, planned, minutes, bases: bases.length, log, sameDay: !!scenario.clock })
+} catch (err) {
+  stop(2, String(err.message || err))
+}
 
 // The clock: real, or a stack's faked one (FAKETIME, set by stack.sh run for
 // the runner as for the API processes). Skews are each base's Date header
@@ -77,7 +102,7 @@ const clock = {
   mode: process.env.FAKETIME ? 'faked' : 'real',
   at: process.env.SIM_CLOCK_AT || null,
   offset: process.env.FAKETIME || null,
-  zone: scenario.venue.timezone,
+  zone,
   venue_date: null, weekday: null, server_now: null,
   same_day: !!scenario.clock,
   skew_ms: { start: null, end: null },
@@ -102,101 +127,33 @@ if (offClock.length) {
 }
 // The server's venue-local now (the first base's clock), for a scenario's clock.
 const serverNow = new Date(Date.now() + (probes[0].skew_ms || 0))
-const venueNow = localDateTime(serverNow, scenario.venue.timezone)
+const venueNow = localDateTime(serverNow, zone)
 Object.assign(clock, { venue_date: venueNow.date, weekday: venueNow.weekday, server_now: serverNow.toISOString() })
-const clockRefused = scenarioClockProblem(scenario.clock, serverNow, scenario.venue.timezone)
-if (clockRefused) stop(2, clockRefused, { clock })
+for (const z of zones) {
+  const clockRefused = scenarioClockProblem(scenario.clock, serverNow, z)
+  if (clockRefused) stop(2, clockRefused, { clock })
+}
 log(`${bases.length} base(s): ${bases.join(', ')}; clock ${clock.mode}${clock.offset ? ' (' + clock.offset + ')' : ''}, ${venueNow.date} ${venueNow.time} at the venue`)
-const warning = tradingDayWarning(new Date(), scenario.venue.timezone)
+const warning = tradingDayWarning(new Date(), zone)
 if (warning) log('warning: ' + warning)
+log(`plan ${planned.hash}: ${worlds.length} venue(s), ` + worlds.map(w => `${w.tag} ${w.template || scenario.name} (${w.plan.guests.length} widget, ${w.plan.walkIns.length} walk-in, ${w.plan.counter.length} counter)`).join('; ') + `; ${minutes} real minutes`)
 
-// Each actor pinned to one base (9.3, set-up step 5). S1's one venue is venue 1.
-const VENUE_N = 1
-const pin = (role, guest = 0) => pinOf(role, { venue: VENUE_N, count: bases.length, guest })
-
-// ── 1. The plan ──
-const plan = buildPlan(scenario, seedText)
-const hash = planHash(plan)
-log(`plan ${hash}: ${plan.guests.length} widget guests, ${plan.walkIns.length} walk-ins, ${plan.counter.length} counter orders; ${minutes} real minutes`)
-
-const ledger = makeLedger()
-const timings = {}
-const mark = (name, t0) => { timings[name + '_ms'] = Date.now() - t0 }
-const world = { http, s: scenario, plan, ledger, log, pin }
-let readBack = null
-let dayInfo = null
-let kitchen = null
-
+// ── 1. The chain's day: the tenant, the venues in two passes, every booking
+// phase, every service, every close, each read-back, the chain's read-back ──
+const day = new Date(started).toISOString().slice(0, 10).replace(/-/g, '')
+const tag = `sim-${day}-${seedText.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'x'}-${randomBytes(2).toString('hex')}`
+let chain
 try {
-  // ── 2. The venue and the devices ──
-  let t0 = Date.now()
-  const day = new Date(started).toISOString().slice(0, 10).replace(/-/g, '')
-  const tag = `sim-${day}-${seedText.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'x'}-${randomBytes(2).toString('hex')}`
-  world.v = await setupVenue({ http, scenario, tag, log, pin })
-  world.host = makeOffice(http, actor('host', 2, pin('host')))
-  world.host.tenant = world.v.tenantId
-  // On a stack whose clock is the scenario's day, bookings and sales share it.
-  world.date = serviceDate(new Date(), world.v.timezone, undefined, { sameDay: !!scenario.clock })
-  const till = world.v.devices.till
-  world.tillDate = till.config?.trading_day || localDateTime(new Date(), world.v.timezone).date
-  world.dishes = {}
-  for (const d of scenario.menu.sections.flatMap(sec => sec.items)) {
-    const item = Object.values(till.config?.items || {}).find(i => i.name === d.name)
-    if (item) world.dishes[d.name] = { item, price: d.price_pence }
-  }
-  mark('setup', t0)
-
-  // ── 3. Bookings, before the service ──
-  t0 = Date.now()
-  log(`bookings for ${world.date}`)
-  await bookGuests(world)
-  await checkOccupancy(world, 'after the booking phase')
-  mark('bookings', t0)
-  if (scenario.clock) {
-    const late = bookingPhaseWarning(new Date(), world.v.timezone, world.date, scenario.service.opens)
-    if (late) { clock.warnings.push(late); log('warning: ' + late) }
-  }
-
-  // ── 4. The service ──
-  t0 = Date.now()
-  world.clock = makeServiceClock({ opens: scenario.service.opens, closes: scenario.service.closes, realMinutes: minutes })
-  kitchen = startKitchen(world)
-  log(`service ${scenario.service.opens} to ${scenario.service.closes} at ${world.clock.speed.toFixed(1)} times`)
-  const tasks = []
-  for (const b of Object.values(ledger.bookings).filter(x => x.source === 'widget')) {
-    const g = plan.guests.find(x => x.n === b.plan_n)
-    tasks.push(party(world, g, b.id))
-  }
-  for (const w of plan.walkIns) tasks.push(walkInParty(world, w))
-  for (const o of plan.counter) tasks.push(counterOrder(world, o))
-  await Promise.all(tasks)
-  mark('service', t0)
-
-  // ── 5. Closing ──
-  t0 = Date.now()
-  log('closing: waiting for the kitchen')
-  if (!await kitchen.idle()) addFailure(ledger, 'kitchen', 'clear the kitchen', 'Rounds still waiting after 60 seconds')
-  await kitchen.stop()
-  dayInfo = await closeDay(world)
-  log(`day closed (${dayInfo.day_id}), declared cash ${dayInfo.declared_cash}`)
-  mark('close', t0)
+  chain = await runChain({ http, scenario, worlds, tag, log, atOnce })
 } catch (err) {
-  addFailure(ledger, 'run', 'the run', err)
+  // runChain records its faults as failed steps; this is a fault in the runner itself.
+  chain = { tenant: null, worlds, ledger: makeLedger(), read: null, timings: {}, booking_peak: 0 }
+  addFailure(chain.ledger, 'run', 'the run', err)
   log('stopped: ' + (err.message || err))
 }
+chain.at_once = atOnce
 
-// ── 6. Read back, whatever the run reached: a fault before the close still
-// gets its bookings, checks and kitchen orders compared (D8). ──
-if (kitchen && !kitchen.state.stopped) await kitchen.stop().catch(() => {})
-if (world.v) {
-  const t0 = Date.now()
-  readBack = await readBackAll(world, dayInfo)
-  mark('read_back', t0)
-}
-
-for (const d of Object.values(world.v?.devices || {})) d.closeSocket()
-
-// ── 7. Each base at the end: /api/health and its clock (K1, P1) ──
+// ── 2. Each base at the end: /api/health and its clock (K1, P1) ──
 const ends = []
 for (const [i, b] of bases.entries()) {
   try {
@@ -207,26 +164,38 @@ for (const [i, b] of bases.entries()) {
   }
 }
 clock.skew_ms.end = ends.map(e => ({ base: e.base, skew_ms: e.skew_ms }))
-timings.total_ms = Date.now() - started
+for (const w of worlds) clock.warnings.push(...w.warnings.map(x => w.tag + ': ' + x))
+const timings = { ...chain.timings, total_ms: Date.now() - started }
 
-const result = reconcile({ scenario, ledger, read: readBack || {}, httpErrors: record.errors })
-const businessDate = readBack?.day?.business_date ? String(readBack.day.business_date).slice(0, 10) : null
-const devices = world.v?.devices || {}
+// ── 3. The checks: A1 to A7 per venue, then C1 to C3, K1 and P1 ──
+for (const w of worlds) venueReconcile(w, record.errors)
+const made = worlds.filter(w => w.v)
+const c2Venues = made.map(w => ({ n: w.n, id: w.v.venueId, name: w.name, date: businessDateOf(w), expected: expectedDay(w.ledger) }))
 const runMismatches = [
+  ...checkC1({
+    tenantId: chain.tenant?.tenantId || null, planned: worlds.length,
+    made: made.map(w => ({ n: w.n, id: w.v.venueId, name: w.name, slug: w.slug })),
+    venues: chain.read?.venues, menus: chain.read?.menus, menuId: chain.tenant?.menuId || null, menuLive: chain.read?.menu_live,
+    streams: made.filter(w => w.v.snapshot).map(w => ({ n: w.n, menu_ids: (w.v.snapshot.revenue_streams || []).find(x => x.id === w.v.streamId)?.menu_ids || null })),
+    errors: record.errors.filter(e => String(e.actor).startsWith('chain/')),
+    failures: chain.ledger.failures,
+  }),
+  ...checkC2({ venues: c2Venues, forecast: chain.read?.forecast, reports: chain.read?.reports }),
+  ...checkC3({ venues: worlds.map(w => ({ n: w.n, name: w.name, checks: w.result?.checks })), floor: venuesOkFloor(scenario, worlds.length) }),
   ...checkK1({
     clock: scenario.clock || null, skews: clock.skew_ms,
-    venues: [{ n: VENUE_N, name: scenario.venue.name, service_date: world.date || null, business_date: businessDate }],
+    venues: worlds.map(w => ({ n: w.n, name: w.name, service_date: w.date || null, business_date: businessDateOf(w) })),
   }),
   ...checkP1({
     bases: bases.map((b, i) => ({ base: b, probe: probes[i]?.probe ?? null, health_at_end: ends[i]?.status ?? null, calls: record.byBase[i].calls })),
-    venues: devices.till ? [{
-      n: VENUE_N, till: devices.till.who.base, kitchen: devices.kitchen.who.base, counter: devices.counter.who.base,
-      a5_ok: !!result.checks.find(c => c.id === 'A5')?.ok,
-    }] : [],
+    venues: made.filter(w => w.v.devices).map(w => ({
+      n: w.n, till: w.v.devices.till.who.base, kitchen: w.v.devices.kitchen.who.base, counter: w.v.devices.counter.who.base,
+      a5_ok: !!w.result?.checks.find(c => c.id === 'A5')?.ok,
+    })),
   }),
 ]
-result.checks.push(...runCheckRows(runMismatches))
-result.mismatches.push(...runMismatches)
+chain.figures = groupFigures({ venues: c2Venues, forecast: chain.read?.forecast, reports: chain.read?.reports })
+
 const processes = bases.map((b, i) => ({
   base: b,
   actors: Object.values(record.actors).filter(a => a.base === i).length,
@@ -234,146 +203,18 @@ const processes = bases.map((b, i) => ({
   probe: probes[i]?.probe ?? null, health_at_end: ends[i]?.status ?? null,
 }))
 const assign = Object.fromEntries(Object.entries(record.actors).map(([name, a]) => [name, { base: bases[a.base], addresses: a.addresses, calls: a.calls }]))
-const checks = Object.values(ledger.checks)
-const bookings = Object.values(ledger.bookings)
+// Each actor's calls and busiest minute, beside the plan's busiest minute for it (9.3 step 4).
+const actors = actorLoad(record, bases).map(a => {
+  const w = a.venue ? worlds.find(x => x.n === a.venue) : null
+  const role = String(a.name).split('/')[1]
+  return { ...a, planned_peak: w?.peaks?.[role] ?? null }
+})
 const report = buildReport({
   run: { id: runId, seed: seedText, base: http.base, bases: http.bases, minutes, started },
-  scenario, plan, planHash: hash, ledger, result, record, timings,
-  dates: { service_date: world.date || null, trading_day: readBack?.day?.business_date || null, till_date: world.tillDate || null, warning },
-  clock, processes, assign,
-  ids: world.v ? {
-    tenant: world.v.tenantId, tenant_slug: world.v.tenantSlug, venue: world.v.venueId, menu: world.v.menuId,
-    stream: world.v.streamId, station: world.v.stationId, day: dayInfo?.day_id || null,
-    devices: Object.fromEntries(Object.entries(world.v.devices).map(([k, d]) => [k, d.id])),
-  } : null,
-  counts: {
-    widget_bookings: bookings.filter(b => b.source === 'widget').length,
-    walk_ins: bookings.filter(b => b.source === 'walk_in').length,
-    turned_away: ledger.turnedAway.length,
-    left_holds: ledger.leftHolds,
-    no_shows: bookings.filter(b => b.statuses.some(s => s.status === 'no_show')).length,
-    checks_opened: checks.filter(c => c.opened).length,
-    checks_closed: checks.filter(c => c.closed).length,
-    lines: checks.reduce((s, c) => s + c.lines.length, 0),
-    payments: checks.reduce((s, c) => s + c.payments.length, 0),
-    kitchen_rounds: checks.reduce((s, c) => s + c.kitchen.length, 0),
-    kitchen_by_items: checks.reduce((s, c) => s + c.kitchen.filter(k => k.path === 'items').length, 0),
-    events_sent: ledger.events.length,
-    events_refused: ledger.refused.length,
-    highest_seq: ledger.maxSeq,
-    socket_messages: Object.fromEntries(Object.entries(world.v?.devices || {}).map(([k, d]) => [k, d.socket.messages])),
-    turned_away_list: ledger.turnedAway,
-  },
+  scenario, planned, worlds, chain, runMismatches, record, clock, processes, assign, actors, timings, warning, bases,
 })
 const out = args.out ? path.resolve(args.out) : path.join(here, '.runs', runId, 'report.json')
 writeReport(out, report)
 process.stdout.write(JSON.stringify(report, null, 2) + '\n')
-log(`${report.ok ? 'all checks passed' : report.mismatches.length + ' mismatch(es), ' + report.refused.length + ' refused'}; report ${out}`)
+log(`${report.ok ? 'all checks passed' : (report.mismatches.length + report.mismatches_more) + ' mismatch(es), ' + report.refused.length + ' refused'}; ${report.chain.venues_ok} of ${worlds.length} venue(s) passed; report ${out}`)
 process.exitCode = report.exit_code
-
-// ── The parties ──
-
-function startMinute(world, b) {
-  return toMins(localDateTime(new Date(b.starts_at), world.v.timezone).time)
-}
-
-async function party(world, g, id) {
-  const { clock, ledger } = world
-  try {
-    const b = ledger.bookings[id]
-    const at = startMinute(world, b)
-    if (g.kind === 'no_show') {
-      await clock.until(at + 15)
-      await setStatus(world, id, 'no_show')
-      return
-    }
-    await clock.until(at)
-    await checkOccupancy(world, 'seating ' + g.name)
-    await setStatus(world, id, 'arrived')
-    await setStatus(world, id, 'seated')
-    await serveTable(world, g, ledger.bookings[id])
-    await setStatus(world, id, 'checked_out')
-  } catch (err) {
-    addFailure(ledger, g.name, 'service', err)
-  }
-}
-
-async function walkInParty(world, w) {
-  const { clock, ledger } = world
-  try {
-    await clock.until(w.at)
-    const id = await walkIn(world, w)
-    if (!id) return
-    await checkOccupancy(world, 'walk-in ' + w.name)
-    await setStatus(world, id, 'seated')
-    await serveTable(world, w, ledger.bookings[id])
-    await setStatus(world, id, 'checked_out')
-  } catch (err) {
-    addFailure(ledger, w.name, 'walk-in', err)
-  }
-}
-
-async function counterOrder(world, o) {
-  try {
-    await world.clock.until(o.at)
-    await serveCounter(world, o)
-  } catch (err) {
-    addFailure(world.ledger, 'counter order ' + o.n, 'counter', err)
-  }
-}
-
-// ── The read-back, through the same doors ──
-
-/**
- * Everything reconcile() compares, read as far as it can be. Each part that
- * fails is left undefined (reconcile reports it once as not read) and its
- * error is a failed step; the day report is read only when the day closed.
- */
-async function readBackAll(world, dayInfo) {
-  const { v, ledger } = world
-  const auditor = makeOffice(world.http, actor('auditor', 3, world.pin('auditor')))
-  auditor.tenant = v.tenantId
-  const { till, kitchen: screen } = v.devices
-  const part = async (what, read) => {
-    try { return await read() } catch (err) { addFailure(ledger, 'auditor', 'read back ' + what, err); return undefined }
-  }
-  const bookings = await part('the bookings', () => readBookings({ ...world, host: auditor }))
-  const checks = await part('the checks', () => auditor.call('GET', `/api/pos/venues/${v.venueId}/checks?limit=500`))
-  const states = checks && await part('the check states', async () => {
-    const out = {}
-    for (const c of checks) out[c.id] = (await auditor.call('GET', `/api/pos/checks/${c.id}`)).check
-    return out
-  })
-  const conflicts = await part('the conflicts', async () => {
-    const answer = await auditor.call('GET', `/api/pos/venues/${v.venueId}/conflicts`)
-    return Array.isArray(answer) ? answer : answer?.conflicts || []
-  })
-  const kitchenOrders = await part('the kitchen orders', async () => (await screen.get('/pos-api/kitchen/sync?since=0')).data?.orders || [])
-  const day = dayInfo ? await part('the day report', async () => {
-    const { data } = await till.get(`/pos-api/reports/day?day_id=${dayInfo.day_id}`)
-    const days = (await till.get('/pos-api/days')).data
-    return { ...data, business_date: data?.business_date || (Array.isArray(days) ? days.find(d => d.id === dayInfo.day_id)?.business_date : null) }
-  }) : undefined
-  const syncSeq = await part('the till sync', async () => (await till.get(`/pos-api/sync?since=${ledger.maxSeq}`)).data?.seq ?? null)
-  const rates = till.config?.tax_rates || []
-  const taxes = []
-  for (const item of Object.values(till.config?.items || {})) {
-    for (const [context, order_type_id] of [['eat in', v.eatIn], ['take out', v.takeOut]]) {
-      const t = posTax(item, { order_type_id, revenue_stream_id: v.streamId }, till.config)
-      taxes.push({ dish: item.name, context, vat_rate: t.vat_rate, rate_name: rates.find(r => r.id === t.tax_rate_id)?.name || null })
-    }
-  }
-  const sockets = Object.fromEntries(Object.values(v.devices).map(d => [d.name, { highest: d.socket.highest, messages: d.socket.messages }]))
-  return {
-    setup: v.snapshot, config: till.config, taxes,
-    expect: {
-      stream_id: v.streamId, menu_id: v.menuId,
-      staff_ids: [...v.staff.servers, v.staff.manager],
-      device_ids: Object.values(v.devices).map(d => d.id),
-      table_ids: Object.values(v.tables),
-    },
-    bookings, combos: v.combos, unallocated: v.unallocated,
-    checks, states, conflicts, kitchenOrders, station_id: v.stationId,
-    day, syncSeq, sockets,
-  }
-}

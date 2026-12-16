@@ -1,8 +1,21 @@
-// Reads a scenario file and checks its shape (docs/SIMULATOR.md section 5).
-// One of the two files allowed node:fs (the boundary test holds this).
+// Reads a scenario file and checks its shape (docs/SIMULATOR.md section 5,
+// 9.3). One of the two files allowed node:fs (the boundary test holds this).
+// A scenario is one venue (S1's body) or a chain: one tenant, N venues, each
+// from a venue template in sim/scenarios/venues/ (S1's body without name,
+// menu and real_minutes, which are the chain's own).
 
 import fs from 'node:fs'
+import path from 'node:path'
 import { clockShapeProblem } from './clock.mjs'
+
+/** The most venues a chain may have: 100 blocks of 600 addresses fit 10.77.x.y (9.3 step 4). */
+export const MAX_VENUES = 100
+/** A venue's guests that fit its address block (k 100 to 349 widget, 350 to 599 online). */
+export const BLOCK_GUESTS = { widget: 250, online: 250 }
+/** The read-back caps: the checks route's limit and one kitchen sync call (9.3, scenarios). */
+export const READ_CAPS = { checks: 500, kitchen_orders: 800 }
+/** Keys a template may not hold: the chain's own. */
+const CHAIN_KEYS = ['menu', 'real_minutes', 'chain', 'clock', 'expect_chain']
 
 /** What is wrong with a scenario, as a list of sentences (empty when fine). */
 export function scenarioProblems(s) {
@@ -52,6 +65,22 @@ export function scenarioProblems(s) {
   // A scenario with a clock runs on a stack whose clock is that day (9.3).
   const clockWhy = clockShapeProblem(s.clock)
   if (clockWhy) out.push(clockWhy)
+  // Devices (9.3, pass 2): tills and counters, one kitchen screen (S2).
+  if (s.devices !== undefined) {
+    const d = s.devices
+    need(d && typeof d === 'object' && !Array.isArray(d), 'devices is an object')
+    for (const k of ['tills', 'counters']) {
+      if (d?.[k] !== undefined) need(Number.isInteger(d[k]) && d[k] >= 1 && d[k] <= 4, 'devices.' + k + ' is 1 to 4')
+    }
+    if (d?.kitchens !== undefined) need(d.kitchens === 1, 'devices.kitchens is 1 (one kitchen screen a venue in S2)')
+  }
+  if (s.kitchen_poll_ms !== undefined) need(Number.isInteger(s.kitchen_poll_ms) && s.kitchen_poll_ms >= 500 && s.kitchen_poll_ms <= 30000, 'kitchen_poll_ms is 500 to 30000')
+  // A venue's guests fit its address block, and its plan the read-back caps (9.3).
+  need((g.widget || 0) <= BLOCK_GUESTS.widget, 'at most ' + BLOCK_GUESTS.widget + ' widget guests (the venue\'s address block)')
+  if (g.online !== undefined) need(Number.isInteger(g.online) && g.online >= 0 && g.online <= BLOCK_GUESTS.online, 'guests.online is 0 to ' + BLOCK_GUESTS.online + ' (the venue\'s address block)')
+  const checks = (g.widget || 0) + (g.walk_ins || 0) + (g.counter || 0) + (g.kiosk || 0)
+  need(checks <= READ_CAPS.checks, 'at most ' + READ_CAPS.checks + ' checks a venue (the checks route reads ' + READ_CAPS.checks + '): ' + checks + ' planned')
+  need(checks + (g.online || 0) <= READ_CAPS.kitchen_orders, 'at most ' + READ_CAPS.kitchen_orders + ' kitchen orders a venue (one kitchen sync call)')
   if (s.expect !== undefined) {
     const e = s.expect
     need(e && typeof e === 'object' && !Array.isArray(e), 'expect is an object')
@@ -80,11 +109,88 @@ export function outcomeFloor(s) {
   }
 }
 
+/** What is wrong with a chain scenario's own keys (not its templates), as sentences. */
+export function chainProblems(s) {
+  const out = []
+  const need = (cond, what) => { if (!cond) out.push(what) }
+  need(typeof s?.name === 'string' && s.name, 'name')
+  const c = s?.chain
+  need(c && typeof c === 'object' && !Array.isArray(c), 'chain is an object')
+  if (!c || typeof c !== 'object') return out
+  need(Number.isInteger(c.venues) && c.venues >= 1 && c.venues <= MAX_VENUES, 'chain.venues is 1 to ' + MAX_VENUES)
+  need(typeof c.venue_name === 'string' && c.venue_name.trim(), 'chain.venue_name')
+  if (c.at_once !== undefined) need(Number.isInteger(c.at_once) && c.at_once >= 1 && c.at_once <= 32, 'chain.at_once is 1 to 32')
+  need(Array.isArray(c.mix) && c.mix.length > 0, 'chain.mix')
+  for (const m of Array.isArray(c.mix) ? c.mix : []) {
+    need(typeof m?.template === 'string' && /^[a-z0-9_-]+(\/[a-z0-9_-]+)*\.json$/.test(m.template), 'a mix template is a path inside sim/scenarios, such as venues/small.json: ' + (m?.template ?? '?'))
+    need(typeof m?.weight === 'number' && m.weight > 0, 'a mix weight more than 0 (' + (m?.template ?? '?') + ')')
+  }
+  const sections = s.menu?.sections || []
+  need(sections.length > 0, 'menu.sections (the chain\'s one menu)')
+  need(Number.isFinite(s.real_minutes) && s.real_minutes > 0, 'real_minutes')
+  const clockWhy = clockShapeProblem(s.clock)
+  if (clockWhy) out.push(clockWhy)
+  if (s.expect_chain !== undefined) {
+    const v = s.expect_chain?.venues_ok
+    need(v === undefined || (Number.isInteger(v) && v >= 0 && v <= c.venues), 'expect_chain.venues_ok is 0 to chain.venues')
+  }
+  return out
+}
+
+/** What is wrong with a venue template, as sentences: the chain's own keys. */
+export function templateProblems(t, key) {
+  const out = []
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return [key + ' is not an object']
+  for (const k of CHAIN_KEYS) if (t[k] !== undefined) out.push(key + ' holds ' + k + ', which is the chain\'s own')
+  return out
+}
+
+/** A venue's scenario: its template with the chain's menu and real minutes, named by the template. */
+export function venueScenario(template, chain, key) {
+  return { ...template, name: key, menu: chain.menu, real_minutes: chain.real_minutes }
+}
+
+/**
+ * Reads a scenario. One venue (S1's body): checked as S1. A chain: its own
+ * keys checked, each template read from the scenario's folder (never outside
+ * it), checked as a template and, with the chain's menu, as S1's body; the
+ * result carries `templates`, each a venue scenario by its mix key.
+ */
 export function loadScenario(file) {
   const s = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (s && s.chain !== undefined) {
+    const problems = chainProblems(s)
+    if (problems.length) throw new Error('Scenario ' + file + ': ' + problems.join('; '))
+    const dir = path.dirname(path.resolve(file))
+    const templates = {}
+    for (const m of s.chain.mix) {
+      if (templates[m.template]) continue
+      const where = path.resolve(dir, m.template)
+      if (!where.startsWith(dir + path.sep)) throw new Error('Scenario ' + file + ': ' + m.template + ' is outside the scenario\'s folder')
+      let t
+      try { t = JSON.parse(fs.readFileSync(where, 'utf8')) } catch (err) {
+        throw new Error('Scenario ' + file + ': the template ' + m.template + ' cannot be read (' + (err.code || err.message) + ')')
+      }
+      const own = templateProblems(t, m.template)
+      const vs = venueScenario(t, s, m.template)
+      const body = own.length ? [] : scenarioProblems(vs)
+      if (own.length || body.length) throw new Error('Scenario ' + file + ', template ' + m.template + ': ' + [...own, ...body].join('; '))
+      templates[m.template] = vs
+    }
+    return { ...s, templates }
+  }
   const problems = scenarioProblems(s)
   if (problems.length) throw new Error('Scenario ' + file + ': ' + problems.join('; '))
   return s
+}
+
+/** Whether a loaded scenario is a chain. */
+export const isChain = s => !!(s && s.chain)
+
+/** The chain's outcome floor (C3): venues that passed every check; all of them by default. */
+export function venuesOkFloor(s, venues) {
+  const want = s?.expect_chain?.venues_ok
+  return Number.isInteger(want) ? Math.min(want, venues) : venues
 }
 
 /** The scenario's dishes, flat, with their section's place. */

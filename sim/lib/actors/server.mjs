@@ -71,7 +71,9 @@ export function payEvents(check, { tender, tip_pct }) {
  */
 export async function serveTable(world, p, booking) {
   const { clock, ledger } = world
-  const till = world.v.devices.till
+  // Servers spread over the venue's tills (9.3: the template's devices).
+  const tills = world.v.tills || [world.v.devices.till]
+  const till = tills[p.server % tills.length]
   const server = world.v.staff.servers[p.server % world.v.staff.servers.length]
   const { check, events } = openCheckEvents(world, till, {
     mode: 'table', table_id: booking.table_id, covers: p.covers, booking_id: booking.id,

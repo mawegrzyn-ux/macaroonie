@@ -1,8 +1,17 @@
-// The run's report and exit code (docs/SIMULATOR.md D8). One of the two
-// files allowed node:fs (the boundary test holds this).
+// The run's report and exit code (docs/SIMULATOR.md D8, 9.3 report
+// additions). One of the two files allowed node:fs (the boundary test holds
+// this). The top level keeps S1's fields: for a chain of one they are its
+// one venue's, for a chain of more the chain's (ids) or the venues' summed
+// (counts, expected). Beside them each venue as S1's report is (`venues`),
+// the chain (`chain`), the clock, the processes and each actor's load.
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { CHECKS } from './reconcile.mjs'
+import { runCheckRows } from './reconcileChain.mjs'
+
+/** The top level keeps this many mismatches and counts the rest (each venue keeps all of its own). */
+export const MISMATCH_CAP = 200
 
 /**
  * 0 when everything matched; 1 on any mismatch, refused event, failed step
@@ -12,37 +21,187 @@ export function exitCode({ mismatches = [], refused = [], failures = [], httpErr
   return mismatches.length || refused.length || failures.length || httpErrors.length ? 1 : 0
 }
 
-export function buildReport({ run, scenario, plan, planHash, ledger, result, record, ids, dates, timings, counts, clock = null, processes = null, assign = null }) {
-  const code = exitCode({ mismatches: result.mismatches, refused: ledger.refused, failures: ledger.failures, httpErrors: record.errors })
+/** A1 to A7 over every venue: a check is ok when it is ok at every venue. */
+export function rollUp(venueChecks) {
+  return CHECKS.map(([id, name]) => {
+    const rows = venueChecks.map(list => (list || []).find(c => c.id === id))
+    const mismatches = rows.reduce((s, r) => s + (r ? r.mismatches : 0), 0)
+    return { id, name, ok: rows.length > 0 && rows.every(r => r && r.ok), mismatches }
+  })
+}
+
+/** The first `cap` mismatches and how many more there were. */
+export function capList(list, cap = MISMATCH_CAP) {
+  return { kept: list.slice(0, cap), more: Math.max(0, list.length - cap) }
+}
+
+/** S1's counts for one venue, from its world. */
+export function venueCounts(world) {
+  const { ledger } = world
+  const checks = Object.values(ledger.checks)
+  const bookings = Object.values(ledger.bookings)
+  return {
+    widget_bookings: bookings.filter(b => b.source === 'widget').length,
+    walk_ins: bookings.filter(b => b.source === 'walk_in').length,
+    turned_away: ledger.turnedAway.length,
+    left_holds: ledger.leftHolds,
+    no_shows: bookings.filter(b => b.statuses.some(s => s.status === 'no_show')).length,
+    checks_opened: checks.filter(c => c.opened).length,
+    checks_closed: checks.filter(c => c.closed).length,
+    lines: checks.reduce((s, c) => s + c.lines.length, 0),
+    payments: checks.reduce((s, c) => s + c.payments.length, 0),
+    kitchen_rounds: checks.reduce((s, c) => s + c.kitchen.length, 0),
+    kitchen_by_items: checks.reduce((s, c) => s + c.kitchen.filter(k => k.path === 'items').length, 0),
+    kitchen_pulls: world.kitchen?.state.polls ?? 0,
+    kitchen_signals: world.kitchen?.state.signals ?? 0,
+    events_sent: ledger.events.length,
+    events_refused: ledger.refused.length,
+    highest_seq: ledger.maxSeq,
+    socket_messages: Object.fromEntries(Object.entries(world.v?.devices || {}).map(([k, d]) => [k, d.socket.messages])),
+    turned_away_list: ledger.turnedAway,
+  }
+}
+
+/** Each numeric count summed over the venues (lists and per-device maps stay in venues[]). */
+export function sumCounts(list) {
+  const out = {}
+  for (const c of list) for (const [k, v] of Object.entries(c || {})) if (typeof v === 'number') out[k] = (out[k] || 0) + v
+  return out
+}
+
+/** expectedDay() summed over the venues: totals, tenders and VAT per rate. */
+export function sumExpected(list) {
+  const out = { closed: 0, covers: 0, total: 0, tips: 0, tenders: {}, cash_expected: 0, vat: {}, vat_total: 0 }
+  for (const e of list.filter(Boolean)) {
+    for (const k of ['closed', 'covers', 'total', 'tips', 'cash_expected', 'vat_total']) out[k] += e[k] || 0
+    for (const [t, x] of Object.entries(e.tenders || {})) {
+      const o = out.tenders[t] || (out.tenders[t] = { count: 0, amount: 0, tips: 0 })
+      o.count += x.count; o.amount += x.amount; o.tips += x.tips
+    }
+    for (const [r, v] of Object.entries(e.vat || {})) out.vat[r] = (out.vat[r] || 0) + v
+  }
+  return out
+}
+
+/** One venue as S1's report is (9.3, report additions): its own checks and all of its own mismatches. */
+export function venueReport(world, { bases = [] } = {}) {
+  const { v, ledger, result } = world
+  const tagged = list => (list || []).map(x => ({ ...x, venue: world.n }))
+  const devices = Object.fromEntries(Object.entries(v?.devices || {}).map(([k, d]) => [k, { id: d.id, name: d.name, base: bases[d.who.base] ?? d.who.base }]))
+  return {
+    n: world.n,
+    name: world.name,
+    slug: world.slug,
+    template: world.template,
+    ok: !!result && result.checks.every(c => c.ok),
+    plan_hash: world.planHash,
+    ids: v ? {
+      venue: v.venueId, stream: v.streamId, station: v.stationId, day: world.dayInfo?.day_id || null,
+      devices: Object.fromEntries(Object.entries(v.devices || {}).map(([k, d]) => [k, d.id])),
+    } : null,
+    dates: {
+      service_date: world.date || null,
+      trading_day: world.readBack?.day?.business_date || null,
+      till_date: world.tillDate || null,
+      warnings: world.warnings || [],
+    },
+    counts: venueCounts(world),
+    expected: result?.expected || null,
+    checks: result?.checks || [],
+    mismatches: tagged(result?.mismatches),
+    refused: tagged(ledger.refused),
+    failures: tagged(ledger.failures),
+    http_errors: world.httpErrors || [],
+    devices,
+    addresses: { pooled: world.addresses?.pooled || {}, spare_left: world.addresses?.spareLeft ?? null },
+    plan_size: { guests: world.plan.guests.length, walk_ins: world.plan.walkIns.length, counter: world.plan.counter.length },
+    timings: world.timings || {},
+  }
+}
+
+/** The one value every venue shares, else null. */
+function common(list) {
+  const set = new Set(list.filter(x => x != null))
+  return set.size === 1 ? [...set][0] : null
+}
+
+/**
+ * The whole report. worlds: each venue's world, reconciled; chain: what
+ * runChain() returned (with figures: C2's totals); runMismatches: C1 to C3,
+ * K1 and P1. bases: the run's bases (each device's base by address).
+ */
+export function buildReport({ run, scenario, planned, worlds, chain = null, runMismatches = [], record, clock = null, processes = null, assign = null, actors = null, timings = {}, warning = null, bases = [] }) {
+  const venues = worlds.map(w => venueReport(w, { bases }))
+  const one = venues.length === 1 ? venues[0] : null
+  const all = [...venues.flatMap(v => v.mismatches), ...runMismatches]
+  const refused = venues.flatMap(v => v.refused)
+  const failures = [...venues.flatMap(v => v.failures), ...(chain?.ledger?.failures || [])]
+  const code = exitCode({ mismatches: all, refused, failures, httpErrors: record.errors })
+  const { kept, more } = capList(all)
+  const runRows = runCheckRows(runMismatches)
+  const tenant = chain?.tenant || null
+  const w1 = worlds[0]
+  let ids = null
+  if (tenant) {
+    ids = one && w1?.v
+      ? { tenant: tenant.tenantId, tenant_slug: tenant.tenantSlug, venue: w1.v.venueId, menu: tenant.menuId, stream: w1.v.streamId, station: w1.v.stationId, day: w1.dayInfo?.day_id || null, devices: one.ids.devices }
+      : { tenant: tenant.tenantId, tenant_slug: tenant.tenantSlug, menu: tenant.menuId }
+  }
   return {
     run_id: run.id,
     ok: code === 0,
     exit_code: code,
     seed: run.seed,
     scenario: scenario.name,
-    plan_hash: planHash,
+    plan_hash: planned.hash,
     base: run.base,
     bases: run.bases || [run.base],
     minutes: run.minutes,
     started_at: new Date(run.started).toISOString(),
     finished_at: new Date().toISOString(),
-    dates,
+    dates: one
+      ? { service_date: one.dates.service_date, trading_day: one.dates.trading_day, till_date: one.dates.till_date, warning }
+      : {
+          service_date: common(venues.map(v => v.dates.service_date)),
+          trading_day: common(venues.map(v => v.dates.trading_day && String(v.dates.trading_day).slice(0, 10))),
+          till_date: common(venues.map(v => v.dates.till_date)),
+          warning,
+        },
     // The server's clock against the runner's, and the API processes (9.3, report additions).
     clock,
     processes,
     ids,
-    counts,
-    expected: result.expected,
-    checks: result.checks,
-    mismatches: result.mismatches,
-    refused: ledger.refused,
-    failures: ledger.failures,
+    counts: one ? one.counts : sumCounts(venues.map(v => v.counts)),
+    expected: one ? one.expected : sumExpected(venues.map(v => v.expected)),
+    checks: [...rollUp(venues.map(v => v.checks)), ...runRows],
+    mismatches: kept,
+    mismatches_more: more,
+    refused,
+    failures,
     http_errors: record.errors,
     http: record.counts,
     timings,
-    // Each actor's base and addresses (9.3, set-up step 5).
+    // Each actor's base and addresses (9.3, set-up steps 4 and 5), and its busiest minute.
     assign,
-    plan_size: { guests: plan.guests.length, walk_ins: plan.walkIns.length, counter: plan.counter.length },
+    actors,
+    plan_size: one ? one.plan_size : {
+      guests: venues.reduce((s, v) => s + v.plan_size.guests, 0),
+      walk_ins: venues.reduce((s, v) => s + v.plan_size.walk_ins, 0),
+      counter: venues.reduce((s, v) => s + v.plan_size.counter, 0),
+    },
+    venues,
+    chain: {
+      tenant: tenant ? { id: tenant.tenantId, slug: tenant.tenantSlug, menu: tenant.menuId } : null,
+      venues: venues.length,
+      venues_ok: venues.filter(v => v.ok).length,
+      at_once: chain?.at_once ?? null,
+      booking_peak_in_flight: chain?.booking_peak ?? null,
+      dates: chain?.read?.dates || [],
+      totals: chain?.figures || null,
+      checks: runRows.filter(r => r.id.startsWith('C')),
+      failures: chain?.ledger?.failures || [],
+      timings: chain?.timings || {},
+    },
   }
 }
 

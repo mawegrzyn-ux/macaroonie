@@ -128,6 +128,46 @@ export function planHash(plan) {
   return createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 16)
 }
 
+/**
+ * A chain's plan (docs/SIMULATOR.md 9.3, the plan): a fork per venue picks
+ * its template from the mix by weight, then buildPlan(template, seed + ':v' +
+ * n). Adding a venue moves no other venue's plan. scenario is a loaded chain
+ * scenario (its `templates`); venues overrides chain.venues. The hash is over
+ * { version: 2, venues }.
+ */
+export function buildChainPlan(scenario, seed, { venues: count } = {}) {
+  const r = makeRandom(seed)
+  const n = count ?? scenario.chain.venues
+  const mix = scenario.chain.mix.map(m => [m.template, m.weight])
+  const venues = []
+  for (let i = 1; i <= n; i++) {
+    const template = r.fork('venue:' + i).weighted(mix)
+    venues.push({ n: i, template, plan: buildPlan(scenario.templates[template], String(seed) + ':v' + i) })
+  }
+  return { version: 2, scenario: scenario.name, seed: r.seed, venues }
+}
+
+/**
+ * The run's plan for either kind of scenario, and its hash. A scenario
+ * without `chain` keeps S1's path exactly: buildPlan(s, seed) and planHash()
+ * over the bare plan, wrapped as a chain of one only after hashing (so S1's
+ * hash never moves). A chain: buildChainPlan() and the hash of the whole.
+ * Each venue: { n, template, scenario, plan, plan_hash }.
+ */
+export function planRun(scenario, seed, { venues } = {}) {
+  if (!scenario.chain) {
+    const plan = buildPlan(scenario, seed)
+    const hash = planHash(plan)
+    return { kind: 'venue', hash, venues: [{ n: 1, template: null, scenario, plan, plan_hash: hash }] }
+  }
+  const chain = buildChainPlan(scenario, seed, { venues })
+  return {
+    kind: 'chain',
+    hash: planHash(chain),
+    venues: chain.venues.map(v => ({ ...v, scenario: scenario.templates[v.template], plan_hash: planHash(v.plan) })),
+  }
+}
+
 /** A tip on an amount at a percentage, in whole pence. */
 export function tipOn(amount, pct) {
   return pct > 0 ? Math.round((amount * pct) / 100) : 0

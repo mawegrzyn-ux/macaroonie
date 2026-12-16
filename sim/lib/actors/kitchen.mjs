@@ -1,7 +1,11 @@
-// The kitchen screen (docs/SIMULATOR.md D13, D14): polls
-// GET /pos-api/kitchen/sync each second, waits each round's cook time on the
-// fast clock, then finishes the round one way: every dish done (the last tap
-// is the bump) or one kitchen.bumped. Never both.
+// The kitchen screen (docs/SIMULATOR.md D13, D14, 9.3 the run): pulls
+// GET /pos-api/kitchen/sync as the kitchen app does (pos/src/kitchen/store.js):
+// when its socket hears a pos.seq for the kitchen from another device, one
+// pull at a time, and on a timer besides (every 3 s, or the template's
+// kitchen_poll_ms; the app itself waits 20 s while its socket is open and 3 s
+// while it is not). It waits each round's cook time on the fast clock, then
+// finishes the round one way: every dish done (the last tap is the bump) or
+// one kitchen.bumped. Never both.
 
 import { setTimeout as sleep } from 'node:timers/promises'
 import { event, send } from '../events.mjs'
@@ -21,19 +25,48 @@ export function finishEvents(orderId, stationId, items, path) {
   return [event('kitchen.bumped', { payload: { order_id: orderId, station_id: stationId } })]
 }
 
+/** Whether a socket message asks the kitchen screen to pull, as the app reads it (store.js). */
+export function wantsPull(m, deviceId) {
+  return m?.type === 'pos.seq' && m.from !== deviceId && (!m.kinds || m.kinds.includes('kitchen'))
+}
+
+/**
+ * One pull at a time: a pull asked for while one runs runs once more after
+ * it (however many were asked), and every caller waits for a pull that
+ * started after it asked.
+ */
+export function makePuller(pullOnce) {
+  let running = null
+  let again = false
+  return function pull() {
+    if (running) { again = true; return running }
+    running = (async () => {
+      do { again = false; await pullOnce() } while (again)
+    })().finally(() => { running = null })
+    return running
+  }
+}
+
 export function startKitchen(world) {
   const device = world.v.devices.kitchen
   const stationId = world.v.stationId
-  const st = { since: 0, orders: new Map(), scheduled: new Set(), stopped: false, chain: Promise.resolve(), polls: 0 }
+  const pollMs = world.s.kitchen_poll_ms || 3000
+  const st = { since: 0, orders: new Map(), scheduled: new Set(), stopped: false, polls: 0, signals: 0 }
 
-  // One sync at a time, so an older answer never overwrites a newer one.
-  const sync = () => (st.chain = st.chain.then(async () => {
-    const { data } = await device.get(`/pos-api/kitchen/sync?since=${st.since}`)
-    st.polls++
-    if (data?.reset) st.orders.clear()
-    for (const o of data?.orders || []) st.orders.set(o.id, o)
-    if (Number(data?.seq) > st.since) st.since = Number(data.seq)
-  }).catch(err => addFailure(world.ledger, 'kitchen', 'sync', err)))
+  const sync = makePuller(async () => {
+    try {
+      const { data } = await device.get(`/pos-api/kitchen/sync?since=${st.since}`)
+      st.polls++
+      if (data?.reset) st.orders.clear()
+      for (const o of data?.orders || []) st.orders.set(o.id, o)
+      if (Number(data?.seq) > st.since) st.since = Number(data.seq)
+      for (const [id, o] of st.orders) {
+        if (!st.scheduled.has(id) && pendingAt(o, stationId).length) schedule(id)
+      }
+    } catch (err) {
+      addFailure(world.ledger, 'kitchen', 'sync', err)
+    }
+  })
 
   async function finish(orderId) {
     try {
@@ -50,10 +83,11 @@ export function startKitchen(world) {
       } catch (err) {
         addFailure(world.ledger, 'kitchen', 'finish a round of ' + orderId, err)
       }
-      await sync()
     } finally {
       st.scheduled.delete(orderId)
     }
+    // A round sent while this one cooked is picked up by this pull.
+    await sync()
   }
 
   function schedule(orderId) {
@@ -64,13 +98,16 @@ export function startKitchen(world) {
     setTimeout(() => { finish(orderId) }, world.clock.realMs(cook))
   }
 
+  device.socket.onSeq = m => {
+    if (st.stopped || !wantsPull(m, device.id)) return
+    st.signals++
+    sync()
+  }
+
   const loop = (async () => {
     while (!st.stopped) {
       await sync()
-      for (const [id, o] of st.orders) {
-        if (!st.scheduled.has(id) && pendingAt(o, stationId).length) schedule(id)
-      }
-      await sleep(1000)
+      await sleep(pollMs)
     }
   })()
 
@@ -90,6 +127,7 @@ export function startKitchen(world) {
     },
     async stop() {
       st.stopped = true
+      device.socket.onSeq = null
       await loop
     },
   }
