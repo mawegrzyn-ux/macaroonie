@@ -17,6 +17,7 @@ import * as ordering from './ordering.js'
 import * as vouchers from './vouchers.js'
 import * as loyalty from './loyalty.js'
 import * as kiosk from './kiosk.js'
+import * as pepper from './pepper.js'
 
 export const FILES = [
   ['bookings', bookings],
@@ -24,4 +25,5 @@ export const FILES = [
   ['vouchers', vouchers],
   ['loyalty', loyalty],
   ['kiosk', kiosk],
+  ['pepper', pepper],
 ]

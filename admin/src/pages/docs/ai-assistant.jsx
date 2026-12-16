@@ -540,6 +540,26 @@ export function Section() {
         <Mono>ai_booking_grants</Mono>, 30 minutes) for that booking only. The AI never sees
         the manage token.
       </P>
+      <P>
+        The code email is the guest email designer&apos;s kind <Mono>pepper.booking_code</Mono>{' '}
+        (<Mono>shared/emails/pepper.js</Mono>, group Pepper, per venue, Emails PR 6, 16 Dec 2026, no
+        migration). Its own fields are <Mono>{'{guest_name}'}</Mono> (maybe empty) and{' '}
+        <Mono>{'{minutes}'}</Mono>, with the location fields (<Mono>venueValues()</Mono>) and the
+        common ones; <Mono>details: 'required'</Mono>, one <Mono>code</Mono> part from{' '}
+        <Mono>detailsFor({'{ code }'})</Mono>. The code is never a field, so no subject, inbox line or
+        words can hold it (a <Mono>{'{code}'}</Mono> is refused as no field of the email), and the
+        built-in subject carries none, as before. <Mono>sendCodeEmail()</Mono> in{' '}
+        <Mono>ai/codes.js</Mono> reads the venue (with its <Mono>website_config</Mono> contact
+        details) and its <Mono>venue_email_settings</Mono> and calls <Mono>buildGuestEmail()</Mono>{' '}
+        inside <Mono>withTenant()</Mono>, then after the transaction <Mono>renderGuestEmail()</Mono>{' '}
+        (soft) and <Mono>sendEmail()</Mono> with <Mono>html</Mono> and <Mono>text</Mono> through{' '}
+        <Mono>mailFrom()</Mono> (the settings, else the platform&apos;s sender, from the venue&apos;s
+        name), then the <Mono>email_log</Mono> row. It runs after the tool&apos;s reply and a failure is
+        only logged (<Mono>AI booking code email failed</Mono>), so the reply never says whether a
+        booking matched. Test: <Mono>api/test/pepper-guest-menu.test.mjs</Mono> (end to end through
+        the website chat and the guest connector), the pepper test in{' '}
+        <Mono>shared/test/emails-registry.test.mjs</Mono>.
+      </P>
       <H3>The chat loop</H3>
       <P>
         <Mono>runTurn()</Mono>: every model call is <Mono>callModel()</Mono>, a stream
