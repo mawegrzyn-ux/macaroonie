@@ -44,6 +44,17 @@ test('a call cannot leave the base address', async () => {
   assert.equal(calls.length, 0)
 })
 
+test('a redirect is not followed: its answer is unexpected and recorded', async () => {
+  const calls = fakeFetch({ status: 302, body: {} })
+  const record = { errors: [] }
+  const http = makeClient({ base: 'http://127.0.0.1:3093', record })
+  await assert.rejects(http.call(actor('probe', 0), 'GET', '/api/me', { auth: 'Bearer test:sim-platform' }), HttpError)
+  assert.equal(calls.length, 1, 'a redirect is not retried')
+  assert.equal(calls[0].init.redirect, 'manual')
+  assert.equal(record.errors.length, 1)
+  assert.equal(record.errors[0].status, 302)
+})
+
 test('each actor sends its own address, its sign-in and its tenant', async () => {
   const calls = fakeFetch({ status: 200, body: { ok: true } })
   const http = makeClient({ base: 'http://127.0.0.1:3093', record: { errors: [] } })

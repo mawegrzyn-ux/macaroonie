@@ -48,7 +48,32 @@ export function scenarioProblems(s) {
   need(typeof s.pay?.tip_card === 'number', 'pay.tip_card')
   need(Array.isArray(s.pay?.tip_pct), 'pay.tip_pct')
   need(typeof s.dessert === 'number', 'dessert')
+  if (s.expect !== undefined) {
+    const e = s.expect
+    need(e && typeof e === 'object' && !Array.isArray(e), 'expect is an object')
+    for (const k of ['min_widget_bookings', 'min_walk_ins', 'max_turned_away']) {
+      if (e?.[k] !== undefined) need(Number.isInteger(e[k]) && e[k] >= 0, 'expect.' + k + ' is a whole number')
+    }
+    if (Number.isInteger(e?.min_widget_bookings)) need(e.min_widget_bookings <= (g.widget || 0) - (g.leave || 0), 'expect.min_widget_bookings is at most the widget guests who book')
+    if (Number.isInteger(e?.min_walk_ins)) need(e.min_walk_ins <= (g.walk_ins || 0), 'expect.min_walk_ins is at most the walk-ins')
+  }
   return out
+}
+
+/**
+ * The fewest outcomes a run must give (A2), so a server that turns every
+ * guest away cannot pass. From the scenario's expect; a key left out means at
+ * least one widget booking when any guest books, at least one walk-in given a
+ * table when any is planned, and no limit on guests turned away.
+ */
+export function outcomeFloor(s) {
+  const g = s.guests || {}
+  const e = s.expect || {}
+  return {
+    min_widget_bookings: e.min_widget_bookings ?? ((g.widget || 0) - (g.leave || 0) > 0 ? 1 : 0),
+    min_walk_ins: e.min_walk_ins ?? ((g.walk_ins || 0) > 0 ? 1 : 0),
+    max_turned_away: e.max_turned_away ?? null,
+  }
 }
 
 export function loadScenario(file) {

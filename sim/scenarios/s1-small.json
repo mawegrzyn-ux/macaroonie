@@ -47,5 +47,6 @@
   "pay": { "cash": 0.4, "tip_card": 0.25, "tip_pct": [10, 12.5] },
   "dessert": 0.33,
   "starter": 0.5,
-  "real_minutes": 5
+  "real_minutes": 5,
+  "expect": { "min_widget_bookings": 10, "min_walk_ins": 1, "max_turned_away": 8 }
 }

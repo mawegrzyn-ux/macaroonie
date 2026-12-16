@@ -26,7 +26,7 @@ Exit 0 when everything matched, 1 on any mismatch, refused event, failed step or
 | `lib/http.mjs` | The local-only guard, one address per actor, expected answers, the record of calls |
 | `lib/random.mjs`, `lib/plan.mjs` | The seeded generator and the plan (same seed, same plan) |
 | `lib/clock.mjs` | The sped-up service clock, the service date, the trading-day warning |
-| `lib/scenario.mjs`, `scenarios/` | Scenario files and their checks |
+| `lib/scenario.mjs`, `scenarios/` | Scenario files, their checks and each one's outcome floor (`expect`) |
 | `lib/setup.mjs`, `lib/devices.mjs` | The venue from nothing; paired devices and their sockets |
 | `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager |
 | `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record, checks A1 to A7, the report |

@@ -37,7 +37,7 @@ export function actor(name, n) {
 /**
  * The client. record = { calls, errors } is filled as it goes. Statuses
  * outside `expect` are recorded as errors and thrown; a 429 or a 5xx is
- * never expected. Network failures are retried only where the same request
+ * never expected, and a redirect is not followed. Network failures are retried only where the same request
  * is safe to repeat (a read, or device events with their ids: D12).
  */
 export function makeClient({ base, record }) {
@@ -59,7 +59,9 @@ export function makeClient({ base, record }) {
     const t0 = Date.now()
     for (let attempt = 0; ; attempt++) {
       try {
-        res = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+        // A redirect is never followed (it could lead off the base address,
+        // D1): its 3xx comes back as the answer and is unexpected.
+        res = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, redirect: 'manual' })
         text = await res.text()
         break
       } catch (err) {

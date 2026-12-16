@@ -56,7 +56,7 @@ if (refused) stop(2, refused, { base: args.base })
 let scenario
 try { scenario = loadScenario(path.resolve(args.scenario)) } catch (err) { stop(2, String(err.message || err)) }
 const minutes = Number(args.minutes ?? scenario.real_minutes ?? 5)
-if (!(minutes > 0 && minutes <= 60)) stop(2, '--minutes must be from 0 to 60')
+if (!(minutes > 0 && minutes <= 60)) stop(2, '--minutes must be more than 0 and at most 60')
 
 const record = { errors: [], counts: { calls: 0, byStatus: {} } }
 const http = makeClient({ base: args.base, record })
@@ -134,18 +134,21 @@ try {
   dayInfo = await closeDay(world)
   log(`day closed (${dayInfo.day_id}), declared cash ${dayInfo.declared_cash}`)
   mark('close', t0)
-
-  // ── 6. Read back ──
-  t0 = Date.now()
-  readBack = await readBackAll(world, dayInfo)
-  mark('read_back', t0)
 } catch (err) {
   addFailure(ledger, 'run', 'the run', err)
   log('stopped: ' + (err.message || err))
 }
 
-for (const d of Object.values(world.v?.devices || {})) d.closeSocket()
+// ── 6. Read back, whatever the run reached: a fault before the close still
+// gets its bookings, checks and kitchen orders compared (D8). ──
 if (kitchen && !kitchen.state.stopped) await kitchen.stop().catch(() => {})
+if (world.v) {
+  const t0 = Date.now()
+  readBack = await readBackAll(world, dayInfo)
+  mark('read_back', t0)
+}
+
+for (const d of Object.values(world.v?.devices || {})) d.closeSocket()
 timings.total_ms = Date.now() - started
 
 const result = reconcile({ scenario, ledger, read: readBack || {}, httpErrors: record.errors })
@@ -238,20 +241,37 @@ async function counterOrder(world, o) {
 
 // ── The read-back, through the same doors ──
 
+/**
+ * Everything reconcile() compares, read as far as it can be. Each part that
+ * fails is left undefined (reconcile reports it once as not read) and its
+ * error is a failed step; the day report is read only when the day closed.
+ */
 async function readBackAll(world, dayInfo) {
-  const { v } = world
+  const { v, ledger } = world
   const auditor = makeOffice(world.http, actor('auditor', 3))
   auditor.tenant = v.tenantId
   const { till, kitchen: screen } = v.devices
-  const bookings = await readBookings({ ...world, host: auditor })
-  const checks = await auditor.call('GET', `/api/pos/venues/${v.venueId}/checks?limit=500`)
-  const states = {}
-  for (const c of checks) states[c.id] = (await auditor.call('GET', `/api/pos/checks/${c.id}`)).check
-  const conflicts = await auditor.call('GET', `/api/pos/venues/${v.venueId}/conflicts`)
-  const { data: k } = await screen.get('/pos-api/kitchen/sync?since=0')
-  const { data: day } = await till.get(`/pos-api/reports/day?day_id=${dayInfo.day_id}`)
-  const { data: sync } = await till.get(`/pos-api/sync?since=${world.ledger.maxSeq}`)
-  const days = (await till.get('/pos-api/days')).data
+  const part = async (what, read) => {
+    try { return await read() } catch (err) { addFailure(ledger, 'auditor', 'read back ' + what, err); return undefined }
+  }
+  const bookings = await part('the bookings', () => readBookings({ ...world, host: auditor }))
+  const checks = await part('the checks', () => auditor.call('GET', `/api/pos/venues/${v.venueId}/checks?limit=500`))
+  const states = checks && await part('the check states', async () => {
+    const out = {}
+    for (const c of checks) out[c.id] = (await auditor.call('GET', `/api/pos/checks/${c.id}`)).check
+    return out
+  })
+  const conflicts = await part('the conflicts', async () => {
+    const answer = await auditor.call('GET', `/api/pos/venues/${v.venueId}/conflicts`)
+    return Array.isArray(answer) ? answer : answer?.conflicts || []
+  })
+  const kitchenOrders = await part('the kitchen orders', async () => (await screen.get('/pos-api/kitchen/sync?since=0')).data?.orders || [])
+  const day = dayInfo ? await part('the day report', async () => {
+    const { data } = await till.get(`/pos-api/reports/day?day_id=${dayInfo.day_id}`)
+    const days = (await till.get('/pos-api/days')).data
+    return { ...data, business_date: data?.business_date || (Array.isArray(days) ? days.find(d => d.id === dayInfo.day_id)?.business_date : null) }
+  }) : undefined
+  const syncSeq = await part('the till sync', async () => (await till.get(`/pos-api/sync?since=${ledger.maxSeq}`)).data?.seq ?? null)
   const rates = till.config?.tax_rates || []
   const taxes = []
   for (const item of Object.values(till.config?.items || {})) {
@@ -270,9 +290,7 @@ async function readBackAll(world, dayInfo) {
       table_ids: Object.values(v.tables),
     },
     bookings, combos: v.combos, unallocated: v.unallocated,
-    checks, states, conflicts: Array.isArray(conflicts) ? conflicts : conflicts?.conflicts || [],
-    kitchenOrders: k?.orders || [], station_id: v.stationId,
-    day: { ...day, business_date: day?.business_date || (Array.isArray(days) ? days.find(d => d.id === dayInfo.day_id)?.business_date : null) },
-    syncSeq: sync?.seq ?? null, sockets,
+    checks, states, conflicts, kitchenOrders, station_id: v.stationId,
+    day, syncSeq, sockets,
   }
 }

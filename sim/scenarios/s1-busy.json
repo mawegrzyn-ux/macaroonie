@@ -226,5 +226,11 @@
   },
   "dessert": 0.33,
   "starter": 0.5,
-  "real_minutes": 5
+  "real_minutes": 5,
+  "expect": {
+    "note": "The widget fills every table, so every walk-in is turned away (outstanding 227): min_walk_ins is waived to 0 on purpose.",
+    "min_widget_bookings": 20,
+    "min_walk_ins": 0,
+    "max_turned_away": 24
+  }
 }

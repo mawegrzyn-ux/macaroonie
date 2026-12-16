@@ -33,10 +33,12 @@ async function bookOne(world, g) {
     const starts_at = zonedInstant(date, slot.slot_time, v.timezone).toISOString()
     const tried = await http.call(who, 'POST', `${W}/holds`, {
       body: { starts_at, covers: g.covers, guest_name: g.name, table_id: slot.table_id ?? null, combination_id: slot.combination_id ?? null },
-      expect: [201, 409, 422],
+      // 409 is the time taken. A 422 (covers, a deposit, the cutoff) is never
+      // right for S1's set-up, so it is an unexpected answer (A7), not a turn-away.
+      expect: [201, 409],
     })
     if (tried.status === 201) hold = tried
-    else if (attempt === 2 || tried.status !== 409) {
+    else if (attempt === 2) {
       ledger.turnedAway.push({ who: g.name, covers: g.covers, why: tried.status + ' ' + (tried.data?.error || '') })
       return
     }

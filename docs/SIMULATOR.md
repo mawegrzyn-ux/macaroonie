@@ -1,7 +1,7 @@
 # Restaurant simulator (design)
 
 **Status: design v2, 16 Dec 2026, after one attack round. S1 is built on branch `sim-s1` from `main` at
-c48d5ef. S2 to S5 and P0 are not started.** Written from two read-only maps of the code (the device and
+c48d5ef, then reviewed and fixed the same day (section 8). S2 to S5 and P0 are not started.** Written from two read-only maps of the code (the device and
 till side; guests, bookings and set-up). What each wave did goes in `docs/claude/history/sim.md`, what is
 left in `docs/claude/outstanding/sim.md` (S1's items start at 220), key files and mistakes in
 `docs/claude/areas/sim.md`. Where a wave finds this document wrong about the code, the text is corrected
@@ -67,12 +67,16 @@ Node built-ins: `node:test`, `node:assert`, `node:crypto`, `node:path`, `node:ur
 fails on: a bare npm name; a built-in not allowed in that file; a relative path that climbs out of
 `sim/` other than into an allowed `shared/` file; a `shared/` file that `areas.json` (read as data) claims
 for an area without marking it public; any string literal path that climbs out of `sim/` (`'../../api'`)
-even outside an import. `node scripts/check-areas.mjs` only confirms the sim paths are claimed once: it
-does not scan `sim/` for imports.
+even outside an import. `node scripts/check-areas.mjs` does not read `sim/` at all today (corrected in
+the review round): its map covers only files under `api`, `admin`, `pos`, `hub`, `screen`, `shared`,
+`android-app`, `office-app`, `docs/claude` and `scripts` (its `CODE` pattern), and its imports scan only
+the apps' source. So a sim file claimed twice or by no area, and `docs/SIMULATOR.md`, go unseen; of the
+sim area's paths it checks only `admin/src/pages/docs/simulator.jsx` and the notes files.
 
-P0 (outstanding 220, its own small pull request; `scripts/check-areas.mjs` is a shared file): add `sim/`
-to the script's scan with the same rule as `boundary.test.mjs` (public or unclaimed `shared/` files only,
-no core files), so CI enforces it. S1 leaves the `imports` key out of `areas.json` until then.
+P0 (outstanding 220, its own small pull request; `scripts/check-areas.mjs` is a shared file): add `sim`
+to the map's `CODE` pattern (and `docs/SIMULATOR.md` with it), and add `sim/` to the imports scan with
+the same rule as `boundary.test.mjs` (public or unclaimed `shared/` files only, no core files), so CI
+enforces both. S1 leaves the `imports` key out of `areas.json` until then.
 
 **No npm dependencies.** Node 22's `fetch`, global `WebSocket` (22.4 or later) and `node:test`; no
 `node_modules`, no lockfile. It runs wherever Node runs and does not drift with the API's packages. Its
@@ -169,20 +173,34 @@ till's `checkTotals()` sums per rate. That VAT must also add up to the Z's VAT t
 When S3 adds modifiers, combos, discounts and charges, the simulator prices with `checkTotals()` and
 `priceItem()` from `shared/pos/pricing.js`, never a copy. The server trusts device prices (Q6).
 
-Read-back uses the same doors: `GET /api/pos/venues/:V/setup`, `/api/pos/venues/:V/checks?day_id`,
-`/api/pos/checks/:id`, `/api/pos/venues/:V/conflicts`, `/pos-api/config`, `/pos-api/sync`,
-`/pos-api/reports/day?day_id`, `/pos-api/kitchen/sync?since=0`, `/api/bookings?venue_id&date` (200 a page).
+Read-back uses the same doors: `/api/bookings?venue_id&date` (200 a page), `GET
+/api/pos/venues/:V/checks?limit=500`, `/api/pos/checks/:id`, `/api/pos/venues/:V/conflicts`,
+`/pos-api/kitchen/sync?since=0`, `/pos-api/reports/day?day_id` with `/pos-api/days` (the business date),
+and `/pos-api/sync?since`. The set-up snapshot (`GET /api/pos/venues/:V/setup`, D9 step 12) and the till's
+config (`GET /pos-api/config`, step 11) are the ones read at set-up, not read again. (Corrected in the
+review round: v2 listed `checks?day_id` and a second `/pos-api/config`.)
+
+The read-back runs whatever the run reached, once the venue exists: a step that fails before the close
+(a check that will not close, so no day to close) still has its bookings, checks, states, conflicts,
+kitchen orders and sockets read and compared; the day report is read only when the day closed. Each part
+is read on its own, and one that cannot be read is a failed step and one `read back: ...` mismatch in its
+check, never a mismatch per booking or check it would have held.
 
 **D8. A run prints one JSON report and exits non-zero on any fault.** To stdout and
 `sim/.runs/<run id>/report.json` (or `--out <file>`); progress to stderr. It holds the run id, seed,
 scenario, plan hash, base URL, times, both dates, tenant and venue ids, counts (bookings, turned away,
-walk-ins, no-shows, checks, lines, payments, kitchen rounds, events sent and refused), expected and actual
-totals, `checks` (each named check with `ok`), `mismatches` (check name, what, expected, actual, ids),
-`refused` (event type, code, error), `http_errors` (method, path, status) and timings.
+walk-ins, no-shows, checks, lines, payments, kitchen rounds, events sent and refused), the expected
+totals (actual figures appear only inside mismatches), `checks` (each named check with `ok`), `mismatches`
+(check name, what, expected, actual, ids), `refused` (event type, code, error), `http_errors` (method,
+path, status) and timings.
 
 Exit 0 when everything matched; 1 on any mismatch, any refused event (`ok: false` in a `/pos-api/events`
 answer, which is always HTTP 200) or any unexpected HTTP status; 2 when the run could not start. Expected
-answers are listed per call: a 409 on a hold is a guest turned away. A 429 or any 5xx is always an error.
+answers are listed per call: a 409 on a hold is a guest turned away. A 422 on a widget hold (covers out of
+range, a deposit, the cutoff) is never right for S1's set-up (no deposits, cutoff 0, the next day), so it
+is an unexpected answer, not a turn-away (corrected in the review round). A 429 or any 5xx is always an
+error. A redirect is never followed (`redirect: 'manual'`): its 3xx is an unexpected answer, so no request
+leaves the base address (D1).
 
 **D9. The venue is set up through the admin API only, as an owner would.** A new tenant every run
 (shapes as in `api/test/support/fixtures/*.mjs` and `tillDays.mjs`):
@@ -242,7 +260,7 @@ P0 goes with or after S1. Each later wave lists what other areas merge first (ru
 
 | Wave | What | Needs first (area) |
 |---|---|---|
-| P0 | `check-areas.mjs` scans `sim/` with `boundary.test.mjs`'s rule | Its own small PR (shared file, named in the title) |
+| P0 | `check-areas.mjs` maps `sim/` and scans its imports with `boundary.test.mjs`'s rule | Its own small PR (shared file, named in the title) |
 | S1 | One venue from nothing, one sped-up service, reconciled, local only | Nothing |
 | S2 | A clock it controls, safe outside a laptop, a CI job | Server clock; simulated-tenant flag; headless tokens; CI job |
 | S3 | More actors, a scenario library | Small device or guest routes only where a step has no door today |
@@ -297,7 +315,8 @@ of tables; 5 real minutes. `s1-busy.json` doubles the guests in the same time.
 2. Set up the venue and pair the devices (D9).
 3. Bookings, before service. Each widget guest: `GET /widget-api/venues/:V`, `.../schedule-summary`,
    `.../slots?date&covers`, picks the open slot nearest its wish, `POST .../holds` with `starts_at` a full
-   ISO instant with `Z` from `zonedInstant()`, then `POST .../holds/:id/confirm`, or `DELETE` to leave. The
+   ISO instant with `Z` from `zonedInstant()` (a 409 re-reads the slots once, then the guest is turned
+   away), then `POST .../holds/:id/confirm`, or `DELETE` to leave. The
    confirm answer has no table, so the host reads the bookings back: `GET /api/bookings?venue_id&date`,
    whose tables the ledger takes, and A2's first overlap check runs on them (every booking still occupies).
 4. The service, one scheduler on the service clock:
@@ -315,10 +334,11 @@ of tables; 5 real minutes. `s1-busy.json` doubles the guests in the same time.
      fits inside its 90 minutes, or the next check on the table would be refused.
    - Counter orders: `check.opened {mode: 'counter', order_type_id: Take out, number, order_no}`, lines,
      `lines.sent`, payment and `check.closed`, one batch, paid up front.
-5. Closing: wait for the kitchen to clear, confirm `GET /pos-api/checks?status=open` is empty, wait a
-   second for the sockets, then the manager sends `day.closed {declared_cash}` from the Till: the ledger's
-   cash payments plus cash tips (what `dayFigures()` counts as `cash_expected`).
-6. Reconcile and print the report (D8).
+5. Closing: wait for the kitchen to clear, confirm `GET /pos-api/checks?status=open` is empty, then the
+   manager sends `day.closed {declared_cash}` from the Till: the ledger's cash payments plus cash tips
+   (what `dayFigures()` counts as `cash_expected`); then wait 1.5 seconds for the sockets to hear the last
+   `pos.seq`.
+6. Read back (D7, whatever the run reached), reconcile and print the report (D8).
 
 **Files.**
 
@@ -355,9 +375,15 @@ bash scripts/local-api.sh stop sim1
   set. No two bookings that occupied at the same moment overlap on one physical table (combination
   members counted, the Unallocated table left out), checked three ways: after the booking phase, at each
   seat or walk-in against the bookings then occupying, and at the end over the ledger's own times (a
-  booking occupies from when it was made until the simulator set it `checked_out` or `no_show`).
-- A3 Checks: every check opened exists and is closed with the ledger's covers, table, lines, total and
-  paid; no check the simulator did not open; none open at the end.
+  booking occupies from when it was made until the simulator set it `checked_out` or `no_show`). The
+  outcome floor (added in the review round): at least the scenario's `expect.min_widget_bookings` widget
+  bookings and `expect.min_walk_ins` walk-ins given a table, and at most `expect.max_turned_away` guests
+  turned away. A key left out means at least one widget booking when any widget guest books, at least one
+  walk-in when any is planned, and no limit on turn-aways. Without it a server that offers no slot, or
+  refuses every hold, passed: no booking means no double booking. `s1-small.json` expects 10, 1 and 8;
+  `s1-busy.json` 20, 0 and 24 (its room is full from the widget, so walk-ins are waived: outstanding 227).
+- A3 Checks: every check opened exists and is closed with the ledger's covers, table, lines, total, paid
+  and tips; no check the simulator did not open; none open at the end.
 - A4 Events: every result `ok: true`; the venue's conflicts list is empty.
 - A5 Kitchen: each check's sent lines are on its kitchen order and done at the station; each order has
   exactly one live bump record per round the kitchen finished, made the way the ledger says (`by_items`
@@ -370,8 +396,9 @@ bash scripts/local-api.sh stop sim1
 - A8 The run: the small scenario with seed 42 exits 0 three times in a row, and so does the busy one
   (about 30 real minutes in all; `--minutes 2` for repeat runs); `https://x.macaroonie.com` or
   `http://10.0.0.5:3000` exits 2 with no request; `reconcile.test.mjs` shows each kind of fault gives exit 1.
-- A9 Boundary: `boundary.test.mjs` passes (the only gate); `node scripts/check-areas.mjs` shows no file
-  claimed twice and none unclaimed.
+- A9 Boundary: `boundary.test.mjs` passes (the only gate). `node scripts/check-areas.mjs` shows no file
+  claimed twice and none unclaimed among the files it reads, which today leaves out `sim/` and
+  `docs/SIMULATOR.md` (section 2, P0).
 
 **Left out of S1:** integrated card, kiosk, online orders, modifiers, combos, discounts, charges, voids,
 refunds, transfers, the hub, loyalty, vouchers, guest contacts, more than one venue, load, backdating, a
@@ -406,8 +433,21 @@ touches in its title.
 
 **Open questions.**
 
-- Q1 Does any route S1 calls behave differently for a platform admin than an owner? The build lists them
-  and reads each for `isPlatformAdmin`.
+- Q1 Does any route S1 calls behave differently for a platform admin than an owner? **Answered in the
+  review round (16 Dec 2026): no, for S1's calls, apart from the tenant create.** The routes S1 calls live
+  in `api/src/routes/venues.js` (venue, sections, tables, combinations, rules), `schedules.js`, `menus.js`,
+  `posSetup.js` (setup, revenue streams, roles, staff till roles, KDS stations and flows, link, checks,
+  conflicts), `rota.js` (staff), `bookings.js` (slots, holds, bookings, status), `widgetApi.js` and
+  `posApi.js` (devices); none of them reads `isPlatformAdmin`. `platform.js` does: `POST
+  /api/platform/tenants` needs a platform admin (an owner cannot make a tenant at all), and `GET /api/me`
+  reports `is_platform_admin`, which the probe reads. The difference sits in `api/src/middleware/auth.js`:
+  a platform admin enters any tenant without being a member, is given the role `owner`, passes
+  `requireRole()`, and `requirePermission()` / `requireAnyPermission()` return before looking at the
+  tenant's modules, where an owner's level comes from the owner role and the tenant's `tenant_modules`. A
+  new tenant has no `tenant_modules` rows (every module on), and the owner role's default is `manage` on
+  every module S1's calls need (`api/src/config/modules.js`; only the changelog is `view`), so the answers
+  are the same. They would differ only if a module were turned off for the tenant: a platform
+  admin would still pass. S2's headless tokens (outstanding 224) end the difference.
 - Q2 Server clock per tenant (offset and speed on a simulated tenant) or per process (a dedicated
   simulator API)? Per tenant fits a shared environment; per process is smaller. Settle with core before S2.
 - Q3 Is a simulated tenant hidden from platform pages or shown with a label, and is the flag only ever
@@ -438,3 +478,22 @@ taken where cheap and in scope.
 | Check numbers left out | nit | Taken: `nextNumbers()` from `shared/pos/numbers.js` |
 | `shared/pos/reports.js` for the trading day | nit | Taken: dropped; the day is read from the server, the warning from `localDateTime()` |
 | Wording (sections, `starts_at`, `TZ`, A8's time, the PR title) | nit | Taken |
+
+## 8. The review round after S1 (16 Dec 2026)
+
+One review of the built S1 (five findings, six nits), then one fix round. Two findings changed the rule
+itself, not only the code: the outcome floor (A2) and the read-back after a failed close (D7, D8).
+
+| Finding | Kind | Decision |
+|---|---|---|
+| A run passed when the widget turned every guest away: no floor on outcomes, and a 422 on a hold counted as a turn-away | real | Taken: 422 is no longer an expected answer on a widget hold (A7 reports it); A2's outcome floor from the scenario's `expect`, one of each by default; `s1-busy.json` waives walk-ins (outstanding 227) |
+| A fault before the read-back (a check that would not close) skipped the read-back, and every check then ran on empty data: about 86 false mismatches around one real one | real | Taken: the read-back runs in its own step whenever the venue exists, each part on its own; the day report only when the day closed; an input not read is one `read back: ...` mismatch per check |
+| Section 2 and A9 said `check-areas.mjs` confirms the sim paths; it reads none of `sim/` | real | Taken: section 2 and A9 corrected; P0 (outstanding 220) widened to the map's `CODE` pattern as well as the imports scan |
+| The Docs section and the area notes listed a till layout set-up step and report keys the code does not have | real | Taken: no till layout (D9 has none), the report's real keys |
+| Q1 was to be answered by the build and was not recorded | real | Taken: answered in section 6 |
+| The HTTP client followed redirects off its base address | nit | Taken: `redirect: 'manual'`, a 3xx is unexpected; a guard test |
+| A3 did not compare tips per check | nit | Taken: `check tips` with the check id |
+| D7's read-back paths, step 5's order, D8's "actual totals", the `--minutes` message | nit | Taken |
+| Outstanding 226 is a bookings defect filed only in the sim notes | nit | Left for the lead: rule 29 keeps S1 out of bookings' files; a bookings task copies it to `docs/claude/outstanding/bookings.md` |
+| The branch is behind `main`, which changed `areas.json`, `OUTSTANDING.md` and `estimates.md` | nit | Left for the pull request step: merge `main` in first (rule 30) and rerun the area checks. No number clash (220 to 230 are free on `main`) |
+| `local-api.sh start` exited 0 when the API never answered | nit | Taken: exit 1 unless `/api/health` answers 200 |

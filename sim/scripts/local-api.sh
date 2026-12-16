@@ -8,8 +8,9 @@
 # owned by maca_app, migrated, with its own Redis database and queue prefix), the
 # simulator's platform admin row (the one SQL row: D3), then the API in test mode
 # (the test sign-in) in the background, its pid in sim/.runs/api-<name>.pid, and a
-# wait on /api/health. --fresh drops the database first. It never empties tenants:
-# each run makes its own. TZ=UTC, as on the server.
+# wait on /api/health (exit 1 when it never answers 200). --fresh drops the
+# database first. It never empties tenants: each run makes its own. TZ=UTC, as
+# on the server.
 # stop: kills that pid only.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -44,7 +45,12 @@ case "$cmd" in
       kill -0 "$(cat "$pidfile")" 2>/dev/null || { echo "the API exited on start:"; tail -20 "$runs/api-$name.log"; exit 1; }
       sleep 0.5
     done
-    curl -s -o /dev/null -w "api $name on $port: %{http_code}\n" "http://127.0.0.1:$port/api/health"
+    code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/health" || true)"
+    echo "api $name on $port: $code"
+    if [[ "$code" != "200" ]]; then
+      echo "the API (pid $(cat "$pidfile")) did not answer /api/health with 200; its log is $runs/api-$name.log"
+      exit 1
+    fi
     ;;
   stop)
     if [[ -f "$pidfile" ]]; then
