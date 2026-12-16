@@ -96,10 +96,11 @@ bash sim/scripts/stack.sh run fri -- node sim/run.mjs --scenario sim/scenarios/f
 bash sim/scripts/stack.sh stop fri
 ```
 
-The 50-venue Friday takes about 25 minutes from start to report: set-up and bookings about 45 seconds,
-the service about 23 minutes (it runs until the last guest leaves, about 15% past `--minutes`), the
-read-back about a minute. Measured on 4 cores and 16 GB: three API processes of up to about 430 MB each,
-load average up to about 7 in set-up and under 4 in the service; about 80,000 calls. Not tried on a
+The 50-venue Friday takes about 25 minutes from start to report: set-up about 8 seconds, the bookings
+about 30, the service about 23 minutes (it runs until the last guest leaves, about 15% past `--minutes`),
+the read-back about a minute. Measured on 4 cores and 16 GB (S4 part 3's calibration, below): three API
+processes of up to about 410 MB each, about 81,000 calls, the whole computer at most about 3.5 GB in use;
+the bookings keep all four cores busy for half a minute, the service about one core. Not tried on a
 smaller computer. In the service the runner prints a progress line every two minutes (`service: 19:42
 on the service clock, 31 of 50 venue(s) serving, 1204 check(s) closed, 41000 call(s), no failed step
 so far`); each venue logs again only when it closes.
@@ -119,15 +120,16 @@ ms, max 33.2 ms, 0 of 144 late`).
 
 `--arrivals-x X` (1 to 10, or `load.arrivals_x` in the scenario) puts every venue's arrivals times X:
 widget guests, walk-ins, counter, online and kiosk orders, seeded as before. The plan hash changes; the
-log and the report give it beside the x1 hash (`load.plan_hash_x1`). Order floors scale with X; booking
-floors do not (the room caps them), and the turned-away limits grow by the guests added. A venue that
+log and the report give it beside the x1 hash (`load.plan_hash_x1`). Order floors scale with X; the widget
+booking floor does not (the room caps it), the walk-in floor is waived above x1 (the widget guests fill the
+room first; outstanding 278, done in S4 part 3), and the turned-away limits grow by the guests added. A venue that
 no longer fits (250 widget guests, 500 checks) is exit 2 before any request. A chain scenario's
 `load.waves` starts the venues' services in waves (`[{"venues": 10, "after_mins": 0}, {"venues": 20,
 "after_mins": 2}]`, in venue order; venues past the last wave's share join it). A scenario may start from
 one other file with `"extends": "friday-chain.json"` (inside `sim/scenarios/`, one level, its own keys
 in the other's place and `load` its own). A scenario without `load` and without `--arrivals-x` keeps its
-plan hash. The command below exits 1: at x2 the small venue's widget bookings fill its room, so its
-walk-in floor of 1 (a booking floor, not scaled) fails A2 (outstanding 278).
+plan hash. The command below exits 0 since part 3 (before, the small venue's full room failed A2's walk-in
+floor).
 
 ```
 node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/chain-small.json --seed 42 --minutes 3 --arrivals-x 2
@@ -148,6 +150,48 @@ run checks join the report when it has `load` (`docs/SIMULATOR.md` 9.7): L1, eve
 (its lag p99 under 100 ms and under 1% of starts late). When L3 fails, L2's failures are marked
 `not_server`: the run measured the runner. A run meant to bend exits 1 and still writes its report;
 `recheckReport()` in `lib/report.mjs` re-judges a saved report against other thresholds.
+
+**The calibration and the load scenario** (S4 part 3, `docs/SIMULATOR.md` 9.17). Five runs of
+`friday-chain.json`, seed 42, each on a fresh three-process Friday stack, one at a time on 4 cores and
+16 GB. Real time is from the command to the report. The p95 figures are in ms; RSS is each API process's
+peak; "in use" is the whole computer's memory at its peak.
+
+| Run | Real time | Exit | p95 pos-events, widget, office, order-api | 429, 5xx | Events a second (mean, peak) | Runner lag p99, late | API RSS (MB) | In use | Where it bent |
+|---|---|---|---|---|---|---|---|---|---|
+| `--minutes 20` | 25 min 20 s | 0 | 562, 398, 224, 224 | 0, 0 | 21.3, 52 | 3.5 ms, 0 of 4,618 | 385, 406, 376 | 3.5 GB | pos-events p95 past 500 ms |
+| `--minutes 10` | 13 min 9 s | 0 | 562, 447, 224, 224 | 0, 0 | 44.3, 81.2 | 5.2 ms, 0 of 4,611 | 413, 445, 361 | 3.7 GB | pos-events p95 past 500 ms |
+| `--minutes 10 --venue-address` | 13 min 41 s | 0 | 631, 501, 224, 251 | 0, 0 | 42.9, 81 | 5.9 ms, 0 of 4,615 | 397, 505, 432 | 3.7 GB | pos-events and widget p95 past 500 ms; busiest address 122 a minute (61%) |
+| `--minutes 10 --arrivals-x 2` | 16 min 49 s | 0 | 794, 891, 562, 398 | 0, 0 | 69.7, 124.4 | 7.3 ms, 0 of 8,855 | 644, 699, 659 | 4.6 GB | all three API processes past 512 MB two minutes into the service |
+| `--minutes 5 --arrivals-x 3` | 12 min 39 s | 1 | 17,783, 1,122, 7,943, 8,913 | 12, 0 | 178.4, 359.7 | 22.8 ms, 0 of 12,517 | 808, 794, 811 | 5.4 GB | everything: four cores busy, 184 online orders not finished in time, 24 venues failed |
+
+How to read it. pos-events is past 500 ms at its p95 in every run, with the computer mostly idle in the
+service (about one core of four at x1, under two at x2): the events queue on each venue's sequencer lock and on the API's
+database connections, not on CPU (outstanding 281). At x2 the API processes pass 512 MB, where PM2 would
+restart them on the server (283). At x3 the computer itself is the limit: Postgres takes two to three
+cores on average, and the server answers events in seconds. The runner kept up in every run (L3), so every figure
+above is the server's. No process was killed, and the whole computer stayed under 5.4 GB in use. The
+sampler's Postgres row sums its backends' RSS (9 to 12 GB) and its computer CPU can read past 400% when
+busy: both are the sampler's, not the run's (280, 284).
+
+`friday-chain-load.json` extends `friday-chain.json` with three waves (10 venues, then 20 after 2 minutes,
+then 20 after 4) and thresholds from the `--minutes 10` run with about twice its figures as headroom
+(its `about` says each one). It passed at `--minutes 10` on a fresh stack in 17 min 10 s, every threshold
+met with room: p95 pos-events 501 ms (threshold 1,000), widget 398, office 159, order-api 200; no 429 or
+5xx; 32.7 events a second, 78 at the busiest; runner lag p99 4 ms; API processes at most 413 MB (640);
+3.6 GB in use. Run it after a change to the till, kitchen or ordering routes to see whether the server got
+slower:
+
+```
+bash sim/scripts/stack.sh start load --at 'friday 16:30' --processes 3 --port 3161
+bash sim/scripts/stack.sh run load -- node sim/run.mjs --scenario sim/scenarios/friday-chain-load.json --seed 42 --minutes 10
+bash sim/scripts/stack.sh stop load
+```
+
+What a computer needs for a 50-venue run: Linux and 4 cores; 8 GB should do (at most 5.4 GB was in use,
+at x3), but nothing smaller than 16 GB was tried. A run at x1 takes about 13 minutes at `--minutes 10` and
+25 at `--minutes 20`, the load scenario about 17 (its last wave starts 4 minutes in), at x2 about 17, at
+x3 `--minutes 5` about 13 (its bookings and read-back are longer). Start a fresh stack for each run (about 15 s) and run nothing else heavy beside it: the figures
+are the whole computer's.
 
 `--venue-address` puts every device of a venue (tills, counters, kitchen screen, kiosks) on the
 venue's one address (place 9 of its block), as behind a venue's router, with no address pool; each

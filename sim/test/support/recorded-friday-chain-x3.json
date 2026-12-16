@@ -1,0 +1,506 @@
+{
+  "note": "S4 part 3's calibration run 5 (16 Dec 2026): friday-chain.json --minutes 5 --arrivals-x 3, seed 42, on a fresh three-process Friday stack (s4c5); exit 1, the run that bent. Trimmed to what recheckReport() and checkL3() read: the load figures whole but usage per process and the venue address summed up, the checks, and the first 5 mismatches, failures and HTTP errors with their totals.",
+  "run_id": "20261218T163013-42",
+  "scenario": "friday-chain",
+  "plan_hash": "3fafd3a17f6d75c9",
+  "minutes": 5,
+  "exit_code": 1,
+  "failed": [
+    "A4 at v02, v03, v06, v08, v09 and 15 more",
+    "A5 at v03, v09, v10, v12, v14 and 8 more",
+    "A7 at v20",
+    "A10 at v02, v03, v06, v08, v09 and 15 more",
+    "C3 at v02, v03, v06, v08, v09 and 19 more",
+    "P1 at v02, v03, v06, v08, v09 and 19 more"
+  ],
+  "checks": [
+    {
+      "id": "A1",
+      "name": "Set-up",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A2",
+      "name": "Bookings",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A3",
+      "name": "Checks",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A4",
+      "name": "Events",
+      "ok": false,
+      "mismatches": 196
+    },
+    {
+      "id": "A5",
+      "name": "Kitchen",
+      "ok": false,
+      "mismatches": 21
+    },
+    {
+      "id": "A6",
+      "name": "The Z",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A7",
+      "name": "HTTP",
+      "ok": false,
+      "mismatches": 12
+    },
+    {
+      "id": "A10",
+      "name": "Online",
+      "ok": false,
+      "mismatches": 326
+    },
+    {
+      "id": "A11",
+      "name": "Kiosk",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "C1",
+      "name": "Chain set-up",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "C2",
+      "name": "Group figures",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "C3",
+      "name": "Every venue",
+      "ok": false,
+      "mismatches": 24
+    },
+    {
+      "id": "K1",
+      "name": "Clock",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "P1",
+      "name": "Processes",
+      "ok": false,
+      "mismatches": 33
+    },
+    {
+      "id": "L1",
+      "name": "Load figures",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "L2",
+      "name": "Thresholds",
+      "ok": true,
+      "mismatches": 0,
+      "skipped": true
+    },
+    {
+      "id": "L3",
+      "name": "The runner kept up",
+      "ok": true,
+      "mismatches": 0
+    }
+  ],
+  "mismatches": [
+    {
+      "check": "A4",
+      "what": "a step finished: online",
+      "expected": "done",
+      "actual": "The kitchen did not finish order 43",
+      "ids": [
+        "online order 3"
+      ],
+      "venue": 2
+    },
+    {
+      "check": "A10",
+      "what": "online order status",
+      "expected": "completed",
+      "actual": "ready",
+      "ids": [
+        "53f1a953-cdf4-4520-bdc7-f9877241c974"
+      ],
+      "venue": 2
+    },
+    {
+      "check": "A10",
+      "what": "online order paid",
+      "expected": "paid",
+      "actual": "unpaid",
+      "ids": [
+        "53f1a953-cdf4-4520-bdc7-f9877241c974"
+      ],
+      "venue": 2
+    },
+    {
+      "check": "A10",
+      "what": "paid once by the planned method",
+      "expected": {
+        "gateway": "card_terminal",
+        "amount": 3750
+      },
+      "actual": [],
+      "ids": [
+        "53f1a953-cdf4-4520-bdc7-f9877241c974"
+      ],
+      "venue": 2
+    },
+    {
+      "check": "A4",
+      "what": "a step finished: online",
+      "expected": "done",
+      "actual": "The kitchen did not finish order 13",
+      "ids": [
+        "online order 12"
+      ],
+      "venue": 3
+    }
+  ],
+  "refused": [],
+  "failures": [
+    {
+      "who": "online order 3",
+      "step": "online",
+      "error": "The kitchen did not finish order 43",
+      "venue": 2
+    },
+    {
+      "who": "online order 12",
+      "step": "online",
+      "error": "The kitchen did not finish order 13",
+      "venue": 3
+    },
+    {
+      "who": "online order 3",
+      "step": "online",
+      "error": "The kitchen did not finish order 15",
+      "venue": 3
+    },
+    {
+      "who": "online order 21",
+      "step": "online",
+      "error": "The kitchen did not finish order 16",
+      "venue": 3
+    },
+    {
+      "who": "online order 9",
+      "step": "online",
+      "error": "The kitchen did not finish order 17",
+      "venue": 3
+    }
+  ],
+  "http_errors": [
+    {
+      "actor": "v20/kiosk",
+      "method": "POST",
+      "path": "/pos-api/card/payments",
+      "status": 429,
+      "ms": 2,
+      "base": "http://127.0.0.1:3165",
+      "error": "Rate limit exceeded, retry in 1 minute"
+    },
+    {
+      "actor": "v20/kiosk",
+      "method": "POST",
+      "path": "/pos-api/card/payments",
+      "status": 429,
+      "ms": 2,
+      "base": "http://127.0.0.1:3165",
+      "error": "Rate limit exceeded, retry in 1 minute"
+    },
+    {
+      "actor": "v20/kiosk",
+      "method": "POST",
+      "path": "/pos-api/card/payments",
+      "status": 429,
+      "ms": 3,
+      "base": "http://127.0.0.1:3165",
+      "error": "Rate limit exceeded, retry in 1 minute"
+    },
+    {
+      "actor": "v20/kiosk",
+      "method": "POST",
+      "path": "/pos-api/card/payments",
+      "status": 429,
+      "ms": 3,
+      "base": "http://127.0.0.1:3165",
+      "error": "Rate limit exceeded, retry in 1 minute"
+    },
+    {
+      "actor": "v20/kiosk",
+      "method": "POST",
+      "path": "/pos-api/card/payments",
+      "status": 429,
+      "ms": 5,
+      "base": "http://127.0.0.1:3165",
+      "error": "Rate limit exceeded, retry in 1 minute"
+    }
+  ],
+  "totals": {
+    "mismatches": 200,
+    "failures": 196,
+    "http_errors": 12
+  },
+  "load": {
+    "arrivals_x": 3,
+    "plan_hash_x1": "884f7754a3862f23",
+    "waves": null,
+    "groups": {
+      "widget": {
+        "count": 17316,
+        "p50": 158.5,
+        "p95": 1122,
+        "p99": 2818.4,
+        "max": 3962.5,
+        "mean": 294.7,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "office": {
+        "count": 32907,
+        "p50": 1122,
+        "p95": 7943.3,
+        "p99": 10000,
+        "max": 10909,
+        "mean": 2716.3,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "pos-events": {
+        "count": 24501,
+        "p50": 3981.1,
+        "p95": 17782.8,
+        "p99": 22387.2,
+        "max": 24598,
+        "mean": 4942.7,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "pos-sync": {
+        "count": 420,
+        "p50": 39.8,
+        "p95": 125.9,
+        "p99": 177.8,
+        "max": 208.8,
+        "mean": 45.9,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "kitchen-sync": {
+        "count": 22869,
+        "p50": 141.3,
+        "p95": 2511.9,
+        "p99": 3162.3,
+        "max": 3925.9,
+        "mean": 609.5,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "card": {
+        "count": 10281,
+        "p50": 125.9,
+        "p95": 7079.5,
+        "p99": 11220.2,
+        "max": 13260.8,
+        "mean": 861.6,
+        "s429": 12,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "pairing": {
+        "count": 660,
+        "p50": 10,
+        "p95": 35.5,
+        "p99": 44.7,
+        "max": 55.3,
+        "mean": 12.8,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "order-api": {
+        "count": 11686,
+        "p50": 3981.1,
+        "p95": 8912.5,
+        "p99": 10000,
+        "max": 10947.6,
+        "mean": 3916.7,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "reports": {
+        "count": 3,
+        "p50": 70.8,
+        "p95": 117.5,
+        "p99": 117.5,
+        "max": 117.5,
+        "mean": 66.3,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      }
+    },
+    "all": {
+      "count": 120643,
+      "p50": 631,
+      "p95": 8912.5,
+      "p99": 17782.8,
+      "max": 24598,
+      "mean": 2355.6
+    },
+    "events_per_sec": {
+      "window_s": 10,
+      "chain": {
+        "accepted": 70958,
+        "seconds": 397.8,
+        "mean_per_sec": 178.39,
+        "peak_per_sec": 359.7
+      }
+    },
+    "refused_by_code": {},
+    "conflicts": {
+      "total": 0
+    },
+    "duplicates": {
+      "events": 0,
+      "retries": 0
+    },
+    "runner": {
+      "samples": 33003,
+      "resolution_ms": 10,
+      "lag_p50": 0.4,
+      "lag_p99": 22.8,
+      "lag_max": 317.4,
+      "lag_mean": 1.6,
+      "run": {
+        "samples": 59607,
+        "resolution_ms": 10,
+        "lag_p50": 0.5,
+        "lag_p99": 33.2,
+        "lag_max": 317.4,
+        "lag_mean": 2.7
+      },
+      "starts": 12517,
+      "late_starts": 0,
+      "late_share": 0,
+      "worst_late_ms": 262,
+      "late_ms": 2000
+    },
+    "usage": {
+      "sampled": true,
+      "interval_s": 5,
+      "samples": 137,
+      "processes": {
+        "redis": {
+          "samples": 137,
+          "cpu_peak": 7.3,
+          "cpu_mean": 2,
+          "rss_peak": 24.3,
+          "rss_mean": 17.9
+        },
+        "runner": {
+          "samples": 137,
+          "cpu_peak": 49.9,
+          "cpu_mean": 19.3,
+          "rss_peak": 733,
+          "rss_mean": 541.7
+        },
+        "api-3163": {
+          "samples": 137,
+          "cpu_peak": 66.4,
+          "cpu_mean": 33.1,
+          "rss_peak": 807.7,
+          "rss_mean": 626.4,
+          "over_512mb": true
+        },
+        "api-3164": {
+          "samples": 137,
+          "cpu_peak": 64.9,
+          "cpu_mean": 33.1,
+          "rss_peak": 793.9,
+          "rss_mean": 571.3,
+          "over_512mb": true
+        },
+        "api-3165": {
+          "samples": 137,
+          "cpu_peak": 68.1,
+          "cpu_mean": 33.6,
+          "rss_peak": 810.7,
+          "rss_mean": 590.6,
+          "over_512mb": true
+        },
+        "postgres": {
+          "samples": 137,
+          "cpu_peak": 411.9,
+          "cpu_mean": 240.4,
+          "rss_peak": 12348,
+          "rss_mean": 8582.6,
+          "pids_max": 87
+        }
+      },
+      "total_rss_peak": 14891.8,
+      "machine": {
+        "cores": 4,
+        "cpu_peak": 505.3,
+        "cpu_mean": 374.6,
+        "rss_peak": 5367,
+        "rss_mean": 4301.9
+      },
+      "over_512mb": [
+        "api-3163",
+        "api-3164",
+        "api-3165"
+      ],
+      "rss_flag_mb": 512
+    },
+    "venue_address": null,
+    "thresholds": {
+      "set": null,
+      "skipped": true,
+      "results": [],
+      "runner_kept_up": true,
+      "measured": "the server"
+    }
+  }
+}

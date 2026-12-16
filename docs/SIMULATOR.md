@@ -7,8 +7,8 @@ busy Friday: S2 (a chain, a Friday clock, several API processes), S3a (online an
 S2 is built (16 Dec 2026, in two parts; where it found this document wrong, the text below is corrected and
 says so). S3a is built (16 Dec 2026, in two parts: online orders, section 9.12; the kiosk, the Friday
 templates and the 50-venue Friday, section 9.13), reviewed and fixed in one round (section 9.14). S4 is
-being built: part 1 (section 9.15) and part 2 (section 9.16) are done, the calibration is part 3. The CI
-job is not started.** v1 and v2 were written from two read-only maps of the code
+built (16 Dec 2026, in three parts: section 9.15, section 9.16, and the calibration with the load scenario,
+section 9.17, which says where the stack bent). The CI job is not started.** v1 and v2 were written from two read-only maps of the code
 (the device and till side; guests, bookings and set-up), v3 from three more (the simulator for a chain;
 the clock, with experiments; the online and kiosk doors). What each wave did goes in
 `docs/claude/history/sim.md`, what is left in `docs/claude/outstanding/sim.md` (S1's items are 220 to
@@ -1243,7 +1243,9 @@ runner's own lag, and thresholds a scenario may set that fail the run.
    p99 and max per group, in every run.
 2. The arrival multiplier (`load.arrivals_x`, `--arrivals-x`): widget guests, walk-ins, counter, online
    and kiosk orders per venue times x, seeded as before (the plan hash changes and is reported). Floors
-   for orders scale with it; booking floors do not (the room caps them).
+   for orders scale with it; booking floors do not (the room caps them). (Corrected in S4 part 3: the
+   widget booking floor stays, but the walk-in floor is waived above x1, since at x2 the widget guests fill
+   a small room before the walk-ins come and A2 failed on the plan alone; outstanding 278.)
 3. The ramp (`load.waves`): venues start their service in waves, each wave `after_mins` real minutes after
    the first.
 4. Rates and faults: accepted events per second per venue (mean, peak over 10 s) and for the chain; 429
@@ -1252,7 +1254,7 @@ runner's own lag, and thresholds a scenario may set that fail the run.
 5. The runner measured: event-loop lag (`monitorEventLoopDelay` from `node:perf_hooks`, allowed for
    `sim/lib/load.mjs` only) and late starts (a party or order that began more than 2 s of real time after
    its moment).
-6. The sampler: `stack.sh run` samples each process's CPU and memory every 5 s with `ps` into
+6. The sampler (corrected in S4 part 3: as built it reads CPU from `/proc`, not `ps`, 9.16): `stack.sh run` samples each process's CPU and memory every 5 s with `ps` into
    `sim/.runs/stack-<name>/usage.csv`; `report.mjs` sums it up (peak and mean per process). Any API process
    whose memory (RSS) passes 512 MB is flagged by name: on the server PM2 restarts a worker there
    (`max_memory_restart: '512M'`, `ecosystem.config.cjs`), so it would have been restarted mid-evening
@@ -1284,7 +1286,10 @@ runner's own lag, and thresholds a scenario may set that fail the run.
 }
 ```
 
-The numbers are placeholders until the calibration. A7 stays strict: a run meant to find where the stack
+The numbers are placeholders until the calibration. (Corrected in S4 part 3, 9.17: the scenario as built has
+no `arrivals_x`, since at x2 every API process passed 512 MB (outstanding 283), and its thresholds are about
+twice the `--minutes 10` run's figures: `pos-events` p95 1,000 ms, not 400, as no x1 run came under 500 ms
+(outstanding 281).) A7 stays strict: a run meant to find where the stack
 bends is expected to exit 1 and is read for its figures (the report is written whatever the exit).
 
 **Report additions.** `load: {groups: {name: {count, p50, p95, p99, max, s429, s5xx}}, per_minute,
@@ -1297,7 +1302,12 @@ thresholds}`; S2's `actors` gives each actor's busiest minute.
 calibration finds the arrival rate the box takes. A busy template uses two tills, and S2's address pools
 keep every simulated address under 150 a minute, so outside `--venue-address` a 429 means an actor's
 calls were planned too low, and `actors` names it; each actor is pinned to one process, which is stricter
-than the server (D-c).
+than the server (D-c). (Corrected in S4 part 3, 9.17: CPU was not the limit at x1 or x2, where the service
+used one to two cores of four; device events waited on each venue's sequencer lock and the database
+connections instead (outstanding 281), and memory was: at 50 venues an API process reached 361 to 505 MB at
+x1 and 644 to 699 MB at x2 (283). Only at x3 was the computer itself the limit. And a 429 can come from a
+route's own limit below the 200 a minute, which the pools do not plan for: a kiosk's card payments at x3,
+outstanding 285.)
 
 **Done when.**
 
@@ -1328,16 +1338,21 @@ pull request's title (shared).
 
 ```
 bash sim/scripts/stack.sh start load --at 'friday 16:30' --processes 3
-bash sim/scripts/stack.sh run load -- node sim/run.mjs --scenario sim/scenarios/friday-chain-load.json --seed 42 --minutes 10 --arrivals-x 2
+bash sim/scripts/stack.sh run load -- node sim/run.mjs --scenario sim/scenarios/friday-chain-load.json --seed 42 --minutes 10
 bash sim/scripts/stack.sh stop load
 ```
+
+(Corrected in S4 part 3: this ran the load scenario with `--arrivals-x 2`; it runs at x1, since x2 takes
+every API process past 512 MB, 9.17.)
 
 **Estimate.** L, about 5 h (M, 3.5 h before the attack round, whose 75 minutes of calibration could not
 hold the runs it listed): route groups and histograms 20 min; multiplier and ramp 25; rates, faults and
 the runner's lag 25; the sampler with the 512 MB flag 20; thresholds and L1 to L3 15; `extends` 15;
 `--venue-address` 10; tests 20; calibration runs 130 (six runs, about 65 minutes of service and about 8
 minutes each of a fresh stack, the 50-venue set-up and the read-back, plus one rerun); notes 20. The
-estimates row logs each run's real time.
+estimates row logs each run's real time. (As run in S4 part 3: six runs, the five of the calibration and the load
+scenario's, took about 99 minutes from command to report, with no rerun; a 50-venue run's bookings and
+read-back are 1.5 to 6 minutes of it, more at x2 and x3 than the 8 minutes each allowed, 9.17.)
 
 ### 9.6 The CI job (only if the owner asks)
 
@@ -1407,7 +1422,9 @@ is its "Done when" list.
 Made before the build, as `docs/claude/estimates.md` records them, and revised by the attack round (9.10).
 S1 was estimated at M, about 3 h, and took about 44 min to build and 18 to fix, so these may well come in
 under; run time sets a floor that does not shrink (about 40 min of runs in S2, 50 in S3a, 130 in S4, 10 in
-the CI job). Each wave's estimates row logs every run's real time.
+the CI job). Each wave's estimates row logs every run's real time. (As run, S4's runs took about 2 h: 12
+minutes in part 1, 7 in part 2 and about 103 in part 3, its six 50-venue runs and one check of
+`chain-small.json` at x2, 9.17.)
 
 | Wave | Size | Estimate | Of which runs |
 |---|---|---|---|
@@ -1677,7 +1694,7 @@ differs from 9.5, or settles something it left open:
 | Story 1 | 20 buckets to a decade from 1 ms to 30 s (91 upper bounds) and one past 30 s. A percentile is the upper bound of the bucket it falls in, never above the slowest call: within about 12% of the true value. Each group also has its mean | Fixed buckets add up across venues and processes without keeping every time |
 | Story 1 | Each answering attempt is timed (`performance.now()`, a global, so no import). A call retried after a network fault is timed once, on the attempt that was answered; a call never answered is counted as `no_answer` and not timed | The latency is the server's. A network fault's wait says nothing about it |
 | Story 1 | The 429s and 5xx are per group, and per real minute (`per_minute`: each minute's calls, 429s, 5xx and calls per group, minutes without a call filled with zeros) | As 9.5 |
-| Story 2 | x from 1 to 10 (`MAX_ARRIVALS_X`); `--arrivals-x` overrides `load.arrivals_x`. Each count is `round(count * x)`; leavers and no-shows stay within the widget guests. Order floors are `floor(floor * x)`; the booking floors stay. `max_turned_away` grows by the widget guests and walk-ins added, `max_online_turned_away` by the online guests added. Each venue or template is checked again as a whole, so a venue that no longer fits (the widget cap, 500 checks, its address block) is exit 2 before any request | 9.5 left the bound open; 10 keeps one venue inside its checks. A fixed turned-away limit would fail any multiplier on a full room |
+| Story 2 | x from 1 to 10 (`MAX_ARRIVALS_X`); `--arrivals-x` overrides `load.arrivals_x`. Each count is `round(count * x)`; leavers and no-shows stay within the widget guests. Order floors are `floor(floor * x)`; the booking floors stay (corrected in S4 part 3: the widget booking floor stays and the walk-in floor is 0 above x1, outstanding 278; the x2 run below exits 0 since). `max_turned_away` grows by the widget guests and walk-ins added, `max_online_turned_away` by the online guests added. Each venue or template is checked again as a whole, so a venue that no longer fits (the widget cap, 500 checks, its address block) is exit 2 before any request | 9.5 left the bound open; 10 keeps one venue inside its checks. A fixed turned-away limit would fail any multiplier on a full room |
 | Story 2 | At x other than 1 the chain plan carries `arrivals_x`, and a single venue's hash is over `{arrivals_x, plan}`. The log and `load.plan_hash_x1` give the hash at x1 beside the new one. At x1 nothing is added, so the four plan hashes stay | The hash must say the plan changed; a plan with no `load` must not move |
 | Story 3 | Waves are given in venue order (`assignWaves()`: the first `venues` of the list to wave 1, and so on; venues past the last wave's share join the last wave), and each venue's plan holds `wave` only when the scenario has `load.waves`. Each venue sleeps until its wave's start, then runs its whole service on its own clock from there. The report's `load.waves` gives each wave's start and venues | 9.3 says a chain draws on each venue's fork; venue order is the same every run and needs no draw, and it keeps the plan hashes without waves |
 | Story 3 | Waves are only for a chain scenario: 1 to 20 waves, each `{venues, after_mins}`, `after_mins` 0 to 60, the first 0, in order | A single venue has nothing to ramp |
@@ -1759,3 +1776,64 @@ of Fri 18 Dec 2026 16:30 GMT), both runs on the same stack, then `stack.sh stop 
 Unit tests: 252 of 252 in `sim/test`, 24 more than part 1 (13 in the new `thresholds.test.mjs`, over the
 first run's report kept in `sim/test/support/recorded-friday-small.json`; 6 in `usage.test.mjs`; 5 in
 `venueAddress.test.mjs`). The four plan hashes are unchanged.
+
+### 9.17 S4 part 3 as built: the calibration and the load scenario (16 Dec 2026)
+
+Part 3 is 9.5's calibration and `friday-chain-load.json`, with the notes for the whole of S4. Where it
+differs from 9.5, or settles something it left open:
+
+| Where | As built | Why |
+|---|---|---|
+| Story 2 | Above x1 `scaleArrivals()` sets `min_walk_ins` to 0, also where the scenario leaves it out (default 1); the widget booking floor stays, the walk-ins seated are still checked (A2 to A5). Floors are not in the plan, so no hash moved. `chain-small.json --minutes 3 --arrivals-x 2` (plan ce8c9950ecced3ba) exits 0 since, in 232 s on a local API | At x2 the widget guests fill a small room before the walk-ins come, so a floor of 1 failed A2 on the plan alone (outstanding 278). Done before the x2 and x3 runs, so neither failed on it |
+| The calibration | Five runs of `friday-chain.json`, seed 42, each on a fresh stack (`stack.sh start s4cN --at 'friday 16:30' --processes 3`, ports 3160 to 3168, stopped before the next started), one at a time on this computer (4 cores, 16 GB) with nothing else heavy beside them, each report under `sim/.runs/s4-cal/` | As 9.5's "Done when" |
+| Memory | Besides the sampler, PSS from `/proc/<pid>/smaps_rollup` and the computer's memory in use were read every 10 s from outside the runs (runs 2 to 6) | The sampler sums Postgres's RSS (outstanding 280), which would have read the 8 GB check as failed every run |
+| `friday-chain-load.json` | Extends `friday-chain.json`: the same 50 venues and plans, `real_minutes` 10, three waves (10 venues at 0, 20 at 2 and 20 at 4 real minutes), no `arrivals_x`. Thresholds from the `--minutes 10` run with about twice its figures: `p95_ms` pos-events 1,000, widget 1,000, office 500, order-api 500, card 400, kitchen-sync 100; `p99_ms.all` 1,200; `max_5xx`, `max_429`, `max_refused` 0; `max_runner_lag_p99_ms` 50; `max_rss_mb` 640 (a quarter over the 505 MB of the `--venue-address` run). Its `about` gives each figure | At x2 every API process passed 512 MB (283), so a load scenario at x2 would only ever say that. The waves ramp the chain as 9.5's shape did. No x1 run kept `pos-events` under 500 ms (281), so its threshold watches for the queue getting longer, not for 500 ms |
+| L2 and L3 shown failing | `sim/test/calibration.test.mjs` over two calibration reports trimmed to what `recheckReport()` and `checkL3()` read (`test/support/recorded-friday-chain-load.json`, the load scenario's run; `recorded-friday-chain-x3.json`, the x3 run): each threshold the passing run can fail, made too tight in turn, gives exit 1 on L2 alone with one mismatch naming it (9 thresholds; the counts at 0 cannot be made tighter); the x3 run against the load thresholds fails L2 as the server's; the x3 run's recorded runner figures with the lag p99 at 150 ms, or 2% of its 12,517 starts late, fail L3 and mark every L2 failure not the server's | The runner kept up at x3 (lag p99 22.8 ms, none late), so, as 9.5 allows, L3 failing is shown by a unit test over its recorded figures |
+
+**The runs.** Real time is from the command to the report (the stack's start, about 10 s, and stop, about
+10 s, are outside it). The p95 figures are in ms, rounded; RSS is each API process's peak; "in use" is the
+computer's memory at its peak (MemTotal less MemAvailable), PSS is every process of the stack together.
+
+| Run | Real time | Exit | Calls | p95 pos-events, widget, office, order-api, card, kitchen-sync; all p95, p99 | 429, 5xx, refused, conflicts | Events a second (mean, peak) | Runner lag p99, max; late | API RSS (MB) | PSS, in use | Load average | Where it bent |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1. `--minutes 20` | 1,519.7 s (25 min 20 s) | 0 | 81,094 | 562, 398, 224, 224, 159, 28; 282, 501 | 0, 0, 0, 0 | 21.3, 52 | 3.5, 417 ms; 0 of 4,618 | 385, 406, 376 | not read, 3.5 GB | 7.4 | pos-events p95 past 500 ms |
+| 2. `--minutes 10` | 788.8 s (13 min 9 s) | 0 | 68,723 | 562, 447, 224, 224, 141, 36; 282, 562 | 0, 0, 0, 0 | 44.3, 81.2 | 5.2, 172 ms; 0 of 4,611 | 413, 445, 361 | 2.8 GB, 3.7 GB | 9.1 | pos-events p95 past 500 ms |
+| 3. `--minutes 10 --venue-address` | 821.1 s (13 min 41 s) | 0 | 69,313 | 631, 501, 224, 251, 178, 40; 316, 631 | 0, 0, 0, 0 | 42.9, 81 | 5.9, 134 ms; 0 of 4,615 | 397, 505, 432 | 2.8 GB, 3.7 GB | 10.0 | pos-events and widget p95 past 500 ms; the busiest venue address 122 calls a minute on one process (v41's kitchen screen, 61% of 200), no 429 |
+| 4. `--minutes 10 --arrivals-x 2` | 1,008.6 s (16 min 49 s) | 0 | 114,253 | 794, 891, 562, 398, 282, 79; 562, 1,000 | 0, 0, 0, 0 | 69.7, 124.4 | 7.3, 109 ms; 0 of 8,855 | 644, 699, 659 | 3.6 GB, 4.6 GB | 15.2 | every API process past 512 MB, from two minutes into the service; pos-events, widget and office p95 past 500 ms |
+| 5. `--minutes 5 --arrivals-x 3` | 758.8 s (12 min 39 s) | 1 | 120,643 | 17,783, 1,122, 7,943, 8,913, 7,080, 2,512; 8,913, 17,783 | 12, 0, 0, 0 | 178.4, 359.7 | 22.8, 317 ms; 0 of 12,517 | 808, 794, 811 | 4.3 GB, 5.4 GB | 19.1 | everything: four cores busy through the service, 184 online orders not finished within their cook time and a minute, 12 card payments 429 at v20's kiosk; A4, A5, A7, A10, C3 and P1 failed, 26 of 50 venues passed |
+| The load scenario, `--minutes 10` | 1,030.0 s (17 min 10 s) | 0 | 70,424 | 501, 398, 159, 200, 126, 32; 251, 501 | 0, 0, 0, 0 | 32.7, 78 | 4.0, 110 ms; 0 of 4,618 | 379, 404, 413 | 2.7 GB, 3.6 GB | 7.7 | nowhere: all 12 thresholds met; pos-events p95 at 501 ms, on the line |
+
+Plans: x1 884f7754a3862f23 (unchanged), x2 6cf899b3584cf9ea, x3 3fafd3a17f6d75c9, the load scenario
+fc91b027e1522bff (its venue plans as friday-chain's). Phases at x1: set-up 7 to 9 s, bookings 31 to 40 s,
+read-back about 66 s; at x2 bookings 92 s and read-back 138 s; at x3 160 s and 189 s.
+
+**Where the stack bent, and why.**
+
+- **Device events queue at every pace** (outstanding 281). `pos-events` p95 was past 500 ms in every run,
+  while the computer used about one core of four in the service at x1 (mean 68 to 132% of 400%) and under
+  two at x2 (176%), and each API process under a fifth of a core on average. `pg_stat_activity`, sampled
+  beside runs 2 and 5, showed up to 11 and 33 backends waiting on an advisory lock and up to 21 and 37 idle
+  in a transaction, one to three running: each venue's events go one at a time under its sequencer lock,
+  each POST holding a connection of the process's 20 while it waits. A finding for the till area.
+- **Memory at x2** (outstanding 283). An idle API process is about 290 MB; at 50 venues 361 to 505 MB at
+  x1, 644 to 699 MB at x2, about 800 MB at x3. PM2 restarts a worker at 512 MB on the server; the stack
+  runs without PM2, so nothing restarted, and `over_512mb` named all three processes at x2 and x3. A
+  finding for infra.
+- **The computer at x3.** Postgres took two to three cores on average and the computer's four were busy
+  through the service (mean 374%), the load average reached 19, events took 17.8 s at p95, and the kitchen
+  screens, each finishing rounds one after another, fell behind: 184 online orders were not finished within
+  their cook time and a minute (the orders actor's wait), so A4 and A10 failed at 20 venues, A5 at 13 (live
+  bumps), and C3 and P1 at 24, and A7 at v20, whose kiosk passed the card route's own 60 a minute at 54 times the
+  evening's speed (outstanding 285). The runner kept up (L3 passed), so these are the server's.
+- **The venue address** at `--minutes 10` (27 times the evening's speed) left room: the busiest venue's
+  address reached 61% of the 200 a minute, from its kitchen screen, against 121% at `--minutes 3` (279).
+- **Memory in total.** The computer had at most 5.4 GB in use (x3), every process of the stack together
+  at most 4.3 GB PSS, Postgres 1.3 to 1.4 GB; nothing was killed, and no process restarted. The report's
+  `total_rss_peak` (10.5 to 14.9 GB) sums Postgres's backends' RSS and is no guide (280). The sampler's
+  machine CPU peaked at 552% of 400% at x2: the sampler's timing when the computer is busy (284).
+
+**What changed in the code.** `scaleArrivals()` in `sim/lib/plan.mjs` (the walk-in floor), with its test
+in `scenario.test.mjs`; nothing else in `sim/lib`. No run failed for a bug in part 1's or part 2's code.
+
+Unit tests: 261 of 261 in `sim/test`, 9 more than part 2 (8 in the new `calibration.test.mjs`, 1 in
+`scenario.test.mjs`). The four plan hashes are unchanged.

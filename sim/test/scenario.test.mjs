@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ARRIVALS, applyArrivals, assignWaves, buildChainPlan, planRun, scaleArrivals } from '../lib/plan.mjs'
-import { MAX_ARRIVALS_X, SCENARIOS, arrivalsXProblem, loadProblems, loadScenario, scenarioProblems, wavesProblems } from '../lib/scenario.mjs'
+import { MAX_ARRIVALS_X, SCENARIOS, arrivalsXProblem, loadProblems, loadScenario, outcomeFloor, scenarioProblems, wavesProblems } from '../lib/scenario.mjs'
 import { waveList } from '../lib/chain.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -173,12 +173,12 @@ test('waves: venues in order; those past the last wave\'s share join it; a wave 
 
 // ── The arrival multiplier (story 2) ──
 
-test('the multiplier: every arrival times x; order floors scale; booking floors stay; the turned-away limits grow by the guests added', () => {
+test('the multiplier: every arrival times x; order floors scale; the booking floor stays, the walk-in floor is waived; the turned-away limits grow by the guests added', () => {
   const f = loadScenario(scen('friday-small.json')).templates['venues/friday-high-street.json']
   const x2 = scaleArrivals(f, 2)
   for (const k of ARRIVALS) assert.equal(x2.guests[k], Math.round(f.guests[k] * 2), k)
   assert.equal(x2.expect.min_widget_bookings, f.expect.min_widget_bookings, 'the room caps the bookings')
-  assert.equal(x2.expect.min_walk_ins, f.expect.min_walk_ins)
+  assert.equal(x2.expect.min_walk_ins, 0, 'above x1 the widget guests fill the room first (outstanding 278)')
   assert.equal(x2.expect.min_online_orders, Math.floor(f.expect.min_online_orders * 2))
   assert.equal(x2.expect.min_kiosk_orders, Math.floor(f.expect.min_kiosk_orders * 2))
   assert.equal(x2.expect.max_turned_away, f.expect.max_turned_away + f.guests.widget + f.guests.walk_ins)
@@ -190,6 +190,22 @@ test('the multiplier: every arrival times x; order floors scale; booking floors 
   assert.deepEqual([odd.guests.widget, odd.guests.leave, odd.guests.no_show], [5, 2, 3])
   const tight = scaleArrivals({ guests: { widget: 1, leave: 1, no_show: 0 } }, 1.5)
   assert.ok(tight.guests.leave + tight.guests.no_show <= tight.guests.widget)
+})
+
+test('the walk-in floor above x1: waived on every template, set even where expect leaves it out, and no plan moves with it (outstanding 278)', () => {
+  // The neighbourhood Friday template asks for one walk-in at x1, and so does a scenario without expect (the default).
+  const n = loadScenario(scen('friday-small.json')).templates['venues/friday-neighbourhood.json']
+  assert.equal(outcomeFloor(n).min_walk_ins, 1)
+  assert.equal(outcomeFloor(scaleArrivals(n, 2)).min_walk_ins, 0)
+  assert.equal(outcomeFloor(scaleArrivals(n, 1)).min_walk_ins, 1, 'x1 is the scenario as written')
+  const bare = { guests: { widget: 4, leave: 0, no_show: 0, walk_ins: 2, counter: 0 } }
+  assert.equal(outcomeFloor(bare).min_walk_ins, 1)
+  const bareX3 = scaleArrivals(bare, 3)
+  assert.deepEqual(bareX3.expect, { min_walk_ins: 0 })
+  assert.equal(outcomeFloor(bareX3).min_widget_bookings, 1, 'every other floor keeps its default')
+  assert.equal(outcomeFloor(bareX3).max_turned_away, null)
+  // The floors are not in the plan: chain-small at x2 keeps the hash S4 part 1 ran (9.15).
+  assert.equal(planRun(loadScenario(scen('chain-small.json')), '42', { arrivalsX: 2 }).hash, 'ce8c9950ecced3ba')
 })
 
 test('the multiplier changes the plan hash, says so, and is seeded as before; a venue that no longer fits is refused', () => {

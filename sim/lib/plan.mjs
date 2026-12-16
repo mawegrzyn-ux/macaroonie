@@ -216,12 +216,16 @@ export const ARRIVALS = ['widget', 'leave', 'no_show', 'walk_ins', 'counter', 'o
 /**
  * A venue scenario with its arrivals times x (S4 story 2): widget guests
  * (with their leavers and no-shows), walk-ins, counter, online and kiosk
- * orders, each rounded. The booking floors (min_widget_bookings,
- * min_walk_ins) stay: the room caps them. The order floors (min_online_orders,
+ * orders, each rounded. The widget booking floor (min_widget_bookings)
+ * stays: the room caps it. The walk-in floor is waived (min_walk_ins 0, set
+ * even when the scenario leaves it out, whose default is 1): above x1 the
+ * widget guests fill the room before the walk-ins come, so a floor of 1
+ * fails on the plan, not the server (S4 part 3, outstanding 278); the
+ * walk-ins seated are still checked. The order floors (min_online_orders,
  * min_kiosk_orders) scale with x, rounded down. The two limits on guests
  * turned away grow by the guests added (a full room, or full collection
  * slots, may turn every one of them away). x of 1 gives the scenario back
- * unchanged.
+ * unchanged. The floors are not in the plan, so no plan hash moves with them.
  */
 export function scaleArrivals(s, x) {
   if (x === 1) return s
@@ -233,8 +237,7 @@ export function scaleArrivals(s, x) {
     g.leave = Math.min(g.leave || 0, g.widget)
     g.no_show = Math.min(g.no_show || 0, g.widget - g.leave)
   }
-  if (!s.expect) return { ...s, guests: g }
-  const e = { ...s.expect }
+  const e = { ...(s.expect || {}), min_walk_ins: 0 }
   const added = k => Math.max(0, (g[k] || 0) - (was[k] || 0))
   if (Number.isInteger(e.max_turned_away)) e.max_turned_away += added('widget') + added('walk_ins')
   if (Number.isInteger(e.max_online_turned_away)) e.max_online_turned_away += added('online')

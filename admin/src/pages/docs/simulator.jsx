@@ -45,7 +45,13 @@ bash sim/scripts/stack.sh stop fri                     # stops what it started; 
 bash sim/scripts/stack.sh start fri50 --at 'friday 16:30' --processes 3 --port 3121
 bash sim/scripts/stack.sh run fri50 -- node sim/run.mjs --seed 42 --minutes 20 \\
   --scenario sim/scenarios/friday-chain.json
-bash sim/scripts/stack.sh stop fri50`
+bash sim/scripts/stack.sh stop fri50
+
+# S4 part 3: the load scenario on a fresh stack, about 17 minutes; exit 0 while the server keeps up
+bash sim/scripts/stack.sh start load --at 'friday 16:30' --processes 3 --port 3161
+bash sim/scripts/stack.sh run load -- node sim/run.mjs --seed 42 --minutes 10 \\
+  --scenario sim/scenarios/friday-chain-load.json
+bash sim/scripts/stack.sh stop load`
 
 const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minutes,
   started_at, finished_at,
@@ -212,7 +218,7 @@ export function Section() {
         <Mono>reports</Mono>; buckets from 1 ms to 30 s, 20 to a decade) and reports the figures in{' '}
         <Mono>load</Mono>. <Mono>--arrivals-x X</Mono> (1 to 10, or <Mono>load.arrivals_x</Mono>) puts every
         venue&apos;s arrivals times X, seeded as before: the plan hash changes, and the report keeps the x1 hash
-        beside it. Order floors scale with X; booking floors do not (the room caps them), and the turned-away
+        beside it. Order floors scale with X; the widget booking floor does not (the room caps it), the walk-in floor is waived above x1 (the widget guests fill the room first), and the turned-away
         limits grow by the guests added; a venue that no longer fits its block or the read-back caps is exit 2.
         A chain&apos;s <Mono>load.waves</Mono> starts its venues&apos; services in waves, each{' '}
         <Mono>after_mins</Mono> real minutes after the first. A scenario may start from one other file in{' '}
@@ -233,6 +239,18 @@ export function Section() {
         <Mono>load.venue_address</Mono> says how close each venue came to the API&apos;s 200 calls a minute per
         process. At <Mono>--minutes 3</Mono> a venue&apos;s evening runs 90 times faster, and the kitchen screen
         alone passed 200 on its process (outstanding 279).
+      </P>
+      <P>
+        The calibration (S4 part 3, <Mono>docs/SIMULATOR.md</Mono> 9.17): five runs of the 50-venue Friday on
+        fresh three-process stacks, 4 cores and 16 GB. At x1 (20 and 10 real minutes, and with{' '}
+        <Mono>--venue-address</Mono>) every check passed, but device events were past 500 ms at their p95 (562
+        to 631 ms) with the computer using about one core of four: they queue on each venue&apos;s sequencer
+        lock and the database connections (outstanding 281). At x2 every API process passed 512 MB (283). At x3
+        over 5 minutes the computer was the limit, events took 17.8 s at p95 and 24 venues failed, the runner
+        keeping up. <Mono>friday-chain-load.json</Mono> extends the Friday with three waves and thresholds at
+        about twice the 10-minute run&apos;s figures, and exits 0 at <Mono>--minutes 10</Mono>; run it after a
+        change to the till, kitchen or ordering routes. A 50-venue run takes 13 to 25 minutes and at most 5.4 GB
+        of memory in use; Postgres&apos;s summed RSS in the report (9 to 12 GB) is not what it needs (280).
       </P>
 
       <H3>What a run does</H3>
@@ -377,7 +395,7 @@ export function Section() {
         guest would queue at a real kiosk (275). No
         modifiers, discounts, voids or refunds yet (S3b). The sampler&apos;s figures are every 5 s, and
         Postgres&apos;s memory counts its shared buffers once per backend (280). Outstanding items 220 to 230
-        and 260 to 280 in{' '}
+        and 260 to 285 in{' '}
         <Mono>docs/claude/outstanding/sim.md</Mono>.
       </P>
     </section>
