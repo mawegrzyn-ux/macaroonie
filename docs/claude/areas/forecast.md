@@ -1,0 +1,60 @@
+# Sales forecast
+
+Covers: sales by channel (the one reader `salesByChannel()`, `shared/channelSales.js`, `GET /api/forecast/sales`, the calendar's parts); from wave 2 the Forecast page, its settings and tables, Pepper's proposal and accuracy. The plan is `docs/FORECAST.md`.
+
+Key files and mistakes to avoid for this area: read it before changing code here. What shipped and when is in `docs/claude/history/forecast.md`, what is left in `docs/claude/outstanding/forecast.md`; the index of all areas is in `CLAUDE.md`.
+
+## Key files
+
+Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` means `admin/src/...`. Other paths are from the repo root.
+
+### API
+
+- Sales by channel (F1, 16 Dec 2026, no migration; Docs → Sales forecast): `src/services/channelSalesSvc.js` (public): `salesByChannel(tx, tenantId, { venueIds, from, to, by: 'day' | 'slot', test = true, channels, now })` → `{ rows, final, venues }`; the header comment has the answer's shape and the final-day rules. One query per channel, grouped in SQL by venue and day (and half hour): the till and kiosks and online orders and the other till through the recipes area's `SOLD_FROM` fragments, GloriaFood through `gloriaDayRows(..., { items: false })` per venue (`src/services/recipeCoverageSvc.js`, public). Today per venue from `venueTradingDay()` (`src/services/stockSvc.js`), day spans from `tradingDay()` (`src/services/loyverseSvc.js`), the other till's sync from `dayCovered()` (`shared/externalSales.js`). `daysBetween()` lists the days of a range.
+- `src/routes/salesForecast.js`: `GET /api/forecast/sales?from&to[&venue_id]` (at most `MAX_RANGE_DAYS`, 62) and `daySalesAnswer()`, which folds the reader's answer into days for the calendar (`channels`, `systems`, `currency` / `currencies`, `today`, `includes_test_sales`, `days[day].venues`). No module of its own: the channels are the gate (`permissionLevels(req, SALES_MODULES)` with `visibleChannels()`); someone who may see none gets `{ sees_sales: false, days: {} }` with 200.
+- `src/areas/forecast.js`: mounts the routes at `/api/forecast`.
+- Tests: `api/test/forecast-sales.test.mjs`; the cross-tenant sweep's row is `api/test/support/fixtures/forecast.mjs` (order 230).
+
+### Shared
+
+- `shared/channelSales.js` (public): `CHANNELS` (till, kiosk, online, gloriafood, imported; `delivery` joins in F2), `CHANNEL_LABELS`, `CHANNEL_MODULES` / `SALES_MODULES`, `visibleChannels(levels, atLeast)`, `channelLabel(key, systems)`, `isFinal()`, `slotOf()` / `slotTime()`, `REST_PART` / `partOfSlot()`, `groupSales(rows, { by: 'day' | 'part' | 'week', parts, byVenue })`, `moneyWords(pence, currency, { compact })`, and the constants `TILL_WAIT_DAYS` (3), `TILL_TRADED_DAYS` (28), `GLORIA_WAIT_HOURS` (24), `MAX_RANGE_DAYS` (62). Tests: `shared/test/channelSales.test.mjs`.
+
+### Admin portal
+
+- `src/components/forecast/shared.jsx` (public, for Local info's calendar in L1): `useSeesSales()`, `useDaySales({ venueId, from, to })` (query key `['forecast-sales', venueId || 'all', from, to]`), `salesWords()`, `<CellSales>` (`data-testid="li-cell-sales"`) and `<DaySales>` (`data-testid="day-sales"`).
+- `src/pages/docs/forecast.jsx`: Docs → Sales forecast (order 365). No Help section until the calendar shows the sales (L1) or the Forecast page exists (F2).
+
+### The F1 timing run (16 Dec 2026)
+
+Generated till sales (`generateTillSales()` through the API, 60 checks a day, seed `tm`) for 830 days at the fixtures' venue: 50,121 checks and 124,106 lines, with 12 GloriaFood orders a day (9,960) on its push link. Then the same rows copied in SQL to nine more venues, each with its own push link: 501,210 checks, 1,241,060 lines and 99,600 orders in the tenant. Local Postgres 16, 4 cores, the reader called in `withTenant()`; median of eight runs on one connection. The script is a scratch file, not kept.
+
+| Read | Before the fixes | After |
+|---|---|---|
+| One venue (alone in the tenant), 830 days, by day | 0.82 s | - |
+| One venue, 830 days, by day, with ten venues' rows in the tenant | 2.2 s once Postgres keeps a generic plan | 0.79 s (till 0.59 s, GloriaFood 0.06 s) |
+| One venue, 830 days, by slot | - | 0.95 s |
+| One venue, 42 days | 0.09 s (alone) | 0.41 s (ten venues' rows) |
+| Ten venues, 42 days (the calendar month) | 4.1 s; the route 2.3 to 4.2 s | 0.59 s (till 0.37 s, GloriaFood 0.13 s, the rest 0.02 s) |
+| Ten venues, 830 days, by day | 4.7 s | 2.8 s |
+
+- **One venue over 830 days is within the 1.5 s budget** (0.79 s). **The calendar month at ten venues is over the 0.5 s budget by about 0.1 s** (0.59 s), and it grows with the tenant's whole history, not the range: `SOLD_FROM.till` filters lines by `l.tenant_id` and the day's date through the join, and Postgres scans every line of `pos_check_lines` (no index on the tenant; `pos_check_lines_day` exists but scanning is cheaper for it). In production the table holds every tenant's lines. The design's fallback (`channel_sales_days`, a stored table kept by a job, 1.8) needs a migration, which F1 has none of: outstanding 208.
+- Three fixes in the reader came out of the run: the per-check subqueries are no longer joined to `venues` (the planner took the venues for one row and worked the whole subquery out once per venue: 4.3 s to 0.4 s for the till's month; the zones go in as one jsonb value instead); `plan_cache_mode` is `force_custom_plan` for the reader's own queries (postgres.js prepares every query, and after five runs Postgres may keep a generic plan that doesn't know how many days a range holds); and GloriaFood's final marks skip days far enough back and work out each day's span once (`tradingDay()` builds date formats: 420 calls took 130 ms).
+
+### GloriaFood: does a push link set `last_poll_at`?
+
+No. Only `pollVenue()` in `src/services/gloriafoodSvc.js` writes `last_poll_at`, and it returns `{ skipped: 'not_polling' }` unless the link's `method` is `poll`; `pollAll()` picks only polling links. The API test pushes two orders through the webhook and reads `last_poll_at` still null. A poll that fails writes `last_poll_at` and `last_error_at` with the same `now()`, and so does a poll that refused another restaurant's orders (`ingestWithTx()` in the same transaction). The final rule therefore: every link's day is final 24 hours after its end (`GLORIA_WAIT_HOURS`); before that a push link waits ("Waiting a day for late GloriaFood orders"), and a polling link is final once `last_poll_at` is past the day's end with `last_error_at` before it ("Waiting for GloriaFood's first check", "GloriaFood's last check failed", "Waiting for GloriaFood's next check").
+
+## Mistakes to avoid
+
+> Append-only: never delete an entry, only correct one that turns out to be wrong. New entries go at the end.
+
+- **A final mark is `true` or words, and words are truthy.** `final[venue][day][channel]` is `true`, `'so far'`, `'not yet'` or the reason a day isn't final. Test it with `isFinal()` (`=== true`), never `if (mark)`.
+- **Read sales through `salesByChannel()`**, never sum a channel again in a page, a report, Pepper's tools or a job (rule 12). What counts as sold stays in the recipes area's `SOLD_FROM` and `gloriaDayRows()`: change it there, with its own tests.
+- **`SOLD_FROM.till`'s `test` option defaults to off** for stock usage and coverage; only this reader passes `test: true` (decision D2). Don't flip the default.
+- **Guests once per check**: the till's covers come from a subquery with one row per check (`max(c.covers)`). Summing covers over joined lines multiplies them, and `sum(DISTINCT covers)` merges two checks with the same count.
+- **Don't join the reader's per-check subqueries to `venues`** (or another small table) to get the zone or a name: the planner took `venues` for one row and ran the whole subquery once per venue (ten venues: ten times the time). Pass what is needed as a value (`slotSql()` takes the zones as one jsonb) or look it up in JS afterwards, as the other till's system is.
+- **A value used in both SELECT and GROUP BY must be one expression**: a helper that adds a parameter (`tx.json()`) twice makes `$1` and `$5`, which Postgres treats as different expressions ("must appear in the GROUP BY clause"). Work it out in an inner select and group by its name, as `onlineRows()` does with `slot`.
+- **The cross-tenant sweep only probes routes with `:params` in the path.** A route that takes a venue in the query (`?venue_id=`) is replayed as tenant B only if its fixture pushes the call into `ctx.writes`, as `fixtures/forecast.mjs` does with its GET.
+- **A GloriaFood link that only takes pushes never sets `last_poll_at`**, and a failed poll sets `last_poll_at` and `last_error_at` together: a check is good only when `last_error_at` is before `last_poll_at`.
+- **Pin the reader's `now` in tests** (`now: at(today, '12:00')`) and build the days from the venue's trading day found at the start (`venueTradingDay()`), never from the computer's date.
+- **The reader's queries plan per range** (`plan_cache_mode` set to `force_custom_plan` for the transaction and put back at the end). Keep new queries inside that window; a query after it in the caller's transaction gets the caller's setting back.

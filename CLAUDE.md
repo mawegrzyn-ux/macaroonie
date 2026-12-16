@@ -49,7 +49,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `docs/claude/outstanding/<area>.md` | What isn't built, known limits and follow-ups, one file per area (`OUTSTANDING.md` is only the index). |
 | `docs/claude/estimates.md` | Each feature step's estimate against what it took (build, merge, model, effort). Add a row for every step you build. |
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
-| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`. |
+| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`. |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
 | `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`. They point to the notes, never copy them. |
 
@@ -79,6 +79,7 @@ The areas:
 | `docs/claude/areas/stock.md` | Stock on hand and the ledger (`shared/stock.js`, `loadStockMoves()`), storage areas, stocktakes (full and key-item counts, drafts, approval, blind counts), adjustments, the Stock page and the phone's count page, the stock module; waste and transfers next (`docs/INVENTORY.md` phases 4 to 6) |
 | `docs/claude/areas/pepper.md` | The staff AI assistant, its tools and chat loop, the MCP connectors, the AI readers (menus, invoices, receipts), new locations with Pepper and the venue wizard |
 | `docs/claude/areas/reports.md` | The report definition, catalogue, engine, builder, drill-downs, charts, print, files, schedules, data links, the smart builder and Pepper report tools |
+| `docs/claude/areas/forecast.md` | The sales forecast: sales by channel (the one reader `salesByChannel()`, `shared/channelSales.js`, `GET /api/forecast/sales`, the calendar's parts); from wave 2 the Forecast page, Pepper's proposal and accuracy (`docs/FORECAST.md`) |
 | `docs/claude/areas/local-info.md` | Weather, traffic, events and incidents around each venue: captures, flags and learning, merging, bulk delete |
 | `docs/claude/areas/shell.md` | AppShell and the sidebar, the navigation designer and menu search, the launcher, Settings, the phone app (/mobile, ops.), Today, platform hosts, shared UI parts, the in-app Help and Docs pages |
 | `docs/claude/areas/infra.md` | Deployment and CI, nginx and certificates, WebSockets and Redis, uploads and storage, the API tests and browser checks |

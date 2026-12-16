@@ -1,0 +1,33 @@
+# Outstanding: forecast
+
+What is not built, known limits and follow-ups in this area (`docs/claude/areas/forecast.md`). A new item takes the next number after the highest in any file of this folder. Check the live code before calling anything pending. The plan itself (waves 2 and 3: the Forecast page, Pepper's proposal, accuracy, Pepper's words) is `docs/FORECAST.md` section 9, not repeated here.
+
+**201. A Today task for next week's forecast** *(left out at review, decision D11)*
+- Today could remind a venue's manager when next week has no forecast of theirs yet. Not asked for by the owner; the design leaves it out. Needs the Forecast page and tables (wave 2) first.
+
+**202. A Forecast against actual report subject with a starter** *(left out at review, decision D11)*
+- The forecast tables get report decisions only (`api/src/reports/catalogue/forecast.js` from F2: `settings` and `out`, "the forecast's own records, read on the Forecast page; a report subject is outstanding 202"). A subject comparing the manager's and Pepper's figures with the actuals, and a starter report on it, are a later reports step.
+
+**203. A History list of saves on the Forecast page** *(left out at review, decision D11)*
+- Every save of the manager's figures writes a `sales_forecast_saves` row from F2 (for Undo, Pepper's review and the stale-save check); a list of them on the page is not built. The rows are there when it is wanted.
+
+**204. Trimming Pepper's stored runs** *(the size is not measured)*
+- From F3 every run of Pepper's proposal is kept whole, so its figure at any moment can be read back. The proposals table's size is not measured; if it matters, prune old runs while keeping the ones accuracy reads (the figure at each day's start and at the manager's last change).
+
+**205. One-off bank holidays a group adds** *(left out at review, decision D11)*
+- The holiday rules cover England and Wales bank holidays and special trading days for every venue. One-off bank holidays (the 2022 jubilee, the 2023 coronation) are produced by no rule; until a group can add its own (a table, routes and a settings card), such a day is forecast by the manager and marked unusual afterwards. A region per venue is also not built.
+
+**206. Sales on another till with an ADDED tax** *(found in F1, 16 Dec 2026)*
+- The reader takes Loyverse's and Square's sales as the item lines' `net_pence` and ex VAT as `net_pence - tax_pence`. Loyverse's `net_pence` is the line's `total_money` (`normalise()` in `api/src/services/connectors/loyverse.js`); in the connector's stand-in a line with an ADDED tax has the tax outside it (250 with 13 added), and Square's is gross less discounts. The lines don't record whether a tax was included or added, so where a tax is ADDED the sales figure lacks the tax (not "VAT in") and ex VAT takes it off a second time. UK menus include VAT, so this bites only outside the UK. A fix needs the connector to record the tax's type per line (cash area), then the reader adds an ADDED tax to the figure and leaves ex VAT as net. Not checked against a live Loyverse or Square account.
+
+**207. Sales by channel: other limits from F1** *(16 Dec 2026)*
+- GloriaFood: every link's day is final 24 hours after its end (`GLORIA_WAIT_HOURS`), so a push link (which never polls) is a day late, and an order still sitting in GloriaFood's queue after that (a link whose polls kept failing) is missed by the final figure. A polling link's poll that refused another restaurant's orders also writes `last_error_at` with its `last_poll_at`, so it reads as a failed check until the next good one.
+- Online orders' ex VAT is worked out per VAT rate on each day's (or slot's) sales, not per line, so it can differ by pennies from a sum of the lines' VAT.
+- Online orders' trading day is `orders.service_date`, the calendar date with no day start: an order for 00:30 is on the next day, where the till would put it on the day before (accepted in the design, 1.4).
+- Guests come from our till's checks only: imported receipts, online orders and GloriaFood orders have none.
+- The route takes no `now`: it reads the real clock for each venue's today. The API tests pin the reader's `now` and build their days from the venue's trading day found at the start, so a route check run across the venue's day start (04:00) could see a different today.
+- Today's sales chip (`daySales()` in `api/src/services/opsToday.js`) keeps its own sum; moving it onto the reader is a shell follow-up (design 1.7).
+
+**208. Sales by channel: the calendar month at ten venues is over its speed budget** *(F1 timing run, 16 Dec 2026)*
+- Measured (`docs/claude/areas/forecast.md`, the F1 timing run): one venue over 830 days 0.79 s, within the 1.5 s budget; the 42-day calendar for ten venues 0.59 s, over the 0.5 s budget (`docs/FORECAST.md` 1.8). The till's part (0.37 s) is a scan of every line in `pos_check_lines`, so it grows with the whole table (every tenant's history), not the range read: `SOLD_FROM.till` (recipes area) filters lines by `l.tenant_id` and the date through the join to `pos_days`, and no index serves that.
+- The design's answer is the stored table `channel_sales_days` behind the same function, kept by a job with a fingerprint per day and channel, the last 14 days read live (1.8). It needs a migration, so it was not built in F1. Smaller steps to try first, each in the recipes area: drive `SOLD_FROM.till` from the range's `pos_days` (`l.day_id = ANY(...)` or a join that starts from `pos_days`), or an index on the lines by tenant and day; and a time bound on `gloriaDayRows()` so it reads only the range's orders through `gloriafood_orders_venue_fulfill` / `_accepted` (one venue's month: 20 ms to 12 ms).
