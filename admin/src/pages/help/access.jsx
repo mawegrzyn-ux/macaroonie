@@ -58,23 +58,51 @@ export function Section() {
       <P>
         Each role, built-in roles too, has a <strong>Role description</strong> under its short
         description: write it like a job description, what people in the role do day to day (bold,
-        italic, underline, headings and lists are there in the editor&apos;s bar). It is saved with the
-        role&apos;s own <strong>Save changes</strong>, and only the Owner can change it; everyone else sees
-        it read only. Roles with one show a small <strong>role description</strong> tag in the list.
+        italic, underline, headings and lists are there in the editor&apos;s bar). Only the Owner can
+        change it; everyone else sees it read only. Roles with one show a small <strong>role
+        description</strong> tag in the list.
       </P>
       <P>
         Two buttons under it hand over to Pepper: <strong>Ask Pepper to help write it</strong> sends the
-        role&apos;s name and what you have typed so far, and Pepper helps you word it (copy what you like into
-        the box and Save). <strong>Ask Pepper to suggest pages</strong>, on a role whose description is
-        saved, asks Pepper to pick pages from the description for the people in that role: they show on
-        their Home as team suggestions, which each person pins or dismisses (Help, Home, Suggest a page to
-        a role). Pepper reads the saved description, so after a change, Save first; the button waits until
-        you do. Only the Owner sees the two buttons, and only when Pepper is on for them.{' '}
-        <strong>Save changes</strong> saves the description only when you changed it in the box, so saving a
-        role&apos;s other changes never puts back an older description. The Owner can also have Pepper save the
-        description itself, on a card to confirm with Undo for 10 minutes. A role left open here shows
-        Pepper&apos;s description once you open it again, and its Save changes keeps Pepper&apos;s unless you
-        changed the box yourself (Help, Pepper, Role descriptions and pages suggested to a role).
+        role&apos;s name and what you have typed so far, and Pepper helps you word it. <strong>Ask Pepper to
+        suggest pages</strong>, on a role whose description is saved, asks Pepper to pick pages from the
+        description for the people in that role: they show on their Home as team suggestions, which each
+        person pins or dismisses (Help, Home, Suggest a page to a role). Pepper reads the saved
+        description, so after a change, Save first; the button waits until you do. Only the Owner sees the
+        two buttons, and only when Pepper is on for them.
+      </P>
+      <H3>Saving a role: two Saves, one for each card</H3>
+      <P>
+        A role&apos;s page has two cards, and each saves on its own. The first card (Label, Description,
+        Role description and Active) has <strong>Save details</strong> at its foot, above the
+        Permissions list, so you never scroll past every module to save a description. Each Save sits at
+        the left of its card, so it stays in view with Pepper open beside the page. The
+        <strong> Permissions</strong> card has <strong>Save permissions</strong> at its foot, which saves the
+        permissions only: words you are still writing in the first card stay in the box, not saved and not
+        lost. Next to each Save, a few words say where the card is: <strong>Unsaved changes</strong>,
+        <strong> Saved</strong>, or <strong>No changes to save</strong> (the button is greyed out then).
+        Saving keeps the role open.
+      </P>
+      <P>
+        For a new role, the first card&apos;s button is <strong>Create role</strong>: it needs a label and a
+        key, and it saves the role with the permissions you have set so far. The role then stays open, so
+        you can carry on with its permissions and Save permissions.
+      </P>
+      <P>
+        <strong>Back</strong> (at the top) or <strong>Back to roles</strong> (at the foot) with anything not
+        saved asks first: <strong>Leave without saving?</strong> with <strong>Leave</strong>, which drops
+        your changes, and <strong>Keep editing</strong>.
+      </P>
+      <P>
+        <strong>When Pepper saves the description.</strong> The Owner can have Pepper save the description
+        itself, on a card to confirm with Undo for 10 minutes. After you press Ask Pepper to help write it,
+        the role you have open checks for a newer saved description every few seconds: if you haven&apos;t
+        changed the box, Pepper&apos;s description shows in it within a few seconds, already saved. If you
+        have typed in the box, your words stay and a note says a newer description was saved, for example
+        by Pepper; <strong>Show the saved description</strong> puts the saved one in the box in place of
+        your unsaved words. Save details saves the description only when you changed it in the box, so
+        saving the role&apos;s other details never puts back an older description (Help, Pepper, Role
+        descriptions and pages suggested to a role).
       </P>
       <InfoBox type="info">
         Disabling a module at the tenant level wins over role permissions — even an

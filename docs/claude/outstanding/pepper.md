@@ -250,4 +250,4 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **A dish with option-level allergens isn't covered**: allergens are on the dish; a choice that adds one (a prawn choice adding crustaceans) is only as good as the dish's own tags.
 - **Prices are in pounds** (`money()`), as the staff menu tools show them; a venue in another currency shows the pound sign.
 - **A bare "nut" avoids peanuts too** (integration round, 16 Dec 2026): `readWants()` adds the peanuts tag when the guest's word or the tag is a bare nut ("nut allergy", "no nuts", a Nut free tag), so a peanut dish is never offered for it; "tree nut" stays tree nuts only. A guest who only means tree nuts sees fewer dishes, which is the safe side.
-- **Core's item 210, third point** (Pepper's Help on the role editor) is done with this one; core's file is left to core.
+- **Core's item 210, third point** (Pepper's Help on the role editor) and **website's item 211, the Help point** (Pepper's Help on the chat's Confirm window) are done with this one; their files are left to their areas.

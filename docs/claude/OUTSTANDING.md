@@ -10,7 +10,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 |---|---|
 | [`bookings`](outstanding/bookings.md) | 1, 4 |
 | [`cash`](outstanding/cash.md) | 2, 12, 17, 20, 47 |
-| [`core`](outstanding/core.md) | 4, 7, 57 |
+| [`core`](outstanding/core.md) | 4, 7, 57, 210 |
 | [`dashboards`](outstanding/dashboards.md) | 38 |
 | [`emails`](outstanding/emails.md) | 6, 191 |
 | [`forecast`](outstanding/forecast.md) | 201, 202, 203, 204, 205, 206, 207, 208 |
@@ -33,4 +33,4 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`shell`](outstanding/shell.md) | 9, 10, 11, 37, 13, 49, 50, 52, 55, 59, 60, 64, 67, 74 |
 | [`stock`](outstanding/stock.md) | 72, 73, 75, 76, 77, 82 |
 | [`till`](outstanding/till.md) | 18, 24, 27, 30, 39 |
-| [`website`](outstanding/website.md) | 3, 5 |
+| [`website`](outstanding/website.md) | 3, 5, 211 |

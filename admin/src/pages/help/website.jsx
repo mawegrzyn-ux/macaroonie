@@ -244,7 +244,14 @@ export function Section() {
         it: Signed in shows the card of a sample member, Sam Sample, with your programme&apos;s stamp
         cards and rewards (and, while gift vouchers are on and the block shows them, a sample gift
         voucher on its Vouchers tab), and nothing done on it is saved. Guestplan&apos;s button sits in
-        the corner of its frame, as it sits in the corner of your pages. When the chat on your website is
+        the corner of its frame, as it sits in the corner of your pages. When the AI chat has a booking
+        (or a change or cancellation) ready to confirm, its card opens as a window over the frame, as it
+        opens over the whole page on your site (the whole screen on a phone): the guest presses Confirm
+        (or Change booking, Cancel booking), No (No, thanks, or No, keep my booking on a
+        cancellation) or Back to chat. For half a second after it opens the window takes no
+        Confirm or No, so a quick double tap can&apos;t confirm by accident. Once the guest has
+        answered one card, another card still waiting stays in the chat until the next answer.
+        When the chat on your website is
         switched off, the AI chat block says it is hidden instead. A block can only be shown this way
         once the website has its address (Website, Domain).
       </P>
