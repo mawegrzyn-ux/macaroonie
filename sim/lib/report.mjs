@@ -3,13 +3,18 @@
 // this). The top level keeps S1's fields: for a chain of one they are its
 // one venue's, for a chain of more the chain's (ids) or the venues' summed
 // (counts, expected). Beside them each venue as S1's report is (`venues`),
-// the chain (`chain`), the clock, the processes and each actor's load.
+// the chain (`chain`), the clock, the processes and each actor's load. From
+// S4 (9.5) also `load` (load.mjs) with each process's CPU and memory, summed
+// up here from the stack's sampler (usage.csv, story 6), and the checks L1
+// to L3; a recorded report can be checked again against other thresholds.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { CHECKS, emailCounts } from './reconcile.mjs'
 import { RUN_CHECKS, runCheckRows } from './reconcileChain.mjs'
 import { kioskWaits } from './ledger.mjs'
+import { LOAD_CHECKS, judgeThresholds, loadCheckRows } from './load.mjs'
+import { ipOf } from './http.mjs'
 
 /** The top level keeps this many mismatches and counts the rest (each venue keeps all of its own). */
 export const MISMATCH_CAP = 200
@@ -131,6 +136,114 @@ export function sumExpected(list) {
   return out
 }
 
+// ── Each process's CPU and memory (S4 story 6) ──
+
+/**
+ * An API process whose memory (RSS) passes this many MB is flagged by name:
+ * on the server PM2 restarts a worker there (max_memory_restart: '512M',
+ * ecosystem.config.cjs), so it would have been restarted mid-evening.
+ */
+export const RSS_FLAG_MB = 512
+/** The sampler's columns (stack.sh sample_usage), in order. */
+export const USAGE_COLUMNS = ['at_ms', 'process', 'pid', 'pids', 'cpu_ticks', 'hz', 'rss_kb']
+
+/** The sampler's rows from usage.csv's text: the header and any line not whole are left out. */
+export function parseUsage(text) {
+  const rows = []
+  for (const line of String(text || '').split('\n')) {
+    const c = line.trim().split(',')
+    if (c.length !== USAGE_COLUMNS.length || c[0] === 'at_ms') continue
+    const [at, proc, pid, pids, ticks, hz, rss] = c
+    const nums = [at, pid, pids, ticks, hz, rss].map(Number)
+    if (!proc || nums.some(n => !Number.isFinite(n))) continue
+    rows.push({ at_ms: nums[0], process: proc, pid: nums[1], pids: nums[2], cpu_ticks: nums[3], hz: nums[4] || 100, rss_kb: nums[5] })
+  }
+  return rows
+}
+
+const mb1 = kb => Math.round((kb / 1024) * 10) / 10
+const r1 = v => Math.round(v * 10) / 10
+
+/**
+ * The sampler's rows summed up per process (9.5 story 6), over the run
+ * (rows from `from` to `to`, ms on the runner's clock, which the sampler
+ * shares): samples; pid; the most pids (Postgres's backends); CPU in % of
+ * one core, its peak between two samples and its mean over the whole span
+ * (a process whose pid changed, restarted, is counted per pid); memory (RSS,
+ * MB) at its peak and on average; the last sample (gone when it stopped
+ * being sampled more than two intervals before the last); over_512mb for an
+ * API process past RSS_FLAG_MB. Also total_rss_peak (MB, the processes'
+ * RSS summed per sample, the machine left out: an upper bound, as each
+ * Postgres backend counts the shared buffers it touched), `machine` (its
+ * cores, CPU in % of one core, memory in use) and over_512mb (the names).
+ */
+export function usageSummary(rows, { from = null, to = null, intervalS = 5 } = {}) {
+  const inRun = rows.filter(r => (from == null || r.at_ms >= from) && (to == null || r.at_ms <= to))
+  const times = [...new Set(inRun.map(r => r.at_ms))].sort((a, b) => a - b)
+  const last = times[times.length - 1] ?? null
+  const byProc = {}
+  for (const r of inRun) (byProc[r.process] || (byProc[r.process] = [])).push(r)
+  const processes = {}
+  for (const [name, list] of Object.entries(byProc)) {
+    list.sort((a, b) => a.at_ms - b.at_ms)
+    let peak = null, busy = 0, span = 0
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1], b = list[i]
+      const dt = (b.at_ms - a.at_ms) / 1000
+      if (a.pid !== b.pid || !(dt > 0)) continue
+      const sec = Math.max(0, (b.cpu_ticks - a.cpu_ticks) / (b.hz || 100))
+      const pct = (sec / dt) * 100
+      peak = peak == null ? pct : Math.max(peak, pct)
+      busy += sec
+      span += dt
+    }
+    const rss = list.map(x => x.rss_kb)
+    const end = list[list.length - 1]
+    processes[name] = {
+      samples: list.length,
+      pid: end.pid,
+      ...(Math.max(...list.map(x => x.pids)) > 1 ? { pids_max: Math.max(...list.map(x => x.pids)) } : {}),
+      cpu_peak: peak == null ? null : r1(peak),
+      cpu_mean: span > 0 ? r1((busy / span) * 100) : null,
+      rss_peak: mb1(Math.max(...rss)),
+      rss_mean: mb1(rss.reduce((s, v) => s + v, 0) / rss.length),
+      last_at: new Date(end.at_ms).toISOString(),
+      ...(new Set(list.map(x => x.pid)).size > 1 ? { restarted: true } : {}),
+      ...(last != null && end.at_ms < last - 2 * intervalS * 1000 ? { gone: true } : {}),
+      ...(name.startsWith('api-') ? { over_512mb: mb1(Math.max(...rss)) > RSS_FLAG_MB } : {}),
+    }
+  }
+  const totals = times.map(t => inRun.filter(r => r.at_ms === t && r.process !== 'machine').reduce((s, r) => s + r.rss_kb, 0))
+  const m = processes.machine
+  return {
+    sampled: true,
+    interval_s: intervalS,
+    samples: times.length,
+    from: times.length ? new Date(times[0]).toISOString() : null,
+    to: last != null ? new Date(last).toISOString() : null,
+    processes: Object.fromEntries(Object.entries(processes).filter(([n]) => n !== 'machine')),
+    total_rss_peak: totals.length ? mb1(Math.max(...totals)) : null,
+    machine: m ? { cores: Math.max(...(byProc.machine || []).map(x => x.pids)), cpu_peak: m.cpu_peak, cpu_mean: m.cpu_mean, rss_peak: m.rss_peak, rss_mean: m.rss_mean } : null,
+    over_512mb: Object.entries(processes).filter(([, p]) => p.over_512mb).map(([n]) => n),
+    rss_flag_mb: RSS_FLAG_MB,
+  }
+}
+
+/**
+ * The run's usage from the stack's sampler file (SIM_USAGE, set by stack.sh
+ * run): usageSummary() over the run's own rows, with the file; or { sampled:
+ * false, why } when the run was not under stack.sh run, or the file holds
+ * none of the run's rows.
+ */
+export function usageOf(file, { from = null, to = null } = {}) {
+  if (!file) return { sampled: false, why: 'not run under stack.sh run: the sampler is the stack\'s' }
+  let text
+  try { text = fs.readFileSync(file, 'utf8') } catch (err) { return { sampled: false, why: 'could not read ' + file + ': ' + (err.code || err.message) } }
+  const summary = usageSummary(parseUsage(text), { from, to })
+  if (!summary.samples) return { sampled: false, why: 'no sample in ' + file + ' during the run' }
+  return { ...summary, file }
+}
+
 /** One venue as S1's report is (9.3, report additions): its own checks and all of its own mismatches. */
 export function venueReport(world, { bases = [] } = {}) {
   const { v, ledger, result } = world
@@ -166,7 +279,11 @@ export function venueReport(world, { bases = [] } = {}) {
     failures: tagged(ledger.failures),
     http_errors: world.httpErrors || [],
     devices,
-    addresses: { pooled: world.addresses?.pooled || {}, spare_left: world.addresses?.spareLeft ?? null },
+    addresses: {
+      pooled: world.addresses?.pooled || {}, spare_left: world.addresses?.spareLeft ?? null,
+      // --venue-address (S4): the one address every device of the venue sends.
+      ...(world.addresses?.shared ? { venue_address: ipOf(world.addresses.shared.address), devices: world.addresses.shared.roles } : {}),
+    },
     plan_size: {
       guests: world.plan.guests.length, walk_ins: world.plan.walkIns.length, counter: world.plan.counter.length,
       ...(world.plan.online ? { online: world.plan.online.length } : {}),
@@ -197,7 +314,7 @@ export function failedList({ venues = [], runMismatches = [], refused = 0, failu
     const at = venues.filter(v => (v.checks || []).some(c => c.id === id && !c.ok)).map(v => v.n)
     if (at.length) out.push(named(id, at))
   }
-  for (const [id] of RUN_CHECKS) {
+  for (const [id] of [...RUN_CHECKS, ...LOAD_CHECKS]) {
     const ms = runMismatches.filter(m => m.check === id)
     if (ms.length) out.push(named(id, ms.map(m => m.venue).filter(n => n != null)))
   }
@@ -218,10 +335,11 @@ function common(list) {
 /**
  * The whole report. worlds: each venue's world, reconciled; chain: what
  * runChain() returned (with figures: C2's totals); runMismatches: C1 to C3,
- * K1 and P1; untried: P1's venues whose online part was not tried
+ * K1 and P1, and from S4 L1 to L3 (load.mjs checkLoad()); untried: P1's venues whose online part was not tried
  * (p1Untried()). bases: the run's bases (each device's base by address).
+ * load: loadFigures() (S4).
  */
-export function buildReport({ run, scenario, planned, worlds, chain = null, runMismatches = [], untried = [], record, clock = null, processes = null, assign = null, actors = null, timings = {}, warning = null, bases = [] }) {
+export function buildReport({ run, scenario, planned, worlds, chain = null, runMismatches = [], untried = [], record, clock = null, processes = null, assign = null, actors = null, timings = {}, warning = null, bases = [], load = null }) {
   const venues = worlds.map(w => venueReport(w, { bases }))
   const one = venues.length === 1 ? venues[0] : null
   const all = [...venues.flatMap(v => v.mismatches), ...runMismatches]
@@ -247,6 +365,8 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
     exit_code: code,
     seed: run.seed,
     scenario: scenario.name,
+    // The file it started from (S4, extends), when it names one.
+    ...(scenario.extended_from ? { scenario_extends: scenario.extended_from } : {}),
     plan_hash: planned.hash,
     base: run.base,
     bases: run.bases || [run.base],
@@ -267,7 +387,8 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
     ids,
     counts: one ? one.counts : sumCounts(venues.map(v => v.counts)),
     expected: one ? one.expected : sumExpected(venues.map(v => v.expected)),
-    checks: [...rollUp(venues.map(v => v.checks)), ...runRows],
+    // L1 to L3 (S4) with the load figures; their mismatches are among runMismatches.
+    checks: [...rollUp(venues.map(v => v.checks)), ...runRows, ...(load ? loadCheckRows(runMismatches, load.thresholds) : [])],
     // What failed, by check and venue (empty when the run passed).
     failed: code === 0 ? [] : failedList({ venues, runMismatches, refused: refused.length, failures: failures.length, httpErrors: record.errors.length }),
     mismatches: kept,
@@ -276,6 +397,10 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
     failures,
     http_errors: record.errors,
     http: record.counts,
+    // The load figures (S4, 9.5): latency, 429s and 5xx per route group and
+    // per minute, events per second, refusals, conflicts, duplicates and the
+    // runner measured (load.mjs loadFigures()).
+    load,
     timings,
     // Each actor's base and addresses (9.3, set-up steps 4 and 5), and its busiest minute.
     assign,
@@ -301,6 +426,24 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
       timings: chain?.timings || {},
     },
   }
+}
+
+/**
+ * A recorded report checked again with other thresholds (S4, 9.5 "Done
+ * when": L2 and L3 shown failing without more runs). L2 is worked out again
+ * from the report's own figures (load) against `thresholds`, and L3 from its
+ * runner figures; every other check keeps its recorded outcome, and the
+ * recorded refusals, failed steps and unexpected answers still count.
+ * Returns { exit_code, failed (the ids of the checks not ok), checks,
+ * mismatches (L2's and L3's), thresholds (as load.thresholds) }.
+ */
+export function recheckReport(report, { thresholds = null } = {}) {
+  const { mismatches, thresholds: block } = judgeThresholds(report?.load || null, thresholds)
+  const fresh = loadCheckRows(mismatches, block).filter(r => r.id !== 'L1')
+  const checks = (report?.checks || []).map(c => fresh.find(r => r.id === c.id) || c)
+  for (const r of fresh) if (!checks.some(c => c.id === r.id)) checks.push(r)
+  const bad = checks.some(c => !c.ok) || (report?.refused || []).length || (report?.failures || []).length || (report?.http_errors || []).length
+  return { exit_code: bad ? 1 : 0, failed: checks.filter(c => !c.ok).map(c => c.id), checks, mismatches, thresholds: block }
 }
 
 export function writeReport(file, report) {

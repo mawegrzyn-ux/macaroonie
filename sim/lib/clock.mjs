@@ -47,10 +47,16 @@ export function makeServiceClock({ opens, closes, realMinutes, start = Date.now(
     now: () => clock.minuteAt(Date.now()),
     /** Real milliseconds for a span of service minutes. */
     realMs: mins => (mins * 60000) / speed,
-    /** Wait until the service clock reaches a minute. */
+    /**
+     * Wait until the service clock reaches a minute. Returns how late the
+     * wait ended, in real ms (0 when on time): a late start when the runner
+     * is busy (S4, 9.5 story 5).
+     */
     until: async mins => {
-      const wait = clock.realAt(mins) - Date.now()
+      const at = clock.realAt(mins)
+      const wait = at - Date.now()
       if (wait > 0) await sleep(wait)
+      return Math.max(0, Date.now() - at)
     },
     /** Wait a span of service minutes. */
     pause: async mins => {

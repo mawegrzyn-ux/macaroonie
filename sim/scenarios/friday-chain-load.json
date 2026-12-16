@@ -1,0 +1,22 @@
+{
+  "name": "friday-chain-load",
+  "extends": "friday-chain.json",
+  "about": "The 50-venue Friday as a load test (docs/SIMULATOR.md 9.5 and 9.17): friday-chain.json's venues and guests, its service in 10 real minutes, the venues started in three waves (10, then 20 two minutes later, then 20 more two minutes after that), and thresholds that fail the run (L2). The thresholds come from the calibration's run of friday-chain.json at --minutes 10 on a fresh three-process Friday stack (4 cores, 16 GB) with about twice its figures as headroom, rounded up (p95 pos-events 562 ms, widget 447, office 224, order-api 224, card 141, kitchen-sync 36; p99 of every call 562), the runner's lag p99 at half of L3's 100 ms (5 ms in that run), none of the 429s, 5xx or refused events it had none of, and 640 MB for the busiest API process (445 MB in that run, 505 MB in the calibration's run with --venue-address, so a quarter over the most seen; the report names any process past the 512 MB at which PM2 restarts a worker on the server whatever this threshold says). Start it before 17:15 at the venues, on a stack started at 16:30.",
+  "real_minutes": 10,
+  "load": {
+    "waves": [
+      { "venues": 10, "after_mins": 0 },
+      { "venues": 20, "after_mins": 2 },
+      { "venues": 20, "after_mins": 4 }
+    ],
+    "thresholds": {
+      "p95_ms": { "pos-events": 1000, "widget": 1000, "office": 500, "order-api": 500, "card": 400, "kitchen-sync": 100 },
+      "p99_ms": { "all": 1200 },
+      "max_5xx": 0,
+      "max_429": 0,
+      "max_refused": 0,
+      "max_runner_lag_p99_ms": 50,
+      "max_rss_mb": 640
+    }
+  }
+}

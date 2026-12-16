@@ -1524,7 +1524,8 @@
      "node:util": ["sim/**"],
      "node:timers/promises": ["sim/**"],
      "node:fs": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"],
-     "node:fs/promises": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"]
+     "node:fs/promises": ["sim/lib/report.mjs", "sim/lib/scenario.mjs", "sim/test/**"],
+     "node:perf_hooks": ["sim/lib/load.mjs"]
     }
    }
   },

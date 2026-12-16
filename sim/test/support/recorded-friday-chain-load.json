@@ -1,0 +1,525 @@
+{
+  "note": "S4 part 3's run of friday-chain-load.json (16 Dec 2026): --minutes 10, seed 42, on a fresh three-process Friday stack (s4c6); exit 0, every threshold met. Trimmed to what recheckReport() and checkL3() read: the load figures whole but usage per process and the venue address summed up, the checks, and the first 5 mismatches, failures and HTTP errors with their totals.",
+  "run_id": "20261218T163015-42",
+  "scenario": "friday-chain-load",
+  "plan_hash": "fc91b027e1522bff",
+  "minutes": 10,
+  "exit_code": 0,
+  "failed": [],
+  "checks": [
+    {
+      "id": "A1",
+      "name": "Set-up",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A2",
+      "name": "Bookings",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A3",
+      "name": "Checks",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A4",
+      "name": "Events",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A5",
+      "name": "Kitchen",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A6",
+      "name": "The Z",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A7",
+      "name": "HTTP",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A10",
+      "name": "Online",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "A11",
+      "name": "Kiosk",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "C1",
+      "name": "Chain set-up",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "C2",
+      "name": "Group figures",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "C3",
+      "name": "Every venue",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "K1",
+      "name": "Clock",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "P1",
+      "name": "Processes",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "L1",
+      "name": "Load figures",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "L2",
+      "name": "Thresholds",
+      "ok": true,
+      "mismatches": 0
+    },
+    {
+      "id": "L3",
+      "name": "The runner kept up",
+      "ok": true,
+      "mismatches": 0
+    }
+  ],
+  "mismatches": [],
+  "refused": [],
+  "failures": [],
+  "http_errors": [],
+  "totals": {
+    "mismatches": 0,
+    "failures": 0,
+    "http_errors": 0
+  },
+  "load": {
+    "arrivals_x": 1,
+    "waves": [
+      {
+        "wave": 1,
+        "after_mins": 0,
+        "starts_at": "2026-12-18T16:30:57.308Z",
+        "venues": [
+          "v01",
+          "v02",
+          "v03",
+          "v04",
+          "v05",
+          "v06",
+          "v07",
+          "v08",
+          "v09",
+          "v10"
+        ]
+      },
+      {
+        "wave": 2,
+        "after_mins": 2,
+        "starts_at": "2026-12-18T16:32:57.308Z",
+        "venues": [
+          "v11",
+          "v12",
+          "v13",
+          "v14",
+          "v15",
+          "v16",
+          "v17",
+          "v18",
+          "v19",
+          "v20",
+          "v21",
+          "v22",
+          "v23",
+          "v24",
+          "v25",
+          "v26",
+          "v27",
+          "v28",
+          "v29",
+          "v30"
+        ]
+      },
+      {
+        "wave": 3,
+        "after_mins": 4,
+        "starts_at": "2026-12-18T16:34:57.308Z",
+        "venues": [
+          "v31",
+          "v32",
+          "v33",
+          "v34",
+          "v35",
+          "v36",
+          "v37",
+          "v38",
+          "v39",
+          "v40",
+          "v41",
+          "v42",
+          "v43",
+          "v44",
+          "v45",
+          "v46",
+          "v47",
+          "v48",
+          "v49",
+          "v50"
+        ]
+      }
+    ],
+    "groups": {
+      "widget": {
+        "count": 7098,
+        "p50": 112.2,
+        "p95": 398.1,
+        "p99": 891.3,
+        "max": 2192.8,
+        "mean": 146.5,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "office": {
+        "count": 16079,
+        "p50": 31.6,
+        "p95": 158.5,
+        "p99": 251.2,
+        "max": 475.6,
+        "mean": 48,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "pos-events": {
+        "count": 10861,
+        "p50": 89.1,
+        "p95": 501.2,
+        "p99": 794.3,
+        "max": 1883.8,
+        "mean": 148.9,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "pos-sync": {
+        "count": 420,
+        "p50": 31.6,
+        "p95": 112.2,
+        "p99": 177.8,
+        "max": 197.9,
+        "mean": 38.6,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "kitchen-sync": {
+        "count": 27948,
+        "p50": 6.3,
+        "p95": 31.6,
+        "p99": 70.8,
+        "max": 338.1,
+        "mean": 10,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "card": {
+        "count": 3426,
+        "p50": 28.2,
+        "p95": 125.9,
+        "p99": 223.9,
+        "max": 438.9,
+        "mean": 39,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "pairing": {
+        "count": 660,
+        "p50": 11.2,
+        "p95": 35.5,
+        "p99": 44.7,
+        "max": 54.3,
+        "mean": 14.1,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "order-api": {
+        "count": 3929,
+        "p50": 63.1,
+        "p95": 199.5,
+        "p99": 316.2,
+        "max": 818.1,
+        "mean": 76.3,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      },
+      "reports": {
+        "count": 3,
+        "p50": 56.2,
+        "p95": 61.7,
+        "p99": 61.7,
+        "max": 61.7,
+        "mean": 44,
+        "s429": 0,
+        "s5xx": 0,
+        "unexpected": 0,
+        "no_answer": 0,
+        "retries": 0
+      }
+    },
+    "all": {
+      "count": 70424,
+      "p50": 22.4,
+      "p95": 251.2,
+      "p99": 501.2,
+      "max": 2192.8,
+      "mean": 59.2
+    },
+    "events_per_sec": {
+      "window_s": 10,
+      "chain": {
+        "accepted": 30041,
+        "seconds": 918,
+        "mean_per_sec": 32.72,
+        "peak_per_sec": 78
+      }
+    },
+    "refused_by_code": {},
+    "conflicts": {
+      "total": 0
+    },
+    "duplicates": {
+      "events": 0,
+      "retries": 0
+    },
+    "runner": {
+      "samples": 88247,
+      "resolution_ms": 10,
+      "lag_p50": 0.2,
+      "lag_p99": 4,
+      "lag_max": 109.5,
+      "lag_mean": 0.4,
+      "run": {
+        "samples": 98185,
+        "resolution_ms": 10,
+        "lag_p50": 0.2,
+        "lag_p99": 6.2,
+        "lag_max": 134,
+        "lag_mean": 0.5
+      },
+      "starts": 4618,
+      "late_starts": 0,
+      "late_share": 0,
+      "worst_late_ms": 73,
+      "late_ms": 2000
+    },
+    "usage": {
+      "sampled": true,
+      "interval_s": 5,
+      "samples": 198,
+      "processes": {
+        "redis": {
+          "samples": 198,
+          "cpu_peak": 6.6,
+          "cpu_mean": 1.1,
+          "rss_peak": 15.5,
+          "rss_mean": 14.1
+        },
+        "runner": {
+          "samples": 198,
+          "cpu_peak": 39.8,
+          "cpu_mean": 9.7,
+          "rss_peak": 355,
+          "rss_mean": 234.2
+        },
+        "api-3166": {
+          "samples": 198,
+          "cpu_peak": 42.2,
+          "cpu_mean": 14.4,
+          "rss_peak": 379.1,
+          "rss_mean": 341.5,
+          "over_512mb": false
+        },
+        "api-3167": {
+          "samples": 198,
+          "cpu_peak": 39.1,
+          "cpu_mean": 14.3,
+          "rss_peak": 403.7,
+          "rss_mean": 344.4,
+          "over_512mb": false
+        },
+        "api-3168": {
+          "samples": 198,
+          "cpu_peak": 44.3,
+          "cpu_mean": 14.4,
+          "rss_peak": 413.2,
+          "rss_mean": 351,
+          "over_512mb": false
+        },
+        "postgres": {
+          "samples": 198,
+          "cpu_peak": 296.2,
+          "cpu_mean": 48.7,
+          "rss_peak": 9321,
+          "rss_mean": 7048.4,
+          "pids_max": 81
+        }
+      },
+      "total_rss_peak": 10620.7,
+      "machine": {
+        "cores": 4,
+        "cpu_peak": 402.1,
+        "cpu_mean": 120.4,
+        "rss_peak": 3608.8,
+        "rss_mean": 3211.7
+      },
+      "over_512mb": [],
+      "rss_flag_mb": 512
+    },
+    "venue_address": null,
+    "thresholds": {
+      "set": {
+        "p95_ms": {
+          "pos-events": 1000,
+          "widget": 1000,
+          "office": 500,
+          "order-api": 500,
+          "card": 400,
+          "kitchen-sync": 100
+        },
+        "p99_ms": {
+          "all": 1200
+        },
+        "max_5xx": 0,
+        "max_429": 0,
+        "max_refused": 0,
+        "max_runner_lag_p99_ms": 50,
+        "max_rss_mb": 640
+      },
+      "skipped": false,
+      "results": [
+        {
+          "threshold": "p95_ms.pos-events",
+          "limit": 1000,
+          "value": 501.2,
+          "ok": true
+        },
+        {
+          "threshold": "p95_ms.widget",
+          "limit": 1000,
+          "value": 398.1,
+          "ok": true
+        },
+        {
+          "threshold": "p95_ms.office",
+          "limit": 500,
+          "value": 158.5,
+          "ok": true
+        },
+        {
+          "threshold": "p95_ms.order-api",
+          "limit": 500,
+          "value": 199.5,
+          "ok": true
+        },
+        {
+          "threshold": "p95_ms.card",
+          "limit": 400,
+          "value": 125.9,
+          "ok": true
+        },
+        {
+          "threshold": "p95_ms.kitchen-sync",
+          "limit": 100,
+          "value": 31.6,
+          "ok": true
+        },
+        {
+          "threshold": "p99_ms.all",
+          "limit": 1200,
+          "value": 501.2,
+          "ok": true
+        },
+        {
+          "threshold": "max_5xx",
+          "limit": 0,
+          "value": 0,
+          "ok": true
+        },
+        {
+          "threshold": "max_429",
+          "limit": 0,
+          "value": 0,
+          "ok": true
+        },
+        {
+          "threshold": "max_refused",
+          "limit": 0,
+          "value": 0,
+          "ok": true
+        },
+        {
+          "threshold": "max_runner_lag_p99_ms",
+          "limit": 50,
+          "value": 4,
+          "ok": true
+        },
+        {
+          "threshold": "max_rss_mb",
+          "limit": 640,
+          "value": 413.2,
+          "ok": true,
+          "process": "api-3168"
+        }
+      ],
+      "runner_kept_up": true,
+      "measured": "the server"
+    }
+  }
+}
