@@ -251,3 +251,39 @@ test('the report subject Recipe coverage and the starter Uncosted dishes by sale
   const cookRep = await cook.post('/api/reports/preview', { spec: { subject: 'recipes.coverage', kind: 'list', rows: ['dish', 'sales'] } })
   assert.notEqual(cookRep.status, 200, 'the sales field needs till reports view')
 })
+
+// Forecast R0 (16 Dec 2026): the options the sales by channel reader passes. Every caller here passes neither.
+test('SOLD_FROM.till leaves the till\'s test sales out unless test: true, which adds the generated checks', async () => {
+  const { withTenant } = await import('../src/config/db.js')
+  const { SOLD_FROM, lastDays } = await import('../src/services/recipeCoverageSvc.js')
+  const sold = opts => withTenant(ids.a, async tx => {
+    const { from, to } = await lastDays(tx)
+    const [r] = await tx`SELECT COALESCE(sum(l.net), 0)::int AS pence, count(DISTINCT c.id)::int AS checks
+                          ${SOLD_FROM.till(tx, ids.a, [soho], from, to, opts)}`
+    return r
+  })
+  const [plain, off, on] = [await sold(undefined), await sold({ test: false }), await sold({ test: true })]
+  assert.ok(plain.pence > 0)
+  assert.deepEqual(off, plain, 'test: false is what every caller reads today')
+  assert.deepEqual(on, { pence: plain.pence + 50000, checks: plain.checks + 1 }, 'test: true adds the generated soup check of 3 days ago')
+})
+
+test('gloriaDayRows() with items: false gives each counted order\'s subtotal and tax in place of its dishes', async () => {
+  const { withTenant } = await import('../src/config/db.js')
+  const { gloriaDayRows, lastDays } = await import('../src/services/recipeCoverageSvc.js')
+  // An accepted order 2 days ago, and a GloriaFood test order (source admin) that never counts.
+  await sql`
+    INSERT INTO gloriafood_orders (tenant_id, venue_id, gf_order_id, status, source, total_pence, subtotal_pence, tax_pence,
+                                   accepted_at, fulfill_at, items, received_via)
+    VALUES (${ids.a}, ${soho}, 990001, 'accepted', 'website', 2600, 2000, 333, now() - interval '2 days', now() - interval '2 days',
+            ${sql.json([{ name: 'Pad thai', qty: 2, total_pence: 2000 }])}, 'push'),
+           (${ids.a}, ${soho}, 990002, 'accepted', 'admin', 900, 900, 150, now() - interval '2 days', now() - interval '2 days',
+            ${sql.json([{ name: 'Test dish', qty: 1, total_pence: 900 }])}, 'push')`
+  const [lean, full] = await withTenant(ids.a, async tx => {
+    const { from, to } = await lastDays(tx)
+    return [await gloriaDayRows(tx, ids.a, soho, from, to, { items: false }), await gloriaDayRows(tx, ids.a, soho, from, to)]
+  })
+  assert.deepEqual(lean.map(r => [r.subtotal_pence, r.tax_pence, 'items' in r]), [[2000, 333, false]], 'the counted order\'s own figures, no dishes')
+  assert.deepEqual(full.map(r => [r.items.length, 'subtotal_pence' in r]), [[1, false]], 'by default the dishes, as usage reads them')
+  assert.deepEqual([lean[0].id, lean[0].day, String(lean[0].at)], [full[0].id, full[0].day, String(full[0].at)], 'the same order on the same trading day')
+})
