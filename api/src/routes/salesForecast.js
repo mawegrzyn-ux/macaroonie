@@ -71,9 +71,13 @@
 //        a day before the venue's trading day now; Pepper's next run reads it.
 // The week's GET has Pepper's latest run as the person sees it (pepperView():
 // their channels; the steps' pounds only for someone who sees every
-// channel; cover counts only with Bookings View). With ?pepper_at= (an ISO
-// moment, F4) it has the latest run made by then instead: the Accuracy
-// tab's misses open a day with Pepper's run at the day's start.
+// channel; cover counts only with Bookings View; the Local info entries
+// Pepper read, each day's inputs.events, only with Local info View). With
+// ?pepper_at= (an ISO moment, F4) it has the latest run made by then
+// instead: the Accuracy tab's misses open a day with Pepper's run at the
+// day's start. Its proposal has the window in dates (nightly, offered_from,
+// nightly_from, past, weeks_ahead), so the page words a week Pepper doesn't
+// make without working out a date itself (outstanding 235).
 //
 // Accuracy (F4; docs/FORECAST.md 7):
 //   GET  /venues/:venueId/accuracy?weeks=4|8|12 (default 8)              View
@@ -393,7 +397,9 @@ export default async function salesForecastRoutes(app) {
  */
 export async function weekAnswer(req, weekStart, pepperAt = null) {
   const week = await withTenant(req.tenantId, tx =>
-    readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels, seesBookings: req.seesBookings, pepperAt }))
+    readWeek(tx, req.tenantId, req.params.venueId, weekStart, {
+      channels: req.salesChannels, seesBookings: req.seesBookings, seesLocalInfo: req.seesLocalInfo, pepperAt,
+    }))
   return { ...week, ai: await aiState(req.tenantId) }
 }
 
@@ -416,10 +422,13 @@ export function mondayParam(value) {
  * channels are kept on the request for the route.
  */
 export async function mustSeeSales(req) {
-  const levels = await permissionLevels(req, [...SALES_MODULES, 'bookings'])
+  const levels = await permissionLevels(req, [...SALES_MODULES, 'bookings', 'local_info'])
   req.salesChannels = visibleChannels(levels, lv => permissionAtLeast(lv, 'view'))
   // Cover counts in Pepper's bookings step only with Bookings View (D5).
   req.seesBookings = permissionAtLeast(levels.bookings, 'view')
+  // The Local info entries Pepper read only with Local info View, as the
+  // calendar and the page's day heads (outstanding 219).
+  req.seesLocalInfo = permissionAtLeast(levels.local_info, 'view')
   if (!req.salesChannels.length) {
     throw httpError(403, 'The forecast shows sales: it needs view of Till reports, Online orders or Cash Recon as well as Forecast', { code: 'sales' })
   }

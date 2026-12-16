@@ -23,14 +23,18 @@
 //                 some channels is on their figures: the card, the Pepper
 //                 says row and the day detail say so beside its verdicts.
 // Ask Pepper is offered for the weeks Pepper makes figures for (this week
-// and the next 8, proposal.can_propose): the route refuses the others.
+// and the next PROPOSE_WEEKS_AHEAD, proposal.can_propose): the route refuses
+// the others. On a week with no figures of Pepper's the review card says why,
+// in what is true for that week and person (missingWords(), outstanding 235),
+// and points at Make Pepper's figures only where the button is.
 
 import { format, parseISO } from 'date-fns'
 import { Sparkles, MessageSquare, ArrowDownToLine } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ErrorNote } from '@/components/staff/shared'
 import { moneyWords, channelLabel } from '@shared/channelSales.js'
-import { causeWords } from '@shared/salesForecast.js'
+import { causeWords, PROPOSE_WEEKS_AHEAD } from '@shared/salesForecast.js'
+import { missingWords } from './dayHead'
 
 const FLAG_LABEL = { event: 'Event', closure: 'Closure', holiday: 'Holiday', weather: 'Weather', bookings: 'Bookings', data: 'Data', other: 'Note' }
 const shortDay = d => format(parseISO(d), 'EEE d MMM')
@@ -81,7 +85,7 @@ export function PepperNotes({ data, canUse, allStarted, asking, onAsk, error }) 
         {off && <p className="text-xs text-muted-foreground" data-testid="fc-notes-off">{off}</p>}
         {failed && <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="fc-notes-error">Pepper's weekly notes on this week weren't written: {failed}</p>}
         {canUse && data.sees_every && !off && !allStarted && !inWindow && (
-          <p className="text-xs text-muted-foreground" data-testid="fc-notes-window">Pepper writes notes for this week and the next 8 weeks, the weeks it makes figures for.</p>
+          <p className="text-xs text-muted-foreground" data-testid="fc-notes-window">Pepper writes notes for this week and the next {PROPOSE_WEEKS_AHEAD} weeks, the weeks it makes figures for.</p>
         )}
         {canUse && !data.sees_every && !n?.hidden && (
           <p className="text-xs text-muted-foreground">Pepper writes its notes from every channel's sales, so asking for them needs view of every channel.</p>
@@ -185,7 +189,16 @@ export function PepperReview({ data, canUse, allStarted, reviewing, onReview, on
         )}
       </div>
       <div className="px-4 py-3 space-y-3 text-sm">
-        {canUse && !data.pepper && <p className="text-xs text-muted-foreground">Pepper needs its own figures for this week first: Make Pepper's figures above.</p>}
+        {!data.pepper && (
+          <p className="text-xs text-muted-foreground" data-testid="fc-review-missing">
+            {canUse && data.proposal?.can_propose
+              ? "Pepper needs its own figures for this week first: Make Pepper's figures above."
+              : `Pepper reviews your figures against its own, so it can't review this week${data.proposal?.past ? '' : ' yet'}. ${missingWords(data, canUse)}`}
+          </p>
+        )}
+        {!canUse && data.pepper && !off && !allStarted && (
+          <p className="text-xs text-muted-foreground" data-testid="fc-review-who">Someone with Use can ask Pepper about this week's forecast.</p>
+        )}
         {!r && <p className="text-muted-foreground">Pepper compares your figures, saved or not, with its own, last year and your record, and says which days look high or low. It changes no figure.</p>}
         {r?.hidden && <p className="text-muted-foreground" data-testid="fc-review-hidden">Pepper reviewed this week's forecast {madeWords(r, false)} for someone who sees other channels.</p>}
         {r && !r.hidden && (

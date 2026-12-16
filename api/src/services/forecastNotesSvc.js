@@ -40,7 +40,7 @@ import { httpError } from '../middleware/error.js'
 import { askForJson, pepperOn, obj, str, arr, oneOf, clip } from './aiJson.js'
 import { venueTradingDay } from './stockSvc.js'
 import {
-  venueRow, latestRun, readWeek, readAccuracy, proposeWeek, proposeWindow, closedAround, notesView, localNow, RUN_AFTER,
+  venueRow, latestRun, readWeek, readAccuracy, proposeWeek, proposeWindow, windowWords, closedAround, notesView, localNow, RUN_AFTER,
 } from './salesForecastSvc.js'
 import { addDays, mondayOf } from '../../../shared/reports/period.js'
 import { CHANNELS, forecastSum, moneyWords, channelLabel } from '../../../shared/channelSales.js'
@@ -281,7 +281,8 @@ export async function reviewWeek(tenantId, venueId, weekStart, { cells, channels
     return { week, acc }
   })
   const { week, acc } = read
-  if (!week.pepper) throw httpError(422, `${ASSISTANT_NAME} has no figures for this week yet: make them first`)
+  // A week outside the weeks Pepper makes says so, with the day it can be made from (outstanding 235).
+  if (!week.pepper) throw httpError(422, windowWords(week.proposal) || `${ASSISTANT_NAME} has no figures for this week yet: make them first`)
   const opts = { visible: channels, seesEvery: week.sees_every }
   const atWeek = (cells || []).some(c => c.span === 'week')
   const days = atWeek ? (week.week_started ? [] : [weekStart]) : week.days.filter(d => !week.started[d])

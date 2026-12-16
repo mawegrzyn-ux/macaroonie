@@ -31,9 +31,10 @@ const { withTenant } = await import('../src/config/db.js')
 const { venueTradingDay } = await import('../src/services/stockSvc.js')
 const { tradingDay } = await import('../src/services/loyverseSvc.js')
 const { proposeWeek } = await import('../src/services/salesForecastSvc.js')
-const { writeNotes, sweepForecastNotes } = await import('../src/services/forecastNotesSvc.js')
+const { writeNotes, sweepForecastNotes, reviewWeek } = await import('../src/services/forecastNotesSvc.js')
+const { CHANNELS } = await import('../../shared/channelSales.js')
 const { addDays, mondayOf } = await import('../../shared/reports/period.js')
-const { holidaysOn } = await import('../../shared/salesForecast.js')
+const { holidaysOn, PROPOSE_WEEKS_AHEAD } = await import('../../shared/salesForecast.js')
 
 const TZ = 'Europe/London'
 const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return this } }
@@ -252,6 +253,18 @@ test('the weekly notes: the rules keep one adjustment and leave the rest out wit
   assert.ok(t.pepper.days[D].judgement.every(x => x.reason === null))
   assert.ok(!JSON.stringify(t.pepper.days).includes('Crowds from the market'), 'no reason in the steps\' words either')
   assert.match(t.pepper.days[D].steps.find(s => s.key === 'judgement').words, /^\+15% \(Fq Christmas market \(Local info\)\)/)
+
+  // The Local info entries Pepper read are in its working only for someone
+  // who may see Local info (outstanding 219): the rest of what it read stays.
+  const noLi = await personWith('fqnoli', { forecast: 'view', pos_reports: 'view', web_orders: 'none', cash_recon: 'none', local_info: 'none' })
+  const li = await personWith('fqli', { forecast: 'view', pos_reports: 'view', web_orders: 'none', cash_recon: 'none', local_info: 'view' })
+  const unseen = await ok(noLi.client.get(`${base(V)}/weeks/${W}`))
+  assert.ok(unseen.pepper.days[D].inputs, 'what Pepper read is still there')
+  assert.equal(unseen.pepper.days[D].inputs.events, undefined, 'without the Local info entries')
+  assert.ok(!JSON.stringify(Object.values(unseen.pepper.days).map(x => x.inputs)).includes('Fq Christmas market'), 'on no day')
+  const seen = await ok(li.client.get(`${base(V)}/weeks/${W}`))
+  assert.ok(seen.pepper.days[D].inputs.events.some(e => e.title === 'Fq Christmas market' && e.severity === 'notice'),
+    JSON.stringify(seen.pepper.days[D].inputs))
 })
 
 test('Ask Pepper: Pepper off, the allowance spent, part of the channels, another group: refused before any model call; then the notes', { timeout: 120_000 }, async () => {
@@ -488,6 +501,41 @@ test('Pepper\'s tools: set_sales_forecast takes Pepper\'s figures with a card an
   assert.ok(ahead.by_day.length, JSON.stringify(ahead).slice(0, 300))
   for (const x of ahead.by_day) assert.ok(['the manager', 'Pepper'].includes(x.forecast_from) || x.closed, JSON.stringify(x))
   assert.ok(ahead.by_day.some(x => x.forecast_from === 'the manager') && ahead.by_day.some(x => x.forecast_from === 'Pepper'))
+})
+
+test('a week Pepper doesn\'t make says so in the tools and the review, with the day it can be made from; a venue with no parts says to add them', { timeout: 120_000 }, async () => {
+  const longDay = ymd => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+    .format(new Date(ymd + 'T12:00:00Z')).replace(',', '')
+  // Beyond the window: the week's figures can be made from 8 weeks before it.
+  const far = addDays(thisWeek, 7 * (PROPOSE_WEEKS_AHEAD + 1))
+  const words = `Pepper makes figures for this week and the next ${PROPOSE_WEEKS_AHEAD} weeks only: it can make this week's from ${longDay(addDays(far, -7 * PROPOSE_WEEKS_AHEAD))}.`
+  await assert.rejects(pepper(A.owner, 'set_sales_forecast', { venue: venueName, week: far, take: 'pepper' }, { run: false }),
+    e => e.status === 422 && e.message === words, 'take pepper beyond the window')
+  // A past week Pepper never made.
+  await assert.rejects(pepper(A.owner, 'set_sales_forecast', { venue: venueName, week: addDays(thisWeek, -70), take: 'pepper' }, { run: false }),
+    e => e.status === 422 && e.message === 'Pepper made no figures for this week.')
+  // The review: the same words, before any model call.
+  const calls = claude.requests?.length
+  await assert.rejects(reviewWeek(ids.a, V, far, { cells: [{ span: 'day', day: addDays(far, 2), part_id: null, channel: 'all', amount_pence: 50000 }], channels: CHANNELS }),
+    e => e.statusCode === 422 && e.message === words)
+  if (calls != null) assert.equal(claude.requests.length, calls, 'no model call')
+
+  // By part of the day with no parts: Pepper's runs have none, so making
+  // them again can't help: the words say to add parts.
+  const P = addDays(nextWeek, 28)
+  await ok(owner.put(`${base(V)}/settings`, { level: 'part' }))
+  try {
+    await ok(owner.put(`${base(V)}/parts`, { parts: [] }))
+    await ok(owner.post(`${base(V)}/weeks/${P}/propose`, {}))
+    const w = await ok(owner.get(`${base(V)}/weeks/${P}`))
+    assert.equal(w.level, 'part')
+    assert.ok(w.pepper && !w.parts.some(p => !p.archived), 'a run and no parts')
+    await assert.rejects(pepper(A.owner, 'set_sales_forecast', { venue: venueName, week: P, take: 'pepper' }, { run: false }),
+      e => e.status === 422 && e.message === 'This venue has no parts of the day: add them on the Forecast page\'s Settings (Manage), and Pepper\'s next figures are split by them.')
+  } finally {
+    await sql`DELETE FROM sales_forecast_proposals WHERE venue_id = ${V} AND week_start = ${P}`
+    await ok(owner.put(`${base(V)}/settings`, { level: 'day' }))
+  }
 })
 
 test('Pepper\'s tools print what the page shows: started days out of the comparison, a waiting day never a 0, each venue in its own currency, Pepper\'s figures by part with the Rest of the day', { timeout: 180_000 }, async () => {

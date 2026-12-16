@@ -29,6 +29,7 @@ import { compareForecasts } from '../../../../shared/salesForecast.js'
 import { AS_PEPPER } from '../../middleware/via.js'
 import { withTenant } from '../../config/db.js'
 import { venueDay } from '../../services/stockSvc.js'
+import { windowWords } from '../../services/salesForecastSvc.js'
 
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD')
 const WeekText = z.string().trim().max(20).optional()
@@ -513,7 +514,9 @@ async function setPlan(ctx, input) {
   }
 
   if (input.take === 'pepper') {
-    if (!week.pepper) throw new ToolError('Pepper has no figures for this week yet: make them on the Forecast page first.', 422)
+    // A week Pepper doesn't make (past, or beyond the window) says so, with
+    // the day it can be made from (outstanding 235).
+    if (!week.pepper) throw new ToolError(windowWords(week.proposal) || 'Pepper has no figures for this week yet: make them on the Forecast page first.', 422)
     const px = week.pepper.days
     if (level === 'week') {
       if (!week.week_started && days.every(d => px[d]?.figure != null)) {
@@ -529,7 +532,12 @@ async function setPlan(ctx, input) {
           // Every place of the day, the Rest of the day too (part null; Pepper's
           // 'rest'), as the page's Take Pepper's figures: the parts add up to
           // Pepper's figure. A closed day is 0 in each.
-          if (!x.closed && !x.parts) throw new ToolError('Pepper\'s figures for this week aren\'t split into parts of the day: make them again on the Forecast page first.', 422)
+          // A venue with no parts gets runs with none: making them again can't help.
+          if (!x.closed && !x.parts) {
+            throw new ToolError(week.parts.some(q => !q.archived)
+              ? 'Pepper\'s figures for this week aren\'t split into parts of the day: make them again on the Forecast page first.'
+              : 'This venue has no parts of the day: add them on the Forecast page\'s Settings (Manage), and Pepper\'s next figures are split by them.', 422)
+          }
           for (const p of [...week.parts.filter(q => !q.archived), { id: null }]) {
             for (const ch of keys) put('part', d, p.id, ch, x.closed ? 0 : x.parts?.[ch]?.[p.id ?? REST_PART.key] ?? 0)
           }

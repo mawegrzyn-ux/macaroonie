@@ -16,7 +16,7 @@
 //                                               whose times change, is archived
 //   copySettings(tx, tenantId, fromVenueId, toVenueIds, byName)
 //   venueChannels(tx, tenantId, venueIds)       each venue's channels
-//   readWeek(tx, tenantId, venueId, weekStart, { channels, now })
+//   readWeek(tx, tenantId, venueId, weekStart, { channels, seesBookings, seesLocalInfo, now, pepperAt })
 //   saveWeek(tx, tenantId, venueId, weekStart, body, { channels, byName, now })
 //   calendarForecasts(tx, tenantId, venues, from, to, { channels, now })
 //                                               the Local info calendar's
@@ -58,6 +58,11 @@
 //                                               `at` when given)
 //   markDay(tx, tenantId, venueId, day, { kind, reason, byName }), unmarkDay()
 //   sweepSalesForecast(log, { at, venueIds })   the nightly job (jobs/sales-forecast.js)
+//   nightlyWeeks(today)                         the weeks it makes: this week and next
+//   proposeWindow(today)                        the weeks Make Pepper's figures takes
+//   windowWords(proposal)                       why a week outside them has no
+//                                               figures, for the tools and the
+//                                               review's refusal (outstanding 235)
 //
 // Accuracy (step F4; docs/FORECAST.md section 7). Nothing about it is
 // stored: the actuals are read live, Pepper's figures from the kept runs,
@@ -318,7 +323,7 @@ export const seesEvery = (channels, venueHas) => venueHas.every(ch => channels.i
 
 export async function venueRow(tx, tenantId, venueId) {
   const [v] = await tx`
-    SELECT v.id, v.name, v.timezone, v.currency, ps.day_starts_at
+    SELECT v.id, v.name, v.timezone, v.currency, v.is_active, ps.day_starts_at
       FROM venues v
       LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
      WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}`
@@ -438,11 +443,20 @@ async function salesOfDays(tx, tenantId, venueId, from, to, { channels, parts, n
  * day's holiday or special day name | null; not 27 to 31 December, whose
  * name is the date }), closed ({ [day]: closed on
  * the venue's schedule }), proposal (the nightly run:
- * { proposed_on, error, can_propose }), includes_test_sales (the till's
+ * { proposed_on, error, can_propose, and the window in dates for the
+ * page's words (it works out none itself): nightly (the nightly run makes
+ * this week: this week and next at an active venue), offered_from (the
+ * venue day from which Make Pepper's figures takes this week), nightly_from
+ * (the Monday whose nightly run first makes it; null at an inactive venue,
+ * which has none), past (before this week), weeks_ahead
+ * (PROPOSE_WEEKS_AHEAD) }), includes_test_sales (the till's
  * generated test sales are in the actual, last year or the history Pepper
  * read: decision D2 counts them, and the page says so) }.
+ * seesLocalInfo: whether they may view Local info; without it each day's
+ * inputs.events (the Local info entries Pepper read) are left out. Internal
+ * callers (the notes) keep the default.
  */
-export async function readWeek(tx, tenantId, venueId, weekStart, { channels, seesBookings = false, now = new Date(), pepperAt = null }) {
+export async function readWeek(tx, tenantId, venueId, weekStart, { channels, seesBookings = false, seesLocalInfo = true, now = new Date(), pepperAt = null }) {
   const venue = await venueRow(tx, tenantId, venueId)
   const today = venueTradingDay(venue, now)
   const settings = await venueSettings(tx, tenantId, venueId)
@@ -504,7 +518,7 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, see
       return [d, { day: m.day, holiday: m.holiday, ...(lastYear.days[m.day] || { total_pence: 0, channels: {}, final: true }) }]
     })),
     last_save: save ? { id: save.id, at: save.at, by_name: save.by_name, via: save.via } : null,
-    pepper: pepperView(run, { channels, every, seesBookings, days, currency: venue.currency || 'GBP' }),
+    pepper: pepperView(run, { channels, every, seesBookings, seesLocalInfo, days, currency: venue.currency || 'GBP' }),
     pepper_at: pepperAt ? new Date(pepperAt).toISOString() : null,
     marks,
     includes_test_sales: actual.test || lastYear.test || !!run?.inputs?.test_sales,
@@ -512,6 +526,11 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, see
       proposed_on: settings.proposed_on,
       error: settings.proposal_error,
       can_propose: weekStart >= window.first && weekStart <= window.last,
+      nightly: !!venue.is_active && nightlyWeeks(today).includes(weekStart),
+      offered_from: addDays(weekStart, -7 * PROPOSE_WEEKS_AHEAD),
+      nightly_from: venue.is_active ? addDays(weekStart, -7) : null,
+      past: weekStart < window.first,
+      weeks_ahead: PROPOSE_WEEKS_AHEAD,
     },
     // Pepper's words (F5): the week's latest notes and review, and why the
     // weekly notes were last not written.
@@ -851,9 +870,11 @@ export async function latestRun(tx, tenantId, venueId, weekStart, at = null) {
  * and recent weeks'). The judgement's reasons are the model's words, written
  * from every channel's takings like the weekly notes: for every channel
  * only; others get each adjustment's per cent, channel and cause. Cover
- * counts only with Bookings View: the words never hold them.
+ * counts only with Bookings View: the words never hold them. The Local info
+ * entries Pepper read (inputs.events) only with Local info View
+ * (seesLocalInfo); the weather stays, as the weather step names it anyway.
  */
-export function pepperView(run, { channels, every, seesBookings, days, currency = 'GBP' }) {
+export function pepperView(run, { channels, every, seesBookings, seesLocalInfo = true, days, currency = 'GBP' }) {
   if (!run) return null
   const out = {}
   let weekEvery = every
@@ -894,6 +915,9 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
       parts: x.parts ? Object.fromEntries(Object.entries(x.parts).filter(([c]) => channels.includes(c))) : null,
       bookings: bk ? {
         pct: bk.pct ?? null,
+        // Whether the step compared covers (the page's pace chip): a venue
+        // that usually has too few booked by now has a pct but no pace.
+        scaled: !!bk.scaled,
         words: bk.words,
         ...(seesBookings ? { booked: bk.booked ?? null, usual: bk.usual == null ? null : Math.round(bk.usual) } : {}),
         last_year: bk.last_year ? {
@@ -902,7 +926,7 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
         } : null,
       } : null,
       weather: x.weather || null,
-      inputs: run.inputs?.days?.[d] || null,
+      inputs: inputsView(run.inputs?.days?.[d], seesLocalInfo),
     }
   }
   const visible = Object.values(out).filter(Boolean)
@@ -922,6 +946,14 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
     },
     screened: (run.inputs?.screened || []).filter(d => days.includes(d)),
   }
+}
+
+/** A day's inputs as one person sees them: the Local info entries only with Local info View. */
+function inputsView(inputs, seesLocalInfo) {
+  if (!inputs) return null
+  if (seesLocalInfo) return inputs
+  const { events, ...rest } = inputs
+  return rest
 }
 
 /**
@@ -1093,6 +1125,26 @@ export async function closedAround(tx, tenantId, venueId, weekStart) {
 export function proposeWindow(today) {
   const first = mondayOf(today)
   return { first, last: addDays(first, 7 * PROPOSE_WEEKS_AHEAD) }
+}
+
+/** The weeks the nightly run makes, from the venue's trading day: this week's Monday and next. */
+export const nightlyWeeks = today => [mondayOf(today), addDays(mondayOf(today), 7)]
+
+const LONG_DAY = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
+/** A day in words: "Monday 25 January". */
+export const longDayWords = ymd => LONG_DAY.format(new Date(ymd + 'T12:00:00Z')).replace(',', '')
+
+/**
+ * Why a week has no figures of Pepper's when it is outside the weeks Pepper
+ * makes (the week's answer's proposal, readWeek()): a past week, or one
+ * beyond PROPOSE_WEEKS_AHEAD with the day it can be made from. Null in the
+ * window, where the caller's own words stand (outstanding 235).
+ */
+export function windowWords(proposal) {
+  if (!proposal) return null
+  if (proposal.past) return 'Pepper made no figures for this week.'
+  if (proposal.can_propose) return null
+  return `Pepper makes figures for this week and the next ${proposal.weeks_ahead} weeks only: it can make this week's from ${longDayWords(proposal.offered_from)}.`
 }
 
 /**
@@ -1459,8 +1511,7 @@ export async function sweepSalesForecast(log, { at = new Date(), venueIds = null
     ran++
     let error = null
     try {
-      const thisWeek = mondayOf(venueTradingDay(v, at))
-      await withTenant(v.tenant_id, tx => proposeWeeks(tx, v.tenant_id, { venue: v, weekStarts: [thisWeek, addDays(thisWeek, 7)], now: at }))
+      await withTenant(v.tenant_id, tx => proposeWeeks(tx, v.tenant_id, { venue: v, weekStarts: nightlyWeeks(venueTradingDay(v, at)), now: at }))
     } catch (e) {
       error = String(e?.message || e).slice(0, 500) || 'The run failed'
     }

@@ -19,7 +19,13 @@
 //   - who may: View reads, Use saves the week, Manage the settings and
 //     parts; Forecast with no visible channel refused (403 'sales'); another
 //     group's venue refused;
-//   - "Use for every venue" copies settings and parts.
+//   - "Use for every venue" copies settings and parts;
+//   - the window in the week's answer (outstanding 235): this week and next
+//     made overnight (nightly), a later week in the window and the date the
+//     nightly run first makes it, a week beyond it and the date Make Pepper's
+//     figures takes it from, a past week; an inactive venue has no nightly
+//     run; and Pepper's bookings pace says whether the run compared covers
+//     (bookings.scaled, the day heads' chip, outstanding 219).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -29,6 +35,7 @@ import { addDays, mondayOf } from '../../shared/reports/period.js'
 import { lastYearMatch } from '../../shared/salesForecast.js'
 import { businessDate } from '../../shared/pos/reports.js'
 import { DAY_STARTS_AT } from '../src/services/stockSvc.js'
+import { proposeWindow, nightlyWeeks, PROPOSE_WEEKS_AHEAD } from '../src/services/salesForecastSvc.js'
 
 const TZ = 'Europe/London'
 let ids, owner, admin, operator, viewer, bOwner, V, W, bVenue, today, thisWeek, nextWeek, later
@@ -393,4 +400,78 @@ test('Use for every venue: settings and parts copied, parts with figures archive
   const [{ m }] = await sql`SELECT count(*)::int AS m FROM forecast_day_parts WHERE venue_id = ${W} AND archived_at IS NOT NULL`
   assert.equal(m, n)
   assert.equal((await ok(admin.get(`${base(W)}/settings`))).settings.pepper_notes, false)
+})
+
+test('the window in the week\'s answer: this week and next overnight, a later week from a date, a past week; an inactive venue; the bookings pace', async () => {
+  const proposal = async (venueId, week) => (await ok(owner.get(weekUrl(venueId, week)))).proposal
+  // This week and next: the nightly run makes them.
+  assert.deepEqual(nightlyWeeks(today), [thisWeek, nextWeek])
+  for (const w of [thisWeek, nextWeek]) {
+    const p = await proposal(V, w)
+    assert.equal(p.nightly, true, w)
+    assert.equal(p.can_propose, true)
+    assert.equal(p.past, false)
+    assert.equal(p.weeks_ahead, PROPOSE_WEEKS_AHEAD)
+  }
+  // In two weeks: Make takes it; the nightly run first makes it the Monday before.
+  const two = await proposal(V, later)
+  assert.equal(two.nightly, false)
+  assert.equal(two.can_propose, true)
+  assert.equal(two.nightly_from, addDays(later, -7))
+  // The window's last week, and the one after it: Make takes it from 8 weeks before.
+  const edge = await proposal(V, addDays(thisWeek, 7 * PROPOSE_WEEKS_AHEAD))
+  assert.equal(edge.can_propose, true)
+  assert.equal(edge.offered_from, thisWeek)
+  const far = addDays(thisWeek, 63)
+  const f = await proposal(V, far)
+  assert.equal(f.can_propose, false)
+  assert.equal(f.nightly, false)
+  assert.equal(f.past, false)
+  assert.equal(f.offered_from, addDays(far, -56))
+  assert.equal(proposeWindow(f.offered_from).last, far, 'from that day the window reaches the week')
+  assert.equal(f.nightly_from, addDays(far, -7))
+  // Last week: past.
+  const gone = await proposal(V, addDays(thisWeek, -7))
+  assert.equal(gone.past, true)
+  assert.equal(gone.nightly, false)
+  assert.equal(gone.can_propose, false)
+  // An inactive venue: no nightly run, so no date it makes a week from.
+  await sql`UPDATE venues SET is_active = false WHERE id = ${W}`
+  try {
+    const off = await proposal(W, thisWeek)
+    assert.equal(off.nightly, false)
+    assert.equal(off.nightly_from, null)
+    assert.equal(off.can_propose, true, 'Make still takes it')
+  } finally {
+    await sql`UPDATE venues SET is_active = true WHERE id = ${W}`
+  }
+
+  // The bookings pace: scaled where the run compared covers, false where too
+  // few are usually booked; with or without Bookings View, cover counts only with it.
+  const week = addDays(thisWeek, 35)
+  const days = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(i => {
+    const d = addDays(week, i)
+    const bookings = i === 0 ? { pct: 18, factor: 1.18, scaled: true, booked: 59, usual: 50, words: 'Bookings: 18% more covers booked than usual by now' }
+      : i === 1 ? { pct: null, factor: 1, scaled: false, booked: 1, usual: 2, words: 'Bookings: too few covers are usually booked by this point to compare' }
+        : null
+    return [d, { figure: 10000, before_bias: 10000, quality: 'full', closed: false, channels: { till: 10000 }, steps: [{ key: 'base', label: 'Usual', words: 'Fw', pence: 10000 }], ...(bookings ? { bookings } : {}) }]
+  }))
+  await sql`
+    INSERT INTO sales_forecast_proposals (tenant_id, venue_id, week_start, made_at, made_by_name, quality, inputs, days)
+    VALUES (${ids.a}, ${V}, ${week}, now(), 'Fw', 'full', ${sql.json({ screened: [] })}, ${sql.json(days)})`
+  try {
+    const w = await ok(owner.get(weekUrl(V, week)))
+    assert.equal(w.pepper.days[week].bookings.scaled, true)
+    assert.equal(w.pepper.days[week].bookings.pct, 18)
+    assert.equal(w.pepper.days[week].bookings.booked, 59)
+    assert.equal(w.pepper.days[addDays(week, 1)].bookings.scaled, false)
+    assert.equal(w.pepper.days[addDays(week, 2)].bookings, null)
+    const noBookings = await personWith('fwpace', { forecast: 'view', pos_reports: 'view', web_orders: 'view', cash_recon: 'view', bookings: 'none' })
+    const nb = await ok(noBookings.get(weekUrl(V, week)))
+    assert.equal(nb.pepper.days[week].bookings.scaled, true)
+    assert.equal(nb.pepper.days[week].bookings.pct, 18)
+    assert.equal(nb.pepper.days[week].bookings.booked, undefined, 'no cover counts without Bookings View')
+  } finally {
+    await sql`DELETE FROM sales_forecast_proposals WHERE venue_id = ${V} AND week_start = ${week}`
+  }
 })
