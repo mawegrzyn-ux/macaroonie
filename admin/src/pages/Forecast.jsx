@@ -1,10 +1,11 @@
 // src/pages/Forecast.jsx
 //
 // The Forecast page (/forecast, `forecast` module; docs/FORECAST.md 8.2,
-// step F2), loaded on demand (admin/src/routes/forecast.jsx). One venue and
-// week at a time (?venue=&week= from a link), two tabs:
-//   Week      the manager's figures for the week beside last year and the
-//             actual sales (components/forecast/ForecastWeek.jsx)
+// steps F2 and F3), loaded on demand (admin/src/routes/forecast.jsx). One
+// venue and week at a time (?venue=&week= from a link), two tabs:
+//   Week      Pepper's figures and the manager's for the week beside last
+//             year and the actual sales, each day's detail with Pepper's
+//             working (components/forecast/ForecastWeek.jsx, PepperDay.jsx)
 //   Settings  the venue's level, parts of the day, Delivery apps and Pepper's
 //             notes (components/forecast/ForecastSettings.jsx); Manage changes
 //             them, everyone else reads them
@@ -120,7 +121,7 @@ export default function Forecast() {
           </div>
         )}
         {tab === 'week'
-          ? <ForecastWeek venueId={venueId} week={week} canUse={perm.canUse} saveRef={saveRef} onTab={setTab} />
+          ? <ForecastWeek venueId={venueId} week={week} canUse={perm.canUse} canManage={perm.canManage} saveRef={saveRef} onTab={setTab} />
           : <ForecastSettings venueId={venueId} venues={venues} canManage={perm.canManage} />}
       </div>
     )

@@ -44,6 +44,19 @@
 //   GET  /venues/:venueId/parts                 the parts of the day          View
 //   PUT  /venues/:venueId/parts                 { parts: [{ id?, name, starts_at, ends_at }] }, the whole list  Manage
 //   POST /venues/:venueId/copy-settings         { venue_ids? } (default every other venue): settings and parts  Manage
+//
+// Pepper's proposal (F3; docs/FORECAST.md 5 and 8.1):
+//   POST /venues/:venueId/weeks/:weekStart/propose   Make Pepper's figures   Use
+//        a week from this week to PROPOSE_WEEKS_AHEAD (8) ahead, else 400.
+//        Keeps a run (proposeWeek()) and answers { made, reason, week } with
+//        the week as GET answers it; made false with the reason when Pepper
+//        has too little history (nothing kept).
+//   PUT  /venues/:venueId/days/:day/mark        { kind: unusual | ordinary, reason? }  Manage
+//   DELETE /venues/:venueId/days/:day/mark      the mark taken off               Manage
+//        a day before the venue's trading day now; Pepper's next run reads it.
+// The week's GET has Pepper's latest run as the person sees it (pepperView():
+// their channels; the steps' pounds only for someone who sees every
+// channel; cover counts only with Bookings View).
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -54,7 +67,7 @@ import { httpError } from '../middleware/error.js'
 import { salesByChannel, daysBetween } from '../services/channelSalesSvc.js'
 import {
   readWeek, saveWeek, venueSettings, saveSettings, activeParts, saveParts, copySettings, deliverySources,
-  calendarForecasts, LEVELS,
+  calendarForecasts, proposeWeek, markDay, unmarkDay, LEVELS,
 } from '../services/salesForecastSvc.js'
 import { mondayOf } from '../../../shared/reports/period.js'
 import {
@@ -83,6 +96,7 @@ const PartsBody = z.object({
   })).max(24),
 })
 const CopyBody = z.object({ venue_ids: z.array(z.string().uuid()).max(500).optional() })
+const MarkBody = z.object({ kind: z.enum(['unusual', 'ordinary']), reason: z.string().trim().max(200).optional().nullable() })
 
 /** The reader's answer as the calendar reads it (see the header). forecasts: { [venue_id]: { [day]: pence } } for days to come. */
 export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = null }) {
@@ -172,9 +186,12 @@ export default async function salesForecastRoutes(app) {
   const own = requireOwnVenue('venueId')
   const page = level => [requirePermission('forecast', level), own, mustSeeSales]
 
+  const weekFor = (req, weekStart) => withTenant(req.tenantId, tx =>
+    readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels, seesBookings: req.seesBookings }))
+
   app.get('/venues/:venueId/weeks/:weekStart', { preHandler: page('view') }, async req => {
     const weekStart = mondayParam(req.params.weekStart)
-    return withTenant(req.tenantId, tx => readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels }))
+    return weekFor(req, weekStart)
   })
 
   app.put('/venues/:venueId/weeks/:weekStart', { preHandler: page('use') }, async req => {
@@ -182,7 +199,31 @@ export default async function salesForecastRoutes(app) {
     const body = WeekBody.parse(req.body)
     const byName = await personName(req)
     await withTenant(req.tenantId, tx => saveWeek(tx, req.tenantId, req.params.venueId, weekStart, body, { channels: req.salesChannels, byName }))
-    return withTenant(req.tenantId, tx => readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels }))
+    return weekFor(req, weekStart)
+  })
+
+  // ── Pepper's proposal (F3) ──────────────────────────────────
+  app.post('/venues/:venueId/weeks/:weekStart/propose', { preHandler: page('use') }, async req => {
+    const weekStart = mondayParam(req.params.weekStart)
+    const byName = await personName(req)
+    const made = await withTenant(req.tenantId, tx =>
+      proposeWeek(tx, req.tenantId, { venue: req.params.venueId, weekStart, byName, ahead: true }))
+    return { made: !!made.run, reason: made.reason, week: await weekFor(req, weekStart) }
+  })
+
+  app.put('/venues/:venueId/days/:day/mark', { preHandler: page('manage') }, async req => {
+    const day = dayParam(req.params.day)
+    const body = MarkBody.parse(req.body)
+    const byName = await personName(req)
+    const mark = await withTenant(req.tenantId, tx =>
+      markDay(tx, req.tenantId, req.params.venueId, day, { kind: body.kind, reason: body.reason || null, byName }))
+    return { mark }
+  })
+
+  app.delete('/venues/:venueId/days/:day/mark', { preHandler: page('manage') }, async req => {
+    const day = dayParam(req.params.day)
+    const removed = await withTenant(req.tenantId, tx => unmarkDay(tx, req.tenantId, req.params.venueId, day))
+    return { removed }
   })
 
   app.get('/venues/:venueId/settings', { preHandler: page('view') }, async req => {
@@ -226,6 +267,12 @@ export default async function salesForecastRoutes(app) {
   })
 }
 
+/** A day from the URL: 400 unless it is a date. */
+function dayParam(value) {
+  if (!Day.safeParse(value).success || Number.isNaN(new Date(value + 'T00:00:00Z').getTime())) throw httpError(400, 'Not a date')
+  return value
+}
+
 /** A week's Monday from the URL: 400 unless it is a date and a Monday. */
 function mondayParam(value) {
   if (!Day.safeParse(value).success || Number.isNaN(new Date(value + 'T00:00:00Z').getTime())) throw httpError(400, 'A week starts on a date')
@@ -239,8 +286,10 @@ function mondayParam(value) {
  * channels are kept on the request for the route.
  */
 async function mustSeeSales(req) {
-  const levels = await permissionLevels(req, SALES_MODULES)
+  const levels = await permissionLevels(req, [...SALES_MODULES, 'bookings'])
   req.salesChannels = visibleChannels(levels, lv => permissionAtLeast(lv, 'view'))
+  // Cover counts in Pepper's bookings step only with Bookings View (D5).
+  req.seesBookings = permissionAtLeast(levels.bookings, 'view')
   if (!req.salesChannels.length) {
     throw httpError(403, 'The forecast shows sales: it needs view of Till reports, Online orders or Cash Recon as well as Forecast', { code: 'sales' })
   }

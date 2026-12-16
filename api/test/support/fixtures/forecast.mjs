@@ -13,6 +13,13 @@
 // second save carries the first's id (forecast_venue_settings,
 // forecast_day_parts, sales_forecasts, sales_forecast_saves). Part ids travel
 // in bodies, never in an address, so the area has no id kinds.
+//
+// Pepper's proposal (step F3, migration 353): a week of till test sales
+// before today (made on the Test data page's route, then cleared as the till
+// fixture does, so no other test counts them), Make Pepper's figures for this
+// week (a rough run: sales_forecast_proposals), and a past day marked
+// unusual and another confirmed ordinary (forecast_day_marks). :day in the
+// mark's address is a date, which the sweep fills as one.
 import { MONDAY } from './parts.mjs'
 import { mondayOf, addDays } from '../../../../shared/reports/period.js'
 
@@ -54,4 +61,13 @@ export async function fill(ctx) {
     }))
     await step('forecast week read', () => get(`${base}/weeks/${week}`))
   }
+
+  // Pepper's proposal (F3): seven days of sales give a rough run.
+  const pastDay = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
+  const range = { date_from: pastDay(9), date_to: pastDay(3) }
+  const made = await step('forecast till sales', () => post(`/api/venues/${V}/test-data/till/generate`, { ...range, per_day: 4, skip_closed: false, seed: 'fc' }))
+  await step('forecast propose', () => post(`${base}/weeks/${mondayOf(today)}/propose`, {}))
+  await step('forecast mark unusual', () => put(`${base}/days/${pastDay(5)}/mark`, { kind: 'unusual', reason: 'Fixture: a private hire' }))
+  await step('forecast mark ordinary', () => put(`${base}/days/${pastDay(6)}/mark`, { kind: 'ordinary' }))
+  if (made) await step('forecast till sales cleared', () => post(`/api/venues/${V}/test-data/till/clear`, { ...range, confirm: true }))
 }

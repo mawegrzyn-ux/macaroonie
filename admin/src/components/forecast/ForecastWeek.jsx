@@ -1,17 +1,27 @@
 // src/components/forecast/ForecastWeek.jsx
 //
-// The Forecast page's Week tab (docs/FORECAST.md 8.2, step F2): one venue's
-// week as a grid, the seven days and the week across, and down the side:
+// The Forecast page's Week tab (docs/FORECAST.md 8.2, steps F2 and F3): one
+// venue's week as a grid, the seven days and the week across, and down the side:
+//   Pepper     Pepper's figures, the week's latest run (F3): the channels the
+//              person can see; tapping one, or the day's name, opens the
+//              day's detail (PepperDay.jsx)
 //   Yours      the manager's figures: inputs on days that haven't started,
 //              for Use; a total, or one row per channel (Total / By channel,
 //              3.3); someone who can't see every channel of the venue types
 //              by channel only
-//   Last year  the same weekday 364 days back
+//   Last year  the matched day: the same weekday 364 days back, or the same
+//              holiday last year
 //   Actual     the sales so far today, "Waiting" where a day isn't final,
 //              blank ahead
 // At Per part of the day each part (and the Rest of the day) is a block of
 // those rows, then the day's total; at Weekly one figure sits in the Week
 // column. GET and PUT /api/forecast/venues/:venueId/weeks/:weekStart.
+// Under the grid's header: when Pepper made the figures (overnight or by
+// whom), how good they are, a failed overnight run, Make Pepper's figures
+// (Use, this week to 8 weeks ahead: POST .../weeks/:weekStart/propose) and
+// Take Pepper's figures (Use): Pepper's figures into the draft for every
+// place not started, in the form on screen (totals or by channel); it saves
+// nothing.
 //
 // The draft lives in a module-level cache keyed by venue and week, so it
 // survives a re-render and a tab change; the page asks before leaving a week
@@ -24,12 +34,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
-import { Save, RotateCcw, Settings as SettingsIcon } from 'lucide-react'
+import { Save, RotateCcw, Settings as SettingsIcon, Sparkles, ArrowDownToLine } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Segmented, ErrorNote } from '@/components/staff/shared'
 import { moneyWords, placeKey, cellKey, partKey, REST_PART, FORECAST_LEVELS } from '@shared/channelSales.js'
+import { PepperDay } from './PepperDay'
 
 // ── The draft cache ─────────────────────────────────────────
 
@@ -59,7 +70,7 @@ const sum = list => {
 
 const LEVEL_WORDS = { day: 'by day', part: 'by part of the day', week: 'for the whole week' }
 
-export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
+export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab }) {
   const api = useApi()
   const qc = useQueryClient()
   const queryKey = ['forecast-week', venueId, week]
@@ -76,7 +87,13 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
-  useEffect(() => { setDraftState(drafts.get(key) || null); setPicked(modes.get(key) || null); setError(null); setNotice(null) }, [key])
+  const [detail, setDetail] = useState(null)
+  const [proposing, setProposing] = useState(false)
+  const [pepperNote, setPepperNote] = useState(null)
+  useEffect(() => {
+    setDraftState(drafts.get(key) || null); setPicked(modes.get(key) || null); setError(null); setNotice(null)
+    setDetail(null); setPepperNote(null)
+  }, [key])
 
   const setDraft = next => {
     if (next) drafts.set(key, next)
@@ -186,6 +203,69 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
     }
   }
   if (saveRef) saveRef.current = save
+
+  /** Pepper's figure for a place as this person sees it: { all, channels } or null. */
+  function pepperPlace(p) {
+    const pd = data?.pepper?.days || {}
+    if (p.span === 'week') {
+      const xs = data.days.map(d => pd[d])
+      if (xs.some(x => !x || x.figure == null)) return null
+      const channels = {}
+      for (const x of xs) for (const [ch, v] of Object.entries(x.channels || {})) channels[ch] = (channels[ch] || 0) + v
+      return { all: xs.reduce((a, x) => a + x.figure, 0), channels }
+    }
+    const x = pd[p.day]
+    if (!x || x.figure == null) return null
+    if (p.span === 'day' || x.closed) {
+      return { all: p.span === 'day' ? x.figure : 0, channels: x.closed && p.span !== 'day' ? {} : x.channels || {} }
+    }
+    const k = p.part_id || REST_PART.key
+    if (!x.parts || !Object.values(x.parts).some(byPart => byPart && k in byPart)) return null
+    const channels = Object.fromEntries(Object.entries(x.parts).map(([ch, byPart]) => [ch, byPart?.[k] || 0]))
+    return { all: Object.values(channels).reduce((a, b) => a + b, 0), channels }
+  }
+
+  async function propose() {
+    setProposing(true)
+    setPepperNote(null)
+    try {
+      const res = await api.post(`/forecast/venues/${venueId}/weeks/${week}/propose`, {})
+      qc.setQueryData(queryKey, res.week)
+      setPepperNote(res.made ? { ok: true, text: "Pepper's figures are made" } : { ok: false, text: res.reason })
+    } catch (e) {
+      setPepperNote({ ok: false, error: e })
+    } finally {
+      setProposing(false)
+    }
+  }
+
+  /** Pepper's figures into the draft, every place not started, in the form on screen. Saves nothing. */
+  function takePepper() {
+    const next = { ...values }
+    let took = 0, missing = 0
+    for (const p of model.places) {
+      if (!model.editablePlace(p) || model.kept(p)) continue
+      if (p.part_id && model.partById.get(p.part_id)?.archived) continue
+      const f = pepperPlace(p)
+      if (!f) { missing++; continue }
+      if (data.sees_every && mode === 'all') {
+        next[allKeyOf(p)] = poundsText(f.all)
+        for (const k of channelKeysOf(p)) delete next[k]
+      } else {
+        for (const c of data.channels) next[cellKey({ ...p, channel: c.key })] = poundsText(f.channels[c.key] || 0)
+        delete next[allKeyOf(p)]
+      }
+      took++
+    }
+    setNotice(null)
+    if (took) setDraft({ values: next })
+    const what = data.level === 'part' ? 'parts of days' : data.level === 'week' ? 'weeks' : 'days'
+    setPepperNote(took
+      ? { ok: true, text: `Pepper's figures are in your draft: check them, then Save.${missing ? ` Pepper had none for ${missing} of the ${what} still to come.` : ''}` }
+      : { ok: false, text: data.level === 'part' && missing
+        ? "Pepper's figures for this week aren't split into parts of the day: make them again first."
+        : 'Pepper has no figures for the days still to come.' })
+  }
 
   if (q.isLoading) return <Card><p className="p-4 text-sm text-muted-foreground">Loading the week...</p></Card>
   if (q.error) {
@@ -312,6 +392,36 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
     return { pence, soFar: !!a.so_far, muted: !a.final, title: a.so_far ? 'So far today' : !a.final ? 'Still waiting: ' + (reasons || 'not in yet') : null }
   }
 
+  const pepperFigure = d => {
+    const x = data.pepper?.days?.[d]
+    return x ? { pence: x.figure, closed: x.closed } : null
+  }
+  /** The Pepper row of a block: figureOf(day) -> { pence, closed } | null. */
+  function pepperRow(blockId, figureOf) {
+    if (!data.pepper) return null
+    return (
+      <tr key={blockId + '-pepper'} data-testid="fc-row" data-row="pepper" className="border-t">
+        <th scope="row" className={cn(labelCls, 'font-normal text-violet-700 dark:text-violet-300')}>Pepper</th>
+        {cols.map(col => {
+          if (col === 'week') {
+            const t = sum(data.days.map(d => figureOf(d)?.pence ?? null))
+            return <td key={col} className={cellCls(col, data, model)}><span className="tabular-nums text-violet-700 dark:text-violet-300" data-testid="fc-pepper-week">{money(t)}</span></td>
+          }
+          const f = figureOf(col)
+          return (
+            <td key={col} className={cellCls(col, data, model)} data-day={col}>
+              <button type="button" onClick={() => setDetail(col)} data-testid="fc-pepper" data-day={col} data-pence={f?.pence ?? ''}
+                aria-label={`Pepper's figure for ${format(parseISO(col), 'EEEE d MMMM')}: open the day`}
+                className="w-full min-h-[48px] pl-1 pr-0 rounded-lg text-right tabular-nums text-violet-700 dark:text-violet-300 hover:bg-muted touch-manipulation">
+                {f == null || f.pence == null ? <span className="text-muted-foreground">-</span> : f.closed ? <span className="text-xs">Closed</span> : money(f.pence)}
+              </button>
+            </td>
+          )
+        })}
+      </tr>
+    )
+  }
+
   const blocks = []
   if (data.level === 'part') {
     const partsShown = [...data.parts, { id: null, name: REST_PART.label, rest: true }]
@@ -325,6 +435,10 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
             {!part.rest && <span className="ml-2 text-xs font-normal text-muted-foreground tabular-nums">{part.starts_at} to {part.ends_at}</span>}
             {part.archived && <span className="ml-2 text-xs font-normal text-muted-foreground">(no longer in use: its figures stay)</span>}
           </th></tr>
+          {pepperRow(id, d => {
+            const f = pepperPlace({ span: 'part', day: d, part_id: part.id || null })
+            return f ? { pence: f.all, closed: !!data.pepper?.days?.[d]?.closed } : null
+          })}
           {yoursRows(placeAt, id)}
           {salesRow(id, 'Last year', 'last-year', lastYearOf(id))}
           {salesRow(id, 'Actual', 'actual', actualOf(id))}
@@ -334,6 +448,7 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
     blocks.push(
       <tbody key="day-total" data-testid="fc-block" data-part="day">
         <tr className="border-t-2"><th colSpan={9} className="sticky left-0 bg-background px-2 pt-3 pb-1 text-left text-sm font-semibold">The day</th></tr>
+        {pepperRow('day', pepperFigure)}
         <tr className="border-t" data-testid="fc-row" data-row="yours">
           <th scope="row" className={labelCls}>Yours</th>
           {cols.map(col => {
@@ -352,6 +467,7 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
       : col => (col === 'week' ? null : { span: 'day', day: col, part_id: null })
     blocks.push(
       <tbody key="days" data-testid="fc-block">
+        {pepperRow('days', pepperFigure)}
         {yoursRows(placeAt, 'days')}
         {salesRow('days', 'Last year', 'last-year', lastYearOf(undefined))}
         {salesRow('days', 'Actual', 'actual', actualOf(undefined))}
@@ -394,6 +510,7 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
             </p>
           )}
           {canUse && allStarted && <p className="text-xs text-muted-foreground">Every day of this week has started, so its forecast can't change any more.</p>}
+          <PepperLine data={data} canUse={canUse} allStarted={allStarted} proposing={proposing} onPropose={propose} onTake={takePepper} note={pepperNote} />
         </div>
         <div className="overflow-x-auto px-2 pb-3" data-testid="fc-grid-scroll">
           <table className="w-full min-w-[736px] table-fixed border-collapse text-sm" data-testid="fc-grid" data-level={data.level} data-mode={mode}>
@@ -405,10 +522,16 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
               <tr>
                 <th className="sticky left-0 z-10 bg-background" />
                 {data.days.map(d => (
-                  <th key={d} scope="col" className={cn('px-1 pt-2 pb-1 text-center font-medium', d === data.today && 'text-primary')} data-day={d}>
-                    <span className="block text-xs uppercase tracking-wide">{format(parseISO(d), 'EEE')}</span>
-                    <span className="block text-sm tabular-nums">{format(parseISO(d), 'd MMM')}</span>
-                    {data.started[d] && <span className="block text-[10px] font-normal text-muted-foreground" data-testid="fc-started">{d === data.today ? 'Today' : 'Started'}</span>}
+                  <th key={d} scope="col" className={cn('px-0.5 pt-1 pb-1 text-center font-medium align-top', d === data.today && 'text-primary')} data-day={d}>
+                    <button type="button" onClick={() => setDetail(d)} data-testid="fc-day-head" data-day={d}
+                      aria-label={`${format(parseISO(d), 'EEEE d MMMM')}: open the day`}
+                      className="w-full min-h-[48px] rounded-lg px-0.5 py-1 hover:bg-muted touch-manipulation">
+                      <span className="block text-xs uppercase tracking-wide">{format(parseISO(d), 'EEE')}</span>
+                      <span className="block text-sm tabular-nums">{format(parseISO(d), 'd MMM')}</span>
+                      {data.holidays?.[d] && <span className="block text-[10px] leading-3 font-normal text-violet-700 dark:text-violet-300 line-clamp-2" data-testid="fc-holiday">{data.holidays[d]}</span>}
+                      {data.closed?.[d] && <span className="block text-[10px] font-normal text-muted-foreground" data-testid="fc-closed">Closed</span>}
+                      {data.started[d] && <span className="block text-[10px] font-normal text-muted-foreground" data-testid="fc-started">{d === data.today ? 'Today' : 'Started'}</span>}
+                    </button>
                   </th>
                 ))}
                 <th scope="col" className="px-1 pt-2 pb-1 text-center font-semibold bg-muted/40 rounded-t-lg">Week</th>
@@ -443,9 +566,56 @@ export function ForecastWeek({ venueId, week, canUse, saveRef, onTab }) {
         {error && <div className="px-4 pb-3"><ErrorNote error={error} /></div>}
       </Card>
       <p className="text-xs text-muted-foreground px-1">
-        Sales after discounts, with VAT in, of the channels you can see. Last year is the same weekday 52 weeks back.
-        A day's forecast can change until the day starts.
+        Sales after discounts, with VAT in, of the channels you can see. Last year is the same weekday 52 weeks back,
+        or the same holiday last year. A day's forecast can change until the day starts. Tap a day for Pepper's working.
       </p>
+      {detail && (
+        <PepperDay data={data} day={detail} canManage={canManage} onClose={() => setDetail(null)}
+          yours={data.level === 'week' ? null : data.level === 'part'
+            ? sum([...data.parts.map(pt => pt.id), null].map(id => placeTotal({ span: 'part', day: detail, part_id: id })))
+            : placeTotal({ span: 'day', day: detail, part_id: null })} />
+      )}
+    </div>
+  )
+}
+
+/**
+ * Pepper's line under the grid card's header: when the figures were made
+ * and by whom (overnight: no name), how good they are, a failed overnight
+ * run, and the two buttons.
+ */
+function PepperLine({ data, canUse, allStarted, proposing, onPropose, onTake, note }) {
+  const p = data.pepper
+  const made = p ? `${format(new Date(p.made_at), 'EEE d MMM, HH:mm')}${p.made_by_name ? ' by ' + p.made_by_name : ', overnight'}` : null
+  return (
+    <div className="rounded-lg border border-violet-200 bg-violet-50/60 dark:border-violet-900 dark:bg-violet-950/30 px-3 py-2 space-y-2" data-testid="fc-pepper-line">
+      <p className="text-xs">
+        {p
+          ? <>Pepper's figures made {made}. <span className="text-muted-foreground">{p.quality_words}.</span>{!data.sees_every && <span className="text-muted-foreground"> Shown for the channels you can see.</span>}</>
+          : <span className="text-muted-foreground">Pepper has no figures for this week yet.{data.proposal?.can_propose ? ' It makes this week and next overnight.' : ''}</span>}
+      </p>
+      {data.proposal?.error && (
+        <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="fc-proposal-error">Pepper's overnight run failed: {data.proposal.error}</p>
+      )}
+      {canUse && (
+        <div className="flex flex-wrap items-center gap-2">
+          {data.proposal?.can_propose && (
+            <button type="button" onClick={onPropose} disabled={proposing} data-testid="fc-propose"
+              className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+              <Sparkles className="w-4 h-4" /> {proposing ? 'Pepper is working...' : "Make Pepper's figures"}
+            </button>
+          )}
+          {p && !allStarted && (
+            <button type="button" onClick={onTake} data-testid="fc-take"
+              className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted">
+              <ArrowDownToLine className="w-4 h-4" /> Take Pepper's figures
+            </button>
+          )}
+        </div>
+      )}
+      {note && (note.error
+        ? <ErrorNote error={note.error} />
+        : <p className={cn('text-xs', note.ok ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground')} role="status" data-testid="fc-pepper-note">{note.text}</p>)}
     </div>
   )
 }

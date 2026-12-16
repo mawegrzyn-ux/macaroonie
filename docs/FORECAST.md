@@ -385,6 +385,8 @@ the cell: a top row with the day number and the weather, then the entries, and t
   italic style with "Forecast" in the spoken words and the title. Only for people with Forecast View. A
   manager's figure typed as a total (3.3) shows only to people who see every channel of the venue; others
   see the sum of the channels they may see.
+  Corrected in F3: the cell shows the manager's figure only; Pepper's figure where the manager has none is
+  not built (`calendarForecasts()` reads `sales_forecasts` alone; outstanding 215).
 - **No placeholder** on a day with nothing to show, and nothing at all (no line, no words, no `data-*`)
   for someone who may see no channel.
 - The cell's spoken label (`cellWords()` from the icons step) gains the sales words only when they were sent.
@@ -566,11 +568,20 @@ channel), `notes_id` (the notes whose judgement was applied, F5), `error`. Index
 stood at any moment** is that day in the latest run of its week made before that moment
 (`pepperAsOf(tx, tenantId, venueId, days, at)` in the service). About 730 runs a venue a year (two weeks a
 night, plus presses); their size is not measured (a pruning job is outstanding item 204 if it matters).
+Corrected in F3 (`proposeWeeks()` in `api/src/services/salesForecastSvc.js`): a run is kept only when some
+day has a figure (quality 'none' stores nothing; the page's button answers `{ made: false, reason }`).
+`inputs` is `{ screened, weather_effects, growth, days: { [day]: { weather, events, open, holiday } } }`:
+the bookings pace sits on each day in `days` (`bookings`), not in `inputs`. `days[day]` has no `judgement`
+until F5, and `before_bias` equals the figure until F4. `notes_id` and `error` are not written in F3: a
+failed nightly run goes to `forecast_venue_settings.proposal_error`.
 
 **`forecast_day_marks`** (353): `tenant_id`, `venue_id`, `day` (primary key with venue), `kind`
 ('unusual' or 'ordinary'), `reason`, `by_name`, `at`. 'unusual' (a power cut, a flood, a private hire) leaves
 the day out of Pepper's history and out of accuracy; 'ordinary' confirms a day the screen called possibly
-unusual (5.5), putting it back.
+unusual (5.5), putting it back. Corrected in F3: `reason` is at most 200 characters (the page asks for one
+with Mark unusual only), and a new mark replaces the day's old one whole; 'ordinary' also outweighs a
+short warning entry on the day (5.4's definition), but never makes a holiday or special day ordinary; only
+a day that has ended can be marked (400).
 
 **`sales_forecast_notes`** (354): Pepper's words. `id`, `tenant_id`, `venue_id`, `week_start`, `kind`
 ('week' or 'review'), `made_at`, `made_by_name` (null for the job), `body jsonb` (summary, day notes, flags,
@@ -671,6 +682,12 @@ before it; no archive backfill exists). The weather used is copied into each run
 explanation never changes afterwards. The capture reads 7 days ahead (`forecast_days=7` in
 `captureWeather()`): days further ahead get no weather step until the nightly run reaches them.
 
+Corrected in F3 (`proposalInput()` in `api/src/services/salesForecastSvc.js`): slots are read for the last
+6 weeks (`RECENT_WEEKS`), and only when a week is forecast by part of the day, since the split's 4 ordinary
+same weekdays can reach back past 4 weeks. Local info entries include the group's own (no venue) as well as
+the venue's. Bookings are read for the weeks and the 26 weeks before them, and around last year's matched
+days. Pepper's own record (the last line of the table) is F4's.
+
 ### 5.3 Last year, and holidays
 
 - **A day's last-year match is the same weekday 364 days back** (`lastYearDay()`): a Saturday is set against
@@ -693,6 +710,13 @@ explanation never changes afterwards. The capture reads 7 days ahead (`forecast_
   uses England and Wales for now** (decision D7).
 - **A holiday or special day is matched with the same holiday last year** (`h'`), whatever weekday either
   falls on, and forecast as an uplift on its own weekday (5.4 step 5).
+- Corrected in F3 (`lastYearMatch()` and `holidaysOn()` in `shared/salesForecast.js`): a day's match is
+  its first holiday that last year also had, by key; a substitute day (`christmas_sub`, 27 December 2027)
+  matches last year's substitute day of the same holiday where there was one, else falls to the day's next
+  holiday (27 December, a special day of its own), else to the same weekday 52 weeks back. 27 to 31 December
+  are each a special day named by its date ("27 December"), so the page's header leaves their names out
+  (the date is there already). The page's Last year row uses the same match from F3, with the holiday's
+  name beside it.
 - Closures a venue enters (`schedule_exceptions`, `schedule_date_overrides`) come through `openDays.js`.
 
 ### 5.4 The method, step by step
@@ -790,6 +814,32 @@ empty a history.)
     parts from each rounded channel the same way; a week's steps are the sums of its days'. The order is
     written at the top of `shared/salesForecast.js` and one test checks all three at once.
 
+Corrected in F3 (`shared/salesForecast.js`):
+
+- **The history is cut per day:** a day already past in the week being forecast is worked out from the days
+  before it (the cut is the earlier of the day and today), so a run on Thursday does not use Monday's own
+  takings to forecast Monday. Bookings are still read at `now`.
+- **`isOrdinary()`, `recentUsual()`, `lastYearNear()`, `growth()` and `seasonal()` are methods of the
+  history** that `makeHistory()` builds (they share one memo of which days are ordinary); `lastYearDay()`
+  stays a plain function and `lastYearMatch()` (5.3) is added. `ordinaryBase()` (steps 2 to 5 for an
+  ordinary day), `roughBase()` (5.7's rough row) and `bookedShare()` (`s`) are their own functions.
+  `biasCorrection()` is F4's; `splitDay()` is not a function of its own: the split is inside `proposeDay()`
+  with `channelShares()`, `partWeights()` and `splitLargest()`.
+- **A day confirmed ordinary is ordinary even with a short warning entry on it**, not only after the
+  screen; never a holiday or special day.
+- **`s`'s honoured covers leave out `pending_payment` bookings** as well as cancelled and no-show ones (a
+  deposit not yet paid is not a guest yet).
+- **The bookings step is listed only where the pace is scaled** (`coversFactor()`'s `scaled`: 4 or more
+  covers usually booked by then). Below that the day detail gives the pace in words with no step. Where `s`
+  can't be measured the step is listed at £0 with its words, as designed.
+- **The weather step is listed on every day whose class is known**, at £0 with "the weather has made no
+  clear difference here yet" where no effect is clear, and "not used in a rough proposal" on a rough day.
+- **A day with no figure** (5.7's none row) has no steps and the flag "Pepper needs a week of sales here
+  to propose figures"; a closed day has one step, Closed, £0, and quality full, so a closed day never lowers
+  the week's quality. The week's quality is its weakest open day's.
+- **5.7's rough row** averages every open, final, unmarked day of the last 6 weeks before the cut (not the
+  screened set: a new venue's few days are too few to screen) and needs `ROUGH_MIN_DAYS` (7) of them.
+
 The functions: `isOrdinary()`, `recentUsual()`, `lastYearDay()`, `lastYearNear()`, `holidaysFor()`,
 `growth()`, `seasonal()`, `holidayUplift()`, `bookingsEffect()`, `weatherEffects()`, `screenDays()`,
 `biasCorrection()`, `splitDay()`, `proposeDay()`, `proposeWeek()` (the pure part), each unit tested.
@@ -804,6 +854,9 @@ unusual**, and is left out everywhere until someone with Manage confirms it ordi
 move, and it needs only 6 weeks before a day, so the screen covers every day last year's steps reach.
 Holidays and special days are not screened (they are never ordinary). Possibly unusual days are listed on
 the Accuracy tab and in the day detail with **Confirm ordinary** and **Mark unusual**.
+Corrected in F3 (`screenDays()`): days already marked and days not final on every channel are not screened
+either, and each run screens the whole history it reads (`HISTORY_DAYS` back), keeping the list in the
+run's `inputs.screened`. Until the Accuracy tab (F4) the list shows only in each day's detail.
 
 ### 5.6 Splitting by channel and by part of the day
 
@@ -847,6 +900,13 @@ Pepper's figure          £2,437
 
 The day detail on the page shows this and the channel split under it; the week shows the totals of each
 step. The same words reach the model and Pepper's tools.
+
+Corrected in F3 (`pepperView()` in `api/src/services/salesForecastSvc.js`): each step is `{ key, label,
+pence, words }` with key `base`, `bookings`, `weather` or `closed` (F4 and F5 add theirs). Decision D5 goes
+further than the figure: someone who doesn't see every channel gets Pepper's figure as the sum of their
+channels, the steps' labels without pounds, no words on the base step (they quote the whole day's takings:
+"recent Mondays £766; last year £619") and no week steps; the bookings and weather words stay, as they give
+shares, not pounds. Booked and usual cover counts go only to people with Bookings View.
 
 ### 5.9 The model's part
 
@@ -907,8 +967,18 @@ reason for an adjustment.
   because its rows exist when auto-fill is switched on; every PM2 process runs the repeat, rule 16.) It
   then makes a run for this week and one for next week. A failure goes into `proposal_error` and the page
   says so; it never stops the manager's figures.
+  Corrected in F3 (`sweepSalesForecast()` in `api/src/services/salesForecastSvc.js`): `today` in the claim
+  is the venue's local calendar date (`Intl`, `RUN_AFTER` '06:00'), while the weeks run are from its trading
+  day (`venueTradingDay()`), so a venue whose day starts after 06:00 still runs once a day. "The module on"
+  is `tenant_modules.is_enabled` for `forecast`, true when the group has no row; inactive venues and groups
+  are skipped. A good run clears `proposal_error`. Both weeks are made from one reading of the history
+  (`proposeWeeks()`), and a week with no figure (5.7's none row) stores nothing.
 - **On demand:** "Make Pepper's figures" on the page (Use) for any week up to 8 weeks ahead.
   `POST /api/forecast/venues/:venueId/weeks/:weekStart/propose`. No model, so not under `/api/ai/`.
+  Corrected in F3: "up to 8 weeks ahead" is this week's Monday to the Monday 8 weeks after it
+  (`proposeWindow()`; a week outside answers 400 "Pepper makes figures for this week and the next 8
+  weeks"). The answer is `{ made, reason, week }`: `made` false with the reason when there is too little
+  history, and `week` the page's whole week answer, so the page needs no second read.
 - **Notes, weekly:** on Thursday after the night's numbers, the job claims `notes_week` for next week the
   same way, at venues with "Pepper writes notes each week" on. It first checks that Pepper is on for the
   group (`pepperOn()` in `aiJson.js`, and the `ai_assistant` module enabled in `tenant_modules`) and that
@@ -1110,6 +1180,30 @@ overflow-y-auto` body (rule 20), grey page and white cards with `section-head` h
   reasons, when they were written, and **Ask Pepper** (writes them again). Under it, **Ask Pepper about my
   forecast** (6.3). A spent allowance or Pepper off says so in a line; the numbers are unaffected.
 
+Corrected in F3 (`admin/src/components/forecast/ForecastWeek.jsx`, `PepperDay.jsx`):
+
+- **Under each day's name** the page shows the holiday's name (5.3: not 27 to 31 December, whose name is the
+  date), Closed (the venue's schedule, `openDatesOrNull()`), and Started or Today. The weather, the bookings
+  pace chip and the Local info dot are not built (outstanding 211). The GET week answer gains `holidays`,
+  `closed`, `pepper` (Pepper's view of the latest run, or null), `marks`, `proposal` (when the latest run
+  was made and by whom, the nightly run's error, and `can_propose`) and each Last year day's `holiday`.
+- **A line above the grid** says when Pepper's figures were made ("overnight" or by name) and how good its
+  history was (`QUALITY_WORDS`), or that there are none yet, with the nightly error when the last run failed,
+  and holds **Make Pepper's figures** (Use, weeks in the window of 5.10) and **Take Pepper's figures**.
+- **The Pepper row** is buttons: each opens that day's detail. A closed day shows Closed; a day with no
+  figure a dash. The week cell is the sum of the days, blank when a day has none.
+- **Take Pepper's figures** fills every place that can be typed in (day not started, not archived, not a
+  figure kept from another level): as a total (`all`) for someone who sees every channel and the draft in
+  Total, else by channel; at "Per part of the day" from Pepper's parts; at Weekly from the sum of the days.
+  A closed day takes 0. The note under the line says how many places had no figure of Pepper's.
+- **The day detail** opens from the day's name or its Pepper cell. It shows Pepper's steps and channels (no
+  pounds on the steps for someone who doesn't see every channel, 5.8), the quality words and flags, last
+  year's matched day and its sales, the bookings words (with covers for Bookings View), the weather class and
+  summary, the day's Local info entries, your figure and the actual by channel with ex VAT. Last year's day's
+  weather and events are not shown (outstanding 216). For Manage on a day that has ended: **Mark unusual**
+  (asks for a short reason), **Confirm ordinary** (only on a day the screen called possibly unusual), and
+  **Clear the mark**; a mark changes Pepper's next run, not the run on screen.
+
 **Accuracy tab:** section 7.4.
 
 **Settings tab:** level, Delivery apps from Cash Recon, Pepper's notes, each section with its own Save
@@ -1254,6 +1348,11 @@ figures; the day detail; decisions for 353's tables. Tests:
   a year back (two `generateTillSales()` calls of at most 31 days); closed days 0; a run kept whole and
   `pepperAsOf()` reading the run before a given moment; the job claims a venue with no settings row, once a
   day, with two sweeps at once.
+  Corrected in F3: five weeks is 35 days, more than one call's 31. Built as the last 28 days, and 31 days a
+  year back (this week's match 364 days back, from 14 days before it to 16 after), which covers last year's
+  neighbours (`m - 7`, `m`, `m + 7`) for this week and next. The file also covers the propose route's
+  answers and window, the marks routes, and who may do what (View, Use, Manage, a channel-limited role
+  seeing no pounds on the steps, the other tenant refused).
 
 Then the wave's single test pass: migrations from empty twice, the whole API suite, shared tests, the areas
 check, the admin build (bundle under 6 MiB, rule 24), a browser check of the page at the three widths, and

@@ -26,6 +26,7 @@ import { randomUUID } from 'node:crypto'
 import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { addDays, mondayOf } from '../../shared/reports/period.js'
+import { lastYearMatch } from '../../shared/salesForecast.js'
 
 const TZ = 'Europe/London'
 let ids, owner, admin, operator, viewer, bOwner, V, W, bVenue, today, thisWeek, nextWeek, later
@@ -73,7 +74,7 @@ test('a whole week by day: saved, read back, unchanged again; the save log', asy
   assert.equal(empty.last_save, null)
   assert.equal(empty.week_started, false)
   assert.ok(Object.values(empty.started).every(s => s === false))
-  assert.ok(Object.keys(empty.last_year).every(d => empty.last_year[d].day === addDays(d, -364)))
+  assert.ok(Object.keys(empty.last_year).every(d => empty.last_year[d].day === lastYearMatch(d).day))
 
   const cells = empty.days.map((d, i) => ({ span: 'day', day: d, part_id: null, channel: 'all', amount_pence: 100000 + i * 1000 }))
   const saved = await ok(owner.put(weekUrl(V, nextWeek), { last_save_id: null, cells }))

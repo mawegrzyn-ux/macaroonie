@@ -22,6 +22,24 @@
 //                                               the manager's figure of each day
 //                                               to come, for the calendar
 //
+// Pepper's proposal (step F3; docs/FORECAST.md section 5). The numbers are
+// the pure rule in shared/salesForecast.js; here they are read and kept:
+//
+//   proposeWeek(tx, tenantId, { venue, weekStart, now, byName })
+//   proposeWeeks(tx, tenantId, { venue, weekStarts, now, byName })
+//                                               reads the venue's history once
+//                                               (830 days of sales, marks, Local
+//                                               info, bookings, open days) and
+//                                               keeps one run per week with
+//                                               figures (none: not kept)
+//   pepperAsOf(tx, tenantId, venueId, days, at) Pepper's figure for each day as
+//                                               it stood at a moment: the day in
+//                                               the latest run of its week made
+//                                               by then
+//   latestRun(tx, tenantId, venueId, weekStart) the week's latest run
+//   markDay(tx, tenantId, venueId, day, { kind, reason, byName }), unmarkDay()
+//   sweepSalesForecast(log, { at, venueIds })   the nightly job (jobs/sales-forecast.js)
+//
 // Who sees what (decision D5): every figure is the sum of the channels the
 // person may see (visibleChannels()); a total typed as 'all' only for people
 // who see every channel of the venue. A save replaces only the cells of the
@@ -32,18 +50,27 @@
 
 import { venueTradingDay } from './stockSvc.js'
 import { salesByChannel, daysBetween } from './channelSalesSvc.js'
+import { bookingRows } from './stockForecastSvc.js'
+import { openDatesOrNull } from './openDays.js'
+import { systemSql, withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { addDays, mondayOf } from '../../../shared/reports/period.js'
 import {
   CHANNELS, STARTING_PARTS, groupSales, partsProblem, partKey, placeKey, cellKey, forecastSum,
-  channelLabel, isFinal,
+  channelLabel, isFinal, REST_PART,
 } from '../../../shared/channelSales.js'
+import {
+  proposeWeeks as proposeNumbers, weekTotals, lastYearMatch, holidaysOn, HISTORY_DAYS, LAST_YEAR_DAYS,
+  SHARE_WEEKS, RECENT_WEEKS, WEATHER_BACKTEST_DAYS, BOOKING_WEEKS, PROPOSE_WEEKS_AHEAD, QUALITY_WORDS,
+} from '../../../shared/salesForecast.js'
 
 export const LEVELS = ['day', 'part', 'week']
 export const DEFAULT_SETTINGS = { level: 'day', delivery_from_recon: false, pepper_notes: true }
-// Last year's day: the same weekday 52 weeks back. Holidays matched by name
-// come with Pepper's proposal (F3, docs/FORECAST.md 5.3).
-export const LAST_YEAR_DAYS = 364
+// Last year's day: the same weekday 52 weeks back, a holiday matched with the
+// same holiday last year (lastYearMatch(), docs/FORECAST.md 5.3).
+export { LAST_YEAR_DAYS, PROPOSE_WEEKS_AHEAD }
+// The nightly run starts after this local time (the weather captures run at 05:30).
+export const RUN_AFTER = '06:00'
 
 const hhmm = t => (t == null ? null : String(t).slice(0, 5))
 const DAY_WORDS = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -55,9 +82,11 @@ export const dayWords = ymd => DAY_WORDS.format(new Date(ymd + 'T00:00:00Z')).re
 /** A venue's forecast settings, the defaults where it has no row. */
 export async function venueSettings(tx, tenantId, venueId) {
   const [row] = await tx`
-    SELECT level, delivery_from_recon, pepper_notes, updated_at, updated_by_name
+    SELECT level, delivery_from_recon, pepper_notes, updated_at, updated_by_name, proposed_on::text AS proposed_on, proposal_error
       FROM forecast_venue_settings WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
-  return row ? { ...row, saved: true } : { ...DEFAULT_SETTINGS, updated_at: null, updated_by_name: null, saved: false }
+  return row
+    ? { ...row, saved: true }
+    : { ...DEFAULT_SETTINGS, updated_at: null, updated_by_name: null, proposed_on: null, proposal_error: null, saved: false }
 }
 
 /**
@@ -332,15 +361,23 @@ async function salesOfDays(tx, tenantId, venueId, from, to, { channels, parts, n
 
 /**
  * A venue's week for the Forecast page (docs/FORECAST.md 8.2). channels: the
- * channels the person may see (never empty: the route refuses that first).
+ * channels the person may see (never empty: the route refuses that first);
+ * seesBookings: whether they may view Bookings (cover counts).
  * Answers { venue, week_start, days, today, level, venue_level, parts,
  * channels: [{ key, label }], venue_channels, sees_every, started,
  * cells (the figures the person may see), totals_kept (cells keys of a total
  * typed by someone who sees every channel, which this person can't see or
  * change), hidden_kept (how many figures of channels they can't see are
- * kept), actual, last_year, last_save }.
+ * kept), actual, last_year (each day's match, a holiday with the same
+ * holiday last year), last_save, pepper (the week's latest run as this
+ * person sees it, pepperView(); null: none yet), marks ({ [day]: { kind,
+ * reason, by_name, at } } on the week's days), holidays ({ [day]: the
+ * day's holiday or special day name | null; not 27 to 31 December, whose
+ * name is the date }), closed ({ [day]: closed on
+ * the venue's schedule }), proposal (the nightly run:
+ * { proposed_on, error, can_propose }) }.
  */
-export async function readWeek(tx, tenantId, venueId, weekStart, { channels, now = new Date() }) {
+export async function readWeek(tx, tenantId, venueId, weekStart, { channels, seesBookings = false, now = new Date() }) {
   const venue = await venueRow(tx, tenantId, venueId)
   const today = venueTradingDay(venue, now)
   const settings = await venueSettings(tx, tenantId, venueId)
@@ -355,14 +392,20 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, now
   const totalsKept = every ? [] : [...new Set(stored.filter(c => c.channel === 'all').map(placeKey))]
   const hiddenKept = stored.filter(c => c.channel !== 'all' && !channels.includes(c.channel)).length
 
-  const ly = addDays(weekStart, -LAST_YEAR_DAYS)
+  // Last year's days: a holiday's match can be weeks from the rest (Easter).
+  const matches = Object.fromEntries(days.map(d => [d, lastYearMatch(d)]))
+  const lyDays = Object.values(matches).map(m => m.day).sort()
   const [actual, lastYear] = await Promise.all([
     salesOfDays(tx, tenantId, venueId, weekStart, addDays(weekStart, 6), { channels, parts: level === 'part' ? parts : null, now }),
-    salesOfDays(tx, tenantId, venueId, ly, addDays(ly, 6), { channels, parts: level === 'part' ? parts : null, now }),
+    salesOfDays(tx, tenantId, venueId, lyDays[0], lyDays[lyDays.length - 1], { channels, parts: level === 'part' ? parts : null, now }),
   ])
   const systems = [...new Set([...actual.systems, ...lastYear.systems])]
   const shown = has.filter(ch => channels.includes(ch))
   const save = await lastSave(tx, tenantId, venueId, weekStart)
+  const run = await latestRun(tx, tenantId, venueId, weekStart)
+  const marks = await dayMarks(tx, tenantId, venueId, weekStart, addDays(weekStart, 6))
+  const window = proposeWindow(today)
+  const open = await openDatesOrNull(tx, tenantId, venueId, days)
 
   return {
     venue: { id: venue.id, name: venue.name, timezone: venue.timezone || 'Europe/London', currency: venue.currency || 'GBP' },
@@ -376,6 +419,9 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, now
     venue_channels: has,
     sees_every: every,
     started: Object.fromEntries(days.map(d => [d, d <= today])),
+    // 27 to 31 December are special days whose name is their date: the header has it already.
+    holidays: Object.fromEntries(days.map(d => [d, holidaysOn(d).find(h => !h.key.startsWith('dec_'))?.name || null])),
+    closed: Object.fromEntries(days.map(d => [d, open ? !open.includes(d) : false])),
     week_started: weekStart <= today,
     cells: mine.map(c => ({
       span: c.span, day: c.day, part_id: c.part_id, channel: c.channel, amount_pence: c.amount_pence,
@@ -384,8 +430,18 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, now
     totals_kept: totalsKept,
     hidden_kept: hiddenKept,
     actual: actual.days,
-    last_year: Object.fromEntries(days.map((d, i) => [d, { day: addDays(ly, i), ...(lastYear.days[addDays(ly, i)] || { total_pence: 0, channels: {}, final: true }) }])),
+    last_year: Object.fromEntries(days.map(d => {
+      const m = matches[d]
+      return [d, { day: m.day, holiday: m.holiday, ...(lastYear.days[m.day] || { total_pence: 0, channels: {}, final: true }) }]
+    })),
     last_save: save ? { id: save.id, at: save.at, by_name: save.by_name, via: save.via } : null,
+    pepper: pepperView(run, { channels, every, seesBookings, days, currency: venue.currency || 'GBP' }),
+    marks,
+    proposal: {
+      proposed_on: settings.proposed_on,
+      error: settings.proposal_error,
+      can_propose: weekStart >= window.first && weekStart <= window.last,
+    },
   }
 }
 
@@ -545,4 +601,320 @@ export async function calendarForecasts(tx, tenantId, venues, from, to, { channe
     ;(out[g.venue_id] ||= {})[g.day] = pence
   }
   return out
+}
+
+// ── Pepper's proposal (F3) ──────────────────────────────────
+
+/** A venue's day marks between two days: { [day]: { kind, reason, by_name, at } }. */
+async function dayMarks(tx, tenantId, venueId, from, to) {
+  const rows = await tx`
+    SELECT day::text AS day, kind, reason, by_name, at FROM forecast_day_marks
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day BETWEEN ${from}::date AND ${to}::date`
+  return Object.fromEntries(rows.map(r => [r.day, { kind: r.kind, reason: r.reason, by_name: r.by_name, at: r.at }]))
+}
+
+/** The week's latest run of Pepper's numbers, or null. */
+export async function latestRun(tx, tenantId, venueId, weekStart) {
+  const [run] = await tx`
+    SELECT id, week_start::text AS week_start, made_at, made_by_name, quality, inputs, days FROM sales_forecast_proposals
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND week_start = ${weekStart}::date
+     ORDER BY made_at DESC, id DESC LIMIT 1`
+  return run || null
+}
+
+/**
+ * A run as one person sees it (decision D5): each day's figure is the sum of
+ * the channels they may see (the day's own figure for someone who sees every
+ * channel), with only those channels and their parts. The steps' pounds and
+ * the week's steps only for someone who sees every channel (the steps are
+ * the venue's whole day); others get the labels and the words of the steps
+ * after the base (the base's words name the whole day's takings, last year's
+ * and recent weeks'). Cover counts only with
+ * Bookings View: the words never hold them.
+ */
+export function pepperView(run, { channels, every, seesBookings, days, currency = 'GBP' }) {
+  if (!run) return null
+  const out = {}
+  for (const d of days) {
+    const x = run.days?.[d]
+    if (!x) { out[d] = null; continue }
+    const ch = Object.fromEntries(Object.entries(x.channels || {}).filter(([c]) => channels.includes(c)))
+    const figure = x.figure == null ? null : every ? x.figure : Object.values(ch).reduce((a, b) => a + b, 0)
+    const bk = x.bookings
+    out[d] = {
+      figure,
+      quality: x.quality,
+      quality_words: QUALITY_WORDS[x.quality] || null,
+      closed: !!x.closed,
+      holiday: x.holiday || null,
+      last_year: x.last_year || null,
+      flags: x.flags || [],
+      // The base step's words name the whole day's takings: kept for every channel only.
+      steps: (x.steps || []).map(s => ({ key: s.key, label: s.label, words: every || s.key !== 'base' ? s.words : null, pence: every ? s.pence : null })),
+      channels: ch,
+      parts: x.parts ? Object.fromEntries(Object.entries(x.parts).filter(([c]) => channels.includes(c))) : null,
+      bookings: bk ? {
+        pct: bk.pct ?? null,
+        words: bk.words,
+        ...(seesBookings ? { booked: bk.booked ?? null, usual: bk.usual == null ? null : Math.round(bk.usual) } : {}),
+        last_year: bk.last_year ? {
+          day: bk.last_year.day,
+          ...(seesBookings ? { booked: Math.round(bk.last_year.booked), now: bk.booked ?? null } : {}),
+        } : null,
+      } : null,
+      weather: x.weather || null,
+      inputs: run.inputs?.days?.[d] || null,
+    }
+  }
+  const visible = Object.values(out).filter(Boolean)
+  const totals = weekTotals(run.days || {})
+  return {
+    id: run.id,
+    made_at: run.made_at,
+    made_by_name: run.made_by_name,
+    quality: run.quality,
+    quality_words: QUALITY_WORDS[run.quality] || null,
+    currency,
+    days: out,
+    week: {
+      figure: visible.some(x => x.figure != null) ? visible.reduce((a, x) => a + (x.figure || 0), 0) : null,
+      steps: every ? totals.steps : null,
+    },
+    screened: (run.inputs?.screened || []).filter(d => days.includes(d)),
+  }
+}
+
+/**
+ * Everything Pepper reads for a venue's weeks (docs/FORECAST.md 5.2), once:
+ * daily sales from HISTORY_DAYS back to yesterday (every channel the venue
+ * has, final or not), slots for the share days when a week is by part of
+ * the day, the day marks, Local info entries (events, traffic, incidents;
+ * the venue's and the group's) and the venue's weather days, which days of
+ * the weeks are open, and the bookings the bookings step compares.
+ */
+async function proposalInput(tx, tenantId, venue, weekStarts, { now }) {
+  const today = venueTradingDay(venue, now)
+  const first = weekStarts[0], last = addDays(weekStarts[weekStarts.length - 1], 6)
+  const from = addDays(today, -HISTORY_DAYS)
+  const yesterday = addDays(today, -1)
+
+  const read = await salesByChannel(tx, tenantId, { venueIds: [venue.id], from, to: yesterday, by: 'day', test: true, now })
+  const finalOf = read.final[venue.id] || {}
+  const sales = {}
+  for (const g of groupSales(read.rows)) {
+    sales[g.day] = {
+      total: g.sales_pence, channels: g.channels, covers: g.covers, seated_pence: g.seated_pence,
+      final: Object.values(finalOf[g.day] || {}).every(isFinal),
+    }
+  }
+
+  // The level of each week: its figures' if it has any, else the venue's.
+  const settings = await venueSettings(tx, tenantId, venue.id)
+  const levels = {}
+  for (const w of weekStarts) levels[w] = weekLevel(await storedCells(tx, tenantId, venue.id, w), settings.level)
+  const active = Object.values(levels).includes('part') ? await activeParts(tx, tenantId, venue.id) : []
+  let partSales = {}
+  if (active.length) {
+    const back = addDays(today, -7 * RECENT_WEEKS)
+    const slots = await salesByChannel(tx, tenantId, { venueIds: [venue.id], from: back, to: yesterday, by: 'slot', test: true, now })
+    const clock = active.map(p => ({ key: p.id, label: p.name, from: p.starts_at, to: p.ends_at }))
+    for (const g of groupSales(slots.rows, { by: 'part', parts: clock })) {
+      ;((partSales[g.day] ||= {})[g.part] = g.channels)
+    }
+  }
+  const partKeys = active.length ? [...active.map(p => p.id), REST_PART.key] : null
+
+  const [marks, events, weatherRows, open, startedRow] = await Promise.all([
+    dayMarks(tx, tenantId, venue.id, from, yesterday),
+    tx`SELECT id, kind, severity, title, starts_on::text AS starts_on, ends_on::text AS ends_on
+         FROM local_info_items
+        WHERE tenant_id = ${tenantId} AND (venue_id = ${venue.id} OR venue_id IS NULL)
+          AND kind IN ('events', 'traffic', 'incidents') AND NOT hidden AND merged_into IS NULL
+          AND starts_on <= ${last}::date AND COALESCE(ends_on, starts_on) >= ${from}::date
+        ORDER BY starts_on, id`,
+    tx`SELECT starts_on::text AS day, data FROM local_info_items
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id} AND kind = 'weather' AND NOT hidden AND merged_into IS NULL
+          AND starts_on BETWEEN ${addDays(today, -WEATHER_BACKTEST_DAYS - 1)}::date AND ${last}::date
+        ORDER BY starts_on, updated_at`,
+    openDatesOrNull(tx, tenantId, venue.id, daysBetween(first, last)),
+    tx`SELECT min(created_at) AS since FROM bookings WHERE tenant_id = ${tenantId} AND venue_id = ${venue.id}`,
+  ])
+  const weather = {}
+  for (const w of weatherRows) if (w.data && typeof w.data === 'object') weather[w.day] = w.data
+  const openSet = open ? new Set(open) : null
+
+  // Bookings: the weeks and the 26 weeks before them (the days compared
+  // with, and booked shares), and last year's matched days.
+  const opts = { timezone: venue.timezone, day_starts_at: venue.day_starts_at }
+  const lyDays = daysBetween(first, last).flatMap(d => [lastYearMatch(d).day, addDays(d, -LAST_YEAR_DAYS)]).sort()
+  const recentFrom = addDays(first, -7 * Math.max(26, BOOKING_WEEKS, SHARE_WEEKS, RECENT_WEEKS))
+  const [recent, lastYear] = await Promise.all([
+    bookingRows(tx, tenantId, venue.id, recentFrom, last, opts),
+    lyDays[lyDays.length - 1] < recentFrom
+      ? bookingRows(tx, tenantId, venue.id, addDays(lyDays[0], -7), addDays(lyDays[lyDays.length - 1], 7), opts)
+      : [],
+  ])
+
+  return {
+    today, now,
+    currency: venue.currency || 'GBP',
+    sales, marks: Object.fromEntries(Object.entries(marks).map(([d, m]) => [d, m.kind])),
+    events, weather,
+    open: openSet ? Object.fromEntries(daysBetween(first, last).map(d => [d, openSet.has(d)])) : null,
+    bookings: [...recent, ...lastYear],
+    since: startedRow[0]?.since ?? null,
+    partSales,
+    weeks: weekStarts.map(w => ({ weekStart: w, parts: levels[w] === 'part' && partKeys ? partKeys : null })),
+  }
+}
+
+/**
+ * Pepper's numbers for some of a venue's weeks, read once and kept: one run
+ * a week with figures (docs/FORECAST.md 4.1; a week with none is not kept
+ * and answers its reason). venue: { id, name, timezone, currency,
+ * day_starts_at }, or an id. -> [{ week_start, run (latestRun() shape) |
+ * null, quality, reason }]
+ */
+export async function proposeWeeks(tx, tenantId, { venue, weekStarts, now = new Date(), byName = null }) {
+  const v = typeof venue === 'string' ? await venueRow(tx, tenantId, venue) : venue
+  const input = await proposalInput(tx, tenantId, v, weekStarts, { now })
+  const results = proposeNumbers(input, input.weeks)
+  const out = []
+  for (const [i, r] of results.entries()) {
+    const weekStart = weekStarts[i]
+    if (r.quality === 'none') { out.push({ week_start: weekStart, run: null, quality: 'none', reason: r.reason }); continue }
+    const [run] = await tx`
+      INSERT INTO sales_forecast_proposals (tenant_id, venue_id, week_start, made_at, made_by_name, quality, inputs, days)
+      VALUES (${tenantId}, ${v.id}, ${weekStart}::date, ${new Date(now)}, ${byName}, ${r.quality}, ${tx.json(r.inputs)}, ${tx.json(r.days)})
+      RETURNING id, week_start::text AS week_start, made_at, made_by_name, quality, inputs, days`
+    out.push({ week_start: weekStart, run, quality: r.quality, reason: null })
+  }
+  return out
+}
+
+/**
+ * One week (the page's Make Pepper's figures). ahead: only this week to
+ * PROPOSE_WEEKS_AHEAD weeks ahead (proposeWindow()), else 400.
+ */
+export async function proposeWeek(tx, tenantId, { venue, weekStart, now = new Date(), byName = null, ahead = false }) {
+  const v = typeof venue === 'string' ? await venueRow(tx, tenantId, venue) : venue
+  if (ahead) {
+    const w = proposeWindow(venueTradingDay(v, now))
+    if (weekStart < w.first || weekStart > w.last) throw httpError(400, `Pepper makes figures for this week and the next ${PROPOSE_WEEKS_AHEAD} weeks`)
+  }
+  return (await proposeWeeks(tx, tenantId, { venue: v, weekStarts: [weekStart], now, byName }))[0]
+}
+
+/** The weeks Make Pepper's figures takes, from the venue's trading day: { first, last } Mondays. */
+export function proposeWindow(today) {
+  const first = mondayOf(today)
+  return { first, last: addDays(first, 7 * PROPOSE_WEEKS_AHEAD) }
+}
+
+/**
+ * Pepper's figure for each day as it stood at a moment: the day in the
+ * latest run of its week made at or before `at` (runs are never changed).
+ * -> { [day]: { figure, before_bias, channels, parts, quality, run_id,
+ *      made_at } | null }
+ */
+export async function pepperAsOf(tx, tenantId, venueId, days, at) {
+  const weeks = [...new Set(days.map(mondayOf))]
+  const runs = weeks.length ? await tx`
+    SELECT DISTINCT ON (week_start) id, week_start::text AS week_start, made_at, days
+      FROM sales_forecast_proposals
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND week_start = ANY(${weeks}::date[])
+       AND made_at <= ${new Date(at)}
+     ORDER BY week_start, made_at DESC, id DESC` : []
+  const byWeek = new Map(runs.map(r => [r.week_start, r]))
+  return Object.fromEntries(days.map(d => {
+    const run = byWeek.get(mondayOf(d))
+    const x = run?.days?.[d]
+    if (!x || x.figure == null) return [d, null]
+    return [d, {
+      figure: x.figure, before_bias: x.before_bias ?? x.figure, channels: x.channels || {}, parts: x.parts || null,
+      quality: x.quality, run_id: run.id, made_at: run.made_at,
+    }]
+  }))
+}
+
+/**
+ * Mark a past day (docs/FORECAST.md 5.5): 'unusual' leaves it out of
+ * Pepper's history, 'ordinary' puts back a day the screen called possibly
+ * unusual (and one a short warning entry left out). Only a day before the
+ * venue's trading day now.
+ */
+export async function markDay(tx, tenantId, venueId, day, { kind, reason = null, byName, now = new Date() }) {
+  const venue = await venueRow(tx, tenantId, venueId)
+  if (day >= venueTradingDay(venue, now)) throw httpError(400, 'Only a day that has ended can be marked')
+  const [row] = await tx`
+    INSERT INTO forecast_day_marks (tenant_id, venue_id, day, kind, reason, by_name, at)
+    VALUES (${tenantId}, ${venueId}, ${day}::date, ${kind}, ${reason || null}, ${byName}, now())
+    ON CONFLICT (venue_id, day) DO UPDATE
+       SET kind = EXCLUDED.kind, reason = EXCLUDED.reason, by_name = EXCLUDED.by_name, at = now()
+     WHERE forecast_day_marks.tenant_id = EXCLUDED.tenant_id
+    RETURNING day::text AS day, kind, reason, by_name, at`
+  if (!row) throw httpError(404, 'Venue not found')
+  return row
+}
+
+/** Take a day's mark off. -> whether there was one. */
+export async function unmarkDay(tx, tenantId, venueId, day) {
+  const gone = await tx`DELETE FROM forecast_day_marks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ${day}::date RETURNING day`
+  return gone.length > 0
+}
+
+// ── The nightly job ─────────────────────────────────────────
+
+const localNow = (tz, at = new Date()) => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: tz || 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(at)).map(p => [p.type, p.value]))
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` }
+}
+
+/**
+ * The nightly run (docs/FORECAST.md 5.10; jobs/sales-forecast.js, every 15
+ * minutes in every API process). System mode lists the venues of active
+ * groups with the forecast module on; each venue whose local time is past
+ * RUN_AFTER claims its local date with one statement, which also works for
+ * a venue whose settings were never saved (no row yet), so two sweeps at
+ * once run a venue once. It then makes a run for this week and next, in the
+ * venue's group. A failure goes into proposal_error (a good run clears it);
+ * it never touches the manager's figures. venueIds narrows the sweep (tests).
+ * -> how many venues ran.
+ */
+export async function sweepSalesForecast(log, { at = new Date(), venueIds = null } = {}) {
+  const venues = await systemSql`
+    SELECT v.id, v.tenant_id, v.name, v.timezone, v.currency, ps.day_starts_at
+      FROM venues v
+      JOIN tenants t ON t.id = v.tenant_id AND t.is_active
+      LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
+     WHERE v.is_active
+       AND COALESCE((SELECT m.is_enabled FROM tenant_modules m WHERE m.tenant_id = v.tenant_id AND m.module_key = 'forecast'), true)
+       ${venueIds ? systemSql`AND v.id = ANY(${venueIds}::uuid[])` : systemSql``}
+     ORDER BY v.tenant_id, v.id`
+  let ran = 0
+  for (const v of venues) {
+    const local = localNow(v.timezone, at)
+    if (local.time < RUN_AFTER) continue
+    const [claimed] = await withTenant(v.tenant_id, tx => tx`
+      INSERT INTO forecast_venue_settings (tenant_id, venue_id, proposed_on) VALUES (${v.tenant_id}, ${v.id}, ${local.date}::date)
+      ON CONFLICT (venue_id) DO UPDATE SET proposed_on = EXCLUDED.proposed_on
+       WHERE forecast_venue_settings.proposed_on IS DISTINCT FROM EXCLUDED.proposed_on
+      RETURNING venue_id`)
+    if (!claimed) continue
+    ran++
+    let error = null
+    try {
+      const thisWeek = mondayOf(venueTradingDay(v, at))
+      await withTenant(v.tenant_id, tx => proposeWeeks(tx, v.tenant_id, { venue: v, weekStarts: [thisWeek, addDays(thisWeek, 7)], now: at }))
+    } catch (e) {
+      error = String(e?.message || e).slice(0, 500) || 'The run failed'
+    }
+    await withTenant(v.tenant_id, tx => tx`
+      UPDATE forecast_venue_settings SET proposal_error = ${error}
+       WHERE venue_id = ${v.id} AND tenant_id = ${v.tenant_id}`).catch(e => log?.warn?.({ err: e?.message }, 'Sales forecast run result not kept'))
+    if (error) log?.warn?.({ venueId: v.id, error }, 'Sales forecast run failed')
+  }
+  return ran
 }
