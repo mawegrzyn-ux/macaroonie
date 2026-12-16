@@ -115,3 +115,62 @@ test('bookings: fields on the venue\'s clock, the reference, the details rows by
   assert.equal(utc.booking_time, '18:30')
   assert.equal(utc.booking_reference, 'BK-X')
 })
+
+test('ordering: the job types\' kinds, fields on the venue\'s clock, the payment and refund lines per kind, the lines and totals', () => {
+  const mod = FILES.find(([a]) => a === 'ordering')[1]
+  assert.deepEqual(Object.entries(mod.KIND_OF_JOB), [['order_confirmation', 'order.confirmation'], ['order_ready', 'order.ready'], ['order_cancelled', 'order.cancelled']])
+  for (const id of Object.values(mod.KIND_OF_JOB)) assert.equal(KINDS[id]?.venue, true, id)
+  const order = {
+    order_number: 7, promised_at: '2026-07-03T17:30:00Z', is_asap: false, guest_name: 'Ann', allergy_note: '', currency: 'GBP',
+    payment_method: 'pay_at_venue', payment_status: 'unpaid', refunded_pence: 0, cancel_reason: null,
+    subtotal_pence: 1500, tip_pence: 0, total_pence: 1450, charges: [{ name: 'bag', amount_pence: 50, vat_rate: 20, vat_pence: 8 }],
+  }
+  const venue = { name: 'Soho', address_line1: '1 Road', city: 'London', postcode: 'W1', timezone: 'Europe/London' }
+  const ordering = { collection_instructions: 'Side door', confirmation_note: null }
+  const f = (kindId, over = {}) => mod.fieldsFor({ kindId, order: { ...order, ...over }, venue, ordering, orderLink: 'https://thai.test/order/status/tok' })
+  const placed = f('order.confirmation')
+  assert.equal(placed.collect_time, '18:30')
+  assert.equal(placed.collect_day, 'Friday 3 July')
+  assert.equal(placed.collect_words, 'at')
+  assert.equal(placed.order_number, '7')
+  assert.equal(placed.order_link, 'https://thai.test/order/status/tok')
+  assert.equal(placed.payment_line, 'Please pay when you collect.')
+  assert.equal(placed.collection_instructions, 'Side door')
+  assert.equal(placed.confirmation_note, '')
+  assert.equal(placed.venue_address, '1 Road, London, W1')
+  assert.equal(f('order.confirmation', { is_asap: true }).collect_words, 'from')
+  assert.equal(f('order.confirmation', { payment_status: 'paid' }).payment_line, 'Paid online.')
+  assert.equal(f('order.ready', { payment_status: 'paid' }).payment_line, '', 'the ready email does not say paid')
+  assert.equal(f('order.ready').payment_line, 'Please pay when you collect.')
+  assert.equal(f('order.cancelled').payment_line, '')
+  assert.equal(f('order.cancelled').refund_line, '')
+  assert.equal(f('order.cancelled', { refunded_pence: 1450 }).refund_line, 'We have refunded £14.50. It can take a few days to reach your account.')
+  assert.equal(mod.fieldsFor({ kindId: 'order.ready', order, venue: { timezone: 'Not/AZone' } }).collect_time, '17:30', 'UTC when the zone is not one')
+  // Every field a kind fills is one of its own.
+  for (const id of Object.values(mod.KIND_OF_JOB)) {
+    const keys = new Set(KINDS[id].fields.map(x => x.key))
+    for (const k of ['guest_name', 'order_number', 'collect_day', 'collect_time', 'collect_words', 'order_link']) assert.ok(keys.has(k), id + ' has ' + k)
+  }
+
+  const items = [
+    { qty: 2, name: 'Pad thai', options: [{ label: 'Chicken' }], line_total_pence: 1000, vat_rate: '20.00', vat_pence: 167, note: 'No egg' },
+    { qty: 1, name: 'Deal', options: [], line_total_pence: 500, vat_rate: '0.00', vat_pence: 0, parts: [{ name: 'Rice' }, { name: 'Rice' }, { name: 'Curry', options: [{ label: 'Tofu' }] }] },
+  ]
+  const [part] = mod.detailsFor({ order, items, promotions: [{ name: 'Offer', code: null, discount_pence: 100 }] })
+  assert.equal(part.type, 'lines')
+  assert.deepEqual(part.lines.map(l => [l.qty, l.name, l.amount, l.sub]), [
+    [2, 'Pad thai', '£10.00', ['Chicken', 'Note: No egg']],
+    [1, 'Deal', '£5.00', ['2 x Rice', 'Curry (Tofu)']],
+  ])
+  assert.deepEqual(part.totals.map(t => [t.label, t.amount, t.kind ?? null, t.option ?? null]), [
+    ['Subtotal', '£15.00', null, null],
+    ['Offer', '-£1.00', 'discount', null],
+    ['bag', '£0.50', null, null],
+    ['Total', '£14.50', 'total', null],
+    ['Includes VAT at 20%', '£1.75', 'small', 'show_vat'],
+  ])
+  const k = KINDS['order.confirmation']
+  const draw = options => designToMjml({ kind: k, design: { v: 1, blocks: [{ id: 'd', type: 'details', data: { options } }] }, subject: 'S', brand: BRAND, fields: placed, details: [part] }).text
+  assert.ok(draw({}).includes('Includes VAT at 20%'), 'VAT shown by default')
+  assert.ok(!draw({ show_vat: false }).includes('Includes VAT'), 'and hidden by the option')
+})

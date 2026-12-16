@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   normaliseDesign, normaliseLook, defaultLook, designProblems, lookProblems, richText, lineTokens, fillLine, fieldMap,
-  kindFields, commonValues, tokenColours, newBlock, newId, makeDesign, fieldsUsed, hasErrors, LIMITS, COMMON_FIELDS, VENUE_FIELDS,
+  kindFields, commonValues, venueValues, tokenColours, newBlock, newId, makeDesign, fieldsUsed, hasErrors, LIMITS, COMMON_FIELDS, VENUE_FIELDS,
 } from '../emailDesign.js'
 import { fieldText } from '../emailRichText.js'
 
@@ -225,6 +225,12 @@ test('fields: every kind\'s common ones, the location\'s for venue kinds, their 
     brand: 'Thai', legal_name: 'Thai', year: '2026', site_link: 'https://thai.test', privacy_link: 'https://thai.test/p/privacy',
   })
   assert.equal(commonValues({ origin: 'javascript:alert(1)' }).site_link, '')
+  // The location's values: every VENUE_FIELDS key, the address from its parts that are there.
+  assert.deepEqual(venueValues({ name: 'Soho', address_line1: '1 Road', city: '', postcode: 'W1', phone: '020', email: 'a@b.test' }), {
+    venue_name: 'Soho', venue_address: '1 Road, W1', venue_phone: '020', venue_email: 'a@b.test',
+  })
+  assert.deepEqual(Object.keys(venueValues(null)).sort(), VENUE_FIELDS.map(f => f.key).sort())
+  assert.ok(Object.values(venueValues(undefined)).every(v => v === ''))
   assert.deepEqual(tokenColours({ primary: '#112233', surface: '#eeeeee', text: 'red' }), {
     primary: '#112233', accent: '#f4a7b9', text: '#1a1a1a', muted: '#666666', border: '#e5e7eb', card: '#ffffff', outer: '#eeeeee',
   })

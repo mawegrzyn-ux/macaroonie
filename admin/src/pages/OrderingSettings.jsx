@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Settings2, Plus, Trash2, ExternalLink, Loader2, ArrowLeft, Clock } from 'lucide-react'
+import { Settings2, Plus, Trash2, ExternalLink, Loader2, ArrowLeft, Clock, Mail } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
@@ -58,6 +58,7 @@ export default function OrderingSettings() {
   const api = useApi()
   const qc = useQueryClient()
   const { canManage } = usePermission('web_ordering_setup')
+  const { canView: canSeeEmails } = usePermission('email_templates')
   const [venueId, setVenueId] = useState(() => { try { return localStorage.getItem('maca_orders_venue') || '' } catch { return '' } })
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   useEffect(() => {
@@ -284,13 +285,31 @@ export default function OrderingSettings() {
                   <textarea value={f.collection_instructions || ''} onChange={e => set('collection_instructions', e.target.value || null)} rows={2}
                     placeholder="e.g. Come to the takeaway window on Church Street."
                     className="block mt-1 w-full border rounded-md px-3 py-2 bg-background" />
-                  <span className="text-xs text-muted-foreground">Shown on the ordering page and in the confirmation email.</span>
+                  <span className="text-xs text-muted-foreground">
+                    Shown on the ordering page, and in the order confirmed and order ready emails where their design has the {'{collection_instructions}'} field.
+                  </span>
                 </label>
                 <label className="block text-sm">
                   <span className="font-medium">Confirmation email note</span>
                   <textarea value={f.confirmation_note || ''} onChange={e => set('confirmation_note', e.target.value || null)} rows={2}
                     className="block mt-1 w-full border rounded-md px-3 py-2 bg-background" />
+                  <span className="text-xs text-muted-foreground">
+                    In the order confirmed email where its design has the {'{confirmation_note}'} field. Left empty, its line is left out.
+                  </span>
                 </label>
+                {canSeeEmails && (
+                  <div className="text-sm" data-testid="ordering-email-links">
+                    <p className="text-muted-foreground">Guests get three emails about an order. Change their words and layout on the Emails page:</p>
+                    <div className="flex flex-wrap gap-x-4">
+                      {[['order.confirmation', 'Order confirmed'], ['order.ready', 'Order ready'], ['order.cancelled', 'Order cancelled']].map(([kind, label]) => (
+                        <Link key={kind} to={`/email-templates?kind=${kind}&venue=${venueId}`}
+                          className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+                          <Mail className="w-4 h-4" /> {label}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </Section>
             </ReadOnlyFieldset>
 

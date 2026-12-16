@@ -261,7 +261,9 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       }
     }
     if (part.type === 'lines') {
-      const lines = arr(part.lines), totals = arr(part.totals)
+      // A line or a total with an option shows only while the block's option is on, as a row does.
+      const shown = x => x && (!x.option || opts[x.option])
+      const lines = arr(part.lines).filter(shown), totals = arr(part.totals).filter(shown)
       if (!lines.length && !totals.length) return null
       const rows = lines.map(li => {
         const sub = arr(li.sub).map(s => cleanValue(s)).filter(s => s.trim())

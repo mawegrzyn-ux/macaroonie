@@ -127,6 +127,24 @@ test('every mj-table is role="presentation"; no background-color="none"', () => 
   assert.ok(!draw().mjml.includes('>Empty<'), 'an empty row left out')
 })
 
+test('a line or a total with an option shows only while the block has it on, as a row does', () => {
+  const details = [{
+    type: 'lines',
+    lines: [{ qty: 1, name: 'Pad thai', amount: '9.50' }, { qty: 1, name: 'Staff meal', amount: '0.00', option: 'show_notes' }],
+    totals: [{ label: 'Total', amount: '9.50', kind: 'total' }, { label: 'Includes VAT at 20%', amount: '1.58', kind: 'small', option: 'show_notes' }],
+  }]
+  const withOption = on => DESIGN.blocks.map(x => (x.type === 'details' ? { ...x, data: { ...x.data, options: { show_notes: on } } } : x))
+  const off = draw({ details })
+  for (const out of [off.mjml, off.text]) {
+    assert.ok(out.includes('Pad thai') && out.includes('Total'), 'lines and totals without an option always show')
+    assert.ok(!out.includes('Staff meal') && !out.includes('Includes VAT'), 'hidden by the option default')
+  }
+  const on = draw({ details, design: { ...DESIGN, blocks: withOption(true) } })
+  for (const out of [on.mjml, on.text]) assert.ok(out.includes('Staff meal') && out.includes('Includes VAT at 20%'), 'shown with the option on')
+  const offAgain = draw({ details, design: { ...DESIGN, blocks: withOption(false) } })
+  assert.ok(!offAgain.text.includes('Includes VAT'), 'hidden with the option off')
+})
+
 test('dark rules: inside prefers-color-scheme for auto, unconditional for dark, none for light; each !important', () => {
   const auto = styleOf(draw().mjml)
   assert.match(auto, /@media \(prefers-color-scheme: dark\) \{\n\.e-body, \.e-body > div\[role="article"\]\{background:#111111 !important;background-color:#111111 !important;\}/)

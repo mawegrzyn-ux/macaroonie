@@ -13,7 +13,9 @@
 // when a file in this folder is left out.
 
 import * as bookings from './bookings.js'
+import * as ordering from './ordering.js'
 
 export const FILES = [
   ['bookings', bookings],
+  ['ordering', ordering],
 ]

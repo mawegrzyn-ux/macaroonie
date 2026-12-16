@@ -87,7 +87,7 @@ export function Section() {
           ['Collection orders are / Count online sales under', "The order type online collection orders count as (Collection to start with): it decides each dish's tax (Menus, Tax rates) and how the order shows in the kitchen. Optionally, the revenue stream online sales count under (Store tech), for reports and tax exceptions that name it."],
           ['Accept automatically', "Off: each new order waits on the board until someone taps Accept. On: it goes straight to In progress."],
           ['Payment methods', "Pay at the counter, Card (Stripe) once your Stripe account is connected (see Card payments with Stripe below), and Test payment for trying the flow before going live: no money moves, so turn it off before real orders."],
-          ['Messages', "Collection instructions (on the ordering page and the email) and a note for the confirmation email."],
+          ['Messages', "Collection instructions (on the ordering page, and in the order confirmed and order ready emails) and a note for the order confirmed email. Each is left out of an email while it is empty. The links under them open each order email on the Emails page."],
         ]}
       />
       <P>
@@ -285,11 +285,33 @@ export function Section() {
         read them before cooking.
       </InfoBox>
       <P>
-        Guests get an email when the order is confirmed (with a VAT breakdown), when it is
-        ready, and if it is cancelled. Each email links to their order page, which updates by
-        itself. An unpaid online order is released after 30 minutes. The{' '}
+        Guests get an email when the order is confirmed (its dishes and totals, with the VAT
+        included), when it is ready, and if it is cancelled (with your reason and any refund).
+        Each email links to their order page, which updates by itself. You change their words
+        and layout on the Emails page (see Order emails below). An unpaid online order is
+        released after 30 minutes. The{' '}
         <strong>Report</strong> tab shows orders, sales, average order, tips, refunds, money
         taken by payment method, your top dishes, discounts given and how often each promotion was used.
+      </P>
+      <H3>Order emails</H3>
+      <P>
+        The three order emails, <strong>Order confirmed</strong>, <strong>Order ready</strong>{' '}
+        and <strong>Order cancelled</strong>, are designed on the <strong>Emails</strong> page, like
+        the booking emails: open one from the links under Messages for guests in Ordering setup, or
+        pick it on the Emails page under Online orders. Each location can have its own design, or
+        use the group's; until you save one, the built-in design is sent. Change the subject and
+        the words, add pictures and buttons, and move the order's details block (its dishes, options,
+        meal deal parts, notes and totals; untick Show the VAT included in the block to leave the VAT
+        lines out).
+      </P>
+      <P>
+        Words in braces are filled in for each order: {'{guest_name}'}, {'{order_number}'},{' '}
+        {'{collect_day}'}, {'{collect_time}'} and {'{collect_words}'} (from for as soon as possible,
+        at for a chosen time), {'{order_link}'} for the order page, {'{payment_line}'} (paid online, or
+        please pay when you collect), {'{allergy_note}'}, your {'{collection_instructions}'} and{' '}
+        {'{confirmation_note}'}, and on the cancelled email {'{cancel_reason}'} and {'{refund_line}'}.
+        A line whose field is empty for an order, such as no allergy note or no refund, is left out.
+        Each email sent is in the Emails page's log.
       </P>
       <H3>Transactions: every online sale with its tender</H3>
       <P>

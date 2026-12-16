@@ -23,7 +23,8 @@
 //       {{ or }}.
 //   COMMON_FIELDS, VENUE_FIELDS, kindFields(own, { venue }), LOOK_FIELDS,
 //   commonValues(brand)   the fields every kind has; their values come from
-//       the brand designToMjml() is given.
+//       the brand designToMjml() is given. venueValues(venue) the location
+//       fields' values, which a venue kind's sender fills.
 //
 // A kinds file (shared/emails/<area>.js) imports this file, never the
 // gathered shared/emails/index.js (rule 31).
@@ -89,6 +90,20 @@ export const VENUE_FIELDS = Object.freeze([
   { key: 'venue_phone', label: 'Location phone', type: 'text', example: '+44 20 7946 0958', group: 'Location', maybe_empty: true },
   { key: 'venue_email', label: 'Location email', type: 'text', example: 'hello@example.com', group: 'Location', maybe_empty: true },
 ].map(Object.freeze))
+
+/**
+ * A venue kind's location values, the one rule for them: venue is { name,
+ * address_line1, city, postcode, phone, email } (the venue's row with its
+ * website_config's contact details; never the sender's settings in their place).
+ */
+export function venueValues(venue) {
+  return {
+    venue_name: String(venue?.name ?? ''),
+    venue_address: [venue?.address_line1, venue?.city, venue?.postcode].filter(Boolean).join(', '),
+    venue_phone: String(venue?.phone ?? ''),
+    venue_email: String(venue?.email ?? ''),
+  }
+}
 
 /** A kind's whole field list: its own, the location's (venue kinds), the common ones. */
 export function kindFields(own, { venue = true } = {}) {
