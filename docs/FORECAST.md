@@ -969,6 +969,30 @@ reason for an adjustment.
 - Accuracy shows Pepper's figure and, one tap down, Pepper's figure without judgement, so the owner sees
   whether its judgement helps (7.4).
 
+Corrected in F5 (`writeNotes()` in `api/src/services/forecastNotesSvc.js`; `judgementCauses()`,
+`judgementRules()` and step 9 in `shared/salesForecast.js`):
+
+- **What it is given:** Pepper's figure *before* its judgement, with the judgement step left out of the
+  steps, so the model never adjusts on top of its own last adjustment; the manager's figure as every
+  channel's sum; last year's matched day with its sales only (not its weather or events: outstanding 216);
+  the bookings step's words, not covers; the weather's summary and class; the Local info entries as refs
+  E1, E2 ... with kind, severity and title; the 8 weeks' accuracy words, overall and by weekday; the five
+  days Pepper missed most with the actual, its figure and the miss (not their steps). A data flag is a day
+  of the last 7 still waiting on a channel (`readAccuracy()`'s `waiting`).
+- **The causes:** `closure` is the venue closed the day before or after (not on the day itself);
+  `holiday` is a holiday or special day forecast without last year's; `data` is any data flag in the week
+  (not tied to the day). The refusal whys, in the order checked: not a day of this week, the day has
+  started, no change, more than 20% either way, no reason given, the venue has no such channel, the cause
+  not present that day (or a word that names the weather, the bookings, last year, growth, the season or
+  the accuracy: "the weather is already a step ..."), an unknown ref, and the day's adjustments together
+  past 20%.
+- **The bookings reduction** applies only to an adjustment on the whole day (`all`) or the Till: the
+  bookings step is on the whole day, and an adjustment on Online orders keeps its pounds.
+- **Accuracy's "one tap down"** is the one extra line of 7.4 (`without_judgement`), not a tap.
+- **Every run** applies the week's latest weekly notes' kept adjustments and records `notes_id`; after new
+  notes, the week is proposed again at once when it is in the proposal window and either the notes kept an
+  adjustment or the latest run had judgement.
+
 ### 5.10 When it runs, and the cost
 
 - **Numbers, every night, no model:** a job, `api/src/jobs/sales-forecast.js` (`loadJobs()` in
@@ -1013,6 +1037,21 @@ reason for an adjustment.
   "Sales forecast". The numbers never depend on the model: with Pepper off or the allowance spent, the
   figures, the steps and the accuracy all still show.
 
+Corrected in F5 (`sweepForecastNotes()` in `api/src/services/forecastNotesSvc.js`, `api/src/routes/forecastAi.js`):
+
+- **The weekly claim** is a plain `UPDATE forecast_venue_settings SET notes_week = next WHERE notes_week IS
+  DISTINCT FROM next RETURNING`, not an upsert: it runs only once the venue's numbers ran that local day
+  (`proposed_on` is today), and the numbers' upsert has made the row by then. "Next week" is the Monday
+  after the venue's trading day.
+- **The allowance** is not checked before the call: `chatUnitsLeft()` is private to `aiJson.js`, and
+  `askForJson()` answers 429 "This month's AI allowance is used up." first thing, which the job writes into
+  `notes_error` like any other failure (the module and `pepperOn()` are checked before it).
+- **Notes on demand need every channel:** the notes are written from the whole day's takings (D5), so the
+  press answers 403 with code `channels` for someone who doesn't see every channel the venue has, and the
+  page hides the button for them. The routes check Forecast Use, `pepperOn()` and the person's share; not
+  the `ai_assistant` module (the job does; outstanding 234). A press for a week with no run makes one
+  first; a week whose days have all started is 422. The answer is the whole week, as its GET.
+
 ---
 
 ## 6. Pepper on the manager's forecast
@@ -1028,6 +1067,13 @@ reason for an adjustment.
 - the days to talk about: a difference from Pepper of at least 10% and £50, or a figure against the run of
   the manager's own bias.
 
+Corrected in F5: the signature is `compareForecasts({ days, manager, pepper, lastYear, usual, habits,
+currency, span })`, on day totals as the person sees them (`forecastSum()`), not per part or channel; a
+weekly figure is one row on its Monday. "Against the run of the manager's bias" is: their figures for that
+weekday ran 10% or more high or low over 8 weeks (`HABIT_PCT`, accuracy's `high_low` by weekday) and this
+one is 5% or more over or under Pepper's the same way (`HABIT_GAP`). Pepper's figure is the one shown, with
+its judgement. Days that have started are left out.
+
 ### 6.2 Pepper's words
 
 The model is given the comparison with the inputs of 5.9, and answers, for each day listed: a verdict
@@ -1036,12 +1082,21 @@ Saturday was £2,100 and bookings are only level; your £2,900 looks high unless
 one overall line. It is told the manager may know things it doesn't (a private hire, a staff shortage, a
 promotion) and to say so rather than insist. It changes no figure.
 
+Corrected in F5 (`reviewWeek()`): the review always calls the model, also when no day is listed (the
+answer is then the overall line; outstanding 234). It is given the comparison, each listed day's steps,
+bookings words, weather and Local info titles, and the manager's record by weekday, not the full 5.9
+inputs. The stored review keeps `seen` (every channel, or the asker's channels), and `notesView()` shows it
+only to people who see those channels.
+
 ### 6.3 On the page and in the chat
 
 - **Ask Pepper about my forecast** (Use), `POST /api/ai/forecast/venues/:venueId/weeks/:weekStart/review`,
   sends the **draft** figures, saved or not, so a manager can check before saving. The verdicts show under
   each day; each listed day has **Use Pepper's figure**, which changes the draft only (then Save or
   Discard). The review is kept as notes of kind 'review'.
+  Corrected in F5: the verdicts also show in a **Pepper says** row under the grid (a chip under each
+  listed day) and in the day's detail; Use Pepper's figure fills that day in the form on screen (total,
+  channels or parts), as Take Pepper's figures does for every day.
 - **In the chat**, Pepper reads the week with `sales_forecast` (8.3), which returns both forecasts with the
   comparison's fields, and the chat model does the analysis, as Local info's analysis works
   (`api/src/ai/tools/localInfo.js` header: no separate analysis endpoint).
@@ -1119,6 +1174,11 @@ Corrected in F4 (`readAccuracy()`, `admin/src/components/forecast/AccuracyTab.js
   By week, never in the misses or By weekday (outstanding 232).
 - Pepper's figure without its judgement and **What I have been getting wrong** are F5's (they need the
   judgement step and the notes); the tab leaves a marked place for each.
+
+Corrected in F5 (`readAccuracy()`'s `without_judgement` and `learning`): Pepper without its judgement is
+one line under the three cards, shown only when its judgement moved at least one compared day
+(`judged_days`), giving off by and high or low; What I have been getting wrong is the latest weekly notes'
+`learning`, hidden (with when) for someone who doesn't see every channel.
 
 ### 7.5 Learning
 
@@ -1282,6 +1342,23 @@ with `callApi()` as the person (`api/src/ai/context.js`).
 - There is no tool to run the proposal or the notes: the job and the page do that, and "propose a forecast"
   in the chat is `sales_forecast` (Pepper's figures) then `set_sales_forecast` with `take: 'pepper'`.
 - Not in the briefing (`day_briefing`'s `PARTS` in `api/src/ai/tools/briefing.js`) for now (10.2).
+
+Corrected in F5 (`api/src/ai/tools/forecast.js`):
+
+- `forecast_accuracy` takes weeks 4, 8 or 12 (the tab's choices, `ACCURACY_WEEKS`), not 4 to 26; any other
+  is 422.
+- `set_sales_forecast` takes the figures as `monday` ... `sunday` (pounds) or `week_total`, with one
+  optional `channel` and `part` by name, instead of a list: the card's `editable` fields are top-level keys,
+  so each day's amount is its own field. A week by channel is a call per channel.
+- `take: 'pepper'` pins Pepper's run (`pepper_run`) on the card with `last_save_id`, so a confirm after a
+  newer run or a newer save is refused rather than writing figures the person didn't see. The PUT carries
+  the Pepper headers (`AS_PEPPER`, `api/src/middleware/via.js`), so the save log shows the save as
+  Pepper's. Undo is refused (409) when someone saved the week since or a changed day has started.
+- `sales_forecast` returns the comparison's `talk_about` with each day's why, the notes and review as
+  `notesView()` shows them, and Pepper's judgement per day.
+- "This week" and "next week" in the tools follow the venue's trading day (`venueDay()`,
+  `api/src/services/stockSvc.js`), as the page does: on a Monday before the day starts (04:00) this week is
+  still last week's.
 
 ### 8.4 Reports, Today and dashboards
 

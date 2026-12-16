@@ -18,13 +18,18 @@
 // Opened from the Accuracy tab's misses (step F4), `data` is the week read
 // with ?pepper_at= the day's start (data.pepper_at): Pepper's figure is the
 // one it had when the day started, and the section says so. The bias step
-// (Pepper's recent error, 5.4 step 8) is one of the steps.
+// (Pepper's recent error, 5.4 step 8) is one of the steps, and so is
+// Pepper's judgement (step F5: the adjustments its weekly notes kept, each
+// with its reason). The day's note and flags from Pepper's notes, and the
+// verdict of the latest review of the manager's figures, show under Pepper's
+// figure when the person may read them.
 
 import { format, parseISO } from 'date-fns'
 import { cn } from '@/lib/utils'
 import { Modal } from '@/components/staff/shared'
 import { DayMark } from './DayMark'
 import { moneyWords } from '@shared/channelSales.js'
+import { verdictsByDay, VERDICT_CLS } from './PepperNotes'
 
 const QUALITY_LABEL = { full: 'Full', partial: 'Partial', rough: 'Rough', none: 'None' }
 const KIND_LABEL = { events: 'Event', traffic: 'Traffic', incidents: 'Incident' }
@@ -50,6 +55,11 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
   // channel that waits with nothing counted too. Today's 0 is a figure.
   const actualWaiting = !!actual && !actual.final && !actual.so_far && !actual.total_pence
   const channelWaiting = key => !!actual?.waiting?.[key] && !actual.channels?.[key]
+  // Pepper's words on the day (F5): none from the run read at a day's start.
+  const notes = !data.pepper_at && data.notes && !data.notes.hidden ? data.notes : null
+  const dayNote = notes?.days?.find(n => n.day === day)?.note || null
+  const dayFlags = (notes?.flags || []).filter(f => f.day === day)
+  const verdict = data.pepper_at ? null : verdictsByDay(data.review)[day] || null
 
   return (
     <Modal title={longDay(day)} onClose={onClose}>
@@ -106,6 +116,21 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
             </>
           )}
         </Section>
+
+        {(dayNote || dayFlags.length > 0 || verdict) && (
+          <Section title="Pepper's notes">
+            <div data-testid="fc-detail-notes" className="space-y-1">
+              {dayNote && <p>{dayNote}</p>}
+              {dayFlags.map((f, i) => <p key={i} className="text-xs text-muted-foreground">{f.text}</p>)}
+              {verdict && (
+                <p data-testid="fc-detail-verdict">
+                  <span className={cn('mr-2 rounded-full border px-2 py-0.5 text-xs', VERDICT_CLS[verdict.verdict])}>Your figure {verdict.verdict}</span>
+                  {verdict.why}
+                </p>
+              )}
+            </div>
+          </Section>
+        )}
 
         <Section title="Last year">
           {ly ? (

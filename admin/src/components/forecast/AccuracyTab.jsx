@@ -13,7 +13,11 @@
 //     ?pepper_at=);
 //   - the days still waiting and why; the possibly unusual days and the marks,
 //     with Mark unusual, Confirm ordinary and Clear the mark for Manage
-//     (DayMark.jsx).
+//     (DayMark.jsx);
+//   - Pepper's figure without its judgement as one line under the measures,
+//     and Pepper's What I have been getting wrong (the latest weekly notes'
+//     learning; when it was written only, for someone who can't see every
+//     channel), both step F5.
 // Every figure is the sum of the channels the person may see (decision D5).
 // Read only for everyone: only the marks change, with Forecast Manage.
 
@@ -82,7 +86,12 @@ function Body({ data, canManage, onOpen }) {
             ) : <p className="text-sm text-muted-foreground">No figures of yours entered after Pepper had made its own.</p>}
           </div>
         </div>
-        {/* F5: Pepper's figure without its judgement goes here, as one extra line (7.4). */}
+        {data.without_judgement?.judged_days > 0 && data.without_judgement.compared > 0 && (
+          <p className="px-4 pb-3 text-xs text-muted-foreground" data-testid="fc-acc-without-judgement">
+            Pepper without its judgement: {[data.without_judgement.words.off_by, data.without_judgement.words.high_low].filter(Boolean).join(', ').toLowerCase()}
+            {' '}(its judgement moved {data.without_judgement.judged_days} of these {data.without_judgement.judged_days === 1 ? 'day' : 'days'}).
+          </p>
+        )}
       </Card>
 
       <Card title="By week" testid="fc-acc-weeks-card">
@@ -180,7 +189,18 @@ function Body({ data, canManage, onOpen }) {
         <p className="px-4 pb-3 text-xs text-muted-foreground">An unusual day is left out of the accuracy and of Pepper's history; a week holding one is left out of the weekly figures. Mark a day from its detail on the Week tab.</p>
       </Card>
 
-      {/* F5: Pepper's "What I have been getting wrong" (the latest notes' learning) goes here (7.4). */}
+      {data.learning && (
+        <Card title="What I have been getting wrong" testid="fc-acc-learning">
+          {data.learning.hidden
+            ? <p className="px-4 py-3 text-sm text-muted-foreground">Pepper's notes of {format(new Date(data.learning.made_at), 'd MMM')} say, but they are about every channel's sales, so they are for people who see every channel.</p>
+            : (
+              <div className="px-4 py-3 space-y-1">
+                <p className="text-sm" data-testid="fc-acc-learning-text">{data.learning.text}</p>
+                <p className="text-xs text-muted-foreground">Pepper, in its notes on the week of {format(parseISO(data.learning.week_start), 'd MMM')}, written {format(new Date(data.learning.made_at), 'd MMM')}. Words only: Pepper's numbers correct a steady error by rule (the bias step).</p>
+              </div>
+            )}
+        </Card>
+      )}
 
       <p className="text-xs text-muted-foreground px-1">
         Final days only, against the actual sales as they are now: a late sync or a reopened check corrects the record.

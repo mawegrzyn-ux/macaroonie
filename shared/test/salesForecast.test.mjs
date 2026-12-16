@@ -1,5 +1,5 @@
-// Pepper's proposal, the numbers (forecast steps F3 and F4; docs/FORECAST.md
-// 5.3 to 5.8 and 7, shared/salesForecast.js). Each statistic is checked on synthetic
+// Pepper's proposal, the numbers (forecast steps F3, F4 and F5; docs/FORECAST.md
+// 5.3 to 5.9, 6.1 and 7, shared/salesForecast.js). Each statistic is checked on synthetic
 // daily rows with an effect planted in them, recovered within a stated
 // tolerance, and on noise alone finding nothing. No clock: every test gives
 // its own today and now.
@@ -10,6 +10,7 @@ import {
   makeHistory, screenDays, ordinaryBase, bookingsEffect, bookedShare, weatherEffects, proposeDay, proposeWeek,
   proposeWeeks, weekTotals, QUALITY_WORDS, WEATHER_MIN_DAYS,
   biasCorrection, accuracy, headToHead, accuracyWords, BIAS_MIN_DAYS, BIAS_MAX,
+  judgementRules, judgementCauses, compareForecasts, JUDGEMENT_MAX_PCT,
 } from '../salesForecast.js'
 
 const DAY = 86_400_000
@@ -727,4 +728,139 @@ test('head to head: only the figures both had; a closed day both put at 0 out of
   const own = accuracy(rows.map(r => ({ day: r.day, actual: r.actual, forecast: r.pepper })))
   assert.deepEqual(own.misses.map(m => m.day).sort(), ['2026-11-02', '2026-11-03', '2026-11-07'])
   assert.equal(own.closed, 2)
+})
+
+// ── 5.9: Pepper's judgement (F5) ────────────────────────────
+
+test("judgement rules: only what the steps don't count, within 20% each and a day together, on a day not started", () => {
+  const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']
+  const causes = judgementCauses({
+    days,
+    entries: { '2026-12-19': [{ ref: 'E1', kind: 'events', title: 'Christmas market' }, { ref: 'E2', kind: 'weather', title: 'Storm' }] },
+    closed: { '2026-12-17': true },
+    noLastYear: { '2026-12-20': true },
+    data: false,
+  })
+  assert.deepEqual(Object.keys(causes['2026-12-19'].refs), ['E1'], 'only events, traffic and incidents can be named')
+  assert.equal(causes['2026-12-18'].closure, true, 'the day after a closure')
+  assert.equal(causes['2026-12-17'].closure, false, 'not the closed day itself (it is 0)')
+  const adj = (day, pct, because, more = {}) => ({ day, channel: 'all', pct, reason: 'Crowds', because, ...more })
+  const { kept, left_out } = judgementRules([
+    adj('2026-12-19', 15, 'E1'),
+    adj('2026-12-19', 8, 'e1'), // together 23%: over the day's 20%
+    adj('2026-12-19', 25, 'E1'),
+    adj('2026-12-19', 5, 'weather'),
+    adj('2026-12-19', 5, 'bookings are strong'),
+    adj('2026-12-19', 5, 'last year'),
+    adj('2026-12-19', 5, 'E2'),
+    adj('2026-12-19', 5, 'a hunch'),
+    adj('2026-12-16', 10, 'E1'), // today: started
+    adj('2026-12-18', 0, 'closure'),
+    adj('2026-12-18', 6, 'closure', { reason: ' ' }),
+    adj('2026-12-18', 6, 'closure', { channel: 'kiosk' }),
+    adj('2026-12-18', -6, 'closure'),
+    adj('2026-12-20', 12, 'holiday'),
+    adj('2026-12-19', 3, 'holiday'),
+    adj('2026-12-19', 3, 'data'),
+    adj('2026-12-28', 3, 'E1'),
+  ], { days, today: '2026-12-16', causes, channels: ['till', 'online'] })
+  assert.deepEqual(kept.map(k => [k.day, k.pct, k.cause.kind]), [['2026-12-19', 15, 'entry'], ['2026-12-18', -6, 'closure'], ['2026-12-20', 12, 'holiday']])
+  assert.deepEqual(kept[0].cause, { kind: 'entry', ref: 'E1', title: 'Christmas market' })
+  assert.deepEqual(left_out.map(l => l.why), [
+    `with the day's other adjustments it would move the day more than ${JUDGEMENT_MAX_PCT}%`,
+    'more than 20% either way',
+    'the weather is already a step: an adjustment for it would count it twice',
+    'the bookings are already a step: an adjustment for them would count them twice',
+    'last year, growth and the season are already in the usual',
+    'E2 is not a Local info entry on this day',
+    "names nothing Pepper's judgement may use: a Local info event, traffic or incident by its ref, a closure, a holiday with no last year, or a data flag",
+    'the day has started',
+    'no change',
+    'no reason given',
+    'the venue has no kiosk sales',
+    'not a holiday without last year',
+    'no data flag this week',
+    'not a day of this week',
+  ])
+  // A data flag this week lets any day not started name it.
+  const flagged = judgementCauses({ days, data: true })
+  assert.equal(judgementRules([adj('2026-12-18', -5, 'data')], { days, today: '2026-12-16', causes: flagged }).kept.length, 1)
+})
+
+test("Pepper's judgement in a run: a step after the bias, reduced by the bookings step's pounds the same way, never below 0", () => {
+  const today = '2026-12-16'
+  const d = '2026-12-19'
+  const sales = salesOf({ from: add(today, -400), to: add(today, -1), noise: 0.02, seed: 5 })
+  // 50 covers booked 5 days ahead on each past Saturday; 60 by now for the Saturday ahead: a bookings step up.
+  const bookings = []
+  for (let k = 1; k <= 8; k++) bookings.push(booking(add(d, -7 * k), add(d, -7 * k - 5), 50))
+  bookings.push(booking(d, add(today, -1), 60))
+  const base = weekOf(today, sales, { bookings, since: '2026-01-01T00:00:00Z' })
+  const plain = proposeWeek(base, '2026-12-14').days[d]
+  const bk = plain.steps.find(s => s.key === 'bookings')
+  assert.ok(bk && bk.pence > 0, 'the bookings step adds')
+  const cause = { kind: 'entry', ref: 'E1', title: 'Christmas market' }
+  const run = pct => proposeWeek({ ...base, judgement: [{ day: d, channel: 'all', pct, reason: 'Market crowds', cause }] }, '2026-12-14').days[d]
+
+  const up = run(15)
+  const step = up.steps.find(s => s.key === 'judgement')
+  assert.equal(up.steps[up.steps.length - 1].key, 'judgement')
+  assert.equal(step.label, "Pepper's judgement")
+  assert.equal(up.before_judgement, plain.figure, 'the figure the other steps make')
+  assert.equal(up.before_bias, plain.before_bias, 'judgement stays out of before_bias')
+  assert.equal(up.figure, up.before_judgement + step.pence)
+  assert.equal(up.steps.reduce((a, s) => a + s.pence, 0), up.figure)
+  assert.equal(Object.values(up.channels).reduce((a, b) => a + b, 0), up.figure)
+  assert.equal(Object.values(up.channels_before_judgement).reduce((a, b) => a + b, 0), up.before_judgement)
+  // 15% of the running total, less the bookings step's pounds.
+  const raw = plain.figure * 0.15
+  assert.ok(Math.abs(up.judgement[0].pence - (raw - up.judgement[0].less_bookings)) <= 10, 'of the unrounded running total')
+  assert.ok(Math.abs(up.judgement[0].less_bookings - bk.pence) <= 100, 'reduced by the bookings step')
+  assert.ok(Math.abs(step.pence - (raw - bk.pence)) <= 200)
+  assert.match(step.words, /^\+15%: Market crowds \(Christmas market \(Local info\)\), less the £\d+ the bookings already add$/)
+  // Smaller than the bookings step: reduced to 0, never below.
+  const small = run(1)
+  assert.equal(small.judgement[0].pence, 0)
+  assert.equal(small.figure, small.before_judgement)
+  // The other way from the bookings: not reduced.
+  const down = run(-10)
+  assert.equal(down.judgement[0].less_bookings, 0)
+  assert.ok(Math.abs(down.figure - down.before_judgement - Math.round(-plain.figure * 0.1 / 100) * 100) <= 100)
+  // A channel named: only that channel moves, by its own part.
+  const online = proposeWeek({ ...base, judgement: [{ day: d, channel: 'online', pct: 20, reason: 'App promotion', cause: { kind: 'data' } }] }, '2026-12-14').days[d]
+  assert.equal(online.judgement[0].less_bookings, 0, "only the whole day's or the till's adjustments meet the bookings")
+  assert.ok(Math.abs(online.channels.online - plain.channels.online * 1.2) <= 200)
+  assert.ok(Math.abs(online.channels.till - plain.channels.till) <= 100)
+  // The week's steps carry the judgement line; another day has none.
+  assert.ok(proposeWeek({ ...base, judgement: [{ day: d, channel: 'all', pct: 15, reason: 'x', cause }] }, '2026-12-14').week.steps.some(s => s.key === 'judgement'))
+  assert.equal(up.judgement.length, 1)
+  assert.equal(proposeWeek({ ...base, judgement: [{ day: d, channel: 'all', pct: 15, reason: 'x', cause }] }, '2026-12-14').days['2026-12-18'].judgement, null)
+})
+
+// ── 6.1: the manager's figures against Pepper's (F5) ────────
+
+test("compareForecasts: a day to talk about at 10% and £50 from Pepper's, or the manager's habit again", () => {
+  const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-19']
+  const got = compareForecasts({
+    days,
+    manager: { '2026-12-14': 110000, '2026-12-15': 44000, '2026-12-16': 90000, '2026-12-19': 220000 },
+    pepper: { '2026-12-14': 100000, '2026-12-15': 40000, '2026-12-16': 100000, '2026-12-19': 205000 },
+    lastYear: { '2026-12-14': 95000 },
+    usual: { '2026-12-14': 98000 },
+    habits: { 5: 0.12 }, // Saturdays 12% high
+  })
+  const by = Object.fromEntries(got.days.map(r => [r.day, r]))
+  assert.deepEqual(got.talk, ['2026-12-14', '2026-12-16', '2026-12-19'])
+  assert.deepEqual(by['2026-12-14'].vs_pepper, { pence: 10000, pct: 0.1 })
+  assert.equal(by['2026-12-14'].why[0], "£100 (10%) over Pepper's £1,000")
+  assert.equal(by['2026-12-14'].vs_last_year.pence, 15000)
+  assert.equal(by['2026-12-14'].vs_usual.pence, 12000)
+  assert.equal(by['2026-12-15'].talk, false, '10% off but only £40')
+  assert.equal(by['2026-12-16'].why[0], "£100 (10%) under Pepper's £1,000")
+  assert.deepEqual(by['2026-12-19'].why, ["your Saturdays have run 12% high over 8 weeks, and this one is over Pepper's again"], '7% over, the habit again')
+  // A weekly figure has no weekday habit; a day with no figure of the manager's is not talked about.
+  const week = compareForecasts({ days: ['2026-12-14'], manager: { '2026-12-14': 700000 }, pepper: { '2026-12-14': 600000 }, habits: { 0: 0.3 }, span: 'week' })
+  assert.equal(week.days[0].habit, null)
+  assert.deepEqual(week.talk, ['2026-12-14'])
+  assert.deepEqual(compareForecasts({ days: ['2026-12-14'], pepper: { '2026-12-14': 1 } }).talk, [])
 })

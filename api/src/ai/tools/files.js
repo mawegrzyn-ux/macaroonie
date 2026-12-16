@@ -12,6 +12,7 @@ import * as artifacts_ from './artifacts.js'
 import * as backlog_ from './backlog.js'
 import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
+import * as forecast_ from './forecast.js'
 import * as forms_ from './forms.js'
 import * as general_ from './general.js'
 import * as hs_ from './hs.js'
@@ -37,6 +38,7 @@ export const FILES = [
   ['backlog.js', backlog_],
   ['briefing.js', briefing_],
   ['cash.js', cash_],
+  ['forecast.js', forecast_],
   ['forms.js', forms_],
   ['general.js', general_],
   ['hs.js', hs_],

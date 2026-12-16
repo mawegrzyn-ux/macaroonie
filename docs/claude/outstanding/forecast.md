@@ -71,3 +71,18 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The bias step is measured over the whole day (all channels), as the base is. A channel Pepper keeps getting wrong while the total is right (online up, till down) is not corrected by channel.
 - The tab is for one venue. A group's accuracy across venues (the Local info calendar's "every venue" view, or a report subject) is not built; the report decisions in `api/src/reports/catalogue/forecast.js` keep the runs out.
 - Someone who sees only some channels sees Yours only where figures were typed by channel; totals typed by someone who sees every channel count as not entered for them, and the words do not say why.
+
+**233. Pepper's notes and review against the real model** *(F5, 16 Dec 2026)*
+- Built and tested only against the stand-in model (`api/test/support/fake-claude.mjs`, and a stand-in for the browser check): there was no AI key, and every real call costs money. Neither prompt in `api/src/services/forecastNotesSvc.js` (`NOTES_SYSTEM`, `REVIEW_SYSTEM`) has been answered by the real model.
+- To check the notes: `cd api && node scripts/forecast-notes-check.js --tenant <slug> --venue <name> [--week YYYY-MM-DD]` on a group with a year of sales (Test data > Generate past till sales) and a Local info event in the week. One real call, counted to the group; it keeps the notes and remakes the week's figures as Ask Pepper does. Read whether adjustments are only for real causes, the left-out whys, the summary's length and the learning line. There is no script for the review: press Ask Pepper about my forecast on the page with a figure 20% over Pepper's.
+
+**234. Pepper's words: limits from F5** *(16 Dec 2026)*
+- The adjustments the rules refused are kept (`left_out`, each with why) and in the week's answer, but the page doesn't show them; only the Docs and the tests read them.
+- The notes and review routes check Forecast Use and `pepperOn()` (the key and Pepper > Settings), not the `ai_assistant` module; the weekly job checks the module too.
+- The review always calls the model, even when `compareForecasts()` lists no day (the answer is then the overall line). Answering without a call when nothing is listed would save calls.
+- The weekly notes are claimed only on the venue's Thursday, after the numbers ran that day. A Thursday the job never reached (the API down all day, or the numbers failing) leaves next week without notes until someone taps Ask Pepper; there is no catch-up on Friday.
+- Notes and reviews are kept for good, one row per Ask; nothing prunes them.
+- The model is given last year's matched day and its sales, not its weather or Local info entries (216 is still open).
+- `set_sales_forecast` takes one figure per weekday for one channel or part per call; a week by channel is a call per channel. No tool writes notes or asks for a review: the chat model reviews from `sales_forecast`'s `talk_about`.
+- Someone who doesn't see every channel never gets the weekly notes (D5): they see when they were written, and can still ask for a review of their own channels.
+

@@ -73,11 +73,13 @@ import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
+import { viaPepper } from '../middleware/via.js'
 import { salesByChannel, daysBetween } from '../services/channelSalesSvc.js'
 import {
   readWeek, saveWeek, venueSettings, saveSettings, activeParts, saveParts, copySettings, deliverySources,
   calendarForecasts, proposeWeek, markDay, unmarkDay, readAccuracy, LEVELS, ACCURACY_WEEKS,
 } from '../services/salesForecastSvc.js'
+import { aiState } from '../services/forecastNotesSvc.js'
 import { mondayOf } from '../../../shared/reports/period.js'
 import {
   CHANNELS, SALES_MODULES, MAX_RANGE_DAYS, visibleChannels, channelLabel, isFinal,
@@ -199,8 +201,7 @@ export default async function salesForecastRoutes(app) {
   const own = requireOwnVenue('venueId')
   const page = level => [requirePermission('forecast', level), own, mustSeeSales]
 
-  const weekFor = (req, weekStart, pepperAt = null) => withTenant(req.tenantId, tx =>
-    readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels, seesBookings: req.seesBookings, pepperAt }))
+  const weekFor = (req, weekStart, pepperAt = null) => weekAnswer(req, weekStart, pepperAt)
 
   app.get('/venues/:venueId/weeks/:weekStart', { preHandler: page('view') }, async req => {
     const weekStart = mondayParam(req.params.weekStart)
@@ -219,7 +220,8 @@ export default async function salesForecastRoutes(app) {
     const weekStart = mondayParam(req.params.weekStart)
     const body = WeekBody.parse(req.body)
     const byName = await personName(req)
-    await withTenant(req.tenantId, tx => saveWeek(tx, req.tenantId, req.params.venueId, weekStart, body, { channels: req.salesChannels, byName }))
+    // A save Pepper's set_sales_forecast makes is logged as Pepper's (F5).
+    await withTenant(req.tenantId, tx => saveWeek(tx, req.tenantId, req.params.venueId, weekStart, body, { channels: req.salesChannels, byName, via: viaPepper(req) || 'page' }))
     return weekFor(req, weekStart)
   })
 
@@ -288,6 +290,16 @@ export default async function salesForecastRoutes(app) {
   })
 }
 
+/**
+ * The week as the page reads it (readWeek()), with whether Pepper is on for
+ * the group (ai, F5: the notes card says so in a line when it is not).
+ */
+export async function weekAnswer(req, weekStart, pepperAt = null) {
+  const week = await withTenant(req.tenantId, tx =>
+    readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels, seesBookings: req.seesBookings, pepperAt }))
+  return { ...week, ai: await aiState(req.tenantId) }
+}
+
 /** A day from the URL: 400 unless it is a date. */
 function dayParam(value) {
   if (!Day.safeParse(value).success || Number.isNaN(new Date(value + 'T00:00:00Z').getTime())) throw httpError(400, 'Not a date')
@@ -295,7 +307,7 @@ function dayParam(value) {
 }
 
 /** A week's Monday from the URL: 400 unless it is a date and a Monday. */
-function mondayParam(value) {
+export function mondayParam(value) {
   if (!Day.safeParse(value).success || Number.isNaN(new Date(value + 'T00:00:00Z').getTime())) throw httpError(400, 'A week starts on a date')
   if (mondayOf(value) !== value) throw httpError(400, 'A week starts on a Monday')
   return value
@@ -306,7 +318,7 @@ function mondayParam(value) {
  * may see as well as Forecast (decision D5): 403 code 'sales' with none. The
  * channels are kept on the request for the route.
  */
-async function mustSeeSales(req) {
+export async function mustSeeSales(req) {
   const levels = await permissionLevels(req, [...SALES_MODULES, 'bookings'])
   req.salesChannels = visibleChannels(levels, lv => permissionAtLeast(lv, 'view'))
   // Cover counts in Pepper's bookings step only with Bookings View (D5).
@@ -317,7 +329,7 @@ async function mustSeeSales(req) {
 }
 
 /** Who did it, kept as a name: the person switched in on a shared device, else the signed-in person. */
-async function personName(req) {
+export async function personName(req) {
   if (req.acting) return req.acting.name
   const [u] = await withTenant(req.tenantId, tx => tx`
     SELECT full_name, email FROM users WHERE tenant_id = ${req.tenantId} AND auth0_user_id = ${req.user.sub} LIMIT 1`)

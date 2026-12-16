@@ -117,6 +117,13 @@ export function Section() {
         compared for them.
       </P>
 
+      <P>
+        Where Pepper&apos;s judgement moved some of the days, a line under the cards gives{' '}
+        <strong>Pepper without its judgement</strong>: how close the figures would have been without it, so you
+        can see whether the notes helped. <strong>What I have been getting wrong</strong> is Pepper&apos;s own
+        line from its latest weekly notes, read from the accuracy and the days it missed most.
+      </P>
+
       <H3>Pepper&apos;s recent error</H3>
       <P>
         Pepper checks itself. Its last step on each day, <strong>Pepper&apos;s recent error</strong>, looks at
@@ -126,6 +133,69 @@ export function Section() {
         has) and never more than 10% either way. Where it has been more than 10% off, the day says{' '}
         <strong>Pepper has been more than 10% off here: look at the steps</strong>. It is not used in a rough
         proposal.
+      </P>
+
+      <H3>Pepper&apos;s notes on the week</H3>
+      <P>
+        Every Thursday morning, after the night&apos;s figures, Pepper writes notes on next week for each venue
+        with <strong>Pepper writes notes on each week</strong> on: a few sentences on the week, a note on the
+        days that need one, and <strong>What the numbers can&apos;t know</strong>, such as a booking for 14 at
+        one table that may be a private party, a festival next door, or online orders for last Monday not in
+        yet. They show in the <strong>Pepper&apos;s notes</strong> card under the week and in a day&apos;s
+        detail, with when they were written. Someone with Use who sees every channel can tap{' '}
+        <strong>Ask Pepper</strong> (or <strong>Ask Pepper again</strong>) to have them written now, for any
+        week with a day still to come.
+      </P>
+      <P>
+        If the notes weren&apos;t written (Pepper is switched off for your group, the month&apos;s AI allowance
+        is used up, or the call failed), the card says why. Pepper&apos;s figures, the steps and the accuracy
+        never depend on the notes: they all show without them.
+      </P>
+
+      <H3>Pepper&apos;s judgement</H3>
+      <P>
+        The notes may move a day&apos;s figure, but only for something the steps can&apos;t count: a Local
+        info event, traffic or incident entry on that day, the venue closed the day before or after, a holiday
+        with no last year to go on, or sales not in yet. Never for the weather, the bookings, last year or
+        Pepper&apos;s own accuracy, which are steps already. Each move is at most 20% either way (a day&apos;s
+        moves together too), needs a reason and only touches days that haven&apos;t started. It shows as the
+        step <strong>Pepper&apos;s judgement</strong> in the day&apos;s detail (&quot;+15%: Crowds from the
+        Christmas market&quot;, with the entry it rests on), and in the notes card with the pounds it added or
+        took off. Where the bookings step already moved the day the same way, the judgement is reduced so the
+        two don&apos;t count the same crowd twice. Making Pepper&apos;s figures again keeps the latest
+        notes&apos; judgement; new notes replace it.
+      </P>
+
+      <H3>Ask Pepper about your forecast</H3>
+      <P>
+        <strong>Ask Pepper about my forecast</strong> (under the notes, with Use) sends your figures as they
+        are on screen, saved or not, for the days not started. Pepper lists the days where yours and its own
+        differ by more than 10% and £50, or where yours repeat a habit (8 weeks of being high or low on that
+        weekday), and says for each whether yours <strong>looks high</strong>, <strong>looks low</strong> or
+        is <strong>fair</strong>, and why: last year, the bookings, the weather, local events, your record. The
+        verdicts also show in a <strong>Pepper says</strong> row under the grid and in the day&apos;s detail.{' '}
+        <strong>Use Pepper&apos;s figure</strong> on a day puts Pepper&apos;s figure in your draft; nothing is
+        saved until you tap Save. Pepper never changes your figures itself. You may know things it
+        doesn&apos;t (a private hire, a staff shortage, a promotion): it says so rather than insist.
+      </P>
+
+      <H3>What Pepper can and can&apos;t know</H3>
+      <P>
+        Pepper reads the sales, last year, the bookings, the weather, Local info, holidays and closures, and how
+        close it and you have been. It can&apos;t know what isn&apos;t written down: a private hire not booked
+        as one, a promotion, a staff shortage, a road closure nobody added to Local info. Add those to Local
+        info and the next notes can use them. Pepper&apos;s words are its reading of the figures; the figures
+        themselves are arithmetic and the steps show how each was made.
+      </P>
+
+      <H3>Pepper in the chat</H3>
+      <P>
+        Ask Pepper in the chat for a venue&apos;s sales by channel, the week&apos;s forecast (&quot;how does next
+        week look at King Street?&quot;), how accurate the forecasts have been, or to look at your figures.
+        &quot;Propose next week&apos;s forecast&quot; gives Pepper&apos;s figures and, once you confirm the card,
+        saves them as yours (the card has Undo while nobody has saved the week since). With Use it can also save
+        figures you agree with it. It sees only the channels you can see, and it doesn&apos;t make Pepper&apos;s
+        figures or notes: the nightly job and this page do.
       </P>
 
       <H3>A total or by channel</H3>
@@ -170,8 +240,8 @@ export function Section() {
         day&apos;s Cash Recon has it or is submitted, or a week after the day.
       </P>
       <P>
-        <strong>Pepper writes notes on each week</strong> is kept for Pepper&apos;s notes on the week, which
-        come in a later step. <strong>Use for every venue</strong> gives the other venues this venue&apos;s level, parts of
+        <strong>Pepper writes notes on each week</strong> switches the weekly notes (below) on or off for the
+        venue; Pepper&apos;s figures don&apos;t need it. <strong>Use for every venue</strong> gives the other venues this venue&apos;s level, parts of
         the day and switches (it asks first). Each section has its own Save.
       </P>
 
@@ -186,15 +256,18 @@ export function Section() {
       <H3>Who sees what</H3>
       <P>
         The <strong>Sales forecast</strong> permission (Team, Access): <strong>View</strong> reads the page,
-        Pepper&apos;s figures and the accuracy, <strong>Use</strong> types and saves the week and makes and takes Pepper&apos;s
-        figures, <strong>Manage</strong> changes the settings and parts and marks days unusual or ordinary. The
+        Pepper&apos;s figures and the accuracy, <strong>Use</strong> types and saves the week, makes and takes Pepper&apos;s
+        figures and asks Pepper for notes or a review, <strong>Manage</strong> changes the settings and parts and marks days unusual or ordinary. The
         covers booked show as numbers only to people who may view Bookings.
         Owners and admins have Manage, operators Use, viewers none. Because every figure is sales, the page also
-        needs view of Till reports, Online orders or Cash Recon: it shows the channels those allow.
+        needs view of Till reports, Online orders or Cash Recon: it shows the channels those allow. The weekly
+        notes are written from every channel&apos;s takings, so only someone who sees every channel of the
+        venue reads them or asks for them; others see when they were written. A review is read by people who
+        see at least the channels of the person who asked.
       </P>
       <InfoBox type="info">
-        Pepper&apos;s notes on the week come in the next step. While Macaroonie is being tested the actual, last
-        year&apos;s figures and the accuracy include the till&apos;s test sales.
+        While Macaroonie is being tested the actual, last year&apos;s figures and the accuracy include the
+        till&apos;s test sales.
       </InfoBox>
     </section>
   )

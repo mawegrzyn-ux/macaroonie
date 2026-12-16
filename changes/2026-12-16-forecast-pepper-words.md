@@ -1,0 +1,9 @@
+# Sales forecast: Pepper's notes, judgement and review
+
+- **Pepper's notes on the week.** Every Thursday morning, after the night's figures, Pepper writes notes on next week for each venue that has them on: a few sentences on the week, a note on the days that need one, and what the numbers can't know (a big table that may be a private party, a festival next door, sales not in yet). They show under the week and in a day's detail. **Ask Pepper** writes them again now, for someone with Use who sees every channel.
+- **Pepper's judgement.** The notes may move a day's figure by up to 20%, but only for something the steps can't count: a Local info event, traffic or incident that day, a closure next door, a holiday with no last year, or sales not in yet. Never for the weather, the bookings or last year, which are steps already; where the bookings already moved the day the same way, the judgement is reduced. It shows as the step **Pepper's judgement**, with its reason.
+- **Ask Pepper about my forecast.** Pepper reads your figures as they are on screen, saved or not, and lists the days that differ from its own by 10% and £50 or repeat your habit for that weekday, saying whether each **looks high**, **looks low** or is **fair**, and why. The verdicts also show under the grid. **Use Pepper's figure** puts its figure in your draft; nothing is saved until you tap Save.
+- **Accuracy**: a line shows how close Pepper would have been without its judgement, and **What I have been getting wrong** gives Pepper's own line from its latest notes.
+- **In the chat**: Pepper can give a venue's sales by channel, the week's forecast with where yours and its own differ, how accurate each has been, and save figures as yours (or take its own) with a confirm card and Undo.
+- With Pepper off or the month's allowance spent, the card says why; Pepper's figures and the accuracy never need the notes.
+- Migration 354.

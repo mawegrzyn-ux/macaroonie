@@ -25,12 +25,24 @@ export const queue = new Queue(name, { connection, prefix })
 // week and next (sweepSalesForecast() in services/salesForecastSvc.js). A
 // failure is kept in proposal_error for the page; the manager's figures are
 // never touched. No model: the numbers are arithmetic.
+//
+// ── Pepper's notes, every Thursday (F5) ───────────────────────
+// After the numbers, on Thursday (local time past 06:00, once the venue's
+// numbers ran that day), each venue with "Pepper writes notes each week" on
+// claims next week (forecast_venue_settings.notes_week) the same way and asks
+// the model for its notes (sweepForecastNotes() in
+// services/forecastNotesSvc.js), with no person: the group's month, never
+// anyone's day. Pepper off, the module off, the allowance spent or a failed
+// call is kept in notes_error for the page; the numbers never wait on it.
 
 export function start(log) {
   const worker = new Worker(name, async () => {
     const { sweepSalesForecast } = await import('../services/salesForecastSvc.js')
     const ran = await sweepSalesForecast(log)
     if (ran) log.info({ ran }, 'Sales forecast runs made')
+    const { sweepForecastNotes } = await import('../services/forecastNotesSvc.js')
+    const noted = await sweepForecastNotes(log)
+    if (noted) log.info({ noted }, 'Sales forecast notes claimed')
   }, { connection, prefix })
 
   worker.on('failed', (job, err) => {

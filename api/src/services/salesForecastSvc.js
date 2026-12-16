@@ -79,7 +79,7 @@ import {
 import {
   proposeWeeks as proposeNumbers, weekTotals, lastYearMatch, holidaysOn, HISTORY_DAYS, LAST_YEAR_DAYS,
   SHARE_WEEKS, RECENT_WEEKS, WEATHER_BACKTEST_DAYS, BOOKING_WEEKS, PROPOSE_WEEKS_AHEAD, QUALITY_WORDS, BIAS_WEEKS,
-  MISSES_SHOWN, accuracy, headToHead, accuracyWords,
+  MISSES_SHOWN, accuracy, headToHead, accuracyWords, judgementWords,
 } from '../../../shared/salesForecast.js'
 
 export const LEVELS = ['day', 'part', 'week']
@@ -100,11 +100,12 @@ export const dayWords = ymd => DAY_WORDS.format(new Date(ymd + 'T00:00:00Z')).re
 /** A venue's forecast settings, the defaults where it has no row. */
 export async function venueSettings(tx, tenantId, venueId) {
   const [row] = await tx`
-    SELECT level, delivery_from_recon, pepper_notes, updated_at, updated_by_name, proposed_on::text AS proposed_on, proposal_error
+    SELECT level, delivery_from_recon, pepper_notes, updated_at, updated_by_name, proposed_on::text AS proposed_on, proposal_error,
+           notes_week::text AS notes_week, notes_error
       FROM forecast_venue_settings WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
   return row
     ? { ...row, saved: true }
-    : { ...DEFAULT_SETTINGS, updated_at: null, updated_by_name: null, proposed_on: null, proposal_error: null, saved: false }
+    : { ...DEFAULT_SETTINGS, updated_at: null, updated_by_name: null, proposed_on: null, proposal_error: null, notes_week: null, notes_error: null, saved: false }
 }
 
 /**
@@ -300,7 +301,7 @@ export const seesEvery = (channels, venueHas) => venueHas.every(ch => channels.i
 
 // ── The week ────────────────────────────────────────────────
 
-async function venueRow(tx, tenantId, venueId) {
+export async function venueRow(tx, tenantId, venueId) {
   const [v] = await tx`
     SELECT v.id, v.name, v.timezone, v.currency, ps.day_starts_at
       FROM venues v
@@ -455,6 +456,10 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, see
   const marks = await dayMarks(tx, tenantId, venueId, weekStart, addDays(weekStart, 6))
   const window = proposeWindow(today)
   const open = await openDatesOrNull(tx, tenantId, venueId, days)
+  const [weekNotes, review] = await Promise.all([
+    latestNotesOf(tx, tenantId, venueId, [weekStart], 'week'),
+    latestNotesOf(tx, tenantId, venueId, [weekStart], 'review'),
+  ])
 
   return {
     venue: { id: venue.id, name: venue.name, timezone: venue.timezone || 'Europe/London', currency: venue.currency || 'GBP' },
@@ -493,7 +498,32 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, see
       error: settings.proposal_error,
       can_propose: weekStart >= window.first && weekStart <= window.last,
     },
+    // Pepper's words (F5): the week's latest notes and review, and why the
+    // weekly notes were last not written.
+    notes: notesView(weekNotes[weekStart], { every, channels }),
+    review: notesView(review[weekStart], { every, channels }),
+    notes_state: {
+      on: settings.pepper_notes,
+      error: settings.notes_error,
+      error_week: settings.notes_error ? settings.notes_week : null,
+    },
   }
+}
+
+/**
+ * Notes as the page and the tools show them (decision D5). The model writes
+ * from the figures it was given: the weekly notes from every channel (the
+ * whole day's takings), a review from the channels of the person who asked
+ * (body.seen: 'every' or their channels). Someone who may not see all of
+ * those gets when the notes were written and `hidden: true`, never the words.
+ */
+export function notesView(row, { every = true, channels = [] } = {}) {
+  if (!row) return null
+  const seen = row.body?.seen ?? 'every'
+  const may = seen === 'every' ? every : every || (Array.isArray(seen) && seen.every(ch => channels.includes(ch)))
+  const head = { id: row.id, kind: row.kind, week_start: row.week_start, made_at: row.made_at, made_by_name: row.made_by_name }
+  if (!may) return { ...head, hidden: true }
+  return { ...head, ...row.body, left_out: row.left_out || [], error: row.error || null }
 }
 
 /**
@@ -667,7 +697,7 @@ async function dayMarks(tx, tenantId, venueId, from, to) {
 /** The week's latest run of Pepper's numbers (made at or before `at` when given), or null. */
 export async function latestRun(tx, tenantId, venueId, weekStart, at = null) {
   const [run] = await tx`
-    SELECT id, week_start::text AS week_start, made_at, made_by_name, quality, inputs, days FROM sales_forecast_proposals
+    SELECT id, week_start::text AS week_start, made_at, made_by_name, quality, inputs, days, notes_id FROM sales_forecast_proposals
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND week_start = ${weekStart}::date
        ${at ? tx`AND made_at <= ${new Date(at)}` : tx``}
      ORDER BY made_at DESC, id DESC LIMIT 1`
@@ -693,8 +723,17 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
     const ch = Object.fromEntries(Object.entries(x.channels || {}).filter(([c]) => channels.includes(c)))
     const figure = x.figure == null ? null : every ? x.figure : Object.values(ch).reduce((a, b) => a + b, 0)
     const bk = x.bookings
+    // Pepper's judgement (F5): the figure without it, as this person sees it.
+    const judged = x.judgement?.length ? x.judgement : null
+    const without = !judged || figure == null ? figure
+      : every ? x.before_judgement
+      : Object.entries(x.channels_before_judgement || {}).filter(([c]) => channels.includes(c)).reduce((a, [, p]) => a + p, 0)
     out[d] = {
       figure,
+      before_judgement: without,
+      judgement: judged ? judged.map(j => ({ channel: j.channel, pct: j.pct, reason: j.reason, cause: j.cause, pence: every ? j.pence : null })) : null,
+      // The recent usual (step 2) names the whole day's takings: for every channel only (F5's review).
+      usual: every ? x.usual ?? null : null,
       quality: x.quality,
       quality_words: QUALITY_WORDS[x.quality] || null,
       closed: !!x.closed,
@@ -702,7 +741,11 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
       last_year: x.last_year || null,
       flags: x.flags || [],
       // The base step's words name the whole day's takings: kept for every channel only.
-      steps: (x.steps || []).map(s => ({ key: s.key, label: s.label, words: every || s.key !== 'base' ? s.words : null, pence: every ? s.pence : null })),
+      steps: (x.steps || []).map(s => ({
+        key: s.key, label: s.label, pence: every ? s.pence : null,
+        // The judgement's words name the bookings step's pounds: without them for a partial view.
+        words: every ? s.words : s.key === 'base' ? null : s.key === 'judgement' ? judgementWords(judged) : s.words,
+      })),
       channels: ch,
       parts: x.parts ? Object.fromEntries(Object.entries(x.parts).filter(([c]) => channels.includes(c))) : null,
       bookings: bk ? {
@@ -724,6 +767,7 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
     id: run.id,
     made_at: run.made_at,
     made_by_name: run.made_by_name,
+    notes_id: run.notes_id || null,
     quality: run.quality,
     quality_words: QUALITY_WORDS[run.quality] || null,
     currency,
@@ -833,6 +877,22 @@ async function proposalInput(tx, tenantId, venue, weekStarts, { now }) {
 }
 
 /**
+ * The latest notes of a kind (F5: 'week' or 'review') for each of some weeks
+ * of a venue: { [weekStart]: { id, week_start, kind, made_at, made_by_name,
+ * body, left_out, error } } (a week without any: missing).
+ */
+export async function latestNotesOf(tx, tenantId, venueId, weekStarts, kind) {
+  if (!weekStarts.length) return {}
+  const rows = await tx`
+    SELECT DISTINCT ON (week_start) id, week_start::text AS week_start, kind, made_at, made_by_name, body, left_out, error
+      FROM sales_forecast_notes
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = ${kind}
+       AND week_start = ANY(${weekStarts}::date[])
+     ORDER BY week_start, made_at DESC, id DESC`
+  return Object.fromEntries(rows.map(r => [r.week_start, r]))
+}
+
+/**
  * Pepper's numbers for some of a venue's weeks, read once and kept: one run
  * a week with figures (docs/FORECAST.md 4.1; a week with none is not kept
  * and answers its reason). venue: { id, name, timezone, currency,
@@ -842,15 +902,20 @@ async function proposalInput(tx, tenantId, venue, weekStarts, { now }) {
 export async function proposeWeeks(tx, tenantId, { venue, weekStarts, now = new Date(), byName = null }) {
   const v = typeof venue === 'string' ? await venueRow(tx, tenantId, venue) : venue
   const input = await proposalInput(tx, tenantId, v, weekStarts, { now })
+  // Pepper's judgement (F5, 5.9): each week takes the adjustments its latest
+  // weekly notes kept, until newer notes replace them.
+  const notes = await latestNotesOf(tx, tenantId, v.id, weekStarts, 'week')
+  input.judgement = weekStarts.flatMap(w => notes[w]?.body?.adjustments || [])
   const results = proposeNumbers(input, input.weeks)
   const out = []
   for (const [i, r] of results.entries()) {
     const weekStart = weekStarts[i]
     if (r.quality === 'none') { out.push({ week_start: weekStart, run: null, quality: 'none', reason: r.reason }); continue }
     const [run] = await tx`
-      INSERT INTO sales_forecast_proposals (tenant_id, venue_id, week_start, made_at, made_by_name, quality, inputs, days)
-      VALUES (${tenantId}, ${v.id}, ${weekStart}::date, ${new Date(now)}, ${byName}, ${r.quality}, ${tx.json({ ...r.inputs, test_sales: input.test_sales })}, ${tx.json(r.days)})
-      RETURNING id, week_start::text AS week_start, made_at, made_by_name, quality, inputs, days`
+      INSERT INTO sales_forecast_proposals (tenant_id, venue_id, week_start, made_at, made_by_name, quality, inputs, days, notes_id)
+      VALUES (${tenantId}, ${v.id}, ${weekStart}::date, ${new Date(now)}, ${byName}, ${r.quality}, ${tx.json({ ...r.inputs, test_sales: input.test_sales })}, ${tx.json(r.days)},
+              ${notes[weekStart]?.body?.adjustments?.length ? notes[weekStart].id : null})
+      RETURNING id, week_start::text AS week_start, made_at, made_by_name, quality, inputs, days, notes_id`
     out.push({ week_start: weekStart, run, quality: r.quality, reason: null })
   }
   return out
@@ -881,8 +946,9 @@ export function proposeWindow(today) {
  * at: one moment for every day, or { [day]: moment } (a day without one:
  * null), e.g. each day's start (dayStart()) or when the manager last
  * changed their figure.
- * -> { [day]: { figure, before_bias, channels, parts, quality, closed,
- *      run_id, made_at } | null }
+ * -> { [day]: { figure, before_bias, channels, parts, before_judgement,
+ *      channels_before_judgement, judged (the run had judgement on the day),
+ *      quality, closed, run_id, made_at } | null }
  */
 export async function pepperAsOf(tx, tenantId, venueId, days, at) {
   const perDay = at != null && typeof at === 'object' && !(at instanceof Date)
@@ -902,6 +968,9 @@ export async function pepperAsOf(tx, tenantId, venueId, days, at) {
     if (!x || x.figure == null) return [d, null]
     return [d, {
       figure: x.figure, before_bias: x.before_bias ?? x.figure, channels: x.channels || {}, parts: x.parts || null,
+      // Pepper's figure without its judgement (F5): the same where it had none.
+      before_judgement: x.before_judgement ?? x.figure, channels_before_judgement: x.channels_before_judgement || x.channels || {},
+      judged: !!x.judgement?.length,
       quality: x.quality, closed: !!x.closed, run_id: r.id, made_at: r.made_at,
     }]
   }))
@@ -971,6 +1040,10 @@ const measure = (acc, currency) => ({
  * -> { venue, weeks, from, to, today, channels: [{ key, label }],
  *      sees_every, pepper, yours, head_to_head: { pepper, yours } (each
  *      measure(): accuracy()'s measures and accuracyWords()),
+ *      without_judgement (F5: Pepper's at the day's start before its
+ *      judgement step, measure() with judged_days, the compared days
+ *      judgement moved), learning (F5: the latest weekly notes' "what I have
+ *      been getting wrong": { text, made_at, week_start } | { hidden } | null),
  *      by_week: [{ week_start, so_far, level, pepper, yours }],
  *      by_weekday: [{ weekday (0 Monday), label, pepper, yours }],
  *      by_channel: [{ key, label, pepper, yours }] (accuracy()'s channel
@@ -1035,6 +1108,12 @@ export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels,
       ...(x ? { channels: Object.fromEntries(shown.map(ch => [ch, { forecast: x.channels?.[ch] ?? 0, actual: actCh(d, ch) }])) } : {}),
     }
   })
+  // Pepper without its judgement (F5, 7.4): the same days at the figure
+  // before the judgement step, so judgement's worth shows.
+  const plainFigure = x => (x == null ? null : every ? x.before_judgement
+    : shown.reduce((a, ch) => a + (x.channels_before_judgement?.[ch] || 0), 0))
+  const plainRows = finalDays.map(d => ({ day: d, span: 'day', forecast: plainFigure(atStart[d]), actual: act(d) }))
+  const judgedDays = finalDays.filter(d => atStart[d]?.judged && !unusual.has(d))
 
   // The manager's figures, as stored, the person's channels only.
   const stored = await tx`
@@ -1104,6 +1183,13 @@ export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels,
 
   const opts = { unusual }
   const pepperAcc = accuracy(pepperRows, { ...opts, top: Infinity })
+  const plainAcc = accuracy(plainRows, opts)
+  // What Pepper has been getting wrong: the latest weekly notes' learning.
+  const [lastNotes] = await tx`
+    SELECT id, week_start::text AS week_start, kind, made_at, made_by_name, body FROM sales_forecast_notes
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = 'week' AND COALESCE(body ->> 'learning', '') <> ''
+     ORDER BY made_at DESC, id DESC LIMIT 1`
+  const learnt = notesView(lastNotes, { every, channels })
   const yoursAcc = accuracy(yourRows, { ...opts, top: Infinity })
   const h2h = headToHead(h2hRows, opts)
 
@@ -1127,6 +1213,11 @@ export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels,
     channels: shown.map(key => ({ key, label: channelLabel(key, systems) })),
     sees_every: every,
     pepper: measure(pepperAcc, currency),
+    // Pepper's figure at the day's start without its judgement (F5), and on how many compared days judgement moved it.
+    without_judgement: { ...measure(plainAcc, currency), judged_days: judgedDays.length },
+    learning: learnt ? (learnt.hidden
+      ? { hidden: true, made_at: learnt.made_at, week_start: learnt.week_start }
+      : { text: learnt.learning, made_at: learnt.made_at, week_start: learnt.week_start, made_by_name: learnt.made_by_name }) : null,
     yours: measure(yoursAcc, currency),
     head_to_head: { pepper: measure(h2h.pepper, currency), yours: measure(h2h.yours, currency) },
     by_week: weekStarts.map(w => ({
@@ -1158,7 +1249,7 @@ export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels,
 
 // ── The nightly job ─────────────────────────────────────────
 
-const localNow = (tz, at = new Date()) => {
+export const localNow = (tz, at = new Date()) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
     timeZone: tz || 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(new Date(at)).map(p => [p.type, p.value]))
