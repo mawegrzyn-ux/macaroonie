@@ -26,12 +26,22 @@
 // and low, then the other entries as their icons in their severity colours:
 // with their titles when the cells are wide enough, else as icons with how
 // many (the cell width is measured, so it follows the sidebar too).
+//
+// Sales (16 Dec 2026, docs/FORECAST.md section 2): for someone who may see a
+// sales channel (View on Till reports, Online orders or Cash Recon), each day
+// cell ends with the day's sales total and the day window starts with the
+// split by channel. The figures and the parts that draw them come from the
+// forecast area (useDaySales(), <CellSales>, <DaySales> in
+// components/forecast/shared.jsx, reading GET /api/forecast/sales); this page
+// only places them. The Sales switch (remembered in the browser) shows or
+// hides the cells' line; Every venue shows the group's total only when every
+// venue uses one currency, else one line above the grid says to pick a venue.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   CloudSun, Plus, Settings2, ChevronLeft, ChevronRight, Play, Loader2,
-  Eye, EyeOff, Pencil, AlertTriangle, Sparkles, ThumbsUp, ThumbsDown, CalendarX, CalendarDays,
+  Eye, EyeOff, Pencil, AlertTriangle, Sparkles, ThumbsUp, ThumbsDown, CalendarX, CalendarDays, Coins,
 } from 'lucide-react'
 import { WeatherIcon } from '@/components/localInfo/weather'
 import { format } from 'date-fns'
@@ -43,6 +53,7 @@ import { Modal, Segmented, ConfirmDelete, Field, DateButton } from '@/components
 import {
   SEV_CHIP, dayText, useLocalInfoItems, ItemRow, DayGroups, LocalInfoIcon, IconByKey,
 } from '@/components/localInfo/shared'
+import { useSeesSales, useDaySales, CellSales, DaySales, salesWords } from '@/components/forecast/shared'
 import {
   KINDS, KIND_LABELS, FREQUENCIES, frequencyText, itemOnDay, sortDayItems, monthGrid, localDateTime,
   isWeatherDay, weatherSummary, iconFor, iconLabel, iconsForKind, KIND_DEFAULT_ICON,
@@ -51,6 +62,7 @@ import { webLink } from '@shared/links.js'
 
 const VENUE_KEY = 'maca_local_info_venue'
 const VIEW_KEY = 'maca_local_info_view'
+const SALES_KEY = 'maca_local_info_sales'    // '0' hides the cells' sales line
 // For the visit only (sessionStorage): the month shown and where the page was
 // scrolled to, so coming back from another page lands where you were.
 const MONTH_KEY = 'maca_local_info_month'
@@ -93,6 +105,8 @@ export default function LocalInfo() {
   })
   const setMonth = m => { setMonthState(m); writeSession(MONTH_KEY, m) }
   const [showHidden, setShowHidden] = useState(false)
+  const [salesOn, setSalesOn] = useState(() => { try { return localStorage.getItem(SALES_KEY) !== '0' } catch { return true } })
+  const pickSales = on => { setSalesOn(on); try { localStorage.setItem(SALES_KEY, on ? '1' : '0') } catch { /* private mode */ } }
   const [dayOpen, setDayOpen] = useState(null)         // 'YYYY-MM-DD'
   const [eventOpen, setEventOpen] = useState(null)     // { item? } | null
   const [capturesOpen, setCapturesOpen] = useState(false)
@@ -102,6 +116,12 @@ export default function LocalInfo() {
   const from = grid[0].date, to = grid[grid.length - 1].date
   const itemsQ = useLocalInfoItems({ venueId: venueId || null, from, to, includeHidden: showHidden })
   const items = itemsQ.data?.items || []
+  // The month's sales, for the calendar's cells and day window only (the
+  // list shows none). Asked only for someone who may see a channel.
+  const seesSales = useSeesSales()
+  const salesQ = useDaySales({ venueId: venueId || null, from: view === 'calendar' ? from : null, to: view === 'calendar' ? to : null })
+  const sales = salesQ.data?.sees_sales ? salesQ.data : null
+  const salesShown = view === 'calendar' && salesOn && !!sales
 
   const moveMonth = n => {
     const [y, m] = month.split('-').map(Number)
@@ -251,7 +271,13 @@ export default function LocalInfo() {
               <CalendarDays className="w-4 h-4" /> Today
             </button>
           )}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {view === 'calendar' && seesSales && salesQ.data?.sees_sales !== false && (
+              <button type="button" data-testid="li-sales-switch" aria-pressed={salesOn} onClick={() => pickSales(!salesOn)}
+                className={cn(btn, 'min-h-[48px] text-xs whitespace-nowrap', salesOn && 'bg-muted')}>
+                <Coins className="w-3.5 h-3.5" /> {salesOn ? 'Sales shown' : 'Show sales'}
+              </button>
+            )}
             {canManage && (
               <button type="button" data-testid="li-show-hidden" aria-pressed={showHidden} onClick={() => setShowHidden(v => !v)}
                 className={cn(btn, 'min-h-[40px] text-xs', showHidden && 'bg-muted')}>
@@ -265,10 +291,19 @@ export default function LocalInfo() {
           </div>
         </div>
 
+        {salesShown && !sales.currency && (
+          <p className="text-xs text-muted-foreground" data-testid="li-sales-currency">
+            Pick a venue to see its sales: your venues use more than one currency.
+          </p>
+        )}
+        {view === 'calendar' && salesOn && salesQ.isError && (
+          <p className="text-xs text-muted-foreground" data-testid="li-sales-error">The sales couldn&apos;t be loaded just now.</p>
+        )}
+
         {itemsQ.isLoading ? (
           <div className="py-10 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
         ) : view === 'calendar' ? (
-          <MonthCalendar grid={grid} items={items} onOpenDay={setDayOpen} />
+          <MonthCalendar grid={grid} items={items} onOpenDay={setDayOpen} sales={salesShown ? sales : null} />
         ) : (
           <div className="bg-background border rounded-xl p-3 sm:p-4">
             <DayGroups items={items} from={from} to={to} venueNames={venueNames} renderActions={rowActions} canSeparate={canManage}
@@ -278,6 +313,7 @@ export default function LocalInfo() {
 
         {dayOpen && (
           <Modal title={dayText(dayOpen) + ' — ' + format(new Date(dayOpen + 'T12:00:00'), 'd MMMM yyyy')} onClose={() => setDayOpen(null)}>
+            <DaySales data={sales} date={dayOpen} venueNames={venueNames} />
             <div className="space-y-1.5" data-testid="li-day-modal" data-date={dayOpen}>
               {sortDayItems(items.filter(it => itemOnDay(it, dayOpen))).map(it => (
                 <ItemRow key={it.id} item={it} venueNames={venueNames} actions={rowActions(it)} canSeparate={canManage} />
@@ -363,7 +399,7 @@ function CellWeather({ it, narrow }) {
   )
 }
 
-function MonthCalendar({ grid, items, onOpenDay }) {
+function MonthCalendar({ grid, items, onOpenDay, sales }) {
   const byDay = useMemo(() => {
     const map = {}
     for (const cell of grid) map[cell.date] = sortDayItems(items.filter(it => itemOnDay(it, cell.date)))
@@ -380,17 +416,19 @@ function MonthCalendar({ grid, items, onOpenDay }) {
           <div key={d} className="px-1.5 py-1.5 text-[11px] font-semibold text-muted-foreground text-center">{d}</div>
         ))}
       </div>
-      <div className="grid grid-cols-7" ref={gridRef} data-testid="li-grid" data-mode={mode}>
+      <div className="grid grid-cols-7" ref={gridRef} data-testid="li-grid" data-mode={mode} data-sales={sales ? '1' : '0'}>
         {grid.map(cell => {
           const on = byDay[cell.date] || []
           // The day's weather (the loudest when two captures cover it) goes
           // at the top; everything else is drawn by its icon.
           const weather = on.find(isWeatherDay) || null
           const rest = on.filter(it => it !== weather)
+          // The day's sales, at the foot of the cell (nothing on a day with none).
+          const sold = sales?.days?.[cell.date] || null
           return (
             <button key={cell.date} type="button" onClick={() => onOpenDay(cell.date)}
               data-testid="li-cell" data-date={cell.date} data-count={on.length}
-              aria-label={cellWords(cell.date, weather, rest)}
+              aria-label={cellWords(cell.date, weather, rest, sold ? salesWords(sold, sales.currency) : '')}
               className={cn('min-w-0 overflow-hidden min-h-[72px] sm:min-h-[104px] border-b border-r p-1 sm:p-1.5 text-left align-top touch-manipulation hover:bg-muted/40 flex flex-col gap-1',
                 !cell.inMonth && 'bg-muted/20 text-muted-foreground')}>
               {/* Narrow cells stack the weather under the day's number. */}
@@ -402,6 +440,7 @@ function MonthCalendar({ grid, items, onOpenDay }) {
                 {weather && <CellWeather it={weather} narrow={mode === 'narrow'} />}
               </span>
               {mode === 'titles' ? <CellTitles items={rest} /> : <CellIcons items={rest} withCounts={mode === 'icons'} />}
+              {sold && <CellSales day={sold} currency={sales.currency} mode={mode} />}
             </button>
           )
         })}
@@ -410,14 +449,15 @@ function MonthCalendar({ grid, items, onOpenDay }) {
   )
 }
 
-/** A day cell for a screen reader: the day, its weather and what else is on. */
-function cellWords(date, weather, rest) {
+/** A day cell for a screen reader: the day, its weather, what else is on and its sales (salesWords(), '' with none). */
+function cellWords(date, weather, rest, salesText = '') {
   const parts = [format(new Date(date + 'T12:00:00'), 'EEEE d MMMM')]
   if (weather) parts.push(weatherWords(weather))
   if (rest.length) {
     parts.push(rest.slice(0, 3).map(it => it.title).join('; ')
       + (rest.length > 3 ? '; and ' + (rest.length - 3) + ' more' : ''))
   } else if (!weather) parts.push('nothing held')
+  if (salesText) parts.push(salesText)
   return parts.join('. ')
 }
 
