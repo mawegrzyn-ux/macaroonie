@@ -968,6 +968,24 @@ export function Section() {
         we email them a 6-digit code to type into the chat. Without the code nothing can be
         changed, so nobody else can move or cancel someone's booking.
       </P>
+      <H3>The booking change code email</H3>
+      <P>
+        The code goes to the guest in the <strong>Booking change code</strong> email, sent with the
+        booking location&apos;s email settings (else Macaroonie&apos;s sender). Design it on the Emails
+        page under Pepper (Guest emails explains the designer), for the whole group or one location: change the subject and the words, add
+        pictures and buttons. It starts with the words it had before: hello and the guest&apos;s name,
+        that someone asked an AI assistant to change or cancel their booking at the location, the
+        code, and that it works for 15 minutes and nothing changes without it.
+      </P>
+      <P>
+        Besides the fields every guest email has (Guest emails, Text and fields), such as the
+        location&apos;s name, address, phone and email ({'{venue_name}'} and the rest), its fields are
+        the guest&apos;s name ({'{guest_name}'}) and the minutes the code works for ({'{minutes}'}). The code itself sits
+        in the email&apos;s Details block, which can&apos;t be taken out. The code is not a field, so it
+        never goes in the subject or the inbox line. A line holding an empty guest name is left out.
+        Each email shows under Sent emails on the Emails page. With Guest emails View, the Pepper
+        page&apos;s Connect tab links to the design from its Guests&apos; AI apps card.
+      </P>
       <H3>The name Pepper uses for your group</H3>
       <P>
         Pepper, the chat on your website and guests&apos; AI apps call your group by its{' '}

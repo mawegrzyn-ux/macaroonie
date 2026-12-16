@@ -5,7 +5,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **14. Web ordering — follow-ups**
 - Stripe is built (migration 215, see item 36 for its follow-ups). Booking deposits moved onto the group's connected account with migration 220.
 - Cash Recon feed: online sales are only in the Online orders report; nothing is written into the day's takings yet.
-- Order emails use built-in templates (not editable on the Emails page yet).
+- ~~Order emails use built-in templates (not editable on the Emails page yet).~~ Done 16 Dec 2026 (Emails PR 2): the kinds `order.confirmation`, `order.ready` and `order.cancelled` in `shared/emails/ordering.js`, designed on the Emails page; follow-ups in item 300.
 - Delivery (zones, fees), table QR ordering: not started.
 - Promotions next steps (with customer logins / loyalty): per-customer limits, single-use unique codes, first-order-only, fulfilment/channel scope. A meal deal part picks the dearest matching dish greedily in part order, so overlapping parts (the same section in two parts) may not find the best split. The Promo block's canvas preview shows the heading placeholder in the builder's faded style when the heading is blank. `orders.channel` / `fulfilment` already allow them.
 - Printing is browser print (80mm ticket); direct Epson kitchen printing comes with the POS printer layer.
@@ -39,3 +39,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - ~~One implementation (rule 12): the fingerprint and the privacy page finder were copies of the gift voucher shop's.~~ Done: both live in `services/businessNamesSvc.js` (`wordsFingerprint()`, `privacyPagePath()`), called by online orders, the loyalty join forms and the voucher shop. Since business names row 4's review fixes, `privacyPagePath()` links only the page the live site serves (the published snapshot, while the site is switched on): a privacy page made with Make legal pages shows on the checkout after the next Publish.
 - The fingerprint covers the two sentences only: a privacy page published or taken down while a guest has the checkout open doesn't ask for the ticks again (the order records the page as it is when placed).
 - The ordering page's loyalty box shows loyalty's own joining words (business names row 5).
+
+**300. Order emails on the designer: follow-ups** *(noted 16 Dec 2026, Emails PR 2, no migration)*
+- Bookings' notes still describe the old sender: `docs/claude/areas/bookings.md` lists `api/src/jobs/orderEmailWorker.js` as a bookings key file ("same venue provider as bookings via `emailCredentials()`"). The file is ordering's now (`areas.json`); the bookings area corrects its own line. (The emails area's note was brought up to date in Emails PR 6.)
+- One implementation (rule 12): `venueValues()` in `shared/emailDesign.js` is the rule for the location fields (name, address from its parts, phone, email). Bookings' `fieldsFor()` (`shared/emails/bookings.js`) still writes the same values itself; it should call `venueValues()`.
+- The confirmation's payment line reads `payment_status = 'paid'` as Paid online, as the old email did: an order marked paid at the counter (`markPaid()`) before its confirmation goes, as on a retried job, would say "Paid online." It needs the payment's gateway, not only the status.
+- No email for an accepted order, a changed collection time or a part refund: no kind for them, as before. A new one is a kind in `shared/emails/ordering.js` and a job type in `KIND_OF_JOB` queued by `orderSvc.js`.
+- The order lines' sub-lines and the VAT lines keep the muted colour in dark mode, as the booking rows do (emails item 193's last bullet).
+- The ready and cancelled built-ins have no details block (the old emails had no lines); a venue can add one, and `detailsFor()` fills it for every kind.

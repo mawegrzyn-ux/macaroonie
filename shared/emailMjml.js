@@ -18,6 +18,7 @@
 //   fields     the kind's values, formatted (the venue's clock, money as
 //              text); the common fields come from the brand (commonValues())
 //   details    the kind's parts (detailsFor()): rows, lines, code, card, pre
+//              (a code or a card part may carry a label drawn above it)
 //   scheme     'auto' (every send: the dark rules inside
 //              prefers-color-scheme), 'light' (none) or 'dark' (the rules
 //              unconditional), for the preview
@@ -261,7 +262,9 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       }
     }
     if (part.type === 'lines') {
-      const lines = arr(part.lines), totals = arr(part.totals)
+      // A line or a total with an option shows only while the block's option is on, as a row does.
+      const shown = x => x && (!x.option || opts[x.option])
+      const lines = arr(part.lines).filter(shown), totals = arr(part.totals).filter(shown)
       if (!lines.length && !totals.length) return null
       const rows = lines.map(li => {
         const sub = arr(li.sub).map(s => cleanValue(s)).filter(s => s.trim())
@@ -286,17 +289,18 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       const code = cleanValue(part.code).trim()
       if (!code) return null
       const { colour: c, cls } = ink('text', ctx)
-      const caption = cleanValue(part.caption).trim()
+      // A label above the code ('Your code'), as the card has one; a caption under it.
+      const label = cleanValue(part.label).trim(), caption = cleanValue(part.caption).trim()
       const qr = pictureOf(part.qr_url)
-      const out = ['<mj-text' + cssClass(cls) + attr('align', 'center') + attr('color', c) + attr('padding', PAD) + '><p'
-        + attr('style', 'margin:0;font-family:' + MONO + ';font-size:28px;line-height:1.3;letter-spacing:4px;font-weight:bold;color:' + c + ';text-align:center') + '>' + esc(code) + '</p></mj-text>']
+      const mu = ink('muted', ctx)
+      const small = words => '<mj-text' + cssClass(mu.cls) + attr('align', 'center') + attr('color', mu.colour) + attr('padding', PAD) + '><p'
+        + attr('style', 'margin:0;font-family:' + FONT_STACK + ';font-size:13px;line-height:1.5;color:' + mu.colour + ';text-align:center') + '>' + esc(words) + '</p></mj-text>'
+      const out = label ? [small(label)] : []
+      out.push('<mj-text' + cssClass(cls) + attr('align', 'center') + attr('color', c) + attr('padding', PAD) + '><p'
+        + attr('style', 'margin:0;font-family:' + MONO + ';font-size:28px;line-height:1.3;letter-spacing:4px;font-weight:bold;color:' + c + ';text-align:center') + '>' + esc(code) + '</p></mj-text>')
       if (qr) out.push('<mj-image' + attr('src', qr) + attr('alt', 'QR code') + attr('width', '160px') + attr('align', 'center') + attr('padding', PAD) + ' />')
-      if (caption) {
-        const mu = ink('muted', ctx)
-        out.push('<mj-text' + cssClass(mu.cls) + attr('align', 'center') + attr('color', mu.colour) + attr('padding', PAD) + '><p'
-          + attr('style', 'margin:0;font-family:' + FONT_STACK + ';font-size:13px;line-height:1.5;color:' + mu.colour + ';text-align:center') + '>' + esc(caption) + '</p></mj-text>')
-      }
-      return { mj: out.join(''), text: [code, caption].filter(Boolean).join('\n') }
+      if (caption) out.push(small(caption))
+      return { mj: out.join(''), text: [label ? label + ': ' + code : code, caption].filter(Boolean).join('\n') }
     }
     if (part.type === 'card') {
       const value = cleanValue(part.value).trim()
@@ -315,9 +319,17 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       if (!body.trim()) return null
       const { colour: c, cls } = ink('text', ctx)
       const html = body.split('\n').map(line => esc(line).replace(/ /g, '&nbsp;')).join('<br>')
+      // A caption under it, as the code part's: words every guest gets, which no
+      // text block holds (so nobody, Pepper included, rewrites them).
+      const caption = cleanValue(part.caption).trim()
+      const mu = ink('muted', ctx)
+      const under = caption
+        ? '<mj-text' + cssClass(mu.cls) + attr('color', mu.colour) + attr('padding', PAD) + '><p'
+          + attr('style', 'margin:0;font-family:' + FONT_STACK + ';font-size:13px;line-height:1.5;color:' + mu.colour) + '>' + esc(caption) + '</p></mj-text>'
+        : ''
       return {
-        mj: '<mj-text' + cssClass(cls) + attr('color', c) + attr('padding', PAD) + '><p' + attr('style', 'margin:0;font-family:' + MONO + ';font-size:13px;line-height:1.4;color:' + c) + '>' + html + '</p></mj-text>',
-        text: body,
+        mj: '<mj-text' + cssClass(cls) + attr('color', c) + attr('padding', PAD) + '><p' + attr('style', 'margin:0;font-family:' + MONO + ';font-size:13px;line-height:1.4;color:' + c) + '>' + html + '</p></mj-text>' + under,
+        text: [body, caption].filter(Boolean).join('\n\n'),
       }
     }
     return null

@@ -244,7 +244,7 @@ export default function EmailDesigner({ canManage }) {
   const listWidth = room >= 1040 ? 420 : 360
 
   const source = !kind ? null
-    : groupOnly ? { words: 'The ' + kind.label.toLowerCase() + ' email is the same at every location.', row: groupRow }
+    : groupOnly ? { words: 'This email (' + kind.label + ') is the same at every location.', row: groupRow }
     : !venueId ? { words: groupRow ? 'The group\'s design: every location without its own design uses it.' : 'The built-in design: every location without its own design uses it. Change it and save to make it the group\'s.', row: groupRow }
     : venueRow ? { words: 'This location\'s own design.', row: venueRow }
     : own ? { words: 'This location\'s own design, not saved yet.' }

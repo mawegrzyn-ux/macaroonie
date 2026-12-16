@@ -136,6 +136,27 @@ export function Section() {
         taken off), if nobody pays it within a day, or if the location&apos;s email provider keeps refusing it
         (it is tried a few times, a few minutes apart). An unpaid bill is never emailed.
       </P>
+      <P>
+        The email is <strong>Kiosk receipt</strong>, designed on the <strong>Emails</strong> page under
+        Kiosk (Guest emails explains the designer), like the booking emails (the Receipts part of Order
+        done links to it). Make one for the
+        whole group or one for a location; until you save one, the built-in design is sent: the
+        location&apos;s name, Your receipt, the receipt and a View it online button. Change the subject and
+        the words, add pictures and buttons, and move the receipt block. The receipt block can&apos;t be
+        taken out, and under it every email has the line &ldquo;You asked for this receipt on our self-order
+        kiosk. We don&apos;t keep your email address once this is sent.&rdquo;, which no design&apos;s words
+        can leave out. The receipt block is the receipt exactly as the kiosk receipt design
+        prints it, line for line in the printer&apos;s columns, so to change what is on the receipt itself
+        (the dishes, totals, VAT, the words at the top and the bottom) change the kiosk receipt design in
+        Store tech → Receipt &amp; ticket designer. A QR code on the receipt shows as its link, and a logo
+        is left out.
+      </P>
+      <P>
+        Besides the fields every guest email has (Guest emails, Text and fields), such as the
+        location&apos;s {'{venue_name}'} and {'{venue_address}'} and your {'{brand}'}, the receipt email
+        has {'{receipt_link}'}: the receipt&apos;s own page, the same as the QR code&apos;s. A name the guest typed on the kiosk shows
+        on the receipt as they typed it. The email goes with a plain-text part beside the designed one.
+      </P>
 
       <H3>Bottom bar and side menu colours</H3>
       <P>

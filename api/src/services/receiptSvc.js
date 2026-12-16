@@ -21,18 +21,29 @@
 // stored; an order to pay at the counter keeps it sealed (services/vault.js)
 // only until its receipt goes, it is cancelled, or a day passes. What stays is
 // its first letter and domain (emailHint()).
+//
+// The email is the guest email designer's kind kiosk.receipt
+// (shared/emails/kiosk.js), designed per venue on the Guest emails page: its
+// fields (the receipt page's link, the location's) from fieldsFor(), its
+// details (the receipt's print operations as the printer's lines, toText())
+// from detailsFor(). mailParts() builds it inside the tenant's transaction
+// (buildGuestEmail(), services/guestEmails.js); sendMail() draws and compiles
+// it after (renderGuestEmail(), soft) and sends the HTML with its plain-text
+// part through the venue's provider (mailFrom(): its settings, else the
+// platform's). Kiosk receipts are not in email_log: the address isn't kept.
 
 import crypto from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
-import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import { billOps } from '../../../shared/pos/printing.js'
 import { isActiveLine } from '../../../shared/pos/pricing.js'
 import { previewHtml, PREVIEW_CSS } from '../../../shared/pos/ticketHtml.js'
-import { toText, DEFAULT_COLS } from '../../../shared/pos/tickets.js'
+import { DEFAULT_COLS } from '../../../shared/pos/tickets.js'
 import { isEmail, emailHint } from '../../../shared/kiosk.js'
+import { RECEIPT_KIND, fieldsFor, detailsFor } from '../../../shared/emails/kiosk.js'
 import { printConfig } from './posSvc.js'
-import { sendEmail, emailCredentials } from './emailSvc.js'
+import { sendEmail } from './emailSvc.js'
+import { buildGuestEmail, renderGuestEmail, mailFrom } from './guestEmails.js'
 import { seal, unseal } from './vault.js'
 import { deviceOrigin } from './platformHost.js'
 
@@ -57,21 +68,40 @@ async function receiptOps(tx, tenantId, venueId, check, token = null) {
   return { ops, preBill, cfg }
 }
 
-/** What a receipt email needs, read inside the tenant's transaction: the receipt, the venue's email provider and its name. */
-async function mailParts(tx, tenantId, venueId, checkState, token = null) {
-  const { ops, cfg } = await receiptOps(tx, tenantId, venueId, checkState, token)
-  const [settings] = await tx`SELECT * FROM venue_email_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
-  const [venue] = await tx`SELECT name FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
-  return { ops, cfg, settings, venue }
+/**
+ * What a receipt email needs, read inside the tenant's transaction: the email
+ * built (the venue's design of kiosk.receipt, else the group's, else the
+ * built-in, with the look and the brand), the venue's email settings and its
+ * name. `token`: the receipt page's, for the email's link and a QR code of
+ * {receipt_link} on the design.
+ */
+async function mailParts(tx, tenantId, venueId, checkState, token) {
+  const { ops } = await receiptOps(tx, tenantId, venueId, checkState, token)
+  const [[settings], [venue]] = await Promise.all([
+    tx`SELECT * FROM venue_email_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`,
+    tx`
+      SELECT v.id, v.name, wc.phone, wc.email, wc.address_line1, wc.city, wc.postcode
+        FROM venues v
+        LEFT JOIN website_config wc ON wc.venue_id = v.id AND wc.tenant_id = v.tenant_id
+       WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}`,
+  ])
+  const email = await buildGuestEmail(tx, {
+    tenantId, venueId, kindId: RECEIPT_KIND,
+    fields: fieldsFor({ venue, receiptLink: receiptUrl(token) }),
+    details: detailsFor({ ops }),
+  })
+  return { email, settings: settings || null, venue: venue || null }
 }
 
-/** Sends the receipt email through the venue's provider (never inside a transaction). Throws the provider's error. */
-async function sendMail(parts, to, url) {
-  const venueName = parts.venue?.name || parts.cfg.venue?.name || 'Your order'
-  const { provider, credentials } = emailCredentials(parts.settings, env)
-  const from = { name: parts.settings?.from_name || venueName, email: parts.settings?.from_email || env.EMAIL_FROM }
-  const replyTo = parts.settings?.reply_to || null
-  await sendEmail({ provider, credentials, from, to, replyTo, subject: 'Your receipt from ' + venueName, html: receiptEmail(venueName, parts.ops, url) })
+/**
+ * Draws and compiles the receipt email (soft: a markup slip is logged, the
+ * email still goes) and sends it with its plain-text part through the venue's
+ * provider. Never inside a transaction. Throws the provider's error.
+ */
+async function sendMail(parts, to) {
+  const { subject, html, text } = await renderGuestEmail(parts.email)
+  const { provider, credentials, from, replyTo } = mailFrom(parts.settings, parts.venue?.name)
+  await sendEmail({ provider, credentials, from, to, replyTo, subject, html, text })
 }
 
 /**
@@ -119,7 +149,7 @@ export async function kioskReceipt(device, { check_id: checkId, email = null }) 
   if (prep.waiting) return { url, sent_to: null, will_send_to: emailHint(to) }
 
   try {
-    await sendMail(prep.parts, to, url)
+    await sendMail(prep.parts, to)
   } catch (err) {
     throw httpError(422, 'The receipt couldn\'t be sent: ' + String(err.message || err).slice(0, 200))
   }
@@ -186,7 +216,7 @@ async function sendWaiting(r, log) {
       return false
     }
     const to = unseal(r.email_to)
-    await sendMail(parts, to, receiptUrl(r.token))
+    await sendMail(parts, to)
     await done({ email_to: null, email_claimed_at: null, email_error: null, emailed_at: new Date(), email_hint: emailHint(to) })
     return true
   } catch (err) {
@@ -199,20 +229,6 @@ async function sendWaiting(r, log) {
       : { email_tries: tries, email_error: why }).catch(() => {})
     return false
   }
-}
-
-/** The receipt email: the receipt as the printer lays it out, and the link to its page. */
-export function receiptEmail(venueName, ops, url) {
-  return `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1f2937;">
-  <div style="max-width:520px;margin:0 auto;padding:24px 16px;">
-    <div style="background:#fff;border-radius:10px;padding:24px 20px;">
-      <div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#6b7280;">${esc(venueName)}</div>
-      <h1 style="font-size:20px;margin:6px 0 16px;">Your receipt</h1>
-      <pre style="font-family:ui-monospace,Menlo,Consolas,'Courier New',monospace;font-size:12px;line-height:1.35;white-space:pre;overflow-x:auto;margin:0;color:#111;">${esc(toText(ops, DEFAULT_COLS))}</pre>
-      <p style="margin-top:20px;"><a href="${esc(url)}" style="display:inline-block;background:#1f2937;color:#fff;text-decoration:none;padding:12px 18px;border-radius:6px;font-weight:600;">View it online</a></p>
-      <p style="font-size:12px;color:#6b7280;margin-top:16px;">You asked for this receipt on our self-order kiosk. We don't keep your email address once this is sent.</p>
-    </div>
-  </div></body></html>`
 }
 
 /** The receipt page for a token (system mode: the token names its tenant), or null. Counts the view. */

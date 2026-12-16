@@ -18,6 +18,10 @@ import { VARIATION_TYPES, VARIATION_TYPE_KEYS } from '../procurement.js'
 import { applyEvent, KIOSK_EVENTS, checkLabel } from '../pos/checks.js'
 import { checkTotals } from '../pos/pricing.js'
 import { createSequencer } from '../pos/sequencer.js'
+import * as receiptEmail from '../emails/kiosk.js'
+import { KINDS } from '../emails/index.js'
+import { designProblems as emailDesignProblems } from '../emailDesign.js'
+import { designToMjml } from '../emailMjml.js'
 import { ulid } from '../pos/ids.js'
 import { STANDARD_ALLERGENS } from '../menuTags.js'
 import { normaliseReward } from '../loyalty.js'
@@ -1320,4 +1324,68 @@ test('text sizes: cleaned to steps of 5 in each part\'s range, 100 when missing 
   assert.deepEqual(Object.keys(vars).map(k => k.slice(2)), ['k-fs-body', 'k-fs-head', 'k-fs-button', 'k-fs-price'])
   assert.deepEqual(Object.values(kioskTextVars({ brand: { text_sizes: { body: 120, headings: 150, buttons: 90, prices: 120 } } })), ['1.2', '1.25', '0.75', '1'])
   assert.equal(Object.values(kioskTextVars({ brand: { text_sizes: { body: 'x', headings: 130 } } }))[1], '1.3', 'cleaned before use')
+})
+
+// The receipt email as a guest email kind (shared/emails/kiosk.js; the email
+// designer's PR 5).
+const EMAIL_BRAND = { name: 'Thai Garden', legal_name: 'Thai Garden Ltd', origin: 'https://thaigarden.test', privacy_link: '/privacy', year: 2026, legal: ['Thai Garden Ltd'], colours: {} }
+
+test('kiosk: the receipt per location, its details required; the receipt as the printer lays it out, the printer\'s cut left out, a QR code as its words', () => {
+  const k = KINDS[receiptEmail.RECEIPT_KIND]
+  assert.equal(receiptEmail.RECEIPT_KIND, 'kiosk.receipt')
+  assert.deepEqual([k.area, k.venue, k.details, k.detail_options], ['kiosk', true, 'required', []])
+  assert.deepEqual(k.fields.filter(f => f.group === 'Receipt').map(f => [f.key, f.type]), [['receipt_link', 'link']])
+  assert.deepEqual(k.recommends.map(r => r.key), ['receipt_link'])
+  const venue = { name: 'Soho', address_line1: '1 Road', city: 'London', postcode: 'W1', phone: '020', email: 'soho@x.test' }
+  const link = 'https://kiosk.thai.test/receipt/' + 'r'.repeat(32)
+  const f = receiptEmail.fieldsFor({ venue, receiptLink: link })
+  assert.deepEqual(f, { receipt_link: link, venue_name: 'Soho', venue_address: '1 Road, London, W1', venue_phone: '020', venue_email: 'soho@x.test' })
+  // The till's operations, lines in the printer's 42 columns (toText()); the cut and the drawer aren't words.
+  const ops = [
+    { t: 'text', text: 'SOHO', align: 'center', bold: true },
+    { t: 'pair', left: '1 Pad thai', right: '£9.50' },
+    { t: 'text', text: 'Eat in - <b>Bob</b> & {receipt_link}' },
+    { t: 'rule', char: '-' },
+    { t: 'pair', left: 'TOTAL', right: '£9.50', bold: true },
+    { t: 'qr', text: link, ecc: 'M', width_mm: 30, align: 'center' },
+    { t: 'image', bitmap: { w: 8, h: 1, data: 'AA==' }, align: 'center' },
+    { t: 'drawer' },
+    { t: 'cut' },
+  ]
+  const details = receiptEmail.detailsFor({ ops })
+  assert.deepEqual(details.map(p => p.type), ['pre'])
+  const lines = details[0].text.split('\n')
+  assert.deepEqual(lines, [
+    ' '.repeat(19) + 'SOHO',
+    '1 Pad thai' + ' '.repeat(27) + '£9.50',
+    'Eat in - <b>Bob</b> & {receipt_link}',
+    '-'.repeat(42),
+    'TOTAL' + ' '.repeat(32) + '£9.50',
+    link,
+  ], 'no cut, no drawer, no logo; the QR code\'s link whole on its own line')
+  assert.equal(details[0].caption, receiptEmail.PRIVACY, 'the privacy line is the receipt\'s caption, not words a design holds')
+  assert.deepEqual(receiptEmail.detailsFor({}), [{ type: 'pre', text: '', caption: receiptEmail.PRIVACY }])
+  assert.ok(!JSON.stringify(k.builtIn.design).includes('keep your email'), 'no text block of the built-in holds it')
+  // The built-in: the old words, the receipt in the middle; the name on the receipt escaped and never filled.
+  const drawn = designToMjml({ kind: k, design: k.builtIn.design, subject: k.builtIn.subject, preheader: k.builtIn.preheader, brand: EMAIL_BRAND, fields: f, details })
+  assert.deepEqual(drawn.problems, [])
+  assert.equal(drawn.subject, 'Your receipt from Soho')
+  assert.equal(drawn.preheader, 'Thanks for your order at Soho.')
+  assert.match(drawn.text, /^Your receipt$/m)
+  assert.ok(drawn.text.includes('TOTAL' + ' '.repeat(32) + '£9.50'), 'the receipt\'s lines as they print')
+  assert.ok(drawn.text.includes('View it online: ' + link))
+  assert.match(drawn.text, /You asked for this receipt on our self-order kiosk\. We don't keep your email address once this is sent\./)
+  // A design whose words leave it out still has it: it is the receipt's, under the receipt.
+  const bare = designToMjml({ kind: k, design: { v: 1, blocks: [{ id: 'd', type: 'details', data: { heading: '', options: {} } }] }, subject: 'R', preheader: '', brand: EMAIL_BRAND, fields: f, details })
+  assert.deepEqual(bare.problems.filter(p => p.level !== 'warning'), [])
+  assert.ok(bare.text.indexOf('TOTAL') < bare.text.indexOf(receiptEmail.PRIVACY), 'under the receipt')
+  assert.ok(bare.mjml.includes('We don&#39;t keep your email address') || bare.mjml.includes("We don't keep your email address"))
+  assert.ok(drawn.mjml.includes('Eat&nbsp;in&nbsp;-&nbsp;&lt;b&gt;Bob&lt;/b&gt;&nbsp;&amp;&nbsp;{receipt_link}') && !drawn.mjml.includes('<b>Bob'), 'escaped, the braces left as typed')
+  assert.equal(drawn.text.split(link).length, 3, 'the link on the QR code\'s line and the button, not in place of the typed braces')
+  // The sample is the till's own default receipt, with no clock read.
+  assert.match(k.sample.details[0].text, /^15\/05\/2026 +12:30$/m)
+  assert.match(k.sample.details[0].text, /^TOTAL +£29\.50$/m)
+  // The receipt can't be taken out of the design.
+  const none = emailDesignProblems({ v: 1, blocks: [] }, k, { subject: 'Your receipt', preheader: '' })
+  assert.ok(none.some(p => p.code === 'details_missing'))
 })
