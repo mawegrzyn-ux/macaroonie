@@ -2,10 +2,11 @@
 //
 // The forecast area's parts other areas place (public in areas.json): the
 // day's sales by channel for the Local info calendar (docs/FORECAST.md
-// section 2). Wave 1 (F1) has no page of its own; Local info (step L1) calls
-// useDaySales() beside its items and places <CellSales> in each day cell and
-// <DaySales> in the day window. When wave 2 adds forecasts to the route,
-// these parts show them and Local info's files don't change again.
+// section 2). Local info (step L1) calls useDaySales() beside its items and
+// places <CellSales> in each day cell and <DaySales> in the day window. From
+// F2 the route adds the manager's forecast on the days to come (to_come,
+// forecast_pence) for people with Forecast View, and these parts show it:
+// Local info's files don't change for it.
 //
 //   useSeesSales()          may the person see any channel (View on Till
 //                           reports, Online orders or Cash Recon)
@@ -14,16 +15,20 @@
 //                           ['forecast-sales', venueId || 'all', from, to];
 //                           runs only for someone who may see a channel
 //   salesWords(day, currency)
-//                           a day's sales for a cell's spoken label, or ''
+//                           a day's sales for a cell's spoken label ("Forecast
+//                           £1,400" on a day to come), or ''
 //   <CellSales day currency mode>
 //                           the cell's line: the total, compact unless the
 //                           cell is wide ('titles'); muted with "so far" today;
 //                           "Waiting" on a past day still waiting with nothing
 //                           counted yet (FORECAST.md 1.6: never a 0), a clock
-//                           in the narrow width where the word has no room
+//                           in the narrow width where the word has no room;
+//                           on a day to come, the forecast, muted and italic
 //   <DaySales data date venueNames>
 //                           the day window's block: each channel, the total,
-//                           what is still waiting and why, each venue
+//                           what is still waiting and why, each venue; on a
+//                           day to come the forecast, with a link to the
+//                           Forecast page for people with Forecast View
 //
 // The figures are sales after discounts with VAT in (the Z's Net sales for
 // our till); the rules are shared/channelSales.js, the reader
@@ -36,6 +41,7 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import { moneyWords, channelLabel } from '@shared/channelSales.js'
+import { mondayOf } from '@shared/reports/period.js'
 
 /** May the person see the sales of any channel (the route answers sees_sales: false otherwise)? */
 export function useSeesSales() {
@@ -74,6 +80,7 @@ const reasonsOf = d => [...new Set(Object.values(d?.waiting || {}).filter(r => t
 /** A day's sales in words for the cell's spoken label: "Sales £1,240", "Sales so far £320", "... still waiting". '' with none. */
 export function salesWords(day, currency) {
   if (!day || !currency) return ''
+  if (day.to_come) return day.forecast_pence != null ? 'Forecast ' + moneyWords(day.forecast_pence, currency) : ''
   if (waitingOnly(day)) return 'Sales waiting: ' + (reasonsOf(day) || 'not in yet')
   const total = moneyWords(day.total_pence, currency)
   if (day.so_far) return 'Sales so far ' + total
@@ -89,6 +96,17 @@ export function salesWords(day, currency) {
 export function CellSales({ day, currency, mode = 'titles' }) {
   if (!day || !currency) return null
   const compact = mode !== 'titles'
+  // A day to come: the manager's forecast, in the forecast's muted italic.
+  if (day.to_come) {
+    if (day.forecast_pence == null) return null
+    return (
+      <span data-testid="li-cell-sales" data-forecast="1" data-pence={day.forecast_pence} title={salesWords(day, currency)}
+        className={cn('mt-auto block min-w-0 truncate text-right tabular-nums leading-4 italic text-muted-foreground',
+          mode === 'narrow' ? 'text-[10px]' : 'text-[11px] sm:text-xs')}>
+        {moneyWords(day.forecast_pence, currency, { compact })}
+      </span>
+    )
+  }
   const waiting = waitingOnly(day)
   const text = !waiting ? moneyWords(day.total_pence, currency, { compact })
     : mode === 'narrow' ? <Clock className="ml-auto w-3 h-3" aria-hidden="true" data-testid="li-cell-sales-waiting" /> : 'Waiting'
@@ -114,10 +132,14 @@ export function CellSales({ day, currency, mode = 'titles' }) {
  */
 export function DaySales({ data, date, venueNames = {} }) {
   const tillReports = usePermission('pos_reports')
+  const forecast = usePermission('forecast')
   if (!data?.sees_sales) return null
   const day = data.days?.[date]
   if (!day) return null
   const currency = data.currency
+  const venueIds = Object.keys(data.currencies || {})
+  const forecastLink = '/forecast?' + new URLSearchParams({ ...(venueIds.length === 1 ? { venue: venueIds[0] } : {}), week: mondayOf(date) }).toString()
+  if (day.to_come) return <DayForecast data={data} day={day} venueNames={venueNames} link={forecast.canView ? forecastLink : null} />
   const money = p => (currency ? moneyWords(p, currency) : null)
   const shown = (data.channels || []).filter(c => day.channels?.[c.key] || day.waiting?.[c.key])
   // Each venue's line whenever the answer covers more than one venue (Every
@@ -161,9 +183,44 @@ export function DaySales({ data, date, venueNames = {} }) {
             {data.hidden_channels?.length ? 'Only the channels you may see.' : ''}
           </p>
         )}
-        {tillReports.canView && (
+        {forecast.canView ? (
+          <Link to={forecastLink} className="inline-flex items-center min-h-[48px] text-sm text-primary underline-offset-2 hover:underline touch-manipulation">
+            Sales forecast
+          </Link>
+        ) : tillReports.canView && (
           <Link to="/pos/reports" className="inline-flex items-center min-h-[48px] text-sm text-primary underline-offset-2 hover:underline touch-manipulation">
             Till reports
+          </Link>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** The day window's block on a day to come: the manager's forecast, each venue's when it shows every venue. */
+function DayForecast({ data, day, venueNames, link }) {
+  const currency = data.currency
+  const venues = Object.entries(day.venues || {}).filter(([, v]) => v.forecast_pence != null)
+  const everyVenue = Object.keys(data.currencies || {}).length > 1
+  return (
+    <section data-testid="day-sales" data-forecast="1" className="rounded-lg border bg-background">
+      <div className="section-head px-3 py-2 flex items-center justify-between gap-2 rounded-t-lg">
+        <h3 className="text-sm font-semibold">Forecast</h3>
+        {currency && <span className="text-sm font-semibold tabular-nums italic" data-testid="day-sales-total">{moneyWords(day.forecast_pence, currency)}</span>}
+      </div>
+      <div className="px-3 py-2 space-y-1.5 text-sm">
+        <p className="text-xs text-muted-foreground">
+          The forecast entered on the Forecast page{data.hidden_channels?.length ? ', for the channels you may see' : ''}.
+        </p>
+        {everyVenue && venues.map(([id, v]) => (
+          <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id}>
+            <span className="min-w-0 truncate">{venueNames[id] || 'A venue'}</span>
+            <span className="tabular-nums italic">{moneyWords(v.forecast_pence, data.currencies?.[id] || currency || 'GBP')}</span>
+          </div>
+        ))}
+        {link && (
+          <Link to={link} className="inline-flex items-center min-h-[48px] text-sm text-primary underline-offset-2 hover:underline touch-manipulation">
+            Sales forecast
           </Link>
         )}
       </div>

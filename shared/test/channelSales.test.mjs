@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   CHANNELS, CHANNEL_MODULES, SALES_MODULES, visibleChannels, channelLabel, isFinal,
   slotOf, slotTime, partOfSlot, REST_PART, groupSales, moneyWords,
+  FORECAST_LEVELS, STARTING_PARTS, partsProblem, partKey, placeKey, cellKey, forecastSum,
 } from '../channelSales.js'
 
 // The API ranks levels with permissionAtLeast(); this stands in for it.
@@ -19,9 +20,10 @@ test('visibleChannels: each channel with the modules that already show it', () =
   // The default Viewer: Online orders only.
   assert.deepEqual(visibleChannels({ pos_reports: 'none', web_orders: 'view', cash_recon: 'none' }, atLeastView), ['online'])
   // The Till group switched off (pos_reports none, the owner's too): the
-  // imported sales and GloriaFood still show under Cash Recon.
+  // imported sales and GloriaFood still show under Cash Recon, and the
+  // Delivery apps typed into Cash Recon (F2) only there.
   assert.deepEqual(visibleChannels({ pos_reports: 'none', web_orders: 'manage', cash_recon: 'manage' }, atLeastView),
-    ['online', 'gloriafood', 'imported'])
+    ['online', 'gloriafood', 'imported', 'delivery'])
   // Till reports alone: our till, kiosks, GloriaFood and the other till.
   assert.deepEqual(visibleChannels({ pos_reports: 'view' }, atLeastView), ['till', 'kiosk', 'gloriafood', 'imported'])
   assert.deepEqual(visibleChannels({}, atLeastView), [])
@@ -33,6 +35,7 @@ test('channelLabel: the other till by its systems\' names', () => {
   assert.equal(channelLabel('till'), 'Till')
   assert.equal(channelLabel('online'), 'Online orders')
   assert.equal(channelLabel('imported'), 'Other till')
+  assert.equal(channelLabel('delivery'), 'Delivery apps')
   assert.equal(channelLabel('imported', ['loyverse']), 'Loyverse')
   assert.equal(channelLabel('imported', ['loyverse', 'square']), 'Loyverse and Square')
   assert.equal(channelLabel('imported', ['loyverse', 'square', 'simphony', 'square']), 'Loyverse, Square and Oracle Simphony')
@@ -136,4 +139,52 @@ test('moneyWords: whole units, compact for small cells', () => {
   assert.equal(moneyWords(124000, 'EUR'), '€1,240')
   assert.equal(moneyWords(124000, 'EUR', { compact: true }), '€1.2k')
   assert.equal(moneyWords(124000, 'nope'), '£1,240')
+})
+
+// ── The manager's forecast (F2) ─────────────────────────────
+
+test('forecast levels and the starting parts', () => {
+  assert.deepEqual(FORECAST_LEVELS.map(l => l.key), ['day', 'part', 'week'])
+  assert.equal(partsProblem(STARTING_PARTS), null)
+})
+
+test('partsProblem: names, half hours, overlaps, past midnight', () => {
+  assert.equal(partsProblem([]), null)
+  assert.equal(partsProblem([{ name: 'Late', starts_at: '22:00', ends_at: '02:00' }, { name: 'Lunch', starts_at: '11:30', ends_at: '15:00' }]), null)
+  // Seconds as Postgres sends a time are fine.
+  assert.equal(partsProblem([{ name: 'Lunch', starts_at: '11:00:00', ends_at: '15:30:00' }]), null)
+  assert.match(partsProblem([{ name: ' ', starts_at: '11:00', ends_at: '12:00' }]), /name/)
+  assert.match(partsProblem([{ name: 'x'.repeat(41), starts_at: '11:00', ends_at: '12:00' }]), /40/)
+  assert.match(partsProblem([{ name: 'Lunch', starts_at: '11:00', ends_at: '12:00' }, { name: 'lunch', starts_at: '13:00', ends_at: '14:00' }]), /twice/)
+  assert.match(partsProblem([{ name: 'Rest of the day', starts_at: '11:00', ends_at: '12:00' }]), /twice/)
+  assert.match(partsProblem([{ name: 'Lunch', starts_at: '11:15', ends_at: '12:00' }]), /half hour/)
+  assert.match(partsProblem([{ name: 'Lunch', starts_at: '24:00', ends_at: '12:00' }]), /half hour/)
+  assert.match(partsProblem([{ name: 'Lunch', starts_at: '11:00', ends_at: '11:00' }]), /same time/)
+  // Touching is fine; holding the same half hour is not, past midnight too.
+  assert.equal(partsProblem([{ name: 'Lunch', starts_at: '11:00', ends_at: '16:00' }, { name: 'Dinner', starts_at: '16:00', ends_at: '23:00' }]), null)
+  assert.equal(partsProblem([{ name: 'Lunch', starts_at: '11:00', ends_at: '16:00' }, { name: 'Tea', starts_at: '15:30', ends_at: '17:00' }]), 'Tea overlaps Lunch')
+  assert.equal(partsProblem([{ name: 'Late', starts_at: '22:00', ends_at: '02:00' }, { name: 'Night', starts_at: '01:30', ends_at: '03:00' }]), 'Night overlaps Late')
+  assert.equal(partsProblem([{ name: 'Late', starts_at: '22:00', ends_at: '02:00' }, { name: 'Breakfast', starts_at: '02:00', ends_at: '11:00' }]), null)
+})
+
+test('cellKey and partKey: the Rest of the day is a null part', () => {
+  assert.equal(partKey(null), null)
+  assert.equal(partKey('rest'), null)
+  assert.equal(partKey('p1'), 'p1')
+  assert.equal(cellKey({ span: 'part', day: '2026-12-21', part_id: null, channel: 'all' }), 'part|2026-12-21||all')
+  assert.equal(cellKey({ span: 'part', day: '2026-12-21', part_id: 'rest', channel: 'all' }), 'part|2026-12-21||all')
+  assert.equal(cellKey({ span: 'day', day: '2026-12-21', channel: 'till' }), 'day|2026-12-21||till')
+  assert.equal(placeKey({ span: 'part', day: '2026-12-21', part_id: 'p1', channel: 'till' }), 'part|2026-12-21|p1')
+})
+
+test('forecastSum: the channels one may see; a typed total only for someone who sees every channel', () => {
+  const cells = [{ channel: 'till', amount_pence: 50000 }, { channel: 'online', amount_pence: 20000 }]
+  assert.equal(forecastSum(cells), 70000)
+  assert.equal(forecastSum(cells, { visible: ['online'], seesEvery: false }), 20000)
+  assert.equal(forecastSum(cells, { visible: ['kiosk'], seesEvery: false }), null)
+  const total = [{ channel: 'all', amount_pence: 90000 }]
+  assert.equal(forecastSum(total, { visible: CHANNELS, seesEvery: true }), 90000)
+  assert.equal(forecastSum(total, { visible: ['online'], seesEvery: false }), null)
+  assert.equal(forecastSum([]), null)
+  assert.equal(forecastSum([{ channel: 'till', amount_pence: 0 }]), 0)
 })

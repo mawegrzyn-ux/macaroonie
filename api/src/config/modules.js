@@ -151,6 +151,19 @@ export const MODULES = [
     description: 'Customisable dashboards of cash reconciliation widgets: week grid, balances, day tiles, wages paid, petty cash.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'none' },
   },
+  // The sales forecast (docs/FORECAST.md 8.1, step F2, migration 351): each
+  // venue's forecast by week. Every figure on it is sales, so its page and
+  // routes also need view of at least one sales channel's module (Till
+  // reports, Online orders or Cash Recon; visibleChannels() in
+  // shared/channelSales.js), or they answer 403.
+  {
+    key:    'forecast',
+    label:  'Sales forecast',
+    group:  'forecast',
+    description: 'Each venue\'s sales forecast by week: Pepper\'s proposal, your own figures, last year and actual sales side by side. Needs view of the sales it shows as well (Till reports, Online orders or Cash Recon).',
+    use: 'Enter and change the venue\'s forecast, and make and take Pepper\'s figures. The forecast level, parts of the day and day marks need Manage.',
+    default: { owner: 'manage', admin: 'manage', operator: 'use', viewer: 'none' },
+  },
   {
     key:    'staff',
     label:  'Staff & rota setup',
@@ -502,6 +515,12 @@ export const MODULE_GROUPS = [
     label:  'Cash reconciliation',
     description: 'Daily close-out, weekly grid, service-charge sources.',
     moduleKeys: ['cash_recon', 'cash_dashboard'],
+  },
+  {
+    key:    'forecast',
+    label:  'Sales forecast',
+    description: 'Each venue\'s sales forecast by week, beside last year and actual sales.',
+    moduleKeys: ['forecast'],
   },
   {
     key:    'staff',
