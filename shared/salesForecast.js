@@ -1304,6 +1304,29 @@ export function weekTotals(days) {
 
 const summaryOf = data => ({ summary: weatherSummary(data), precip_mm: data.precip_mm ?? null, temp_max: data.temp_max ?? null, temp_min: data.temp_min ?? null })
 
+// ── A run's figure as one person sees it (decision D5) ──────
+
+/**
+ * Pepper's figure for one day of a run as one person sees it (decision D5),
+ * the one rule wherever a run's figure reaches a person: the Week grid
+ * (pepperView()), the Accuracy tab (readAccuracy()) and the Local info
+ * calendar (calendarForecasts()).
+ * x: a run's day (run.days[d], or what pepperAsOf() answers for it).
+ * visible: the channels the person may see. every: they see every channel
+ * the venue has now (seesEvery()).
+ * The day's own figure only when `every` holds and the run split it into no
+ * channel the person can't see (a run made while Delivery apps were on still
+ * holds delivery after the setting goes off). Otherwise the visible channels
+ * added up.
+ * before: the figure before Pepper's judgement (F5). -> pence | null
+ */
+export function pepperDayFigure(x, visible, { every, before = false } = {}) {
+  if (!x || x.figure == null) return null
+  const ch = (before ? x.channels_before_judgement : x.channels) || x.channels || {}
+  if (every && Object.keys(ch).every(c => visible.includes(c))) return before ? (x.before_judgement ?? x.figure) : x.figure
+  return Object.entries(ch).filter(([c]) => visible.includes(c)).reduce((a, [, p]) => a + (Number(p) || 0), 0)
+}
+
 // ── Accuracy (F4, docs/FORECAST.md 7) ───────────────────────
 
 const daysOfWeek = monday => Array.from({ length: 7 }, (_, i) => addDays(monday, i))

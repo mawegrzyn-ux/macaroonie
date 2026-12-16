@@ -4,9 +4,13 @@
 // day's sales by channel for the Local info calendar (docs/FORECAST.md
 // section 2). Local info (step L1) calls useDaySales() beside its items and
 // places <CellSales> in each day cell and <DaySales> in the day window. From
-// F2 the route adds the manager's forecast on the days to come (to_come,
-// forecast_pence) for people with Forecast View, and these parts show it:
-// Local info's files don't change for it.
+// F2 the route adds the forecast for people with Forecast View, and these
+// parts show it: Local info's files don't change for it. On a day to come
+// the manager's figure where entered, else Pepper's (forecast_whose; a small
+// sparkle marks Pepper's), with "+" when a venue has none (forecast_missing:
+// "at least"); on a past day the manager's and Pepper's (as it stood when
+// the day started) with how far each was off (vs, the Accuracy tab's
+// words); a Weekly week's figures in the window (weeks).
 //
 //   useSeesSales()          may the person see any channel (View on Till
 //                           reports, Online orders or Cash Recon)
@@ -16,19 +20,25 @@
 //                           runs only for someone who may see a channel
 //   salesWords(day, currency)
 //                           a day's sales for a cell's spoken label ("Forecast
-//                           £1,400" on a day to come), or ''
+//                           £1,400 (Pepper's figure)" on a day to come, with
+//                           "at least" when a venue has none), or ''
 //   <CellSales day currency mode>
 //                           the cell's line: the total, compact unless the
 //                           cell is wide ('titles'); muted with "so far" today;
 //                           "Waiting" on a past day still waiting with nothing
 //                           counted yet (FORECAST.md 1.6: never a 0), a clock
 //                           in the narrow width where the word has no room;
-//                           on a day to come, the forecast, muted and italic
+//                           on a day to come, the forecast, muted and italic,
+//                           Pepper's sparkle before it (not in the narrow
+//                           width) and "+" after it when a venue has none
 //   <DaySales data date venueNames>
 //                           the day window's block: each channel, the total,
-//                           what is still waiting and why, each venue; on a
-//                           day to come the forecast, with a link to the
-//                           Forecast page for people with Forecast View
+//                           what is still waiting and why, the forecasts
+//                           (yours and Pepper's with how far each was off, or
+//                           why no per cent), each venue; on a day to come
+//                           the forecast and whose it is; a Weekly week's
+//                           figures; a link to the Forecast page for people
+//                           with Forecast View
 //
 // The figures are sales after discounts with VAT in (the Z's Net sales for
 // our till); the rules are shared/channelSales.js, the reader
@@ -36,7 +46,7 @@
 
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Clock } from 'lucide-react'
+import { Clock, Sparkles } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
@@ -77,10 +87,29 @@ const labelOf = (data, key) => data?.channels?.find(c => c.key === key)?.label |
 const waitingOnly = (d, isToday = !!d?.so_far) => !!d && !d.final && !isToday && !d.total_pence
 const reasonsOf = d => [...new Set(Object.values(d?.waiting || {}).filter(r => typeof r === 'string'))].join('; ')
 
-/** A day's sales in words for the cell's spoken label: "Sales £1,240", "Sales so far £320", "... still waiting". '' with none. */
+// Whose a day to come's forecast is (the route's forecast_whose), spoken.
+const WHOSE_WORDS = {
+  yours: "the manager's figure",
+  pepper: "Pepper's figure",
+  mixed: "the manager's where entered, else Pepper's",
+}
+const venuesHave = n => (n === 1 ? '1 venue has' : `${n} venues have`)
+
+/**
+ * A day's sales in words for the cell's spoken label: "Sales £1,240", "Sales
+ * so far £320", "... still waiting"; on a day to come "Forecast £1,240
+ * (Pepper's figure)", with "; at least: 2 venues have no forecast for this
+ * day" when some have none. '' with none.
+ */
 export function salesWords(day, currency) {
   if (!day || !currency) return ''
-  if (day.to_come) return day.forecast_pence != null ? 'Forecast ' + moneyWords(day.forecast_pence, currency) : ''
+  if (day.to_come) {
+    if (day.forecast_pence == null) return ''
+    const whose = WHOSE_WORDS[day.forecast_whose]
+    const missing = day.forecast_missing?.length || 0
+    return 'Forecast ' + moneyWords(day.forecast_pence, currency) + (whose ? ` (${whose})` : '')
+      + (missing ? `; at least: ${venuesHave(missing)} no forecast for this day` : '')
+  }
   if (waitingOnly(day)) return 'Sales waiting: ' + (reasonsOf(day) || 'not in yet')
   const total = moneyWords(day.total_pence, currency)
   if (day.so_far) return 'Sales so far ' + total
@@ -96,14 +125,22 @@ export function salesWords(day, currency) {
 export function CellSales({ day, currency, mode = 'titles' }) {
   if (!day || !currency) return null
   const compact = mode !== 'titles'
-  // A day to come: the manager's forecast, in the forecast's muted italic.
+  // A day to come: the forecast, in the forecast's muted italic; Pepper's
+  // sparkle when it is Pepper's (all or some), "+" when a venue has none
+  // (the figure is at least this). The words say both (salesWords()).
   if (day.to_come) {
     if (day.forecast_pence == null) return null
+    const missing = day.forecast_missing?.length || 0
     return (
-      <span data-testid="li-cell-sales" data-forecast="1" data-pence={day.forecast_pence} title={salesWords(day, currency)}
+      <span data-testid="li-cell-sales" data-forecast="1" data-pence={day.forecast_pence} data-whose={day.forecast_whose || ''} data-missing={missing}
+        title={salesWords(day, currency)}
         className={cn('mt-auto block min-w-0 truncate text-right tabular-nums leading-4 italic text-muted-foreground',
           mode === 'narrow' ? 'text-[10px]' : 'text-[11px] sm:text-xs')}>
+        {day.forecast_whose !== 'yours' && mode !== 'narrow' && (
+          <Sparkles className="inline-block w-2.5 h-2.5 mr-0.5 align-[-1px]" aria-hidden="true" data-testid="li-cell-sales-pepper" />
+        )}
         {moneyWords(day.forecast_pence, currency, { compact })}
+        {missing > 0 && '+'}
       </span>
     )
   }
@@ -139,7 +176,7 @@ export function DaySales({ data, date, venueNames = {} }) {
   const currency = data.currency
   const venueIds = Object.keys(data.currencies || {})
   const forecastLink = '/forecast?' + new URLSearchParams({ ...(venueIds.length === 1 ? { venue: venueIds[0] } : {}), week: mondayOf(date) }).toString()
-  if (day.to_come) return <DayForecast data={data} day={day} venueNames={venueNames} link={forecast.canView ? forecastLink : null} />
+  if (day.to_come) return <DayForecast data={data} day={day} date={date} venueNames={venueNames} link={forecast.canView ? forecastLink : null} />
   const money = p => (currency ? moneyWords(p, currency) : null)
   const shown = (data.channels || []).filter(c => day.channels?.[c.key] || day.waiting?.[c.key])
   // Each venue's line whenever the answer covers more than one venue (Every
@@ -164,19 +201,26 @@ export function DaySales({ data, date, venueNames = {} }) {
           </div>
         ))}
         {!currency && <p className="text-xs text-muted-foreground">Your venues use more than one currency: each venue's sales are below.</p>}
+        {!everyVenue && <PastForecast v={Object.values(day.venues || {})[0]} currency={currency} />}
         {everyVenue && venues.length > 0 && (
           <div className="pt-1.5 border-t space-y-1">
             {venues.map(([id, v]) => {
               const waiting = waitingOnly(v, data.today?.[id] === date)
+              const cur = data.currencies?.[id] || currency || 'GBP'
+              const line = forecastLine(v, cur)
               return (
-                <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id}>
-                  <span className="min-w-0 truncate">{venueNames[id] || 'A venue'}{v.final || waiting ? '' : ' (not final yet)'}</span>
-                  <span className="tabular-nums">{waiting ? 'Waiting' : moneyWords(v.total_pence, data.currencies?.[id] || currency || 'GBP')}</span>
+                <div key={id} data-testid="day-sales-venue" data-venue={id}>
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="min-w-0 truncate">{venueNames[id] || 'A venue'}{v.final || waiting ? '' : ' (not final yet)'}</span>
+                    <span className="tabular-nums">{waiting ? 'Waiting' : moneyWords(v.total_pence, cur)}</span>
+                  </div>
+                  {line && <p className="text-xs text-muted-foreground" data-testid="day-sales-venue-forecast">{line}</p>}
                 </div>
               )
             })}
           </div>
         )}
+        <WeekForecast data={data} date={date} venueNames={venueNames} />
         {(data.hidden_channels?.length > 0 || data.includes_test_sales) && (
           <p className="text-xs text-muted-foreground">
             {data.includes_test_sales ? "Includes the till's test sales. " : ''}
@@ -197,27 +241,166 @@ export function DaySales({ data, date, venueNames = {} }) {
   )
 }
 
-/** The day window's block on a day to come: the manager's forecast, each venue's when it shows every venue. */
-function DayForecast({ data, day, venueNames, link }) {
-  const currency = data.currency
-  const venues = Object.entries(day.venues || {}).filter(([, v]) => v.forecast_pence != null)
-  const everyVenue = Object.keys(data.currencies || {}).length > 1
+// ── The forecasts in the day window (Forecast View) ─────────
+
+const PEPPER_AT_START = "Pepper's figure as it stood when the day started."
+
+/** A venue's past day's forecasts in one line, Every venue: "Yours £1,400 (9% high), Pepper £1,350 (3% low)". '' with none. */
+function forecastLine(v, currency) {
+  const part = (label, pence, off) => (pence == null ? null : `${label} ${moneyWords(pence, currency)}${off ? ` (${off})` : ''}`)
+  return [part('Yours', v?.yours_pence, v?.vs?.yours), part('Pepper', v?.pepper_pence, v?.vs?.pepper)].filter(Boolean).join(', ')
+}
+
+/** Why a past day's forecasts have no per cent, or null when they have one. */
+function noPerCentWhy(v) {
+  if (v.left_out === 'unusual') return "Left out of the forecast's accuracy: marked unusual."
+  if (v.left_out === 'possibly_unusual') return "Left out of the forecast's accuracy: possibly unusual (Pepper's check). Confirm or mark it on the Accuracy tab."
+  if (!v.final) return "Per cents once the day's figures are final."
+  if (!v.total_pence) return 'No sales on this day.'
+  return null
+}
+
+/**
+ * A past day's forecasts at one venue, between the channels and the venue
+ * lines: Yours and Pepper's (as it stood when the day started), each with
+ * how far it was off in the Accuracy tab's words, or one line on why not.
+ */
+function PastForecast({ v, currency }) {
+  if (!v || !currency || (v.yours_pence == null && v.pepper_pence == null && !v.yours_hidden)) return null
+  const why = noPerCentWhy(v)
+  const off = text => (text ? <span className="text-xs text-muted-foreground"> ({text})</span> : null)
   return (
-    <section data-testid="day-sales" data-forecast="1" className="rounded-lg border bg-background">
+    <div className="pt-1.5 border-t space-y-1" data-testid="day-sales-forecast">
+      <p className="text-xs font-medium text-muted-foreground">Forecast</p>
+      {v.yours_pence != null && (
+        <div className="flex items-baseline justify-between gap-2" data-testid="day-sales-yours">
+          <span>Yours</span>
+          <span className="tabular-nums">{moneyWords(v.yours_pence, currency)}{off(v.vs?.yours)}</span>
+        </div>
+      )}
+      {v.yours_hidden && (
+        <p className="text-xs text-muted-foreground">The manager&apos;s figure is a total of every channel, which you don&apos;t all see.</p>
+      )}
+      {v.pepper_pence != null && (
+        <div className="flex items-baseline justify-between gap-2" data-testid="day-sales-pepper">
+          <span className="min-w-0">
+            Pepper
+            <span className="block text-xs text-muted-foreground">{PEPPER_AT_START}</span>
+          </span>
+          <span className="tabular-nums">{moneyWords(v.pepper_pence, currency)}{off(v.vs?.pepper)}</span>
+        </div>
+      )}
+      {why && <p className="text-xs text-muted-foreground" data-testid="day-sales-forecast-why">{why}</p>}
+    </div>
+  )
+}
+
+const MONTH_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+
+/**
+ * The week block for weeks forecast as a whole (Weekly), in the window of
+ * any day of that week, past or to come: each venue's week figures, the
+ * actual and how far each was off once the week is final.
+ */
+function WeekForecast({ data, date, venueNames }) {
+  const monday = mondayOf(date)
+  const week = data.weeks?.[monday]
+  if (!week || !Object.keys(week).length) return null
+  const named = Object.keys(data.currencies || {}).length > 1
+  const when = MONTH_DAY.format(new Date(monday + 'T12:00:00Z'))
+  return (
+    <div className="pt-1.5 border-t space-y-1.5" data-testid="day-sales-week" data-week={monday}>
+      {Object.entries(week).map(([id, w]) => {
+        const cur = data.currencies?.[id] || data.currency || 'GBP'
+        const figures = [
+          w.yours_pence != null ? `yours ${moneyWords(w.yours_pence, cur)}` : w.yours_hidden ? "yours is a total of every channel, which you don't all see" : null,
+          w.pepper_pence != null ? `Pepper ${moneyWords(w.pepper_pence, cur)}` : null,
+        ].filter(Boolean)
+        const offs = [w.vs?.yours && `yours ${w.vs.yours}`, w.vs?.pepper && `Pepper ${w.vs.pepper}`].filter(Boolean)
+        return (
+          <p key={id} className="text-xs" data-venue={id}>
+            {named ? `${venueNames[id] || 'A venue'}: week` : 'Week'} of {when}, forecast for the whole week: {figures.join(', ') || 'none yet'}.
+            {w.final && w.actual_pence != null && (
+              <span> Actual {moneyWords(w.actual_pence, cur)}{offs.length ? `: ${offs.join(', ')}` : ''}.</span>
+            )}
+            {w.left_out && (
+              <span className="block text-muted-foreground">
+                A day of this week is left out of the accuracy, so your week&apos;s per cent isn&apos;t given; Pepper&apos;s covers the other days.
+              </span>
+            )}
+          </p>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * The day window's block on a day to come: the forecast (the manager's
+ * where entered, else Pepper's), whose it is, each venue's when it shows
+ * every venue (and the venues with none), and a Weekly week's figures.
+ */
+function DayForecast({ data, day, date, venueNames, link }) {
+  const currency = data.currency
+  const venues = Object.entries(day.venues || {}).filter(([, v]) => v.forecast_pence != null || v.closed)
+  const everyVenue = Object.keys(data.currencies || {}).length > 1
+  const missing = day.forecast_missing || []
+  const one = !everyVenue ? Object.values(day.venues || {})[0] || null : null
+  const week = data.weeks?.[mondayOf(date)] || {}
+  const forYou = data.hidden_channels?.length ? ', for the channels you may see' : ''
+  const nightly = "Pepper makes figures each night for this week and next; the manager's figure replaces it where one is entered."
+  const whoseWords = {
+    yours: `The manager's figure, from the Forecast page${forYou}.`,
+    pepper: `Pepper's figure${forYou}. ${nightly}`,
+    mixed: `The manager's figure, from the Forecast page, where one was entered; else Pepper's figure${forYou}. ${nightly}`,
+  }[day.forecast_whose]
+  return (
+    <section data-testid="day-sales" data-forecast="1" data-whose={day.forecast_whose || ''} className="rounded-lg border bg-background">
       <div className="section-head px-3 py-2 flex items-center justify-between gap-2 rounded-t-lg">
         <h3 className="text-sm font-semibold">Forecast</h3>
-        {currency && <span className="text-sm font-semibold tabular-nums italic" data-testid="day-sales-total">{moneyWords(day.forecast_pence, currency)}</span>}
+        {currency && day.forecast_pence != null && (
+          <span className="text-sm font-semibold tabular-nums italic" data-testid="day-sales-total">
+            {moneyWords(day.forecast_pence, currency)}{missing.length ? '+' : ''}
+          </span>
+        )}
       </div>
       <div className="px-3 py-2 space-y-1.5 text-sm">
-        <p className="text-xs text-muted-foreground">
-          The forecast entered on the Forecast page{data.hidden_channels?.length ? ', for the channels you may see' : ''}.
-        </p>
-        {everyVenue && venues.map(([id, v]) => (
-          <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id}>
-            <span className="min-w-0 truncate">{venueNames[id] || 'A venue'}</span>
-            <span className="tabular-nums italic">{moneyWords(v.forecast_pence, data.currencies?.[id] || currency || 'GBP')}</span>
+        {whoseWords && <p className="text-xs text-muted-foreground" data-testid="day-sales-whose">{whoseWords}</p>}
+        {one?.yours_hidden && (
+          <p className="text-xs text-muted-foreground">
+            The manager&apos;s figure is a total of every channel, and you don&apos;t see them all: Pepper&apos;s for your channels is shown.
+          </p>
+        )}
+        {one?.closed && one.forecast_pence == null && (
+          <p className="text-xs text-muted-foreground" data-testid="day-sales-closed">Closed, from the venue&apos;s opening times.</p>
+        )}
+        {missing.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            At least this: {venuesHave(missing.length)} no forecast for this day.
+          </p>
+        )}
+        {everyVenue && (venues.length > 0 || missing.length > 0) && (
+          <div className="pt-1.5 border-t space-y-1">
+            {venues.map(([id, v]) => (
+              <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id} data-whose={v.forecast_whose || ''}>
+                <span className="min-w-0 truncate">{venueNames[id] || 'A venue'}</span>
+                {v.forecast_pence != null ? (
+                  <span className="tabular-nums italic">
+                    {moneyWords(v.forecast_pence, data.currencies?.[id] || currency || 'GBP')}
+                    <span className="not-italic text-muted-foreground"> {v.forecast_whose === 'yours' ? "the manager's" : "Pepper's"}</span>
+                  </span>
+                ) : <span className="text-muted-foreground">Closed</span>}
+              </div>
+            ))}
+            {missing.map(id => (
+              <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id} data-missing="1">
+                <span className="min-w-0 truncate">{venueNames[id] || 'A venue'}</span>
+                <span className="text-muted-foreground">{week[id] ? 'Forecast for the whole week: below' : 'No forecast for this day yet'}</span>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
+        <WeekForecast data={data} date={date} venueNames={venueNames} />
         {link && (
           <Link to={link} className="inline-flex items-center min-h-[48px] text-sm text-primary underline-offset-2 hover:underline touch-manipulation">
             Sales forecast

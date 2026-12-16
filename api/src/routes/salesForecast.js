@@ -20,11 +20,26 @@
 //                           channels: { [channel]: pence },
 //                           venues: { [venue_id]: { total_pence, final, channels, waiting? } } } } }
 //        Days after every venue's today are left out, and so are days with
-//        no sales that are final everywhere (nothing to show), except (F2)
-//        a day to come with the manager's forecast, for people with Forecast
-//        View: such a day has to_come: true and forecast_pence (the sum of
-//        the venues' figures; each venue's in venues[id].forecast_pence),
-//        the figure as the person sees it (forecastSum()).
+//        no sales that are final everywhere (nothing to show), except, for
+//        people with Forecast View (calendarForecasts(), each figure as the
+//        person sees it: forecastSum(), pepperDayFigure()):
+//          - a day to come with a forecast: to_come: true, forecast_pence
+//            (the sum of the venues' shown figures: the manager's where
+//            entered, else Pepper's latest), forecast_whose ('yours' |
+//            'pepper' | 'mixed'), forecast_missing ([venue_id] of active
+//            venues with none that day; left out when none), and in
+//            venues[id] forecast_pence and forecast_whose; a venue closed on
+//            Pepper's run has closed: true;
+//          - a day up to today: venues[id] yours_pence, yours_hidden (a
+//            total the person can't see), pepper_pence (Pepper's as it stood
+//            when the day started, as the Accuracy tab), closed, left_out
+//            ('unusual' | 'possibly_unusual') and, once final and not left
+//            out, vs: { yours, pepper } ("9% high", offWords()); a final day
+//            with no sales is kept (total_pence 0) when either forecast more;
+//          - weeks: { [monday]: { [venue_id]: { yours_pence, yours_hidden,
+//            pepper_pence, actual_pence (once all seven days are in the
+//            range and up to the venue's today), final, vs?, left_out? } } }
+//            for weeks at Weekly.
 //        No permission of its own: the channels are the gate. Local info's
 //        page calls it only for people who may view one of the three modules.
 //
@@ -77,10 +92,11 @@ import { viaPepper } from '../middleware/via.js'
 import { salesByChannel, daysBetween } from '../services/channelSalesSvc.js'
 import {
   readWeek, saveWeek, venueSettings, saveSettings, activeParts, saveParts, copySettings, deliverySources,
-  calendarForecasts, proposeWeek, markDay, unmarkDay, readAccuracy, LEVELS, ACCURACY_WEEKS,
+  calendarForecasts, proposeWeek, markDay, unmarkDay, readAccuracy, offWords, LEVELS, ACCURACY_WEEKS,
 } from '../services/salesForecastSvc.js'
 import { aiState } from '../services/forecastNotesSvc.js'
-import { mondayOf } from '../../../shared/reports/period.js'
+import { mondayOf, addDays } from '../../../shared/reports/period.js'
+import { accuracy, accuracyWords } from '../../../shared/salesForecast.js'
 import {
   CHANNELS, SALES_MODULES, MAX_RANGE_DAYS, visibleChannels, channelLabel, isFinal,
 } from '../../../shared/channelSales.js'
@@ -113,8 +129,13 @@ const AccuracyQuery = z.object({
   weeks: z.coerce.number().int().refine(n => ACCURACY_WEEKS.includes(n), `weeks is one of ${ACCURACY_WEEKS.join(', ')}`).default(8),
 })
 
-/** The reader's answer as the calendar reads it (see the header). forecasts: { [venue_id]: { [day]: pence } } for days to come. */
-export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = null }) {
+/**
+ * The reader's answer as the calendar reads it (see the header). forecasts:
+ * calendarForecasts()'s answer ({ [venue_id]: { days, weeks } }), for
+ * people with Forecast View, else null; from, to: the range asked (a Weekly
+ * week's actual only when all its days are in it).
+ */
+export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = null, from = null, to = null }) {
   const todays = Object.values(venues).map(v => v.today)
   const lastToday = todays.length ? todays.reduce((a, b) => (a > b ? a : b)) : null
   const currencies = [...new Set(Object.values(venues).map(v => v.currency))]
@@ -145,20 +166,95 @@ export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = 
       }
     }
   }
-  for (const [day, d] of Object.entries(days)) {
-    if (day > lastToday) { delete days[day]; continue }
-    if (d.final && !d.total_pence) delete days[day]
+  for (const day of Object.keys(days)) if (day > lastToday) delete days[day]
+
+  // The forecasts (Forecast View): first the days up to each venue's today,
+  // the manager's figure and Pepper's at the day's start, with how far each
+  // was off once the day is final (offWords(), the Accuracy tab's words). A
+  // final day with no sales is kept (as 0) when either forecast more.
+  const fc = forecasts || {}
+  const put = (v, x) => {
+    if (x.yours != null) v.yours_pence = x.yours
+    if (x.yours_hidden) v.yours_hidden = true
+    if (x.pepper != null) v.pepper_pence = x.pepper
+    if (x.closed) v.closed = true
   }
-  // The manager's figures of the days to come (F2): on a day after every
-  // venue's today, a day of its own; on a day still to come at one venue
-  // only (zones), beside that day's sales.
-  for (const [venueId, byDay] of Object.entries(forecasts || {})) {
-    for (const [day, pence] of Object.entries(byDay)) {
-      const d = days[day] ||= { total_pence: 0, final: false, to_come: true, channels: {}, venues: {} }
-      d.forecast_pence = (d.forecast_pence || 0) + pence
-      ;(d.venues[venueId] ||= { total_pence: 0, final: false, channels: {} }).forecast_pence = pence
+  for (const [venueId, f] of Object.entries(fc)) {
+    const today = venues[venueId]?.today
+    for (const [day, x] of Object.entries(f.days || {})) {
+      if (!today || day > today || (x.yours == null && x.pepper == null && !x.yours_hidden)) continue
+      // A venue with nothing on the day (no sales, nothing waiting) joins it
+      // only when either forecast more than 0.
+      if (!days[day]?.venues?.[venueId] && !((x.yours || 0) > 0 || (x.pepper || 0) > 0)) continue
+      const v = venueOf(dayOf(day), venueId)
+      put(v, x)
+      if (x.left_out) v.left_out = x.left_out
+      else if (v.final && (x.yours != null || x.pepper != null)) {
+        v.vs = { yours: offWords(x.yours, v.total_pence, { day }), pepper: offWords(x.pepper, v.total_pence, { day }) }
+      }
     }
   }
+  // A final day with nothing sold and nothing forecast shows nothing.
+  for (const [day, d] of Object.entries(days)) {
+    if (d.final && !d.total_pence && !Object.values(d.venues).some(v => (v.yours_pence || 0) > 0 || (v.pepper_pence || 0) > 0)) delete days[day]
+  }
+
+  // Weekly weeks (the manager's figure is the week's): yours, Pepper's days
+  // added up, and the actual once every day of the week is up to today.
+  const weeks = {}
+  for (const [venueId, f] of Object.entries(fc)) {
+    const today = venues[venueId]?.today
+    for (const [monday, w] of Object.entries(f.weeks || {})) {
+      const weekDays = daysBetween(monday, addDays(monday, 6))
+      const e = { yours_pence: w.yours, yours_hidden: !!w.yours_hidden, pepper_pence: w.pepper, actual_pence: null, final: false }
+      const leftOut = w.left_out || []
+      if (leftOut.length) e.left_out = 'unusual'
+      if (from && to && today && weekDays[0] >= from && weekDays[6] <= to && weekDays[6] <= today) {
+        const act = d => days[d]?.venues?.[venueId]?.total_pence || 0
+        e.actual_pence = weekDays.reduce((a, d) => a + act(d), 0)
+        e.final = weekDays.every(d => days[d]?.venues?.[venueId]?.final !== false)
+        if (e.final) {
+          // Yours: the week against the week, left out with a day of it
+          // (accuracy() drops such a week); Pepper's: its seven days, as By week.
+          const pepperRows = weekDays.map(d => ({ day: d, span: 'day', forecast: f.days?.[d]?.pepper ?? null, actual: act(d) }))
+          e.vs = {
+            yours: offWords(w.yours, e.actual_pence, { span: 'week', day: monday, leftOut: leftOut.length > 0 }),
+            pepper: accuracyWords(accuracy(pepperRows, { unusual: leftOut })).high_low,
+          }
+        }
+      }
+      ;(weeks[monday] ||= {})[venueId] = e
+    }
+  }
+
+  // Then the days to come: the manager's figure where entered, else
+  // Pepper's (forecast_whose), and the active venues with none
+  // (forecast_missing: the day's figure is "at least").
+  for (const [venueId, f] of Object.entries(fc)) {
+    const today = venues[venueId]?.today
+    for (const [day, x] of Object.entries(f.days || {})) {
+      if (!today || day <= today) continue
+      const pence = x.whose === 'yours' ? x.yours : x.whose === 'pepper' ? x.pepper : null
+      if (pence == null && !x.closed) continue
+      // A day after every venue's today is a day of its own; a day still to
+      // come at one venue only (zones) sits beside that day's sales.
+      const d = days[day] ||= { total_pence: 0, final: false, to_come: true, channels: {}, venues: {} }
+      const v = d.venues[venueId] ||= { total_pence: 0, final: false, channels: {} }
+      put(v, x)
+      if (pence == null) continue
+      d.forecast_pence = (d.forecast_pence || 0) + pence
+      v.forecast_pence = pence
+      v.forecast_whose = x.whose
+    }
+  }
+  for (const [day, d] of Object.entries(days)) {
+    if (d.forecast_pence == null) continue
+    const whose = new Set(Object.values(d.venues).map(v => v.forecast_whose).filter(Boolean))
+    d.forecast_whose = whose.size === 1 ? [...whose][0] : 'mixed'
+    const missing = Object.entries(fc).filter(([, f]) => f.days?.[day]?.missing).map(([id]) => id)
+    if (missing.length) d.forecast_missing = missing
+  }
+
   return {
     sees_sales: true,
     hidden_channels: CHANNELS.filter(c => !channels.includes(c)),
@@ -169,6 +265,7 @@ export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = 
     today: Object.fromEntries(Object.entries(venues).map(([id, v]) => [id, v.today])),
     includes_test_sales: rows.some(r => (r.test_pence || 0) > 0),
     days: Object.fromEntries(Object.entries(days).sort(([a], [b]) => (a < b ? -1 : 1))),
+    ...(Object.keys(weeks).length ? { weeks } : {}),
   }
 }
 
@@ -193,7 +290,7 @@ export default async function salesForecastRoutes(app) {
       const forecasts = permissionAtLeast(levels.forecast, 'view')
         ? await calendarForecasts(tx, req.tenantId, read.venues, q.from, q.to, { channels })
         : null
-      return daySalesAnswer(read, { channels, forecasts })
+      return daySalesAnswer(read, { channels, forecasts, from: q.from, to: q.to })
     })
   })
 

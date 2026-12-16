@@ -55,9 +55,14 @@
 //     delivery source that counts, or is submitted; else DELIVERY_WAIT_DAYS
 //     after the day.
 //
-// venues: { [venue_id]: { today, timezone, currency, delivery } }, today the
-//   venue's trading day now (venueTradingDay()); delivery whether its
-//   Delivery apps count (forecast_venue_settings.delivery_from_recon).
+// venues: { [venue_id]: { today, timezone, currency, delivery, day_starts_at,
+//   active, level } }, today the venue's trading day now (venueTradingDay());
+//   delivery whether its Delivery apps count
+//   (forecast_venue_settings.delivery_from_recon); day_starts_at the till's
+//   day start (null: DAY_STARTS_AT), for dayStart(); active the venue's
+//   is_active (the nightly run skips the others); level its forecast
+//   setting's level (null without a settings row). The forecast area's
+//   readers use the last three (the calendar's forecasts, F2 follow-up).
 
 import { SOLD_FROM, gloriaDayRows } from './recipeCoverageSvc.js'
 import { venueTradingDay } from './stockSvc.js'
@@ -188,14 +193,17 @@ export async function salesByChannel(tx, tenantId, {
   const want = new Set(channels || CHANNELS)
   const bySlot = by === 'slot'
   const venueList = await tx`
-    SELECT v.id, v.timezone, v.currency, ps.day_starts_at, COALESCE(fs.delivery_from_recon, false) AS delivery
+    SELECT v.id, v.timezone, v.currency, v.is_active, ps.day_starts_at, COALESCE(fs.delivery_from_recon, false) AS delivery, fs.level
       FROM venues v
       LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
       LEFT JOIN forecast_venue_settings fs ON fs.venue_id = v.id AND fs.tenant_id = v.tenant_id
      WHERE v.tenant_id = ${tenantId} ${venueIds ? tx`AND v.id = ANY(${venueIds}::uuid[])` : tx``}`
   const venues = {}
   for (const v of venueList) {
-    venues[v.id] = { today: venueTradingDay(v, now), timezone: v.timezone || 'Europe/London', currency: v.currency || 'GBP', delivery: v.delivery === true }
+    venues[v.id] = {
+      today: venueTradingDay(v, now), timezone: v.timezone || 'Europe/London', currency: v.currency || 'GBP', delivery: v.delivery === true,
+      day_starts_at: v.day_starts_at || null, active: v.is_active !== false, level: v.level || null,
+    }
   }
   const ids = Object.keys(venues)
   if (!ids.length || !from || !to || from > to) return { rows: [], final: {}, venues }

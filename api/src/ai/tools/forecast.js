@@ -93,6 +93,41 @@ function salesText(d, cur, isToday = !!d?.so_far) {
   return pence(d.total_pence, cur) + (isToday ? ' so far' : d.final ? '' : ' (not all in)')
 }
 
+// Whose a day to come's forecast is (the route's forecast_whose).
+const FROM = { yours: 'the manager', pepper: 'Pepper', mixed: 'the manager and Pepper' }
+
+/**
+ * A venue's past day's forecasts in words (the route's yours_pence,
+ * pepper_pence, vs and left_out): null when it has none.
+ */
+function pastForecast(v, cur) {
+  if (!v || (v.yours_pence == null && v.pepper_pence == null && !v.yours_hidden)) return null
+  return {
+    manager: v.yours_pence != null ? pence(v.yours_pence, cur)
+      : v.yours_hidden ? 'a total of every channel, which this person may not see' : 'none',
+    pepper: v.pepper_pence != null ? pence(v.pepper_pence, cur) + ' (as it stood when the day started)' : 'none',
+    ...(v.vs?.yours ? { manager_off: v.vs.yours } : {}),
+    ...(v.vs?.pepper ? { pepper_off: v.vs.pepper } : {}),
+    ...(v.left_out ? { left_out: v.left_out === 'unusual' ? 'marked unusual' : 'possibly unusual' } : {}),
+  }
+}
+
+/** A Weekly week's forecasts in words (the route's weeks[monday][venue]). */
+function weekForecastText(w, monday, cur) {
+  const figures = [
+    w.yours_pence != null ? 'the manager ' + pence(w.yours_pence, cur)
+      : w.yours_hidden ? 'the manager\'s is a total of every channel, which this person may not see' : null,
+    w.pepper_pence != null ? 'Pepper ' + pence(w.pepper_pence, cur) + ' (its days added up)' : null,
+  ].filter(Boolean)
+  let t = 'Forecast for the whole week ' + weekWords(monday) + ': ' + (figures.join(', ') || 'none')
+  if (w.actual_pence != null) {
+    const off = [w.vs?.yours && 'the manager ' + w.vs.yours, w.vs?.pepper && 'Pepper ' + w.vs.pepper].filter(Boolean)
+    t += '; actual ' + pence(w.actual_pence, cur) + (w.final ? '' : ' (not all in)') + (off.length ? ' (' + off.join(', ') + ')' : '')
+  }
+  if (w.left_out) t += '; a day of the week is left out of the accuracy, so the manager\'s week has no per cent'
+  return t
+}
+
 export const tools = [
   {
     name: 'sales_by_channel',
@@ -103,8 +138,10 @@ export const tools = [
       'A venue\'s (or every venue\'s) sales by trading day or by week, split by channel (the till, kiosks, online orders, ' +
       'GloriaFood, another till, delivery apps from Cash Recon): the figure the Forecast page and the Local info calendar ' +
       'show, gross of VAT, refunds taken off. Each channel only when the person may see it (Till reports, Online orders or ' +
-      'Cash Recon). Days not in yet say so; today says so far. At most 62 days at once. Days to come carry the manager\'s ' +
-      'forecast for people with Forecast view.',
+      'Cash Recon). Days not in yet say so; today says so far. At most 62 days at once. Days to come carry the forecast for ' +
+      'people with Forecast view: the manager\'s figure where one was entered, else Pepper\'s (forecast_from says whose). ' +
+      'With one venue, past days carry the manager\'s and Pepper\'s figures (Pepper\'s as it stood when the day started) ' +
+      'and how far each was off.',
     input: z.object({
       venue: VenueText.describe('Venue name or id; leave out for every venue of the group'),
       from: DAY,
@@ -152,18 +189,22 @@ export const tools = [
         } else {
           for (const [day, d] of rows) {
             const venues = Object.entries(d.venues || {}).map(([id, v]) => {
+              const from = v.forecast_whose ? { forecast_from: FROM[v.forecast_whose] } : {}
               if (d.to_come || (v.forecast_pence != null && !v.total_pence && day > (s.today[id] || day))) {
-                return { venue: names[id] || id, forecast: pence(v.forecast_pence, curOf(id)) }
+                return { venue: names[id] || id, forecast: v.forecast_pence != null ? pence(v.forecast_pence, curOf(id)) : 'none', ...from, ...(v.closed ? { closed: true } : {}) }
               }
               return {
                 venue: names[id] || id,
                 sales: salesText(v, curOf(id), day === s.today[id]),
                 by_channel: byCh(v.channels, curOf(id)),
                 ...(v.waiting && day !== s.today[id] ? { waiting: waitWords(v.waiting) } : {}),
-                ...(v.forecast_pence != null ? { forecast: pence(v.forecast_pence, curOf(id)) } : {}),
+                ...(v.forecast_pence != null ? { forecast: pence(v.forecast_pence, curOf(id)), ...from } : {}),
               }
             })
-            shown.push({ day: shortDate(day), date: day, venues })
+            shown.push({
+              day: shortDate(day), date: day, venues,
+              ...(d.forecast_missing?.length ? { no_forecast: d.forecast_missing.map(id => names[id] || id) } : {}),
+            })
           }
         }
       } else if (byWeek) {
@@ -182,12 +223,28 @@ export const tools = [
         }
       } else {
         const cur = s.currency
+        // Venue names for the venues with no forecast (Every venue).
+        const names = rows.some(([, d]) => d.forecast_missing?.length)
+          ? Object.fromEntries((await tenantVenueList(ctx)).map(v => [v.id, v.name])) : {}
+        const toCome = d => ({
+          forecast: d.forecast_pence != null ? pence(d.forecast_pence, cur) : 'none',
+          ...(d.forecast_whose ? { forecast_from: FROM[d.forecast_whose] } : {}),
+          ...(d.forecast_missing?.length ? { no_forecast: d.forecast_missing.map(id => names[id] || id) } : {}),
+          ...(venue && d.venues?.[venue.id]?.closed ? { closed: 'closed on the venue\'s opening times' } : {}),
+        })
+        const weeksSaid = new Set()
         for (const [day, d] of rows) {
-          if (d.to_come) { shown.push({ day: shortDate(day), date: day, forecast: pence(d.forecast_pence, cur) }); continue }
+          // A Weekly week's figures, once, on its first day shown (one venue).
+          const w = venue ? s.weeks?.[mondayOf(day)]?.[venue.id] : null
+          const week = w && !weeksSaid.has(mondayOf(day)) ? { week_forecast: weekForecastText(w, mondayOf(day), cur) } : {}
+          if (w) weeksSaid.add(mondayOf(day))
+          if (d.to_come) { shown.push({ day: shortDate(day), date: day, ...toCome(d), ...week }); continue }
+          const past = venue ? pastForecast(d.venues?.[venue.id], cur) : null
           shown.push({
             day: shortDate(day), date: day, sales: salesText(d, cur), by_channel: byCh(d.channels, cur),
             ...(d.waiting ? { waiting: waitWords(d.waiting) } : {}),
-            ...(d.forecast_pence != null ? { forecast: pence(d.forecast_pence, cur) } : {}),
+            ...(d.forecast_pence != null ? toCome(d) : past ? { forecast: past } : {}),
+            ...week,
           })
         }
       }

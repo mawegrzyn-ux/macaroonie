@@ -482,6 +482,12 @@ test('Pepper\'s tools: set_sales_forecast takes Pepper\'s figures with a card an
   await assert.rejects(pepper(A.owner, 'forecast_accuracy', { venue: venueName, weeks: 5 }), e => e.status === 422)
   const sales = (await pepper(A.owner, 'sales_by_channel', { venue: venueName, from: ago(7), to: ago(1), by: 'week' })).out
   assert.ok(sales.weeks?.length || sales.totals, JSON.stringify(sales).slice(0, 300))
+  // Days to come say whose forecast it is (the manager's where entered,
+  // else Pepper's); a day Pepper's run has closed says so.
+  const ahead = (await pepper(A.owner, 'sales_by_channel', { venue: venueName, from: nextWeek, to: addDays(nextWeek, 6) })).out
+  assert.ok(ahead.by_day.length, JSON.stringify(ahead).slice(0, 300))
+  for (const x of ahead.by_day) assert.ok(['the manager', 'Pepper'].includes(x.forecast_from) || x.closed, JSON.stringify(x))
+  assert.ok(ahead.by_day.some(x => x.forecast_from === 'the manager') && ahead.by_day.some(x => x.forecast_from === 'Pepper'))
 })
 
 test('Pepper\'s tools print what the page shows: started days out of the comparison, a waiting day never a 0, each venue in its own currency, Pepper\'s figures by part with the Rest of the day', { timeout: 180_000 }, async () => {

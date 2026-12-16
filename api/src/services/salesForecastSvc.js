@@ -18,9 +18,21 @@
 //   venueChannels(tx, tenantId, venueIds)       each venue's channels
 //   readWeek(tx, tenantId, venueId, weekStart, { channels, now })
 //   saveWeek(tx, tenantId, venueId, weekStart, body, { channels, byName, now })
-//   calendarForecasts(tx, tenantId, venues, from, to, { channels })
-//                                               the manager's figure of each day
-//                                               to come, for the calendar
+//   calendarForecasts(tx, tenantId, venues, from, to, { channels, now })
+//                                               the Local info calendar's
+//                                               forecasts: each day's manager's
+//                                               figure and Pepper's (on a day up
+//                                               to today Pepper's at the day's
+//                                               start), whose a day to come
+//                                               shows, the venues with none, and
+//                                               Weekly weeks' figures
+//   unusualDays(tx, tenantId, venueIds, from, to)
+//                                               days left out of the accuracy:
+//                                               marked unusual, or possibly
+//                                               unusual (the latest run's screen)
+//   offWords(forecast, actual, { span, day, leftOut })
+//                                               "9% high" in the Accuracy tab's
+//                                               words (accuracy(), accuracyWords())
 //
 // Pepper's proposal (step F3; docs/FORECAST.md section 5). The numbers are
 // the pure rule in shared/salesForecast.js; here they are read and kept:
@@ -38,6 +50,9 @@
 //                                               by then
 //                                               (one moment, or one a day:
 //                                               { [day]: moment })
+//   pepperAsOfMany(tx, tenantId, probes)        the same for [{ venue_id, day,
+//                                               at }] in one query (one detoast
+//                                               a probe)
 //   latestRun(tx, tenantId, venueId, weekStart, at)
 //                                               the week's latest run (made by
 //                                               `at` when given)
@@ -79,7 +94,7 @@ import {
 import {
   proposeWeeks as proposeNumbers, weekTotals, lastYearMatch, holidaysOn, HISTORY_DAYS, LAST_YEAR_DAYS,
   SHARE_WEEKS, RECENT_WEEKS, WEATHER_BACKTEST_DAYS, BOOKING_WEEKS, PROPOSE_WEEKS_AHEAD, QUALITY_WORDS, BIAS_WEEKS,
-  MISSES_SHOWN, accuracy, headToHead, accuracyWords, judgementWords,
+  MISSES_SHOWN, accuracy, headToHead, accuracyWords, judgementWords, pepperDayFigure,
 } from '../../../shared/salesForecast.js'
 
 export const LEVELS = ['day', 'part', 'week']
@@ -650,38 +665,160 @@ export async function saveWeek(tx, tenantId, venueId, weekStart, body, { channel
 // ── The calendar ────────────────────────────────────────────
 
 /**
- * The manager's figure of each day to come (after the venue's trading day
- * now) at some venues, as the person sees it (forecastSum()): a day's own
- * figure, else its parts added up. Weekly figures have no day, so they show
- * nothing here (Pepper's daily figures fill such days from F3).
- * venues: { [venue_id]: { today } } as the reader answers. Answers
- * { [venue_id]: { [day]: pence } }.
+ * The forecasts of some venues' days for the Local info calendar
+ * (docs/FORECAST.md 2.1 and 2.2), as the person sees them (D5): each day's
+ * manager's figure (yours: forecastSum() of the day's figures, else its
+ * parts'), Pepper's (pepperDayFigure(): on a day to come its latest run, on
+ * a day up to today the run made before the day started, dayStart(), as the
+ * Accuracy tab reads it) and, at Weekly, the week's.
+ * venues: { [venue_id]: { today, timezone, day_starts_at, active, level } }
+ * as salesByChannel() answers them; channels: the person's.
+ * -> { [venue_id]: {
+ *      days: { [day]: { yours: pence | null, yours_hidden (a total typed by
+ *              someone who sees every channel, which this person doesn't),
+ *              pepper: pence | null, closed (Pepper's run: closed), whose
+ *              ('yours' | 'pepper' | null: the figure a day to come shows;
+ *              null on a day up to today), missing (an active venue with no
+ *              figure to show on a day to come, not closed), left_out
+ *              ('unusual' | 'possibly_unusual' | null: a day up to today
+ *              left out of the accuracy, unusualDays()) } },
+ *      weeks: { [monday]: { yours, yours_hidden, pepper (the sum of the
+ *              week's 7 days, null when a day has none), left_out (the
+ *              week's days left out of the accuracy, up to today) } }
+ *              (weeks at Weekly only) } }
+ * A venue's day with no figure of either, not hidden and not missing, is
+ * left out.
  */
-export async function calendarForecasts(tx, tenantId, venues, from, to, { channels }) {
+export async function calendarForecasts(tx, tenantId, venues, from, to, { channels, now = new Date() }) {
   const ids = Object.keys(venues)
-  if (!ids.length) return {}
-  const rows = await tx`
-    SELECT venue_id, span, day::text AS day, channel, amount_pence FROM sales_forecasts
-     WHERE tenant_id = ${tenantId} AND venue_id = ANY(${ids}::uuid[]) AND span IN ('day', 'part')
-       AND day BETWEEN ${from}::date AND ${to}::date`
-  if (!rows.length) return {}
+  if (!ids.length || from > to) return {}
   const has = await venueChannels(tx, tenantId, ids)
-  const by = new Map()
-  for (const r of rows) {
-    if (r.day <= venues[r.venue_id].today) continue
-    const key = r.venue_id + '|' + r.day
-    const g = by.get(key) || { venue_id: r.venue_id, day: r.day, day_cells: [], part_cells: [] }
-    ;(r.span === 'day' ? g.day_cells : g.part_cells).push(r)
-    by.set(key, g)
+  // The weeks the range touches, whole: a week's level is its figures'.
+  const first = mondayOf(from), last = addDays(mondayOf(to), 6)
+  const cells = await tx`
+    SELECT venue_id, span, day::text AS day, channel, amount_pence FROM sales_forecasts
+     WHERE tenant_id = ${tenantId} AND venue_id = ANY(${ids}::uuid[]) AND span IN ('day', 'part', 'week')
+       AND day BETWEEN ${first}::date AND ${last}::date`
+  const cellsOf = new Map() // venue|monday -> cells of the week
+  for (const c of cells) {
+    const key = c.venue_id + '|' + mondayOf(c.day)
+    const list = cellsOf.get(key) || []
+    list.push(c)
+    cellsOf.set(key, list)
   }
+  const range = daysBetween(from, to)
+  const mondays = [...new Set(range.map(mondayOf))]
+
+  // dayStart() builds date formats (about 0.3 ms a call): once per zone,
+  // day start and day, which venues mostly share.
+  const starts = new Map()
+  const startOf = (v, day) => {
+    const key = (v.timezone || '') + '|' + (v.day_starts_at || '') + '|' + day
+    if (!starts.has(key)) starts.set(key, dayStart(v, day))
+    return starts.get(key)
+  }
+
+  const plan = {} // venue -> { every, shown, level: { [monday]: level }, days: [day] }
+  const probes = []
+  for (const id of ids) {
+    const v = venues[id]
+    const venueHas = has[id] || ['till', 'online']
+    const every = seesEvery(channels, venueHas)
+    const level = Object.fromEntries(mondays.map(m => [m, weekLevel(cellsOf.get(id + '|' + m) || [], v.level || DEFAULT_SETTINGS.level)]))
+    // Pepper's days: the range, and a Weekly week's days outside it (its sum).
+    const days = [...new Set([...range, ...mondays.filter(m => level[m] === 'week').flatMap(m => daysBetween(m, addDays(m, 6)))])].sort()
+    plan[id] = { every, shown: venueHas.filter(ch => channels.includes(ch)), level, days, at: probes.length }
+    for (const d of days) probes.push({ venue_id: id, day: d, at: d > v.today ? now : startOf(v, d) })
+  }
+  const asOf = await pepperAsOfMany(tx, tenantId, probes)
+  // Left out of the accuracy: the days up to today.
+  const lastToday = ids.map(id => venues[id].today).reduce((a, b) => (a > b ? a : b))
+  const odd = from <= lastToday ? await unusualDays(tx, tenantId, ids, from, lastToday < to ? lastToday : to) : {}
+
   const out = {}
-  for (const g of by.values()) {
-    const every = seesEvery(channels, has[g.venue_id] || ['till', 'online'])
-    const pence = forecastSum(g.day_cells.length ? g.day_cells : g.part_cells, { visible: channels, seesEvery: every })
-    if (pence == null) continue
-    ;(out[g.venue_id] ||= {})[g.day] = pence
+  for (const id of ids) {
+    const v = venues[id]
+    const { every, shown, level, days } = plan[id]
+    const sum = list => forecastSum(list, { visible: channels, seesEvery: every })
+    const pepperOf = {}
+    days.forEach((d, i) => {
+      const x = asOf[plan[id].at + i]
+      pepperOf[d] = { pepper: pepperDayFigure(x, shown, { every }), closed: !!x?.closed }
+    })
+    const venueDays = {}
+    for (const d of range) {
+      const weekly = level[mondayOf(d)] === 'week'
+      const mine = weekly ? [] : (cellsOf.get(id + '|' + mondayOf(d)) || []).filter(c => c.day === d)
+      const dayCells = mine.filter(c => c.span === 'day')
+      const yours = mine.length ? sum(dayCells.length ? dayCells : mine.filter(c => c.span === 'part')) : null
+      const yoursHidden = mine.length > 0 && yours == null
+      const { pepper, closed } = pepperOf[d]
+      const toCome = d > v.today
+      const whose = !toCome ? null : yours != null ? 'yours' : pepper != null && !closed ? 'pepper' : null
+      const missing = toCome && whose == null && v.active && !closed
+      if (yours == null && pepper == null && !yoursHidden && !missing) continue
+      venueDays[d] = {
+        yours, yours_hidden: yoursHidden, pepper, closed, whose, missing,
+        left_out: (!toCome && odd[id]?.[d]) || null,
+      }
+    }
+    const weeks = {}
+    for (const m of mondays.filter(w => level[w] === 'week')) {
+      const weekCells = (cellsOf.get(id + '|' + m) || []).filter(c => c.span === 'week')
+      const yours = weekCells.length ? sum(weekCells) : null
+      const figures = daysBetween(m, addDays(m, 6)).map(d => pepperOf[d]?.pepper)
+      const pepper = figures.some(p => p == null) ? null : figures.reduce((a, p) => a + p, 0)
+      const yoursHidden = weekCells.length > 0 && yours == null
+      if (yours == null && pepper == null && !yoursHidden) continue
+      weeks[m] = { yours, yours_hidden: yoursHidden, pepper, left_out: daysBetween(m, addDays(m, 6)).filter(d => odd[id]?.[d]) }
+    }
+    if (Object.keys(venueDays).length || Object.keys(weeks).length) out[id] = { days: venueDays, weeks }
   }
   return out
+}
+
+/**
+ * Days left out of the forecast's accuracy at some venues between two days:
+ * { [venue_id]: { [day]: 'unusual' | 'possibly_unusual' } }. Unusual: marked
+ * so. Possibly unusual: screened by the venue's latest run (by made_at, of
+ * any week: inputs.screened) and marked neither way. Three queries: the
+ * marks; the latest run of each venue by id only (no detoast); its screened
+ * days.
+ */
+export async function unusualDays(tx, tenantId, venueIds, from, to) {
+  const out = {}
+  if (!venueIds.length || from > to) return out
+  const [marks, latest] = await Promise.all([
+    tx`SELECT venue_id, day::text AS day, kind FROM forecast_day_marks
+        WHERE tenant_id = ${tenantId} AND venue_id = ANY(${venueIds}::uuid[]) AND day BETWEEN ${from}::date AND ${to}::date`,
+    tx`SELECT DISTINCT ON (venue_id) venue_id, id FROM sales_forecast_proposals
+        WHERE tenant_id = ${tenantId} AND venue_id = ANY(${venueIds}::uuid[])
+        ORDER BY venue_id, made_at DESC, id DESC`,
+  ])
+  const screened = latest.length ? await tx`
+    SELECT venue_id, inputs -> 'screened' AS screened FROM sales_forecast_proposals
+     WHERE tenant_id = ${tenantId} AND id = ANY(${latest.map(r => r.id)}::uuid[])` : []
+  const marked = new Set(marks.map(m => m.venue_id + '|' + m.day))
+  for (const m of marks) if (m.kind === 'unusual') (out[m.venue_id] ||= {})[m.day] = 'unusual'
+  for (const r of screened) {
+    for (const d of Array.isArray(r.screened) ? r.screened : []) {
+      if (typeof d !== 'string' || d < from || d > to || marked.has(r.venue_id + '|' + d)) continue
+      ;(out[r.venue_id] ||= {})[d] = 'possibly_unusual'
+    }
+  }
+  return out
+}
+
+/**
+ * How far a figure was off on a final day or week, in the Accuracy tab's
+ * words ("9% high", "3% low", "Neither high nor low"), through accuracy()
+ * and accuracyWords() (rule 12). null without a figure, for a day or week
+ * left out of the accuracy, and when the actual is 0 (highLow()).
+ */
+export function offWords(forecast, actual, { span = 'day', day, leftOut = false } = {}) {
+  if (forecast == null || leftOut) return null
+  const acc = accuracy([{ day, span, forecast, actual }], {})
+  return accuracyWords(acc).high_low
 }
 
 // ── Pepper's proposal (F3) ──────────────────────────────────
@@ -719,23 +856,27 @@ export async function latestRun(tx, tenantId, venueId, weekStart, at = null) {
 export function pepperView(run, { channels, every, seesBookings, days, currency = 'GBP' }) {
   if (!run) return null
   const out = {}
+  let weekEvery = every
   for (const d of days) {
     const x = run.days?.[d]
     if (!x) { out[d] = null; continue }
     const ch = Object.fromEntries(Object.entries(x.channels || {}).filter(([c]) => channels.includes(c)))
-    const figure = x.figure == null ? null : every ? x.figure : Object.values(ch).reduce((a, b) => a + b, 0)
+    // The whole day's figures only when the run split the day into no
+    // channel this person can't see (a run made while Delivery apps were on
+    // holds delivery): pepperDayFigure()'s rule, for the steps and words too.
+    const runEvery = every && Object.keys(x.channels || {}).every(c => channels.includes(c))
+    if (!runEvery) weekEvery = false
+    const figure = pepperDayFigure(x, channels, { every })
     const bk = x.bookings
     // Pepper's judgement (F5): the figure without it, as this person sees it.
     const judged = x.judgement?.length ? x.judgement : null
-    const without = !judged || figure == null ? figure
-      : every ? x.before_judgement
-      : Object.entries(x.channels_before_judgement || {}).filter(([c]) => channels.includes(c)).reduce((a, [, p]) => a + p, 0)
+    const without = !judged || figure == null ? figure : pepperDayFigure(x, channels, { every, before: true })
     out[d] = {
       figure,
       before_judgement: without,
-      judgement: judged ? judged.map(j => ({ channel: j.channel, pct: j.pct, reason: every ? j.reason : null, cause: j.cause, pence: every ? j.pence : null })) : null,
+      judgement: judged ? judged.map(j => ({ channel: j.channel, pct: j.pct, reason: runEvery ? j.reason : null, cause: j.cause, pence: runEvery ? j.pence : null })) : null,
       // The recent usual (step 2) names the whole day's takings: for every channel only (F5's review).
-      usual: every ? x.usual ?? null : null,
+      usual: runEvery ? x.usual ?? null : null,
       quality: x.quality,
       quality_words: QUALITY_WORDS[x.quality] || null,
       closed: !!x.closed,
@@ -744,10 +885,10 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
       flags: x.flags || [],
       // The base step's words name the whole day's takings: kept for every channel only.
       steps: (x.steps || []).map(s => ({
-        key: s.key, label: s.label, pence: every ? s.pence : null,
+        key: s.key, label: s.label, pence: runEvery ? s.pence : null,
         // The judgement's words name the bookings step's pounds and the model's
         // reasons: without either for a partial view.
-        words: every ? s.words : s.key === 'base' ? null : s.key === 'judgement' ? judgementWords(judged.map(j => ({ ...j, reason: null }))) : s.words,
+        words: runEvery ? s.words : s.key === 'base' ? null : s.key === 'judgement' ? judgementWords(judged.map(j => ({ ...j, reason: null }))) : s.words,
       })),
       channels: ch,
       parts: x.parts ? Object.fromEntries(Object.entries(x.parts).filter(([c]) => channels.includes(c))) : null,
@@ -777,7 +918,7 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
     days: out,
     week: {
       figure: visible.some(x => x.figure != null) ? visible.reduce((a, x) => a + (x.figure || 0), 0) : null,
-      steps: every ? totals.steps : null,
+      steps: weekEvery ? totals.steps : null,
     },
     screened: (run.inputs?.screened || []).filter(d => days.includes(d)),
   }
@@ -959,7 +1100,7 @@ export function proposeWindow(today) {
  * latest run of its week made at or before it (runs are never changed).
  * at: one moment for every day, or { [day]: moment } (a day without one:
  * null), e.g. each day's start (dayStart()) or when the manager last
- * changed their figure.
+ * changed their figure. A thin wrapper on pepperAsOfMany().
  * -> { [day]: { figure, before_bias, channels, parts, before_judgement,
  *      channels_before_judgement, judged (the run had judgement on the day),
  *      quality, closed, run_id, made_at } | null }
@@ -967,27 +1108,44 @@ export function proposeWindow(today) {
 export async function pepperAsOf(tx, tenantId, venueId, days, at) {
   const perDay = at != null && typeof at === 'object' && !(at instanceof Date)
   const asked = days.filter(d => (perDay ? at[d] != null : at != null))
-  const rows = asked.length ? await tx`
-    SELECT q.day::text AS day, r.id, r.made_at, r.x
-      FROM unnest(${asked}::date[], ${asked.map(d => new Date(perDay ? at[d] : at).toISOString())}::timestamptz[]) AS q(day, at)
+  const found = await pepperAsOfMany(tx, tenantId, asked.map(d => ({ venue_id: venueId, day: d, at: perDay ? at[d] : at })))
+  const byDay = new Map(asked.map((d, i) => [d, found[i]]))
+  return Object.fromEntries(days.map(d => [d, byDay.get(d) || null]))
+}
+
+/**
+ * pepperAsOf() for many venues and days in one query: probes [{ venue_id,
+ * day, at }] -> [pepperAsOf()'s day answer | null], in the probes' order.
+ * The LATERAL picks each probe's run by id only (made_at DESC, id DESC:
+ * id is not in the index sales_forecast_proposals_week, so Postgres sorts
+ * what it projects) and the run's days are read once, joined back by id:
+ * one detoast a probe, not one for every run of the week.
+ */
+export async function pepperAsOfMany(tx, tenantId, probes) {
+  if (!probes.length) return []
+  const rows = await tx`
+    SELECT q.i::int AS i, p.id, p.made_at, p.days -> q.day::text AS x
+      FROM unnest(${probes.map(p => p.venue_id)}::uuid[], ${probes.map(p => p.day)}::date[],
+                  ${probes.map(p => new Date(p.at).toISOString())}::timestamptz[]) WITH ORDINALITY AS q(venue_id, day, at, i)
       CROSS JOIN LATERAL (
-        SELECT p.id, p.made_at, p.days -> q.day::text AS x FROM sales_forecast_proposals p
-         WHERE p.tenant_id = ${tenantId} AND p.venue_id = ${venueId}
-           AND p.week_start = date_trunc('week', q.day)::date AND p.made_at <= q.at
-         ORDER BY p.made_at DESC, p.id DESC LIMIT 1) r` : []
-  const byDay = new Map(rows.map(r => [r.day, r]))
-  return Object.fromEntries(days.map(d => {
-    const r = byDay.get(d)
-    const x = r?.x
-    if (!x || x.figure == null) return [d, null]
-    return [d, {
+        SELECT r.id FROM sales_forecast_proposals r
+         WHERE r.tenant_id = ${tenantId} AND r.venue_id = q.venue_id
+           AND r.week_start = date_trunc('week', q.day)::date AND r.made_at <= q.at
+         ORDER BY r.made_at DESC, r.id DESC LIMIT 1) l
+      JOIN sales_forecast_proposals p ON p.id = l.id AND p.tenant_id = ${tenantId}`
+  const out = probes.map(() => null)
+  for (const r of rows) {
+    const x = r.x
+    if (!x || x.figure == null) continue
+    out[r.i - 1] = {
       figure: x.figure, before_bias: x.before_bias ?? x.figure, channels: x.channels || {}, parts: x.parts || null,
       // Pepper's figure without its judgement (F5): the same where it had none.
       before_judgement: x.before_judgement ?? x.figure, channels_before_judgement: x.channels_before_judgement || x.channels || {},
       judged: !!x.judgement?.length,
       quality: x.quality, closed: !!x.closed, run_id: r.id, made_at: r.made_at,
-    }]
-  }))
+    }
+  }
+  return out
 }
 
 /**
@@ -1102,18 +1260,14 @@ export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels,
   }
 
   // Unusual days: marked so, or screened possibly unusual by the latest run
-  // and marked neither way since.
+  // and marked neither way since (unusualDays(), as the calendar reads them).
   const marks = await dayMarks(tx, tenantId, venueId, from, to)
-  const [latest] = await tx`
-    SELECT inputs -> 'screened' AS screened FROM sales_forecast_proposals
-     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
-     ORDER BY made_at DESC, id DESC LIMIT 1`
-  const screened = (Array.isArray(latest?.screened) ? latest.screened : []).filter(d => d >= from && d <= to && !marks[d]).sort()
-  const unusual = new Set([...Object.keys(marks).filter(d => marks[d].kind === 'unusual'), ...screened])
+  const odd = (await unusualDays(tx, tenantId, [venueId], from, to))[venueId] || {}
+  const screened = Object.keys(odd).filter(d => odd[d] === 'possibly_unusual').sort()
+  const unusual = new Set(Object.keys(odd))
 
-  // Pepper's figures as this person sees them: the day's own for someone
-  // who sees every channel, else the sum of the channels they may see.
-  const pepperFigure = x => (x == null ? null : every ? x.figure : shown.reduce((a, ch) => a + (x.channels?.[ch] || 0), 0))
+  // Pepper's figures as this person sees them (pepperDayFigure(), D5).
+  const pepperFigure = x => pepperDayFigure(x, shown, { every })
   const starts = Object.fromEntries(days.map(d => [d, dayStart(venue, d)]))
   const atStart = await pepperAsOf(tx, tenantId, venueId, days, starts)
   const finalDays = days.filter(d => final[d])
@@ -1126,8 +1280,7 @@ export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels,
   })
   // Pepper without its judgement (F5, 7.4): the same days at the figure
   // before the judgement step, so judgement's worth shows.
-  const plainFigure = x => (x == null ? null : every ? x.before_judgement
-    : shown.reduce((a, ch) => a + (x.channels_before_judgement?.[ch] || 0), 0))
+  const plainFigure = x => pepperDayFigure(x, shown, { every, before: true })
   const plainRows = finalDays.map(d => ({ day: d, span: 'day', forecast: plainFigure(atStart[d]), actual: act(d) }))
   const judgedDays = finalDays.filter(d => atStart[d]?.judged && !unusual.has(d))
 
