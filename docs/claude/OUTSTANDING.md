@@ -17,7 +17,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`general`](outstanding/general.md) | 42, 44, 46 |
 | [`hs`](outstanding/hs.md) | - |
 | [`hub`](outstanding/hub.md) | 35 |
-| [`infra`](outstanding/infra.md) | 8, 45 |
+| [`infra`](outstanding/infra.md) | 8, 45, 287 |
 | [`kiosk`](outstanding/kiosk.md) | 26, 29, 33 |
 | [`kitchen`](outstanding/kitchen.md) | 23 |
 | [`local-info`](outstanding/local-info.md) | 43, 200, 209 |
