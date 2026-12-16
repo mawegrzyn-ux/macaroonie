@@ -63,9 +63,13 @@ export function Section() {
         <Mono>areas.json</Mono> marks public for their area or that no area claims; S1 uses six:{' '}
         <Mono>pos/ids.js</Mono>, <Mono>pos/pricing.js</Mono> (<Mono>posTax()</Mono>), <Mono>pos/numbers.js</Mono>,{' '}
         <Mono>menuSave.js</Mono>, <Mono>localInfo.js</Mono> and <Mono>orderPricing.js</Mono>{' '}
-        (<Mono>vatIncluded()</Mono>). <Mono>sim/test/boundary.test.mjs</Mono> is the only gate.{' '}
-        <Mono>scripts/check-areas.mjs</Mono> reads neither <Mono>sim/</Mono> nor <Mono>docs/SIMULATOR.md</Mono>{' '}
-        today, for the map or for imports: adding them with the same rule is outstanding 220.
+        (<Mono>vatIncluded()</Mono>). Two gates check it. <Mono>node scripts/check-areas.mjs imports</Mono>,
+        run by CI on every pull request, reads <Mono>sim/</Mono> as a closed folder from the sim area's{' '}
+        <Mono>imports</Mono> key in <Mono>areas.json</Mono> (the folder, and each allowed <Mono>node:</Mono>{' '}
+        built-in with the files that may use it) and fails on anything else, with no baseline; the map also
+        covers <Mono>sim/</Mono> and <Mono>docs/SIMULATOR.md</Mono>. <Mono>sim/test/boundary.test.mjs</Mono>{' '}
+        checks the same rule, keeps a never-list and a cap on <Mono>shared/</Mono> files, and fails when its
+        lists and the key differ.
       </P>
 
       <H3>Running it</H3>
