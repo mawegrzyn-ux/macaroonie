@@ -33,7 +33,7 @@ export function Section() {
       <H3>Tools</H3>
       <P>
         <Mono>tools/guest.js</Mono>: find_restaurants, get_restaurant (includes today's date at
-        the venue), check_availability, hold_table, confirm_booking, release_hold,
+        the venue), find_dishes (the menu, below), check_availability, hold_table, confirm_booking, release_hold,
         request_booking_code, verify_booking_code, get_booking, change_booking, cancel_booking.{' '}
         <Mono>tools/staff.js</Mono>: list_venues, find_bookings, get_booking, day_overview,
         check_availability, create_booking, change_booking, set_booking_status,
@@ -282,7 +282,7 @@ export function Section() {
         rows={[
           ['list_menus', 'GET /menus?status=1 + SQL counts', 'Venue, shown_to_guests, publish (live / draft changes not published / never published, scheduled publish), sections, dishes'],
           ['get_menu', 'GET /menus/:id[?version=live], /menus/variant-groups', 'The draft unless version live (404 text when never published); dishes with price or option prices (the dish\'s own, from loadMenuFull options[]), allergens with level, dietary, calories, online off, a combo\'s steps; descriptions with details or one section; lists tags and option groups; publish status'],
-          ['find_dishes', 'GET /menus, /menus/:id?version=live, /menus/dietary/all', 'search words, has (all tags), free_from (allergens; removable listed as ask_for_it_without, may_contain blocks); live versions shown to guests unless include_unpublished (adds hidden menus, and drafts of menus never published, marked not_published) or version draft; 60 shown'],
+          ['find_dishes', 'GET /menus, /menus/:id?version=live, /menus/dietary/all', 'search words (name, native name, description, and option group and choice names: matching_option names the choice, e.g. Protein: Tofu), has (all tags), free_from (allergens; removable listed as ask_for_it_without, may_contain blocks); live versions shown to guests unless include_unpublished (adds hidden menus, and drafts of menus never published, marked not_published) or version draft; 60 shown'],
           ['create_menu', 'POST /menus, PATCH /menus/:id (DELETE on failure)', 'Sections and up to 50 dishes in one call (BATCH_DISHES); unpublished unless published: true. A bigger menu: the rest with add_dishes, see Batches below'],
           ['update_menu', 'PATCH /menus/:id', 'Name, venue / all venues, published, tagline, service times, intro'],
           ['duplicate_menu', 'POST /menus/:id/duplicate (+ PATCH to rename)', 'Copy is unpublished; designs remapped by the route'],
@@ -325,6 +325,68 @@ export function Section() {
         create card cancelled or expired: refused, with "make it again". The exact name match
         stops dishes landing in another menu whose name merely starts the same. A tool call cut
         off anyway gets a result (<Mono>CUT_OFF</Mono>) telling the model to split it.
+      </P>
+      <H3>The dish search and the guests&apos; find_dishes</H3>
+      <P>
+        One dish search, <Mono>api/src/ai/tools/dishSearch.js</Mono> (a helper: it exports no{' '}
+        <Mono>tools</Mono>), serves the staff <Mono>find_dishes</Mono> and the guests&apos;{' '}
+        <Mono>find_dishes</Mono> (16 Dec 2026). <Mono>matchDish(item, section, menu, {'{ words, has, free, foodOnly }'})</Mono>:
+        every search word in the dish&apos;s name, native name or description, or in an option
+        group or choice name (the choices found go back as <Mono>options</Mono>); every{' '}
+        <Mono>has</Mono> tag; no <Mono>free</Mono> allergen (<Mono>removable</Mono> stays and is
+        returned in <Mono>ask</Mono>, <Mono>may_contain</Mono> counts as having it); retail goods and
+        services never answer a tag question (<Mono>needsAllergens(itemType())</Mono>). Also there:{' '}
+        <Mono>findTag()</Mono>, <Mono>dishTags()</Mono>, <Mono>dishOptions()</Mono>,{' '}
+        <Mono>readWants()</Mono> (a guest&apos;s words as tags: veggie, plant based, gf, &quot;no
+        nuts&quot;, &quot;dairy free&quot;, &quot;peanut allergy&quot;; a vegetarian wish is met by
+        a tag that says vegan outright; a word is a dietary tag only by <Mono>findTag()</Mono> on the
+        word or its guest synonym, never a tag whose label only starts with it (&quot;Vegan on
+        request&quot;); an allergen-free wish (&quot;gluten free&quot;, coeliac, &quot;dairy
+        free&quot;, or a tag labelled &quot;Nut free&quot;) also puts its allergen in{' '}
+        <Mono>free</Mono>, so contains and may contain block the dish and no allergen tags list it
+        apart; words naming no tag come back in <Mono>unknown</Mono>),{' '}
+        <Mono>spicyTags()</Mono> (dietary tags whose code or label says spicy, hot or chilli, or with a
+        chilli glyph) and <Mono>spiceChoice()</Mono> (an option group named spice, heat or chilli, or
+        with two choices such as Mild and Hot).
+      </P>
+      <P>
+        The guests&apos; <Mono>find_dishes</Mono> (both guest channels, read only; input{' '}
+        <Mono>venue_id</Mono>, <Mono>search</Mono>, <Mono>dietary</Mono>, <Mono>avoid</Mono>,{' '}
+        <Mono>mild</Mono>, <Mono>menu</Mono>) checks the venue with <Mono>guestVenue()</Mono> like the
+        other guest tools (the website chat: its own group only) and reads{' '}
+        <Mono>guestMenus()</Mono>: <Mono>loadMenuVersions(tx, tenant, {'{ venueId, publishedOnly: true }'})</Mono>{' '}
+        (the live release of the menus shown to guests at the venue; never the draft tables),
+        sections with visibility <Mono>show</Mono> only, tags through <Mono>menuTags()</Mono>{' '}
+        (show_on_menu), <Mono>soldOutItemIds()</Mono> at the venue and each menu&apos;s times
+        (<Mono>loadMenuTimes()</Mono>, else <Mono>service_times</Mono>). With no filter it lists the
+        menus, sections and dish names (150 at most). A dish: name, menu, section, price (or{' '}
+        <Mono>choices</Mono> with prices), description (200 characters), dietary labels, allergens by
+        level (<Mono>contains</Mono>, <Mono>may_contain</Mono>, <Mono>can_be_made_without</Mono>),{' '}
+        <Mono>matching_option</Mono>, <Mono>ask_for_it_without</Mono>, <Mono>spice_choice</Mono>,{' '}
+        <Mono>sold_out</Mono>, <Mono>menu_times</Mono>; 25 at most. Words naming no tag, or mild on a
+        menu with no spicy tag, return <Mono>not_understood</Mono> with the menu&apos;s tags and search
+        nothing. A dish with no allergen tags says &quot;no allergen information online: ask the
+        restaurant&quot; and never passes <Mono>avoid</Mono> (it is listed in{' '}
+        <Mono>no_allergen_information</Mono>); a venue whose menus carry no allergen tags at all
+        answers an <Mono>avoid</Mono> with that and no dishes. Every answer, the{' '}
+        <Mono>not_understood</Mono> ones and &quot;the menu isn&apos;t online&quot; included, carries{' '}
+        <Mono>ALLERGY_NOTE</Mono> (tell the staff about any allergy when booking and ordering). Meal
+        deals (<Mono>kind combo</Mono>) answer no tag question. The menus area records no
+        per-dish &quot;allergens checked&quot; mark for guests (the recipes area&apos;s allergen
+        check is a staff check), so none is used. Tests: <Mono>api/test/pepper-guest-menu.test.mjs</Mono>.
+      </P>
+      <P>
+        Links: <Mono>siteUrl()</Mono> in <Mono>tools/guest.js</Mono> gives the site&apos;s home page
+        (origin with a trailing slash) when the group has one active venue (<Mono>SITE_VENUES</Mono>,
+        the count the site makes: <Mono>soleVenueOf()</Mono> in <Mono>siteDataSvc.js</Mono> sends{' '}
+        <Mono>/locations/{'{slug}'}</Mono> home on such a site), else{' '}
+        <Mono>/locations/{'{slug}'}</Mono>. The guest prompt (<Mono>guestInstructions()</Mono>) has
+        the model answer menu, dietary and allergy questions with <Mono>find_dishes</Mono>, recommend
+        only what it returned with the reason from the data, ask one short question when vague and
+        add the allergy line; the website chat&apos;s step 4 says the guest confirms in a window over the
+        page (the website area&apos;s <Mono>ai_chat.eta</Mono>, whose buttons are Confirm, No, thanks and
+        Back to chat). A bare &quot;nut&quot; (&quot;nut allergy&quot;, &quot;no nuts&quot;, a Nut free
+        tag) avoids peanuts too in <Mono>readWants()</Mono>; &quot;tree nuts&quot; stays tree nuts.
       </P>
       <H3>Staff: the rest of Pepper (rota, cash, orders, till, customers, venue, website)</H3>
       <P>
