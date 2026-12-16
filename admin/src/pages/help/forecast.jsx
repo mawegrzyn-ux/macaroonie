@@ -79,9 +79,53 @@ export function Section() {
         out: Pepper&apos;s weather step deals with it, so mark a storm day yourself if it misled the figures. With{' '}
         <strong>Manage</strong>, open a day gone and tap <strong>Mark unusual</strong> (with a reason if you
         like) to leave it out too, <strong>Confirm ordinary</strong> on a day Pepper left out that was in fact
-        ordinary, or <strong>Clear the mark</strong>. A holiday last year marked unusual is not used for this
+        ordinary, or <strong>Clear the mark</strong> (the Accuracy tab, below, lists the days Pepper set aside
+        and the marks, with the same buttons). A holiday last year marked unusual is not used for this
         year&apos;s: the holiday is forecast as an ordinary day, and its detail says why. A mark changes
         Pepper&apos;s next run, not the figures on screen: tap Make Pepper&apos;s figures to see it now.
+      </P>
+
+      <H3>How accurate the forecasts were</H3>
+      <P>
+        The <strong>Accuracy</strong> tab sets each day&apos;s sales against the forecasts, over the last{' '}
+        <strong>4</strong>, <strong>8</strong> or <strong>12 weeks</strong> up to yesterday (this week so far).
+        It has three cards. <strong>Pepper at the day&apos;s start</strong>: each day against the figure Pepper
+        had made before the day started. <strong>Your figures</strong>: each of yours as it stood when its day
+        started; a weekly figure against its whole week, once all seven days are in. <strong>Head to
+        head</strong>: only the figures you both had, yours against Pepper&apos;s as it stood when you last
+        changed yours, so neither had something the other lacked (a figure typed before Pepper&apos;s first run
+        has none).
+      </P>
+      <P>
+        Each card has three measures. <strong>Off by 8% (about £95 a day)</strong>: the misses added up, high or
+        low alike, against the sales added up, so a quiet Monday counts for less than a busy Saturday.{' '}
+        <strong>4% high</strong> or <strong>6% low</strong>: whether the forecast tends to be over or under.{' '}
+        <strong>Close on 5 days in 7</strong>: days within 10% or £20 of the actual, whichever is larger.
+        Below them: <strong>By week</strong>, with a bar for each; <strong>By weekday</strong>;{' '}
+        <strong>By channel</strong> (yours only where you typed figures by channel); <strong>The days missed
+        most</strong>, the ten furthest out in pounds, each opening the day&apos;s detail with Pepper&apos;s
+        steps as they were when the day started; <strong>Days still waiting</strong>, with why; and{' '}
+        <strong>Unusual days</strong>: the days Pepper set aside as possibly unusual (Confirm ordinary or Mark
+        unusual, with Manage) and the days marked.
+      </P>
+      <P>
+        Left out: a day not yet final on every channel you see, a day marked unusual or set aside and not
+        confirmed (and a weekly figure&apos;s whole week holding one), and a day the venue was closed (both
+        figures and the sales 0). A day with no figure of yours is <strong>not entered</strong>, not a miss.
+        Nothing is stored: a late Loyverse sync or a reopened check changes the record by itself. Someone who
+        sees only some channels sees only those, so totals typed by someone who sees every channel are not
+        compared for them.
+      </P>
+
+      <H3>Pepper&apos;s recent error</H3>
+      <P>
+        Pepper checks itself. Its last step on each day, <strong>Pepper&apos;s recent error</strong>, looks at
+        the last 8 weeks&apos; ordinary days where Pepper had a figure before the day started, and how far those
+        figures (before this step) were from what the days took: &quot;Pepper has been about 6% low here over 8
+        weeks (40 days)&quot;. It needs at least 20 such days, corrects part of the gap (more the more days it
+        has) and never more than 10% either way. Where it has been more than 10% off, the day says{' '}
+        <strong>Pepper has been more than 10% off here: look at the steps</strong>. It is not used in a rough
+        proposal.
       </P>
 
       <H3>A total or by channel</H3>
@@ -141,16 +185,16 @@ export function Section() {
 
       <H3>Who sees what</H3>
       <P>
-        The <strong>Sales forecast</strong> permission (Team, Access): <strong>View</strong> reads the page and
-        Pepper&apos;s figures, <strong>Use</strong> types and saves the week and makes and takes Pepper&apos;s
+        The <strong>Sales forecast</strong> permission (Team, Access): <strong>View</strong> reads the page,
+        Pepper&apos;s figures and the accuracy, <strong>Use</strong> types and saves the week and makes and takes Pepper&apos;s
         figures, <strong>Manage</strong> changes the settings and parts and marks days unusual or ordinary. The
         covers booked show as numbers only to people who may view Bookings.
         Owners and admins have Manage, operators Use, viewers none. Because every figure is sales, the page also
         needs view of Till reports, Online orders or Cash Recon: it shows the channels those allow.
       </P>
       <InfoBox type="info">
-        How accurate each forecast turned out, and Pepper&apos;s notes on the week, come in the next steps. While Macaroonie is being tested the actual and last year&apos;s figures include the till&apos;s
-        test sales.
+        Pepper&apos;s notes on the week come in the next step. While Macaroonie is being tested the actual, last
+        year&apos;s figures and the accuracy include the till&apos;s test sales.
       </InfoBox>
     </section>
   )

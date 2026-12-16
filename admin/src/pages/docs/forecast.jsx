@@ -30,8 +30,28 @@ const ANSWER = `GET /api/forecast/sales?from=&to=[&venue_id=]     (at most 62 da
                    channels: { [channel]: pence },
                    venues: { [venue_id]: { total_pence, final, channels, waiting? } } } } }`
 
+const ACCURACY = `accuracy(rows, { level, unusual, top = MISSES_SHOWN })        shared/salesForecast.js, pure
+  rows: [{ day, span?: day | week, forecast | null, actual, closed?, channels?: { [ch]: { forecast, actual } } }]
+  -> { span: day | week | mixed, compared, not_entered, closed, unusual, forecast, actual,
+       off_by (sum |miss| / sum actual), off_by_pence (per figure), high_low ((sum f - sum a) / sum a),
+       close: { within (|miss| <= max(10% of actual, £20)), of }, channels: { [ch]: measures },
+       misses: [{ day, span, forecast, actual, miss }] }   // largest |miss| in pence first
+headToHead(rows) -> { pepper, yours }: accuracy() of each on only the rows both had
+accuracyWords(acc, currency) -> { off_by: 'Off by 14% (about £74 a day)', high_low: '4% low', close: 'Close on 18 days in 48' }
+
+GET /venues/:venueId/accuracy?weeks= -> readAccuracy(tx, tenantId, venueId, { weeks, channels, now })
+{ venue, weeks, from, to, today, channels: [{ key, label }], sees_every,
+  pepper, yours, head_to_head: { pepper, yours },        // each accuracy()'s measures + words
+  by_week: [{ week_start, so_far, level, pepper, yours }], by_weekday: [{ weekday, label, pepper, yours }],
+  by_channel: [{ key, label, pepper, yours }],
+  misses: [{ day, week_start, actual, pepper: { forecast, miss } | null, yours | null, pepper_at }],
+  waiting: [{ day, reasons: [{ channel, label, why }] }],
+  possibly_unusual: [{ day, actual }], marks: [{ day, kind, reason, by_name, at, actual }],
+  includes_test_sales }`
+
 const PAGE_ROUTES = `Each under /api/forecast; :venueId checked by requireOwnVenue(), part ids by the service.
-GET  /venues/:venueId/weeks/:weekStart   the week (a Monday)                                 View
+GET  /venues/:venueId/weeks/:weekStart[?pepper_at=ISO]   the week (a Monday); pepper_at (F4):
+     Pepper's run as it stood then (latestRun(..., at)), answered as pepper_at                View
      { venue, week_start, days, today, level, venue_level, parts, channels: [{ key, label }],
        venue_channels, sees_every, started: { [day]: bool }, week_started, cells, totals_kept,
        hidden_kept, actual: { [day]: { total_pence, ex_vat_pence, channels, final, so_far?, waiting?, parts? } },
@@ -51,19 +71,22 @@ POST /venues/:venueId/weeks/:weekStart/propose   (F3) this week to 8 weeks ahead
      -> { made, reason (null, or why no run was kept), week (as GET) }                       Use
 PUT  /venues/:venueId/days/:day/mark     (F3) { kind: unusual | ordinary, reason? (200) }
      -> { mark }; 400 for a day not ended (today or later)                                  Manage
-DELETE /venues/:venueId/days/:day/mark   (F3) -> { removed }                                Manage`
+DELETE /venues/:venueId/days/:day/mark   (F3) -> { removed }                                Manage
+GET  /venues/:venueId/accuracy?weeks=4|8|12   (F4, default 8; any other 400) -> below       View`
 
 const PEPPER_DAY = `days[day] = {
   figure,            // pence, whole pounds; 0 when closed; null: none (not enough history)
   quality,           // full | partial | rough | none
   closed, holiday: { key, name, kind } | null, last_year: { day, holiday },
-  steps: [{ key: base | bookings | weather | closed, label, pence, words }],  // pence add up to figure
-  before_bias,       // = figure until wave 3's bias step
+  steps: [{ key: base | bookings | weather | bias | closed, label, pence, words }],  // pence add up to figure
+  before_bias,       // the figure before the bias step (F4); what the step measures itself against
+  bias: { c, n, ratio, held, words } | null,                     // (F4) null: not measured or rough
   channels: { [channel]: pence },   // add up to figure (largest remainder)
   parts: { [channel]: { [part id | 'rest']: pence } } | null,
   flags: [words], bookings: { pct, factor, scaled, share, booked, usual, last_year, words } | null,
   weather: { class, summary, effect, words } | null }
 inputs = { screened: [days], weather_effects: { n, effects: { wet, hot, cold } }, growth,
+           bias: biasCorrection() at today (F4),
            days: { [day]: { weather, events: [Local info entries], open, holiday } } }`
 
 export function Section() {
@@ -308,7 +331,8 @@ export function Section() {
         weeks before and last year&apos;s matched days) and inserts one run per week with figures;{' '}
         <Mono>proposeWeek()</Mono> is one week, with the 8 weeks ahead check for the page;{' '}
         <Mono>pepperAsOf(tx, tenantId, venueId, days, at)</Mono> reads each day from the latest run of its week
-        made by <Mono>at</Mono> (accuracy&apos;s reader in wave 3); <Mono>pepperView()</Mono> shows a run as one
+        made by <Mono>at</Mono> (one moment, or from F4 a moment per day, <Mono>{'{ [day]: at }'}</Mono>, in one
+        LATERAL query); <Mono>pepperView()</Mono> shows a run as one
         person may see it (decision D5): their channels&apos; sum, the steps&apos; pounds and the base step&apos;s
         words (which name the whole day&apos;s takings) only for someone who sees every channel, cover counts
         only with Bookings View.
@@ -332,6 +356,47 @@ export function Section() {
         <Mono>admin/src/components/forecast/PepperDay.jsx</Mono>, with the marks for Manage on a day that has
         ended. The detail&apos;s Actual follows the grid: a day or channel still waiting with nothing counted
         reads Waiting with its reason, never a 0.
+      </P>
+
+      <H3>Accuracy and the bias step (F4)</H3>
+      <Code>{ACCURACY}</Code>
+      <P>
+        Nothing about accuracy is stored: <Mono>readAccuracy()</Mono> in <Mono>salesForecastSvc.js</Mono> reads
+        the actual live through <Mono>salesByChannel()</Mono> for the person&apos;s channels, so a late sync
+        changes the record by itself. The period is the <Mono>weeks</Mono> weeks ending with the one that holds
+        yesterday (that one so far), up to yesterday. A day is compared only when it is final on every channel
+        the person sees; the rest are in <Mono>waiting</Mono> with each channel&apos;s reason. Days marked
+        unusual and the latest run&apos;s <Mono>inputs.screened</Mono> days nobody has marked since are left out
+        (accuracy()&apos;s <Mono>unusual</Mono>), with a weekly figure&apos;s whole week. Pepper&apos;s record:
+        each day against <Mono>pepperAsOf()</Mono> at <Mono>dayStart(venue, day)</Mono> (local midnight plus the
+        till&apos;s <Mono>day_starts_at</Mono>, <Mono>DAY_STARTS_AT</Mono> when none: the same moment{' '}
+        <Mono>businessDate()</Mono> turns the day on clock-change days too). The manager&apos;s record: each
+        figure as stored (it can&apos;t change once its day starts) through <Mono>forecastSum()</Mono>, with
+        channels only when there is no <Mono>all</Mono> cell; a weekly figure against its whole week once all
+        seven days are final. Head to head: each figure against <Mono>pepperAsOf()</Mono> at the latest{' '}
+        <Mono>updated_at</Mono> of its cells, a weekly figure against the sum of that run&apos;s seven days.
+        The misses are the <Mono>MISSES_SHOWN</Mono> (10) days missed most in pounds by either; each carries{' '}
+        <Mono>pepper_at</Mono> so the tab opens the week with <Mono>?pepper_at</Mono> and shows the run Pepper
+        had then.
+      </P>
+      <P>
+        The bias step, <Mono>biasCorrection(H, past, cut)</Mono> in <Mono>shared/salesForecast.js</Mono>:{' '}
+        <Mono>past</Mono> is <Mono>proposalInput()</Mono>&apos;s <Mono>pepperPast</Mono>, each day&apos;s{' '}
+        <Mono>before_bias</Mono> from <Mono>pepperAsOf()</Mono> at its day start, from 56 days before the
+        earlier of the week&apos;s first day and today, to yesterday. Over the <Mono>BIAS_WEEKS</Mono> (8) weeks
+        before the cut, on the ordinary days with a figure: ratio = sum actual / sum before_bias; with at least{' '}
+        <Mono>BIAS_MIN_DAYS</Mono> (20), c = 1 + (ratio - 1) x n / (n + <Mono>BIAS_SHRINK</Mono> 10), held to
+        0.9 to 1.1; the step is the running total (base, bookings, weather) x (c - 1), split by channel with the
+        base. It is listed only when measured and not in a rough proposal; held at the cap, it adds the flag
+        &quot;Pepper has been more than 10% off here: look at the steps&quot;. A steady 10% under-forecast
+        leaves about 1.6% (about 2% with 15% daily noise) in the shared tests.
+      </P>
+      <P>
+        The tab is <Mono>admin/src/components/forecast/AccuracyTab.jsx</Mono> (query key{' '}
+        <Mono>{"['forecast-accuracy', venueId, weeks]"}</Mono>; bars as plain divs, no chart library); the
+        marks are <Mono>DayMark.jsx</Mono>, shared with <Mono>PepperDay.jsx</Mono>, which invalidates the week
+        and the accuracy. The fixture reads the accuracy and a week at a day start; the tests are{' '}
+        <Mono>shared/test/salesForecast.test.mjs</Mono> and <Mono>api/test/forecast-accuracy.test.mjs</Mono>.
       </P>
 
       <H3>How the figure differs from other screens</H3>

@@ -9,6 +9,6 @@ export const pages = [
     path: '/forecast', label: 'Sales forecast', menuLabel: 'Forecast', icon: 'TrendingUp', module: 'forecast',
     section: 'Money', order: 15, catalogOrder: 425, accepts: ['venue', 'week'],
     keywords: 'forecast sales forecast budget target projection expected takings predict plan week day part last year accuracy pepper proposal',
-    description: 'Each venue\'s sales forecast by week: Pepper\'s proposal, your own figures, last year and actual sales side by side.',
+    description: 'Each venue\'s sales forecast by week: Pepper\'s proposal, your own figures, last year and actual sales side by side, with how accurate each was.',
   },
 ]

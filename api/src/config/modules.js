@@ -160,7 +160,7 @@ export const MODULES = [
     key:    'forecast',
     label:  'Sales forecast',
     group:  'forecast',
-    description: 'Each venue\'s sales forecast by week: Pepper\'s proposal, your own figures, last year and actual sales side by side. Needs view of the sales it shows as well (Till reports, Online orders or Cash Recon).',
+    description: 'Each venue\'s sales forecast by week: Pepper\'s proposal, your own figures, last year and actual sales side by side, with how accurate each was. Needs view of the sales it shows as well (Till reports, Online orders or Cash Recon).',
     use: 'Enter and change the venue\'s forecast, and make and take Pepper\'s figures. The forecast level, parts of the day and day marks need Manage.',
     default: { owner: 'manage', admin: 'manage', operator: 'use', viewer: 'none' },
   },

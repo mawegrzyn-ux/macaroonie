@@ -511,6 +511,9 @@ weeks. So:
 - Weekly: each week against the week.
 - Pepper is compared by day always, and its days are added up to set beside a weekly or part figure.
 
+Corrected in F4: accuracy by part of the day is not built. A part week's parts are added up to its days and
+compared by day (outstanding 231).
+
 ### 3.5 Changing the level or the parts later
 
 - A new level applies to weeks that have not started. Weeks already forecast keep their figures at the
@@ -810,6 +813,14 @@ empty a history.)
    error gives a steady correction. The first draft's rule (ratio against the corrected figure, half
    applied) left 6.5% of a 10% error for good and cycled on a 4% one (the `bias` simulation). An error held at the
    cap is flagged: "Pepper has been more than 10% off here: look at the steps".
+   Corrected in F4 (`biasCorrection()` in `shared/salesForecast.js`, `proposalInput()`'s `pepperPast` in
+   `api/src/services/salesForecastSvc.js`): the shared tests measure what the rule leaves of a steady 10%
+   under-forecast after 8 simulated weeks as about 1.6% with no noise and about 2% (never over 2.5% across
+   20 seeds) with 15% daily noise, not 1.4% and 1.9%; the shrinkage `n / (n + 10)` with 56 days alone leaves
+   1.5%. The step is listed only where the error is measured (20 days or more) and the day is not rough, with
+   the words "Pepper has been about 6% low here over 8 weeks (40 days)"; a past day of the week being forecast
+   is measured at its own cut. "Pepper had a figure when the day started" is `pepperAsOf()` at the day's
+   start (7.1, corrected).
 9. **Judgement (F5):** the model's adjustments, as in 5.9.
 10. **Split** by channel and part (5.6).
 11. **Round:** each step's pounds are `round(running total after it) - round(running total before it)`, so
@@ -857,6 +868,9 @@ unusual**, and is left out everywhere until someone with Manage confirms it ordi
 move, and it needs only 6 weeks before a day, so the screen covers every day last year's steps reach.
 Holidays and special days are not screened (they are never ordinary). Possibly unusual days are listed on
 the Accuracy tab and in the day detail with **Confirm ordinary** and **Mark unusual**.
+Corrected in F4 (`readAccuracy()`): the tab lists the days in the `inputs.screened` of the venue's latest
+run (by `made_at`, of any week) that nobody has marked since, within the tab's weeks; they are left out of
+accuracy until confirmed.
 Corrected in F3 (`screenDays()`): days already marked and days not final on every channel are not screened
 either, and each run screens the whole history it reads (`HISTORY_DAYS` back), keeping the list in the
 run's `inputs.screened`. Until the Accuracy tab (F4) the list shows only in each day's detail.
@@ -1051,6 +1065,13 @@ the record by itself. Nothing about accuracy is stored.
   since the week locks then. A figure entered before Pepper's first run has no head to head. The page labels
   which Pepper figure it shows ("Pepper at the day's start", "Pepper when you entered yours").
 
+Corrected in F4 (`api/src/services/salesForecastSvc.js`): "before the day started" is `dayStart(venue,
+day)`, local midnight plus the till's `day_starts_at` (04:00 when none), the moment `businessDate()` turns
+the day; a run made at 01:00 on the day still counts. `pepperAsOf()` takes one moment or a moment per day
+(`{ [day]: at }`), so the whole period and the head to head are one query each. The manager's record reads
+the stored figures through `forecastSum()` as the person sees them, with channels only where no total was
+typed; a weekly figure is compared once all seven days are final.
+
 ### 7.2 Measures, in plain words
 
 `accuracy(rows, { level })` in `shared/salesForecast.js`, for any set of compared figures:
@@ -1088,6 +1109,17 @@ The Accuracy tab, for the venue, over the last 4, 8 or 12 weeks:
 - the possibly unusual days and the marks (5.5);
 - Pepper's **What I have been getting wrong** (the latest notes' `learning`).
 
+Corrected in F4 (`readAccuracy()`, `admin/src/components/forecast/AccuracyTab.jsx`):
+
+- **The last N weeks** are the N weeks ending with the one that holds yesterday (that one so far), up to
+  yesterday.
+- **The days missed most** are the ten days either forecaster missed most in pounds, ranked by the larger
+  of the two misses; each opens the day detail with Pepper's run as it stood at the day's start
+  (`?pepper_at=` on the week's GET). Weekly figures have no day, so they are in Yours, the head to head and
+  By week, never in the misses or By weekday (outstanding 232).
+- Pepper's figure without its judgement and **What I have been getting wrong** are F5's (they need the
+  judgement step and the notes); the tab leaves a marked place for each.
+
 ### 7.5 Learning
 
 - **In the numbers, by rule:** the bias step corrects a steady error against Pepper's figure before the
@@ -1116,6 +1148,8 @@ file named in the wave 2 pull request's title):
   was" (the Accuracy tab, F4) and the use text reads "Enter and change the venue's forecast, and make and take
   Pepper's figures" (Pepper's tools come in F5); the menu record's description the same. The step that builds
   each puts its words back.
+- Corrected in F4: the module's and the menu record's descriptions say "with how accurate each was" again;
+  the use text waits for F5.
 
 **Who sees what (decision D5):** the Forecast page and its routes need Forecast View **and at least one
 visible channel** (1.10). With none the route answers 403 with "The forecast shows sales: it needs view of

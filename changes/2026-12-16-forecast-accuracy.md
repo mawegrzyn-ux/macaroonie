@@ -1,0 +1,7 @@
+# Sales forecast: how accurate the forecasts were
+
+- The Forecast page has an **Accuracy** tab. Over the last 4, 8 or 12 weeks it sets each day's sales against **Pepper at the day's start** (the figure Pepper had made before the day started), **your figures** as they stood when each day started (a weekly figure against its whole week), and **head to head** on only the figures you both had, yours against Pepper's when you last changed yours.
+- Each shows **Off by** (the misses against the sales, with about how much a day), whether it tends to be **high or low**, and **Close on** (days within 10% or £20). Below: by week with a bar for each, by weekday, by channel, the ten days missed most in pounds (tap one for its detail with Pepper's steps as they were that morning), the days still waiting and why, and the unusual days with Confirm ordinary and Mark unusual for Manage.
+- Days not yet final, days marked or set aside as unusual, and days the venue was closed are left out; a day with no figure of yours is "not entered", not a miss. Nothing is stored, so a late sync corrects the record by itself.
+- Pepper's figures have a new last step, **Pepper's recent error**: over the last 8 weeks, how far Pepper's own figures were from what the days took, corrected in part (at most 10% either way, with at least 20 days to go on). When Pepper has been more than 10% off, the day says so.
+- No migration.

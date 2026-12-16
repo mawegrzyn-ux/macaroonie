@@ -20,6 +20,11 @@
 // week (a rough run: sales_forecast_proposals), and a past day marked
 // unusual and another confirmed ordinary (forecast_day_marks). :day in the
 // mark's address is a date, which the sweep fills as one.
+//
+// Accuracy (step F4, no table of its own): the venue's record over four
+// weeks and the week opened at a day's start (?pepper_at), read while the
+// run and the marks are there. :venueId is in the address, so the sweep
+// asks it again as the other tenant.
 import { MONDAY } from './parts.mjs'
 import { mondayOf, addDays } from '../../../../shared/reports/period.js'
 
@@ -69,5 +74,7 @@ export async function fill(ctx) {
   await step('forecast propose', () => post(`${base}/weeks/${mondayOf(today)}/propose`, {}))
   await step('forecast mark unusual', () => put(`${base}/days/${pastDay(5)}/mark`, { kind: 'unusual', reason: 'Fixture: a private hire' }))
   await step('forecast mark ordinary', () => put(`${base}/days/${pastDay(6)}/mark`, { kind: 'ordinary' }))
+  await step('forecast accuracy', () => get(`${base}/accuracy?weeks=4`))
+  await step('forecast week at a day start', () => get(`${base}/weeks/${mondayOf(today)}?pepper_at=${encodeURIComponent(new Date().toISOString())}`))
   if (made) await step('forecast till sales cleared', () => post(`/api/venues/${V}/test-data/till/clear`, { ...range, confirm: true }))
 }

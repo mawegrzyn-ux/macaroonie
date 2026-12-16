@@ -30,8 +30,15 @@
 //       the venue's sales booked guests bring.
 //    7  Weather: B x (effect - 1), where the venue's own history shows a
 //       clear effect for the day's class (weatherEffects()).
-//  8, 9 Pepper's recent error and its judgement are wave 3 (F4, F5) and not
-//       here: before_bias is kept as the figure so far.
+//    8  Pepper's recent error (F4, biasCorrection()): over the last
+//       BIAS_WEEKS weeks' ordinary days where Pepper had a figure when the
+//       day started, ratio = sum(actual) / sum(before_bias); with
+//       BIAS_MIN_DAYS days or more, c = 1 + (ratio - 1) x n / (n +
+//       BIAS_SHRINK), held BIAS_MIN to BIAS_MAX; bias = the running total x
+//       (c - 1). before_bias is the figure before this step (and before
+//       judgement), kept in every run, so the ratio never holds its own
+//       correction. Not in a rough proposal.
+//    9  Pepper's judgement is F5 and not here.
 //   10  Split by channel, then by part of the day (5.6).
 //   11  Round to whole pounds, three rules (one test checks them together):
 //       a step's pounds are round(running total after it) - round(running
@@ -56,7 +63,14 @@
 //   makeHistory(input) -> the history with isOrdinary(), recentUsual(),
 //                         lastYearNear(), growth(), seasonal(), holidayUplift()
 //   screenDays(history), weatherEffects(history, ...), bookingsEffect(...)
+//   biasCorrection(history, past, cut)
 //   proposeDay(...), proposeWeek(input)
+//
+// Accuracy (F4, docs/FORECAST.md 7): accuracy(rows, { level, unusual }) gives
+// the three measures for one forecaster's compared figures (off by, high or
+// low, close on N days in M), by channel and the misses in pounds;
+// headToHead(rows) sets Pepper against the manager on only the figures both
+// had; accuracyWords() says them.
 
 import { bookedCovers, coversFactor } from './forecast.js'
 import { WET_DAY_MM, weatherSummary } from './localInfo.js'
@@ -96,6 +110,18 @@ export const WEATHER_MAX = 1.25
 export const ROUGH_MIN_DAYS = 7
 // Pepper makes figures for weeks up to this far ahead on the page.
 export const PROPOSE_WEEKS_AHEAD = 8
+// Pepper's recent error (step 8): the weeks looked back on, the days needed,
+// how hard it is shrunk to 1 and where it is held.
+export const BIAS_WEEKS = 8
+export const BIAS_MIN_DAYS = 20
+export const BIAS_SHRINK = 10
+export const BIAS_MIN = 0.9
+export const BIAS_MAX = 1.1
+// Accuracy (7.2): a venue's day (or week) is close within this share of the
+// actual or CLOSE_MIN_PENCE, whichever is larger; the misses listed.
+export const CLOSE_SHARE = 0.1
+export const CLOSE_MIN_PENCE = 2000
+export const MISSES_SHOWN = 10
 
 export const QUALITY_WORDS = {
   full: 'Pepper had recent weeks, last year and growth to go on',
@@ -717,6 +743,43 @@ export function weatherEffects(H, classOf) {
   return out
 }
 
+// ── Pepper's recent error (step 8, F4) ──────────────────────
+
+/**
+ * Step 8: Pepper's own recent error. Over the last BIAS_WEEKS weeks before
+ * `cut`, the ordinary days (isOrdinary(): final, not marked or screened, not
+ * a holiday) where Pepper had a figure when the day started: past is
+ * { [day]: pence }, each day's before_bias in the run made before it started
+ * (pepperAsOf() in the API). ratio = sum(actual) / sum(before_bias), so the
+ * correction never measures itself. With n >= BIAS_MIN_DAYS days:
+ * c = 1 + (ratio - 1) x n / (n + BIAS_SHRINK), held BIAS_MIN to BIAS_MAX.
+ * -> { measured, c (1 when not measured), n, ratio, held }
+ */
+export function biasCorrection(H, past, cut = H.today) {
+  let actual = 0, before = 0, n = 0
+  for (let k = 1; k <= BIAS_WEEKS * 7; k++) {
+    const d = addDays(cut, -k)
+    const f = past?.[d]
+    if (f == null || !(f > 0) || !H.isOrdinary(d)) continue
+    actual += H.day(d).total
+    before += f
+    n++
+  }
+  if (n < BIAS_MIN_DAYS || before <= 0) return { measured: false, c: 1, n, ratio: null, held: false }
+  const ratio = actual / before
+  const raw = 1 + ((ratio - 1) * n) / (n + BIAS_SHRINK)
+  const c = clamp(raw, BIAS_MIN, BIAS_MAX)
+  return { measured: true, c, n, ratio, held: c !== raw }
+}
+
+/** The bias step's words: "Pepper has been about 2% low here over 8 weeks". */
+function biasWords(b) {
+  const off = Math.round(Math.abs(b.ratio - 1) * 100)
+  const how = off === 0 ? 'Pepper has been about right here' : `Pepper has been about ${off}% ${b.ratio > 1 ? 'low' : 'high'} here`
+  return `${how} over ${BIAS_WEEKS} weeks (${b.n} days)` +
+    (b.held ? `; the correction is held at ${Math.round((BIAS_MAX - 1) * 100)}%` : '')
+}
+
 // ── Splitting (5.6) ─────────────────────────────────────────
 
 /**
@@ -779,12 +842,14 @@ export function partWeights(partSales, days) {
 /**
  * Pepper's figure for one day (5.4 to 5.8). ctx: { H, today, now, open
  * (false: closed), weather: { data, class } | null, effects (weatherEffects()),
- * bookings, since, partSales, parts (part keys to split into, with 'rest';
- * null: no parts), events (Local info entries on the day) }.
+ * bias (biasCorrection() at the day's cut; not measured: no step), bookings,
+ * since, partSales, parts (part keys to split into, with 'rest'; null: no
+ * parts), events (Local info entries on the day) }.
  * -> { figure (pence, whole pounds; null: none), quality, closed, holiday,
- *      last_year, steps: [{ key, label, pence, words }], before_bias,
- *      channels: { [ch]: pence }, parts: { [ch]: { [part]: pence } } | null,
- *      flags: [], bookings, weather }
+ *      last_year, steps: [{ key, label, pence, words }], before_bias (the
+ *      figure before the bias step), channels: { [ch]: pence },
+ *      parts: { [ch]: { [part]: pence } } | null, flags: [], bookings,
+ *      weather, bias: { c, n, ratio, held, words } | null }
  */
 export function proposeDay(day, ctx) {
   const { H, today, now } = ctx
@@ -795,7 +860,7 @@ export function proposeDay(day, ctx) {
     figure: null, quality: 'none', closed: false,
     holiday: hol ? { key: hol.key, name: hol.name, kind: hol.kind } : null,
     last_year: { day: match.day, holiday: match.holiday },
-    steps: [], before_bias: null, channels: {}, parts: null, flags: [], bookings: null, weather: null,
+    steps: [], before_bias: null, channels: {}, parts: null, flags: [], bookings: null, weather: null, bias: null,
   }
   if (ctx.open === false) {
     out.closed = true
@@ -871,6 +936,16 @@ export function proposeDay(day, ctx) {
     }
   }
 
+  // Step 8: Pepper's recent error, on the running total so far (not in a
+  // rough proposal). Listed only where it was measured.
+  let biasPence = 0
+  const bias = rough ? null : ctx.bias
+  if (bias?.measured) {
+    biasPence = (B + bookingsPence + weatherPence) * (bias.c - 1)
+    out.bias = { c: bias.c, n: bias.n, ratio: bias.ratio, held: bias.held, words: biasWords(bias) }
+    if (bias.held) out.flags.push(`Pepper has been more than ${Math.round((BIAS_MAX - 1) * 100)}% off here: look at the steps`)
+  }
+
   // Step 11's first rule: each step is the change in the rounded running total.
   const running = [
     { key: 'base', label: base.label, raw: B, words: base.words },
@@ -878,19 +953,23 @@ export function proposeDay(day, ctx) {
     ...(out.weather ? [{ key: 'weather', label: 'Weather', raw: weatherPence, words: out.weather.words }] : []),
   ]
   let total = 0, shown = 0
-  for (const s of running) {
+  const step = s => {
     total += s.raw
     const now2 = roundPounds(Math.max(0, total))
     out.steps.push({ key: s.key, label: s.label, pence: now2 - shown + 0, words: s.words })
     shown = now2
   }
-  out.figure = shown
+  for (const s of running) step(s)
+  // before_bias: the figure before the bias step (and F5's judgement), kept
+  // in every run; the bias step's own ratio is measured against it.
   out.before_bias = shown
+  if (out.bias) step({ key: 'bias', label: "Pepper's recent error", raw: biasPence, words: out.bias.words })
+  out.figure = shown
 
   // Step 10: channels from the rounded day by largest remainder; parts from each rounded channel.
   const { shares, days: shareOn } = channelShares(H, day, cut)
   const weights = {}
-  for (const [ch, sh] of Object.entries(shares)) weights[ch] = (B + weatherPence) * sh
+  for (const [ch, sh] of Object.entries(shares)) weights[ch] = (B + weatherPence + biasPence) * sh
   weights.till = (weights.till || 0) + bookingsPence
   out.channels = splitLargest(out.figure, weights)
   if (ctx.parts) {
@@ -924,11 +1003,13 @@ function sameDays(H, d, cut) {
  * data } (Local info weather days), open: { [day]: bool } | null (the
  * weeks' days; null: open every day), bookings: [{ day, covers, created_at,
  * status, source }], since (when the venue started taking bookings), parts:
- * [part keys, with 'rest'] | null, partSales }, and the week's Monday.
+ * [part keys, with 'rest'] | null, partSales, pepperPast: { [day]: pence }
+ * (Pepper's before_bias for each past day in the run made before it started:
+ * the bias step's figures) }, and the week's Monday.
  * -> { quality ('none': no day has a figure), reason, days: { [day]:
  *      proposeDay() }, week: { figure, steps }, inputs: { screened,
- *      weather_effects, growth, days: { [day]: { weather, events, open,
- *      holiday } } } }
+ *      weather_effects, growth, bias (biasCorrection() at today), days:
+ *      { [day]: { weather, events, open, holiday } } } }
  */
 export function proposeWeek(input, weekStart = input.weekStart) {
   return proposeWeeks(input, [weekStart])[0]
@@ -944,13 +1025,20 @@ export function proposeWeeks(input, weekStarts) {
   screenDays(H, addDays(today, -HISTORY_DAYS))
   const classOf = d => weatherClass(input.weather?.[d], { past: d < today })
   const effects = weatherEffects(H, classOf)
+  // The bias step at each cut (a day already past in the week is worked out
+  // from the days before it, as the other steps are).
+  const biases = new Map()
+  const biasAt = cut => {
+    if (!biases.has(cut)) biases.set(cut, biasCorrection(H, input.pepperPast || {}, cut))
+    return biases.get(cut)
+  }
   // A week is its Monday, or { weekStart, parts } for a week split its own way.
   return weekStarts.map(w => (typeof w === 'string'
-    ? oneWeek(H, input, w, effects, classOf)
-    : oneWeek(H, { ...input, parts: w.parts ?? input.parts }, w.weekStart, effects, classOf)))
+    ? oneWeek(H, input, w, effects, classOf, biasAt)
+    : oneWeek(H, { ...input, parts: w.parts ?? input.parts }, w.weekStart, effects, classOf, biasAt)))
 }
 
-function oneWeek(H, input, weekStart, effects, classOf) {
+function oneWeek(H, input, weekStart, effects, classOf, biasAt) {
   const { today } = input
   const days = {}
   const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
@@ -963,6 +1051,7 @@ function oneWeek(H, input, weekStart, effects, classOf) {
       open: isOpen(d),
       weather: cls ? { class: cls, data } : null,
       effects,
+      bias: biasAt(d < today ? d : today),
       bookings: input.bookings || [],
       since: input.since ?? null,
       partSales: input.partSales || {},
@@ -988,6 +1077,7 @@ function oneWeek(H, input, weekStart, effects, classOf) {
       screened: [...H.screened].sort(),
       weather_effects: effects,
       growth: H.growth(today),
+      bias: biasAt(today),
       days: Object.fromEntries(week.map(d => [d, {
         weather: input.weather?.[d] ? { ...summaryOf(input.weather[d]), class: classOf(d) } : null,
         events: eventsOn(d),
@@ -1020,3 +1110,130 @@ export function weekTotals(days) {
 }
 
 const summaryOf = data => ({ summary: weatherSummary(data), precip_mm: data.precip_mm ?? null, temp_max: data.temp_max ?? null, temp_min: data.temp_min ?? null })
+
+// ── Accuracy (F4, docs/FORECAST.md 7) ───────────────────────
+
+const daysOfWeek = monday => Array.from({ length: 7 }, (_, i) => addDays(monday, i))
+
+/**
+ * The three measures of 7.2 for one forecaster's compared figures, all
+ * against the actual (nothing about accuracy is stored). rows:
+ *   [{ day (a week's Monday for a weekly figure), span: 'day' | 'week'
+ *      (else from level), forecast: pence | null (null: not entered, never a
+ *      miss), actual: pence, channels?: { [ch]: { forecast: pence | null,
+ *      actual } } (figures entered by channel), closed?: bool (head to head
+ *      decides it on both figures) }]
+ * opts: level 'day' | 'part' | 'week' (a part's figures come added up to
+ *   their day), unusual: the days left out (marked unusual, or possibly
+ *   unusual and not confirmed): a day on one is left out, and so is a week
+ *   holding one (a weekly figure can't be split fairly); top: misses kept.
+ * Left out of every measure: not entered, a closed day (a forecast of 0 and
+ * an actual of 0, or as the row says) and the unusual. A total is judged on
+ * the total; figures by channel by channel (channels) and in total. Close
+ * is on the venue's totals by day or week only, never by part or channel.
+ * -> { span ('day' | 'week' | 'mixed'), compared, not_entered, closed,
+ *      unusual (rows left out), forecast, actual (sums of the compared),
+ *      off_by (sum |f - a| / sum a; null when sum a is 0), off_by_pence (the
+ *      misses' average a day or week), high_low ((sum f - sum a) / sum a: +
+ *      high, - low), close: { within, of }, channels: { [ch]: { compared,
+ *      forecast, actual, off_by, high_low } }, misses: [{ day, span,
+ *      forecast, actual, miss (f - a) }] most pounds first }
+ */
+export function accuracy(rows, { level = 'day', unusual = [], top = MISSES_SHOWN } = {}) {
+  const odd = unusual instanceof Set ? unusual : new Set(unusual || [])
+  const spanOf = r => r.span || (level === 'week' ? 'week' : 'day')
+  const isClosed = r => (r.closed != null ? !!r.closed : r.forecast === 0 && r.actual === 0)
+  const out = { span: null, compared: 0, not_entered: 0, closed: 0, unusual: 0, forecast: 0, actual: 0 }
+  const used = []
+  const spans = new Set()
+  for (const r of rows || []) {
+    const span = spanOf(r)
+    if ((span === 'week' ? daysOfWeek(r.day) : [r.day]).some(d => odd.has(d))) { out.unusual++; continue }
+    if (r.forecast == null) { out.not_entered++; continue }
+    if (isClosed(r)) { out.closed++; continue }
+    used.push({ ...r, span })
+    spans.add(span)
+  }
+  let misses = 0, within = 0
+  const channels = {}
+  for (const r of used) {
+    const f = Number(r.forecast) || 0, a = Number(r.actual) || 0
+    out.forecast += f
+    out.actual += a
+    misses += Math.abs(f - a)
+    if (Math.abs(f - a) <= Math.max(CLOSE_SHARE * a, CLOSE_MIN_PENCE)) within++
+    for (const [ch, c] of Object.entries(r.channels || {})) {
+      if (c?.forecast == null) continue
+      const cf = Number(c.forecast) || 0, ca = Number(c.actual) || 0
+      if (cf === 0 && ca === 0) continue
+      const g = (channels[ch] ||= { compared: 0, forecast: 0, actual: 0, miss: 0 })
+      g.compared++
+      g.forecast += cf
+      g.actual += ca
+      g.miss += Math.abs(cf - ca)
+    }
+  }
+  out.span = spans.size > 1 ? 'mixed' : [...spans][0] || (level === 'week' ? 'week' : 'day')
+  out.compared = used.length
+  out.off_by = out.actual > 0 ? misses / out.actual : null
+  out.off_by_pence = used.length ? misses / used.length : null
+  out.high_low = out.actual > 0 ? (out.forecast - out.actual) / out.actual : null
+  out.close = { within, of: used.length }
+  out.channels = Object.fromEntries(Object.entries(channels).map(([ch, g]) => [ch, {
+    compared: g.compared, forecast: g.forecast, actual: g.actual,
+    off_by: g.actual > 0 ? g.miss / g.actual : null,
+    high_low: g.actual > 0 ? (g.forecast - g.actual) / g.actual : null,
+  }]))
+  // Misses by pounds, never by per cent: a quiet day's 30% is not the worst day.
+  out.misses = used
+    .map(r => ({ day: r.day, span: r.span, forecast: Number(r.forecast) || 0, actual: Number(r.actual) || 0, miss: (Number(r.forecast) || 0) - (Number(r.actual) || 0) }))
+    .sort((a, b) => Math.abs(b.miss) - Math.abs(a.miss) || (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+    .slice(0, top)
+  return out
+}
+
+/**
+ * Head to head (7.1, 7.2): Pepper's figure against the manager's on only the
+ * figures both had, so neither is flattered by what the other skipped. rows:
+ * [{ day, span, actual, pepper, yours (pence | null), channels?: { [ch]:
+ * { actual, pepper, yours } } }], Pepper's figure being the one it had when
+ * the manager last changed theirs (the caller reads it). A row either lacks
+ * is left out of both; a row both put at 0 with the actual 0 (closed) is
+ * left out of both, and a row only one of them put at 0 is kept in both; a
+ * channel only where both have it. opts as accuracy().
+ * -> { pepper: accuracy(), yours: accuracy() }
+ */
+export function headToHead(rows, opts = {}) {
+  const both = (rows || []).filter(r => r.pepper != null && r.yours != null)
+  const side = key => both.map(r => {
+    const channels = {}
+    for (const [ch, c] of Object.entries(r.channels || {})) {
+      if (c?.pepper == null || c?.yours == null) continue
+      channels[ch] = { forecast: c[key], actual: c.actual }
+    }
+    return {
+      day: r.day, span: r.span, actual: r.actual, forecast: r[key],
+      closed: r.pepper === 0 && r.yours === 0 && r.actual === 0,
+      ...(Object.keys(channels).length ? { channels } : {}),
+    }
+  })
+  return { pepper: accuracy(side('pepper'), opts), yours: accuracy(side('yours'), opts) }
+}
+
+/**
+ * The measures in the operator's words: { off_by: "Off by 8% (about £95 a
+ * day)", high_low: "4% high" | "6% low" | "Neither high nor low", close:
+ * "Close on 5 days in 7" } (weeks at Weekly; "figures" when both); null
+ * where nothing was compared.
+ */
+export function accuracyWords(acc, currency = 'GBP') {
+  if (!acc || !acc.compared) return { off_by: null, high_low: null, close: null }
+  const unit = acc.span === 'week' ? ['week', 'weeks'] : acc.span === 'mixed' ? ['figure', 'figures'] : ['day', 'days']
+  const pctOf = x => Math.round(Math.abs(x) * 100)
+  const off = acc.off_by == null ? null
+    : `Off by ${pctOf(acc.off_by)}% (about ${moneyWords(acc.off_by_pence, currency)} a ${unit[0]})`
+  const hl = acc.high_low == null ? null
+    : pctOf(acc.high_low) === 0 ? 'Neither high nor low' : `${pctOf(acc.high_low)}% ${acc.high_low > 0 ? 'high' : 'low'}`
+  const close = `Close on ${acc.close.within} ${acc.close.within === 1 ? unit[0] : unit[1]} in ${acc.close.of}`
+  return { off_by: off, high_low: hl, close }
+}
