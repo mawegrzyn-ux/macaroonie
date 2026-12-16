@@ -44,11 +44,16 @@ export default async function backlogRoutes(app) {
   app.addHook('preHandler', requirePlatformAdmin)
 
   // ── GET /backlog ──────────────────────────────────────────
-  // Returns items grouped by status, ordered by sort_order ASC.
+  // Returns items grouped by status, each column by sort_order, then by when
+  // each was made, then id. created_us is created_at to the microsecond (UTC,
+  // fixed width, so text order is time order): the JSON created_at is to the
+  // millisecond, too coarse to tell apart items made within one, which the
+  // board still orders. Pepper's backlog tools work places out with it.
   app.get('/', async () => {
     const rows = await sql`
-      SELECT * FROM backlog_items
-      ORDER BY sort_order ASC, created_at ASC
+      SELECT *, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS created_us
+      FROM backlog_items
+      ORDER BY sort_order ASC, created_at ASC, id ASC
     `
     const grouped = {
       backlog:     [],
