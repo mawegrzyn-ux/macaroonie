@@ -14,8 +14,10 @@
 
 import * as bookings from './bookings.js'
 import * as ordering from './ordering.js'
+import * as vouchers from './vouchers.js'
 
 export const FILES = [
   ['bookings', bookings],
   ['ordering', ordering],
+  ['vouchers', vouchers],
 ]

@@ -87,13 +87,36 @@ export function Section() {
 
       <H3>Voucher emails</H3>
       <P>
-        A voucher issued with its recipient&apos;s email is emailed to them, in your brand&apos;s colours: the value or
-        what it buys, who it is from, the message, the code, a QR code, a <strong>View your voucher</strong> button,
-        the last day it can be spent, where it can be spent and the terms. A gift with a send date goes at 09:00 (the
-        hour in Settings) on that day, in Head office&apos;s time; without one it goes straight away. The buyer can be
-        sent a copy: when the voucher is emailed to someone else, the copy is a receipt with the voucher number, the
-        value, the recipient&apos;s first name and the send date, but never the code, so a buyer can&apos;t spend a
-        gift. A buyer who has no recipient email on the voucher gets the voucher itself.
+        A voucher issued with its recipient&apos;s email is emailed to them: the value or what it buys, who it is
+        from, the message, the code, a QR code, a <strong>View your voucher</strong> button, the last day it can be
+        spent, where it can be spent and the terms. A gift with a send date goes at 09:00 (the hour in Settings) on
+        that day, in Head office&apos;s time; without one it goes straight away. The buyer can be sent a copy: when
+        the voucher is emailed to someone else, the copy is a receipt with the voucher number, the value, the
+        recipient&apos;s first name and the send date, but never the code, so a buyer can&apos;t spend a gift. A
+        buyer who has no recipient email on the voucher gets the voucher itself.
+      </P>
+      <P>
+        There are three emails, designed on the <strong>Emails</strong> page under Gift vouchers, like the booking
+        emails: <strong>Voucher sent as a gift</strong> (to the recipient, from the buyer),{' '}
+        <strong>Voucher to its holder</strong> (bought for themselves, a new code, or Send again) and{' '}
+        <strong>Buyer&apos;s receipt for a gift</strong>. Open them from the links in the Emails card of the
+        Settings tab. Each is one design for your whole group; until you save one, the built-in design is sent.
+        Change the subject and the words, add pictures and buttons, and move the voucher&apos;s details block: on
+        the first two it is the value on a card in your brand&apos;s colour, the code with its QR code and the
+        keep-it-safe line, and the voucher&apos;s number, last day and where it can be spent; on the receipt it is
+        the number, the value, who it is for, the send date and the last day, never the code. The subject can name
+        your brand only, never a person or the code.
+      </P>
+      <P>
+        Words in braces are filled in for each voucher: {'{holder_first_name}'} (the first name of whoever it is
+        sent to), {'{from_name}'} (who it is from, on the recipient&apos;s emails only), {'{message}'},{' '}
+        {'{voucher_number}'}, {'{value_words}'} (what is on it, or what it buys), {'{value_left}'} (what it sold
+        for, once some is spent or added), {'{expiry_words}'}, {'{valid_at}'}, {'{how_to_spend}'}, {'{terms}'}{' '}
+        (the voucher&apos;s own terms, else the Terms in Settings) and {'{voucher_link}'} for its page. The receipt
+        has {'{buyer_first_name}'}, {'{recipient_first_name}'}, {'{voucher_number}'}, {'{value_words}'},{' '}
+        {'{send_date_words}'}, {'{send_line}'} (We&apos;ll email it to Sam on 15 May, or We&apos;ve emailed it to
+        Sam), {'{expiry_words}'} and {'{terms}'}. A line whose word is empty for a voucher (no message, no From
+        name) is left out of that email.
       </P>
       <P>
         Open a voucher to see its emails under <strong>Emails</strong>: each one waiting (with when it goes), sent, or

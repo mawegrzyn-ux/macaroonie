@@ -23,6 +23,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Settings2, Users, Globe, Mail, Loader2, CircleCheck, Ticket, CreditCard, ShieldCheck } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { usePermission } from '@/hooks/usePermission'
 import StripeAccountCard from '@/components/orders/StripeAccountCard'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Field, ErrorNote, inputCls } from '@/components/staff/shared'
@@ -39,8 +40,17 @@ function Problems({ list, testId }) {
   return list.map(p => <span key={p} className="block text-xs text-destructive mt-1" data-testid={testId}>{p}</span>)
 }
 
+// The three gift voucher emails, designed on the Emails page for the whole
+// group (shared/emails/vouchers.js).
+const VOUCHER_EMAILS = [
+  ['voucher.gift', 'Voucher sent as a gift'],
+  ['voucher.own', 'Voucher to its holder'],
+  ['voucher.receipt', 'Buyer\'s receipt for a gift'],
+]
+
 export default function SettingsTab({ data, canManage, onDirty }) {
   const api = useApi()
+  const { canView: canSeeEmails } = usePermission('email_templates')
   const qc = useQueryClient()
   const [enabled, setEnabled] = useState(data.enabled)
   const [s, setS] = useState(data.settings)
@@ -120,7 +130,7 @@ export default function SettingsTab({ data, canManage, onDirty }) {
             <Problems list={under('tender_label')} testId="vch-tender-problem" />
           </Field>
         </div>
-        <Field label="Terms" hint="Shown on every voucher whose design has no terms of its own.">
+        <Field label="Terms" hint="Shown on every voucher whose design has no terms of its own, and in its emails where their design has the {terms} field.">
           <textarea value={s.terms_text} rows={4} onChange={e => set({ terms_text: e.target.value })}
             placeholder={DEFAULT_VOUCHER_TERMS} className={textareaCls} aria-invalid={under('terms_text').length > 0} data-testid="vch-terms" />
           <Problems list={under('terms_text')} testId="vch-terms-problem" />
@@ -211,6 +221,19 @@ export default function SettingsTab({ data, canManage, onDirty }) {
             {HOURS.map(h => <option key={h} value={h}>{hourText(h)}</option>)}
           </select>
         </Field>
+        {canSeeEmails && (
+          <div className="text-sm" data-testid="vch-email-links">
+            <p className="text-muted-foreground">Guests get three emails about a voucher, one design for the whole group. Change their words and layout on the Emails page:</p>
+            <div className="flex flex-wrap gap-x-4">
+              {VOUCHER_EMAILS.map(([kind, label]) => (
+                <Link key={kind} to={`/email-templates?kind=${kind}`}
+                  className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+                  <Mail className="w-4 h-4" /> {label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
       </Card>
 
       {canManage && (

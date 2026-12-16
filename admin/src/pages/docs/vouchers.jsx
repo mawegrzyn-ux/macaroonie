@@ -488,20 +488,32 @@ export function Section() {
         <Mono>unfreezeVoucher()</Mono> makes the emails held back while it was on hold due at once.
       </P>
       <P>
-        <Mono>services/voucherEmails.js</Mono>: <Mono>voucherEmail(parts)</Mono> builds the HTML (inline styles in the
-        brand&apos;s colours from <Mono>brand()</Mono>, every value escaped, the words from <Mono>contextFor()</Mono>{' '}
-        of <Mono>shared/voucherLayout.js</Mono>): the voucher to its holder (value or what it buys, from, message, the
-        code as text, the hosted QR <Mono>/voucher-api/qr/&lt;token&gt;.png</Mono>, View your voucher{' '}
-        <Mono>/v/&lt;token&gt;</Mono> on <Mono>tenantSite().origin</Mono>, expiry, where valid,{' '}
-        <Mono>spendWords()</Mono>, terms) or, for the buyer of a gift emailed to someone else (<Mono>emailShowsCode()</Mono>{' '}
-        false, D15), a receipt with the number, value, recipient&apos;s first name and send date and no code, QR or
-        page. Subjects carry the brand only. <Mono>sendDueEmails(&#123; tenantId, log, at &#125;)</Mono> is the minute
+        <Mono>services/voucherEmails.js</Mono>: since the email designer&apos;s PR 3 the emails are three kinds of the
+        guest email designer in <Mono>shared/emails/vouchers.js</Mono>, each one design for the group (venue false,
+        details required, subject fields brand only): <Mono>voucher.gift</Mono> (to the recipient with someone it is
+        from), <Mono>voucher.own</Mono> (to the holder: bought for themselves, a new code, Send again) and{' '}
+        <Mono>voucher.receipt</Mono> (the buyer of a gift emailed to someone else, <Mono>emailShowsCode()</Mono> false,
+        D15). <Mono>voucherEmail(parts)</Mono> returns <Mono>&#123; kindId, fields, details, showCode &#125;</Mono>:{' '}
+        <Mono>kindFor()</Mono> picks the kind, <Mono>fieldsFor()</Mono> fills its values from{' '}
+        <Mono>contextFor()</Mono> of <Mono>shared/voucherLayout.js</Mono>, <Mono>balanceWords()</Mono> and{' '}
+        <Mono>spendWords()</Mono> (the terms: the voucher&apos;s, else the vouchers settings&apos;{' '}
+        <Mono>brand().terms</Mono>, else the default), and <Mono>detailsFor()</Mono> gives the details parts: a card
+        (value, what it sold for), a code part (the code formatted, the hosted QR{' '}
+        <Mono>/voucher-api/qr/&lt;token&gt;.png</Mono>, the keep-it-safe line) and rows (number, expiry, where valid);
+        the receipt only rows (number, value, recipient&apos;s first name, send date, expiry). The receipt is never
+        handed the code, the page <Mono>/v/&lt;token&gt;</Mono> or the QR, so no design can show them.{' '}
+        <Mono>sendDueEmails(&#123; tenantId, log, at &#125;)</Mono> is the minute
         job&apos;s (<Mono>api/src/jobs/vouchers.js</Mono>, every 60 s; V6 adds holds and expiry): in system mode it
         claims due rows (<Mono>FOR UPDATE SKIP LOCKED</Mono>, moving <Mono>due_at</Mono> on by LEASE_MINUTES and
-        counting the try), so two processes never send one email; each is then read and sent as its tenant with{' '}
-        <Mono>sendEmail()</Mono> and the tenant&apos;s mail settings (the selling venue&apos;s, else the default widget
-        venue&apos;s, else any venue&apos;s; the vouchers settings&apos; reply address first). The From name is{' '}
-        <Mono>senderName(fromName, mail, brand)</Mono>: the settings&apos; own, else the venue&apos;s{' '}
+        counting the try), so two processes never send one email; each is then read as its tenant and built with{' '}
+        <Mono>buildGuestEmail()</Mono> (<Mono>services/guestEmails.js</Mono>: the group&apos;s design, else the
+        built-in, the look and the brand) inside that transaction, drawn after it with{' '}
+        <Mono>renderGuestEmail()</Mono> (MJML, the HTML and its plain-text part) and sent with{' '}
+        <Mono>sendEmail()</Mono> through <Mono>mailFrom()</Mono> of <Mono>mailVenue(tx, tenantId, soldVenueId)</Mono>{' '}
+        (the first venue with email settings, the selling venue first, then the default widget venue; none: the
+        platform&apos;s; the vouchers settings&apos; reply address first). The From name is{' '}
+        <Mono>senderName(fromName, sender, brand)</Mono> (sender: <Mono>mailVenue()</Mono>&apos;s{' '}
+        <Mono>&#123; venue, settings &#125;</Mono>): the settings&apos; own, else the venue&apos;s{' '}
         <Mono>from_name</Mono>, else the Brand name by the names rule (<Mono>brand().names.brand</Mono>), else the home
         venue&apos;s name; <Mono>senderFallback(tx, tenantId)</Mono> words what an empty box uses for Settings (the
         rule&apos;s <Mono>usingLine()</Mono>, or the venue&apos;s). Sent:{' '}
