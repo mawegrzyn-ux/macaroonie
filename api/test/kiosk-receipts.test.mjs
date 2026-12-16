@@ -5,7 +5,10 @@
 // address being kept; other devices, other kiosks, other tenants, bad tokens
 // and too many emails are refused; old receipts are cleared. A counter order's
 // email (migration 210) waits, sealed, until the till takes payment, then goes
-// once; a cancelled order, a day unpaid or repeated failures drop it.
+// once; a cancelled order, a day unpaid or repeated failures drop it. The
+// email is the guest email designer's kiosk.receipt (Emails PR 5): the
+// receipt's lines in the printer's columns, the page's link, the plain-text
+// part first, a location's own design, a name typed at the kiosk escaped.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -20,8 +23,9 @@ import { posChoices } from '../../shared/pos/pricing.js'
 import { env } from '../src/config/env.js'
 import { opBitmap, pngDataUrl } from '../../shared/pos/ticketGraphics.js'
 import { DEFAULT_COLS } from '../../shared/pos/tickets.js'
+import { KINDS } from '../../shared/emails/index.js'
 
-let ids, owner, mine, kiosk, kiosk2, till, kioskB, config, paidCheck, counterCheck, staffId
+let ids, owner, mine, kiosk, kiosk2, till, kioskB, config, paidCheck, counterCheck, staffId, venueName
 const sent = []
 const realFetch = globalThis.fetch
 
@@ -47,8 +51,8 @@ async function page(url, host = 'kiosk.' + env.PUBLIC_ROOT_DOMAIN) {
   return { status: res.statusCode, body: res.body, headers: res.headers }
 }
 
-/** An order as the kiosk places it (shared kioskOrder()), paid by card or to pay at the counter. */
-async function placeOrder(d, { card }) {
+/** An order as the kiosk places it (shared kioskOrder()), paid by card or to pay at the counter, with the name a guest typed. */
+async function placeOrder(d, { card, name = null }) {
   // The first dish that orders, with the fewest choices a guest must make.
   let dish = null
   let r = null
@@ -58,7 +62,7 @@ async function placeOrder(d, { card }) {
     for (const c of it.pos_choices || posChoices(it, config.groups || {})) if (c.min > 0) choices[c.key] = c.options.slice(0, c.min).map(o => o.id)
     r = kioskOrder(config, [{ key: 'a', item_id: it.id, selection: { choices }, qty: 2 }], {
       device: { id: d.device_id, venue_id: mine.ids.venue }, checkId: ulid(), newId: ulid,
-      order_type_id: config.order_types[0]?.id || null, tent: '12', number: 1, order_no: 1,
+      order_type_id: config.order_types[0]?.id || null, tent: '12', number: 1, order_no: 1, name,
       payment: card ? { ref: 'TEST-1', label: 'Test card' } : null, send: false,
     })
     if (r.ok && r.totals.total > 0) { dish = it; break }
@@ -93,9 +97,22 @@ async function sentCount(n, ms = 4000) {
   return sent.length
 }
 
+/** The email's two parts, as the stand-in provider got them. */
+const htmlOf = mail => mail.body.content.find(c => c.type === 'text/html').value
+const textOf = mail => mail.body.content.find(c => c.type === 'text/plain').value
+const pounds = pence => '£' + (pence / 100).toFixed(2)
+
 const waiting = checkId => sql`
   SELECT email_to, email_hint, email_wanted_at, email_claimed_at, email_tries, email_error, emailed_at, emails
     FROM pos_receipts WHERE tenant_id = ${ids.a} AND check_id = ${checkId}`.then(r => r[0])
+
+/** A waiting receipt's row once its send has been recorded (the email reaches the stand-in just before). */
+async function settled(checkId, ms = 4000) {
+  const end = Date.now() + ms
+  let row = await waiting(checkId)
+  while (row.email_to && Date.now() < end) { await new Promise(r => setTimeout(r, 50)); row = await waiting(checkId) }
+  return row
+}
 
 before(async () => {
   ids = await resetAndSeed()
@@ -109,6 +126,7 @@ before(async () => {
   staffId = mine.ids.staff
   const role = await ok(owner.post('/api/pos/roles', { name: 'Receipt server', permissions: {} }))
   await ok(owner.put(`/api/pos/venues/${mine.ids.venue}/staff/${staffId}/pos`, { pos_role_id: role.id, pin: '4826' }))
+  venueName = (await sql`SELECT name FROM venues WHERE tenant_id = ${ids.a} AND id = ${mine.ids.venue}`)[0].name
   const bOwner = as(B.owner, ids.b)
   const venueB = await ok(bOwner.post('/api/venues', { name: 'Elsewhere', slug: 'elsewhere-receipts', timezone: 'Europe/London' }))
   kioskB = await linkDevice(bOwner, venueB.id, { kind: 'kiosk', name: 'Their kiosk' })
@@ -202,11 +220,13 @@ test('an order paid at the counter: its page is the bill until it is paid; its e
   const out = sent[0]
   assert.equal(out.body.personalizations[0].to[0].email, 'Sam@Example.com', 'as typed, trimmed')
   assert.equal(out.auth, 'Bearer SG.kiosk-test')
-  const html = out.body.content[0].value
+  assert.deepEqual(out.body.content.map(c => c.type), ['text/plain', 'text/html'], 'the plain-text part first')
+  const html = htmlOf(out), text = textOf(out)
   assert.ok(html.includes(r.json.url), 'the same page as the QR code')
-  assert.ok(html.includes('£' + (counterCheck.total / 100).toFixed(2)))
-  assert.ok(!/not paid/i.test(html))
-  row = await waiting(counterCheck.id)
+  assert.ok(text.includes('View it online: ' + r.json.url))
+  assert.ok(html.includes(pounds(counterCheck.total)) && text.includes(pounds(counterCheck.total)))
+  assert.ok(!/not paid|BILL - NOT A RECEIPT/i.test(html + text), 'the receipt, not the bill')
+  row = await settled(counterCheck.id)
   assert.equal(row.email_to, null, 'forgotten once sent')
   assert.equal(row.email_claimed_at, null)
   assert.ok(row.emailed_at)
@@ -230,10 +250,20 @@ test('emailing a receipt: through the location\'s provider, the address never ke
   assert.equal(mail.auth, 'Bearer SG.kiosk-test', 'the location\'s own key')
   assert.equal(mail.body.personalizations[0].to[0].email, 'Sam.Lee@Example.com')
   assert.deepEqual(mail.body.from, { email: 'hello@ware.example', name: 'Ware kitchen' })
-  assert.match(mail.body.subject, /^Your receipt from /)
-  const html = mail.body.content[0].value
+  assert.equal(mail.body.subject, 'Your receipt from ' + venueName, 'the built-in design\'s subject')
+  assert.deepEqual(mail.body.content.map(c => c.type), ['text/plain', 'text/html'], 'the plain-text part first')
+  const html = htmlOf(mail), text = textOf(mail)
   assert.ok(html.includes(link.href), 'with the link to the page')
-  assert.ok(html.includes('£' + (paidCheck.total / 100).toFixed(2)), 'the total')
+  assert.ok(text.includes('View it online: ' + link.href))
+  // The receipt as the printer lays it out: the dish, the total on its own line in the printer's 42 columns.
+  const total = pounds(paidCheck.total)
+  const totalLine = text.split('\n').find(l => /^TOTAL +£/.test(l))
+  assert.ok(totalLine && totalLine.endsWith(total) && totalLine.length === DEFAULT_COLS, JSON.stringify(totalLine))
+  assert.ok(html.includes('TOTAL' + '&nbsp;'.repeat(DEFAULT_COLS - 5 - total.length) + total), 'the same line, spaced, in the HTML')
+  assert.ok(text.includes(paidCheck.dish.name), 'the dish')
+  assert.ok(!/~{10}|\(cut\)/.test(text), 'the printer\'s cut isn\'t words on the receipt')
+  assert.match(text, /You asked for this receipt on our self-order kiosk\. We don't keep your email address once this is sent\./)
+  assert.ok(!text.toLowerCase().includes('sam.lee') && !html.toLowerCase().includes('sam.lee'), 'the address isn\'t in the email itself')
   // Nothing of the address but its first letter and domain is stored, anywhere.
   const [row] = await sql`SELECT * FROM pos_receipts WHERE tenant_id = ${ids.a} AND check_id = ${paidCheck.id}`
   assert.equal(row.emails, 1)
@@ -356,6 +386,35 @@ test('another tenant\'s sweep and venue never send a waiting receipt', async () 
   sent.length = 0
 })
 
+test('a location\'s own design of the receipt email: its words, the receipt still in it; a name typed at the kiosk escaped, never filled', async () => {
+  const built = KINDS['kiosk.receipt'].builtIn
+  const design = structuredClone(built.design)
+  design.blocks.find(b => b.type === 'heading').data.text = 'Zqx thanks from {venue_name}'
+  const saved = await ok(owner.put('/api/email-templates/designs', {
+    venue_id: mine.ids.venue, kind: 'kiosk.receipt', subject: 'Zqx receipt: {venue_name}', preheader: built.preheader, design,
+  }))
+  try {
+    const o = await placeOrder(kiosk, { card: true, name: '<b>Bob</b> & {receipt_link}' })
+    const r = await device(kiosk, 'POST', '/pos-api/kiosk/receipts', { check_id: o.id, email: 'bob@example.com' })
+    assert.equal(r.status, 200, JSON.stringify(r.json))
+    assert.equal(sent.length, 1)
+    const mail = sent[0]
+    assert.equal(mail.body.subject, 'Zqx receipt: ' + venueName)
+    const html = htmlOf(mail), text = textOf(mail)
+    assert.ok(text.includes('Zqx thanks from ' + venueName) && html.includes('Zqx thanks from'), 'the location\'s design')
+    assert.ok(text.includes(pounds(o.total)) && text.includes('View it online: ' + r.json.url), 'the receipt and its link')
+    // The name is a word on the receipt: escaped in the HTML, as typed in the text, its braces never a field.
+    assert.ok(html.includes('&lt;b&gt;Bob&lt;/b&gt;') && !html.includes('<b>Bob'), 'escaped')
+    assert.ok(text.includes('<b>Bob</b>') && text.includes('{receipt_link}'), 'as typed')
+    assert.equal(text.split(r.json.url).length, 2, 'the typed {receipt_link} isn\'t filled: the link only on the button')
+    const [row] = await sql`SELECT email_to, email_hint FROM pos_receipts WHERE tenant_id = ${ids.a} AND check_id = ${o.id}`
+    assert.deepEqual(row, { email_to: null, email_hint: 'b***@example.com' })
+    sent.length = 0
+  } finally {
+    await ok(owner.delete(`/api/email-templates/designs/${saved.id}`))
+  }
+})
+
 test('a design\'s done screen settings survive saving; another tenant\'s order type is dropped', async () => {
   const types = await ok(owner.get('/api/order-types'))
   const mineType = (types.order_types || types)[0].id
@@ -381,9 +440,16 @@ test('a QR code of the receipt\'s own page ({receipt_link}) shows on the page as
   assert.equal(r.status, 200)
   const want = pngDataUrl(opBitmap({ t: 'qr', text: url, ecc: 'M', width_mm: 30, align: 'center' }, DEFAULT_COLS).bitmap)
   assert.ok(r.body.includes('<img alt="QR code" src="' + want + '"'), 'the code of this very page, as the printer draws it')
-  // The email (toText()) shows the code as its words: the page's address, in the receipt and on the button.
-  const { receiptEmail } = await import('../src/services/receiptSvc.js')
-  assert.equal(receiptEmail('Here', [{ t: 'qr', text: url, ecc: 'M', width_mm: 30, align: 'center' }], url).split(url).length, 3)
+  // The email shows the code as its words (toText()): its own page's address, in the receipt and on the button.
+  const o = await placeOrder(kiosk, { card: true })
+  const asked = await device(kiosk, 'POST', '/pos-api/kiosk/receipts', { check_id: o.id, email: 'qr@example.com' })
+  assert.equal(asked.status, 200, JSON.stringify(asked.json))
+  const own = asked.json.url
+  assert.equal(sent.length, 1)
+  assert.equal(textOf(sent[0]).split(own).length, 3, 'in the receipt and on the button')
+  assert.ok(textOf(sent[0]).split('\n').includes(own), 'the code\'s words on a line of their own')
+  assert.ok(htmlOf(sent[0]).split(own).length >= 3)
+  sent.length = 0
   await ok(owner.put('/api/pos/print-design-uses', { venue_id: null, use: 'kiosk_receipt', design_id: null }))
 })
 

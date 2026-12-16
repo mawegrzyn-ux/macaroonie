@@ -51,7 +51,7 @@ export function Section() {
         rows={[
           ['GET /pos-api/config (kiosk)', 'kioskConfig() in services/kioskSvc.js: venue, settings, the kiosk\'s stream and its order types (ask_name / ask_tent), all order types, tax rates, menus / items / section_items (tillMenuData guest view: a section\'s item_ids leave out dishes isPriced() in shared/orderPricing.js says can\'t be priced, as online ordering does; they stay in items and section_items for combos), option groups with their kiosk fields, guest-visible dietary tags, the allergen notice, automatic till promotions, the design (normalised), translations for the design\'s languages, the device. No staff, no PINs. version = a hash of it; then sold_out and the prices stamp (liveFields(), not in the version, also in an unchanged reply; GET /pos-api/live sends just those).'],
           ['Kiosk device routes', 'A kiosk may only call GET /pos-api/me, GET /pos-api/config, GET /pos-api/live, POST /pos-api/events, its card machine routes, POST /pos-api/kiosk/journeys and POST /pos-api/kiosk/receipts (KIOSK_ROUTES); anything else is 403 code kiosk.'],
-          ['POST /pos-api/kiosk/receipts', 'Kiosks only (migration 209, services/receiptSvc.js kioskReceipt()). { check_id, email? }: the order must be one this kiosk placed at its venue (pos_checks.server_id = the kiosk, else 404). Makes the order\'s pos_receipts row once (token: 24 random bytes, base64url) -> { url (deviceOrigin(\'kiosk\') + /receipt/<token>), sent_to }. With email (isEmail() in shared/kiosk.js, else 400): 422 for a void check, 429 after MAX_EMAILS (3), counted before sending. A paid check: the receipt goes through the venue\'s provider (emailCredentials()) after the transaction, the kiosk waiting; 422 when the provider refuses; only emailHint() (first letter and domain) and emailed_at are stored; sent_to is the hint. An open check (to pay at the counter, migration 210): the address is kept sealed until the till takes payment (sendWaitingReceipts()), -> will_send_to (the hint), sent_to null. 60 a minute.'],
+          ['POST /pos-api/kiosk/receipts', 'Kiosks only (migration 209, services/receiptSvc.js kioskReceipt()). { check_id, email? }: the order must be one this kiosk placed at its venue (pos_checks.server_id = the kiosk, else 404). Makes the order\'s pos_receipts row once (token: 24 random bytes, base64url) -> { url (deviceOrigin(\'kiosk\') + /receipt/<token>), sent_to }. With email (isEmail() in shared/kiosk.js, else 400): 422 for a void check, 429 after MAX_EMAILS (3), counted before sending. A paid check: the receipt (the guest email kind kiosk.receipt, built with buildGuestEmail() inside the transaction) is drawn and sent with its plain-text part through the venue\'s provider (mailFrom(): its email settings, else the platform\'s) after the transaction, the kiosk waiting; 422 when the provider refuses; only emailHint() (first letter and domain) and emailed_at are stored; sent_to is the hint. An open check (to pay at the counter, migration 210): the address is kept sealed until the till takes payment (sendWaitingReceipts()), -> will_send_to (the hint), sent_to null. 60 a minute.'],
           ['GET /receipt/:token', 'No login, device hosts only (pos., kitchen., kiosk.; else 404), served by routes/posSite.js (\'/receipt/\' in PASS_PREFIXES; the pos app\'s service worker leaves it to the network). receiptPage(): the token found in system mode (rows under 400 days), then the check in its tenant, drawn with billOps() in the kiosk receipt design (printConfig().layouts.kiosk_receipt) and previewHtml() at DEFAULT_COLS; an open check is a bill with a Not paid yet note. Cache-Control no-store, Referrer-Policy no-referrer, X-Robots-Tag noindex, a CSP of its own. Counts views. 120 a minute.'],
           ['GET /pos-api/kiosk-preview?token=', 'The preview\'s config: kioskConfig() with previewDevice() (the editor\'s stream and design, the test card reader) and the token\'s menu version (m: \'draft\' = the menus with changes not published yet; menu_version in the config). The token is the key: readPreviewToken(), HMAC with platform_secrets kiosk_preview_key, 12 hours.'],
           ['GET /api/pos/kiosk-designs', 'pos_setup view. Normalised settings.'],
@@ -234,7 +234,8 @@ export function Section() {
         The hourly AI clean-up job also runs <Mono>cleanUpReceipts()</Mono> (rows after 400 days). Tests:{' '}
         <Mono>api/test/kiosk-receipts.test.mjs</Mono> (a real kiosk order through the device routes, the page,
         a stand-in SendGrid, refusals, clean-up, counter orders paid at the till, cancelled, unpaid, refused
-        by the provider, another tenant's sweep) and the receipt page in <Mono>system-paths.test.mjs</Mono>.
+        by the provider, another tenant's sweep; the email's plain-text part, its lines in the printer's
+        columns, a location's own design and a typed name escaped) and the receipt page in <Mono>system-paths.test.mjs</Mono>.
       </P>
       <P>
         Counter orders (migration 210): <Mono>kioskReceipt()</Mono> on an open check counts the email,
@@ -253,6 +254,27 @@ export function Section() {
         <Mono>WAIT_HOURS</Mono> (24, 'Not paid within a day'). A void check can't ask (422), and a direct
         send on a paid check clears any address still waiting for it. Partial index{' '}
         <Mono>pos_receipts_waiting</Mono>.
+      </P>
+      <P>
+        The receipt email (the email designer&apos;s PR 5) is the kind <Mono>kiosk.receipt</Mono> in{' '}
+        <Mono>shared/emails/kiosk.js</Mono>: per venue, details required (one <Mono>pre</Mono> part), its own
+        field <Mono>receipt_link</Mono> (a link, recommended) with the location&apos;s fields
+        (<Mono>venueValues()</Mono>) and the common ones. <Mono>fieldsFor({'{ venue, receiptLink }'})</Mono>{' '}
+        fills them; <Mono>detailsFor({'{ ops }'})</Mono> turns the receipt&apos;s print operations
+        (<Mono>billOps()</Mono> in the kiosk receipt design, the same as the page) into the printer&apos;s
+        lines with <Mono>toText(ops, DEFAULT_COLS)</Mono> (<Mono>shared/pos/tickets.js</Mono>, the till&apos;s,
+        called, not copied), leaving out the <Mono>cut</Mono> and <Mono>drawer</Mono> operations: a QR code
+        shows as its text, a logo not at all. In <Mono>receiptSvc.js</Mono>, <Mono>mailParts()</Mono> reads the
+        receipt, the venue with its <Mono>website_config</Mono> contact details and its{' '}
+        <Mono>venue_email_settings</Mono> and calls <Mono>buildGuestEmail()</Mono>
+        (<Mono>services/guestEmails.js</Mono>: the venue&apos;s design, else the group&apos;s, else the
+        built-in, with the look and the brand) inside the tenant&apos;s transaction; <Mono>sendMail()</Mono>{' '}
+        then calls <Mono>renderGuestEmail()</Mono> (soft) and <Mono>sendEmail()</Mono> with the subject, HTML
+        and plain text and <Mono>mailFrom(settings, venue name)</Mono>. The built-in keeps the old words
+        (Your receipt from the venue, View it online, We don&apos;t keep your email address once this is
+        sent). The old <Mono>receiptEmail()</Mono> HTML is gone. Kiosk receipts are still not in{' '}
+        <Mono>email_log</Mono> (the address isn&apos;t kept). The sample in the designer is the till&apos;s
+        default receipt (<Mono>receipt()</Mono>) at a fixed time.
       </P>
 
       <H3>Bottom bar and side menu colours</H3>

@@ -22,7 +22,7 @@ import {
   Disc3, CreditCard, Timer, ChevronDown, Image as ImageIcon, Video, Plus, X, UtensilsCrossed,
   ShoppingBag, Bike, Sparkles, AlertTriangle, Flame, Star, CircleDot, RectangleVertical,
   RectangleHorizontal, Wand2, BookOpen, LayoutDashboard, Hexagon, Circle, Square, Share2, Copy, Check, ExternalLink,
-  RefreshCw, Layers, Crop, Monitor, PartyPopper,
+  RefreshCw, Layers, Crop, Monitor, PartyPopper, Mail,
 } from 'lucide-react'
 import { qrSvg } from '@shared/qr.js'
 import { kioskBrandFromKit } from '@shared/themeKit.js'
@@ -1242,6 +1242,7 @@ function gapWords(g, typeName, tentKind) {
 }
 
 function DonePanel({ s, d, set, setup, stream, onShow }) {
+  const { canView: canSeeEmails } = usePermission('email_templates')
   const n = d.done
   const raw = s.done || {}
   const tentKind = d.checkout.number_kind !== 'table'
@@ -1317,6 +1318,15 @@ function DonePanel({ s, d, set, setup, stream, onShow }) {
             checked={n.receipt_qr} onChange={v => set('done', { receipt_qr: v })} />
           <Toggle label="Email the receipt" hint="After ordering, the guest can type their email address on the kiosk. It's sent through the location's email settings (Emails > Settings), up to 3 times an order. Paid by card, it goes at once; paid at the counter, it goes once the till takes payment (kept sealed until then, and dropped if the order is cancelled or isn't paid within a day). The address isn't kept after: only its first letter and its domain."
             checked={n.receipt_email} onChange={v => set('done', { receipt_email: v })} />
+          {canSeeEmails && (
+            <p className="text-xs text-muted-foreground" data-testid="kd-done-email-design">
+              The email&apos;s words and layout are designed on the Emails page, for each location or the whole group:{' '}
+              <Link to="/email-templates?kind=kiosk.receipt"
+                className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+                <Mail className="w-4 h-4" /> Kiosk receipt
+              </Link>
+            </p>
+          )}
         </div>
       </Field>
       <Field label="Shows for (seconds)" hint="5 to 120. Then the start screen comes back. It waits while a guest types an email address.">
