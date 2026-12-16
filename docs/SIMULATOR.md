@@ -1,11 +1,17 @@
 # Restaurant simulator (design)
 
-**Status: design v2, 16 Dec 2026, after one attack round. S1 is built on branch `sim-s1` from `main` at
-c48d5ef, then reviewed and fixed the same day (section 8); P0 built the same day (section 2). S2 to S5 are not started.** Written from two read-only maps of the code (the device and
-till side; guests, bookings and set-up). What each wave did goes in `docs/claude/history/sim.md`, what is
-left in `docs/claude/outstanding/sim.md` (S1's items start at 220), key files and mistakes in
+**Status: design v3, 16 Dec 2026, after its attack round (section 9.10). S1 is built, reviewed, fixed
+(section 8) and merged (PR #618). v3 (section 9) answers the owner's next ask, a chain of 50 venues on a
+busy Friday: S2 (a chain, a Friday clock, several API processes), S3a (online and kiosk orders, the
+50-venue Friday), S4 (load, local), after P0 (built the same day, section 2); a CI job only if the owner wants it (an addition, 9.6).
+S2 is built (16 Dec 2026, in two parts; where it found this document wrong, the text below is corrected and
+says so); S3a, S4 and the CI job are not started.** v1 and v2 were written from two read-only maps of the code
+(the device and till side; guests, bookings and set-up), v3 from three more (the simulator for a chain;
+the clock, with experiments; the online and kiosk doors). What each wave did goes in
+`docs/claude/history/sim.md`, what is left in `docs/claude/outstanding/sim.md` (S1's items are 220 to
+230; v3's are filed by S2 at the next free numbers, section 9.9), key files and mistakes in
 `docs/claude/areas/sim.md`. Where a wave finds this document wrong about the code, the text is corrected
-and says so. Section 7 lists what v2 changed and why.
+and says so. Section 7 lists what v2 changed and why, section 9.10 what v3's attack round changed.
 
 ## The owner's words
 
@@ -120,7 +126,8 @@ calls `resetAndSeed` (that empties tenants). Each run makes its own tenant, so r
   check. The SQL row: `INSERT INTO platform_admins (auth0_user_id, email, is_active) VALUES
   ('sim-platform', 'sim@sim.invalid', true) ON CONFLICT DO NOTHING`. Reason: an owner `users` row needs
   SQL every run under forced RLS (no API path writes `auth0_user_id`). Cost: `isPlatformAdmin` is true,
-  which an owner's is not (Q1). S2's headless tokens replace this.
+  which an owner's is not (Q1). The Deployed wave's headless tokens (outstanding 224) replace this; v3
+  keeps it, as it runs only on a local stack (D-g). (Corrected in v3's attack round: v2 said S2.)
 - Devices: real pairing. `POST /pos-api/pairings {app}` gives `{id, code, secret}`; the office links it,
   `POST /api/pos/venues/:V/link {code, name, settings}`; the device polls `GET /pos-api/pairings/:id`
   with `Authorization: Pairing <secret>` until `paired`, then calls with `Authorization: Device
@@ -142,7 +149,9 @@ arrives. The till trades on today's trading day. The report names both dates. Th
 from the server (the `assigned.day_id` of accepted events, `GET /pos-api/sync`'s `day`, the day closed),
 never worked out again; `run.mjs` warns from the venue clock (`localDateTime()`) when the run starts
 before 04:00 venue time, when the trading day is yesterday's. libfaketime is not used: only a fixed
-offset is proven, and a sped-up one is untested against hundreds of clock reads.
+offset is proven, and a sped-up one is untested against hundreds of clock reads. (v3, section 9: a local
+stack's Friday runs use libfaketime with one fixed offset for every process; a speed was measured unsafe
+across processes, so the compressing stays on the simulator's side.)
 
 **D5. Walk-ins use the staff hold path, not the override.** A walk-in books the service date at the
 service clock's time rounded down to the slot interval: `GET
@@ -237,8 +246,10 @@ leaves the base address (D1).
 
 **D10. One address per actor.** The API allows 200 requests a minute per address (pairings 30, links 20)
 and trusts `X-Forwarded-For` from loopback. Each actor (each device, the office, the host, the auditor,
-each guest) sends its own `10.77.x.y`, as real devices arrive one address each. Till actors batch a
-step's events in one `POST /pos-api/events`, as the till's outbox does.
+each guest) sends its own `10.77.x.y`. Till actors batch a step's events in one `POST /pos-api/events`, as
+the till's outbox does. (Corrected in v3's attack round: v2 gave the reason "as real devices arrive one
+address each". On the server a venue's devices usually arrive through the venue's one router and public address, so
+one address per actor is kinder than the server's world; S4's `--venue-address` runs the other way, Q8.)
 
 **D11. No mail, no pushes.** Guests give no email and no phone. The confirmation and reminder jobs are
 still queued (`afterNewBooking()` in `api/src/services/holdBooking.js` for the widget, the staff `POST
@@ -262,41 +273,55 @@ The kitchen order's id is the check's id and each dish's id is its line's id. Th
 
 ## 4. Waves
 
-P0 goes with or after S1. Each later wave lists what other areas merge first (rule 30).
+Rewritten for v3 (16 Dec 2026, section 9; revised by its attack round, 9.10). P0 goes first, on its own.
+The v3 waves follow in order, one pull request each: S2, S3a, S4; then the CI job, only if the owner asks
+for it (it is an addition to his three asks, 9.6). Each wave lists what other areas merge first (rule 30);
+none of the v3 waves needs one, apart from the CI job's own small PR. Each wave's PR also names the two
+shared notes files it edits (`docs/claude/estimates.md`, `docs/claude/OUTSTANDING.md`) in its title.
+Estimates are made before the build, as `docs/claude/estimates.md` records them; section 9.8 has the
+breakdown.
 
-| Wave | What | Needs first (area) |
-|---|---|---|
-| P0 | `check-areas.mjs` maps `sim/` and scans its imports with `boundary.test.mjs`'s rule | Its own small PR (shared file, named in the title) |
-| S1 | One venue from nothing, one sped-up service, reconciled, local only | Nothing |
-| S2 | A clock it controls, safe outside a laptop, a CI job | Server clock; simulated-tenant flag; headless tokens; CI job |
-| S3 | More actors, a scenario library | Small device or guest routes only where a step has no door today |
-| S4 | Load mode | S2; a load environment (infra); a rate-limit rule for simulated tenants (core) |
-| S5 | Ground truth: forecast, stock, cash | S2's clock; S3's actors; those areas' read routes |
+| Wave | What | Needs first (area) | Estimate |
+|---|---|---|---|
+| P0 | `check-areas.mjs` maps `sim/` and scans its imports with `boundary.test.mjs`'s rule | Its own small PR (shared file, named in the title) | S, about 0.5 h |
+| S1 | One venue from nothing, one sped-up service, reconciled, local only | Nothing | Built (PR #618) |
+| S2 | A chain: one tenant, N venues at once; Friday on a local stack under a faked clock; one to three API processes; both launchers made safe (no keys, never on the server) | Nothing | Built (16 Dec 2026; L, about 5.25 h estimated) |
+| S3a | Online collection orders and the kiosk; the 50-venue Friday scenario | Nothing | L, about 4.25 h |
+| S4 | Load mode, local: a ramp, an arrival multiplier, latency per route group, 429 and 5xx counts, events per second, the runner's own lag, thresholds | Nothing | L, about 5 h |
+| CI | Only if the owner asks (an addition): the sim unit tests in CI; an advisory job, not a required check, that runs the small scenarios on pull requests touching the simulator or the code under its doors | Its own small PR (`.github/workflows/`, infra; shared, named in the title) | S, about 1 h |
+| S3b | Till extras, the second oracle, more actors, a scenario library | Small device or guest routes only where a step has no door today | Not yet |
+| S5 | Ground truth: forecast, stock, cash; `--real-time` (a whole evening at real speed, moved here from S2) | S3a; those areas' read routes | Not yet |
+| Deployed | Runs, and load, on a deployed non-production environment | Server clock per tenant (core, then till and bookings); simulated-tenant flag (core); headless tokens (core); a second environment (infra) | Not yet |
 
-**S2.** Server clock (core, then till and bookings): one `now()`, settable for a simulated tenant (offset
-and speed), honoured by the trading day, the kitchen's `received_at` and card give-up (till), and the
-booking cutoff, hold expiry and `get_available_slots()` (bookings). Then the service date is today and
-days run back to back. Simulated-tenant flag (core first): `tenants.is_simulated`, set only by a platform
-admin; each area that sends or counts checks it (emails, notices and pushes, platform alerts and figures,
-report schedules, Pepper usage). Headless tokens (core): a machine sign-in for deployed non-production
-environments, limited to simulated tenants, replacing the test sign-in and the SQL row. CI job (infra):
-`node --test sim/test/` in the shared tests job, and a job that runs the small scenario against a test-mode
-API on pull requests touching `sim/`, the device API or the widget (or nightly).
+**S2, S3a, S4 and the CI job** are section 9.
 
-**S3.** Online orders (`/order-api` with pay at venue and the demo gateway; ordering), the kiosk
-(`kioskOrder()` from `shared/kiosk.js`, public), integrated card on till and kiosk with the test provider
-and declines (till), loyalty (loyalty), deliveries against supplier orders (purchasing), rota shifts
-(rota), the hub trading offline (hub). Till work beyond S1: modifiers, combos, discounts, charges, voids,
-refunds, transfers, split bills, priced with `shared/pos/pricing.js`. A second oracle: replay the server's
-events with `applyEvent()` and `dayFigures()` and compare with its stored state. Scenarios: quiet Monday,
-Friday rush, big party on a combination, no-shows, declines, a till offline.
-
-**S4.** Many tenants, venues and devices, a ramp, latency percentiles, 429 and 5xx rates, events per
-second per venue (the sequencer locks per venue).
+**S3b** (S3 in v2, less online orders and the kiosk, which moved to S3a). Integrated card on the till with
+the test provider and declines (till), loyalty (loyalty), vouchers (vouchers), deliveries against supplier
+orders (purchasing), rota shifts (rota), the hub trading offline (hub). Till work beyond S1: modifiers,
+combos, discounts, charges, voids, refunds, transfers, split bills, priced with `checkTotals()` and
+`priceItem()` from `shared/pos/pricing.js`. A second oracle: replay the events with `applyEvent()` and
+`dayFigures()` and compare with the server's stored state (its two imports take `sim/` to nine `shared/`
+files: the same PR raises the boundary test's cap of eight). Scenarios: quiet Monday, a big party on a
+combination, no-shows, declines, a till offline, a busy room that still seats walk-ins (227). Filed by S2
+(section 9.9).
 
 **S5.** The simulator knows the truth the app estimates. Forecast: its demand model against the forecast
-and what sold (forecast, wave 3 accuracy). Stock: dishes sold times recipes plus injected waste, against
-usage and variance (recipes, stock). Cash: declared cash, expenses and wages against Cash Recon (cash).
+and what sold (forecast, wave 3 accuracy); it needs real-time Friday runs, as a compressed run puts the
+whole evening in a few minutes of the server's clock. So S5 builds `--real-time` (moved from S2 in v3's
+attack round, 9.10): on a Friday stack, speed 1, the service clock opening at the venue's opening on the
+server's clock, about 4.5 hours a run, and online orders for a slot's time rather than `asap`. Stock:
+dishes sold times recipes plus injected waste, against usage and variance (recipes, stock). Cash: declared
+cash, expenses and wages against Cash Recon (cash).
+
+**Deployed** (S2 in v2; deferred by v3, D-g). Server clock (core, then till and bookings): one `now()`,
+settable for a simulated tenant (offset and speed), honoured by the trading day, the kitchen's
+`received_at` and card give-up (till), and the booking cutoff, hold expiry and `get_available_slots()`
+(bookings) (outstanding 222). Simulated-tenant flag (core first): `tenants.is_simulated`, set only by a
+platform admin; each area that sends or counts checks it (emails, notices and pushes, platform alerts and
+figures, report schedules, Pepper usage) (223). Headless tokens (core): a machine sign-in for deployed
+non-production environments, limited to simulated tenants, replacing the test sign-in and the SQL row
+(224). Load there needs a load environment (infra) and a rate-limit rule for simulated tenants (core).
+None of it is needed while the simulator runs only on this computer.
 
 **A repo of its own** (not a wave) only if the simulator needs packages the repo will not carry, its CI
 time hurts, or another product uses it. The move takes `sim/` and the `shared/` files it imports, vendored
@@ -423,20 +448,51 @@ touches in its title.
 **Risks.**
 
 - Bootstrap is not black box: one SQL row, a sign-in that exists only in test mode, and a platform admin
-  that is not quite an owner. S2's tokens end all three.
+  that is not quite an owner. The deployed wave's tokens (224) end all three; v3 keeps them, as it runs
+  only on this computer (D-g).
 - Device prices are trusted, so S1 checks that figures agree with the scenario, not the server's pricing.
+  The kiosk (S3a) prices with the same shared function the server would, so it proves nothing on this
+  either (Q6).
 - Two dates: bookings on the service date, sales on today's trading day. Comparing booked covers with
-  till covers by date will not line up until the server clock.
-- Kitchen times and table turns are real seconds: reports on them mean nothing in S1.
+  till covers by date will not line up on the real clock. v3: a scenario with a `clock` runs on a stack
+  whose clock is that day (D-a), books the same day, and K1 checks the two dates are one; on the real
+  clock the two dates stay apart, and K1 checks the bookings are on the next open day (9.7).
+- Kitchen times and table turns are real seconds: reports on them mean nothing in a compressed run.
+  S5's `--real-time` (on the Friday clock only) makes them real, at 4.5 hours a service.
 - Each run adds a tenant; background jobs run over all of them, and the platform alert key in Redis has no
-  prefix. Use the simulator's own database; `--fresh` clears it.
-- One address per actor works only on loopback. Elsewhere, rate limits need S2 or S4's answer.
+  prefix. Use the simulator's own database; `--fresh` clears it. v3's stack has its own cluster and Redis
+  and is thrown away at stop.
+- One address per actor works only on loopback. Elsewhere, rate limits need the deployed wave's answer.
 - Widget holds can move unlocked bookings, so the host re-reads before seating and A2 reads tables after.
-- Until P0 merges the boundary holds only where `sim/` tests run; CI runs them only from S2. From P0
-  CI's `areas` job checks the import rule; the test's never-list and cap still wait for S2.
+- Until P0 merges the boundary holds only where `sim/` tests run. From P0 CI's `areas` job checks the
+  import rule; the test's never-list and cap wait for v3's CI wave, which runs `sim/` tests.
 - Order numbers are not unique on the server; checks are matched by id only.
 - A run repeats its plan, not its outcome (D6): a failure is reported with its seed and ids and may take
   a few runs to show again.
+
+**Risks added by v3** (detail in section 9.9).
+
+- The faked clock: only a fixed offset is safe across processes (measured: a start moment or a speed puts
+  processes apart), and a negative one must be written `-Ns`, never `+-Ns`, which libfaketime ignores
+  without a word (measured in the attack round). Redis is on the real clock. `LD_PRELOAD` passes to every
+  child process, the PDF service's Chromium included. Linux only.
+- Real mail and a real model: a launcher that passes its shell's environment on would hand the API any
+  mail or model key the developer's shell holds. Both launchers start the API with a list of variables of
+  their own and nothing else (D-a rule 6), and A10 checks no email was sent.
+- The live server holds the repo (the deploy checks `main` out there): both launchers refuse to run on a
+  deployed checkout (D-a rule 7).
+- Several API processes: rate limits, the look-up, report and screen caches and the `pos.config` debounce
+  are per process; each holds up to 29 database connections.
+- A chain: a menu write signals every venue with devices (`posNotify.js`), so pairing waits for the last
+  office write; the read-back caps (500 checks a venue, 800 kitchen orders per sync call); 50 kitchen
+  screens pull on every kitchen signal their sockets hear.
+- Online orders: one advisory lock per venue and day places them one at a time (`orderSvc.js:745`); a
+  timed order waits in the kitchen until its time less the lead, so compressed runs order `asap`; only a
+  `slot_unavailable` refusal is a turn-away.
+- Load on four cores: the runner can be the bottleneck, and a 429 can come from how the simulator assigns
+  addresses rather than from the server. Compressing a service multiplies every actor's calls a minute by
+  the speed, against a limit (200 a minute per address) that is about real minutes (D-c, 9.3 step 4).
+- What a local run proves: where this stack bends, not whether the live server copes (9.1).
 
 **Open questions.**
 
@@ -454,15 +510,39 @@ touches in its title.
   new tenant has no `tenant_modules` rows (every module on), and the owner role's default is `manage` on
   every module S1's calls need (`api/src/config/modules.js`; only the changelog is `view`), so the answers
   are the same. They would differ only if a module were turned off for the tenant: a platform
-  admin would still pass. S2's headless tokens (outstanding 224) end the difference.
+  admin would still pass. The Deployed wave's headless tokens (outstanding 224) end the difference.
+  (Corrected in v3's attack round: v2 said S2's.)
 - Q2 Server clock per tenant (offset and speed on a simulated tenant) or per process (a dedicated
   simulator API)? Per tenant fits a shared environment; per process is smaller. Settle with core before S2.
+  **Answered for local runs in v3 (16 Dec 2026): per process**, by libfaketime with one fixed offset on a
+  stack of the simulator's own, with no change to the app (D-a). Per tenant stays open for deployed runs
+  (outstanding 222).
 - Q3 Is a simulated tenant hidden from platform pages or shown with a label, and is the flag only ever
-  set by a platform admin?
-- Q4 Where do deployed runs (S2) and load (S4) run: the planned second environment, or one made per run?
-- Q5 CI job on every pull request or nightly? Depends on S1's real run time.
+  set by a platform admin? (Deferred with the flag, D-g.)
+- Q4 Where do deployed runs and load run: the planned second environment, or one made per run? **Answered
+  in part in v3:** S4 runs locally, on this 4-core, 15 GB container, against a stack of one to three API
+  processes; deployed runs and load there wait for a second environment.
+- Q5 CI job on every pull request or nightly? Depends on S1's real run time. **Answered in v3, then
+  changed by its attack round:** the job is an addition the owner has not asked for, so it waits for his
+  word (9.6). If built: advisory (a workflow of its own, not a required check), on pull requests that touch
+  `sim/`, `shared/`, `migrations/`, `api/src/` or `scripts/test-env.sh`, on the real clock, the small
+  scenarios at `--minutes 2`; a nightly Friday job later, folded into outstanding 225 (9.9).
 - Q6 Is the server accepting any `unit_price` from a device intended (offline tills need it) or a gap the
-  simulator should report once S3 prices with `shared/pos/pricing.js`?
+  simulator should report once S3 prices with `shared/pos/pricing.js`? (Still open; S3b.)
+- Q7 (v3) Should a chain's venues share one kitchen flow, as an owner of 50 might? Making a shared flow
+  pins every venue's current one, and a shared flow matches boxes by station name (`posSetup.js`, the
+  flow routes). S2 gives each venue its own flow, S1's proven step; a shared-flow scenario is for later
+  (9.9).
+- Q8 (v3) Should the API's rate limit count across processes (a Redis store)? Today each process counts
+  its own in memory (`app.js:87-94`), as under PM2 on the server, so an address's allowance grows with
+  the number of processes it reaches. S4 reports what it sees; a decision for core if it matters (9.9).
+  Found in the attack round: on the server a venue's devices usually reach the API through the venue's
+  one router and public address (nginx passes it on, `trustProxy: 'loopback'`), so the 200 a minute is shared by a
+  venue's tills, kitchen screens and kiosks on each process, not given to each device. S4's
+  `--venue-address` measures that (9.5).
+- Q9 (v3) Is one advisory lock per venue and day on online orders (`orderSvc.js:745`) fast enough for a
+  Friday peak? S4 measures `/order-api` latency at a venue under the arrival multiplier; a finding for
+  ordering if not (9.9).
 
 ## 7. What v2 changed (the attack round, 16 Dec 2026)
 
@@ -504,3 +584,964 @@ itself, not only the code: the outcome floor (A2) and the read-back after a fail
 | Outstanding 226 is a bookings defect filed only in the sim notes | nit | Left for the lead: rule 29 keeps S1 out of bookings' files; a bookings task copies it to `docs/claude/outstanding/bookings.md` |
 | The branch is behind `main`, which changed `areas.json`, `OUTSTANDING.md` and `estimates.md` | nit | Left for the pull request step: merge `main` in first (rule 30) and rerun the area checks. No number clash (220 to 230 are free on `main`) |
 | `local-api.sh start` exited 0 when the API never answered | nit | Taken: exit 1 unless `/api/health` answers 200 |
+
+## 9. v3: a chain, Friday and load (16 Dec 2026)
+
+Written from three read-only maps of 16 Dec 2026: the simulator's code read for a chain of venues; the
+clock, with experiments on a throwaway Postgres cluster and API processes (all stopped and removed); and
+the online and kiosk doors. No wave needs a migration or a change to the app. Every wave changes only
+`sim/` and the sim area's own notes, Docs section and changelog, plus two shared notes files that its pull
+request names in its title (rule 30): `docs/claude/estimates.md` (its estimate row) and
+`docs/claude/OUTSTANDING.md` (the index row for the sim notes). The CI wave also changes
+`.github/workflows/` (9.6). Where a wave finds this section wrong about the code, the text is corrected and
+says so. Section 9.10 lists what the attack round on v3 changed, and 9.11 what the review round after S2
+changed.
+
+### 9.1 The owner's words
+
+- 16 Dec 2026: "Can you run multiple restaurants in parallel, for example 50 restaurant chain on busy
+  Friday evening?"
+- The answer: each run today is one restaurant as its own tenant. Missing: (1) a chain, one tenant with N
+  venues, each checked, plus the group totals; (2) Friday, as the server uses the real clock; (3) busy and
+  load: online orders and the kiosk, and a load mode (a ramp, latency, error rates, events per second).
+- "Lets build those extra features for the tool please".
+
+**What you get, and what you don't** (added in the attack round).
+
+- **Where it runs.** On a Linux computer of a developer's, or a Claude Code cloud session: a stack of its
+  own (a database, a Redis and one to three API processes) started for the run and thrown away after it.
+  Never on the live server: both launchers refuse a deployed checkout (D-a rule 7). The real-clock path
+  (`local-api.sh`, any day, one API process) also works on a Mac; a Friday needs Linux (D-a rule 5).
+- **What a pass proves.** Fifty venues of one group ran a busy evening's guests, bookings, tills,
+  counters, kitchen screens, kiosks and online orders through the same doors real ones use, at the same
+  time, and every venue's figures and the group's totals came out exactly as the guests spent. That is a
+  correctness result for the whole chain at once.
+- **What the load figures prove.** Where this stack bends on this computer (four cores), not whether the
+  live server copes. The server runs every core it has (PM2 `instances: 'max'`), behind nginx, on a machine
+  the infra notes do not size. A load test of the live set-up waits for the Deployed wave (section 4) and
+  a second environment.
+- **What "Friday" means.** On a Friday stack the server's clock reads Friday, so the day's sales, bookings
+  and close sit on a Friday. A compressed run (`--minutes 20`) plays the evening's 4.5 hours of guests in 20
+  real minutes, so on the server's clock they happen between about 16:40 and 17:00: Friday's trading day,
+  not Friday's hours. A run at real speed, with sales in their real half hours, is S5's `--real-time` (4.5
+  hours a run).
+
+### 9.2 Decisions
+
+Seven were proposed (D-a to D-g). Five are adopted: D-a, D-b, D-c and D-e with rules added from the
+evidence, D-g as proposed. Two are changed: D-d (what goes in S3a) and D-f (where the scenario job lives).
+Nothing in the code blocks any of them. The attack round (9.10) added two rules to D-a, corrected D-c's
+reasons, moved `--real-time` to S5 (D-d) and made D-f's job an addition that waits for the owner.
+
+**D-a. Friday by a faked clock per process, local only, no app change. Adopted, with seven rules.** The
+launcher starts a Postgres cluster of its own and the API processes under libfaketime, so "now" is the
+chosen moment (by default the coming Friday at 16:30 venue time) and time runs at real speed. The pattern
+is the CI lessons skill's `fake-clock-run.sh`; the simulator gets its own copy in `sim/scripts/`, never a
+dependency on the skill folder.
+
+1. **One fixed relative offset for every process.** `FAKETIME` is n seconds, where n is the target moment
+   (venue time, as UTC, British Summer Time included) less the real time, worked out once by the launcher
+   and given to Postgres, each API process and the runner. It is written `+<n>s` when n is 0 or more and
+   `<n>s` (so `-3600s`) when n is negative, as `fake-clock-run.sh` does: libfaketime ignores `+-3600s`
+   without a word and the run stays on the real clock (measured in the attack round). A target earlier than
+   now (a Friday at 16:30 asked for on a Friday evening) gives a negative n. After start the launcher checks
+   that a faked `date`, Postgres `now()` and each API's `Date` header read the target within 5 s, and exits
+   1 with the three readings when one does not. Measured: two node processes started 3 s apart read
+   the same moment to within 0.1 s, and Postgres `now()`, each API's `Date` header and the runner agreed.
+   Never a start moment (`@<moment>`: each process starts there, so processes 3 s apart differed by 3.1 s)
+   and never a speed (`x N` counts from each process's start: 3 s apart at x10 differed by 28 s, and grew;
+   timers, Redis TTLs and Postgres timeouts stay real). So D4 stands: the server runs at real speed and only
+   the runner compresses its service clock.
+2. **The runner runs under the same offset.** `client_at` becomes the check times (`posSvc.js:865-868`),
+   and the service date, the run id and the trading-day warning read the runner's clock. The probe compares
+   each API's `Date` header with the runner's clock: more than 5 s apart is exit 2.
+3. **A stack of its own.** The cluster gets `max_connections=200`: each API process holds up to 29
+   connections (`sql` 20, `systemSql` 5, the report pool 4) and a fresh cluster allows 100. A Redis of its
+   own, because the socket relay channel `macaroonie:ws` (`ws.js:78`) and the `mac:status:*` keys ignore
+   the database number and other runs on a shared Redis hear them. The role and database are made inline:
+   `scripts/test-env.sh` cannot target a private cluster (port 5432, its admin). Redis itself is not faked:
+   nothing in the API reads Redis time (no BullMQ script calls `TIME`; delayed scores and repeats took the
+   faked node clock, measured). The stack is thrown away at stop, so no future-dated job (the website's
+   scheduled publish) is left in a database a real-clock API reuses.
+4. **Monotonic time stays real for node** (`FAKETIME_DONT_FAKE_MONOTONIC=1`, as the skill's script; Postgres
+   without it). Timers then fire on real time: 10 times 100 ms took 1.06 s, measured.
+5. **Linux only.** libfaketime needs `LD_PRELOAD`; on a Mac `DYLD_INSERT_LIBRARIES` is
+   stripped from system binaries, there is no `/proc` and BSD `date` has no `-d`. The launcher refuses there
+   with words; `local-api.sh` (real clock) still works on a Mac. The simulator calls no PDF route
+   (`LD_PRELOAD` passes to the Chromium the PDF service starts).
+6. **No keys, in either launcher** (added in the attack round). `stack.sh` and `local-api.sh` both start
+   the API with `env -i` and a list of their own: `PATH`, `HOME`, `TZ=UTC`, `PORT`, `NODE_APP_INSTANCE`,
+   `LOG_LEVEL`, `NODE_ENV=test`, the lines `scripts/test-env.sh` prints (or the stack's own database, Redis
+   and queue prefix), `.invalid` Auth0 values, the placeholder Stripe test key `sk_test_ci`,
+   `EMAIL_FROM=noreply@sim.invalid`, and with `--at` the faked clock. Nothing else from the caller's shell
+   reaches the API, so no mail key (`SENDGRID_API_KEY`: `emailSvc.js` falls back to it), no model key
+   (`ANTHROPIC_API_KEY`: the local-info job would call a model), no Apify, Square or Auth0 management key,
+   even in a shell that has sourced `api/.env` as CLAUDE.md's local set-up does. The API is started with
+   the test loader, never through `src/preload.js` (which loads `api/.env`, `ecosystem.config.cjs`). A
+   developer's shell with those keys set is the case this rule is for: S2's done-when starts both launchers
+   in one and reads the API's `/proc/<pid>/environ`. With no mail key every guest email fails at the
+   provider step and is logged as failed, never sent; A10 checks that (9.7).
+7. **Never on the server** (added in the attack round). The deploy checks the whole repo out on the live
+   machine (`git reset --hard origin/main` in `/home/ubuntu/app`), so `sim/` is there too, and
+   `scripts/test-env.sh` would make a login role and test databases in the production cluster and use the
+   production Redis. Both launchers refuse, exit 2 with a plain message, before anything else when: the
+   checkout is `/home/ubuntu/app`; `api/.env` sets `NODE_ENV=production`; or `pm2` is on the path and
+   knows an app named `macaroonie-api`. The README and the Docs section say "never on the server".
+
+Found in S2's review round: **the APIs answer on every interface.** `api/src/server.js` listens on
+`0.0.0.0`, so an API either launcher starts answers on every interface of the machine, with the test
+sign-in on: anyone who can reach the port can sign in as the platform admin. The stack binds Redis and
+Postgres to localhost; the API's address is core's file. Until core adds an optional `HOST` (outstanding
+268: default `0.0.0.0`, so the server is unchanged; the launchers would then set `127.0.0.1` through
+`sim_api_env`), the simulator runs only on a trusted machine and network. The README and the Docs section
+say so.
+
+The app-level clock per tenant (outstanding 222) stays for deployed runs.
+
+**D-b. A chain: one tenant, N venues, every service at once in one runner process. Adopted.** Set up
+through the admin API as an owner does it today:
+
+- One menu, tenant-wide (`venue_id` null). The whole-tree save writes `venue_id` from the body
+  (`menus.js:1523`), so `menuSaveBody(full)` carries null. A venue sees menus that are null or its own
+  (`posSetup.js:901-902`).
+- A revenue stream per venue, each naming the shared menu (streams are per venue, `posSetup.js:1074-1092`;
+  a tenant-wide menu is accepted at `:1035-1038`).
+- Till roles, order types, tax rates and courses are tenant-wide; staff (`cash_staff`) and each one's till
+  role are per venue.
+- Each venue's own kitchen flow, linked as S1's step 10. Setup makes a venue's own Main flow when the
+  tenant has no shared flow (`kitchenSvc.js:127-134`). A shared flow pins every venue's current flow and
+  matches boxes by station name: another path, a scenario of its own later (Q7, 9.9).
+- One world per venue: its own ledger and `maxSeq` (the sequence is per venue, `posApi.js:855`), plan,
+  service clock, kitchen, host, auditor and dates; one HTTP client for all. `reconcile()` runs per venue
+  unchanged.
+- The chain's own checks are C1 to C3 (A8 and A9 are S1's wave checks).
+
+**D-c. Several API processes. Adopted, with each actor pinned to one.** Measured: two faked processes on
+consecutive ports shared one database and one Redis, and a staff socket on one heard a broadcast made by a
+request on the other. The launcher starts N processes on consecutive ports. (Corrected in the attack round:
+v3 said "as PM2 cluster does on the server". It does not: PM2 cluster mode (`ecosystem.config.cjs`,
+`instances: 'max'`) runs every worker on the one port 3000 and hands each new connection to the next
+worker, and nginx keeps its own pool of up to 32 kept-alive connections to it (`setup.sh`, `upstream`),
+shared by every client, so one client's calls spread over every worker.) The rate limit counts in memory
+per process (`app.js:87-94`), as on the server. Each actor is pinned to one process for the run, a choice
+made on purpose and stricter than the server, not a copy of it: its 200 calls a minute are all counted by
+one process, where on the server they would be spread over every worker, so a 429 in a run means more than
+it would there. A round-robin mode (each call to the next base) is for later (9.9). A venue's till and
+kitchen screen are always on different processes when there are two or more, so each venue's A5 crosses
+the Redis relay (rule 16). With three processes its till and counter also post to different processes at
+once, so the sequencer's advisory locks (`posSvc.js:700, 799`) are tried across processes; with two, the
+counter shares the kitchen screen's process, not the till's (9.3, set-up step 5). Per-process state to
+know: the 30 s look-up cache, the 60 s report cache (read with `fresh: true`), the 15 s screen cache and
+the `pos.config` debounce per tenant (`posNotify.js:13-22`). Every process starts every job worker, as
+under PM2. At most three processes on this 4-core container, beside Postgres and the runner. `sim/*.mjs`
+may not start processes (`child_process` and `cluster` are forbidden by the boundary test), so the
+launcher stays bash.
+
+**D-d. Busy Friday actors. Changed: online orders and the kiosk now (S3a); till extras and the second oracle
+later (S3b).**
+
+- Online collection orders through `/order-api`, paid at the venue or through the demo gateway (it trusts
+  the browser; no money moves). Changed: in a compressed run every online order is `asap`. A timed order is
+  held in the kitchen until its time less the lead (`fire_at`, `kitchenSvc.js:1142-1146`), which on the
+  server's real-speed clock falls after the run has ended. S5's `--real-time` runs pick slots (moved
+  from S2 in the attack round).
+- Kiosk orders through the kiosk device's doors, built with `kioskOrder()` from `shared/kiosk.js` (kiosk,
+  public) as the kiosk app does, paid with a test card machine (approved or declined) or at the counter.
+- The `friday-chain` scenario: 50 venues, the Friday rush.
+- Till extras (modifiers, combos, discounts, charges, voids, refunds, transfers, split bills) are not small:
+  each needs set-up of its own and pricing with `shared/pos/pricing.js`. The second oracle is small in code
+  but proves little now: `/pos-api/sync?since=0` starts again with states and no events
+  (`posApi.js:859-865`), so no door returns a venue's events from its first one, and a replay of the
+  simulator's own events runs the same `applyEvent()` the server runs. It earns its place beside the till
+  extras, where the projection has most to get wrong. Both go to S3b (9.9). The kiosk alone
+  takes `sim/` to seven `shared/` files, under the boundary test's cap of eight (`boundary.test.mjs:216`);
+  the oracle's two would make nine.
+
+**D-e. Load mode, local. Adopted, with the runner measured as well as the server.** It runs on this
+container (4 cores, 15 GB). Every call's time is recorded by route group in every run (it costs little);
+thresholds apply only when a scenario sets them. On four cores the runner can be the bottleneck, so the
+report gives its event-loop lag and its late starts beside the server's figures (L3), and the launcher
+samples each process's CPU and memory. A 429 can come from how the simulator assigns addresses, so a busy
+venue gets several tills, and from S2 an actor whose planned calls a minute pass what one address may make
+is given more addresses (9.3, set-up step 4). Each actor's peak calls a minute is in the report, so a 429
+can be traced to its address. Defaults come from S4's calibration runs, not from this document.
+
+**D-f. CI. Changed: the scenario job in a workflow file of its own; then, in the attack round, an
+addition that waits for the owner's word.** The owner asked for a chain, Friday and load; a CI job is none
+of those (it was S1's outstanding 225), and it would put other areas' pull requests in front of a job whose
+outcome can vary from run to run (D6). So it is built only if he asks, and then as advisory: a workflow of
+its own, not a required check, so a red run shows on the pull request and blocks no merge. The sim unit
+tests join the shared tests job in `ci.yml` (no services; they never vary). The scenario job goes in
+`.github/workflows/sim.yml`, on pull requests touching `sim/**`, `shared/**`, `migrations/**`, `api/src/**`
+or `scripts/test-env.sh` (the doors, what lies under them and the database; a narrower list missed routes
+the set-up calls and the `shared/` files the simulator imports): `ci.yml` has no filter and runs every job
+on every pull request, and a filter inside a job needs an extra diff step. The job runs on the real clock:
+the CI Postgres service container cannot be started under libfaketime. A Friday job (faketime and Postgres
+binaries on the runner itself, nightly) is later, folded into outstanding 225 (9.9). Its own small PR
+(infra; shared, named in the title), after S4. Whether it ever becomes a required check is the owner's call
+once it has a record of passing.
+
+**D-g. Deferred: the simulated-tenant flag (223), headless tokens (224), the app-level clock (222).
+Adopted.** They matter only on a deployed environment, and none exists for the simulator. One rule of 221
+applies from S3a all the same: an online order needs a guest email (`orderApi.js:108-112`), so guest emails
+are made, and 221's condition, "the simulated-tenant flag of 223 first, so nothing is ever sent", is
+replaced by three things (changed in the attack round): every address is at `sim.invalid` (never
+deliverable); both launchers start the API with no mail key and `EMAIL_FROM` at `sim.invalid` (D-a rule 6);
+and A10 reads the email log and fails the run if any email was sent rather than refused for want of a key
+(9.7). This holds only on a local stack; a deployed run still needs the flag.
+
+### 9.3 S2: a chain, the Friday clock, several API processes
+
+**Goal.** N venues of one tenant, each running S1's day at the same time in one runner, on the real clock
+or on a Friday, against one to three API processes; every venue checked (A1 to A7) and the group figures an
+owner reads equal to the sum of the venues.
+
+**Stories.**
+
+1. The stack: `sim/scripts/stack.sh`, a Postgres cluster, a Redis and N API processes of its own, on a
+   faked clock when asked.
+2. Set-up split into the tenant (once) and each venue, in two passes.
+3. The chain plan and chain scenarios with venue templates.
+4. A world per venue, addresses per venue, each actor pinned to one process.
+5. Read-back and checks per venue, then the chain's read-back and C1 to C3.
+6. The clock: the probe's checks, the same-day service date; K1 and P1. (`--real-time` moved to S5 in the
+   attack round: no S2 acceptance run could afford 4.5 hours, and S5 is the wave that needs it.)
+7. The report: `venues[]`, `chain`, `clock`, `processes`.
+8. Both launchers made safe (added in the attack round): no keys (D-a rule 6), never on the server (D-a
+   rule 7); `local-api.sh`'s own checks made to work over TCP (below).
+
+**The stack.**
+
+```
+bash sim/scripts/stack.sh start <name> [--at '<when>'] [--tz <zone>] [--processes 1..3] [--port <first>]
+bash sim/scripts/stack.sh run <name> -- <command ...>
+bash sim/scripts/stack.sh status <name>
+bash sim/scripts/stack.sh stop <name>
+```
+
+- `start` refuses (exit 2) on a deployed checkout (D-a rule 7), then (exit 2, with what is missing)
+  unless it runs on Linux with `/proc`, Postgres binaries (`pg_config --bindir`, else the newest
+  `/usr/lib/postgresql/*/bin`) and `redis-server`, and, with `--at`, libfaketime
+  (`/usr/lib/*/faketime/libfaketime.so.1`) and GNU `date`.
+- `--at` is read by `date -d` in the venue's zone (`--tz`, default `Europe/London`): `'friday 16:30'` is
+  the coming Friday at 16:30 at the venue. Without `--at` the stack runs on the real clock: several
+  processes and a private Redis on any day.
+- Postgres: `initdb` into `/tmp/sim-stack-<name>-<hash>` (a short socket path; as the `postgres` user when
+  run as root, which `initdb` refuses; as the user otherwise; the hash is six hex digits of the checkout's
+  real path, added in S2's review round, so the same name started from another checkout is never this
+  stack's cluster, and the upload and private folders carry it too), started under libfaketime with
+  `-c max_connections=200 -c timezone=UTC`; the role `maca_app` (not a superuser, rule 27) and the database
+  `macaroonie_test_stack_<name>`. Redis: `redis-server --port <p> --save '' --appendonly no --daemonize
+  yes`. Their ports come from a hash of the name, the next free one when taken.
+- Migrate once (about 5 s for 355 migrations under the faked clock, measured), then the platform admin row
+  (D3), once.
+- N API processes on `--port` (default 3191) and the ports after it, each started exactly as
+  `local-api.sh` starts its one, from `api/`: `node --import ./test/support/register.mjs src/server.js` (the
+  test loader swaps in the test sign-in the probe needs; without it the probe gets no `test:` sign-in and
+  exits 2), never through `src/preload.js` (it loads `api/.env`). In front of it `env -i` with D-a rule 6's
+  list: `PATH`, `HOME`, `PORT`, `NODE_APP_INSTANCE`, `TZ=UTC`, `NODE_ENV=test`, `LOG_LEVEL=warn`, one
+  `DATABASE_URL`, `REDIS_URL` and `QUEUE_PREFIX`, `TEST_RUN`, `UPLOAD_DIR` and `PRIVATE_DIR` named after the
+  stack (as `scripts/test-env.sh` sets them for `local-api.sh`), `.invalid` Auth0 values, `sk_test_ci`,
+  `EMAIL_FROM=noreply@sim.invalid`, and with `--at` the faked clock (`LD_PRELOAD`, `FAKETIME` signed as D-a
+  rule 1, `FAKETIME_DONT_FAKE_MONOTONIC=1`). No model or mail key, whatever the caller's shell holds. It
+  waits on `/api/health` per port (exit 1 when one never answers 200), then checks the clock (D-a rule 1).
+  Two processes were up in under 20 s, about 290 MB each when idle (measured).
+- `sim/.runs/stack-<name>/` holds `env` (the clock, `SIM_BASES`, `SIM_CLOCK_AT`), the pid files and the
+  logs. `run` runs one command under that env: the runner on the stack's clock, with its bases.
+- `stop` stops the API processes, Redis and the cluster by their own pid files (a leftover cluster is
+  found through `postmaster.pid` and `/proc`, never a pattern over command lines) and removes the cluster;
+  the logs stay. Added in S2's review round: a pid is stopped only when it is the stack's own, an API by
+  `TEST_RUN=stack_<name>` in its environment and its working folder being this checkout's `api/`, Redis by
+  its working folder being the stack's state folder (`sim_api_pid_is`, `sim_redis_pid_is` in `common.sh`),
+  as `sim/.runs` outlives a restart and pids start low again. Every state variable is cleared before the
+  state file is read, and the upload and private folders are removed only when their paths end in the
+  stack's own names, so nothing in the caller's shell names what `stop` removes. Each `start` is a fresh database. A Friday stack's clock runs on at real speed, so each
+  Friday run starts a fresh stack.
+- `local-api.sh` stays the quickest path, and the one that works on a Mac: one process on the real clock on
+  the shared cluster. Changed in the attack round, three ways: it refuses a deployed checkout (D-a rule 7);
+  it starts the API under `env -i` with its list (D-a rule 6); and its own checks work over TCP, as a CI
+  runner's Postgres and Redis are service containers on `localhost`, not local sockets. Postgres is checked
+  with `pg_isready -d "$PG_ADMIN_URL"` when that is set (else `pg_isready -h localhost`, then the local
+  socket), Redis by bash's `/dev/tcp` on the host and port of `REDIS_BASE_URL` (default `localhost:6379`),
+  not `redis-cli`, which a runner may not have.
+
+**The runner.**
+
+- `--base` takes a comma list; its default is `SIM_BASES` (set by `stack.sh run`), else S1's address. Each
+  base passes `baseProblem()`, or the run exits 2 before any request.
+- The probe runs on each base: `GET /api/me` (a platform admin) and its `Date` header against the runner's
+  clock (at most 5 s apart, else exit 2: run the runner with `stack.sh run`).
+- A scenario with a `clock`, for example `{"weekday": 5, "before": "17:15"}`, needs the server's
+  venue-local now on that weekday and before that time, else exit 2 (start the stack with `--at`). Its
+  service date is today (`serviceDate()` gains a same-day option), so bookings and sales share one date.
+  Guests see only slots after now (migration 346), so the booking phase must end before the first slot:
+  the default moment is 16:30 for a 17:30 opening, and the runner warns when the phase ends later. A
+  scenario without a `clock` keeps S1's next-open-day service date, on any stack.
+- The service is compressed into `--minutes` as in D4: the server sees the evening within those minutes
+  of Friday's trading day, so its half-hour slots read about 16:40 to 17:00, not the evening. A run at real
+  speed is S5's `--real-time` (moved there in the attack round).
+- `--venues N` overrides the chain's count, `--at-once N` its set-up pool.
+
+**Set-up for a chain.**
+
+1. The tenant, once: `POST /api/platform/tenants`; the menu, once, tenant-wide, saved whole and published;
+   the till roles and order types read.
+2. Pass 1, `at_once` venues at a time (default 6): S1's steps 2 to 10 for each venue. Venue `Sim Bistro 07`
+   with slug `sim-venue-07` (slugs are unique per tenant, migration 002); section, tables and combination;
+   schedule and rules; a revenue stream naming the shared menu; staff with till roles; the kitchen station
+   and the venue's own flow.
+3. Pass 2, the same pool: each venue's devices paired (the template's `devices`: tills, counters and
+   kitchen screens, one each by default), then its snapshot (S1's step 12). Every office write is done
+   before the first device pairs, so the `pos.config` signal a menu write sends to every venue with devices
+   (`posNotify.js:29-33`) reaches none during set-up.
+4. Addresses: venue n (1 to 100) has the block `600 * n` to `600 * n + 599`, so its actors are
+   `actor('v07/<name>', 600 * n + k)` (built in S2 as office 0, host 1, auditors 2 to 7, tills from 10,
+   counters from 20, the kitchen screen 30, spares for pools 40 to 99): k 0 to 99 for the office, host, auditors and devices, 100 to 349 for
+   widget guests, 350 to 599 for online guests (S3a). The `10.77.x.y` range holds 64,000 (the third byte
+   is `floor(i / 250)`), so 100 venues end at 60,599, under it (corrected in the attack round: v3 gave each
+   venue 1,000, which passes 255 in the third byte from venue 64 on). Block 0 is the chain's own
+   (tenant-level calls, tagged `chain/`). No two venues share an address, and each venue's office has its
+   own (the link route allows 20 a minute per address, `posSetup.js:1295`). Address pools (added in the
+   attack round): compressing a service multiplies each actor's calls a minute by the speed, while the
+   limit (200 a minute per address, per process) is about real minutes. So before the run the plan works
+   out each actor's peak calls a minute at the run's speed; an actor whose peak passes 150 is given more
+   addresses from its venue's spare k (0 to 99), used in turn, and the report says so (`assign`). Under the
+   pool, every address still stays under 150 a minute.
+5. Pinning, with N processes: venue n's till and host on base n mod N, its kitchen screen on (n + 1) mod
+   N, its counter on (n + N - 1) mod N, each guest by its number. With three processes the till, kitchen
+   screen and counter are on three different processes; with two, the counter shares the kitchen screen's,
+   never the till's (corrected in the attack round: v3 put the counter on (n + 2) mod N, the till's own
+   process when N is 2). The report lists each venue's devices and their base (`assign`).
+
+**The run.** Every venue's booking phase runs at once (at most 32 requests in flight across the chain),
+then every venue's service at once (`Promise.all`), then each venue's close. Each kitchen screen pulls as
+the kitchen app does (`pos/src/kitchen/store.js`): when its socket hears a `pos.seq` for the kitchen, one
+pull at a time, and every 3 s besides (changed in the attack round from S1's pull every second, D13: 50
+screens at once a second would be 3,000 calls a minute of polling the real app never makes). A template may
+set `kitchen_poll_ms` for the timer. (Corrected in S2: the app's own timer is 20 s while its socket is open
+and 3 s without, `store.js` about line 590, so "every 3 s" is the app with no socket. The simulator keeps
+3 s while its socket is open: a signal missed on a sped-up service would otherwise cost minutes of service
+time. The signal is a `pos.seq` from another device whose `kinds` include `kitchen`, or carry none.)
+
+**Read-back.** Per venue, S1's read-back by that venue's auditors, six venues at a time; sync reads from
+the venue's own `maxSeq`. The check states (one `GET /api/pos/checks/:id` each, as the list route carries
+no lines) are read by up to six auditor addresses of the venue's block in turn, each paced to at most 150
+calls a minute (corrected in the attack round: one auditor reading one by one, or eight at a time, hits
+200 a minute from about 190 checks). So 500 checks take about 35 s. Per venue `reconcile()`, unchanged, on
+its ledger, read-back and HTTP errors (split by the venue tag). Then, once every day is closed, the chain's
+read-back:
+
+- `GET /api/venues`, for C1;
+- `GET /api/forecast/sales?from=D&to=D` with no venue, so every venue per channel (`salesForecast.js:163`;
+  its figure is sales after discounts with VAT in, which adds up to the Z's net: the header of
+  `channelSalesSvc.js`);
+- `POST /api/reports/preview` with `fresh: true` (`reports.js:498`), past the 60 s per-process cache:
+  `till.checks` by `venue.name` (closed checks: sales, check count, covers) and `till.days` by venue (closed,
+  cash expected).
+
+**The plan.** Two paths, so S1's hash cannot move (made plain in the attack round):
+
+- A scenario without `chain` (S1's two) keeps S1's path exactly: `buildPlan(scenario, seed)` and
+  `planHash(plan)` over the bare plan, as `sim/test/plan.test.mjs` pins it (`4a3f0097be87d860` for
+  `s1-small.json` and seed 42). Only after hashing is the plan wrapped as a one-venue chain for the runner;
+  the wrapper is never hashed.
+- A chain scenario: `buildChainPlan(scenario, seed)`: `makeRandom(seed)`; a `fork('venue:' + n)` per venue
+  picks its template from the mix by weight (from S4 also its wave), then `buildPlan(template, seed +
+  ':v' + n)`. Adding a venue moves no other venue's plan. The chain's hash is over `{version: 2, venues}`;
+  each venue's own `plan_hash` is `planHash()` of its plan. (Built in S2 over `{version: 2, scenario, seed,
+  venues}`, each venue as `{n, template, plan}`, so two chains with the same venue plans but another name or
+  seed have different hashes.)
+
+`buildPlan()` itself is unchanged. S3a's new keys (online and kiosk orders) are drawn on forks of their
+own and are left off the plan object when a scenario has none, since `JSON.stringify` would otherwise
+change the hash of a plan that draws nothing new.
+
+**Scenarios.** A chain scenario names venue templates in `sim/scenarios/venues/`; a template is S1's body
+without `name`, `menu` and `real_minutes` (the chain's own). S1's two files stay as they are. (Built in S2:
+a template also may not hold `chain` or `clock`, the chain's own too, nor `expect_chain` (9.11), and is read only from
+the chain scenario's own folder; `devices` gives one to four tills and counters and exactly one kitchen
+screen, outstanding 266; `venues/busy.json` has two tills; `venues/small.json` has three tables more than
+S1's room, as the first runs found S1's eight tables short of a walk-in for venue 3 of seed 42 and, by a count
+from the plans alone, for about a third of venue plans, outstanding 267.)
+
+```json
+{
+  "name": "chain-small",
+  "about": "Three venues of one tenant on the real clock: S1's day at each, then the group figures.",
+  "chain": {
+    "name": "Sim Group", "venues": 3, "venue_name": "Sim Bistro", "at_once": 3,
+    "mix": [
+      { "weight": 2, "template": "venues/small.json" },
+      { "weight": 1, "template": "venues/busy.json" }
+    ]
+  },
+  "menu": { "name": "Sim dinner", "sections": ["S1's three sections and ten dishes"] },
+  "real_minutes": 5
+}
+```
+
+`friday-small.json` is the same with `"clock": {"weekday": 5, "before": "17:15"}`. (Corrected in S2's
+review round: the example's `"expect_chain": { "venues_ok": 3 }` is gone. No floor could change an outcome,
+as each failing venue fails its own checks, so C3 asks every venue to pass and `scenarioProblems()` refuses
+the key.) `scenarioProblems()`
+refuses a chain of more than 100 venues, a missing template or one that holds a `menu`, a mix with no
+weight, a venue whose guests do not fit its address block (250 widget guests, 250 online guests), and a
+venue whose plan passes the read-back caps: 500 checks (the checks route's `limit`, `posSetup.js:2557`) or
+800 kitchen orders (one sync call, `kitchenSvc.js:1056`).
+
+**Report additions.**
+
+- `venues: [{n, name, template, plan_hash, ids, dates, counts, checks, mismatches}]`: each venue as S1's
+  report is today.
+- `chain: {tenant, venues, totals: {ledger, forecast, reports}, checks}`.
+- `clock: {mode: 'real' | 'faked', at, zone, venue_date, weekday, skew_ms}` (skew per base, at the start
+  and the end).
+- `processes: [{base, actors, calls, errors, health_at_end}]` and `assign` (each actor's base and
+  addresses).
+- `actors: [{name, venue, addresses, calls, peak_per_min, s429}]`: each actor's calls and its busiest
+  minute, so a 429 names the actor and address that drew it (added in the attack round).
+- The top-level `checks` roll up: A1 is ok when every venue's A1 is, and so on; then C1 to C3, K1, P1.
+  Mismatches carry `venue`; the top level keeps the first 200 and counts the rest (each venue keeps all of
+  its own).
+- `failed` (added in S2's review round): on a failed run, each failing check with the venues it failed at
+  (`A2 at v03`, `C3 at v03`, `K1`), or the counts when no check failed; the runner's last line repeats it
+  with where to look next.
+
+**Done when.**
+
+- `chain-small.json`, seed 42, exits 0 twice on `local-api.sh` (real clock, one process); K1 passes with
+  the bookings on the next open day and sales today.
+- `friday-small.json`, seed 42, exits 0 twice, each on a fresh `stack.sh start fri --at 'friday 16:30'
+  --processes 3`; K1 and P1 pass, and the report has one date for bookings and sales.
+- `chain-small.json --venues 10` exits 0 on the real clock.
+- `s1-small.json` still exits 0, with its plan hash for seed 42 unchanged (S1's path, above).
+- Refusals, each exit 2: a base list with one non-local address, before any request; a runner not on the
+  stack's clock (more than 5 s off) and `friday-small.json` on a stack whose day is not a Friday, after
+  the probe and before any set-up; `stack.sh start --at` with libfaketime missing, before anything starts;
+  `local-api.sh start` and `stack.sh start` on a scratch copy of the repo whose `api/.env` says
+  `NODE_ENV=production`, before anything starts.
+- No keys: with `SENDGRID_API_KEY` and `ANTHROPIC_API_KEY` set to dummy values in the calling shell, the
+  environment of the API each launcher starts (`/proc/<pid>/environ`) holds neither, and its `EMAIL_FROM`
+  is at `sim.invalid`.
+- A Friday stack asked for a moment earlier than now (`--at` an hour ago) reads that moment, not the real
+  one (the signed offset, D-a rule 1).
+- Unit tests: the chain plan (a venue added moves no other), scenario problems (with the address block),
+  the clock (same day, weekday, skew, K1 on both clocks), C1 to C3, K1 and P1 with faults put in (a
+  venue's forecast row 100p off, a venue missing, one venue failing A3), address pools (an actor planned
+  past 150 a minute gets more addresses, none over 150), the guard with several bases. The boundary test
+  passes, still six `shared/` files.
+- `stack.sh stop` leaves no process and no cluster (checked with `status`).
+
+**Files** (all in `sim/`, plus the area's notes):
+
+| File | What changes |
+|---|---|
+| `sim/scripts/stack.sh` | New: the stack (D-a, D-c), with D-a rules 6 and 7 |
+| `sim/scripts/local-api.sh` | Changed in the attack round: the deployed-checkout refusal (D-a rule 7), `env -i` with its list (D-a rule 6), the Postgres and Redis checks over TCP |
+| `sim/run.mjs` | Arguments (`--base` list, `--venues`, `--at-once`), the probe and clock checks per base, then the chain run; the one-venue phases move out |
+| `sim/lib/chain.mjs` | New: the tenant, the venue pools and two passes, a world per venue, every service at once, the chain's read-back |
+| `sim/lib/venue.mjs` | New: one venue's phases (bookings, service, close, read-back), moved from `run.mjs` |
+| `sim/lib/setup.mjs` | `setupTenant()` and `setupVenue(n)`; the shared menu; a slug per venue; devices per template |
+| `sim/lib/http.mjs` | Several bases, each actor pinned to one; address pools; calls a minute per actor; the `Date` header in each answer; the venue tag on each error |
+| `sim/lib/plan.mjs`, `scenario.mjs`, `clock.mjs` | `buildChainPlan()` beside S1's untouched path; chain scenarios, templates, `clock`, the address block and the caps; the same-day service date, the clock checks |
+| `sim/lib/reconcileChain.mjs` | New, pure: C1 to C3, K1, P1 |
+| `sim/lib/report.mjs` | `venues[]`, `chain`, `clock`, `processes`, `actors`, the roll-up |
+| `sim/lib/actors/*.mjs` | Addresses and bases from the venue's world; servers spread over the tills; the kitchen pulls as the app does (on its socket's signal, a timer besides) |
+| `sim/scenarios/` | `venues/small.json`, `venues/busy.json`, `chain-small.json`, `friday-small.json` |
+| `sim/test/` | `chain`, `clock`, `scenario` and `reconcileChain` tests; `guard` with several bases |
+| Notes | `sim/README.md` (with "never on the server"), this document, `docs/claude/history/sim.md`, `admin/src/pages/docs/simulator.jsx` (with "never on the server", and line 135's "a clock the simulator controls is S2" corrected), a changelog file; `docs/claude/estimates.md` and `docs/claude/OUTSTANDING.md` (shared, named in the title; S2's commits did not change the `OUTSTANDING.md` row, which waits for S2's pull request, 9.11). Outstanding (`docs/claude/outstanding/sim.md`), set right in the attack round: 222, 223 and 224 relabelled from "S2" to the Deployed wave; 225 rewritten as the CI wave's item, with the nightly Friday job folded in; 227 split into what S3a builds and what S3b keeps; 221's "flag first" replaced as D-g says; section 9.9's later items filed at the next free numbers after the highest in the folder when S2 is built (231 today), not numbers reserved now. The area notes (`docs/claude/areas/sim.md`): the entries at lines 18 ("S2 brings one the simulator controls"), 30 ("S2 brings a simulated-tenant flag and headless tokens first") and 37 ("until S2's server clock") corrected to the Deployed wave and to K1 on a Friday stack (correcting an entry is allowed; mistakes stay append-only), and new mistakes added: the signed offset, the launchers' environment, never on the server |
+
+**Commands.**
+
+```
+# a chain on the real clock, one API process (S1's launcher)
+bash sim/scripts/local-api.sh start sim1 3093
+node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/chain-small.json --seed 42 --minutes 5
+node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/chain-small.json --venues 10 --minutes 5
+bash sim/scripts/local-api.sh stop sim1
+
+# Friday 16:30 at the venue, three API processes, a stack of its own
+bash sim/scripts/stack.sh start fri --at 'friday 16:30' --tz Europe/London --processes 3 --port 3191
+bash sim/scripts/stack.sh run fri -- node sim/run.mjs --scenario sim/scenarios/friday-small.json --seed 42 --minutes 5
+bash sim/scripts/stack.sh status fri
+bash sim/scripts/stack.sh stop fri
+
+node --test sim/test/*.test.mjs
+```
+
+**Estimate.** L, about 5.25 h (4.5 h before the attack round): the stack 55 min (with the clock check
+after start and rules 6 and 7); `local-api.sh`'s changes 10; the set-up split and two passes 35; the chain
+plan, scenarios and templates 20; worlds, addresses, address pools, pinning and several bases 40 (with the
+kitchen pulling as the app does); the read-back per venue and the chain's, with paced auditors, C1 to C3,
+K1 and P1, 50; the report 15; tests 25; runs 40 (chain-small twice, friday-small twice, ten venues, S1
+again, the launcher checks); notes 25 (with the corrections to the outstanding and area notes). `--real-time`
+is out (S5).
+
+### 9.4 S3a: online orders, the kiosk, the 50-venue Friday
+
+**Goal.** A busy Friday at every venue: guests also order online for collection and at a self-order
+kiosk, and the chain's figures include both channels. The `friday-chain` scenario runs 50 venues.
+
+**Stories.**
+
+1. Online set-up per venue (office): `PUT /api/orders/settings/:V` with every key (`orders.js:68-91`,
+   `max_orders_per_slot` included), `payment_methods: ['pay_at_venue', 'demo']`, `auto_accept: true`,
+   `order_type_ids.collection` set to the tenant's Collection type (seeded with the tenant:
+   `DEFAULT_ORDER_TYPES` in `taxSvc.js`; `fillOrderTypes()` would find it by name, `orderSvc.js:146-165`,
+   but the simulator names it as an owner's set-up does), the venue's stream; hours on the Friday clock
+   from the scenario's `ordering` (Friday is day 5), on the real clock 00:00 to 23:59 every day so `asap`
+   is open at any hour. The PUT drops a payment method it does not know without an error
+   (`orders.js:159-160`), so the settings are read back and A1 checks both methods were kept. Then
+   `PUT /api/menu-times/venues/:V` (the only route that puts the menu online; `from` on or before the
+   day). All in pass 1.
+2. The online guest (`sim/lib/actors/online.mjs`): `GET /order-api/venues/:V` (menus, payment methods,
+   the privacy fingerprint), `GET .../slots?date`, `POST .../orders` with `when: 'asap'` (a slot's `at`
+   only with S5's `--real-time`), the guest's email at `sim.invalid`, `consent_words` the fingerprint; for
+   `demo`, `POST /order-api/orders/:token/payments/:id/confirm` with `succeed`, or `fail` for the planned
+   share (that guest leaves). A 422 `slot_unavailable` is a turn-away; any other 422 is unexpected (A7).
+3. The office side of an online order, by an actor of its own (`v07/orders`, its own address and, like
+   any actor, a pool when its planned calls pass 150 a minute: 9.3 step 4): the kitchen bump moves it to
+   `ready` (asynchronous, after the reply: poll `GET /api/orders/:id` every 2 s, up to 30 s); at collection
+   a pay-at-venue order is marked paid
+   (`POST /api/orders/:id/mark-paid {method: 'cash' | 'card_terminal'}`), then
+   `POST /api/orders/:id/status {to: 'completed'}`.
+4. The kitchen also finishes online orders: each arrives as `kitchen.order_in` with the id `web-<uuid>`
+   after the commit (fire and forget, so the kitchen picks it up from its sync), finished one way only
+   (D14).
+5. The kiosk (`sim/lib/actors/kiosk.mjs`): a test card machine per kiosk, made in pass 1 (`POST
+   /api/pos/venues/:V/card-readers {provider: 'test'}`; a machine takes one payment at a time, 409 `busy`);
+   the kiosk paired in pass 2 with `app: 'kiosk'` and settings naming the stream and the machine. Per order:
+   `GET /pos-api/config` (read once), `kioskOrder(config, lines, {...})` from `shared/kiosk.js` as the
+   kiosk app does (`pos/src/kiosk/store.js:860-893`; `api/test/kiosk-receipts.test.mjs`). Card: the totals
+   first, `POST /pos-api/card/payments {payment_id, amount}`, `POST .../:id/test {result}`; approved, the
+   events go with a `card_integrated` payment naming the attempt; declined, one retry if the plan says so,
+   else the guest leaves and nothing is sent. Pay at the counter: no payment, and the counter actor adds
+   `payment.added {tender: 'cash'}` and `check.closed`. Then `POST /pos-api/events`. One guest at a time
+   per kiosk (added in the attack round): a kiosk is one screen, and its card machine refuses a second
+   payment while one is pending (409 `busy`, `cardSvc.js:157-162`), which the HTTP client would count as an
+   unexpected answer (A7). So `kiosk.mjs` keeps a queue per kiosk: a guest whose moment comes while the
+   kiosk is busy waits, from the plan's moment to the start of their order, and the wait is recorded per
+   order (the report gives the kiosk's mean and longest wait). A unit test shows two overlapping kiosk
+   orders on one kiosk served one after the other, with no second payment started before the first ended.
+6. Ledger, reconciliation and the chain: online orders and card attempts in the ledger; kiosk checks in
+   `expectedDay()` (the Z holds them; online orders are never in it: `dayFigures()` reads checks only);
+   A10 and A11; C2's kiosk and online channels.
+7. Scenarios: the two Friday venue templates, `friday-small.json` with online and kiosk added, and
+   `friday-chain.json`.
+
+**Scenario shapes.** A Friday template adds devices, online and kiosk guests and their floors to S1's body
+(first values; S3a sets the floors from a run):
+
+```json
+{
+  "devices": { "tills": 2, "counters": 1, "kiosks": 1, "kitchens": 1 },
+  "guests": { "widget": 36, "leave": 3, "no_show": 3, "walk_ins": 10, "counter": 20,
+              "online": 30, "kiosk": 35, "...": "party sizes and peaks as in S1" },
+  "online": { "pay_at_venue": 0.4, "demo_fail": 0.05, "basket": [1, 4] },
+  "kiosk": { "card": 0.85, "decline": 0.05, "retry": 0.5, "basket": [1, 3] },
+  "expect": { "min_widget_bookings": 24, "min_walk_ins": 1, "max_turned_away": 20,
+              "min_online_orders": 25, "max_online_turned_away": 5, "min_kiosk_orders": 30 }
+}
+```
+
+`venues/friday-high-street.json` is that (14 tables, two tills); `venues/friday-neighbourhood.json` is S1's
+room with 20 widget guests, 6 walk-ins, 14 counter, 16 online and 20 kiosk orders, one till.
+
+```json
+{
+  "name": "friday-chain",
+  "about": "50 venues of one tenant on a Friday evening: bookings, walk-ins, tills, counters, kiosks and online collection; every venue and the group checked.",
+  "clock": { "weekday": 5, "before": "17:15" },
+  "chain": {
+    "name": "Sim Group", "venues": 50, "venue_name": "Sim Bistro", "at_once": 8,
+    "mix": [
+      { "weight": 3, "template": "venues/friday-neighbourhood.json" },
+      { "weight": 2, "template": "venues/friday-high-street.json" }
+    ]
+  },
+  "menu": { "name": "Sim dinner", "sections": ["S1's three sections and ten dishes"] },
+  "ordering": { "hours": [["16:00", "22:30"]], "lead_time_mins": 15, "slot_interval_mins": 15 },
+  "real_minutes": 20
+}
+```
+
+(Corrected in S2's review round: the example's `"expect_chain": { "venues_ok": 50 }` is gone, as in 9.3.
+Every venue must pass; a run that is to tolerate a venue failing needs its own decision first.)
+
+A first sum from S1's run (corrected in the attack round: v3 divided S1's 714 calls by its 34 parties,
+about 21 a party, and then added the kitchen's polls a second time). Taking S1's kitchen polls (about 290)
+and set-up (about 60) out leaves about 10 calls a party. The chain has about 4,900 parties and orders (30
+neighbourhood venues at 76 and 20 high-street at 131, as the mix's weights give them): about 50,000 calls, plus about 3,500 for set-up, plus
+the kitchen screens' pulls, about 27,000 at 50 screens pulling every 3 s and on each signal (S2's run,
+9.3), so about 80,000 calls in a 20-minute service: about 65 requests a second on average and more at the
+peaks; about 40,000 till events. (With S1's pull every second it would have been about 110,000 calls, 90 a
+second.) S4 measures it.
+
+**Report additions.** Per venue, `counts` gains online placed, turned away and failed at payment, and kiosk
+orders, declined and paid at the counter, with each kiosk's mean and longest queue wait; `ids` the kiosk and
+its card machine. `chain.totals` per channel.
+
+**Done when.**
+
+- `friday-small.json` (three venues with online and kiosk), seed 42, exits 0 twice on a fresh Friday stack
+  with three processes.
+- `friday-chain.json` exits 0 once at `--minutes 20` on a fresh Friday stack with three processes; its
+  timings, calls and peak figures go in the history and estimates notes.
+- `chain-small.json` and `s1-small.json` still exit 0, S1's plan hash unchanged (the new keys are left off
+  a plan that has none, 9.3).
+- No email sent: A10 passes at every venue, every guest email in the log failed for want of a key.
+- Unit tests with faults put in: an online order missing, its total off, a failed demo payment placed, a
+  kiosk decline that made a check, a kiosk check in the wrong channel, an email logged as sent; each gives
+  exit 1. The kiosk queue: two overlapping orders on one kiosk are served one after the other.
+- The boundary test passes with seven `shared/` files.
+
+**Files.** `sim/lib/actors/online.mjs` and `kiosk.mjs` (new, the kiosk with its queue); `kitchen.mjs`
+(online orders), `counter.mjs` (kiosk orders paid at the counter); `sim/lib/setup.mjs` (ordering settings,
+menu times, card machines, kiosk pairing); `plan.mjs` (online and kiosk orders on forks of their own, and
+their keys left off a plan that has none, so a scenario without them keeps its hash); `ledger.mjs`,
+`reconcile.mjs` (A10 with the email log), `reconcileChain.mjs`; `sim/scenarios/venues/friday-*.json`,
+`friday-chain.json`, `friday-small.json`; tests; notes as in S2, with `docs/claude/estimates.md` and
+`docs/claude/OUTSTANDING.md` named in the pull request's title (shared).
+
+**Commands.**
+
+```
+bash sim/scripts/stack.sh start fri --at 'friday 16:30' --processes 3
+bash sim/scripts/stack.sh run fri -- node sim/run.mjs --scenario sim/scenarios/friday-chain.json --seed 42 --minutes 20
+bash sim/scripts/stack.sh stop fri
+```
+
+**Estimate.** L, about 4.25 h (4 h before the attack round): online set-up and the guest 45 min; the
+kiosk, its card machine, its queue and the counter's part 60; the kitchen's online orders 15; the ledger,
+A10 (with the email log), A11 and the kiosk in A6 35; C2's channels 10; templates and scenarios 15; tests
+20; runs 50 (friday-small twice, the 50-venue Friday about 30, the others again); notes 15.
+
+### 9.5 S4: load mode, local
+
+**Goal.** Run the chain harder than a Friday and see where the stack bends: a ramp, an arrival
+multiplier, latency per route group, 429 and 5xx counts, events per second, sequencer conflicts, the
+runner's own lag, and thresholds a scenario may set that fail the run.
+
+**Stories.**
+
+1. Route groups and latency: `http.mjs` puts every call's time into a histogram per group (fixed
+   logarithmic buckets from 1 ms to 30 s): `widget`, `office`, `pos-events`, `pos-sync` (sync, config,
+   checks), `kitchen-sync`, `card`, `pairing`, `order-api`, `reports` (reports and the forecast). p50, p95,
+   p99 and max per group, in every run.
+2. The arrival multiplier (`load.arrivals_x`, `--arrivals-x`): widget guests, walk-ins, counter, online
+   and kiosk orders per venue times x, seeded as before (the plan hash changes and is reported). Floors
+   for orders scale with it; booking floors do not (the room caps them).
+3. The ramp (`load.waves`): venues start their service in waves, each wave `after_mins` real minutes after
+   the first.
+4. Rates and faults: accepted events per second per venue (mean, peak over 10 s) and for the chain; 429
+   and 5xx per group and per minute; refused events by code; conflicts per venue; duplicate answers
+   (network retries).
+5. The runner measured: event-loop lag (`monitorEventLoopDelay` from `node:perf_hooks`, allowed for
+   `sim/lib/load.mjs` only) and late starts (a party or order that began more than 2 s of real time after
+   its moment).
+6. The sampler: `stack.sh run` samples each process's CPU and memory every 5 s with `ps` into
+   `sim/.runs/stack-<name>/usage.csv`; `report.mjs` sums it up (peak and mean per process). Any API process
+   whose memory (RSS) passes 512 MB is flagged by name: on the server PM2 restarts a worker there
+   (`max_memory_restart: '512M'`, `ecosystem.config.cjs`), so it would have been restarted mid-evening
+   (added in the attack round).
+7. Thresholds and L1 to L3; calibration runs set `friday-chain-load.json`'s thresholds.
+8. `extends` in the scenario loader (added in the attack round: `sim/lib/scenario.mjs` has none today).
+   A scenario may name one other scenario file to start from; its own keys replace the other's, `load` is
+   its own, and `scenarioProblems()` checks the result as a whole (one level only, no loop, the file inside
+   `sim/scenarios/`).
+9. `--venue-address` (added in the attack round, Q8): every device of a venue (tills, counter, kitchen
+   screen, kiosk) sends the venue's one address, as behind a venue's router on the server, so a busy
+   venue's devices share one allowance of 200 a minute per process. Pools (9.3 step 4) do not apply to
+   them in this mode; the report says how close each venue came.
+
+**Scenario shape.**
+
+```json
+{
+  "name": "friday-chain-load",
+  "extends": "friday-chain.json",
+  "load": {
+    "arrivals_x": 2,
+    "waves": [ { "venues": 10, "after_mins": 0 }, { "venues": 20, "after_mins": 2 }, { "venues": 20, "after_mins": 4 } ],
+    "thresholds": {
+      "p95_ms": { "pos-events": 400, "widget": 600, "order-api": 800, "kitchen-sync": 300 },
+      "max_5xx": 0, "max_429": 0, "max_refused": 0, "max_runner_lag_p99_ms": 100
+    }
+  }
+}
+```
+
+The numbers are placeholders until the calibration. A7 stays strict: a run meant to find where the stack
+bends is expected to exit 1 and is read for its figures (the report is written whatever the exit).
+
+**Report additions.** `load: {groups: {name: {count, p50, p95, p99, max, s429, s5xx}}, per_minute,
+events_per_sec: {chain, venues}, refused_by_code, conflicts, duplicates, runner: {lag_p99, lag_max,
+late_starts}, usage: {process: {cpu_peak, rss_peak, over_512mb}}, venue_address: {venue: peak_per_min},
+thresholds}`; S2's `actors` gives each actor's busiest minute.
+
+**Fit.** Three API processes, Postgres, Redis and the runner on 4 cores; memory in total is not the limit
+(an idle API process about 290 MB, measured), but one process past 512 MB is (story 6). CPU is: the
+calibration finds the arrival rate the box takes. A busy template uses two tills, and S2's address pools
+keep every simulated address under 150 a minute, so outside `--venue-address` a 429 means an actor's
+calls were planned too low, and `actors` names it; each actor is pinned to one process, which is stricter
+than the server (D-c).
+
+**Done when.**
+
+- The calibration, cut in the attack round to what the estimate can hold, each on a fresh three-process
+  Friday stack: `friday-chain` at `--minutes 20` (x1, S3a's run again as the baseline), at `--minutes 10`
+  (x1), at `--minutes 10` with `--venue-address`, at `--minutes 10 --arrivals-x 2`, and at `--minutes 5
+  --arrivals-x 3` (the run expected to bend). Each report holds L1's figures; where the stack bends (p95 of
+  `pos-events` past 500 ms, a 5xx, a 429, a process past 512 MB, or L3 failing) is recorded in the history
+  and estimates notes, with each run's real time from start to report.
+- `friday-chain-load.json` with thresholds from the calibration exits 0 (one run at `--minutes 10`).
+- L2 and L3 shown failing without more runs: a unit test re-checks the passing run's recorded report with
+  one threshold made too tight and gets exit 1 on L2 alone; the x3 run shows L3 failing and L2 marked as
+  not the server's, or, if the runner kept up there, a unit test over recorded lag figures shows it.
+- Peak memory of every process together stays under 8 GB, none is killed, and any process past 512 MB is
+  named in the report.
+- Unit tests: percentiles from the histograms, thresholds, events per second, `extends` (and its
+  refusals: a loop, a second level, a file outside `sim/scenarios/`); the boundary test with
+  `node:perf_hooks` for one file.
+
+**Files.** `sim/lib/load.mjs` (new); `sim/lib/http.mjs` (the histograms, `--venue-address`), `plan.mjs`
+(multiplier, waves), `scenario.mjs` (`extends`, with its own `scenarioProblems()` checks), `chain.mjs` (the
+waves start), `report.mjs` (`load`, the usage summary, the 512 MB flag), `sim/scripts/stack.sh` (the
+sampler); `sim/scenarios/friday-chain-load.json`; `sim/test/load.test.mjs`, `scenario.test.mjs`,
+`boundary.test.mjs`; notes, with `docs/claude/estimates.md` and `docs/claude/OUTSTANDING.md` named in the
+pull request's title (shared).
+
+**Commands.**
+
+```
+bash sim/scripts/stack.sh start load --at 'friday 16:30' --processes 3
+bash sim/scripts/stack.sh run load -- node sim/run.mjs --scenario sim/scenarios/friday-chain-load.json --seed 42 --minutes 10 --arrivals-x 2
+bash sim/scripts/stack.sh stop load
+```
+
+**Estimate.** L, about 5 h (M, 3.5 h before the attack round, whose 75 minutes of calibration could not
+hold the runs it listed): route groups and histograms 20 min; multiplier and ramp 25; rates, faults and
+the runner's lag 25; the sampler with the 512 MB flag 20; thresholds and L1 to L3 15; `extends` 15;
+`--venue-address` 10; tests 20; calibration runs 130 (six runs, about 65 minutes of service and about 8
+minutes each of a fresh stack, the 50-venue set-up and the read-back, plus one rerun); notes 20. The
+estimates row logs each run's real time.
+
+### 9.6 The CI job (only if the owner asks)
+
+**An addition, not one of the owner's asks** (changed in the attack round). The owner asked for a chain, a
+Friday and load (9.1); this job is none of them. It was S1's outstanding 225, and it would change how other
+areas' pull requests are seen, putting a job whose outcome can vary from run to run (D6) beside every till,
+ordering, kiosk and bookings change. So it is built only if the owner says so, after S4, and then as
+advisory: a workflow of its own that is not a required check, so a red run shows on the pull request and
+blocks no merge. Whether it ever becomes required is his call once it has a record of passing; if it does,
+that pull request adds a line on reading a failed simulator run to the till, ordering, kiosk and bookings
+area notes (until then the job's own summary links to sim's notes, and no other area's notes change).
+
+**Goal.** CI runs the simulator's unit tests on every pull request and its small scenarios on the ones
+that touch it, the code under its doors or the database.
+
+**Stories.**
+
+1. `ci.yml`, the shared tests job: `node --test sim/test/*.test.mjs` (no services: the unit tests make no
+   requests, and they do not vary). With it the boundary test's cap is a CI failure, so S3b raises it in
+   its own PR.
+2. `.github/workflows/sim.yml` (new): on `pull_request` with `paths` `sim/**`, `shared/**`, `migrations/**`,
+   `api/src/**` and `scripts/test-env.sh`, and on `workflow_dispatch`. (Widened in the attack round: the
+   first list named nine route and service files and missed the routes the set-up, host and reconcile steps
+   call (`bookings.js`, `venues.js`, `schedules.js`, `menus.js`, `menuTimes.js`, `rota.js`, `cardSetup.js`,
+   `salesForecast.js`, `reports.js` and more), the `shared/` files the simulator imports and every
+   migration. Nearly every pull request touches one of these, so the job runs on most; at 8 to 10 minutes
+   and advisory, that is the price of not missing a door.) Postgres 16 and Redis 7 service containers as
+   in the API tests job. The job sets `PG_ADMIN_URL` to the service's admin address (`scripts/test-env.sh`
+   reads it), `PGHOST=localhost` and `PGPORT=5432`; `local-api.sh` checks Postgres and Redis over TCP (9.3,
+   S2's change), since the runner's own Postgres is not started, so a socket check fails, and `redis-cli`
+   need not be there. Then `local-api.sh start`; the real clock; `s1-small.json` and `chain-small.json` at
+   `--minutes 2`; both reports kept as the job's artifacts; a non-zero exit turns the job red. About 8 to
+   10 minutes.
+3. Notes: infra's area notes (the job), sim's (how to read a failed run: the seed, run id and ids in the
+   report, D6's "a run repeats its plan, not its outcome").
+
+**Done when.** A pull request touching `sim/` runs both scenarios to exit 0; one touching none of the
+paths (only `admin/`, say) skips the job; the shared tests job runs the sim unit tests; the job is not in
+the branch's required checks.
+
+**Files.** `.github/workflows/ci.yml` (one step), `.github/workflows/sim.yml` (new); `docs/claude/areas/infra.md`
+and `sim.md`; a changelog file. Its own small PR (infra; shared, named in the title).
+
+**Estimate.** S, about 1 h: the workflow 25 min; a CI round trip 20; fixes and notes 15.
+
+### 9.7 The named checks
+
+A1 to A7 run per venue from S2 (section 5). A8 and A9 stay S1's wave checks; each v3 wave's own acceptance
+is its "Done when" list.
+
+| Check | Level | From | Passes when |
+|---|---|---|---|
+| A1 to A7 | each venue | S1, per venue from S2 | As in section 5, on the venue's ledger, read-back and calls; A1 against the chain's shared menu |
+| A10 Online | each venue | S3a | Every order placed is in `GET /api/orders?venue_id&date&include_unpaid=1` with the ledger's lines, total and VAT (quantity times the scenario's price; VAT by `vatIncluded()`), `completed`, paid by the planned method; a failed demo payment left no placed order, no kitchen order and no sale; each placed order reached the kitchen once as `web-<id>` and was finished once; no order is in a check or the Z; every email is at `sim.invalid`; and nothing was sent (changed in the attack round, D-g): the email log's totals by status (`GET /api/email-monitoring/summary?venue_id&days=1`, whose `local` counts the tenant's whole log) hold no `sent`, the `failed` count is reported (each guest email fails at the provider step for want of a key), and the latest rows (`GET /api/email-monitoring/log?limit=500`) are all to `sim.invalid` addresses; the floor (`min_online_orders`, `max_online_turned_away`), where only `slot_unavailable` is a turn-away |
+| A11 Kiosk | each venue | S3a | Every kiosk order is a closed counter check from the kiosk with the ledger's lines and total; a card order has one `card_integrated` payment naming an approved attempt for its amount (each attempt read by id as the kiosk: a kiosk may call only its listed routes, `posApi.js:178`); a decline not retried left no check; a counter-paid order was closed by the counter's cash payment; the floor (`min_kiosk_orders`) |
+| C1 Chain set-up | chain | S2 | One tenant; `GET /api/venues` holds exactly the N venues made, with their names and slugs; one tenant-wide menu, published, named by every venue's stream; every tenant-level call answered as expected |
+| C2 Group figures | chain | S2 (kiosk and online channels from S3a) | Per venue, the ledger equals the forecast reader's channels (till: table and counter checks; kiosk: kiosk checks; online: orders placed) and the reports engine's sales, checks and covers (`till.checks`) and cash expected (`till.days`); each reader's group total equals the sum of the ledgers; till and kiosk `final` or `so far` at every venue, anything else fails (corrected in S2: v3 asked for `final`, but on the venue's trading day the reader marks every channel `so far`, even after the day is closed, `channelSalesSvc.js` about line 394, and every run reads the day it sells; `final` waits for days back to back, outstanding 261) |
+| C3 Every venue | chain | S2 | Every venue passed A1 to A7 (and A10, A11 from S3a); the report names each venue that did not. No floor (S2's review round: `expect_chain` is refused) |
+| K1 Clock | run | S2 | Each base's clock within 5 s of the runner's at the start and the end. With a `clock` (a Friday stack, the same-day service date): per venue, the service date of the bookings equals the business date of the day closed, and that date is on the weekday asked. Without one (the real clock, S1's next-open-day date): per venue, the bookings are on the venue's next open day after `booked_on`, the venue's calendar date when they were made, and the business date of the day closed is `booked_on`, or the day before when the run started before the trading day turned at 04:00 (`early_hours`, the trading-day warning); the report gives the dates (corrected in the attack round: v3 asked for the two dates to be equal on every run, which no real-clock run can meet; corrected again in S2's review round: K1 took the next open day after the business date, so every real-clock run started between midnight and 04:00 failed). With a `clock`, a server whose clock reads before 04:00 at the venue is refused at the start (exit 2): its sales would land on the day before |
+| P1 Processes | run | S2 | Every base answered the probe and `/api/health` with 200 at the end and served calls; with two or more, each venue's till and kitchen screen were on different bases and that venue's A5 passed (from S3a also A10: an online order placed on one base reached a kitchen screen on another); with three or more, each venue's till and counter were on different bases too, so the sequencer's locks were tried across processes (with two, the counter shares the kitchen screen's base) |
+| L1 Load figures | run | S4 | Every figure in `load` was gathered (always ok otherwise) |
+| L2 Thresholds | run | S4 | Each threshold the scenario sets is met; with none set, skipped |
+| L3 The runner kept up | run | S4 | The runner's event-loop lag p99 is under 100 ms and under 1% of parties and orders started late; when it fails, the report says the run measured the runner, and L2's failures are marked so |
+
+### 9.8 Estimates
+
+Made before the build, as `docs/claude/estimates.md` records them, and revised by the attack round (9.10).
+S1 was estimated at M, about 3 h, and took about 44 min to build and 18 to fix, so these may well come in
+under; run time sets a floor that does not shrink (about 40 min of runs in S2, 50 in S3a, 130 in S4, 10 in
+the CI job). Each wave's estimates row logs every run's real time.
+
+| Wave | Size | Estimate | Of which runs |
+|---|---|---|---|
+| P0 | S | about 0.5 h | none |
+| S2 | L | about 5.25 h (was 4.5) | about 40 min |
+| S3a | L | about 4.25 h (was 4) | about 50 min |
+| S4 | L | about 5 h (was M, 3.5) | about 130 min (was 75) |
+| The owner's asks (P0 to S4) | | about 15 h (was 12.5) | about 3.7 h |
+| CI, only if asked | S | about 1 h | about 10 min (one CI round) |
+
+### 9.9 Risks, and what v3 leaves for later
+
+**Risks.**
+
+- The faked clock. Only a fixed offset is safe (D-a), written with its own sign (`-3600s`, never
+  `+-3600s`, which libfaketime ignores without a word), and checked after start. Redis is on the real clock
+  (nothing reads its time today: a new Lua script calling `TIME` would split the clocks). `LD_PRELOAD`
+  passes to every child, the PDF service's Chromium included. Linux only. A Friday stack's clock runs on
+  at real speed, so a run that starts late finds guests' early slots gone (the runner warns).
+- A compressed Friday is Friday's trading day, not Friday's hours: the server sees the evening in a few
+  minutes. Only S5's `--real-time` (4.5 hours) puts sales in their half hours (9.1).
+- Keys and the server: a launcher that passed its shell on would hand the API a developer's mail or model
+  key, and the live machine holds the repo; D-a rules 6 and 7 close both, and S2's done-when tries them.
+- Several processes: rate limits and caches per process (D-c); 29 connections each; every process runs
+  every job worker. The `pos.config` debounce is per tenant within the process that served the write: one
+  write gives one `pos.config` per venue (broadcast once, carried to the other processes' sockets by the
+  Redis relay), whatever N is; writes served by different processes within the same second each send
+  their own (corrected in the attack round: v3 said 50 venues hear N signals for one write). Each actor is
+  pinned to one process, stricter than PM2 and nginx on the server, which spread one client's calls over
+  every worker (D-c).
+- A chain: pairing must come after every office write (D-b, set-up step 3); the set-up route reads every
+  venue's stations each time (`sharedPlaces`, `posSetup.js:588-617`), small but growing with N squared;
+  the read-back caps (500 checks, 800 kitchen orders per call) bound a venue's plan; the address plan holds
+  100 venues of 600 addresses (9.3 step 4).
+- Compression and the rate limit: speeding a service up multiplies every actor's calls a minute; address
+  pools (9.3 step 4) keep each simulated address under 150 a minute, and `actors` in the report shows each
+  one's busiest minute. A pool is a simulator's device, not a server's: `--venue-address` (S4) shows the
+  other side, a venue's devices sharing one address as behind its router.
+- Online orders: one advisory lock per venue and day (`orderSvc.js:745`) places them one at a time, the
+  live menu loaded inside it, so a busy venue's `/order-api` latency is the lock's (Q9); only
+  `slot_unavailable` is a turn-away, or a run passes with every guest refused (the S1 lesson); online status
+  moves and kitchen hand-offs happen after the reply, so reads poll; an unpaid demo order holds its slot for
+  30 minutes until the sweep; guest emails are made and must fail for want of a key (A10).
+- The kiosk: a test card machine takes one payment at a time (409 `busy`), so each kiosk has its own and
+  serves one guest at a time (a queue, S3a story 5); card attempts are limited to 60 a minute per device
+  (`posApi.js:773`), which a sped-up kiosk at x3 stays under; the server does not check kiosk prices (Q6).
+- Load on four cores: the runner may bend before the API (L3); a 429 may come from the simulator's address
+  plan; 50 venues mean about 250 sockets. One API process past 512 MB would be restarted on the server
+  (S4 flags it).
+
+**Later** (filed by S2 in `docs/claude/outstanding/sim.md` at the next free numbers after the highest in the
+folder, 231 today; changed in the attack round from numbers 260 to 266 reserved in advance. Filed by S2 as
+260 to 267, as another branch was taking 231 upward: S3b is 227 rewritten, the Friday job is folded into
+225, and 266, more than one kitchen screen a venue, and 267, a template that can miss its walk-in floor, are
+S2's own):
+
+- **S3b**: till extras, the second oracle, integrated card on the till, loyalty, vouchers, deliveries, rota,
+  the hub offline, the scenario library (227's list less online and the kiosk; 227 is rewritten to say so).
+- **A shared kitchen flow**: a chain on one shared kitchen flow (Q7).
+- **A Friday job in CI, nightly**: faketime and Postgres binaries on the runner itself; a `--real-time`
+  Friday now and then. Not a new item: folded into 225, which S2 rewrites as the CI wave's item.
+- **Days back to back** on one stack: a jump to Saturday through a shared faketime file (processes
+  disagree for up to the file cache, about 10 s; never a jump backwards).
+- **Rate limits across processes** (Q8): a finding for core if S4 shows it matters, with what
+  `--venue-address` shows.
+- **The online order lock** (Q9): a finding for ordering if S4 shows it.
+- **Friday runs on a Mac**: through a Linux container. `stack.sh` is Linux only in every mode; on a Mac only
+  the real-clock path (`local-api.sh`) works today (corrected in S2's review round, outstanding 264).
+- **A round-robin mode** (added in the attack round): each call to the next base, as PM2 and nginx spread
+  a client on the server, beside the pinned mode (D-c).
+
+### 9.10 The attack round (16 Dec 2026)
+
+One attack on v3 (section 9 as first written): 27 findings, 16 "should" and 11 nits, from two lenses
+(feasibility F1 to F14; the rules R1 to R7 and N1 to N6). Each was checked against the code before it was
+taken. None was refuted: every claim held where it pointed (the negative offset was measured here, the rest
+read in the code; `redis-cli` on a CI runner was not checked, and the fix makes it moot). Most were taken
+as proposed; F4 and R1 were widened, F8 and R6 took one of the two ways each finding offered, and R5 was
+taken in part. Four pairs are one finding seen from both lenses (F2 and R4, F5 and N1, F6 and N2, F10 and
+N5). Two more things were found while checking and are listed below the table.
+
+| Finding | Kind | Decision |
+|---|---|---|
+| F1 A chain of one would fork the seed (`42:v0`) and hash a different shape, so S1's plan hash would move | should | Taken: two paths (9.3, the plan). A scenario without `chain` keeps `buildPlan(s, seed)` and `planHash()` over the bare plan, wrapped only after hashing; S3a's new keys are left off a plan that has none |
+| F2 K1 asked the booking date to equal the business date on every run; on the real clock bookings are always for the next open day | should | Taken: the equality only with a `clock`; on the real clock K1 checks the bookings are on the next open day and reports both dates (9.7, section 6) |
+| F3 Two kiosk guests overlapping on one kiosk get 409 `busy` from its card machine, an unexpected answer | should | Taken: one guest at a time per kiosk, a queue in `kiosk.mjs`, the wait recorded, a unit test (S3a story 5) |
+| F4 One auditor address reading 190+ checks, and a kitchen screen polling every second, pass 200 a minute under compression | should | Taken, and widened: check states read by up to six auditor addresses paced at 150 a minute; the kitchen pulls as the real app does (on its socket's signal and every 3 s, not every second); the online office side has its own actor; address pools for any actor planned past 150 a minute; each actor's busiest minute in the report (9.3 steps 4 and the read-back, S3a story 3) |
+| F5 `local-api.sh` checks Postgres on the local socket and needs `redis-cli`; on a CI runner both fail | should | Taken: checks over TCP (`pg_isready -d "$PG_ADMIN_URL"`, Redis by `/dev/tcp`), `PGHOST` and `PGPORT` set in the job; `local-api.sh` is in S2's files (9.3, 9.6) |
+| F6 The CI paths filter missed routes the set-up calls, the `shared/` files the simulator imports and the migrations | should | Taken: `sim/**`, `shared/**`, `migrations/**`, `api/src/**`, `scripts/test-env.sh` (9.6) |
+| F7 `FAKETIME=+<n>s` with a negative n is `+-Ns`, which libfaketime ignores | should | Taken: measured here (`+-3600s` left `date` on the real time, `-3600s` moved it back an hour); the sign written as `fake-clock-run.sh` does, and the launcher checks `date`, Postgres and each API read the target within 5 s (D-a rule 1) |
+| F8 S4's 75 minutes of calibration could not hold the runs it listed | should | Taken another way: the matrix cut to six runs (20 and 10 minutes at x1, 10 with `--venue-address`, 10 at x2, 5 at x3, the load scenario), the too-tight threshold and L3's failure shown by unit tests over recorded reports, calibration re-estimated at 130 minutes; S4 is now L, about 5 h (9.5, 9.8) |
+| F9 Keep-alive does not pin a client to one PM2 process; S4 checked only total memory | should | Taken: pinning stated as a choice stricter than the server; also corrected that PM2 cluster runs every worker on one port, not consecutive ports; a round-robin mode is for later; any process past 512 MB is flagged (D-c, S4 story 6) |
+| F10 The stack's API command and environment were not written down | nit | Taken: the exact command from `api/` with the test loader, never `src/preload.js`, and the full variable list (9.3, the stack) |
+| F11 1,000 addresses a venue run past the third byte from venue 64, but chains of 100 are allowed | nit | Taken: 600 a venue (100 venues end at 60,599), the block laid out, and `scenarioProblems()` refuses guests that do not fit (9.3 step 4) |
+| F12 The traffic sum counted the kitchen's polls twice | nit | Taken: about 10 calls a party once polls and set-up are out of S1's 714; with the kitchen's new pull, about 80,000 calls in 20 minutes, about 65 a second (S3a) |
+| F13 "50 venues hear N signals for one write" misdescribed `posNotify.js` | nit | Taken: one `pos.config` per venue per write, whatever N; writes on different processes within a second each send their own (9.9) |
+| F14 With two processes the counter sat on the till's process | nit | Taken: the counter on (n + N - 1) mod N, so with two it shares the kitchen screen's; P1's cross-process sequencer check needs three (9.3 step 5, 9.7) |
+| R1 Only "no mail key" in the stack stood between online orders and real mail; `local-api.sh` passes its shell on; A10 checked addresses only | should | Taken, and widened: both launchers start the API under `env -i` with a list of their own, so no mail, model, Apify, Square or Auth0 management key from the shell reaches it, `EMAIL_FROM` at `sim.invalid`, never `src/preload.js`; A10 requires no `sent` in the email log; D-g says plainly that 221's "flag first" is replaced (D-a rule 6, D-g, 9.7) |
+| R2 Nothing stops the launchers on the live server, which holds the repo | should | Taken: both refuse, exit 2, on `/home/ubuntu/app`, an `api/.env` with `NODE_ENV=production`, or a PM2 app named `macaroonie-api`; README and Docs say "never on the server" (D-a rule 7) |
+| R3 Several places still said S2 brings the server clock, the simulated-tenant flag and headless tokens | should | Taken: this document's two lines corrected now (D3, Q1); S2's notes step relabels outstanding 222 to 224 to the Deployed wave, rewrites 225 and 227, and corrects the area notes' entries at lines 18, 30 and 37 and the Docs page's line 135 (9.3, Files) |
+| R4 The same as F2 | should | Taken with F2 |
+| R5 The CI wave is outside the owner's three asks and would gate other areas' pull requests on a job that can vary | should | Taken in part: the job waits for the owner's word, and if built is advisory (not a required check), not `continue-on-error`, which would hide a red run. The lines in the till, ordering, kiosk and bookings notes wait until the owner makes it required: until then no other area's notes change (rule 29), and the job's summary links to sim's notes (9.6, D-f) |
+| R6 `--real-time` was built in S2 with no acceptance run | should | Taken another way: moved to S5, which needs it; S3a's slot times with it (section 4, 9.3, D-d). An acceptance run of 4.5 hours did not fit S2 |
+| R7 Nowhere said in plain words what the 50-venue Friday will and will not prove | should | Taken: "What you get, and what you don't" in 9.1 |
+| N1 The same as F5 | nit | Taken with F5 |
+| N2 The same as F6 | nit | Taken with F6 |
+| N3 The intro said every wave changes only the sim area's files, but each edits two shared notes files | nit | Taken: the intro, section 4 and each wave's files name `docs/claude/estimates.md` and `docs/claude/OUTSTANDING.md` for the pull request's title (rule 30) |
+| N4 Outstanding 260 to 266 were reserved ahead; 262 overlapped 225 | nit | Taken: the later items are named, filed by S2 at the next free numbers (231 today); the nightly Friday job folded into 225 (9.9) |
+| N5 The same as F10 | nit | Taken with F10 |
+| N6 `friday-chain-load.json` uses `extends`, which the loader lacks and S4's files left out | nit | Taken: `extends` in `scenario.mjs` with its own checks, in S4's stories, files, tests and estimate (9.5) |
+
+**Found while checking** (not in the attack's list):
+
+- PM2 cluster mode runs every API worker on one port, not on consecutive ports as D-c said; corrected with
+  F9.
+- On the server a venue's devices usually reach the API through the venue's one router, so the 200 a
+  minute is shared by a venue's devices on each process; D10's reason ("real devices arrive one address
+  each") was wrong. D10 is corrected, Q8 says so, and S4 adds `--venue-address` to measure a busy venue
+  that way.
+
+### 9.11 The review round after S2 (16 Dec 2026)
+
+One review of S2 as built, three lenses (correctness, safety, the people who run it): 20 findings, all
+confirmed, none without a verdict. Each was checked against the code again before it was fixed, and fixed
+in one round. Two pairs are one finding seen from two lenses (`local-api-stop-no-kill` and R7, R4 and
+P5). Two were not taken in this round, for the reason given: each changes a file outside the sim area's.
+
+| Finding | Kind | Decision |
+|---|---|---|
+| K1-early-hours: K1 failed every real-clock run started between midnight and 04:00 at the venue (S1 only warned then); a stack started before 04:00 passed the probe with its sales on the day before | should | Taken: `ready()` records `booked_on` (the venue's calendar date when the bookings are made) and `early_hours` (the trading-day warning applied). K1 wants the bookings on the next open day after `booked_on`, and the business date `booked_on`, or the day before it in the early hours; the warning stays in the report. `scenarioClockProblem()` refuses a venue time before 04:00 (`DAY_STARTS_AT`) with the command to start later. Unit tests for both (9.7) |
+| C3-floor-dead: `expect_chain.venues_ok` could change no outcome | nit | Taken the first way: the floor, its check and `venuesOkFloor()` are gone, and C3 gives one mismatch per failing venue. A scenario or template that holds `expect_chain` is refused with the reason. The examples in 9.3 and 9.4 corrected |
+| local-api-stop-no-kill, and R7 (the same): `local-api.sh stop` said stopped after 5 s whether or not the API had exited | nit | Taken: it waits 10 s after SIGTERM, then sends SIGKILL and waits up to 5 s more. A process still alive keeps its pid file, and stop says so and exits 1. Tried with an API that ignores SIGTERM: stopped by SIGKILL in 12 s, exit 0, pid file gone |
+| R1: a stack's cluster was found by its name alone, so `stop` from another checkout removed it | should | Taken the second way: `/tmp/sim-stack-<name>-<hash>`, the hash six hex digits of the checkout's real path (the socket path stays short); the upload and private folders carry it too (9.3). Tried from a copy of `sim/scripts` while stack s2f ran: its `status` said no stack (exit 3), its `stop` touched nothing, and s2f still answered |
+| R2: `stop` removed the folders that `uploads` and `private` named in the caller's shell | should | Taken both ways: every state variable is cleared before the state file is read, and the two folders are removed only when their paths end in the stack's own names. Tried: with both set to scratch folders, `stack.sh stop s2rz` (no such stack) exited 0 and both folders stayed |
+| R3: the APIs answer on every interface, with the test sign-in | should | Not taken in code: the listen address is in `api/src/server.js`, core's file. Reported as outstanding 268 (an optional `HOST`, default `0.0.0.0`, that `sim_api_env` would set to `127.0.0.1`). D-a, the README and the Docs section now say to run the simulator only on a trusted machine and network |
+| R4, and P5 (the same): the `OUTSTANDING.md` row for sim lists only 220 to 230 | should | Not taken in this round: its commit names only `docs/claude/estimates.md` beside the sim area's own files, and the index is shared. The row waits for S2's pull request, which adds 260 to 268 and names `docs/claude/OUTSTANDING.md` in its title (9.3 Files says so) |
+| R5: `sim_pid_is` matched any `src/server.js` or `redis-server`, so a stale pid file could stop another process | nit | Taken: `sim_api_pid_is` wants `TEST_RUN=<run>` in the process's environment (the name for `local-api.sh`, `stack_<name>` for a stack) and its working folder this checkout's `api/`; `sim_redis_pid_is` wants the stack's state folder as the working folder (Redis starts with `--dir` there). Without `/proc` (a Mac) it falls back to `ps -E`. Tried with a decoy named `node /elsewhere/other-app/src/server.js` under a pid file: stop said not running and left it alone |
+| P1: the README and outstanding 264 said a stack without `--at` works on a Mac | should | Taken: `stack.sh` is Linux only in every mode; on a Mac only `local-api.sh` works (README, outstanding 264, 9.9) |
+| P2: an unknown option or `--help` crashed with a stack trace and exit 1 | should | Taken: `--help` (`-h`) prints the usage and exits 0; an unknown option exits 2 with the reason and the usage |
+| P3: on exit 2 the reason went only to stdout, and `--out` kept an earlier report | should | Taken: the reason also goes to stderr, and the exit-2 JSON is written to `--out`, so no earlier report is left looking current. The README says where the reason is |
+| P4: the S2 estimates row had ten cells under nine columns | should | Taken: one Notes cell ("Part 2's runs:"), a closing pipe, "; Part 2:" between the parts; the consolidated pass and this round added |
+| P6: the area notes and outstanding 220 said CI runs the sim tests from S2 | should | Taken: both now say the never-list and the cap run only where sim's tests run, locally until the owner asks for the CI wave (225) |
+| P7: a Friday stack's closing hint ran S1's scenario, and nothing said a Friday run must start before 17:15 | nit | Taken: with `--at` on a Friday the hint runs `friday-small.json` and says to start before 17:15 at the venue; the README, the Docs step 3 ("with a scenario that has a clock, today") and `friday-small.json`'s about say so |
+| P8: the README named none of the stack's prerequisites but libfaketime | nit | Taken: a prerequisites paragraph (Postgres server binaries, psql, redis-server, node, curl, the postgres user when run as root, libfaketime and GNU date, with the apt line); the missing-library message names `SIM_FAKETIME_LIB` |
+| P9: the Docs report block showed S1's shape for every run | nit | Taken: the block lists `kitchen_pulls`, `kitchen_signals`, the mismatch's `venue`, `failed` and the venue dates, and a paragraph says what the top level holds for a chain; `runChecks` in the test list; D-a to D-g in the intro |
+| P10: the Docs and `small.json` said two small and one busy, and walk-ins whatever the plan | nit | Taken: each template drawn by weight (seed 42 gives busy, busy, small), and walk-ins find a table on almost every plan (outstanding 267). The plan hashes are unchanged |
+| P12: a failed run's last line gave only counts | nit | Taken: `failed` in the report (9.3), and a last stderr line such as `failed: A2 at v01, v03; C3 at v01, v03. Read mismatches (check, what, expected, actual, venue) in the report, then the API logs (<path>)`. The README says where the logs are |
+
+**Found while fixing** (not in the review's list): once `expect_chain` left the keys a template may not
+hold, a template holding it would have been read without a word; it is refused with the same reason.

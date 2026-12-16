@@ -2,7 +2,6 @@
 // each planned guest books the service date through /widget-api, as the
 // reservations widget does, or leaves its hold. No email, no phone (D11).
 
-import { actor } from '../http.mjs'
 import { toMins } from '../clock.mjs'
 import { zonedInstant } from '../../../shared/localInfo.js'
 import { addBooking, addFailure } from '../ledger.mjs'
@@ -16,7 +15,8 @@ export function nearestSlot(rows, wish) {
 
 async function bookOne(world, g) {
   const { http, v, date, ledger } = world
-  const who = actor('guest-' + g.n, 100 + g.n)
+  // Each guest its own address in the venue's block and its own base (9.3 steps 4, 5).
+  const who = world.guestWho(g.n)
   const W = `/widget-api/venues/${v.venueId}`
   await http.call(who, 'GET', W)
   await http.call(who, 'GET', `${W}/schedule-summary`)

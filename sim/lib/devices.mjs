@@ -19,7 +19,7 @@ export async function pairDevice({ http, office, venueId, app, name, settings, w
 
 export function makeDevice({ http, who, id, secret, name, app }) {
   const auth = `Device ${id}.${secret}`
-  const socket = { open: false, highest: 0, messages: 0, ws: null, timer: null }
+  const socket = { open: false, highest: 0, messages: 0, ws: null, timer: null, onSeq: null }
   const d = {
     id, name, app, who, auth, socket, config: null, numbers: null,
     get: (path, opts = {}) => http.call(who, 'GET', path, { auth, ...opts }),
@@ -44,6 +44,8 @@ export function makeDevice({ http, who, id, secret, name, app }) {
           if (m.type === 'pos.seq') {
             socket.messages++
             socket.highest = Math.max(socket.highest, Number(m.seq) || 0)
+            // The kitchen screen pulls when it hears one, as the app does (9.3, the run).
+            if (socket.onSeq) socket.onSeq(m)
           }
         })
         ws.addEventListener('close', () => { socket.open = false; finish(false) })

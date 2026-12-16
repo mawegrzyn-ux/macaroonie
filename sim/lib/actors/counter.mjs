@@ -5,7 +5,9 @@ import { send } from '../events.mjs'
 import { openCheckEvents, payEvents, roundEvents } from './server.mjs'
 
 export async function serveCounter(world, o) {
-  const counter = world.v.devices.counter
+  // Orders in turn over the venue's counters (9.3: the template's devices).
+  const counters = world.v.counters || [world.v.devices.counter]
+  const counter = counters[(o.n - 1) % counters.length]
   const server = world.v.staff.servers[o.server % world.v.staff.servers.length]
   const { check, events } = openCheckEvents(world, counter, {
     mode: 'counter', server, order_type_id: world.v.takeOut, plan: { cook: o.cook, kitchen: o.kitchen },
