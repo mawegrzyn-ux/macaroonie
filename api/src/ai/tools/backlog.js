@@ -196,12 +196,17 @@ function nearestPlaces(others, place, own = null) {
   return [up >= 1 ? up : null, down <= others.length + 1 ? down : null].filter(Boolean)
 }
 
+/** Whether `a` comes before `b` among items with one sort order, as GET
+ *  /api/backlog orders them: made first (created_us, to the microsecond),
+ *  then by id. Never Date.parse(created_at): the JSON one is to the
+ *  millisecond, so items made within one would look made together. */
+const madeBefore = (a, b) => a.created_us < b.created_us || (a.created_us === b.created_us && a.id < b.id)
+
 /** Where an item lands when given sort order `order` with no room made
  *  (PATCH /api/backlog/:id): after the items below it, and after those at it
  *  made before it. */
 function placeAt(others, item, order) {
-  const made = Date.parse(item.created_at)
-  return 1 + others.filter(r => r.sort_order < order || (r.sort_order === order && Date.parse(r.created_at) < made)).length
+  return 1 + others.filter(r => r.sort_order < order || (r.sort_order === order && madeBefore(r, item))).length
 }
 
 /** A sort order that puts an item back at `place` with no room made (PATCH
