@@ -15,7 +15,78 @@ export const BLOCK_GUESTS = { widget: 250, online: 250 }
 /** The read-back caps: the checks route's limit and one kitchen sync call (9.3, scenarios). */
 export const READ_CAPS = { checks: 500, kitchen_orders: 800 }
 /** Keys a template may not hold: the chain's own. */
-const CHAIN_KEYS = ['menu', 'real_minutes', 'chain', 'clock']
+const CHAIN_KEYS = ['menu', 'real_minutes', 'chain', 'clock', 'ordering']
+/** Collection slot lengths the ordering settings take (orders.js SettingsBody). */
+const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60]
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/** What is wrong with a scenario's online keys (9.4): online, ordering and the online floor. */
+export function onlineProblems(s) {
+  const out = []
+  const need = (cond, what) => { if (!cond) out.push(what) }
+  const g = s.guests || {}
+  const share = v => typeof v === 'number' && v >= 0 && v <= 1
+  if ((g.online || 0) > 0 || s.online !== undefined) {
+    const o = s.online
+    need(o && typeof o === 'object' && !Array.isArray(o), 'online is an object (pay_at_venue, demo_fail, basket) when guests.online is more than 0')
+    if (o && typeof o === 'object') {
+      need(share(o.pay_at_venue), 'online.pay_at_venue is 0 to 1')
+      need(share(o.demo_fail), 'online.demo_fail is 0 to 1')
+      const b = o.basket
+      need(Array.isArray(b) && b.length === 2 && Number.isInteger(b[0]) && Number.isInteger(b[1]) && b[0] >= 1 && b[1] >= b[0] && b[1] <= 20, 'online.basket is [fewest, most] dishes, 1 to 20')
+    }
+  }
+  if (s.ordering !== undefined) {
+    const o = s.ordering
+    need(o && typeof o === 'object' && !Array.isArray(o), 'ordering is an object')
+    if (o && typeof o === 'object') {
+      if (o.hours !== undefined) {
+        const ok = Array.isArray(o.hours) && o.hours.length >= 1 && o.hours.length <= 6 &&
+          o.hours.every(w => Array.isArray(w) && w.length === 2 && HM.test(w[0]) && HM.test(w[1]) && w[1] >= w[0])
+        need(ok, 'ordering.hours is a list of one to six [open, close] windows as HH:MM, each closing after it opens')
+      }
+      if (o.lead_time_mins !== undefined) need(Number.isInteger(o.lead_time_mins) && o.lead_time_mins >= 0 && o.lead_time_mins <= 240, 'ordering.lead_time_mins is 0 to 240')
+      if (o.slot_interval_mins !== undefined) need(SLOT_INTERVALS.includes(o.slot_interval_mins), 'ordering.slot_interval_mins is one of ' + SLOT_INTERVALS.join(', '))
+    }
+  }
+  const e = s.expect || {}
+  for (const k of ['min_online_orders', 'max_online_turned_away']) {
+    if (e[k] !== undefined) need(Number.isInteger(e[k]) && e[k] >= 0, 'expect.' + k + ' is a whole number')
+  }
+  if (Number.isInteger(e.min_online_orders)) need(e.min_online_orders <= (g.online || 0), 'expect.min_online_orders is at most the online guests')
+  return out
+}
+
+/** What is wrong with a scenario's kiosk keys (9.4 story 5): kiosk, devices.kiosks and the kiosk floor. */
+export function kioskProblems(s) {
+  const out = []
+  const need = (cond, what) => { if (!cond) out.push(what) }
+  const g = s.guests || {}
+  const share = v => typeof v === 'number' && v >= 0 && v <= 1
+  if (g.kiosk !== undefined) need(Number.isInteger(g.kiosk) && g.kiosk >= 0, 'guests.kiosk is a whole number')
+  if ((g.kiosk || 0) > 0 || s.kiosk !== undefined) {
+    const k = s.kiosk
+    need(k && typeof k === 'object' && !Array.isArray(k), 'kiosk is an object (card, decline, retry, basket) when guests.kiosk is more than 0')
+    if (k && typeof k === 'object') {
+      need(share(k.card), 'kiosk.card is 0 to 1')
+      need(share(k.decline), 'kiosk.decline is 0 to 1')
+      need(share(k.retry), 'kiosk.retry is 0 to 1')
+      const b = k.basket
+      need(Array.isArray(b) && b.length === 2 && Number.isInteger(b[0]) && Number.isInteger(b[1]) && b[0] >= 1 && b[1] >= b[0] && b[1] <= 20, 'kiosk.basket is [fewest, most] dishes, 1 to 20')
+    }
+  }
+  const d = s.devices || {}
+  if (d.kiosks !== undefined) {
+    need(Number.isInteger(d.kiosks) && d.kiosks >= 0 && d.kiosks <= 4, 'devices.kiosks is 0 to 4')
+    if ((g.kiosk || 0) > 0) need(d.kiosks >= 1, 'devices.kiosks is at least 1 when guests.kiosk is more than 0')
+  }
+  const e = s.expect || {}
+  if (e.min_kiosk_orders !== undefined) {
+    need(Number.isInteger(e.min_kiosk_orders) && e.min_kiosk_orders >= 0, 'expect.min_kiosk_orders is a whole number')
+    need(!(e.min_kiosk_orders > (g.kiosk || 0)), 'expect.min_kiosk_orders is at most the kiosk guests')
+  }
+  return out
+}
 
 /** What is wrong with a scenario, as a list of sentences (empty when fine). */
 export function scenarioProblems(s) {
@@ -65,7 +136,7 @@ export function scenarioProblems(s) {
   // A scenario with a clock runs on a stack whose clock is that day (9.3).
   const clockWhy = clockShapeProblem(s.clock)
   if (clockWhy) out.push(clockWhy)
-  // Devices (9.3, pass 2): tills and counters, one kitchen screen (S2).
+  // Devices (9.3, pass 2): tills and counters, one kitchen screen (S2); kiosks (S3a) in kioskProblems().
   if (s.devices !== undefined) {
     const d = s.devices
     need(d && typeof d === 'object' && !Array.isArray(d), 'devices is an object')
@@ -90,6 +161,8 @@ export function scenarioProblems(s) {
     if (Number.isInteger(e?.min_widget_bookings)) need(e.min_widget_bookings <= (g.widget || 0) - (g.leave || 0), 'expect.min_widget_bookings is at most the widget guests who book')
     if (Number.isInteger(e?.min_walk_ins)) need(e.min_walk_ins <= (g.walk_ins || 0), 'expect.min_walk_ins is at most the walk-ins')
   }
+  out.push(...onlineProblems(s))
+  out.push(...kioskProblems(s))
   return out
 }
 
@@ -106,6 +179,11 @@ export function outcomeFloor(s) {
     min_widget_bookings: e.min_widget_bookings ?? ((g.widget || 0) - (g.leave || 0) > 0 ? 1 : 0),
     min_walk_ins: e.min_walk_ins ?? ((g.walk_ins || 0) > 0 ? 1 : 0),
     max_turned_away: e.max_turned_away ?? null,
+    // Online orders (A10, 9.7): at least one placed when any guest orders online.
+    min_online_orders: e.min_online_orders ?? ((g.online || 0) > 0 ? 1 : 0),
+    max_online_turned_away: e.max_online_turned_away ?? null,
+    // Kiosk orders (A11, 9.7): at least one placed when any guest orders at a kiosk.
+    min_kiosk_orders: e.min_kiosk_orders ?? ((g.kiosk || 0) > 0 ? 1 : 0),
   }
 }
 
@@ -144,9 +222,9 @@ export function templateProblems(t, key) {
   return out
 }
 
-/** A venue's scenario: its template with the chain's menu and real minutes, named by the template. */
+/** A venue's scenario: its template with the chain's menu, real minutes and ordering (when it has one), named by the template. */
 export function venueScenario(template, chain, key) {
-  return { ...template, name: key, menu: chain.menu, real_minutes: chain.real_minutes }
+  return { ...template, name: key, menu: chain.menu, real_minutes: chain.real_minutes, ...(chain.ordering !== undefined ? { ordering: chain.ordering } : {}) }
 }
 
 /**

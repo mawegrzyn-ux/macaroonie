@@ -14,7 +14,9 @@ import { MAX_VENUES, chainProblems, loadScenario, scenarioProblems, templateProb
 import { BLOCK, K, PER_ADDRESS, guestPlace, placeOf, plannedPeaks, poolSize, venueAddresses } from '../lib/addresses.mjs'
 import { actor, actorLoad, ipOf, makeClient, venueOfActor } from '../lib/http.mjs'
 import { makePuller, wantsPull } from '../lib/actors/kitchen.mjs'
-import { pool, semaphore, venueNames } from '../lib/chain.mjs'
+import { PROGRESS_MS, pool, semaphore, serviceProgress, venueNames } from '../lib/chain.mjs'
+import { makeServiceClock } from '../lib/clock.mjs'
+import { addCheck, addFailure, makeLedger } from '../lib/ledger.mjs'
 import { paced, venueReconcile } from '../lib/venue.mjs'
 import { checkC1, checkC2, checkC3, groupFigures, tillMarkOk } from '../lib/reconcileChain.mjs'
 import { expectedDay } from '../lib/ledger.mjs'
@@ -285,6 +287,26 @@ test('the booking phase\'s limit is never passed, and the pool keeps to its size
   assert.equal(most, 4)
 })
 
+test('the service prints a progress line every two minutes: the service clock, venues serving, checks closed, calls, failed steps', () => {
+  assert.equal(PROGRESS_MS, 120000)
+  const start = Date.UTC(2026, 11, 18, 16, 31)
+  const clock = makeServiceClock({ opens: '17:00', closes: '22:30', realMinutes: 20, start })
+  const mk = (n, closed, failed = 0) => {
+    const ledger = makeLedger()
+    for (let i = 0; i < closed + 1; i++) Object.assign(addCheck(ledger, { id: `c${n}-${i}`, mode: 'table' }), { closed: i < closed })
+    for (let i = 0; i < failed; i++) addFailure(ledger, 'kiosk', 'kiosk order ' + i, 'boom')
+    return { n, clock, ledger }
+  }
+  const worlds = [mk(1, 4), mk(2, 3), mk(3, 0)]
+  // Eight real minutes into a 330-minute service played in 20: 17:00 plus 132 minutes.
+  const line = serviceProgress({ worlds, serving: new Set([1, 2, 3]), calls: 1234, now: start + 8 * 60000 })
+  assert.equal(line, 'service: 19:12 on the service clock, 3 of 3 venue(s) serving, 7 check(s) closed, 1234 call(s), no failed step so far')
+  worlds.push(mk(4, 1, 2))
+  const later = serviceProgress({ worlds, serving: new Set([4]), now: start + 22 * 60000 })
+  assert.equal(later, 'service: 23:03 on the service clock, 1 of 4 venue(s) serving, 8 check(s) closed, 2 failed step(s) so far')
+  assert.equal(serviceProgress({ worlds: [{ n: 1, clock: null, ledger: makeLedger() }], serving: new Set() }), 'service: 0 of 1 venue(s) serving, 0 check(s) closed, no failed step so far')
+})
+
 test('a paced auditor keeps its calls apart', async () => {
   const at = []
   const office = paced({ call: async () => { at.push(Date.now()) } }, 30)
@@ -395,6 +417,88 @@ test('C2: a venue\'s forecast row 100p off, a venue missing, a mark, a report fi
   fault(i => { i.reports = undefined }, 'read back: the reports')
 })
 
+/** The clean C2 input with online orders at each venue (S3a): 1000p, 2000p, 3000p on the reader's online channel. */
+function c2Online() {
+  const input = c2Clean()
+  const day = input.forecast.days[DAY]
+  for (const v of input.venues) {
+    const total = v.n * 1000
+    v.online = { orders: v.n, total, dates: [v.date] }
+    const row = day.venues[v.id]
+    row.channels.online = total
+    row.total_pence += total
+  }
+  day.channels.online = 6000
+  day.total_pence += 6000
+  return input
+}
+
+test('C2: online orders on the reader\'s online channel, clean and with faults put in', () => {
+  const clean = c2Online()
+  assert.deepEqual(checkC2({ ...clean, channels: ['till', 'online'] }), [])
+  assert.deepEqual(groupFigures(clean).ledger, { closed: 33, covers: 63, total: 60000, cash_expected: 18000, online_orders: 6, online: 6000 })
+  assert.equal(groupFigures(clean).forecast.online, 6000)
+  // Without online among the channels, sales there are a channel the simulator did not sell through.
+  assert.ok(checkC2(clean).some(m => m.what === 'a channel the simulator did not sell through: online'))
+  const fault = (change, words, venue) => {
+    const input = c2Online()
+    change(input)
+    const got = checkC2({ ...input, channels: ['till', 'online'] })
+    assert.ok(got.length > 0 && got.every(m => m.check === 'C2'), words)
+    const hit = got.find(m => m.what.includes(words))
+    assert.ok(hit, words + ': ' + got.map(m => m.what).join('; '))
+    if (venue !== undefined) assert.equal(hit.venue, venue)
+  }
+  fault(i => { i.forecast.days[DAY].venues['ven-2'].channels.online -= 500; i.forecast.days[DAY].venues['ven-2'].total_pence -= 500 }, 'the online channel (pence, forecast reader: the orders placed)', 2)
+  fault(i => { i.venues[0].online.total += 100 }, 'the venue\'s total (pence, forecast reader)', 1)
+  fault(i => { i.forecast.days[DAY].channels.online += 1 }, 'the group\'s online channel')
+  fault(i => { i.venues[2].online.dates = ['2026-12-18'] }, 'online orders on the venue\'s closed day', 3)
+})
+
+/** The clean C2 input with kiosk orders at each venue (S3a): 500p, 1000p, 1500p of each venue's Z were the kiosk's checks. */
+function c2Kiosk() {
+  const input = c2Clean()
+  const day = input.forecast.days[DAY]
+  for (const v of input.venues) {
+    const total = v.n * 500
+    v.kiosk = { orders: v.n, total }
+    const row = day.venues[v.id]
+    row.channels.till -= total
+    row.channels.kiosk = total
+    row.waiting.kiosk = 'so far'
+  }
+  day.channels.till -= 3000
+  day.channels.kiosk = 3000
+  return input
+}
+
+test('C2: kiosk checks on the reader\'s kiosk channel, clean and with faults put in (a kiosk check in the wrong channel)', () => {
+  const clean = c2Kiosk()
+  assert.deepEqual(checkC2({ ...clean, channels: ['till', 'kiosk'] }), [])
+  assert.deepEqual(groupFigures(clean).ledger, { closed: 33, covers: 63, total: 60000, cash_expected: 18000, till: 57000, kiosk_orders: 6, kiosk: 3000 })
+  assert.equal(groupFigures(clean).forecast.kiosk, 3000)
+  assert.equal(groupFigures(clean).forecast.till, 57000)
+  // Without kiosk among the channels, sales there are a channel the simulator did not sell through.
+  assert.ok(checkC2(clean).some(m => m.what === 'a channel the simulator did not sell through: kiosk'))
+  const fault = (change, words, venue) => {
+    const input = c2Kiosk()
+    change(input)
+    const got = checkC2({ ...input, channels: ['till', 'kiosk'] })
+    assert.ok(got.length > 0 && got.every(m => m.check === 'C2'), words)
+    const hit = got.find(m => m.what.includes(words))
+    assert.ok(hit, words + ': ' + got.map(m => m.what).join('; '))
+    if (venue !== undefined) assert.equal(hit.venue, venue)
+    return got
+  }
+  // A kiosk check counted as the till's: the venue's total is right, both channels are not.
+  const wrong = fault(i => { const r = i.forecast.days[DAY].venues['ven-2']; r.channels.kiosk -= 1000; r.channels.till += 1000 }, 'the kiosk channel (pence, forecast reader: the kiosk\'s checks)', 2)
+  assert.ok(wrong.some(m => m.what.startsWith('the till channel') && m.venue === 2 && m.expected === 19000 && m.actual === 20000))
+  assert.ok(!wrong.some(m => m.what.startsWith('the venue\'s total')))
+  fault(i => { i.forecast.days[DAY].channels.kiosk -= 1 }, 'the group\'s kiosk channel')
+  fault(i => { i.forecast.days[DAY].venues['ven-3'].waiting.kiosk = 'Waiting for the till to send its day' }, 'the kiosk\'s mark', 3)
+  fault(i => { i.venues[0].kiosk.total += 100 }, 'the till channel (pence, forecast reader: table and counter checks)', 1)
+})
+
 test('C3: every venue passed, else each one that did not is named (no floor)', () => {
   const ok = [{ id: 'A1', ok: true }, { id: 'A3', ok: true }]
   const venues = [1, 2, 3].map(n => ({ n, name: 'Sim Bistro 0' + n, checks: ok }))
@@ -402,7 +506,7 @@ test('C3: every venue passed, else each one that did not is named (no floor)', (
   venues[1].checks = [{ id: 'A1', ok: true }, { id: 'A3', ok: false }]
   const got = checkC3({ venues })
   assert.equal(got[0].venue, 2)
-  assert.equal(got[0].what, 'Sim Bistro 02 passed A1 to A7')
+  assert.equal(got[0].what, 'Sim Bistro 02 passed A1 to A7, A10 and A11')
   assert.equal(got[0].actual, 'failed A3')
   assert.equal(got.length, 1, 'one mismatch a venue, no floor row')
   venues[2].checks = undefined
@@ -457,7 +561,7 @@ test('the report: a chain of one keeps S1\'s fields as its one venue\'s', () => 
   assert.equal(r.ids.venue, 'ven-1')
   assert.equal(r.counts.checks_closed, 2)
   assert.equal(r.expected.total, expectedDay(w.ledger).total)
-  assert.deepEqual(r.checks.map(c => c.id), ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'C1', 'C2', 'C3', 'K1', 'P1'])
+  assert.deepEqual(r.checks.map(c => c.id), ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A10', 'A11', 'C1', 'C2', 'C3', 'K1', 'P1'])
   assert.deepEqual(r.plan_size, { guests: 2, walk_ins: 1, counter: 3 })
   assert.equal(r.venues.length, 1)
   assert.deepEqual(Object.keys(r.venues[0]).slice(0, 6), ['n', 'name', 'slug', 'template', 'ok', 'plan_hash'])

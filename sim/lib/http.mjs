@@ -48,9 +48,12 @@ export const DEFAULT_BASE = 'http://127.0.0.1:3093'
  * Which base (0 to count - 1) an actor of venue n is pinned to (docs/SIMULATOR.md
  * 9.3, set-up step 5): the till, host, office, auditors and the manager on
  * n mod N, the kitchen screen on (n + 1) mod N, the counter on (n + N - 1) mod
- * N, a guest by its number. With two bases the till and the kitchen screen are
- * apart and the counter shares the kitchen screen's; with three all three are
- * apart. The chain's own calls (venue 0) are on base 0.
+ * N, a guest by its number, an online guest one base on from that ((n + 1 +
+ * g) mod N, so online guest 1, and every guest but each Nth, is off the
+ * kitchen screen's base: P1 wants an online order to cross processes). With
+ * two bases the till and the kitchen screen are apart and the counter shares
+ * the kitchen screen's; with three all three are apart. The chain's own calls
+ * (venue 0) are on base 0.
  */
 export function pinOf(role, { venue = 1, count = 1, guest = 0 } = {}) {
   if (!(count > 1)) return 0
@@ -59,6 +62,7 @@ export function pinOf(role, { venue = 1, count = 1, guest = 0 } = {}) {
   if (role === 'kitchen') return mod(venue + 1)
   if (role === 'counter') return mod(venue + count - 1)
   if (role === 'guest') return mod(venue + guest)
+  if (role === 'online') return mod(venue + 1 + guest)
   return mod(venue)
 }
 
@@ -100,7 +104,9 @@ export function venueOfActor(name) {
  * it goes, with record.byBase (calls, errors and statuses per base) and
  * record.actors (each actor's base, addresses and calls). Statuses outside
  * `expect` are recorded as errors and thrown; a 429 or a 5xx is never
- * expected, and a redirect is not followed. Network failures are retried only
+ * expected, and a redirect is not followed. `allow(status, data)` lets a call
+ * take one more answer by its body (an online order's 422 slot_unavailable:
+ * any other 422 stays unexpected). Network failures are retried only
  * where the same request is safe to repeat (a read, or device events with
  * their ids: D12). An answer carries the server's Date header (ms, or null)
  * and the runner's moment half way through the call, for the clock checks.
@@ -126,7 +132,7 @@ export function makeClient({ base, bases, record }) {
   }
 
   async function call(who, method, path, opts = {}) {
-    const { body, auth, tenant, expect = [200, 201], retry } = opts
+    const { body, auth, tenant, expect = [200, 201], retry, allow } = opts
     const bi = rootOf(who)
     const root = roots[bi]
     const url = new URL(path, root)
@@ -173,7 +179,7 @@ export function makeClient({ base, bases, record }) {
     const perIp = busy.byAddress[ip] || (busy.byAddress[ip] = {})
     perIp[minute] = (perIp[minute] || 0) + 1
     if (res.status === 429) busy.s429++
-    const allowed = res.status !== 429 && res.status < 500 && expect.includes(res.status)
+    const allowed = res.status !== 429 && res.status < 500 && (expect.includes(res.status) || !!allow?.(res.status, data))
     if (!allowed) {
       const err = { ...entry, error: data?.error || data?.message || data?.raw || null }
       record.errors.push(err)

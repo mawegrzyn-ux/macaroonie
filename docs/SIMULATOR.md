@@ -5,7 +5,9 @@
 busy Friday: S2 (a chain, a Friday clock, several API processes), S3a (online and kiosk orders, the
 50-venue Friday), S4 (load, local), after P0 (built the same day, section 2); a CI job only if the owner wants it (an addition, 9.6).
 S2 is built (16 Dec 2026, in two parts; where it found this document wrong, the text below is corrected and
-says so); S3a, S4 and the CI job are not started.** v1 and v2 were written from two read-only maps of the code
+says so). S3a is built (16 Dec 2026, in two parts: online orders, section 9.12; the kiosk, the Friday
+templates and the 50-venue Friday, section 9.13), reviewed and fixed in one round (section 9.14). S4 and
+the CI job are not started.** v1 and v2 were written from two read-only maps of the code
 (the device and till side; guests, bookings and set-up), v3 from three more (the simulator for a chain;
 the clock, with experiments; the online and kiosk doors). What each wave did goes in
 `docs/claude/history/sim.md`, what is left in `docs/claude/outstanding/sim.md` (S1's items are 220 to
@@ -52,7 +54,8 @@ in the app imports the simulator.
 
 **What it may import:** its own files, the `node:` built-ins listed below, and `shared/` files that
 `areas.json` marks public for their area or that no area claims. Not `api/`, `admin/`, `pos/`, and not
-core files either. S1 imports six, each pulling only other `shared/` files and no npm package:
+core files either. S1 imports six; S3a's kiosk makes it seven (corrected in S3a's review round). Each
+pulls only other `shared/` files and no npm package:
 
 | File | Area | For |
 |---|---|---|
@@ -62,6 +65,11 @@ core files either. S1 imports six, each pulling only other `shared/` files and n
 | `shared/menuSave.js` | menus (public) | `menuSaveBody()`, the whole-tree menu save (rule 13) |
 | `shared/localInfo.js` | local-info (public) | `zonedInstant()`, `localDateTime()`, `addDays()`: venue-local time |
 | `shared/orderPricing.js` | unclaimed (shared) | `vatIncluded()`, the VAT inside a line's price, for the expected VAT |
+| `shared/kiosk.js` | kiosk (public) | `kioskOrder()`, the kiosk app's order and its events (from S3a) |
+
+With what they import, the seven bring 27 `shared/` files; `kiosk.js` alone adds ten of them (`themeKit.js`,
+`fonts.js`, `kioskText.js`, and `pos/offers.js`, `checks.js`, `tables.js`, `allergy.js`, `discounts.js`,
+`permissions.js`) to S1 and S2's 17.
 
 Node built-ins: `node:test`, `node:assert`, `node:crypto`, `node:path`, `node:url`, `node:util` and
 `node:timers/promises` anywhere; `node:fs` and `node:fs/promises` only in `sim/lib/report.mjs`,
@@ -95,8 +103,8 @@ keeps two checks of its own: the never-list and the cap on how many `shared/` fi
 own `package.json`: `"type": "module"`, `"private": true`, `"engines": {"node": ">=22.4"}`, scripts `start`
 (`node run.mjs`), `test` (`node --test test/*.test.mjs`) and `api` (`bash scripts/local-api.sh`).
 
-**A repo of its own later** needs the six `shared/` files (and the files they import) vendored into it or
-published as a package: the move is not a plain copy.
+**A repo of its own later** needs the seven `shared/` files (and the 20 more they import) vendored into it
+or published as a package: the move is not a plain copy.
 
 **Outside HTTP** it does one thing a real client could not: one SQL row at bootstrap (D3), written by
 the shell launcher with `psql`, never by the Node code.
@@ -1145,7 +1153,8 @@ kiosk, and the chain's figures include both channels. The `friday-chain` scenari
 ```
 
 `venues/friday-high-street.json` is that (14 tables, two tills); `venues/friday-neighbourhood.json` is S1's
-room with 20 widget guests, 6 walk-ins, 14 counter, 16 online and 20 kiosk orders, one till.
+room with 20 widget guests, 6 walk-ins, 14 counter, 16 online and 20 kiosk orders, one till. (Corrected
+by S3a's runs, 9.13: the neighbourhood has twelve tables, and the high street's walk-in floor is 0.)
 
 ```json
 {
@@ -1175,7 +1184,9 @@ neighbourhood venues at 76 and 20 high-street at 131, as the mix's weights give 
 the kitchen screens' pulls, about 27,000 at 50 screens pulling every 3 s and on each signal (S2's run,
 9.3), so about 80,000 calls in a 20-minute service: about 65 requests a second on average and more at the
 peaks; about 40,000 till events. (With S1's pull every second it would have been about 110,000 calls, 90 a
-second.) S4 measures it.
+second.) S4 measures it. (Corrected by S3a's run, 9.13: 80,736 calls, so the sum held, but its parts
+did not: 38,309 kitchen pulls and 29,965 till events, and about 53 calls a second over a 25-minute run,
+whose service lasts until the last guest leaves.)
 
 **Report additions.** Per venue, `counts` gains online placed, turned away and failed at payment, and kiosk
 orders, declined and paid at the counter, with each kiosk's mean and longest queue wait; `ids` the kiosk and
@@ -1384,7 +1395,7 @@ is its "Done when" list.
 | C2 Group figures | chain | S2 (kiosk and online channels from S3a) | Per venue, the ledger equals the forecast reader's channels (till: table and counter checks; kiosk: kiosk checks; online: orders placed) and the reports engine's sales, checks and covers (`till.checks`) and cash expected (`till.days`); each reader's group total equals the sum of the ledgers; till and kiosk `final` or `so far` at every venue, anything else fails (corrected in S2: v3 asked for `final`, but on the venue's trading day the reader marks every channel `so far`, even after the day is closed, `channelSalesSvc.js` about line 394, and every run reads the day it sells; `final` waits for days back to back, outstanding 261) |
 | C3 Every venue | chain | S2 | Every venue passed A1 to A7 (and A10, A11 from S3a); the report names each venue that did not. No floor (S2's review round: `expect_chain` is refused) |
 | K1 Clock | run | S2 | Each base's clock within 5 s of the runner's at the start and the end. With a `clock` (a Friday stack, the same-day service date): per venue, the service date of the bookings equals the business date of the day closed, and that date is on the weekday asked. Without one (the real clock, S1's next-open-day date): per venue, the bookings are on the venue's next open day after `booked_on`, the venue's calendar date when they were made, and the business date of the day closed is `booked_on`, or the day before when the run started before the trading day turned at 04:00 (`early_hours`, the trading-day warning); the report gives the dates (corrected in the attack round: v3 asked for the two dates to be equal on every run, which no real-clock run can meet; corrected again in S2's review round: K1 took the next open day after the business date, so every real-clock run started between midnight and 04:00 failed). With a `clock`, a server whose clock reads before 04:00 at the venue is refused at the start (exit 2): its sales would land on the day before |
-| P1 Processes | run | S2 | Every base answered the probe and `/api/health` with 200 at the end and served calls; with two or more, each venue's till and kitchen screen were on different bases and that venue's A5 passed (from S3a also A10: an online order placed on one base reached a kitchen screen on another); with three or more, each venue's till and counter were on different bases too, so the sequencer's locks were tried across processes (with two, the counter shares the kitchen screen's base) |
+| P1 Processes | run | S2 | Every base answered the probe and `/api/health` with 200 at the end and served calls; with two or more, each venue's till and kitchen screen were on different bases and that venue's A5 passed (from S3a also A10: an online order placed on one base reached a kitchen screen on another; a venue whose placed online orders were all on the kitchen screen's base is named on P1's row as `online_not_tried`, not failed, 9.14); with three or more, each venue's till and counter were on different bases too, so the sequencer's locks were tried across processes (with two, the counter shares the kitchen screen's base) |
 | L1 Load figures | run | S4 | Every figure in `load` was gathered (always ok otherwise) |
 | L2 Thresholds | run | S4 | Each threshold the scenario sets is met; with none set, skipped |
 | L3 The runner kept up | run | S4 | The runner's event-loop lag p99 is under 100 ms and under 1% of parties and orders started late; when it fails, the report says the run measured the runner, and L2's failures are marked so |
@@ -1545,3 +1556,109 @@ P5). Two were not taken in this round, for the reason given: each changes a file
 
 **Found while fixing** (not in the review's list): once `expect_chain` left the keys a template may not
 hold, a template holding it would have been read without a word; it is refused with the same reason.
+
+### 9.12 S3a part 1 as built: online collection orders (16 Dec 2026)
+
+S3a is built in two parts: this one is 9.4's stories 1 to 4 and the online half of 6; the kiosk
+(stories 5 and its half of 6), story 7's committed Friday scenarios and the 50-venue run come in part
+2. Where part 1 differs from 9.4 or 9.7, or settles something they left open:
+
+| Where | As built | Why |
+|---|---|---|
+| Story 1 | Online ordering is set up only at a venue whose scenario has `guests.online` (`hasOnline()`); every earlier scenario makes the same calls as before. On a Friday stack only the clock's weekday gets the scenario's windows (`weekday % 7`, the settings' day 0 is Sunday); the other days have none | A venue with no online guests has nothing to check; the clock never leaves its one day |
+| Story 1 | `max_orders_per_slot: null`, `max_days_ahead: 0`, `min_order_pence: 0`, tips off, lead time and slot length from `ordering` (15 and 15 by default) | Every key is sent (the body is replaced whole); none of these is tried yet (outstanding 269) |
+| Story 2 | The guest always posts its order; the slots read records whether `asap` was offered but does not decide | The only turn-away is the server's 422 `slot_unavailable`, as 9.4 says; holding the slots answer against the outcome is outstanding 272 |
+| Story 3 | The order-api answer has no order id, so the office finds it by token in `GET /api/orders?venue_id&include_unpaid=1`. It waits for the simulator's own record of the kitchen finishing the order (the cook time on the fast clock plus 60 s) before polling for `ready` every 2 s for 30 s. The office actor sits at place 8 of the venue's block | `ready` follows the bump, so polling before it would only spend the 30 s |
+| Story 4 | The kitchen screen matches a `web-<uuid>` order to the guest's record by its number (unique per venue and service date); one it cannot match yet (the guest has no answer) waits for a later pull | The kitchen order carries the number, not the guest's token |
+| Story 6 | Online orders sit in the ledger beside the checks (`addOnline()`, `expectedOnline()`), never in `expectedDay()` | The Z reads checks only |
+| A1 | Also the ordering settings read back: on, both methods kept, auto accept, the Collection type, the venue's stream, the menu online | 9.4 story 1 asks for the read-back; A1 is the set-up check |
+| A10 | As 9.7, with the list read per service date. Also: no order the simulator did not place, each order read whole with one succeeded payment by the planned gateway (cash or card terminal for pay at the venue, demo otherwise), and an online order's id or `web-` id never a check (an order made a check also fails A3). The email totals and the newest 500 log rows are the tenant's, so every venue reads and reports the same (`group_wide`; outstanding 270) | The summary route counts the whole tenant's log although it asks for a venue |
+| C2 | The online channel per venue equals the orders placed, the venue's total is till plus online, the group's online channel is the sum, and every online order is on the venue's closed day | 9.7 names the channel; the date ties it to the day the till closed |
+| C3 | "passed A1 to A7 and A10" | A10 joins the per-venue checks |
+| P1 | With two or more bases, a venue with online orders placed had one placed on another base than its kitchen screen, and its A10 passed. (Changed in the review round, 9.14: online guest 1 is pinned off the kitchen screen's base, and a venue whose placed orders all sit on that base is named as not tried, not failed) | As 9.7 |
+| Report | Per venue `counts.online_*` (placed, turned away, failed payment, not placed, completed, finished by the kitchen, by method, total) and `emails`; `plan_size.online`; `chain.totals` ledger `online_orders`, `online` and forecast `online`. Each only when online orders are planned, so an earlier report keeps its shape | 9.4's report additions |
+| Plan | `plan.online`: per order on `fork('online:' + i)`, its moment, basket, method, how it is paid at collection or whether the demo payment fails, its cook time and how the kitchen finishes it; the key is left off a plan without online guests | S1's hash `4a3f0097be87d860` and chain-small's `5325ad4512978b5f` unchanged |
+| Done when | Part 1's proof is a scratch copy of `friday-small.json` with 8 or 12 online guests a venue (not committed), once on a fresh Friday stack with three processes, and `s1-small` and `chain-small` again on the real clock. The two `friday-small.json` runs with online and kiosk, and `friday-chain.json`, are part 2's | The committed Friday scenarios carry both channels |
+
+No new `shared/` file: online orders use `vatIncluded()` from `shared/orderPricing.js`, already
+imported. The boundary test's count of seven comes with the kiosk's `shared/kiosk.js`.
+
+
+### 9.13 S3a part 2 as built: the kiosk, the Friday templates and the 50-venue Friday (16 Dec 2026)
+
+Part 2 is 9.4's story 5, the kiosk half of 6 and story 7, with the runs 9.4's "Done when" asks for.
+Where it differs from 9.4 or 9.7, or settles something they left open:
+
+| Where | As built | Why |
+|---|---|---|
+| Story 5 | Kiosks are set up only at a venue whose scenario has `guests.kiosk` (`hasKiosk()`); `devices.kiosks` (1 when left out) says how many, at places 35 to 38 of the venue's block. Pass 1 makes one test card machine per kiosk (`POST /api/pos/venues/:V/card-readers {provider: 'test', name}`); pass 2 pairs each kiosk with `app: 'kiosk'` and `settings: {revenue_stream_id, card_reader}` and reads its config once, at pairing | Every earlier scenario makes the same calls as before |
+| Story 5 | The actor builds each order with `kioskOrder()` and a device of the kiosk's own (its id, venue, short code and name). The order type is the tenant's Take out when the kiosk's config offers it, else the config's default. The kiosk numbers its own orders with `nextNumbers()` from `shared/pos/numbers.js` (counter numbers, the device's range), as the app's store does before it builds the order | `numbers.js` was already imported, so the boundary's count of seven holds |
+| Story 5 | A card order works out its totals with a first `kioskOrder()` call without a payment, then taps each attempt in turn (`cardResults()`: approve; decline then approve; or decline alone), each with a new `payment_id`. A declined order keeps the check id it would have had | A11 shows that no check and no kitchen order carry that id |
+| Story 5 | An order paid at the counter goes with `send: false`: the kiosk sends the check's opening and lines only. After the guest's walk (`walk` in the plan, service minutes) the counter actor sends `lines.sent`, `payment.added {tender: 'cash'}` and `check.closed` from the counter till in one batch (`kioskCounterEvents()`, `payKioskAtCounter()` in `counter.mjs`) | The kiosk app's default design has `send_counter` off (`pos/src/kiosk/store.js:875`): the kitchen sees the order once it is paid. 9.4 said only that the counter adds the payment and the close |
+| Story 5 | The queue is `makeKioskQueue()`, a promise chain per kiosk; a failed order does not hold up the next. The wait runs from the guest's moment on the fast clock to the start of their order, in real milliseconds; the report gives each kiosk's mean and longest wait | As 9.4. The wait is the server's time on the guest ahead, not a guest's time at a screen (outstanding 275) |
+| Story 6 | A kiosk order placed is a counter check in the ledger with a `kiosk` tag (`addKioskOrder()`, `kioskPlaced()`, `kioskWaits()`), so it is in `expectedDay()` and A6. `expectedChannels()` splits the day's sales into till, kiosk and online for C2 | One ledger of checks; the channel is a split of it |
+| A1 | Also each kiosk read back: its config names the venue's stream and a test card machine made at the venue | A1 is the set-up check |
+| A11 | As 9.7: the floor; each order placed is a closed counter check whose server and opener are its kiosk, with the ledger's lines and total; a card order has one `card_integrated` payment naming the approved attempt, which reads `approved`, for the total and on the check; a counter order has one cash payment for the total, closed by the counter; every declined attempt reads declined and is on no check; a decline not tried again left no check and no kitchen order; no check from a kiosk the simulator did not place. Each attempt is read by its id as the kiosk (`GET /pos-api/card/payments/:id`), one call each | The office's list of a venue's attempts (`GET /api/pos/venues/:V/card-payments`) would make it one call a venue (outstanding 276) |
+| C2 | Three channels per venue, till, kiosk and online, each equal in the ledger and the forecast reader's channel (the kiosk channel is checks whose server is a kiosk); the group's channels are the sums | 9.7 names the channels |
+| C3 | "passed A1 to A7, A10 and A11" | A11 joins the per-venue checks |
+| Report | Per venue `counts.kiosk_*` (orders, by card, paid at the counter, declined, retried, not placed, card attempts, total) and `kiosk_waits` per kiosk (orders, mean and longest wait; corrected in the review round, 9.14: this said served and most at once, which the report does not hold); `ids.card_readers` by kiosk (the kiosks are in `ids.devices`); `plan_size.kiosk`; `chain.totals` per channel. Each only when kiosk orders are planned | 9.4's report additions |
+| Plan | `plan.kiosk`: per order on `fork('kiosk:' + i)`, its moment, kiosk, basket, how it is paid, whether a card is declined and tried again, the walk to the counter, its cook time and how the kitchen finishes it; the key is left off a plan without kiosk guests. `plannedPeaks()` counts a card order as 3 calls at its kiosk (5 with a retry, 2 when the guest leaves), a counter order as 1 at the kiosk and 1 at the counter | S1's hash `4a3f0097be87d860` and chain-small's `5325ad4512978b5f` unchanged; the pool rule (9.3 step 4) sees the kiosk |
+| Story 7 | `friday-neighbourhood.json` has the eleven tables of `venues/small.json` (S1's eight and S2's three more) and one more, T12 for 2 to 4, so 12, where 9.4 says S1's room. `friday-high-street.json` is as 9.4: the same eleven tables and three more (14), two tills | A walk-in model over the chain's plans called three neighbourhood plans short of a table for any walk-in; the model proved too harsh (below), but the 50-venue runs seated two to six walk-ins at every neighbourhood venue with the extra table |
+| Story 7 | The floors are 9.4's first values, checked against every venue of the runs below rather than lowered to the lowest seen: each count sat inside them with room to spare (the lowest seen in the final runs, high street then neighbourhood: widget bookings 29 and 15 against floors of 24 and 12, online orders 27 and 14 against 25 and 12, kiosk orders 33 and 19 against 30 and 16; turned away at most 14 and 6 against 20 and 10; no online guest turned away). The neighbourhood's floors are the high street's scaled to its guests. One floor changed: the high street's `min_walk_ins` is 0 | The first 50-venue run failed A2 at v08, a high-street venue whose ten walk-ins all came between 18:03 and 19:43 and found no table free for 90 minutes; five other high-street venues seated one. A trial of eight high-street venues with two more tables (not committed) lifted v08 to one only, and the second run seated none there again, so the plan drives it: the room is full at the peak by design and the floor, not the room, changed, as `s1-busy.json`'s did (outstanding 227 and 277). The neighbourhood keeps its floor of 1 |
+| Boundary | The test lists the seven `shared/` files by name, not only their count | A file swapped for another would pass a count |
+
+**The runs.** Seed 42 each time, on one machine of 4 cores and 16 GB, every stack fresh:
+
+| Run | Where | Result |
+|---|---|---|
+| `friday-small` 1 and 2 | Stack `s3b`, Friday 16:30, three processes, 5 real minutes | Exit 0 both: 323 s and 4,242 calls, 323 s and 4,221 calls. The templates then had eleven neighbourhood tables and a high-street walk-in floor of 1 |
+| `friday-chain` 1 | Stack `s3c`, three processes, 20 real minutes | Exit 1, 14:12 to 14:38: A2 and C3 at v08 only (walk-ins seated 0 against a floor of 1). 80,888 calls, no HTTP error, every other check passed |
+| Trial | Stack `s3d`, a scratch chain of eight high-street venues with 16 tables (not committed), 5 minutes | Exit 0, 13,058 calls; v08's plan seated one walk-in |
+| `friday-chain` 2 | Stack `s3c` again, the final templates | Exit 0, 14:49:36 to 15:14:54 (below) |
+| `friday-small` 3 and 4 | Stack `s3b`, fresh for each, the final templates | Exit 0 both: 322 s and 4,222 calls, 324 s and 4,259 calls. Plan `c2e4796249013040`. Run 4: 222 checks closed, 73 online orders, 89 kiosk orders (73 by card, 16 at the counter, one declined and left, two tried again) |
+| `chain-small`, `s1-small` | `local-api.sh` `sim3b` on port 3144, the real clock | Exit 0 both: 372 s and 2,176 calls, 170 s and 540 calls. Plans `5325ad4512978b5f` (venues `f4310b2737e2d56f`, `4d1434baa8ae1ac4`, `3002a1333c1fae7c`) and `4a3f0097be87d860`, unchanged |
+
+The second 50-venue run (plan `884f7754a3862f23`) took 1,517 s: tenant 0.3 s, set-up 8.8 s, bookings
+36 s, service 1,400 s, close 4.4 s, read-back 67 s, the group's read-back 0.2 s. The service runs until
+the last guest leaves, at the same fake minute as in a run of fewer venues, so 20 real minutes became
+23. It made 80,736 calls (75,068 answered 200, 5,333 answered 201 and 335 answered 409, a table taken),
+26,768, 26,554 and 27,414 on the three processes, from 3,075 actors, with no HTTP error, no refusal and
+no 429. The plan held 1,320 widget guests, 380 walk-ins, 820 counter guests, 1,080 online and 1,300 kiosk
+orders. Outcomes: 1,139 widget bookings, 148 walk-ins seated, 297 turned away; 3,267 checks closed, 3,748
+covers, 8,665 lines, 29,965 till events (none refused) and 38,309 kitchen pulls; 1,047 online orders
+placed, 33 failed at the demo payment, none turned away; 1,276 kiosk orders (1,082 by card, 194 paid at
+the counter), 24 declined and left, 36 tried again, 1,142 card attempts. The checks came to
+£137,561.85 (till £107,367.70, kiosk £30,194.15) and online to £29,784.95, equal in the reports and in
+the forecast reader's channels at every venue and for the group. The busiest minute of an address:
+kitchen screen 81 calls (114 planned, so no pools), office 55, kiosk 34 (its read-back; 21 planned for
+the service, outstanding 276), auditor 25, host 23, online office 18, till 11, all under 150. Kiosk
+waits: means 0 to 97 ms, the longest 1.6 s. The machine: load average up to 6.88 in set-up and bookings,
+at most 3.89 and 1.33 on average in the service; each API process up to 403 MB. The API logs held 2,094
+failed notification jobs (no mail key, so no email sent, as A10 checks) and the 335 warnings of the 409s,
+nothing else. Capacity was not the limit at 50 venues; S4 looks for it.
+
+The runs took about 87 minutes in all (79 on the clock, as the last three ran side by side), against
+9.8's 50 for S3a: the 50-venue run takes 25 minutes, and it ran twice.
+
+### 9.14 The review round after S3a (16 Dec 2026)
+
+One review of S3a as built (both parts), three lenses (correctness, safety, the people who run it): 11
+findings, all confirmed, none without a verdict. Each was checked against the code again before it was
+fixed, and all were fixed in one round. One pair is one finding seen from two lenses (correctness-E and
+people-P6); safety-boundary-list-six and people-P7 are the same fault in two files. None needed another
+area's file, so nothing was filed for another area.
+
+| Finding | Kind | Decision |
+|---|---|---|
+| correctness-A: a test-card tap the plan asked to decline but the server answered `approved` was taken as the payment and the order placed; A11 picked the declined attempts by the answer, so it passed too | should | Taken both ways. `orderAtKiosk()` holds each answer to the result it asked for: a decline answered otherwise fails the kiosk step (exit 1), nothing is sent and the order is not placed. A11 picks the attempts by their planned `result`: a tap planned to decline was answered `declined`, reads `declined` and is on no check, and the card payment names an attempt planned to approve. Tests: a fake kiosk whose card machine approves everything (for a decline with and without a retry: one failure, no events, the order not placed), and two A11 faults where the live answer is approved (alone; and read back approved and on a check). All three failed on the code before the fix |
+| correctness-B: P1's online part failed whenever every online order a venue placed came from a guest pinned to the kitchen screen's base, and online guest 1 always was | should | Taken both ways. Online guests are pinned on (n + 1 + g) mod N (`pinOf('online')`), so guest 1, and every guest but each Nth, is off the kitchen screen's base. A venue whose placed orders still all sit on that base (the guests off it failed at payment or were turned away) is not a fault: P1 passes, names it on its row as `online_not_tried` (`p1Untried()`) and the runner logs it. P1 still fails when an order crossed processes and A10 failed. Tests: one online guest on two bases at venues 1 to 50; guest 1 never on the kitchen's base on two or three bases at venues 1 to 100; a venue not tried named, not failed |
+| correctness-E, and people-P6 (the same): 9.13 said `kiosk_waits` holds served, the mean and longest wait and most at once; the report holds orders and the mean and longest wait | nit, should | Taken the first way: 9.13's row corrected. No code: 9.4 asks only for the mean and longest wait, and a kiosk serving two guests at once would already show, as its card machine's 409 `busy`, an unexpected answer (A7); the unit test shows the queue serves one at a time |
+| safety-boundary-list-six: section 2 and outstanding 229 still said six `shared/` files | should | Taken: section 2 has the `kiosk.js` row, says seven and counts what they import (27 files; `kiosk.js` adds ten to S2's 17, found by walking the relative imports of S3a part 1's tree and of this one); the "repo of its own" line says seven; outstanding 229 names the seven and the ten |
+| people-P1: the README and the Docs page did not say what the 50-venue Friday needs or how long it takes | should | Taken: both say about 25 minutes from start to report (the service about 23) and what it used on 4 cores and 16 GB (three API processes of up to about 430 MB each, load about 7 in set-up and under 4 in the service, about 80,000 calls), not tried on a smaller computer. The changelog says what the run showed |
+| people-P2: in the 50-venue service the runner printed nothing for 23 minutes | should | Taken both ways: the README and the Docs page say the service runs until the last guest leaves, about 15% past `--minutes`; `runChain()` prints a progress line every two minutes (`serviceProgress()`: the service clock, venues still serving, checks closed, calls so far, failed steps), with a unit test |
+| people-P3: the README, the Docs page and the changelog presented the kiosk waits as a guest's queue | should | Taken: each says they are the real milliseconds the server took for the guest ahead, not how long a guest would queue at a real kiosk (outstanding 275); the Docs page in its Limits and in the report block |
+| people-P4: in `chain.totals`, `ledger.total` (the checks) and `forecast.total` (every channel) share a name | should | Taken the first way: the README and the Docs report block say `ledger.total` is the checks (till and kiosk, the Z's figure) with online beside it, and `forecast.total` is till, kiosk and online. No new key, so the report keeps its shape |
+| people-P5: the area notes called the neighbourhood template S1's room | should | Taken: 12 tables (`venues/small.json`'s eleven and T12), one till, walk-in floor 1 |
+| people-P7: the Docs page's boundary paragraph said six, and its unit-test list left out online and kiosk | should | Taken: seven, with `kiosk.js` (`kioskOrder()`, from S3a), the test checking the seven by name, and online and kiosk in the list |
+
+**The reruns.** All on this computer (4 cores, 16 GB), seed 42. Real clock, `local-api.sh start sim3f 3141 --fresh`: `s1-small.json` `--minutes 3` exit 0 in 171 s (plan 4a3f0097be87d860 unchanged; 544 calls) and `chain-small.json` `--minutes 5` exit 0 in 372 s (plan 5325ad4512978b5f and its three venue plans unchanged; 2,173 calls, 117 checks, no online or kiosk keys in the report). The 50-venue Friday was run again, because the online pinning changes which process serves the online guests' calls and P1's row, and to see the progress lines in a run of full length: stack `s3g` (`--at 'friday 16:30' --processes 3 --port 3136`), `friday-chain.json` `--minutes 20` exit 0 in 1,524 s (plan 884f7754a3862f23 unchanged; set-up 9.9 s, bookings 40 s, service 1,400 s, close 4.7 s, read-back 67 s; 81,030 calls, 26,928, 26,622 and 27,480 on the three bases, no HTTP error; 3,285 checks, 1,047 online and 1,276 kiosk orders, every check passed at all 50 venues and for the group, no venue named as not tried; eleven progress lines, the venues still serving falling from 50 to 2 in the last six minutes; each API up to 428 MB; load average at most 8.74 at the end of set-up and 3.65 in the service, with the real-clock pair running beside its first seven minutes). Then a fresh stack `s3f` (`--port 3142`): `friday-small.json` `--minutes 5` exit 0 in 323 s (plan c2e4796249013040 unchanged; 4,245 calls, 220 checks, 73 online and 89 kiosk orders). Every stack and `sim3f` stopped, ports 3131 to 3150 free.

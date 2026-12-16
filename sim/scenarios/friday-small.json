@@ -1,12 +1,15 @@
 {
   "name": "friday-small",
-  "about": "chain-small on a Friday stack: bookings and sales on one Friday; the run must start before 17:15 at the venue, about 45 minutes after a stack started at 16:30 (docs/SIMULATOR.md 9.3).",
+  "about": "Three venues on a Friday stack with the Friday templates (docs/SIMULATOR.md 9.4): bookings, walk-ins, tills, counters, a kiosk and online collection at each; the run must start before 17:15 at the venue, about 45 minutes after a stack started at 16:30 (9.3).",
   "chain": {
     "name": "Sim Group",
     "venues": 3,
     "venue_name": "Sim Bistro",
     "at_once": 3,
-    "mix": [{"weight": 2, "template": "venues/small.json"}, {"weight": 1, "template": "venues/busy.json"}]
+    "mix": [
+      { "weight": 2, "template": "venues/friday-neighbourhood.json" },
+      { "weight": 1, "template": "venues/friday-high-street.json" }
+    ]
   },
   "clock": { "weekday": 5, "before": "17:15" },
   "menu": {
@@ -41,6 +44,11 @@
         ]
       }
     ]
+  },
+  "ordering": {
+    "hours": [["16:00", "22:30"]],
+    "lead_time_mins": 15,
+    "slot_interval_mins": 15
   },
   "real_minutes": 5
 }

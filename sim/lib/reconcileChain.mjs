@@ -67,11 +67,11 @@ export function checkC1({ tenantId = null, planned = 0, made = [], venues, menus
   return out
 }
 
-/** Whether a forecast mark on the venue's trading day is acceptable for the till: final, or "so far" on the day itself. */
-export function tillMarkOk(row) {
+/** Whether a forecast mark on the venue's trading day is acceptable for the till (or the kiosk): final, or "so far" on the day itself. */
+export function tillMarkOk(row, channel = 'till') {
   if (!row) return true
   if (row.final === true) return true
-  const m = row.waiting?.till
+  const m = row.waiting?.[channel]
   return m === undefined || m === true || m === 'so far'
 }
 
@@ -79,20 +79,35 @@ export function tillMarkOk(row) {
  * C2. Per venue, the ledger (closed checks: sales with VAT in, count, covers;
  * the cash expected) equals the forecast reader's till channel on its
  * business date and the reports engine's till.checks (net sales, total,
- * checks, guests) and till.days (days closed, cash expected); each reader's
- * group total equals the sum of the ledgers. The till's forecast mark is
- * final, or "so far" on the venue's trading day today (the reader marks
- * every channel so on the venue's today: channelSalesSvc.js), nothing else.
- * venues: [{ n, id, name, date, expected: { closed, covers, total, cash_expected } }];
- * forecast: the /api/forecast/sales answer; reports: { checks: { rows,
- * totals }, days: { rows, totals } } by 'venue.name'.
+ * checks, guests) and till.days (days closed, cash expected); with online
+ * in `channels` (S3a), the online orders placed equal the reader's online
+ * channel and the venue's total is both; with kiosk (S3a), the till channel
+ * is the checks not from a kiosk and the kiosk channel the kiosk's checks
+ * (the reader tells them apart by the check's server: channelSalesSvc.js);
+ * each reader's group total equals the sum of the ledgers. The till's (and
+ * the kiosk's) forecast mark is final, or "so far" on the venue's trading day
+ * today (the reader marks every channel so on the venue's today), nothing else.
+ * venues: [{ n, id, name, date, expected: { closed, covers, total, cash_expected },
+ * online: { orders, total, dates }, kiosk: { orders, total } }]; forecast: the /api/forecast/sales
+ * answer; reports: { checks: { rows, totals }, days: { rows, totals } } by
+ * 'venue.name'.
  */
 export function checkC2({ venues = [], forecast, reports, channels = ['till'] }) {
   const out = []
   const miss = (what, expected, actual, ids = [], extra = {}) => out.push({ check: 'C2', what, expected, actual, ids, ...extra })
   const sum = f => venues.reduce((s, v) => s + num(f(v)), 0)
   const dated = venues.filter(v => v.date)
+  const withOnline = channels.includes('online')
+  const withKiosk = channels.includes('kiosk')
+  const onlineOf = v => (withOnline ? num(v.online?.total) : 0)
+  const kioskOf = v => (withKiosk ? num(v.kiosk?.total) : 0)
+  // The till channel: every closed check less the kiosk's (the Z holds both).
+  const tillOf = v => num(v.expected?.total) - kioskOf(v)
   for (const v of venues) if (!v.date && num(v.expected?.closed)) miss('the business date of the venue\'s closed day', 'a date', null, [v.id], { venue: v.n })
+  for (const v of withOnline ? dated : []) {
+    const other = (v.online?.dates || []).filter(d => d !== v.date)
+    if (other.length) miss('online orders on the venue\'s closed day', v.date, other, [v.id], { venue: v.n })
+  }
 
   if (forecast === undefined) miss('read back: the forecast reader', 'read', 'not read')
   else if (forecast?.sees_sales === false) miss('the forecast reader shows sales', true, false)
@@ -101,20 +116,34 @@ export function checkC2({ venues = [], forecast, reports, channels = ['till'] })
     for (const v of dated) {
       const tag = { venue: v.n }
       const row = days[v.date]?.venues?.[v.id]
-      const want = num(v.expected?.total)
+      const want = tillOf(v)
+      const wantOnline = onlineOf(v)
+      const wantKiosk = kioskOf(v)
+      const all = want + wantOnline + wantKiosk
       if (!row) {
-        if (want) miss('the forecast reader has the venue\'s day (' + v.date + ')', want, null, [v.id], tag)
+        if (all) miss('the forecast reader has the venue\'s day (' + v.date + ')', all, null, [v.id], tag)
         continue
       }
-      if (num(row.channels?.till) !== want) miss('the till channel (pence, forecast reader)', want, num(row.channels?.till), [v.id], tag)
+      if (num(row.channels?.till) !== want) miss('the till channel (pence, forecast reader' + (withKiosk ? ': table and counter checks' : '') + ')', want, num(row.channels?.till), [v.id], tag)
+      if (withKiosk && num(row.channels?.kiosk) !== wantKiosk) miss('the kiosk channel (pence, forecast reader: the kiosk\'s checks)', wantKiosk, num(row.channels?.kiosk), [v.id], tag)
+      if (withOnline && num(row.channels?.online) !== wantOnline) miss('the online channel (pence, forecast reader: the orders placed)', wantOnline, num(row.channels?.online), [v.id], tag)
       for (const [ch, p] of Object.entries(row.channels || {})) {
         if (!channels.includes(ch) && num(p)) miss('a channel the simulator did not sell through: ' + ch, 0, num(p), [v.id], tag)
       }
-      if (num(row.total_pence) !== want) miss('the venue\'s total (pence, forecast reader)', want, num(row.total_pence), [v.id], tag)
+      if (num(row.total_pence) !== all) miss('the venue\'s total (pence, forecast reader)', all, num(row.total_pence), [v.id], tag)
       if (!tillMarkOk(row)) miss('the till\'s mark (final, or so far on the day itself)', 'final or so far', row.waiting?.till ?? row.final, [v.id], tag)
+      if (withKiosk && v.kiosk && !tillMarkOk(row, 'kiosk')) miss('the kiosk\'s mark (final, or so far on the day itself)', 'final or so far', row.waiting?.kiosk ?? row.final, [v.id], tag)
     }
     const group = [...new Set(dated.map(v => v.date))].reduce((s, d) => s + num(days[d]?.channels?.till), 0)
-    if (group !== sum(v => v.expected?.total)) miss('the group\'s till channel (pence, forecast reader) is the sum of the venues', sum(v => v.expected?.total), group)
+    if (group !== sum(tillOf)) miss('the group\'s till channel (pence, forecast reader) is the sum of the venues', sum(tillOf), group)
+    if (withKiosk) {
+      const groupKiosk = [...new Set(dated.map(v => v.date))].reduce((s, d) => s + num(days[d]?.channels?.kiosk), 0)
+      if (groupKiosk !== sum(kioskOf)) miss('the group\'s kiosk channel (pence, forecast reader) is the sum of the venues', sum(kioskOf), groupKiosk)
+    }
+    if (withOnline) {
+      const groupOnline = [...new Set(dated.map(v => v.date))].reduce((s, d) => s + num(days[d]?.channels?.online), 0)
+      if (groupOnline !== sum(onlineOf)) miss('the group\'s online channel (pence, forecast reader) is the sum of the venues', sum(onlineOf), groupOnline)
+    }
   }
 
   if (reports === undefined) miss('read back: the reports', 'read', 'not read')
@@ -157,8 +186,8 @@ export function checkC2({ venues = [], forecast, reports, channels = ['till'] })
 }
 
 /**
- * C3. Every venue passed A1 to A7; each venue that did not is named with the
- * checks it failed. There is no floor: every venue must pass (9.7).
+ * C3. Every venue passed A1 to A7, A10 and A11; each venue that did not is named
+ * with the checks it failed. There is no floor: every venue must pass (9.7).
  * venues: [{ n, name, checks: [{ id, ok }] }].
  */
 export function checkC3({ venues = [] }) {
@@ -166,7 +195,7 @@ export function checkC3({ venues = [] }) {
   for (const v of venues) {
     const failed = (v.checks || []).filter(c => !c.ok).map(c => c.id)
     if (!(v.checks || []).length) failed.push('not checked')
-    if (failed.length) out.push({ check: 'C3', what: v.name + ' passed A1 to A7', expected: 'all passed', actual: 'failed ' + failed.join(', '), ids: [], venue: v.n })
+    if (failed.length) out.push({ check: 'C3', what: v.name + ' passed A1 to A7, A10 and A11', expected: 'all passed', actual: 'failed ' + failed.join(', '), ids: [], venue: v.n })
   }
   return out
 }
@@ -222,9 +251,15 @@ export function checkK1({ clock = null, skews = {}, venues = [], limitMs = 5000 
  * served calls. With two or more bases, each venue's till and kitchen screen
  * were on different bases and its A5 passed (so the kitchen heard the till
  * across the Redis relay); with three or more, its till and counter too (the
- * sequencer's locks tried across processes). bases: [{ base, probe,
- * health_at_end, calls }]; venues: [{ n, till, kitchen, counter, a5_ok }],
- * each device's base index.
+ * sequencer's locks tried across processes). From S3a, with two or more
+ * bases, a venue with an online order placed on another base than its
+ * kitchen screen had its A10 pass (the order reached the kitchen across
+ * processes). A venue whose orders placed were all on the kitchen screen's
+ * base is not a fault (the guests off it failed at payment or were turned
+ * away): p1Untried() names it for the report. bases: [{ base, probe,
+ * health_at_end, calls }]; venues: [{ n, till, kitchen, counter, a5_ok,
+ * online_bases, a10_ok }], each device's base index and the bases online
+ * orders were placed on.
  */
 export function checkP1({ bases = [], venues = [] }) {
   const out = []
@@ -241,28 +276,55 @@ export function checkP1({ bases = [], venues = [] }) {
     if (n >= 2) {
       if (v.till === v.kitchen) miss('the till and the kitchen screen on different bases', 'different', 'both on base ' + v.till, tag)
       else if (!v.a5_ok) miss('A5 passed with the kitchen screen on another base than the till', 'A5 ok', 'A5 failed', tag)
+      const online = v.online_bases || []
+      if (online.some(b => b !== v.kitchen) && !v.a10_ok) miss('A10 passed with online orders placed on another base than the kitchen screen', 'A10 ok', 'A10 failed', tag)
     }
     if (n >= 3 && v.till === v.counter) miss('the till and the counter on different bases', 'different', 'both on base ' + v.till, tag)
   }
   return out
 }
 
-/** The check rows ({ id, name, ok, mismatches }) for a list of mismatches. */
-export function runCheckRows(mismatches) {
+/**
+ * The venues where P1's online part was not tried (9.14): with two or more
+ * bases, online orders placed, but every one on the kitchen screen's base,
+ * so none crossed processes there. Online guests are pinned so that guest 1
+ * is off that base (pinOf), so this happens only when the guests off it all
+ * failed at payment, were turned away or were not placed (the last is A10's
+ * fault). Not a fault itself: the report names them on P1's row. Takes
+ * checkP1's input; returns venue tags ('v03').
+ */
+export function p1Untried({ bases = [], venues = [] }) {
+  if (bases.length < 2) return []
+  return venues
+    .filter(v => (v.online_bases || []).length && !v.online_bases.some(b => b !== v.kitchen))
+    .map(v => 'v' + String(v.n).padStart(2, '0'))
+}
+
+/**
+ * The check rows ({ id, name, ok, mismatches }) for a list of mismatches.
+ * untried: P1's venues whose online part was not tried (p1Untried()), on
+ * P1's row as online_not_tried when there are any.
+ */
+export function runCheckRows(mismatches, { untried = [] } = {}) {
   return RUN_CHECKS.map(([id, name]) => {
     const count = mismatches.filter(m => m.check === id).length
-    return { id, name, ok: count === 0, mismatches: count }
+    return { id, name, ok: count === 0, mismatches: count, ...(id === 'P1' && untried.length ? { online_not_tried: untried } : {}) }
   })
 }
 
 /**
  * The group's figures for the report (chain.totals): the ledgers summed, the
- * forecast reader's till channel and total on the venues' days, and the
- * reports engine's totals, all in pence. Inputs as checkC2's; a reader not
- * read is null.
+ * forecast reader's till and online channels and total on the venues' days,
+ * and the reports engine's totals, all in pence. Inputs as checkC2's; a
+ * reader not read is null. The online keys only when a venue has online
+ * orders planned (its `online`), the kiosk keys (with the till channel's own
+ * sales, the checks not from a kiosk) only when a venue has kiosk orders
+ * planned (its `kiosk`), so a run without them keeps S2's shape.
  */
 export function groupFigures({ venues = [], forecast, reports }) {
   const sum = f => venues.reduce((s, v) => s + num(f(v)), 0)
+  const withOnline = venues.some(v => v.online)
+  const withKiosk = venues.some(v => v.kiosk)
   const days = forecast?.days || {}
   const dates = [...new Set(venues.map(v => v.date).filter(Boolean))]
   const ct = reports?.checks?.totals || {}
@@ -271,9 +333,13 @@ export function groupFigures({ venues = [], forecast, reports }) {
     ledger: {
       closed: sum(v => v.expected?.closed), covers: sum(v => v.expected?.covers),
       total: sum(v => v.expected?.total), cash_expected: sum(v => v.expected?.cash_expected),
+      ...(withOnline ? { online_orders: sum(v => v.online?.orders), online: sum(v => v.online?.total) } : {}),
+      ...(withKiosk ? { till: sum(v => num(v.expected?.total) - num(v.kiosk?.total)), kiosk_orders: sum(v => v.kiosk?.orders), kiosk: sum(v => v.kiosk?.total) } : {}),
     },
     forecast: forecast == null ? null : {
       till: dates.reduce((s, d) => s + num(days[d]?.channels?.till), 0),
+      ...(withOnline ? { online: dates.reduce((s, d) => s + num(days[d]?.channels?.online), 0) } : {}),
+      ...(withKiosk ? { kiosk: dates.reduce((s, d) => s + num(days[d]?.channels?.kiosk), 0) } : {}),
       total: dates.reduce((s, d) => s + num(days[d]?.total_pence), 0),
       so_far: dates.some(d => !!days[d]?.so_far),
     },

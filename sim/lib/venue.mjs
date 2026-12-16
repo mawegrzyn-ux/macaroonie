@@ -8,16 +8,18 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { localDateTime } from '../../shared/localInfo.js'
 import { posTax } from '../../shared/pos/pricing.js'
 import { actor, pinOf, venueOfActor } from './http.mjs'
-import { guestPlace, plannedPeaks, venueAddresses, PER_ADDRESS } from './addresses.mjs'
+import { guestPlace, onlinePlace, plannedPeaks, venueAddresses, PER_ADDRESS } from './addresses.mjs'
 import { bookingPhaseWarning, makeServiceClock, serviceDate, toMins, tradingDayWarning } from './clock.mjs'
 import { addFailure, makeLedger } from './ledger.mjs'
-import { makeOffice } from './setup.mjs'
+import { hasKiosk, hasOnline, kioskCount, makeOffice } from './setup.mjs'
 import { reconcile } from './reconcile.mjs'
 import { bookGuests } from './actors/guest.mjs'
 import { checkOccupancy, readBookings, setStatus, walkIn } from './actors/host.mjs'
 import { serveTable } from './actors/server.mjs'
 import { serveCounter } from './actors/counter.mjs'
 import { startKitchen } from './actors/kitchen.mjs'
+import { makeOrdersDesk, onlineGuest } from './actors/online.mjs'
+import { kioskGuest, makeKioskQueue } from './actors/kiosk.mjs'
 import { closeDay } from './actors/manager.mjs'
 
 /** A venue's tag in actor names: 'v07'. */
@@ -36,7 +38,7 @@ export const AUDITOR_GAP_MS = Math.ceil(60000 / PER_ADDRESS)
  */
 export function makeWorld({ http, n, name, slug, template = null, scenario: s, plan, planHash, minutes, bases, log, sameDay }) {
   const tag = venueTag(n)
-  const devices = { tills: s.devices?.tills || 1, counters: s.devices?.counters || 1 }
+  const devices = { tills: s.devices?.tills || 1, counters: s.devices?.counters || 1, kiosks: kioskCount(s) }
   const pollMs = s.kitchen_poll_ms || 3000
   const peaks = plannedPeaks({ plan, scenario: s, minutes, devices, pollMs })
   const addresses = venueAddresses(n, { peaks, devices })
@@ -48,6 +50,8 @@ export function makeWorld({ http, n, name, slug, template = null, scenario: s, p
     log: msg => log(`${tag} ${msg}`),
     pin, who,
     guestWho: g => actor(`${tag}/guest-${g}`, guestPlace(n, g), pin('guest', g)),
+    // Online guests (S3a): places 350 to 599, spread over the bases, guest 1 off the kitchen screen's (pinOf).
+    onlineWho: g => actor(`${tag}/online-${g}`, onlinePlace(n, g), pin('online', g)),
     v: null, broken: false, date: null, bookedOn: null, earlyHours: false, tillDate: null, dishes: {},
     clock: null, kitchen: null, dayInfo: null, readBack: null, result: null,
   }
@@ -85,6 +89,13 @@ export function ready(world) {
   world.tillDate = till.config?.trading_day || world.bookedOn
   world.host = makeOffice(world.http, world.who('host'))
   world.host.tenant = v.tenantId
+  if (hasOnline(s)) {
+    // The online orders' office side (story 3): an actor of its own.
+    world.ordersOffice = makeOffice(world.http, world.who('orders'))
+    world.ordersOffice.tenant = v.tenantId
+  }
+  // One queue per kiosk (S3a, 9.4 story 5): one guest at a time.
+  world.kioskQueues = Object.fromEntries((v.kiosks || []).map(k => [k.key, makeKioskQueue()]))
   for (const d of s.menu.sections.flatMap(sec => sec.items)) {
     const item = Object.values(till.config?.items || {}).find(i => i.name === d.name)
     if (item) world.dishes[d.name] = { item, price: d.price_pence }
@@ -102,7 +113,7 @@ export async function venueBookings(world) {
   }
 }
 
-/** The service on the fast clock (from `start`, one moment for the whole chain): parties, walk-ins, counter orders. */
+/** The service on the fast clock (from `start`, one moment for the whole chain): parties, walk-ins, counter, online and kiosk orders. */
 export async function venueService(world, start) {
   const { s, plan, ledger } = world
   world.clock = makeServiceClock({ opens: s.service.opens, closes: s.service.closes, realMinutes: world.minutes, start })
@@ -114,6 +125,11 @@ export async function venueService(world, start) {
   }
   for (const w of plan.walkIns) tasks.push(walkInParty(world, w))
   for (const o of plan.counter) tasks.push(counterOrder(world, o))
+  if (plan.online?.length) {
+    world.ordersDesk = makeOrdersDesk(world)
+    for (const o of plan.online) tasks.push(onlineGuest(world, o))
+  }
+  for (const o of plan.kiosk || []) tasks.push(kioskGuest(world, o))
   await Promise.all(tasks)
 }
 
@@ -241,6 +257,39 @@ export async function venueReadBack(world) {
   }) : undefined
   // The sync reads from the venue's own highest seq.
   const syncSeq = till ? await part('the till sync', async () => (await till.get(`/pos-api/sync?since=${ledger.maxSeq}`)).data?.seq ?? null) : undefined
+  // Online orders (A10): the day's list with unpaid ones, each order the
+  // guests reached (with its payments), and the email log.
+  let online, emails
+  if (hasOnline(world.s)) {
+    online = await part('the online orders', () => readOnline(world, auditors))
+    emails = await part('the email log', async () => ({
+      summary: await auditor.call('GET', `/api/email-monitoring/summary?venue_id=${v.venueId}&days=1`),
+      log: await auditor.call('GET', '/api/email-monitoring/log?limit=500'),
+    }))
+  }
+  // Kiosks (A1, A11): each kiosk's config as read at pairing, and every card
+  // machine attempt read by id as its kiosk (a kiosk may call only its
+  // listed routes, posApi.js:172-178), one call at a time.
+  let kiosk
+  if (hasKiosk(world.s)) {
+    kiosk = {
+      setup: (v.kiosks || []).map(k => ({
+        key: k.key, id: k.id, reader: k.reader, stream_id: k.config?.stream?.id ?? null,
+        card_machine: k.config?.card_machine ? { id: k.config.card_machine.id, test: !!k.config.card_machine.test } : null,
+      })),
+    }
+    kiosk.attempts = await part('the card machine attempts', async () => {
+      const out = {}
+      for (const row of Object.values(ledger.kiosk || {})) {
+        const k = (v.kiosks || []).find(x => x.key === row.kiosk)
+        for (const a of row.attempts) {
+          if (!a.card_payment_id || !k) continue
+          out[a.card_payment_id] = (await k.get(`/pos-api/card/payments/${a.card_payment_id}`)).data
+        }
+      }
+      return out
+    })
+  }
   const rates = till?.config?.tax_rates || []
   const taxes = []
   for (const item of Object.values(till?.config?.items || {})) {
@@ -253,18 +302,46 @@ export async function venueReadBack(world) {
   return {
     setup: v.snapshot, config: till?.config, taxes,
     expect: {
-      stream_id: v.streamId, menu_id: v.menuId,
+      stream_id: v.streamId, menu_id: v.menuId, collection_id: v.collection ?? null,
       staff_ids: [...v.staff.servers, v.staff.manager],
       device_ids: Object.values(v.devices || {}).map(d => d.id),
       table_ids: Object.values(v.tables),
+      ...(hasKiosk(world.s) ? { card_readers: v.cardReaders || [] } : {}),
     },
     bookings, combos: v.combos, unallocated: v.unallocated,
     checks, states, conflicts, kitchenOrders, station_id: v.stationId,
     day, syncSeq, sockets,
+    ...(hasOnline(world.s) ? { ordering: v.ordering, online, emails } : {}),
+    ...(hasKiosk(world.s) ? { kiosk } : {}),
   }
 }
 
-/** S1's checks (A1 to A7) on the venue's ledger, read-back and its own HTTP errors (by the venue tag). */
+/**
+ * The online orders as the office sees them: the list of each day an order
+ * was tried on (with unpaid ones), then every order the guests reached read
+ * whole (its payments), by the auditors in turn.
+ */
+async function readOnline(world, auditors) {
+  const V = world.v.venueId
+  const rows = Object.values(world.ledger.online || {}).filter(r => r.token)
+  const dates = [...new Set(rows.map(r => r.service_date || r.page_date).filter(Boolean))].sort()
+  const orders = []
+  for (const d of dates) {
+    const answer = await auditors[0].call('GET', `/api/orders?venue_id=${V}&date=${d}&include_unpaid=1`)
+    orders.push(...(answer?.orders || []))
+  }
+  const details = {}
+  const queue = orders.filter(o => o.source !== 'gloriafood').map(o => o.id)
+  await Promise.all(auditors.slice(0, Math.max(1, Math.min(auditors.length, queue.length))).map(async a => {
+    while (queue.length) {
+      const id = queue.shift()
+      details[id] = await a.call('GET', `/api/orders/${id}`)
+    }
+  }))
+  return { dates, orders, details }
+}
+
+/** The venue's checks (A1 to A7, A10, A11) on its ledger, read-back and its own HTTP errors (by the venue tag). */
 export function venueReconcile(world, errors) {
   const mine = errors.filter(e => venueOfActor(e.actor) === world.n)
   world.httpErrors = mine

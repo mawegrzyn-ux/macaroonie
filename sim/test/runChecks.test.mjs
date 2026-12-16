@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { RUN_CHECKS, checkK1, checkP1, runCheckRows } from '../lib/reconcileChain.mjs'
+import { RUN_CHECKS, checkK1, checkP1, p1Untried, runCheckRows } from '../lib/reconcileChain.mjs'
+import { pinOf } from '../lib/http.mjs'
 import { serviceDate, tradingDayWarning } from '../lib/clock.mjs'
 import { localDateTime } from '../../shared/localInfo.js'
 import { exitCode } from '../lib/report.mjs'
@@ -115,6 +116,36 @@ test('P1 fails when the devices share a base, or the kitchen screen did not hear
   const counter = checkP1({ bases, venues: [{ ...pins3, counter: 1 }] })
   assert.deepEqual(counter.map(m => m.what), ['the till and the counter on different bases'])
   assert.equal(counter[0].venue, 1)
+})
+
+test('P1 with online orders (S3a): one placed on another base than the kitchen screen, and A10 passed', () => {
+  assert.deepEqual(checkP1({ bases, venues: [{ ...pins3, online_bases: [0, 2, 1], a10_ok: true }] }), [])
+  assert.deepEqual(checkP1({ bases, venues: [{ ...pins3, online_bases: [], a10_ok: false }] }), [], 'no online orders placed: nothing to check')
+  assert.deepEqual(checkP1({ bases: bases.slice(0, 1), venues: [{ n: 1, till: 0, kitchen: 0, counter: 0, a5_ok: true, online_bases: [0], a10_ok: false }] }), [], 'with one base A10 is A10\'s own business')
+  const failed = checkP1({ bases, venues: [{ ...pins3, online_bases: [0, 2], a10_ok: false }] })
+  assert.deepEqual(failed.map(m => m.what), ['A10 passed with online orders placed on another base than the kitchen screen'])
+  assert.deepEqual(p1Untried({ bases, venues: [{ ...pins3, online_bases: [0, 2, 1] }, { ...pins3, n: 2, online_bases: [] }] }), [])
+})
+
+test('P1 with every online order placed on the kitchen screen\'s base: not a fault, named as not tried', () => {
+  // The guests off that base all failed at payment or were turned away.
+  const same = { bases, venues: [{ ...pins3, n: 3, online_bases: [2, 2], a10_ok: true }] }
+  assert.deepEqual(checkP1(same), [])
+  assert.deepEqual(p1Untried(same), ['v03'])
+  assert.deepEqual(p1Untried({ ...same, bases: bases.slice(0, 1) }), [], 'one base: nothing to cross')
+  const rows = runCheckRows(checkP1(same), { untried: p1Untried(same) })
+  assert.deepEqual(rows.find(r => r.id === 'P1'), { id: 'P1', name: 'Processes', ok: true, mismatches: 0, online_not_tried: ['v03'] })
+  assert.equal('online_not_tried' in runCheckRows([]).find(r => r.id === 'P1'), false, 'the key only when a venue was not tried')
+})
+
+test('P1 with one online guest on two bases: the guest is pinned off the kitchen screen\'s base, so P1 passes (finding correctness-B)', () => {
+  const two = bases.slice(0, 2)
+  for (let n = 1; n <= 50; n++) {
+    const p = role => pinOf(role, { venue: n, count: 2, guest: 1 })
+    const venue = { n, till: p('till'), kitchen: p('kitchen'), counter: p('counter'), a5_ok: true, online_bases: [p('online')], a10_ok: true }
+    assert.deepEqual(checkP1({ bases: two, venues: [venue] }), [], 'venue ' + n)
+    assert.deepEqual(p1Untried({ bases: two, venues: [venue] }), [], 'venue ' + n + ': the order crossed processes')
+  }
 })
 
 test('the run checks\' rows, and any mismatch gives exit 1', () => {
