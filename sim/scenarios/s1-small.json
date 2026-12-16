@@ -1,0 +1,51 @@
+{
+  "name": "s1-small",
+  "about": "One venue, one dinner service: widget bookings, walk-ins, counter orders, a kitchen screen and a closed day (docs/SIMULATOR.md section 5).",
+  "venue": { "name": "Sim Bistro", "timezone": "Europe/London", "currency": "GBP", "section": "Main room" },
+  "service": { "opens": "17:30", "closes": "22:00", "last_seating": "20:30", "slot_mins": 15, "table_mins": 90, "max_covers": 200 },
+  "rules": { "min_covers": 1, "max_covers": 8, "book_until_days": 60, "cutoff_before_mins": 0, "hold_ttl_secs": 600 },
+  "tables": [
+    { "label": "T1", "min": 1, "max": 2 },
+    { "label": "T2", "min": 1, "max": 2 },
+    { "label": "T3", "min": 1, "max": 2 },
+    { "label": "T4", "min": 2, "max": 4 },
+    { "label": "T5", "min": 2, "max": 4 },
+    { "label": "T6", "min": 2, "max": 4 },
+    { "label": "T7", "min": 3, "max": 6 },
+    { "label": "T8", "min": 4, "max": 8 }
+  ],
+  "combination": { "name": "T5+T6", "tables": ["T5", "T6"], "min": 5, "max": 8 },
+  "menu": {
+    "name": "Sim dinner",
+    "sections": [
+      { "title": "Starters", "starter": true, "items": [
+        { "name": "Tomato soup", "price_pence": 650 },
+        { "name": "Salt and pepper squid", "price_pence": 850 },
+        { "name": "Bruschetta", "price_pence": 700 }
+      ] },
+      { "title": "Mains", "main": true, "items": [
+        { "name": "Steak frites", "price_pence": 2450 },
+        { "name": "Mushroom risotto", "price_pence": 1650 },
+        { "name": "Fish and chips", "price_pence": 1750 },
+        { "name": "Chicken curry", "price_pence": 1595 }
+      ] },
+      { "title": "Desserts", "dessert": true, "items": [
+        { "name": "Chocolate brownie", "price_pence": 750 },
+        { "name": "Vanilla ice cream", "price_pence": 600 },
+        { "name": "Baked cheesecake", "price_pence": 800 }
+      ] }
+    ]
+  },
+  "staff": { "servers": ["Sam Server", "Sasha Server"], "manager": "Morgan Manager" },
+  "guests": {
+    "widget": 16, "leave": 2, "no_show": 2, "walk_ins": 6, "counter": 12,
+    "party": [[2, 5], [3, 2], [4, 3], [5, 1], [6, 1]],
+    "walk_in_party": [[1, 1], [2, 4], [3, 2], [4, 2]],
+    "peak": ["18:45", "20:00"]
+  },
+  "dwell": { "order": [5, 12], "cook": [6, 14], "eat": [25, 35], "dessert_eat": [15, 20], "pay": [4, 8] },
+  "pay": { "cash": 0.4, "tip_card": 0.25, "tip_pct": [10, 12.5] },
+  "dessert": 0.33,
+  "starter": 0.5,
+  "real_minutes": 5
+}
