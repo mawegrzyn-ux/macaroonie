@@ -10,7 +10,7 @@
 //              3.3); someone who can't see every channel of the venue types
 //              by channel only
 //   Last year  the matched day: the same weekday 364 days back, or the same
-//              holiday last year
+//              holiday last year (its date under the figure)
 //   Actual     the sales so far today, "Waiting" where a day isn't final,
 //              blank ahead
 // At Per part of the day each part (and the Rest of the day) is a block of
@@ -381,7 +381,9 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
     const ly = data.last_year[d]
     if (!ly) return null
     const pence = partId === undefined ? ly.total_pence : (ly.parts?.[partId] ?? 0)
-    return { pence, title: format(parseISO(ly.day), 'EEE d MMM yyyy'), muted: !ly.final }
+    // A holiday match (not 52 weeks back) says the day it matched, on screen:
+    // a title is hover only (design 8.2, rule 2).
+    return { pence, title: format(parseISO(ly.day), 'EEE d MMM yyyy'), muted: !ly.final, matched: ly.holiday ? format(parseISO(ly.day), 'EEE d MMM') : null }
   }
   const actualOf = partId => d => {
     const a = data.actual[d]
@@ -404,7 +406,10 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
         <th scope="row" className={cn(labelCls, 'font-normal text-violet-700 dark:text-violet-300')}>Pepper</th>
         {cols.map(col => {
           if (col === 'week') {
-            const t = sum(data.days.map(d => figureOf(d)?.pence ?? null))
+            // The sum of the days, blank when a day has none (design 8.2, as
+            // Take at Weekly: pepperPlace() of the week is null then too).
+            const xs = data.days.map(d => figureOf(d)?.pence ?? null)
+            const t = xs.some(v => v == null) ? null : sum(xs)
             return <td key={col} className={cellCls(col, data, model)}><span className="tabular-nums text-violet-700 dark:text-violet-300" data-testid="fc-pepper-week">{money(t)}</span></td>
           }
           const f = figureOf(col)
@@ -504,9 +509,11 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
           {data.level === 'part' && !data.parts.length && (
             <p className="text-xs text-muted-foreground">
               This venue has no parts of the day yet, so its figures go in the Rest of the day.{' '}
-              <button type="button" onClick={() => onTab?.('settings')} className="inline-flex items-center gap-1 min-h-[44px] text-primary underline-offset-2 hover:underline touch-manipulation">
-                <SettingsIcon className="w-3.5 h-3.5" /> Add parts on Settings
-              </button>
+              {canManage ? (
+                <button type="button" onClick={() => onTab?.('settings')} className="inline-flex items-center gap-1 min-h-[48px] text-primary underline-offset-2 hover:underline touch-manipulation">
+                  <SettingsIcon className="w-3.5 h-3.5" /> Add parts on Settings
+                </button>
+              ) : 'Someone with Manage on the Sales forecast can add them on Settings.'}
             </p>
           )}
           {canUse && allStarted && <p className="text-xs text-muted-foreground">Every day of this week has started, so its forecast can't change any more.</p>}
@@ -567,7 +574,8 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
       </Card>
       <p className="text-xs text-muted-foreground px-1">
         Sales after discounts, with VAT in, of the channels you can see. Last year is the same weekday 52 weeks back,
-        or the same holiday last year. A day's forecast can change until the day starts. Tap a day for Pepper's working.
+        or the same holiday last year (its date under the figure). A day's forecast can change until the day starts. Tap a day for Pepper's working.
+        {data.includes_test_sales && <span data-testid="fc-test-sales"> Includes the till&apos;s test sales.</span>}
       </p>
       {detail && (
         <PepperDay data={data} day={detail} canManage={canManage} onClose={() => setDetail(null)}
@@ -633,6 +641,7 @@ function SalesFigure({ f, money }) {
     <span className={cn('tabular-nums', f.muted && 'text-muted-foreground')} title={f.title || undefined}>
       {money(f.pence)}
       {f.soFar && <span className="block text-[10px] leading-3 text-muted-foreground">so far</span>}
+      {f.matched && <span className="block text-[10px] leading-3 font-normal text-violet-700 dark:text-violet-300" data-testid="fc-ly-matched">{f.matched}</span>}
     </span>
   )
 }

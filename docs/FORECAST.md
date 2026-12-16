@@ -456,7 +456,10 @@ Till reports, Online orders and Cash Recon (`usePermission()` on each). Local in
 `forecast_venue_settings`, one row per venue (the `stock_venue_settings` pattern: read with
 `venues LEFT JOIN`, saved with `INSERT ... ON CONFLICT`; `api/src/routes/stockSetup.js`). **Per venue, not
 per group** (decision D4): a café and a dinner restaurant in one group forecast differently. Settings has
-"Use for every venue" to copy one venue's settings and parts to the others.
+"Use for every venue" to copy one venue's settings and parts to the others. Corrected in F2 (the wave 2 fix
+round; `copySettings()`): a copied part is matched to the other venue's part of the same name, so a part
+with the same name and times is kept with its figures, and one whose times differ is changed or archived as
+a time change is (3.2); only that venue's parts with no copied name are left out.
 
 | Setting | Values | Default |
 |---|---|---|
@@ -857,6 +860,9 @@ the Accuracy tab and in the day detail with **Confirm ordinary** and **Mark unus
 Corrected in F3 (`screenDays()`): days already marked and days not final on every channel are not screened
 either, and each run screens the whole history it reads (`HISTORY_DAYS` back), keeping the list in the
 run's `inputs.screened`. Until the Accuracy tab (F4) the list shows only in each day's detail.
+Corrected in F3 (the wave 2 fix round; `holidayUplift()`): a day marked unusual is left out as a holiday's
+reference h' too (holidays are never screened, so the mark is the only way to drop a bad one); the holiday is
+then forecast as an ordinary day, with the flag "<holiday> last year (<date>) is marked unusual".
 
 ### 5.6 Splitting by channel and by part of the day
 
@@ -1106,6 +1112,10 @@ file named in the wave 2 pull request's title):
 - **use** "Enter and change the venue's forecast and ask Pepper about it. The forecast level, parts of the
   day and day marks need Manage.";
 - **defaults:** owner manage, admin manage, operator use, viewer none.
+- Corrected in F2 (the wave 2 fix round): until wave 3 the description leaves out "with how accurate each
+  was" (the Accuracy tab, F4) and the use text reads "Enter and change the venue's forecast, and make and take
+  Pepper's figures" (Pepper's tools come in F5); the menu record's description the same. The step that builds
+  each puts its words back.
 
 **Who sees what (decision D5):** the Forecast page and its routes need Forecast View **and at least one
 visible channel** (1.10). With none the route answers 403 with "The forecast shows sales: it needs view of
@@ -1199,8 +1209,12 @@ Corrected in F3 (`admin/src/components/forecast/ForecastWeek.jsx`, `PepperDay.js
 - **The day detail** opens from the day's name or its Pepper cell. It shows Pepper's steps and channels (no
   pounds on the steps for someone who doesn't see every channel, 5.8), the quality words and flags, last
   year's matched day and its sales, the bookings words (with covers for Bookings View), the weather class and
-  summary, the day's Local info entries, your figure and the actual by channel with ex VAT. Last year's day's
-  weather and events are not shown (outstanding 216). For Manage on a day that has ended: **Mark unusual**
+  summary, the day's Local info entries, your figure and the actual by channel with ex VAT (Waiting with the
+  reason, never a 0, for a day or channel not in yet: 1.6). Last year's day's
+  weather and events are not shown (outstanding 216). On a holiday match the Last year cell shows the matched
+  day's date under its figure (the wave 2 fix round). The page says when the till's test sales are in the
+  figures (decision D2: `includes_test_sales` on the week, from the week's actual, last year and the run's
+  history, `inputs.test_sales`). For Manage on a day that has ended: **Mark unusual**
   (asks for a short reason), **Confirm ordinary** (only on a day the screen called possibly unusual), and
   **Clear the mark**; a mark changes Pepper's next run, not the run on screen.
 

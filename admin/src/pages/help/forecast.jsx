@@ -27,8 +27,8 @@ export function Section() {
         <strong>Pepper</strong>, Pepper&apos;s own figures (below); <strong>Yours</strong>, the figures you
         type, in whole pounds; <strong>Last year</strong>, the same weekday 52 weeks back (a holiday is matched
         to the same holiday last year: Christmas Eve to last Christmas Eve, Easter Monday to last Easter
-        Monday); and <strong>Actual</strong>, the sales so far today, the day&apos;s sales on the
-        days gone, <strong>Waiting</strong> where a figure isn&apos;t in yet (the Local info calendar&apos;s day window says why), and
+        Monday, and that day&apos;s date shows under its figure); and <strong>Actual</strong>, the sales so far today, the day&apos;s sales on the
+        days gone, <strong>Waiting</strong> where a figure isn&apos;t in yet (a day&apos;s detail, below, says why), and
         nothing on the days to come. The Week column adds each row up. Under each day&apos;s name are its
         holiday or special day, if any, and <strong>Closed</strong> when the venue&apos;s opening times close it. Type your figures and tap{' '}
         <strong>Save</strong>; <strong>Discard</strong> goes back to what is saved. If you move to another week
@@ -73,12 +73,15 @@ export function Section() {
       <H3>Unusual days</H3>
       <P>
         Pepper leaves out of its history the days that would mislead it: holidays (they have their own step),
-        days with roadworks or a closure in Local info, days under a short weather warning, and days that took
-        far more or far less than the days around them (a private hire, a power cut). With{' '}
+        days under an event, traffic or incident entry in Local info marked as a warning that lasts 3 days or
+        fewer (a longer one, such as weeks of roadworks, is the new normal and stays in), and days that took far
+        more or far less than the days around them (a private hire, a power cut). The weather never leaves a day
+        out: Pepper&apos;s weather step deals with it, so mark a storm day yourself if it misled the figures. With{' '}
         <strong>Manage</strong>, open a day gone and tap <strong>Mark unusual</strong> (with a reason if you
         like) to leave it out too, <strong>Confirm ordinary</strong> on a day Pepper left out that was in fact
-        ordinary, or <strong>Clear the mark</strong>. A mark changes Pepper&apos;s next run, not the figures on
-        screen: tap Make Pepper&apos;s figures to see it now.
+        ordinary, or <strong>Clear the mark</strong>. A holiday last year marked unusual is not used for this
+        year&apos;s: the holiday is forecast as an ordinary day, and its detail says why. A mark changes
+        Pepper&apos;s next run, not the figures on screen: tap Make Pepper&apos;s figures to see it now.
       </P>
 
       <H3>A total or by channel</H3>

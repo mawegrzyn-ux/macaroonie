@@ -45,7 +45,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **214. Forecast page: limits from F2** *(16 Dec 2026)*
 - The draft lives in the browser tab (a module-level map): a reload or a closed tab loses figures not saved, with no prompt (the leave prompt covers moving week or venue on the page only).
 - The week and venue in the address are taken out once read (`useDeepLink()`), so a reload opens this week at the remembered venue, as Rota does.
-- On the grid a day's Actual reads Waiting with the reason in a title, which a touch screen can't show; the Local info calendar's day window has the reason.
+- On the grid a day's Actual reads Waiting with the reason in a title, which a touch screen can't show; the day's detail (tap the day's name) and the Local info calendar's day window have the reason.
 - The tab switch and Total / By channel use the rota's `Segmented` (44 px high), under the 48 px touch rule; changing the shared part is a rota-area step.
 - Delivery apps are final when the day has a counted delivery entry, when its Cash Recon day is submitted (beyond the design's rule) or after 7 days; a venue that types delivery income weekly into one day shows the other days as final 0s once a week has passed.
 

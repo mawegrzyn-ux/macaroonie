@@ -9,7 +9,9 @@
 //     what it took, bookings against recent weeks and last year (cover
 //     counts only with Bookings View: the API leaves them out), the
 //     weather, the day's Local info entries
-//   - the manager's figure, the actual by channel with ex VAT
+//   - the manager's figure, the actual by channel with ex VAT ("Waiting"
+//     with the reason, never a 0, for a day or channel not in yet: design
+//     1.6, as the grid's Actual row)
 //   - for Manage on a day that has ended: Mark unusual (with a reason),
 //     Confirm ordinary on a day Pepper's screen left out, Clear the mark
 //     (PUT and DELETE /api/forecast/venues/:venueId/days/:day/mark). A mark
@@ -47,7 +49,13 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
   const ended = day < data.today
   const actual = data.actual?.[day]
   const ly = data.last_year?.[day]
-  const holiday = data.holidays?.[day] || x?.holiday?.name || null
+  // Not the run's holiday name: 27 to 31 December are named by their date,
+  // which the title has already (readWeek() leaves them out of holidays).
+  const holiday = data.holidays?.[day] || null
+  // A day gone that waits with nothing counted shows Waiting, not £0; a
+  // channel that waits with nothing counted too. Today's 0 is a figure.
+  const actualWaiting = !!actual && !actual.final && !actual.so_far && !actual.total_pence
+  const channelWaiting = key => !!actual?.waiting?.[key] && !actual.channels?.[key]
 
   async function setMark(kind) {
     setBusy(true)
@@ -176,17 +184,18 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
         </Section>
 
         {day <= data.today && (
-          <Section title={day === data.today ? 'Actual so far' : 'Actual'} right={actual ? <span className="tabular-nums">{money(actual.total_pence)}</span> : null}>
+          <Section title={day === data.today ? 'Actual so far' : 'Actual'}
+            right={actual ? <span className={cn('tabular-nums', actualWaiting && 'text-muted-foreground font-normal')} data-testid="fc-detail-actual-total">{actualWaiting ? 'Waiting' : money(actual.total_pence)}</span> : null}>
             {!actual && <p className="text-muted-foreground">Not in yet.</p>}
             {actual && (
-              <div className="space-y-1" data-testid="fc-detail-actual">
+              <div className="space-y-1" data-testid="fc-detail-actual" data-waiting={actualWaiting ? '1' : '0'}>
                 {data.channels.filter(c => actual.channels?.[c.key] != null || actual.waiting?.[c.key]).map(c => (
-                  <div key={c.key} className="flex items-baseline justify-between gap-2">
+                  <div key={c.key} className="flex items-baseline justify-between gap-2" data-testid="fc-detail-actual-channel" data-channel={c.key}>
                     <span>{c.label}{actual.waiting?.[c.key] && <span className="block text-xs text-muted-foreground">{actual.waiting[c.key]}</span>}</span>
-                    <span className="tabular-nums">{money(actual.channels?.[c.key] || 0)}</span>
+                    <span className={cn('tabular-nums', channelWaiting(c.key) && 'text-muted-foreground')}>{channelWaiting(c.key) ? 'Waiting' : money(actual.channels?.[c.key] || 0)}</span>
                   </div>
                 ))}
-                <p className="text-xs text-muted-foreground">{money(actual.ex_vat_pence || 0)} ex VAT</p>
+                {!actualWaiting && <p className="text-xs text-muted-foreground">{money(actual.ex_vat_pence || 0)} ex VAT</p>}
               </div>
             )}
           </Section>
@@ -241,6 +250,7 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
             {error && <ErrorNote error={error} />}
           </Section>
         )}
+        {data.includes_test_sales && <p className="text-xs text-muted-foreground">Includes the till&apos;s test sales.</p>}
       </div>
     </Modal>
   )

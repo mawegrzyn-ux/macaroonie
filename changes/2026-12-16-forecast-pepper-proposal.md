@@ -5,6 +5,7 @@
 - Tap a day's name or Pepper's figure for the **day's detail**: each step with its pounds and words, the split by channel, last year's matched day, bookings, the weather, the day's Local info, your figure and the actual with ex VAT.
 - The line above the grid says when Pepper made its figures and how much history it had, and when the overnight run failed.
 - Under each day's name: the holiday or special day, and Closed when the schedule closes the venue.
-- **Mark unusual** a day that has ended (a private hire, a power cut, a flood) so Pepper leaves it out of its history; **Confirm ordinary** a day Pepper set aside as possibly unusual; **Clear the mark**. Marks need Manage and change Pepper's next run.
+- **Mark unusual** a day that has ended (a private hire, a power cut, a flood) so Pepper leaves it out of its history, also as last year's holiday (the holiday is then forecast as an ordinary day); **Confirm ordinary** a day Pepper set aside as possibly unusual; **Clear the mark**. Marks need Manage and change Pepper's next run.
+- On a holiday the Last year cell shows the date it was matched with under its figure.
 - Someone who sees only some channels gets Pepper's figure for their channels, with the steps named but not priced. Booked cover counts only with Bookings View.
 - Migration 353 (Pepper's runs, day marks, the nightly run's columns).

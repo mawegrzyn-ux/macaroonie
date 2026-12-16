@@ -539,7 +539,8 @@ export function roughBase(H, d, cut) {
 /**
  * Step 5 for a holiday or special day: its uplift last year on its own
  * weekday. h' is lastYearMatch(d). -> { B, quality, words, flags, matched,
- * actual, closedLastYear } or null when last year has nothing for it.
+ * actual, closedLastYear } or null when last year has nothing for it, or
+ * h' is marked unusual (5.5: a marked day is left out everywhere).
  */
 export function holidayUplift(H, d, cut, hol) {
   const match = lastYearMatch(d)
@@ -547,7 +548,7 @@ export function holidayUplift(H, d, cut, hol) {
   const hp = match.day
   const g = H.growth(cut)
   const rec = H.day(hp)
-  if (hp >= H.today || rec.final === false) return null
+  if (hp >= H.today || rec.final === false || H.mark(hp) === 'unusual') return null
   const R = H.recentUsual(d, cut)
   if (!H.open(hp)) {
     // Closed on it last year while trading around it: 0, to confirm.
@@ -818,7 +819,11 @@ export function proposeDay(day, ctx) {
     const ob = ordinaryBase(H, day, cut)
     if (ob.B != null) {
       base = { B: ob.B, quality: ob.quality, words: ob.words, flags: ob.flags, label: hol ? hol.name : ob.label, R: ob.R }
-      if (hol) base.flags = [`no last year for ${hol.name}: forecast as an ordinary ${DAY_NAMES[weekday(day)]}`, ...base.flags]
+      if (hol) {
+        const why = match.holiday && H.mark(match.day) === 'unusual'
+          ? `${hol.name} last year (${dayWords(match.day)}) is marked unusual` : `no last year for ${hol.name}`
+        base.flags = [`${why}: forecast as an ordinary ${DAY_NAMES[weekday(day)]}`, ...base.flags]
+      }
     }
   }
   let rough = false

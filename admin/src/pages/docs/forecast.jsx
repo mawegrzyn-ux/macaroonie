@@ -38,7 +38,8 @@ GET  /venues/:venueId/weeks/:weekStart   the week (a Monday)                    
        last_year: { [day]: { day, holiday, total_pence, ... } }, last_save,
        holidays: { [day]: name | null }, closed: { [day]: bool },             (F3)
        pepper: the latest run as the person sees it | null, marks: { [day]: { kind, reason, by_name, at } },
-       proposal: { proposed_on, error, can_propose } }
+       proposal: { proposed_on, error, can_propose },
+       includes_test_sales: the till's test sales in the actual, last year or the run's history }
 PUT  /venues/:venueId/weeks/:weekStart   { last_save_id, cells: [{ span, day, part_id, channel, amount_pence }] }
      -> the week as GET answers it; 409 code stale | level | total | started                 Use
 GET  /venues/:venueId/settings           { settings, parts, delivery_sources }               View
@@ -222,7 +223,12 @@ export function Section() {
         replaced and the others kept; a change on a started day (<Mono>venueTradingDay()</Mono> has reached it,
         a week&apos;s Monday for a weekly figure) is 409 <Mono>started</Mono> naming the day. A save that changes
         nothing writes no log. <Mono>saveParts()</Mono> saves the whole list (rule 13): a part left out, or whose
-        times change, is archived when it has figures and deleted or changed otherwise.
+        times change, is archived when it has figures and deleted or changed otherwise.{' '}
+        <Mono>copySettings()</Mono> sends each other venue the copied parts with the ids of its own parts of the
+        same name, so a part with the same name and times is kept, figures and all, and copying twice changes
+        nothing. A run keeps <Mono>inputs.test_sales</Mono> (its history had the till&apos;s test sales), which{' '}
+        <Mono>readWeek()</Mono> folds into <Mono>includes_test_sales</Mono> with the week&apos;s actual and last
+        year; the page says so under the grid and in a day&apos;s detail.
       </P>
 
       <H3>The page (F2)</H3>
@@ -267,8 +273,10 @@ export function Section() {
         Wales bank holidays with substitute days, and special days: Valentine&apos;s, Mothering Sunday, Easter
         Saturday and Sunday, Father&apos;s Day, Christmas Eve, 27 to 31 December, the Sunday before a Monday
         bank holiday) takes last year&apos;s same holiday, as a multiple of a usual day then, times the usual
-        now (<Mono>lastYearMatch()</Mono>); with no last year it is forecast as an ordinary day. With under 7
-        days of history the base is rough (the mean of what there is).
+        now (<Mono>lastYearMatch()</Mono>); with no last year, or last year&apos;s day marked unusual, it is
+        forecast as an ordinary day. With no recent usual and no last year, but at least 7 open days with sales
+        in the last 6 weeks (<Mono>ROUGH_MIN_DAYS</Mono>), the base is rough (<Mono>roughBase()</Mono>: the
+        average open day times the weekday&apos;s own average against it); with fewer the day has no figure.
       </P>
       <P>
         Then bookings, on the Till only: covers booked by now against the usual by now on the same weekdays
@@ -315,12 +323,15 @@ export function Section() {
         and writes a failure into <Mono>proposal_error</Mono>; it never touches the manager&apos;s figures.
       </P>
       <P>
-        The page: a Pepper row above Yours (each part block and the day&apos;s total at Per part of the day), a
+        The page: a Pepper row above Yours (each part block and the day&apos;s total at Per part of the day;
+        its Week cell is the days&apos; sum, blank when a day has none, as Take at Weekly), a
         line with when and by whom, the quality and a failed run, <Mono>Make Pepper&apos;s figures</Mono> and{' '}
         <Mono>Take Pepper&apos;s figures</Mono> (into the draft for every place not started, in the form on
-        screen; saves nothing), the holiday and Closed under each day&apos;s name, and the day&apos;s detail,{' '}
+        screen; saves nothing), the holiday and Closed under each day&apos;s name, last year&apos;s matched date
+        under its figure on a holiday match, and the day&apos;s detail,{' '}
         <Mono>admin/src/components/forecast/PepperDay.jsx</Mono>, with the marks for Manage on a day that has
-        ended.
+        ended. The detail&apos;s Actual follows the grid: a day or channel still waiting with nothing counted
+        reads Waiting with its reason, never a 0.
       </P>
 
       <H3>How the figure differs from other screens</H3>

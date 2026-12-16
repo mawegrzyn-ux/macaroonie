@@ -212,16 +212,28 @@ export async function saveParts(tx, tenantId, venueId, list) {
 
 /**
  * Copy one venue's settings and parts of the day to other venues ("Use for
- * every venue"). Each venue's parts are saved as saveParts() does, so a part
- * there with figures is archived rather than lost. Answers the venues done.
+ * every venue"). Each venue's parts are saved as saveParts() does: a part
+ * there with the same name as a copied one is that part (kept as it is when
+ * its times are the same, else changed or archived as a time change is), so
+ * copying twice changes nothing; a part with figures left out is archived
+ * rather than lost. Answers the venues done.
  */
 export async function copySettings(tx, tenantId, fromVenueId, toVenueIds, byName) {
   const settings = await venueSettings(tx, tenantId, fromVenueId)
   const parts = (await activeParts(tx, tenantId, fromVenueId)).map(({ name, starts_at, ends_at }) => ({ name, starts_at, ends_at }))
+  const nameKey = n => String(n).trim().toLowerCase()
   const done = []
   for (const venueId of toVenueIds) {
     if (venueId === fromVenueId) continue
-    await saveParts(tx, tenantId, venueId, parts)
+    const theirs = await activeParts(tx, tenantId, venueId)
+    const taken = new Set()
+    const list = parts.map(p => {
+      const same = theirs.find(t => !taken.has(t.id) && nameKey(t.name) === nameKey(p.name))
+      if (!same) return p
+      taken.add(same.id)
+      return { ...p, id: same.id }
+    })
+    await saveParts(tx, tenantId, venueId, list)
     // The settings after the parts: Per part of the day with parts copied
     // gives no starting set; with none copied, it does.
     await saveSettings(tx, tenantId, venueId, {
@@ -356,7 +368,11 @@ async function salesOfDays(tx, tenantId, venueId, from, to, { channels, parts, n
       }
     }
   }
-  return { days: out, systems: [...new Set(read.rows.filter(r => r.system).map(r => r.system))] }
+  return {
+    days: out,
+    systems: [...new Set(read.rows.filter(r => r.system).map(r => r.system))],
+    test: read.rows.some(r => (r.test_pence || 0) > 0),
+  }
 }
 
 /**
@@ -375,7 +391,9 @@ async function salesOfDays(tx, tenantId, venueId, from, to, { channels, parts, n
  * day's holiday or special day name | null; not 27 to 31 December, whose
  * name is the date }), closed ({ [day]: closed on
  * the venue's schedule }), proposal (the nightly run:
- * { proposed_on, error, can_propose }) }.
+ * { proposed_on, error, can_propose }), includes_test_sales (the till's
+ * generated test sales are in the actual, last year or the history Pepper
+ * read: decision D2 counts them, and the page says so) }.
  */
 export async function readWeek(tx, tenantId, venueId, weekStart, { channels, seesBookings = false, now = new Date() }) {
   const venue = await venueRow(tx, tenantId, venueId)
@@ -437,6 +455,7 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, see
     last_save: save ? { id: save.id, at: save.at, by_name: save.by_name, via: save.via } : null,
     pepper: pepperView(run, { channels, every, seesBookings, days, currency: venue.currency || 'GBP' }),
     marks,
+    includes_test_sales: actual.test || lastYear.test || !!run?.inputs?.test_sales,
     proposal: {
       proposed_on: settings.proposed_on,
       error: settings.proposal_error,
@@ -758,6 +777,7 @@ async function proposalInput(tx, tenantId, venue, weekStarts, { now }) {
   return {
     today, now,
     currency: venue.currency || 'GBP',
+    test_sales: read.rows.some(r => (r.test_pence || 0) > 0),
     sales, marks: Object.fromEntries(Object.entries(marks).map(([d, m]) => [d, m.kind])),
     events, weather,
     open: openSet ? Object.fromEntries(daysBetween(first, last).map(d => [d, openSet.has(d)])) : null,
@@ -785,7 +805,7 @@ export async function proposeWeeks(tx, tenantId, { venue, weekStarts, now = new 
     if (r.quality === 'none') { out.push({ week_start: weekStart, run: null, quality: 'none', reason: r.reason }); continue }
     const [run] = await tx`
       INSERT INTO sales_forecast_proposals (tenant_id, venue_id, week_start, made_at, made_by_name, quality, inputs, days)
-      VALUES (${tenantId}, ${v.id}, ${weekStart}::date, ${new Date(now)}, ${byName}, ${r.quality}, ${tx.json(r.inputs)}, ${tx.json(r.days)})
+      VALUES (${tenantId}, ${v.id}, ${weekStart}::date, ${new Date(now)}, ${byName}, ${r.quality}, ${tx.json({ ...r.inputs, test_sales: input.test_sales })}, ${tx.json(r.days)})
       RETURNING id, week_start::text AS week_start, made_at, made_by_name, quality, inputs, days`
     out.push({ week_start: weekStart, run, quality: r.quality, reason: null })
   }

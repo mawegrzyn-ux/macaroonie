@@ -210,7 +210,7 @@ function DayForecast({ data, day, venueNames, link }) {
       </div>
       <div className="px-3 py-2 space-y-1.5 text-sm">
         <p className="text-xs text-muted-foreground">
-          Your manager's forecast for the day{data.hidden_channels?.length ? ', for the channels you may see' : ''}.
+          The forecast entered on the Forecast page{data.hidden_channels?.length ? ', for the channels you may see' : ''}.
         </p>
         {everyVenue && venues.map(([id, v]) => (
           <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id}>

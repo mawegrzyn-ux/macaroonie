@@ -191,6 +191,17 @@ test('a holiday on a different weekday from last year is forecast by its uplift'
   assert.match(eve.steps[0].words, /recent Thursdays/)
   // The same weekday last year would have said a Thursday's usual, not 1.8 times it.
   assert.ok(eve.figure > 1.6 * 100000 * WEEK[4])
+
+  // Last Christmas Eve took £200 (a power cut), marked unusual: it is left
+  // out as the holiday's reference, and the day is forecast as an ordinary
+  // Thursday, said in a flag. Unmarked, the £200 would be the reference.
+  const cut = { ...sales, '2025-12-24': { ...sales['2025-12-24'], total: 20000 } }
+  const unmarked = proposeWeek(weekOf(today, cut), today).days['2026-12-24']
+  assert.match(unmarked.steps[0].words, /last year \(Wed 24 Dec 2025\) took £200/)
+  const marked = proposeWeek(weekOf(today, cut, { marks: { '2025-12-24': 'unusual' } }), today).days['2026-12-24']
+  assert.doesNotMatch(JSON.stringify(marked.steps), /£200/)
+  assert.ok(marked.flags.some(f => /Christmas Eve last year \(Wed 24 Dec 2025\) is marked unusual: forecast as an ordinary Thursday/.test(f)), marked.flags.join('; '))
+  within(marked.figure, 100000 * WEEK[4], 0.05, 'an ordinary Thursday')
 })
 
 test('a holiday with no last year is forecast as an ordinary day, said in words; closed on it last year is 0 to confirm', () => {

@@ -27,6 +27,8 @@ import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { addDays, mondayOf } from '../../shared/reports/period.js'
 import { lastYearMatch } from '../../shared/salesForecast.js'
+import { businessDate } from '../../shared/pos/reports.js'
+import { DAY_STARTS_AT } from '../src/services/stockSvc.js'
 
 const TZ = 'Europe/London'
 let ids, owner, admin, operator, viewer, bOwner, V, W, bVenue, today, thisWeek, nextWeek, later
@@ -149,14 +151,20 @@ test('a started day: refused when changed, fine sent unchanged; the day starts a
   assert.equal(w.started[today], true)
   assert.equal(w.week_started, true)
   for (const d of w.days) assert.equal(w.started[d], d <= today, d)
-  // The day's start is 04:00 on the venue's clock: before it, the calendar
-  // date has not started (it is still yesterday's trading day).
-  const clock = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
-    .formatToParts(new Date()).map(p => [p.type, p.value]))
+  assert.equal(w.includes_test_sales, false, 'no sales here, so no test sales')
+  // The day's start is 04:00 at the venue: before it, the calendar date has
+  // not started (it is still yesterday's trading day). The expected day is
+  // the shared rule's, businessDate(), which goes back 4 elapsed hours: on a
+  // clock-change Sunday the day starts at 03:00 GMT (October) or 05:00 BST
+  // (March) on the wall clock, never at the wall clock's 04:00.
+  const moment = new Date()
+  const clock = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(moment).map(p => [p.type, p.value]))
   const calendarDay = `${clock.year}-${clock.month}-${clock.day}`
+  const tradingDay = businessDate(moment, TZ, DAY_STARTS_AT)
   const byCalendar = await ok(owner.get(weekUrl(W, mondayOf(calendarDay))))
-  assert.equal(byCalendar.started[calendarDay], Number(clock.hour) >= 4, 'the calendar day has started only from 04:00')
-  assert.equal(byCalendar.week_started, mondayOf(calendarDay) < calendarDay || Number(clock.hour) >= 4)
+  assert.equal(byCalendar.started[calendarDay], calendarDay <= tradingDay, 'the calendar day has started only from the day start')
+  assert.equal(byCalendar.week_started, mondayOf(calendarDay) <= tradingDay)
 
   // A figure typed before the day began (written as the page would have).
   await sql`INSERT INTO sales_forecasts (tenant_id, venue_id, span, day, channel, amount_pence, updated_by_name)
@@ -369,4 +377,20 @@ test('Use for every venue: settings and parts copied, parts with figures archive
   // W's Lunch service had figures: archived, not lost.
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM forecast_day_parts WHERE venue_id = ${W} AND archived_at IS NOT NULL`
   assert.ok(n >= 2)
+
+  // Copied again after another setting changed: W's parts of the same name
+  // and times are the same parts, figures and all; nothing archived or added.
+  const week = addDays(later, 21)
+  const before = await ok(owner.get(weekUrl(W, week)))
+  assert.equal(before.level, 'part')
+  const [breakfast, lunch] = before.parts
+  await ok(owner.put(weekUrl(W, week), { last_save_id: null, cells: [{ span: 'part', day: week, part_id: lunch.id, channel: 'all', amount_pence: 42000 }] }))
+  await ok(admin.put(`${base(V)}/settings`, { pepper_notes: false }))
+  await ok(admin.post(`${base(V)}/copy-settings`, { venue_ids: [W] }))
+  const again = await ok(owner.get(weekUrl(W, week)))
+  assert.deepEqual(again.parts.map(p => [p.id, p.name, p.archived]), [[breakfast.id, 'Breakfast', false], [lunch.id, 'Lunch', false]])
+  assert.deepEqual(cellsOf(again), [{ span: 'part', day: week, part_id: lunch.id, channel: 'all', amount_pence: 42000 }])
+  const [{ m }] = await sql`SELECT count(*)::int AS m FROM forecast_day_parts WHERE venue_id = ${W} AND archived_at IS NOT NULL`
+  assert.equal(m, n)
+  assert.equal((await ok(admin.get(`${base(W)}/settings`))).settings.pepper_notes, false)
 })

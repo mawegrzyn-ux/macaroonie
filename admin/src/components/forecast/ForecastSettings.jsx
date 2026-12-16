@@ -52,7 +52,7 @@ export function ForecastSettings({ venueId, venues, canManage }) {
         </SwitchSection>
         <SwitchSection key={'n' + venueId + data.settings.pepper_notes} venueId={venueId} data={data} canManage={canManage} field="pepper_notes"
           title="Pepper's notes" label="Pepper writes notes on each week"
-          hint="A few words on the week beside Pepper's proposal, once Pepper proposes figures. The figures never need the notes." />
+          hint="Kept for Pepper's notes on the week, which come in a later step. Pepper's figures never need the notes." />
         {canManage && others.length > 0 && <CopySection venueId={venueId} others={others} />}
       </ReadOnlyFieldset>
     </div>

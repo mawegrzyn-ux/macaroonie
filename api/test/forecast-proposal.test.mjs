@@ -166,8 +166,11 @@ test('Make Pepper\'s figures: a run with figures on the week, steps adding up, a
 test('a run is kept whole; pepperAsOf() reads the latest run made by a moment', { timeout: 120_000 }, async () => {
   const t1 = at(today, '09:00'), t2 = at(today, '10:00')
   const first = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: thisWeek, now: t1, byName: 'Fp one' }))
-  // The second run reads a day marked unusual (its sales leave R).
-  await ok(owner.put(`${base(V)}/days/${ago(7)}/mark`, { kind: 'unusual', reason: 'Fp private hire' }))
+  // The second run reads a day marked unusual: a recent day of today's
+  // weekday that the first run's screen kept, so the mark alone takes it out
+  // of today's recent usual (R).
+  const marked = [7, 14, 21].map(ago).find(d => !first.run.inputs.screened.includes(d))
+  await ok(owner.put(`${base(V)}/days/${marked}/mark`, { kind: 'unusual', reason: 'Fp private hire' }))
   const second = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: thisWeek, now: t2, byName: 'Fp two' }))
   assert.ok(first.run && second.run)
   assert.notEqual(first.run.id, second.run.id)
@@ -188,10 +191,21 @@ test('a run is kept whole; pepperAsOf() reads the latest run made by a moment', 
   const [kept] = await sql`SELECT days, made_by_name FROM sales_forecast_proposals WHERE id = ${first.run.id}`
   assert.deepEqual(kept.days, first.run.days)
   assert.equal(kept.made_by_name, 'Fp one')
-  // The mark reached the second run's history and not the first.
-  assert.ok(!JSON.stringify(first.run.days).includes('Fp private hire'))
+  // The mark reached the second run's history (proposalInput() reads the
+  // marks): today's recent usual lost the marked day, so the base step's
+  // words (recent Mondays £..., moved for the season...) differ. Not on a
+  // day closed or a holiday, whose base is not R (the fixtures close 25
+  // and 26 December).
+  const baseOf = run => run.days[today].steps.find(s => s.key === 'base')
+  if (!first.run.days[today].closed && !first.run.days[today].holiday) {
+    assert.ok(baseOf(first.run)?.words, 'today has a base step')
+    assert.notEqual(baseOf(second.run).words, baseOf(first.run).words, 'the marked day left R')
+  }
+  // The till's generated test sales are in the history: the run says so, and the page does.
+  assert.equal(second.run.inputs.test_sales, true)
   const week = await ok(owner.get(`${base(V)}/weeks/${thisWeek}`))
   assert.equal(week.pepper.id, second.run.id, 'the page shows the latest run')
+  assert.equal(week.includes_test_sales, true)
 })
 
 test('who may: View reads, Use makes, Manage marks; a role that sees online orders only; another group refused', { timeout: 120_000 }, async () => {
