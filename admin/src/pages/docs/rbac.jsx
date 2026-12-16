@@ -191,15 +191,38 @@ export function Section() {
         The admin edits it with <Mono>RichTextJsonEditor</Mono> (<Mono>components/RichTextEditor.jsx</Mono>):
         the same TipTap editor holding JSON, with only what <Mono>cleanRichText()</Mono> keeps (paragraphs,
         headings 2 and 3, bold, italic, underline, lists), so pasted formatting becomes plain words rather than
-        being dropped with them on save. Access.jsx&apos;s role editor saves it with the role and hands over to
-        Pepper through <Mono>useAsk().askPepper()</Mono> (AppShell&apos;s ask context, shown when{' '}
-        <Mono>canAskAi</Mono> and the caller is the owner): help write it (the label, the short description and
-        the draft as plain text), and suggest pages from it (a saved role with a saved description; off while
-        the description has unsaved changes, compared with keys sorted, since jsonb returns them in its own order).
-        The editor&apos;s PATCH sends <Mono>role_description</Mono> only when it differs from the copy the
-        editor opened with (that same comparison): the editor stays open under Pepper&apos;s drawer and is
-        never refreshed, so sending its copy every time would put back a description saved meanwhile
-        elsewhere (Pepper&apos;s, or another tab&apos;s). A new role sends it with the rest.
+        being dropped with them on save. Access.jsx&apos;s role editor hands over to Pepper through{' '}
+        <Mono>useAsk().askPepper()</Mono> (AppShell&apos;s ask context, shown when <Mono>canAskAi</Mono> and
+        the caller is the owner): help write it (the label, the short description and the draft as plain
+        text), and suggest pages from it (a saved role with a saved description; off while the description
+        has unsaved changes, compared with keys sorted by <Mono>sortedJson()</Mono>, since jsonb returns them
+        in its own order).
+      </P>
+      <P>
+        <strong>Two saves (16 Dec 2026).</strong> <Mono>RoleEditor</Mono> has a Save at the foot of each card.
+        Save details sends only the details fields that changed (<Mono>label</Mono>,{' '}
+        <Mono>description</Mono>, <Mono>is_active</Mono>, and <Mono>role_description</Mono> only when it
+        differs from the saved copy) in <Mono>PATCH /api/access/roles/:id</Mono>; for a new role it is Create
+        role, <Mono>POST /api/access/roles</Mono> with the permissions set so far, and the editor carries on as
+        the saved role. Save permissions sends <Mono>{'{ permissions }'}</Mono> alone, so neither card saves
+        or drops the other&apos;s unsaved edits. Back and Back to roles ask first (inline) when either card
+        has unsaved changes. No route changed.
+      </P>
+      <P>
+        <strong>The baseline.</strong> The editor keeps <Mono>base</Mono>, the last saved copy of the role,
+        which decides each card&apos;s unsaved state. <Mono>adopt(next, sent)</Mono> moves it on from each
+        save&apos;s reply (the fields sent take the reply&apos;s cleaned copy unless the person typed on while
+        it saved; the reply&apos;s stored permissions are laid over the old map, since it leaves out modules a
+        built-in role was never set for) and from the roles list, the same{' '}
+        <Mono>{"['access-roles']"}</Mono> query as the page, when its row&apos;s <Mono>updated_at</Mono> is
+        not older and its fields differ. The list is polled every 4 s for 20 minutes after Ask Pepper to help
+        write it (Pepper&apos;s <Mono>write_role_description</Mono> saves on the server and nothing else
+        tells the page), and not at all otherwise (TanStack&apos;s own refetch on focus still applies). A
+        field the person hasn&apos;t changed follows the newer copy; one they have keeps their words, and for
+        the description a note offers the saved one. Only a description that differs with keys sorted goes
+        into the box, since <Mono>RichTextJsonEditor</Mono> replaces its content whenever its value changes
+        from outside (with <Mono>setContent(value, false)</Mono>, so no update event and no false unsaved
+        state).
       </P>
       <P>
         <Mono>GET /api/access/roles/:roleId/pages</Mono> lists the pages a member of the role can open, each
