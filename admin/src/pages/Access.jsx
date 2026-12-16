@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 import { RichTextJsonEditor } from '@/components/RichTextEditor'
 import { useAsk } from '@/components/layout/AskBar'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { richTextPlain } from '@shared/emailRichText.js'
+import { cleanRichText, richTextPlain } from '@shared/emailRichText.js'
 
 // Every module offers none / view / manage; a few (checklists, food safety,
 // the H&S action log) also offer use: the everyday work without the setup.
@@ -32,6 +32,18 @@ const LEVELS = ['none', 'view', 'manage']
 // A value as JSON with every object's keys in order, to compare two documents.
 const sortedJson = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x))
+
+// A role description as the API stores it (cleanRoleDescription() in
+// routes/access.js): the tree rebuilt by cleanRichText(), null when it holds
+// no words. TipTap's getJSON() adds attrs the stored copy leaves out (an
+// orderedList's { start, type }), so two descriptions are compared this way,
+// never as the editor hands them over.
+const storedDoc = d => {
+  if (d == null) return null
+  const clean = cleanRichText(d)
+  return richTextPlain(clean).trim() ? clean : null
+}
+const sameDoc = (a, b) => sortedJson(storedDoc(a)) === sortedJson(storedDoc(b))
 
 const LEVEL_COLOURS = {
   none:   'bg-gray-100 text-gray-500',
@@ -363,12 +375,13 @@ function RoleEditor({ role, modules, onClose }) {
   const listed = base ? roles?.find(r => r.id === base.id) : null
 
   const setPerm = (modKey, level) => setPermissions(p => ({ ...p, [modKey]: level }))
-  // Pepper reads the saved description, so suggesting waits for a Save. The
-  // keys are sorted first: the saved one comes back from jsonb in its order.
-  const descriptionSaved = sortedJson(roleDescription) === sortedJson(base?.role_description ?? null)
+  // Pepper reads the saved description, so suggesting waits for a Save.
+  // Compared as stored (sameDoc): the editor's JSON carries attrs the saved
+  // copy doesn't, and jsonb returns the keys in its own order.
+  const descriptionSaved = sameDoc(roleDescription, base?.role_description)
 
   const detailsChanged = isNew
-    ? !!(label.trim() || key.trim() || description.trim() || roleDescription)
+    ? !!(label.trim() || key.trim() || description.trim() || storedDoc(roleDescription))
     : label.trim() !== (base.label || '').trim()
       || description.trim() !== (base.description || '').trim()
       || active !== (base.is_active ?? true)
@@ -392,16 +405,20 @@ function RoleEditor({ role, modules, onClose }) {
       : cur.description.trim() === (was.description || '').trim()) setDescription(next.description || '')
     if (has('is_active') ? cur.active === sent.is_active : cur.active === (was.is_active ?? true)) setActive(next.is_active ?? true)
 
+    // Descriptions are compared as stored (sameDoc). A save from here sent
+    // its own: the box follows the reply if it still holds what was sent; if
+    // the person typed on meanwhile their words stay, and the note shows only
+    // when the reply isn't what they sent (it never is someone else's then).
     const nextDoc = next.role_description ?? null
     const follows = has('role_description')
-      ? sortedJson(cur.roleDescription) === sortedJson(sent.role_description ?? null)
-      : sortedJson(cur.roleDescription) === sortedJson(was.role_description ?? null)
+      ? sameDoc(cur.roleDescription, sent.role_description)
+      : sameDoc(cur.roleDescription, was.role_description)
     if (follows) {
       // Only a different document goes into the box: the editor replaces its
       // content (and the cursor) whenever its value changes from outside.
-      if (sortedJson(cur.roleDescription) !== sortedJson(nextDoc)) setRoleDescription(nextDoc)
+      if (!sameDoc(cur.roleDescription, nextDoc)) setRoleDescription(nextDoc)
       setNewerDescription(false)
-    } else if (sortedJson(nextDoc) !== sortedJson(was.role_description ?? null)) {
+    } else if (!sameDoc(nextDoc, has('role_description') ? sent.role_description : was.role_description)) {
       setNewerDescription(true)
     }
 
@@ -502,7 +519,7 @@ function RoleEditor({ role, modules, onClose }) {
     : detailsChanged ? 'The role details are not saved.' : 'The permissions are not saved.'
   const leaveConfirm = (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-role-leave">
-      <p className="text-sm flex-1 min-w-[12rem]">
+      <p className="text-sm w-full">
         <span className="font-medium">Leave without saving?</span> {unsavedWords}
       </p>
       <button type="button" onClick={onClose} data-testid="access-role-leave-yes"
@@ -622,19 +639,21 @@ function RoleEditor({ role, modules, onClose }) {
             </label>
           )}
         </div>
+        {/* Each foot's Save and its words sit at the start: Pepper's drawer,
+            open while the person writes the description, covers the right. */}
         {isOwner && (
-          <div className="px-5 py-3 border-t flex flex-wrap items-center justify-end gap-3" data-testid="access-role-details-foot">
-            {detailsError && <p className="text-xs text-destructive mr-auto" data-testid="access-role-details-error">{detailsError}</p>}
-            <p className={cn('text-xs', detailsChanged && !isNew ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
-              data-testid="access-role-details-status" aria-live="polite">
-              {detailsStatus}
-            </p>
+          <div className="px-5 py-3 border-t flex flex-wrap items-center gap-3" data-testid="access-role-details-foot">
             <button type="button" onClick={onSaveDetails} data-testid="access-role-details-save"
               disabled={!detailsCanSave || saveDetails.isPending}
               className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-5 min-h-[48px] inline-flex items-center gap-2 touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed">
               {saveDetails.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {isNew ? 'Create role' : 'Save details'}
             </button>
+            <p className={cn('text-xs', detailsChanged && !isNew ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
+              data-testid="access-role-details-status" aria-live="polite">
+              {detailsStatus}
+            </p>
+            {detailsError && <p className="text-xs text-destructive w-full" data-testid="access-role-details-error">{detailsError}</p>}
           </div>
         )}
       </div>
@@ -683,22 +702,22 @@ function RoleEditor({ role, modules, onClose }) {
           ))}
         </div>
         {isOwner && (
-          <div className="px-5 py-3 border-t flex flex-wrap items-center justify-end gap-3" data-testid="access-role-perms-foot">
+          <div className="px-5 py-3 border-t flex flex-wrap items-center gap-3" data-testid="access-role-perms-foot">
             {isNew ? (
               <p className="text-xs text-muted-foreground">These are saved with the role when you press Create role, above.</p>
             ) : (
               <>
-                {permsError && <p className="text-xs text-destructive mr-auto" data-testid="access-role-perms-error">{permsError}</p>}
-                <p className={cn('text-xs', permsChanged ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
-                  data-testid="access-role-perms-status" aria-live="polite">
-                  {permsStatus}
-                </p>
                 <button type="button" onClick={onSavePerms} data-testid="access-role-perms-save"
                   disabled={!permsChanged || savePerms.isPending}
                   className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-5 min-h-[48px] inline-flex items-center gap-2 touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed">
                   {savePerms.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Save permissions
                 </button>
+                <p className={cn('text-xs', permsChanged ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
+                  data-testid="access-role-perms-status" aria-live="polite">
+                  {permsStatus}
+                </p>
+                {permsError && <p className="text-xs text-destructive w-full" data-testid="access-role-perms-error">{permsError}</p>}
               </>
             )}
           </div>
@@ -706,7 +725,7 @@ function RoleEditor({ role, modules, onClose }) {
       </div>
 
       {leaving === 'bottom' && leaveConfirm}
-      <div className="flex justify-end gap-2 pb-6">
+      <div className="flex gap-2 pb-6">
         <button type="button" onClick={() => back('bottom')} data-testid="access-role-back-bottom"
           className="text-sm font-medium rounded-md border bg-background px-4 min-h-[48px] touch-manipulation">
           Back to roles

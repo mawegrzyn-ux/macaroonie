@@ -75,7 +75,8 @@ export function Section() {
       <P>
         A role&apos;s page has two cards, and each saves on its own. The first card (Label, Description,
         Role description and Active) has <strong>Save details</strong> at its foot, above the
-        Permissions list, so you never scroll past every module to save a description. The
+        Permissions list, so you never scroll past every module to save a description. Each Save sits at
+        the left of its card, so it stays in view with Pepper open beside the page. The
         <strong> Permissions</strong> card has <strong>Save permissions</strong> at its foot, which saves the
         permissions only: words you are still writing in the first card stay in the box, not saved and not
         lost. Next to each Save, a few words say where the card is: <strong>Unsaved changes</strong>,

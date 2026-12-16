@@ -5,4 +5,6 @@
 - A new role: **Create role** in the first card creates it with the permissions set so far, then the role stays open as the saved role.
 - **Back** and **Back to roles** with anything unsaved ask first: Leave without saving? with Leave and Keep editing.
 - After Ask Pepper to help write it, a description Pepper saves shows in the open role within a few seconds. If you had typed in the box, your words stay and a note offers Show the saved description.
+- Each card's Save sits at the left of its foot, so it stays in view with Pepper open beside the page.
+- A saved description with a numbered list no longer reads as unsaved after typing and deleting a letter, and typing on while a save is under way no longer shows the note about a newer description.
 - No migration.

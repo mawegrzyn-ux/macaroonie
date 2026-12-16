@@ -195,8 +195,7 @@ export function Section() {
         <Mono>useAsk().askPepper()</Mono> (AppShell&apos;s ask context, shown when <Mono>canAskAi</Mono> and
         the caller is the owner): help write it (the label, the short description and the draft as plain
         text), and suggest pages from it (a saved role with a saved description; off while the description
-        has unsaved changes, compared with keys sorted by <Mono>sortedJson()</Mono>, since jsonb returns them
-        in its own order).
+        has unsaved changes, compared as stored: see the baseline below).
       </P>
       <P>
         <strong>Two saves (16 Dec 2026).</strong> <Mono>RoleEditor</Mono> has a Save at the foot of each card.
@@ -219,10 +218,24 @@ export function Section() {
         write it (Pepper&apos;s <Mono>write_role_description</Mono> saves on the server and nothing else
         tells the page), and not at all otherwise (TanStack&apos;s own refetch on focus still applies). A
         field the person hasn&apos;t changed follows the newer copy; one they have keeps their words, and for
-        the description a note offers the saved one. Only a description that differs with keys sorted goes
-        into the box, since <Mono>RichTextJsonEditor</Mono> replaces its content whenever its value changes
-        from outside (with <Mono>setContent(value, false)</Mono>, so no update event and no false unsaved
-        state).
+        the description a note offers the saved one.
+      </P>
+      <P>
+        <strong>Comparing descriptions.</strong> Every description comparison in the editor (its unsaved
+        state, what Save details sends, and <Mono>adopt()</Mono>) goes through <Mono>sameDoc()</Mono>:
+        both sides rebuilt by <Mono>cleanRichText()</Mono> as <Mono>cleanRoleDescription()</Mono> stores
+        them, a document with no words as <Mono>null</Mono>, then <Mono>sortedJson()</Mono> (jsonb returns
+        keys in its own order). Comparing the editor&apos;s JSON as it comes is wrong: TipTap&apos;s{' '}
+        <Mono>getJSON()</Mono> gives an <Mono>orderedList</Mono> <Mono>{"attrs: { start: 1, type: null }"}</Mono>,
+        which the stored copy leaves out, so a saved numbered list would read as unsaved after any keystroke.
+        Only a description that differs this way goes into the box, since <Mono>RichTextJsonEditor</Mono>{' '}
+        replaces its content (and the cursor) whenever its value changes from outside. For a save&apos;s
+        own reply, the newer-description note shows only when the reply differs from what that save sent,
+        never because the person typed on while it saved.
+      </P>
+      <P>
+        Each card&apos;s Save and its status words sit at the start of the card&apos;s foot: AppShell&apos;s
+        Pepper drawer, open while the person writes the description, covers the right of the page.
       </P>
       <P>
         <Mono>GET /api/access/roles/:roleId/pages</Mono> lists the pages a member of the role can open, each
