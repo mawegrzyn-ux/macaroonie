@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CHECKS, emailCounts } from './reconcile.mjs'
 import { RUN_CHECKS, runCheckRows } from './reconcileChain.mjs'
+import { kioskWaits } from './ledger.mjs'
 
 /** The top level keeps this many mismatches and counts the rest (each venue keeps all of its own). */
 export const MISMATCH_CAP = 200
@@ -21,7 +22,7 @@ export function exitCode({ mismatches = [], refused = [], failures = [], httpErr
   return mismatches.length || refused.length || failures.length || httpErrors.length ? 1 : 0
 }
 
-/** A1 to A7 and A10 over every venue: a check is ok when it is ok at every venue. */
+/** A1 to A7, A10 and A11 over every venue: a check is ok when it is ok at every venue. */
 export function rollUp(venueChecks) {
   return CHECKS.map(([id, name]) => {
     const rows = venueChecks.map(list => (list || []).find(c => c.id === id))
@@ -57,13 +58,37 @@ export function onlineCounts(ledger) {
   }
 }
 
-/** S1's counts for one venue, from its world, with the online counts (S3a) where it has them. */
+/**
+ * The kiosk counts for one venue (9.4, report additions): orders placed (by
+ * card, paid at the counter), declined (the guest left), card attempts and
+ * declines tried again, the sales, and each kiosk's mean and longest wait in
+ * its queue (kiosk_waits, by kiosk). Empty for a venue without kiosk orders.
+ */
+export function kioskCounts(ledger) {
+  const rows = Object.values(ledger.kiosk || {})
+  if (!rows.length) return {}
+  const placed = rows.filter(r => r.state === 'placed')
+  return {
+    kiosk_orders: placed.length,
+    kiosk_card: placed.filter(r => r.method === 'card').length,
+    kiosk_paid_at_counter: placed.filter(r => r.method === 'counter' && r.closed).length,
+    kiosk_declined: rows.filter(r => r.state === 'declined').length,
+    kiosk_retried: placed.filter(r => r.attempts.length > 1).length,
+    kiosk_not_placed: rows.filter(r => r.state === 'started').length,
+    kiosk_card_attempts: rows.reduce((s, r) => s + r.attempts.length, 0),
+    kiosk_total: placed.reduce((s, r) => s + r.total, 0),
+    kiosk_waits: kioskWaits(ledger),
+  }
+}
+
+/** S1's counts for one venue, from its world, with the online and kiosk counts (S3a) where it has them. */
 export function venueCounts(world) {
   const { ledger } = world
   const checks = Object.values(ledger.checks)
   const bookings = Object.values(ledger.bookings)
   return {
     ...onlineCounts(ledger),
+    ...kioskCounts(ledger),
     widget_bookings: bookings.filter(b => b.source === 'widget').length,
     walk_ins: bookings.filter(b => b.source === 'walk_in').length,
     turned_away: ledger.turnedAway.length,
@@ -121,6 +146,8 @@ export function venueReport(world, { bases = [] } = {}) {
     ids: v ? {
       venue: v.venueId, stream: v.streamId, station: v.stationId, day: world.dayInfo?.day_id || null,
       devices: Object.fromEntries(Object.entries(v.devices || {}).map(([k, d]) => [k, d.id])),
+      // Each kiosk's test card machine (S3a), by the kiosk's key.
+      ...(v.kiosks?.length ? { card_readers: Object.fromEntries(v.kiosks.map(k => [k.key, k.reader])) } : {}),
     } : null,
     dates: {
       service_date: world.date || null,
@@ -140,7 +167,11 @@ export function venueReport(world, { bases = [] } = {}) {
     http_errors: world.httpErrors || [],
     devices,
     addresses: { pooled: world.addresses?.pooled || {}, spare_left: world.addresses?.spareLeft ?? null },
-    plan_size: { guests: world.plan.guests.length, walk_ins: world.plan.walkIns.length, counter: world.plan.counter.length, ...(world.plan.online ? { online: world.plan.online.length } : {}) },
+    plan_size: {
+      guests: world.plan.guests.length, walk_ins: world.plan.walkIns.length, counter: world.plan.counter.length,
+      ...(world.plan.online ? { online: world.plan.online.length } : {}),
+      ...(world.plan.kiosk ? { kiosk: world.plan.kiosk.length } : {}),
+    },
     // A10's email log: totals by status (each guest email fails for want of a key).
     ...(world.plan.online ? { emails: emailCounts(world.readBack) } : {}),
     timings: world.timings || {},
@@ -149,7 +180,7 @@ export function venueReport(world, { bases = [] } = {}) {
 
 /**
  * What failed, for the last line of a failed run: each failing check with the
- * venues it failed at ('A2 at v03', 'C3 at v03', 'K1'), A1 to A7 and A10 then the run's
+ * venues it failed at ('A2 at v03', 'C3 at v03', 'K1'), A1 to A7, A10 and A11 then the run's
  * checks, at most five venues named each. When no check failed but the run
  * still did (an event refused, a step failed, an answer not expected), those
  * counts. venues: venueReport()s; runMismatches: C1 to C3, K1 and P1.
@@ -203,7 +234,10 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
   let ids = null
   if (tenant) {
     ids = one && w1?.v
-      ? { tenant: tenant.tenantId, tenant_slug: tenant.tenantSlug, venue: w1.v.venueId, menu: tenant.menuId, stream: w1.v.streamId, station: w1.v.stationId, day: w1.dayInfo?.day_id || null, devices: one.ids.devices }
+      ? {
+          tenant: tenant.tenantId, tenant_slug: tenant.tenantSlug, venue: w1.v.venueId, menu: tenant.menuId, stream: w1.v.streamId, station: w1.v.stationId, day: w1.dayInfo?.day_id || null, devices: one.ids.devices,
+          ...(one.ids.card_readers ? { card_readers: one.ids.card_readers } : {}),
+        }
       : { tenant: tenant.tenantId, tenant_slug: tenant.tenantSlug, menu: tenant.menuId }
   }
   return {
@@ -250,6 +284,7 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
       walk_ins: venues.reduce((s, v) => s + v.plan_size.walk_ins, 0),
       counter: venues.reduce((s, v) => s + v.plan_size.counter, 0),
       ...(venues.some(v => v.plan_size.online != null) ? { online: venues.reduce((s, v) => s + (v.plan_size.online || 0), 0) } : {}),
+      ...(venues.some(v => v.plan_size.kiosk != null) ? { kiosk: venues.reduce((s, v) => s + (v.plan_size.kiosk || 0), 0) } : {}),
     },
     venues,
     chain: {

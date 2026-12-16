@@ -5,7 +5,8 @@
 busy Friday: S2 (a chain, a Friday clock, several API processes), S3a (online and kiosk orders, the
 50-venue Friday), S4 (load, local), after P0 (built the same day, section 2); a CI job only if the owner wants it (an addition, 9.6).
 S2 is built (16 Dec 2026, in two parts; where it found this document wrong, the text below is corrected and
-says so); S3a, S4 and the CI job are not started.** v1 and v2 were written from two read-only maps of the code
+says so). S3a is built (16 Dec 2026, in two parts: online orders, section 9.12; the kiosk, the Friday
+templates and the 50-venue Friday, section 9.13). S4 and the CI job are not started.** v1 and v2 were written from two read-only maps of the code
 (the device and till side; guests, bookings and set-up), v3 from three more (the simulator for a chain;
 the clock, with experiments; the online and kiosk doors). What each wave did goes in
 `docs/claude/history/sim.md`, what is left in `docs/claude/outstanding/sim.md` (S1's items are 220 to
@@ -1145,7 +1146,8 @@ kiosk, and the chain's figures include both channels. The `friday-chain` scenari
 ```
 
 `venues/friday-high-street.json` is that (14 tables, two tills); `venues/friday-neighbourhood.json` is S1's
-room with 20 widget guests, 6 walk-ins, 14 counter, 16 online and 20 kiosk orders, one till.
+room with 20 widget guests, 6 walk-ins, 14 counter, 16 online and 20 kiosk orders, one till. (Corrected
+by S3a's runs, 9.13: the neighbourhood has twelve tables, and the high street's walk-in floor is 0.)
 
 ```json
 {
@@ -1175,7 +1177,9 @@ neighbourhood venues at 76 and 20 high-street at 131, as the mix's weights give 
 the kitchen screens' pulls, about 27,000 at 50 screens pulling every 3 s and on each signal (S2's run,
 9.3), so about 80,000 calls in a 20-minute service: about 65 requests a second on average and more at the
 peaks; about 40,000 till events. (With S1's pull every second it would have been about 110,000 calls, 90 a
-second.) S4 measures it.
+second.) S4 measures it. (Corrected by S3a's run, 9.13: 80,736 calls, so the sum held, but its parts
+did not: 38,309 kitchen pulls and 29,965 till events, and about 53 calls a second over a 25-minute run,
+whose service lasts until the last guest leaves.)
 
 **Report additions.** Per venue, `counts` gains online placed, turned away and failed at payment, and kiosk
 orders, declined and paid at the counter, with each kiosk's mean and longest queue wait; `ids` the kiosk and
@@ -1571,3 +1575,60 @@ S3a is built in two parts: this one is 9.4's stories 1 to 4 and the online half 
 
 No new `shared/` file: online orders use `vatIncluded()` from `shared/orderPricing.js`, already
 imported. The boundary test's count of seven comes with the kiosk's `shared/kiosk.js`.
+
+
+### 9.13 S3a part 2 as built: the kiosk, the Friday templates and the 50-venue Friday (16 Dec 2026)
+
+Part 2 is 9.4's story 5, the kiosk half of 6 and story 7, with the runs 9.4's "Done when" asks for.
+Where it differs from 9.4 or 9.7, or settles something they left open:
+
+| Where | As built | Why |
+|---|---|---|
+| Story 5 | Kiosks are set up only at a venue whose scenario has `guests.kiosk` (`hasKiosk()`); `devices.kiosks` (1 when left out) says how many, at places 35 to 38 of the venue's block. Pass 1 makes one test card machine per kiosk (`POST /api/pos/venues/:V/card-readers {provider: 'test', name}`); pass 2 pairs each kiosk with `app: 'kiosk'` and `settings: {revenue_stream_id, card_reader}` and reads its config once, at pairing | Every earlier scenario makes the same calls as before |
+| Story 5 | The actor builds each order with `kioskOrder()` and a device of the kiosk's own (its id, venue, short code and name). The order type is the tenant's Take out when the kiosk's config offers it, else the config's default. The kiosk numbers its own orders with `nextNumbers()` from `shared/pos/numbers.js` (counter numbers, the device's range), as the app's store does before it builds the order | `numbers.js` was already imported, so the boundary's count of seven holds |
+| Story 5 | A card order works out its totals with a first `kioskOrder()` call without a payment, then taps each attempt in turn (`cardResults()`: approve; decline then approve; or decline alone), each with a new `payment_id`. A declined order keeps the check id it would have had | A11 shows that no check and no kitchen order carry that id |
+| Story 5 | An order paid at the counter goes with `send: false`: the kiosk sends the check's opening and lines only. After the guest's walk (`walk` in the plan, service minutes) the counter actor sends `lines.sent`, `payment.added {tender: 'cash'}` and `check.closed` from the counter till in one batch (`kioskCounterEvents()`, `payKioskAtCounter()` in `counter.mjs`) | The kiosk app's default design has `send_counter` off (`pos/src/kiosk/store.js:875`): the kitchen sees the order once it is paid. 9.4 said only that the counter adds the payment and the close |
+| Story 5 | The queue is `makeKioskQueue()`, a promise chain per kiosk; a failed order does not hold up the next. The wait runs from the guest's moment on the fast clock to the start of their order, in real milliseconds; the report gives each kiosk's mean and longest wait | As 9.4. The wait is the server's time on the guest ahead, not a guest's time at a screen (outstanding 275) |
+| Story 6 | A kiosk order placed is a counter check in the ledger with a `kiosk` tag (`addKioskOrder()`, `kioskPlaced()`, `kioskWaits()`), so it is in `expectedDay()` and A6. `expectedChannels()` splits the day's sales into till, kiosk and online for C2 | One ledger of checks; the channel is a split of it |
+| A1 | Also each kiosk read back: its config names the venue's stream and a test card machine made at the venue | A1 is the set-up check |
+| A11 | As 9.7: the floor; each order placed is a closed counter check whose server and opener are its kiosk, with the ledger's lines and total; a card order has one `card_integrated` payment naming the approved attempt, which reads `approved`, for the total and on the check; a counter order has one cash payment for the total, closed by the counter; every declined attempt reads declined and is on no check; a decline not tried again left no check and no kitchen order; no check from a kiosk the simulator did not place. Each attempt is read by its id as the kiosk (`GET /pos-api/card/payments/:id`), one call each | The office's list of a venue's attempts (`GET /api/pos/venues/:V/card-payments`) would make it one call a venue (outstanding 276) |
+| C2 | Three channels per venue, till, kiosk and online, each equal in the ledger and the forecast reader's channel (the kiosk channel is checks whose server is a kiosk); the group's channels are the sums | 9.7 names the channels |
+| C3 | "passed A1 to A7, A10 and A11" | A11 joins the per-venue checks |
+| Report | Per venue `counts.kiosk_*` (orders, by card, paid at the counter, declined, retried, not placed, card attempts, total) and `kiosk_waits` per kiosk (served, mean and longest wait, most at once); `ids.card_readers` by kiosk (the kiosks are in `ids.devices`); `plan_size.kiosk`; `chain.totals` per channel. Each only when kiosk orders are planned | 9.4's report additions |
+| Plan | `plan.kiosk`: per order on `fork('kiosk:' + i)`, its moment, kiosk, basket, how it is paid, whether a card is declined and tried again, the walk to the counter, its cook time and how the kitchen finishes it; the key is left off a plan without kiosk guests. `plannedPeaks()` counts a card order as 3 calls at its kiosk (5 with a retry, 2 when the guest leaves), a counter order as 1 at the kiosk and 1 at the counter | S1's hash `4a3f0097be87d860` and chain-small's `5325ad4512978b5f` unchanged; the pool rule (9.3 step 4) sees the kiosk |
+| Story 7 | `friday-neighbourhood.json` has the eleven tables of `venues/small.json` (S1's eight and S2's three more) and one more, T12 for 2 to 4, so 12, where 9.4 says S1's room. `friday-high-street.json` is as 9.4: the same eleven tables and three more (14), two tills | A walk-in model over the chain's plans called three neighbourhood plans short of a table for any walk-in; the model proved too harsh (below), but the 50-venue runs seated two to six walk-ins at every neighbourhood venue with the extra table |
+| Story 7 | The floors are 9.4's first values, checked against every venue of the runs below rather than lowered to the lowest seen: each count sat inside them with room to spare (the lowest seen in the final runs, high street then neighbourhood: widget bookings 29 and 15 against floors of 24 and 12, online orders 27 and 14 against 25 and 12, kiosk orders 33 and 19 against 30 and 16; turned away at most 14 and 6 against 20 and 10; no online guest turned away). The neighbourhood's floors are the high street's scaled to its guests. One floor changed: the high street's `min_walk_ins` is 0 | The first 50-venue run failed A2 at v08, a high-street venue whose ten walk-ins all came between 18:03 and 19:43 and found no table free for 90 minutes; five other high-street venues seated one. A trial of eight high-street venues with two more tables (not committed) lifted v08 to one only, and the second run seated none there again, so the plan drives it: the room is full at the peak by design and the floor, not the room, changed, as `s1-busy.json`'s did (outstanding 227 and 277). The neighbourhood keeps its floor of 1 |
+| Boundary | The test lists the seven `shared/` files by name, not only their count | A file swapped for another would pass a count |
+
+**The runs.** Seed 42 each time, on one machine of 4 cores and 16 GB, every stack fresh:
+
+| Run | Where | Result |
+|---|---|---|
+| `friday-small` 1 and 2 | Stack `s3b`, Friday 16:30, three processes, 5 real minutes | Exit 0 both: 323 s and 4,242 calls, 323 s and 4,221 calls. The templates then had eleven neighbourhood tables and a high-street walk-in floor of 1 |
+| `friday-chain` 1 | Stack `s3c`, three processes, 20 real minutes | Exit 1, 14:12 to 14:38: A2 and C3 at v08 only (walk-ins seated 0 against a floor of 1). 80,888 calls, no HTTP error, every other check passed |
+| Trial | Stack `s3d`, a scratch chain of eight high-street venues with 16 tables (not committed), 5 minutes | Exit 0, 13,058 calls; v08's plan seated one walk-in |
+| `friday-chain` 2 | Stack `s3c` again, the final templates | Exit 0, 14:49:36 to 15:14:54 (below) |
+| `friday-small` 3 and 4 | Stack `s3b`, fresh for each, the final templates | Exit 0 both: 322 s and 4,222 calls, 324 s and 4,259 calls. Plan `c2e4796249013040`. Run 4: 222 checks closed, 73 online orders, 89 kiosk orders (73 by card, 16 at the counter, one declined and left, two tried again) |
+| `chain-small`, `s1-small` | `local-api.sh` `sim3b` on port 3144, the real clock | Exit 0 both: 372 s and 2,176 calls, 170 s and 540 calls. Plans `5325ad4512978b5f` (venues `f4310b2737e2d56f`, `4d1434baa8ae1ac4`, `3002a1333c1fae7c`) and `4a3f0097be87d860`, unchanged |
+
+The second 50-venue run (plan `884f7754a3862f23`) took 1,517 s: tenant 0.3 s, set-up 8.8 s, bookings
+36 s, service 1,400 s, close 4.4 s, read-back 67 s, the group's read-back 0.2 s. The service runs until
+the last guest leaves, at the same fake minute as in a run of fewer venues, so 20 real minutes became
+23. It made 80,736 calls (75,068 answered 200, 5,333 answered 201 and 335 answered 409, a table taken),
+26,768, 26,554 and 27,414 on the three processes, from 3,075 actors, with no HTTP error, no refusal and
+no 429. The plan held 1,320 widget guests, 380 walk-ins, 820 counter guests, 1,080 online and 1,300 kiosk
+orders. Outcomes: 1,139 widget bookings, 148 walk-ins seated, 297 turned away; 3,267 checks closed, 3,748
+covers, 8,665 lines, 29,965 till events (none refused) and 38,309 kitchen pulls; 1,047 online orders
+placed, 33 failed at the demo payment, none turned away; 1,276 kiosk orders (1,082 by card, 194 paid at
+the counter), 24 declined and left, 36 tried again, 1,142 card attempts. The checks came to
+£137,561.85 (till £107,367.70, kiosk £30,194.15) and online to £29,784.95, equal in the reports and in
+the forecast reader's channels at every venue and for the group. The busiest minute of an address:
+kitchen screen 81 calls (114 planned, so no pools), office 55, kiosk 34 (its read-back; 21 planned for
+the service, outstanding 276), auditor 25, host 23, online office 18, till 11, all under 150. Kiosk
+waits: means 0 to 97 ms, the longest 1.6 s. The machine: load average up to 6.88 in set-up and bookings,
+at most 3.89 and 1.33 on average in the service; each API process up to 403 MB. The API logs held 2,094
+failed notification jobs (no mail key, so no email sent, as A10 checks) and the 335 warnings of the 409s,
+nothing else. Capacity was not the limit at 50 venues; S4 looks for it.
+
+The runs took about 87 minutes in all (79 on the clock, as the last three ran side by side), against
+9.8's 50 for S3a: the 50-venue run takes 25 minutes, and it ran twice.

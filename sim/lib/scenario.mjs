@@ -57,6 +57,37 @@ export function onlineProblems(s) {
   return out
 }
 
+/** What is wrong with a scenario's kiosk keys (9.4 story 5): kiosk, devices.kiosks and the kiosk floor. */
+export function kioskProblems(s) {
+  const out = []
+  const need = (cond, what) => { if (!cond) out.push(what) }
+  const g = s.guests || {}
+  const share = v => typeof v === 'number' && v >= 0 && v <= 1
+  if (g.kiosk !== undefined) need(Number.isInteger(g.kiosk) && g.kiosk >= 0, 'guests.kiosk is a whole number')
+  if ((g.kiosk || 0) > 0 || s.kiosk !== undefined) {
+    const k = s.kiosk
+    need(k && typeof k === 'object' && !Array.isArray(k), 'kiosk is an object (card, decline, retry, basket) when guests.kiosk is more than 0')
+    if (k && typeof k === 'object') {
+      need(share(k.card), 'kiosk.card is 0 to 1')
+      need(share(k.decline), 'kiosk.decline is 0 to 1')
+      need(share(k.retry), 'kiosk.retry is 0 to 1')
+      const b = k.basket
+      need(Array.isArray(b) && b.length === 2 && Number.isInteger(b[0]) && Number.isInteger(b[1]) && b[0] >= 1 && b[1] >= b[0] && b[1] <= 20, 'kiosk.basket is [fewest, most] dishes, 1 to 20')
+    }
+  }
+  const d = s.devices || {}
+  if (d.kiosks !== undefined) {
+    need(Number.isInteger(d.kiosks) && d.kiosks >= 0 && d.kiosks <= 4, 'devices.kiosks is 0 to 4')
+    if ((g.kiosk || 0) > 0) need(d.kiosks >= 1, 'devices.kiosks is at least 1 when guests.kiosk is more than 0')
+  }
+  const e = s.expect || {}
+  if (e.min_kiosk_orders !== undefined) {
+    need(Number.isInteger(e.min_kiosk_orders) && e.min_kiosk_orders >= 0, 'expect.min_kiosk_orders is a whole number')
+    need(!(e.min_kiosk_orders > (g.kiosk || 0)), 'expect.min_kiosk_orders is at most the kiosk guests')
+  }
+  return out
+}
+
 /** What is wrong with a scenario, as a list of sentences (empty when fine). */
 export function scenarioProblems(s) {
   const out = []
@@ -105,7 +136,7 @@ export function scenarioProblems(s) {
   // A scenario with a clock runs on a stack whose clock is that day (9.3).
   const clockWhy = clockShapeProblem(s.clock)
   if (clockWhy) out.push(clockWhy)
-  // Devices (9.3, pass 2): tills and counters, one kitchen screen (S2).
+  // Devices (9.3, pass 2): tills and counters, one kitchen screen (S2); kiosks (S3a) in kioskProblems().
   if (s.devices !== undefined) {
     const d = s.devices
     need(d && typeof d === 'object' && !Array.isArray(d), 'devices is an object')
@@ -131,6 +162,7 @@ export function scenarioProblems(s) {
     if (Number.isInteger(e?.min_walk_ins)) need(e.min_walk_ins <= (g.walk_ins || 0), 'expect.min_walk_ins is at most the walk-ins')
   }
   out.push(...onlineProblems(s))
+  out.push(...kioskProblems(s))
   return out
 }
 
@@ -150,6 +182,8 @@ export function outcomeFloor(s) {
     // Online orders (A10, 9.7): at least one placed when any guest orders online.
     min_online_orders: e.min_online_orders ?? ((g.online || 0) > 0 ? 1 : 0),
     max_online_turned_away: e.max_online_turned_away ?? null,
+    // Kiosk orders (A11, 9.7): at least one placed when any guest orders at a kiosk.
+    min_kiosk_orders: e.min_kiosk_orders ?? ((g.kiosk || 0) > 0 ? 1 : 0),
   }
 }
 

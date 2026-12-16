@@ -1,5 +1,5 @@
-// The checks (docs/SIMULATOR.md section 5 and 9.7, A1 to A7 and A10 online
-// orders): what the simulator did
+// The checks (docs/SIMULATOR.md section 5 and 9.7, A1 to A7, A10 online
+// orders and A11 kiosk orders): what the simulator did
 // (the ledger) and the scenario against what Macaroonie reports (read back
 // through the same doors). Pure: every input is passed in, so the tests can
 // feed recorded answers with faults put in.
@@ -10,7 +10,7 @@
 // read-back names its real fault instead of a mismatch per booking and check.
 
 import { vatIncluded } from '../../shared/orderPricing.js'
-import { checkTotal, checkPaid, checkTips, expectedDay, findOverlaps, lastStatus, onlinePlaced } from './ledger.mjs'
+import { checkTotal, checkPaid, checkTips, expectedDay, findOverlaps, kioskPlaced, lastStatus, onlinePlaced } from './ledger.mjs'
 import { outcomeFloor } from './scenario.mjs'
 
 export const CHECKS = [
@@ -22,6 +22,7 @@ export const CHECKS = [
   ['A6', 'The Z'],
   ['A7', 'HTTP'],
   ['A10', 'Online'],
+  ['A11', 'Kiosk'],
 ]
 
 /** Online order statuses that count as a sale (the forecast reader's, onlineSalesSvc.js OWN_COUNTED). */
@@ -37,6 +38,7 @@ const n = v => Number(v) || 0
  * not read, and (online's) whether the scenario needs it.
  */
 const online = s => (s?.guests?.online || 0) > 0
+const kiosk = s => (s?.guests?.kiosk || 0) > 0
 const INPUTS = [
   ['A1', 'setup', 'the set-up snapshot'],
   ['A1', 'config', 'the till config'],
@@ -50,6 +52,7 @@ const INPUTS = [
   ['A1', 'ordering', 'the ordering settings', online],
   ['A10', 'online', 'the online orders', online],
   ['A10', 'emails', 'the email log', online],
+  ['A11', 'kiosk', 'the kiosks\' set-up and card machine attempts', kiosk],
 ]
 
 export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
@@ -104,6 +107,19 @@ export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
     if ((got.order_type_ids?.collection ?? null) !== (ex.collection_id ?? null)) miss('A1', 'online orders are the Collection order type', ex.collection_id ?? null, got.order_type_ids?.collection ?? null)
     if ((got.revenue_stream_id ?? null) !== (ex.stream_id ?? null)) miss('A1', 'online orders count under the venue\'s stream', ex.stream_id ?? null, got.revenue_stream_id ?? null)
     if (!(read.ordering.online_menus || []).includes(ex.menu_id)) miss('A1', 'the menu is online', ex.menu_id, read.ordering.online_menus ?? null)
+  }
+  // Kiosks (S3a, 9.4 story 5): each kiosk's config names the venue's stream
+  // and its own test card machine, made at the venue.
+  if (kiosk(scenario) && read.kiosk) {
+    const ex = read.expect || {}
+    const setup = read.kiosk.setup || []
+    if (!setup.length) miss('A1', 'a kiosk at the venue', 'a kiosk', null)
+    for (const k of setup) {
+      if (k.stream_id !== (ex.stream_id ?? null)) miss('A1', k.key + ' sells the venue\'s stream', ex.stream_id ?? null, k.stream_id, [k.id])
+      if (!(ex.card_readers || []).includes(k.reader)) miss('A1', k.key + '\'s card machine is one made at the venue', ex.card_readers || [], k.reader ?? null, [k.id])
+      if (!k.card_machine || k.card_machine.id !== k.reader) miss('A1', k.key + '\'s config names its card machine', k.reader ?? null, k.card_machine?.id ?? null, [k.id])
+      else if (!k.card_machine.test) miss('A1', k.key + '\'s card machine is a test one', true, false, [k.id])
+    }
   }
 
   // ── A2 Bookings ──
@@ -234,6 +250,9 @@ export function reconcile({ scenario, ledger, read, httpErrors = [] }) {
   // ── A10 Online ──
   if (online(scenario)) checkOnline({ scenario, ledger, read, has, miss })
 
+  // ── A11 Kiosk ──
+  if (kiosk(scenario)) checkKiosk({ scenario, ledger, read, has, miss })
+
   // ── A7 HTTP ──
   for (const e of httpErrors) miss('A7', 'an expected answer to ' + e.method + ' ' + e.path, 'expected', e.status + (e.error ? ' ' + e.error : ''), [e.actor])
 
@@ -326,6 +345,86 @@ function checkOnline({ scenario, ledger, read, has, miss }) {
       if (e.status === 'sent') miss('A10', 'an email logged as sent', 'failed', e.status, [e.id])
     }
   }
+}
+
+/**
+ * A11 (9.7): every kiosk order placed is a closed counter check from its
+ * kiosk (server and opener the kiosk's device) with the ledger's lines and
+ * total; a card order has one card_integrated payment naming an approved
+ * attempt for its amount, put on that check (each attempt read by id as the
+ * kiosk); a counter-paid order was closed by the counter's cash payment, by
+ * a server; a declined attempt was never put on a check, and a decline not
+ * tried again left no check and no kitchen order; the floor.
+ */
+function checkKiosk({ scenario, ledger, read, has, miss }) {
+  const rows = Object.values(ledger.kiosk || {})
+  const placed = kioskPlaced(ledger)
+  const floor = outcomeFloor(scenario)
+  if (placed.length < floor.min_kiosk_orders) miss('A11', 'kiosk orders placed (at least)', floor.min_kiosk_orders, placed.length)
+  const attempts = read.kiosk?.attempts
+  if (read.kiosk && attempts === undefined) miss('A11', 'read back: the card machine attempts', 'read', 'not read')
+  const checks = has('checks') ? new Map(read.checks.map(c => [c.id, c])) : null
+  const states = has('states') ? read.states : null
+  const kitchen = has('kitchenOrders') ? read.kitchenOrders : null
+  for (const r of rows) {
+    const ids = [r.check_id].filter(Boolean)
+    const tag = 'kiosk order ' + r.n
+    if (r.state === 'placed') {
+      const c = ledger.checks[r.check_id]
+      if (!c) { miss('A11', 'a kiosk order placed is a check in the ledger', r.check_id, null, ids); continue }
+      if (c.mode !== 'counter') miss('A11', 'a kiosk order is a counter check (ledger)', 'counter', c.mode, ids)
+      if (checkTotal(c) !== r.total) miss('A11', 'a kiosk order\'s check holds its lines at the scenario\'s prices (' + tag + ')', r.total, checkTotal(c), ids)
+      const row = checks?.get(r.check_id)
+      if (checks && !row) { miss('A11', 'a kiosk order placed is on the server', r.check_id, null, ids); continue }
+      if (row) {
+        if (row.status !== 'closed') miss('A11', 'a kiosk order\'s check is closed', 'closed', row.status, ids)
+        if (row.mode !== undefined && row.mode !== 'counter') miss('A11', 'a kiosk order is a counter check', 'counter', row.mode, ids)
+        if (row.server_id !== undefined && row.server_id !== r.device_id) miss('A11', 'a kiosk order\'s check is from its kiosk', r.device_id, row.server_id, ids)
+        if (Number(row.total) !== r.total) miss('A11', 'a kiosk order\'s total', r.total, Number(row.total), ids)
+      }
+      const st = states?.[r.check_id]
+      if (!st) continue
+      if (st.opened_by !== undefined && st.opened_by !== r.device_id) miss('A11', 'a kiosk order was opened by its kiosk', r.device_id, st.opened_by, ids)
+      const live = (st.lines || []).filter(l => l.status !== 'voided')
+      if (live.length !== r.lines.length) miss('A11', 'lines on a kiosk order', r.lines.length, live.length, ids)
+      const pays = st.payments || []
+      if (r.method === 'card') {
+        const card = pays.filter(p => p.tender === 'card_integrated')
+        const ok = r.attempts.filter(a => a.status === 'approved')
+        if (pays.length !== 1 || card.length !== 1) { miss('A11', 'one card_integrated payment on a card order', 1, pays.map(p => p.tender), ids); continue }
+        const p = card[0]
+        if (Number(p.amount) !== r.total) miss('A11', 'the card payment is the order\'s total', r.total, Number(p.amount), ids)
+        if (!ok.some(a => a.card_payment_id === p.card_payment_id)) miss('A11', 'the card payment names the approved attempt', ok.map(a => a.card_payment_id), p.card_payment_id ?? null, ids)
+        const seen = attempts?.[p.card_payment_id]
+        if (attempts && !seen) miss('A11', 'the card machine\'s attempt reads by id as the kiosk', p.card_payment_id, null, ids)
+        else if (seen) {
+          if (seen.status !== 'approved') miss('A11', 'the attempt on the check was approved', 'approved', seen.status, ids)
+          if (Number(seen.amount) !== r.total) miss('A11', 'the approved attempt is for the order\'s total', r.total, Number(seen.amount), ids)
+          if (seen.on_check !== true) miss('A11', 'the approved attempt is on the check', true, seen.on_check ?? null, ids)
+        }
+      } else {
+        const cash = pays.filter(p => p.tender === 'cash')
+        if (pays.length !== 1 || cash.length !== 1) miss('A11', 'one cash payment on an order paid at the counter', 1, pays.map(p => p.tender), ids)
+        else if (Number(cash[0].amount) !== r.total) miss('A11', 'the counter\'s cash is the order\'s total', r.total, Number(cash[0].amount), ids)
+        if (st.closed_by !== undefined && st.closed_by === r.device_id) miss('A11', 'an order paid at the counter was closed by the counter, not the kiosk', 'a server', st.closed_by, ids)
+      }
+    }
+    // Every declined attempt stayed off every check.
+    for (const a of r.attempts.filter(x => x.status !== 'approved')) {
+      const seen = attempts?.[a.card_payment_id]
+      if (attempts && a.card_payment_id && !seen) miss('A11', 'a declined attempt reads by id as the kiosk', a.card_payment_id, null, ids)
+      else if (seen && seen.status === 'approved') miss('A11', 'a declined attempt stayed declined', a.status, seen.status, ids)
+      else if (seen && seen.on_check) miss('A11', 'a declined attempt is on no check', false, true, ids)
+    }
+    if (r.state === 'declined') {
+      if (checks?.has(r.check_id)) miss('A11', 'a decline not tried again left no check', 'none', r.check_id, ids)
+      if (kitchen && kitchen.some(k => k.id === r.check_id)) miss('A11', 'a decline not tried again left no kitchen order', 'none', r.check_id, ids)
+    }
+  }
+  // No kiosk check the simulator did not place (a check from a kiosk is the kiosks' only way in).
+  const kioskIds = new Set((read.kiosk?.setup || []).map(k => k.id))
+  const mine = new Set(placed.map(r => r.check_id))
+  for (const c of read.checks || []) if (kioskIds.has(c.server_id) && !mine.has(c.id)) miss('A11', 'a kiosk check the simulator did not place', null, c.id, [c.id])
 }
 
 /**

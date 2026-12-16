@@ -68,15 +68,37 @@ on a Friday stack, and on the real clock they are all day. The venue's online or
 pass 1; each guest orders through `/order-api` for as soon as possible with an email at
 `sim.invalid`, paying at the venue or by the demo gateway; the venue's `orders` actor waits for
 ready, takes the payment at collection and completes the order. A10 checks it all, and that no email
-was sent. No committed scenario has online guests yet (they come with the kiosk); on the real clock
-an order placed in the last quarter hour before midnight is turned away (outstanding 271).
+was sent. On the real clock an order placed in the last quarter hour before midnight is turned away
+(outstanding 271).
+
+A venue template may also have kiosk guests (S3a part 2): `guests.kiosk` with a `kiosk` block
+(`{"card": 0.85, "decline": 0.05, "retry": 0.5, "basket": [1, 3]}`), `devices.kiosks` (1 to 4, one
+by default) and `expect.min_kiosk_orders`. Each kiosk gets a test card machine in pass 1 and is paired
+in pass 2 with settings naming the stream and its machine. A guest builds the order with
+`kioskOrder()` from `shared/kiosk.js`, as the kiosk app does: by card, a payment on the machine and
+the test card tapped (declined, one more try when the plan says so, else the guest leaves and
+nothing is sent); or at the counter, where the counter till sends it, takes the cash and closes it.
+One guest at a time per kiosk: a guest whose moment comes while it is busy waits, and the report
+gives each kiosk's mean and longest wait. A11 checks it all.
+
+The Friday scenarios carry both channels: `friday-small.json` (three venues) and `friday-chain.json`
+(50 venues, 8 set up at a time, 20 real minutes) mix `venues/friday-neighbourhood.json` (12 tables,
+one till) and `venues/friday-high-street.json` (14 tables, two tills). Each venue has a till or two,
+a counter, a kiosk, a kitchen screen and online collection. The high street is full at its peak, so
+its walk-in floor is 0, as `s1-busy.json`'s is (outstanding 277).
+
+```
+bash sim/scripts/stack.sh start fri --at 'friday 16:30' --processes 3 --port 3111
+bash sim/scripts/stack.sh run fri -- node sim/run.mjs --scenario sim/scenarios/friday-chain.json --seed 42 --minutes 20
+bash sim/scripts/stack.sh stop fri
+```
 
 `--base` also takes a comma list (each base one API process); each actor keeps to one base: a venue's
 till, host and office on one, its kitchen screen on the next, its counter on the one before. Both
 launchers start each API under `env -i` with a fixed list of variables, so no mail or model key in your
 shell reaches it.
 
-Exit 0 when everything matched (every venue's A1 to A7 and A10, and C1 to C3, K1 and P1), 1 on any mismatch,
+Exit 0 when everything matched (every venue's A1 to A7, A10 and A11, and C1 to C3, K1 and P1), 1 on any mismatch,
 refused event, failed step or unexpected answer, 2 when the run could not start (a bad or unknown
 option too, with the usage; `--help` prints it and exits 0). The report (JSON) goes to stdout and to
 `--out`, or `sim/.runs/<run id>/report.json`; progress goes to stderr.
@@ -100,9 +122,9 @@ option too, with the usage; `--help` prints it and exits 0). The report (JSON) g
 | `lib/clock.mjs` | The sped-up service clock, the service date, the trading-day warning, the FAKETIME offset and the clock checks |
 | `lib/scenario.mjs`, `scenarios/` | Scenario files, chain scenarios and venue templates (`scenarios/venues/`), their checks and outcome floors |
 | `lib/setup.mjs`, `lib/devices.mjs` | The tenant once, each venue's office writes, then its devices paired; their sockets |
-| `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager, and online guests with the venue's orders actor (`actors/online.mjs`) |
-| `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record per venue, checks A1 to A7 and A10 (online orders and the email log) per venue, the report |
-| `lib/reconcileChain.mjs` | The run's own checks: C1 the chain's set-up, C2 the group figures, C3 every venue, K1 the clock, P1 the processes |
+| `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager, online guests with the venue's orders actor (`actors/online.mjs`), and kiosk guests with each kiosk's queue (`actors/kiosk.mjs`) |
+| `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record per venue, checks A1 to A7, A10 (online orders and the email log) and A11 (kiosk orders and their card machine) per venue, the report |
+| `lib/reconcileChain.mjs` | The run's own checks: C1 the chain's set-up, C2 the group figures by channel (till, kiosk, online), C3 every venue, K1 the clock, P1 the processes |
 | `scripts/local-api.sh` | Starts and stops a local test-mode API of its own, on the real clock |
 | `scripts/stack.sh`, `scripts/common.sh` | A stack of its own on a faked clock with one to three APIs; the refusal and the API's variables both launchers share |
 | `test/` | Unit tests, with `boundary.test.mjs`: imports only its own files, allowed built-ins and public or unclaimed `shared/` files (also checked by `node scripts/check-areas.mjs imports` from the sim area's `imports` key in `areas.json`) |

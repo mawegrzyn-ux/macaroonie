@@ -1,7 +1,7 @@
 // The simulator's own record of what it did (docs/SIMULATOR.md D7): the
 // bookings with their status times, the checks with their lines, payments,
 // kitchen rounds, every event with its answer, and (S3a) the online orders
-// with their payment attempts. Reconciliation compares this, and the
+// with their payment attempts and the kiosk orders with their card attempts. Reconciliation compares this, and the
 // scenario, with what Macaroonie reports.
 
 import { vatIncluded } from '../../shared/orderPricing.js'
@@ -23,6 +23,71 @@ export function makeLedger() {
     // S3a: each online guest's order by plan number, and who was turned away.
     online: {},
     onlineTurnedAway: [],
+    // S3a: each kiosk guest's order by plan number (its check is in checks once sent).
+    kiosk: {},
+  }
+}
+
+/**
+ * A kiosk guest's order (9.4 story 5), as the guest starts it at the kiosk:
+ * the plan's lines priced from the scenario, the kiosk, how it is paid, and
+ * the guest's wait in the kiosk's queue. state: 'started', then 'placed'
+ * (the order's events accepted) or 'declined' (the card declined and the
+ * guest left: nothing sent). attempts: each card machine attempt
+ * { payment_id, card_payment_id, result, amount, status }. A card order's
+ * check closes with the order; one paid at the counter is closed by the
+ * counter's cash payment (closed).
+ */
+export function addKioskOrder(ledger, o) {
+  const lines = (o.lines || []).map(l => ({ dish: l.dish, qty: l.qty, unit_price: l.unit_price }))
+  const row = {
+    n: o.n, kiosk: o.kiosk ?? null, device_id: o.device_id ?? null, method: o.method,
+    decline: !!o.decline, retry: !!o.retry, lines, total: onlineTotal(lines),
+    state: 'started', check_id: null, attempts: [], closed: false,
+    arrived_at: o.arrived_at ?? null, started_at: null, wait_ms: null,
+  }
+  ledger.kiosk[o.n] = row
+  return row
+}
+
+/** The kiosk orders placed (their events accepted). */
+export function kioskPlaced(ledger) {
+  return Object.values(ledger.kiosk || {}).filter(o => o.state === 'placed')
+}
+
+/**
+ * The kiosk's waits for the report (9.4 report additions), per kiosk: the
+ * orders it served (placed or declined), the mean and the longest wait in
+ * its queue, in ms.
+ */
+export function kioskWaits(ledger) {
+  const out = {}
+  for (const r of Object.values(ledger.kiosk || {})) {
+    if (r.wait_ms == null) continue
+    const k = out[r.kiosk] || (out[r.kiosk] = { orders: 0, total_wait_ms: 0, mean_wait_ms: 0, longest_wait_ms: 0 })
+    k.orders++
+    k.total_wait_ms += r.wait_ms
+    k.longest_wait_ms = Math.max(k.longest_wait_ms, r.wait_ms)
+  }
+  for (const k of Object.values(out)) {
+    k.mean_wait_ms = Math.round(k.total_wait_ms / k.orders)
+    delete k.total_wait_ms
+  }
+  return out
+}
+
+/**
+ * The forecast reader's channels from the ledger (C2): the till channel is
+ * the closed checks not from a kiosk (table and counter), the kiosk channel
+ * the closed kiosk checks; each with its orders and sales (VAT in).
+ */
+export function expectedChannels(ledger) {
+  const closed = Object.values(ledger.checks).filter(c => c.closed)
+  const kiosk = closed.filter(c => c.kiosk)
+  const till = closed.filter(c => !c.kiosk)
+  return {
+    till: { orders: till.length, total: sum(till, checkTotal) },
+    kiosk: { orders: kiosk.length, total: sum(kiosk, checkTotal) },
   }
 }
 
@@ -108,6 +173,8 @@ export function addCheck(ledger, c) {
     revenue_stream_id: c.revenue_stream_id, number: c.number ?? null, order_no: c.order_no ?? null,
     plan: c.plan || null, opened: false, closed: false,
     lines: [], rounds: [], kitchen: [], payments: [],
+    // A kiosk's order (S3a): { n, key, method }; the till and the counter leave it off.
+    ...(c.kiosk ? { kiosk: c.kiosk } : {}),
   }
   if (c.booking_id && ledger.bookings[c.booking_id]) ledger.bookings[c.booking_id].check_id = c.id
   return ledger.checks[c.id]

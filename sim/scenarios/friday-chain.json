@@ -1,0 +1,54 @@
+{
+  "name": "friday-chain",
+  "about": "50 venues of one tenant on a Friday evening: bookings, walk-ins, tills, counters, kiosks and online collection; every venue and the group checked (docs/SIMULATOR.md 9.4). The run must start before 17:15 at the venues, on a stack started at 16:30.",
+  "clock": { "weekday": 5, "before": "17:15" },
+  "chain": {
+    "name": "Sim Group",
+    "venues": 50,
+    "venue_name": "Sim Bistro",
+    "at_once": 8,
+    "mix": [
+      { "weight": 3, "template": "venues/friday-neighbourhood.json" },
+      { "weight": 2, "template": "venues/friday-high-street.json" }
+    ]
+  },
+  "menu": {
+    "name": "Sim dinner",
+    "sections": [
+      {
+        "title": "Starters",
+        "starter": true,
+        "items": [
+          { "name": "Tomato soup", "price_pence": 650 },
+          { "name": "Salt and pepper squid", "price_pence": 850 },
+          { "name": "Bruschetta", "price_pence": 700 }
+        ]
+      },
+      {
+        "title": "Mains",
+        "main": true,
+        "items": [
+          { "name": "Steak frites", "price_pence": 2450 },
+          { "name": "Mushroom risotto", "price_pence": 1650 },
+          { "name": "Fish and chips", "price_pence": 1750 },
+          { "name": "Chicken curry", "price_pence": 1595 }
+        ]
+      },
+      {
+        "title": "Desserts",
+        "dessert": true,
+        "items": [
+          { "name": "Chocolate brownie", "price_pence": 750 },
+          { "name": "Vanilla ice cream", "price_pence": 600 },
+          { "name": "Baked cheesecake", "price_pence": 800 }
+        ]
+      }
+    ]
+  },
+  "ordering": {
+    "hours": [["16:00", "22:30"]],
+    "lead_time_mins": 15,
+    "slot_interval_mins": 15
+  },
+  "real_minutes": 20
+}

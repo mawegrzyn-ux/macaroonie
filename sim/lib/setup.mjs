@@ -67,6 +67,12 @@ export async function setupTenant({ http, name, slug, menu, log, who }) {
 /** Whether a venue's scenario has online orders (S3a): only then is ordering set up. */
 export const hasOnline = s => (s?.guests?.online || 0) > 0
 
+/** Whether a venue's scenario has kiosk orders (S3a): only then are kiosks and their card machines made. */
+export const hasKiosk = s => (s?.guests?.kiosk || 0) > 0
+
+/** How many kiosks a venue has: the template's devices.kiosks, one by default when it has kiosk orders, else none. */
+export const kioskCount = s => (hasKiosk(s) ? (s.devices?.kiosks || 1) : 0)
+
 /** The payment methods an online venue offers (9.4 story 1). */
 export const ONLINE_METHODS = ['pay_at_venue', 'demo']
 
@@ -198,6 +204,15 @@ export async function setupVenueOffice({ http, tenant, scenario: s, name, slug, 
     layout: { start: { x: 28, y: 28 }, [station.id]: { x: 378, y: 28 } },
   })
 
+  // A test card machine per kiosk (S3a, 9.4 story 5), only for a venue whose
+  // scenario has kiosk orders: each kiosk names its own in pass 2.
+  const cardReaders = []
+  for (let i = 0; i < kioskCount(s); i++) {
+    if (i === 0) log(`set-up: ${name}: kiosk card machines`)
+    const r = await call('POST', `/api/pos/venues/${V}/card-readers`, { provider: 'test', name: i ? 'Kiosk card machine ' + (i + 1) : 'Kiosk card machine' })
+    cardReaders.push(r.id)
+  }
+
   // Online collection orders (S3a), only for a venue whose scenario has them.
   let ordering = null
   if (hasOnline(s)) {
@@ -208,11 +223,11 @@ export async function setupVenueOffice({ http, tenant, scenario: s, name, slug, 
   return {
     office, name, slug, tenantId: tenant.tenantId, tenantSlug: tenant.tenantSlug, venueId: V, timezone: s.venue.timezone,
     tables, unallocated, combos, menuId: tenant.menuId, streamId: stream.id,
-    eatIn: tenant.eatIn, takeOut: tenant.takeOut, collection: tenant.collection, staff, stationId: station.id, flowId, ordering,
+    eatIn: tenant.eatIn, takeOut: tenant.takeOut, collection: tenant.collection, staff, stationId: station.id, flowId, ordering, cardReaders,
   }
 }
 
-/** The devices a template asks for: tills and counters (one each by default) and one kitchen screen. */
+/** The devices a template asks for: tills and counters (one each by default), one kitchen screen and its kiosks (S3a). */
 export function deviceList(s) {
   const tills = s.devices?.tills || 1
   const counters = s.devices?.counters || 1
@@ -220,6 +235,7 @@ export function deviceList(s) {
   for (let i = 0; i < tills; i++) out.push({ key: i ? 'till-' + (i + 1) : 'till', role: 'till', name: i ? 'Till ' + (i + 1) : 'Till', app: 'terminal', mode: 'table' })
   for (let i = 0; i < counters; i++) out.push({ key: i ? 'counter-' + (i + 1) : 'counter', role: 'counter', name: i ? 'Counter ' + (i + 1) : 'Counter', app: 'terminal', mode: 'counter' })
   out.push({ key: 'kitchen', role: 'kitchen', name: 'Kitchen', app: 'kds' })
+  for (let i = 0; i < kioskCount(s); i++) out.push({ key: i ? 'kiosk-' + (i + 1) : 'kiosk', role: 'kiosk', name: i ? 'Kiosk ' + (i + 1) : 'Kiosk', app: 'kiosk', reader: i })
   return out
 }
 
@@ -227,20 +243,26 @@ export function deviceList(s) {
  * Pass 2 for one venue: its devices paired (settings given at link, never
  * changed), each on its own actor and base (whoOf(key, role)), their configs
  * loaded and sockets opened on their bases; then the snapshot for A1 (S1's
- * step 12). Fills v.devices (by key), v.tills and v.counters.
+ * step 12). Fills v.devices (by key), v.tills, v.counters and v.kiosks. A
+ * kiosk's settings name the venue's stream and its own test card machine
+ * (9.4 story 5); its config (read here, once) is the kiosk's.
  */
 export async function pairVenue({ http, v, scenario: s, log, whoOf }) {
   log(`set-up: ${v.name}: pairing ` + deviceList(s).map(d => d.name).join(', '))
   const devices = {}
   for (const d of deviceList(s)) {
-    const settings = d.app === 'kds' ? { station_ids: [v.stationId] } : { mode: d.mode, revenue_stream_id: v.streamId }
+    const settings = d.app === 'kds' ? { station_ids: [v.stationId] }
+      : d.app === 'kiosk' ? { revenue_stream_id: v.streamId, card_reader: v.cardReaders[d.reader] }
+        : { mode: d.mode, revenue_stream_id: v.streamId }
     devices[d.key] = await pairDevice({ http, office: v.office, venueId: v.venueId, app: d.app, name: d.name, settings, who: whoOf(d.key, d.role) })
+    if (d.app === 'kiosk') Object.assign(devices[d.key], { key: d.key, reader: v.cardReaders[d.reader] })
   }
   for (const d of Object.values(devices)) await d.loadConfig()
   for (const d of Object.values(devices)) await d.openSocket(http.baseOf(d.who))
   v.devices = devices
   v.tills = deviceList(s).filter(d => d.role === 'till').map(d => devices[d.key])
   v.counters = deviceList(s).filter(d => d.role === 'counter').map(d => devices[d.key])
+  v.kiosks = deviceList(s).filter(d => d.role === 'kiosk').map(d => devices[d.key])
   v.snapshot = await v.office.call('GET', `/api/pos/venues/${v.venueId}/setup`)
   return v
 }

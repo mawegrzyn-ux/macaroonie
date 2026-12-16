@@ -21,6 +21,8 @@ const ROOT = path.resolve(SIM, '..')
 const BUILTINS_ANYWHERE = new Set(['node:test', 'node:assert', 'node:assert/strict', 'node:crypto', 'node:path', 'node:url', 'node:util', 'node:timers/promises'])
 const BUILTINS_FS = new Set(['node:fs', 'node:fs/promises'])
 const FS_FILES = new Set(['lib/report.mjs', 'lib/scenario.mjs'])
+// The shared/ files sim/ imports directly (each pulls in only shared/ files, checked below).
+const SHARED_USED = ['shared/kiosk.js', 'shared/localInfo.js', 'shared/menuSave.js', 'shared/orderPricing.js', 'shared/pos/ids.js', 'shared/pos/numbers.js', 'shared/pos/pricing.js']
 const FORBIDDEN = ['child_process', 'net', 'http', 'https', 'http2', 'worker_threads', 'vm', 'cluster', 'dgram', 'module']
 
 // ── Reading a file: string literals and code, comments left out ──
@@ -216,6 +218,9 @@ test('the shared files sim/ uses pull in only shared/ files and no npm package',
     }
   }
   assert.ok(start.size > 0 && start.size <= 8, 'sim/ imports a handful of shared files: ' + start.size)
+  // The seven (docs/SIMULATOR.md 9.12): S3a's kiosk brought shared/kiosk.js.
+  // A new one is a decision for the design, not a line here alone.
+  assert.deepEqual([...start].map(a => path.relative(ROOT, a).split(path.sep).join('/')).sort(), SHARED_USED)
   const seen = new Set()
   const problems = []
   const walk = abs => {

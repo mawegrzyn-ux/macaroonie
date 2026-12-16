@@ -8,8 +8,8 @@
 import { toMins } from './clock.mjs'
 
 export const BLOCK = 600
-/** Places in a venue's block: office, host, six auditors, the online orders' office side, devices, spare (pools), guests. */
-export const K = { office: 0, host: 1, auditor: 2, auditors: 6, orders: 8, till: 10, counter: 20, kitchen: 30, spare: 40, spareEnd: 99, guest: 100, online: 350 }
+/** Places in a venue's block: office, host, six auditors, the online orders' office side, devices (kiosks 35 to 38), spare (pools), guests. */
+export const K = { office: 0, host: 1, auditor: 2, auditors: 6, orders: 8, till: 10, counter: 20, kitchen: 30, kiosk: 35, spare: 40, spareEnd: 99, guest: 100, online: 350 }
 /** The most calls a minute one simulated address is planned to make. */
 export const PER_ADDRESS = 150
 
@@ -36,14 +36,18 @@ export function poolSize(peak, limit = PER_ADDRESS) {
  *   pull, a post and a pull;
  * - orders (S3a, the online orders' office side): per order placed, a list
  *   and up to 3 reads when it is cooked, a payment and a status (6), and the
- *   kitchen hears each order arrive (a pull) and finishes it (3).
- * Returns { host, 'till', 'till-2', ..., 'counter', ..., kitchen, orders }.
+ *   kitchen hears each order arrive (a pull) and finishes it (3);
+ * - kiosk (each, S3a): per card order a payment started and tapped for each
+ *   attempt (2 each) and the order posted (1); per counter order the order
+ *   posted (1), and the counter's post (1) when the guest reaches it.
+ * Returns { host, 'till', 'till-2', ..., 'counter', ..., kitchen, orders, 'kiosk', ... }.
  */
 export function plannedPeaks({ plan, scenario: s, minutes, devices = {}, pollMs = 3000 }) {
   const opens = toMins(s.service.opens)
   const span = toMins(s.service.closes) - opens
   const tills = devices.tills || 1
   const counters = devices.counters || 1
+  const kiosks = devices.kiosks || 1
   const minuteOf = t => Math.max(0, Math.floor(((t - opens) * minutes) / span))
   const buckets = {}
   const add = (who, t, calls = 1) => {
@@ -53,6 +57,7 @@ export function plannedPeaks({ plan, scenario: s, minutes, devices = {}, pollMs 
   }
   const tillName = i => (i === 0 ? 'till' : 'till-' + (i + 1))
   const counterName = i => (i === 0 ? 'counter' : 'counter-' + (i + 1))
+  const kioskName = i => (i === 0 ? 'kiosk' : 'kiosk-' + (i + 1))
   const posts = []
   const party = (p, at) => {
     const till = tillName(p.server % tills)
@@ -93,6 +98,25 @@ export function plannedPeaks({ plan, scenario: s, minutes, devices = {}, pollMs 
     posts.push(done)
     add('orders', done, 6)
   }
+  for (const o of plan.kiosk || []) {
+    const kiosk = kioskName(o.kiosk % kiosks)
+    if (o.method === 'card') {
+      const attempts = o.decline ? (o.retry ? 2 : 1) : 1
+      add(kiosk, o.at, 2 * attempts + (o.decline && !o.retry ? 0 : 1))
+      if (o.decline && !o.retry) continue
+      posts.push(o.at)
+      add('kitchen', o.at + (o.cook[0] || 0), 3)
+      posts.push(o.at + (o.cook[0] || 0))
+    } else {
+      add(kiosk, o.at)
+      posts.push(o.at)
+      const paid = o.at + (o.walk || 0)
+      add(counterName((o.n - 1) % counters), paid)
+      posts.push(paid)
+      add('kitchen', paid + (o.cook[0] || 0), 3)
+      posts.push(paid + (o.cook[0] || 0))
+    }
+  }
   // The kitchen screen pulls on each post it hears, and on its timer.
   for (const t of posts) add('kitchen', t)
   const timer = Math.ceil(60000 / pollMs)
@@ -114,6 +138,7 @@ export function venueAddresses(n, { peaks = {}, devices = {}, limit = PER_ADDRES
   for (let i = 0; i < (devices.tills || 1); i++) names[i === 0 ? 'till' : 'till-' + (i + 1)] = [placeOf(n, K.till + i)]
   for (let i = 0; i < (devices.counters || 1); i++) names[i === 0 ? 'counter' : 'counter-' + (i + 1)] = [placeOf(n, K.counter + i)]
   names.kitchen = [placeOf(n, K.kitchen)]
+  for (let i = 0; i < (devices.kiosks || 0); i++) names[i === 0 ? 'kiosk' : 'kiosk-' + (i + 1)] = [placeOf(n, K.kiosk + i)]
   let spare = K.spare
   const pooled = {}
   for (const role of Object.keys(names).sort()) {

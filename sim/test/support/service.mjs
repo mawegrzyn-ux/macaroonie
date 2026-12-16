@@ -6,7 +6,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { vatIncluded } from '../../../shared/orderPricing.js'
-import { addBooking, addCheck, addOnline, makeLedger, recordResults, setBookingStatus } from '../../lib/ledger.mjs'
+import { addBooking, addCheck, addKioskOrder, addOnline, makeLedger, recordResults, setBookingStatus } from '../../lib/ledger.mjs'
 import { dishesOf, loadScenario } from '../../lib/scenario.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -154,6 +154,76 @@ export function onlineWorld() {
       { id: 'm1', order_id: 'o1', recipient: 'online-sim-1@sim.invalid', status: 'failed' },
       { id: 'm2', order_id: 'o2', recipient: 'online-sim-2@sim.invalid', status: 'failed' },
     ],
+  }
+  return w
+}
+
+/**
+ * The same service with kiosk orders (A11, S3a) on one kiosk (kd1) and its
+ * test card machine (cr1): one paid by card at the first tap (c3, bumped),
+ * one paid at the counter in cash (c4, finished by items), and one whose
+ * card was declined and not tried again (the guest left: its check c5 was
+ * never sent). Every answer the read-back gave for them: the checks and
+ * their states, the kitchen orders, the Z with the kiosk's card payment and
+ * the counter's cash, the kiosk's set-up and each attempt read by id.
+ */
+export function kioskWorld() {
+  const w = world()
+  w.scenario = { ...scenario, guests: { ...scenario.guests, kiosk: 3 }, kiosk: { card: 0.7, decline: 0.3, retry: 0.5, basket: [1, 3] }, devices: { kiosks: 1 } }
+  const { ledger, read } = w
+  const id = name => Object.values(read.config.items).find(i => i.name === name).id
+  const done = { k1: '2026-12-17T19:10:00Z' }
+  const line = (lid, dish, qty) => ({ id: lid, item_id: id(dish), qty, unit_price: read.config.items[id(dish)].price_pence, vat_rate: 20 })
+
+  const k1 = addKioskOrder(ledger, { n: 1, kiosk: 'kiosk', device_id: 'kd1', method: 'card', lines: [{ dish: 'Fish and chips', qty: 1, unit_price: 1750 }], arrived_at: 1000 })
+  Object.assign(k1, { state: 'placed', check_id: 'c3', closed: true, started_at: 1000, wait_ms: 0 })
+  k1.attempts.push({ payment_id: 'P1', card_payment_id: 'cp1', result: 'approve', amount: 1750, status: 'approved' })
+  const c3 = addCheck(ledger, { id: 'c3', mode: 'counter', device: 'Kiosk', server_id: 'kd1', kiosk: { n: 1, key: 'kiosk', method: 'card' } })
+  c3.lines.push(line('l4', 'Fish and chips', 1))
+  c3.rounds.push({ line_ids: ['l4'] })
+  c3.kitchen.push({ round: 0, path: 'bump' })
+  c3.payments.push({ id: 'P1', tender: 'card_integrated', amount: 1750, tip: 0, card_payment_id: 'cp1' })
+
+  const k2 = addKioskOrder(ledger, { n: 2, kiosk: 'kiosk', device_id: 'kd1', method: 'counter', lines: [{ dish: 'Bruschetta', qty: 2, unit_price: 700 }], arrived_at: 2000 })
+  Object.assign(k2, { state: 'placed', check_id: 'c4', closed: true, started_at: 2500, wait_ms: 500 })
+  const c4 = addCheck(ledger, { id: 'c4', mode: 'counter', device: 'Kiosk', server_id: 'kd1', kiosk: { n: 2, key: 'kiosk', method: 'counter' } })
+  c4.lines.push(line('l5', 'Bruschetta', 2))
+  c4.rounds.push({ line_ids: ['l5'] })
+  c4.kitchen.push({ round: 0, path: 'items' })
+  c4.payments.push({ id: 'P2', tender: 'cash', amount: 1400, tip: 0, tendered: 2000 })
+  for (const c of [c3, c4]) { c.opened = true; c.closed = true }
+
+  const k3 = addKioskOrder(ledger, { n: 3, kiosk: 'kiosk', device_id: 'kd1', method: 'card', decline: true, lines: [{ dish: 'Vanilla ice cream', qty: 1, unit_price: 600 }], arrived_at: 3000 })
+  Object.assign(k3, { state: 'declined', check_id: 'c5', started_at: 3000, wait_ms: 0 })
+  k3.attempts.push({ payment_id: 'P3', card_payment_id: 'cp3', result: 'decline', amount: 600, status: 'declined' })
+
+  read.expect.card_readers = ['cr1']
+  read.checks.push(
+    { id: 'c3', status: 'closed', mode: 'counter', server_id: 'kd1', covers: 0, table_id: null, total: 1750, paid: 1750, tips: 0 },
+    { id: 'c4', status: 'closed', mode: 'counter', server_id: 'kd1', covers: 0, table_id: null, total: 1400, paid: 1400, tips: 0 },
+  )
+  read.states.c3 = { opened_by: 'kd1', closed_by: 'kd1', lines: c3.lines.map(l => ({ ...l, status: 'sent' })), payments: [{ id: 'P1', tender: 'card_integrated', amount: 1750, card_payment_id: 'cp1' }] }
+  read.states.c4 = { opened_by: 'kd1', closed_by: 'st1', lines: c4.lines.map(l => ({ ...l, status: 'sent' })), payments: [{ id: 'P2', tender: 'cash', amount: 1400, tendered: 2000 }] }
+  read.kitchenOrders.push(
+    { id: 'c3', items: [{ id: 'l4', done }], bumps: [{ station_id: 'k1', by_items: false, recalled_at: null }] },
+    { id: 'c4', items: [{ id: 'l5', done }], bumps: [{ station_id: 'k1', by_items: true, recalled_at: null }] },
+  )
+  const f = read.day.figures
+  const vat = vatIncluded(1750, 20) + vatIncluded(1400, 20)
+  f.counts.closed += 2
+  f.sales.total += 3150
+  f.sales.vat_total += vat
+  f.vat[0].vat += vat
+  f.tenders.find(t => t.tender === 'cash').count += 1
+  f.tenders.find(t => t.tender === 'cash').amount += 1400
+  f.tenders.push({ tender: 'card_integrated', count: 1, amount: 1750, tips: 0 })
+  f.cash_expected += 1400
+  read.kiosk = {
+    setup: [{ key: 'kiosk', id: 'kd1', reader: 'cr1', stream_id: 's1', card_machine: { id: 'cr1', test: true } }],
+    attempts: {
+      cp1: { id: 'cp1', status: 'approved', amount: 1750, tip: 0, on_check: true, card_text: 'Test card' },
+      cp3: { id: 'cp3', status: 'declined', amount: 600, tip: 0, on_check: false, card_text: null },
+    },
   }
   return w
 }

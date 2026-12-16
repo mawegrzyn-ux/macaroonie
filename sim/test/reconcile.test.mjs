@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { recordResults } from '../lib/ledger.mjs'
 import { CHECKS, reconcile } from '../lib/reconcile.mjs'
 import { exitCode } from '../lib/report.mjs'
-import { onlineWorld, world } from './support/service.mjs'
+import { kioskWorld, onlineWorld, world } from './support/service.mjs'
 
 function run(w) {
   const result = reconcile({ scenario: w.scenario, ledger: w.ledger, read: w.read, httpErrors: w.httpErrors })
@@ -22,6 +22,17 @@ test('a service that went right matches on every check and exits 0', () => {
   assert.ok(r.checks.every(c => c.ok))
   assert.equal(r.code, 0)
   assert.equal(r.expected.total, 4500)
+})
+
+test('a service with kiosk orders that went right matches on every check and exits 0', () => {
+  const r = run(kioskWorld())
+  assert.deepEqual(r.mismatches, [])
+  assert.ok(r.checks.every(c => c.ok))
+  assert.equal(r.code, 0)
+  // The Z holds the kiosk's checks: its card payment and the counter's cash.
+  assert.equal(r.expected.total, 7650)
+  assert.deepEqual(r.expected.tenders.card_integrated, { count: 1, amount: 1750, tips: 0 })
+  assert.equal(r.expected.cash_expected, 2150)
 })
 
 test('a service with online orders that went right matches on every check and exits 0', () => {
@@ -96,9 +107,34 @@ const ONLINE_FAULTS = [
   ['A10', 'the online orders not read back', w => { delete w.read.online }],
 ]
 
+// Kiosk orders (A11, S3a), each with the other checks it also trips.
+const KIOSK_FAULTS = [
+  // A check the simulator did not open is A3's too.
+  ['A11', 'a kiosk decline that made a check', w => { w.read.checks.push({ id: 'c5', status: 'closed', mode: 'counter', server_id: 'kd1', total: 600, paid: 600, tips: 0 }) }, ['A3']],
+  ['A11', 'a declined order sent to the kitchen', w => { w.read.kitchenOrders.push({ id: 'c5', items: [], bumps: [] }) }],
+  ['A11', 'a declined attempt put on a check', w => { w.read.kiosk.attempts.cp3.on_check = true }],
+  ['A11', 'a declined attempt approved after all', w => { w.read.kiosk.attempts.cp3.status = 'approved' }],
+  ['A11', 'the card payment naming another attempt', w => { w.read.states.c3.payments[0].card_payment_id = 'cp3' }],
+  ['A11', 'the approved attempt for another amount', w => { w.read.kiosk.attempts.cp1.amount = 1700 }],
+  ['A11', 'the approved attempt not on the check', w => { w.read.kiosk.attempts.cp1.on_check = false }],
+  ['A11', 'a card order paid twice', w => { w.read.states.c3.payments.push({ id: 'P9', tender: 'card_integrated', amount: 1750, card_payment_id: 'cp1' }) }],
+  ['A11', 'a kiosk order from the till, not its kiosk', w => { w.read.checks.find(c => c.id === 'c3').server_id = 'st1' }],
+  ['A11', 'a kiosk order opened by someone else', w => { w.read.states.c4.opened_by = 'st1' }],
+  ['A11', 'a counter-paid order paid by card', w => { w.read.states.c4.payments[0].tender = 'card_external' }],
+  ['A11', 'a counter-paid order closed by the kiosk', w => { w.read.states.c4.closed_by = 'kd1' }],
+  ['A11', 'a kiosk check the simulator did not place', w => { w.read.checks.push({ id: 'c9', status: 'closed', mode: 'counter', server_id: 'kd1', total: 0, paid: 0, tips: 0 }) }, ['A3']],
+  ['A11', 'fewer kiosk orders than the scenario expects', w => { w.scenario = { ...w.scenario, expect: { min_kiosk_orders: 3 } } }],
+  ['A11', 'the card machine attempts not read back', w => { w.read.kiosk.attempts = undefined }],
+  ['A11', 'the kiosks not read back', w => { delete w.read.kiosk }],
+  ['A1', 'a kiosk naming another card machine', w => { w.read.kiosk.setup[0].card_machine.id = 'cr9' }],
+  ['A1', 'a kiosk selling another stream', w => { w.read.kiosk.setup[0].stream_id = 's9' }],
+  ['A6', 'the Z without the kiosk\'s card payment', w => { w.read.day.figures.tenders = w.read.day.figures.tenders.filter(t => t.tender !== 'card_integrated') }],
+]
+
 const CASES = [
   ...FAULTS.map(([check, what, put]) => [check, what, put, [], world]),
   ...ONLINE_FAULTS.map(([check, what, put, also = []]) => [check, what, put, also, onlineWorld]),
+  ...KIOSK_FAULTS.map(([check, what, put, also = []]) => [check, what, put, also, kioskWorld]),
 ]
 for (const [check, what, put, also, make] of CASES) {
   test(`${check}: ${what} is reported and exits 1`, () => {
@@ -144,7 +180,7 @@ test('a server that turns every guest away does not pass', () => {
 
 test('every check has at least one fault put in', () => {
   const order = CHECKS.map(([id]) => id)
-  assert.deepEqual([...new Set([...FAULTS, ...ONLINE_FAULTS].map(f => f[0]))].sort((a, b) => order.indexOf(a) - order.indexOf(b)), order)
+  assert.deepEqual([...new Set([...FAULTS, ...ONLINE_FAULTS, ...KIOSK_FAULTS].map(f => f[0]))].sort((a, b) => order.indexOf(a) - order.indexOf(b)), order)
 })
 
 test('a refused event or a failed step gives exit 1 on its own', () => {

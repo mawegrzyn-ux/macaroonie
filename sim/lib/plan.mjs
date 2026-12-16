@@ -124,7 +124,50 @@ export function buildPlan(s, seed) {
   // S3a's online orders, on forks of their own; the key is left off a plan
   // that has none, so a scenario without them keeps its hash (9.3, the plan).
   if ((s.guests.online || 0) > 0) plan.online = onlineOrders(r, s, names, opens, closes)
+  // S3a's kiosk orders, the same way (9.4 story 5).
+  if ((s.guests.kiosk || 0) > 0) plan.kiosk = kioskOrders(r, s, names, opens, closes)
   return plan
+}
+
+/**
+ * Kiosk orders (9.4 story 5): each guest's moment, kiosk, basket (the
+ * scenario's kiosk.basket dishes, any section), how they pay (card, else at
+ * the counter), for a card whether the first tap is declined and whether the
+ * guest then tries again (approved), for the counter how many minutes the
+ * guest takes to walk there and who takes the cash, and how the kitchen
+ * finishes it.
+ */
+function kioskOrders(r, s, names, opens, closes) {
+  const k = s.kiosk || {}
+  const basket = k.basket || [1, 3]
+  const kiosks = s.devices?.kiosks || 1
+  const servers = s.staff.servers.length
+  const out = []
+  for (let i = 0; i < s.guests.kiosk; i++) {
+    const g = r.fork('kiosk:' + i)
+    const picks = []
+    const n = g.int(basket[0], basket[1])
+    for (let j = 0; j < n; j++) picks.push(g.pick(names))
+    const method = g.chance(k.card ?? 0.85) ? 'card' : 'counter'
+    const order = {
+      n: i + 1,
+      at: g.int(opens, closes - 30),
+      kiosk: g.int(0, kiosks - 1),
+      lines: countDishes(picks, names),
+      method,
+      cook: [span(g, s.dwell.cook)],
+      kitchen: [g.chance(0.5) ? 'items' : 'bump'],
+    }
+    if (method === 'card') {
+      order.decline = g.chance(k.decline ?? 0)
+      if (order.decline) order.retry = g.chance(k.retry ?? 0)
+    } else {
+      order.walk = g.int(1, 3)
+      order.server = g.int(0, servers - 1)
+    }
+    out.push(order)
+  }
+  return out.sort((a, b) => a.at - b.at || a.n - b.n)
 }
 
 /**
