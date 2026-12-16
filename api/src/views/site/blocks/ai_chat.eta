@@ -8,7 +8,7 @@
  * server has the AI set up: the script asks /ai-api/tenants/:id/status.
  * A booking only happens when the guest presses Confirm on the card the
  * chat shows. A card waiting for Confirm opens as a window over the whole
- * page once the reply has finished (Confirm, Cancel, Back to chat; the
+ * page once the reply has finished (Confirm, No, Back to chat; the
  * window is appended to the body so the page can't trap it, full screen on
  * a phone); in the chat it is a line with Review and confirm. The card
  * carries no expiry, so the window shows no countdown. The conversation
@@ -319,6 +319,7 @@ const _wrap = d.container === 'full'
     items.push({ type: 'user', text: text })
     render()
     var started = false
+    var refused = false
     stream('/ai-api/chat', { tenant_id: tenant, conversation_id: state.conversation_id || undefined, guest_key: state.guest_key || undefined, message: text }, function (ev) {
       if (ev.type === 'start') started = true
       onEvent(ev)
@@ -332,17 +333,22 @@ const _wrap = d.container === 'full'
       })
       .catch(function (err) {
         errorText = err.message
-        if (started && !err.withdrawn) { live = []; busy = false; reload(); return }
+        if (started && !err.withdrawn) { live = []; busy = false; refused = true; reload(); return }
         items.pop()
         input.value = input.value || text
         if (/not found/i.test(err.message)) { state = {}; save() }
+        refused = true
       })
-      .then(function () { busy = false; live = []; activity = ''; render(); offerChoice() })
+      /* The window comes back only after a reply that came in: a refused
+         message keeps its error in the chat, not hidden behind the window. */
+      .then(function () { busy = false; live = []; activity = ''; render(); if (!refused) offerChoice() })
   }
 
-  /* Confirm or Cancel, from the window. The outcome shows in the chat; an
-     error shows in the window, and the conversation is read again (the card
-     may have expired, or been answered in another tab). */
+  /* Confirm or the decline, from the window. The outcome shows in the chat
+     and the window stays shut: another card still waiting is a Review line
+     until the next reply (opening it at once would put its Confirm under a
+     second tap). An error shows in the window, and the conversation is read
+     again (the card may have expired, or been answered in another tab). */
   function decide(id, act) {
     if (busy) return
     busy = true; deciding = act; errorText = ''; windowError = ''
@@ -353,7 +359,6 @@ const _wrap = d.container === 'full'
         busy = false; deciding = ''
         render()
         closeWindow(true)
-        offerChoice()
       }, function (err) {
         busy = false; deciding = ''; windowError = err.message; errorText = err.message
         render(); drawWindow()
@@ -362,10 +367,13 @@ const _wrap = d.container === 'full'
   }
 
   /* ── The window: a card waiting for Confirm, over the whole page ──────
-     It opens when a reply has finished (send, reload, decide) and a card is
+     It opens when a reply has finished (send, reload) and a card is
      waiting, the newest if several are. Back to chat (or Escape) closes it
      without deciding; the chat then shows the card as a line with Review
-     and confirm, and the window opens again after the next reply. */
+     and confirm, and the window opens again after the next reply. Confirm
+     and the decline ignore taps for a moment after it opens: the second
+     tap of a double tap on Review and confirm (or on Send) would land on
+     Confirm, on a phone in the same spot. */
   var win = null        /* the backdrop, appended to <body> */
   var dlg = null        /* the dialog inside it */
   var openId = null     /* the card it shows */
@@ -373,6 +381,8 @@ const _wrap = d.container === 'full'
   var windowError = ''
   var lastFocus = null
   var savedOverflow = null
+  var openedAt = 0
+  var SETTLE_MS = 500
 
   function cardById(id) {
     var found = null
@@ -384,10 +394,18 @@ const _wrap = d.container === 'full'
     items.forEach(function (i) { if (i.type === 'action' && i.status === 'pending') found = i })
     return found
   }
-  /* After a reply, a reload or a decision: the newest waiting card in the
-     window, or no window when none is waiting. */
+  /* After a reply or a reload: the newest waiting card in the window, or no
+     window when none is waiting. A window already open keeps its card (and
+     its error) while that card waits, and closes once it doesn't: it never
+     swaps to another card under the guest's finger. */
   function offerChoice() {
     if (busy) return
+    if (win && !win.hidden && openId != null) {
+      var cur = cardById(openId)
+      if (cur && cur.status === 'pending') drawWindow()
+      else closeWindow()
+      return
+    }
     var c = newestPending()
     if (!c) { closeWindow(); return }
     if (root.hidden) return   /* a closed launcher chat: it opens when the guest opens the chat */
@@ -406,6 +424,7 @@ const _wrap = d.container === 'full'
       if (!b || b.disabled) return
       var act = b.getAttribute('data-dlg')
       if (act === 'back') backToChat()
+      else if (Date.now() - openedAt < SETTLE_MS) return
       else if (openId) decide(openId, act)
     })
     win.addEventListener('keydown', function (e) {
@@ -428,6 +447,10 @@ const _wrap = d.container === 'full'
     var c = cardById(openId)
     if (!c) { closeWindow(); return }
     var label = c.confirmLabel || 'Confirm'
+    /* Every guest card asks a yes or no question ('Book this table?',
+       'Cancel this booking?'): the decline says no in plain words, never a
+       second "Cancel" beside "Cancel booking". */
+    var decline = c.destructive ? 'No, keep my booking' : 'No, thanks'
     var off = busy ? ' disabled' : ''
     dlg.innerHTML =
       '<div class="aic-dlg-head"><h2 id="<%= _uid %>-dt">' + esc(c.title) + '</h2></div>' +
@@ -438,7 +461,7 @@ const _wrap = d.container === 'full'
       '</div>' +
       '<div class="aic-dlg-btns">' +
         '<button type="button" class="aic-ok' + (c.destructive ? ' is-danger' : '') + '" data-dlg="confirm"' + off + '>' + esc(deciding === 'confirm' ? 'Confirming...' : label) + '</button>' +
-        '<button type="button" class="aic-no" data-dlg="cancel"' + off + '>' + (deciding === 'cancel' ? 'Cancelling...' : 'Cancel') + '</button>' +
+        '<button type="button" class="aic-no" data-dlg="cancel"' + off + '>' + esc(deciding === 'cancel' ? 'One moment...' : decline) + '</button>' +
         '<button type="button" class="aic-back" data-dlg="back"' + off + '>Back to chat</button>' +
       '</div>'
     dlg.focus({ preventScroll: true })
@@ -449,7 +472,7 @@ const _wrap = d.container === 'full'
     if (!win.hidden && String(openId) === String(id)) return
     /* Another chat block on the page already shows a window. */
     if (win.hidden && document.querySelector('.aic-modal:not([hidden])')) return
-    openId = id; windowError = ''; deciding = ''
+    openId = id; windowError = ''; deciding = ''; openedAt = Date.now()
     win.style.setProperty('--aic-accent', getComputedStyle(root).getPropertyValue('--aic-accent').trim() || '#1f2937')
     if (win.hidden) {
       lastFocus = document.activeElement
