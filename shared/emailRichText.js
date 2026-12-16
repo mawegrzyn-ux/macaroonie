@@ -20,6 +20,10 @@
 //       em, u, a, ul, ol, li and br, each block element with its inline
 //       font-family, colour and line-height. Values through esc().
 //   richTextPlain(doc, ctx)   the same tree as plain text.
+//   kept(block, ctx)          a cleaned top-level block as the writers draw
+//       it: null when it holds an empty maybe_empty field, a list without
+//       such items (H13). The Pepper assist's keep rule (emailAssist.js)
+//       calls it, so what a guest is sure to see is this one rule.
 //   resolveLink(href, ctx)    a link's address as sent, or null (drawn as
 //       words): a link field's value, or a typedLink() address made absolute.
 //   esc(value)                the one escape for every text and attribute
@@ -256,8 +260,12 @@ function holdsEmpty(nodes, ctx) {
   return arr(nodes).some(n => n.type === 'field' && emptyField(n.attrs.key, ctx))
 }
 
-// A list item, paragraph or heading left out, and a list left with no items.
-function kept(block, ctx) {
+/**
+ * A cleaned top-level block as HTML and plain text draw it: null when a
+ * paragraph or heading holds an empty maybe_empty field, a list without the
+ * items that do (null when none is left). ctx: { values, defs }.
+ */
+export function kept(block, ctx) {
   if (block.type === 'bulletList' || block.type === 'orderedList') {
     const items = block.content.filter(it => !it.content.some(p => holdsEmpty(p.content, ctx)))
     return items.length ? { ...block, content: items } : null

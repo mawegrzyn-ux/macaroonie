@@ -319,6 +319,7 @@
     "api/src/services/notificationSvc.js",
     "api/src/services/sendgridSvc.js",
     "api/test/email-*.test.mjs",
+    "shared/emailAssist.js",
     "shared/emailDesign.js",
     "shared/emailMjml.js",
     "shared/emailRichText.js",
