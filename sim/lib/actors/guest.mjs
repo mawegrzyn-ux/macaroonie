@@ -16,7 +16,7 @@ export function nearestSlot(rows, wish) {
 
 async function bookOne(world, g) {
   const { http, v, date, ledger } = world
-  const who = actor('guest-' + g.n, 100 + g.n)
+  const who = actor('guest-' + g.n, 100 + g.n, world.pin ? world.pin('guest', g.n) : 0)
   const W = `/widget-api/venues/${v.venueId}`
   await http.call(who, 'GET', W)
   await http.call(who, 'GET', `${W}/schedule-summary`)

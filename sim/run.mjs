@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// The restaurant simulator, S1 (docs/SIMULATOR.md): one venue from nothing,
+// The restaurant simulator (docs/SIMULATOR.md): one venue from nothing,
 // one sped-up dinner service through the doors real guests, staff and
-// devices use, then the read-back and the checks. Local API only.
+// devices use, then the read-back and the checks. Local API only: one API
+// process, or several (a comma list of bases, each actor pinned to one), on
+// the real clock or on a stack's faked one (stack.sh run).
 //
 //   node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/s1-small.json --seed 42 --minutes 5
+//   bash scripts/stack.sh run fri -- node run.mjs --seed 42 --minutes 5   (the stack's bases and clock)
 //
 // Prints one JSON report to stdout (progress to stderr) and writes it to
 // --out or .runs/<run id>/report.json. Exit 0 all matched, 1 any fault, 2
@@ -15,10 +18,11 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { localDateTime } from '../shared/localInfo.js'
 import { posTax } from '../shared/pos/pricing.js'
-import { actor, baseProblem, makeClient } from './lib/http.mjs'
+import { actor, makeClient, parseBases, pinOf } from './lib/http.mjs'
 import { loadScenario } from './lib/scenario.mjs'
 import { buildPlan, planHash } from './lib/plan.mjs'
-import { makeServiceClock, serviceDate, toMins, tradingDayWarning } from './lib/clock.mjs'
+import { bookingPhaseWarning, clockProblems, makeServiceClock, scenarioClockProblem, serviceDate, skewMs, toMins, tradingDayWarning } from './lib/clock.mjs'
+import { checkK1, checkP1, runCheckRows } from './lib/reconcileChain.mjs'
 import { addFailure, makeLedger } from './lib/ledger.mjs'
 import { SIM_AUTH, makeOffice, setupVenue } from './lib/setup.mjs'
 import { bookGuests } from './lib/actors/guest.mjs'
@@ -35,7 +39,8 @@ const log = msg => process.stderr.write(`[sim ${new Date().toISOString().slice(1
 
 const { values: args } = parseArgs({
   options: {
-    base: { type: 'string', default: 'http://127.0.0.1:3093' },
+    // A comma list; when left out, SIM_BASES (stack.sh run), else S1's address.
+    base: { type: 'string' },
     scenario: { type: 'string', default: path.join(here, 'scenarios', 's1-small.json') },
     seed: { type: 'string', default: '42' },
     minutes: { type: 'string' },
@@ -49,9 +54,10 @@ function stop(code, error, extra = {}) {
   process.exit(code)
 }
 
-// ── 0. Guard the address (no request yet) and probe the sign-in (D1) ──
-const refused = baseProblem(args.base)
-if (refused) stop(2, refused, { base: args.base })
+// ── 0. Guard every address (no request yet), then probe each base's sign-in
+// and clock (D1, D-a rule 2) ──
+const { bases, problems: baseProblems } = parseBases(args.base, process.env)
+if (baseProblems.length) stop(2, baseProblems.join('; '), { base: args.base ?? process.env.SIM_BASES ?? null })
 
 let scenario
 try { scenario = loadScenario(path.resolve(args.scenario)) } catch (err) { stop(2, String(err.message || err)) }
@@ -59,19 +65,54 @@ const minutes = Number(args.minutes ?? scenario.real_minutes ?? 5)
 if (!(minutes > 0 && minutes <= 60)) stop(2, '--minutes must be more than 0 and at most 60')
 
 const record = { errors: [], counts: { calls: 0, byStatus: {} } }
-const http = makeClient({ base: args.base, record })
+const http = makeClient({ bases, record })
 const started = Date.now()
 const seedText = String(args.seed)
 const runId = new Date(started).toISOString().replace(/[-:]/g, '').slice(0, 15) + '-' + seedText.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)
 
-try {
-  const { data: me } = await http.call(actor('probe', 0), 'GET', '/api/me', { auth: SIM_AUTH })
-  if (!me?.is_platform_admin) stop(2, 'The test sign-in is not a platform admin here: run sim/scripts/local-api.sh start (it adds the row)')
-} catch (err) {
-  stop(2, 'The sign-in probe failed (is this a local API in test mode?): ' + (err.message || err), { http_errors: record.errors })
+// The clock: real, or a stack's faked one (FAKETIME, set by stack.sh run for
+// the runner as for the API processes). Skews are each base's Date header
+// against the runner's clock, at the start and the end (K1).
+const clock = {
+  mode: process.env.FAKETIME ? 'faked' : 'real',
+  at: process.env.SIM_CLOCK_AT || null,
+  offset: process.env.FAKETIME || null,
+  zone: scenario.venue.timezone,
+  venue_date: null, weekday: null, server_now: null,
+  same_day: !!scenario.clock,
+  skew_ms: { start: null, end: null },
+  warnings: [],
 }
+const probeOf = i => actor('probe-' + (i + 1), 0, i)
+const probes = []
+for (const [i, b] of bases.entries()) {
+  let answer
+  try {
+    answer = await http.call(probeOf(i), 'GET', '/api/me', { auth: SIM_AUTH })
+  } catch (err) {
+    stop(2, `The sign-in probe failed at ${b} (is this a local API in test mode?): ` + (err.message || err), { http_errors: record.errors })
+  }
+  if (!answer.data?.is_platform_admin) stop(2, `The test sign-in is not a platform admin at ${b}: start the API with sim/scripts/local-api.sh or stack.sh (they add the row)`)
+  probes.push({ base: b, probe: answer.status, at: answer.mid, skew_ms: skewMs(answer.date, answer.mid) })
+}
+clock.skew_ms.start = probes.map(p => ({ base: p.base, skew_ms: p.skew_ms }))
+const offClock = clockProblems(probes)
+if (offClock.length) {
+  stop(2, 'The runner is not on the server\'s clock: ' + offClock.join('; ') + '. Run it on the stack\'s clock: bash sim/scripts/stack.sh run <name> -- node sim/run.mjs ...', { clock })
+}
+// The server's venue-local now (the first base's clock), for a scenario's clock.
+const serverNow = new Date(Date.now() + (probes[0].skew_ms || 0))
+const venueNow = localDateTime(serverNow, scenario.venue.timezone)
+Object.assign(clock, { venue_date: venueNow.date, weekday: venueNow.weekday, server_now: serverNow.toISOString() })
+const clockRefused = scenarioClockProblem(scenario.clock, serverNow, scenario.venue.timezone)
+if (clockRefused) stop(2, clockRefused, { clock })
+log(`${bases.length} base(s): ${bases.join(', ')}; clock ${clock.mode}${clock.offset ? ' (' + clock.offset + ')' : ''}, ${venueNow.date} ${venueNow.time} at the venue`)
 const warning = tradingDayWarning(new Date(), scenario.venue.timezone)
 if (warning) log('warning: ' + warning)
+
+// Each actor pinned to one base (9.3, set-up step 5). S1's one venue is venue 1.
+const VENUE_N = 1
+const pin = (role, guest = 0) => pinOf(role, { venue: VENUE_N, count: bases.length, guest })
 
 // ── 1. The plan ──
 const plan = buildPlan(scenario, seedText)
@@ -81,7 +122,7 @@ log(`plan ${hash}: ${plan.guests.length} widget guests, ${plan.walkIns.length} w
 const ledger = makeLedger()
 const timings = {}
 const mark = (name, t0) => { timings[name + '_ms'] = Date.now() - t0 }
-const world = { http, s: scenario, plan, ledger, log }
+const world = { http, s: scenario, plan, ledger, log, pin }
 let readBack = null
 let dayInfo = null
 let kitchen = null
@@ -91,10 +132,11 @@ try {
   let t0 = Date.now()
   const day = new Date(started).toISOString().slice(0, 10).replace(/-/g, '')
   const tag = `sim-${day}-${seedText.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'x'}-${randomBytes(2).toString('hex')}`
-  world.v = await setupVenue({ http, scenario, tag, log, base: http.base })
-  world.host = makeOffice(http, actor('host', 2))
+  world.v = await setupVenue({ http, scenario, tag, log, pin })
+  world.host = makeOffice(http, actor('host', 2, pin('host')))
   world.host.tenant = world.v.tenantId
-  world.date = serviceDate(new Date(), world.v.timezone)
+  // On a stack whose clock is the scenario's day, bookings and sales share it.
+  world.date = serviceDate(new Date(), world.v.timezone, undefined, { sameDay: !!scenario.clock })
   const till = world.v.devices.till
   world.tillDate = till.config?.trading_day || localDateTime(new Date(), world.v.timezone).date
   world.dishes = {}
@@ -110,6 +152,10 @@ try {
   await bookGuests(world)
   await checkOccupancy(world, 'after the booking phase')
   mark('bookings', t0)
+  if (scenario.clock) {
+    const late = bookingPhaseWarning(new Date(), world.v.timezone, world.date, scenario.service.opens)
+    if (late) { clock.warnings.push(late); log('warning: ' + late) }
+  }
 
   // ── 4. The service ──
   t0 = Date.now()
@@ -149,15 +195,52 @@ if (world.v) {
 }
 
 for (const d of Object.values(world.v?.devices || {})) d.closeSocket()
+
+// ── 7. Each base at the end: /api/health and its clock (K1, P1) ──
+const ends = []
+for (const [i, b] of bases.entries()) {
+  try {
+    const a = await http.call(probeOf(i), 'GET', '/api/health')
+    ends.push({ base: b, status: a.status, skew_ms: skewMs(a.date, a.mid) })
+  } catch (err) {
+    ends.push({ base: b, status: err.call?.status ?? 0, skew_ms: null })
+  }
+}
+clock.skew_ms.end = ends.map(e => ({ base: e.base, skew_ms: e.skew_ms }))
 timings.total_ms = Date.now() - started
 
 const result = reconcile({ scenario, ledger, read: readBack || {}, httpErrors: record.errors })
+const businessDate = readBack?.day?.business_date ? String(readBack.day.business_date).slice(0, 10) : null
+const devices = world.v?.devices || {}
+const runMismatches = [
+  ...checkK1({
+    clock: scenario.clock || null, skews: clock.skew_ms,
+    venues: [{ n: VENUE_N, name: scenario.venue.name, service_date: world.date || null, business_date: businessDate }],
+  }),
+  ...checkP1({
+    bases: bases.map((b, i) => ({ base: b, probe: probes[i]?.probe ?? null, health_at_end: ends[i]?.status ?? null, calls: record.byBase[i].calls })),
+    venues: devices.till ? [{
+      n: VENUE_N, till: devices.till.who.base, kitchen: devices.kitchen.who.base, counter: devices.counter.who.base,
+      a5_ok: !!result.checks.find(c => c.id === 'A5')?.ok,
+    }] : [],
+  }),
+]
+result.checks.push(...runCheckRows(runMismatches))
+result.mismatches.push(...runMismatches)
+const processes = bases.map((b, i) => ({
+  base: b,
+  actors: Object.values(record.actors).filter(a => a.base === i).length,
+  calls: record.byBase[i].calls, errors: record.byBase[i].errors, by_status: record.byBase[i].byStatus,
+  probe: probes[i]?.probe ?? null, health_at_end: ends[i]?.status ?? null,
+}))
+const assign = Object.fromEntries(Object.entries(record.actors).map(([name, a]) => [name, { base: bases[a.base], addresses: a.addresses, calls: a.calls }]))
 const checks = Object.values(ledger.checks)
 const bookings = Object.values(ledger.bookings)
 const report = buildReport({
-  run: { id: runId, seed: seedText, base: http.base, minutes, started },
+  run: { id: runId, seed: seedText, base: http.base, bases: http.bases, minutes, started },
   scenario, plan, planHash: hash, ledger, result, record, timings,
   dates: { service_date: world.date || null, trading_day: readBack?.day?.business_date || null, till_date: world.tillDate || null, warning },
+  clock, processes, assign,
   ids: world.v ? {
     tenant: world.v.tenantId, tenant_slug: world.v.tenantSlug, venue: world.v.venueId, menu: world.v.menuId,
     stream: world.v.streamId, station: world.v.stationId, day: dayInfo?.day_id || null,
@@ -248,7 +331,7 @@ async function counterOrder(world, o) {
  */
 async function readBackAll(world, dayInfo) {
   const { v, ledger } = world
-  const auditor = makeOffice(world.http, actor('auditor', 3))
+  const auditor = makeOffice(world.http, actor('auditor', 3, world.pin('auditor')))
   auditor.tenant = v.tenantId
   const { till, kitchen: screen } = v.devices
   const part = async (what, read) => {

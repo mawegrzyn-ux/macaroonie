@@ -1,6 +1,10 @@
-// The service clock and the dates (docs/SIMULATOR.md D4). The server's clock
-// is real; only the simulator's side runs fast: a service of N minutes is
-// played in `realMinutes` real minutes, and every dwell is divided by the speed.
+// The service clock and the dates (docs/SIMULATOR.md D4, D-a). The server
+// runs at real speed, on the real clock or on a stack's faked one (one fixed
+// offset for every process: stack.sh); only the simulator's side runs fast: a
+// service of N minutes is played in `realMinutes` real minutes, and every
+// dwell is divided by the speed. Also the clock checks: the offset written as
+// libfaketime reads it, each API's skew from its Date header, a scenario's
+// `clock`, and the dates K1 compares.
 
 import { setTimeout as sleep } from 'node:timers/promises'
 import { localDateTime, addDays } from '../../shared/localInfo.js'
@@ -57,19 +61,117 @@ export function makeServiceClock({ opens, closes, realMinutes, start = Date.now(
   return clock
 }
 
-/**
- * The service date: the venue's next open day after today on its own clock
- * (bookings follow the real clock, so guests book ahead: D4). openDays are
- * ISO weekdays, 1 = Monday.
- */
-export function serviceDate(now, tz, openDays = [1, 2, 3, 4, 5, 6, 7]) {
-  const today = localDateTime(now, tz).date
+/** A date's ISO weekday, 1 = Monday. */
+export function weekdayOf(dateStr) {
+  return ((new Date(dateStr + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1
+}
+
+/** The first open day after a date (openDays are ISO weekdays). */
+export function nextOpenDay(dateStr, openDays = [1, 2, 3, 4, 5, 6, 7]) {
   for (let i = 1; i <= 7; i++) {
-    const d = addDays(today, i)
-    const wd = ((new Date(d + 'T12:00:00Z').getUTCDay() + 6) % 7) + 1
-    if (openDays.includes(wd)) return d
+    const d = addDays(dateStr, i)
+    if (openDays.includes(weekdayOf(d))) return d
   }
   throw new Error('The venue is never open')
+}
+
+/**
+ * The service date: the venue's next open day after today on its own clock
+ * (bookings follow the server's clock, so guests book ahead: D4). With
+ * sameDay (a scenario with a `clock`, on a stack whose clock is that day:
+ * 9.3), today, so bookings and sales share one date. openDays are ISO
+ * weekdays, 1 = Monday.
+ */
+export function serviceDate(now, tz, openDays = [1, 2, 3, 4, 5, 6, 7], { sameDay = false } = {}) {
+  const today = localDateTime(now, tz).date
+  if (sameDay) {
+    if (!openDays.includes(weekdayOf(today))) throw new Error('The venue is not open today (' + today + ')')
+    return today
+  }
+  return nextOpenDay(today, openDays)
+}
+
+/**
+ * FAKETIME for a fixed relative offset from now to a target moment (D-a rule
+ * 1): whole seconds, written +<n>s when n is 0 or more and -<n>s when it is
+ * negative. libfaketime ignores +-<n>s without a word, so the sign is never
+ * doubled. stack.sh calls this, so the arithmetic has one home.
+ */
+export function fakeTimeOffset(targetMs, nowMs) {
+  if (!Number.isFinite(targetMs) || !Number.isFinite(nowMs)) throw new Error('A target and a now, in ms')
+  const n = Math.round((targetMs - nowMs) / 1000)
+  return (n >= 0 ? '+' : '') + n + 's'
+}
+
+/** The seconds in a FAKETIME offset ('+3600s', '-3600s'), or null when it is not one. */
+export function offsetSeconds(text) {
+  const m = /^([+-]?)(\d+)s$/.exec(String(text ?? ''))
+  if (!m) return null
+  return (m[1] === '-' ? -1 : 1) * Number(m[2])
+}
+
+/**
+ * How far a server's clock is from the runner's, in ms: its Date header (whole
+ * seconds, cut down, so half a second is added back) against the runner's
+ * moment half way through the call. Null when the answer had no Date.
+ */
+export function skewMs(dateMs, midMs) {
+  if (dateMs == null || !Number.isFinite(dateMs) || !Number.isFinite(midMs)) return null
+  return Math.round(dateMs + 500 - midMs)
+}
+
+/** The bases whose clock is more than limitMs from the runner's, as sentences (K1, D-a rule 2). */
+export function clockProblems(readings, limitMs = 5000) {
+  const out = []
+  for (const r of readings) {
+    if (r.skew_ms == null) out.push(`${r.base} sent no Date header`)
+    else if (Math.abs(r.skew_ms) > limitMs) {
+      out.push(`${r.base} reads ${new Date(r.at + r.skew_ms).toISOString()}, the runner ${new Date(r.at).toISOString()}: ${(r.skew_ms / 1000).toFixed(1)} s apart (at most ${limitMs / 1000} s)`)
+    }
+  }
+  return out
+}
+
+/** What is wrong with a scenario's `clock` ({weekday, before}) as a sentence, or null. */
+export function clockShapeProblem(clock) {
+  if (clock === undefined) return null
+  if (!clock || typeof clock !== 'object' || Array.isArray(clock)) return 'clock is an object'
+  if (!Number.isInteger(clock.weekday) || clock.weekday < 1 || clock.weekday > 7) return 'clock.weekday is 1 (Monday) to 7 (Sunday)'
+  if (clock.before !== undefined && !/^\d{2}:\d{2}$/.test(String(clock.before))) return 'clock.before as HH:MM'
+  return null
+}
+
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+/**
+ * A scenario with a `clock` needs the server's venue-local now on that
+ * weekday and before that time (9.3, the runner), else the run cannot start.
+ * Returns the sentence for the exit 2, or null.
+ */
+export function scenarioClockProblem(clock, serverNow, tz) {
+  if (!clock) return null
+  const local = localDateTime(serverNow, tz)
+  if (local.weekday !== clock.weekday) {
+    return `The scenario runs on a ${DAYS[clock.weekday - 1]} and the server's clock reads ${DAYS[local.weekday - 1]} ${local.date} ${local.time} at the venue: start a stack on that day (stack.sh start <name> --at '${DAYS[clock.weekday - 1].toLowerCase()} 16:30') and run with stack.sh run`
+  }
+  if (clock.before && toMins(local.time) >= toMins(clock.before)) {
+    return `The scenario starts before ${clock.before} and the server's clock reads ${local.time} at the venue: start a fresh stack (its clock runs on at real speed)`
+  }
+  return null
+}
+
+/**
+ * Guests see only slots after now (migration 346), so on a same-day service
+ * the booking phase must end before the first slot. A warning when it ended
+ * at or after the opening, or null.
+ */
+export function bookingPhaseWarning(now, tz, date, opens) {
+  const local = localDateTime(now, tz)
+  if (local.date < date) return null
+  if (local.date > date || toMins(local.time) >= toMins(opens)) {
+    return `The booking phase ended at ${local.date} ${local.time}, not before the first slot at ${date} ${opens}: guests could not see the slots already gone.`
+  }
+  return null
 }
 
 /**

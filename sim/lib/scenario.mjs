@@ -2,6 +2,7 @@
 // One of the two files allowed node:fs (the boundary test holds this).
 
 import fs from 'node:fs'
+import { clockShapeProblem } from './clock.mjs'
 
 /** What is wrong with a scenario, as a list of sentences (empty when fine). */
 export function scenarioProblems(s) {
@@ -48,6 +49,9 @@ export function scenarioProblems(s) {
   need(typeof s.pay?.tip_card === 'number', 'pay.tip_card')
   need(Array.isArray(s.pay?.tip_pct), 'pay.tip_pct')
   need(typeof s.dessert === 'number', 'dessert')
+  // A scenario with a clock runs on a stack whose clock is that day (9.3).
+  const clockWhy = clockShapeProblem(s.clock)
+  if (clockWhy) out.push(clockWhy)
   if (s.expect !== undefined) {
     const e = s.expect
     need(e && typeof e === 'object' && !Array.isArray(e), 'expect is an object')

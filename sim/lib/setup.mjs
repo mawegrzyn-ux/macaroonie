@@ -18,8 +18,12 @@ export function makeOffice(http, who) {
   return office
 }
 
-export async function setupVenue({ http, scenario: s, tag, log, base }) {
-  const office = makeOffice(http, actor('office', 1))
+/**
+ * pin(role) gives the base (an index into the client's bases) an actor of
+ * this venue is pinned to (pinOf() in http.mjs); with one base, all on 0.
+ */
+export async function setupVenue({ http, scenario: s, tag, log, pin = () => 0 }) {
+  const office = makeOffice(http, actor('office', 1, pin('office')))
   const call = office.call
 
   // 1. The tenant (no tenant header): seeds till roles, courses, tax rates and order types.
@@ -122,11 +126,12 @@ export async function setupVenue({ http, scenario: s, tag, log, base }) {
 
   // 11. The devices: settings given at link, never changed.
   log('set-up: pairing the till, the counter and the kitchen screen')
-  const till = await pairDevice({ http, office, venueId: V, app: 'terminal', name: 'Till', settings: { mode: 'table', revenue_stream_id: stream.id }, who: actor('till', 10) })
-  const counter = await pairDevice({ http, office, venueId: V, app: 'terminal', name: 'Counter', settings: { mode: 'counter', revenue_stream_id: stream.id }, who: actor('counter', 11) })
-  const kitchen = await pairDevice({ http, office, venueId: V, app: 'kds', name: 'Kitchen', settings: { station_ids: [station.id] }, who: actor('kitchen', 12) })
+  // Each device on its own base (9.3, set-up step 5); its socket opens there.
+  const till = await pairDevice({ http, office, venueId: V, app: 'terminal', name: 'Till', settings: { mode: 'table', revenue_stream_id: stream.id }, who: actor('till', 10, pin('till')) })
+  const counter = await pairDevice({ http, office, venueId: V, app: 'terminal', name: 'Counter', settings: { mode: 'counter', revenue_stream_id: stream.id }, who: actor('counter', 11, pin('counter')) })
+  const kitchen = await pairDevice({ http, office, venueId: V, app: 'kds', name: 'Kitchen', settings: { station_ids: [station.id] }, who: actor('kitchen', 12, pin('kitchen')) })
   for (const d of [till, counter, kitchen]) await d.loadConfig()
-  for (const d of [till, counter, kitchen]) await d.openSocket(base)
+  for (const d of [till, counter, kitchen]) await d.openSocket(http.baseOf(d.who))
 
   // 12. The snapshot for A1.
   const snapshot = await call('GET', `/api/pos/venues/${V}/setup`)

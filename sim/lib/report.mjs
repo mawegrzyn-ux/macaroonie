@@ -12,7 +12,7 @@ export function exitCode({ mismatches = [], refused = [], failures = [], httpErr
   return mismatches.length || refused.length || failures.length || httpErrors.length ? 1 : 0
 }
 
-export function buildReport({ run, scenario, plan, planHash, ledger, result, record, ids, dates, timings, counts }) {
+export function buildReport({ run, scenario, plan, planHash, ledger, result, record, ids, dates, timings, counts, clock = null, processes = null, assign = null }) {
   const code = exitCode({ mismatches: result.mismatches, refused: ledger.refused, failures: ledger.failures, httpErrors: record.errors })
   return {
     run_id: run.id,
@@ -22,10 +22,14 @@ export function buildReport({ run, scenario, plan, planHash, ledger, result, rec
     scenario: scenario.name,
     plan_hash: planHash,
     base: run.base,
+    bases: run.bases || [run.base],
     minutes: run.minutes,
     started_at: new Date(run.started).toISOString(),
     finished_at: new Date().toISOString(),
     dates,
+    // The server's clock against the runner's, and the API processes (9.3, report additions).
+    clock,
+    processes,
     ids,
     counts,
     expected: result.expected,
@@ -36,6 +40,8 @@ export function buildReport({ run, scenario, plan, planHash, ledger, result, rec
     http_errors: record.errors,
     http: record.counts,
     timings,
+    // Each actor's base and addresses (9.3, set-up step 5).
+    assign,
     plan_size: { guests: plan.guests.length, walk_ins: plan.walkIns.length, counter: plan.counter.length },
   }
 }
