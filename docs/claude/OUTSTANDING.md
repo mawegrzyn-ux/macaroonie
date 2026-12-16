@@ -31,6 +31,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`rota`](outstanding/rota.md) | - |
 | [`screens`](outstanding/screens.md) | 22 |
 | [`shell`](outstanding/shell.md) | 9, 10, 11, 37, 13, 49, 50, 52, 55, 59, 60, 64, 67, 74 |
+| [`sim`](outstanding/sim.md) | 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 260, 261, 262, 263, 264, 265, 266, 267, 268 |
 | [`stock`](outstanding/stock.md) | 72, 73, 75, 76, 77, 82 |
 | [`till`](outstanding/till.md) | 18, 24, 27, 30, 39 |
 | [`website`](outstanding/website.md) | 3, 5, 211 |

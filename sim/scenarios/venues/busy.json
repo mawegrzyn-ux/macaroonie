@@ -1,0 +1,52 @@
+{
+  "about": "A venue template: s1-busy's twice the guests, with two tills that the servers share (servers spread over the tills).",
+  "venue": { "name": "Sim Bistro", "timezone": "Europe/London", "currency": "GBP", "section": "Main room" },
+  "devices": { "tills": 2, "counters": 1 },
+  "service": {
+    "opens": "17:30",
+    "closes": "22:00",
+    "last_seating": "20:30",
+    "slot_mins": 15,
+    "table_mins": 90,
+    "max_covers": 200
+  },
+  "rules": {
+    "min_covers": 1,
+    "max_covers": 8,
+    "book_until_days": 60,
+    "cutoff_before_mins": 0,
+    "hold_ttl_secs": 600
+  },
+  "tables": [
+    { "label": "T1", "min": 1, "max": 2 },
+    { "label": "T2", "min": 1, "max": 2 },
+    { "label": "T3", "min": 1, "max": 2 },
+    { "label": "T4", "min": 2, "max": 4 },
+    { "label": "T5", "min": 2, "max": 4 },
+    { "label": "T6", "min": 2, "max": 4 },
+    { "label": "T7", "min": 3, "max": 6 },
+    { "label": "T8", "min": 4, "max": 8 }
+  ],
+  "combination": { "name": "T5+T6", "tables": ["T5", "T6"], "min": 5, "max": 8 },
+  "staff": { "servers": ["Sam Server", "Sasha Server"], "manager": "Morgan Manager" },
+  "guests": {
+    "widget": 32,
+    "leave": 3,
+    "no_show": 3,
+    "walk_ins": 12,
+    "counter": 24,
+    "party": [[2, 5], [3, 2], [4, 3], [5, 1], [6, 1]],
+    "walk_in_party": [[1, 1], [2, 4], [3, 2], [4, 2]],
+    "peak": ["18:45", "20:00"]
+  },
+  "dwell": { "order": [5, 12], "cook": [6, 14], "eat": [25, 35], "dessert_eat": [15, 20], "pay": [4, 8] },
+  "pay": { "cash": 0.4, "tip_card": 0.25, "tip_pct": [10, 12.5] },
+  "dessert": 0.33,
+  "starter": 0.5,
+  "expect": {
+    "note": "The widget fills every table, so every walk-in is turned away (outstanding 227): min_walk_ins is waived to 0 on purpose.",
+    "min_widget_bookings": 20,
+    "min_walk_ins": 0,
+    "max_turned_away": 24
+  }
+}
