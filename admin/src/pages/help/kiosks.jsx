@@ -141,10 +141,11 @@ export function Section() {
         Kiosk (Guest emails explains the designer), like the booking emails (the Receipts part of Order
         done links to it). Make one for the
         whole group or one for a location; until you save one, the built-in design is sent: the
-        location&apos;s name, Your receipt, the receipt, a View it online button and the line &ldquo;You
-        asked for this receipt on our self-order kiosk. We don&apos;t keep your email address once this is
-        sent.&rdquo; Change the subject and the words, add pictures and buttons, and move the receipt block.
-        The receipt block can&apos;t be taken out: it is the receipt exactly as the kiosk receipt design
+        location&apos;s name, Your receipt, the receipt and a View it online button. Change the subject and
+        the words, add pictures and buttons, and move the receipt block. The receipt block can&apos;t be
+        taken out, and under it every email has the line &ldquo;You asked for this receipt on our self-order
+        kiosk. We don&apos;t keep your email address once this is sent.&rdquo;, which no design&apos;s words
+        can leave out. The receipt block is the receipt exactly as the kiosk receipt design
         prints it, line for line in the printer&apos;s columns, so to change what is on the receipt itself
         (the dishes, totals, VAT, the words at the top and the bottom) change the kiosk receipt design in
         Store tech → Receipt &amp; ticket designer. A QR code on the receipt shows as its link, and a logo

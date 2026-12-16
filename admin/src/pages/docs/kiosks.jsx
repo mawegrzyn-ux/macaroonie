@@ -271,8 +271,11 @@ export function Section() {
         built-in, with the look and the brand) inside the tenant&apos;s transaction; <Mono>sendMail()</Mono>{' '}
         then calls <Mono>renderGuestEmail()</Mono> (soft) and <Mono>sendEmail()</Mono> with the subject, HTML
         and plain text and <Mono>mailFrom(settings, venue name)</Mono>. The built-in keeps the old words
-        (Your receipt from the venue, View it online, We don&apos;t keep your email address once this is
-        sent). The old <Mono>receiptEmail()</Mono> HTML is gone. Kiosk receipts are still not in{' '}
+        (Your receipt from the venue, View it online). &ldquo;We don&apos;t keep your email address once
+        this is sent&rdquo; is the <Mono>pre</Mono> part&apos;s <Mono>caption</Mono>{' '}
+        (<Mono>PRIVACY</Mono> in <Mono>shared/emails/kiosk.js</Mono>, drawn under the receipt by{' '}
+        <Mono>shared/emailMjml.js</Mono>), not a text block, so no design and no rewrite drops it.
+        The old <Mono>receiptEmail()</Mono> HTML is gone. Kiosk receipts are still not in{' '}
         <Mono>email_log</Mono> (the address isn&apos;t kept). The sample in the designer is the till&apos;s
         default receipt (<Mono>receipt()</Mono>) at a fixed time.
       </P>

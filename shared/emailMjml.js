@@ -319,9 +319,17 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       if (!body.trim()) return null
       const { colour: c, cls } = ink('text', ctx)
       const html = body.split('\n').map(line => esc(line).replace(/ /g, '&nbsp;')).join('<br>')
+      // A caption under it, as the code part's: words every guest gets, which no
+      // text block holds (so nobody, Pepper included, rewrites them).
+      const caption = cleanValue(part.caption).trim()
+      const mu = ink('muted', ctx)
+      const under = caption
+        ? '<mj-text' + cssClass(mu.cls) + attr('color', mu.colour) + attr('padding', PAD) + '><p'
+          + attr('style', 'margin:0;font-family:' + FONT_STACK + ';font-size:13px;line-height:1.5;color:' + mu.colour) + '>' + esc(caption) + '</p></mj-text>'
+        : ''
       return {
-        mj: '<mj-text' + cssClass(cls) + attr('color', c) + attr('padding', PAD) + '><p' + attr('style', 'margin:0;font-family:' + MONO + ';font-size:13px;line-height:1.4;color:' + c) + '>' + html + '</p></mj-text>',
-        text: body,
+        mj: '<mj-text' + cssClass(cls) + attr('color', c) + attr('padding', PAD) + '><p' + attr('style', 'margin:0;font-family:' + MONO + ';font-size:13px;line-height:1.4;color:' + c) + '>' + html + '</p></mj-text>' + under,
+        text: [body, caption].filter(Boolean).join('\n\n'),
       }
     }
     return null

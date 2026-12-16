@@ -1363,7 +1363,9 @@ test('kiosk: the receipt per location, its details required; the receipt as the 
     'TOTAL' + ' '.repeat(32) + '£9.50',
     link,
   ], 'no cut, no drawer, no logo; the QR code\'s link whole on its own line')
-  assert.deepEqual(receiptEmail.detailsFor({}), [{ type: 'pre', text: '' }])
+  assert.equal(details[0].caption, receiptEmail.PRIVACY, 'the privacy line is the receipt\'s caption, not words a design holds')
+  assert.deepEqual(receiptEmail.detailsFor({}), [{ type: 'pre', text: '', caption: receiptEmail.PRIVACY }])
+  assert.ok(!JSON.stringify(k.builtIn.design).includes('keep your email'), 'no text block of the built-in holds it')
   // The built-in: the old words, the receipt in the middle; the name on the receipt escaped and never filled.
   const drawn = designToMjml({ kind: k, design: k.builtIn.design, subject: k.builtIn.subject, preheader: k.builtIn.preheader, brand: EMAIL_BRAND, fields: f, details })
   assert.deepEqual(drawn.problems, [])
@@ -1373,6 +1375,11 @@ test('kiosk: the receipt per location, its details required; the receipt as the 
   assert.ok(drawn.text.includes('TOTAL' + ' '.repeat(32) + '£9.50'), 'the receipt\'s lines as they print')
   assert.ok(drawn.text.includes('View it online: ' + link))
   assert.match(drawn.text, /You asked for this receipt on our self-order kiosk\. We don't keep your email address once this is sent\./)
+  // A design whose words leave it out still has it: it is the receipt's, under the receipt.
+  const bare = designToMjml({ kind: k, design: { v: 1, blocks: [{ id: 'd', type: 'details', data: { heading: '', options: {} } }] }, subject: 'R', preheader: '', brand: EMAIL_BRAND, fields: f, details })
+  assert.deepEqual(bare.problems.filter(p => p.level !== 'warning'), [])
+  assert.ok(bare.text.indexOf('TOTAL') < bare.text.indexOf(receiptEmail.PRIVACY), 'under the receipt')
+  assert.ok(bare.mjml.includes('We don&#39;t keep your email address') || bare.mjml.includes("We don't keep your email address"))
   assert.ok(drawn.mjml.includes('Eat&nbsp;in&nbsp;-&nbsp;&lt;b&gt;Bob&lt;/b&gt;&nbsp;&amp;&nbsp;{receipt_link}') && !drawn.mjml.includes('<b>Bob'), 'escaped, the braces left as typed')
   assert.equal(drawn.text.split(link).length, 3, 'the link on the QR code\'s line and the button, not in place of the typed braces')
   // The sample is the till's own default receipt, with no clock read.

@@ -7,8 +7,10 @@
 // block is the receipt as the kiosk receipt design prints it (Store tech >
 // Receipt & ticket designer), in the printer's columns, so it can't be left
 // out. Its built-in design carries the words of the old HTML (receiptEmail()
-// in api/src/services/receiptSvc.js), "We don't keep your email address once
-// this is sent." included; the sender, kioskReceipt() and
+// in api/src/services/receiptSvc.js). "We don't keep your email address once
+// this is sent." is the receipt part's caption (PRIVACY), not a text block, so
+// every guest gets it whatever the design's words say (the Pepper assist
+// spec's rule for the kinds files, 7.9); the sender, kioskReceipt() and
 // sendWaitingReceipts() in receiptSvc.js, calls fieldsFor() and detailsFor()
 // and renders through buildGuestEmail().
 //
@@ -49,16 +51,21 @@ export function fieldsFor({ venue, receiptLink }) {
 // Paper only: where the printer cuts and the cash drawer. Not words on the receipt.
 const PAPER_ONLY = new Set(['cut', 'drawer'])
 
+// Under the receipt in every email, as its caption: no design's words can drop it.
+export const PRIVACY = 'You asked for this receipt on our self-order kiosk. We don\'t keep your email address once this is sent.'
+
+
 /**
  * The details block's parts: the receipt as its print operations lay it out,
  * in the receipt printer's columns (toText(), DEFAULT_COLS: 80 mm paper). A
  * QR code shows as its words (the email can't show the printed picture); a
  * logo is left out. Guest-typed words on the receipt (the name taken at the
- * kiosk) are values: the renderer escapes them.
+ * kiosk) are values: the renderer escapes them. The caption under it is
+ * PRIVACY.
  */
 export function detailsFor({ ops = [] } = {}) {
   const paper = (Array.isArray(ops) ? ops : []).filter(op => op && !PAPER_ONLY.has(op.t))
-  return [{ type: 'pre', text: toText(paper, DEFAULT_COLS) }]
+  return [{ type: 'pre', text: toText(paper, DEFAULT_COLS), caption: PRIVACY }]
 }
 
 // The sample the designer previews with: a kiosk order on the till's own
@@ -106,7 +113,6 @@ export const kinds = [{
       heading('Your receipt'),
       details,
       viewOnline,
-      small('You asked for this receipt on our self-order kiosk. We don\'t keep your email address once this is sent.'),
     ]),
   },
   sample: SAMPLE,

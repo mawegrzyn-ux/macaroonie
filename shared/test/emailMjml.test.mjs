@@ -159,6 +159,17 @@ test('a code part: its label above the code, the QR picture, the caption under i
   assert.ok(!draw({ details: [{ ...part, code: ' ' }] }).mjml.includes('Your &lt;b&gt;code'), 'no code: the label goes with it')
 })
 
+test('a pre part: its lines as typed, spaces kept, escaped; a caption under it in the HTML and the plain text', () => {
+  const out = draw({ details: [{ type: 'pre', text: 'A  <b>1</b>\nTOTAL  £2', caption: 'We don\'t keep it & that\'s <i>that</i>' }] })
+  assert.ok(out.mjml.includes('A&nbsp;&nbsp;&lt;b&gt;1&lt;/b&gt;<br>TOTAL&nbsp;&nbsp;£2'))
+  assert.ok(!out.mjml.includes('<i>that'), 'the caption escaped')
+  assert.ok(out.mjml.indexOf('TOTAL') < out.mjml.indexOf('&amp; that'), 'the caption under the lines')
+  assert.ok(out.text.includes('A  <b>1</b>\nTOTAL  £2\n\nWe don\'t keep it & that\'s <i>that</i>'))
+  const blank = draw({ details: [{ type: 'pre', text: 'A', caption: '  ' }] }), none = draw({ details: [{ type: 'pre', text: 'A' }] })
+  assert.equal(blank.text, none.text, 'a blank caption is no caption')
+  assert.equal(blank.mjml, none.mjml)
+})
+
 test('dark rules: inside prefers-color-scheme for auto, unconditional for dark, none for light; each !important', () => {
   const auto = styleOf(draw().mjml)
   assert.match(auto, /@media \(prefers-color-scheme: dark\) \{\n\.e-body, \.e-body > div\[role="article"\]\{background:#111111 !important;background-color:#111111 !important;\}/)
