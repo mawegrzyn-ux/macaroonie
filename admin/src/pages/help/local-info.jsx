@@ -46,7 +46,8 @@ export function Section() {
         <strong>Square</strong>) to people with Cash Recon or Till reports. Wide calendars show the whole
         figure (£1,240), narrower ones a short one (£1.2k). Today&apos;s figure is grey: it is the
         sales so far. A past day in grey is still waiting for a figure, for example a till that hasn&apos;t sent
-        its day yet or an import that hasn&apos;t caught up; days to come show nothing. Tap a day and its window
+        its day yet or an import that hasn&apos;t caught up; with nothing in yet it reads{' '}
+        <strong>Waiting</strong> rather than a 0. Days to come show nothing. Tap a day and its window
         starts with <strong>Sales</strong>: each channel&apos;s figure, the total, what is still waiting and why,
         and with <strong>Every venue</strong> each venue&apos;s figure. With Every venue the calendar shows the
         group&apos;s total, unless your venues use more than one currency: then it asks you to pick a venue (the
