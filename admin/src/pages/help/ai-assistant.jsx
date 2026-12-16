@@ -918,9 +918,13 @@ export function Section() {
       <P>
         Switch on <strong>Chat on your website</strong> under Pepper → Settings, then add
         the <strong>AI chat</strong> block in the website builder: in the page, or as a chat
-        button in the corner of the screen. Guests can ask questions and book. A booking only
-        goes through when the guest presses Confirm in the window that shows the booking&apos;s
-        details.
+        button in the corner of the screen. Guests can ask questions and book. When the chat has
+        a booking, a change or a cancellation ready, its details open in a window over the page
+        (the whole screen on a phone) with three buttons: Confirm (Confirm booking, Change booking or
+        Cancel booking), <strong>No, thanks</strong> (<strong>No, keep my booking</strong> on a
+        cancellation) and <strong>Back to chat</strong>. Nothing is booked, changed or cancelled
+        until the guest presses Confirm. Back to chat closes the window without deciding and leaves a
+        Review and confirm line in the chat that opens it again.
       </P>
       <P>
         The chat links to your website. With one location, the link is your home page (a site
@@ -1148,8 +1152,11 @@ export function Section() {
         meantime. Pepper writes plain paragraphs and lists (numbered items stay one list, even with blank
         lines between them); bold, italic, underline and headings are for the editor on the Access page, and
         neither makes links. Only the Owner can save a description, so Pepper says so to anyone else before
-        any card. A role already open on the Access page shows Pepper&apos;s description once you open it
-        again; its Save changes keeps Pepper&apos;s unless you changed the description box there too.
+        any card. A role you have open on the Access page after pressing Ask Pepper to help write it checks
+        for Pepper&apos;s description every few seconds and shows it within a few seconds, already saved,
+        unless you have typed in the box: then your words stay with a note that a newer description was
+        saved, and its Save details keeps the saved one unless you changed the box (Help, Access, Role
+        description: what the role does day to day).
       </P>
       <P>
         Pepper can also suggest pages from the description to everyone in a role, for example

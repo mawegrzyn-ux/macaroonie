@@ -202,6 +202,14 @@ test('avoiding peanuts: contains and may contain are out, can be made without st
   // A guest's words for it: "dairy free", "peanut allergy" and "no nuts" are read as the allergens they name.
   const words = await dishes(ids.a, { venue_id: soho, dietary: ['dairy free'], avoid: ['peanut allergy', 'no nuts'] })
   assert.match(words.read_as, /avoiding: Milk, Peanuts, Nuts/)
+  // A bare "nut" is read as peanuts too, so a peanut dish is never offered for "nut allergy";
+  // "tree nuts" stays tree nuts only.
+  const nut = await dishes(ids.a, { venue_id: soho, avoid: ['nut allergy'] })
+  assert.match(nut.read_as, /avoiding: Nuts, Peanuts/)
+  assert.ok(!nut.dishes.some(d => d.name === 'Green Curry' || d.name === 'Satay Tofu'), 'peanut dishes left out')
+  const tree = await dishes(ids.a, { venue_id: soho, avoid: ['tree nuts'] })
+  assert.match(tree.read_as, /avoiding: Nuts$|avoiding: Nuts;/)
+  assert.ok(tree.dishes.some(d => d.name === 'Green Curry'), 'tree nuts alone keeps a peanut dish')
   // A dish with no allergen tags says so when it is found.
   const crackers = await dishes(ids.a, { venue_id: soho, search: 'crackers' })
   assert.deepEqual(crackers.dishes.map(d => [d.name, d.allergens]), [['Prawn Crackers', NO_INFO]])

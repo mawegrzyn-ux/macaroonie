@@ -181,7 +181,18 @@ function freeFrom(tags, text) {
  */
 export function readWants(tags, dietary = [], avoid = []) {
   const has = [], free = [], unknown = []
-  const addFree = t => { if (!free.some(f => f.code === t.code)) free.push(t) }
+  const addOne = t => { if (!free.some(f => f.code === t.code)) free.push(t) }
+  // A bare "nut" ("nut allergy", "no nuts", a "Nut free" tag) is read as
+  // peanuts too: guests who say it often mean both, and the tree-nut key
+  // alone would offer a peanut dish. "tree nut" stays tree nuts only.
+  const addFree = (t, said) => {
+    addOne(t)
+    const nuts = t.standard_key === 'nuts' || /^(tree )?nuts?$/.test(norm(t.label))
+    if (nuts && !/(^| )tree( |$)/.test(norm(said))) {
+      const peanuts = findTag(tags, 'peanuts', 'allergen')
+      if (peanuts) addOne(peanuts)
+    }
+  }
   for (const word of dietary) {
     const tag = dietTag(tags, word)
     if (tag) {
@@ -197,17 +208,17 @@ export function readWants(tags, dietary = [], avoid = []) {
       // recorded as containing it, or that may contain it, never answers it,
       // and one with no allergen record is listed apart.
       const allergen = freeFrom(tags, DIETARY_WORDS[norm(word)] ?? word) ?? freeFrom(tags, tag.label)
-      if (allergen) addFree(allergen)
+      if (allergen) addFree(allergen, word + ' ' + tag.label)
       continue
     }
     // "coeliac" with no Gluten free tag: the allergen it means.
     const allergen = allergenTag(tags, word) ?? allergenTag(tags, DIETARY_WORDS[norm(word)] ?? word)
-    if (allergen) addFree(allergen)
+    if (allergen) addFree(allergen, word)
     else unknown.push(word)
   }
   for (const word of avoid) {
     const allergen = allergenTag(tags, word)
-    if (allergen) addFree(allergen)
+    if (allergen) addFree(allergen, word)
     else unknown.push(word)
   }
   return { has, free, unknown }

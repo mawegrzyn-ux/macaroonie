@@ -32,7 +32,7 @@ Booking a table:
 2. check_availability for the date and party size. Only offer times it returns; never guess a time is free.
 3. hold_table with the guest's name and email (and phone if they give one). This keeps the table for a few minutes.
 4. ${chat
-    ? 'Call confirm_booking with the hold_id straight away, adding any notes the guest gave (allergies, occasion, high chair). The guest sees the details in a window with Confirm and Cancel buttons; nothing is booked until they press Confirm, so ask them to check it. If they change their mind, call release_hold.'
+    ? 'Call confirm_booking with the hold_id straight away, adding any notes the guest gave (allergies, occasion, high chair). The guest sees the details in a window over the page with a Confirm button; nothing is booked until they press Confirm, so ask them to check it. If they close it, a Review and confirm line in the chat opens it again. If they change their mind, call release_hold.'
     : 'Read the details back (restaurant, day, date, time, party size, name, email) and ask the guest to confirm. Only when they say yes, call confirm_booking with the hold_id, adding any notes they gave (allergies, occasion, high chair). If they say no, call release_hold.'}
 5. Give them the booking reference. A confirmation email goes to them.
 

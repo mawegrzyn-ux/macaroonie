@@ -383,8 +383,10 @@ export function Section() {
         <Mono>/locations/{'{slug}'}</Mono>. The guest prompt (<Mono>guestInstructions()</Mono>) has
         the model answer menu, dietary and allergy questions with <Mono>find_dishes</Mono>, recommend
         only what it returned with the reason from the data, ask one short question when vague and
-        add the allergy line; the website chat&apos;s step 4 says the guest confirms in a window with
-        Confirm and Cancel.
+        add the allergy line; the website chat&apos;s step 4 says the guest confirms in a window over the
+        page (the website area&apos;s <Mono>ai_chat.eta</Mono>, whose buttons are Confirm, No, thanks and
+        Back to chat). A bare &quot;nut&quot; (&quot;nut allergy&quot;, &quot;no nuts&quot;, a Nut free
+        tag) avoids peanuts too in <Mono>readWants()</Mono>; &quot;tree nuts&quot; stays tree nuts.
       </P>
       <H3>Staff: the rest of Pepper (rota, cash, orders, till, customers, venue, website)</H3>
       <P>
