@@ -13,7 +13,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`core`](outstanding/core.md) | 4, 7, 57, 210 |
 | [`dashboards`](outstanding/dashboards.md) | 38 |
 | [`emails`](outstanding/emails.md) | 6, 191 |
-| [`forecast`](outstanding/forecast.md) | 201, 202, 203, 204, 205, 206, 207, 208 |
+| [`forecast`](outstanding/forecast.md) | 201, 202, 203, 204, 205, 206, 207, 208, 212, 213, 214, 215, 216, 217, 219 |
 | [`general`](outstanding/general.md) | 42, 44, 46 |
 | [`hs`](outstanding/hs.md) | - |
 | [`hub`](outstanding/hub.md) | 35 |
@@ -24,7 +24,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`loyalty`](outstanding/loyalty.md) | 34 |
 | [`menus`](outstanding/menus.md) | 19, 21, 25, 40, 48 |
 | [`ordering`](outstanding/ordering.md) | 14, 36 |
-| [`pepper`](outstanding/pepper.md) | 15, 28, 31, 51, 53, 54, 56, 58, 61, 62 |
+| [`pepper`](outstanding/pepper.md) | 15, 28, 31, 51, 53, 54, 56, 58, 61, 62, 218 |
 | [`purchasing`](outstanding/purchasing.md) | 16, 32, 63, 68, 83 |
 | [`recipes`](outstanding/recipes.md) | 69, 70, 71, 78, 79, 80, 81 |
 | [`reports`](outstanding/reports.md) | 41 |

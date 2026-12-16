@@ -45,7 +45,7 @@
 // No one-off options are made: the Menus page no longer keeps them.
 
 import { z } from 'zod'
-import { itemType, needsAllergens, cleanItemType, menuWord } from '../../../../shared/catalogue.js'
+import { cleanItemType, menuWord } from '../../../../shared/catalogue.js'
 import { randomUUID } from 'node:crypto'
 import { withTenant } from '../../config/db.js'
 import { ToolError, callApi, audit, requireStaffPermission, staffPermissionLevel, levelAtLeast } from '../context.js'
@@ -53,6 +53,7 @@ import { menuSaveBody } from '../../routes/menus.js'
 import { stepRule } from '../../../../shared/combos.js'
 import { changedPrice } from '../../../../shared/scenarios.js'
 import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant, touchesAllergens } from './util.js'
+import { norm, sameName, money, findTag, dishTags, dishOptions, matchDish } from './dishSearch.js'
 
 // Dishes per create_menu / add_dishes call. A whole menu read from a photo is
 // one tool input the model writes in a single reply (chat.js MAX_TOKENS), so
@@ -109,15 +110,10 @@ const Rounding = {
 }
 
 const VIS_TEXT = { show: 'everywhere', website_hidden: 'printed menus only (hidden on the website and online ordering)', hidden: 'nowhere (hidden on the website and in print)' }
-const LEVEL_TEXT = { may_contain: 'may contain', removable: 'can be removed' }
 const MAX_LINES = 40
 
 const pence = p => (p == null ? null : Math.round(Number(p) * 100))
-const money = p => (p == null ? 'no price' : '£' + (Number(p) / 100).toFixed(2))
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
-const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()
-const sameName = (a, b) => norm(a) === norm(b) || norm(a).replace(/s$/, '') === norm(b).replace(/s$/, '')
 const show = v => (v === null || v === undefined || v === '' ? 'none' : String(v))
 
 function cut(lines, max = MAX_LINES) {
@@ -212,43 +208,7 @@ function pickVenue(venues, text) {
 
 // ── Tags ───────────────────────────────────────────────────
 
-// Words people use for the 14 allergens (shared/menuTags.js standard keys).
-const ALLERGEN_WORDS = {
-  soy: 'soya', soybean: 'soya', soybeans: 'soya', 'tree nut': 'nuts', 'tree nuts': 'nuts', nut: 'nuts',
-  shellfish: 'crustaceans', crustacean: 'crustaceans', prawn: 'crustaceans', prawns: 'crustaceans',
-  'sulphur dioxide': 'sulphites', sulfites: 'sulphites', sulphite: 'sulphites', sulfite: 'sulphites',
-  wheat: 'gluten', dairy: 'milk', lactose: 'milk', 'sesame seeds': 'sesame', egg: 'eggs', peanut: 'peanuts',
-  mollusc: 'molluscs', mollusk: 'molluscs', molluscs: 'molluscs', lupine: 'lupin',
-}
-
-/** The tag a name means, of the given kind (allergen | dietary), or null. */
-function findTag(tags, text, kind) {
-  const pool = tags.filter(t => (kind === 'allergen' ? t.kind === 'allergen' : t.kind !== 'allergen'))
-  const raw = String(text ?? '').trim()
-  const t = norm(raw)
-  const key = kind === 'allergen' ? (ALLERGEN_WORDS[t] || t) : t
-  return pool.find(g => g.code.toLowerCase() === raw.toLowerCase())
-    ?? pool.find(g => g.standard_key && g.standard_key === key)
-    ?? pool.find(g => sameName(g.label, raw) || sameName(g.label.replace(/\(.*?\)/g, ''), raw) || norm(g.label) === key)
-    ?? null
-}
-
-function tagName(tags, code, level) {
-  const t = tags.find(x => x.code === code)
-  const name = t ? t.label : code
-  return level && level !== 'contains' ? name + ' (' + LEVEL_TEXT[level] + ')' : name
-}
-
-/** A dish's tags as words: allergens with their level, then dietary. */
-function dishTags(tags, item) {
-  const allergens = [], dietary = []
-  for (const code of item.dietary || []) {
-    const t = tags.find(x => x.code === code)
-    if (t?.kind === 'allergen') allergens.push(tagName(tags, code, item.allergen_levels?.[code]))
-    else dietary.push(tagName(tags, code))
-  }
-  return { allergens, dietary }
-}
+// findTag(), tagName() and dishTags() are the dish search's (dishSearch.js).
 
 /**
  * Applies allergen / dietary changes to a dish body. `set` replaces all of
@@ -352,14 +312,6 @@ function optionText(g, att) {
   if (!g) return 'unknown group'
   const over = new Map((att.overrides || []).map(o => [o.option_id, o.price_pence]))
   return g.options.map(o => o.label + ' ' + money(over.has(o.id) ? over.get(o.id) : o.price_pence)).join(', ') || 'no choices'
-}
-
-/** Groups attached to a loaded dish (loadMenuFull(): each option has this dish's price), in words. */
-function dishOptions(item) {
-  const out = (item.variant_groups || []).map(g => (g.name || 'Options') + ' (' + (g.price_mode === 'extra' ? 'extra' : 'choice') + '): ' +
-    ((g.options || []).map(o => o.label + ' ' + money(o.price_pence)).join(', ') || 'no choices'))
-  if (item.variants?.length) out.push('Options: ' + item.variants.map(v => v.label + ' ' + money(v.price_pence)).join(', '))
-  return out
 }
 
 /** Makes the plan's new groups (run() only) and swaps their ids into the body. */
@@ -770,7 +722,8 @@ export const menuTools = [
     title: 'Find dishes',
     activity: 'Searched the menus',
     description:
-      'Finds dishes across menus by name (search), and/or by tags: has (dishes with all of these allergens or dietary ' +
+      'Finds dishes across menus by name (search: words in a dish\'s name, description, or its option and choice ' +
+      'names, e.g. "tofu" finds a curry with a Tofu choice, named in matching_option), and/or by tags: has (dishes with all of these allergens or dietary ' +
       'tags) and free_from (dishes without these allergens; a dish where the allergen can be removed on request is ' +
       'included, marked "ask for it without"; "may contain" counts as having it). Searches the live menus (what ' +
       'guests are served) shown to guests, unless include_unpublished (also menus hidden from guests, and drafts of ' +
@@ -820,26 +773,17 @@ export const menuTools = [
         looked++
         for (const s of full.sections || []) {
           for (const it of s.items || []) {
-            const hay = norm(it.name + ' ' + (it.native_name || '') + ' ' + (it.description || ''))
-            if (words.length && !words.every(w => hay.includes(w))) continue
-            // Retail goods and services aren't food: never an answer to an allergen question.
-            if ((has.length || free.length) && !needsAllergens(itemType(it, s, full))) continue
-            const codes = it.dietary || []
-            if (!has.every(t => codes.includes(t.code))) continue
-            let ask = []
-            const blocked = free.some(t => {
-              if (!codes.includes(t.code)) return false
-              if (it.allergen_levels?.[t.code] === 'removable') { ask.push(t.label); return false }
-              return true
-            })
-            if (blocked) continue
+            // The one dish search (dishSearch.js), shared with the guests' find_dishes.
+            const hit = matchDish(it, s, full, { words, has, free })
+            if (!hit) continue
             const tg = dishTags(tags, it)
             hits.push({
               name: it.name, menu: menuLabel(m), section: s.title,
               price: it.price_pence != null ? money(it.price_pence) : (it.variant_groups?.length || it.variants?.length) ? 'by option' : 'no price',
+              ...(hit.options.length ? { matching_option: hit.options } : {}),
               ...(tg.allergens.length ? { allergens: tg.allergens } : {}),
               ...(tg.dietary.length ? { dietary: tg.dietary } : {}),
-              ...(ask.length ? { ask_for_it_without: ask } : {}),
+              ...(hit.ask.length ? { ask_for_it_without: hit.ask } : {}),
               ...(s.visibility === 'hidden' ? { section_hidden: true } : {}),
               ...(full.version === 'draft' && !useDraft ? { not_published: true } : {}),
             })

@@ -31,3 +31,33 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **208. Sales by channel: the calendar month at ten venues is over its speed budget** *(F1 timing run, 16 Dec 2026)*
 - Measured (`docs/claude/areas/forecast.md`, the F1 timing run): one venue over 830 days 0.79 s, within the 1.5 s budget; the 42-day calendar for ten venues 0.59 s, over the 0.5 s budget (`docs/FORECAST.md` 1.8). The till's part (0.37 s) is a scan of every line in `pos_check_lines`, so it grows with the whole table (every tenant's history), not the range read: `SOLD_FROM.till` (recipes area) filters lines by `l.tenant_id` and the date through the join to `pos_days`, and no index serves that.
 - The design's answer is the stored table `channel_sales_days` behind the same function, kept by a job with a fingerprint per day and channel, the last 14 days read live (1.8). It needs a migration, so it was not built in F1. Smaller steps to try first, each in the recipes area: drive `SOLD_FROM.till` from the range's `pos_days` (`l.day_id = ANY(...)` or a join that starts from `pos_days`), or an index on the lines by tenant and day; and a time bound on `gloriaDayRows()` so it reads only the range's orders through `gloriafood_orders_venue_fulfill` / `_accepted` (one venue's month: 20 ms to 12 ms).
+
+**219. The Week grid's day headers: weather, bookings pace, Local info** *(left out of F2, 16 Dec 2026; narrowed in F3)*
+- `docs/FORECAST.md` 8.2 puts under each day's name the weather (`weatherSummary()`), the bookings pace chip, a dot for a Local info entry, Closed and the holiday's name. F2 showed the day, the date and Started (or Today); F3 adds the holiday's name and Closed. The weather, the pace chip and the Local info dot are left: the data is in Pepper's run (`inputs.days[day]` and each day's `bookings`), so it is a small page step, but the header must stay readable at 1015 px.
+
+**212. The forecast on the calendar: past days and weekly figures** *(left out of F2, 16 Dec 2026)*
+- The Local info calendar shows the manager's figure on days to come only. A past day's "Yours against actual" line in the day window (design 2.2) is not built, and a weekly figure has no day, so a venue forecasting weekly shows nothing on the calendar. Pepper's daily figures on those days were planned (design 2.1) but F3 did not build them: outstanding 215.
+- With Every venue a day to come adds up the venues that have a figure for it; a venue with none is left out silently, not marked.
+
+**213. The forecast's registry file** *(left out of F2, 16 Dec 2026)*
+- `docs/FORECAST.md` 4.5 mentions `shared/registry/forecast.js`. Nothing links to a forecast record yet (no Pepper tool, no Today card, no report subject), so F2 makes none; add it with the first of those (F3's Pepper tools, outstanding 201 or 202).
+
+**214. Forecast page: limits from F2** *(16 Dec 2026)*
+- The draft lives in the browser tab (a module-level map): a reload or a closed tab loses figures not saved, with no prompt (the leave prompt covers moving week or venue on the page only).
+- The week and venue in the address are taken out once read (`useDeepLink()`), so a reload opens this week at the remembered venue, as Rota does.
+- On the grid a day's Actual reads Waiting with the reason in a title, which a touch screen can't show; the day's detail (tap the day's name) and the Local info calendar's day window have the reason.
+- The tab switch and Total / By channel use the rota's `Segmented` (44 px high), under the 48 px touch rule; changing the shared part is a rota-area step.
+- Delivery apps are final when the day has a counted delivery entry, when its Cash Recon day is submitted (beyond the design's rule) or after 7 days; a venue that types delivery income weekly into one day shows the other days as final 0s once a week has passed.
+
+**215. Pepper's figures on the calendar's days to come** *(left out of F3, 16 Dec 2026)*
+- `docs/FORECAST.md` 2.1 shows on a day to come the manager's figure where entered, else Pepper's. `calendarForecasts()` in `api/src/services/salesForecastSvc.js` reads `sales_forecasts` only, so the calendar shows nothing on a day the manager has no figure for, and nothing at all for a venue forecasting weekly. Adding Pepper means reading the latest run of each week the range covers (`latestRun()`, or `pepperAsOf()` at now) and summing each day's channels the person may see, as `pepperView()` does; `<CellSales>` would need to say whose figure it is.
+
+**216. The day detail: last year's day's weather and events** *(left out of F3, 16 Dec 2026)*
+- `docs/FORECAST.md` 8.2 shows in a day's detail last year's matched day "with its weather and events". The detail (`admin/src/components/forecast/PepperDay.jsx`) shows the matched day, why it was matched and its sales, not its weather or Local info entries. Local info keeps weather 400 days (`KEEP_DAYS`), so the run would have to read them for `m` (and copy them into `inputs`, so the explanation never changes) before the page can show them; they are also what the model is given in F5 (5.9), so this may fit best there.
+
+**217. Pepper's proposal: limits from F3** *(16 Dec 2026)*
+- Someone who doesn't see every channel gets the steps' labels without pounds and no words on the base step, whose words quote the whole day's takings ("recent Mondays £766; last year £619"). Words for them in shares or without figures ("recent Mondays, moved for the season, and last year") are not written.
+- Take Pepper's figures by channel writes the channels the page shows. A channel Pepper split into from the last 4 weeks' sales that the venue no longer has (a Loyverse link taken off) is left out of the draft, while Take as a total includes it.
+- Confirm ordinary shows on the days in the latest run's `inputs.screened`; a day the screen would call possibly unusual only since that run shows the button after the next run. Marks keep no history: a new mark replaces the old one, and who took a mark off is not kept.
+- The nightly run reads each venue's 830 days of sales (`salesByChannel()`, one venue 0.79 s in the F1 timing run) and six weeks by half hour where the venue forecasts per part of the day, one venue after another in one process's sweep. Its time at many venues is not measured; a group of 30 venues would take tens of seconds every morning in the first sweep after 06:00.
+- `pepperAsOf()` is used by no screen yet: the Accuracy tab (F4) is its first reader. The runs before the latest are kept but not listed anywhere on the page.

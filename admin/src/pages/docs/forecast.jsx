@@ -30,15 +30,56 @@ const ANSWER = `GET /api/forecast/sales?from=&to=[&venue_id=]     (at most 62 da
                    channels: { [channel]: pence },
                    venues: { [venue_id]: { total_pence, final, channels, waiting? } } } } }`
 
+const PAGE_ROUTES = `Each under /api/forecast; :venueId checked by requireOwnVenue(), part ids by the service.
+GET  /venues/:venueId/weeks/:weekStart   the week (a Monday)                                 View
+     { venue, week_start, days, today, level, venue_level, parts, channels: [{ key, label }],
+       venue_channels, sees_every, started: { [day]: bool }, week_started, cells, totals_kept,
+       hidden_kept, actual: { [day]: { total_pence, ex_vat_pence, channels, final, so_far?, waiting?, parts? } },
+       last_year: { [day]: { day, holiday, total_pence, ... } }, last_save,
+       holidays: { [day]: name | null }, closed: { [day]: bool },             (F3)
+       pepper: the latest run as the person sees it | null, marks: { [day]: { kind, reason, by_name, at } },
+       proposal: { proposed_on, error, can_propose },
+       includes_test_sales: the till's test sales in the actual, last year or the run's history }
+PUT  /venues/:venueId/weeks/:weekStart   { last_save_id, cells: [{ span, day, part_id, channel, amount_pence }] }
+     -> the week as GET answers it; 409 code stale | level | total | started                 Use
+GET  /venues/:venueId/settings           { settings, parts, delivery_sources }               View
+PUT  /venues/:venueId/settings           { level?, delivery_from_recon?, pepper_notes? }      Manage
+GET  /venues/:venueId/parts              { parts }                                           View
+PUT  /venues/:venueId/parts              { parts: [{ id?, name, starts_at, ends_at }] } -> { parts, archived }  Manage
+POST /venues/:venueId/copy-settings      { venue_ids? } (default every venue) -> { venues }  Manage
+POST /venues/:venueId/weeks/:weekStart/propose   (F3) this week to 8 weeks ahead, else 400
+     -> { made, reason (null, or why no run was kept), week (as GET) }                       Use
+PUT  /venues/:venueId/days/:day/mark     (F3) { kind: unusual | ordinary, reason? (200) }
+     -> { mark }; 400 for a day not ended (today or later)                                  Manage
+DELETE /venues/:venueId/days/:day/mark   (F3) -> { removed }                                Manage`
+
+const PEPPER_DAY = `days[day] = {
+  figure,            // pence, whole pounds; 0 when closed; null: none (not enough history)
+  quality,           // full | partial | rough | none
+  closed, holiday: { key, name, kind } | null, last_year: { day, holiday },
+  steps: [{ key: base | bookings | weather | closed, label, pence, words }],  // pence add up to figure
+  before_bias,       // = figure until wave 3's bias step
+  channels: { [channel]: pence },   // add up to figure (largest remainder)
+  parts: { [channel]: { [part id | 'rest']: pence } } | null,
+  flags: [words], bookings: { pct, factor, scaled, share, booked, usual, last_year, words } | null,
+  weather: { class, summary, effect, words } | null }
+inputs = { screened: [days], weather_effects: { n, effects: { wet, hot, cold } }, growth,
+           days: { [day]: { weather, events: [Local info entries], open, holiday } } }`
+
 export function Section() {
   return (
     <section id="forecast" data-doc="">
       <H2>Sales forecast</H2>
       <P>
         The forecast area (<Mono>docs/FORECAST.md</Mono>). Wave 1 has the one reader of sales by channel, its
-        route for the Local info calendar and the admin parts that show it. The Forecast page, its settings and
-        tables, Pepper&apos;s proposal and accuracy come with waves 2 and 3. No migration and no table of its
-        own yet: sales are read live from the tables each channel already writes.
+        route for the Local info calendar and the admin parts that show it. Step F2 (migrations 351 and 352)
+        adds the <Mono>forecast</Mono> module, the Forecast page with the manager&apos;s figures and each
+        venue&apos;s settings, the Delivery apps channel and the forecast on the calendar&apos;s days to come.
+        Step F3 (migration 353) adds Pepper&apos;s proposal: the shared rule, the runs it keeps, day marks, the
+        nightly job, Take Pepper&apos;s figures and each day&apos;s detail. Accuracy, the bias and judgement
+        steps and Pepper&apos;s words come in wave 3. Sales are read live from the tables each channel already
+        writes; the forecast&apos;s own tables hold the settings, parts, figures, Pepper&apos;s runs and the
+        marks.
       </P>
 
       <H3>The reader</H3>
@@ -64,6 +105,7 @@ export function Section() {
           ['online', 'Online orders', 'SOLD_FROM.online, line total less discount; ex VAT per VAT rate', 'service_date; requested_for, else promised_at, else placed_at', 'Online orders'],
           ['gloriafood', 'GloriaFood', "gloriaDayRows(..., { items: false }), the orders' subtotal", "the link's day basis and day start; its at", 'Cash Recon or Till reports'],
           ['imported', 'the system: Loyverse, Square, Oracle Simphony', 'SOLD_FROM.imported, item lines of sale receipts, ignored lines out', 'ext_checks.business_date; closed_at, else opened_at', 'Cash Recon or Till reports'],
+          ['delivery (F2)', 'Delivery apps', "cash_income_entries of the day's cash_daily_reports, sources of type delivery that are active, not left out of the reconciliation and count as sales (isSales()); gross_amount, ex VAT net_amount; no orders. Only at venues whose forecast settings switch it on", 'report_date; no time (slot null)', 'Cash Recon'],
         ]}
       />
       <P>
@@ -73,8 +115,9 @@ export function Section() {
         <Mono>isFinal()</Mono>, <Mono>slotOf()</Mono> and <Mono>partOfSlot()</Mono> (a part whose end is before its
         start runs past midnight), <Mono>groupSales(rows, {'{ by: day | part | week, parts, byVenue }'})</Mono>{' '}
         (weeks Monday to Sunday by <Mono>mondayOf()</Mono>; slots in no part go to Rest of the day, so the parts add
-        up to the day) and <Mono>moneyWords()</Mono> (compact: £840, £1.2k, £12k). Delivery apps typed into Cash
-        Recon are not a channel yet: they come with the venue setting in wave 2.
+        up to the day) and <Mono>moneyWords()</Mono> (compact: £840, £1.2k, £12k). From F2 the forecast&apos;s rules
+        are there too: <Mono>FORECAST_LEVELS</Mono>, <Mono>STARTING_PARTS</Mono>, <Mono>partsProblem()</Mono>,{' '}
+        <Mono>partKey()</Mono>, <Mono>placeKey()</Mono>, <Mono>cellKey()</Mono> and <Mono>forecastSum()</Mono>.
       </P>
 
       <H3>When a day is final</H3>
@@ -91,6 +134,7 @@ export function Section() {
           ['online', 'The day is over', ''],
           ['gloriafood', "24 hours after the day's end (GLORIA_WAIT_HOURS), for every link; before that, a polling link once a poll that did not fail is past the day's end", "Waiting a day for late GloriaFood orders (a push link); Waiting for GloriaFood's first check; GloriaFood's last check failed; Waiting for GloriaFood's next check"],
           ['imported', "dayCovered() (shared/externalSales.js) on the link's sync and history import", "Loyverse has not synced yet; Loyverse not synced past 14:00; Loyverse's history import hasn't reached this day"],
+          ['delivery', "The day has a counted delivery entry, or its Cash Recon day is submitted, or 7 days have passed (DELIVERY_WAIT_DAYS)", 'Waiting for the delivery apps in Cash Recon'],
         ]}
       />
       <InfoBox type="info">
@@ -137,6 +181,157 @@ export function Section() {
         channel, a link to Till reports). A past day, channel or venue that is not final with nothing counted
         yet reads <strong>Waiting</strong> with the reason, never 0 (design 1.6). The calendar places them in
         step L1.
+      </P>
+
+      <H3>The module and tables (F2)</H3>
+      <P>
+        Module <Mono>forecast</Mono> (Sales forecast, its own group in <Mono>api/src/config/modules.js</Mono>):
+        View reads the page, Use saves the week, Manage the settings and parts; owner and admin Manage, operator
+        Use, viewer none. Migration 351 adds it to every tenant and gives custom roles Manage where they manage
+        Till reports or Cash Recon, View where they see either, else none. Migration 352 puts Forecast after Till
+        reports (else Cash Recon) in existing menus. Every page route also needs a channel the person may see
+        (<Mono>visibleChannels()</Mono>): without one, 403 with code <Mono>sales</Mono>.
+      </P>
+      <DataTable
+        head={['Table (351)', 'Holds', 'Report decision']}
+        rows={[
+          ['forecast_venue_settings', 'one row per venue: level (day, part, week; default day), delivery_from_recon (false), pepper_notes (true), updated_by_name', 'settings'],
+          ['forecast_day_parts', 'a venue\'s parts of the day: name, starts_at, ends_at (on the half hour, may pass midnight), sort_order, archived_at', 'settings'],
+          ['sales_forecasts', "the manager's figures: span (day, part, week), day (a week's Monday for week), part_id (null: Rest of the day), channel ('all' for a typed total, or a channel), amount_pence; unique per venue, span, day, part and channel (nulls not distinct)", 'out (outstanding 202)'],
+          ['sales_forecast_saves', 'one row per save that changed something: venue, week_start, via (page; pepper for Pepper\'s tools, wave 3), by_name, at, changes [{ day, span, part_id, channel, from, to }]', 'out (outstanding 202)'],
+        ]}
+      />
+      <P>
+        All four have <Mono>tenant_id</Mono> with RLS forced. The decisions are in{' '}
+        <Mono>api/src/reports/catalogue/forecast.js</Mono>; the fixture <Mono>api/test/support/fixtures/forecast.mjs</Mono>{' '}
+        makes settings, parts, a copy to the second venue and a part-level week saved twice.
+      </P>
+
+      <H3>The page's routes (F2)</H3>
+      <Code>{PAGE_ROUTES}</Code>
+      <P>
+        The work is in <Mono>api/src/services/salesForecastSvc.js</Mono> (public). <Mono>readWeek()</Mono>{' '}
+        answers the week; its level is the stored figures&apos; span, else the venue&apos;s setting, so a level
+        change applies to weeks with no figures. <Mono>saveWeek()</Mono> takes an advisory lock per venue and
+        week, then in order: a <Mono>last_save_id</Mono> that is not the latest save answers 409{' '}
+        <Mono>stale</Mono>; each cell is checked (the level, 409 <Mono>level</Mono>; a day of the week; a part of
+        the venue, an archived one only for its existing cells; <Mono>all</Mono> only from someone who sees
+        every channel of the venue (<Mono>venueChannels()</Mono>: till and online always, kiosk, GloriaFood,
+        the other till and Delivery apps where the venue has them, and any channel it already has figures for);
+        a visible channel; no cell twice; no total beside channel figures for one place); a channel figure where
+        the caller can&apos;t see the total typed there is 409 <Mono>total</Mono>; the caller&apos;s cells are
+        replaced and the others kept; a change on a started day (<Mono>venueTradingDay()</Mono> has reached it,
+        a week&apos;s Monday for a weekly figure) is 409 <Mono>started</Mono> naming the day. A save that changes
+        nothing writes no log. <Mono>saveParts()</Mono> saves the whole list (rule 13): a part left out, or whose
+        times change, is archived when it has figures and deleted or changed otherwise.{' '}
+        <Mono>copySettings()</Mono> sends each other venue the copied parts with the ids of its own parts of the
+        same name, so a part with the same name and times is kept, figures and all, and copying twice changes
+        nothing. A run keeps <Mono>inputs.test_sales</Mono> (its history had the till&apos;s test sales), which{' '}
+        <Mono>readWeek()</Mono> folds into <Mono>includes_test_sales</Mono> with the week&apos;s actual and last
+        year; the page says so under the grid and in a day&apos;s detail.
+      </P>
+
+      <H3>The page (F2)</H3>
+      <P>
+        <Mono>admin/src/pages/Forecast.jsx</Mono>, lazy from <Mono>admin/src/routes/forecast.jsx</Mono>, menu
+        record <Mono>shared/nav/forecast.js</Mono> (Money, accepts venue and week). Week tab:{' '}
+        <Mono>admin/src/components/forecast/ForecastWeek.jsx</Mono> (query key{' '}
+        <Mono>{"['forecast-week', venueId, week]"}</Mono>; the draft in a module-level map keyed by venue and
+        week, <Mono>hasDraft()</Mono> and <Mono>dropDraft()</Mono> for the page&apos;s leave prompt; the
+        Total / By channel choice in another map, kept after a save). A save sends every cell the person can
+        see; a place is sent in the form on screen where something was typed, else in the form it has, so a
+        total stays a total until a channel figure is typed for it. Unchanged text sends the stored pence. A 409{' '}
+        <Mono>stale</Mono> or <Mono>level</Mono> drops the draft and reloads. Settings tab:{' '}
+        <Mono>admin/src/components/forecast/ForecastSettings.jsx</Mono> (query key{' '}
+        <Mono>{"['forecast-settings', venueId]"}</Mono>), each section with its own Save, the parts in{' '}
+        <Mono>SortableRows</Mono>, <Mono>partsProblem()</Mono> before a save, <Mono>ReadOnlyFieldset</Mono> below
+        Manage.
+      </P>
+
+      <H3>Forecasts on the calendar (F2)</H3>
+      <P>
+        <Mono>GET /api/forecast/sales</Mono> adds, for people with Forecast View, each day to come (after the
+        venue&apos;s today) that has a manager&apos;s figure: <Mono>to_come: true</Mono>,{' '}
+        <Mono>forecast_pence</Mono> (the venues&apos; figures added up) and{' '}
+        <Mono>venues[id].forecast_pence</Mono>, from <Mono>calendarForecasts()</Mono>: a day&apos;s own figure,
+        else its parts added up, as the person sees it (<Mono>forecastSum()</Mono>). Weekly figures have no
+        day and don&apos;t show. <Mono>CellSales</Mono> shows it muted and italic (<Mono>data-forecast</Mono>),{' '}
+        <Mono>DaySales</Mono> a Forecast block with a link to the page.
+      </P>
+
+      <H3>Pepper&apos;s proposal (F3)</H3>
+      <P>
+        The numbers are one pure rule, <Mono>shared/salesForecast.js</Mono> (public; no database, no clock but
+        the <Mono>today</Mono> and <Mono>now</Mono> it is given), design 5.3 to 5.8 without the bias and
+        judgement steps. <Mono>makeHistory()</Mono> takes daily sales (with a final flag), marks and Local info
+        events; <Mono>screenDays()</Mono> leaves out a day under 0.4 or over 2.5 times the middle of its weekday
+        over the 6 weeks around it (holidays, days not final and marked days are not screened). The base for an
+        ordinary day: R, the middle of the same weekday&apos;s ordinary days over the last 6 weeks, moved for
+        the season as last year moved; L, last year&apos;s same weekday (364 days back, the middle of m - 7, m and
+        m + 7) times growth (this year against last over 8 weeks, at least 20 day pairs, held to 0.67 to 1.5);
+        the base is half and half, or whichever there is. A holiday (<Mono>holidaysFor()</Mono>: England and
+        Wales bank holidays with substitute days, and special days: Valentine&apos;s, Mothering Sunday, Easter
+        Saturday and Sunday, Father&apos;s Day, Christmas Eve, 27 to 31 December, the Sunday before a Monday
+        bank holiday) takes last year&apos;s same holiday, as a multiple of a usual day then, times the usual
+        now (<Mono>lastYearMatch()</Mono>); with no last year, or last year&apos;s day marked unusual, it is
+        forecast as an ordinary day. With no recent usual and no last year, but at least 7 open days with sales
+        in the last 6 weeks (<Mono>ROUGH_MIN_DAYS</Mono>), the base is rough (<Mono>roughBase()</Mono>: the
+        average open day times the weekday&apos;s own average against it); with fewer the day has no figure.
+      </P>
+      <P>
+        Then bookings, on the Till only: covers booked by now against the usual by now on the same weekdays
+        (<Mono>coversFactor()</Mono> from the stock forecast, held to 0.5 to 2, nothing when fewer than 4 covers
+        are usual), times the share of the day&apos;s sales booked guests bring (seated sales over sales, 4
+        weeks; pending payment, cancelled and no-show bookings out). Then weather, where the venue&apos;s last
+        365 days show a clear effect for the day&apos;s class (wet, hot over 24 C, cold under 5 C, mild): at
+        least 20 such days, an effect more than 2 standard errors from 1, shrunk toward 1 by 20 days, held to
+        0.75 to 1.25, never in a rough proposal. Rounding: each step is the change in the running total rounded
+        to whole pounds, so the steps add up to the figure; the channels split the rounded day by largest
+        remainder (shares from the last 4 weeks), parts each channel by its share over the 6 weeks. A day the
+        venue&apos;s schedule closes (<Mono>openDatesOrNull()</Mono>) is 0 with one step. The week&apos;s quality is
+        its weakest open day with a figure; a week with no figure on any day is not kept.
+      </P>
+      <Code>{PEPPER_DAY}</Code>
+
+      <H3>Runs, marks and the job (F3)</H3>
+      <DataTable
+        head={['Table (353)', 'Holds', 'Report decision']}
+        rows={[
+          ['sales_forecast_proposals', "one row per run of a venue's week, never changed: week_start (a Monday), made_at, made_by_name (null: the nightly job), quality, inputs, days (above); notes_id and error kept for wave 3", 'out'],
+          ['forecast_day_marks', "a venue's day marked unusual or confirmed ordinary: kind, reason, by_name, at; one per venue and day", 'settings'],
+          ['forecast_venue_settings (columns)', 'proposed_on (the local date the job last claimed), proposal_error (the last nightly run\'s failure, null after a good one)', 'settings'],
+        ]}
+      />
+      <P>
+        In <Mono>salesForecastSvc.js</Mono>: <Mono>proposeWeeks()</Mono> reads everything once (830 days of
+        sales, slots for part weeks, marks, Local info events and weather, the open days, bookings over the 26
+        weeks before and last year&apos;s matched days) and inserts one run per week with figures;{' '}
+        <Mono>proposeWeek()</Mono> is one week, with the 8 weeks ahead check for the page;{' '}
+        <Mono>pepperAsOf(tx, tenantId, venueId, days, at)</Mono> reads each day from the latest run of its week
+        made by <Mono>at</Mono> (accuracy&apos;s reader in wave 3); <Mono>pepperView()</Mono> shows a run as one
+        person may see it (decision D5): their channels&apos; sum, the steps&apos; pounds and the base step&apos;s
+        words (which name the whole day&apos;s takings) only for someone who sees every channel, cover counts
+        only with Bookings View.
+      </P>
+      <P>
+        The job <Mono>api/src/jobs/sales-forecast.js</Mono> runs <Mono>sweepSalesForecast()</Mono> every 15
+        minutes in every API process. System mode lists the active venues of active groups with the module on;
+        a venue past 06:00 local claims its local date with one statement,{' '}
+        <Mono>INSERT INTO forecast_venue_settings ... ON CONFLICT (venue_id) DO UPDATE SET proposed_on = ...
+        WHERE proposed_on IS DISTINCT FROM ... RETURNING</Mono>, so a venue with no settings row is claimed too
+        and two sweeps at once run it once. It then makes this week and next (from the venue&apos;s trading day)
+        and writes a failure into <Mono>proposal_error</Mono>; it never touches the manager&apos;s figures.
+      </P>
+      <P>
+        The page: a Pepper row above Yours (each part block and the day&apos;s total at Per part of the day;
+        its Week cell is the days&apos; sum, blank when a day has none, as Take at Weekly), a
+        line with when and by whom, the quality and a failed run, <Mono>Make Pepper&apos;s figures</Mono> and{' '}
+        <Mono>Take Pepper&apos;s figures</Mono> (into the draft for every place not started, in the form on
+        screen; saves nothing), the holiday and Closed under each day&apos;s name, last year&apos;s matched date
+        under its figure on a holiday match, and the day&apos;s detail,{' '}
+        <Mono>admin/src/components/forecast/PepperDay.jsx</Mono>, with the marks for Manage on a day that has
+        ended. The detail&apos;s Actual follows the grid: a day or channel still waiting with nothing counted
+        reads Waiting with its reason, never a 0.
       </P>
 
       <H3>How the figure differs from other screens</H3>

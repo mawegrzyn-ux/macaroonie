@@ -48,6 +48,7 @@ import { pages as cash } from './cash.js'
 import { pages as core } from './core.js'
 import { pages as dashboards } from './dashboards.js'
 import { pages as emails } from './emails.js'
+import { pages as forecast } from './forecast.js'
 import { pages as hs } from './hs.js'
 import { pages as hub } from './hub.js'
 import { pages as kiosk } from './kiosk.js'
@@ -70,7 +71,7 @@ import { pages as website } from './website.js'
 
 /** Each area's pages, by the area's slug (its file's name). */
 export const AREA_PAGES = {
-  bookings, cash, core, dashboards, emails, hs, hub, kiosk, kitchen, 'local-info': localInfo, loyalty,
+  bookings, cash, core, dashboards, emails, forecast, hs, hub, kiosk, kitchen, 'local-info': localInfo, loyalty,
   menus, ordering, pepper, purchasing, recipes, reports, rota, screens, shell, stock, till, vouchers, website,
 }
 
