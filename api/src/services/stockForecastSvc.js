@@ -8,12 +8,13 @@
 //   - usage history: the trading days the usage job worked out in the last
 //     FORECAST_WEEKS weeks before today (stock_usage_marks) and what sales
 //     took off each item on them (stock_usage_days), and today's so far;
-//   - covers: the venue's bookings (the bookings area's, read only, never
-//     cancelled ones) for the window and the same weekdays before it, by
-//     their trading day (the till's day start, 04:00 when none is set), with
-//     when each was made, so booked so far is compared with what had been
-//     booked as far ahead before (bookedCovers()), over the weeks since the
-//     venue's first booking was made;
+//   - covers: the venue's bookings (the bookings area's, read only, through
+//     bookingRows(), cancelled ones left out here) for the window and the
+//     same weekdays before it, by their trading day (the till's day start,
+//     04:00 when none is set), with when each was made, so booked so far is
+//     compared with what had been booked as far ahead before
+//     (bookedCovers()), over the weeks since the venue's first booking was
+//     made;
 //   - on hand (the stock area's loadStockOnHand()) and on order: placed
 //     purchase orders not yet received at the venue (to send or sent) whose
 //     delivery day is before the delivery after next, an order's own left out;
@@ -21,6 +22,8 @@
 //
 //   loadBuffer(tx, tenantId)                                   the buffer %
 //   loadHistory(tx, tenantId, venueId, itemIds, today)         { marked, usage, usedToday }
+//   bookingRows(tx, tenantId, venueId, from, to, { timezone, day_starts_at })   every booking by trading day,
+//                                                              cancelled too (also the sales forecast's)
 //   loadCovers(tx, tenantId, venueId, days, { timezone, day_starts_at, now })   Map day -> { booked, usual }
 //   onOrderBefore(tx, tenantId, venueId, itemIds, before, { exceptOrderId })   Map item -> base
 //   venuePars(tx, tenantId, venueId, itemIds)                  Map item -> the highest par on the venue's active lists
@@ -31,7 +34,7 @@
 // passed in (a test pins it), and today is venueToday() at that moment.
 
 import { venueToday } from './stockUsageSvc.js'
-import { loadStockOnHand } from './stockSvc.js'
+import { loadStockOnHand, DAY_STARTS_AT } from './stockSvc.js'
 import { resolveQuotes } from './purchasingSvc.js'
 import {
   historyDays, windowDays, bookedCovers, coversFactor, forecastUsage, suggestedOrder, deliveryAfter, bufferPct, FORECAST_WEEKS,
@@ -74,26 +77,41 @@ export async function loadHistory(tx, tenantId, venueId, itemIds, today) {
 }
 
 /**
+ * Every booking at a venue on the trading days from..to (inclusive), cancelled
+ * ones too: [{ day, covers, created_at, status, source }]. The day is the
+ * booking's start in the venue's zone less the day start (the till's, 04:00
+ * when none is given): a booking at 01:00 is the trading day before's. Which
+ * count is the caller's: loadCovers() leaves cancelled ones out; the sales
+ * forecast counts every one made by a point, cancelled or not, and leaves
+ * walk-ins (source 'walk_in') out.
+ */
+export async function bookingRows(tx, tenantId, venueId, from, to, { timezone, day_starts_at } = {}) {
+  const tz = timezone || 'Europe/London'
+  const start = day_starts_at || DAY_STARTS_AT
+  return tx`
+    SELECT ((b.starts_at AT TIME ZONE ${tz}) - ${start}::time::interval)::date::text AS day, b.covers, b.created_at,
+           b.status::text AS status, b.source
+      FROM bookings b
+     WHERE b.tenant_id = ${tenantId} AND b.venue_id = ${venueId}
+       AND b.starts_at >= ((${from}::date + ${start}::time)::timestamp AT TIME ZONE ${tz})
+       AND b.starts_at <  ((${to}::date + 1 + ${start}::time)::timestamp AT TIME ZONE ${tz})
+     ORDER BY b.starts_at, b.id`
+}
+
+/**
  * Covers booked for each day and the usual by the same point (bookedCovers()),
- * from the venue's bookings that aren't cancelled, by trading day: a booking
- * at 01:00 is the trading day before's. The usual counts only the weeks the
- * venue was already taking bookings: since its first booking was made (any
- * booking, cancelled too, for any day).
+ * from the venue's bookings that aren't cancelled (bookingRows()), by trading
+ * day. The usual counts only the weeks the venue was already taking bookings:
+ * since its first booking was made (any booking, cancelled too, for any day).
  */
 export async function loadCovers(tx, tenantId, venueId, days, { timezone, day_starts_at, now }) {
   if (!days.length) return new Map()
   const first = addDays(days[0], -7 * FORECAST_WEEKS), last = days[days.length - 1]
-  const tz = timezone || 'Europe/London'
   const [rows, [started]] = await Promise.all([
-    tx`
-      SELECT ((b.starts_at AT TIME ZONE ${tz}) - ${day_starts_at}::time::interval)::date::text AS day, b.covers, b.created_at
-        FROM bookings b
-       WHERE b.tenant_id = ${tenantId} AND b.venue_id = ${venueId} AND b.status <> 'cancelled'
-         AND b.starts_at >= ((${first}::date + ${day_starts_at}::time)::timestamp AT TIME ZONE ${tz})
-         AND b.starts_at <  ((${last}::date + 1 + ${day_starts_at}::time)::timestamp AT TIME ZONE ${tz})`,
+    bookingRows(tx, tenantId, venueId, first, last, { timezone, day_starts_at }),
     tx`SELECT min(created_at) AS since FROM bookings WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
   ])
-  return bookedCovers(rows, { days, now, since: started?.since ?? null })
+  return bookedCovers(rows.filter(b => b.status !== 'cancelled'), { days, now, since: started?.since ?? null })
 }
 
 /**

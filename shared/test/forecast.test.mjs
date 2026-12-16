@@ -107,6 +107,35 @@ test('covers: only the weeks the venue was already taking bookings count towards
   assert.equal(coversFactor({ booked: 40, usual: null }).factor, 1)
 })
 
+test('covers: compareDays gives other past days, each read at now less its own gap (a year back for a holiday)', () => {
+  const now = '2026-12-01T12:00:00Z'
+  const b = (day, covers, created) => ({ day, covers, created_at: created })
+  // Friday 25 Dec 2026, 24 days off: 33 covers booked so far. Last year's Friday 26 Dec 2025 (364 days back) had 30
+  // booked by 2 Dec 2025 (now less 364 days); the 20 booked later never count, cancelled or not is the caller's choice.
+  const xmas = [
+    b('2026-12-25', 33, '2026-11-15T10:00:00Z'),
+    b('2025-12-26', 30, '2025-11-20T10:00:00Z'), b('2025-12-26', 20, '2025-12-10T10:00:00Z'),
+  ]
+  const yearBack = day => [addDays(day, -364)]
+  assert.deepEqual(bookedCovers(xmas, { days: ['2026-12-25'], now, compareDays: yearBack }).get('2026-12-25'), { booked: 33, usual: 30 })
+  // The default compares with the four Fridays before, which had no bookings: nothing to compare with.
+  assert.deepEqual(bookedCovers(xmas, { days: ['2026-12-25'], now }).get('2026-12-25'), { booked: 33, usual: null })
+  // A venue that started taking bookings after that point last year: the year-back day says nothing.
+  assert.equal(bookedCovers(xmas, { days: ['2026-12-25'], now, compareDays: yearBack, since: '2026-01-01T00:00:00Z' }).get('2026-12-25').usual, null)
+  // Two compare days with different gaps average as the weeks do: 30 by 2 Dec 2025, and 10 by 25 Nov 2025 (371 days back).
+  const two = [...xmas, b('2025-12-19', 10, '2025-11-01T10:00:00Z'), b('2025-12-19', 5, '2025-11-28T10:00:00Z')]
+  const twoBack = day => [addDays(day, -364), addDays(day, -371)]
+  assert.deepEqual(bookedCovers(two, { days: ['2026-12-25'], now, compareDays: twoBack }).get('2026-12-25'), { booked: 33, usual: 20 })
+  // Given the last four same weekdays, it reads exactly as the default.
+  const weeks = day => [1, 2, 3, 4].map(k => addDays(day, -7 * k))
+  const tuesdays = [
+    b('2026-12-08', 40, '2026-11-25T10:00:00Z'), b('2026-12-01', 30, '2026-11-20T10:00:00Z'), b('2026-12-01', 25, '2026-11-30T10:00:00Z'),
+    b('2026-11-24', 44, '2026-11-10T10:00:00Z'), b('2026-11-17', 42, '2026-11-01T10:00:00Z'), b('2026-11-10', 44, '2026-11-02T10:00:00Z'),
+  ]
+  const days = ['2026-12-08', '2026-12-09']
+  assert.deepEqual([...bookedCovers(tuesdays, { days, now, compareDays: weeks })], [...bookedCovers(tuesdays, { days, now })])
+})
+
 test("one day's forecast: the weekday's use, scaled, and today's rest after what sales took off so far", () => {
   const d = forecastDay({ history: chicken, day: '2026-12-08', covers: { booked: 47.2, usual: 40 }, unit: 'g' })
   assert.equal(d.qty, 7316, '6.2 kg x 1.18')

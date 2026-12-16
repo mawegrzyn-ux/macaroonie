@@ -36,8 +36,9 @@
 //   historyDays(today, weeks)                    the trading days the forecast looks back over
 //   deliveryAfter(settings, date)                the supplier's delivery day after `date`
 //   windowDays(today, after)                     the trading days from today up to the delivery after next
-//   bookedCovers(bookings, { days, now, weeks, since }) booked and usual covers by the same point, per day
-//                                                (only the weeks since the venue started taking bookings)
+//   bookedCovers(bookings, { days, now, weeks, since, compareDays }) booked and usual covers by the same point,
+//                                                per day (only the weeks since the venue started taking bookings;
+//                                                compareDays: other past days to compare with, the sales forecast's)
 //   coversFactor({ booked, usual })              the scaling and its words
 //   weekdayUsage(history, weekday)               an item's usual use on a weekday
 //   hasHistory(history)                          whether sales used the item in those weeks
@@ -72,6 +73,8 @@ export const SUGGEST_BASES = {
 
 const PLURALS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays']
 const DAY = 86400000
+/** Whole days from one 'YYYY-MM-DD' to another (7 from a day to the same weekday a week on). */
+const daysApart = (from, to) => Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / DAY)
 const num = v => (v == null || v === '' ? 0 : Number(v))
 const round4 = n => Math.round(Number(n) * 10000) / 10000
 
@@ -125,7 +128,8 @@ export function windowDays(today, after) {
 
 /**
  * Covers booked per day, and the usual for that weekday by the same point:
- * bookings = [{ day (its trading day), covers, created_at }] (not cancelled);
+ * bookings = [{ day (its trading day), covers, created_at }] (the suggested
+ * order passes those not cancelled; whichever are given count);
  * for each day of `days`, booked = every booking for it now, usual = the
  * average over the same weekday each of the last `weeks` weeks before it of
  * what had been booked for that day by the same point before it (created at
@@ -137,10 +141,17 @@ export function windowDays(today, after) {
  * booking given when left out): a venue two weeks into bookings averages
  * those two weeks, not four with two empty ones, as weekdayUsage() averages
  * only the days the usage job worked out.
- * -> Map day -> { booked, usual } (usual null when none of the weeks that
- * count had any bookings for that weekday, or no week counts yet).
+ *
+ * compareDays(day) -> ['YYYY-MM-DD', ...] gives the past days a day is
+ * compared with instead (the sales forecast: last year's same day for a
+ * holiday, the ordinary same weekdays otherwise); each is read at `now` less
+ * the gap between the two days, and counts as above. Left out, it is the
+ * last `weeks` same weekdays, each read at `now` less those weeks: the
+ * suggested order's covers. `bookings` must hold those days' bookings too.
+ * -> Map day -> { booked, usual } (usual null when none of the days that
+ * count had any bookings, or no day counts yet).
  */
-export function bookedCovers(bookings, { days, now, weeks = FORECAST_WEEKS, since = null }) {
+export function bookedCovers(bookings, { days, now, weeks = FORECAST_WEEKS, since = null, compareDays = null }) {
   const at = new Date(now).getTime()
   const byDay = new Map()
   let first = null
@@ -151,15 +162,18 @@ export function bookedCovers(bookings, { days, now, weeks = FORECAST_WEEKS, sinc
     if (Number.isFinite(made) && (first == null || made < first)) first = made
   }
   const started = since != null && Number.isFinite(new Date(since).getTime()) ? new Date(since).getTime() : first
+  const pastDays = typeof compareDays === 'function'
+    ? day => compareDays(day) || []
+    : day => Array.from({ length: weeks }, (_, i) => addDays(day, -7 * (i + 1)))
   const out = new Map()
   for (const day of days || []) {
     const booked = (byDay.get(day) || []).reduce((n, b) => n + b.covers, 0)
     let total = 0, counted = 0, any = false
-    for (let k = 1; k <= weeks; k++) {
-      const by = at - 7 * k * DAY
-      // Not taking bookings yet by then: an empty week that says nothing about the pace.
+    for (const was of pastDays(day)) {
+      const by = at - daysApart(was, day) * DAY
+      // Not taking bookings yet by then: an empty day that says nothing about the pace.
       if (started == null || by < started) continue
-      const past = byDay.get(addDays(day, -7 * k)) || []
+      const past = byDay.get(was) || []
       counted++
       if (past.length) any = true
       total += past.filter(b => b.at <= by).reduce((n, b) => n + b.covers, 0)
