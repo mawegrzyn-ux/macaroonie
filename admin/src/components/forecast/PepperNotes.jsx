@@ -85,7 +85,7 @@ export function PepperNotes({ data, canUse, allStarted, asking, onAsk, error }) 
         {off && <p className="text-xs text-muted-foreground" data-testid="fc-notes-off">{off}</p>}
         {failed && <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="fc-notes-error">Pepper's weekly notes on this week weren't written: {failed}</p>}
         {canUse && data.sees_every && !off && !allStarted && !inWindow && (
-          <p className="text-xs text-muted-foreground" data-testid="fc-notes-window">Pepper writes notes for this week and the next {PROPOSE_WEEKS_AHEAD} weeks, the weeks it makes figures for.</p>
+          <p className="text-xs text-muted-foreground" data-testid="fc-notes-window">Pepper writes notes for the current week and the next {PROPOSE_WEEKS_AHEAD} weeks, the weeks it makes figures for.</p>
         )}
         {canUse && !data.sees_every && !n?.hidden && (
           <p className="text-xs text-muted-foreground">Pepper writes its notes from every channel's sales, so asking for them needs view of every channel.</p>

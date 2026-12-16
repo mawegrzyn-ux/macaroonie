@@ -96,6 +96,24 @@ function salesText(d, cur, isToday = !!d?.so_far) {
 
 // Whose a day to come's forecast is (the route's forecast_whose).
 const FROM = { yours: 'the manager', pepper: 'Pepper', mixed: 'the manager and Pepper' }
+// A day to come with no figure to show at a venue that has a forecast
+// (the route's forecast_hidden and forecast_week): never "none".
+const HIDDEN_DAY = 'the manager\'s is a total of every channel, which this person may not see, and Pepper has none for the day'
+const WEEK_DAY = 'none for the day: the manager forecast the whole week (week_forecast)'
+
+/**
+ * The venues of a day to come with no figure in it (names: { [id]: name }):
+ * no_forecast (none at all), forecast_not_seen (a total they may not see)
+ * and forecast_by_week (only the week's figure). Each left out when empty.
+ */
+function notInDay(d, names) {
+  const list = ids => ids.map(id => names[id] || id)
+  return {
+    ...(d.forecast_missing?.length ? { no_forecast: list(d.forecast_missing) } : {}),
+    ...(d.forecast_hidden?.length ? { forecast_not_seen: list(d.forecast_hidden) } : {}),
+    ...(d.forecast_week?.length ? { forecast_by_week: list(d.forecast_week) } : {}),
+  }
+}
 
 /**
  * A venue's past day's forecasts in words (the route's yours_pence,
@@ -140,7 +158,9 @@ export const tools = [
       'GloriaFood, another till, delivery apps from Cash Recon): the figure the Forecast page and the Local info calendar ' +
       'show, gross of VAT, refunds taken off. Each channel only when the person may see it (Till reports, Online orders or ' +
       'Cash Recon). Days not in yet say so; today says so far. At most 62 days at once. Days to come carry the forecast for ' +
-      'people with Forecast view: the manager\'s figure where one was entered, else Pepper\'s (forecast_from says whose). ' +
+      'people with Forecast view: the manager\'s figure where one was entered, else Pepper\'s (forecast_from says whose); ' +
+      'a venue with none is in no_forecast, one whose figure is a total the person may not see in forecast_not_seen, one ' +
+      'forecast for the whole week only in forecast_by_week. ' +
       'With one venue, past days carry the manager\'s and Pepper\'s figures (Pepper\'s as it stood when the day started) ' +
       'and how far each was off.',
     input: z.object({
@@ -192,7 +212,8 @@ export const tools = [
             const venues = Object.entries(d.venues || {}).map(([id, v]) => {
               const from = v.forecast_whose ? { forecast_from: FROM[v.forecast_whose] } : {}
               if (d.to_come || (v.forecast_pence != null && !v.total_pence && day > (s.today[id] || day))) {
-                return { venue: names[id] || id, forecast: v.forecast_pence != null ? pence(v.forecast_pence, curOf(id)) : 'none', ...from, ...(v.closed ? { closed: true } : {}) }
+                const forecast = v.forecast_pence != null ? pence(v.forecast_pence, curOf(id)) : v.yours_hidden && !v.closed ? HIDDEN_DAY : 'none'
+                return { venue: names[id] || id, forecast, ...from, ...(v.closed ? { closed: true } : {}) }
               }
               return {
                 venue: names[id] || id,
@@ -202,10 +223,7 @@ export const tools = [
                 ...(v.forecast_pence != null ? { forecast: pence(v.forecast_pence, curOf(id)), ...from } : {}),
               }
             })
-            shown.push({
-              day: shortDate(day), date: day, venues,
-              ...(d.forecast_missing?.length ? { no_forecast: d.forecast_missing.map(id => names[id] || id) } : {}),
-            })
+            shown.push({ day: shortDate(day), date: day, venues, ...notInDay(d, names) })
           }
         }
       } else if (byWeek) {
@@ -224,13 +242,17 @@ export const tools = [
         }
       } else {
         const cur = s.currency
-        // Venue names for the venues with no forecast (Every venue).
-        const names = rows.some(([, d]) => d.forecast_missing?.length)
+        // Venue names for the venues with no figure in a day (Every venue).
+        const names = !venue && rows.some(([, d]) => d.forecast_missing?.length || d.forecast_hidden?.length || d.forecast_week?.length)
           ? Object.fromEntries((await tenantVenueList(ctx)).map(v => [v.id, v.name])) : {}
+        // With one venue, a day with no figure says why: a total they may not
+        // see, or the week's figure; else none.
+        const noFigure = d => (venue && d.forecast_hidden?.includes(venue.id) ? HIDDEN_DAY
+          : venue && d.forecast_week?.includes(venue.id) ? WEEK_DAY : 'none')
         const toCome = d => ({
-          forecast: d.forecast_pence != null ? pence(d.forecast_pence, cur) : 'none',
+          forecast: d.forecast_pence != null ? pence(d.forecast_pence, cur) : noFigure(d),
           ...(d.forecast_whose ? { forecast_from: FROM[d.forecast_whose] } : {}),
-          ...(d.forecast_missing?.length ? { no_forecast: d.forecast_missing.map(id => names[id] || id) } : {}),
+          ...(venue ? {} : notInDay(d, names)),
           ...(venue && d.venues?.[venue.id]?.closed ? { closed: 'closed on the venue\'s opening times' } : {}),
         })
         const weeksSaid = new Set()

@@ -518,7 +518,10 @@ export async function readWeek(tx, tenantId, venueId, weekStart, { channels, see
       return [d, { day: m.day, holiday: m.holiday, ...(lastYear.days[m.day] || { total_pence: 0, channels: {}, final: true }) }]
     })),
     last_save: save ? { id: save.id, at: save.at, by_name: save.by_name, via: save.via } : null,
-    pepper: pepperView(run, { channels, every, seesBookings, seesLocalInfo, days, currency: venue.currency || 'GBP' }),
+    // The venue's channels this person sees (shown), as the calendar and the
+    // Accuracy tab read Pepper (pepperDayFigure()): a run that still holds a
+    // channel the venue no longer has gives the same figure everywhere.
+    pepper: pepperView(run, { channels: shown, every, seesBookings, seesLocalInfo, days, currency: venue.currency || 'GBP' }),
     pepper_at: pepperAt ? new Date(pepperAt).toISOString() : null,
     marks,
     includes_test_sales: actual.test || lastYear.test || !!run?.inputs?.test_sales,
@@ -693,20 +696,24 @@ export async function saveWeek(tx, tenantId, venueId, weekStart, body, { channel
  * venues: { [venue_id]: { today, timezone, day_starts_at, active, level } }
  * as salesByChannel() answers them; channels: the person's.
  * -> { [venue_id]: {
- *      days: { [day]: { yours: pence | null, yours_hidden (a total typed by
- *              someone who sees every channel, which this person doesn't),
- *              pepper: pence | null, closed (Pepper's run: closed), whose
- *              ('yours' | 'pepper' | null: the figure a day to come shows;
- *              null on a day up to today), missing (an active venue with no
- *              figure to show on a day to come, not closed), left_out
- *              ('unusual' | 'possibly_unusual' | null: a day up to today
- *              left out of the accuracy, unusualDays()) } },
+ *      days: { [day]: { yours: pence | null, yours_hidden (a total typed
+ *              for every channel, which this person doesn't all see; figures
+ *              by channel they see none of are not theirs: yours null and
+ *              not hidden), pepper: pence | null, closed (Pepper's run:
+ *              closed), whose ('yours' | 'pepper' | null: the figure a day to
+ *              come shows; null on a day up to today), week_only (a day to
+ *              come of a Weekly week with the manager's week figure and no
+ *              daily figure to show: the week's block says it), missing (an
+ *              active venue with no forecast at all on a day to come: not
+ *              closed, not hidden, not week_only), left_out ('unusual' |
+ *              'possibly_unusual' | null: a day up to today left out of the
+ *              accuracy, unusualDays()) } },
  *      weeks: { [monday]: { yours, yours_hidden, pepper (the sum of the
  *              week's 7 days, null when a day has none), left_out (the
  *              week's days left out of the accuracy, up to today) } }
  *              (weeks at Weekly only) } }
- * A venue's day with no figure of either, not hidden and not missing, is
- * left out.
+ * A venue's day with no figure of either, not hidden, not week_only and
+ * not missing, is left out.
  */
 export async function calendarForecasts(tx, tenantId, venues, from, to, { channels, now = new Date() }) {
   const ids = Object.keys(venues)
@@ -764,30 +771,45 @@ export async function calendarForecasts(tx, tenantId, venues, from, to, { channe
       const x = asOf[plan[id].at + i]
       pepperOf[d] = { pepper: pepperDayFigure(x, shown, { every }), closed: !!x?.closed }
     })
+    // Hidden: a total typed for every channel, which this person doesn't see
+    // all of. Figures by channel they see none of are not theirs at all.
+    const hiddenTotal = (used, yours) => yours == null && !every && used.some(c => c.channel === 'all')
+    const weekCellsOf = m => (cellsOf.get(id + '|' + m) || []).filter(c => c.span === 'week')
+    // The manager's week figure at Weekly, as this person sees it (or hidden).
+    const weekYours = {}
+    for (const m of mondays.filter(w => level[w] === 'week')) {
+      const weekCells = weekCellsOf(m)
+      const yours = weekCells.length ? sum(weekCells) : null
+      weekYours[m] = { yours, hidden: hiddenTotal(weekCells, yours) }
+    }
     const venueDays = {}
     for (const d of range) {
       const weekly = level[mondayOf(d)] === 'week'
       const mine = weekly ? [] : (cellsOf.get(id + '|' + mondayOf(d)) || []).filter(c => c.day === d)
       const dayCells = mine.filter(c => c.span === 'day')
-      const yours = mine.length ? sum(dayCells.length ? dayCells : mine.filter(c => c.span === 'part')) : null
-      const yoursHidden = mine.length > 0 && yours == null
+      const used = dayCells.length ? dayCells : mine.filter(c => c.span === 'part')
+      const yours = used.length ? sum(used) : null
+      const yoursHidden = hiddenTotal(used, yours)
       const { pepper, closed } = pepperOf[d]
       const toCome = d > v.today
       const whose = !toCome ? null : yours != null ? 'yours' : pepper != null && !closed ? 'pepper' : null
-      const missing = toCome && whose == null && v.active && !closed
-      if (yours == null && pepper == null && !yoursHidden && !missing) continue
+      // A day to come of a Weekly week the manager forecast as a whole, with
+      // no daily figure: its forecast is the week's (the window's week block).
+      const wy = weekYours[mondayOf(d)]
+      const weekOnly = toCome && weekly && whose == null && !closed && (wy?.yours != null || !!wy?.hidden)
+      // Missing: no forecast at all, not one this person can't see.
+      const missing = toCome && whose == null && v.active && !closed && !yoursHidden && !weekOnly
+      if (yours == null && pepper == null && !yoursHidden && !missing && !weekOnly) continue
       venueDays[d] = {
-        yours, yours_hidden: yoursHidden, pepper, closed, whose, missing,
+        yours, yours_hidden: yoursHidden, pepper, closed, whose, missing, week_only: weekOnly,
         left_out: (!toCome && odd[id]?.[d]) || null,
       }
     }
     const weeks = {}
     for (const m of mondays.filter(w => level[w] === 'week')) {
-      const weekCells = (cellsOf.get(id + '|' + m) || []).filter(c => c.span === 'week')
-      const yours = weekCells.length ? sum(weekCells) : null
+      const { yours, hidden: yoursHidden } = weekYours[m]
       const figures = daysBetween(m, addDays(m, 6)).map(d => pepperOf[d]?.pepper)
       const pepper = figures.some(p => p == null) ? null : figures.reduce((a, p) => a + p, 0)
-      const yoursHidden = weekCells.length > 0 && yours == null
       if (yours == null && pepper == null && !yoursHidden) continue
       weeks[m] = { yours, yours_hidden: yoursHidden, pepper, left_out: daysBetween(m, addDays(m, 6)).filter(d => odd[id]?.[d]) }
     }
@@ -873,6 +895,9 @@ export async function latestRun(tx, tenantId, venueId, weekStart, at = null) {
  * counts only with Bookings View: the words never hold them. The Local info
  * entries Pepper read (inputs.events) only with Local info View
  * (seesLocalInfo); the weather stays, as the weather step names it anyway.
+ * channels: the venue's channels the person may see (readWeek()'s shown),
+ * never the person's alone: the one `visible` every reader of a run passes
+ * to pepperDayFigure().
  */
 export function pepperView(run, { channels, every, seesBookings, seesLocalInfo = true, days, currency = 'GBP' }) {
   if (!run) return null
@@ -1144,7 +1169,8 @@ export function windowWords(proposal) {
   if (!proposal) return null
   if (proposal.past) return 'Pepper made no figures for this week.'
   if (proposal.can_propose) return null
-  return `Pepper makes figures for this week and the next ${proposal.weeks_ahead} weeks only: it can make this week's from ${longDayWords(proposal.offered_from)}.`
+  // "The current week": on a week ahead, "this week" is the week asked about.
+  return `Pepper makes figures for the current week and the next ${proposal.weeks_ahead} weeks only: it can make this week's from ${longDayWords(proposal.offered_from)}.`
 }
 
 /**

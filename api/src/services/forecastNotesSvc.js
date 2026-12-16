@@ -18,10 +18,12 @@
 //        judgement" step. Only for the weeks Pepper makes figures for
 //        (proposeWindow(), else 400 before any model call). The model is
 //        called outside any transaction. -> the notes row
-//   reviewWeek(tenantId, venueId, weekStart, { cells, channels, seesBookings, person, byName, now })
+//   reviewWeek(tenantId, venueId, weekStart, { cells, channels, seesBookings, seesLocalInfo, person, byName, now })
 //        Pepper's review of the manager's draft figures (saved or not):
 //        compareForecasts() on the figures as the person sees them, the
 //        model's verdict on each day to talk about and one overall line.
+//        The Local info entries Pepper read go to the model only for
+//        someone with Local info View (seesLocalInfo, as the week's GET).
 //        Kept as notes of kind 'review' with body.seen (the person's channels
 //        or 'every'), so only people who see those channels read it.
 //   aiState(tenantId)    { on: true } | { on: false, why }: Pepper on for the group (pepperOn())
@@ -272,11 +274,14 @@ export async function writeNotes(tenantId, venueId, weekStart, { person = null, 
 /**
  * Pepper's review of the manager's draft (6.2, 6.3). cells: the draft as the
  * week's PUT takes it; channels: the person's; the comparison is on the
- * figures they see, for the days not started. -> the stored row
+ * figures they see, for the days not started. seesLocalInfo: whether they
+ * may view Local info; without it the week is read without the entries
+ * Pepper read (readWeek()), so the model is given none of their titles.
+ * -> the stored row
  */
-export async function reviewWeek(tenantId, venueId, weekStart, { cells, channels, seesBookings = false, person = null, byName = null, now = new Date() }) {
+export async function reviewWeek(tenantId, venueId, weekStart, { cells, channels, seesBookings = false, seesLocalInfo = false, person = null, byName = null, now = new Date() }) {
   const read = await withTenant(tenantId, async tx => {
-    const week = await readWeek(tx, tenantId, venueId, weekStart, { channels, seesBookings, now })
+    const week = await readWeek(tx, tenantId, venueId, weekStart, { channels, seesBookings, seesLocalInfo, now })
     const acc = await readAccuracy(tx, tenantId, venueId, { weeks: 8, channels, now })
     return { week, acc }
   })

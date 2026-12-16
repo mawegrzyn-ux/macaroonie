@@ -339,6 +339,12 @@ test('Ask Pepper: Pepper off, the allowance spent, part of the channels, another
 })
 
 test('Ask Pepper about my forecast: verdicts on the days that differ, no figure changed; hidden from someone who can\'t see its channels', { timeout: 120_000 }, async () => {
+  // A Local info entry across the week, in the run the review reads: its
+  // title reaches the model only for someone with Local info View.
+  const [entry] = await sql`
+    INSERT INTO local_info_items (tenant_id, venue_id, kind, title, starts_on, ends_on, severity)
+    VALUES (${ids.a}, ${V}, 'events', 'Fq review fair', ${nextWeek}, ${addDays(nextWeek, 6)}, 'notice') RETURNING id`
+  await ok(owner.post(`${base(V)}/weeks/${nextWeek}/propose`, {}))
   const w = await ok(owner.get(`${base(V)}/weeks/${nextWeek}`))
   const open = w.days.filter(d => w.pepper.days[d]?.figure > 0)
   const [d1, d2] = open
@@ -356,13 +362,15 @@ test('Ask Pepper about my forecast: verdicts on the days that differ, no figure 
 
   // What the model was given is checked after the call: a failed assert
   // inside the stand-in's script sends no reply and times the test out.
-  let talk = null
+  let talk = null, given = null
   claude.script.push(body => {
     talk = dataOf(body).talk_about
+    given = JSON.stringify(dataOf(body))
     return answer({ overall: 'Mostly fair; one day looks high.', days: [{ day: d1, verdict: 'looks high', why: 'Last year was well under this.' }] })
   })
   const { review } = await ok(owner.post(`${aiBase(V)}/weeks/${nextWeek}/review`, { cells }))
   assert.deepEqual(talk, [d1])
+  assert.ok(given.includes('Fq review fair'), 'the owner may see Local info: the entry is in what the model is given')
   assert.equal(review.overall, 'Mostly fair; one day looks high.')
   assert.equal(review.seen, 'every')
   assert.deepEqual(review.days.map(x => [x.day, x.verdict]), [[d1, 'looks high']])
@@ -374,11 +382,18 @@ test('Ask Pepper about my forecast: verdicts on the days that differ, no figure 
 
   // Someone who sees online orders only asks about their channel: the
   // review is theirs and the owner's, never the till-only person's.
-  claude.script.push(() => answer({ overall: 'Online looks fine.', days: [] }))
+  // They have no Local info View: the model is given no entry of it.
+  let theirs = null
+  claude.script.push(body => {
+    theirs = JSON.stringify(dataOf(body))
+    return answer({ overall: 'Online looks fine.', days: [] })
+  })
   const mine = await ok(online.client.post(`${aiBase(V)}/weeks/${nextWeek}/review`, {
     cells: [{ span: 'day', day: d1, part_id: null, channel: 'online', amount_pence: 5000 }],
   }))
   assert.deepEqual(mine.review.seen, ['online'])
+  assert.ok(theirs && !theirs.includes('Fq review fair'), 'no Local info entry for someone without Local info View')
+  await sql`DELETE FROM local_info_items WHERE id = ${entry.id}`
   assert.equal((await ok(owner.get(`${base(V)}/weeks/${nextWeek}`))).review.overall, 'Online looks fine.')
   const t = await ok(tillOnly.client.get(`${base(V)}/weeks/${nextWeek}`))
   assert.equal(t.review.hidden, true)
@@ -508,7 +523,7 @@ test('a week Pepper doesn\'t make says so in the tools and the review, with the 
     .format(new Date(ymd + 'T12:00:00Z')).replace(',', '')
   // Beyond the window: the week's figures can be made from 8 weeks before it.
   const far = addDays(thisWeek, 7 * (PROPOSE_WEEKS_AHEAD + 1))
-  const words = `Pepper makes figures for this week and the next ${PROPOSE_WEEKS_AHEAD} weeks only: it can make this week's from ${longDay(addDays(far, -7 * PROPOSE_WEEKS_AHEAD))}.`
+  const words = `Pepper makes figures for the current week and the next ${PROPOSE_WEEKS_AHEAD} weeks only: it can make this week's from ${longDay(addDays(far, -7 * PROPOSE_WEEKS_AHEAD))}.`
   await assert.rejects(pepper(A.owner, 'set_sales_forecast', { venue: venueName, week: far, take: 'pepper' }, { run: false }),
     e => e.status === 422 && e.message === words, 'take pepper beyond the window')
   // A past week Pepper never made.

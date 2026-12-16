@@ -35,8 +35,12 @@
 //     the manager's where entered, else Pepper's latest, its channels as
 //     each person sees them (pepperDayFigure(): a run that still holds
 //     delivery never shows its whole-day figure to someone who can't see
-//     delivery), a total the person can't see, Per part, Weekly, the venues
-//     with no forecast under Every venue, and nothing new without Forecast.
+//     delivery), the owner's Week grid giving the calendar's Pepper figure,
+//     a total the person can't see (forecast_hidden, never "no forecast"),
+//     figures by channel they see none of (not hidden), Per part, Weekly
+//     (a week with no run keeps its days to come for the week block:
+//     forecast_week), the venues with no forecast under Every venue, and
+//     nothing new without Forecast.
 // The reader's `now` is pinned to noon on the venue's trading day found at
 // the start, so the final rules read the same at any hour.
 import { test, before, after } from 'node:test'
@@ -468,7 +472,17 @@ test('the manager\'s forecast on the calendar\'s days to come, as each person se
   await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'fc-online@test.local', 'operator', 'a-fc-online', ${role.id})`
   const mine = await ok(as('a-fc-online', ids.a).get(url))
   assert.equal(mine.days[d1].forecast_pence, 12000)
-  assert.equal(mine.days[d2], undefined)
+  // The total on d2 is not theirs, and X has no run of Pepper's: the day
+  // says a figure is there (forecast_hidden), never that X has none.
+  assert.equal(mine.days[d2].to_come, true)
+  assert.equal(mine.days[d2].forecast_pence, undefined)
+  assert.deepEqual(mine.days[d2].forecast_hidden, [X])
+  assert.equal(mine.days[d2].forecast_missing, undefined)
+  assert.equal(mine.days[d2].venues[X].yours_hidden, true)
+  assert.equal(mine.days[d2].venues[X].yours_pence, undefined)
+  const mineEvery = await ok(as('a-fc-online', ids.a).get(`/api/forecast/sales?from=${today}&to=${addDays(week.week_start, 6)}`))
+  assert.ok(mineEvery.days[d2].forecast_hidden.includes(X))
+  assert.ok(!(mineEvery.days[d2].forecast_missing || []).includes(X), 'a hidden total is not "no forecast"')
   // The Viewer has no Forecast: no days to come at all.
   const viewer = await ok(as(A.viewer, ids.a).get(url))
   assert.ok(Object.keys(viewer.days).every(d => d <= today))
@@ -500,12 +514,13 @@ test("Pepper's figures on the calendar's days to come: the manager's where enter
   // V has Pepper's figures too (Every venue below).
   runs.push(await pepperRun(V, next, made, () => 30000, () => 2000))
   try {
-    // The manager's: Tuesday by channel, Wednesday as a total.
+    // The manager's: Tuesday by channel, Wednesday as a total, Friday online only.
     const put = await ok(owner.put(`/api/forecast/venues/${W}/weeks/${next}`, {
       last_save_id: null,
       cells: [
         { span: 'day', day: days[1], channel: 'till', amount_pence: 70000 },
         { span: 'day', day: days[2], channel: 'all', amount_pence: 90000 },
+        { span: 'day', day: days[4], channel: 'online', amount_pence: 15000 },
       ],
     }))
     assert.equal(put.level, 'day')
@@ -525,6 +540,18 @@ test("Pepper's figures on the calendar's days to come: the manager's where enter
     assert.equal(own.days[days[1]].venues[W].pepper_pence, tillOf(days[1]) + onlineOf(days[1]))
     assert.equal(own.days[days[2]].forecast_pence, 90000)
     assert.equal(own.days[days[2]].forecast_whose, 'yours')
+    assert.equal(own.days[days[4]].forecast_pence, 15000)
+
+    // The owner's Week grid gives Pepper's figures as the calendar does: the
+    // venue's channels they see, never the run's delivery (one visible list
+    // for pepperDayFigure() in every reader).
+    const wk = await ok(owner.get(`/api/forecast/venues/${W}/weeks/${next}`))
+    assert.equal(wk.sees_every, true)
+    for (const d of days) {
+      assert.equal(wk.pepper.days[d].figure, own.days[d].venues[W].pepper_pence, 'the grid and the calendar on ' + d)
+      assert.equal(wk.pepper.days[d].figure, tillOf(d) + onlineOf(d), d)
+      assert.equal(wk.pepper.days[d].channels.delivery, undefined, d)
+    }
 
     // A role that sees the till and online, not delivery: the same figures,
     // and never the run's whole-day figure.
@@ -549,6 +576,12 @@ test("Pepper's figures on the calendar's days to come: the manager's where enter
     assert.equal(t.days[days[2]].venues[W].yours_pence, undefined)
     assert.equal(t.days[days[2]].forecast_whose, 'pepper')
     assert.equal(t.days[days[2]].forecast_pence, tillOf(days[2]))
+    // Friday's figure is for online orders, which they don't see: not
+    // theirs, and not a hidden total either (nothing typed for every channel).
+    assert.equal(t.days[days[4]].venues[W].yours_hidden, undefined)
+    assert.equal(t.days[days[4]].venues[W].yours_pence, undefined)
+    assert.equal(t.days[days[4]].forecast_whose, 'pepper')
+    assert.equal(t.days[days[4]].forecast_pence, tillOf(days[4]))
 
     // Every venue: X (active, no run, no figure that day) is missing, V and
     // W are not; Tuesday mixes the manager's (W) and Pepper's (V).
@@ -621,6 +654,31 @@ test('Per part and Weekly on the calendar: the parts added up, never Pepper\'s p
     assert.equal(t.weeks[w2][W].yours_hidden, true)
     assert.equal(t.weeks[w2][W].yours_pence, null)
     assert.equal(t.weeks[w2][W].pepper_pence, 7 * 45000)
+
+    // A Weekly week with no run of Pepper's: each day to come is kept, with
+    // no figure, so its window shows the week block; the venue is never "no forecast".
+    const w3 = addDays(mondayOf(today), 35)
+    await ok(owner.put(`/api/forecast/venues/${W}/weeks/${w3}`, {
+      last_save_id: null,
+      cells: [{ span: 'week', day: w3, channel: 'all', amount_pence: 420000 }],
+    }))
+    const solo = await ok(owner.get(`/api/forecast/sales?from=${w3}&to=${addDays(w3, 6)}&venue_id=${W}`))
+    assert.equal(solo.weeks[w3][W].yours_pence, 420000)
+    assert.equal(solo.weeks[w3][W].pepper_pence, null)
+    for (const d of daysOf(w3)) {
+      assert.equal(solo.days[d].to_come, true, d)
+      assert.equal(solo.days[d].forecast_pence, undefined, d)
+      assert.deepEqual(solo.days[d].forecast_week, [W], d)
+      assert.equal(solo.days[d].forecast_missing, undefined, d)
+    }
+    const all3 = await ok(owner.get(`/api/forecast/sales?from=${w3}&to=${addDays(w3, 6)}`))
+    assert.ok(all3.days[w3].forecast_week.includes(W))
+    assert.ok(!(all3.days[w3].forecast_missing || []).includes(W), 'a week figure is not "no forecast"')
+    assert.ok(all3.days[w3].forecast_missing.includes(X), 'X, active with no figure, has none')
+    // The week's total is hidden from the till-only person: still a forecast.
+    const t3 = await ok(as('a-fc-till', ids.a).get(`/api/forecast/sales?from=${w3}&to=${addDays(w3, 6)}&venue_id=${W}`))
+    assert.equal(t3.weeks[w3][W].yours_hidden, true)
+    assert.deepEqual(t3.days[w3].forecast_week, [W])
   } finally {
     await sql`DELETE FROM sales_forecast_proposals WHERE id = ANY(${runs}::uuid[])`
     await ok(owner.put(`/api/forecast/venues/${W}/settings`, { level: 'day' }))

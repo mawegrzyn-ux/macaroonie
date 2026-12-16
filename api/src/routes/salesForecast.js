@@ -26,12 +26,19 @@
 //          - a day to come with a forecast: to_come: true, forecast_pence
 //            (the sum of the venues' shown figures: the manager's where
 //            entered, else Pepper's latest), forecast_whose ('yours' |
-//            'pepper' | 'mixed'), forecast_missing ([venue_id] of active
-//            venues with none that day; left out when none), and in
-//            venues[id] forecast_pence and forecast_whose; a venue closed on
-//            Pepper's run has closed: true;
+//            'pepper' | 'mixed'), and the venues with no figure to show
+//            ("at least"; each left out when empty): forecast_missing
+//            ([venue_id] of active venues with no forecast that day),
+//            forecast_hidden (the manager's total of every channel, which
+//            the person doesn't all see, and no figure of Pepper's; the
+//            venue has yours_hidden) and forecast_week (a Weekly week's day
+//            with only the week's figure); in venues[id] forecast_pence and
+//            forecast_whose; a venue closed on Pepper's run has closed:
+//            true. A day to come with only hidden or week figures is kept
+//            with no forecast_pence;
 //          - a day up to today: venues[id] yours_pence, yours_hidden (a
-//            total the person can't see), pepper_pence (Pepper's as it stood
+//            total typed for every channel, which the person doesn't all
+//            see), pepper_pence (Pepper's as it stood
 //            when the day started, as the Accuracy tab), closed, left_out
 //            ('unusual' | 'possibly_unusual') and, once final and not left
 //            out, vs: { yours, pepper } ("9% high", offWords()); a final day
@@ -232,29 +239,40 @@ export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = 
   }
 
   // Then the days to come: the manager's figure where entered, else
-  // Pepper's (forecast_whose), and the active venues with none
-  // (forecast_missing: the day's figure is "at least").
+  // Pepper's (forecast_whose). A venue with no figure to show makes the
+  // day's figure "at least": forecast_missing (an active venue with none),
+  // forecast_hidden (the manager's total of every channel, which this
+  // person doesn't all see, and no figure of Pepper's) and forecast_week (a
+  // Weekly week's day with only the week's figure: the window's week block).
+  // Such a day is kept with no forecast_pence when no venue has a figure,
+  // so its window says why.
   for (const [venueId, f] of Object.entries(fc)) {
     const today = venues[venueId]?.today
     for (const [day, x] of Object.entries(f.days || {})) {
       if (!today || day <= today) continue
       const pence = x.whose === 'yours' ? x.yours : x.whose === 'pepper' ? x.pepper : null
-      if (pence == null && !x.closed) continue
+      if (pence == null && !x.closed && !x.yours_hidden && !x.week_only) continue
       // A day after every venue's today is a day of its own; a day still to
       // come at one venue only (zones) sits beside that day's sales.
       const d = days[day] ||= { total_pence: 0, final: false, to_come: true, channels: {}, venues: {} }
+      if (x.week_only) { (d.forecast_week ||= []).push(venueId); continue }
       const v = d.venues[venueId] ||= { total_pence: 0, final: false, channels: {} }
       put(v, x)
-      if (pence == null) continue
+      if (pence == null) {
+        if (x.yours_hidden && !x.closed) (d.forecast_hidden ||= []).push(venueId)
+        continue
+      }
       d.forecast_pence = (d.forecast_pence || 0) + pence
       v.forecast_pence = pence
       v.forecast_whose = x.whose
     }
   }
   for (const [day, d] of Object.entries(days)) {
-    if (d.forecast_pence == null) continue
-    const whose = new Set(Object.values(d.venues).map(v => v.forecast_whose).filter(Boolean))
-    d.forecast_whose = whose.size === 1 ? [...whose][0] : 'mixed'
+    if (d.forecast_pence == null && !d.to_come) continue
+    if (d.forecast_pence != null) {
+      const whose = new Set(Object.values(d.venues).map(v => v.forecast_whose).filter(Boolean))
+      d.forecast_whose = whose.size === 1 ? [...whose][0] : 'mixed'
+    }
     const missing = Object.entries(fc).filter(([, f]) => f.days?.[day]?.missing).map(([id]) => id)
     if (missing.length) d.forecast_missing = missing
   }

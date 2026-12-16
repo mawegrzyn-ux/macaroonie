@@ -23,10 +23,11 @@
 //   HeadWeather, LocalMark, PaceChip
 //                                 the head's parts: the weather's icon and
 //                                 high in its severity colour, one mark for
-//                                 the loudest entry (a red triangle for a
-//                                 warning, a filled amber dot worth knowing,
-//                                 a hollow ring for the rest: the shape says
-//                                 it as well as the colour), and the bookings
+//                                 the loudest of the entries and the weather
+//                                 (a red triangle for a warning, a filled
+//                                 amber dot for worth knowing, a hollow ring
+//                                 for other entries: the shape says it as
+//                                 well as the colour), and the bookings
 //                                 pace from Pepper's run (covers booked
 //                                 against the usual by now). Nothing relies
 //                                 on hover: the head's label, the legend and
@@ -103,19 +104,28 @@ export function HeadWeather({ it }) {
 }
 
 const SEV_RANK = { warning: 2, notice: 1, info: 0 }
-const loudest = entries => entries.reduce((a, e) => ((SEV_RANK[e.severity] ?? 0) > (SEV_RANK[a] ?? 0) ? e.severity : a), 'info')
+const loudest = items => items.reduce((a, e) => ((SEV_RANK[e.severity] ?? 0) > (SEV_RANK[a] ?? 0) ? e.severity : a), 'info')
 export const SEV_WORDS = { warning: 'Warning', notice: 'Worth knowing' }
 
-/** One mark for a day's Local info entries, by the loudest: a triangle, a filled dot or a ring. */
-export function LocalMark({ entries }) {
-  if (!entries?.length) return null
-  const sev = loudest(entries)
+/**
+ * One mark for a day's Local info, by the loudest of its entries and its
+ * weather: a triangle (a warning), a filled dot (worth knowing) or a ring
+ * (entries, none louder). A weather warning or notice marks the day too,
+ * so it is told by shape and not by its icon's colour alone; plain weather
+ * with no entries has no mark.
+ */
+export function LocalMark({ entries = [], weather = null }) {
+  const loudWeather = weather && SEV_WORDS[weather.severity] ? weather : null
+  if (!entries?.length && !loudWeather) return null
+  const sev = loudest([...entries, ...(loudWeather ? [loudWeather] : [])])
+  const words = [entries.length ? entriesWords(entries) : null, loudWeather ? `the weather ${SEV_WORDS[loudWeather.severity].toLowerCase()}` : null]
   return (
-    <span className="inline-flex items-center justify-center w-3 h-3" data-testid="fc-head-local" data-severity={sev} data-count={entries.length}>
+    <span className="inline-flex items-center justify-center w-3 h-3" data-testid="fc-head-local" data-severity={sev} data-count={entries.length}
+      data-weather={loudWeather ? loudWeather.severity : ''}>
       {sev === 'warning'
         ? <AlertTriangle className="w-3 h-3 text-red-600" aria-hidden="true" />
         : <span aria-hidden="true" className={cn('block w-2 h-2 rounded-full', sev === 'notice' ? 'bg-amber-500' : 'border-2 border-muted-foreground')} />}
-      <span className="sr-only">{entriesWords(entries)}</span>
+      <span className="sr-only">{words.filter(Boolean).join('; ')}</span>
     </span>
   )
 }
@@ -185,7 +195,7 @@ export function missingWords(data, canUse) {
   const p = data?.proposal || {}
   if (p.past) return 'Pepper made no figures for this week.'
   if (p.nightly) {
-    return 'Pepper has no figures for this week yet. It makes this week and next overnight.' + (canUse ? ' Make them now with the button.' : '')
+    return 'Pepper has no figures for this week yet. It makes the current week and next overnight.' + (canUse ? ' Make them now with the button.' : '')
   }
   if (p.can_propose) {
     return 'Pepper has no figures for this week yet.'
@@ -193,6 +203,7 @@ export function missingWords(data, canUse) {
       + (canUse ? ' Make them now with the button.' : canUse === false ? ' Someone with Use can make them now.' : '')
   }
   if (!p.offered_from) return 'Pepper has no figures for this week yet.'
-  return `Pepper makes figures for this week and the next ${p.weeks_ahead} weeks only: this week's can be made from ${longDay(p.offered_from)}`
+  // "The current week": "this week" on the page is the week shown.
+  return `Pepper makes figures for the current week and the next ${p.weeks_ahead} weeks only: this week's can be made from ${longDay(p.offered_from)}`
     + (p.nightly_from ? `, and Pepper makes them itself overnight from ${longDay(p.nightly_from)}.` : '.')
 }

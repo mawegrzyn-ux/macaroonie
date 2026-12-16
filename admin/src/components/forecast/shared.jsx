@@ -7,8 +7,10 @@
 // F2 the route adds the forecast for people with Forecast View, and these
 // parts show it: Local info's files don't change for it. On a day to come
 // the manager's figure where entered, else Pepper's (forecast_whose; a small
-// sparkle marks Pepper's), with "+" when a venue has none (forecast_missing:
-// "at least"); on a past day the manager's and Pepper's (as it stood when
+// sparkle marks Pepper's), with "+" when a venue has no figure in it
+// (forecast_missing: none; forecast_hidden: a total the person doesn't all
+// see; forecast_week: the week's figure only): "at least"; on a past day the
+// manager's and Pepper's (as it stood when
 // the day started) with how far each was off (vs, the Accuracy tab's
 // words); a Weekly week's figures in the window (weeks).
 //
@@ -95,20 +97,38 @@ const WHOSE_WORDS = {
 }
 const venuesHave = n => (n === 1 ? '1 venue has' : `${n} venues have`)
 
+/** How many venues of a day to come have no figure in it ("+": at least), for any reason. */
+const notInDay = day => (day?.forecast_missing?.length || 0) + (day?.forecast_hidden?.length || 0) + (day?.forecast_week?.length || 0)
+
+/**
+ * Why a day to come's figure is "at least", one phrase per reason: no
+ * forecast, a total of every channel the person doesn't all see, a week
+ * forecast as a whole.
+ */
+function notInDayWords(day) {
+  const n = k => day?.[k]?.length || 0
+  return [
+    n('forecast_missing') ? `${venuesHave(n('forecast_missing'))} no forecast for this day` : null,
+    n('forecast_hidden') ? `${n('forecast_hidden') === 1 ? "1 venue's figure is" : `${n('forecast_hidden')} venues' figures are`} the manager's total of every channel, which you don't all see` : null,
+    n('forecast_week') ? `${n('forecast_week') === 1 ? '1 venue forecasts' : `${n('forecast_week')} venues forecast`} this week as a whole` : null,
+  ].filter(Boolean)
+}
+
 /**
  * A day's sales in words for the cell's spoken label: "Sales £1,240", "Sales
  * so far £320", "... still waiting"; on a day to come "Forecast £1,240
  * (Pepper's figure)", with "; at least: 2 venues have no forecast for this
- * day" when some have none. '' with none.
+ * day" (or a total they don't all see, or a week's figure) when some venue
+ * has no figure in it. '' with none.
  */
 export function salesWords(day, currency) {
   if (!day || !currency) return ''
   if (day.to_come) {
     if (day.forecast_pence == null) return ''
     const whose = WHOSE_WORDS[day.forecast_whose]
-    const missing = day.forecast_missing?.length || 0
+    const why = notInDayWords(day)
     return 'Forecast ' + moneyWords(day.forecast_pence, currency) + (whose ? ` (${whose})` : '')
-      + (missing ? `; at least: ${venuesHave(missing)} no forecast for this day` : '')
+      + (why.length ? `; at least: ${why.join('; ')}` : '')
   }
   if (waitingOnly(day)) return 'Sales waiting: ' + (reasonsOf(day) || 'not in yet')
   const total = moneyWords(day.total_pence, currency)
@@ -130,7 +150,7 @@ export function CellSales({ day, currency, mode = 'titles' }) {
   // (the figure is at least this). The words say both (salesWords()).
   if (day.to_come) {
     if (day.forecast_pence == null) return null
-    const missing = day.forecast_missing?.length || 0
+    const missing = notInDay(day)
     return (
       <span data-testid="li-cell-sales" data-forecast="1" data-pence={day.forecast_pence} data-whose={day.forecast_whose || ''} data-missing={missing}
         title={salesWords(day, currency)}
@@ -201,7 +221,7 @@ export function DaySales({ data, date, venueNames = {} }) {
           </div>
         ))}
         {!currency && <p className="text-xs text-muted-foreground">Your venues use more than one currency: each venue's sales are below.</p>}
-        {!everyVenue && <PastForecast v={Object.values(day.venues || {})[0]} currency={currency} />}
+        {!everyVenue && <PastForecast v={Object.values(day.venues || {})[0]} currency={currency} canManage={forecast.canManage} />}
         {everyVenue && venues.length > 0 && (
           <div className="pt-1.5 border-t space-y-1">
             {venues.map(([id, v]) => {
@@ -251,10 +271,17 @@ function forecastLine(v, currency) {
   return [part('Yours', v?.yours_pence, v?.vs?.yours), part('Pepper', v?.pepper_pence, v?.vs?.pepper)].filter(Boolean).join(', ')
 }
 
-/** Why a past day's forecasts have no per cent, or null when they have one. */
-function noPerCentWhy(v) {
+/**
+ * Why a past day's forecasts have no per cent, or null when they have one.
+ * canManage: only Manage can confirm or mark a day (the Accuracy tab's
+ * split); others are told who can.
+ */
+function noPerCentWhy(v, canManage) {
   if (v.left_out === 'unusual') return "Left out of the forecast's accuracy: marked unusual."
-  if (v.left_out === 'possibly_unusual') return "Left out of the forecast's accuracy: possibly unusual (Pepper's check). Confirm or mark it on the Accuracy tab."
+  if (v.left_out === 'possibly_unusual') {
+    return "Left out of the forecast's accuracy: possibly unusual (Pepper's check). "
+      + (canManage ? 'Confirm or mark it on the Accuracy tab.' : 'Someone with Manage can confirm or mark it on the Accuracy tab.')
+  }
   if (!v.final) return "Per cents once the day's figures are final."
   if (!v.total_pence) return 'No sales on this day.'
   return null
@@ -265,9 +292,9 @@ function noPerCentWhy(v) {
  * lines: Yours and Pepper's (as it stood when the day started), each with
  * how far it was off in the Accuracy tab's words, or one line on why not.
  */
-function PastForecast({ v, currency }) {
+function PastForecast({ v, currency, canManage = false }) {
   if (!v || !currency || (v.yours_pence == null && v.pepper_pence == null && !v.yours_hidden)) return null
-  const why = noPerCentWhy(v)
+  const why = noPerCentWhy(v, canManage)
   const off = text => (text ? <span className="text-xs text-muted-foreground"> ({text})</span> : null)
   return (
     <div className="pt-1.5 border-t space-y-1" data-testid="day-sales-forecast">
@@ -338,17 +365,21 @@ function WeekForecast({ data, date, venueNames }) {
 /**
  * The day window's block on a day to come: the forecast (the manager's
  * where entered, else Pepper's), whose it is, each venue's when it shows
- * every venue (and the venues with none), and a Weekly week's figures.
+ * every venue (and the venues with no figure in it: none, a total the
+ * person doesn't all see, the week's only), and a Weekly week's figures.
+ * A day with no figure at all (only a hidden total or a week's) says why.
  */
 function DayForecast({ data, day, date, venueNames, link }) {
   const currency = data.currency
   const venues = Object.entries(day.venues || {}).filter(([, v]) => v.forecast_pence != null || v.closed)
   const everyVenue = Object.keys(data.currencies || {}).length > 1
   const missing = day.forecast_missing || []
+  const hidden = day.forecast_hidden || []
+  const byWeek = day.forecast_week || []
+  const why = notInDayWords(day)
   const one = !everyVenue ? Object.values(day.venues || {})[0] || null : null
-  const week = data.weeks?.[mondayOf(date)] || {}
   const forYou = data.hidden_channels?.length ? ', for the channels you may see' : ''
-  const nightly = "Pepper makes figures each night for this week and next; the manager's figure replaces it where one is entered."
+  const nightly = "Pepper makes figures each night for the current week and next; the manager's figure replaces it where one is entered."
   const whoseWords = {
     yours: `The manager's figure, from the Forecast page${forYou}.`,
     pepper: `Pepper's figure${forYou}. ${nightly}`,
@@ -360,26 +391,31 @@ function DayForecast({ data, day, date, venueNames, link }) {
         <h3 className="text-sm font-semibold">Forecast</h3>
         {currency && day.forecast_pence != null && (
           <span className="text-sm font-semibold tabular-nums italic" data-testid="day-sales-total">
-            {moneyWords(day.forecast_pence, currency)}{missing.length ? '+' : ''}
+            {moneyWords(day.forecast_pence, currency)}{why.length ? '+' : ''}
           </span>
         )}
       </div>
       <div className="px-3 py-2 space-y-1.5 text-sm">
         {whoseWords && <p className="text-xs text-muted-foreground" data-testid="day-sales-whose">{whoseWords}</p>}
         {one?.yours_hidden && (
-          <p className="text-xs text-muted-foreground">
-            The manager&apos;s figure is a total of every channel, and you don&apos;t see them all: Pepper&apos;s for your channels is shown.
+          <p className="text-xs text-muted-foreground" data-testid="day-sales-hidden">
+            {one.forecast_pence != null
+              ? <>The manager&apos;s figure is a total of every channel, and you don&apos;t see them all: Pepper&apos;s for your channels is shown.</>
+              : <>The manager&apos;s figure is a total of every channel, which you don&apos;t all see, and Pepper has no figure for this day.</>}
           </p>
+        )}
+        {!everyVenue && byWeek.length > 0 && (
+          <p className="text-xs text-muted-foreground" data-testid="day-sales-by-week">This week is forecast as a whole: the week&apos;s figures are below.</p>
         )}
         {one?.closed && one.forecast_pence == null && (
           <p className="text-xs text-muted-foreground" data-testid="day-sales-closed">Closed, from the venue&apos;s opening times.</p>
         )}
-        {missing.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            At least this: {venuesHave(missing.length)} no forecast for this day.
+        {everyVenue && why.length > 0 && (
+          <p className="text-xs text-muted-foreground" data-testid="day-sales-at-least">
+            {day.forecast_pence != null ? 'At least this' : 'No figure to add up'}: {why.join('; ')}.
           </p>
         )}
-        {everyVenue && (venues.length > 0 || missing.length > 0) && (
+        {everyVenue && (venues.length > 0 || why.length > 0) && (
           <div className="pt-1.5 border-t space-y-1">
             {venues.map(([id, v]) => (
               <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id} data-whose={v.forecast_whose || ''}>
@@ -392,10 +428,14 @@ function DayForecast({ data, day, date, venueNames, link }) {
                 ) : <span className="text-muted-foreground">Closed</span>}
               </div>
             ))}
-            {missing.map(id => (
-              <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id} data-missing="1">
+            {[
+              ...missing.map(id => [id, 'missing', 'No forecast for this day yet']),
+              ...hidden.map(id => [id, 'hidden', "The manager's total of every channel, which you don't all see"]),
+              ...byWeek.map(id => [id, 'week', 'Forecast for the whole week: below']),
+            ].map(([id, kind, words]) => (
+              <div key={id} className="flex items-baseline justify-between gap-2 text-xs" data-testid="day-sales-venue" data-venue={id} data-missing={kind}>
                 <span className="min-w-0 truncate">{venueNames[id] || 'A venue'}</span>
-                <span className="text-muted-foreground">{week[id] ? 'Forecast for the whole week: below' : 'No forecast for this day yet'}</span>
+                <span className="text-right text-muted-foreground">{words}</span>
               </div>
             ))}
           </div>

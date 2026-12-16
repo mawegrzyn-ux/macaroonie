@@ -32,7 +32,11 @@ const ANSWER = `GET /api/forecast/sales?from=&to=[&venue_id=]     (at most 62 da
   weeks? }
 With Forecast View (calendarForecasts()), every figure as the person sees it:
   a day to come:     to_come: true, forecast_pence (the venues' shown figures added up),
-                     forecast_whose: yours | pepper | mixed, forecast_missing?: [venue_id] (active, none that day)
+                     forecast_whose: yours | pepper | mixed; the venues with no figure in it ("+"):
+                     forecast_missing?: [venue_id] (active, no forecast at all that day),
+                     forecast_hidden?: [venue_id] (the manager's total of every channel, not all seen,
+                     and no figure of Pepper's), forecast_week?: [venue_id] (a Weekly week's day with
+                     only the week's figure); kept with no forecast_pence when no venue has a figure
     venues[id]:      forecast_pence, forecast_whose, yours_pence?, yours_hidden?, pepper_pence?,
                      closed? (Pepper's run has the venue closed)
   a day up to today, venues[id]: yours_pence?, yours_hidden? (a total typed for every channel),
@@ -248,12 +252,17 @@ export function Section() {
         step L1. From the follow-up they also show the forecasts (Forecasts on the calendar, below):{' '}
         <Mono>CellSales</Mono> puts Pepper&apos;s sparkle (<Mono>li-cell-sales-pepper</Mono>, not in the narrow
         width) before a figure that is not all the manager&apos;s and &quot;+&quot; after it when a venue has
-        none, with <Mono>data-whose</Mono> and <Mono>data-missing</Mono>; <Mono>salesWords()</Mono> says
-        whose and &quot;at least&quot;; <Mono>DaySales</Mono> on a past day has the Forecast group
+        no figure in it (missing, hidden or week only), with <Mono>data-whose</Mono> and <Mono>data-missing</Mono>
+        (how many); <Mono>salesWords()</Mono> says whose and &quot;at least&quot; with each reason; on a day to
+        come <Mono>DaySales</Mono> lists each venue without a figure with why (<Mono>day-sales-venue</Mono>,{' '}
+        <Mono>data-missing</Mono> missing, hidden or week; <Mono>day-sales-at-least</Mono>,{' '}
+        <Mono>day-sales-hidden</Mono>, <Mono>day-sales-by-week</Mono>); <Mono>DaySales</Mono> on a past day has the Forecast group
         (<Mono>day-sales-forecast</Mono>, <Mono>day-sales-yours</Mono>, <Mono>day-sales-pepper</Mono>, the why
         line <Mono>day-sales-forecast-why</Mono>) with one venue and a line per venue
         (<Mono>day-sales-venue-forecast</Mono>) with Every venue, and the week block{' '}
-        (<Mono>day-sales-week</Mono>) for a Weekly week on any of its days.
+        (<Mono>day-sales-week</Mono>) for a Weekly week on any of its days: the route keeps a Weekly
+        week&apos;s days to come (<Mono>forecast_week</Mono>) even when Pepper has no figure for them. The
+        possibly-unusual line says &quot;Confirm or mark it on the Accuracy tab&quot; to Manage and who can to others.
       </P>
       <P>
         <Mono>admin/src/components/forecast/dayHead.jsx</Mono> (the forecast area&apos;s, used by{' '}
@@ -266,12 +275,16 @@ export function Section() {
         <Mono>shared/localInfo.js</Mono> (<Mono>itemOnDay()</Mono>, <Mono>sortDayItems()</Mono>,{' '}
         <Mono>isWeatherDay()</Mono>: the day&apos;s first captured weather day, the rest as entries). The
         head&apos;s parts are <Mono>HeadWeather</Mono> (<Mono>fc-head-weather</Mono>, the icon and high in the
-        severity&apos;s colour), <Mono>LocalMark</Mono> (<Mono>fc-head-local</Mono>, by the loudest entry: a
-        triangle for a warning, a filled dot for a notice, a ring for the rest) and <Mono>PaceChip</Mono>{' '}
+        severity&apos;s colour), <Mono>LocalMark</Mono> (<Mono>fc-head-local</Mono>, by the loudest of the
+        entries and the weather, so a weather warning or notice has a shape and not only a colour: a
+        triangle for a warning, a filled dot for a notice, a ring for other entries; <Mono>data-weather</Mono>{' '}
+        when the weather counts) and <Mono>PaceChip</Mono>{' '}
         (<Mono>fc-head-pace</Mono>, from <Mono>paceOf()</Mono>: a run&apos;s day&apos;s{' '}
         <Mono>bookings.pct</Mono> where <Mono>bookings.scaled</Mono>, on today and the days to come);{' '}
         <Mono>headWords()</Mono> gives the head button&apos;s label, and the grid&apos;s legend
-        (<Mono>fc-head-legend</Mono>) names only what the person can see. <Mono>weatherWords()</Mono> and{' '}
+        (<Mono>fc-head-legend</Mono>) names only what the person can see: the weather&apos;s colours, the
+        mark&apos;s shapes, and the pace only when a head shows a chip (the paces are worked out once for the
+        heads and the legend). <Mono>weatherWords()</Mono> and{' '}
         <Mono>WEATHER_ICON</Mono> are copied from <Mono>pages/LocalInfo.jsx</Mono> (outstanding 320).{' '}
         <Mono>missingWords(data, canUse)</Mono> words a week with no figures of Pepper&apos;s from the
         week&apos;s <Mono>proposal</Mono> (past, nightly, in the window with <Mono>nightly_from</Mono>, or
@@ -359,9 +372,12 @@ export function Section() {
         <Mono>mondayOf(from)</Mono> to the Sunday of <Mono>to</Mono>&apos;s week, so a week&apos;s level, its
         figures&apos; span by <Mono>weekLevel()</Mono>, is known for a week the range cuts), each as the person
         sees it (<Mono>forecastSum()</Mono>: a day&apos;s own figure, else its parts added up; null with{' '}
-        <Mono>yours_hidden</Mono> where only a total for every channel was typed). Pepper&apos;s figure is{' '}
+        <Mono>yours_hidden</Mono> where a total for every channel was typed and the person doesn&apos;t see
+        them all; null and not hidden where the figures are by channel and they see none of them). Pepper&apos;s figure is{' '}
         <Mono>pepperDayFigure()</Mono> (<Mono>shared/salesForecast.js</Mono>), the one rule for a run&apos;s day
-        as one person sees it, also used by <Mono>pepperView()</Mono> and <Mono>readAccuracy()</Mono>: the
+        as one person sees it, also used by <Mono>pepperView()</Mono> and <Mono>readAccuracy()</Mono>, each
+        passing the same <Mono>visible</Mono>, the venue&apos;s channels the person may see (<Mono>readWeek()</Mono>&apos;s{' '}
+        <Mono>shown</Mono>), never the person&apos;s channels alone: the
         day&apos;s own figure only for someone who sees every channel the venue has and when the run split it
         into no channel they can&apos;t see (a run made while Delivery apps were on still holds delivery), else
         their channels added up.
@@ -380,8 +396,12 @@ export function Section() {
         <Mono>inputs.screened</Mono> and marked neither way (three queries: the marks, the latest run&apos;s id
         per venue with no jsonb read, its screened days). A Weekly week&apos;s Pepper per cent is{' '}
         <Mono>accuracy()</Mono> over its seven day rows, By week&apos;s rule; the manager&apos;s is the week
-        against the week and none when a day of it is left out. An active venue with nothing to show on a day
-        to come, and not closed, is in <Mono>forecast_missing</Mono>.
+        against the week and none when a day of it is left out. On a day to come with nothing to show, a
+        venue is in <Mono>forecast_hidden</Mono> when the manager&apos;s total is one the person doesn&apos;t
+        all see, in <Mono>forecast_week</Mono> when its Weekly week has the manager&apos;s week figure
+        (<Mono>week_only</Mono> in <Mono>calendarForecasts()</Mono>), and else, when active and not closed, in{' '}
+        <Mono>forecast_missing</Mono>; <Mono>sales_by_channel</Mono> says the same (<Mono>no_forecast</Mono>,{' '}
+        <Mono>forecast_not_seen</Mono>, <Mono>forecast_by_week</Mono>).
       </P>
       <P>
         Pepper&apos;s figures for every venue and day come in one query, <Mono>pepperAsOfMany(tx, tenantId,
@@ -468,7 +488,9 @@ export function Section() {
         made by <Mono>at</Mono> (one moment, or from F4 a moment per day, <Mono>{'{ [day]: at }'}</Mono>, in one
         LATERAL query; from the follow-up a wrapper on <Mono>pepperAsOfMany()</Mono>, which picks runs by id
         and reads each run&apos;s days once); <Mono>pepperView()</Mono> shows a run as one
-        person may see it (decision D5): their channels&apos; sum (<Mono>pepperDayFigure()</Mono>), the
+        person may see it (decision D5): the sum of the venue&apos;s channels they may see
+        (<Mono>pepperDayFigure()</Mono> with <Mono>readWeek()</Mono>&apos;s <Mono>shown</Mono>, as the calendar
+        and the Accuracy tab pass it, so the three give one figure), the
         steps&apos; pounds and the base step&apos;s words (which name the whole day&apos;s takings) only for
         someone who sees every channel and when the run split the day into no channel they can&apos;t see,
         cover counts only with Bookings View, and the Local info entries the run read (each day&apos;s{' '}
@@ -487,7 +509,7 @@ export function Section() {
         touches the manager&apos;s figures. The week&apos;s <Mono>proposal</Mono> carries that window in dates
         (<Mono>nightly</Mono>, <Mono>offered_from</Mono>, <Mono>nightly_from</Mono>, <Mono>past</Mono>,{' '}
         <Mono>weeks_ahead</Mono>), so the page never works one out, and <Mono>windowWords(proposal)</Mono>{' '}
-        gives the server&apos;s words for a week outside it (&quot;Pepper makes figures for this week and the
+        gives the server&apos;s words for a week outside it (&quot;Pepper makes figures for the current week and the
         next 8 weeks only: it can make this week&apos;s from Monday 25 January.&quot;, or &quot;Pepper made no
         figures for this week.&quot;), used by <Mono>set_sales_forecast</Mono>&apos;s take <Mono>pepper</Mono>{' '}
         and <Mono>reviewWeek()</Mono>&apos;s 422 (before its model call).
@@ -605,7 +627,9 @@ export function Section() {
         <Mono>REVIEW_MIN_PENCE</Mono> £50, or repeats a habit: <Mono>HABIT_PCT</Mono> 10% over 8 weeks the same
         way and <Mono>HABIT_GAP</Mono> 5% from Pepper&apos;s); the model gives each listed day a verdict and an
         overall line. It always calls the model, even with nothing listed, and stores a review row with{' '}
-        <Mono>seen</Mono>. <Mono>notesView()</Mono> in <Mono>salesForecastSvc.js</Mono>: notes seen by{' '}
+        <Mono>seen</Mono>. The week is read with the asker&apos;s <Mono>seesLocalInfo</Mono> (the route passes{' '}
+        <Mono>req.seesLocalInfo</Mono>; the service&apos;s default is false), so without Local info View the
+        model is given no <Mono>local_info</Mono> entry titles. <Mono>notesView()</Mono> in <Mono>salesForecastSvc.js</Mono>: notes seen by{' '}
         <Mono>every</Mono> are for someone who sees every channel; a review for them or anyone who sees all of
         its channels; anyone else gets <Mono>{'{ id, kind, made_at, made_by_name, hidden: true }'}</Mono>.
       </P>

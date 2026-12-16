@@ -37,13 +37,14 @@ export function Section() {
       <P>
         Below those, each day&apos;s name has the day&apos;s <strong>weather</strong> from Local info (its icon
         and the day&apos;s high, red for a weather warning, amber when worth knowing) and one{' '}
-        <strong>mark</strong> when Local info has entries for the day, shaped by the loudest of them: a red
-        triangle for a warning, a filled amber dot for worth knowing, a hollow ring for the rest. Today and the
+        <strong>mark</strong> shaped by the loudest of the day&apos;s Local info entries and its weather: a red
+        triangle for a warning, a filled amber dot for worth knowing, a hollow ring for other entries. So a
+        weather warning has its triangle too, not only its colour. Today and the
         days to come also have the <strong>bookings pace</strong>: the covers booked against the usual (on a
         holiday, last year&apos;s) by the same point, as Pepper read them for its latest figures, such as{' '}
         <strong>+18%</strong>, <strong>-10%</strong> or <strong>Usual</strong>; a day where few covers are
         usually booked by then has none. A line under the grid says all of this in words, with when Pepper read
-        the bookings, and leaves out what you can&apos;t see. Tap a day&apos;s name for the entries themselves.
+        the bookings, and leaves out what you can&apos;t see and the pace when no day shows it. Tap a day&apos;s name for the entries themselves.
         The weather and the entries show only to people with <strong>Local info</strong> View, as on the Local
         info calendar.
       </P>
@@ -75,8 +76,8 @@ export function Section() {
         as totals or by channel, whichever the page shows: it saves nothing, so check them and tap Save.
       </P>
       <P>
-        Pepper makes figures for this week and the next 8 weeks only. On a week with none, the line above the
-        grid says what is true for that week: this week and next are made overnight; a week further on within
+        Pepper makes figures for the current week and the next 8 weeks only. On a week with none, the line above the
+        grid says what is true for that week: the current week and next are made overnight; a week further on within
         the 8 is made overnight from the Monday before it, or now with Make Pepper&apos;s figures (someone
         without Use is told that someone with Use can); a week beyond the 8 gives the date from which it can be
         made; and a past week says Pepper made no figures for it. The day&apos;s detail, the review card and
@@ -301,13 +302,15 @@ export function Section() {
         If you may see the forecast, the days to come on the Local info calendar show the forecast in grey
         italics: the manager&apos;s figure where one was entered (a day forecast by parts shows its parts added
         up), else Pepper&apos;s, with Pepper&apos;s small sparkle before it (on the narrowest calendar the
-        spoken words say whose instead). Pepper makes figures each night for this week and next, and for any
+        spoken words say whose instead). Pepper makes figures each night for the current week and next, and for any
         week someone made them for, so further days show only the manager&apos;s. A venue that forecasts by
         the week shows Pepper&apos;s daily figures. With <strong>Every venue</strong>, a <strong>+</strong>{' '}
-        after the figure means at least this: some venue has no forecast for the day. The day&apos;s window
-        says whose the figure is, lists each venue as the manager&apos;s or Pepper&apos;s (and a venue with
-        none as <strong>No forecast for this day yet</strong>), says <strong>Closed</strong> where
-        Pepper&apos;s figures have the venue closed, and links to this page.
+        after the figure means at least this: some venue has no figure in it, because it has no forecast for
+        the day, forecasts the week as a whole, or has a total you don&apos;t see all of. The day&apos;s window
+        says whose the figure is, lists each venue as the manager&apos;s or Pepper&apos;s, and each venue
+        without a figure with why (<strong>No forecast for this day yet</strong>, <strong>Forecast for the
+        whole week: below</strong>, or the manager&apos;s total of every channel, which you don&apos;t all see),
+        says <strong>Closed</strong> where Pepper&apos;s figures have the venue closed, and links to this page.
       </P>
       <P>
         On a past day (and today) the window has a <strong>Forecast</strong> part beside the sales:{' '}
@@ -315,12 +318,13 @@ export function Section() {
         as it stood when the day started (the same as the Accuracy tab), each with how far it was off once the
         day&apos;s figures are final, in the Accuracy tab&apos;s words (<strong>9% high</strong>,{' '}
         <strong>3% low</strong>). A day with no per cent says why: it is marked unusual, Pepper&apos;s check
-        set it aside as possibly unusual (confirm or mark it on the Accuracy tab), its figures aren&apos;t
+        set it aside as possibly unusual (someone with Manage confirms or marks it on the Accuracy tab), its figures aren&apos;t
         final yet, or it had no sales. A past day with no sales but a forecast above 0 now shows £0, so the
         miss is seen. With Every venue each venue&apos;s line adds its Yours and Pepper.
       </P>
       <P>
-        A week forecast as a whole (the Weekly level) has a week block in the window of each of its days:
+        A week forecast as a whole (the Weekly level) has a week block in the window of each of its days,
+        also a day to come Pepper has no figure for (its cell stays blank):
         the manager&apos;s figure for the week, Pepper&apos;s (its seven days added up) and, once the week is
         over and final, the actual with how far each was off. A week holding a day left out of the accuracy
         gives no per cent for the manager&apos;s week; Pepper&apos;s covers its other days.
@@ -343,8 +347,11 @@ export function Section() {
         venue reads them or asks for them; others see when they were written. A review is read by people who
         see at least the channels of the person who asked. The Local info weather and entries on this page
         (under each day&apos;s name and in a day&apos;s detail) need <strong>Local info</strong> View, as the
-        Local info calendar does. A total the manager typed for the whole day shows only to people who see
-        every channel; on the Local info calendar others see Pepper&apos;s figure for their channels instead.
+        Local info calendar does, and Pepper&apos;s review is given the Local info entries Pepper read only
+        when the person asking has Local info View. A total the manager typed for the whole day shows only to
+        people who see every channel; on the Local info calendar others see Pepper&apos;s figure for their
+        channels instead, and on a day Pepper has no figure for, the window says the manager&apos;s total is
+        there without showing it. Figures the manager typed by channel show for the channels you see.
       </P>
       <InfoBox type="info">
         While Macaroonie is being tested the actual, last year&apos;s figures and the accuracy include the

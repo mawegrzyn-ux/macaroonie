@@ -336,7 +336,10 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
   const levelLabel = FORECAST_LEVELS.find(l => l.key === data.level)?.label || data.level
   const venueLevelLabel = FORECAST_LEVELS.find(l => l.key === data.venue_level)?.label || data.venue_level
   const allStarted = model.places.every(p => !model.editablePlace(p))
-  const legend = headLegend(data, local.sees)
+  // The pace on days not over, from the latest run (the legend says when it
+  // was made): worked out once, so the legend speaks of it only when a head shows it.
+  const paces = Object.fromEntries(data.days.map(d => [d, d >= data.today ? paceOf(data.pepper?.days?.[d]) : null]))
+  const legend = headLegend(data, local.sees, Object.values(paces).some(Boolean))
 
   // ── The grid's rows ──
   const cols = [...data.days, 'week']
@@ -613,8 +616,7 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
                 <th className="sticky left-0 z-10 bg-background" />
                 {data.days.map(d => {
                   const { weather = null, entries = [] } = local.days[d] || {}
-                  // The pace on days not over, from the latest run (the legend says when it was made).
-                  const pace = d >= data.today ? paceOf(data.pepper?.days?.[d]) : null
+                  const pace = paces[d]
                   const marks = [data.holidays?.[d], data.closed?.[d] && 'Closed', data.started[d] && (d === data.today ? 'Today' : 'Started')].filter(Boolean)
                   const words = headWords({ marks, weather, entries, pace })
                   return (
@@ -630,7 +632,7 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
                         {(weather || entries.length > 0) && (
                           <span className="mt-0.5 flex items-center justify-center gap-1 min-w-0" data-testid="fc-head-local-row">
                             {weather && <HeadWeather it={weather} />}
-                            <LocalMark entries={entries} />
+                            <LocalMark entries={entries} weather={weather} />
                           </span>
                         )}
                         {pace && <span className="mt-0.5 flex justify-center"><PaceChip pace={pace} /></span>}
@@ -731,16 +733,16 @@ function PepperLine({ data, canUse, allStarted, proposing, onPropose, onTake, no
 
 /**
  * The legend of what sits under each day's name, in words: only the parts
- * this person can see (Local info's with Local info View, the pace with a
- * run of Pepper's). Null when there is nothing to say.
+ * this person can see (Local info's with Local info View, the pace when a
+ * head shows its chip: anyPace). Null when there is nothing to say.
  */
-function headLegend(data, seesLocal) {
+function headLegend(data, seesLocal, anyPace) {
   const parts = []
   if (seesLocal) {
-    parts.push('the weather from Local info')
-    parts.push('a mark when Local info has entries (a triangle for a warning, a filled dot worth knowing, a ring for the rest)')
+    parts.push('the weather from Local info (red for a weather warning, amber when worth knowing)')
+    parts.push('a mark for the loudest of the day\'s Local info entries and weather (a triangle for a warning, a filled dot for worth knowing, a ring for other entries)')
   }
-  if (data.pepper) {
+  if (anyPace && data.pepper) {
     parts.push(`the bookings pace: covers booked against the usual (on a holiday, last year's) by the same point, as Pepper read them on ${format(new Date(data.pepper.made_at), 'EEE d MMM, HH:mm')}`)
   }
   if (!parts.length) return null
