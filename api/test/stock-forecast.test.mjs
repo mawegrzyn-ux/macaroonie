@@ -198,6 +198,11 @@ test('covers booked scale a day by what was booked as far ahead on the same week
   assert.ok(c.words.some(w => w.includes('50% more covers booked')))
   assert.equal(c.qty, expectChicken(s, { onOrder: 5000, factor: { [day]: 1.5 } }).packs)
   assert.ok(!JSON.stringify(s.covers).match(/\b60\b|\b40\b/), 'covers are a share, never the bookings themselves')
+  // bookingRows() (forecast S0, what loadCovers() reads) gives every booking on the day, the cancelled one too, with its status and source.
+  const { withTenant } = await import('../src/config/db.js')
+  const { bookingRows } = await import('../src/services/stockForecastSvc.js')
+  const onDay = await withTenant(ids.a, tx => bookingRows(tx, ids.a, soho, day, day, { timezone: 'Europe/London', day_starts_at: '04:00' }))
+  assert.deepEqual(onDay.map(r => [r.day, r.covers, r.status, r.source]), [[day, 60, 'confirmed', null], [day, 50, 'cancelled', null]])
   await sql`DELETE FROM bookings WHERE venue_id = ${soho}`
   // A venue two weeks into taking bookings: the usual is those two weeks' 40, not four weeks with two empty (20, held at twice).
   await book(day, 60, daysAgo(1), 1)

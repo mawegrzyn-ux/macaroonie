@@ -17,8 +17,9 @@
 // What was sold, by trading day, as pence after discounts with VAT in:
 //   till     our till's closed checks, lines not voided (pos_check_lines.net),
 //            test till sales left out (pos_checks.is_generated, decision
-//            D10); a kiosk's checks are counted as kiosk (the check's
-//            server is a kiosk device). The trading day is the till's own
+//            D10; SOLD_FROM.till's test option counts them, for the sales
+//            by channel reader); a kiosk's checks are counted as kiosk (the
+//            check's server is a kiosk device). The trading day is the till's own
 //            (pos_days.business_date: the day its Z closes, which Cash Recon
 //            fills from). A void, marked wasted or not, is no sale: one
 //            marked wasted is waste by itself (stock_void_waste)
@@ -41,7 +42,11 @@
 //   loadPickMix(tx, tenantId, dealIds, { from, to })   what guests picked in
 //                                    each meal deal's steps (typical picks)
 //   SOLD_FROM                        the channel fragments (also the usage
-//                                    job's fingerprints)
+//                                    job's fingerprints and the sales by
+//                                    channel reader)
+//   gloriaDayRows(tx, tenantId, venueId, from, to, { items })   a venue's
+//                                    GloriaFood orders that count, by trading
+//                                    day (items: false, their subtotal and tax)
 //   coverageCtx(tx, tenantId)        the dish costing ctx (every menu, draft
 //                                    and live; meal deals' choices) and
 //                                    ctxFor(venueId) for salesCoverage()
@@ -74,13 +79,19 @@ export async function lastDays(tx, days = COVERAGE_DAYS) {
 const venueCut = (tx, col, venues) => (venues ? tx`AND ${tx(col)} = ANY(${venues}::uuid[])` : tx``)
 
 export const SOLD_FROM = {
-  /** Our till and kiosks: lines not voided of closed checks, test sales left out, on the till's day (l, c, d, k). */
-  till: (tx, tenantId, venues, from, to) => tx`
+  /**
+   * Our till and kiosks: lines not voided of closed checks, on the till's day
+   * (l, c, d, k). Test sales (the till's generated checks) are left out
+   * unless `test` is true (the sales by channel reader, which shows them on a
+   * test group); coverage and usage never pass it.
+   */
+  till: (tx, tenantId, venues, from, to, { test = false } = {}) => tx`
       FROM pos_check_lines l
       JOIN pos_checks c ON c.id = l.check_id AND c.tenant_id = l.tenant_id
       JOIN pos_days d ON d.id = l.day_id AND d.tenant_id = l.tenant_id
       LEFT JOIN pos_devices k ON k.id = c.server_id AND k.tenant_id = c.tenant_id AND k.kind = 'kiosk'
-     WHERE l.tenant_id = ${tenantId} AND c.status = 'closed' AND l.status <> 'voided' AND NOT c.is_generated
+     WHERE l.tenant_id = ${tenantId} AND c.status = 'closed' AND l.status <> 'voided'
+       ${test ? tx`` : tx`AND NOT c.is_generated`}
        AND d.business_date BETWEEN ${from}::date AND ${to}::date
        ${venueCut(tx, 'c.venue_id', venues)}`,
   /** Our own online orders that count as sales, on their service date (i, o). */
@@ -261,12 +272,15 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
  * countsInRecon()) on its trading days from..to, each day from the link's
  * day basis (fulfil or accepted time) and day start in the venue's zone, as
  * Cash Recon's GloriaFood figures read them: [{ id, status, source, items,
- * at, day, updated_at }].
+ * at, day, updated_at }]. With `items: false` each order's own figures come
+ * in place of its dishes (the sales by channel reader): subtotal_pence
+ * (GloriaFood's sub-total: items after discounts, without tips, delivery or
+ * service fees) and tax_pence.
  */
-export async function gloriaDayRows(tx, tenantId, venueId, from, to) {
+export async function gloriaDayRows(tx, tenantId, venueId, from, to, { items = true } = {}) {
   const rows = await tx`
-    SELECT x.id, x.status, x.source, x.items, x.updated_at, x.at, x.day::text AS day FROM (
-      SELECT g.id, g.status, g.source, g.items, g.updated_at,
+    SELECT x.id, x.status, x.source, ${items ? tx`x.items` : tx`x.subtotal_pence, x.tax_pence`}, x.updated_at, x.at, x.day::text AS day FROM (
+      SELECT g.id, g.status, g.source, ${items ? tx`g.items` : tx`g.subtotal_pence, g.tax_pence`}, g.updated_at,
              COALESCE(CASE WHEN gl.day_basis = 'accepted' THEN g.accepted_at ELSE g.fulfill_at END, g.accepted_at) AS at,
              ((COALESCE(CASE WHEN gl.day_basis = 'accepted' THEN g.accepted_at ELSE g.fulfill_at END, g.accepted_at)
                - (COALESCE(gl.day_starts_at, '00:00') || ':00')::interval) AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date AS day

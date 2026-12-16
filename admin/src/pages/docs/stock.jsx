@@ -552,7 +552,9 @@ export function Section() {
         <Mono>bookedCovers(bookings, {'{ days, now, since }'})</Mono> (booked now against the average over the same weekday
         each of the four weeks before of what had been booked by <Mono>now</Mono> less those weeks: pace, not how those
         days ended; only the weeks whose point is on or after <Mono>since</Mono>, when the venue started taking bookings,
-        count, so a venue two weeks in averages two weeks, and none counting is no usual), <Mono>coversFactor({'{ booked, usual }'})</Mono> (no scaling under <Mono>COVERS_MIN_USUAL</Mono> 4,
+        count, so a venue two weeks in averages two weeks, and none counting is no usual; <Mono>compareDays(day)</Mono>, the
+        sales forecast&apos;s, gives other past days to compare with, each read at <Mono>now</Mono> less the gap between
+        the two days, such as last year&apos;s same day for a holiday), <Mono>coversFactor({'{ booked, usual }'})</Mono> (no scaling under <Mono>COVERS_MIN_USUAL</Mono> 4,
         held between <Mono>COVERS_FACTOR_MIN</Mono> 0.5 and <Mono>COVERS_FACTOR_MAX</Mono> 2),{' '}
         <Mono>forecastDay()</Mono> / <Mono>forecastUsage({'{ history, days, unit, todayDay }'})</Mono> (each day&apos;s
         usual times the factor; today&apos;s <Mono>rest</Mono> is what is left after <Mono>used</Mono> so far; the words
@@ -571,9 +573,11 @@ export function Section() {
       </P>
       <P>
         Service <Mono>services/stockForecastSvc.js</Mono> (public): <Mono>loadHistory()</Mono> (<Mono>stock_usage_marks</Mono>{' '}
-        and <Mono>stock_usage_days</Mono> of the 28 days, and today&apos;s so far), <Mono>loadCovers()</Mono> (the
-        venue&apos;s bookings not cancelled, by trading day: the till&apos;s day start, 04:00 when none; read only; since
-        is the venue&apos;s first booking&apos;s <Mono>created_at</Mono>, cancelled ones too),{' '}
+        and <Mono>stock_usage_days</Mono> of the 28 days, and today&apos;s so far),{' '}
+        <Mono>bookingRows(tx, tenantId, venueId, from, to, {'{ timezone, day_starts_at }'})</Mono> (every booking on those
+        trading days, cancelled too, as <Mono>{'{ day, covers, created_at, status, source }'}</Mono>: the till&apos;s day
+        start, 04:00 when none; read only; the sales forecast reads it too), <Mono>loadCovers()</Mono> (those rows not
+        cancelled; since is the venue&apos;s first booking&apos;s <Mono>created_at</Mono>, cancelled ones too),{' '}
         <Mono>onOrderBefore()</Mono> (purchase orders to send or sent at the venue arriving before the delivery after
         next, late ones included, a restaurant order&apos;s own left out when one is given, purchase orders with no
         restaurant order counted), <Mono>venuePars()</Mono>,{' '}

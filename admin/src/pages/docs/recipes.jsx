@@ -279,6 +279,15 @@ export function Section() {
         <Mono>days</Mono> up to yesterday, as a report&apos;s Last 30 days).
       </P>
       <P>
+        The channel fragments <Mono>SOLD_FROM</Mono> in the same file take two options for the forecast area&apos;s
+        sales by channel reader, each defaulting to what coverage and usage read:{' '}
+        <Mono>SOLD_FROM.till(tx, tenantId, venues, from, to, {'{ test }'})</Mono> (default false; true also counts
+        the till&apos;s generated test checks, <Mono>pos_checks.is_generated</Mono>) and{' '}
+        <Mono>gloriaDayRows(tx, tenantId, venueId, from, to, {'{ items }'})</Mono> (default true; false selects each
+        counted order&apos;s <Mono>subtotal_pence</Mono> and <Mono>tax_pence</Mono> in place of its{' '}
+        <Mono>items</Mono>, still filtered by <Mono>countsInRecon()</Mono>).
+      </P>
+      <P>
         Admin: <Mono>components/recipes/Coverage.jsx</Mono> (<Mono>CoverageCard</Mono> on the Recipes tab),{' '}
         <Mono>RecipeReader.jsx</Mono> (lazy, <Mono>?read=1</Mono>: files, <Mono>photoCapture()</Mono> on phones,
         pasted text; the review with <Mono>draftsBody()</Mono>), <Mono>RecipeEditor.jsx</Mono> <Mono>NewForDish</Mono>{' '}
