@@ -36,6 +36,32 @@ export function Section() {
         The list opens at today, and while you use the app the page remembers the month and where you
         had scrolled to, so coming back from another page lands where you were.
       </P>
+      <H3>Sales on the calendar</H3>
+      <P>
+        If you may see sales, each day on the calendar ends with that day&apos;s sales: the total after
+        discounts with VAT in (for our till, the Net sales on its Z report) from every channel you may see.{' '}
+        <strong>Till</strong> and <strong>Kiosk</strong> show to people with Till reports,{' '}
+        <strong>Online orders</strong> to people with Online orders, and <strong>GloriaFood</strong> and the
+        other till you import from (shown by its name, such as <strong>Loyverse</strong> or{' '}
+        <strong>Square</strong>) to people with Cash Recon or Till reports. Wide calendars show the whole
+        figure (£1,240), narrower ones a short one (£1.2k). Today&apos;s figure is grey: it is the
+        sales so far. A past day in grey is still waiting for a figure, for example a till that hasn&apos;t sent
+        its day yet or an import that hasn&apos;t caught up; with nothing in yet it reads{' '}
+        <strong>Waiting</strong> rather than a 0. Days to come show nothing. Tap a day and its window
+        starts with <strong>Sales</strong>: each channel&apos;s figure, the total, what is still waiting and why,
+        and with <strong>Every venue</strong> each venue&apos;s figure. With Every venue the calendar shows the
+        group&apos;s total, unless your venues use more than one currency: then it asks you to pick a venue (the
+        day window still lists each venue in its own money).
+      </P>
+      <P>
+        <strong>Sales shown</strong> beside Calendar and List hides the figures on the calendar (it reads{' '}
+        <strong>Show sales</strong> then; this browser remembers your choice); the day window keeps them. Tips,
+        service charges, delivery fees and gift vouchers sold are not sales, and refunds are not taken off, so
+        the figure can differ from Cash Recon or the Online orders page. While Macaroonie is being tested the
+        figures include the till&apos;s test sales (made on the Test data page), and the day window says so. If
+        you see no figures, your role has none of Till reports, Online orders and Cash Recon; with only some of
+        them you see those channels, and the day window says it shows only the channels you may see.
+      </P>
       <H3>Captures</H3>
       <P>
         <strong>Captures</strong> sets up the automatic part, per venue. A <strong>Weather</strong> capture
@@ -179,7 +205,8 @@ export function Section() {
         can flag what the captures found as relevant or not; <strong>Manage</strong> adds events, hides items,
         sets up captures, uses Learn now and Forget, and deletes entries in bulk. Captured searches count
         towards the group's monthly Pepper allowance (what Pepper reads and writes, plus 2,500 units for
-        each web search it makes, up to five a run); the weather doesn't.
+        each web search it makes, up to five a run); the weather doesn't. The sales on the calendar follow
+        Till reports, Online orders and Cash Recon, not Local info (see Sales on the calendar).
       </P>
     </section>
   )

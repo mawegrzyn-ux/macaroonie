@@ -13,13 +13,14 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`core`](outstanding/core.md) | 4, 7, 57 |
 | [`dashboards`](outstanding/dashboards.md) | 38 |
 | [`emails`](outstanding/emails.md) | 6, 191 |
+| [`forecast`](outstanding/forecast.md) | 201, 202, 203, 204, 205, 206, 207, 208 |
 | [`general`](outstanding/general.md) | 42, 44, 46 |
 | [`hs`](outstanding/hs.md) | - |
 | [`hub`](outstanding/hub.md) | 35 |
 | [`infra`](outstanding/infra.md) | 8, 45 |
 | [`kiosk`](outstanding/kiosk.md) | 26, 29, 33 |
 | [`kitchen`](outstanding/kitchen.md) | 23 |
-| [`local-info`](outstanding/local-info.md) | 43 |
+| [`local-info`](outstanding/local-info.md) | 43, 200, 209 |
 | [`loyalty`](outstanding/loyalty.md) | 34 |
 | [`menus`](outstanding/menus.md) | 19, 21, 25, 40, 48 |
 | [`ordering`](outstanding/ordering.md) | 14, 36 |

@@ -15,9 +15,17 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Flag notes (migration 252): one note per person per flag, 200 characters of plain text, with no history of earlier notes; a note goes when its flag turns or comes off; at most the 5 newest notes each way per finding reach Pepper's learning, and they only shape the search's ask (nothing is filtered by them); reports don't read notes; the page shows 5 other people's notes per item (2 on the widget) and counts the rest. Tried in Chromium at 1280 px and a touch context at 390 px, not on a real tablet or phone, and never against the live model.
 
 **200. Local info calendar icons — follow-ups** *(shipped with migration 350, 15 Dec 2026)*
-- Sales in the calendar's day cells (the same ask) is not built: it comes with the shared daily sales-by-channel reader the sales forecasting design needs, so the calendar and the forecast read the same figures.
+- Sales in the calendar's day cells (the same ask): built 16 Dec 2026 (step L1, on the forecast area's sales by channel reader); its limits are item 209.
 - A typed-in event has no icon of its own: it shows its kind's default (events: a calendar). An icon on `local_info_items` and a picker in Add an event would follow the same rule (`iconFor()` reading the item's own icon first).
 - The icons are a fixed list of 32 lucide icons (`CAPTURE_ICONS`); no uploaded or custom icons, and one icon per capture, so one capture that finds both gigs and football shows one icon for both (set up a capture per kind of event).
 - A merged entry shows the icon of its kept report's capture (`pickKeeper()` chooses by severity, span and age, never by capture), so a gig the football capture found too can show the trophy; the other capture's icon shows only beside its report under Other reports. Help says so.
 - Pepper's `local_info` tool and the reports don't carry the icon (it adds nothing to words); `add_local_event` takes none.
 - The cell's mode (titles, icons with counts, icons alone) follows the measured cell width: 112 px and 60 px. Tried in Chromium at 1280, 1015, 820 and 420 px only.
+
+**209. Local info sales on the calendar — limits** *(16 Dec 2026, no migration)*
+- The calendar's today circle is still the browser's UTC date (`today()` in `pages/LocalInfo.jsx`), while the sales' "so far" day is each venue's trading day (`venueTradingDay()`): between midnight and the venue's day start (04:00), or in a zone far from UTC, the circle sits on the day after the one showing sales so far.
+- Days to come show no figure until the Forecast page brings forecasts (F2: the route and `CellSales` gain them, `LocalInfo.jsx` doesn't change). The list view shows no sales.
+- Kept out, as the design says (`docs/FORECAST.md` 2.5): sales on the `local_info` dashboard widget, on Today's week ahead and in Pepper's `local_info` tool.
+- The Sales switch hides the cells' figures only (the day window keeps them) and is per browser (localStorage), not per person.
+- Every venue reads every venue of the group: one venue in another currency hides every cell's total, even in a month it sold nothing.
+- Tried in Chromium at 1280, 1015, 820 and 390 px, not on a real tablet or phone; at 390 px a cell is 43 px wide (the calendar's own limit, item 200).
