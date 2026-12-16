@@ -7,6 +7,10 @@ waves are in `docs/SIMULATOR.md`; the notes in `docs/claude/areas/sim.md`; Docs,
 Plain Node 22.4 or later, no packages. Only an API on this computer: any other address is refused
 before a request is made. **Never on the server**: both launchers refuse a deployed checkout (exit 2),
 and the simulator signs in with the test-mode sign-in, which a production API does not accept.
+**Not on an untrusted network either**: every API the launchers start listens on all of the
+computer's addresses (the API's own `0.0.0.0`) and accepts the test sign-in, so anyone who can reach
+the computer (the same Wi-Fi, a container network) can act as the platform admin on it while it
+runs. Redis and Postgres of a stack listen on localhost only (outstanding 268).
 
 ```
 # from the repo root
@@ -29,11 +33,14 @@ node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/chain-sma
 ```
 
 A stack of its own runs the API on a chosen clock and as several processes: its own Postgres cluster
-and Redis, one to three APIs, every process on one faked clock. The faked clock needs libfaketime, so a
-Friday stack is **Linux only**; a stack without `--at` (the real clock) and `local-api.sh` also work on
-a Mac. The runner goes under `stack.sh run`, so it reads the same clock and gets the bases.
-`friday-small.json` has a `clock` (`{"weekday": 5, "before": "17:15"}`): it books and sells on the same
-day, and exits 2 when the server's clock is not that day or the runner's clock is more than 5 s off.
+and Redis, one to three APIs, every process on one faked clock. `stack.sh` is **Linux only** in every
+mode, with or without `--at` (it reads `/proc`, uses GNU `date` and puts libfaketime in with
+`LD_PRELOAD`); on a Mac only `local-api.sh` works (one process, the real clock). The runner goes under
+`stack.sh run`, so it reads the same clock and gets the bases. `friday-small.json` has a `clock`
+(`{"weekday": 5, "before": "17:15"}`): it books and sells on the same day, and exits 2 when the
+server's clock is not that day, is before the trading day turns (04:00 at the venue) or is 17:15 or
+later, or when the runner's clock is more than 5 s off. So start the run before 17:15 at the venue:
+about 45 minutes after a stack started at 16:30.
 
 ```
 bash sim/scripts/stack.sh start fri --at 'friday 16:30' --processes 3 --port 3111
@@ -42,7 +49,16 @@ bash sim/scripts/stack.sh run fri -- node sim/run.mjs --scenario sim/scenarios/f
 bash sim/scripts/stack.sh stop fri                   # stops what it started; logs stay in sim/.runs
 ```
 
-A Friday stack's clock runs on at real speed, so start a fresh stack for each Friday run.
+What `stack.sh` needs on the computer: the Postgres server binaries (`initdb`, `pg_ctl`, `postgres`;
+a Postgres in Docker will not do), `psql`, `redis-server`, `node` and `curl`, a `postgres` user when
+run as root, and for `--at` libfaketime and GNU `date`. On Debian or Ubuntu:
+`sudo apt-get install postgresql redis-server faketime`. Where libfaketime is not at
+`/usr/lib/<arch>/faketime/libfaketime.so.1`, set `SIM_FAKETIME_LIB=<path to libfaketime.so.1>`.
+`start` names everything missing at once (exit 2).
+
+A Friday stack's clock runs on at real speed, so start a fresh stack for each Friday run. A stack's
+cluster (`/tmp/sim-stack-<name>-<hash>`) and folders carry a hash of the checkout's path, so a stack
+of the same name started from another checkout is never seen, stopped or removed from this one.
 
 `--base` also takes a comma list (each base one API process); each actor keeps to one base: a venue's
 till, host and office on one, its kitchen screen on the next, its counter on the one before. Both
@@ -50,8 +66,17 @@ launchers start each API under `env -i` with a fixed list of variables, so no ma
 shell reaches it.
 
 Exit 0 when everything matched (every venue's A1 to A7, and C1 to C3, K1 and P1), 1 on any mismatch,
-refused event, failed step or unexpected answer, 2 when the run could not start. The report (JSON) goes to stdout and to `--out`, or
-`sim/.runs/<run id>/report.json`; progress goes to stderr.
+refused event, failed step or unexpected answer, 2 when the run could not start (a bad or unknown
+option too, with the usage; `--help` prints it and exits 0). The report (JSON) goes to stdout and to
+`--out`, or `sim/.runs/<run id>/report.json`; progress goes to stderr.
+
+- **Exit 2**: the reason is in `error`, on stdout, in `--out` (so an earlier report there is never
+  left looking current) and on stderr. It often says what to do (start a stack with `--at`, run under
+  `stack.sh run`).
+- **Exit 1**: the last stderr line names the failing checks and their venues (`failed: A2 at v03; C3
+  at v03`, also `failed` in the report). Read `mismatches` (`check`, `what`, `expected`, `actual`,
+  `venue`) in the report, then the API's log: `sim/.runs/api-<name>.log` for `local-api.sh`, or
+  `sim/.runs/stack-<name>/api-<port>.log` for a stack.
 
 | Path | What it is |
 |---|---|

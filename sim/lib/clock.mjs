@@ -142,17 +142,25 @@ export function clockShapeProblem(clock) {
 }
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+/** When the trading day turns at the venue (the till's default). */
+export const DAY_STARTS_AT = '04:00'
 
 /**
  * A scenario with a `clock` needs the server's venue-local now on that
- * weekday and before that time (9.3, the runner), else the run cannot start.
- * Returns the sentence for the exit 2, or null.
+ * weekday, after the trading day turns (before it, sales land on the day
+ * before, so bookings and sales could not share a date) and before that
+ * time (9.3, the runner), else the run cannot start. Returns the sentence
+ * for the exit 2, or null.
  */
-export function scenarioClockProblem(clock, serverNow, tz) {
+export function scenarioClockProblem(clock, serverNow, tz, dayStartsAt = DAY_STARTS_AT) {
   if (!clock) return null
   const local = localDateTime(serverNow, tz)
+  const day = DAYS[clock.weekday - 1]
   if (local.weekday !== clock.weekday) {
-    return `The scenario runs on a ${DAYS[clock.weekday - 1]} and the server's clock reads ${DAYS[local.weekday - 1]} ${local.date} ${local.time} at the venue: start a stack on that day (stack.sh start <name> --at '${DAYS[clock.weekday - 1].toLowerCase()} 16:30') and run with stack.sh run`
+    return `The scenario runs on a ${day} and the server's clock reads ${DAYS[local.weekday - 1]} ${local.date} ${local.time} at the venue: start a stack on that day (stack.sh start <name> --at '${day.toLowerCase()} 16:30') and run with stack.sh run`
+  }
+  if (toMins(local.time) < toMins(dayStartsAt)) {
+    return `The scenario runs on a ${day} and the server's clock reads ${local.time} at the venue, before the trading day turns at ${dayStartsAt}: its sales would land on the day before. Start a stack later that day (stack.sh start <name> --at '${day.toLowerCase()} 16:30')`
   }
   if (clock.before && toMins(local.time) >= toMins(clock.before)) {
     return `The scenario starts before ${clock.before} and the server's clock reads ${local.time} at the venue: start a fresh stack (its clock runs on at real speed)`
@@ -177,9 +185,10 @@ export function bookingPhaseWarning(now, tz, date, opens) {
 /**
  * A warning when the run starts before the trading day turns (04:00 venue
  * time by default): its sales then land on yesterday's trading day. The day
- * itself is always read from the server.
+ * itself is always read from the server; K1 then allows the day before
+ * (checkK1, early_hours).
  */
-export function tradingDayWarning(now, tz, dayStartsAt = '04:00') {
+export function tradingDayWarning(now, tz, dayStartsAt = DAY_STARTS_AT) {
   const local = localDateTime(now, tz)
   if (toMins(local.time) < toMins(dayStartsAt)) {
     return `It is ${local.time} at the venue, before the trading day turns at ${dayStartsAt}: sales land on ${addDays(local.date, -1)}'s trading day.`

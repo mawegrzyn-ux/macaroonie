@@ -9,7 +9,7 @@ import { localDateTime } from '../../shared/localInfo.js'
 import { posTax } from '../../shared/pos/pricing.js'
 import { actor, pinOf, venueOfActor } from './http.mjs'
 import { guestPlace, plannedPeaks, venueAddresses, PER_ADDRESS } from './addresses.mjs'
-import { bookingPhaseWarning, makeServiceClock, serviceDate, toMins } from './clock.mjs'
+import { bookingPhaseWarning, makeServiceClock, serviceDate, toMins, tradingDayWarning } from './clock.mjs'
 import { addFailure, makeLedger } from './ledger.mjs'
 import { makeOffice } from './setup.mjs'
 import { reconcile } from './reconcile.mjs'
@@ -48,7 +48,7 @@ export function makeWorld({ http, n, name, slug, template = null, scenario: s, p
     log: msg => log(`${tag} ${msg}`),
     pin, who,
     guestWho: g => actor(`${tag}/guest-${g}`, guestPlace(n, g), pin('guest', g)),
-    v: null, broken: false, date: null, tillDate: null, dishes: {},
+    v: null, broken: false, date: null, bookedOn: null, earlyHours: false, tillDate: null, dishes: {},
     clock: null, kitchen: null, dayInfo: null, readBack: null, result: null,
   }
 }
@@ -68,13 +68,21 @@ export async function phase(world, name, run) {
   }
 }
 
-/** After pairing: the service date, the till's trading day and the till's dishes by the scenario's names. */
+/**
+ * After pairing: the service date, the venue's calendar date it was worked
+ * out on (K1 checks the bookings against it), whether that was before the
+ * trading day turned (sales then land on the day before), the till's trading
+ * day and the till's dishes by the scenario's names.
+ */
 export function ready(world) {
   const { v, s } = world
+  const now = new Date()
   // On a stack whose clock is the scenario's day, bookings and sales share it.
-  world.date = serviceDate(new Date(), v.timezone, undefined, { sameDay: world.sameDay })
+  world.date = serviceDate(now, v.timezone, undefined, { sameDay: world.sameDay })
+  world.bookedOn = localDateTime(now, v.timezone).date
+  world.earlyHours = tradingDayWarning(now, v.timezone) != null
   const till = v.devices.till
-  world.tillDate = till.config?.trading_day || localDateTime(new Date(), v.timezone).date
+  world.tillDate = till.config?.trading_day || world.bookedOn
   world.host = makeOffice(world.http, world.who('host'))
   world.host.tenant = v.tenantId
   for (const d of s.menu.sections.flatMap(sec => sec.items)) {

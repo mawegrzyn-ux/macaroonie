@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { CHECKS } from './reconcile.mjs'
-import { runCheckRows } from './reconcileChain.mjs'
+import { RUN_CHECKS, runCheckRows } from './reconcileChain.mjs'
 
 /** The top level keeps this many mismatches and counts the rest (each venue keeps all of its own). */
 export const MISMATCH_CAP = 200
@@ -101,6 +101,9 @@ export function venueReport(world, { bases = [] } = {}) {
     } : null,
     dates: {
       service_date: world.date || null,
+      // The venue's calendar date when the bookings were made, and whether that was before the trading day turned (K1).
+      booked_on: world.bookedOn || null,
+      early_hours: !!world.earlyHours,
       trading_day: world.readBack?.day?.business_date || null,
       till_date: world.tillDate || null,
       warnings: world.warnings || [],
@@ -117,6 +120,37 @@ export function venueReport(world, { bases = [] } = {}) {
     plan_size: { guests: world.plan.guests.length, walk_ins: world.plan.walkIns.length, counter: world.plan.counter.length },
     timings: world.timings || {},
   }
+}
+
+/**
+ * What failed, for the last line of a failed run: each failing check with the
+ * venues it failed at ('A2 at v03', 'C3 at v03', 'K1'), A1 to A7 then the run's
+ * checks, at most five venues named each. When no check failed but the run
+ * still did (an event refused, a step failed, an answer not expected), those
+ * counts. venues: venueReport()s; runMismatches: C1 to C3, K1 and P1.
+ */
+export function failedList({ venues = [], runMismatches = [], refused = 0, failures = 0, httpErrors = 0 }) {
+  const tag = n => 'v' + String(n).padStart(2, '0')
+  const named = (id, list) => {
+    const tags = [...new Set(list)].sort((a, b) => a - b).map(tag)
+    if (!tags.length) return id
+    return id + ' at ' + tags.slice(0, 5).join(', ') + (tags.length > 5 ? ' and ' + (tags.length - 5) + ' more' : '')
+  }
+  const out = []
+  for (const [id] of CHECKS) {
+    const at = venues.filter(v => (v.checks || []).some(c => c.id === id && !c.ok)).map(v => v.n)
+    if (at.length) out.push(named(id, at))
+  }
+  for (const [id] of RUN_CHECKS) {
+    const ms = runMismatches.filter(m => m.check === id)
+    if (ms.length) out.push(named(id, ms.map(m => m.venue).filter(n => n != null)))
+  }
+  if (!out.length) {
+    if (refused) out.push(refused + ' event(s) refused')
+    if (failures) out.push(failures + ' step(s) failed')
+    if (httpErrors) out.push(httpErrors + ' unexpected answer(s)')
+  }
+  return out
 }
 
 /** The one value every venue shares, else null. */
@@ -174,6 +208,8 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
     counts: one ? one.counts : sumCounts(venues.map(v => v.counts)),
     expected: one ? one.expected : sumExpected(venues.map(v => v.expected)),
     checks: [...rollUp(venues.map(v => v.checks)), ...runRows],
+    // What failed, by check and venue (empty when the run passed).
+    failed: code === 0 ? [] : failedList({ venues, runMismatches, refused: refused.length, failures: failures.length, httpErrors: record.errors.length }),
     mismatches: kept,
     mismatches_more: more,
     refused,

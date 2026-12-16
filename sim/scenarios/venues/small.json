@@ -1,5 +1,5 @@
 {
-  "about": "A venue template (docs/SIMULATOR.md 9.3): s1-small's venue, guests and expectations, without the name, menu and real minutes, which are the chain's own. Three tables more than S1's room (T9 to T11), so walk-ins still find a table whatever a venue's plan (outstanding 267).",
+  "about": "A venue template (docs/SIMULATOR.md 9.3): s1-small's venue, guests and expectations, without the name, menu and real minutes, which are the chain's own. Three tables more than S1's room (T9 to T11), so walk-ins find a table on almost every plan (outstanding 267).",
   "venue": { "name": "Sim Bistro", "timezone": "Europe/London", "currency": "GBP", "section": "Main room" },
   "service": {
     "opens": "17:30",

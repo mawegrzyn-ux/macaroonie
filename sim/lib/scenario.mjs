@@ -15,7 +15,7 @@ export const BLOCK_GUESTS = { widget: 250, online: 250 }
 /** The read-back caps: the checks route's limit and one kitchen sync call (9.3, scenarios). */
 export const READ_CAPS = { checks: 500, kitchen_orders: 800 }
 /** Keys a template may not hold: the chain's own. */
-const CHAIN_KEYS = ['menu', 'real_minutes', 'chain', 'clock', 'expect_chain']
+const CHAIN_KEYS = ['menu', 'real_minutes', 'chain', 'clock']
 
 /** What is wrong with a scenario, as a list of sentences (empty when fine). */
 export function scenarioProblems(s) {
@@ -130,10 +130,8 @@ export function chainProblems(s) {
   need(Number.isFinite(s.real_minutes) && s.real_minutes > 0, 'real_minutes')
   const clockWhy = clockShapeProblem(s.clock)
   if (clockWhy) out.push(clockWhy)
-  if (s.expect_chain !== undefined) {
-    const v = s.expect_chain?.venues_ok
-    need(v === undefined || (Number.isInteger(v) && v >= 0 && v <= c.venues), 'expect_chain.venues_ok is 0 to chain.venues')
-  }
+  // No floor of venues: C3 asks every venue to pass (9.7), so a floor could change nothing.
+  need(s.expect_chain === undefined, 'expect_chain: there is no floor of venues; C3 asks every venue to pass')
   return out
 }
 
@@ -142,6 +140,7 @@ export function templateProblems(t, key) {
   const out = []
   if (!t || typeof t !== 'object' || Array.isArray(t)) return [key + ' is not an object']
   for (const k of CHAIN_KEYS) if (t[k] !== undefined) out.push(key + ' holds ' + k + ', which is the chain\'s own')
+  if (t.expect_chain !== undefined) out.push(key + ' holds expect_chain: there is no floor of venues; C3 asks every venue to pass')
   return out
 }
 
@@ -186,12 +185,6 @@ export function loadScenario(file) {
 
 /** Whether a loaded scenario is a chain. */
 export const isChain = s => !!(s && s.chain)
-
-/** The chain's outcome floor (C3): venues that passed every check; all of them by default. */
-export function venuesOkFloor(s, venues) {
-  const want = s?.expect_chain?.venues_ok
-  return Number.isInteger(want) ? Math.min(want, venues) : venues
-}
 
 /** The scenario's dishes, flat, with their section's place. */
 export function dishesOf(s) {

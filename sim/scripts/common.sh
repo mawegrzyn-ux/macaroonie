@@ -57,15 +57,38 @@ sim_api_env() {
   )
 }
 
-# The pid's command line holds the text: so a pid file left from an earlier
-# run never stops a process that later took its number.
-sim_pid_is() {
-  local pid="$1" text="$2"
+# Is the pid this launcher's own API? Its command line runs src/server.js,
+# its environment holds TEST_RUN=<run> (each launcher gives its API its own:
+# local-api.sh the name, stack.sh stack_<name>) and, where /proc is, it runs
+# from <api dir> (this checkout's api/). A text shared by every API (src/
+# server.js alone) is not enough: sim/.runs survives a restart, pids start low
+# again, and a stale pid file must never stop a process that later took the
+# number, another checkout's API or anything else. $1 pid, $2 run, $3 api dir.
+sim_api_pid_is() {
+  local pid="$1" run="$2" dir="$3" real
   [[ "$pid" =~ ^[0-9]+$ ]] || return 1
   if [[ -d /proc/self ]]; then
-    [[ -r "/proc/$pid/cmdline" ]] || return 1
-    tr '\0' ' ' < "/proc/$pid/cmdline" | grep -qF -- "$text"
+    [[ -r "/proc/$pid/cmdline" && -r "/proc/$pid/environ" ]] || return 1
+    tr '\0' '\n' < "/proc/$pid/cmdline" | grep -qx 'src/server.js' || return 1
+    tr '\0' '\n' < "/proc/$pid/environ" | grep -qxF "TEST_RUN=$run" || return 1
+    real="$(cd "$dir" 2>/dev/null && pwd -P)" || return 1
+    [[ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" == "$real" ]]
   else
-    ps -p "$pid" -o command= 2>/dev/null | grep -qF -- "$text"
+    # A Mac has no /proc: ps -E prints a process's environment after its
+    # command line (for your own processes), so the run's TEST_RUN is checked
+    # there; the folder is not.
+    ps -wwE -p "$pid" -o command= 2>/dev/null | grep -F -- 'src/server.js' | grep -qE -- "(^| )TEST_RUN=$run( |\$)"
   fi
+}
+
+# Is the pid this stack's own Redis? A redis-server whose folder is the
+# stack's state folder (stack.sh starts it with --dir there, and Redis moves
+# into it), so another Redis (the shared one on 6379, another stack's) never
+# passes. Linux only, as stack.sh is. $1 pid, $2 the stack's state folder.
+sim_redis_pid_is() {
+  local pid="$1" dir="$2" real
+  [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] || return 1
+  tr '\0' ' ' < "/proc/$pid/cmdline" | grep -qF -- 'redis-server' || return 1
+  real="$(cd "$dir" 2>/dev/null && pwd -P)" || return 1
+  [[ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" == "$real" ]]
 }

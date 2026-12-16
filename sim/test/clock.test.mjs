@@ -120,8 +120,16 @@ test('a scenario clock: the server must read that weekday, before the time asked
   assert.match(wednesday, /stack\.sh start <name> --at 'friday 16:30'/)
   const late = scenarioClockProblem(clock, at('2026-12-18T17:15:00Z'), LONDON)
   assert.match(late, /starts before 17:15 and the server's clock reads 17:15/)
-  // The weekday is the venue's: 23:30 UTC on Thursday 30 July is Friday 00:30 in London.
-  assert.equal(scenarioClockProblem({ weekday: 5 }, at('2026-07-30T23:30:00Z'), LONDON), null)
+  // The weekday is the venue's: 20:00 UTC on Thursday 17 December is Friday 05:00 in Tokyo.
+  assert.equal(scenarioClockProblem({ weekday: 5 }, at('2026-12-17T20:00:00Z'), 'Asia/Tokyo'), null)
+  // Before the trading day turns (04:00 at the venue) the sales would land on
+  // Thursday's day: refused (the review's K1 case). 23:30 UTC on Thursday 30
+  // July is Friday 00:30 in London.
+  const early = scenarioClockProblem({ weekday: 5 }, at('2026-07-30T23:30:00Z'), LONDON)
+  assert.match(early, /reads 00:30 at the venue, before the trading day turns at 04:00/)
+  assert.match(early, /--at 'friday 16:30'/)
+  assert.match(scenarioClockProblem(clock, at('2026-12-18T02:00:00Z'), LONDON), /before the trading day turns/)
+  assert.equal(scenarioClockProblem(clock, at('2026-12-18T04:00:00Z'), LONDON), null, 'from 04:00')
 })
 
 test('the booking phase on a same-day service must end before the first slot', () => {

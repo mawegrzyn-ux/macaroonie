@@ -12,7 +12,8 @@
 # naming what is missing) unless it runs on Linux with /proc, Postgres's
 # binaries (pg_config --bindir, else the newest /usr/lib/postgresql/*/bin),
 # psql, redis-server, node and curl, and with --at libfaketime
-# (/usr/lib/*/faketime/libfaketime.so.1, or SIM_FAKETIME_LIB) and GNU date.
+# (/usr/lib/*/faketime/libfaketime.so.1, or SIM_FAKETIME_LIB=<path>) and GNU
+# date. On Debian or Ubuntu: sudo apt-get install postgresql redis-server faketime.
 #   --at '<when>'   read by date -d in the venue's zone: 'friday 16:30' is the
 #                   coming Friday (today, if it is Friday) at 16:30 at the
 #                   venue. Every process runs with one fixed relative offset
@@ -23,8 +24,10 @@
 #   --tz <zone>     the venue's zone for --at (default Europe/London).
 #   --processes N   API processes, 1 to 3 (default 1), on --port (default
 #                   3191) and the ports after it.
-# The cluster: initdb into /tmp/sim-stack-<name> (as the postgres user when run
-# as root), started under the clock with max_connections=200 and timezone=UTC;
+# The cluster: initdb into /tmp/sim-stack-<name>-<hash> (the hash is of this
+# checkout's path, so another checkout's stack of the same name is never
+# touched; as the postgres user when run as root), started under the clock
+# with max_connections=200 and timezone=UTC;
 # the role maca_app (not a superuser) and the database
 # macaroonie_test_stack_<name>, migrated once, with the platform admin row (D3).
 # Redis: redis-server of its own, no saving, on the real clock (nothing in the
@@ -41,10 +44,12 @@
 # its bases (bash sim/scripts/stack.sh run fri -- node sim/run.mjs ...).
 # status: each part, its pid and port, each API's health and the clocks; exit
 # 0 when everything runs, 1 when part of it does, 3 when nothing does.
-# stop: the API processes, Redis and the cluster, each by its own pid file (a
-# cluster left over is found through its postmaster.pid and /proc, never a
-# pattern over command lines); removes the cluster and the upload folders; the
-# logs stay. Each start is a fresh database; a Friday stack's clock runs on, so
+# stop: the API processes, Redis and the cluster, each by its own pid file and
+# only when the process is this stack's own (an API with TEST_RUN=stack_<name>
+# running from this checkout's api/, a Redis in the state folder; a cluster
+# left over is found through its postmaster.pid and /proc, never a pattern
+# over command lines); removes the cluster and the upload folders it named for
+# itself, never a path from the caller's environment; the logs stay. Each start is a fresh database; a Friday stack's clock runs on, so
 # each Friday run starts a fresh stack.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -63,8 +68,16 @@ name="${1:-}"; [[ $# -gt 0 ]] && shift
 [[ "$name" =~ ^[a-z0-9]{1,20}$ ]] || { echo "bad name (a-z and 0-9, up to 20): $name" >&2; exit 2; }
 
 state="$root/sim/.runs/stack-$name"
-pgdir="/tmp/sim-stack-$name"
+# A short hash of this checkout's real path: the cluster and the folders the
+# stack keeps outside the checkout carry it, so a stack of the same name
+# started from another checkout is never seen, stopped or removed from here.
+rh="$(cd "$root" && pwd -P | cksum | cut -d' ' -f1)"; rh="$(printf '%06x' $(( rh % 16777216 )))"
+pgdir="/tmp/sim-stack-$name-$rh"
 tmp="${TMPDIR:-/tmp}"
+# The state's variables come only from this script or its own state file,
+# never from the caller's environment (stop removes $uploads and $private).
+pgbin=""; pgport=""; redisport=""; db=""; ports=""; lib=""; fake=""; offset=""
+target=""; target_iso=""; tz=""; at=""; uploads=""; private=""; bases=""; started_at=""
 is_root() { [[ "$(id -u)" == 0 ]]; }
 tcp_open() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
 # The postgres user's commands run from /tmp: the caller's folder may be one it cannot open.
@@ -116,7 +129,7 @@ do_stop() {
   for f in "$state"/api-*.pid; do
     [[ -f "$f" ]] || continue
     pid="$(cat "$f")"
-    if sim_pid_is "$pid" src/server.js; then
+    if sim_api_pid_is "$pid" "stack_$name" "$root/api"; then
       kill "$pid" 2>/dev/null || true
       for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
       kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
@@ -126,7 +139,7 @@ do_stop() {
   done
   if [[ -f "$state/redis.pid" ]]; then
     pid="$(cat "$state/redis.pid")"
-    if sim_pid_is "$pid" redis-server; then
+    if sim_redis_pid_is "$pid" "$state"; then
       kill "$pid" 2>/dev/null || true
       for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
       kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
@@ -141,8 +154,9 @@ do_stop() {
   fi
   [[ -f "$pgdir/postgres.log" ]] && mkdir -p "$state" && cp "$pgdir/postgres.log" "$state/postgres.log" 2>/dev/null || true
   rm -rf "$pgdir"
-  [[ -n "${uploads:-}" ]] && rm -rf "$uploads"
-  [[ -n "${private:-}" ]] && rm -rf "$private"
+  # Only the folders this stack names for itself, whatever the state file says.
+  [[ "$uploads" == */macaroonie-uploads-stack-$name-$rh ]] && rm -rf "$uploads"
+  [[ "$private" == */macaroonie-private-stack-$name-$rh ]] && rm -rf "$private"
   rm -f "$state/env"
   return 0
 }
@@ -177,7 +191,11 @@ case "$cmd" in
     lib=""
     if [[ -n "$at" ]]; then
       lib="${SIM_FAKETIME_LIB:-$(ls /usr/lib/*/faketime/libfaketime.so.1 2>/dev/null | head -1 || true)}"
-      [[ -n "$lib" && -r "$lib" ]] || missing+=("libfaketime${SIM_FAKETIME_LIB:+ at $SIM_FAKETIME_LIB} (apt-get install -y faketime: /usr/lib/*/faketime/libfaketime.so.1)")
+      if [[ -n "${SIM_FAKETIME_LIB:-}" ]]; then
+        [[ -r "$lib" ]] || missing+=("libfaketime at SIM_FAKETIME_LIB=$SIM_FAKETIME_LIB (not a readable file)")
+      elif [[ -z "$lib" || ! -r "$lib" ]]; then
+        missing+=("libfaketime: looked for /usr/lib/*/faketime/libfaketime.so.1 (Debian or Ubuntu: sudo apt-get install faketime); where it is elsewhere, set SIM_FAKETIME_LIB=<path to libfaketime.so.1>")
+      fi
       date --version 2>/dev/null | grep -q GNU || missing+=("GNU date (date -d)")
     fi
     if [[ ${#missing[@]} -gt 0 ]]; then
@@ -189,8 +207,8 @@ case "$cmd" in
     # Not over a stack of the same name that still runs; what a dead one left is cleared.
     alive=0
     pg_pid >/dev/null && alive=1
-    for f in "$state"/api-*.pid; do [[ -f "$f" ]] && sim_pid_is "$(cat "$f")" src/server.js && alive=1; done
-    [[ -f "$state/redis.pid" ]] && sim_pid_is "$(cat "$state/redis.pid")" redis-server && alive=1
+    for f in "$state"/api-*.pid; do [[ -f "$f" ]] && sim_api_pid_is "$(cat "$f")" "stack_$name" "$root/api" && alive=1; done
+    [[ -f "$state/redis.pid" ]] && sim_redis_pid_is "$(cat "$state/redis.pid")" "$state" && alive=1
     if [[ $alive == 1 ]]; then
       echo "a stack named $name is running: bash sim/scripts/stack.sh stop $name" >&2
       exit 2
@@ -222,7 +240,7 @@ case "$cmd" in
     pgport=$(( 5800 + h % 200 )); while tcp_open 127.0.0.1 "$pgport"; do pgport=$(( pgport + 1 )); done
     redisport=$(( 6400 + h % 200 )); while tcp_open 127.0.0.1 "$redisport" || (( redisport == pgport )); do redisport=$(( redisport + 1 )); done
     db="macaroonie_test_stack_$name"
-    uploads="$tmp/macaroonie-uploads-stack-$name"; private="$tmp/macaroonie-private-stack-$name"
+    uploads="$tmp/macaroonie-uploads-stack-$name-$rh"; private="$tmp/macaroonie-private-stack-$name-$rh"
     bases=""; for p in $ports; do bases="$bases${bases:+,}http://127.0.0.1:$p"; done
 
     mkdir -p "$state"
@@ -279,7 +297,7 @@ case "$cmd" in
       for _ in $(seq 1 90); do
         code="$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p/api/health" || true)"
         [[ "$code" == 200 ]] && break
-        sim_pid_is "$(cat "$state/api-$p.pid")" src/server.js || { echo "api $p exited on start:" >&2; tail -20 "$state/api-$p.log" >&2; exit 1; }
+        sim_api_pid_is "$(cat "$state/api-$p.pid")" "stack_$name" "$root/api" || { echo "api $p exited on start:" >&2; tail -20 "$state/api-$p.log" >&2; exit 1; }
         sleep 0.5
       done
       [[ "$code" == 200 ]] || { echo "api $p did not answer /api/health with 200 (log $state/api-$p.log)" >&2; exit 1; }
@@ -309,7 +327,14 @@ case "$cmd" in
     } > "$state/env"
     started=1
     echo "stack $name is up: postgres $pgport, redis $redisport, bases $bases"
-    echo "  bash sim/scripts/stack.sh run $name -- node sim/run.mjs --seed 42 --minutes 5"
+    # The next step: on a Friday stack, the Friday scenario (it books and sells
+    # today, and must start before 17:15 at the venue); else S1's default.
+    if [[ -n "$fake" && "$(TZ="$tz" date -d "@$target" +%u)" == 5 ]]; then
+      echo "  bash sim/scripts/stack.sh run $name -- node sim/run.mjs --scenario sim/scenarios/friday-small.json --seed 42 --minutes 5"
+      echo "  (start it before 17:15 at the venue: the stack's clock runs on from $(TZ="$tz" date -d "@$target" +%H:%M))"
+    else
+      echo "  bash sim/scripts/stack.sh run $name -- node sim/run.mjs --seed 42 --minutes 5"
+    fi
     ;;
 
   run)
@@ -318,7 +343,7 @@ case "$cmd" in
     [[ -f "$state/env" ]] || { echo "no stack named $name is up: bash sim/scripts/stack.sh start $name ..." >&2; exit 2; }
     load_state
     for p in $ports; do
-      sim_pid_is "$(cat "$state/api-$p.pid" 2>/dev/null)" src/server.js || { echo "api $p of stack $name is not running (bash sim/scripts/stack.sh status $name)" >&2; exit 2; }
+      sim_api_pid_is "$(cat "$state/api-$p.pid" 2>/dev/null)" "stack_$name" "$root/api" || { echo "api $p of stack $name is not running (bash sim/scripts/stack.sh status $name)" >&2; exit 2; }
     done
     . "$state/env"
     exec "$@"
@@ -334,11 +359,11 @@ case "$cmd" in
     if pid="$(pg_pid)"; then echo "postgres  pid $pid, port $pgport, $pgdir"; up=$(( up + 1 ))
     else echo "postgres  not running$([[ -d "$pgdir" ]] && echo ", but $pgdir is there" || echo ", no cluster")"; down=$(( down + 1 )); fi
     pid="$(cat "$state/redis.pid" 2>/dev/null || true)"
-    if sim_pid_is "$pid" redis-server; then echo "redis     pid $pid, port $redisport"; up=$(( up + 1 ))
+    if sim_redis_pid_is "$pid" "$state"; then echo "redis     pid $pid, port $redisport"; up=$(( up + 1 ))
     else echo "redis     not running"; down=$(( down + 1 )); fi
     for p in $ports; do
       pid="$(cat "$state/api-$p.pid" 2>/dev/null || true)"
-      if sim_pid_is "$pid" src/server.js; then
+      if sim_api_pid_is "$pid" "stack_$name" "$root/api"; then
         echo "api $p  pid $pid, /api/health $(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$p/api/health" || true)"; up=$(( up + 1 ))
       else
         echo "api $p  not running$(tcp_open 127.0.0.1 "$p" && echo " (something else answers on $p)" || true)"; down=$(( down + 1 ))

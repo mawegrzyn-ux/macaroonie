@@ -4,6 +4,7 @@
 // tests can feed readings with faults put in.
 
 import { nextOpenDay, weekdayOf } from './clock.mjs'
+import { addDays } from '../../shared/localInfo.js'
 
 export const RUN_CHECKS = [
   ['C1', 'Chain set-up'],
@@ -157,20 +158,16 @@ export function checkC2({ venues = [], forecast, reports, channels = ['till'] })
 
 /**
  * C3. Every venue passed A1 to A7; each venue that did not is named with the
- * checks it failed. floor: the venues that must pass (the scenario's
- * expect_chain.venues_ok, all of them by default).
+ * checks it failed. There is no floor: every venue must pass (9.7).
  * venues: [{ n, name, checks: [{ id, ok }] }].
  */
-export function checkC3({ venues = [], floor = venues.length }) {
+export function checkC3({ venues = [] }) {
   const out = []
-  let passed = 0
   for (const v of venues) {
     const failed = (v.checks || []).filter(c => !c.ok).map(c => c.id)
     if (!(v.checks || []).length) failed.push('not checked')
-    if (!failed.length) { passed++; continue }
-    out.push({ check: 'C3', what: v.name + ' passed A1 to A7', expected: 'all passed', actual: 'failed ' + failed.join(', '), ids: [], venue: v.n })
+    if (failed.length) out.push({ check: 'C3', what: v.name + ' passed A1 to A7', expected: 'all passed', actual: 'failed ' + failed.join(', '), ids: [], venue: v.n })
   }
-  if (passed < floor) out.push({ check: 'C3', what: 'venues that passed every check (at least)', expected: floor, actual: passed, ids: [] })
   return out
 }
 
@@ -182,8 +179,11 @@ const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'
  * scenario `clock` (the same-day service date): per venue, the bookings'
  * service date equals the business date of the day closed, on the weekday
  * asked. Without one (S1's next-open-day date): per venue, the bookings are on
- * the venue's next open day after the business date of the day closed.
- * venues: [{ n, name, service_date, business_date, open_days }].
+ * the venue's next open day after its calendar date when they were made
+ * (booked_on), and the day closed is that date's trading day, or the day
+ * before when the run started before the trading day turned (early_hours:
+ * sales then land on yesterday's trading day; the report keeps the warning).
+ * venues: [{ n, name, service_date, business_date, booked_on, early_hours, open_days }].
  */
 export function checkK1({ clock = null, skews = {}, venues = [], limitMs = 5000 }) {
   const out = []
@@ -205,8 +205,13 @@ export function checkK1({ clock = null, skews = {}, venues = [], limitMs = 5000 
       const wd = weekdayOf(v.business_date)
       if (wd !== clock.weekday) miss('the business date is on the weekday asked', DAYS[clock.weekday - 1], DAYS[wd - 1] + ' ' + v.business_date, tag)
     } else {
-      const want = nextOpenDay(v.business_date, v.open_days || [1, 2, 3, 4, 5, 6, 7])
-      if (v.service_date !== want) miss('the bookings are on the next open day after the business date ' + v.business_date, want, v.service_date, tag)
+      if (!v.booked_on) { miss('the venue\'s date when the bookings were made', 'a date', null, tag); continue }
+      const want = nextOpenDay(v.booked_on, v.open_days || [1, 2, 3, 4, 5, 6, 7])
+      if (v.service_date !== want) miss('the bookings are on the next open day after ' + v.booked_on, want, v.service_date, tag)
+      const days = v.early_hours ? [addDays(v.booked_on, -1), v.booked_on] : [v.booked_on]
+      if (!days.includes(v.business_date)) {
+        miss('the day closed is the trading day of ' + v.booked_on + (v.early_hours ? ' (or the day before: the run started before the trading day turned)' : ''), days.join(' or '), v.business_date, tag)
+      }
     }
   }
   return out

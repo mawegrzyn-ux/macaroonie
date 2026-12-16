@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildPlan, planHash, planRun } from '../lib/plan.mjs'
-import { MAX_VENUES, chainProblems, loadScenario, scenarioProblems, templateProblems, venuesOkFloor } from '../lib/scenario.mjs'
+import { MAX_VENUES, chainProblems, loadScenario, scenarioProblems, templateProblems } from '../lib/scenario.mjs'
 import { BLOCK, K, PER_ADDRESS, guestPlace, placeOf, plannedPeaks, poolSize, venueAddresses } from '../lib/addresses.mjs'
 import { actor, actorLoad, ipOf, makeClient, venueOfActor } from '../lib/http.mjs'
 import { makePuller, wantsPull } from '../lib/actors/kitchen.mjs'
@@ -18,7 +18,7 @@ import { pool, semaphore, venueNames } from '../lib/chain.mjs'
 import { paced, venueReconcile } from '../lib/venue.mjs'
 import { checkC1, checkC2, checkC3, groupFigures, tillMarkOk } from '../lib/reconcileChain.mjs'
 import { expectedDay } from '../lib/ledger.mjs'
-import { MISMATCH_CAP, buildReport, rollUp } from '../lib/report.mjs'
+import { MISMATCH_CAP, buildReport, failedList, rollUp } from '../lib/report.mjs'
 import { world as recorded } from './support/service.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -76,9 +76,7 @@ test('a chain scenario loads its templates, each with the chain\'s menu and real
   }
   const friday = loadScenario(scen('friday-small.json'))
   assert.deepEqual(friday.clock, { weekday: 5, before: '17:15' })
-  assert.equal(venuesOkFloor(chainSmall, 3), 3)
-  assert.equal(venuesOkFloor(chainSmall, 2), 2, 'capped at the run\'s venues')
-  assert.equal(venuesOkFloor({}, 4), 4, 'every venue by default')
+  assert.equal(chainSmall.expect_chain, undefined, 'no floor of venues: C3 asks every venue to pass')
 })
 
 // A rough count from the plan alone, no server (outstanding 267): the widget
@@ -133,8 +131,9 @@ test('chain problems: the count, the mix, the paths', () => {
   bad(s => { s.chain.mix[0].template = '../s1-small.json' }, 'a path inside sim/scenarios')
   bad(s => { s.chain.at_once = 40 }, 'chain.at_once is 1 to 32')
   bad(s => { delete s.menu }, 'menu.sections')
-  bad(s => { s.expect_chain.venues_ok = 4 }, 'expect_chain.venues_ok')
+  bad(s => { s.expect_chain = { venues_ok: 2 } }, 'expect_chain: there is no floor of venues')
   assert.deepEqual(templateProblems({ menu: {}, real_minutes: 5 }, 't.json'), ['t.json holds menu, which is the chain\'s own', 't.json holds real_minutes, which is the chain\'s own'])
+  assert.deepEqual(templateProblems({ expect_chain: { venues_ok: 1 } }, 't.json'), ['t.json holds expect_chain: there is no floor of venues; C3 asks every venue to pass'])
 })
 
 test('a template that is missing, holds a menu, or does not fit its block is refused at load', () => {
@@ -396,7 +395,7 @@ test('C2: a venue\'s forecast row 100p off, a venue missing, a mark, a report fi
   fault(i => { i.reports = undefined }, 'read back: the reports')
 })
 
-test('C3: every venue passed, else each one that did not is named; the floor', () => {
+test('C3: every venue passed, else each one that did not is named (no floor)', () => {
   const ok = [{ id: 'A1', ok: true }, { id: 'A3', ok: true }]
   const venues = [1, 2, 3].map(n => ({ n, name: 'Sim Bistro 0' + n, checks: ok }))
   assert.deepEqual(checkC3({ venues }), [])
@@ -405,10 +404,9 @@ test('C3: every venue passed, else each one that did not is named; the floor', (
   assert.equal(got[0].venue, 2)
   assert.equal(got[0].what, 'Sim Bistro 02 passed A1 to A7')
   assert.equal(got[0].actual, 'failed A3')
-  assert.equal(got[1].what, 'venues that passed every check (at least)')
-  assert.deepEqual(checkC3({ venues, floor: 2 }).map(m => m.venue), [2], 'the venue is still named under a lower floor')
+  assert.equal(got.length, 1, 'one mismatch a venue, no floor row')
   venues[2].checks = undefined
-  assert.equal(checkC3({ venues, floor: 1 })[1].actual, 'failed not checked')
+  assert.deepEqual(checkC3({ venues }).map(m => [m.venue, m.actual]), [[2, 'failed A3'], [3, 'failed not checked']])
 })
 
 // ── Each venue on its own ledger and calls; the report ──
@@ -439,7 +437,7 @@ test('each venue is checked on its own ledger, read-back and its own calls (by t
   const roll = rollUp([one.result.checks, two.result.checks])
   assert.deepEqual(roll.filter(c => !c.ok).map(c => c.id), ['A3', 'A7'])
   assert.equal(roll.find(c => c.id === 'A3').mismatches, 1)
-  assert.deepEqual(checkC3({ venues: [one, two].map(w => ({ n: w.n, name: w.name, checks: w.result.checks })) }).map(m => [m.venue, m.actual]), [[2, 'failed A3, A7'], [undefined, 1]])
+  assert.deepEqual(checkC3({ venues: [one, two].map(w => ({ n: w.n, name: w.name, checks: w.result.checks })) }).map(m => [m.venue, m.actual]), [[2, 'failed A3, A7']])
 })
 
 const run = { id: 'r1', seed: '42', base: 'http://127.0.0.1:3116', bases: ['http://127.0.0.1:3116'], minutes: 5, started: Date.parse('2026-12-16T11:00:00Z') }
@@ -464,6 +462,8 @@ test('the report: a chain of one keeps S1\'s fields as its one venue\'s', () => 
   assert.equal(r.venues.length, 1)
   assert.deepEqual(Object.keys(r.venues[0]).slice(0, 6), ['n', 'name', 'slug', 'template', 'ok', 'plan_hash'])
   assert.equal(r.chain.venues_ok, 1)
+  assert.deepEqual(r.failed, [], 'nothing failed')
+  assert.deepEqual(r.venues[0].dates.booked_on, null)
 })
 
 test('the report: a chain of two sums its venues, rolls the checks up and keeps the first 200 mismatches', () => {
@@ -486,6 +486,7 @@ test('the report: a chain of two sums its venues, rolls the checks up and keeps 
   assert.equal(r.venues[1].ok, false)
   assert.equal(r.chain.venues_ok, 1)
   assert.deepEqual(r.chain.checks.map(c => c.id), ['C1', 'C2', 'C3'])
+  assert.deepEqual(r.failed, ['A3 at v02', 'C2'], 'what failed, by check and venue, for the last line')
   assert.equal(r.dates.till_date, DAY, 'a date every venue shares')
   assert.deepEqual(r.plan_size, { guests: 4, walk_ins: 2, counter: 6 })
 })
@@ -498,4 +499,12 @@ test('a failed step anywhere, or an HTTP error, gives exit 1 even with no mismat
   const r = buildReport({ run, scenario: { name: 's1-small' }, planned: { hash: 'h' }, worlds: [w], chain, record: { errors: [], counts: {} } })
   assert.equal(r.exit_code, 1)
   assert.equal(r.failures.length, 1)
+  assert.deepEqual(r.failed, ['1 step(s) failed'])
+})
+
+test('what failed names at most five venues a check, then how many more', () => {
+  const venues = Array.from({ length: 8 }, (_, i) => ({ n: i + 1, checks: [{ id: 'A2', ok: false }, { id: 'A3', ok: true }] }))
+  const runMismatches = [{ check: 'C3', venue: 2 }, { check: 'C3', venue: 1 }, { check: 'K1' }, { check: 'C3', venue: 2 }]
+  assert.deepEqual(failedList({ venues, runMismatches }), ['A2 at v01, v02, v03, v04, v05 and 3 more', 'C3 at v01, v02', 'K1'])
+  assert.deepEqual(failedList({ venues: [], runMismatches: [], refused: 2, httpErrors: 1 }), ['2 event(s) refused', '1 unexpected answer(s)'])
 })

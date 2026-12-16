@@ -22,7 +22,9 @@
 # --fresh drops the database first. It never empties tenants: each run makes
 # its own. TZ=UTC, as on the server. The real clock; for a Friday, several
 # API processes or a Redis of its own, use stack.sh (Linux).
-# stop: stops that pid only.
+# stop: stops that pid only, once it is this launcher's API for that name
+# (src/server.js, TEST_RUN=<name>, from this checkout's api/: a stale pid
+# file never stops another process); SIGKILL when it has not stopped in 10 s.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
@@ -43,7 +45,7 @@ tcp_open() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
 
 case "$cmd" in
   start)
-    if [[ -f "$pidfile" ]] && sim_pid_is "$(cat "$pidfile")" src/server.js; then
+    if [[ -f "$pidfile" ]] && sim_api_pid_is "$(cat "$pidfile")" "$name" "$root/api"; then
       echo "the simulator's API ($name) is already running, pid $(cat "$pidfile")"; exit 0
     fi
     [[ "$name" =~ ^[a-z0-9_]{1,30}$ ]] || { echo "bad name (a-z, 0-9, _): $name" >&2; exit 2; }
@@ -100,9 +102,19 @@ case "$cmd" in
   stop)
     if [[ -f "$pidfile" ]]; then
       pid="$(cat "$pidfile")"
-      if sim_pid_is "$pid" src/server.js; then
+      if sim_api_pid_is "$pid" "$name" "$root/api"; then
+        # As stack.sh does: SIGTERM, up to 10 s for its own shutdown (workers
+        # finish their job), then SIGKILL. The pid file goes only once it is gone.
         kill "$pid" 2>/dev/null || true
-        for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+        for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+        if kill -0 "$pid" 2>/dev/null; then
+          kill -9 "$pid" 2>/dev/null || true
+          for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+        fi
+        if kill -0 "$pid" 2>/dev/null; then
+          echo "the simulator's API ($name, pid $pid) has not stopped yet; its pid file stays: run stop again" >&2
+          exit 1
+        fi
         echo "stopped the simulator's API ($name, pid $pid)"
       else
         echo "the simulator's API ($name) was not running"

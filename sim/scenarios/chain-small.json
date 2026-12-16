@@ -41,6 +41,5 @@
       }
     ]
   },
-  "real_minutes": 5,
-  "expect_chain": { "venues_ok": 3 }
+  "real_minutes": 5
 }

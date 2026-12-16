@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { localDateTime } from '../shared/localInfo.js'
 import { actor, actorLoad, makeClient, parseBases } from './lib/http.mjs'
-import { MAX_VENUES, isChain, loadScenario, venuesOkFloor } from './lib/scenario.mjs'
+import { MAX_VENUES, isChain, loadScenario } from './lib/scenario.mjs'
 import { planRun } from './lib/plan.mjs'
 import { clockProblems, scenarioClockProblem, skewMs, tradingDayWarning } from './lib/clock.mjs'
 import { checkC1, checkC2, checkC3, checkK1, checkP1, groupFigures } from './lib/reconcileChain.mjs'
@@ -34,25 +34,48 @@ import { buildReport, writeReport } from './lib/report.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const log = msg => process.stderr.write(`[sim ${new Date().toISOString().slice(11, 19)}] ${msg}\n`)
+// Where the API's log is: a stack's (stack.sh run sets SIM_STACK) or local-api.sh's.
+const apiLogs = () => (process.env.SIM_STACK ? `sim/.runs/stack-${process.env.SIM_STACK}/api-<port>.log` : 'sim/.runs/api-<name>.log for local-api.sh')
 
-const { values: args } = parseArgs({
-  options: {
-    // A comma list; when left out, SIM_BASES (stack.sh run), else S1's address.
-    base: { type: 'string' },
-    scenario: { type: 'string', default: path.join(here, 'scenarios', 's1-small.json') },
-    seed: { type: 'string', default: '42' },
-    minutes: { type: 'string' },
-    out: { type: 'string' },
-    // A chain's venue count and its set-up pool, over the scenario's.
-    venues: { type: 'string' },
-    'at-once': { type: 'string' },
-  },
-})
+const USAGE = `usage: node sim/run.mjs [--base <url,...>] [--scenario <file>] [--seed <text>] [--minutes <n>]
+                       [--out <file>] [--venues <1 to ${MAX_VENUES}>] [--at-once <1 to 32>] [--help]`
 
+// The run could not start: exit 2 (or 0 for --help). The reason goes to
+// stdout as JSON, to stderr, and to --out when given, so a report from an
+// earlier run is never left there looking current.
 function stop(code, error, extra = {}) {
   const report = { ok: false, exit_code: code, error, ...extra }
+  log((code === 2 ? 'could not start: ' : '') + error)
+  const out = typeof args?.out === 'string' ? path.resolve(args.out) : null
+  if (out) {
+    try { writeReport(out, report) } catch (err) { log('could not write ' + out + ': ' + (err.message || err)) }
+  }
   process.stdout.write(JSON.stringify(report, null, 2) + '\n')
   process.exit(code)
+}
+
+let args
+try {
+  ({ values: args } = parseArgs({
+    options: {
+      // A comma list; when left out, SIM_BASES (stack.sh run), else S1's address.
+      base: { type: 'string' },
+      scenario: { type: 'string', default: path.join(here, 'scenarios', 's1-small.json') },
+      seed: { type: 'string', default: '42' },
+      minutes: { type: 'string' },
+      out: { type: 'string' },
+      // A chain's venue count and its set-up pool, over the scenario's.
+      venues: { type: 'string' },
+      'at-once': { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  }))
+} catch (err) {
+  stop(2, String(err.message || err) + '\n' + USAGE)
+}
+if (args.help) {
+  process.stdout.write(USAGE + '\n')
+  process.exit(0)
 }
 
 // ── 0. Guard every address (no request yet), read the scenario and plan the
@@ -181,10 +204,10 @@ const runMismatches = [
     failures: chain.ledger.failures,
   }),
   ...checkC2({ venues: c2Venues, forecast: chain.read?.forecast, reports: chain.read?.reports }),
-  ...checkC3({ venues: worlds.map(w => ({ n: w.n, name: w.name, checks: w.result?.checks })), floor: venuesOkFloor(scenario, worlds.length) }),
+  ...checkC3({ venues: worlds.map(w => ({ n: w.n, name: w.name, checks: w.result?.checks })) }),
   ...checkK1({
     clock: scenario.clock || null, skews: clock.skew_ms,
-    venues: worlds.map(w => ({ n: w.n, name: w.name, service_date: w.date || null, business_date: businessDateOf(w) })),
+    venues: worlds.map(w => ({ n: w.n, name: w.name, service_date: w.date || null, business_date: businessDateOf(w), booked_on: w.bookedOn || null, early_hours: !!w.earlyHours })),
   }),
   ...checkP1({
     bases: bases.map((b, i) => ({ base: b, probe: probes[i]?.probe ?? null, health_at_end: ends[i]?.status ?? null, calls: record.byBase[i].calls })),
@@ -217,4 +240,8 @@ const out = args.out ? path.resolve(args.out) : path.join(here, '.runs', runId, 
 writeReport(out, report)
 process.stdout.write(JSON.stringify(report, null, 2) + '\n')
 log(`${report.ok ? 'all checks passed' : (report.mismatches.length + report.mismatches_more) + ' mismatch(es), ' + report.refused.length + ' refused'}; ${report.chain.venues_ok} of ${worlds.length} venue(s) passed; report ${out}`)
+if (!report.ok) {
+  // Where to look: the failing checks with their venues, then the API logs.
+  log('failed: ' + report.failed.join('; ') + '. Read mismatches (check, what, expected, actual, venue) in the report, then the API logs (' + apiLogs() + ')')
+}
 process.exitCode = report.exit_code
