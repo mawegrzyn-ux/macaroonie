@@ -1005,7 +1005,7 @@ export function Section() {
         <Mono>ai_requests</Mono>: <Mono>channel</Mono>, <Mono>use</Mono> (<Mono>USES</Mono>: chat, smart_builder,
         menu_reader, invoice_reader, receipt_reader, local_info, theme_maker, translation, new_location, rule_parser,
         item_mapping, recipe_reader, yield_suggestion, allergen_reader, alt_text, forecast (the sales forecast&apos;s
-        model calls), other; the words are{' '}
+        model calls), email_writer (Write with Pepper in the email designer, from its PR), other; the words are{' '}
         <Mono>USE_LABELS</Mono> in <Mono>shared/pepperActions.js</Mono>), <Mono>model</Mono>, the four token counts, web searches,{' '}
         <Mono>units</Mono>, <Mono>cost_usd</Mono> and <Mono>ms</Mono>. <Mono>usageUnits()</Mono> and <Mono>usageCost()</Mono> both
         come from <Mono>costMicros()</Mono> over <Mono>PRICES</Mono>, so the units and the dollars never disagree. The chat
