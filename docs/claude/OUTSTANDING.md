@@ -20,7 +20,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`infra`](outstanding/infra.md) | 8, 45 |
 | [`kiosk`](outstanding/kiosk.md) | 26, 29, 33 |
 | [`kitchen`](outstanding/kitchen.md) | 23 |
-| [`local-info`](outstanding/local-info.md) | 43 |
+| [`local-info`](outstanding/local-info.md) | 43, 200, 209 |
 | [`loyalty`](outstanding/loyalty.md) | 34 |
 | [`menus`](outstanding/menus.md) | 19, 21, 25, 40, 48 |
 | [`ordering`](outstanding/ordering.md) | 14, 36 |
