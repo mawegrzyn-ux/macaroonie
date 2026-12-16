@@ -499,6 +499,24 @@ GET /robots.txt`}</Code>
         sample. Guestplan&apos;s third-party script only ever runs in the frame, on the restaurant&apos;s own
         address: never inside the admin. Tests: <Mono>api/test/block-preview.test.mjs</Mono>.
       </P>
+      <P>
+        <strong>The AI chat&apos;s Confirm window</strong> (<Mono>views/site/blocks/ai_chat.eta</Mono>, 16 Dec
+        2026). A card waiting for Confirm (an action item with <Mono>status: 'pending'</Mono> from{' '}
+        <Mono>/ai-api</Mono>) is a line with Review and confirm in the chat, and opens as a window once a reply
+        has finished: after <Mono>send()</Mono>, <Mono>reload()</Mono> and <Mono>decide()</Mono>{' '}
+        (<Mono>offerChoice()</Mono>, the newest waiting card; a closed launcher chat waits until it is opened).
+        The window (<Mono>.aic-modal</Mono>, z-index 10050) is made by the script and appended to the body, so
+        no transformed ancestor can trap its <Mono>position: fixed</Mono>; it copies{' '}
+        <Mono>--aic-accent</Mono> from the chat. <Mono>role="dialog"</Mono>, <Mono>aria-modal</Mono>, labelled
+        by the card&apos;s title; Tab stays inside, Escape is Back to chat (never Cancel), the page&apos;s
+        overflow is hidden while it is open and put back after. Confirm and Cancel post to{' '}
+        <Mono>/ai-api/actions/:id/confirm|cancel</Mono> as before; an error shows in the window and the
+        conversation is read again, which closes the window when the card is no longer pending. The card
+        carries no expiry, so there is no countdown. The chat&apos;s items have{' '}
+        <Mono>flex-shrink: 0</Mono>: in the column flex scroll box a card with <Mono>overflow: hidden</Mono>{' '}
+        was squashed to its border once the chat overflowed. The partial is rendered on every request, so the
+        change reaches live sites without a publish.
+      </P>
 
       <H3>Block colours: theme roles or a custom code</H3>
       <P>
