@@ -7,12 +7,12 @@
 // Available to anyone for viewing the matrix.
 //
 // A role's description (migration 349): rich text, like a job description,
-// kept as TipTap's JSON (RichTextJsonEditor) and saved with the role's own
-// Save. Two buttons hand over to Pepper (askPepper() from AppShell's ask
+// kept as TipTap's JSON (RichTextJsonEditor) and saved with the details
+// card's own Save (Save details). Two buttons hand over to Pepper (askPepper() from AppShell's ask
 // context): help write it, and suggest pages from it to the people in the
 // role (a saved description).
 
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Shield, Plus, Loader2, X, Trash2, Lock, Sparkles,
@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 import { RichTextJsonEditor } from '@/components/RichTextEditor'
 import { useAsk } from '@/components/layout/AskBar'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { richTextPlain } from '@shared/emailRichText.js'
+import { cleanRichText, richTextPlain } from '@shared/emailRichText.js'
 
 // Every module offers none / view / manage; a few (checklists, food safety,
 // the H&S action log) also offer use: the everyday work without the setup.
@@ -32,6 +32,18 @@ const LEVELS = ['none', 'view', 'manage']
 // A value as JSON with every object's keys in order, to compare two documents.
 const sortedJson = v => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x))
+
+// A role description as the API stores it (cleanRoleDescription() in
+// routes/access.js): the tree rebuilt by cleanRichText(), null when it holds
+// no words. TipTap's getJSON() adds attrs the stored copy leaves out (an
+// orderedList's { start, type }), so two descriptions are compared this way,
+// never as the editor hands them over.
+const storedDoc = d => {
+  if (d == null) return null
+  const clean = cleanRichText(d)
+  return richTextPlain(clean).trim() ? clean : null
+}
+const sameDoc = (a, b) => sortedJson(storedDoc(a)) === sortedJson(storedDoc(b))
 
 const LEVEL_COLOURS = {
   none:   'bg-gray-100 text-gray-500',
@@ -297,18 +309,42 @@ function RolesPanel() {
 }
 
 // ──────────────────────────────────────────────────────────
-// Role editor — permission matrix per module
+// Role editor: the role's details, then the permission matrix per module.
+//
+// Each card saves itself (design rule 5): Save details (Create role for a
+// new one, which takes the permissions set so far) and Save permissions,
+// which sends only the permissions, so neither card's unsaved edits are
+// saved or lost by the other's Save. Back with anything unsaved asks first.
+//
+// `base` is the last saved copy of the role. It follows each save's reply
+// and the roles list (['access-roles'], polled every few seconds for a while
+// once Ask Pepper to help write it is pressed): Pepper's
+// write_role_description saves on the server, and the list snapshot the
+// editor opened with would otherwise go stale under it. A field the person
+// hasn't changed here follows the newer copy; one they have keeps their
+// words, and for the description a note offers the saved one.
 // ──────────────────────────────────────────────────────────
+
+const PEPPER_POLL_MS  = 4_000
+const PEPPER_POLL_FOR = 20 * 60_000
+
+// What decides whether the saved copy changed: the fields this editor shows.
+const savedSig = r => sortedJson({
+  label: r?.label ?? '', description: r?.description ?? '', is_active: r?.is_active ?? true,
+  role_description: r?.role_description ?? null, permissions: r?.permissions ?? {},
+})
 
 function RoleEditor({ role, modules, onClose }) {
   const api = useApi()
   const qc  = useQueryClient()
-  const isNew = !role
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const isOwner = me?.role === 'owner' || me?.is_platform_admin
   const ask = useAsk()
   const canAsk = isOwner && !!ask?.canAskAi
+
+  const [base, setBase]               = useState(role ?? null)
+  const isNew = !base
 
   const [label, setLabel]             = useState(role?.label || '')
   const [key, setKey]                 = useState(role?.key   || '')
@@ -316,66 +352,222 @@ function RoleEditor({ role, modules, onClose }) {
   const [roleDescription, setRoleDescription] = useState(role?.role_description ?? null)
   const [active, setActive]           = useState(role?.is_active ?? true)
   const [permissions, setPermissions] = useState(role?.permissions || {})
-  const [error, setError]             = useState(null)
+  const [detailsError, setDetailsError] = useState(null)
+  const [permsError, setPermsError]     = useState(null)
+  const [justSaved, setJustSaved]       = useState(null)   // 'details' | 'permissions'
+  const [leaving, setLeaving]           = useState(null)   // 'top' | 'bottom': Back asked
+  const [newerDescription, setNewerDescription] = useState(false)
+  const [pepperAskedAt, setPepperAskedAt] = useState(null)
+
+  // The values as they are now, for adopt(), which runs from a save's reply
+  // and from an effect, after renders its closure may not have seen.
+  const now = useRef(null)
+  now.current = { base, label, description, active, roleDescription }
+
+  // The roles list, the same query as the list behind this editor. It polls
+  // only after the person asked Pepper to help write the description, and
+  // stops after a while; otherwise it updates as any query does.
+  const { data: roles } = useQuery({
+    queryKey: ['access-roles'],
+    queryFn:  () => api.get('/access/roles'),
+    refetchInterval: () => (pepperAskedAt && Date.now() - pepperAskedAt < PEPPER_POLL_FOR ? PEPPER_POLL_MS : false),
+  })
+  const listed = base ? roles?.find(r => r.id === base.id) : null
 
   const setPerm = (modKey, level) => setPermissions(p => ({ ...p, [modKey]: level }))
-  // Pepper reads the saved description, so suggesting waits for a Save. The
-  // keys are sorted first: the saved one comes back from jsonb in its order.
-  const descriptionSaved = sortedJson(roleDescription) === sortedJson(role?.role_description ?? null)
+  // Pepper reads the saved description, so suggesting waits for a Save.
+  // Compared as stored (sameDoc): the editor's JSON carries attrs the saved
+  // copy doesn't, and jsonb returns the keys in its own order.
+  const descriptionSaved = sameDoc(roleDescription, base?.role_description)
+
+  const detailsChanged = isNew
+    ? !!(label.trim() || key.trim() || description.trim() || storedDoc(roleDescription))
+    : label.trim() !== (base.label || '').trim()
+      || description.trim() !== (base.description || '').trim()
+      || active !== (base.is_active ?? true)
+      || !descriptionSaved
+  const permKeys = [...new Set([...Object.keys(permissions), ...Object.keys(base?.permissions || {})])]
+  const permsChanged = permKeys.some(k => (permissions[k] ?? null) !== (base?.permissions?.[k] ?? null))
+  const unsaved = detailsChanged || permsChanged
+
+  // A newer saved copy becomes the baseline. `sent` holds what a save from
+  // here just sent: those fields take the reply's copy (the API cleans the
+  // description) unless the person typed on while it saved. Any other field
+  // follows the newer copy only when the person hasn't changed it here.
+  function adopt(next, sent = {}) {
+    const cur = now.current
+    const was = cur.base ?? {}
+    const has = f => Object.prototype.hasOwnProperty.call(sent, f)
+
+    if (has('label') ? cur.label.trim() === sent.label : cur.label.trim() === (was.label || '').trim()) setLabel(next.label || '')
+    if (has('description')
+      ? (cur.description.trim() || null) === sent.description
+      : cur.description.trim() === (was.description || '').trim()) setDescription(next.description || '')
+    if (has('is_active') ? cur.active === sent.is_active : cur.active === (was.is_active ?? true)) setActive(next.is_active ?? true)
+
+    // Descriptions are compared as stored (sameDoc). A save from here sent
+    // its own: the box follows the reply if it still holds what was sent; if
+    // the person typed on meanwhile their words stay, and the note shows only
+    // when the reply isn't what they sent (it never is someone else's then).
+    const nextDoc = next.role_description ?? null
+    const follows = has('role_description')
+      ? sameDoc(cur.roleDescription, sent.role_description)
+      : sameDoc(cur.roleDescription, was.role_description)
+    if (follows) {
+      // Only a different document goes into the box: the editor replaces its
+      // content (and the cursor) whenever its value changes from outside.
+      if (!sameDoc(cur.roleDescription, nextDoc)) setRoleDescription(nextDoc)
+      setNewerDescription(false)
+    } else if (!sameDoc(nextDoc, has('role_description') ? sent.role_description : was.role_description)) {
+      setNewerDescription(true)
+    }
+
+    // A save's reply holds the stored map, which leaves out modules a
+    // built-in role was never set for; the list sends each module's level.
+    const nextPerms = { ...(was.permissions || {}), ...(next.permissions || {}) }
+    setPermissions(p => {
+      const out = { ...p }
+      for (const k of new Set([...Object.keys(p), ...Object.keys(nextPerms)])) {
+        const mine = p[k] ?? null
+        const keep = has('permissions') ? mine !== (sent.permissions[k] ?? null) : mine !== (was.permissions?.[k] ?? null)
+        if (keep) continue
+        if (nextPerms[k] === undefined) delete out[k]
+        else out[k] = nextPerms[k]
+      }
+      return out
+    })
+    setBase({ ...next, permissions: nextPerms })
+  }
+
+  // The roles list moved on (Pepper saved the description, or another tab
+  // saved the role): take it, unless it is older than the copy held.
+  useEffect(() => {
+    const cur = now.current.base
+    if (!listed || !cur || listed.id !== cur.id) return
+    if (Date.parse(listed.updated_at) < Date.parse(cur.updated_at)) return
+    if (savedSig(listed) === savedSig(cur)) return
+    adopt(listed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listed])
+
+  function saved(row, sent, card) {
+    adopt(row, sent)
+    setJustSaved(card)
+    setLeaving(null)
+    qc.invalidateQueries({ queryKey: ['access-roles'] })
+    qc.invalidateQueries({ queryKey: ['me'] })
+  }
+
+  // The details card: label, key (new role), description, role description,
+  // active. Only what changed is sent; the role description only when it was
+  // changed here, so one Pepper saved meanwhile stays.
+  const saveDetails = useMutation({
+    mutationFn: ({ id, body }) => id ? api.patch(`/access/roles/${id}`, body) : api.post('/access/roles', body),
+    onSuccess: (row, { body }) => saved(row, body, 'details'),
+    onError: (e) => setDetailsError(e?.body?.error || e.message),
+  })
+  function onSaveDetails() {
+    setDetailsError(null)
+    if (isNew) {
+      return saveDetails.mutate({ body: {
+        key: key.trim(), label: label.trim(), description: description.trim() || null,
+        role_description: roleDescription, is_active: active, sort_order: 99, permissions,
+      } })
+    }
+    const body = {}
+    if (label.trim() !== (base.label || '').trim()) body.label = label.trim()
+    if (description.trim() !== (base.description || '').trim()) body.description = description.trim() || null
+    if (active !== (base.is_active ?? true)) body.is_active = active
+    if (!descriptionSaved) body.role_description = roleDescription
+    saveDetails.mutate({ id: base.id, body })
+  }
+
+  // The permissions card sends the permissions alone: unsaved details stay
+  // in their card, neither saved nor lost.
+  const savePerms = useMutation({
+    mutationFn: ({ id, body }) => api.patch(`/access/roles/${id}`, body),
+    onSuccess: (row, { body }) => saved(row, body, 'permissions'),
+    onError: (e) => setPermsError(e?.body?.error || e.message),
+  })
+  function onSavePerms() {
+    setPermsError(null)
+    savePerms.mutate({ id: base.id, body: { permissions } })
+  }
 
   function askToWrite() {
     const name = label.trim() || 'new'
     const draft = roleDescription ? richTextPlain(roleDescription).trim() : ''
+    setPepperAskedAt(Date.now())
     ask.askPepper('Help me write the role description for the ' + name + ' role, like a job description: what they do day to day.'
-      + (description.trim() ? ' In short: ' + description.trim() + '.' : '')
+      + (description.trim() ? ' In short: ' + description.trim().replace(/[.\s]+$/, '') + '.' : '')
       + (draft ? ' Here is what I have so far:\n\n' + draft : ' Ask me what they do.'))
   }
   function askToSuggest() {
-    ask.askPepper('Suggest pages from the ' + role.label + ' role description to the people in that role.')
+    ask.askPepper('Suggest pages from the ' + base.label + ' role description to the people in that role.')
+  }
+  function showSavedDescription() {
+    setRoleDescription(base?.role_description ?? null)
+    setNewerDescription(false)
   }
 
-  const save = useMutation({
-    mutationFn: () => isNew
-      ? api.post('/access/roles', { key: key.trim(), label: label.trim(), description: description.trim() || null, role_description: roleDescription, is_active: active, sort_order: 99, permissions })
-      // The role description only when it was changed here: one saved since this
-      // role was opened (Pepper's write_role_description, from the Ask Pepper
-      // button beside it) stays, rather than going back to the copy opened with.
-      // The route keeps the stored one when the field is left out.
-      : api.patch(`/access/roles/${role.id}`, {
-          label: label.trim(), description: description.trim() || null, is_active: active, permissions,
-          ...(descriptionSaved ? {} : { role_description: roleDescription }),
-        }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['access-roles'] })
-      qc.invalidateQueries({ queryKey: ['me'] })
-      onClose()
-    },
-    onError: (e) => setError(e?.body?.error || e.message),
-  })
+  function back(where) {
+    if (unsaved && isOwner) setLeaving(where)
+    else onClose()
+  }
+
+  const unsavedWords = detailsChanged && permsChanged ? 'The role details and the permissions are not saved.'
+    : detailsChanged ? 'The role details are not saved.' : 'The permissions are not saved.'
+  const leaveConfirm = (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-role-leave">
+      <p className="text-sm w-full">
+        <span className="font-medium">Leave without saving?</span> {unsavedWords}
+      </p>
+      <button type="button" onClick={onClose} data-testid="access-role-leave-yes"
+        className="px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium min-h-[48px] touch-manipulation">
+        Leave
+      </button>
+      <button type="button" onClick={() => setLeaving(null)} data-testid="access-role-leave-no"
+        className="px-4 rounded-md border bg-background text-sm font-medium min-h-[48px] touch-manipulation">
+        Keep editing
+      </button>
+    </div>
+  )
+
+  // Under each card's Save: what state the card is in, in words.
+  const detailsStatus = saveDetails.isPending ? 'Saving...'
+    : isNew ? (!label.trim() || !key.trim() ? 'Add a label and a key first.' : 'Not created yet.')
+    : !label.trim() ? 'Add a label first.'
+    : detailsChanged ? 'Unsaved changes.'
+    : justSaved === 'details' ? 'Saved.' : 'No changes to save.'
+  const detailsCanSave = isNew ? !!(label.trim() && key.trim()) : !!label.trim() && detailsChanged
+  const permsStatus = savePerms.isPending ? 'Saving...'
+    : permsChanged ? 'Unsaved changes.'
+    : justSaved === 'permissions' ? 'Saved.' : 'No changes to save.'
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <button onClick={onClose}
-          className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" onClick={() => back('top')} data-testid="access-role-back"
+          className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1 px-2 -ml-2 min-h-[48px] touch-manipulation">
           <X className="w-4 h-4" /> Back
         </button>
-        {role?.is_builtin && (
+        {base?.is_builtin && (
           <span className="text-xs inline-flex items-center gap-1 rounded-full bg-blue-100 text-blue-700 px-2 py-1">
             <Lock className="w-3 h-3" /> Built-in role — permissions can be edited, key cannot
           </span>
         )}
       </div>
+      {leaving === 'top' && leaveConfirm}
 
-      <div className="border rounded-xl overflow-hidden bg-background">
+      <div className="border rounded-xl overflow-hidden bg-background" data-testid="access-role-details">
         <div className="px-5 py-3 section-head">
-          <h2 className="text-sm font-semibold">{isNew ? 'New role' : `Edit: ${role.label}`}</h2>
+          <h2 className="text-sm font-semibold">{isNew ? 'New role' : `Edit: ${base.label}`}</h2>
         </div>
         <div className="p-5 space-y-4">
           <div>
             <label className="text-sm font-medium block mb-1">Label</label>
             <input value={label} onChange={e => setLabel(e.target.value)} disabled={!isOwner}
-              placeholder="Manager"
+              placeholder="Manager" data-testid="access-role-label"
               className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50" />
           </div>
           {isNew && (
@@ -385,14 +577,14 @@ function RoleEditor({ role, modules, onClose }) {
                 Lowercase identifier (a-z, 0-9, _, -). Cannot be changed later.
               </p>
               <input value={key} onChange={e => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''))}
-                placeholder="manager"
+                placeholder="manager" data-testid="access-role-key"
                 className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary font-mono" />
             </div>
           )}
           <div>
             <label className="text-sm font-medium block mb-1">Description</label>
             <textarea value={description} onChange={e => setDescription(e.target.value)} disabled={!isOwner}
-              rows={2}
+              rows={2} data-testid="access-role-short"
               className="w-full border rounded-md px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50" />
           </div>
           <div data-testid="access-role-description">
@@ -407,13 +599,27 @@ function RoleEditor({ role, modules, onClose }) {
                 label="Role description" testId="access-role-description-editor"
                 placeholder="For example: runs the pass at lunch, checks the fridges, orders from the suppliers on Mondays." />
             )}
+            {isOwner && newerDescription && !descriptionSaved && (
+              <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="access-role-newer">
+                <p className="text-sm">
+                  A newer role description was saved while you were editing, for example by {ASSISTANT_NAME}. Your words in the box are not saved.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <button type="button" onClick={showSavedDescription} data-testid="access-role-newer-show"
+                    className="px-4 rounded-md border bg-background text-sm font-medium min-h-[48px] touch-manipulation">
+                    Show the saved description
+                  </button>
+                  <span className="text-xs text-muted-foreground">This replaces your unsaved words in the box.</span>
+                </div>
+              </div>
+            )}
             {canAsk && (
               <div className="flex flex-wrap gap-2 mt-2">
                 <button type="button" onClick={askToWrite} data-testid="access-role-ask-write"
                   className="inline-flex items-center gap-2 rounded-md border px-4 min-h-[48px] text-sm font-medium touch-manipulation hover:bg-accent">
                   <Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to help write it
                 </button>
-                {!isNew && role.role_description && (
+                {!isNew && base.role_description && (
                   <button type="button" onClick={askToSuggest} disabled={!descriptionSaved} data-testid="access-role-ask-suggest"
                     className="inline-flex items-center gap-2 rounded-md border px-4 min-h-[48px] text-sm font-medium touch-manipulation hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed">
                     <Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to suggest pages
@@ -421,21 +627,39 @@ function RoleEditor({ role, modules, onClose }) {
                 )}
               </div>
             )}
-            {canAsk && !isNew && role.role_description && !descriptionSaved && (
+            {canAsk && !isNew && base.role_description && !descriptionSaved && (
               <p className="text-xs text-muted-foreground mt-1">Save first: {ASSISTANT_NAME} suggests pages from the saved description.</p>
             )}
           </div>
           {!isNew && (
-            <label className="inline-flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} disabled={!isOwner} />
+            <label className="inline-flex items-center gap-2 text-sm min-h-[48px] touch-manipulation">
+              <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} disabled={!isOwner}
+                data-testid="access-role-active" className="w-5 h-5" />
               Active
             </label>
           )}
         </div>
+        {/* Each foot's Save and its words sit at the start: Pepper's drawer,
+            open while the person writes the description, covers the right. */}
+        {isOwner && (
+          <div className="px-5 py-3 border-t flex flex-wrap items-center gap-3" data-testid="access-role-details-foot">
+            <button type="button" onClick={onSaveDetails} data-testid="access-role-details-save"
+              disabled={!detailsCanSave || saveDetails.isPending}
+              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-5 min-h-[48px] inline-flex items-center gap-2 touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed">
+              {saveDetails.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isNew ? 'Create role' : 'Save details'}
+            </button>
+            <p className={cn('text-xs', detailsChanged && !isNew ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
+              data-testid="access-role-details-status" aria-live="polite">
+              {detailsStatus}
+            </p>
+            {detailsError && <p className="text-xs text-destructive w-full" data-testid="access-role-details-error">{detailsError}</p>}
+          </div>
+        )}
       </div>
 
       {/* Permission matrix */}
-      <div className="border rounded-xl overflow-hidden bg-background">
+      <div className="border rounded-xl overflow-hidden bg-background" data-testid="access-role-permissions">
         <div className="px-5 py-3 section-head">
           <h2 className="text-sm font-semibold">Permissions</h2>
           <p className="text-xs text-muted-foreground mt-0.5">
@@ -477,21 +701,35 @@ function RoleEditor({ role, modules, onClose }) {
             </div>
           ))}
         </div>
+        {isOwner && (
+          <div className="px-5 py-3 border-t flex flex-wrap items-center gap-3" data-testid="access-role-perms-foot">
+            {isNew ? (
+              <p className="text-xs text-muted-foreground">These are saved with the role when you press Create role, above.</p>
+            ) : (
+              <>
+                <button type="button" onClick={onSavePerms} data-testid="access-role-perms-save"
+                  disabled={!permsChanged || savePerms.isPending}
+                  className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-5 min-h-[48px] inline-flex items-center gap-2 touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed">
+                  {savePerms.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  Save permissions
+                </button>
+                <p className={cn('text-xs', permsChanged ? 'text-amber-700 font-medium' : 'text-muted-foreground')}
+                  data-testid="access-role-perms-status" aria-live="polite">
+                  {permsStatus}
+                </p>
+                {permsError && <p className="text-xs text-destructive w-full" data-testid="access-role-perms-error">{permsError}</p>}
+              </>
+            )}
+          </div>
+        )}
       </div>
 
-      {error && <p className="text-xs text-destructive">{error}</p>}
-
-      <div className="flex justify-end gap-2 pb-6">
-        <button onClick={onClose}
-          className="text-sm text-muted-foreground px-4 py-2">Cancel</button>
-        {isOwner && (
-          <button onClick={() => save.mutate()}
-            disabled={!label.trim() || (isNew && !key.trim()) || save.isPending}
-            className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50">
-            {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {isNew ? 'Create role' : 'Save changes'}
-          </button>
-        )}
+      {leaving === 'bottom' && leaveConfirm}
+      <div className="flex gap-2 pb-6">
+        <button type="button" onClick={() => back('bottom')} data-testid="access-role-back-bottom"
+          className="text-sm font-medium rounded-md border bg-background px-4 min-h-[48px] touch-manipulation">
+          Back to roles
+        </button>
       </div>
     </div>
   )

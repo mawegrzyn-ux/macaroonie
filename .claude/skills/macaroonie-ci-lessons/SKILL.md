@@ -48,8 +48,13 @@ then add a line here.
   `home-suggestions.test.mjs`) and a time (`&time=06:00`). Take "today" from the API's answer,
   not from `new Date()` in the test.
 - [ ] **A report test gives its period as explicit dates around the trading today**
-  (`{ from: addDays(today, -60), to: addDays(today, 14) }`), never `last_n_days`, which ends
-  yesterday. `stock.md`.
+  (`{ from: addDays(today, -60), to: addDays(today, 14) }`), never a named period: `last_n_days`
+  ends yesterday, and `this_year` is the calendar's year, already the new one before the 04:00
+  day start on 1 January (`stock-usage.test.mjs`, 16 Dec 2026). `stock.md`.
+- [ ] **A day limit is tested by a span from today, never against a fixed far date**
+  (`addDays(today, -SOLD_MAX_DAYS)`, the route's constant): the span to a fixed day shrinks under
+  the limit as the calendar nears it (2027-12-31 against 93 days held only until 30 Sep 2027).
+  `stock.md`.
 - [ ] **A report with no period that spans "from the first record to today" grows a day a day.**
   H&S days run from the first check logged (a fixed October day in the hs fixture) to today, so
   `reports-build`'s day-across-the-top check passed its 60-column limit on 11 Dec 2026 and failed

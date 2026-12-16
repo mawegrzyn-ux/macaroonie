@@ -499,6 +499,31 @@ GET /robots.txt`}</Code>
         sample. Guestplan&apos;s third-party script only ever runs in the frame, on the restaurant&apos;s own
         address: never inside the admin. Tests: <Mono>api/test/block-preview.test.mjs</Mono>.
       </P>
+      <P>
+        <strong>The AI chat&apos;s Confirm window</strong> (<Mono>views/site/blocks/ai_chat.eta</Mono>, 16 Dec
+        2026). A card waiting for Confirm (an action item with <Mono>status: 'pending'</Mono> from{' '}
+        <Mono>/ai-api</Mono>) is a line with Review and confirm in the chat, and opens as a window once a reply
+        has finished: after <Mono>send()</Mono>, <Mono>reload()</Mono> and <Mono>decide()</Mono>{' '}
+        (<Mono>offerChoice()</Mono>, the newest waiting card; a closed launcher chat waits until it is opened).
+        The window (<Mono>.aic-modal</Mono>, z-index 10050) is made by the script and appended to the body, so
+        no transformed ancestor can trap its <Mono>position: fixed</Mono>; it copies{' '}
+        <Mono>--aic-accent</Mono> from the chat. <Mono>role="dialog"</Mono>, <Mono>aria-modal</Mono>, labelled
+        by the card&apos;s title; Tab stays inside, Escape is Back to chat (never Cancel), the page&apos;s
+        overflow is hidden while it is open and put back after. The decline reads No, thanks (No, keep my
+        booking when the card is <Mono>destructive</Mono>), never a second Cancel. Review fixes (16 Dec
+        2026): Confirm and the decline ignore clicks for 500 ms after the window opens (<Mono>openedAt</Mono>,{' '}
+        <Mono>SETTLE_MS</Mono>), since the second tap of a double tap on Review and confirm lands on
+        Confirm on a phone; <Mono>decide()</Mono> doesn&apos;t reopen the window on success (another waiting
+        card stays a Review line until the next reply); <Mono>offerChoice()</Mono> keeps the open card
+        (and its error) while it is pending and closes the window when it isn&apos;t, never swapping cards;
+        and a refused <Mono>send()</Mono> doesn&apos;t call it. Confirm and the decline post to{' '}
+        <Mono>/ai-api/actions/:id/confirm|cancel</Mono> as before; an error shows in the window and the
+        conversation is read again, which closes the window when the card is no longer pending. The card
+        carries no expiry, so there is no countdown. The chat&apos;s items have{' '}
+        <Mono>flex-shrink: 0</Mono>: in the column flex scroll box a card with <Mono>overflow: hidden</Mono>{' '}
+        was squashed to its border once the chat overflowed. The partial is rendered on every request, so the
+        change reaches live sites without a publish.
+      </P>
 
       <H3>Block colours: theme roles or a custom code</H3>
       <P>

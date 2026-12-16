@@ -7,8 +7,13 @@
  * tenant switched the website chat on (AI assistant > Settings) and the
  * server has the AI set up: the script asks /ai-api/tenants/:id/status.
  * A booking only happens when the guest presses Confirm on the card the
- * chat shows. The conversation id and its key are kept in localStorage
- * (maca_ai_chat_<tenantId>) so a reload carries on. Replies stream in
+ * chat shows. A card waiting for Confirm opens as a window over the whole
+ * page once the reply has finished (Confirm, No, Back to chat; the
+ * window is appended to the body so the page can't trap it, full screen on
+ * a phone); in the chat it is a line with Review and confirm. The card
+ * carries no expiry, so the window shows no countdown. The conversation
+ * id and its key are kept in localStorage (maca_ai_chat_<tenantId>) so a
+ * reload carries on. Replies stream in
  * (server-sent events, the same events as the staff chat): text as it is
  * written, then the whole conversation at the end; a reload while a reply
  * is still being written asks again until it is done.
@@ -53,19 +58,45 @@ const _wrap = d.container === 'full'
   .aic-step { font-size:.8rem; color:var(--c-muted, #6b7280); }
   .aic-busy { font-size:.9rem; color:var(--c-muted, #6b7280); }
   .aic-err { font-size:.9rem; color:#b91c1c; background:#fef2f2; border-radius:8px; padding:8px 10px; }
+  /* A column flex scroll container: its items must never shrink, or a card
+     (overflow hidden, so its automatic minimum height is 0) is squashed to
+     its border once the chat is longer than the window. */
+  .aic-log > * { flex-shrink:0; }
+  .aic-log:focus { outline:none; }
   .aic-card { border:1px solid var(--c-border, #e5e7eb); border-radius:10px; overflow:hidden; }
-  .aic-card.is-open { box-shadow:0 0 0 2px var(--aic-accent); }
   .aic-card h4 { margin:0; padding:10px 12px; font-size:.95rem; background:var(--c-surface, #f9fafb); color:inherit; }
   .aic-card .aic-lines { padding:8px 12px; font-size:.95rem; }
   .aic-card .aic-lines div:first-child { font-weight:600; }
-  .aic-card .aic-btns { display:flex; gap:8px; padding:0 12px 12px; }
-  .aic-card .aic-btns button { min-height:48px; border-radius:8px; font:inherit; font-weight:600; cursor:pointer; padding:0 16px; }
-  .aic-ok { flex:1; background:var(--aic-accent); color:#fff; border:0; }
-  .aic-ok.is-danger { background:#b91c1c; }
-  .aic-no { background:transparent; color:inherit; border:1px solid var(--c-border, #e5e7eb); }
   .aic-card .aic-out { padding:8px 12px; font-size:.9rem; border-top:1px solid var(--c-border, #e5e7eb); }
   .aic-card .aic-out.is-done { background:#ecfdf5; color:#047857; }
   .aic-card .aic-out.is-failed { background:#fef2f2; color:#b91c1c; }
+  /* A card waiting for Confirm: a short line in the chat, the card itself in the window. */
+  .aic-pend { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; border:1px solid var(--c-border, #e5e7eb); border-left:4px solid var(--aic-accent); border-radius:10px; padding:10px 12px; }
+  .aic-pend span { flex:1 1 150px; font-size:.9rem; color:var(--c-muted, #6b7280); }
+  .aic-pend strong { display:block; font-size:.95rem; color:var(--c-text, #1f2937); }
+  .aic-pend button { min-height:48px; padding:0 16px; border:0; border-radius:8px; background:var(--aic-accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; touch-action:manipulation; }
+  .aic-pend button:disabled { opacity:.5; cursor:default; }
+  /* The window: appended to <body> by the script, so nothing in the page can
+     trap its position:fixed; it carries --aic-accent itself. */
+  .aic-modal { position:fixed; inset:0; z-index:10050; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(15,18,22,.6); font-family:var(--f-body, system-ui, sans-serif); }
+  .aic-modal[hidden] { display:none; }
+  .aic-dlg { display:flex; flex-direction:column; width:100%; max-width:440px; max-height:calc(100vh - 48px); background:var(--c-bg, #fff); color:var(--c-text, #1f2937); border-radius:var(--r-lg, 12px); box-shadow:0 24px 64px rgba(0,0,0,.3); overflow:hidden; outline:none; }
+  .aic-dlg > * { flex-shrink:0; }
+  .aic-dlg .aic-dlg-head { background:var(--aic-accent); color:#fff; padding:16px 20px; }
+  .aic-dlg .aic-dlg-head h2 { margin:0; font-size:1.2rem; line-height:1.3; color:inherit; font-family:inherit; }
+  .aic-dlg .aic-dlg-body { flex:1 1 auto; min-height:0; overflow-y:auto; padding:16px 20px 4px; line-height:1.5; }
+  .aic-dlg .aic-dlg-lines div:first-child { font-weight:600; font-size:1.05rem; }
+  .aic-dlg .aic-dlg-note { margin:12px 0 0; font-size:.85rem; color:var(--c-muted, #6b7280); }
+  .aic-dlg .aic-err { margin-top:12px; }
+  .aic-dlg .aic-dlg-btns { display:flex; flex-direction:column; gap:8px; padding:16px 20px 20px; }
+  .aic-dlg .aic-dlg-btns button { width:100%; min-height:48px; border-radius:8px; font:inherit; font-weight:600; cursor:pointer; padding:0 16px; touch-action:manipulation; }
+  .aic-dlg .aic-dlg-btns button:disabled { opacity:.6; cursor:default; }
+  .aic-dlg .aic-dlg-btns button:focus-visible { outline:3px solid var(--aic-accent); outline-offset:2px; }
+  .aic-dlg .aic-dlg-btns .aic-ok.is-danger:focus-visible { outline-color:#b91c1c; }
+  .aic-ok { background:var(--aic-accent); color:#fff; border:0; }
+  .aic-ok.is-danger { background:#b91c1c; }
+  .aic-no { background:transparent; color:inherit; border:1px solid var(--c-border, #e5e7eb); }
+  .aic-back { background:transparent; color:inherit; border:0; text-decoration:underline; text-underline-offset:3px; }
   .aic-form { display:flex; gap:8px; padding:10px; border-top:1px solid var(--c-border, #e5e7eb); }
   .aic-form textarea { flex:1; resize:none; min-height:48px; max-height:140px; border:1px solid var(--c-border, #e5e7eb); border-radius:8px; padding:12px; font:inherit; background:var(--c-bg, #fff); color:inherit; }
   .aic-form button { min-width:72px; min-height:48px; border:0; border-radius:8px; background:var(--aic-accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
@@ -77,6 +108,8 @@ const _wrap = d.container === 'full'
   @media (max-width: 600px) {
     .aic-float { right:0; left:0; bottom:0; top:0; width:auto; max-width:none; height:auto; max-height:none; border-radius:0; }
     .aic-launch { right:12px; bottom:12px; }
+    .aic-modal { padding:0; }
+    .aic-dlg { max-width:none; height:100%; max-height:none; border-radius:0; }
   }
 </style>
 <% if (_mode === 'inline') { %>
@@ -134,17 +167,17 @@ const _wrap = d.container === 'full'
   }
 
   var STATUS = { done: 'Done', cancelled: 'Cancelled, nothing changed', expired: 'Expired, nothing changed', failed: 'Did not go through' }
+  /* A finished card, with its outcome. */
   function cardHtml(c) {
-    var html = '<div class="aic-card' + (c.status === 'pending' ? ' is-open' : '') + '"><h4>' + esc(c.title) + '</h4><div class="aic-lines">' +
-      (c.lines || []).map(function (l) { return '<div>' + esc(l) + '</div>' }).join('') + '</div>'
-    if (c.status === 'pending') {
-      html += '<div class="aic-btns"><button type="button" class="aic-ok' + (c.destructive ? ' is-danger' : '') + '" data-act="confirm" data-id="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>' + esc(c.confirmLabel || 'Confirm') + '</button>' +
-        '<button type="button" class="aic-no" data-act="cancel" data-id="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>Cancel</button></div>'
-    } else {
-      var out = (STATUS[c.status] || c.status) + (c.result ? ': ' + c.result : '') + (c.error ? ': ' + c.error : '')
-      html += '<div class="aic-out is-' + esc(c.status) + '">' + esc(out) + '</div>'
-    }
-    return html + '</div>'
+    var out = (STATUS[c.status] || c.status) + (c.result ? ': ' + c.result : '') + (c.error ? ': ' + c.error : '')
+    return '<div class="aic-card"><h4>' + esc(c.title) + '</h4><div class="aic-lines">' +
+      (c.lines || []).map(function (l) { return '<div>' + esc(l) + '</div>' }).join('') + '</div>' +
+      '<div class="aic-out is-' + esc(c.status) + '">' + esc(out) + '</div></div>'
+  }
+  /* A card waiting for Confirm: a short line here, the card in the window. */
+  function pendingHtml(c) {
+    return '<div class="aic-pend"><span><strong>' + esc(c.title) + '</strong>Not done until you confirm.</span>' +
+      '<button type="button" data-review="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>Review and confirm</button></div>'
   }
 
   function render() {
@@ -161,7 +194,7 @@ const _wrap = d.container === 'full'
       if (i.type === 'user') html += '<div class="aic-me">' + esc(i.text) + '</div>'
       else if (i.type === 'assistant') { if (String(i.text || '').trim()) html += '<div class="aic-ai">' + rich(i.text) + '</div>' }
       else if (i.type === 'step') html += '<div class="aic-step">' + esc(i.text) + '</div>'
-      else if (i.type === 'action') html += cardHtml(i)
+      else if (i.type === 'action') html += i.status === 'pending' ? pendingHtml(i) : cardHtml(i)
     })
     if (busy) html += '<div class="aic-busy">' + esc(activity || 'Just a moment...') + '</div>'
     if (notice && !busy) html += '<div class="aic-step">' + esc(notice) + '</div>'
@@ -171,6 +204,7 @@ const _wrap = d.container === 'full'
     if (atEnd || !live.length) log.scrollTop = log.scrollHeight
     sendBtn.disabled = busy
   }
+
   /* At most one redraw a frame while a reply streams in. */
   function renderSoon() {
     if (drawPending) return
@@ -259,7 +293,11 @@ const _wrap = d.container === 'full'
   function reload() {
     if (!state.conversation_id || !state.guest_key) return
     fetch('/ai-api/conversations/' + state.conversation_id + '?key=' + encodeURIComponent(state.guest_key))
-      .then(function (r) { if (!r.ok) throw new Error('gone'); return r.json() })
+      .then(function (r) {
+        if (r.status === 404) { var gone = new Error('gone'); gone.gone = true; throw gone }
+        if (!r.ok) throw new Error('later')
+        return r.json()
+      })
       .then(function (res) {
         items = res.items || []
         if (res.running && !busy) {
@@ -269,8 +307,9 @@ const _wrap = d.container === 'full'
           return
         }
         render()
+        offerChoice()
       })
-      .catch(function () { state = {}; save() })
+      .catch(function (err) { if (err.gone) { state = {}; save(); closeWindow() } })
   }
 
   function send(text) {
@@ -280,6 +319,7 @@ const _wrap = d.container === 'full'
     items.push({ type: 'user', text: text })
     render()
     var started = false
+    var refused = false
     stream('/ai-api/chat', { tenant_id: tenant, conversation_id: state.conversation_id || undefined, guest_key: state.guest_key || undefined, message: text }, function (ev) {
       if (ev.type === 'start') started = true
       onEvent(ev)
@@ -293,29 +333,184 @@ const _wrap = d.container === 'full'
       })
       .catch(function (err) {
         errorText = err.message
-        if (started && !err.withdrawn) { live = []; busy = false; reload(); return }
+        if (started && !err.withdrawn) { live = []; busy = false; refused = true; reload(); return }
         items.pop()
         input.value = input.value || text
         if (/not found/i.test(err.message)) { state = {}; save() }
+        refused = true
       })
-      .then(function () { busy = false; live = []; activity = ''; render() })
+      /* The window comes back only after a reply that came in: a refused
+         message keeps its error in the chat, not hidden behind the window. */
+      .then(function () { busy = false; live = []; activity = ''; render(); if (!refused) offerChoice() })
   }
 
+  /* Confirm or the decline, from the window. The outcome shows in the chat
+     and the window stays shut: another card still waiting is a Review line
+     until the next reply (opening it at once would put its Confirm under a
+     second tap). An error shows in the window, and the conversation is read
+     again (the card may have expired, or been answered in another tab). */
   function decide(id, act) {
     if (busy) return
-    busy = true; errorText = ''
-    render()
+    busy = true; deciding = act; errorText = ''; windowError = ''
+    render(); drawWindow()
     post('/ai-api/actions/' + id + '/' + act, { conversation_id: state.conversation_id, guest_key: state.guest_key })
-      .then(function (res) { items = res.items || items })
-      .catch(function (err) { errorText = err.message })
-      .then(function () { busy = false; render() })
+      .then(function (res) {
+        items = res.items || items
+        busy = false; deciding = ''
+        render()
+        closeWindow(true)
+      }, function (err) {
+        busy = false; deciding = ''; windowError = err.message; errorText = err.message
+        render(); drawWindow()
+        reload()
+      })
   }
+
+  /* ── The window: a card waiting for Confirm, over the whole page ──────
+     It opens when a reply has finished (send, reload) and a card is
+     waiting, the newest if several are. Back to chat (or Escape) closes it
+     without deciding; the chat then shows the card as a line with Review
+     and confirm, and the window opens again after the next reply. Confirm
+     and the decline ignore taps for a moment after it opens: the second
+     tap of a double tap on Review and confirm (or on Send) would land on
+     Confirm, on a phone in the same spot. */
+  var win = null        /* the backdrop, appended to <body> */
+  var dlg = null        /* the dialog inside it */
+  var openId = null     /* the card it shows */
+  var deciding = ''     /* 'confirm' | 'cancel' while one is being sent */
+  var windowError = ''
+  var lastFocus = null
+  var savedOverflow = null
+  var openedAt = 0
+  var SETTLE_MS = 500
+
+  function cardById(id) {
+    var found = null
+    items.forEach(function (i) { if (i.type === 'action' && String(i.id) === String(id)) found = i })
+    return found
+  }
+  function newestPending() {
+    var found = null
+    items.forEach(function (i) { if (i.type === 'action' && i.status === 'pending') found = i })
+    return found
+  }
+  /* After a reply or a reload: the newest waiting card in the window, or no
+     window when none is waiting. A window already open keeps its card (and
+     its error) while that card waits, and closes once it doesn't: it never
+     swaps to another card under the guest's finger. */
+  function offerChoice() {
+    if (busy) return
+    if (win && !win.hidden && openId != null) {
+      var cur = cardById(openId)
+      if (cur && cur.status === 'pending') drawWindow()
+      else closeWindow()
+      return
+    }
+    var c = newestPending()
+    if (!c) { closeWindow(); return }
+    if (root.hidden) return   /* a closed launcher chat: it opens when the guest opens the chat */
+    openWindow(c.id)
+  }
+
+  function buildWindow() {
+    win = document.createElement('div')
+    win.className = 'aic-modal'
+    win.hidden = true
+    win.innerHTML = '<div class="aic-dlg" role="dialog" aria-modal="true" aria-labelledby="<%= _uid %>-dt" tabindex="-1"></div>'
+    document.body.appendChild(win)
+    dlg = win.firstChild
+    dlg.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-dlg]')
+      if (!b || b.disabled) return
+      var act = b.getAttribute('data-dlg')
+      if (act === 'back') backToChat()
+      else if (Date.now() - openedAt < SETTLE_MS) return
+      else if (openId) decide(openId, act)
+    })
+    win.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); if (!deciding) backToChat(); return }
+      if (e.key !== 'Tab') return
+      var list = Array.prototype.filter.call(dlg.querySelectorAll('button'), function (b) { return !b.disabled })
+      if (!list.length) { e.preventDefault(); dlg.focus(); return }
+      var first = list[0], last = list[list.length - 1], at = document.activeElement
+      if (e.shiftKey && (at === first || at === dlg || !dlg.contains(at))) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && (at === last || !dlg.contains(at))) { e.preventDefault(); first.focus() }
+    })
+    /* Focus stays in the window while it is open. */
+    document.addEventListener('focusin', function (e) {
+      if (win && !win.hidden && !win.contains(e.target)) dlg.focus({ preventScroll: true })
+    })
+  }
+
+  function drawWindow() {
+    if (!win || win.hidden) return
+    var c = cardById(openId)
+    if (!c) { closeWindow(); return }
+    var label = c.confirmLabel || 'Confirm'
+    /* Every guest card asks a yes or no question ('Book this table?',
+       'Cancel this booking?'): the decline says no in plain words, never a
+       second "Cancel" beside "Cancel booking". */
+    var decline = c.destructive ? 'No, keep my booking' : 'No, thanks'
+    var off = busy ? ' disabled' : ''
+    dlg.innerHTML =
+      '<div class="aic-dlg-head"><h2 id="<%= _uid %>-dt">' + esc(c.title) + '</h2></div>' +
+      '<div class="aic-dlg-body"><div class="aic-dlg-lines">' +
+        (c.lines || []).map(function (l) { return '<div>' + esc(l) + '</div>' }).join('') + '</div>' +
+        '<p class="aic-dlg-note">Nothing is booked or changed until you press ' + esc(label) + '.</p>' +
+        (windowError ? '<div class="aic-err" role="alert">' + esc(windowError) + '</div>' : '') +
+      '</div>' +
+      '<div class="aic-dlg-btns">' +
+        '<button type="button" class="aic-ok' + (c.destructive ? ' is-danger' : '') + '" data-dlg="confirm"' + off + '>' + esc(deciding === 'confirm' ? 'Confirming...' : label) + '</button>' +
+        '<button type="button" class="aic-no" data-dlg="cancel"' + off + '>' + esc(deciding === 'cancel' ? 'One moment...' : decline) + '</button>' +
+        '<button type="button" class="aic-back" data-dlg="back"' + off + '>Back to chat</button>' +
+      '</div>'
+    dlg.focus({ preventScroll: true })
+  }
+
+  function openWindow(id) {
+    if (!win) buildWindow()
+    if (!win.hidden && String(openId) === String(id)) return
+    /* Another chat block on the page already shows a window. */
+    if (win.hidden && document.querySelector('.aic-modal:not([hidden])')) return
+    openId = id; windowError = ''; deciding = ''; openedAt = Date.now()
+    win.style.setProperty('--aic-accent', getComputedStyle(root).getPropertyValue('--aic-accent').trim() || '#1f2937')
+    if (win.hidden) {
+      lastFocus = document.activeElement
+      var html = document.documentElement
+      savedOverflow = [html.style.overflow, document.body.style.overflow]
+      html.style.overflow = 'hidden'
+      document.body.style.overflow = 'hidden'
+      win.hidden = false
+    }
+    drawWindow()
+  }
+
+  /* Back to chat: focus goes to the card's Review and confirm (else where it
+     was). After a decision it goes to the chat's log, where the outcome
+     shows, not back to the message box (a phone's keyboard would cover it). */
+  function closeWindow(afterDecision) {
+    if (!win || win.hidden) { openId = null; return }
+    var id = openId
+    win.hidden = true
+    openId = null; deciding = ''; windowError = ''
+    if (savedOverflow) {
+      document.documentElement.style.overflow = savedOverflow[0]
+      document.body.style.overflow = savedOverflow[1]
+      savedOverflow = null
+    }
+    var to = afterDecision ? null : log.querySelector('button[data-review="' + id + '"]')
+    if (!to && !afterDecision && lastFocus && lastFocus !== document.body && lastFocus.isConnected) to = lastFocus
+    ;(to || log).focus({ preventScroll: true })
+    lastFocus = null
+  }
+
+  function backToChat() { closeWindow(false) }
 
   /* Build the chat inside the root */
   var titleHtml = mode === 'launcher'
     ? '<div class="aic-head"><span>' + esc(root.getAttribute('data-title') || 'Chat') + '</span><button type="button" class="aic-x" aria-label="Close">&times;</button></div>'
     : ''
-  root.innerHTML = titleHtml + '<div class="aic-log" aria-live="polite"></div>' +
+  root.innerHTML = titleHtml + '<div class="aic-log" aria-live="polite" tabindex="-1"></div>' +
     '<form class="aic-form"><textarea rows="1" maxlength="1000" placeholder="Type a message"></textarea><button type="submit">Send</button></form>' +
     '<div class="aic-note">Answers come from an AI assistant. Nothing is booked or changed until you press Confirm.</div>'
   var log = root.querySelector('.aic-log')
@@ -331,11 +526,11 @@ const _wrap = d.container === 'full'
     var b = e.target.closest('button')
     if (!b) return
     if (b.getAttribute('data-sugg')) send(b.getAttribute('data-sugg'))
-    else if (b.getAttribute('data-act')) decide(b.getAttribute('data-id'), b.getAttribute('data-act'))
+    else if (b.getAttribute('data-review') && !busy) openWindow(b.getAttribute('data-review'))
   })
   var closeBtn = root.querySelector('.aic-x')
   if (closeBtn) closeBtn.addEventListener('click', function () { root.hidden = true; if (launchBtn) launchBtn.hidden = false })
-  if (launchBtn) launchBtn.addEventListener('click', function () { root.hidden = false; launchBtn.hidden = true; input.focus() })
+  if (launchBtn) launchBtn.addEventListener('click', function () { root.hidden = false; launchBtn.hidden = true; input.focus(); offerChoice() })
 
   fetch('/ai-api/tenants/' + tenant + '/status').then(function (r) { return r.json() }).then(function (s) {
     if (!s || !s.enabled) return

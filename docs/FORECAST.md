@@ -1194,7 +1194,7 @@ Corrected in F3 (`admin/src/components/forecast/ForecastWeek.jsx`, `PepperDay.js
 
 - **Under each day's name** the page shows the holiday's name (5.3: not 27 to 31 December, whose name is the
   date), Closed (the venue's schedule, `openDatesOrNull()`), and Started or Today. The weather, the bookings
-  pace chip and the Local info dot are not built (outstanding 211). The GET week answer gains `holidays`,
+  pace chip and the Local info dot are not built (outstanding 219). The GET week answer gains `holidays`,
   `closed`, `pepper` (Pepper's view of the latest run, or null), `marks`, `proposal` (when the latest run
   was made and by whom, the nightly run's error, and `can_propose`) and each Last year day's `holiday`.
 - **A line above the grid** says when Pepper's figures were made ("overnight" or by name) and how good its
