@@ -584,7 +584,8 @@ test('the bias step in a run: a step after the weather, before_bias the figure b
   const step = x.steps.find(s => s.key === 'bias')
   assert.ok(step, 'the step is listed')
   assert.equal(step.label, "Pepper's recent error")
-  assert.match(step.words, /^Pepper has been about 11% low here over 8 weeks \(\d+ days\)$/)
+  // The Accuracy tab's high or low on the same figures: (0.9 - 1) / 1 is 10% low, never 1 / 0.9 - 1 (11%).
+  assert.match(step.words, /^Pepper has been about 10% low here over 8 weeks \(\d+ days\)$/)
   assert.doesNotMatch(step.words, /£/, 'the words carry no pounds (D5)')
   assert.equal(x.steps[x.steps.length - 1].key, 'bias')
   assert.equal(x.before_bias, y.figure, 'before_bias is the figure the other steps make')
@@ -747,7 +748,7 @@ test("judgement rules: only what the steps don't count, within 20% each and a da
   const adj = (day, pct, because, more = {}) => ({ day, channel: 'all', pct, reason: 'Crowds', because, ...more })
   const { kept, left_out } = judgementRules([
     adj('2026-12-19', 15, 'E1'),
-    adj('2026-12-19', 8, 'e1'), // together 23%: over the day's 20%
+    adj('2026-12-19', 8, 'e1'), // up together 23%: over the day's 20%
     adj('2026-12-19', 25, 'E1'),
     adj('2026-12-19', 5, 'weather'),
     adj('2026-12-19', 5, 'bookings are strong'),
@@ -767,7 +768,7 @@ test("judgement rules: only what the steps don't count, within 20% each and a da
   assert.deepEqual(kept.map(k => [k.day, k.pct, k.cause.kind]), [['2026-12-19', 15, 'entry'], ['2026-12-18', -6, 'closure'], ['2026-12-20', 12, 'holiday']])
   assert.deepEqual(kept[0].cause, { kind: 'entry', ref: 'E1', title: 'Christmas market' })
   assert.deepEqual(left_out.map(l => l.why), [
-    `with the day's other adjustments it would move the day more than ${JUDGEMENT_MAX_PCT}%`,
+    `with the day's other adjustments up it would move the day more than ${JUDGEMENT_MAX_PCT}%`,
     'more than 20% either way',
     'the weather is already a step: an adjustment for it would count it twice',
     'the bookings are already a step: an adjustment for them would count them twice',
@@ -781,6 +782,16 @@ test("judgement rules: only what the steps don't count, within 20% each and a da
     'not a holiday without last year',
     'no data flag this week',
     'not a day of this week',
+  ])
+  // Each way on its own: the ups together and the downs together each within
+  // 20%, so the day's move stays within 20% even when the bookings reduction
+  // takes pounds off one way only.
+  const both = judgementRules([adj('2026-12-20', 15, 'holiday'), adj('2026-12-20', -15, 'holiday'), adj('2026-12-20', 10, 'holiday'), adj('2026-12-20', -6, 'holiday')],
+    { days, today: '2026-12-16', causes, channels: ['till', 'online'] })
+  assert.deepEqual(both.kept.map(k => k.pct), [15, -15])
+  assert.deepEqual(both.left_out.map(l => l.why), [
+    `with the day's other adjustments up it would move the day more than ${JUDGEMENT_MAX_PCT}%`,
+    `with the day's other adjustments down it would move the day more than ${JUDGEMENT_MAX_PCT}%`,
   ])
   // A data flag this week lets any day not started name it.
   const flagged = judgementCauses({ days, data: true })
@@ -826,10 +837,12 @@ test("Pepper's judgement in a run: a step after the bias, reduced by the booking
   const down = run(-10)
   assert.equal(down.judgement[0].less_bookings, 0)
   assert.ok(Math.abs(down.figure - down.before_judgement - Math.round(-plain.figure * 0.1 / 100) * 100) <= 100)
-  // A channel named: only that channel moves, by its own part.
+  // A channel named: only that channel moves, by the pct of the day's figure
+  // (the same meaning as on the whole day: 20% of the day, put on online).
   const online = proposeWeek({ ...base, judgement: [{ day: d, channel: 'online', pct: 20, reason: 'App promotion', cause: { kind: 'data' } }] }, '2026-12-14').days[d]
   assert.equal(online.judgement[0].less_bookings, 0, "only the whole day's or the till's adjustments meet the bookings")
-  assert.ok(Math.abs(online.channels.online - plain.channels.online * 1.2) <= 200)
+  assert.ok(Math.abs(online.judgement[0].pence - plain.figure * 0.2) <= 10, '20% of the day')
+  assert.ok(Math.abs(online.channels.online - (plain.channels.online + plain.figure * 0.2)) <= 200)
   assert.ok(Math.abs(online.channels.till - plain.channels.till) <= 100)
   // The week's steps carry the judgement line; another day has none.
   assert.ok(proposeWeek({ ...base, judgement: [{ day: d, channel: 'all', pct: 15, reason: 'x', cause }] }, '2026-12-14').week.steps.some(s => s.key === 'judgement'))

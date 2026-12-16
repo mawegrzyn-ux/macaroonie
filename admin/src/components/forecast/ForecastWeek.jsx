@@ -45,7 +45,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Segmented, ErrorNote } from '@/components/staff/shared'
 import { moneyWords, placeKey, cellKey, partKey, REST_PART, FORECAST_LEVELS } from '@shared/channelSales.js'
 import { PepperDay } from './PepperDay'
-import { PepperNotes, PepperReview, verdictsByDay, VERDICT_CLS } from './PepperNotes'
+import { PepperNotes, PepperReview, verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
 
 // ── The draft cache ─────────────────────────────────────────
 
@@ -288,7 +288,10 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
 
   /** Ask Pepper (the notes) or Ask Pepper about my forecast (the draft's figures). */
   async function ask(what) {
-    if (what === 'review' && bad.length) return
+    if (what === 'review' && bad.length) {
+      setAskError(x => ({ ...x, review: { message: 'Pepper reads your figures as typed: type whole pounds, like 1250, in the figures marked red, then ask again.' } }))
+      return
+    }
     setAsking(what)
     setAskError(e => ({ ...e, [what]: null }))
     try {
@@ -523,10 +526,14 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
   const verdicts = verdictsByDay(data.review)
   if (Object.keys(verdicts).length) {
     const atWeek = data.review.span === 'week'
+    const scope = reviewChannels(data.review)
     blocks.push(
       <tbody key="review" data-testid="fc-review-block">
         <tr className="border-t-2" data-testid="fc-row" data-row="review">
-          <th scope="row" className={cn(labelCls, 'font-normal text-violet-700 dark:text-violet-300')}>Pepper says</th>
+          <th scope="row" className={cn(labelCls, 'font-normal text-violet-700 dark:text-violet-300')}>
+            Pepper says
+            {scope && <span className="block text-[10px] text-muted-foreground" data-testid="fc-review-row-scope">On {scope} only</span>}
+          </th>
           {cols.map(col => {
             const v = atWeek ? (col === 'week' ? verdicts[data.week_start] : null) : (col === 'week' ? null : verdicts[col])
             return (

@@ -39,9 +39,10 @@
 //       judgement), kept in every run, so the ratio never holds its own
 //       correction. Not in a rough proposal.
 //    9  Pepper's judgement (F5): the model's adjustments that judgementRules()
-//       kept (5.9), each a share of the running total (of its channel's part
-//       for one naming a channel), less the bookings step's pounds when both
-//       move the day the same way (never below 0); one step for the day.
+//       kept (5.9), each a share of the running total (one naming a channel
+//       puts those pounds on that channel), less the bookings step's pounds
+//       when both move the day the same way (never below 0); one step for the
+//       day.
 //       before_judgement is the figure before it, so accuracy can show
 //       Pepper without its judgement (7.4).
 //   10  Split by channel, then by part of the day (5.6).
@@ -772,7 +773,8 @@ export function weatherEffects(H, classOf) {
  * (pepperAsOf() in the API). ratio = sum(actual) / sum(before_bias), so the
  * correction never measures itself. With n >= BIAS_MIN_DAYS days:
  * c = 1 + (ratio - 1) x n / (n + BIAS_SHRINK), held BIAS_MIN to BIAS_MAX.
- * -> { measured, c (1 when not measured), n, ratio, held }
+ * high_low is accuracy()'s (highLow() of the same sums), for the words.
+ * -> { measured, c (1 when not measured), n, ratio, high_low, held }
  */
 export function biasCorrection(H, past, cut = H.today) {
   let actual = 0, before = 0, n = 0
@@ -784,17 +786,20 @@ export function biasCorrection(H, past, cut = H.today) {
     before += f
     n++
   }
-  if (n < BIAS_MIN_DAYS || before <= 0) return { measured: false, c: 1, n, ratio: null, held: false }
+  if (n < BIAS_MIN_DAYS || before <= 0) return { measured: false, c: 1, n, ratio: null, high_low: null, held: false }
   const ratio = actual / before
   const raw = 1 + ((ratio - 1) * n) / (n + BIAS_SHRINK)
   const c = clamp(raw, BIAS_MIN, BIAS_MAX)
-  return { measured: true, c, n, ratio, held: c !== raw }
+  return { measured: true, c, n, ratio, high_low: highLow(before, actual), held: c !== raw }
 }
 
-/** The bias step's words: "Pepper has been about 2% low here over 8 weeks". */
+/**
+ * The bias step's words: "Pepper has been about 2% low here over 8 weeks",
+ * by the Accuracy tab's high or low (highLow()), never a second formula.
+ */
 function biasWords(b) {
-  const off = Math.round(Math.abs(b.ratio - 1) * 100)
-  const how = off === 0 ? 'Pepper has been about right here' : `Pepper has been about ${off}% ${b.ratio > 1 ? 'low' : 'high'} here`
+  const off = b.high_low == null ? null : pctOf(b.high_low)
+  const how = !off ? 'Pepper has been about right here' : `Pepper has been about ${off}% ${b.high_low > 0 ? 'high' : 'low'} here`
   return `${how} over ${BIAS_WEEKS} weeks (${b.n} days)` +
     (b.held ? `; the correction is held at ${Math.round((BIAS_MAX - 1) * 100)}%` : '')
 }
@@ -841,14 +846,18 @@ export function judgementCauses({ days, entries = {}, closed = {}, noLastYear = 
  * started), causes (judgementCauses()), channels (the venue's) }.
  * Kept: a day of the week not started, a pct not 0 and within
  * JUDGEMENT_MAX_PCT either way, a reason, a channel the venue has, a cause
- * allowed and present on the day, and the day's kept pcts together within
- * JUDGEMENT_MAX_PCT. -> { kept: [{ day, channel, pct, reason, cause: { kind
+ * allowed and present on the day, and the day's kept pcts up together within
+ * JUDGEMENT_MAX_PCT, and down together the same. A pct is always per cent of
+ * the day's figure (one naming a channel puts those pounds on that channel),
+ * and the bookings reduction only takes pounds off an adjustment, so the
+ * day's judgement together stays within JUDGEMENT_MAX_PCT either way whatever
+ * it nets to. -> { kept: [{ day, channel, pct, reason, cause: { kind
  * ('entry' | 'closure' | 'holiday' | 'data'), ref?, title? } }], left_out:
  * [{ day, channel, pct, reason, because, why }] }
  */
 export function judgementRules(adjustments, { days, today, causes = {}, channels = CHANNELS }) {
   const kept = [], left_out = []
-  const dayTotal = {}
+  const dayUp = {}, dayDown = {}
   for (const raw of adjustments || []) {
     const a = {
       day: String(raw?.day || '').slice(0, 10),
@@ -882,9 +891,10 @@ export function judgementRules(adjustments, { days, today, causes = {}, channels
       refuse("names nothing Pepper's judgement may use: a Local info event, traffic or incident by its ref, a closure, a holiday with no last year, or a data flag")
       continue
     }
-    const together = (dayTotal[a.day] || 0) + a.pct
-    if (Math.abs(together) > JUDGEMENT_MAX_PCT) { refuse(`with the day's other adjustments it would move the day more than ${JUDGEMENT_MAX_PCT}%`); continue }
-    dayTotal[a.day] = together
+    const way = a.pct > 0 ? dayUp : dayDown
+    const together = (way[a.day] || 0) + Math.abs(a.pct)
+    if (together > JUDGEMENT_MAX_PCT) { refuse(`with the day's other adjustments ${a.pct > 0 ? 'up' : 'down'} it would move the day more than ${JUDGEMENT_MAX_PCT}%`); continue }
+    way[a.day] = together
     kept.push({ day: a.day, channel: a.channel, pct: a.pct, reason: a.reason, cause })
   }
   return { kept, left_out }
@@ -895,8 +905,9 @@ export const causeWords = c => (c?.kind === 'entry' ? `${c.title || c.ref} (Loca
 
 /**
  * Step 9 on one day: the kept adjustments as pounds of the running total
- * `total` (an adjustment naming a channel: of that channel's part, from
- * `weights`). An adjustment on the whole day or the Till that moves the day
+ * `total`, the day's figure so far, whatever the channel: one naming a
+ * channel puts its pounds on that channel (the prompt's "per cent of the
+ * day's figure"). An adjustment on the whole day or the Till that moves the day
  * the same way as the bookings step is reduced by the bookings step's pounds
  * (what is left of them after the day's earlier adjustments), never below 0:
  * an event's crowd shows in the bookings once people book.
@@ -910,8 +921,7 @@ function applyJudgement(list, { total, weights, bookingsPence, money }) {
   const out = []
   let pence = 0
   for (const a of list) {
-    const scope = a.channel === 'all' ? total : weights[a.channel] || 0
-    let raw = (scope * a.pct) / 100
+    let raw = (total * a.pct) / 100
     let less = 0
     if ((a.channel === 'all' || a.channel === 'till') && bkSign !== 0 && Math.sign(raw) === bkSign && bkLeft > 0) {
       less = Math.min(Math.abs(raw), bkLeft)
@@ -930,11 +940,11 @@ function applyJudgement(list, { total, weights, bookingsPence, money }) {
 /**
  * The judgement step's words: "+15%: Market crowds (Christmas market (Local
  * info)), less the £154 the bookings already add". money null: no pounds
- * ("less what the bookings already add"), for someone who doesn't see every
- * channel (decision D5).
+ * ("less what the bookings already add"), and a reason null is left out,
+ * for someone who doesn't see every channel (decision D5).
  */
 export function judgementWords(list, money = null) {
-  return (list || []).map(j => `${j.pct > 0 ? '+' : ''}${j.pct}%${j.channel === 'all' ? '' : ' on ' + channelLabel(j.channel)}: ${j.reason}` +
+  return (list || []).map(j => `${j.pct > 0 ? '+' : ''}${j.pct}%${j.channel === 'all' ? '' : ' on ' + channelLabel(j.channel)}${j.reason ? ': ' + j.reason : ''}` +
     (j.cause ? ` (${causeWords(j.cause)})` : '') +
     (j.less_bookings ? `, less ${money ? 'the ' + money(j.less_bookings) : 'what'} the bookings already ${j.pct > 0 ? 'add' : 'take off'}` : '')).join('; ')
 }
@@ -1322,6 +1332,20 @@ const daysOfWeek = monday => Array.from({ length: 7 }, (_, i) => addDays(monday,
  *      forecast, actual, off_by, high_low } }, misses: [{ day, span,
  *      forecast, actual, miss (f - a) }] most pounds first }
  */
+/**
+ * High or low (7.2): (sum forecast - sum actual) / sum actual, + high and -
+ * low; null without an actual. The one formula for "N% high" and "N% low":
+ * accuracy(), its words and the bias step's words all use it.
+ */
+export function highLow(forecast, actual) {
+  return actual > 0 ? (forecast - actual) / actual : null
+}
+
+/** A share as whole per cent, without its sign. */
+function pctOf(x) {
+  return Math.round(Math.abs(x) * 100)
+}
+
 export function accuracy(rows, { level = 'day', unusual = [], top = MISSES_SHOWN } = {}) {
   const odd = unusual instanceof Set ? unusual : new Set(unusual || [])
   const spanOf = r => r.span || (level === 'week' ? 'week' : 'day')
@@ -1360,12 +1384,12 @@ export function accuracy(rows, { level = 'day', unusual = [], top = MISSES_SHOWN
   out.compared = used.length
   out.off_by = out.actual > 0 ? misses / out.actual : null
   out.off_by_pence = used.length ? misses / used.length : null
-  out.high_low = out.actual > 0 ? (out.forecast - out.actual) / out.actual : null
+  out.high_low = highLow(out.forecast, out.actual)
   out.close = { within, of: used.length }
   out.channels = Object.fromEntries(Object.entries(channels).map(([ch, g]) => [ch, {
     compared: g.compared, forecast: g.forecast, actual: g.actual,
     off_by: g.actual > 0 ? g.miss / g.actual : null,
-    high_low: g.actual > 0 ? (g.forecast - g.actual) / g.actual : null,
+    high_low: highLow(g.forecast, g.actual),
   }]))
   // Misses by pounds, never by per cent: a quiet day's 30% is not the worst day.
   out.misses = used
@@ -1412,7 +1436,6 @@ export function headToHead(rows, opts = {}) {
 export function accuracyWords(acc, currency = 'GBP') {
   if (!acc || !acc.compared) return { off_by: null, high_low: null, close: null }
   const unit = acc.span === 'week' ? ['week', 'weeks'] : acc.span === 'mixed' ? ['figure', 'figures'] : ['day', 'days']
-  const pctOf = x => Math.round(Math.abs(x) * 100)
   const off = acc.off_by == null ? null
     : `Off by ${pctOf(acc.off_by)}% (about ${moneyWords(acc.off_by_pence, currency)} a ${unit[0]})`
   const hl = acc.high_low == null ? null

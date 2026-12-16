@@ -711,8 +711,10 @@ export async function latestRun(tx, tenantId, venueId, weekStart, at = null) {
  * the week's steps only for someone who sees every channel (the steps are
  * the venue's whole day); others get the labels and the words of the steps
  * after the base (the base's words name the whole day's takings, last year's
- * and recent weeks'). Cover counts only with
- * Bookings View: the words never hold them.
+ * and recent weeks'). The judgement's reasons are the model's words, written
+ * from every channel's takings like the weekly notes: for every channel
+ * only; others get each adjustment's per cent, channel and cause. Cover
+ * counts only with Bookings View: the words never hold them.
  */
 export function pepperView(run, { channels, every, seesBookings, days, currency = 'GBP' }) {
   if (!run) return null
@@ -731,7 +733,7 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
     out[d] = {
       figure,
       before_judgement: without,
-      judgement: judged ? judged.map(j => ({ channel: j.channel, pct: j.pct, reason: j.reason, cause: j.cause, pence: every ? j.pence : null })) : null,
+      judgement: judged ? judged.map(j => ({ channel: j.channel, pct: j.pct, reason: every ? j.reason : null, cause: j.cause, pence: every ? j.pence : null })) : null,
       // The recent usual (step 2) names the whole day's takings: for every channel only (F5's review).
       usual: every ? x.usual ?? null : null,
       quality: x.quality,
@@ -743,8 +745,9 @@ export function pepperView(run, { channels, every, seesBookings, days, currency 
       // The base step's words name the whole day's takings: kept for every channel only.
       steps: (x.steps || []).map(s => ({
         key: s.key, label: s.label, pence: every ? s.pence : null,
-        // The judgement's words name the bookings step's pounds: without them for a partial view.
-        words: every ? s.words : s.key === 'base' ? null : s.key === 'judgement' ? judgementWords(judged) : s.words,
+        // The judgement's words name the bookings step's pounds and the model's
+        // reasons: without either for a partial view.
+        words: every ? s.words : s.key === 'base' ? null : s.key === 'judgement' ? judgementWords(judged.map(j => ({ ...j, reason: null }))) : s.words,
       })),
       channels: ch,
       parts: x.parts ? Object.fromEntries(Object.entries(x.parts).filter(([c]) => channels.includes(c))) : null,
@@ -934,6 +937,17 @@ export async function proposeWeek(tx, tenantId, { venue, weekStart, now = new Da
   return (await proposeWeeks(tx, tenantId, { venue: v, weekStarts: [weekStart], now, byName }))[0]
 }
 
+/**
+ * A venue's closed days from the day before a week to the day after it
+ * (the judgement's closure cause, 5.9, reaches over the week's edges):
+ * { [day]: bool }, none closed for a venue with no weekly schedule.
+ */
+export async function closedAround(tx, tenantId, venueId, weekStart) {
+  const days = daysBetween(addDays(weekStart, -1), addDays(weekStart, 7))
+  const open = await openDatesOrNull(tx, tenantId, venueId, days)
+  return Object.fromEntries(days.map(d => [d, open ? !open.includes(d) : false]))
+}
+
 /** The weeks Make Pepper's figures takes, from the venue's trading day: { first, last } Mondays. */
 export function proposeWindow(today) {
   const first = mondayOf(today)
@@ -1053,7 +1067,9 @@ const measure = (acc, currency) => ({
  *      pounds by either, pepper_at the day's start (to open the day detail
  *      with Pepper's run then), waiting: [{ day, reasons: [{ channel,
  *      label, why }] }], possibly_unusual: [{ day, actual }], marks: [{ day,
- *      kind, reason, by_name, at, actual }], includes_test_sales }
+ *      kind, reason, by_name, at, actual, final (every channel in: else the
+ *      actual is what has come in so far, 0 when nothing has) }],
+ *      includes_test_sales }
  */
 export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels, now = new Date() }) {
   const venue = await venueRow(tx, tenantId, venueId)
@@ -1242,7 +1258,7 @@ export async function readAccuracy(tx, tenantId, venueId, { weeks = 8, channels,
     misses,
     waiting,
     possibly_unusual: screened.map(d => ({ day: d, actual: act(d) })),
-    marks: Object.keys(marks).sort().map(d => ({ day: d, ...marks[d], actual: act(d) })),
+    marks: Object.keys(marks).sort().map(d => ({ day: d, ...marks[d], actual: act(d), final: final[d] })),
     includes_test_sales: read.rows.some(r => (r.test_pence || 0) > 0),
   }
 }

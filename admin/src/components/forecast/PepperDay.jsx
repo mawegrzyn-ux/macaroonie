@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils'
 import { Modal } from '@/components/staff/shared'
 import { DayMark } from './DayMark'
 import { moneyWords } from '@shared/channelSales.js'
-import { verdictsByDay, VERDICT_CLS } from './PepperNotes'
+import { verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
 
 const QUALITY_LABEL = { full: 'Full', partial: 'Partial', rough: 'Rough', none: 'None' }
 const KIND_LABEL = { events: 'Event', traffic: 'Traffic', incidents: 'Incident' }
@@ -124,7 +124,9 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
               {dayFlags.map((f, i) => <p key={i} className="text-xs text-muted-foreground">{f.text}</p>)}
               {verdict && (
                 <p data-testid="fc-detail-verdict">
-                  <span className={cn('mr-2 rounded-full border px-2 py-0.5 text-xs', VERDICT_CLS[verdict.verdict])}>Your figure {verdict.verdict}</span>
+                  <span className={cn('mr-2 rounded-full border px-2 py-0.5 text-xs', VERDICT_CLS[verdict.verdict])}>
+                    Your figure {verdict.verdict}{reviewChannels(data.review) ? ` (on ${reviewChannels(data.review)} only)` : ''}
+                  </span>
                   {verdict.why}
                 </p>
               )}

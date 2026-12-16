@@ -143,13 +143,15 @@ export function Section() {
         one table that may be a private party, a festival next door, or online orders for last Monday not in
         yet. They show in the <strong>Pepper&apos;s notes</strong> card under the week and in a day&apos;s
         detail, with when they were written. Someone with Use who sees every channel can tap{' '}
-        <strong>Ask Pepper</strong> (or <strong>Ask Pepper again</strong>) to have them written now, for any
-        week with a day still to come.
+        <strong>Ask Pepper</strong> (or <strong>Ask Pepper again</strong>) to have them written now, for this
+        week and the next 8 weeks (the weeks Pepper makes figures for) while a day is still to come. Pepper
+        is told when a day is next to a closed one, so it can say what the closure does to that day.
       </P>
       <P>
         If the notes weren&apos;t written (Pepper is switched off for your group, the month&apos;s AI allowance
-        is used up, or the call failed), the card says why. Pepper&apos;s figures, the steps and the accuracy
-        never depend on the notes: they all show without them.
+        is used up, or the call failed), the card says why, on the week it was for, until notes for that
+        week are written. Pepper&apos;s figures, the steps and the accuracy never depend on the notes: they all
+        show without them.
       </P>
 
       <H3>Pepper&apos;s judgement</H3>
@@ -157,13 +159,17 @@ export function Section() {
         The notes may move a day&apos;s figure, but only for something the steps can&apos;t count: a Local
         info event, traffic or incident entry on that day, the venue closed the day before or after, a holiday
         with no last year to go on, or sales not in yet. Never for the weather, the bookings, last year or
-        Pepper&apos;s own accuracy, which are steps already. Each move is at most 20% either way (a day&apos;s
-        moves together too), needs a reason and only touches days that haven&apos;t started. It shows as the
+        Pepper&apos;s own accuracy, which are steps already. Each move is a share of the day&apos;s figure, also
+        one on a single channel, which puts those pounds on that channel. Each is at most 20% either way, a
+        day&apos;s moves up add up to at most 20% and its moves down to at most 20%; each needs a reason and
+        only touches days that haven&apos;t started. It shows as the
         step <strong>Pepper&apos;s judgement</strong> in the day&apos;s detail (&quot;+15%: Crowds from the
         Christmas market&quot;, with the entry it rests on), and in the notes card with the pounds it added or
         took off. Where the bookings step already moved the day the same way, the judgement is reduced so the
         two don&apos;t count the same crowd twice. Making Pepper&apos;s figures again keeps the latest
-        notes&apos; judgement; new notes replace it.
+        notes&apos; judgement; new notes replace it. Someone who doesn&apos;t see every channel sees the
+        judgement&apos;s share on the channels they see, but not its reason, which is written from every
+        channel&apos;s sales.
       </P>
 
       <H3>Ask Pepper about your forecast</H3>
@@ -176,7 +182,10 @@ export function Section() {
         verdicts also show in a <strong>Pepper says</strong> row under the grid and in the day&apos;s detail.{' '}
         <strong>Use Pepper&apos;s figure</strong> on a day puts Pepper&apos;s figure in your draft; nothing is
         saved until you tap Save. Pepper never changes your figures itself. You may know things it
-        doesn&apos;t (a private hire, a staff shortage, a promotion): it says so rather than insist.
+        doesn&apos;t (a private hire, a staff shortage, a promotion): it says so rather than insist. A review
+        asked by someone who sees only some channels is on those channels only: the card, the Pepper says row
+        and the day&apos;s detail say which. A figure that isn&apos;t whole pounds is marked red, and Pepper
+        asks you to put it right before it looks.
       </P>
 
       <H3>What Pepper can and can&apos;t know</H3>
@@ -195,7 +204,11 @@ export function Section() {
         &quot;Propose next week&apos;s forecast&quot; gives Pepper&apos;s figures and, once you confirm the card,
         saves them as yours (the card has Undo while nobody has saved the week since). With Use it can also save
         figures you agree with it. It sees only the channels you can see, and it doesn&apos;t make Pepper&apos;s
-        figures or notes: the nightly job and this page do.
+        figures or notes: the nightly job and this page do. As on the page, a day still waiting with nothing
+        counted is waiting, never £0; venues that sell in different currencies are given venue by venue with
+        no total of both; it talks about your figures only on days that haven&apos;t started; and taking
+        Pepper&apos;s figures by part of the day fills the Rest of the day too, so the parts add up to
+        Pepper&apos;s figure.
       </P>
 
       <H3>A total or by channel</H3>

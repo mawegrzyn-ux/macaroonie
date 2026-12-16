@@ -242,8 +242,17 @@ test('the records: Pepper at each day\'s start, the manager as stored, head to h
     assert.equal(m.actual, actual(m.day))
   }
   assert.deepEqual(acc.marks.map(m => [m.day, m.kind, m.reason]), [[addDays(W1, 2), 'unusual', 'Fa a private hire']])
+  assert.equal(acc.marks[0].final, true)
   assert.deepEqual(acc.possibly_unusual, [])
   assert.equal(acc.includes_test_sales, false)
+
+  // A marked day not in yet says so, so the tab reads Waiting, never a 0.
+  const open = addDays(W1, 1)
+  await ok(owner.put(`${base(W)}/days/${open}/mark`, { kind: 'unusual', reason: 'Fa till down' }))
+  const mark = (await read()).marks.find(m => m.day === open)
+  assert.equal(mark.final, false)
+  assert.equal(mark.actual, actual(open))
+  await ok(owner.delete(`${base(W)}/days/${open}/mark`))
 })
 
 test('possibly unusual days are left out, a weekly figure\'s whole week with them, until confirmed ordinary', async () => {

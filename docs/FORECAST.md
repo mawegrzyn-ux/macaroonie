@@ -821,6 +821,9 @@ empty a history.)
    the words "Pepper has been about 6% low here over 8 weeks (40 days)"; a past day of the week being forecast
    is measured at its own cut. "Pepper had a figure when the day started" is `pepperAsOf()` at the day's
    start (7.1, corrected).
+   Corrected in F4 (the wave 3 fix round; `highLow()` in `shared/salesForecast.js`): the words' "about 6%
+   low" is `(sum before_bias - sum actual) / sum actual`, the same formula as the accuracy tab's high or
+   low (7.2), not `1 - ratio` and not `c`, so the step and the tab never disagree on the same days.
 9. **Judgement (F5):** the model's adjustments, as in 5.9.
 10. **Split** by channel and part (5.6).
 11. **Round:** each step's pounds are `round(running total after it) - round(running total before it)`, so
@@ -993,6 +996,25 @@ Corrected in F5 (`writeNotes()` in `api/src/services/forecastNotesSvc.js`; `judg
   notes, the week is proposed again at once when it is in the proposal window and either the notes kept an
   adjustment or the latest run had judgement.
 
+Corrected in F5 (the wave 3 fix round; `judgementRules()`, `applyJudgement()` in
+`shared/salesForecast.js`, `writeNotes()` and `closedAround()`, `pepperView()`):
+
+- **`pct` has one meaning:** a per cent of the day's running total ("subtotal x pct", as the step table
+  says), also when it names a channel; those pounds then go on that channel. A per cent of the channel's
+  own part was a different size for the same words.
+- **The day's limit is per direction:** a day's kept adjustments up together at most 20%, and down
+  together at most 20%. A net sum let +15% and -15% through and, once the bookings reduction cut the
+  +15%, moved the day by more than 20%. The why reads "with the day's other adjustments up (or down) it
+  would move the day more than 20%".
+- **Notes are written only for the proposal window** (this week and the next 8): another week is refused
+  before any model call, as its judgement could never become a step. The page shows Ask Pepper only there.
+- **Closures next door:** the model is told a day is `next_to_closure`, and `closure` is checked against
+  the day before the week's Monday and after its Sunday too.
+- **A reason is every-channel data (D5):** someone who doesn't see every channel gets the judgement's
+  share on their channels with `reason: null` and words without it.
+- **The second run** after the notes is stamped at least a millisecond after the run the write made, so
+  it is the latest even when the two would share a millisecond; a good write clears `notes_error`.
+
 ### 5.10 When it runs, and the cost
 
 - **Numbers, every night, no model:** a job, `api/src/jobs/sales-forecast.js` (`loadJobs()` in
@@ -1100,6 +1122,9 @@ only to people who see those channels.
 - **In the chat**, Pepper reads the week with `sales_forecast` (8.3), which returns both forecasts with the
   comparison's fields, and the chat model does the analysis, as Local info's analysis works
   (`api/src/ai/tools/localInfo.js` header: no separate analysis endpoint).
+  Corrected in F5 (the wave 3 fix round; `api/src/ai/tools/forecast.js`): the comparison covers only the
+  days not started, as the page's review does; a review asked by someone who sees only some channels says
+  on the card, the Pepper says row and the day's detail which channels it was on.
 
 ---
 
@@ -1210,6 +1235,10 @@ file named in the wave 2 pull request's title):
   each puts its words back.
 - Corrected in F4: the module's and the menu record's descriptions say "with how accurate each was" again;
   the use text waits for F5.
+- Corrected in F5 (the wave 3 fix round): the use text reads "Enter and change the venue's forecast, make and
+  take Pepper's figures, and ask Pepper about them, which uses the group's AI allowance. The forecast level,
+  parts of the day and day marks need Manage.": Use also makes and takes Pepper's figures, and Ask Pepper
+  and Ask Pepper about my forecast call the model on the group's allowance (10 a minute a person).
 
 **Who sees what (decision D5):** the Forecast page and its routes need Forecast View **and at least one
 visible channel** (1.10). With none the route answers 403 with "The forecast shows sales: it needs view of
@@ -1359,6 +1388,17 @@ Corrected in F5 (`api/src/ai/tools/forecast.js`):
 - "This week" and "next week" in the tools follow the venue's trading day (`venueDay()`,
   `api/src/services/stockSvc.js`), as the page does: on a Monday before the day starts (04:00) this week is
   still last week's.
+
+Corrected in F5 (the wave 3 fix round, `api/src/ai/tools/forecast.js`):
+
+- The tools say what the page says (1.6): a day not final, not today and with nothing counted is
+  "waiting: nothing counted yet", never £0, and a total with such days says it is not all in.
+- With the venues in different currencies (the reader's `currency` null), `sales_by_channel` for every
+  venue lists each venue in its own currency per day and week, with no total of both.
+- `sales_forecast`'s `talk_about` covers only the days not started; `notes_not_written` shows only on the
+  week the error was for.
+- `take: 'pepper'` at part level writes each part and the Rest of the day (`part_id` null) from the
+  run's `parts`, so the day adds up to Pepper's figure; a run not split into parts is refused (422).
 
 ### 8.4 Reports, Today and dashboards
 

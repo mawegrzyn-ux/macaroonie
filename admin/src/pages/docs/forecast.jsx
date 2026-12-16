@@ -36,6 +36,7 @@ const ACCURACY = `accuracy(rows, { level, unusual, top = MISSES_SHOWN })        
        off_by (sum |miss| / sum actual), off_by_pence (per figure), high_low ((sum f - sum a) / sum a),
        close: { within (|miss| <= max(10% of actual, £20)), of }, channels: { [ch]: measures },
        misses: [{ day, span, forecast, actual, miss }] }   // largest |miss| in pence first
+highLow(forecast, actual) -> (forecast - actual) / actual | null    // the one high-or-low formula (accuracy, the bias words)
 headToHead(rows) -> { pepper, yours }: accuracy() of each on only the rows both had
 accuracyWords(acc, currency) -> { off_by: 'Off by 14% (about £74 a day)', high_low: '4% low', close: 'Close on 18 days in 48' }
 
@@ -46,7 +47,7 @@ GET /venues/:venueId/accuracy?weeks= -> readAccuracy(tx, tenantId, venueId, { we
   by_channel: [{ key, label, pepper, yours }],
   misses: [{ day, week_start, actual, pepper: { forecast, miss } | null, yours | null, pepper_at }],
   waiting: [{ day, reasons: [{ channel, label, why }] }],
-  possibly_unusual: [{ day, actual }], marks: [{ day, kind, reason, by_name, at, actual }],
+  possibly_unusual: [{ day, actual }], marks: [{ day, kind, reason, by_name, at, actual, final }],
   includes_test_sales }`
 
 const PAGE_ROUTES = `Each under /api/forecast; :venueId checked by requireOwnVenue(), part ids by the service.
@@ -98,9 +99,9 @@ const PEPPER_DAY = `days[day] = {
   steps: [{ key: base | bookings | weather | bias | judgement | closed, label, pence, words }],  // pence add up to figure
   before_bias,       // the figure before the bias step (F4); what the step measures itself against
   before_judgement,  // (F5) the figure before Pepper's judgement: what the model and accuracy's extra line read
-  judgement: [{ channel, pct, reason, cause, pence (every channel only) }] | null,   // (F5) the kept adjustments
+  judgement: [{ channel, pct, reason (every channel only), cause, pence (every channel only) }] | null,   // (F5) the kept adjustments
   usual,             // (F5) the recent usual, step 2's figure; every channel only (it is the whole day's takings)
-  bias: { c, n, ratio, held, words } | null,                     // (F4) null: not measured or rough
+  bias: { c, n, ratio, held, words } | null,                     // (F4) null: not measured or rough; words from high_low
   channels: { [channel]: pence },   // add up to figure (largest remainder)
   parts: { [channel]: { [part id | 'rest']: pence } } | null,
   flags: [words], bookings: { pct, factor, scaled, share, booked, usual, last_year, words } | null,
@@ -408,7 +409,10 @@ export function Section() {
         <Mono>BIAS_MIN_DAYS</Mono> (20), c = 1 + (ratio - 1) x n / (n + <Mono>BIAS_SHRINK</Mono> 10), held to
         0.9 to 1.1; the step is the running total (base, bookings, weather) x (c - 1), split by channel with the
         base. It is listed only when measured and not in a rough proposal; held at the cap, it adds the flag
-        &quot;Pepper has been more than 10% off here: look at the steps&quot;. A steady 10% under-forecast
+        &quot;Pepper has been more than 10% off here: look at the steps&quot;. Its words (&quot;about 6% low&quot;)
+        come from <Mono>highLow(sum before_bias, sum actual)</Mono>, the same formula as the tab&apos;s high or
+        low, not from c. A marked day&apos;s <Mono>final</Mono> lets the tab show Waiting for a mark whose sales
+        aren&apos;t all in. A steady 10% under-forecast
         leaves about 1.6% (about 2% with 15% daily noise) in the shared tests.
       </P>
       <P>
@@ -435,10 +439,15 @@ export function Section() {
         (<Mono>askForJson()</Mono>, use <Mono>forecast</Mono>, outside any transaction) each day&apos;s figure{' '}
         <em>before</em> judgement with its steps (the judgement step left out), last year, bookings words,
         weather, the Local info entries by ref (E1, E2 ..., never ids), 8 weeks&apos; accuracy, the worst days
-        and the data flags (days of the last week waiting on a channel). The week goes in a block said to be
-        data. The kept adjustments go in <Mono>body.adjustments</Mono>; if the week is in the proposal window
-        and has kept adjustments (or its latest run had some), the week is proposed again so they become the
-        judgement step. <Mono>proposeWeeks()</Mono> always applies the week&apos;s latest notes&apos;
+        and the data flags (days of the last week waiting on a channel); a day next to a closed one carries{' '}
+        <Mono>next_to_closure</Mono> (<Mono>closedAround()</Mono> reads the day before the week and the day
+        after it too). The week goes in a block said to be data. Only this week and the next{' '}
+        <Mono>PROPOSE_WEEKS_AHEAD</Mono> (8), the weeks Pepper makes figures for, are written: any other week
+        is a 400 before any model call. The kept adjustments go in <Mono>body.adjustments</Mono>; if the week
+        has kept adjustments (or its latest run had some), the week is proposed again so they become the
+        judgement step, stamped at least a millisecond after the run made before the call, so it is the
+        latest run even when the two would tie. A good write clears a <Mono>notes_error</Mono> for that
+        week. <Mono>proposeWeeks()</Mono> always applies the week&apos;s latest notes&apos;
         adjustments and records <Mono>notes_id</Mono>.
       </P>
       <P>
@@ -450,12 +459,15 @@ export function Section() {
         <Mono>holiday</Mono> (a holiday or special day forecast without last year&apos;s) or{' '}
         <Mono>data</Mono> (a data flag this week), present on the day (<Mono>judgementCauses()</Mono>);
         anything else is refused, naming the weather, bookings, last year / growth / season or accuracy when it
-        says one of them (<Mono>COUNTED</Mono>), or an unknown ref; and the day&apos;s kept pcts together within
-        20%. Step 9, <Mono>applyJudgement()</Mono>: each adjustment is pct of the running total (a channel
-        adjustment of that channel&apos;s part), and one on <Mono>all</Mono> or the Till moving the day the
+        says one of them (<Mono>COUNTED</Mono>), or an unknown ref; and the day&apos;s kept pcts up together
+        within 20%, and down together within 20% (per direction, so the bookings reduction below can only
+        shrink a direction&apos;s total). Step 9, <Mono>applyJudgement()</Mono>: each adjustment is pct of the
+        day&apos;s running total, also one naming a channel, whose pounds then go on that channel; one on{' '}
+        <Mono>all</Mono> or the Till moving the day the
         same way as the bookings step is reduced by what is left of the bookings step&apos;s pounds, never below
-        0. The step&apos;s words carry pounds only for someone who sees every channel. The bias step measures{' '}
-        <Mono>before_bias</Mono>, which is before judgement.
+        0. The step&apos;s words carry pounds only for someone who sees every channel, and the reasons too:{' '}
+        <Mono>pepperView()</Mono> gives anyone else <Mono>reason: null</Mono> (the model wrote it from every
+        channel&apos;s sales, D5). The bias step measures <Mono>before_bias</Mono>, which is before judgement.
       </P>
       <P>
         <Mono>reviewWeek()</Mono>: the draft&apos;s figures as the person sees them (<Mono>forecastSum()</Mono>)
@@ -490,12 +502,22 @@ export function Section() {
         <Mono>last_save_id</Mono> and Pepper&apos;s run; the PUT carries the Pepper headers so the save is
         logged as Pepper&apos;s; Undo puts the week back unless someone saved since (409) or a changed day has
         started). Registry: <Mono>shared/registry/forecast.js</Mono>. Analysing a manager&apos;s forecast is the
-        chat model reading <Mono>sales_forecast</Mono>; no tool makes Pepper&apos;s figures or notes.
+        chat model reading <Mono>sales_forecast</Mono>; no tool makes Pepper&apos;s figures or notes. The
+        tools print what the page shows: <Mono>salesText()</Mono> gives a day not final, not today and with
+        nothing counted as waiting, never a 0, and a total with such days as not all in; with the venues in
+        different currencies (<Mono>currency</Mono> null) <Mono>sales_by_channel</Mono> lists each venue in its
+        own currency with no total; <Mono>talk_about</Mono> covers only days not started;{' '}
+        <Mono>notes_not_written</Mono> only on the week the error was for; and take <Mono>pepper</Mono> at part
+        level writes each part and the Rest of the day (<Mono>part_id</Mono> null) from the run&apos;s{' '}
+        <Mono>parts</Mono>, refusing a run not split into parts (422).
       </P>
       <P>
         The page: <Mono>admin/src/components/forecast/PepperNotes.jsx</Mono> (<Mono>PepperNotes</Mono>, the
         notes card with Ask Pepper; <Mono>PepperReview</Mono>, Ask Pepper about my forecast with the verdicts and
-        Use Pepper&apos;s figure, which fills the draft only; <Mono>verdictsByDay()</Mono>), the Pepper says row
+        Use Pepper&apos;s figure, which fills the draft only; <Mono>verdictsByDay()</Mono>;{' '}
+        <Mono>reviewChannels()</Mono>, the channels a review was on when its <Mono>seen</Mono> is a list, which
+        the card, the Pepper says row and the day&apos;s verdict name; Ask Pepper shows only while the week is in
+        the proposal window, <Mono>proposal.can_propose</Mono>), the Pepper says row
         in <Mono>ForecastWeek.jsx</Mono>, the notes and verdict in <Mono>PepperDay.jsx</Mono>, and in{' '}
         <Mono>AccuracyTab.jsx</Mono> the without-judgement line (<Mono>without_judgement</Mono>, when{' '}
         <Mono>judged_days</Mono> &gt; 0) and What I have been getting wrong (<Mono>learning</Mono>). Tests:{' '}

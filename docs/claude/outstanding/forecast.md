@@ -86,3 +86,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - `set_sales_forecast` takes one figure per weekday for one channel or part per call; a week by channel is a call per channel. No tool writes notes or asks for a review: the chat model reviews from `sales_forecast`'s `talk_about`.
 - Someone who doesn't see every channel never gets the weekly notes (D5): they see when they were written, and can still ask for a review of their own channels.
 
+
+**235. The review card on a week past the window points to a button that isn't there** *(wave 3 fix round, 16 Dec 2026)*
+- On a week more than 8 weeks ahead, Pepper has no figures and the page offers no Make Pepper's figures (`proposal.can_propose` is false), yet **Pepper on your forecast** says "Pepper needs its own figures for this week first: Make Pepper's figures above" (`PepperReview` in `admin/src/components/forecast/PepperNotes.jsx`). Seen in the fix round's browser check (`w3fix-notes-window-1280.png`); the notes card above it already says notes are written only for this week and the next 8. Left as found: the words should say Pepper makes figures for this week and the next 8 weeks only.

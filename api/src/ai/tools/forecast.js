@@ -24,7 +24,7 @@
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { audited, venueFor, VenueText, tenantVenueList, mondayOf, addDays, shortDate, pence, plural, pickByName } from './util.js'
-import { forecastSum } from '../../../../shared/channelSales.js'
+import { forecastSum, REST_PART } from '../../../../shared/channelSales.js'
 import { compareForecasts } from '../../../../shared/salesForecast.js'
 import { AS_PEPPER } from '../../middleware/via.js'
 import { withTenant } from '../../config/db.js'
@@ -83,6 +83,16 @@ function yoursOf(week, d, span = 'day') {
 
 const weekUrl = (venue, monday) => `/api/forecast/venues/${venue.id}/weeks/${monday}`
 
+/**
+ * A day's (or a venue's day's) sales in words, by the page's rule (design
+ * 1.6): a past day not in yet with nothing counted is "waiting", never a 0;
+ * with something counted, "(not all in)"; today "so far".
+ */
+function salesText(d, cur, isToday = !!d?.so_far) {
+  if (!d.final && !isToday && !d.total_pence) return 'waiting: nothing counted yet'
+  return pence(d.total_pence, cur) + (isToday ? ' so far' : d.final ? '' : ' (not all in)')
+}
+
 export const tools = [
   {
     name: 'sales_by_channel',
@@ -108,46 +118,92 @@ export const tools = [
       const q = ['from=' + input.from, 'to=' + input.to, ...(venue ? ['venue_id=' + venue.id] : [])]
       const s = await callApi(ctx, 'GET', '/api/forecast/sales?' + q.join('&'))
       if (!s.sees_sales) throw new ToolError('You don\'t have permission to see sales: it needs Till reports, Online orders or Cash Recon. Ask an owner or admin.', 403)
-      const cur = s.currency || 'GBP'
       const label = Object.fromEntries(s.channels.map(c => [c.key, c.label]))
-      const byCh = chs => Object.fromEntries(Object.entries(chs || {}).filter(([, p]) => p).map(([k, p]) => [label[k] || k, pence(p, cur)]))
+      const byCh = (chs, cur) => Object.fromEntries(Object.entries(chs || {}).filter(([, p]) => p).map(([k, p]) => [label[k] || k, pence(p, cur)]))
+      const waitWords = w => Object.entries(w).map(([k, why]) => (label[k] || k) + ': ' + why)
       const rows = Object.entries(s.days)
-      let total = 0
+      const byWeek = (input.by || 'day') === 'week'
       const shown = []
-      if ((input.by || 'day') === 'week') {
+      if (!s.currency) {
+        // The venues sell in different currencies: each venue's own figures,
+        // never a day's or a week's total of pounds and euros added up.
+        const names = Object.fromEntries((await tenantVenueList(ctx)).map(v => [v.id, v.name]))
+        const curOf = id => s.currencies[id] || 'GBP'
+        if (byWeek) {
+          const weeks = new Map()
+          for (const [day, d] of rows) {
+            if (d.to_come) continue
+            const w = weeks.get(mondayOf(day)) || new Map()
+            for (const [id, v] of Object.entries(d.venues || {})) {
+              const x = w.get(id) || { total_pence: 0, channels: {}, final: true }
+              x.total_pence += v.total_pence
+              for (const [k, p] of Object.entries(v.channels)) x.channels[k] = (x.channels[k] || 0) + p
+              if (!v.final) x.final = false
+              w.set(id, x)
+            }
+            weeks.set(mondayOf(day), w)
+          }
+          for (const [monday, w] of [...weeks].sort(([a], [b]) => (a < b ? -1 : 1))) {
+            shown.push({
+              week: weekWords(monday),
+              venues: [...w].map(([id, x]) => ({ venue: names[id] || id, sales: salesText(x, curOf(id), false), by_channel: byCh(x.channels, curOf(id)) })),
+            })
+          }
+        } else {
+          for (const [day, d] of rows) {
+            const venues = Object.entries(d.venues || {}).map(([id, v]) => {
+              if (d.to_come || (v.forecast_pence != null && !v.total_pence && day > (s.today[id] || day))) {
+                return { venue: names[id] || id, forecast: pence(v.forecast_pence, curOf(id)) }
+              }
+              return {
+                venue: names[id] || id,
+                sales: salesText(v, curOf(id), day === s.today[id]),
+                by_channel: byCh(v.channels, curOf(id)),
+                ...(v.waiting && day !== s.today[id] ? { waiting: waitWords(v.waiting) } : {}),
+                ...(v.forecast_pence != null ? { forecast: pence(v.forecast_pence, curOf(id)) } : {}),
+              }
+            })
+            shown.push({ day: shortDate(day), date: day, venues })
+          }
+        }
+      } else if (byWeek) {
+        const cur = s.currency
         const weeks = new Map()
         for (const [day, d] of rows) {
           if (d.to_come) continue
-          const w = weeks.get(mondayOf(day)) || { total: 0, channels: {}, final: true }
-          w.total += d.total_pence
+          const w = weeks.get(mondayOf(day)) || { total_pence: 0, channels: {}, final: true }
+          w.total_pence += d.total_pence
           for (const [k, p] of Object.entries(d.channels)) w.channels[k] = (w.channels[k] || 0) + p
           if (!d.final) w.final = false
           weeks.set(mondayOf(day), w)
         }
         for (const [monday, w] of [...weeks].sort(([a], [b]) => (a < b ? -1 : 1))) {
-          total += w.total
-          shown.push({ week: weekWords(monday), sales: pence(w.total, cur), by_channel: byCh(w.channels), ...(w.final ? {} : { not_all_in: true }) })
+          shown.push({ week: weekWords(monday), sales: salesText(w, cur, false), by_channel: byCh(w.channels, cur) })
         }
       } else {
+        const cur = s.currency
         for (const [day, d] of rows) {
           if (d.to_come) { shown.push({ day: shortDate(day), date: day, forecast: pence(d.forecast_pence, cur) }); continue }
-          total += d.total_pence
           shown.push({
-            day: shortDate(day), date: day, sales: pence(d.total_pence, cur), by_channel: byCh(d.channels),
-            ...(d.so_far ? { so_far: true } : {}),
-            ...(d.waiting ? { waiting: Object.entries(d.waiting).map(([k, why]) => (label[k] || k) + ': ' + why) } : {}),
+            day: shortDate(day), date: day, sales: salesText(d, cur), by_channel: byCh(d.channels, cur),
+            ...(d.waiting ? { waiting: waitWords(d.waiting) } : {}),
             ...(d.forecast_pence != null ? { forecast: pence(d.forecast_pence, cur) } : {}),
           })
         }
       }
+      const past = rows.filter(([, d]) => !d.to_come)
+      const total = past.reduce((a, [, d]) => a + d.total_pence, 0)
+      const allIn = past.every(([, d]) => d.final)
       return {
         ...(venue ? { venue: venue.name } : { venues: 'every venue' }),
         days: input.from + ' to ' + input.to,
         channels: s.channels.map(c => c.label),
         ...(s.hidden_channels.length ? { not_shown: 'channels this person may not see are left out of every figure' } : {}),
-        ...(s.currency ? { total: pence(total, cur) } : { note: 'The venues sell in different currencies: no total.' }),
+        ...(s.currency
+          ? { total: pence(total, s.currency) + (allIn ? '' : ' (not all in yet: some days are waiting or so far)') }
+          : { note: 'The venues sell in different currencies: each venue\'s figures in its own, and no total.' }),
         ...(s.includes_test_sales ? { test_sales: 'The till\'s test sales are in these figures.' } : {}),
-        [input.by === 'week' ? 'weeks' : 'by_day']: shown.length ? shown : 'no sales on those days',
+        [byWeek ? 'weeks' : 'by_day']: shown.length ? shown : 'no sales on those days',
       }
     },
   },
@@ -175,7 +231,9 @@ export const tools = [
       const p = w.pepper?.days || {}
       const ly = d => w.last_year[d]?.total_pence ?? null
       const sum = f => { const xs = w.days.map(f); return xs.some(v => v == null) ? null : xs.reduce((a, b) => a + b, 0) }
-      const keys = atWeek ? [monday] : w.days
+      // Only what can still change (6.1): days that have started are left out,
+      // as in the page's review; a weekly figure once the week has started.
+      const keys = atWeek ? (w.week_started ? [] : [monday]) : w.days.filter(d => !w.started[d])
       const compared = compareForecasts({
         days: keys,
         manager: Object.fromEntries(keys.map(d => [d, yoursOf(w, d, atWeek ? 'week' : 'day')])),
@@ -207,9 +265,9 @@ export const tools = [
             pepper: x ? pence(x.figure, cur) : null,
             ...(x?.steps?.length ? { pepper_steps: x.steps.map(s => s.label + (s.pence != null ? ' ' + (s.pence >= 0 ? '+' : '') + pence(s.pence, cur) : '') + (s.words ? ': ' + s.words : '')) } : {}),
             ...(x?.flags?.length ? { pepper_flags: x.flags } : {}),
-            ...(atWeek ? {} : { yours: pence(r?.manager, cur) }),
+            ...(atWeek ? {} : { yours: pence(yoursOf(w, d), cur) }),
             last_year: w.last_year[d] ? { day: shortDate(w.last_year[d].day), sales: pence(w.last_year[d].total_pence, cur), ...(w.last_year[d].holiday ? { holiday_match: true } : {}) } : null,
-            ...(act ? { actual: pence(act.total_pence, cur) + (act.so_far ? ' so far' : act.final === false ? ' (not all in)' : '') } : {}),
+            ...(act ? { actual: salesText(act, cur) } : {}),
             ...(r && !atWeek ? {
               ...(r.vs_pepper ? { yours_vs_pepper: vsWords(r.vs_pepper, cur) } : {}),
               ...(r.vs_last_year ? { yours_vs_last_year: vsWords(r.vs_last_year, cur) } : {}),
@@ -217,10 +275,11 @@ export const tools = [
             } : {}),
           }
         }),
-        ...(atWeek ? { week_figure: { yours: pence(compared.days[0]?.manager, cur), pepper: pence(compared.days[0]?.pepper, cur), vs_pepper: vsWords(compared.days[0]?.vs_pepper, cur) } } : {}),
+        ...(atWeek ? { week_figure: { yours: pence(yoursOf(w, monday, 'week'), cur), pepper: pence(sum(d => p[d]?.figure ?? null), cur), vs_pepper: vsWords(compared.days[0]?.vs_pepper, cur) } } : {}),
         talk_about: compared.talk.length
           ? compared.days.filter(r => r.talk).map(r => ({ day: atWeek ? weekWords(r.day) : shortDate(r.day), why: r.why }))
-          : 'nothing: the manager\'s figures are close to Pepper\'s, or there are none yet',
+          : keys.length ? 'nothing: the manager\'s figures are close to Pepper\'s, or there are none yet'
+            : 'nothing: every day of this week has started, so its figures can\'t change',
         notes: !notes ? 'none yet' : notes.hidden ? 'Pepper\'s notes are written from every channel, so this person can\'t read them' : {
           written: notes.made_at + (notes.made_by_name ? ' (asked by ' + notes.made_by_name + ')' : ' (weekly)'),
           summary: notes.summary, days: notes.days, flags: notes.flags,
@@ -228,7 +287,7 @@ export const tools = [
           ...(notes.learning ? { learning: notes.learning } : {}),
         },
         ...(w.review && !w.review.hidden ? { review: { written: w.review.made_at, overall: w.review.overall, days: w.review.days.map(x => ({ day: shortDate(x.day), verdict: x.verdict, why: x.why })) } } : {}),
-        ...(w.notes_state?.error ? { notes_not_written: w.notes_state.error } : {}),
+        ...(w.notes_state?.error && w.notes_state.error_week === monday ? { notes_not_written: w.notes_state.error } : {}),
       }
     },
   },
@@ -410,8 +469,12 @@ async function setPlan(ctx, input) {
         const x = px[d]
         if (week.started[d] || !x || x.figure == null) continue
         if (level === 'part') {
-          for (const p of week.parts.filter(q => !q.archived)) {
-            for (const ch of keys) put('part', d, p.id, ch, x.parts?.[ch]?.[p.id] ?? 0)
+          // Every place of the day, the Rest of the day too (part null; Pepper's
+          // 'rest'), as the page's Take Pepper's figures: the parts add up to
+          // Pepper's figure. A closed day is 0 in each.
+          if (!x.closed && !x.parts) throw new ToolError('Pepper\'s figures for this week aren\'t split into parts of the day: make them again on the Forecast page first.', 422)
+          for (const p of [...week.parts.filter(q => !q.archived), { id: null }]) {
+            for (const ch of keys) put('part', d, p.id, ch, x.closed ? 0 : x.parts?.[ch]?.[p.id ?? REST_PART.key] ?? 0)
           }
         } else if (week.sees_every) put('day', d, null, 'all', x.figure)
         else for (const ch of keys) put('day', d, null, ch, x.channels[ch] || 0)

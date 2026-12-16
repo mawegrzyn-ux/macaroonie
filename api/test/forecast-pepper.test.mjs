@@ -33,6 +33,7 @@ const { tradingDay } = await import('../src/services/loyverseSvc.js')
 const { proposeWeek } = await import('../src/services/salesForecastSvc.js')
 const { writeNotes, sweepForecastNotes } = await import('../src/services/forecastNotesSvc.js')
 const { addDays, mondayOf } = await import('../../shared/reports/period.js')
+const { holidaysOn } = await import('../../shared/salesForecast.js')
 
 const TZ = 'Europe/London'
 const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return this } }
@@ -124,13 +125,20 @@ after(async () => {
 })
 
 test('the weekly notes: the rules keep one adjustment and leave the rest out with why; the judgement step is less what the bookings add; refs, never ids', { timeout: 180_000 }, async () => {
-  // The clock: last week's Tuesday morning, so its Monday and Tuesday have started.
-  const T = at(addDays(lastWeek, 1), '10:00')
-  const first = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: lastWeek, now: T }))
+  // The week: last week, or the one before when last week's Wednesday to
+  // Saturday hold fewer than two ordinary days (Christmas and New Year weeks).
+  let W = lastWeek
+  while ([2, 3, 4, 5].map(i => addDays(W, i)).filter(d => !holidaysOn(d).length).length < 2) W = addDays(W, -7)
+  // The clock: that week's Tuesday morning, so its Monday and Tuesday have started.
+  const T = at(addDays(W, 1), '10:00')
+  const first = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: W, now: T }))
   assert.ok(first.run, first.reason)
-  const open = [2, 3, 4, 5, 6].map(i => addDays(lastWeek, i)).filter(d => !first.run.days[d].closed && !first.run.days[d].holiday)
+  const open = [2, 3, 4, 5].map(i => addDays(W, i)).filter(d => !first.run.days[d].closed && !first.run.days[d].holiday)
   assert.ok(open.length >= 2, 'two ordinary days to come')
   const [D, D2] = open
+  // Closed the Monday after: the closure cause reaches over the week's edge to its Sunday.
+  const sunday = addDays(W, 6)
+  const closure = await ok(owner.post(`/api/venues/${V}/schedule/exceptions`, { name: 'Fq closed', date_from: addDays(W, 7), date_to: addDays(W, 7), is_closed: true }))
 
   // Bookings: about 10 covers on each of the last six same weekdays, made 20
   // days ahead, and 30 on D, made 10 days ahead: well ahead of the usual pace.
@@ -149,14 +157,15 @@ test('the weekly notes: the rules keep one adjustment and leave the rest out wit
     VALUES (${ids.a}, ${V}, 'events', 'Fq Christmas market', ${D}, 'notice') RETURNING id`
   // A second later: the latest run is the newest by made_at, and two runs at
   // the same moment would be told apart only by their random ids.
-  const second = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: lastWeek, now: new Date(T.getTime() + 1000) }))
+  const second = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: W, now: new Date(T.getTime() + 1000) }))
   const bk = second.run.days[D].steps.find(s => s.key === 'bookings')
   assert.ok(bk && bk.pence > 0, 'a bookings step that adds pounds: ' + JSON.stringify(second.run.days[D].steps))
   assert.ok(second.run.inputs.days[D].events.some(e => e.title === 'Fq Christmas market'))
 
-  let ref = null
+  let ref = null, given = null
   claude.script.push(body => {
     const data = dataOf(body)
+    given = data
     ref = data.days.find(x => x.day === D).local_info.find(e => e.title === 'Fq Christmas market').ref
     return answer({
       summary: 'Market week: Friday busier than usual.',
@@ -168,17 +177,21 @@ test('the weekly notes: the rules keep one adjustment and leave the rest out wit
         { day: D2, channel: 'all', pct: 10, reason: 'Wet all day', because: 'rain' },
         { day: D2, channel: 'all', pct: 5, reason: 'Busy', because: 'bookings' },
         { day: D2, channel: 'all', pct: 5, reason: 'Feels busy', because: '' },
-        { day: lastWeek, channel: 'all', pct: 5, reason: 'Monday market', because: ref },
+        { day: W, channel: 'all', pct: 5, reason: 'Monday market', because: ref },
         { day: D, channel: 'all', pct: 10, reason: 'Even more', because: ref },
         { day: D2, channel: 'all', pct: 5, reason: 'Something else', because: 'E9' },
+        { day: sunday, channel: 'all', pct: 5, reason: 'Closed the next day', because: 'closure' },
       ],
       learning: 'Pepper has been low on Fridays.',
     })
   })
   const sent = claude.requests.length
-  const row = await writeNotes(ids.a, V, lastWeek, { person: null, byName: 'Fq', now: new Date(T.getTime() + 60_000) })
+  const row = await writeNotes(ids.a, V, W, { person: null, byName: 'Fq', now: new Date(T.getTime() + 60_000) })
   assert.equal(claude.requests.length, sent + 1, 'one model call')
   assert.match(ref, /^E\d+$/)
+  await ok(owner.delete(`/api/venues/${V}/schedule/exceptions/${closure.id}`))
+  assert.equal(given.days.find(x => x.day === sunday).next_to_closure, true, 'the model is told the Sunday is next to a closure')
+  assert.equal(given.days.find(x => x.day === D).next_to_closure, undefined)
 
   // What the model was given: refs, never ids; the figures before any judgement.
   const body = JSON.stringify(claude.requests.at(-1).body)
@@ -192,19 +205,22 @@ test('the weekly notes: the rules keep one adjustment and leave the rest out wit
   assert.deepEqual(row.body.days, [{ day: D, note: 'The Christmas market opens.' }], 'a day of another week is dropped')
   assert.deepEqual(row.body.flags.map(f => f.kind), ['event', 'other'])
   assert.equal(row.body.seen, 'every')
-  assert.deepEqual(row.body.adjustments, [{ day: D, channel: 'all', pct: 15, reason: 'Crowds from the market', cause: { kind: 'entry', ref, title: 'Fq Christmas market' } }])
+  assert.deepEqual(row.body.adjustments, [
+    { day: D, channel: 'all', pct: 15, reason: 'Crowds from the market', cause: { kind: 'entry', ref, title: 'Fq Christmas market' } },
+    { day: sunday, channel: 'all', pct: 5, reason: 'Closed the next day', cause: { kind: 'closure' } },
+  ])
   assert.deepEqual(row.left_out.map(x => [x.day, x.pct, x.why]), [
     [D, 30, 'more than 20% either way'],
     [D2, 10, 'the weather is already a step: an adjustment for it would count it twice'],
     [D2, 5, 'the bookings are already a step: an adjustment for them would count them twice'],
     [D2, 5, "names nothing Pepper's judgement may use: a Local info event, traffic or incident by its ref, a closure, a holiday with no last year, or a data flag"],
-    [lastWeek, 5, 'the day has started'],
-    [D, 10, "with the day's other adjustments it would move the day more than 20%"],
+    [W, 5, 'the day has started'],
+    [D, 10, "with the day's other adjustments up it would move the day more than 20%"],
     [D2, 5, 'E9 is not a Local info entry on this day'],
   ])
 
   // The kept adjustment is the new run's judgement step, less what the bookings already add.
-  const [run] = await sql`SELECT id, days, notes_id FROM sales_forecast_proposals WHERE venue_id = ${V} AND week_start = ${lastWeek} ORDER BY made_at DESC, id DESC LIMIT 1`
+  const [run] = await sql`SELECT id, days, notes_id FROM sales_forecast_proposals WHERE venue_id = ${V} AND week_start = ${W} ORDER BY made_at DESC, id DESC LIMIT 1`
   assert.notEqual(run.id, second.run.id, 'the notes made the figures again')
   assert.equal(run.notes_id, row.id)
   const day = run.days[D]
@@ -219,18 +235,23 @@ test('the weekly notes: the rules keep one adjustment and leave the rest out wit
   assert.match(j.words, /^\+15%: Crowds from the market \(Fq Christmas market \(Local info\)\), less the £[\d,]+ the bookings already add$/)
   assert.equal(day.steps.reduce((a, s) => a + s.pence, 0), day.figure, 'the steps add up')
   assert.equal(run.days[D2].steps.some(s => s.key === 'judgement'), false)
+  assert.equal(run.days[sunday].judgement[0].cause.kind, 'closure')
 
   // On the page: the notes, and their judgement on the day.
-  const w = await ok(owner.get(`${base(V)}/weeks/${lastWeek}`))
+  const w = await ok(owner.get(`${base(V)}/weeks/${W}`))
   assert.equal(w.notes.id, row.id)
-  assert.equal(w.notes.adjustments.length, 1)
+  assert.equal(w.notes.adjustments.length, 2)
   assert.equal(w.notes.left_out.length, 7)
   assert.equal(w.pepper.days[D].judgement[0].pct, 15)
   // Someone who sees the till only: when the notes were written, not the words.
-  const t = await ok(tillOnly.client.get(`${base(V)}/weeks/${lastWeek}`))
+  const t = await ok(tillOnly.client.get(`${base(V)}/weeks/${W}`))
   assert.deepEqual(Object.keys(t.notes).sort(), ['hidden', 'id', 'kind', 'made_at', 'made_by_name', 'week_start'])
   assert.ok(t.pepper.days[D].judgement.every(x => x.pence === null), 'no pounds on the judgement for part of the day')
   assert.ok(!/£/.test(JSON.stringify(t.pepper.days[D].steps)))
+  // Nor the model's reasons: written from every channel's takings, like the notes (D5).
+  assert.ok(t.pepper.days[D].judgement.every(x => x.reason === null))
+  assert.ok(!JSON.stringify(t.pepper.days).includes('Crowds from the market'), 'no reason in the steps\' words either')
+  assert.match(t.pepper.days[D].steps.find(s => s.key === 'judgement').words, /^\+15% \(Fq Christmas market \(Local info\)\)/)
 })
 
 test('Ask Pepper: Pepper off, the allowance spent, part of the channels, another group: refused before any model call; then the notes', { timeout: 120_000 }, async () => {
@@ -262,8 +283,16 @@ test('Ask Pepper: Pepper off, the allowance spent, part of the channels, another
   assert.ok([403, 404].includes((await bOwner.post(`${aiBase(V)}/weeks/${nextWeek}/review`, { cells: [] })).status))
   assert.ok([403, 404].includes((await owner.post(`${aiBase(bVenue)}/weeks/${nextWeek}/notes`, {})).status))
   assert.equal((await owner.post(`${aiBase(V)}/weeks/not-a-day/notes`, {})).status, 400)
+  // Only the weeks Pepper makes figures for: this week and the next 8.
+  const far = await owner.post(`${aiBase(V)}/weeks/${addDays(thisWeek, 7 * 9)}/notes`, {})
+  assert.equal(far.status, 400)
+  assert.match(far.json.error, /this week and the next 8 weeks/)
   assert.equal(claude.requests.length, sent, 'no model call yet')
 
+  // The weekly notes failed for this week on Thursday: a good write clears it.
+  await sql`INSERT INTO forecast_venue_settings (tenant_id, venue_id, notes_week, notes_error) VALUES (${ids.a}, ${V}, ${nextWeek}, 'Fq busy')
+            ON CONFLICT (venue_id) DO UPDATE SET notes_week = EXCLUDED.notes_week, notes_error = EXCLUDED.notes_error`
+  assert.equal((await ok(owner.get(`${base(V)}/weeks/${nextWeek}`))).notes_state.error, 'Fq busy')
   claude.script.push(() => answer({ ...NOTES, summary: 'Quiet week ahead.' }))
   const { week } = await ok(owner.post(url, {}))
   assert.equal(claude.requests.length, sent + 1)
@@ -272,14 +301,38 @@ test('Ask Pepper: Pepper off, the allowance spent, part of the channels, another
   assert.deepEqual(week.notes.adjustments, [])
   assert.equal(week.ai.on, true)
   assert.equal(week.pepper.notes_id ?? null, null, 'no adjustments: no judgement on the run')
+  assert.equal(week.notes_state.error, null, 'the failure for this week is cleared')
+
+  // A week with no run yet: Pepper makes one, and after the model's answer
+  // one with the judgement, stamped later, so the latest run is always the
+  // judged one (the same stamp tied, and the run without it won half the time).
+  const W3 = addDays(nextWeek, 7)
+  const d3 = addDays(W3, 2)
+  const [entry] = await sql`
+    INSERT INTO local_info_items (tenant_id, venue_id, kind, title, starts_on, severity)
+    VALUES (${ids.a}, ${V}, 'events', 'Fq street fair', ${d3}, 'notice') RETURNING id`
+  claude.script.push(body => {
+    const e = (dataOf(body).days.find(x => x.day === d3)?.local_info || []).find(x => x.title === 'Fq street fair')
+    return answer({ ...NOTES, adjustments: [{ day: d3, channel: 'all', pct: 10, reason: 'Fair crowds', because: e?.ref || 'no entry given' }] })
+  })
+  const fair = (await ok(owner.post(`${aiBase(V)}/weeks/${W3}/notes`, {}))).week
+  assert.equal(fair.notes.adjustments.length, 1)
+  assert.equal(fair.pepper.notes_id, fair.notes.id, 'the latest run is the one with the judgement')
+  assert.equal(fair.pepper.days[d3].judgement[0].pct, 10)
+  const runs = await sql`SELECT made_at, notes_id FROM sales_forecast_proposals WHERE venue_id = ${V} AND week_start = ${W3} ORDER BY made_at`
+  assert.equal(runs.length, 2)
+  assert.ok(runs[1].made_at > runs[0].made_at && runs[1].notes_id && !runs[0].notes_id)
+  await sql`DELETE FROM local_info_items WHERE id = ${entry.id}`
 })
 
 test('Ask Pepper about my forecast: verdicts on the days that differ, no figure changed; hidden from someone who can\'t see its channels', { timeout: 120_000 }, async () => {
   const w = await ok(owner.get(`${base(V)}/weeks/${nextWeek}`))
   const open = w.days.filter(d => w.pepper.days[d]?.figure > 0)
   const [d1, d2] = open
+  // Half as much again, and at least £100 over: always 10% and £50 from Pepper's, whatever the generated sales.
+  const p1 = w.pepper.days[d1].figure
   const cells = [
-    { span: 'day', day: d1, part_id: null, channel: 'all', amount_pence: Math.round(w.pepper.days[d1].figure * 1.5 / 100) * 100 },
+    { span: 'day', day: d1, part_id: null, channel: 'all', amount_pence: Math.round((p1 + Math.max(p1 / 2, 10000)) / 100) * 100 },
     { span: 'day', day: d2, part_id: null, channel: 'all', amount_pence: w.pepper.days[d2].figure },
   ]
   const sent = claude.requests.length
@@ -288,12 +341,15 @@ test('Ask Pepper about my forecast: verdicts on the days that differ, no figure 
   assert.match(empty.json.error, /Type your figures first/)
   assert.equal(claude.requests.length, sent)
 
+  // What the model was given is checked after the call: a failed assert
+  // inside the stand-in's script sends no reply and times the test out.
+  let talk = null
   claude.script.push(body => {
-    const data = dataOf(body)
-    assert.deepEqual(data.talk_about, [d1])
+    talk = dataOf(body).talk_about
     return answer({ overall: 'Mostly fair; one day looks high.', days: [{ day: d1, verdict: 'looks high', why: 'Last year was well under this.' }] })
   })
   const { review } = await ok(owner.post(`${aiBase(V)}/weeks/${nextWeek}/review`, { cells }))
+  assert.deepEqual(talk, [d1])
   assert.equal(review.overall, 'Mostly fair; one day looks high.')
   assert.equal(review.seen, 'every')
   assert.deepEqual(review.days.map(x => [x.day, x.verdict]), [[d1, 'looks high']])
@@ -426,4 +482,76 @@ test('Pepper\'s tools: set_sales_forecast takes Pepper\'s figures with a card an
   await assert.rejects(pepper(A.owner, 'forecast_accuracy', { venue: venueName, weeks: 5 }), e => e.status === 422)
   const sales = (await pepper(A.owner, 'sales_by_channel', { venue: venueName, from: ago(7), to: ago(1), by: 'week' })).out
   assert.ok(sales.weeks?.length || sales.totals, JSON.stringify(sales).slice(0, 300))
+})
+
+test('Pepper\'s tools print what the page shows: started days out of the comparison, a waiting day never a 0, each venue in its own currency, Pepper\'s figures by part with the Rest of the day', { timeout: 180_000 }, async () => {
+  // A week whose every day has started, the manager's figures well over
+  // Pepper's: nothing to talk about, as they can't change any more.
+  const past = addDays(thisWeek, -14)
+  await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: past, now: at(addDays(past, -1), '12:00') }))
+  const pw = await ok(owner.get(`${base(V)}/weeks/${past}`))
+  for (const d of pw.days) {
+    await sql`INSERT INTO sales_forecasts (tenant_id, venue_id, span, day, channel, amount_pence)
+              VALUES (${ids.a}, ${V}, 'day', ${d}, 'all', ${(pw.pepper.days[d]?.figure || 0) * 2 + 20000})`
+  }
+  const old = (await pepper(A.owner, 'sales_forecast', { venue: venueName, week: past })).out
+  assert.match(old.talk_about, /every day of this week has started/)
+  assert.ok(old.days.every(x => x.yours && !x.yours_vs_pepper), 'the figures, never the comparison')
+  await sql`DELETE FROM sales_forecasts WHERE venue_id = ${V} AND day BETWEEN ${past} AND ${addDays(past, 6)}`
+
+  // The weekly notes' failure is told only for the week it was about.
+  await sql`UPDATE forecast_venue_settings SET notes_week = ${addDays(nextWeek, 7)}, notes_error = 'Fq busy' WHERE venue_id = ${V}`
+  assert.equal((await pepper(A.owner, 'sales_forecast', { venue: venueName, week: 'next' })).out.notes_not_written, undefined)
+  assert.equal((await pepper(A.owner, 'sales_forecast', { venue: venueName, week: addDays(nextWeek, 7) })).out.notes_not_written, 'Fq busy')
+  await sql`UPDATE forecast_venue_settings SET notes_error = NULL WHERE venue_id = ${V}`
+
+  // A venue selling in euros with Delivery apps on: its last days wait 7
+  // days for Cash Recon with nothing counted. Waiting, never a 0.
+  const dublin = (await ok(owner.post('/api/venues', { name: 'Fq Dublin', slug: 'fq-dublin', timezone: TZ, currency: 'EUR' }))).id
+  await ok(owner.put(`${base(dublin)}/settings`, { delivery_from_recon: true }))
+  const range = { from: ago(3), to: ago(1) }
+  const alone = (await pepper(A.owner, 'sales_by_channel', { venue: 'Fq Dublin', ...range })).out
+  assert.equal(alone.by_day.length, 3, JSON.stringify(alone).slice(0, 400))
+  for (const x of alone.by_day) {
+    assert.equal(x.sales, 'waiting: nothing counted yet')
+    assert.ok(x.waiting?.length, 'with why')
+  }
+  assert.match(alone.total, /not all in yet/)
+  const f = (await pepper(A.owner, 'sales_forecast', { venue: 'Fq Dublin', week: ago(1) })).out
+  assert.equal(f.days.find(x => x.date === ago(1)).actual, 'waiting: nothing counted yet')
+  // Every venue: two currencies, so each venue's own figures and no total of both.
+  const both = (await pepper(A.owner, 'sales_by_channel', range)).out
+  assert.equal(both.total, undefined)
+  assert.match(both.note, /different currencies/)
+  for (const x of both.by_day) {
+    assert.equal(x.sales, undefined, 'no day total of pounds and euros')
+    const here = x.venues.find(v => v.venue === venueName)
+    const there = x.venues.find(v => v.venue === 'Fq Dublin')
+    assert.match(here.sales, /^£/)
+    assert.equal(there.sales, 'waiting: nothing counted yet')
+  }
+  assert.ok(!JSON.stringify(both).includes('€0'), 'no euro 0 for a waiting day')
+  await ok(owner.put(`${base(dublin)}/settings`, { delivery_from_recon: false }))
+
+  // By part of the day: Take Pepper's fills the Rest of the day too, so the
+  // day adds up to Pepper's figure, as the page's Take Pepper's figures does.
+  const P = addDays(nextWeek, 14)
+  await ok(owner.put(`${base(V)}/settings`, { level: 'part' }))
+  await ok(owner.put(`${base(V)}/parts`, { parts: [{ name: 'Fq lunch', starts_at: '12:00', ends_at: '13:00' }, { name: 'Fq dinner', starts_at: '19:00', ends_at: '20:00' }] }))
+  await ok(owner.post(`${base(V)}/weeks/${P}/propose`, {}))
+  const w0 = await ok(owner.get(`${base(V)}/weeks/${P}`))
+  assert.equal(w0.level, 'part')
+  const toCome = w0.days.filter(d => !w0.started[d] && w0.pepper.days[d]?.figure > 0)
+  assert.ok(toCome.length, 'days with a figure')
+  assert.ok(toCome.some(d => Object.values(w0.pepper.days[d].parts || {}).some(byPart => byPart.rest > 0)), 'Pepper has some of a day in the Rest of the day')
+  const took = await pepper(A.owner, 'set_sales_forecast', { venue: venueName, week: P, take: 'pepper' })
+  assert.ok(took.out.changed.length >= toCome.length)
+  const w1 = await ok(owner.get(`${base(V)}/weeks/${P}`))
+  for (const d of toCome) {
+    const cells = w1.cells.filter(c => c.day === d)
+    assert.ok(cells.some(c => c.part_id === null), d + ': the Rest of the day has its figure')
+    assert.equal(cells.reduce((a, c) => a + c.amount_pence, 0), w0.pepper.days[d].figure, d + ': the parts add up to Pepper\'s figure')
+  }
+  await sql`DELETE FROM sales_forecasts WHERE venue_id = ${V} AND day BETWEEN ${P} AND ${addDays(P, 6)}`
+  await ok(owner.put(`${base(V)}/settings`, { level: 'day' }))
 })

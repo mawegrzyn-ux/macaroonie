@@ -177,7 +177,13 @@ function Body({ data, canManage, onOpen }) {
           ))}
           {data.marks.map(m => (
             <div key={m.day} className="px-4 py-3 space-y-2" data-testid="fc-acc-marked" data-day={m.day} data-kind={m.kind}>
-              <p className="text-sm"><span className="font-medium">{shortDay(m.day)}</span> <span className="tabular-nums text-muted-foreground">{money(m.actual)}</span></p>
+              <p className="text-sm">
+                <span className="font-medium">{shortDay(m.day)}</span>{' '}
+                {/* A day not in yet is Waiting with nothing counted, never a 0 (design 1.6). */}
+                <span className="tabular-nums text-muted-foreground" data-testid="fc-acc-marked-actual">
+                  {m.final === false ? (m.actual ? `${money(m.actual)}, not all in` : 'Waiting') : money(m.actual)}
+                </span>
+              </p>
               <p className="text-xs text-muted-foreground">{markWords(m)}{m.kind === 'unusual' ? '. Left out.' : '. Counted.'}</p>
               <DayMark venueId={data.venue.id} day={m.day} mark={m} screened={false} canManage={canManage} compact />
             </div>
@@ -192,7 +198,7 @@ function Body({ data, canManage, onOpen }) {
       {data.learning && (
         <Card title="What I have been getting wrong" testid="fc-acc-learning">
           {data.learning.hidden
-            ? <p className="px-4 py-3 text-sm text-muted-foreground">Pepper's notes of {format(new Date(data.learning.made_at), 'd MMM')} say, but they are about every channel's sales, so they are for people who see every channel.</p>
+            ? <p className="px-4 py-3 text-sm text-muted-foreground">Pepper's notes of {format(new Date(data.learning.made_at), 'd MMM')} say what it has been getting wrong, but they are written from every channel's sales, so only people who see every channel can read them.</p>
             : (
               <div className="px-4 py-3 space-y-1">
                 <p className="text-sm" data-testid="fc-acc-learning-text">{data.learning.text}</p>
@@ -302,7 +308,15 @@ function MissDetail({ venueId, miss, canManage, onClose }) {
     staleTime: 30_000,
   })
   if (!q.data) {
-    if (q.isError) return <div className="fixed inset-x-4 bottom-4 z-50"><ErrorNote error={q.error} /></div>
+    if (q.isError) {
+      return (
+        <div className="fixed inset-x-4 bottom-4 z-50 flex items-start gap-2 rounded-lg border bg-background p-2 shadow-lg" role="alert" data-testid="fc-acc-miss-error">
+          <div className="min-w-0 flex-1"><ErrorNote error={q.error} /></div>
+          <button type="button" onClick={onClose} data-testid="fc-acc-miss-error-close"
+            className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Close</button>
+        </div>
+      )
+    }
     return null
   }
   return <PepperDay data={q.data} day={miss.day} yours={miss.yours ? miss.yours.forecast : null} canManage={canManage} onClose={onClose} />

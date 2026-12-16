@@ -18,6 +18,12 @@
 //                 lists, the verdict, why, the figures and Use Pepper's
 //                 figure, which changes the draft only (then Save or Discard).
 //   verdictsByDay(review)  { [day]: { verdict, why } } for the grid's row.
+//   reviewChannels(review) the channels a review was written from, in words
+//                 (null: every channel). A review asked by someone who sees
+//                 some channels is on their figures: the card, the Pepper
+//                 says row and the day detail say so beside its verdicts.
+// Ask Pepper is offered for the weeks Pepper makes figures for (this week
+// and the next 8, proposal.can_propose): the route refuses the others.
 
 import { format, parseISO } from 'date-fns'
 import { Sparkles, MessageSquare, ArrowDownToLine } from 'lucide-react'
@@ -29,6 +35,11 @@ import { causeWords } from '@shared/salesForecast.js'
 const FLAG_LABEL = { event: 'Event', closure: 'Closure', holiday: 'Holiday', weather: 'Weather', bookings: 'Bookings', data: 'Data', other: 'Note' }
 const shortDay = d => format(parseISO(d), 'EEE d MMM')
 const madeWords = (row, overnight) => `${format(new Date(row.made_at), 'EEE d MMM, HH:mm')}${row.made_by_name ? ' by ' + row.made_by_name : overnight ? ', overnight' : ''}`
+
+/** The channels a review's figures and verdicts are on, in words, or null when they are every channel's. */
+export function reviewChannels(review) {
+  return review && !review.hidden && Array.isArray(review.seen) ? review.seen.map(ch => channelLabel(ch)).join(', ') : null
+}
 
 /** The verdict of each day the latest review lists (none when it is hidden). */
 export function verdictsByDay(review) {
@@ -53,7 +64,8 @@ export function PepperNotes({ data, canUse, allStarted, asking, onAsk, error }) 
   const state = data.notes_state || {}
   const off = offLine(data)
   const failed = state.error && state.error_week === data.week_start ? state.error : null
-  const canAsk = canUse && data.sees_every && !off && !allStarted
+  const inWindow = !!data.proposal?.can_propose
+  const canAsk = canUse && data.sees_every && !off && !allStarted && inWindow
   return (
     <section className="rounded-xl border bg-background" data-testid="fc-notes">
       <div className="section-head px-4 py-2 flex flex-wrap items-center gap-2 rounded-t-xl">
@@ -68,6 +80,9 @@ export function PepperNotes({ data, canUse, allStarted, asking, onAsk, error }) 
       <div className="px-4 py-3 space-y-3 text-sm">
         {off && <p className="text-xs text-muted-foreground" data-testid="fc-notes-off">{off}</p>}
         {failed && <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="fc-notes-error">Pepper's weekly notes on this week weren't written: {failed}</p>}
+        {canUse && data.sees_every && !off && !allStarted && !inWindow && (
+          <p className="text-xs text-muted-foreground" data-testid="fc-notes-window">Pepper writes notes for this week and the next 8 weeks, the weeks it makes figures for.</p>
+        )}
         {canUse && !data.sees_every && !n?.hidden && (
           <p className="text-xs text-muted-foreground">Pepper writes its notes from every channel's sales, so asking for them needs view of every channel.</p>
         )}
@@ -157,6 +172,7 @@ export function PepperReview({ data, canUse, allStarted, reviewing, onReview, on
   const off = offLine(data)
   const money = p => (p == null ? 'none' : moneyWords(p, data.venue.currency))
   const canAsk = canUse && !!data.pepper && !off && !allStarted
+  const scope = reviewChannels(r)
   return (
     <section className="rounded-xl border bg-background" data-testid="fc-review">
       <div className="section-head px-4 py-2 flex flex-wrap items-center gap-2 rounded-t-xl">
@@ -175,6 +191,11 @@ export function PepperReview({ data, canUse, allStarted, reviewing, onReview, on
         {r && !r.hidden && (
           <div className="space-y-2" data-testid="fc-review-body">
             {r.overall && <p data-testid="fc-review-overall">{r.overall}</p>}
+            {scope && (
+              <p className="text-xs text-muted-foreground" data-testid="fc-review-scope">
+                On {scope} only: {r.made_by_name || 'the person who asked'} sees those channels, so these figures and verdicts are theirs, not the whole day's.
+              </p>
+            )}
             {r.days?.length ? (
               <ul className="divide-y rounded-lg border">
                 {r.days.map(x => {
