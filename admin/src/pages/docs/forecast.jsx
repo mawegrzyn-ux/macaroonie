@@ -133,8 +133,10 @@ export function Section() {
         channel), <Mono>CellSales</Mono> (a cell&apos;s line: <Mono>data-testid=&quot;li-cell-sales&quot;</Mono>,
         compact unless the width is <Mono>titles</Mono>, muted when not final or so far) and{' '}
         <Mono>DaySales</Mono> (the day window&apos;s block: each channel, why one is waiting, each venue in its own
-        currency, a note when the person can&apos;t see every channel, a link to Till reports). The calendar
-        places them in step L1.
+        currency whenever the answer covers more than one venue, a note when the person can&apos;t see every
+        channel, a link to Till reports). A past day, channel or venue that is not final with nothing counted
+        yet reads <strong>Waiting</strong> with the reason, never 0 (design 1.6). The calendar places them in
+        step L1.
       </P>
 
       <H3>How the figure differs from other screens</H3>
