@@ -14,16 +14,22 @@
 //     1.6, as the grid's Actual row)
 //   - for Manage on a day that has ended: Mark unusual (with a reason),
 //     Confirm ordinary on a day Pepper's screen left out, Clear the mark
-//     (PUT and DELETE /api/forecast/venues/:venueId/days/:day/mark). A mark
-//     reaches Pepper's next run, never the run on screen.
+//     (DayMark.jsx). A mark reaches Pepper's next run, never the run on screen.
+// Opened from the Accuracy tab's misses (step F4), `data` is the week read
+// with ?pepper_at= the day's start (data.pepper_at): Pepper's figure is the
+// one it had when the day started, and the section says so. The bias step
+// (Pepper's recent error, 5.4 step 8) is one of the steps, and so is
+// Pepper's judgement (step F5: the adjustments its weekly notes kept, each
+// with its reason). The day's note and flags from Pepper's notes, and the
+// verdict of the latest review of the manager's figures, show under Pepper's
+// figure when the person may read them.
 
-import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
-import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, ErrorNote } from '@/components/staff/shared'
+import { Modal } from '@/components/staff/shared'
+import { DayMark } from './DayMark'
 import { moneyWords } from '@shared/channelSales.js'
+import { verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
 
 const QUALITY_LABEL = { full: 'Full', partial: 'Partial', rough: 'Rough', none: 'None' }
 const KIND_LABEL = { events: 'Event', traffic: 'Traffic', incidents: 'Incident' }
@@ -31,13 +37,6 @@ const longDay = d => format(parseISO(d), 'EEEE d MMMM yyyy')
 
 export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
   const yours = Number.isFinite(typed) ? typed : null
-  const api = useApi()
-  const qc = useQueryClient()
-  const [reasonOpen, setReasonOpen] = useState(false)
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-
   const currency = data.venue.currency
   const money = p => (p == null ? '' : moneyWords(p, currency))
   const labelOf = key => data.channels.find(c => c.key === key)?.label || key
@@ -56,33 +55,11 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
   // channel that waits with nothing counted too. Today's 0 is a figure.
   const actualWaiting = !!actual && !actual.final && !actual.so_far && !actual.total_pence
   const channelWaiting = key => !!actual?.waiting?.[key] && !actual.channels?.[key]
-
-  async function setMark(kind) {
-    setBusy(true)
-    setError(null)
-    try {
-      await api.put(`/forecast/venues/${data.venue.id}/days/${day}/mark`, { kind, reason: kind === 'unusual' ? reason.trim() || null : null })
-      setReasonOpen(false)
-      setReason('')
-      await qc.invalidateQueries({ queryKey: ['forecast-week', data.venue.id] })
-    } catch (e) {
-      setError(e)
-    } finally {
-      setBusy(false)
-    }
-  }
-  async function clearMark() {
-    setBusy(true)
-    setError(null)
-    try {
-      await api.delete(`/forecast/venues/${data.venue.id}/days/${day}/mark`)
-      await qc.invalidateQueries({ queryKey: ['forecast-week', data.venue.id] })
-    } catch (e) {
-      setError(e)
-    } finally {
-      setBusy(false)
-    }
-  }
+  // Pepper's words on the day (F5): none from the run read at a day's start.
+  const notes = !data.pepper_at && data.notes && !data.notes.hidden ? data.notes : null
+  const dayNote = notes?.days?.find(n => n.day === day)?.note || null
+  const dayFlags = (notes?.flags || []).filter(f => f.day === day)
+  const verdict = data.pepper_at ? null : verdictsByDay(data.review)[day] || null
 
   return (
     <Modal title={longDay(day)} onClose={onClose}>
@@ -93,8 +70,13 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
           </p>
         )}
 
-        <Section title="Pepper's figure" right={x?.figure != null ? <span className="tabular-nums" data-testid="fc-detail-figure">{money(x.figure)}</span> : null}>
-          {!pepper && <p className="text-muted-foreground">Pepper has no figures for this week yet.</p>}
+        <Section title={data.pepper_at ? "Pepper at the day's start" : "Pepper's figure"} right={x?.figure != null ? <span className="tabular-nums" data-testid="fc-detail-figure">{money(x.figure)}</span> : null}>
+          {data.pepper_at && pepper && (
+            <p className="text-xs text-muted-foreground" data-testid="fc-detail-run-at">
+              The figures Pepper made {format(new Date(pepper.made_at), 'EEE d MMM, HH:mm')}, the last before the day started.
+            </p>
+          )}
+          {!pepper && <p className="text-muted-foreground">{data.pepper_at ? 'Pepper had no figures for this day when it started.' : 'Pepper has no figures for this week yet.'}</p>}
           {pepper && !x && <p className="text-muted-foreground">Pepper has no figure for this day.</p>}
           {x && (
             <>
@@ -134,6 +116,23 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
             </>
           )}
         </Section>
+
+        {(dayNote || dayFlags.length > 0 || verdict) && (
+          <Section title="Pepper's notes">
+            <div data-testid="fc-detail-notes" className="space-y-1">
+              {dayNote && <p>{dayNote}</p>}
+              {dayFlags.map((f, i) => <p key={i} className="text-xs text-muted-foreground">{f.text}</p>)}
+              {verdict && (
+                <p data-testid="fc-detail-verdict">
+                  <span className={cn('mr-2 rounded-full border px-2 py-0.5 text-xs', VERDICT_CLS[verdict.verdict])}>
+                    Your figure {verdict.verdict}{reviewChannels(data.review) ? ` (on ${reviewChannels(data.review)} only)` : ''}
+                  </span>
+                  {verdict.why}
+                </p>
+              )}
+            </div>
+          </Section>
+        )}
 
         <Section title="Last year">
           {ly ? (
@@ -203,51 +202,7 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
 
         {ended && (canManage || mark) && (
           <Section title="Pepper's history">
-            {mark && (
-              <p data-testid="fc-detail-mark" data-kind={mark.kind}>
-                {mark.kind === 'unusual' ? 'Marked unusual' : 'Confirmed ordinary'}
-                {mark.by_name ? ` by ${mark.by_name}` : ''}{mark.at ? `, ${format(new Date(mark.at), 'd MMM')}` : ''}
-                {mark.reason ? `: ${mark.reason}` : ''}
-              </p>
-            )}
-            {!mark && screened && <p>Pepper's screen thinks this day may be unusual, so it leaves it out. Confirm it if it was an ordinary day.</p>}
-            {!mark && !screened && <p className="text-muted-foreground">Pepper uses this day in its history.</p>}
-            {canManage && (
-              <>
-                <p className="text-xs text-muted-foreground">A mark changes Pepper's next run, not the figures on screen.</p>
-                {reasonOpen ? (
-                  <div className="space-y-2">
-                    <label className="block">
-                      <span className="block text-xs font-medium text-muted-foreground mb-1">Why was it unusual? (optional)</span>
-                      <input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} data-testid="fc-mark-reason"
-                        className="h-12 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation" placeholder="A private hire, a power cut" />
-                    </label>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" disabled={busy} onClick={() => setMark('unusual')} data-testid="fc-mark-save"
-                        className="h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">Save</button>
-                      <button type="button" onClick={() => setReasonOpen(false)}
-                        className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {mark?.kind !== 'unusual' && (
-                      <button type="button" disabled={busy} onClick={() => setReasonOpen(true)} data-testid="fc-mark-unusual"
-                        className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Mark unusual</button>
-                    )}
-                    {screened && mark?.kind !== 'ordinary' && (
-                      <button type="button" disabled={busy} onClick={() => setMark('ordinary')} data-testid="fc-mark-ordinary"
-                        className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Confirm ordinary</button>
-                    )}
-                    {mark && (
-                      <button type="button" disabled={busy} onClick={clearMark} data-testid="fc-mark-clear"
-                        className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Clear the mark</button>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-            {error && <ErrorNote error={error} />}
+            <DayMark venueId={data.venue.id} day={day} mark={mark} screened={screened} canManage={canManage} />
           </Section>
         )}
         {data.includes_test_sales && <p className="text-xs text-muted-foreground">Includes the till&apos;s test sales.</p>}

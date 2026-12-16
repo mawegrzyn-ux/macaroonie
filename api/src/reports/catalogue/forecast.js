@@ -1,7 +1,7 @@
 // src/reports/catalogue/forecast.js
 //
-// The sales forecast (docs/FORECAST.md 4.5 and 8.4; steps F2 and F3,
-// migrations 351 and 353).
+// The sales forecast (docs/FORECAST.md 4.5 and 8.4; steps F2, F3 and F5,
+// migrations 351, 353 and 354).
 // No subject yet: a Forecast against actual subject with a starter is
 // outstanding 202 (docs/claude/outstanding/forecast.md). Until then the
 // forecast's tables carry their decisions here, so every table has one.
@@ -20,5 +20,7 @@ export const decisions = {
   settings: ['forecast_venue_settings', 'forecast_day_parts', 'forecast_day_marks'],
   out: {
     "the forecast's own records, read on the Forecast page; a report subject is outstanding 202": ['sales_forecasts', 'sales_forecast_saves', 'sales_forecast_proposals'],
+    // Pepper's weekly notes and reviews (F5): model-written words about one venue's week, read on the Forecast page and by Pepper's tools.
+    "Pepper's own words on a venue's week, read on the Forecast page and by Pepper's forecast tools": ['sales_forecast_notes'],
   },
 }

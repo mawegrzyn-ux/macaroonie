@@ -20,13 +20,27 @@
 // week (a rough run: sales_forecast_proposals), and a past day marked
 // unusual and another confirmed ordinary (forecast_day_marks). :day in the
 // mark's address is a date, which the sweep fills as one.
+//
+// Accuracy (step F4, no table of its own): the venue's record over four
+// weeks and the week opened at a day's start (?pepper_at), read while the
+// run and the marks are there. :venueId is in the address, so the sweep
+// asks it again as the other tenant.
+//
+// Pepper's words (step F5, migration 354): Pepper's notes on the week three
+// weeks ahead and a review of the manager's figures (sales_forecast_notes).
+// Both come only from the model, which the fixtures never call, so they are
+// written straight to the table, as the pepper fixture writes its chats, and
+// the week is read again with them on it. Pepper's notes and review routes
+// sit under /api/ai/forecast with :venueId in the address, so the sweep sends
+// them as the other tenant, who must be refused before any model call.
+import { sql } from '../app.mjs'
 import { MONDAY } from './parts.mjs'
 import { mondayOf, addDays } from '../../../../shared/reports/period.js'
 
 export const order = 230
 
 export async function fill(ctx) {
-  const { V, ids, step, get, put, post, writes } = ctx
+  const { V, ids, step, get, put, post, writes, tenantId } = ctx
   const url = `/api/forecast/sales?from=${MONDAY}&to=2026-10-25&venue_id=${V}`
   const got = await step('sales by channel', () => get(url))
   if (got) writes.push({ method: 'GET', url, body: undefined })
@@ -59,6 +73,13 @@ export async function fill(ctx) {
       last_save_id: first.last_save?.id ?? null,
       cells: first.cells.map(c => ({ span: c.span, day: c.day, part_id: c.part_id, channel: c.channel, amount_pence: c.amount_pence + 100 })),
     }))
+    await step('forecast pepper notes', () => sql`
+      INSERT INTO sales_forecast_notes (tenant_id, venue_id, week_start, kind, made_by_name, body, left_out)
+      VALUES (${tenantId}, ${V}, ${week}, 'week', null,
+              ${sql.json({ summary: 'Fixture: a steady week.', days: [{ day: week, note: 'Fixture: as usual.' }], flags: [], adjustments: [], learning: null, seen: 'every' })},
+              ${sql.json([{ day: week, channel: 'all', pct: 30, reason: 'Fixture: too big', because: 'data', why: 'more than 20% either way' }])}),
+             (${tenantId}, ${V}, ${week}, 'review', 'Fixture person',
+              ${sql.json({ overall: 'Fixture: fair.', span: 'day', days: [], figures: {}, seen: 'every' })}, '[]')`)
     await step('forecast week read', () => get(`${base}/weeks/${week}`))
   }
 
@@ -69,5 +90,7 @@ export async function fill(ctx) {
   await step('forecast propose', () => post(`${base}/weeks/${mondayOf(today)}/propose`, {}))
   await step('forecast mark unusual', () => put(`${base}/days/${pastDay(5)}/mark`, { kind: 'unusual', reason: 'Fixture: a private hire' }))
   await step('forecast mark ordinary', () => put(`${base}/days/${pastDay(6)}/mark`, { kind: 'ordinary' }))
+  await step('forecast accuracy', () => get(`${base}/accuracy?weeks=4`))
+  await step('forecast week at a day start', () => get(`${base}/weeks/${mondayOf(today)}?pepper_at=${encodeURIComponent(new Date().toISOString())}`))
   if (made) await step('forecast till sales cleared', () => post(`/api/venues/${V}/test-data/till/clear`, { ...range, confirm: true }))
 }

@@ -22,6 +22,10 @@
 // Take Pepper's figures (Use): Pepper's figures into the draft for every
 // place not started, in the form on screen (totals or by channel); it saves
 // nothing.
+// Under the grid (step F5, PepperNotes.jsx): Pepper's notes on the week with
+// Ask Pepper, and Ask Pepper about my forecast, which sends the draft as the
+// PUT would; its verdicts show in a row under the days ("Pepper says"), and
+// Use Pepper's figure puts Pepper's figure for that day into the draft only.
 //
 // The draft lives in a module-level cache keyed by venue and week, so it
 // survives a re-render and a tab change; the page asks before leaving a week
@@ -41,6 +45,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Segmented, ErrorNote } from '@/components/staff/shared'
 import { moneyWords, placeKey, cellKey, partKey, REST_PART, FORECAST_LEVELS } from '@shared/channelSales.js'
 import { PepperDay } from './PepperDay'
+import { PepperNotes, PepperReview, verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
 
 // ── The draft cache ─────────────────────────────────────────
 
@@ -90,9 +95,12 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
   const [detail, setDetail] = useState(null)
   const [proposing, setProposing] = useState(false)
   const [pepperNote, setPepperNote] = useState(null)
+  // Pepper's words (F5): a press of Ask Pepper or Ask Pepper about my forecast, and its error.
+  const [asking, setAsking] = useState(null)
+  const [askError, setAskError] = useState({})
   useEffect(() => {
     setDraftState(drafts.get(key) || null); setPicked(modes.get(key) || null); setError(null); setNotice(null)
-    setDetail(null); setPepperNote(null)
+    setDetail(null); setPepperNote(null); setAsking(null); setAskError({})
   }, [key])
 
   const setDraft = next => {
@@ -239,12 +247,12 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
     }
   }
 
-  /** Pepper's figures into the draft, every place not started, in the form on screen. Saves nothing. */
-  function takePepper() {
+  /** Pepper's figures into the draft for the places `only` picks (every one by default), not started, in the form on screen. */
+  function fillFromPepper(only = () => true) {
     const next = { ...values }
     let took = 0, missing = 0
     for (const p of model.places) {
-      if (!model.editablePlace(p) || model.kept(p)) continue
+      if (!only(p) || !model.editablePlace(p) || model.kept(p)) continue
       if (p.part_id && model.partById.get(p.part_id)?.archived) continue
       const f = pepperPlace(p)
       if (!f) { missing++; continue }
@@ -259,12 +267,46 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
     }
     setNotice(null)
     if (took) setDraft({ values: next })
+    return { took, missing }
+  }
+
+  /** Pepper's figures into the draft, every place not started, in the form on screen. Saves nothing. */
+  function takePepper() {
+    const { took, missing } = fillFromPepper()
     const what = data.level === 'part' ? 'parts of days' : data.level === 'week' ? 'weeks' : 'days'
     setPepperNote(took
       ? { ok: true, text: `Pepper's figures are in your draft: check them, then Save.${missing ? ` Pepper had none for ${missing} of the ${what} still to come.` : ''}` }
       : { ok: false, text: data.level === 'part' && missing
         ? "Pepper's figures for this week aren't split into parts of the day: make them again first."
         : 'Pepper has no figures for the days still to come.' })
+  }
+
+  /** Use Pepper's figure (a review's day, or the week at Weekly): the draft only. */
+  function takePepperFor(day, span) {
+    fillFromPepper(p => (span === 'week' ? p.span === 'week' : p.span !== 'week' && p.day === day))
+  }
+
+  /** Ask Pepper (the notes) or Ask Pepper about my forecast (the draft's figures). */
+  async function ask(what) {
+    if (what === 'review' && bad.length) {
+      setAskError(x => ({ ...x, review: { message: 'Pepper reads your figures as typed: type whole pounds, like 1250, in the figures marked red, then ask again.' } }))
+      return
+    }
+    setAsking(what)
+    setAskError(e => ({ ...e, [what]: null }))
+    try {
+      if (what === 'notes') {
+        const res = await api.post(`/ai/forecast/venues/${venueId}/weeks/${week}/notes`, {})
+        qc.setQueryData(queryKey, res.week)
+      } else {
+        const res = await api.post(`/ai/forecast/venues/${venueId}/weeks/${week}/review`, { cells: cellsToSend() })
+        qc.setQueryData(queryKey, old => (old ? { ...old, review: res.review } : old))
+      }
+    } catch (e) {
+      setAskError(x => ({ ...x, [what]: e }))
+    } finally {
+      setAsking(null)
+    }
   }
 
   if (q.isLoading) return <Card><p className="p-4 text-sm text-muted-foreground">Loading the week...</p></Card>
@@ -480,6 +522,31 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
     )
   }
 
+  // Pepper says: the latest review's verdicts under the days (or the week at Weekly).
+  const verdicts = verdictsByDay(data.review)
+  if (Object.keys(verdicts).length) {
+    const atWeek = data.review.span === 'week'
+    const scope = reviewChannels(data.review)
+    blocks.push(
+      <tbody key="review" data-testid="fc-review-block">
+        <tr className="border-t-2" data-testid="fc-row" data-row="review">
+          <th scope="row" className={cn(labelCls, 'font-normal text-violet-700 dark:text-violet-300')}>
+            Pepper says
+            {scope && <span className="block text-[10px] text-muted-foreground" data-testid="fc-review-row-scope">On {scope} only</span>}
+          </th>
+          {cols.map(col => {
+            const v = atWeek ? (col === 'week' ? verdicts[data.week_start] : null) : (col === 'week' ? null : verdicts[col])
+            return (
+              <td key={col} className={cellCls(col, data, model)} data-day={col}>
+                {v && <span data-testid="fc-verdict" title={v.why || undefined} className={cn('inline-block rounded-full border px-1.5 py-0.5 text-[11px] leading-4 text-center', VERDICT_CLS[v.verdict])}>{v.verdict}</span>}
+              </td>
+            )
+          })}
+        </tr>
+      </tbody>,
+    )
+  }
+
   return (
     <div className="space-y-4">
       {!canUse && <ReadOnlyNotice what="the forecast" />}
@@ -577,6 +644,9 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
         or the same holiday last year (its date under the figure). A day's forecast can change until the day starts. Tap a day for Pepper's working.
         {data.includes_test_sales && <span data-testid="fc-test-sales"> Includes the till&apos;s test sales.</span>}
       </p>
+      <PepperNotes data={data} canUse={canUse} allStarted={allStarted} asking={asking === 'notes'} onAsk={() => ask('notes')} error={askError.notes} />
+      <PepperReview data={data} canUse={canUse} allStarted={allStarted} reviewing={asking === 'review'} onReview={() => ask('review')}
+        onUse={takePepperFor} error={askError.review} />
       {detail && (
         <PepperDay data={data} day={detail} canManage={canManage} onClose={() => setDetail(null)}
           yours={data.level === 'week' ? null : data.level === 'part'

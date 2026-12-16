@@ -60,4 +60,32 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Take Pepper's figures by channel writes the channels the page shows. A channel Pepper split into from the last 4 weeks' sales that the venue no longer has (a Loyverse link taken off) is left out of the draft, while Take as a total includes it.
 - Confirm ordinary shows on the days in the latest run's `inputs.screened`; a day the screen would call possibly unusual only since that run shows the button after the next run. Marks keep no history: a new mark replaces the old one, and who took a mark off is not kept.
 - The nightly run reads each venue's 830 days of sales (`salesByChannel()`, one venue 0.79 s in the F1 timing run) and six weeks by half hour where the venue forecasts per part of the day, one venue after another in one process's sweep. Its time at many venues is not measured; a group of 30 venues would take tens of seconds every morning in the first sweep after 06:00.
-- `pepperAsOf()` is used by no screen yet: the Accuracy tab (F4) is its first reader. The runs before the latest are kept but not listed anywhere on the page.
+- `pepperAsOf()` is read by the Accuracy tab and the bias step from F4. The runs before the latest are kept but not listed anywhere on the page.
+
+**231. Accuracy by part of the day** *(left out of F4, 16 Dec 2026)*
+- `docs/FORECAST.md` 3.4 compares a figure entered per part of the day against the actual in those hours as well as the day's total. `readAccuracy()` in `api/src/services/salesForecastSvc.js` adds a part week's parts up to the day and compares days only. Parts need `salesByChannel(..., { by: 'slot' })` for the period and `groupSales(..., { by: 'part', parts })` with the parts each week used (archived ones too), and Pepper's `parts` from each run; the tab would need a By part card. The close count stays on venue totals by day, as designed.
+
+**232. Accuracy: what the tab does not show yet** *(16 Dec 2026, F4)*
+- Weekly figures are compared by week only: they are in Yours and the head to head and in By week, never in the days missed most or By weekday (a weekly figure has no day). A list of the weeks missed most is not built.
+- `readAccuracy()` reads a fresh `salesByChannel()` over up to 12 weeks, and each run's days through `pepperAsOf()` (one LATERAL query per call) on every open of the tab and every change of weeks. Not timed at a venue with years of runs; a cache, or a stored roll-up of Pepper's figure at each day start, could come later if it is slow.
+- The bias step is measured over the whole day (all channels), as the base is. A channel Pepper keeps getting wrong while the total is right (online up, till down) is not corrected by channel.
+- The tab is for one venue. A group's accuracy across venues (the Local info calendar's "every venue" view, or a report subject) is not built; the report decisions in `api/src/reports/catalogue/forecast.js` keep the runs out.
+- Someone who sees only some channels sees Yours only where figures were typed by channel; totals typed by someone who sees every channel count as not entered for them, and the words do not say why.
+
+**233. Pepper's notes and review against the real model** *(F5, 16 Dec 2026)*
+- Built and tested only against the stand-in model (`api/test/support/fake-claude.mjs`, and a stand-in for the browser check): there was no AI key, and every real call costs money. Neither prompt in `api/src/services/forecastNotesSvc.js` (`NOTES_SYSTEM`, `REVIEW_SYSTEM`) has been answered by the real model.
+- To check the notes: `cd api && node scripts/forecast-notes-check.js --tenant <slug> --venue <name> [--week YYYY-MM-DD]` on a group with a year of sales (Test data > Generate past till sales) and a Local info event in the week. One real call, counted to the group; it keeps the notes and remakes the week's figures as Ask Pepper does. Read whether adjustments are only for real causes, the left-out whys, the summary's length and the learning line. There is no script for the review: press Ask Pepper about my forecast on the page with a figure 20% over Pepper's.
+
+**234. Pepper's words: limits from F5** *(16 Dec 2026)*
+- The adjustments the rules refused are kept (`left_out`, each with why) and in the week's answer, but the page doesn't show them; only the Docs and the tests read them.
+- The notes and review routes check Forecast Use and `pepperOn()` (the key and Pepper > Settings), not the `ai_assistant` module; the weekly job checks the module too.
+- The review always calls the model, even when `compareForecasts()` lists no day (the answer is then the overall line). Answering without a call when nothing is listed would save calls.
+- The weekly notes are claimed only on the venue's Thursday, after the numbers ran that day. A Thursday the job never reached (the API down all day, or the numbers failing) leaves next week without notes until someone taps Ask Pepper; there is no catch-up on Friday.
+- Notes and reviews are kept for good, one row per Ask; nothing prunes them.
+- The model is given last year's matched day and its sales, not its weather or Local info entries (216 is still open).
+- `set_sales_forecast` takes one figure per weekday for one channel or part per call; a week by channel is a call per channel. No tool writes notes or asks for a review: the chat model reviews from `sales_forecast`'s `talk_about`.
+- Someone who doesn't see every channel never gets the weekly notes (D5): they see when they were written, and can still ask for a review of their own channels.
+
+
+**235. The review card on a week past the window points to a button that isn't there** *(wave 3 fix round, 16 Dec 2026)*
+- On a week more than 8 weeks ahead, Pepper has no figures and the page offers no Make Pepper's figures (`proposal.can_propose` is false), yet **Pepper on your forecast** says "Pepper needs its own figures for this week first: Make Pepper's figures above" (`PepperReview` in `admin/src/components/forecast/PepperNotes.jsx`). Seen in the fix round's browser check (`w3fix-notes-window-1280.png`); the notes card above it already says notes are written only for this week and the next 8. Left as found: the words should say Pepper makes figures for this week and the next 8 weeks only.
