@@ -153,10 +153,26 @@ export function Section() {
           ['settleCheck() / settleOrder()', 'Earning targets only for a member inProgramme, and only for a sale that became theirs at or after loyalty_joined_at: a check by the later of its first check.closed event and the last check.member_set naming the member (pos_events.created_at, the server\'s clock, so a till\'s clock doesn\'t matter; a card shown after paying still counts); an order by placed_at. A sale settled again after a late join gives nothing for before it. A member on a sale who doesn\'t earn for it is passed to settleSource() in upTo: they keep no more than the ledger already gave for that source (a sale of a membership closed before keeps its points less refunds; nothing is ever added, and no visit is counted). Otherwise unchanged: what the sale should give now minus the ledger.'],
           ['memberSummary()', 'An account only: { id, member_no, name, email, phone, status, joined_at, marketing_opt_in, in_programme: false, account_only: true } (no card token, points, stamps or rewards). spendableRewards() is empty and reserveReward() refuses (422).'],
           ['exportMember()', 'Adds account { in_programme, joined_programme_at, account_consent, programme_consent } and the loyalty_joined_at column.'],
-          ['requestSignInCode()', 'Open while accountsOpen(); with the programme off the email says "your account at <brand>" (tenantSite().name, the names rule).'],
+          ['requestSignInCode()', 'Open while accountsOpen(); the guest email kind loyalty.code (below). With the programme off the email says "your account at <brand>" (tenantSite().name, the names rule).'],
           ['joiningWords(tx, tenantId, programme)', 'signupWords() with loadBusinessNames(): the joining words as guests see them and as recorded.'],
         ]}
       />
+      <P>
+        The sign-in code email (the email designer&apos;s PR 4) is the kind <Mono>loyalty.code</Mono> in{' '}
+        <Mono>shared/emails/loyalty.js</Mono>: one design for the group (venue false), details required (a{' '}
+        <Mono>code</Mono> part, drawn large), subject fields <Mono>brand</Mono>, <Mono>account_name</Mono> and{' '}
+        <Mono>code</Mono>, its own fields <Mono>account_name</Mono>, <Mono>what_words</Mono>, <Mono>minutes</Mono>{' '}
+        and <Mono>code</Mono>. <Mono>fieldsFor()</Mono> fills them from the programme&apos;s on switch and name and the
+        business (the brand, else the mail venue&apos;s name, else us): the programme&apos;s name and name at business
+        while it is on, business account and your account at business while it is off.{' '}
+        <Mono>detailsFor()</Mono> gives the code part. <Mono>requestSignInCode()</Mono> stores the code, picks the sender
+        with <Mono>mailVenue(tx, tenantId)</Mono> of <Mono>services/guestEmails.js</Mono> (a venue with email settings
+        first, then the booking widget&apos;s venue, then the oldest) and calls <Mono>buildGuestEmail()</Mono>, all
+        inside its <Mono>withTenant()</Mono>; after it, <Mono>renderGuestEmail()</Mono> gives the subject, the HTML and
+        the plain text, and <Mono>sendEmail()</Mono> sends them with <Mono>mailFrom(settings, business)</Mono> (the
+        settings&apos; From name, else the brand). The send is not awaited: the reply is the same whether it goes or
+        not. The code emails are not in <Mono>email_log</Mono>.
+      </P>
       <P>
         Pages: <Mono>loyaltyPageData(tenantId, slug, base, {'{ accounts }'})</Mono> serves mode{' '}
         <Mono>account</Mono> (title Your account) when the programme is off and accounts are open, only for{' '}
@@ -274,7 +290,7 @@ export function Section() {
         head={['Route', 'Does']}
         rows={[
           ['GET /t/:slug', 'The programme in public words: name, points (label, per pound, welcome), how (earnText()), rewards for points, stamp cards, the sign-up words (signupWords(): terms_text, marketing_text, account_terms_text, the names filled in) and privacy_url (the published Privacy page, or null), web_app, which wallets are on, and account { loyalty (the programme on), vouchers (Gift vouchers on and accounts open: the card\'s Vouchers tab, step A2) }. With the programme off and accounts open, nothing of the programme. 404 while both are closed (accountsOf()). Signing in needs the web app on, or online ordering earning or spending, or accounts open.'],
-          ['POST /t/:slug/code', 'Email a six-digit code (15 minutes; the reply is the same for members and others; at most 4 an hour per address, 6 a minute per IP).'],
+          ['POST /t/:slug/code', 'Email a six-digit code (15 minutes; the reply is the same for members and others; at most 4 an hour per address, 6 a minute per IP), the loyalty.code email from the guest email designer.'],
           ['POST /t/:slug/verify', 'A member gets { session, member }; anyone else a join ticket (30 minutes). Five wrong tries end the code.'],
           ['POST /t/:slug/join', 'With the join ticket, a name, agreed: true and loyalty (the programme tick: true = the programme\'s words, the default; false = the account\'s), optional phone and newsletter: 201. In the programme (with the welcome points) only while it is on and loyalty is true; otherwise an account only.'],
           ['POST /t/:slug/me/join-loyalty', '{ agreed: true }: an account only joins the programme (422 while it is off); the card, the welcome points.'],

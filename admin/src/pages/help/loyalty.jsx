@@ -114,8 +114,28 @@ export function Section() {
         app to their phone&apos;s home screen.
       </P>
       <P>
-        Sign-in codes are emailed through your email settings (Guest emails, Settings), from the
-        location used by your website&apos;s booking widget, or else one with email settings.
+        Sign-in codes are emailed through your email settings (Guest emails, Settings): those of
+        the location your website&apos;s booking widget uses when it has them, else those of the
+        first location you added that has them. A location without email settings is passed over.
+        With no email settings at any location, codes go from Macaroonie&apos;s own address. They
+        come from that location&apos;s email <strong>From name</strong>, else your brand name.
+      </P>
+      <P>
+        The email is <strong>Sign-in code</strong>, designed on the <strong>Emails</strong> page
+        under Loyalty, like the booking emails (the Overview tab links to it). It is one design for
+        your whole group, and the same email goes to members and to guests with an account only;
+        until you save one, the built-in design is sent. Change the subject and the words, add
+        pictures and buttons, and move the code block (the six-digit code in large type). The code
+        block can&apos;t be taken out, and the subject can name only your brand, the programme or
+        account, and the code.
+      </P>
+      <P>
+        Words in braces are filled in for each email: {'{account_name}'} (your programme&apos;s
+        name, such as Thai Garden Rewards, or Thai Garden account for an account only),{' '}
+        {'{what_words}'} (Thai Garden Rewards at Thai Garden, or your account at Thai Garden),{' '}
+        {'{minutes}'} (how many minutes the code works for: 15) and {'{code}'}, with{' '}
+        {'{brand}'}, {'{legal_name}'}, {'{year}'}, {'{site_link}'} and {'{privacy_link}'} as on
+        every email.
       </P>
 
       <H3>The words guests agree to</H3>

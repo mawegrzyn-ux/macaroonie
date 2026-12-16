@@ -23,6 +23,11 @@
 // member's consent); the newsletter box left empty is the group's sentence;
 // the join forms link to the group's privacy policy and record it; the
 // card's brand follows a rename at once.
+// The sign-in code email (the email designer's PR 4): the guest email
+// designer's loyalty.code kind, with the programme's words or, for a gift
+// voucher account, the account's; the code in the subject, the HTML and the
+// plain-text part; the group's own design and Reset; the venue with email
+// settings sends (mailVenue()).
 import { test, before, after } from 'node:test'
 import crypto from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -824,4 +829,80 @@ test('joining words on the names rule: checked before Save, filled in wherever g
   await sql`UPDATE tenant_site SET is_published = ${siteWas.is_published}, live_publish_id = ${siteWas.live_publish_id}
              WHERE tenant_id = ${ids.a}`
   await sql`DELETE FROM website_publishes WHERE tenant_id = ${ids.a} AND NOT (id = ANY(${publishesWas}::uuid[]))`
+})
+
+test('the sign-in code email on the guest email designer: the programme\'s or the account\'s words, the code in the subject, the HTML and the plain text; the group\'s design; the venue with email settings sends', async () => {
+  /** The code email last sent to `email`, once it has gone (it is drawn after the reply). */
+  async function codeMail(email) {
+    sent.length = 0
+    assert.equal((await guest(null, 'POST', '/code', { email })).status, 200)
+    const end = Date.now() + 4000
+    while (Date.now() < end) {
+      const m = sent.find(x => x.body.personalizations[0].to[0].email === email)
+      if (m) {
+        const part = type => m.body.content.find(c => c.type === type)?.value || ''
+        return { subject: m.body.subject, from: m.body.from, types: m.body.content.map(c => c.type), text: part('text/plain'), html: part('text/html') }
+      }
+      await new Promise(r => setTimeout(r, 30))
+    }
+    assert.fail('no code email to ' + email)
+  }
+  const prog = (await ok(owner.get('/api/loyalty/programme'))).programme
+  assert.equal(prog.enabled, true, 'the programme is on here')
+
+  // From the loyalty card: the programme's name, the code in the subject as before, the plain-text part first.
+  const on = await codeMail('code.mail@zqx.test')
+  const code = /^Your Zqx Club code: (\d{6})$/.exec(on.subject)?.[1]
+  assert.ok(code, on.subject)
+  assert.deepEqual(on.types, ['text/plain', 'text/html'])
+  assert.deepEqual(on.from, { email: 'hello@ware.example', name: 'Ware' }, 'the email settings\' sender')
+  assert.match(on.text, new RegExp('Your code for Zqx Club at Thai House:\\n\\n' + code + '\\n\\nIt works for 15 minutes\\. If you didn\'t ask for it, ignore this email'))
+  assert.match(on.html, /^<!doctype html>/i, 'drawn by the designer (MJML)')
+  assert.ok(on.html.includes('Your code for Zqx Club at Thai House:'))
+  assert.ok(on.html.includes('>' + code + '</p>'), 'the code in the details block')
+  const v = await guest(null, 'POST', '/verify', { email: 'code.mail@zqx.test', code })
+  assert.ok(v.json.join_ticket, 'the code in the email signs in')
+
+  // From a gift voucher account (the programme off, accounts open): the account at the brand.
+  await ok(owner.put('/api/loyalty/programme', { enabled: false, settings: prog.settings }))
+  await accounts(true)
+  try {
+    const off = await codeMail('code.account@zqx.test')
+    const acode = /^Your Thai House account code: (\d{6})$/.exec(off.subject)?.[1]
+    assert.ok(acode, off.subject)
+    assert.match(off.text, new RegExp('Your code for your account at Thai House:\\n\\n' + acode + '\\n'))
+    assert.ok(!off.text.includes('Zqx Club') && !off.html.includes('Zqx Club'), 'nothing of the programme')
+  } finally {
+    await accounts(false)
+    await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: prog.settings }))
+  }
+
+  // The group's own design is sent; a location's copy is refused (one design for the group); Reset goes back to the built-in.
+  const design = {
+    v: 1,
+    blocks: [
+      { id: 'lch1', type: 'heading', data: { text: 'Here is your {account_name} code', size: 26, align: 'left', colour: 'text' } },
+      { id: 'lcd1', type: 'details', data: { heading: '', options: {} } },
+    ],
+  }
+  const draft = { kind: 'loyalty.code', subject: 'Sign in to {brand}: {code}', preheader: 'For {account_name}', design }
+  assert.equal((await owner.put('/api/email-templates/designs', { ...draft, venue_id: mine.ids.venue })).status, 422, 'group-only')
+  const saved = await ok(owner.put('/api/email-templates/designs', { ...draft, venue_id: null }))
+  const designed = await codeMail('code.mail@zqx.test')
+  assert.match(designed.subject, /^Sign in to Thai House: \d{6}$/)
+  assert.ok(designed.html.includes('Here is your Zqx Club code'))
+  assert.ok(!designed.text.includes('Your code for'), 'the built-in\'s words are gone')
+  await ok(owner.delete('/api/email-templates/designs/' + saved.id))
+  assert.match((await codeMail('code.later@zqx.test')).subject, /^Your Zqx Club code: \d{6}$/, 'back to the built-in')
+
+  // Which email settings send (guestEmails.js mailVenue()): a venue that can send wins over the booking widget's that can't.
+  const [siteWas] = await sql`SELECT default_widget_venue_id FROM tenant_site WHERE tenant_id = ${ids.a}`
+  const widget = await ok(owner.post('/api/venues', { name: 'Zqx Widget', slug: 'zqx-widget-loyalty', timezone: 'Europe/London' }))
+  await ok(owner.patch('/api/website/tenant-site', { default_widget_venue_id: widget.id }))
+  try {
+    const viaWidget = await codeMail('code.widget@zqx.test')
+    assert.deepEqual(viaWidget.from, { email: 'hello@ware.example', name: 'Ware' }, 'sent with the settings of the venue that has them')
+  } finally {
+    await ok(owner.patch('/api/website/tenant-site', { default_widget_venue_id: siteWas?.default_widget_venue_id ?? null }))
+  }
 })
