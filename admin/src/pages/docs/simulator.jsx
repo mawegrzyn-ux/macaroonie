@@ -20,7 +20,8 @@ node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 5 \\
 node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 5 \\
   --scenario sim/scenarios/chain-small.json
 
-# the unit tests (random, plan, guard, ledger, reconcile, clock, bases, chain, runChecks, boundary)
+# the unit tests (random, plan, guard, ledger, reconcile, clock, bases, chain, runChecks, online,
+# kiosk, boundary)
 node --test sim/test/*.test.mjs
 
 bash sim/scripts/local-api.sh stop sim1                # stops that API's pid only`
@@ -30,7 +31,13 @@ bash sim/scripts/stack.sh start fri --at 'friday 16:30' --processes 3 --port 311
 bash sim/scripts/stack.sh status fri                   # each process's clock against the target
 bash sim/scripts/stack.sh run fri -- node sim/run.mjs --seed 42 --minutes 5 \\
   --scenario sim/scenarios/friday-small.json           # start it before 17:15 at the venue
-bash sim/scripts/stack.sh stop fri                     # stops what it started; logs stay`
+bash sim/scripts/stack.sh stop fri                     # stops what it started; logs stay
+
+# the 50-venue Friday on a fresh stack: about 25 minutes from start to report
+bash sim/scripts/stack.sh start fri50 --at 'friday 16:30' --processes 3 --port 3121
+bash sim/scripts/stack.sh run fri50 -- node sim/run.mjs --seed 42 --minutes 20 \\
+  --scenario sim/scenarios/friday-chain.json
+bash sim/scripts/stack.sh stop fri50`
 
 const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minutes,
   started_at, finished_at,
@@ -44,6 +51,8 @@ const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minute
               turned_away_list },
   expected: { closed, covers, total, tips, tenders, cash_expected, vat, vat_total },
   checks:   [{ id: 'A1'..'A7', 'A10', 'A11', name, ok, mismatches }],
+            // P1's row also holds online_not_tried: ['v03'] when a venue's online
+            // orders placed were all on its kitchen screen's base (not a failure)
   mismatches: [{ check, what, expected, actual, ids, venue }],
   refused, failures, http_errors, http: { calls, byStatus },
   timings:  { tenant_ms, setup_ms, bookings_ms, service_ms, close_ms,
@@ -65,13 +74,18 @@ const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minute
                // with kiosk guests: counts.kiosk_orders, kiosk_card,
                // kiosk_paid_at_counter, kiosk_declined, kiosk_retried,
                // kiosk_not_placed, kiosk_card_attempts, kiosk_total,
-               // kiosk_waits: { kiosk: { orders, mean_wait_ms, longest_wait_ms } };
+               // kiosk_waits: { kiosk: { orders, mean_wait_ms, longest_wait_ms } },
+               // the real ms the server took for the guest ahead, not a queue
+               // at a real kiosk (outstanding 275);
                // ids.devices.kiosk and ids.card_readers: { kiosk: id }
              }],
   chain:    { tenant, venues, venues_ok, at_once, booking_peak_in_flight, dates,
               totals: { ledger, forecast, reports }, checks: [C1, C2, C3],
               // from S3a, per channel: ledger { till, kiosk_orders, kiosk,
-              // online_orders, online }, forecast { till, kiosk, online }
+              // online_orders, online }, forecast { till, kiosk, online }.
+              // ledger.total is the checks only (till and kiosk, the Z's
+              // figure), online beside it; forecast.total is every channel
+              // (till, kiosk and online), so it is ledger.total plus online
               failures, timings },
   clock:    { mode, at, offset, zone, venue_date, weekday, server_now, same_day,
               skew_ms, warnings },
@@ -107,16 +121,17 @@ export function Section() {
         the websocket. It never calls services, reads tables or imports from <Mono>api/</Mono>,{' '}
         <Mono>admin/</Mono> or <Mono>pos/</Mono>, and has no npm packages (Node 22.4 or later: global{' '}
         <Mono>fetch</Mono> and <Mono>WebSocket</Mono>). From <Mono>shared/</Mono> it may import only files that{' '}
-        <Mono>areas.json</Mono> marks public for their area or that no area claims; S1 uses six:{' '}
+        <Mono>areas.json</Mono> marks public for their area or that no area claims; it uses seven:{' '}
         <Mono>pos/ids.js</Mono>, <Mono>pos/pricing.js</Mono> (<Mono>posTax()</Mono>), <Mono>pos/numbers.js</Mono>,{' '}
-        <Mono>menuSave.js</Mono>, <Mono>localInfo.js</Mono> and <Mono>orderPricing.js</Mono>{' '}
-        (<Mono>vatIncluded()</Mono>). Two gates check it. <Mono>node scripts/check-areas.mjs imports</Mono>,
+        <Mono>menuSave.js</Mono>, <Mono>localInfo.js</Mono>, <Mono>orderPricing.js</Mono>{' '}
+        (<Mono>vatIncluded()</Mono>) and, from S3a, <Mono>kiosk.js</Mono> (<Mono>kioskOrder()</Mono>, public
+        for the kiosk area). With what they import that is 27 <Mono>shared/</Mono> files. Two gates check it. <Mono>node scripts/check-areas.mjs imports</Mono>,
         run by CI on every pull request, reads <Mono>sim/</Mono> as a closed folder from the sim area's{' '}
         <Mono>imports</Mono> key in <Mono>areas.json</Mono> (the folder, and each allowed <Mono>node:</Mono>{' '}
         built-in with the files that may use it) and fails on anything else, with no baseline; the map also
         covers <Mono>sim/</Mono> and <Mono>docs/SIMULATOR.md</Mono>. <Mono>sim/test/boundary.test.mjs</Mono>{' '}
-        checks the same rule, keeps a never-list and a cap on <Mono>shared/</Mono> files, and fails when its
-        lists and the key differ.
+        checks the same rule, keeps a never-list and the seven <Mono>shared/</Mono> files by name (a file
+        swapped for another fails, not only one added), and fails when its lists and the key differ.
       </P>
 
       <H3>Running it</H3>
@@ -146,7 +161,11 @@ export function Section() {
         books and sells on the same day, and exits 2 when the server&apos;s day is not that one, is before the
         trading day turns (04:00 at the venue) or is past the time, or the runner&apos;s clock is more than 5 s
         off: start the run within about 45 minutes of a stack started at 16:30. Each actor keeps to one API
-        process: a venue&apos;s till on one, its kitchen screen on the next, its counter on the one before.
+        process: a venue&apos;s till on one, its kitchen screen on the next, its counter on the one before;
+        guests spread over them by number, online guest 1 always off the kitchen screen&apos;s, so an online
+        order crosses processes. The service runs until the last guest leaves, about 15% past{' '}
+        <Mono>--minutes</Mono>, and prints a progress line every two minutes (the service clock, venues still
+        serving, checks closed, calls so far, failed steps); each venue logs again only when it closes.
       </P>
 
       <H3>What a run does</H3>
@@ -176,12 +195,12 @@ export function Section() {
           ['A6 The Z', "Closed; closed checks, covers, sales total, each tender's count, amount and tips, cash expected and VAT per rate equal the ledger; no open checks; the VAT lines add up to the VAT total."],
           ['A7 HTTP', 'No 5xx, no 429, no answer a call did not expect (per venue, by the actor that made the call).'],
           ['A10 Online', "S3a, a venue with online guests. Every order placed is in the venue's orders of its day with the ledger's lines, total and VAT, completed, paid once by the planned method; a failed demo payment left no placed order, no sale and no kitchen order; each order reached the kitchen once as web-<id> and was finished once, the planned way; no order is a check; no order the simulator did not place. The email log holds no sent row and only sim.invalid addresses. The floor: expect.min_online_orders (one by default) and max_online_turned_away."],
-          ['A11 Kiosk', "S3a, a venue with kiosk guests. Every kiosk order placed is a closed counter-mode check whose server and opener are the kiosk, with the ledger's lines and total; by card, one card_integrated payment for the total naming the approved attempt, which reads approved, for the amount, on the check; at the counter, one cash payment for the total, closed by a server, not the kiosk. A declined attempt stays declined and on no check; a declined order that left made no check and no kitchen order; no kiosk check the simulator did not place. The floor: expect.min_kiosk_orders (one by default)."],
+          ['A11 Kiosk', "S3a, a venue with kiosk guests. Every kiosk order placed is a closed counter-mode check whose server and opener are the kiosk, with the ledger's lines and total; by card, one card_integrated payment for the total naming the approved attempt, which reads approved, for the amount, on the check; at the counter, one cash payment for the total, closed by a server, not the kiosk. Every tap the plan asked to decline was answered declined, reads declined and is on no check (chosen by the planned result, so a decline answered approved is never taken for a payment; the kiosk step also fails); a declined order that left made no check and no kitchen order; no kiosk check the simulator did not place. The floor: expect.min_kiosk_orders (one by default)."],
           ['C1 Chain set-up', 'One tenant; GET /api/venues holds exactly the venues made, with their names and slugs; one tenant-wide menu, published, named by every venue\'s stream; every tenant-level call answered as expected.'],
           ['C2 Group figures', 'Per venue, the ledger equals the forecast reader\'s till channel (from S3a the table and counter checks, with the kiosk channel the kiosk\'s checks and the online channel the orders placed, on the venue\'s day; the venue\'s total is their sum) and the reports engine\'s sales, checks and covers (till.checks) and cash expected (till.days); each reader\'s group total equals the sum of the ledgers. The till is final or so far: on the venue\'s trading day the reader marks every channel so far.'],
           ['C3 Every venue', 'Every venue passed A1 to A7, A10 and A11 (there is no floor); the report names each one that did not.'],
           ['K1 Clock', 'Each base within 5 s of the runner at the start and the end. With a clock: bookings and the day closed on one date, on the weekday asked. Without: bookings on the next open day after the venue\'s date when they were made, and the day closed on that date, or the day before when the run started before the trading day turned.'],
-          ['P1 Processes', 'Every base answered the probe and the health check at the end and served calls; with two or more, each venue\'s till and kitchen screen on different bases and its A5 passed, and with online orders one placed on another base than the kitchen screen and its A10 passed; with three, the counter on a third.'],
+          ['P1 Processes', 'Every base answered the probe and the health check at the end and served calls; with two or more, each venue\'s till and kitchen screen on different bases and its A5 passed, and with an online order placed on another base than the kitchen screen its A10 passed (a venue whose online orders placed were all on the kitchen screen\'s base is named on P1\'s row as online_not_tried, not failed); with three, the counter on a third.'],
         ]}
       />
       <P>
@@ -228,7 +247,10 @@ export function Section() {
         likely as busy; seed 42 gives busy, busy, small), S1&apos;s menu shared by all, every venue expected to
         pass. <Mono>friday-small.json</Mono> (from S3a): three venues on a Friday from the Friday templates,
         the run started before 17:15; <Mono>friday-chain.json</Mono>: 50 venues, 8 set up at a time, 20 real
-        minutes. Templates
+        minutes. The 50-venue Friday takes about 25 minutes from start to report (the service about 23 of
+        them); measured on 4 cores and 16 GB, its three API processes reached about 430 MB each, the load
+        average about 7 in set-up and under 4 in the service, about 80,000 calls; not tried on a smaller
+        computer. Templates
         (<Mono>venues/small.json</Mono> with three tables more than S1&apos;s room, so walk-ins find a table on
         almost every plan, outstanding 267; <Mono>venues/busy.json</Mono> with two tills;{' '}
         <Mono>venues/friday-neighbourhood.json</Mono>, 12 tables and one till, and{' '}
@@ -259,7 +281,9 @@ export function Section() {
         Device prices are trusted, so A1 checks figures agree with the scenario, not the server&apos;s pricing.
         One kitchen screen a venue. Online orders are collection for asap only, accepted by themselves, paid at
         the venue or by the demo gateway (outstanding 269); the email totals are the group&apos;s (270). A kiosk
-        order is plain dishes, taken away, paid by the test card machine or in cash at the counter (274). No
+        order is plain dishes, taken away, paid by the test card machine or in cash at the counter (274); its
+        waits in the report are the real milliseconds the server took for the guest ahead, not how long a
+        guest would queue at a real kiosk (275). No
         modifiers, discounts, voids or refunds yet (S3b). Outstanding items 220 to 230 and 260 to 277 in{' '}
         <Mono>docs/claude/outstanding/sim.md</Mono>.
       </P>

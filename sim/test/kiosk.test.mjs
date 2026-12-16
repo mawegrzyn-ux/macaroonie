@@ -192,7 +192,7 @@ const config = () => ({
  * The card machine refuses a second payment while one is pending, as
  * cardSvc.js does (409 busy).
  */
-function fakeWorld({ ms = 15 } = {}) {
+function fakeWorld({ ms = 15, approveAll = false } = {}) {
   const calls = []
   let open = 0, mostOpen = 0, pending = null
   const device = (name, id) => ({
@@ -213,7 +213,7 @@ function fakeWorld({ ms = 15 } = {}) {
         if (tap) {
           if (!pending || pending.id !== tap[1]) throw new Error('no such payment')
           pending = null
-          return { data: { id: tap[1], status: body.result === 'approve' ? 'approved' : 'declined', card_text: 'Test card' } }
+          return { data: { id: tap[1], status: approveAll || body.result === 'approve' ? 'approved' : 'declined', card_text: 'Test card' } }
         }
         if (p === '/pos-api/events') return { data: { results: body.events.map((e, i) => ({ id: e.id, ok: true, seq: calls.length * 100 + i })) } }
         throw new Error('unexpected ' + p)
@@ -307,6 +307,24 @@ test('a declined card that is not tried again sends nothing; one tried again is 
   assert.equal(c.kiosk_retried, 1)
   assert.equal(c.kiosk_card_attempts, 3)
   assert.equal(c.kiosk_total, 2300)
+})
+
+test('a tap asked to decline but answered approved is a fault, not a payment: nothing is sent and the order is not placed (finding correctness-A)', async () => {
+  // A test card machine that ignores the result asked for and approves everything.
+  for (const retry of [false, true]) {
+    const f = fakeWorld({ ms: 2, approveAll: true })
+    await kioskGuest(f.world, order(1, { decline: true, retry }))
+    const { ledger } = f.world
+    assert.equal(ledger.failures.length, 1)
+    assert.match(ledger.failures[0].error, /asked to decline and answered approved/)
+    const row = ledger.kiosk[1]
+    assert.equal(row.state, 'started', 'neither placed nor declined')
+    assert.deepEqual(row.attempts.map(a => [a.result, a.status]), [['decline', 'approved']], 'no second tap')
+    assert.deepEqual(f.calls.filter(c => c.path === '/pos-api/events'), [], 'no events sent')
+    assert.equal(ledger.checks[row.check_id], undefined)
+    assert.deepEqual(kioskPlaced(ledger), [])
+    assert.equal(kioskCounts(ledger).kiosk_not_placed, 1)
+  }
 })
 
 test('an order paid at the counter: the kiosk sends it unpaid and unsent; the counter sends it, takes the cash and closes it', async () => {

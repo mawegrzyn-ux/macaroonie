@@ -14,7 +14,9 @@ import { MAX_VENUES, chainProblems, loadScenario, scenarioProblems, templateProb
 import { BLOCK, K, PER_ADDRESS, guestPlace, placeOf, plannedPeaks, poolSize, venueAddresses } from '../lib/addresses.mjs'
 import { actor, actorLoad, ipOf, makeClient, venueOfActor } from '../lib/http.mjs'
 import { makePuller, wantsPull } from '../lib/actors/kitchen.mjs'
-import { pool, semaphore, venueNames } from '../lib/chain.mjs'
+import { PROGRESS_MS, pool, semaphore, serviceProgress, venueNames } from '../lib/chain.mjs'
+import { makeServiceClock } from '../lib/clock.mjs'
+import { addCheck, addFailure, makeLedger } from '../lib/ledger.mjs'
 import { paced, venueReconcile } from '../lib/venue.mjs'
 import { checkC1, checkC2, checkC3, groupFigures, tillMarkOk } from '../lib/reconcileChain.mjs'
 import { expectedDay } from '../lib/ledger.mjs'
@@ -283,6 +285,26 @@ test('the booking phase\'s limit is never passed, and the pool keeps to its size
   now = 0; most = 0
   await pool([...Array(10).keys()], 4, task)
   assert.equal(most, 4)
+})
+
+test('the service prints a progress line every two minutes: the service clock, venues serving, checks closed, calls, failed steps', () => {
+  assert.equal(PROGRESS_MS, 120000)
+  const start = Date.UTC(2026, 11, 18, 16, 31)
+  const clock = makeServiceClock({ opens: '17:00', closes: '22:30', realMinutes: 20, start })
+  const mk = (n, closed, failed = 0) => {
+    const ledger = makeLedger()
+    for (let i = 0; i < closed + 1; i++) Object.assign(addCheck(ledger, { id: `c${n}-${i}`, mode: 'table' }), { closed: i < closed })
+    for (let i = 0; i < failed; i++) addFailure(ledger, 'kiosk', 'kiosk order ' + i, 'boom')
+    return { n, clock, ledger }
+  }
+  const worlds = [mk(1, 4), mk(2, 3), mk(3, 0)]
+  // Eight real minutes into a 330-minute service played in 20: 17:00 plus 132 minutes.
+  const line = serviceProgress({ worlds, serving: new Set([1, 2, 3]), calls: 1234, now: start + 8 * 60000 })
+  assert.equal(line, 'service: 19:12 on the service clock, 3 of 3 venue(s) serving, 7 check(s) closed, 1234 call(s), no failed step so far')
+  worlds.push(mk(4, 1, 2))
+  const later = serviceProgress({ worlds, serving: new Set([4]), now: start + 22 * 60000 })
+  assert.equal(later, 'service: 23:03 on the service clock, 1 of 4 venue(s) serving, 8 check(s) closed, 2 failed step(s) so far')
+  assert.equal(serviceProgress({ worlds: [{ n: 1, clock: null, ledger: makeLedger() }], serving: new Set() }), 'service: 0 of 1 venue(s) serving, 0 check(s) closed, no failed step so far')
 })
 
 test('a paced auditor keeps its calls apart', async () => {

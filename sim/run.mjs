@@ -26,7 +26,7 @@ import { actor, actorLoad, makeClient, parseBases } from './lib/http.mjs'
 import { MAX_VENUES, isChain, loadScenario } from './lib/scenario.mjs'
 import { planRun } from './lib/plan.mjs'
 import { clockProblems, scenarioClockProblem, skewMs, tradingDayWarning } from './lib/clock.mjs'
-import { checkC1, checkC2, checkC3, checkK1, checkP1, groupFigures } from './lib/reconcileChain.mjs'
+import { checkC1, checkC2, checkC3, checkK1, checkP1, groupFigures, p1Untried } from './lib/reconcileChain.mjs'
 import { addFailure, expectedChannels, expectedDay, expectedOnline, makeLedger, onlinePlaced } from './lib/ledger.mjs'
 import { SIM_AUTH } from './lib/setup.mjs'
 import { AT_ONCE, businessDateOf, makeWorlds, runChain } from './lib/chain.mjs'
@@ -168,7 +168,7 @@ const day = new Date(started).toISOString().slice(0, 10).replace(/-/g, '')
 const tag = `sim-${day}-${seedText.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'x'}-${randomBytes(2).toString('hex')}`
 let chain
 try {
-  chain = await runChain({ http, scenario, worlds, tag, log, atOnce })
+  chain = await runChain({ http, scenario, worlds, tag, log, atOnce, calls: () => record.counts.calls })
 } catch (err) {
   // runChain records its faults as failed steps; this is a fault in the runner itself.
   chain = { tenant: null, worlds, ledger: makeLedger(), read: null, timings: {}, booking_peak: 0 }
@@ -203,6 +203,16 @@ const c2Venues = made.map(w => ({
   ...(w.plan.kiosk?.length ? { kiosk: expectedChannels(w.ledger).kiosk } : {}),
 }))
 const channels = ['till', ...(anyKiosk ? ['kiosk'] : []), ...(anyOnline ? ['online'] : [])]
+const p1 = {
+  bases: bases.map((b, i) => ({ base: b, probe: probes[i]?.probe ?? null, health_at_end: ends[i]?.status ?? null, calls: record.byBase[i].calls })),
+  venues: made.filter(w => w.v.devices).map(w => ({
+    n: w.n, till: w.v.devices.till.who.base, kitchen: w.v.devices.kitchen.who.base, counter: w.v.devices.counter.who.base,
+    a5_ok: !!w.result?.checks.find(c => c.id === 'A5')?.ok,
+    online_bases: onlinePlaced(w.ledger).map(r => r.base), a10_ok: !!w.result?.checks.find(c => c.id === 'A10')?.ok,
+  })),
+}
+const untried = p1Untried(p1)
+if (untried.length) log('P1: no online order crossed processes at ' + untried.join(', ') + ' (every order placed there was on the kitchen screen\'s base)')
 const runMismatches = [
   ...checkC1({
     tenantId: chain.tenant?.tenantId || null, planned: worlds.length,
@@ -218,14 +228,7 @@ const runMismatches = [
     clock: scenario.clock || null, skews: clock.skew_ms,
     venues: worlds.map(w => ({ n: w.n, name: w.name, service_date: w.date || null, business_date: businessDateOf(w), booked_on: w.bookedOn || null, early_hours: !!w.earlyHours })),
   }),
-  ...checkP1({
-    bases: bases.map((b, i) => ({ base: b, probe: probes[i]?.probe ?? null, health_at_end: ends[i]?.status ?? null, calls: record.byBase[i].calls })),
-    venues: made.filter(w => w.v.devices).map(w => ({
-      n: w.n, till: w.v.devices.till.who.base, kitchen: w.v.devices.kitchen.who.base, counter: w.v.devices.counter.who.base,
-      a5_ok: !!w.result?.checks.find(c => c.id === 'A5')?.ok,
-      online_bases: onlinePlaced(w.ledger).map(r => r.base), a10_ok: !!w.result?.checks.find(c => c.id === 'A10')?.ok,
-    })),
-  }),
+  ...checkP1(p1),
 ]
 chain.figures = groupFigures({ venues: c2Venues, forecast: chain.read?.forecast, reports: chain.read?.reports })
 
@@ -244,7 +247,7 @@ const actors = actorLoad(record, bases).map(a => {
 })
 const report = buildReport({
   run: { id: runId, seed: seedText, base: http.base, bases: http.bases, minutes, started },
-  scenario, planned, worlds, chain, runMismatches, record, clock, processes, assign, actors, timings, warning, bases,
+  scenario, planned, worlds, chain, runMismatches, untried, record, clock, processes, assign, actors, timings, warning, bases,
 })
 const out = args.out ? path.resolve(args.out) : path.join(here, '.runs', runId, 'report.json')
 writeReport(out, report)

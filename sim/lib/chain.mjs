@@ -9,6 +9,7 @@
 
 import { actor } from './http.mjs'
 import { K, placeOf } from './addresses.mjs'
+import { fromMins } from './clock.mjs'
 import { makeOffice, pairVenue, setupTenant, setupVenueOffice } from './setup.mjs'
 import { addFailure, makeLedger } from './ledger.mjs'
 import { makeWorld, phase, ready, venueBookings, venueClose, venueReadBack, venueService } from './venue.mjs'
@@ -19,6 +20,29 @@ export const BOOKING_IN_FLIGHT = 32
 export const READ_AT_ONCE = 6
 /** The set-up pool's default (chain.at_once). */
 export const AT_ONCE = 6
+/** A progress line this often in the service (real ms), so a long run never looks hung. */
+export const PROGRESS_MS = 120000
+
+/**
+ * One progress line in the service: the service clock (the first venue still
+ * serving), how many venues still serve, the checks closed, the calls so far
+ * (calls: a number or null) and the failed steps so far. The service runs
+ * until the last guest leaves, past --minutes, and the venues log nothing
+ * until they close.
+ */
+export function serviceProgress({ worlds, serving, calls = null, now = Date.now() }) {
+  const w = worlds.find(x => x.clock && serving.has(x.n)) || worlds.find(x => x.clock)
+  const closed = worlds.reduce((s, x) => s + Object.values(x.ledger.checks).filter(c => c.closed).length, 0)
+  const failures = worlds.reduce((s, x) => s + x.ledger.failures.length, 0)
+  const parts = [
+    w ? fromMins(w.clock.minuteAt(now)) + ' on the service clock' : null,
+    `${serving.size} of ${worlds.length} venue(s) serving`,
+    `${closed} check(s) closed`,
+    calls != null ? `${calls} call(s)` : null,
+    failures ? `${failures} failed step(s) so far` : 'no failed step so far',
+  ]
+  return 'service: ' + parts.filter(Boolean).join(', ')
+}
 
 /**
  * At most `limit` tasks at once; a slot freed is handed straight to the next
@@ -134,7 +158,7 @@ export async function chainReadBack({ http, tenant, worlds, ledger }) {
  * booking_peak }. Faults are failed steps (the chain's, or the venue's),
  * never thrown.
  */
-export async function runChain({ http: client, scenario, worlds, tag, log, atOnce = AT_ONCE }) {
+export async function runChain({ http: client, scenario, worlds, tag, log, atOnce = AT_ONCE, calls = null, progressMs = PROGRESS_MS }) {
   // In the booking phase every call waits for one of the chain's 32 slots.
   const limiter = { run: null }
   const http = { ...client, call: (...a) => (limiter.run ? limiter.run(() => client.call(...a)) : client.call(...a)) }
@@ -176,11 +200,18 @@ export async function runChain({ http: client, scenario, worlds, tag, log, atOnc
   limiter.run = null
   mark('bookings', t0)
 
-  // ── Every service at once, on one clock start ──
+  // ── Every service at once, on one clock start, with a progress line every
+  // two minutes (the service runs until the last guest leaves) ──
   t0 = Date.now()
   const start = Date.now()
-  log(`service at ${worlds.filter(w => !w.broken).length} venue(s), ${minutes} real minutes`)
-  await Promise.all(worlds.map(w => phase(w, 'service', () => venueService(w, start))))
+  const serving = new Set(worlds.filter(w => !w.broken).map(w => w.n))
+  log(`service at ${serving.size} venue(s), ${minutes} real minutes, until the last guest leaves (a progress line every ${Math.round(progressMs / 60000)} minutes)`)
+  const ticker = setInterval(() => log(serviceProgress({ worlds, serving, calls: calls ? calls() : null })), progressMs)
+  try {
+    await Promise.all(worlds.map(w => phase(w, 'service', () => venueService(w, start)).finally(() => serving.delete(w.n))))
+  } finally {
+    clearInterval(ticker)
+  }
   mark('service', t0)
 
   // ── Every close ──

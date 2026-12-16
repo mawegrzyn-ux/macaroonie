@@ -218,9 +218,10 @@ function common(list) {
 /**
  * The whole report. worlds: each venue's world, reconciled; chain: what
  * runChain() returned (with figures: C2's totals); runMismatches: C1 to C3,
- * K1 and P1. bases: the run's bases (each device's base by address).
+ * K1 and P1; untried: P1's venues whose online part was not tried
+ * (p1Untried()). bases: the run's bases (each device's base by address).
  */
-export function buildReport({ run, scenario, planned, worlds, chain = null, runMismatches = [], record, clock = null, processes = null, assign = null, actors = null, timings = {}, warning = null, bases = [] }) {
+export function buildReport({ run, scenario, planned, worlds, chain = null, runMismatches = [], untried = [], record, clock = null, processes = null, assign = null, actors = null, timings = {}, warning = null, bases = [] }) {
   const venues = worlds.map(w => venueReport(w, { bases }))
   const one = venues.length === 1 ? venues[0] : null
   const all = [...venues.flatMap(v => v.mismatches), ...runMismatches]
@@ -228,7 +229,7 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
   const failures = [...venues.flatMap(v => v.failures), ...(chain?.ledger?.failures || [])]
   const code = exitCode({ mismatches: all, refused, failures, httpErrors: record.errors })
   const { kept, more } = capList(all)
-  const runRows = runCheckRows(runMismatches)
+  const runRows = runCheckRows(runMismatches, { untried })
   const tenant = chain?.tenant || null
   const w1 = worlds[0]
   let ids = null

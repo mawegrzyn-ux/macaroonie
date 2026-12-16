@@ -48,9 +48,12 @@ export const DEFAULT_BASE = 'http://127.0.0.1:3093'
  * Which base (0 to count - 1) an actor of venue n is pinned to (docs/SIMULATOR.md
  * 9.3, set-up step 5): the till, host, office, auditors and the manager on
  * n mod N, the kitchen screen on (n + 1) mod N, the counter on (n + N - 1) mod
- * N, a guest by its number. With two bases the till and the kitchen screen are
- * apart and the counter shares the kitchen screen's; with three all three are
- * apart. The chain's own calls (venue 0) are on base 0.
+ * N, a guest by its number, an online guest one base on from that ((n + 1 +
+ * g) mod N, so online guest 1, and every guest but each Nth, is off the
+ * kitchen screen's base: P1 wants an online order to cross processes). With
+ * two bases the till and the kitchen screen are apart and the counter shares
+ * the kitchen screen's; with three all three are apart. The chain's own calls
+ * (venue 0) are on base 0.
  */
 export function pinOf(role, { venue = 1, count = 1, guest = 0 } = {}) {
   if (!(count > 1)) return 0
@@ -59,6 +62,7 @@ export function pinOf(role, { venue = 1, count = 1, guest = 0 } = {}) {
   if (role === 'kitchen') return mod(venue + 1)
   if (role === 'counter') return mod(venue + count - 1)
   if (role === 'guest') return mod(venue + guest)
+  if (role === 'online') return mod(venue + 1 + guest)
   return mod(venue)
 }
 

@@ -43,7 +43,7 @@ test('--base refuses any base off this computer, a base twice and an empty entry
 })
 
 test('one base: every actor on base 0, as in S1', () => {
-  for (const role of ['till', 'host', 'office', 'auditor', 'kitchen', 'counter', 'guest']) {
+  for (const role of ['till', 'host', 'office', 'auditor', 'kitchen', 'counter', 'guest', 'online']) {
     assert.equal(pinOf(role, { venue: 1, count: 1, guest: 7 }), 0, role)
   }
   assert.equal(pinOf('till'), 0)
@@ -76,6 +76,21 @@ test('guests spread over the bases by number', () => {
   const seen = [0, 0, 0]
   for (let g = 1; g <= 30; g++) seen[pinOf('guest', { venue: 1, count: 3, guest: g })]++
   assert.deepEqual(seen, [10, 10, 10])
+  const online = [0, 0, 0]
+  for (let g = 1; g <= 30; g++) online[pinOf('online', { venue: 1, count: 3, guest: g })]++
+  assert.deepEqual(online, [10, 10, 10])
+})
+
+test('online guest 1 is never on the kitchen screen\'s base, on two bases or three (P1 needs one order to cross processes)', () => {
+  for (const count of [2, 3]) {
+    for (let venue = 1; venue <= 100; venue++) {
+      const kitchen = pinOf('kitchen', { venue, count })
+      assert.notEqual(pinOf('online', { venue, count, guest: 1 }), kitchen, `venue ${venue} on ${count} bases`)
+      // Only every count-th guest shares the kitchen screen's base.
+      const onKitchen = Array.from({ length: 12 }, (_, i) => i + 1).filter(g => pinOf('online', { venue, count, guest: g }) === kitchen)
+      assert.deepEqual(onKitchen, Array.from({ length: 12 / count }, (_, i) => (i + 1) * count))
+    }
+  }
 })
 
 test('every base is guarded: one refused base and no request is made', () => {

@@ -6,7 +6,9 @@
 // started on the card machine (POST /pos-api/card/payments) and the test
 // card tapped (POST .../:id/test); approved, the order's events go with a
 // card_integrated payment naming the attempt; declined, one more try when the
-// plan says so, else the guest leaves and nothing is sent. To pay at the
+// plan says so, else the guest leaves and nothing is sent. A tap answered
+// otherwise than the plan asked (a decline approved) is a fault of the kiosk
+// step, and the order is not placed. To pay at the
 // counter: the order goes without a payment, and the counter takes the cash
 // once the guest walks there (counter.mjs).
 //
@@ -110,8 +112,12 @@ export async function orderAtKiosk(world, kiosk, o, row) {
       a.status = done?.status ?? null
       a.card_text = done?.card_text ?? null
       a.ended_at = Date.now()
+      // The answer must be the one the plan asked for: a decline answered
+      // approved is a fault, never a payment (A11 holds the read-back to the
+      // planned result too).
+      if (result === 'decline' && a.status !== 'declined') throw new Error(`The test card was asked to decline and answered ${a.status}`)
+      if (result === 'approve' && a.status !== 'approved') throw new Error(`The test card was not approved (${a.status})`)
       if (a.status === 'approved') { approved = a; break }
-      if (result === 'approve') throw new Error(`The test card was not approved (${a.status})`)
     }
     if (!approved) {
       // Declined and not tried again: the guest leaves, nothing is sent.

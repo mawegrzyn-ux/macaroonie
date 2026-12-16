@@ -50,8 +50,8 @@ export function makeWorld({ http, n, name, slug, template = null, scenario: s, p
     log: msg => log(`${tag} ${msg}`),
     pin, who,
     guestWho: g => actor(`${tag}/guest-${g}`, guestPlace(n, g), pin('guest', g)),
-    // Online guests (S3a): places 350 to 599, spread over the bases like widget guests.
-    onlineWho: g => actor(`${tag}/online-${g}`, onlinePlace(n, g), pin('guest', g)),
+    // Online guests (S3a): places 350 to 599, spread over the bases, guest 1 off the kitchen screen's (pinOf).
+    onlineWho: g => actor(`${tag}/online-${g}`, onlinePlace(n, g), pin('online', g)),
     v: null, broken: false, date: null, bookedOn: null, earlyHours: false, tillDate: null, dishes: {},
     clock: null, kitchen: null, dayInfo: null, readBack: null, result: null,
   }

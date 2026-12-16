@@ -114,6 +114,12 @@ const KIOSK_FAULTS = [
   ['A11', 'a declined order sent to the kitchen', w => { w.read.kitchenOrders.push({ id: 'c5', items: [], bumps: [] }) }],
   ['A11', 'a declined attempt put on a check', w => { w.read.kiosk.attempts.cp3.on_check = true }],
   ['A11', 'a declined attempt approved after all', w => { w.read.kiosk.attempts.cp3.status = 'approved' }],
+  // The live answer, not only the read-back: a tap planned to decline answered approved.
+  ['A11', 'a planned decline answered approved at the kiosk', w => { w.ledger.kiosk[3].attempts[0].status = 'approved' }],
+  ['A11', 'a planned decline answered approved, read back approved and put on a check', w => {
+    w.ledger.kiosk[3].attempts[0].status = 'approved'
+    Object.assign(w.read.kiosk.attempts.cp3, { status: 'approved', on_check: true })
+  }],
   ['A11', 'the card payment naming another attempt', w => { w.read.states.c3.payments[0].card_payment_id = 'cp3' }],
   ['A11', 'the approved attempt for another amount', w => { w.read.kiosk.attempts.cp1.amount = 1700 }],
   ['A11', 'the approved attempt not on the check', w => { w.read.kiosk.attempts.cp1.on_check = false }],

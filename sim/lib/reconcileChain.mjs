@@ -252,11 +252,14 @@ export function checkK1({ clock = null, skews = {}, venues = [], limitMs = 5000 
  * were on different bases and its A5 passed (so the kitchen heard the till
  * across the Redis relay); with three or more, its till and counter too (the
  * sequencer's locks tried across processes). From S3a, with two or more
- * bases, a venue with online orders placed had one placed on another base
- * than its kitchen screen and its A10 passed (the order reached the kitchen
- * across processes). bases: [{ base, probe, health_at_end, calls }]; venues:
- * [{ n, till, kitchen, counter, a5_ok, online_bases, a10_ok }], each
- * device's base index and the bases online orders were placed on.
+ * bases, a venue with an online order placed on another base than its
+ * kitchen screen had its A10 pass (the order reached the kitchen across
+ * processes). A venue whose orders placed were all on the kitchen screen's
+ * base is not a fault (the guests off it failed at payment or were turned
+ * away): p1Untried() names it for the report. bases: [{ base, probe,
+ * health_at_end, calls }]; venues: [{ n, till, kitchen, counter, a5_ok,
+ * online_bases, a10_ok }], each device's base index and the bases online
+ * orders were placed on.
  */
 export function checkP1({ bases = [], venues = [] }) {
   const out = []
@@ -274,21 +277,38 @@ export function checkP1({ bases = [], venues = [] }) {
       if (v.till === v.kitchen) miss('the till and the kitchen screen on different bases', 'different', 'both on base ' + v.till, tag)
       else if (!v.a5_ok) miss('A5 passed with the kitchen screen on another base than the till', 'A5 ok', 'A5 failed', tag)
       const online = v.online_bases || []
-      if (online.length) {
-        if (!online.some(b => b !== v.kitchen)) miss('an online order placed on another base than the kitchen screen', 'another base', 'all on base ' + v.kitchen, tag)
-        else if (!v.a10_ok) miss('A10 passed with online orders placed on another base than the kitchen screen', 'A10 ok', 'A10 failed', tag)
-      }
+      if (online.some(b => b !== v.kitchen) && !v.a10_ok) miss('A10 passed with online orders placed on another base than the kitchen screen', 'A10 ok', 'A10 failed', tag)
     }
     if (n >= 3 && v.till === v.counter) miss('the till and the counter on different bases', 'different', 'both on base ' + v.till, tag)
   }
   return out
 }
 
-/** The check rows ({ id, name, ok, mismatches }) for a list of mismatches. */
-export function runCheckRows(mismatches) {
+/**
+ * The venues where P1's online part was not tried (9.14): with two or more
+ * bases, online orders placed, but every one on the kitchen screen's base,
+ * so none crossed processes there. Online guests are pinned so that guest 1
+ * is off that base (pinOf), so this happens only when the guests off it all
+ * failed at payment, were turned away or were not placed (the last is A10's
+ * fault). Not a fault itself: the report names them on P1's row. Takes
+ * checkP1's input; returns venue tags ('v03').
+ */
+export function p1Untried({ bases = [], venues = [] }) {
+  if (bases.length < 2) return []
+  return venues
+    .filter(v => (v.online_bases || []).length && !v.online_bases.some(b => b !== v.kitchen))
+    .map(v => 'v' + String(v.n).padStart(2, '0'))
+}
+
+/**
+ * The check rows ({ id, name, ok, mismatches }) for a list of mismatches.
+ * untried: P1's venues whose online part was not tried (p1Untried()), on
+ * P1's row as online_not_tried when there are any.
+ */
+export function runCheckRows(mismatches, { untried = [] } = {}) {
   return RUN_CHECKS.map(([id, name]) => {
     const count = mismatches.filter(m => m.check === id).length
-    return { id, name, ok: count === 0, mismatches: count }
+    return { id, name, ok: count === 0, mismatches: count, ...(id === 'P1' && untried.length ? { online_not_tried: untried } : {}) }
   })
 }
 

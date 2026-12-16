@@ -353,8 +353,10 @@ function checkOnline({ scenario, ledger, read, has, miss }) {
  * total; a card order has one card_integrated payment naming an approved
  * attempt for its amount, put on that check (each attempt read by id as the
  * kiosk); a counter-paid order was closed by the counter's cash payment, by
- * a server; a declined attempt was never put on a check, and a decline not
- * tried again left no check and no kitchen order; the floor.
+ * a server; every tap the plan asked to decline was answered declined, reads
+ * declined and was never put on a check (picked by the planned result, not
+ * the answer), and a decline not tried again left no check and no kitchen
+ * order; the floor.
  */
 function checkKiosk({ scenario, ledger, read, has, miss }) {
   const rows = Object.values(ledger.kiosk || {})
@@ -390,7 +392,7 @@ function checkKiosk({ scenario, ledger, read, has, miss }) {
       const pays = st.payments || []
       if (r.method === 'card') {
         const card = pays.filter(p => p.tender === 'card_integrated')
-        const ok = r.attempts.filter(a => a.status === 'approved')
+        const ok = r.attempts.filter(a => a.result === 'approve' && a.status === 'approved')
         if (pays.length !== 1 || card.length !== 1) { miss('A11', 'one card_integrated payment on a card order', 1, pays.map(p => p.tender), ids); continue }
         const p = card[0]
         if (Number(p.amount) !== r.total) miss('A11', 'the card payment is the order\'s total', r.total, Number(p.amount), ids)
@@ -409,11 +411,15 @@ function checkKiosk({ scenario, ledger, read, has, miss }) {
         if (st.closed_by !== undefined && st.closed_by === r.device_id) miss('A11', 'an order paid at the counter was closed by the counter, not the kiosk', 'a server', st.closed_by, ids)
       }
     }
-    // Every declined attempt stayed off every check.
-    for (const a of r.attempts.filter(x => x.status !== 'approved')) {
+    // Every tap the plan asked to decline was answered declined, reads
+    // declined and stayed off every check: chosen by the planned result, not
+    // by the answer, so a decline answered approved is never taken for a
+    // payment. (A tap with no answer is its step's failure and A7's.)
+    for (const a of r.attempts.filter(x => x.result === 'decline')) {
+      if (a.status != null && a.status !== 'declined') miss('A11', 'a tap planned to decline was answered declined', 'declined', a.status, ids)
       const seen = attempts?.[a.card_payment_id]
       if (attempts && a.card_payment_id && !seen) miss('A11', 'a declined attempt reads by id as the kiosk', a.card_payment_id, null, ids)
-      else if (seen && seen.status === 'approved') miss('A11', 'a declined attempt stayed declined', a.status, seen.status, ids)
+      else if (seen && seen.status !== 'declined') miss('A11', 'a declined attempt stayed declined', 'declined', seen.status ?? null, ids)
       else if (seen && seen.on_check) miss('A11', 'a declined attempt is on no check', false, true, ids)
     }
     if (r.state === 'declined') {
