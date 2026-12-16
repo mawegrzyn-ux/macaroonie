@@ -339,7 +339,12 @@ export function Section() {
         <Mono>findTag()</Mono>, <Mono>dishTags()</Mono>, <Mono>dishOptions()</Mono>,{' '}
         <Mono>readWants()</Mono> (a guest&apos;s words as tags: veggie, plant based, gf, &quot;no
         nuts&quot;, &quot;dairy free&quot;, &quot;peanut allergy&quot;; a vegetarian wish is met by
-        a tag that says vegan outright; words naming no tag come back in <Mono>unknown</Mono>),{' '}
+        a tag that says vegan outright; a word is a dietary tag only by <Mono>findTag()</Mono> on the
+        word or its guest synonym, never a tag whose label only starts with it (&quot;Vegan on
+        request&quot;); an allergen-free wish (&quot;gluten free&quot;, coeliac, &quot;dairy
+        free&quot;, or a tag labelled &quot;Nut free&quot;) also puts its allergen in{' '}
+        <Mono>free</Mono>, so contains and may contain block the dish and no allergen tags list it
+        apart; words naming no tag come back in <Mono>unknown</Mono>),{' '}
         <Mono>spicyTags()</Mono> (dietary tags whose code or label says spicy, hot or chilli, or with a
         chilli glyph) and <Mono>spiceChoice()</Mono> (an option group named spice, heat or chilli, or
         with two choices such as Mild and Hot).
@@ -363,7 +368,8 @@ export function Section() {
         nothing. A dish with no allergen tags says &quot;no allergen information online: ask the
         restaurant&quot; and never passes <Mono>avoid</Mono> (it is listed in{' '}
         <Mono>no_allergen_information</Mono>); a venue whose menus carry no allergen tags at all
-        answers an <Mono>avoid</Mono> with that and no dishes. Every answer carries{' '}
+        answers an <Mono>avoid</Mono> with that and no dishes. Every answer, the{' '}
+        <Mono>not_understood</Mono> ones and &quot;the menu isn&apos;t online&quot; included, carries{' '}
         <Mono>ALLERGY_NOTE</Mono> (tell the staff about any allergy when booking and ordering). Meal
         deals (<Mono>kind combo</Mono>) answer no tag question. The menus area records no
         per-dish &quot;allergens checked&quot; mark for guests (the recipes area&apos;s allergen

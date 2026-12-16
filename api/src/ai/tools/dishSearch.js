@@ -143,14 +143,15 @@ const DIETARY_WORDS = {
 // "no nuts", "nut free", "without dairy", "allergic to sesame": the allergen named.
 const AVOID_FORM = /^(?:no|without|avoid|allergic to|allergy to|not)\s+(.+)$|^(.+?)\s*(?:free|allergy|allergies)$/
 
-/** A dietary tag by a guest's word: findTag(), then a tag whose label starts with the word ("Vegan-able" for vegan). */
+/**
+ * A dietary tag by a guest's word: findTag() on the word, then on the word
+ * guests mean by it (veggie: vegetarian). Never a tag whose label only starts
+ * with the word: "Vegan on request" or "Gluten free option" is not the wish,
+ * so such a word is not understood and the model asks (review, 16 Dec 2026).
+ */
 function dietTag(tags, word) {
   const t = norm(word)
-  const tag = findTag(tags, word, 'dietary') ?? findTag(tags, DIETARY_WORDS[t] ?? t, 'dietary')
-  if (tag) return tag
-  const want = norm(DIETARY_WORDS[t] ?? t)
-  const loose = tags.filter(g => g.kind !== 'allergen' && norm(g.label).split(' ').slice(0, want.split(' ').length).join(' ') === want)
-  return loose.length === 1 ? loose[0] : null
+  return findTag(tags, word, 'dietary') ?? findTag(tags, DIETARY_WORDS[t] ?? t, 'dietary')
 }
 
 /** An allergen by a guest's word, with "no nuts", "dairy free", "allergic to sesame" read as the allergen. */
@@ -162,10 +163,18 @@ function allergenTag(tags, word) {
   return inner ? findTag(tags, inner, 'allergen') : null
 }
 
+/** The allergen an allergen-free wish names ("gluten free", "no nuts"), by its words or its tag's label, or null. */
+function freeFrom(tags, text) {
+  const m = norm(String(text ?? '').replace(/\(.*?\)/g, ' ')).match(AVOID_FORM)
+  const inner = m && (m[1] || m[2])
+  return inner ? findTag(tags, inner, 'allergen') : null
+}
+
 /**
  * A guest's dietary wishes and allergens to avoid as the tenant's tags.
  * A dietary word that names no dietary tag but an allergen ("dairy free",
- * "no nuts") is an allergen to avoid. A wish for vegetarian is met by a
+ * "no nuts") is an allergen to avoid; one that names a dietary tag and an
+ * allergen ("gluten free" with a Gluten free tag) is both. A wish for vegetarian is met by a
  * vegan tag too. Words that name no tag are returned in `unknown`: a filter
  * is never dropped quietly.
  * Returns { has: [[tag, ...alternatives]], free: [tag], unknown: [word] }.
@@ -183,9 +192,16 @@ export function readWants(tags, dietary = [], avoid = []) {
         if (vegan && vegan.code !== tag.code) alts.push(vegan)
       }
       has.push(alts)
+      // An allergen-free wish ("gluten free", "coeliac", "dairy free", a tag
+      // labelled "Nut free") is read from the allergen record too: a dish
+      // recorded as containing it, or that may contain it, never answers it,
+      // and one with no allergen record is listed apart.
+      const allergen = freeFrom(tags, DIETARY_WORDS[norm(word)] ?? word) ?? freeFrom(tags, tag.label)
+      if (allergen) addFree(allergen)
       continue
     }
-    const allergen = allergenTag(tags, word)
+    // "coeliac" with no Gluten free tag: the allergen it means.
+    const allergen = allergenTag(tags, word) ?? allergenTag(tags, DIETARY_WORDS[norm(word)] ?? word)
     if (allergen) addFree(allergen)
     else unknown.push(word)
   }

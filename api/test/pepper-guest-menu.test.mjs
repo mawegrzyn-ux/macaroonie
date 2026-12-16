@@ -16,6 +16,10 @@
 //   - another group's venue is refused on the website chat
 //   - a one-location site's link is its home page, else /locations/{slug}
 //   - the staff find_dishes finds a dish by its choice too
+//   - review fixes: an allergen-free wish with a tag of its own ("gluten
+//     free", "coeliac", "gf") also avoids the allergen; a tag that only starts
+//     with the guest's word ("Vegan on request") is not the wish; answers that
+//     understood nothing still carry the allergy line
 // The tools are run without a model: the website chat's context
 // (makeContext(), channel guest_chat, as routes/aiApi.js builds it) and the
 // guest connector over POST /mcp.
@@ -233,6 +237,7 @@ test('words that name no tag are said, and nothing is searched; veggie and veget
   assert.deepEqual(out.dishes, [])
   assert.match(out.message, /Nothing was searched/)
   assert.ok(out.tags_on_this_menu.allergens.includes('Peanuts'))
+  assert.equal(out.note_on_allergens, ALLERGY_NOTE, 'not understood: the allergy line still goes with it')
   // Vegetarian is met by a vegan dish too.
   const veggie = await dishes(ids.a, { venue_id: soho, dietary: ['veggie'] })
   assert.match(veggie.read_as, /dietary: Vegetarian or Vegan/)
@@ -256,6 +261,8 @@ test('a venue whose menus carry no allergen tags at all says so; another group\'
   // No spicy tag on that menu: mild can't be told, and nothing is searched.
   const mild = await dishes(ids.b, { venue_id: bVenue, mild: true })
   assert.deepEqual([mild.not_understood, mild.dishes], [['mild'], []])
+  const mildAvoid = await dishes(ids.b, { venue_id: bVenue, mild: true, avoid: ['peanuts'] })
+  assert.equal(mildAvoid.note_on_allergens, ALLERGY_NOTE, 'no spicy tag: the allergy line still goes with it')
   const plain = await dishes(ids.b, { venue_id: bVenue, search: 'steak' })
   assert.equal(plain.dishes[0].allergens, NO_INFO)
   // Group B's website chat can't read group A's menu, nor A's chat B's.
@@ -285,4 +292,46 @@ test('a one-location site links to its home page; with two, to the location\'s p
   assert.match(two.website, /^https?:\/\/gm-thai\.[^/]+\/locations\/soho$/, two.website)
   const both = await chat(ids.a, 'find_restaurants', {})
   assert.deepEqual(both.restaurants.map(r => r.website.replace(/^.*\//, '')), ['leeds', 'soho'])
+})
+
+test('an allergen-free wish with a tag of its own avoids the allergen too; a tag that only starts with the word is not the wish', async () => {
+  // Group A: a Gluten free tag on dishes, one of which may contain gluten, one recorded with milk.
+  await tag(owner, 'gf', 'Gluten free')
+  await makeMenu(owner, {
+    name: 'Noodles', slug: 'noodles-gm',
+    sections: [{ title: 'Bowls', items: [
+      { name: 'Wheat Noodles', price_pence: 900, dietary: ['gf'] },
+      { name: 'Rice Noodles', price_pence: 900, dietary: ['gf'] },
+      { name: 'Creamy Noodles', price_pence: 900, dietary: ['gf'] },
+      { name: 'Glass Noodles', price_pence: 900, dietary: ['gf'] },
+    ] }],
+    levels: {
+      'Wheat Noodles': { gluten: 'may_contain' },
+      'Rice Noodles': { soya: 'contains' },
+      'Creamy Noodles': { milk: 'contains' },
+    },
+  })
+  for (const word of ['gluten free', 'coeliac', 'gf']) {
+    const out = await dishes(ids.a, { venue_id: soho, menu: 'Noodles', dietary: [word] })
+    assert.match(out.read_as, /dietary: Gluten free; avoiding: Gluten/, word)
+    assert.deepEqual(out.dishes.map(d => d.name), ['Rice Noodles', 'Creamy Noodles'], word + ': may contain gluten is out')
+    assert.deepEqual(out.no_allergen_information, ['Glass Noodles'], word + ': no allergen record is listed apart')
+    assert.equal(out.note_on_allergens, ALLERGY_NOTE)
+  }
+  // "dairy free" with no Dairy free tag: the allergen alone.
+  const dairy = await dishes(ids.a, { venue_id: soho, menu: 'Noodles', dietary: ['dairy free'] })
+  assert.ok(!dairy.dishes.some(d => d.name === 'Creamy Noodles'))
+
+  // Group B: the only vegan-like tag is "Vegan on request", the only gluten one "Gluten free option".
+  await tag(bOwner, 'vor', 'Vegan on request')
+  await tag(bOwner, 'gfo', 'Gluten free option')
+  const vegan = await dishes(ids.b, { venue_id: bVenue, dietary: ['vegan'] })
+  assert.deepEqual([vegan.not_understood, vegan.dishes], [['vegan'], []], 'vegan is not read as Vegan on request')
+  assert.ok(vegan.tags_on_this_menu.dietary.includes('Vegan on request'))
+  assert.equal(vegan.note_on_allergens, ALLERGY_NOTE)
+  // "gluten free" is not Gluten free option: it is the allergen, and that menu records none.
+  const gluten = await dishes(ids.b, { venue_id: bVenue, dietary: ['gluten free'] })
+  assert.deepEqual([gluten.allergen_information, gluten.dishes], [NO_INFO, []])
+  assert.doesNotMatch(JSON.stringify(gluten), /Gluten free option/)
+  assert.equal(gluten.note_on_allergens, ALLERGY_NOTE)
 })

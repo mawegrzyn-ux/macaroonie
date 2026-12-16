@@ -940,6 +940,15 @@ export function Section() {
         sold out at the moment. It only recommends dishes it found, and says why (tagged vegan, a
         tofu choice, not marked spicy).
       </P>
+      <P>
+        A wish such as &quot;gluten free&quot;, &quot;coeliac&quot;, &quot;dairy free&quot; or
+        &quot;nut free&quot; is also checked against the allergen tags, even when you have a dietary
+        tag with that name: a dish tagged Gluten free whose allergens say it contains or may contain
+        gluten is left out, and one with no allergen tags is listed apart for the guest to ask you
+        about. A guest&apos;s word is only read as a dietary tag with that name: a tag such as
+        &quot;Vegan on request&quot; or &quot;Gluten free option&quot; isn&apos;t taken to mean vegan
+        or gluten free, so the chat asks the guest instead.
+      </P>
       <InfoBox type="info">
         Allergy answers come only from the allergen tags on your menu (Menus → Allergens &amp;
         dietary). Keep them right and publish them: &quot;may contain&quot; is said as may contain,

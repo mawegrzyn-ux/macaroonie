@@ -411,7 +411,11 @@ export const guestTools = [
       const venue = await guestVenue(ctx, input.venue_id)
       const { tags, soldOut, menus: served } = await guestMenus(venue)
       if (!served.length) {
-        return { restaurant: venue.name, dishes: [], message: 'The menu isn\'t online for this restaurant. The guest can ask the restaurant.' }
+        return {
+          restaurant: venue.name, dishes: [],
+          message: 'The menu isn\'t online for this restaurant. The guest can ask the restaurant.',
+          note_on_allergens: ALLERGY_NOTE,
+        }
       }
       const menus = input.menu ? [pickGuestMenu(served, input.menu)] : served
       const words = norm(input.search || '').split(' ').filter(Boolean)
@@ -429,6 +433,7 @@ export const guestTools = [
           tags_on_this_menu: tagWords,
           message: 'These words don\'t match a tag on this restaurant\'s menu: ' + wants.unknown.join(', ') +
             '. Ask the guest what they mean, or search again with the tags the menu has. Nothing was searched.',
+          note_on_allergens: ALLERGY_NOTE,
         }
       }
       if (input.mild && !spicy.length) {
@@ -438,6 +443,7 @@ export const guestTools = [
           tags_on_this_menu: tagWords,
           message: 'This menu has no spicy tag, so how hot a dish is can\'t be told from the menu. The guest can ask the ' +
             'restaurant. Search again without mild to see the dishes.',
+          note_on_allergens: ALLERGY_NOTE,
         }
       }
 
