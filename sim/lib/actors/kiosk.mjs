@@ -22,6 +22,7 @@ import { kioskOrder } from '../../../shared/kiosk.js'
 import { nextNumbers } from '../../../shared/pos/numbers.js'
 import { send, ulid } from '../events.mjs'
 import { addCheck, addFailure, addKioskOrder } from '../ledger.mjs'
+import { noteStart } from '../load.mjs'
 import { dishesOf } from '../scenario.mjs'
 import { payKioskAtCounter } from './counter.mjs'
 
@@ -174,7 +175,7 @@ export async function orderAtKiosk(world, kiosk, o, row) {
 export async function kioskGuest(world, o) {
   const { ledger } = world
   try {
-    await world.clock.until(o.at)
+    noteStart(world.starts, await world.clock.until(o.at))
     const kiosks = world.v.kiosks || []
     const kiosk = kiosks[o.kiosk % kiosks.length]
     if (!kiosk) throw new Error('The venue has no kiosk')

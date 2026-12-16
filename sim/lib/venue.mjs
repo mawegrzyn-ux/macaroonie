@@ -11,6 +11,7 @@ import { actor, pinOf, venueOfActor } from './http.mjs'
 import { guestPlace, onlinePlace, plannedPeaks, venueAddresses, PER_ADDRESS } from './addresses.mjs'
 import { bookingPhaseWarning, makeServiceClock, serviceDate, toMins, tradingDayWarning } from './clock.mjs'
 import { addFailure, makeLedger } from './ledger.mjs'
+import { makeStarts, noteStart } from './load.mjs'
 import { hasKiosk, hasOnline, kioskCount, makeOffice } from './setup.mjs'
 import { reconcile } from './reconcile.mjs'
 import { bookGuests } from './actors/guest.mjs'
@@ -36,7 +37,7 @@ export const AUDITOR_GAP_MS = Math.ceil(60000 / PER_ADDRESS)
  * passes 150 calls), pinned to a base by pinOf(). Throws when the block has
  * no spare places left for a pool.
  */
-export function makeWorld({ http, n, name, slug, template = null, scenario: s, plan, planHash, minutes, bases, log, sameDay }) {
+export function makeWorld({ http, n, name, slug, template = null, wave = null, scenario: s, plan, planHash, minutes, bases, log, sameDay }) {
   const tag = venueTag(n)
   const devices = { tills: s.devices?.tills || 1, counters: s.devices?.counters || 1, kiosks: kioskCount(s) }
   const pollMs = s.kitchen_poll_ms || 3000
@@ -45,8 +46,10 @@ export function makeWorld({ http, n, name, slug, template = null, scenario: s, p
   const pin = (role, guest = 0) => pinOf(role, { venue: n, count: bases, guest })
   const who = (key, role = key) => actor(`${tag}/${key}`, addresses.names[key], pin(role))
   return {
-    n, tag, name, slug, template, http, s, plan, planHash, minutes, sameDay, peaks, addresses,
+    n, tag, name, slug, template, wave, http, s, plan, planHash, minutes, sameDay, peaks, addresses,
     ledger: makeLedger(), timings: {}, warnings: [],
+    // S4: each party's and order's start against its moment (late over 2 s), and the service's real window.
+    starts: makeStarts(), service: null,
     log: msg => log(`${tag} ${msg}`),
     pin, who,
     guestWho: g => actor(`${tag}/guest-${g}`, guestPlace(n, g), pin('guest', g)),
@@ -113,9 +116,14 @@ export async function venueBookings(world) {
   }
 }
 
-/** The service on the fast clock (from `start`, one moment for the whole chain): parties, walk-ins, counter, online and kiosk orders. */
+/**
+ * The service on the fast clock (from `start`: one moment for the whole
+ * chain, or its wave's, S4): parties, walk-ins, counter, online and kiosk
+ * orders. world.service holds its real window (rates are taken over it).
+ */
 export async function venueService(world, start) {
   const { s, plan, ledger } = world
+  world.service = { from: start, to: null }
   world.clock = makeServiceClock({ opens: s.service.opens, closes: s.service.closes, realMinutes: world.minutes, start })
   world.kitchen = startKitchen(world)
   const tasks = []
@@ -130,7 +138,11 @@ export async function venueService(world, start) {
     for (const o of plan.online) tasks.push(onlineGuest(world, o))
   }
   for (const o of plan.kiosk || []) tasks.push(kioskGuest(world, o))
-  await Promise.all(tasks)
+  try {
+    await Promise.all(tasks)
+  } finally {
+    world.service.to = Date.now()
+  }
 }
 
 /** The close: the kitchen cleared, then the day closed from the Till. */
@@ -156,7 +168,7 @@ async function party(world, g, id) {
       await setStatus(world, id, 'no_show')
       return
     }
-    await clock.until(at)
+    noteStart(world.starts, await clock.until(at))
     await checkOccupancy(world, 'seating ' + g.name)
     await setStatus(world, id, 'arrived')
     await setStatus(world, id, 'seated')
@@ -170,7 +182,7 @@ async function party(world, g, id) {
 async function walkInParty(world, w) {
   const { clock, ledger } = world
   try {
-    await clock.until(w.at)
+    noteStart(world.starts, await clock.until(w.at))
     const id = await walkIn(world, w)
     if (!id) return
     await checkOccupancy(world, 'walk-in ' + w.name)
@@ -184,7 +196,7 @@ async function walkInParty(world, w) {
 
 async function counterOrder(world, o) {
   try {
-    await world.clock.until(o.at)
+    noteStart(world.starts, await world.clock.until(o.at))
     await serveCounter(world, o)
   } catch (err) {
     addFailure(world.ledger, 'counter order ' + o.n, 'counter', err)

@@ -12,6 +12,11 @@
 //   node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/s1-small.json --seed 42 --minutes 5
 //   node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/chain-small.json --venues 10 --minutes 5
 //   bash scripts/stack.sh run fri -- node run.mjs --scenario scenarios/friday-small.json --seed 42 --minutes 5
+//   node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/chain-small.json --minutes 3 --arrivals-x 2
+//
+// Every report holds `load` (S4, 9.5): each route group's latency, 429s and
+// 5xx, per minute; accepted events per second; refused events by code;
+// conflicts; duplicates; the runner's own event-loop lag and late starts.
 //
 // Prints one JSON report to stdout (progress to stderr) and writes it to
 // --out or .runs/<run id>/report.json. Exit 0 all matched, 1 any fault, 2
@@ -23,7 +28,7 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes } from 'node:crypto'
 import { localDateTime } from '../shared/localInfo.js'
 import { actor, actorLoad, makeClient, parseBases } from './lib/http.mjs'
-import { MAX_VENUES, isChain, loadScenario } from './lib/scenario.mjs'
+import { MAX_ARRIVALS_X, MAX_VENUES, arrivalsXProblem, isChain, loadScenario } from './lib/scenario.mjs'
 import { planRun } from './lib/plan.mjs'
 import { clockProblems, scenarioClockProblem, skewMs, tradingDayWarning } from './lib/clock.mjs'
 import { checkC1, checkC2, checkC3, checkK1, checkP1, groupFigures, p1Untried } from './lib/reconcileChain.mjs'
@@ -32,6 +37,7 @@ import { SIM_AUTH } from './lib/setup.mjs'
 import { AT_ONCE, businessDateOf, makeWorlds, runChain } from './lib/chain.mjs'
 import { venueReconcile } from './lib/venue.mjs'
 import { buildReport, writeReport } from './lib/report.mjs'
+import { loadFigures, loadLine, startLagMonitor } from './lib/load.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const log = msg => process.stderr.write(`[sim ${new Date().toISOString().slice(11, 19)}] ${msg}\n`)
@@ -39,7 +45,8 @@ const log = msg => process.stderr.write(`[sim ${new Date().toISOString().slice(1
 const apiLogs = () => (process.env.SIM_STACK ? `sim/.runs/stack-${process.env.SIM_STACK}/api-<port>.log` : 'sim/.runs/api-<name>.log for local-api.sh')
 
 const USAGE = `usage: node sim/run.mjs [--base <url,...>] [--scenario <file>] [--seed <text>] [--minutes <n>]
-                       [--out <file>] [--venues <1 to ${MAX_VENUES}>] [--at-once <1 to 32>] [--help]`
+                       [--out <file>] [--venues <1 to ${MAX_VENUES}>] [--at-once <1 to 32>]
+                       [--arrivals-x <1 to ${MAX_ARRIVALS_X}>] [--help]`
 
 // The run could not start: exit 2 (or 0 for --help). The reason goes to
 // stdout as JSON, to stderr, and to --out when given, so a report from an
@@ -68,6 +75,8 @@ try {
       // A chain's venue count and its set-up pool, over the scenario's.
       venues: { type: 'string' },
       'at-once': { type: 'string' },
+      // S4: every venue's arrivals times x, over the scenario's load.arrivals_x.
+      'arrivals-x': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   }))
@@ -78,6 +87,9 @@ if (args.help) {
   process.stdout.write(USAGE + '\n')
   process.exit(0)
 }
+// The runner's own event-loop lag over the whole run (S4 story 5); the
+// service's is runChain()'s.
+const runLag = startLagMonitor()
 
 // ── 0. Guard every address (no request yet), read the scenario and plan the
 // run (pure), then probe each base's sign-in and clock (D1, D-a rule 2) ──
@@ -101,8 +113,24 @@ if (args['at-once'] != null) {
   if (atOnce == null) stop(2, '--at-once must be a whole number from 1 to 32')
 }
 
+// The arrival multiplier (S4 story 2): --arrivals-x over load.arrivals_x; at
+// x other than 1 the plan (and its hash) changes, and the x1 hash is kept
+// beside it in the report.
+let arrivalsX = scenario.load?.arrivals_x ?? 1
+if (args['arrivals-x'] != null) {
+  const x = /^\d+(\.\d+)?$/.test(args['arrivals-x']) ? Number(args['arrivals-x']) : NaN
+  if (arrivalsXProblem(x)) stop(2, `--arrivals-x must be a number from 1 to ${MAX_ARRIVALS_X}`)
+  arrivalsX = x
+}
+
 const seedText = String(args.seed)
-const planned = planRun(scenario, seedText, { venues: venueCount })
+let planned, planHashX1 = null
+try {
+  planned = planRun(scenario, seedText, { venues: venueCount, arrivalsX })
+  if (arrivalsX !== 1) planHashX1 = planRun(scenario, seedText, { venues: venueCount }).hash
+} catch (err) {
+  stop(2, String(err.message || err))
+}
 const zones = [...new Set(planned.venues.map(v => v.scenario.venue.timezone))]
 const zone = planned.venues[0].scenario.venue.timezone
 
@@ -160,6 +188,7 @@ for (const z of zones) {
 log(`${bases.length} base(s): ${bases.join(', ')}; clock ${clock.mode}${clock.offset ? ' (' + clock.offset + ')' : ''}, ${venueNow.date} ${venueNow.time} at the venue`)
 const warning = tradingDayWarning(new Date(), zone)
 if (warning) log('warning: ' + warning)
+if (arrivalsX !== 1) log(`arrivals x${arrivalsX}: plan ${planned.hash} (${planHashX1} at x1)`)
 log(`plan ${planned.hash}: ${worlds.length} venue(s), ` + worlds.map(w => `${w.tag} ${w.template || scenario.name} (${w.plan.guests.length} widget, ${w.plan.walkIns.length} walk-in, ${w.plan.counter.length} counter${w.plan.online ? ', ' + w.plan.online.length + ' online' : ''}${w.plan.kiosk ? ', ' + w.plan.kiosk.length + ' kiosk' : ''})`).join('; ') + `; ${minutes} real minutes`)
 
 // ── 1. The chain's day: the tenant, the venues in two passes, every booking
@@ -245,13 +274,21 @@ const actors = actorLoad(record, bases).map(a => {
   const role = String(a.name).split('/')[1]
   return { ...a, planned_peak: w?.peaks?.[role] ?? null }
 })
+// The load figures (S4, 9.5): in every run's report.
+const load = loadFigures({
+  record, worlds,
+  runner: { service: chain.runner, run: runLag.stop() },
+  arrivals: { x: arrivalsX, plan_hash_x1: planHashX1 },
+  waves: chain.waves,
+})
 const report = buildReport({
   run: { id: runId, seed: seedText, base: http.base, bases: http.bases, minutes, started },
-  scenario, planned, worlds, chain, runMismatches, untried, record, clock, processes, assign, actors, timings, warning, bases,
+  scenario, planned, worlds, chain, runMismatches, untried, record, clock, processes, assign, actors, timings, warning, bases, load,
 })
 const out = args.out ? path.resolve(args.out) : path.join(here, '.runs', runId, 'report.json')
 writeReport(out, report)
 process.stdout.write(JSON.stringify(report, null, 2) + '\n')
+log(loadLine(load))
 log(`${report.ok ? 'all checks passed' : (report.mismatches.length + report.mismatches_more) + ' mismatch(es), ' + report.refused.length + ' refused'}; ${report.chain.venues_ok} of ${worlds.length} venue(s) passed; report ${out}`)
 if (!report.ok) {
   // Where to look: the failing checks with their venues, then the API logs.

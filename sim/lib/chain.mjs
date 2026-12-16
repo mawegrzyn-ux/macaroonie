@@ -3,15 +3,18 @@
 // venue's office writes (pass 1), then every venue's devices (pass 2),
 // `at_once` venues at a time; every booking phase at once (at most 32
 // requests in flight across the chain); every service at once on one clock
-// start; every close; each venue's read-back, six at a time; then, once
+// start (from S4, or in waves, each `after_mins` real minutes after the
+// first); every close; each venue's read-back, six at a time; then, once
 // every day is closed, the chain's own read-back for C1 and C2. A
 // single-venue scenario is a chain of one, with S1's names.
 
+import { setTimeout as sleep } from 'node:timers/promises'
 import { actor } from './http.mjs'
 import { K, placeOf } from './addresses.mjs'
 import { fromMins } from './clock.mjs'
 import { makeOffice, pairVenue, setupTenant, setupVenueOffice } from './setup.mjs'
 import { addFailure, makeLedger } from './ledger.mjs'
+import { startLagMonitor } from './load.mjs'
 import { makeWorld, phase, ready, venueBookings, venueClose, venueReadBack, venueService } from './venue.mjs'
 
 /** At most this many requests in flight across the chain in the booking phase. */
@@ -95,7 +98,7 @@ export function makeWorlds({ http, scenario, planned, minutes, bases, log, sameD
   return planned.venues.map(pv => {
     const { name, slug } = venueNames(scenario, pv.n)
     return makeWorld({
-      http, n: pv.n, name, slug, template: pv.template, scenario: pv.scenario, plan: pv.plan, planHash: pv.plan_hash,
+      http, n: pv.n, name, slug, template: pv.template, wave: pv.wave ?? null, scenario: pv.scenario, plan: pv.plan, planHash: pv.plan_hash,
       minutes, bases, log, sameDay,
     })
   })
@@ -153,17 +156,32 @@ export async function chainReadBack({ http, tenant, worlds, ledger }) {
 }
 
 /**
+ * The waves as they ran (S4 story 3), for the report: each wave's number,
+ * its after_mins, its start and its venues' tags; null without waves.
+ */
+export function waveList(waves, worlds, start) {
+  if (!waves) return null
+  return waves.map((w, i) => ({
+    wave: i + 1,
+    after_mins: w.after_mins,
+    starts_at: start != null ? new Date(start + w.after_mins * 60000).toISOString() : null,
+    venues: worlds.filter(x => x.wave === i + 1).map(x => x.tag),
+  }))
+}
+
+/**
  * The chain's day. client: the run's HTTP client; worlds from makeWorlds().
  * Returns { tenant, worlds, ledger (the chain's own failures), read, timings,
- * booking_peak }. Faults are failed steps (the chain's, or the venue's),
- * never thrown.
+ * booking_peak, waves (S4: as they ran, or null), runner (S4: the runner's
+ * event-loop lag over the service, lagFigures()) }. Faults are failed steps
+ * (the chain's, or the venue's), never thrown.
  */
 export async function runChain({ http: client, scenario, worlds, tag, log, atOnce = AT_ONCE, calls = null, progressMs = PROGRESS_MS }) {
   // In the booking phase every call waits for one of the chain's 32 slots.
   const limiter = { run: null }
   const http = { ...client, call: (...a) => (limiter.run ? limiter.run(() => client.call(...a)) : client.call(...a)) }
   for (const w of worlds) w.http = http
-  const chain = { tenant: null, worlds, ledger: makeLedger(), read: null, timings: {}, booking_peak: 0 }
+  const chain = { tenant: null, worlds, ledger: makeLedger(), read: null, timings: {}, booking_peak: 0, waves: null, runner: null }
   const mark = (name, t0) => { chain.timings[name + '_ms'] = Date.now() - t0 }
   const minutes = worlds[0]?.minutes
 
@@ -200,17 +218,29 @@ export async function runChain({ http: client, scenario, worlds, tag, log, atOnc
   limiter.run = null
   mark('bookings', t0)
 
-  // ── Every service at once, on one clock start, with a progress line every
-  // two minutes (the service runs until the last guest leaves) ──
+  // ── Every service at once, on one clock start, or in waves (S4: each wave
+  // after_mins real minutes after the first), with a progress line every two
+  // minutes (the service runs until the last guest leaves); the runner's
+  // event-loop lag is measured over it ──
   t0 = Date.now()
   const start = Date.now()
+  const waves = scenario.load?.waves || null
+  const startOf = w => (waves && w.wave ? start + waves[w.wave - 1].after_mins * 60000 : start)
+  chain.waves = waveList(waves, worlds, start)
   const serving = new Set(worlds.filter(w => !w.broken).map(w => w.n))
-  log(`service at ${serving.size} venue(s), ${minutes} real minutes, until the last guest leaves (a progress line every ${Math.round(progressMs / 60000)} minutes)`)
+  const inWaves = chain.waves ? ` in ${chain.waves.length} wave(s) (` + chain.waves.map(w => `${w.venues.length} at ${w.after_mins} min`).join(', ') + ')' : ''
+  log(`service at ${serving.size} venue(s)${inWaves}, ${minutes} real minutes, until the last guest leaves (a progress line every ${Math.round(progressMs / 60000)} minutes)`)
   const ticker = setInterval(() => log(serviceProgress({ worlds, serving, calls: calls ? calls() : null })), progressMs)
+  const lag = startLagMonitor()
   try {
-    await Promise.all(worlds.map(w => phase(w, 'service', () => venueService(w, start)).finally(() => serving.delete(w.n))))
+    await Promise.all(worlds.map(w => phase(w, 'service', async () => {
+      const at = startOf(w)
+      if (at > Date.now()) await sleep(at - Date.now())
+      await venueService(w, at)
+    }).finally(() => serving.delete(w.n))))
   } finally {
     clearInterval(ticker)
+    chain.runner = lag.stop()
   }
   mark('service', t0)
 

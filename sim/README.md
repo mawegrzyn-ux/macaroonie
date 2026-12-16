@@ -104,6 +104,35 @@ smaller computer. In the service the runner prints a progress line every two min
 on the service clock, 31 of 50 venue(s) serving, 1204 check(s) closed, 41000 call(s), no failed step
 so far`); each venue logs again only when it closes.
 
+Load mode (S4, `docs/SIMULATOR.md` 9.5): every report holds `load`, the figures that show where a
+stack bends. Each call's time goes into a histogram per route group (`widget`, `office`, `pos-events`,
+`pos-sync`, `kitchen-sync`, `card`, `pairing`, `order-api`, `reports`; buckets from 1 ms to 30 s, 20 to a
+decade), so `load.groups` gives each group's count, p50, p95, p99, max, 429s and 5xx; `per_minute` the
+calls, 429s and 5xx of each real minute; `events_per_sec` the accepted events per second of each venue
+and of the chain (mean over the service, peak over any 10 s); `refused_by_code`, `conflicts` (per venue,
+from its read-back) and `duplicates`; and `runner`, the runner itself measured: its event-loop lag over
+the service (`lag_p99`, `lag_max`, in ms) and its late starts (a party or order that began more than
+2 s of real time after its moment). The last stderr lines sum it up, as in `chain-small.json` at
+`--minutes 3` on a local API (`load: kitchen-sync p95 12.6 ms, office p95 50.1 ms, widget p95 125.9 ms,
+pos-events p95 141.3 ms; 0 429, 0 5xx; events 4.86/s mean, 10.8/s peak over 10 s; runner lag p99 2.1
+ms, max 33.2 ms, 0 of 144 late`).
+
+`--arrivals-x X` (1 to 10, or `load.arrivals_x` in the scenario) puts every venue's arrivals times X:
+widget guests, walk-ins, counter, online and kiosk orders, seeded as before. The plan hash changes; the
+log and the report give it beside the x1 hash (`load.plan_hash_x1`). Order floors scale with X; booking
+floors do not (the room caps them), and the turned-away limits grow by the guests added. A venue that
+no longer fits (250 widget guests, 500 checks) is exit 2 before any request. A chain scenario's
+`load.waves` starts the venues' services in waves (`[{"venues": 10, "after_mins": 0}, {"venues": 20,
+"after_mins": 2}]`, in venue order; venues past the last wave's share join it). A scenario may start from
+one other file with `"extends": "friday-chain.json"` (inside `sim/scenarios/`, one level, its own keys
+in the other's place and `load` its own). A scenario without `load` and without `--arrivals-x` keeps its
+plan hash. The command below exits 1: at x2 the small venue's widget bookings fill its room, so its
+walk-in floor of 1 (a booking floor, not scaled) fails A2 (outstanding 278).
+
+```
+node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/chain-small.json --seed 42 --minutes 3 --arrivals-x 2
+```
+
 `--base` also takes a comma list (each base one API process); each actor keeps to one base: a venue's
 till, host and office on one, its kitchen screen on the next, its counter on the one before; guests
 spread over the bases by number, online guest 1 always off the kitchen screen's, so an online order
@@ -133,11 +162,12 @@ option too, with the usage; `--help` prints it and exits 0). The report (JSON) g
 | `run.mjs` | The run: guard, plan, probes, set-up, bookings, service, close, read-back, reconcile, report |
 | `lib/chain.mjs` | The chain: the tenant, the venues in two passes, every phase at once, the chain's read-back |
 | `lib/venue.mjs` | One venue's world (addresses, actors, ledger) and its phases, read-back and reconcile |
-| `lib/http.mjs` | The local-only guard, the bases and pins, addresses per actor, expected answers, the record of calls |
+| `lib/http.mjs` | The local-only guard, the bases and pins, addresses per actor, expected answers, the record of calls, by route group with latency histograms (S4) |
+| `lib/load.mjs` | The report's `load`: latency per group, per minute, events per second, refusals, conflicts, duplicates, the runner's lag and late starts (S4; the only file allowed `node:perf_hooks`) |
 | `lib/addresses.mjs` | Each venue's block of addresses and the pools for busy actors |
-| `lib/random.mjs`, `lib/plan.mjs` | The seeded generator and the plan, per venue for a chain (same seed, same plan) |
+| `lib/random.mjs`, `lib/plan.mjs` | The seeded generator and the plan, per venue for a chain (same seed, same plan), the arrival multiplier and the waves (S4) |
 | `lib/clock.mjs` | The sped-up service clock, the service date, the trading-day warning, the FAKETIME offset and the clock checks |
-| `lib/scenario.mjs`, `scenarios/` | Scenario files, chain scenarios and venue templates (`scenarios/venues/`), their checks and outcome floors |
+| `lib/scenario.mjs`, `scenarios/` | Scenario files, chain scenarios and venue templates (`scenarios/venues/`), their checks and outcome floors, `load` and `extends` (S4) |
 | `lib/setup.mjs`, `lib/devices.mjs` | The tenant once, each venue's office writes, then its devices paired; their sockets |
 | `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager, online guests with the venue's orders actor (`actors/online.mjs`), and kiosk guests with each kiosk's queue (`actors/kiosk.mjs`) |
 | `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record per venue, checks A1 to A7, A10 (online orders and the email log) and A11 (kiosk orders and their card machine) per venue, the report |

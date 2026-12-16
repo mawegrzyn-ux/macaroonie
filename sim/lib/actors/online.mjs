@@ -15,6 +15,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { dishesOf } from '../scenario.mjs'
 import { addFailure, addOnline, ONLINE_VAT_RATE } from '../ledger.mjs'
+import { noteStart } from '../load.mjs'
 
 /** How often, and for how long, the office reads an order waiting for ready (story 3). */
 export const READY_POLL_MS = 2000
@@ -153,7 +154,7 @@ export function makeOrdersDesk(world) {
 /** One planned online guest at their moment on the fast clock, then the office side for an order placed. */
 export async function onlineGuest(world, o) {
   try {
-    await world.clock.until(o.at)
+    noteStart(world.starts, await world.clock.until(o.at))
     const row = await orderOnline(world, o)
     if (row.state !== 'placed') return
     // The kitchen's cook time on the fast clock, and a minute for the sync to bring it in.

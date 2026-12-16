@@ -220,8 +220,9 @@ function common(list) {
  * runChain() returned (with figures: C2's totals); runMismatches: C1 to C3,
  * K1 and P1; untried: P1's venues whose online part was not tried
  * (p1Untried()). bases: the run's bases (each device's base by address).
+ * load: loadFigures() (S4).
  */
-export function buildReport({ run, scenario, planned, worlds, chain = null, runMismatches = [], untried = [], record, clock = null, processes = null, assign = null, actors = null, timings = {}, warning = null, bases = [] }) {
+export function buildReport({ run, scenario, planned, worlds, chain = null, runMismatches = [], untried = [], record, clock = null, processes = null, assign = null, actors = null, timings = {}, warning = null, bases = [], load = null }) {
   const venues = worlds.map(w => venueReport(w, { bases }))
   const one = venues.length === 1 ? venues[0] : null
   const all = [...venues.flatMap(v => v.mismatches), ...runMismatches]
@@ -247,6 +248,8 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
     exit_code: code,
     seed: run.seed,
     scenario: scenario.name,
+    // The file it started from (S4, extends), when it names one.
+    ...(scenario.extended_from ? { scenario_extends: scenario.extended_from } : {}),
     plan_hash: planned.hash,
     base: run.base,
     bases: run.bases || [run.base],
@@ -276,6 +279,10 @@ export function buildReport({ run, scenario, planned, worlds, chain = null, runM
     failures,
     http_errors: record.errors,
     http: record.counts,
+    // The load figures (S4, 9.5): latency, 429s and 5xx per route group and
+    // per minute, events per second, refusals, conflicts, duplicates and the
+    // runner measured (load.mjs loadFigures()).
+    load,
     timings,
     // Each actor's base and addresses (9.3, set-up steps 4 and 5), and its busiest minute.
     assign,

@@ -20,8 +20,12 @@ node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 5 \\
 node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 5 \\
   --scenario sim/scenarios/chain-small.json
 
+# load mode (S4): every venue's arrivals twice over; a new plan hash, the x1 hash beside it
+node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 3 \\
+  --scenario sim/scenarios/chain-small.json --arrivals-x 2
+
 # the unit tests (random, plan, guard, ledger, reconcile, clock, bases, chain, runChecks, online,
-# kiosk, boundary)
+# kiosk, load, scenario, boundary)
 node --test sim/test/*.test.mjs
 
 bash sim/scripts/local-api.sh stop sim1                # stops that API's pid only`
@@ -92,7 +96,21 @@ const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minute
   processes: [{ base, actors, calls, errors, by_status, probe, health_at_end }],
   assign:   { 'v01/till': { base, addresses, calls }, ... },
   actors:   [{ name, venue, base, addresses, calls, peak_per_min, address_peak,
-               s429, planned_peak }] }`
+               s429, planned_peak }],
+  // from S4, in every run
+  scenario_extends,            // the file it started from, when it names one
+  load:     { arrivals_x, plan_hash_x1,   // the x1 hash only when x is not 1
+              waves: [{ wave, after_mins, starts_at, venues: ['v01', ...] }],
+              groups: { widget: { count, p50, p95, p99, max, mean, s429, s5xx,
+                                  unexpected, no_answer, retries }, office, 'pos-events',
+                        'pos-sync', 'kitchen-sync', card, pairing, 'order-api', reports },
+              all, per_minute: [{ minute, at, calls, s429, s5xx, groups }],
+              events_per_sec: { window_s, chain: { accepted, seconds, mean_per_sec,
+                                peak_per_sec }, venues: { v01: { ... } } },
+              refused_by_code, conflicts: { total, venues }, duplicates: { events, retries },
+              runner: { samples, resolution_ms, lag_p50, lag_p99, lag_max, lag_mean,
+                        run: { ... }, starts, late_starts, late_share, worst_late_ms,
+                        late_ms } } }`
 
 export function Section() {
   return (
@@ -167,6 +185,20 @@ export function Section() {
         <Mono>--minutes</Mono>, and prints a progress line every two minutes (the service clock, venues still
         serving, checks closed, calls so far, failed steps); each venue logs again only when it closes.
       </P>
+      <P>
+        Load mode (S4, part 1): every run times each call into a histogram for its route group
+        (<Mono>widget</Mono>, <Mono>office</Mono>, <Mono>pos-events</Mono>, <Mono>pos-sync</Mono>,{' '}
+        <Mono>kitchen-sync</Mono>, <Mono>card</Mono>, <Mono>pairing</Mono>, <Mono>order-api</Mono>,{' '}
+        <Mono>reports</Mono>; buckets from 1 ms to 30 s, 20 to a decade) and reports the figures in{' '}
+        <Mono>load</Mono>. <Mono>--arrivals-x X</Mono> (1 to 10, or <Mono>load.arrivals_x</Mono>) puts every
+        venue&apos;s arrivals times X, seeded as before: the plan hash changes, and the report keeps the x1 hash
+        beside it. Order floors scale with X; booking floors do not (the room caps them), and the turned-away
+        limits grow by the guests added; a venue that no longer fits its block or the read-back caps is exit 2.
+        A chain&apos;s <Mono>load.waves</Mono> starts its venues&apos; services in waves, each{' '}
+        <Mono>after_mins</Mono> real minutes after the first. A scenario may start from one other file in{' '}
+        <Mono>sim/scenarios/</Mono> with <Mono>extends</Mono>. A scenario without <Mono>load</Mono> and without{' '}
+        <Mono>--arrivals-x</Mono> keeps its plan hash.
+      </P>
 
       <H3>What a run does</H3>
       <DataTable
@@ -231,6 +263,16 @@ export function Section() {
         differ. From S2 a mismatch about one venue carries its <Mono>venue</Mono> (its n); one about the run
         (the tenant, a group total, a base&apos;s clock) has none.
       </P>
+      <P>
+        <Mono>load</Mono> (S4) is in every report. A latency is the time of the attempt that answered (a network
+        retry is counted apart), and a percentile is the upper bound of its bucket, never past the slowest call.
+        Accepted events are the ones the server took that were not duplicates; their mean is over each
+        venue&apos;s service and the peak over any 10 s. <Mono>conflicts</Mono> counts each venue&apos;s open
+        conflicts from its read-back. <Mono>runner</Mono> measures the runner itself: its event-loop lag over the
+        service (<Mono>monitorEventLoopDelay</Mono> at a 10 ms tick, the tick taken off) and its late starts (a
+        party or order that began more than 2 s of real time after its moment), so a slow figure can be told
+        apart from a slow runner. The last stderr lines sum it up.
+      </P>
 
       <H3>Scenarios</H3>
       <P>
@@ -271,6 +313,15 @@ export function Section() {
         Kiosk guests (S3a part 2): <Mono>guests.kiosk</Mono> with a <Mono>kiosk</Mono> block (<Mono>card</Mono>,{' '}
         <Mono>decline</Mono> and <Mono>retry</Mono> as shares, <Mono>basket</Mono>), <Mono>devices.kiosks</Mono>{' '}
         (0 to 4, one by default) and <Mono>expect.min_kiosk_orders</Mono>; also on forks of their own.
+      </P>
+      <P>
+        From S4 a scenario may hold <Mono>load</Mono> (<Mono>arrivals_x</Mono>, a chain&apos;s{' '}
+        <Mono>waves</Mono> as a list of <Mono>venues</Mono> and <Mono>after_mins</Mono>, the first at 0, and{' '}
+        <Mono>thresholds</Mono>) and <Mono>extends</Mono>: one other scenario file inside{' '}
+        <Mono>sim/scenarios/</Mono>, whose keys it starts from, its own in their place and its{' '}
+        <Mono>load</Mono> its own; the result is checked as a whole. A loop, a second level or a file outside the
+        folder is refused, and a template may hold neither key. Venues join the waves in venue order; those past
+        the last wave&apos;s share join it.
       </P>
 
       <H3>Limits</H3>

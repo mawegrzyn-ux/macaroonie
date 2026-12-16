@@ -2,11 +2,120 @@
 // D8, D10, D-c): the address guard, the identities, one X-Forwarded-For per
 // actor, each actor pinned to one of the bases (one API process each), the
 // statuses a call may answer with, and a record of every call, per base and
-// per actor.
+// per actor. From S4 (9.5 story 1) also per route group: each call's time in
+// a histogram of fixed logarithmic buckets, its 429s and 5xx, and per real
+// minute.
 
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+// ── Route groups and latency histograms (S4, 9.5 story 1) ──
+
+/** The route groups, in the report's order. */
+export const GROUPS = ['widget', 'office', 'pos-events', 'pos-sync', 'kitchen-sync', 'card', 'pairing', 'order-api', 'reports']
+
+/**
+ * A call's route group: the widget (/widget-api), online ordering
+ * (/order-api), a device's events (POST /pos-api/events), the kitchen's
+ * pulls (/pos-api/kitchen/), the card machine (/pos-api/card/), pairing
+ * (/pos-api/pairings and the office's link of a device), a device's other
+ * reads (sync, config, checks, its day: pos-sync), the reports engine and
+ * the forecast reader (reports), and every other /api call (office).
+ */
+export function routeGroup(method, path) {
+  const p = String(path || '').split('?')[0]
+  if (p.startsWith('/widget-api/')) return 'widget'
+  if (p.startsWith('/order-api/')) return 'order-api'
+  if (p.startsWith('/pos-api/')) {
+    if (p === '/pos-api/events' && method === 'POST') return 'pos-events'
+    if (p.startsWith('/pos-api/kitchen/')) return 'kitchen-sync'
+    if (p.startsWith('/pos-api/card/')) return 'card'
+    if (p.startsWith('/pos-api/pairings')) return 'pairing'
+    return 'pos-sync'
+  }
+  if (/^\/api\/pos\/venues\/[^/]+\/link$/.test(p)) return 'pairing'
+  if (p.startsWith('/api/reports/') || p.startsWith('/api/forecast/')) return 'reports'
+  return 'office'
+}
+
+/**
+ * The latency buckets' upper bounds in ms: 20 to a decade from 1 ms (each
+ * about 12% wider than the one before) up to 30 s; one more bucket holds
+ * anything slower. A percentile read from them is within one bucket of the
+ * true value.
+ */
+export const LATENCY_BOUNDS = (() => {
+  const out = []
+  for (let i = 0; ; i++) {
+    const b = 10 ** (i / 20)
+    if (b >= 30000) { out.push(30000); return out }
+    out.push(b)
+  }
+})()
+
+/** An empty histogram: a count per bucket (the last one past 30 s), the number, sum and max. */
+export function makeHistogram() {
+  return { counts: new Array(LATENCY_BOUNDS.length + 1).fill(0), count: 0, sum: 0, max: 0 }
+}
+
+/** The bucket a time (ms) falls in: the first whose upper bound is at or above it. */
+export function bucketOf(ms) {
+  let lo = 0, hi = LATENCY_BOUNDS.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (LATENCY_BOUNDS[mid] >= ms) hi = mid
+    else lo = mid + 1
+  }
+  return lo
+}
+
+/** Puts one time (ms) into a histogram. */
+export function addTime(h, ms) {
+  const v = Math.max(0, Number(ms) || 0)
+  h.counts[bucketOf(v)]++
+  h.count++
+  h.sum += v
+  if (v > h.max) h.max = v
+  return h
+}
+
+/** Adds one histogram's counts into another. */
+export function mergeHistogram(into, h) {
+  for (let i = 0; i < into.counts.length; i++) into.counts[i] += h.counts[i] || 0
+  into.count += h.count
+  into.sum += h.sum
+  into.max = Math.max(into.max, h.max)
+  return into
+}
+
+/**
+ * The p-th percentile (0 to 100) of a histogram, in ms: the upper bound of
+ * the bucket the p-th call falls in, never more than the slowest call seen.
+ * Null when it holds nothing.
+ */
+export function percentile(h, p) {
+  if (!h?.count) return null
+  const rank = Math.max(1, Math.ceil((p / 100) * h.count))
+  let seen = 0
+  for (let i = 0; i < h.counts.length; i++) {
+    seen += h.counts[i]
+    if (seen >= rank) return i < LATENCY_BOUNDS.length ? Math.min(LATENCY_BOUNDS[i], h.max) : h.max
+  }
+  return h.max
+}
+
+const ms1 = v => (v == null ? null : Math.round(v * 10) / 10)
+
+/** A histogram's figures for the report: count, p50, p95, p99, max and mean, in ms to 0.1. */
+export function latencySummary(h) {
+  return {
+    count: h?.count || 0,
+    p50: ms1(percentile(h, 50)), p95: ms1(percentile(h, 95)), p99: ms1(percentile(h, 99)),
+    max: h?.count ? ms1(h.max) : null,
+    mean: h?.count ? ms1(h.sum / h.count) : null,
+  }
+}
 
 /** Why a base address is refused, or null. Only plain http to this computer. */
 export function baseProblem(base) {
@@ -125,6 +234,21 @@ export function makeClient({ base, bases, record }) {
   // Calls per real minute per actor and per address, and its 429s (9.3,
   // report: each actor's busiest minute, so a 429 names its address).
   const load = record.load || (record.load = {})
+  // Per route group (S4): the times of answered calls, 429s, 5xx, other
+  // unexpected answers, calls that got no answer and network retries; and per
+  // real minute the calls, 429s and 5xx of each group.
+  const groups = record.groups || (record.groups = {})
+  const minutes = record.minutes || (record.minutes = {})
+  const groupOf = name => groups[name] || (groups[name] = { hist: makeHistogram(), s429: 0, s5xx: 0, unexpected: 0, no_answer: 0, retries: 0 })
+  const tally = (minute, group, status) => {
+    const m = minutes[minute] || (minutes[minute] = { calls: 0, s429: 0, s5xx: 0, groups: {} })
+    const g = m.groups[group] || (m.groups[group] = { calls: 0, s429: 0, s5xx: 0 })
+    for (const x of [m, g]) {
+      x.calls++
+      if (status === 429) x.s429++
+      if (status >= 500) x.s5xx++
+    }
+  }
   const rootOf = who => {
     const i = who?.base ?? 0
     if (!Number.isInteger(i) || !roots[i]) throw new Error(`No base ${i} for ${who?.name} (there are ${roots.length})`)
@@ -146,10 +270,16 @@ export function makeClient({ base, bases, record }) {
     if (tenant) headers['x-tenant-id'] = tenant
     if (body !== undefined) headers['content-type'] = 'application/json'
     const safe = retry ?? method === 'GET'
+    const groupName = routeGroup(method, url.pathname)
+    const group = groupOf(groupName)
     let res, text
     const t0 = Date.now()
+    // The time of the attempt that answered (performance.now(), so under a
+    // millisecond counts too); a retry's wait is not in it.
+    let a0 = 0
     for (let attempt = 0; ; attempt++) {
       try {
+        a0 = performance.now()
         // A redirect is never followed (it could lead off the base address,
         // D1): its 3xx comes back as the answer and is unexpected.
         res = await fetch(url, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, redirect: 'manual' })
@@ -160,11 +290,14 @@ export function makeClient({ base, bases, record }) {
           const entry = { actor: who.name, method, path: url.pathname + url.search, status: 0, error: String(err?.cause?.code || err?.message || err), ...(roots.length > 1 ? { base: root.origin } : {}) }
           record.errors.push(entry)
           byBase[bi].errors++
+          group.no_answer++
           throw new HttpError({ ...entry }, { error: entry.error })
         }
+        group.retries++
         await sleep(200 * (attempt + 1))
       }
     }
+    addTime(group.hist, performance.now() - a0)
     const t1 = Date.now()
     let data = null
     if (text) { try { data = JSON.parse(text) } catch { data = { raw: text.slice(0, 300) } } }
@@ -179,11 +312,15 @@ export function makeClient({ base, bases, record }) {
     const perIp = busy.byAddress[ip] || (busy.byAddress[ip] = {})
     perIp[minute] = (perIp[minute] || 0) + 1
     if (res.status === 429) busy.s429++
+    if (res.status === 429) group.s429++
+    if (res.status >= 500) group.s5xx++
+    tally(minute, groupName, res.status)
     const allowed = res.status !== 429 && res.status < 500 && (expect.includes(res.status) || !!allow?.(res.status, data))
     if (!allowed) {
       const err = { ...entry, error: data?.error || data?.message || data?.raw || null }
       record.errors.push(err)
       byBase[bi].errors++
+      if (res.status !== 429 && res.status < 500) group.unexpected++
       throw new HttpError(entry, data)
     }
     const header = res.headers?.get?.('date')

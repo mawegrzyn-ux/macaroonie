@@ -73,8 +73,9 @@ With what they import, the seven bring 27 `shared/` files; `kiosk.js` alone adds
 
 Node built-ins: `node:test`, `node:assert`, `node:crypto`, `node:path`, `node:url`, `node:util` and
 `node:timers/promises` anywhere; `node:fs` and `node:fs/promises` only in `sim/lib/report.mjs`,
-`sim/lib/scenario.mjs` (the scenario loader) and the tests. Never `child_process`, `net`, `http`, `https`,
-`worker_threads`, `vm` or `createRequire`.
+`sim/lib/scenario.mjs` (the scenario loader) and the tests; from S4 `node:perf_hooks` only in
+`sim/lib/load.mjs` (the runner's event-loop lag), not even in the tests. Never `child_process`, `net`,
+`http`, `https`, `worker_threads`, `vm` or `createRequire`.
 
 **How it is enforced.** `sim/test/boundary.test.mjs` was the only gate in S1. It reads every
 `sim/**/*.mjs`, finds each static `import`/`export ... from`, each `import(` and each `require(`, and
@@ -1662,3 +1663,51 @@ area's file, so nothing was filed for another area.
 | people-P7: the Docs page's boundary paragraph said six, and its unit-test list left out online and kiosk | should | Taken: seven, with `kiosk.js` (`kioskOrder()`, from S3a), the test checking the seven by name, and online and kiosk in the list |
 
 **The reruns.** All on this computer (4 cores, 16 GB), seed 42. Real clock, `local-api.sh start sim3f 3141 --fresh`: `s1-small.json` `--minutes 3` exit 0 in 171 s (plan 4a3f0097be87d860 unchanged; 544 calls) and `chain-small.json` `--minutes 5` exit 0 in 372 s (plan 5325ad4512978b5f and its three venue plans unchanged; 2,173 calls, 117 checks, no online or kiosk keys in the report). The 50-venue Friday was run again, because the online pinning changes which process serves the online guests' calls and P1's row, and to see the progress lines in a run of full length: stack `s3g` (`--at 'friday 16:30' --processes 3 --port 3136`), `friday-chain.json` `--minutes 20` exit 0 in 1,524 s (plan 884f7754a3862f23 unchanged; set-up 9.9 s, bookings 40 s, service 1,400 s, close 4.7 s, read-back 67 s; 81,030 calls, 26,928, 26,622 and 27,480 on the three bases, no HTTP error; 3,285 checks, 1,047 online and 1,276 kiosk orders, every check passed at all 50 venues and for the group, no venue named as not tried; eleven progress lines, the venues still serving falling from 50 to 2 in the last six minutes; each API up to 428 MB; load average at most 8.74 at the end of set-up and 3.65 in the service, with the real-clock pair running beside its first seven minutes). Then a fresh stack `s3f` (`--port 3142`): `friday-small.json` `--minutes 5` exit 0 in 323 s (plan c2e4796249013040 unchanged; 4,245 calls, 220 checks, 73 online and 89 kiosk orders). Every stack and `sim3f` stopped, ports 3131 to 3150 free.
+
+### 9.15 S4 part 1 as built: route groups, the multiplier and ramp, rates and the runner measured (16 Dec 2026)
+
+Part 1 is 9.5's stories 1 to 5 and 8, with their unit tests. Stories 6 (the sampler), 7 (thresholds, L1
+to L3, `friday-chain-load.json` and the calibration) and 9 (`--venue-address`) are part 2. Where part 1
+differs from 9.5, or settles something it left open:
+
+| Where | As built | Why |
+|---|---|---|
+| Story 1 | `routeGroup(method, path)` in `http.mjs`: `/widget-api/` widget; `/order-api/` order-api; `POST /pos-api/events` pos-events; `/pos-api/kitchen/` kitchen-sync; `/pos-api/card/` card; `/pos-api/pairings` and the office's `POST /api/pos/venues/:V/link` pairing; every other `/pos-api/` call (sync, config, checks, a device's day) pos-sync; `/api/reports/` and `/api/forecast/` reports; every other `/api/` call office | 9.5 names the groups; the office's link is a pairing step, and a device's other reads are its sync |
+| Story 1 | 20 buckets to a decade from 1 ms to 30 s (91 upper bounds) and one past 30 s. A percentile is the upper bound of the bucket it falls in, never above the slowest call: within about 12% of the true value. Each group also has its mean | Fixed buckets add up across venues and processes without keeping every time |
+| Story 1 | Each answering attempt is timed (`performance.now()`, a global, so no import). A call retried after a network fault is timed once, on the attempt that was answered; a call never answered is counted as `no_answer` and not timed | The latency is the server's. A network fault's wait says nothing about it |
+| Story 1 | The 429s and 5xx are per group, and per real minute (`per_minute`: each minute's calls, 429s, 5xx and calls per group, minutes without a call filled with zeros) | As 9.5 |
+| Story 2 | x from 1 to 10 (`MAX_ARRIVALS_X`); `--arrivals-x` overrides `load.arrivals_x`. Each count is `round(count * x)`; leavers and no-shows stay within the widget guests. Order floors are `floor(floor * x)`; the booking floors stay. `max_turned_away` grows by the widget guests and walk-ins added, `max_online_turned_away` by the online guests added. Each venue or template is checked again as a whole, so a venue that no longer fits (the widget cap, 500 checks, its address block) is exit 2 before any request | 9.5 left the bound open; 10 keeps one venue inside its checks. A fixed turned-away limit would fail any multiplier on a full room |
+| Story 2 | At x other than 1 the chain plan carries `arrivals_x`, and a single venue's hash is over `{arrivals_x, plan}`. The log and `load.plan_hash_x1` give the hash at x1 beside the new one. At x1 nothing is added, so the four plan hashes stay | The hash must say the plan changed; a plan with no `load` must not move |
+| Story 3 | Waves are given in venue order (`assignWaves()`: the first `venues` of the list to wave 1, and so on; venues past the last wave's share join the last wave), and each venue's plan holds `wave` only when the scenario has `load.waves`. Each venue sleeps until its wave's start, then runs its whole service on its own clock from there. The report's `load.waves` gives each wave's start and venues | 9.3 says a chain draws on each venue's fork; venue order is the same every run and needs no draw, and it keeps the plan hashes without waves |
+| Story 3 | Waves are only for a chain scenario: 1 to 20 waves, each `{venues, after_mins}`, `after_mins` 0 to 60, the first 0, in order | A single venue has nothing to ramp |
+| Story 4 | Accepted events are the events route's answers `ok` and not `duplicate`, at the time the answer came. Each venue's mean runs from its own service's start (its wave's) to its last accepted event; the peak is the most in any 10 s window, divided by 10. The chain's runs from the first start over every venue's events | A venue in a later wave would otherwise show a lower mean for idle minutes it never served |
+| Story 4 | `refused_by_code` counts the ledger's refused events by the server's code. `conflicts` is each venue's open conflicts list as its read-back read it (`GET /api/pos/venues/:V/conflicts`), null for a venue not read back. `duplicates` is `{events, retries}`: events answered `duplicate` and the client's network retries | The conflicts list is the sequencer's own record |
+| Story 5 | `sim/lib/load.mjs` is the only file that imports `node:perf_hooks` (the tests too do not); `areas.json`'s sim `imports` key and the boundary test say so. The monitor's resolution is 10 ms; it records the gap between ticks, so lag is the value less 10 ms (an idle runner reads about 0). `runner` holds `lag_p50`, `lag_p99`, `lag_max` and `lag_mean` in ms over the service, `run` the same over the whole run, `starts`, `late_starts`, `late_share`, `worst_late_ms` and `late_ms` (2,000) | The raw figure would show 10 ms of lag on an idle runner |
+| Story 5 | A late start is noted where an actor waits for its moment (`clock.until()` now returns how late it woke): a party's arrival, a walk-in, a counter order, an online guest and a kiosk guest. A no-show's mark is not a start | These are the moments a guest begins |
+| Story 8 | `extends` names one `.json` file, read from the extending file's folder, that must be inside `sim/scenarios/` (the loader's `root`). The merge is shallow: the file's own keys replace the base's whole; the base's `load` is dropped; a chain's templates are read from the folder of the file that holds `chain`. Refused: a file outside `sim/scenarios/`, itself, a base that extends again (a second level, or back: a loop), a file that cannot be read, and `extends` in a template. The result is checked whole by `scenarioProblems()` or `chainProblems()`. The report says `scenario_extends` | As 9.5. A shallow merge is easy to read: a key named is a key replaced |
+| Thresholds | `load.thresholds` is accepted as an object and not read | Part 2's story 7 |
+
+**The runs.** All on this computer (4 cores, 16 GB), real clock, seed 42, on `local-api.sh start sim4a
+3151 --fresh` (started in about 13 s, 356 migrations), one run at a time:
+
+- `chain-small.json` `--minutes 3`: exit 0 in 226 s. Plan 5325ad4512978b5f, unchanged. 2,038 calls; p95
+  widget 125.9 ms, office 50.1, pos-events 141.3 (max 681.6), pos-sync 79.4, kitchen-sync 12.6, pairing
+  19.1; all calls p50 17.8, p95 100, p99 177.8. No 429 or 5xx, nothing refused, no conflict, no
+  duplicate. 1,053 events accepted: the chain 4.86 a second on average and 10.8 at its busiest 10 s, the
+  venues 1.82, 1.98 and 1.06 (peaks 5.2, 5.2 and 4.5). Runner lag p99 2.1 ms and max 33.2 ms over the
+  service; 144 starts, none late (the latest 5 ms). 118 checks.
+- The same `--arrivals-x 2`: exit 1 in 229 s. Plan ce8c9950ecced3ba, with 5325ad4512978b5f at x1 in the
+  log and report. 2,884 calls; p95 widget 141.3 ms, office 44.7, pos-events 141.3 (p99 223.9),
+  kitchen-sync 10. No 429 or 5xx, nothing refused, no unexpected answer. 1,639 events accepted: the chain
+  7.57 a second and 14.5 at its busiest; runner lag p99 1.7 ms and max 82.9 ms; 250 starts, none late.
+  A2 and so C3 failed at v03 (`venues/small.json`): 27 widget bookings filled its 11 tables and all 12
+  walk-ins were turned away, so the walk-in floor of 1, a booking floor that does not scale, failed
+  (outstanding 278). v01 and v02 passed.
+- A scratch scenario, not committed, that extends `chain-small.json` with two waves (2 venues at 0 and 1
+  at 1 minute), `--minutes 2`: exit 0 in 177 s. Plan 3c3b1a9405aa9924, the three venue plans as without
+  waves; `scenario_extends` `chain-small.json`. The second wave started 60 s after the first; v03's
+  events ran over 108 s against 165 s for the others. 2,000 calls, no 429 or 5xx; the chain 6.34 events a
+  second and 14.5 at its busiest; runner lag p99 1.8 ms, max 47.7 ms; 145 starts, none late.
+
+`sim4a` was stopped after the third run. Unit tests: 228 of 228 in `sim/test`, 24 more than before
+(13 in the new `load.test.mjs`, 10 in the new `scenario.test.mjs`, one in the boundary test).
