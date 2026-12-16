@@ -104,20 +104,28 @@ export function peakCount(times, windowMs = PEAK_WINDOW_MS) {
 }
 
 /**
- * Accepted events per second from their times (ms): the mean from `from`
- * (the service's start) to the last event, and the peak over any 10 s.
- * Returns { accepted, seconds, mean_per_sec, peak_per_sec }.
+ * Accepted events per second from their times (ms), over the service: the
+ * mean from `from` (the service's start) to `to` (its end; without one, the
+ * last event), and the peak over any 10 s. Events after `to` (the kitchen
+ * finishing its last rounds after the last guest has gone, and the close,
+ * which waits for every venue's service to end) are not in either and are
+ * counted apart (S4's review round).
+ * Returns { accepted, seconds, mean_per_sec, peak_per_sec, after_service }.
  */
-export function eventRate(times, { from = null, windowMs = PEAK_WINDOW_MS } = {}) {
-  const sorted = times.filter(Number.isFinite).sort((a, b) => a - b)
-  if (!sorted.length) return { accepted: 0, seconds: 0, mean_per_sec: 0, peak_per_sec: 0 }
+export function eventRate(times, { from = null, to = null, windowMs = PEAK_WINDOW_MS } = {}) {
+  const all = times.filter(Number.isFinite).sort((a, b) => a - b)
+  const sorted = to != null ? all.filter(t => t <= to) : all
+  const after = all.length - sorted.length
+  if (!sorted.length) return { accepted: 0, seconds: 0, mean_per_sec: 0, peak_per_sec: 0, after_service: after }
   const start = from != null ? Math.min(from, sorted[0]) : sorted[0]
-  const seconds = Math.max(0, (sorted[sorted.length - 1] - start) / 1000)
+  const end = to != null ? to : sorted[sorted.length - 1]
+  const seconds = Math.max(0, (end - start) / 1000)
   return {
     accepted: sorted.length,
     seconds: round1(seconds),
     mean_per_sec: seconds > 0 ? round2(sorted.length / seconds) : null,
     peak_per_sec: round2(peakCount(sorted, windowMs) / (windowMs / 1000)),
+    after_service: after,
   }
 }
 
@@ -127,21 +135,30 @@ export function acceptedTimes(ledger) {
 }
 
 /**
- * Accepted events per second, per venue (by its tag) and for the chain, over
- * each venue's service from its start (S4 story 4): { chain, venues }.
+ * Accepted events per second, per venue (by its tag) and for the chain (S4
+ * story 4): each venue's over its own service window (its wave's start to
+ * the end of its service), the chain's from the first start to the last
+ * service's end, each with the events after it counted apart: { chain,
+ * venues }. A venue whose service did not end has no end, and then neither
+ * has the chain's.
  */
 export function eventsPerSec(worlds) {
   const venues = {}
   const all = []
   let from = null
+  let to = null
+  let open = false
   for (const w of worlds) {
     const times = acceptedTimes(w.ledger)
     const start = w.service?.from ?? null
-    venues[tagOf(w)] = eventRate(times, { from: start })
+    const end = w.service?.to ?? null
+    venues[tagOf(w)] = eventRate(times, { from: start, to: end })
     all.push(...times)
     if (start != null) from = from == null ? start : Math.min(from, start)
+    if (w.service && end == null) open = true
+    if (end != null) to = to == null ? end : Math.max(to, end)
   }
-  return { window_s: PEAK_WINDOW_MS / 1000, chain: eventRate(all, { from }), venues }
+  return { window_s: PEAK_WINDOW_MS / 1000, chain: eventRate(all, { from, to: open ? null : to }), venues }
 }
 
 // ── Calls by group and by minute ──
@@ -414,19 +431,26 @@ export const LAG_P99_LIMIT_MS = 100
 export const LATE_SHARE_LIMIT = 0.01
 
 /**
- * L1: every figure in `load` was gathered. Calls timed and per minute;
- * events per second; conflicts read back at every venue made (`made`: their
- * tags); the runner's lag over the service and the run; with `sampled` (a
- * run under stack.sh run) each API process's usage, at `ports`, sampled at
- * least twice; with `venueAddress` the venue address figures.
+ * L1: every figure in `load` was gathered. Calls timed, and every one of
+ * them in its minute (the minutes' calls add up to the calls timed); events
+ * per second, with at least one event accepted when the devices posted any
+ * (an event post answered); conflicts read back at every venue made (`made`:
+ * their tags); the runner's lag over the service and the run; with `sampled`
+ * (a run under stack.sh run) each API process's usage, at `ports`, sampled
+ * at least twice; with `venueAddress` the venue address figures. (S4's
+ * review round: the minutes and the events each fail on their own now.)
  */
 export function checkL1(load, { made = [], sampled = false, ports = [], venueAddress = false } = {}) {
   const out = []
   const miss = (what, actual = 'not gathered') => out.push({ check: 'L1', what, expected: 'gathered', actual, ids: [] })
   if (!load) { miss('the load figures'); return out }
-  if (!(load.all?.count > 0)) miss('calls timed by route group', 'no call timed')
-  if (!(load.per_minute?.length > 0)) miss('calls per minute')
+  const timed = load.all?.count || 0
+  if (!(timed > 0)) miss('calls timed by route group', 'no call timed')
+  const inMinutes = (load.per_minute || []).reduce((s, m) => s + (Number(m?.calls) || 0), 0)
+  if (timed > 0 && inMinutes !== timed) miss('calls per minute', `${inMinutes} of the ${timed} calls timed`)
+  const posted = load.groups?.['pos-events']?.count || 0
   if (!load.events_per_sec?.chain) miss('events per second')
+  else if (posted > 0 && !(load.events_per_sec.chain.accepted > 0)) miss('events per second', `no event accepted of ${posted} event post(s) answered`)
   for (const tag of made) if (load.conflicts?.venues?.[tag] == null) miss('conflicts at ' + tag, 'not read back')
   if (!(load.runner?.samples > 0)) miss('the runner\'s lag over the service', 'not measured')
   if (!(load.runner?.run?.samples > 0)) miss('the runner\'s lag over the run', 'not measured')
@@ -513,18 +537,35 @@ export function loadCheckRows(mismatches, thresholds = null) {
   })
 }
 
+/** The L3 verdict, as the log says it (always, under the load line). */
+export const RUNNER_KEPT_UP = 'the runner kept up (L3): these figures are the server\'s under the load asked'
+export const RUNNER_FELL_BEHIND = 'the runner fell behind (L3): the run measured the runner, not the server'
+
+/**
+ * A CPU peak as the log gives it: past what the computer has (cores times
+ * 100%) it is the sampler's timing when the computer is busy, not the
+ * process's (outstanding 284), and says so.
+ */
+function cpuText(v, cores) {
+  return cores && v > cores * 100 ? `${v}% (past ${cores * 100}%: the sampler's timing, outstanding 284)` : `${v}%`
+}
+
 /**
  * The log's lines after the load line: each process's peak CPU and memory
- * with any API process past 512 MB named; the busiest venue address; and the
- * thresholds' outcome. Empty lines are left out.
+ * with any API process past 512 MB named (Postgres's memory marked as its
+ * backends' RSS summed, an upper bound, and a CPU figure past the cores as
+ * the sampler's timing); the busiest venue address; the thresholds' outcome;
+ * and always the L3 verdict, so a run's own output says whether its figures
+ * are the server's. Empty lines are left out.
  */
 export function loadNotes(load) {
   const out = []
   const u = load?.usage
   if (u?.sampled) {
+    const cores = u.machine?.cores || null
     const procs = Object.entries(u.processes || {}).filter(([n]) => n !== 'machine')
-    out.push('usage (peaks): ' + procs.map(([n, p]) => `${n} ${p.rss_peak} MB, cpu ${p.cpu_peak}%`).join('; ')
-      + (u.machine ? `; the machine ${u.machine.cpu_peak}% of ${u.machine.cores * 100}%, ${u.machine.rss_peak} MB in use` : '')
+    out.push('usage (peaks): ' + procs.map(([n, p]) => `${n} ${p.rss_peak} MB${n === 'postgres' ? ' (its backends\' RSS summed, an upper bound, outstanding 280)' : ''}, cpu ${cpuText(p.cpu_peak, cores)}`).join('; ')
+      + (u.machine ? `; the machine ${cpuText(u.machine.cpu_peak, cores)} of ${u.machine.cores * 100}%, ${u.machine.rss_peak} MB in use` : '')
       + (u.over_512mb.length ? `; past 512 MB: ${u.over_512mb.join(', ')} (PM2 would restart it on the server)` : '; no API process past 512 MB'))
   }
   const va = load?.venue_address
@@ -537,9 +578,34 @@ export function loadNotes(load) {
   const t = load?.thresholds
   if (t?.set) {
     const failed = t.results.filter(r => !r.ok)
-    out.push('thresholds: ' + (failed.length ? failed.map(r => `${r.threshold} ${r.value ?? r.why} over ${r.limit}`).join(', ') : 'all ' + t.results.length + ' met') + (t.runner_kept_up ? '' : '; the runner fell behind (L3): the run measured the runner, not the server'))
-  } else if (t && !t.runner_kept_up) out.push('the runner fell behind (L3): the run measured the runner, not the server')
+    out.push('thresholds: ' + (failed.length ? failed.map(r => `${r.threshold} ${r.value ?? r.why} over ${r.limit}`).join(', ') : 'all ' + t.results.length + ' met'))
+  }
+  if (t) out.push(t.runner_kept_up ? RUNNER_KEPT_UP : RUNNER_FELL_BEHIND)
   return out
+}
+
+/**
+ * The end of a failed run's last line when it ran under load (above x1, in
+ * waves, with --venue-address or with thresholds) or the stack bent (any
+ * 429 or 5xx): where to read first, and whether the failures are the
+ * server's bending or the runner's; '' otherwise (S4's review round).
+ */
+export function loadFailedHint(load, { venueAddress = false } = {}) {
+  if (!load) return ''
+  const s429 = Object.values(load.groups || {}).reduce((s, g) => s + (g.s429 || 0), 0)
+  const s5xx = Object.values(load.groups || {}).reduce((s, g) => s + (g.s5xx || 0), 0)
+  const how = [
+    load.arrivals_x > 1 ? 'x' + load.arrivals_x : null,
+    load.waves?.length ? load.waves.length + ' waves' : null,
+    venueAddress ? 'one address a venue' : null,
+    load.thresholds?.set ? 'thresholds set' : null,
+  ].filter(Boolean)
+  if (!how.length && !s429 && !s5xx) return ''
+  const what = (how.length ? 'This was a load run (' + how.join(', ') + `; ${s429} 429, ${s5xx} 5xx)` : `The stack answered ${s429} 429 and ${s5xx} 5xx`)
+  if (load.thresholds && !load.thresholds.runner_kept_up) {
+    return what + ' and the runner fell behind (L3): the run measured the runner, not the server; run fewer venues or a lower --arrivals-x before reading the figures.'
+  }
+  return what + ' and the runner kept up (L3): 429s, slow route groups and online orders the kitchen screen had not finished in time are where the server bent under the load, not a wrong figure. Read the report\'s load block (load.groups, load.per_minute, load.usage, load.thresholds) before the logs.'
 }
 
 /** One line for the log: the busiest groups' p95, 429s and 5xx, the chain's events a second, the runner's lag and late starts. */

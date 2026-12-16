@@ -50,8 +50,9 @@ bash sim/scripts/stack.sh stop fri                   # stops what it started; lo
 ```
 
 What `stack.sh` needs on the computer: the Postgres server binaries (`initdb`, `pg_ctl`, `postgres`;
-a Postgres in Docker will not do), `psql`, `redis-server`, `node` and `curl`, a `postgres` user when
-run as root, and for `--at` libfaketime and GNU `date`. On Debian or Ubuntu:
+a Postgres in Docker will not do), `psql`, `redis-server`, `node` and `curl`, `ps` (procps) and
+`getconf` for the sampler beside `run`, a `postgres` user when run as root, and for `--at` libfaketime
+and GNU `date`. On Debian or Ubuntu:
 `sudo apt-get install postgresql redis-server faketime`. Where libfaketime is not at
 `/usr/lib/<arch>/faketime/libfaketime.so.1`, set `SIM_FAKETIME_LIB=<path to libfaketime.so.1>`.
 `start` names everything missing at once (exit 2).
@@ -110,7 +111,8 @@ stack bends. Each call's time goes into a histogram per route group (`widget`, `
 `pos-sync`, `kitchen-sync`, `card`, `pairing`, `order-api`, `reports`; buckets from 1 ms to 30 s, 20 to a
 decade), so `load.groups` gives each group's count, p50, p95, p99, max, 429s and 5xx; `per_minute` the
 calls, 429s and 5xx of each real minute; `events_per_sec` the accepted events per second of each venue
-and of the chain (mean over the service, peak over any 10 s); `refused_by_code`, `conflicts` (per venue,
+and of the chain (mean over the service, peak over any 10 s; the events after it, the kitchen's last
+rounds and the close that waits for every venue's service, counted apart as `after_service`); `refused_by_code`, `conflicts` (per venue,
 from its read-back) and `duplicates`; and `runner`, the runner itself measured: its event-loop lag over
 the service (`lag_p99`, `lag_max`, in ms) and its late starts (a party or order that began more than
 2 s of real time after its moment). The last stderr lines sum it up, as in `chain-small.json` at
@@ -141,7 +143,9 @@ process, Redis, Postgres (with its backends, summed), the runner and the machine
 clock, and stops with the run. The report's `load.usage` sums up the run's own window: each process's
 CPU peak and mean (% of one core) and memory peak and mean (MB), the machine's, and `over_512mb`, the
 API processes past 512 MB by name (PM2 restarts a worker there on the server). A run off a stack has
-`usage: {sampled: false, why}`.
+`usage: {sampled: false, why}`. `run` hands its process to the command (`exec`), so the pid of
+`stack.sh run` is the runner's: Ctrl-C, or `kill <pid>`, stops the runner itself, its exit code is the
+run's, and the sampler stops by itself within 5 s. Then `stack.sh stop <name>` as ever.
 
 A scenario may set `load.thresholds`: `p95_ms` and `p99_ms` per route group (or `all`), `max_5xx`,
 `max_429`, `max_refused`, `max_runner_lag_p99_ms` and `max_rss_mb` (the busiest API process). Three
@@ -179,7 +183,10 @@ then 20 after 4) and thresholds from the `--minutes 10` run with about twice its
 met with room: p95 pos-events 501 ms (threshold 1,000), widget 398, office 159, order-api 200; no 429 or
 5xx; 32.7 events a second, 78 at the busiest; runner lag p99 4 ms; API processes at most 413 MB (640);
 3.6 GB in use. Run it after a change to the till, kitchen or ordering routes to see whether the server got
-slower:
+slower. Its thresholds were set on this computer (4 cores, 16 GB). On another computer, run it once on
+unchanged `main` first: if it fails there, the computer is slower, not the server. Then judge the saved
+report again against looser thresholds with `recheckReport()` (`lib/report.mjs`), or keep a copy of the
+scenario with your own, and compare a change against that run, not against the figures above:
 
 ```
 bash sim/scripts/stack.sh start load --at 'friday 16:30' --processes 3 --port 3161
@@ -230,6 +237,14 @@ option too, with the usage; `--help` prints it and exits 0). The report (JSON) g
   at v03`, also `failed` in the report). Read `mismatches` (`check`, `what`, `expected`, `actual`,
   `venue`) in the report, then the API's log: `sim/.runs/api-<name>.log` for `local-api.sh`, or
   `sim/.runs/stack-<name>/api-<port>.log` for a stack.
+- **Exit 1 under load** (above x1, in waves, with `--venue-address` or thresholds, or with any 429 or
+  5xx): the failed line says so, and the line before it says whether the runner kept up (L3). Read
+  `load` first. With L3 passed, the failures are where the server bent, not a wrong figure: 429s, slow
+  route groups (`load.groups`, `load.per_minute`) and online orders the kitchen screen had not finished
+  in time (the orders desk waits each order's cook time and a minute, then stops: `The kitchen screen
+  had not finished order 43 after 74 s ...`). With L3 failed, the run measured the runner: run fewer
+  venues or a lower `--arrivals-x`. A mismatch with no 429, 5xx or wait behind it is still worth the
+  API's log.
 
 | Path | What it is |
 |---|---|

@@ -43,7 +43,7 @@ import { SIM_AUTH } from './lib/setup.mjs'
 import { AT_ONCE, businessDateOf, makeWorlds, runChain } from './lib/chain.mjs'
 import { venueReconcile } from './lib/venue.mjs'
 import { buildReport, usageOf, writeReport } from './lib/report.mjs'
-import { checkLoad, loadFigures, loadLine, loadNotes, startLagMonitor } from './lib/load.mjs'
+import { checkLoad, loadFailedHint, loadFigures, loadLine, loadNotes, startLagMonitor } from './lib/load.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const log = msg => process.stderr.write(`[sim ${new Date().toISOString().slice(11, 19)}] ${msg}\n`)
@@ -314,7 +314,10 @@ log(loadLine(load))
 for (const line of loadNotes(load)) log(line)
 log(`${report.ok ? 'all checks passed' : (report.mismatches.length + report.mismatches_more) + ' mismatch(es), ' + report.refused.length + ' refused'}; ${report.chain.venues_ok} of ${worlds.length} venue(s) passed; report ${out}`)
 if (!report.ok) {
-  // Where to look: the failing checks with their venues, then the API logs.
-  log('failed: ' + report.failed.join('; ') + '. Read mismatches (check, what, expected, actual, venue) in the report, then the API logs (' + apiLogs() + ')')
+  // Where to look: the failing checks with their venues, then the API logs;
+  // under load (or with a 429 or 5xx) the load block first, and whether the
+  // runner kept up, so bending is not read as a wrong figure (S4's review round).
+  const underLoad = loadFailedHint(load, { venueAddress: !!args['venue-address'] })
+  log('failed: ' + report.failed.join('; ') + '. Read mismatches (check, what, expected, actual, venue) in the report, then the API logs (' + apiLogs() + ')' + (underLoad ? '. ' + underLoad : ''))
 }
 process.exitCode = report.exit_code

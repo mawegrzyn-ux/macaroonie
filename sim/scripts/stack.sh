@@ -46,8 +46,9 @@
 # each process's CPU and memory every 5 s to sim/.runs/stack-<name>/usage.csv
 # (each API, Redis, Postgres with its backends, the command and the machine);
 # the command finds the file in SIM_USAGE, and the runner's report sums it up.
-# The sampler is stopped by its own pid when the command ends, and stops
-# itself if this script is gone. Its exit code is the command's.
+# The command replaces this script (exec), so it keeps this pid: Ctrl-C, or
+# kill <pid> of stack.sh run, stops the runner itself, and the exit code is
+# the command's. The sampler stops itself within 5 s of the command's end.
 # status: each part, its pid and port, each API's health and the clocks; exit
 # 0 when everything runs, 1 when part of it does, 3 when nothing does.
 # stop: the API processes, Redis and the cluster, each by its own pid file and
@@ -108,18 +109,20 @@ load_state() { [[ -f "$state/stack" ]] && . "$state/stack"; return 0; }
 # at_ms (on the stack's clock, as the runner's own: date runs under the
 # faked clock), the process (api-<port>, redis, postgres, runner, machine),
 # its pid, how many pids it counts, its CPU time in clock ticks, the ticks a
-# second, and its memory (RSS, kB). ps lists the processes and Postgres's
-# backends; the CPU ticks and RSS are read from /proc/<pid>/stat, as ps's own
+# second, and its memory (RSS, kB). ps lists Postgres's backends; the CPU
+# ticks and RSS are read from /proc/<pid>/stat, as ps's own
 # %CPU is the average over a process's life and its CPU time is in whole
 # seconds. Postgres is the postmaster with its backends (its finished
 # backends' time too, through the postmaster's cutime and cstime), its RSS
 # summed (each backend's counts the shared buffers it touched: an upper
-# bound). runner is the command run under the stack ($2's child other than
-# the sampler). machine is the whole computer: the busy ticks of /proc/stat,
-# the CPUs as its pids, and the memory in use (MemTotal less MemAvailable).
-# Stops on TERM, or when $2 (the script that started it) is gone.
+# bound). runner is the command run under the stack: $2, the pid of
+# stack.sh run, which the command takes over by exec. machine is the whole
+# computer: the busy ticks of /proc/stat, the CPUs as its pids, and the
+# memory in use (MemTotal less MemAvailable). Stops on TERM, or when $2 is
+# gone (its pid no longer the process it started as, so a pid taken again
+# never keeps it going).
 sample_usage() {
-  local csv="$1" parent="$2" hz page cores sl="" now p pid name line rest
+  local csv="$1" parent="$2" hz page cores sl="" now p pid name line rest st
   local -a f
   local -A spid=() sstart=()
   # A background subshell: a missing process is skipped, never the end of the sampler.
@@ -143,12 +146,21 @@ sample_usage() {
   }
   for p in $ports; do keep "api-$p" "$(cat "$state/api-$p.pid" 2>/dev/null)"; done
   keep redis "$(cat "$state/redis.pid" 2>/dev/null)"
+  # The runner is the parent itself (stack.sh run execs the command): the
+  # same pid and start time before and after the exec. It is alive while its
+  # pid is still the process it started as and has not exited (a zombie).
+  keep runner "$parent"
+  runner_alive() {
+    local l
+    local -a g
+    [[ -r "/proc/$parent/stat" ]] || return 1
+    read -r l < "/proc/$parent/stat" || return 1
+    read -ra g <<< "${l##*) }"
+    [[ "${g[0]}" != Z && -n "${sstart[runner]:-}" && "${g[19]}" == "${sstart[runner]}" ]]
+  }
   echo "at_ms,process,pid,pids,cpu_ticks,hz,rss_kb" > "$csv"
-  while kill -0 "$parent" 2>/dev/null; do
+  while runner_alive; do
     now="$(date +%s%3N)"
-    if [[ -z "${spid[runner]:-}" ]]; then
-      for pid in $(ps -o pid= --ppid "$parent"); do [[ "$pid" != "$BASHPID" ]] && keep runner "$pid"; done
-    fi
     for name in "${!spid[@]}"; do
       local st t c r s0
       st="$(stat_of "${spid[$name]}")" || continue
@@ -265,6 +277,9 @@ case "$cmd" in
     [[ -n "$pgbin" && -x "$pgbin/initdb" ]] || pgbin="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)"
     for b in initdb pg_ctl postgres; do [[ -n "$pgbin" && -x "$pgbin/$b" ]] || missing+=("Postgres's $b (pg_config --bindir, or /usr/lib/postgresql/*/bin)"); done
     for b in psql redis-server node curl; do command -v "$b" >/dev/null 2>&1 || missing+=("$b"); done
+    # The sampler beside run (S4): ps lists Postgres's backends, getconf gives the clock ticks, page size and cores.
+    command -v ps >/dev/null 2>&1 || missing+=("ps (procps: the sampler lists Postgres's backends with it)")
+    command -v getconf >/dev/null 2>&1 || missing+=("getconf (the sampler reads the clock ticks, page size and cores with it)")
     is_root && ! id postgres >/dev/null 2>&1 && missing+=("the postgres user (initdb will not run as root)")
     lib=""
     if [[ -n "$at" ]]; then
@@ -424,16 +439,16 @@ case "$cmd" in
       sim_api_pid_is "$(cat "$state/api-$p.pid" 2>/dev/null)" "stack_$name" "$root/api" || { echo "api $p of stack $name is not running (bash sim/scripts/stack.sh status $name)" >&2; exit 2; }
     done
     . "$state/env"
-    # The sampler beside the command, stopped by its own pid when the command
-    # ends (S4 story 6). The command keeps this terminal and its signals.
+    # The sampler beside the command (S4 story 6), then the command in this
+    # script's place (exec): it keeps this pid, so a signal sent to it (Ctrl-C,
+    # or kill <pid> of stack.sh run) reaches the runner itself, and the exit
+    # code is the runner's. The sampler watches this pid, the runner's after
+    # exec, and stops itself within 5 s of the runner's end (S4's review
+    # round: a child in the foreground was left running when only this
+    # script's pid was signalled).
     export SIM_USAGE="$state/usage.csv"
     sample_usage "$SIM_USAGE" "$$" > /dev/null 2> "$state/sampler.log" &
-    sampler=$!
-    trap 'kill "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null || true' EXIT
-    set +e
-    "$@"
-    code=$?
-    exit "$code"
+    exec "$@"
     ;;
 
   status)

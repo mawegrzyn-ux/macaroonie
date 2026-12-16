@@ -159,9 +159,36 @@ test('events per second: the mean over the service and the peak over any 10 s', 
   const burst = [...even, ...Array.from({ length: 50 }, (_, i) => from + 50_000 + i * 20)]
   assert.equal(eventRate(burst, { from }).peak_per_sec, 6)
   assert.equal(peakCount([0, 9999, 10000, 19999]), 2, 'a 10 s window holds what is under 10 s apart')
-  assert.deepEqual(eventRate([], { from }), { accepted: 0, seconds: 0, mean_per_sec: 0, peak_per_sec: 0 })
+  assert.deepEqual(eventRate([], { from }), { accepted: 0, seconds: 0, mean_per_sec: 0, peak_per_sec: 0, after_service: 0 })
   // One event at the service's start: no time to take a mean over.
   assert.equal(eventRate([from], { from }).mean_per_sec, null)
+})
+
+test('events per second stay over the service: a close event after its end is counted apart (S4\'s review round)', () => {
+  const from = 1_000_000
+  const to = from + 100_000
+  const service = Array.from({ length: 100 }, (_, i) => from + (i + 1) * 1000)
+  // The day closed 60 s after the service ended, once every venue's service was over.
+  const r = eventRate([...service, to + 60_000], { from, to })
+  assert.deepEqual(r, { accepted: 100, seconds: 100, mean_per_sec: 1, peak_per_sec: 1, after_service: 1 })
+  // Without the end (the old reading), the wait for the close pulled the mean down to 0.63.
+  assert.equal(eventRate([...service, to + 60_000], { from }).mean_per_sec, 0.63)
+  // The window ends at the service's end, not at its last event.
+  assert.equal(eventRate(service.slice(0, 50), { from, to }).mean_per_sec, 0.5)
+  // Per venue each over its own service, in waves; the chain from the first start to the last end.
+  const ledger = (times, close) => ({ events: [...times, close].map(at => ({ ok: true, at })) })
+  const wave1 = { n: 1, tag: 'v01', ledger: ledger(service, from + 300_000), service: { from, to } }
+  const late = Array.from({ length: 100 }, (_, i) => from + 120_000 + (i + 1) * 1000)
+  const wave2 = { n: 2, tag: 'v02', ledger: ledger(late, from + 300_500), service: { from: from + 120_000, to: from + 220_000 } }
+  const eps = eventsPerSec([wave1, wave2])
+  assert.equal(eps.venues.v01.mean_per_sec, 1, 'the first wave is not taken down by the wait for the last')
+  assert.equal(eps.venues.v02.mean_per_sec, 1)
+  assert.equal(eps.venues.v01.after_service, 1)
+  assert.deepEqual([eps.chain.accepted, eps.chain.seconds, eps.chain.after_service], [200, 220, 2])
+  // A venue whose service has not ended leaves the chain without an end.
+  const open = eventsPerSec([wave1, { ...wave2, service: { from: from + 120_000, to: null } }])
+  assert.equal(open.chain.after_service, 0)
+  assert.equal(open.venues.v02.after_service, 0)
 })
 
 test('accepted events are the ones not refused and not answered as duplicates; per venue and for the chain', () => {

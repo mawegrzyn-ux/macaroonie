@@ -1698,7 +1698,7 @@ differs from 9.5, or settles something it left open:
 | Story 2 | At x other than 1 the chain plan carries `arrivals_x`, and a single venue's hash is over `{arrivals_x, plan}`. The log and `load.plan_hash_x1` give the hash at x1 beside the new one. At x1 nothing is added, so the four plan hashes stay | The hash must say the plan changed; a plan with no `load` must not move |
 | Story 3 | Waves are given in venue order (`assignWaves()`: the first `venues` of the list to wave 1, and so on; venues past the last wave's share join the last wave), and each venue's plan holds `wave` only when the scenario has `load.waves`. Each venue sleeps until its wave's start, then runs its whole service on its own clock from there. The report's `load.waves` gives each wave's start and venues | 9.3 says a chain draws on each venue's fork; venue order is the same every run and needs no draw, and it keeps the plan hashes without waves |
 | Story 3 | Waves are only for a chain scenario: 1 to 20 waves, each `{venues, after_mins}`, `after_mins` 0 to 60, the first 0, in order | A single venue has nothing to ramp |
-| Story 4 | Accepted events are the events route's answers `ok` and not `duplicate`, at the time the answer came. Each venue's mean runs from its own service's start (its wave's) to its last accepted event; the peak is the most in any 10 s window, divided by 10. The chain's runs from the first start over every venue's events | A venue in a later wave would otherwise show a lower mean for idle minutes it never served |
+| Story 4 | Accepted events are the events route's answers `ok` and not `duplicate`, at the time the answer came. Each venue's mean runs from its own service's start (its wave's) to its last accepted event; the peak is the most in any 10 s window, divided by 10. The chain's runs from the first start over every venue's events (corrected in S4's review round, 9.18: the last event was the close's, which waits for every venue's service to end, so a venue's mean now ends at its service's end and the chain's at the last service's end; the events after it, the kitchen's last rounds and the close, are counted apart as `after_service`) | A venue in a later wave would otherwise show a lower mean for idle minutes it never served |
 | Story 4 | `refused_by_code` counts the ledger's refused events by the server's code. `conflicts` is each venue's open conflicts list as its read-back read it (`GET /api/pos/venues/:V/conflicts`), null for a venue not read back. `duplicates` is `{events, retries}`: events answered `duplicate` and the client's network retries | The conflicts list is the sequencer's own record |
 | Story 5 | `sim/lib/load.mjs` is the only file that imports `node:perf_hooks` (the tests too do not); `areas.json`'s sim `imports` key and the boundary test say so. The monitor's resolution is 10 ms; it records the gap between ticks, so lag is the value less 10 ms (an idle runner reads about 0). `runner` holds `lag_p50`, `lag_p99`, `lag_max` and `lag_mean` in ms over the service, `run` the same over the whole run, `starts`, `late_starts`, `late_share`, `worst_late_ms` and `late_ms` (2,000) | The raw figure would show 10 ms of lag on an idle runner |
 | Story 5 | A late start is noted where an actor waits for its moment (`clock.until()` now returns how late it woke): a party's arrival, a walk-in, a counter order, an online guest and a kiosk guest. A no-show's mark is not a start | These are the moments a guest begins |
@@ -1738,7 +1738,7 @@ or settles something it left open:
 
 | Where | As built | Why |
 |---|---|---|
-| Story 6 | `stack.sh run` starts `sample_usage` in the background and runs the command in the foreground (no longer `exec`), so the command keeps its signals and its exit code. Every 5 s a row per process into `usage.csv`: `at_ms,process,pid,pids,cpu_ticks,hz,rss_kb`, for `api-<port>`, `redis`, `postgres`, `runner` (the command's pid) and `machine`. The times are on the stack's clock, as the runner's are. The sampler stops when the run ends (a trap kills its own pid) or when `stack.sh run` is gone, and keeps each pid's start time so a pid taken again by another process is never sampled | A sampler that outlived its run would write into the next one |
+| Story 6 | `stack.sh run` starts `sample_usage` in the background and runs the command in the foreground (no longer `exec`), so the command keeps its signals and its exit code (corrected in S4's review round, 9.18: a signal to the pid of `stack.sh run` stopped the shell and left the runner running, orphaned; `run` execs the command again after starting the sampler, which watches that pid). Every 5 s a row per process into `usage.csv`: `at_ms,process,pid,pids,cpu_ticks,hz,rss_kb`, for `api-<port>`, `redis`, `postgres`, `runner` (the command's pid) and `machine`. The times are on the stack's clock, as the runner's are. The sampler stops when the run ends (a trap kills its own pid) or when `stack.sh run` is gone, and keeps each pid's start time so a pid taken again by another process is never sampled | A sampler that outlived its run would write into the next one |
 | Story 6 | CPU is read from `/proc/<pid>/stat` (`utime` plus `stime`, in ticks of `getconf CLK_TCK`), not from `ps`; `ps` lists Postgres's backends and finds the runner. Postgres's row is the postmaster (with its reaped children's ticks) plus every backend, ticks and RSS summed, `pids` their count. The machine's row is the busy ticks of `/proc/stat` and MemTotal less MemAvailable, `pids` the cores | `ps`'s %CPU is the average over the process's life and its CPU time is whole seconds: neither shows a busy 5 s |
 | Story 6 | `usageSummary()` takes the rows inside the run's own window. Per process: CPU peak and mean in % of one core (from the tick difference of two samples of one pid; none across a restart), RSS peak and mean in MB, `restarted`, `gone` (not seen in the last two samples), and for an API process `over_512mb`; then `total_rss_peak` (every process but the machine, at the busiest sample), `machine` (cores, CPU of all cores in %, memory in use) and `over_512mb`, the API processes past 512 MB by name. Off a stack, `usage` is `{sampled: false, why}` | 9.5's peak and mean per process and the flag by name; a restarted worker is what PM2 would do at 512 MB |
 | Story 7 | `load.thresholds` takes the design's keys and three more: `p99_ms` (per group, as `p95_ms`), `all` as a group in both (every call together), and `max_rss_mb` (the busiest API process's RSS peak, under a stack). The counts are whole numbers, 0 or more; the others above 0. A threshold whose figure the run does not have (a group with no calls, no lag measured, no usage) fails with the reason | The calibration may want a tail figure and memory as thresholds; a missing figure must not pass |
@@ -1831,9 +1831,61 @@ read-back about 66 s; at x2 bookings 92 s and read-back 138 s; at x3 160 s and 1
   at most 4.3 GB PSS, Postgres 1.3 to 1.4 GB; nothing was killed, and no process restarted. The report's
   `total_rss_peak` (10.5 to 14.9 GB) sums Postgres's backends' RSS and is no guide (280). The sampler's
   machine CPU peaked at 552% of 400% at x2: the sampler's timing when the computer is busy (284).
+- **Events a second** in the table are the reading before S4's review round (9.18), which ran each
+  window to the last accepted event, the close's. The chain's figures move by under 1% at x1 and x2 and
+  about 3% at x3 (the close took 3.6 to 4.8 s, and 14.7 s at x3); a venue's own figure read low in the
+  load scenario, the first wave's most, as its window ran on through the later waves' services to the
+  close.
 
 **What changed in the code.** `scaleArrivals()` in `sim/lib/plan.mjs` (the walk-in floor), with its test
 in `scenario.test.mjs`; nothing else in `sim/lib`. No run failed for a bug in part 1's or part 2's code.
 
 Unit tests: 261 of 261 in `sim/test`, 9 more than part 2 (8 in the new `calibration.test.mjs`, 1 in
 `scenario.test.mjs`). The four plan hashes are unchanged.
+
+### 9.18 The review round after S4 (16 Dec 2026)
+
+S4's three parts were reviewed together (correctness, safety and the owner's view) and 15 findings were
+confirmed. All were taken, in one round, in `sim/` and the sim area's notes; nothing another area owns was
+changed. The round was asked for as 9.16, but 9.16 and 9.17 already hold parts 2 and 3 as built, so it is
+9.18.
+
+| Finding | Kind | Decision |
+|---|---|---|
+| correctness-F1: a venue's events a second ran from its service's start to its last accepted event, the close's, which waits for every venue's service to end; in waves a first-wave venue read about a third of its rate | should | Taken. `eventRate()` takes the window's end (`to`): each venue's mean ends at its service's end, the chain's at the last service's end, and the events after it (the kitchen's last rounds and the close) are counted apart as `after_service`. Two tests: a close event after the service, and two waves (the old reading 0.63 a second against 1.39) |
+| correctness-F2: in waves a venue's `timings.service_ms` held its wait for its wave | nit | Taken. `serviceInWave()` in `chain.mjs` sleeps before the service phase and keeps the wait as `timings.wave_wait_ms`; a test |
+| correctness-F3: two of L1's lines could not fail on their own | nit | Taken. L1 asks that the minutes hold every call timed (their calls summed equal `all.count`) and, when the devices posted events, that at least one was accepted; each fails alone in a test. Every calibration report still passes |
+| safety-stack-run-orphans-runner: a signal to the pid of `stack.sh run` stopped the shell and left the runner running, orphaned, and the sampler with it | should | Taken. `run` starts the sampler on its own pid and then execs the command, so the runner has that pid, a signal to it stops the run, and the exit code is the run's own. The sampler stops within 5 s of the runner's end (gone, a zombie, or the pid taken again with another start time). Tried by hand on a copy of the run block: exit 3 passed through, SIGTERM, SIGKILL and SIGHUP to the pid stopped the runner and the sampler within 6 s, Ctrl-C to the group too; a test reads the block. The header, 9.16 and the README say so |
+| safety-o279-office-link: 279 named the office's link among the routes the venue-address figure counts | nit | Taken. The office keeps its own address in the mode, so 279 names pairing and card payments only |
+| people-F1: a load run that bends ended with the same words as a wrong figure | should | Taken. The log always gives the L3 verdict, and when the run was a load run (above x1, waves, `--venue-address` or thresholds) or met a 429 or a 5xx, the failed line says whether the runner kept up and where to read (`loadFailedHint()`): with L3 passed, the server bent under the load asked; with L3 failed, the run measured the runner. README and the Docs page have "Exit 1 under load" |
+| people-F2: "The kitchen did not finish order N" read as Macaroonie's kitchen failing | should | Taken. `kitchenNotFinished()`: the kitchen screen had not finished the order after its cook time on the run's clock and a minute, so the orders desk stopped waiting; a test |
+| people-F3: two of S4's changelog files never reached `scripts/changelog.mjs`, whose name pattern drops a slug with a digit | should | Taken in sim: the three files renamed `2026-12-16-sim-load-measured.md`, `-load-sampler.md` and `-load-calibration.md`, all three now listed. The script is infra's and was not changed: outstanding 286 |
+| people-F4: nothing said the load scenario's thresholds belong to this computer | should | Taken. README, the Docs page and the changelog: on another computer run it once on unchanged `main` first; if it fails there the computer is slower, and a saved report is judged again with `recheckReport()` against looser thresholds |
+| people-F5: the Docs page's `--venue-address` example exits 1 with no word of warning | should | Taken. Its comment says it exits 1 at `--minutes 3` on the 90-times clock (279) and to read `load.venue_address`, not the API logs |
+| people-F6: the S4 estimates row had no session-timings figures | should | Taken. Each part's figures, and this round's, in the row |
+| people-F7: three slips in the estimates row | nit | Taken. Story 7's calibration, in part 3, part 2's commit at about 17:46Z (about 23 min) |
+| people-F8: part 3's changelog said the computer ran out of room (it was processor time) and left out the 12 card-payment 429s; part 1's left the walk-in floor open | nit | Taken. Processor time (all four cores busy), the 429s in the changelog and the history entry, and part 1's line says the floor was fixed in part 3 |
+| people-F10: the usage line gave Postgres's summed RSS and a CPU past the cores with no warning | nit | Taken. Postgres's figure is labelled an upper bound (280), and a CPU past the cores, the machine's or a process's, is marked as the sampler's timing (284) |
+| people-F12: the sampler needs `ps` and `getconf`, in neither README's list nor `start`'s check | nit | Taken. Both in README's list and in `start`'s check of what is missing |
+
+**What changed in the code.** `sim/lib/load.mjs` (`eventRate()`, `eventsPerSec()`, `checkL1()`,
+`loadNotes()`, `loadFailedHint()`, `RUNNER_KEPT_UP`, `RUNNER_FELL_BEHIND`), `sim/lib/chain.mjs`
+(`serviceInWave()`), `sim/lib/actors/online.mjs` (`kitchenNotFinished()`), `sim/run.mjs` (the failed line)
+and `sim/scripts/stack.sh` (`run` execs the command, the sampler on that pid, `start` checks `ps` and
+`getconf`). Unit tests: 267 of 267 in `sim/test`, 6 more than part 3. The four plan hashes are unchanged.
+
+**The reruns.** On this computer (4 cores, 16 GB), seed 42. Real clock, `local-api.sh start sim4f 3161
+--fresh` (up in 9 s, 356 migrations): `s1-small.json --minutes 3` exit 0 in 169 s (plan 4a3f0097be87d860
+unchanged, 540 calls, every check passed, the L3 verdict in the log) and then `chain-small.json --minutes 5`
+exit 0 in 370 s (plan 5325ad4512978b5f and its three venue plans unchanged, 2,164 calls). Each venue's
+events a second are now over its own service: v01 1.09 over 360.8 s, v02 1.28 over 319.8 s, v03 0.87 over
+260.1 s, with 1 to 3 events after each (the kitchen's last rounds and the close); before, all three ran to
+the close. `sim4f` stopped. A fresh Friday stack, `stack.sh start s4f --at 'friday 16:30' --processes 3
+--port 3162` (up in 12 s): `friday-small.json --minutes 5` through `stack.sh run` exit 0 in 322.7 s (plan
+c2e4796249013040 unchanged, 4,240 calls, every check and L1 to L3 passed, no 429 or 5xx; the usage line with
+Postgres labelled an upper bound and the machine at most 190% of 400%; the runner's row 63 samples; the
+sampler stopped by itself at the run's end); `s4f` stopped in 11 s, ports 3151 to 3170 free.
+`friday-chain-load.json` was not run again, as no fix can change its outcome: its thresholds read latency,
+429s, 5xx, refused events, the runner's lag and memory, which the round did not touch; the new L1 lines
+pass on all six calibration reports; the wave wait moves only `timings`; the rest are words. The
+`stack.sh run` change is exercised by the `friday-small` run above.

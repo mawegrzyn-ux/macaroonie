@@ -217,3 +217,23 @@ test('a stack keeps to its own: its paths carry the checkout, its state is never
   assert.match(stop, /kill -9 "\$pid"/)
   assert.match(stop, /has not stopped yet; its pid file stays/)
 })
+
+test('stack.sh run hands its pid to the command (exec), with the sampler beside it watching that pid (S4\'s review round)', () => {
+  const stack = code(script('stack.sh'))
+  const run = stack.split('\n  run)')[1].split('\n    ;;')[0]
+  const lines = run.split('\n').map(l => l.trim()).filter(Boolean)
+  // The sampler starts in the background on this script's pid, then the command takes the pid over.
+  const sampler = lines.findIndex(l => /^sample_usage "\$SIM_USAGE" "\$\$" .*&$/.test(l))
+  assert.ok(sampler > 0, 'the sampler on $$: ' + lines.join(' | '))
+  assert.equal(lines.at(-1), 'exec "$@"', 'the command is exec\'d last, so a signal to the pid reaches it and its exit code is the run\'s')
+  assert.ok(!lines.some(l => /^trap /.test(l)), 'no trap that would end this script and leave the command running')
+  // The sampler keeps the runner by that pid and stops when it is gone or a zombie, or taken again.
+  const fn = stack.split('sample_usage() {')[1].split('\n}\n')[0]
+  assert.match(fn, /keep runner "\$parent"/)
+  assert.match(fn, /while runner_alive; do/)
+  assert.match(fn, /"\$\{g\[0\]\}" != Z/)
+  // start names ps and getconf when they are missing (the sampler needs both).
+  const start = stack.split('\n  start)')[1].split('\n    ;;')[0]
+  assert.match(start, /command -v ps >\/dev\/null 2>&1 \|\| missing\+=/)
+  assert.match(start, /command -v getconf >\/dev\/null 2>&1 \|\| missing\+=/)
+})

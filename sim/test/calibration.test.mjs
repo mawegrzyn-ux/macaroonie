@@ -123,6 +123,8 @@ test('the run at three times the arrivals: recorded as it bent, with the runner 
   assert.ok(r.load.groups.card.s429 > 0)
   assert.deepEqual(r.load.usage.over_512mb.slice().sort(), ['api-3163', 'api-3164', 'api-3165'])
   for (const id of ['A4', 'A10', 'C3', 'P1']) assert.ok(r.failed.some(f => f.startsWith(id + ' ')), id)
+  // The orders desk's timeout, in the words it had when the run was recorded (from S4's review round,
+  // kitchenNotFinished(): the kitchen screen had not finished it in time, so the desk stopped waiting).
   assert.ok(r.failures.some(f => /^The kitchen did not finish order /.test(f.error)))
   // The runner kept up, so L3 passed as recorded, and with no thresholds L2 was skipped.
   assert.deepEqual(checkL3(r.load), [])

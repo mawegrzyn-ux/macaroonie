@@ -171,6 +171,22 @@ export function waveList(waves, worlds, start) {
 }
 
 /**
+ * One venue's service at its wave's start (S4 story 3): the wait for the
+ * wave is outside the service's phase and kept as timings.wave_wait_ms, so
+ * timings.service_ms is the service alone (S4's review round: it held the
+ * wait too). A venue already stopped waits for nothing. serve is
+ * venueService, or a stand-in in the tests.
+ */
+export async function serviceInWave(w, at, serve = venueService) {
+  if (!w.broken && at > Date.now()) {
+    const t = Date.now()
+    await sleep(at - Date.now())
+    w.timings.wave_wait_ms = Date.now() - t
+  }
+  await phase(w, 'service', () => serve(w, at))
+}
+
+/**
  * The chain's day. client: the run's HTTP client; worlds from makeWorlds().
  * Returns { tenant, worlds, ledger (the chain's own failures), read, timings,
  * booking_peak, waves (S4: as they ran, or null), runner (S4: the runner's
@@ -234,11 +250,7 @@ export async function runChain({ http: client, scenario, worlds, tag, log, atOnc
   const ticker = setInterval(() => log(serviceProgress({ worlds, serving, calls: calls ? calls() : null })), progressMs)
   const lag = startLagMonitor()
   try {
-    await Promise.all(worlds.map(w => phase(w, 'service', async () => {
-      const at = startOf(w)
-      if (at > Date.now()) await sleep(at - Date.now())
-      await venueService(w, at)
-    }).finally(() => serving.delete(w.n))))
+    await Promise.all(worlds.map(w => serviceInWave(w, startOf(w)).finally(() => serving.delete(w.n))))
   } finally {
     clearInterval(ticker)
     chain.runner = lag.stop()

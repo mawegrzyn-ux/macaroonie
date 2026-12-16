@@ -11,8 +11,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  LAG_P99_LIMIT_MS, LATE_SHARE_LIMIT, LOAD_CHECKS, THRESHOLD_KEYS, checkL1, checkL2, checkL3, checkLoad,
-  judgeThresholds, loadCheckRows, loadNotes, thresholdResults, thresholdsProblems,
+  LAG_P99_LIMIT_MS, LATE_SHARE_LIMIT, LOAD_CHECKS, RUNNER_FELL_BEHIND, RUNNER_KEPT_UP, THRESHOLD_KEYS, checkL1, checkL2, checkL3, checkLoad,
+  judgeThresholds, loadCheckRows, loadFailedHint, loadNotes, thresholdResults, thresholdsProblems,
 } from '../lib/load.mjs'
 import { failedList, recheckReport } from '../lib/report.mjs'
 import { chainProblems, loadScenario } from '../lib/scenario.mjs'
@@ -196,7 +196,9 @@ test('L3 failing marks L2\'s failures as not the server\'s, and the report says 
   assert.equal(out.thresholds.runner_kept_up, false)
   assert.match(out.thresholds.measured, /^the runner/)
   const notes = loadNotes({ ...r.load, thresholds: out.thresholds })
-  assert.ok(notes.some(n => /thresholds: p95_ms\.pos-events .* over 1; the runner fell behind \(L3\)/.test(n)), notes.join('\n'))
+  assert.ok(notes.some(n => /^thresholds: p95_ms\.pos-events .* over 1$/.test(n)), notes.join('\n'))
+  assert.equal(notes.at(-1), RUNNER_FELL_BEHIND, 'the L3 verdict is the last line')
+  assert.equal(loadFailedHint({ ...r.load, thresholds: out.thresholds }).includes('the runner fell behind (L3)'), true)
   // checkL2 on its own, with the runner keeping up: no mark.
   assert.equal(checkL2([{ threshold: 'max_5xx', limit: 0, value: 2, ok: false }])[0].not_server, undefined)
 })
@@ -212,14 +214,13 @@ test('L1: the recorded load block has every figure; each one missing is named', 
   assert.deepEqual(whats(null), ['the load figures'])
   const gone = clone(r.load)
   gone.all.count = 0
-  gone.per_minute = []
   delete gone.events_per_sec.chain
   delete gone.conflicts.venues.v02
   gone.runner.samples = 0
   delete gone.runner.run
   gone.usage.processes['api-' + ports[1]].samples = 1
   assert.deepEqual(whats(gone), [
-    'calls timed by route group', 'calls per minute', 'events per second', 'conflicts at v02',
+    'calls timed by route group', 'events per second', 'conflicts at v02',
     'the runner\'s lag over the service', 'the runner\'s lag over the run', 'the usage of api-' + ports[1],
   ])
   const off = clone(r.load)
@@ -228,6 +229,46 @@ test('L1: the recorded load block has every figure; each one missing is named', 
   assert.deepEqual(checkL1(off, { ...opts, sampled: false }), [], 'off a stack the usage is not asked for')
   assert.deepEqual(whats({ ...r.load, venue_address: null }).length, 0)
   assert.deepEqual(checkL1({ ...r.load, venue_address: null }, { ...opts, venueAddress: true }).map(m => m.what), ['the venue address figures'])
+})
+
+test('L1: the minutes and the events each fail on their own (S4\'s review round)', () => {
+  const r = recorded()
+  const opts = { made: ['v01', 'v02', 'v03'] }
+  const one = load => checkL1(load, opts).map(m => [m.what, m.actual])
+  // Every call timed is in its minute; a minute lost, or none listed, fails alone.
+  const short = clone(r.load)
+  short.per_minute = short.per_minute.slice(1)
+  const lost = r.load.per_minute[0].calls
+  assert.deepEqual(one(short), [['calls per minute', `${r.load.all.count - lost} of the ${r.load.all.count} calls timed`]])
+  assert.deepEqual(one({ ...r.load, per_minute: [] }), [['calls per minute', `0 of the ${r.load.all.count} calls timed`]])
+  // Event posts answered but none accepted: the devices had no event taken, and L1 says so.
+  const none = clone(r.load)
+  none.events_per_sec.chain = { accepted: 0, seconds: 0, mean_per_sec: 0, peak_per_sec: 0, after_service: 0 }
+  assert.deepEqual(one(none), [['events per second', `no event accepted of ${r.load.groups['pos-events'].count} event post(s) answered`]])
+  // No event posted at all (a run whose venues never served): nothing to accept, so no failure on it.
+  none.groups['pos-events'].count = 0
+  assert.deepEqual(one(none), [])
+})
+
+test('the log: the L3 verdict always; Postgres\'s summed RSS and a CPU past the cores marked; the failed line\'s hint under load', () => {
+  const r = recorded()
+  const kept = loadNotes(r.load)
+  assert.equal(kept.at(-1), RUNNER_KEPT_UP)
+  assert.match(kept[0], /postgres [\d.]+ MB \(its backends' RSS summed, an upper bound, outstanding 280\)/)
+  const busy = clone(r.load)
+  busy.usage.machine.cpu_peak = 505.3
+  busy.usage.processes.postgres.cpu_peak = 411.9
+  const line = loadNotes(busy)[0]
+  assert.match(line, /the machine 505\.3% \(past 400%: the sampler's timing, outstanding 284\) of 400%/)
+  assert.match(line, /cpu 411\.9% \(past 400%: the sampler's timing, outstanding 284\)/)
+  assert.doesNotMatch(loadNotes(r.load)[0], /sampler's timing/, 'a figure under the cores is left as it is')
+  // A plain run with no 429 or 5xx: no hint. A load run, or one with 429s: the hint, the runner kept up.
+  assert.equal(loadFailedHint(r.load), '')
+  assert.match(loadFailedHint({ ...r.load, arrivals_x: 3 }), /^This was a load run \(x3; 0 429, 0 5xx\) and the runner kept up \(L3\): 429s, slow route groups and online orders the kitchen screen had not finished in time are where the server bent under the load, not a wrong figure\. Read the report's load block/)
+  assert.match(loadFailedHint(r.load, { venueAddress: true }), /^This was a load run \(one address a venue; /)
+  const bent = clone(r.load)
+  bent.groups.card.s429 = 12
+  assert.match(loadFailedHint(bent), /^The stack answered 12 429 and 0 5xx and the runner kept up \(L3\)/)
 })
 
 test('checkLoad: L1 first, then L2 and L3; the rows, and failedList names L2', () => {

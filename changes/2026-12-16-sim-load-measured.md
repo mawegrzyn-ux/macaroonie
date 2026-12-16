@@ -7,5 +7,5 @@
 - A chain scenario's `load.waves` starts its venues' services in waves a few minutes apart, as a group's restaurants fill up through an evening.
 - A scenario can start from another one (`"extends": "friday-chain.json"`) and change only what it names.
 - Scenarios without a `load` block run exactly as before, with the same plans.
-- Tried on the three-venue chain for 3 minutes: at x1 every check passed, with no 429 or server error and the runner never more than 2 seconds late. At x2 the small venue's widget bookings filled its room before any walk-in came, so its check that at least one walk-in is seated failed; nothing else did. That floor under the multiplier is left for the second part.
+- Tried on the three-venue chain for 3 minutes: at x1 every check passed, with no 429 or server error and the runner never more than 2 seconds late. At x2 the small venue's widget bookings filled its room before any walk-in came, so its check that at least one walk-in is seated failed; nothing else did. That floor under the multiplier was fixed in the third part: above x1 no venue has to seat a walk-in.
 - No migration.

@@ -21,6 +21,16 @@ import { noteStart } from '../load.mjs'
 export const READY_POLL_MS = 2000
 export const READY_WAIT_MS = 30000
 
+/**
+ * The orders desk's own timeout, as the failure says it (S4's review round:
+ * it said the kitchen did not finish, which read as Macaroonie's kitchen
+ * failing). The desk waits the order's cook time on the run's clock and a
+ * minute; past that it stops, whatever the kitchen screen does later.
+ */
+export function kitchenNotFinished(orderNumber, waitMs) {
+  return `The kitchen screen had not finished order ${orderNumber} after ${Math.round(waitMs / 1000)} s (its cook time on the run's clock and a minute), so the orders desk stopped waiting`
+}
+
 /** An online guest's email: never deliverable (D-g). */
 export const onlineEmail = (world, n) => `online-${world.tag}-${n}@sim.invalid`
 
@@ -125,7 +135,7 @@ export function makeOrdersDesk(world) {
     // The kitchen finishes it first (on the fast clock); ready comes after the bump's reply.
     const until = Date.now() + kitchenWaitMs
     while (!row.kitchen.length && Date.now() < until) await sleep(250)
-    if (!row.kitchen.length) throw new Error('The kitchen did not finish order ' + row.order_number)
+    if (!row.kitchen.length) throw new Error(kitchenNotFinished(row.order_number, kitchenWaitMs))
     let order = null
     const readyBy = Date.now() + READY_WAIT_MS
     for (;;) {
