@@ -7,6 +7,9 @@
 // AI booking follows exactly the rules of the booking widget. Changing or
 // cancelling needs the emailed code (src/ai/codes.js), then goes through
 // services/guestBookingSvc.js, same as the guest's own manage page.
+// find_dishes reads the menus guests are served (the live release of the
+// menus shown to guests at the venue, through the menus area's
+// loadMenuVersions()) with the one dish search (dishSearch.js).
 
 import { z } from 'zod'
 import { sql, systemSql, withTenant } from '../../config/db.js'
@@ -18,6 +21,13 @@ import {
 import { loadOpeningHours } from '../../services/siteDataSvc.js'
 import { businessNames } from '../../../../shared/businessNames.js'
 import { guestManageOrigin } from '../../jobs/emailWorker.js'
+import { loadMenuVersions } from '../../services/menuReleases.js'
+import { loadMenuTimes } from '../../services/menuTimesSvc.js'
+import { soldOutItemIds } from '../../services/soldOut.js'
+import { menuTags } from '../../../../shared/menuTags.js'
+import { timesLabel } from '../../../../shared/menuTimes.js'
+import { isScheduled } from '../../../../shared/menuSchedule.js'
+import { norm, sameName, money, dishOptions, matchDish, readWants, spicyTags, spiceChoice } from './dishSearch.js'
 import {
   DateStr, TimeStr, PartySize, localParts, longDate, whenText, zonedInstant, reference,
   venueRules, checkBookableDate, nearestTimes, asTool,
@@ -33,6 +43,13 @@ const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 const NAME_COLUMNS = sql`
   t.name AS account_name, ts.brand_name,
   wc.site_name AS location_site_name, wc.use_brand_override AS location_own_look
+`
+
+// How many locations the group's website shows: its active venues, as the
+// site counts them (siteDataSvc.js loads every active venue, and
+// soleVenueOf() calls a site with one a single-location site).
+const SITE_VENUES = sql`
+  (SELECT count(*)::int FROM venues sv WHERE sv.tenant_id = v.tenant_id AND sv.is_active = true) AS site_venues
 `
 
 /** A venue row's names by the one rule: the group's Brand name, and the
@@ -55,7 +72,7 @@ function guestNames(v) {
 async function guestVenue(ctx, venueId) {
   // System mode: a guest's venue can be any tenant's (MCP), checked below.
   const [v] = await systemSql`
-    SELECT v.id, v.tenant_id, v.name, v.slug, v.timezone, ${NAME_COLUMNS},
+    SELECT v.id, v.tenant_id, v.name, v.slug, v.timezone, ${NAME_COLUMNS}, ${SITE_VENUES},
            ts.subdomain_slug, ts.custom_domain, ts.custom_domain_verified, ts.is_published,
            COALESCE(s.guest_mcp_enabled, true) AS guest_mcp_enabled
       FROM venues v
@@ -81,9 +98,13 @@ async function guestVenue(ctx, venueId) {
 const SEARCH_ROWS = 200
 const has = (text, words) => String(text ?? '').toLowerCase().includes(words)
 
+/** The restaurant's page on the group's website. A site with one location
+ *  has no location page (/locations/{slug} goes to the home page, the
+ *  site renderer's soleVenueOf()): its link is the home page. */
 function siteUrl(v) {
   if (!v.is_published) return null
-  return guestManageOrigin(v) + '/locations/' + v.slug
+  const origin = guestManageOrigin(v)
+  return v.site_venues === 1 ? origin + '/' : origin + '/locations/' + v.slug
 }
 
 /** Available HH:MM times for a date and party size (widget rules). */
@@ -161,6 +182,102 @@ async function holdRow(venue, holdId) {
   return h
 }
 
+
+// ── The menu (find_dishes) ──────────────────────────────────
+
+const MAX_DISHES = 25      // dishes a search gives back
+const MAX_LISTED = 150     // dish names the menu overview lists
+const MAX_SIDE = 15        // names in a side list (no allergen information, tagged spicy)
+const DESC_CHARS = 200
+const NO_ALLERGEN_INFO = 'no allergen information online: ask the restaurant'
+// The fixed allergy line (decision 4): every answer that touches allergens carries it.
+export const ALLERGY_NOTE =
+  'From the allergen information on the restaurant\'s menu. Recipes and kitchens change: anyone with an allergy ' +
+  'should tell the staff about it when they book and again when they order. Never say a dish is safe for an allergy.'
+const LEVEL_WORDS = { contains: 'contains', may_contain: 'may_contain', removable: 'can_be_made_without' }
+
+const clip = (t, n) => {
+  const s = String(t ?? '').replace(/\s+/g, ' ').trim()
+  return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '...' : s
+}
+
+/**
+ * What guests are served at a venue: the live release of each menu shown to
+ * guests there (the venue's own menus and those for every venue), only the
+ * sections shown everywhere (a section hidden on the website, or everywhere,
+ * is left out), only the tags shown on menus (menuTags()), with the dishes
+ * sold out there now and each menu's times.
+ */
+async function guestMenus(venue) {
+  return withTenant(venue.tenant_id, async tx => {
+    const menus = await loadMenuVersions(tx, venue.tenant_id, { venueId: venue.id, publishedOnly: true })
+    const soldOut = new Set(await soldOutItemIds(tx, venue.tenant_id, venue.id))
+    const times = await loadMenuTimes(tx, venue.tenant_id, venue.id)
+    const tags = menuTags(menus[0]?.dietary_tags || [])
+    const shown = new Set(tags.map(t => t.code))
+    return {
+      tags, soldOut,
+      menus: menus.map(m => ({
+        ...m,
+        times: isScheduled(times[m.id]?.times) ? timesLabel(times[m.id].times) : (m.service_times || null),
+        sections: (m.sections || [])
+          .filter(sec => (sec.visibility || 'show') === 'show')
+          .map(sec => ({
+            ...sec,
+            items: (sec.items || []).map(i => ({
+              ...i,
+              dietary: (i.dietary || []).filter(c => shown.has(c)),
+              allergen_levels: Object.fromEntries(Object.entries(i.allergen_levels || {}).filter(([c]) => shown.has(c))),
+            })),
+          })),
+      })),
+    }
+  })
+}
+
+/** A dish's allergens by level, in plain words, or null when it has none recorded. */
+function allergensOf(tags, it) {
+  const out = {}
+  for (const code of it.dietary || []) {
+    const t = tags.find(x => x.code === code)
+    if (t?.kind !== 'allergen') continue
+    const key = LEVEL_WORDS[it.allergen_levels?.[code] || 'contains'] || 'contains'
+    ;(out[key] ||= []).push(t.label)
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/** One dish as a guest tool gives it. */
+function guestDish(tags, m, sec, it, hit, soldOut) {
+  const dietary = (it.dietary || []).map(c => tags.find(t => t.code === c)).filter(t => t && t.kind !== 'allergen').map(t => t.label)
+  const opts = dishOptions(it)
+  const allergens = allergensOf(tags, it)
+  const spice = spiceChoice(it)
+  return {
+    name: it.name,
+    menu: m.name,
+    section: sec.title,
+    price: it.price_pence != null ? money(it.price_pence) : (opts.length ? 'by choice' : 'ask the restaurant'),
+    ...(opts.length ? { choices: opts } : {}),
+    ...(it.description ? { description: clip(it.description, DESC_CHARS) } : {}),
+    ...(dietary.length ? { dietary } : {}),
+    allergens: allergens || NO_ALLERGEN_INFO,
+    ...(hit?.options?.length ? { matching_option: hit.options } : {}),
+    ...(hit?.ask?.length ? { ask_for_it_without: hit.ask } : {}),
+    ...(spice ? { spice_choice: spice } : {}),
+    ...(soldOut.has(it.id) ? { sold_out: 'sold out at the moment' } : {}),
+    ...(m.times ? { menu_times: m.times } : {}),
+  }
+}
+
+/** The menu by a guest's words, among the menus served at the venue. */
+function pickGuestMenu(menus, text) {
+  const t = norm(text)
+  const found = menus.filter(m => sameName(m.name, text)).concat(menus.filter(m => !sameName(m.name, text) && norm(m.name).includes(t)))
+  if (found.length) return found[0]
+  throw new ToolError('No menu called "' + clip(text, 60) + '" here. The menus: ' + (menus.map(m => m.name).join(', ') || 'none') + '.', 404)
+}
+
 export const guestTools = [
   {
     name: 'find_restaurants',
@@ -182,7 +299,7 @@ export const guestTools = [
       const words = q.toLowerCase(), compact = words.replace(/\s+/g, '')
       const like = '%' + words + '%'
       const found = await systemSql`
-        SELECT v.id, v.name, v.slug, v.timezone, v.tenant_id, ${NAME_COLUMNS},
+        SELECT v.id, v.name, v.slug, v.timezone, v.tenant_id, ${NAME_COLUMNS}, ${SITE_VENUES},
                wc.address_line1, wc.city, wc.postcode, wc.phone,
                ts.subdomain_slug, ts.custom_domain, ts.custom_domain_verified, ts.is_published
           FROM venues v
@@ -266,6 +383,138 @@ export const guestTools = [
         online_booking: rules.requires_deposit
           ? 'This restaurant takes a deposit, which can\'t be paid here. The guest should book on the restaurant\'s website or by phone.'
           : (rules.configured ? 'available' : 'not set up'),
+      }
+    },
+  },
+
+  {
+    name: 'find_dishes',
+    title: 'Find dishes',
+    activity: 'Searched the menus',
+    description:
+      'The restaurant\'s menu as guests are served it: dishes with prices, choices, dietary tags and allergens. Use it ' +
+      'for every question about the menu, dietary needs or allergies. search: words in a dish\'s name, description or ' +
+      'choices (e.g. "tofu" finds a curry with a tofu choice, named in matching_option); dietary: wishes such as ' +
+      '"vegan", "vegetarian", "gluten free"; avoid: allergens such as "peanuts", "milk"; mild: true leaves out dishes ' +
+      'marked spicy; menu: one menu by name. With none of these it lists the menus with their sections and dishes. ' +
+      'Allergens come only from the menu\'s allergen tags.',
+    input: z.object({
+      venue_id: VenueId,
+      search:   z.string().max(200).optional().describe('Words to look for, e.g. "tofu", "pad thai", "curry"'),
+      dietary:  z.array(z.string().min(1).max(60)).max(6).optional().describe('Dietary wishes, e.g. ["vegan"] or ["vegetarian", "gluten free"]'),
+      avoid:    z.array(z.string().min(1).max(60)).max(14).optional().describe('Allergens to avoid, e.g. ["peanuts", "milk"]'),
+      mild:     z.boolean().optional().describe('true: leave out dishes marked spicy'),
+      menu:     z.string().max(200).optional().describe('Only this menu (its name)'),
+    }),
+    readOnly: true,
+    async run(ctx, input) {
+      const venue = await guestVenue(ctx, input.venue_id)
+      const { tags, soldOut, menus: served } = await guestMenus(venue)
+      if (!served.length) {
+        return { restaurant: venue.name, dishes: [], message: 'The menu isn\'t online for this restaurant. The guest can ask the restaurant.' }
+      }
+      const menus = input.menu ? [pickGuestMenu(served, input.menu)] : served
+      const words = norm(input.search || '').split(' ').filter(Boolean)
+      const wants = readWants(tags, input.dietary || [], input.avoid || [])
+      const spicy = spicyTags(tags)
+      const tagWords = {
+        dietary: tags.filter(t => t.kind !== 'allergen').map(t => t.label),
+        allergens: tags.filter(t => t.kind === 'allergen').map(t => t.label),
+      }
+      // A filter never goes quietly: words that name no tag are said, and nothing is searched.
+      if (wants.unknown.length) {
+        return {
+          restaurant: venue.name, dishes: [],
+          not_understood: wants.unknown,
+          tags_on_this_menu: tagWords,
+          message: 'These words don\'t match a tag on this restaurant\'s menu: ' + wants.unknown.join(', ') +
+            '. Ask the guest what they mean, or search again with the tags the menu has. Nothing was searched.',
+        }
+      }
+      if (input.mild && !spicy.length) {
+        return {
+          restaurant: venue.name, dishes: [],
+          not_understood: ['mild'],
+          tags_on_this_menu: tagWords,
+          message: 'This menu has no spicy tag, so how hot a dish is can\'t be told from the menu. The guest can ask the ' +
+            'restaurant. Search again without mild to see the dishes.',
+        }
+      }
+
+      // No filter: the menus with their sections and dishes.
+      if (!words.length && !wants.has.length && !wants.free.length && !input.mild) {
+        let listed = 0
+        const out = menus.map(m => ({
+          menu: m.name,
+          ...(m.times ? { times: m.times } : {}),
+          sections: m.sections.map(sec => ({
+            section: sec.title,
+            dishes: sec.items.filter(() => listed++ < MAX_LISTED).map(i => i.name + (soldOut.has(i.id) ? ' (sold out at the moment)' : '')),
+          })).filter(sec => sec.dishes.length),
+        }))
+        return {
+          restaurant: venue.name,
+          menus: out,
+          ...(listed > MAX_LISTED ? { note: 'Only the first ' + MAX_LISTED + ' dishes are listed. Search, or name a menu, to narrow it down.' } : {}),
+          tags_on_this_menu: tagWords,
+          note_on_allergens: ALLERGY_NOTE,
+        }
+      }
+
+      const venueHasAllergens = served.some(m => m.sections.some(sec => sec.items.some(i => allergensOf(tags, i))))
+      if (wants.free.length && !venueHasAllergens) {
+        return {
+          restaurant: venue.name, dishes: [],
+          allergen_information: NO_ALLERGEN_INFO,
+          message: 'This restaurant\'s menu online carries no allergen information, so no dish can be said to be free from ' +
+            wants.free.map(t => t.label).join(', ') + '. The guest should ask the restaurant.',
+          note_on_allergens: ALLERGY_NOTE,
+        }
+      }
+
+      const filtered = wants.has.length > 0 || wants.free.length > 0 || !!input.mild
+      const hits = [], noInfo = [], spicyLeft = []
+      for (const m of menus) {
+        for (const sec of m.sections) {
+          for (const it of sec.items) {
+            // A meal deal is made of other dishes: it answers no dietary or allergen question itself.
+            if (filtered && it.kind === 'combo') continue
+            // A dietary wish is met by any of its tags (vegetarian: a vegan dish too).
+            const dietOk = wants.has.every(alts => alts.some(t => (it.dietary || []).includes(t.code)))
+            if (!dietOk) continue
+            const hit = matchDish(it, sec, m, { words, free: wants.free, foodOnly: filtered })
+            if (!hit) continue
+            if (wants.free.length && !allergensOf(tags, it)) { noInfo.push(it.name); continue }
+            if (input.mild && spicy.some(t => (it.dietary || []).includes(t.code))) {
+              if (spiceChoice(it)) spicyLeft.push(it.name + ' (' + spiceChoice(it) + ')')
+              continue
+            }
+            hits.push(guestDish(tags, m, sec, it, hit, soldOut))
+          }
+        }
+      }
+      const said = [
+        ...(wants.has.length ? ['dietary: ' + wants.has.map(alts => alts.map(t => t.label).join(' or ')).join(', ')] : []),
+        ...(wants.free.length ? ['avoiding: ' + wants.free.map(t => t.label).join(', ')] : []),
+        ...(input.mild ? ['not marked ' + spicy.map(t => t.label).join(' or ')] : []),
+      ]
+      return {
+        restaurant: venue.name,
+        ...(said.length ? { read_as: said.join('; ') } : {}),
+        matched: hits.length,
+        dishes: hits.slice(0, MAX_DISHES),
+        ...(hits.length > MAX_DISHES ? { note: 'Only the first ' + MAX_DISHES + ' are shown. Narrow the search to see the rest.' } : {}),
+        ...(hits.length ? {} : { message: 'No dish on the menu matched. Try other words, or fewer wishes.' }),
+        ...(noInfo.length ? {
+          no_allergen_information: noInfo.slice(0, MAX_SIDE),
+          no_allergen_information_note: 'These dishes have no allergen information online, so they are not counted as free ' +
+            'from anything: the guest should ask the restaurant.',
+        } : {}),
+        ...(spicyLeft.length ? {
+          marked_spicy_with_a_spice_choice: spicyLeft.slice(0, MAX_SIDE),
+          spice_note: 'Left out as marked spicy, but they offer a spice choice: the guest can ask whether they can be made mild.',
+        } : {}),
+        note_on_allergens: ALLERGY_NOTE,
       }
     },
   },

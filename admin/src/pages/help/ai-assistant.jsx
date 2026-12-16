@@ -919,8 +919,37 @@ export function Section() {
         Switch on <strong>Chat on your website</strong> under Pepper → Settings, then add
         the <strong>AI chat</strong> block in the website builder: in the page, or as a chat
         button in the corner of the screen. Guests can ask questions and book. A booking only
-        goes through when the guest presses Confirm on the card in the chat.
+        goes through when the guest presses Confirm in the window that shows the booking&apos;s
+        details.
       </P>
+      <P>
+        The chat links to your website. With one location, the link is your home page (a site
+        with one location has no page of its own for it); with several, it is the
+        location&apos;s page.
+      </P>
+      <H3>Menu, dietary and allergy questions in the website chat</H3>
+      <P>
+        Guests can ask about your menu in the chat on your website and in their own AI apps:
+        &quot;do you serve Pad Thai?&quot;, &quot;something mild and vegan, I like tofu&quot;,
+        &quot;what can I have without peanuts?&quot;. The chat reads the menus guests are served
+        at that location: the published version of each menu shown to guests, without sections
+        hidden on the website. A change you haven&apos;t published yet isn&apos;t seen until you
+        publish the menu. It finds dishes by their name, description and choices (a curry with a
+        Tofu choice for &quot;tofu&quot;), by your dietary tags (Vegan, Vegetarian, Gluten free),
+        leaves out dishes tagged spicy when a guest wants something mild, and says when a dish is
+        sold out at the moment. It only recommends dishes it found, and says why (tagged vegan, a
+        tofu choice, not marked spicy).
+      </P>
+      <InfoBox type="info">
+        Allergy answers come only from the allergen tags on your menu (Menus → Allergens &amp;
+        dietary). Keep them right and publish them: &quot;may contain&quot; is said as may contain,
+        a dish you marked &quot;can be removed&quot; is offered with &quot;ask for it without&quot;,
+        and a dish with no allergen tags at all is never called free from anything: the guest is
+        told to ask you. Whenever allergies come up, the chat tells the guest to mention any
+        allergy when they book and again when they order. A dish with none of the 14 allergens
+        has no tags to show it, so the chat says it has no allergen information online and
+        sends the guest to you.
+      </InfoBox>
       <P>
         To change or cancel a booking, the guest gives their booking reference and email, and
         we email them a 6-digit code to type into the chat. Without the code nothing can be

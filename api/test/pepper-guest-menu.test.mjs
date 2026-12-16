@@ -1,0 +1,288 @@
+// The guests' find_dishes (the website chat and the guest connector,
+// ai/tools/guest.js) on the one dish search (ai/tools/dishSearch.js), and the
+// guest tools' links on a one-location site. Guests read only what guests are
+// served: the live release of the menus shown to guests at the venue, the
+// sections shown everywhere, the tags shown on menus.
+//   - vegan, mild and tofu find the dish with a tofu choice (named in
+//     matching_option) and leave out one marked spicy (listed: it has a spice
+//     choice)
+//   - avoiding peanuts leaves out "contains" and "may contain", keeps a dish
+//     that can be made without them (ask for it without), and never counts a
+//     dish with no allergen tags as free from them
+//   - a section hidden on the website and a menu not shown to guests are never
+//     read; a draft change is not seen until the menu is published
+//   - words that name no tag are said, and nothing is searched
+//   - a venue whose menus carry no allergen tags at all says so
+//   - another group's venue is refused on the website chat
+//   - a one-location site's link is its home page, else /locations/{slug}
+//   - the staff find_dishes finds a dish by its choice too
+// The tools are run without a model: the website chat's context
+// (makeContext(), channel guest_chat, as routes/aiApi.js builds it) and the
+// guest connector over POST /mcp.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const { as, ok, sql, getApp, closeApp } = await import('./support/app.mjs')
+const { resetAndSeed, A, B } = await import('./support/seed.mjs')
+const { menuSaveBody } = await import('../src/routes/menus.js')
+const { makeContext } = await import('../src/ai/context.js')
+const { audienceTools, parseInput } = await import('../src/ai/tools/index.js')
+const { ALLERGY_NOTE } = await import('../src/ai/tools/guest.js')
+const { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } = await import('../src/middleware/auth.js')
+
+const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return this } }
+const RULES = {
+  slot_duration_mins: 90, buffer_after_mins: 0, min_covers: 1, max_covers: 8, book_from_days: 0, book_until_days: 60,
+  cutoff_before_mins: 0, hold_ttl_secs: 300, allow_cross_section_combo: false, allow_non_adjacent_combo: false,
+  allow_widget_bookings_after_doors_close: false, enable_unconfirmed_flow: false, enable_reconfirmed_status: false,
+  enable_arrived_status: false,
+}
+const NO_INFO = 'no allergen information online: ask the restaurant'
+
+let ids, owner, bOwner, soho, bVenue, dinner
+
+/** A guest tool run as the website chat of a group (its own venues only). */
+async function chat(tenantId, name, input) {
+  const app = await getApp()
+  const ctx = makeContext({ app, channel: 'guest_chat', tenantId, log: quiet })
+  const tool = audienceTools('guest').find(t => t.name === name)
+  assert.ok(tool, name)
+  return tool.run(ctx, parseInput(tool, input))
+}
+const dishes = (tenantId, input) => chat(tenantId, 'find_dishes', input)
+
+/** A guest connector tool's answer (any AI app, POST /mcp). */
+async function mcp(name, args) {
+  const app = await getApp()
+  const res = await app.inject({
+    method: 'POST', url: '/mcp',
+    payload: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET },
+  })
+  assert.equal(res.statusCode, 200, res.body.slice(0, 300))
+  const out = res.json()
+  assert.ok(!out.result.isError, out.result.content?.[0]?.text)
+  return out.result.structuredContent
+}
+
+/** A staff tool run as the owner (Pepper's chat). */
+async function staff(name, input) {
+  const app = await getApp()
+  const ctx = makeContext({
+    app, channel: 'staff_chat', tenantId: ids.a, log: quiet,
+    auth: { authorization: 'Bearer test:' + A.owner }, principal: { sub: A.owner, email: A.owner + '@test.local' }, actor: A.owner + '@test.local',
+  })
+  const tool = audienceTools('staff').find(t => t.name === name)
+  return tool.run(ctx, parseInput(tool, input))
+}
+
+async function tag(who, code, label, glyph = code.slice(0, 2).toUpperCase()) {
+  return ok(who.post('/api/menus/dietary', { code, label, glyph }), 'tag ' + label)
+}
+
+/** A menu with these sections, its allergen levels set through the matrix, published. */
+async function makeMenu(who, { name, slug, shown = true, sections, levels = {} }) {
+  const m = await ok(who.post('/api/menus', { name, slug, is_published: shown }), 'menu ' + name)
+  const full = await ok(who.get(`/api/menus/${m.id}`))
+  await ok(who.patch(`/api/menus/${m.id}`, { ...menuSaveBody(full), sections }), 'menu ' + name + ' sections')
+  const saved = await ok(who.get(`/api/menus/${m.id}`))
+  const matrix = await ok(who.get(`/api/menus/${m.id}/allergens`))
+  const byKey = k => matrix.tags.find(t => t.standard_key === k).id
+  // The matrix saves a dish's every tag: its dietary tags go with its allergens.
+  const items = Object.entries(levels).map(([dish, lv]) => {
+    const it = saved.sections.flatMap(s => s.items).find(i => i.name === dish)
+    const diet = (it.dietary || []).map(code => [matrix.tags.find(t => t.code === code).id, 'contains'])
+    return { item_id: it.id, levels: Object.fromEntries([...diet, ...Object.entries(lv).map(([k, level]) => [byKey(k), level])]) }
+  })
+  if (items.length) await ok(who.put(`/api/menus/${m.id}/allergens`, { items }), 'allergens ' + name)
+  await ok(who.post(`/api/menus/${m.id}/publish`, {}), 'publish ' + name)
+  return ok(who.get(`/api/menus/${m.id}`))
+}
+
+test.before(async () => {
+  ids = await resetAndSeed()
+  owner = as(A.owner, ids.a)
+  bOwner = as(B.owner, ids.b)
+  soho = (await ok(owner.post('/api/venues', { name: 'Soho', slug: 'soho', timezone: 'Europe/London' }))).id
+  await ok(owner.post(`/api/venues/${soho}/rules`, RULES))
+  await ok(owner.post('/api/menus/dietary/standard-allergens', {}))
+  await tag(owner, 'vg', 'Vegan')
+  await tag(owner, 'veg', 'Vegetarian')
+  await tag(owner, 'hot', 'Spicy')
+  const protein = await ok(owner.post('/api/menus/variant-groups', {
+    name: 'Protein', options: [{ label: 'Chicken', price_pence: 1250 }, { label: 'Tofu', price_pence: 1150 }],
+  }))
+  const spice = await ok(owner.post('/api/menus/variant-groups', {
+    name: 'Spice level', options: [{ label: 'Mild', price_pence: 0 }, { label: 'Medium', price_pence: 0 }, { label: 'Hot', price_pence: 0 }],
+  }))
+  const attach = g => ({ group_id: g.id, overrides: [] })
+  dinner = await makeMenu(owner, {
+    name: 'Dinner', slug: 'dinner-gm',
+    sections: [
+      { title: 'Mains', items: [
+        { name: 'Green Curry', description: 'Coconut milk, bamboo, Thai basil.', dietary: ['vg', 'hot'], variant_groups: [attach(protein), attach(spice)] },
+        { name: 'Jungle Stir Fry', description: 'Mixed vegetables, light soy.', dietary: ['vg'], variant_groups: [attach(protein)] },
+        { name: 'Satay Tofu', price_pence: 900, dietary: ['vg'] },
+        { name: 'Pad Thai', price_pence: 1200, description: 'Rice noodles, tamarind, crushed peanuts.' },
+        { name: 'Prawn Crackers', price_pence: 400 },
+      ] },
+      { title: 'Staff only', visibility: 'website_hidden', items: [
+        { name: 'Staff Tofu Curry', price_pence: 500, dietary: ['vg'] },
+      ] },
+    ],
+    levels: {
+      'Green Curry': { peanuts: 'contains' },
+      'Jungle Stir Fry': { soya: 'contains' },
+      'Satay Tofu': { peanuts: 'may_contain', soya: 'contains' },
+      'Pad Thai': { peanuts: 'removable', eggs: 'contains' },
+      'Staff Tofu Curry': { soya: 'contains' },
+    },
+  })
+  await makeMenu(owner, {
+    name: 'Tasting', slug: 'tasting-gm', shown: false,
+    sections: [{ title: 'Courses', items: [{ name: 'Hidden Tofu Bowl', price_pence: 3000, dietary: ['vg'] }] }],
+    levels: { 'Hidden Tofu Bowl': { soya: 'contains' } },
+  })
+
+  // The other group: a venue whose menu has no allergen tags at all.
+  bVenue = (await ok(bOwner.post('/api/venues', { name: 'Elsewhere', slug: 'elsewhere', timezone: 'Europe/London' }))).id
+  await makeMenu(bOwner, { name: 'Bistro', slug: 'bistro-gm', sections: [{ title: 'Plates', items: [{ name: 'Steak Frites', price_pence: 2200 }] }] })
+})
+test.after(closeApp)
+
+test('vegan, mild and tofu: the dish with a tofu choice, not the one marked spicy', async () => {
+  const out = await dishes(ids.a, { venue_id: soho, search: 'tofu', dietary: ['vegan'], mild: true })
+  const names = out.dishes.map(d => d.name)
+  assert.ok(names.includes('Jungle Stir Fry'), names.join(', '))
+  assert.ok(!names.includes('Green Curry'), 'marked spicy: left out')
+  const jungle = out.dishes.find(d => d.name === 'Jungle Stir Fry')
+  assert.deepEqual(jungle.matching_option, ['Protein: Tofu'])
+  assert.deepEqual(jungle.dietary, ['Vegan'])
+  assert.deepEqual(jungle.allergens, { contains: ['Soya'] })
+  assert.equal(jungle.price, 'by choice')
+  assert.ok(jungle.choices.some(c => /Tofu £11\.50/.test(c)), jungle.choices.join('; '))
+  assert.equal(jungle.menu, 'Dinner')
+  assert.equal(jungle.section, 'Mains')
+  // The curry is spicy-tagged but offers a spice choice: said, apart.
+  assert.ok(out.marked_spicy_with_a_spice_choice.some(n => n.startsWith('Green Curry (Spice level: Mild')), JSON.stringify(out))
+  assert.match(out.read_as, /dietary: Vegan/)
+  assert.match(out.read_as, /not marked Spicy/)
+  assert.equal(out.note_on_allergens, ALLERGY_NOTE)
+  assert.match(ALLERGY_NOTE, /tell the staff about it when they book and again when they order/)
+  // Without mild the curry is back, with its spice choice named.
+  const all = await dishes(ids.a, { venue_id: soho, search: 'tofu', dietary: ['vegan'] })
+  const curry = all.dishes.find(d => d.name === 'Green Curry')
+  assert.ok(curry, 'without mild')
+  assert.equal(curry.spice_choice, 'Spice level: Mild, Medium, Hot')
+  // The guest connector answers the same.
+  const viaMcp = await mcp('find_dishes', { venue_id: soho, search: 'tofu', dietary: ['vegan'], mild: true })
+  assert.deepEqual(viaMcp.dishes.map(d => d.name), names)
+})
+
+test('avoiding peanuts: contains and may contain are out, can be made without stays, no tags is never free from', async () => {
+  const out = await dishes(ids.a, { venue_id: soho, avoid: ['peanuts'] })
+  const names = out.dishes.map(d => d.name)
+  assert.ok(!names.includes('Green Curry'), 'contains')
+  assert.ok(!names.includes('Satay Tofu'), 'may contain counts as having it')
+  assert.ok(names.includes('Jungle Stir Fry'))
+  const pad = out.dishes.find(d => d.name === 'Pad Thai')
+  assert.ok(pad, 'can be made without: stays in')
+  assert.deepEqual(pad.ask_for_it_without, ['Peanuts'])
+  assert.deepEqual(pad.allergens, { can_be_made_without: ['Peanuts'], contains: ['Eggs'] })
+  assert.equal(pad.price, '£12.00')
+  assert.ok(!names.includes('Prawn Crackers'), 'no allergen tags: not free from anything')
+  assert.deepEqual(out.no_allergen_information, ['Prawn Crackers'])
+  assert.match(out.no_allergen_information_note, /not counted as free from anything/)
+  assert.equal(out.note_on_allergens, ALLERGY_NOTE)
+  assert.doesNotMatch(JSON.stringify(out.dishes), /safe for|allergy friendly/i)
+  // A guest's words for it: "dairy free", "peanut allergy" and "no nuts" are read as the allergens they name.
+  const words = await dishes(ids.a, { venue_id: soho, dietary: ['dairy free'], avoid: ['peanut allergy', 'no nuts'] })
+  assert.match(words.read_as, /avoiding: Milk, Peanuts, Nuts/)
+  // A dish with no allergen tags says so when it is found.
+  const crackers = await dishes(ids.a, { venue_id: soho, search: 'crackers' })
+  assert.deepEqual(crackers.dishes.map(d => [d.name, d.allergens]), [['Prawn Crackers', NO_INFO]])
+})
+
+test('a section hidden on the website and a menu not shown to guests are never read', async () => {
+  const out = await dishes(ids.a, { venue_id: soho, search: 'tofu' })
+  const names = out.dishes.map(d => d.name)
+  assert.ok(!names.includes('Staff Tofu Curry'), 'hidden on the website')
+  assert.ok(!names.includes('Hidden Tofu Bowl'), 'not shown to guests')
+  const listing = await dishes(ids.a, { venue_id: soho })
+  assert.deepEqual(listing.menus.map(m => m.menu), ['Dinner'])
+  assert.deepEqual(listing.menus[0].sections.map(s => s.section), ['Mains'])
+  assert.deepEqual(listing.menus[0].sections[0].dishes, ['Green Curry', 'Jungle Stir Fry', 'Satay Tofu', 'Pad Thai', 'Prawn Crackers'])
+  assert.ok(listing.tags_on_this_menu.dietary.includes('Vegan'))
+  // Only that menu by name; a menu not served is "no menu called".
+  await assert.rejects(dishes(ids.a, { venue_id: soho, menu: 'Tasting', search: 'tofu' }), /No menu called "Tasting" here\. The menus: Dinner/)
+})
+
+test('a draft change is not seen until the menu is published', async () => {
+  const full = await ok(owner.get(`/api/menus/${dinner.id}`))
+  const body = menuSaveBody(full)
+  body.sections[0].items.find(i => i.name === 'Satay Tofu').description = 'Now with zqx sauce.'
+  await ok(owner.patch(`/api/menus/${dinner.id}`, body))
+  assert.equal((await dishes(ids.a, { venue_id: soho, search: 'zqx' })).dishes.length, 0, 'the draft is not served')
+  await ok(owner.post(`/api/menus/${dinner.id}/publish`, {}))
+  assert.deepEqual((await dishes(ids.a, { venue_id: soho, search: 'zqx' })).dishes.map(d => d.name), ['Satay Tofu'], 'published: served')
+})
+
+test('words that name no tag are said, and nothing is searched; veggie and vegetarian read the tags', async () => {
+  const out = await dishes(ids.a, { venue_id: soho, dietary: ['halal'], avoid: ['peanuts'] })
+  assert.deepEqual(out.not_understood, ['halal'])
+  assert.deepEqual(out.dishes, [])
+  assert.match(out.message, /Nothing was searched/)
+  assert.ok(out.tags_on_this_menu.allergens.includes('Peanuts'))
+  // Vegetarian is met by a vegan dish too.
+  const veggie = await dishes(ids.a, { venue_id: soho, dietary: ['veggie'] })
+  assert.match(veggie.read_as, /dietary: Vegetarian or Vegan/)
+  assert.ok(veggie.dishes.some(d => d.name === 'Jungle Stir Fry'))
+})
+
+test('sold out at the venue now is said', async () => {
+  const jungle = dinner.sections[0].items.find(i => i.name === 'Jungle Stir Fry')
+  await ok(owner.put(`/api/orders/availability/${soho}/${jungle.id}`, { sold_out: 'today' }))
+  const out = await dishes(ids.a, { venue_id: soho, search: 'jungle' })
+  assert.equal(out.dishes[0].sold_out, 'sold out at the moment')
+  await ok(owner.put(`/api/orders/availability/${soho}/${jungle.id}`, { sold_out: false }))
+  assert.equal((await dishes(ids.a, { venue_id: soho, search: 'jungle' })).dishes[0].sold_out, undefined)
+})
+
+test('a venue whose menus carry no allergen tags at all says so; another group\'s venue is refused on the website chat', async () => {
+  const out = await dishes(ids.b, { venue_id: bVenue, avoid: ['peanuts'] })
+  assert.equal(out.allergen_information, NO_INFO)
+  assert.deepEqual(out.dishes, [])
+  assert.match(out.message, /no dish can be said to be free from Peanuts/)
+  // No spicy tag on that menu: mild can't be told, and nothing is searched.
+  const mild = await dishes(ids.b, { venue_id: bVenue, mild: true })
+  assert.deepEqual([mild.not_understood, mild.dishes], [['mild'], []])
+  const plain = await dishes(ids.b, { venue_id: bVenue, search: 'steak' })
+  assert.equal(plain.dishes[0].allergens, NO_INFO)
+  // Group B's website chat can't read group A's menu, nor A's chat B's.
+  await assert.rejects(dishes(ids.b, { venue_id: soho, search: 'tofu' }), /Restaurant not found/)
+  await assert.rejects(dishes(ids.a, { venue_id: bVenue, search: 'steak' }), /Restaurant not found/)
+})
+
+test('the staff find_dishes finds a dish by its choice, and says which', async () => {
+  const out = await staff('find_dishes', { search: 'tofu' })
+  const curry = out.dishes.find(d => d.name === 'Green Curry')
+  assert.ok(curry, out.dishes.map(d => d.name).join(', '))
+  assert.deepEqual(curry.matching_option, ['Protein: Tofu'])
+  assert.equal(out.dishes.find(d => d.name === 'Satay Tofu').matching_option, undefined, 'in its own name: no option named')
+})
+
+test('a one-location site links to its home page; with two, to the location\'s page', async () => {
+  await sql`
+    INSERT INTO tenant_site (tenant_id, subdomain_slug, is_published) VALUES (${ids.a}, 'gm-thai', true)
+    ON CONFLICT (tenant_id) DO UPDATE SET subdomain_slug = 'gm-thai', custom_domain = NULL, is_published = true`
+  const one = await chat(ids.a, 'get_restaurant', { venue_id: soho })
+  assert.match(one.website, /^https?:\/\/gm-thai\.[^/]+\/$/, one.website)
+  const found = await chat(ids.a, 'find_restaurants', {})
+  assert.equal(found.restaurants[0].website, one.website)
+  const leeds = (await ok(owner.post('/api/venues', { name: 'Leeds', slug: 'leeds', timezone: 'Europe/London' }))).id
+  await ok(owner.post(`/api/venues/${leeds}/rules`, RULES))
+  const two = await chat(ids.a, 'get_restaurant', { venue_id: soho })
+  assert.match(two.website, /^https?:\/\/gm-thai\.[^/]+\/locations\/soho$/, two.website)
+  const both = await chat(ids.a, 'find_restaurants', {})
+  assert.deepEqual(both.restaurants.map(r => r.website.replace(/^.*\//, '')), ['leeds', 'soho'])
+})

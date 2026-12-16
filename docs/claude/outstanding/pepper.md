@@ -240,3 +240,12 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - **The limits are copied, not imported**: `NOTE_MAX` (140) and `TEXT_MAX` (6000) in `ai/tools/roles.js` repeat `NOTE_MAX` in `services/suggestions.js` and `ROLE_DESCRIPTION_CHARS` in core's `routes/access.js` (the routes check them again); moving both to `shared/` would keep them as one.
 - **Core's item 198, first point** (Pepper's side is the next pull request) is done with this one; core's file is left to core.
 - **An office person switched in on a shared device is judged by `ctx.principal.acting`** (fix round, 15 Dec 2026): `ownerFirst()` reads the account's role from `GET /api/me` and the person's from the chat's principal, as `requireRole()` reads `req.acting`; no test covers the shared-device case (the route refuses it at Confirm in any case).
+
+**210. Guest chat menus, follow-ups** *(noted 16 Dec 2026, no migration)*
+
+- **A dish with none of the 14 allergens can't be marked so**: the menu records allergens a dish has, never "checked, none", so such a dish always reads "no allergen information online" to guests and is left out of an avoid search. A per-dish "allergens checked" mark (the menus area's, with the matrix) would let the guests' `find_dishes` say "none of the 14 recorded" for it. The recipes area's allergen check (`allergen_checks`) is a staff check of the declaration against recipes and isn't used for guests.
+- **No link to the site's menu page**: the tool gives no menu link (decision 6 left it out unless easy and certain); a site's menu page can be a page, a block on the home page or a location's page.
+- **Spicy is read from tag words**: `spicyTags()` takes dietary tags whose code or label says spicy, hot or chilli, or with a chilli glyph; a group that marks heat with another word ("Thai hot", a number of chillies) gets "no spicy tag" for mild. A tag kind or flag for heat on Menus → Allergens & dietary would make it certain.
+- **Vegetarian is met by a tag that says vegan outright**: a "Vegan-able" (can be made vegan) tag counts for a vegan wish by its first word, but not for vegetarian.
+- **A dish with option-level allergens isn't covered**: allergens are on the dish; a choice that adds one (a prawn choice adding crustaceans) is only as good as the dish's own tags.
+- **Prices are in pounds** (`money()`), as the staff menu tools show them; a venue in another currency shows the pound sign.
