@@ -2,10 +2,14 @@
 //
 // The Forecast page (/forecast, `forecast` module; docs/FORECAST.md 8.2,
 // steps F2 and F3), loaded on demand (admin/src/routes/forecast.jsx). One
-// venue and week at a time (?venue=&week= from a link), two tabs:
+// venue and week at a time (?venue=&week= from a link), three tabs:
 //   Week      Pepper's figures and the manager's for the week beside last
 //             year and the actual sales, each day's detail with Pepper's
 //             working (components/forecast/ForecastWeek.jsx, PepperDay.jsx)
+//   Accuracy  how close Pepper's figures and the manager's were over the last
+//             4, 8 or 12 weeks, the days missed most, the unusual days and
+//             marks (components/forecast/AccuracyTab.jsx, step F4); the week
+//             picker is hidden on it (it runs to yesterday)
 //   Settings  the venue's level, parts of the day, Delivery apps and Pepper's
 //             notes (components/forecast/ForecastSettings.jsx); Manage changes
 //             them, everyone else reads them
@@ -20,13 +24,14 @@ import { useVenues, useVenueChoice, PageHeader, VenuePicker, Segmented, DateButt
 import { useSeesSales } from '@/components/forecast/shared'
 import { ForecastWeek, hasDraft, dropDraft } from '@/components/forecast/ForecastWeek'
 import { ForecastSettings } from '@/components/forecast/ForecastSettings'
+import { AccuracyTab } from '@/components/forecast/AccuracyTab'
 import { usePermission } from '@/hooks/usePermission'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { addDays, mondayOf } from '@shared/reports/period.js'
 
 const thisMonday = () => mondayOf(format(new Date(), 'yyyy-MM-dd'))
-const TABS = [{ value: 'week', label: 'Week' }, { value: 'settings', label: 'Settings' }]
+const TABS = [{ value: 'week', label: 'Week' }, { value: 'accuracy', label: 'Accuracy' }, { value: 'settings', label: 'Settings' }]
 /** "21 to 27 Dec 2026", "28 Dec to 3 Jan 2027". */
 function weekText(monday) {
   const a = parseISO(monday)
@@ -120,9 +125,9 @@ export default function Forecast() {
             </div>
           </div>
         )}
-        {tab === 'week'
-          ? <ForecastWeek venueId={venueId} week={week} canUse={perm.canUse} canManage={perm.canManage} saveRef={saveRef} onTab={setTab} />
-          : <ForecastSettings venueId={venueId} venues={venues} canManage={perm.canManage} />}
+        {tab === 'week' && <ForecastWeek venueId={venueId} week={week} canUse={perm.canUse} canManage={perm.canManage} saveRef={saveRef} onTab={setTab} />}
+        {tab === 'accuracy' && <AccuracyTab venueId={venueId} canManage={perm.canManage} />}
+        {tab === 'settings' && <ForecastSettings venueId={venueId} venues={venues} canManage={perm.canManage} />}
       </div>
     )
   }
@@ -131,7 +136,7 @@ export default function Forecast() {
     <div className="flex flex-col h-full overflow-hidden bg-page">
       <PageHeader icon={TrendingUp} title="Sales forecast">
         <VenuePicker venues={venues} venueId={venueId} onChange={id => go({ venueId: id })} />
-        {weekBar}
+        {tab !== 'accuracy' && weekBar}
       </PageHeader>
       <div className="flex-1 overflow-y-auto" data-testid="fc-page">{body}</div>
     </div>

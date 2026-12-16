@@ -11,6 +11,7 @@
 import * as bookings from './bookings.js'
 import * as cash from './cash.js'
 import * as core from './core.js'
+import * as forecast from './forecast.js'
 import * as hs from './hs.js'
 import * as hub from './hub.js'
 import * as kiosk from './kiosk.js'
@@ -35,6 +36,7 @@ export const FILES = [
   ['bookings', bookings],
   ['cash', cash],
   ['core', core],
+  ['forecast', forecast],
   ['hs', hs],
   ['hub', hub],
   ['kiosk', kiosk],

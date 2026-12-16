@@ -30,8 +30,29 @@ const ANSWER = `GET /api/forecast/sales?from=&to=[&venue_id=]     (at most 62 da
                    channels: { [channel]: pence },
                    venues: { [venue_id]: { total_pence, final, channels, waiting? } } } } }`
 
+const ACCURACY = `accuracy(rows, { level, unusual, top = MISSES_SHOWN })        shared/salesForecast.js, pure
+  rows: [{ day, span?: day | week, forecast | null, actual, closed?, channels?: { [ch]: { forecast, actual } } }]
+  -> { span: day | week | mixed, compared, not_entered, closed, unusual, forecast, actual,
+       off_by (sum |miss| / sum actual), off_by_pence (per figure), high_low ((sum f - sum a) / sum a),
+       close: { within (|miss| <= max(10% of actual, £20)), of }, channels: { [ch]: measures },
+       misses: [{ day, span, forecast, actual, miss }] }   // largest |miss| in pence first
+highLow(forecast, actual) -> (forecast - actual) / actual | null    // the one high-or-low formula (accuracy, the bias words)
+headToHead(rows) -> { pepper, yours }: accuracy() of each on only the rows both had
+accuracyWords(acc, currency) -> { off_by: 'Off by 14% (about £74 a day)', high_low: '4% low', close: 'Close on 18 days in 48' }
+
+GET /venues/:venueId/accuracy?weeks= -> readAccuracy(tx, tenantId, venueId, { weeks, channels, now })
+{ venue, weeks, from, to, today, channels: [{ key, label }], sees_every,
+  pepper, yours, head_to_head: { pepper, yours },        // each accuracy()'s measures + words
+  by_week: [{ week_start, so_far, level, pepper, yours }], by_weekday: [{ weekday, label, pepper, yours }],
+  by_channel: [{ key, label, pepper, yours }],
+  misses: [{ day, week_start, actual, pepper: { forecast, miss } | null, yours | null, pepper_at }],
+  waiting: [{ day, reasons: [{ channel, label, why }] }],
+  possibly_unusual: [{ day, actual }], marks: [{ day, kind, reason, by_name, at, actual, final }],
+  includes_test_sales }`
+
 const PAGE_ROUTES = `Each under /api/forecast; :venueId checked by requireOwnVenue(), part ids by the service.
-GET  /venues/:venueId/weeks/:weekStart   the week (a Monday)                                 View
+GET  /venues/:venueId/weeks/:weekStart[?pepper_at=ISO]   the week (a Monday); pepper_at (F4):
+     Pepper's run as it stood then (latestRun(..., at)), answered as pepper_at                View
      { venue, week_start, days, today, level, venue_level, parts, channels: [{ key, label }],
        venue_channels, sees_every, started: { [day]: bool }, week_started, cells, totals_kept,
        hidden_kept, actual: { [day]: { total_pence, ex_vat_pence, channels, final, so_far?, waiting?, parts? } },
@@ -39,6 +60,8 @@ GET  /venues/:venueId/weeks/:weekStart   the week (a Monday)                    
        holidays: { [day]: name | null }, closed: { [day]: bool },             (F3)
        pepper: the latest run as the person sees it | null, marks: { [day]: { kind, reason, by_name, at } },
        proposal: { proposed_on, error, can_propose },
+       notes, review: the week's latest weekly notes and review as notesView() shows them | null  (F5)
+       notes_state: { on (pepper_notes), error, error_week }, ai: { on, why? } (Pepper on for the group) (F5)
        includes_test_sales: the till's test sales in the actual, last year or the run's history }
 PUT  /venues/:venueId/weeks/:weekStart   { last_save_id, cells: [{ span, day, part_id, channel, amount_pence }] }
      -> the week as GET answers it; 409 code stale | level | total | started                 Use
@@ -51,19 +74,40 @@ POST /venues/:venueId/weeks/:weekStart/propose   (F3) this week to 8 weeks ahead
      -> { made, reason (null, or why no run was kept), week (as GET) }                       Use
 PUT  /venues/:venueId/days/:day/mark     (F3) { kind: unusual | ordinary, reason? (200) }
      -> { mark }; 400 for a day not ended (today or later)                                  Manage
-DELETE /venues/:venueId/days/:day/mark   (F3) -> { removed }                                Manage`
+DELETE /venues/:venueId/days/:day/mark   (F3) -> { removed }                                Manage
+GET  /venues/:venueId/accuracy?weeks=4|8|12   (F4, default 8; any other 400) -> below       View`
+
+const AI_ROUTES = `Under /api/ai/forecast (the five-minute proxy timeout, rule 19); src/routes/forecastAi.js. Both: Forecast Use,
+requireOwnVenue('venueId'), mustSeeSales (403 sales), pepperOn() (503 no key, 403 off), 10 a minute; the model call checks the
+month's allowance and the person's daily share (429 with the words).
+POST /venues/:venueId/weeks/:weekStart/notes    Ask Pepper: writeNotes(), then { week } as the week's GET
+     403 code channels unless the person sees every channel the venue has (D5); 422 every day started
+POST /venues/:venueId/weeks/:weekStart/review   { cells: [{ span, day, part_id, channel, amount_pence }] } (the draft)
+     -> { review } (notesView()); 400 "Type your figures first"; 422 no Pepper figures or every day started`
+
+const NOTES_BODY = `kind 'week': body = { summary, days: [{ day, note }], flags: [{ day, kind, text }],
+  adjustments: [{ day, channel, pct, reason, cause: { kind: entry | closure | holiday | data, ref?, title? } }],
+  learning, seen: 'every' }; left_out = [{ day, channel, pct, reason, because, why }]
+kind 'review': body = { overall, span: day | week, figures: { [day]: pence },
+  days: [{ day, yours, pepper, last_year, vs_pepper, verdict: looks high | looks low | fair | null, why, listed: [words] }],
+  seen: 'every' | [the asker's channels] }`
 
 const PEPPER_DAY = `days[day] = {
   figure,            // pence, whole pounds; 0 when closed; null: none (not enough history)
   quality,           // full | partial | rough | none
   closed, holiday: { key, name, kind } | null, last_year: { day, holiday },
-  steps: [{ key: base | bookings | weather | closed, label, pence, words }],  // pence add up to figure
-  before_bias,       // = figure until wave 3's bias step
+  steps: [{ key: base | bookings | weather | bias | judgement | closed, label, pence, words }],  // pence add up to figure
+  before_bias,       // the figure before the bias step (F4); what the step measures itself against
+  before_judgement,  // (F5) the figure before Pepper's judgement: what the model and accuracy's extra line read
+  judgement: [{ channel, pct, reason (every channel only), cause, pence (every channel only) }] | null,   // (F5) the kept adjustments
+  usual,             // (F5) the recent usual, step 2's figure; every channel only (it is the whole day's takings)
+  bias: { c, n, ratio, held, words } | null,                     // (F4) null: not measured or rough; words from high_low
   channels: { [channel]: pence },   // add up to figure (largest remainder)
   parts: { [channel]: { [part id | 'rest']: pence } } | null,
   flags: [words], bookings: { pct, factor, scaled, share, booked, usual, last_year, words } | null,
   weather: { class, summary, effect, words } | null }
 inputs = { screened: [days], weather_effects: { n, effects: { wet, hot, cold } }, growth,
+           bias: biasCorrection() at today (F4),
            days: { [day]: { weather, events: [Local info entries], open, holiday } } }`
 
 export function Section() {
@@ -297,7 +341,7 @@ export function Section() {
       <DataTable
         head={['Table (353)', 'Holds', 'Report decision']}
         rows={[
-          ['sales_forecast_proposals', "one row per run of a venue's week, never changed: week_start (a Monday), made_at, made_by_name (null: the nightly job), quality, inputs, days (above); notes_id and error kept for wave 3", 'out'],
+          ['sales_forecast_proposals', "one row per run of a venue's week, never changed: week_start (a Monday), made_at, made_by_name (null: the nightly job), quality, inputs, days (above); notes_id (F5: the weekly notes whose judgement the run applied); error unused", 'out'],
           ['forecast_day_marks', "a venue's day marked unusual or confirmed ordinary: kind, reason, by_name, at; one per venue and day", 'settings'],
           ['forecast_venue_settings (columns)', 'proposed_on (the local date the job last claimed), proposal_error (the last nightly run\'s failure, null after a good one)', 'settings'],
         ]}
@@ -308,7 +352,8 @@ export function Section() {
         weeks before and last year&apos;s matched days) and inserts one run per week with figures;{' '}
         <Mono>proposeWeek()</Mono> is one week, with the 8 weeks ahead check for the page;{' '}
         <Mono>pepperAsOf(tx, tenantId, venueId, days, at)</Mono> reads each day from the latest run of its week
-        made by <Mono>at</Mono> (accuracy&apos;s reader in wave 3); <Mono>pepperView()</Mono> shows a run as one
+        made by <Mono>at</Mono> (one moment, or from F4 a moment per day, <Mono>{'{ [day]: at }'}</Mono>, in one
+        LATERAL query); <Mono>pepperView()</Mono> shows a run as one
         person may see it (decision D5): their channels&apos; sum, the steps&apos; pounds and the base step&apos;s
         words (which name the whole day&apos;s takings) only for someone who sees every channel, cover counts
         only with Bookings View.
@@ -332,6 +377,152 @@ export function Section() {
         <Mono>admin/src/components/forecast/PepperDay.jsx</Mono>, with the marks for Manage on a day that has
         ended. The detail&apos;s Actual follows the grid: a day or channel still waiting with nothing counted
         reads Waiting with its reason, never a 0.
+      </P>
+
+      <H3>Accuracy and the bias step (F4)</H3>
+      <Code>{ACCURACY}</Code>
+      <P>
+        Nothing about accuracy is stored: <Mono>readAccuracy()</Mono> in <Mono>salesForecastSvc.js</Mono> reads
+        the actual live through <Mono>salesByChannel()</Mono> for the person&apos;s channels, so a late sync
+        changes the record by itself. The period is the <Mono>weeks</Mono> weeks ending with the one that holds
+        yesterday (that one so far), up to yesterday. A day is compared only when it is final on every channel
+        the person sees; the rest are in <Mono>waiting</Mono> with each channel&apos;s reason. Days marked
+        unusual and the latest run&apos;s <Mono>inputs.screened</Mono> days nobody has marked since are left out
+        (accuracy()&apos;s <Mono>unusual</Mono>), with a weekly figure&apos;s whole week. Pepper&apos;s record:
+        each day against <Mono>pepperAsOf()</Mono> at <Mono>dayStart(venue, day)</Mono> (local midnight plus the
+        till&apos;s <Mono>day_starts_at</Mono>, <Mono>DAY_STARTS_AT</Mono> when none: the same moment{' '}
+        <Mono>businessDate()</Mono> turns the day on clock-change days too). The manager&apos;s record: each
+        figure as stored (it can&apos;t change once its day starts) through <Mono>forecastSum()</Mono>, with
+        channels only when there is no <Mono>all</Mono> cell; a weekly figure against its whole week once all
+        seven days are final. Head to head: each figure against <Mono>pepperAsOf()</Mono> at the latest{' '}
+        <Mono>updated_at</Mono> of its cells, a weekly figure against the sum of that run&apos;s seven days.
+        The misses are the <Mono>MISSES_SHOWN</Mono> (10) days missed most in pounds by either; each carries{' '}
+        <Mono>pepper_at</Mono> so the tab opens the week with <Mono>?pepper_at</Mono> and shows the run Pepper
+        had then.
+      </P>
+      <P>
+        The bias step, <Mono>biasCorrection(H, past, cut)</Mono> in <Mono>shared/salesForecast.js</Mono>:{' '}
+        <Mono>past</Mono> is <Mono>proposalInput()</Mono>&apos;s <Mono>pepperPast</Mono>, each day&apos;s{' '}
+        <Mono>before_bias</Mono> from <Mono>pepperAsOf()</Mono> at its day start, from 56 days before the
+        earlier of the week&apos;s first day and today, to yesterday. Over the <Mono>BIAS_WEEKS</Mono> (8) weeks
+        before the cut, on the ordinary days with a figure: ratio = sum actual / sum before_bias; with at least{' '}
+        <Mono>BIAS_MIN_DAYS</Mono> (20), c = 1 + (ratio - 1) x n / (n + <Mono>BIAS_SHRINK</Mono> 10), held to
+        0.9 to 1.1; the step is the running total (base, bookings, weather) x (c - 1), split by channel with the
+        base. It is listed only when measured and not in a rough proposal; held at the cap, it adds the flag
+        &quot;Pepper has been more than 10% off here: look at the steps&quot;. Its words (&quot;about 6% low&quot;)
+        come from <Mono>highLow(sum before_bias, sum actual)</Mono>, the same formula as the tab&apos;s high or
+        low, not from c. A marked day&apos;s <Mono>final</Mono> lets the tab show Waiting for a mark whose sales
+        aren&apos;t all in. A steady 10% under-forecast
+        leaves about 1.6% (about 2% with 15% daily noise) in the shared tests.
+      </P>
+      <P>
+        The tab is <Mono>admin/src/components/forecast/AccuracyTab.jsx</Mono> (query key{' '}
+        <Mono>{"['forecast-accuracy', venueId, weeks]"}</Mono>; bars as plain divs, no chart library); the
+        marks are <Mono>DayMark.jsx</Mono>, shared with <Mono>PepperDay.jsx</Mono>, which invalidates the week
+        and the accuracy. The fixture reads the accuracy and a week at a day start; the tests are{' '}
+        <Mono>shared/test/salesForecast.test.mjs</Mono> and <Mono>api/test/forecast-accuracy.test.mjs</Mono>.
+      </P>
+
+      <H3>Pepper&apos;s words (F5)</H3>
+      <DataTable
+        head={['Table (354)', 'Holds', 'Report decision']}
+        rows={[
+          ['sales_forecast_notes', "what the model wrote about a venue's week, kept whole: week_start (a Monday), kind (week | review), made_at, made_by_name (null: the job), body, left_out (the refused adjustments with why), error", 'out'],
+          ['forecast_venue_settings (columns)', "notes_week (the Monday the job last claimed notes for), notes_error (why the last weekly notes weren't written, null after a good write)", 'settings'],
+        ]}
+      />
+      <Code>{NOTES_BODY}</Code>
+      <Code>{AI_ROUTES}</Code>
+      <P>
+        <Mono>api/src/services/forecastNotesSvc.js</Mono>: <Mono>writeNotes()</Mono> reads the week as
+        someone who sees every channel (D5), makes a run first if the week has none, and gives the model
+        (<Mono>askForJson()</Mono>, use <Mono>forecast</Mono>, outside any transaction) each day&apos;s figure{' '}
+        <em>before</em> judgement with its steps (the judgement step left out), last year, bookings words,
+        weather, the Local info entries by ref (E1, E2 ..., never ids), 8 weeks&apos; accuracy, the worst days
+        and the data flags (days of the last week waiting on a channel); a day next to a closed one carries{' '}
+        <Mono>next_to_closure</Mono> (<Mono>closedAround()</Mono> reads the day before the week and the day
+        after it too). The week goes in a block said to be data. Only this week and the next{' '}
+        <Mono>PROPOSE_WEEKS_AHEAD</Mono> (8), the weeks Pepper makes figures for, are written: any other week
+        is a 400 before any model call. The kept adjustments go in <Mono>body.adjustments</Mono>; if the week
+        has kept adjustments (or its latest run had some), the week is proposed again so they become the
+        judgement step, stamped at least a millisecond after the run made before the call, so it is the
+        latest run even when the two would tie. A good write clears a <Mono>notes_error</Mono> for that
+        week. <Mono>proposeWeeks()</Mono> always applies the week&apos;s latest notes&apos;
+        adjustments and records <Mono>notes_id</Mono>.
+      </P>
+      <P>
+        The rules are <Mono>judgementRules()</Mono> in <Mono>shared/salesForecast.js</Mono>, in order, the first
+        that fails giving the <Mono>why</Mono>: a day of the week; not started (after today&apos;s trading
+        day); pct not 0; at most <Mono>JUDGEMENT_MAX_PCT</Mono> (20) either way; a reason; channel{' '}
+        <Mono>all</Mono> or one the venue has; <Mono>because</Mono> an entry ref of kind events, traffic or
+        incidents on that day, or <Mono>closure</Mono> (closed the day before or after, not that day),{' '}
+        <Mono>holiday</Mono> (a holiday or special day forecast without last year&apos;s) or{' '}
+        <Mono>data</Mono> (a data flag this week), present on the day (<Mono>judgementCauses()</Mono>);
+        anything else is refused, naming the weather, bookings, last year / growth / season or accuracy when it
+        says one of them (<Mono>COUNTED</Mono>), or an unknown ref; and the day&apos;s kept pcts up together
+        within 20%, and down together within 20% (per direction, so the bookings reduction below can only
+        shrink a direction&apos;s total). Step 9, <Mono>applyJudgement()</Mono>: each adjustment is pct of the
+        day&apos;s running total, also one naming a channel, whose pounds then go on that channel; one on{' '}
+        <Mono>all</Mono> or the Till moving the day the
+        same way as the bookings step is reduced by what is left of the bookings step&apos;s pounds, never below
+        0. The step&apos;s words carry pounds only for someone who sees every channel, and the reasons too:{' '}
+        <Mono>pepperView()</Mono> gives anyone else <Mono>reason: null</Mono> (the model wrote it from every
+        channel&apos;s sales, D5). The bias step measures <Mono>before_bias</Mono>, which is before judgement.
+      </P>
+      <P>
+        <Mono>reviewWeek()</Mono>: the draft&apos;s figures as the person sees them (<Mono>forecastSum()</Mono>)
+        for the days not started (a weekly figure as one row on its Monday), Pepper&apos;s figure with
+        judgement, last year, the recent usual and the person&apos;s habit by weekday go through{' '}
+        <Mono>compareForecasts()</Mono> (talk about a day that differs by <Mono>REVIEW_PCT</Mono> 10% and{' '}
+        <Mono>REVIEW_MIN_PENCE</Mono> £50, or repeats a habit: <Mono>HABIT_PCT</Mono> 10% over 8 weeks the same
+        way and <Mono>HABIT_GAP</Mono> 5% from Pepper&apos;s); the model gives each listed day a verdict and an
+        overall line. It always calls the model, even with nothing listed, and stores a review row with{' '}
+        <Mono>seen</Mono>. <Mono>notesView()</Mono> in <Mono>salesForecastSvc.js</Mono>: notes seen by{' '}
+        <Mono>every</Mono> are for someone who sees every channel; a review for them or anyone who sees all of
+        its channels; anyone else gets <Mono>{'{ id, kind, made_at, made_by_name, hidden: true }'}</Mono>.
+      </P>
+      <P>
+        The weekly notes: <Mono>sweepForecastNotes()</Mono> runs in the same job after{' '}
+        <Mono>sweepSalesForecast()</Mono>. A venue with <Mono>pepper_notes</Mono> on (and a settings row, which
+        the numbers&apos; claim makes), on its local Thursday past <Mono>RUN_AFTER</Mono> (06:00) and once{' '}
+        <Mono>proposed_on</Mono> is today, claims next Monday with{' '}
+        <Mono>UPDATE ... SET notes_week = next WHERE notes_week IS DISTINCT FROM next RETURNING</Mono>; then the{' '}
+        <Mono>ai_assistant</Mono> module and <Mono>pepperOn()</Mono>, then <Mono>writeNotes()</Mono> with person
+        null (the group&apos;s month only). Any failure goes in <Mono>notes_error</Mono>, shown on the page with
+        the week it was for; a good write clears it. The figures never wait on the notes.
+      </P>
+      <P>
+        Pepper&apos;s tools, <Mono>api/src/ai/tools/forecast.js</Mono> (order 105, section forecast), all
+        through the routes with <Mono>callApi()</Mono>: <Mono>sales_by_channel</Mono> (Till reports, Cash Recon
+        or Online orders View; at most 62 days), <Mono>sales_forecast</Mono> (Forecast View: the week with
+        steps, judgement, notes, review and <Mono>compareForecasts()</Mono>&apos;s <Mono>talk_about</Mono>),{' '}
+        <Mono>forecast_accuracy</Mono> (Forecast View; weeks 4, 8 or 12, else 422) and{' '}
+        <Mono>set_sales_forecast</Mono> (Forecast Use, confirm, reversible: monday..sunday or week_total in
+        pounds, channel and part optional, or take <Mono>pepper</Mono>; the card pins the venue, week,{' '}
+        <Mono>last_save_id</Mono> and Pepper&apos;s run; the PUT carries the Pepper headers so the save is
+        logged as Pepper&apos;s; Undo puts the week back unless someone saved since (409) or a changed day has
+        started). Registry: <Mono>shared/registry/forecast.js</Mono>. Analysing a manager&apos;s forecast is the
+        chat model reading <Mono>sales_forecast</Mono>; no tool makes Pepper&apos;s figures or notes. The
+        tools print what the page shows: <Mono>salesText()</Mono> gives a day not final, not today and with
+        nothing counted as waiting, never a 0, and a total with such days as not all in; with the venues in
+        different currencies (<Mono>currency</Mono> null) <Mono>sales_by_channel</Mono> lists each venue in its
+        own currency with no total; <Mono>talk_about</Mono> covers only days not started;{' '}
+        <Mono>notes_not_written</Mono> only on the week the error was for; and take <Mono>pepper</Mono> at part
+        level writes each part and the Rest of the day (<Mono>part_id</Mono> null) from the run&apos;s{' '}
+        <Mono>parts</Mono>, refusing a run not split into parts (422).
+      </P>
+      <P>
+        The page: <Mono>admin/src/components/forecast/PepperNotes.jsx</Mono> (<Mono>PepperNotes</Mono>, the
+        notes card with Ask Pepper; <Mono>PepperReview</Mono>, Ask Pepper about my forecast with the verdicts and
+        Use Pepper&apos;s figure, which fills the draft only; <Mono>verdictsByDay()</Mono>;{' '}
+        <Mono>reviewChannels()</Mono>, the channels a review was on when its <Mono>seen</Mono> is a list, which
+        the card, the Pepper says row and the day&apos;s verdict name; Ask Pepper shows only while the week is in
+        the proposal window, <Mono>proposal.can_propose</Mono>), the Pepper says row
+        in <Mono>ForecastWeek.jsx</Mono>, the notes and verdict in <Mono>PepperDay.jsx</Mono>, and in{' '}
+        <Mono>AccuracyTab.jsx</Mono> the without-judgement line (<Mono>without_judgement</Mono>, when{' '}
+        <Mono>judged_days</Mono> &gt; 0) and What I have been getting wrong (<Mono>learning</Mono>). Tests:{' '}
+        <Mono>shared/test/salesForecast.test.mjs</Mono> and <Mono>api/test/forecast-pepper.test.mjs</Mono> (the
+        stand-in model); the fixture keeps a notes and a review row.
       </P>
 
       <H3>How the figure differs from other screens</H3>

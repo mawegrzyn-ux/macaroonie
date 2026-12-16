@@ -56,7 +56,16 @@
 //        a day before the venue's trading day now; Pepper's next run reads it.
 // The week's GET has Pepper's latest run as the person sees it (pepperView():
 // their channels; the steps' pounds only for someone who sees every
-// channel; cover counts only with Bookings View).
+// channel; cover counts only with Bookings View). With ?pepper_at= (an ISO
+// moment, F4) it has the latest run made by then instead: the Accuracy
+// tab's misses open a day with Pepper's run at the day's start.
+//
+// Accuracy (F4; docs/FORECAST.md 7):
+//   GET  /venues/:venueId/accuracy?weeks=4|8|12 (default 8)              View
+//        readAccuracy(): Pepper's record, the manager's and head to head
+//        over the weeks up to yesterday, by week, weekday and channel, the
+//        days missed most in pounds, the days waiting and the possibly
+//        unusual days and marks. The person's channels only (1.10).
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -64,11 +73,13 @@ import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
+import { viaPepper } from '../middleware/via.js'
 import { salesByChannel, daysBetween } from '../services/channelSalesSvc.js'
 import {
   readWeek, saveWeek, venueSettings, saveSettings, activeParts, saveParts, copySettings, deliverySources,
-  calendarForecasts, proposeWeek, markDay, unmarkDay, LEVELS,
+  calendarForecasts, proposeWeek, markDay, unmarkDay, readAccuracy, LEVELS, ACCURACY_WEEKS,
 } from '../services/salesForecastSvc.js'
+import { aiState } from '../services/forecastNotesSvc.js'
 import { mondayOf } from '../../../shared/reports/period.js'
 import {
   CHANNELS, SALES_MODULES, MAX_RANGE_DAYS, visibleChannels, channelLabel, isFinal,
@@ -97,6 +108,10 @@ const PartsBody = z.object({
 })
 const CopyBody = z.object({ venue_ids: z.array(z.string().uuid()).max(500).optional() })
 const MarkBody = z.object({ kind: z.enum(['unusual', 'ordinary']), reason: z.string().trim().max(200).optional().nullable() })
+const WeekQuery = z.object({ pepper_at: z.string().datetime({ offset: true }).optional() })
+const AccuracyQuery = z.object({
+  weeks: z.coerce.number().int().refine(n => ACCURACY_WEEKS.includes(n), `weeks is one of ${ACCURACY_WEEKS.join(', ')}`).default(8),
+})
 
 /** The reader's answer as the calendar reads it (see the header). forecasts: { [venue_id]: { [day]: pence } } for days to come. */
 export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = null }) {
@@ -186,19 +201,27 @@ export default async function salesForecastRoutes(app) {
   const own = requireOwnVenue('venueId')
   const page = level => [requirePermission('forecast', level), own, mustSeeSales]
 
-  const weekFor = (req, weekStart) => withTenant(req.tenantId, tx =>
-    readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels, seesBookings: req.seesBookings }))
+  const weekFor = (req, weekStart, pepperAt = null) => weekAnswer(req, weekStart, pepperAt)
 
   app.get('/venues/:venueId/weeks/:weekStart', { preHandler: page('view') }, async req => {
     const weekStart = mondayParam(req.params.weekStart)
-    return weekFor(req, weekStart)
+    const q = WeekQuery.parse(req.query || {})
+    return weekFor(req, weekStart, q.pepper_at || null)
+  })
+
+  // ── Accuracy (F4) ───────────────────────────────────────────
+  app.get('/venues/:venueId/accuracy', { preHandler: page('view') }, async req => {
+    const q = AccuracyQuery.parse(req.query || {})
+    return withTenant(req.tenantId, tx =>
+      readAccuracy(tx, req.tenantId, req.params.venueId, { weeks: q.weeks, channels: req.salesChannels }))
   })
 
   app.put('/venues/:venueId/weeks/:weekStart', { preHandler: page('use') }, async req => {
     const weekStart = mondayParam(req.params.weekStart)
     const body = WeekBody.parse(req.body)
     const byName = await personName(req)
-    await withTenant(req.tenantId, tx => saveWeek(tx, req.tenantId, req.params.venueId, weekStart, body, { channels: req.salesChannels, byName }))
+    // A save Pepper's set_sales_forecast makes is logged as Pepper's (F5).
+    await withTenant(req.tenantId, tx => saveWeek(tx, req.tenantId, req.params.venueId, weekStart, body, { channels: req.salesChannels, byName, via: viaPepper(req) || 'page' }))
     return weekFor(req, weekStart)
   })
 
@@ -267,6 +290,16 @@ export default async function salesForecastRoutes(app) {
   })
 }
 
+/**
+ * The week as the page reads it (readWeek()), with whether Pepper is on for
+ * the group (ai, F5: the notes card says so in a line when it is not).
+ */
+export async function weekAnswer(req, weekStart, pepperAt = null) {
+  const week = await withTenant(req.tenantId, tx =>
+    readWeek(tx, req.tenantId, req.params.venueId, weekStart, { channels: req.salesChannels, seesBookings: req.seesBookings, pepperAt }))
+  return { ...week, ai: await aiState(req.tenantId) }
+}
+
 /** A day from the URL: 400 unless it is a date. */
 function dayParam(value) {
   if (!Day.safeParse(value).success || Number.isNaN(new Date(value + 'T00:00:00Z').getTime())) throw httpError(400, 'Not a date')
@@ -274,7 +307,7 @@ function dayParam(value) {
 }
 
 /** A week's Monday from the URL: 400 unless it is a date and a Monday. */
-function mondayParam(value) {
+export function mondayParam(value) {
   if (!Day.safeParse(value).success || Number.isNaN(new Date(value + 'T00:00:00Z').getTime())) throw httpError(400, 'A week starts on a date')
   if (mondayOf(value) !== value) throw httpError(400, 'A week starts on a Monday')
   return value
@@ -285,7 +318,7 @@ function mondayParam(value) {
  * may see as well as Forecast (decision D5): 403 code 'sales' with none. The
  * channels are kept on the request for the route.
  */
-async function mustSeeSales(req) {
+export async function mustSeeSales(req) {
   const levels = await permissionLevels(req, [...SALES_MODULES, 'bookings'])
   req.salesChannels = visibleChannels(levels, lv => permissionAtLeast(lv, 'view'))
   // Cover counts in Pepper's bookings step only with Bookings View (D5).
@@ -296,7 +329,7 @@ async function mustSeeSales(req) {
 }
 
 /** Who did it, kept as a name: the person switched in on a shared device, else the signed-in person. */
-async function personName(req) {
+export async function personName(req) {
   if (req.acting) return req.acting.name
   const [u] = await withTenant(req.tenantId, tx => tx`
     SELECT full_name, email FROM users WHERE tenant_id = ${req.tenantId} AND auth0_user_id = ${req.user.sub} LIMIT 1`)
