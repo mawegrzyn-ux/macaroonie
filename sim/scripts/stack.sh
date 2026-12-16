@@ -41,7 +41,13 @@
 # what it started. sim/.runs/stack-<name>/ holds env (the clock, SIM_BASES,
 # SIM_CLOCK_AT), the state, the pid files and the logs.
 # run: runs one command under that env: the runner on the stack's clock, with
-# its bases (bash sim/scripts/stack.sh run fri -- node sim/run.mjs ...).
+# its bases (bash sim/scripts/stack.sh run fri -- node sim/run.mjs ...). While
+# it runs, a sampler of its own (S4, docs/SIMULATOR.md 9.5 story 6) writes
+# each process's CPU and memory every 5 s to sim/.runs/stack-<name>/usage.csv
+# (each API, Redis, Postgres with its backends, the command and the machine);
+# the command finds the file in SIM_USAGE, and the runner's report sums it up.
+# The sampler is stopped by its own pid when the command ends, and stops
+# itself if this script is gone. Its exit code is the command's.
 # status: each part, its pid and port, each API's health and the clocks; exit
 # 0 when everything runs, 1 when part of it does, 3 when nothing does.
 # stop: the API processes, Redis and the cluster, each by its own pid file and
@@ -97,6 +103,78 @@ pg_pid() {
   return 1
 }
 load_state() { [[ -f "$state/stack" ]] && . "$state/stack"; return 0; }
+
+# The sampler (S4 story 6). One row per process every 5 s in $1 (a CSV):
+# at_ms (on the stack's clock, as the runner's own: date runs under the
+# faked clock), the process (api-<port>, redis, postgres, runner, machine),
+# its pid, how many pids it counts, its CPU time in clock ticks, the ticks a
+# second, and its memory (RSS, kB). ps lists the processes and Postgres's
+# backends; the CPU ticks and RSS are read from /proc/<pid>/stat, as ps's own
+# %CPU is the average over a process's life and its CPU time is in whole
+# seconds. Postgres is the postmaster with its backends (its finished
+# backends' time too, through the postmaster's cutime and cstime), its RSS
+# summed (each backend's counts the shared buffers it touched: an upper
+# bound). runner is the command run under the stack ($2's child other than
+# the sampler). machine is the whole computer: the busy ticks of /proc/stat,
+# the CPUs as its pids, and the memory in use (MemTotal less MemAvailable).
+# Stops on TERM, or when $2 (the script that started it) is gone.
+sample_usage() {
+  local csv="$1" parent="$2" hz page cores sl="" now p pid name line rest
+  local -a f
+  local -A spid=() sstart=()
+  # A background subshell: a missing process is skipped, never the end of the sampler.
+  set +eu +o pipefail
+  hz="$(getconf CLK_TCK)"; page="$(getconf PAGESIZE)"; cores="$(getconf _NPROCESSORS_ONLN)"
+  trap '[[ -n "$sl" ]] && kill "$sl" 2>/dev/null; exit 0' TERM
+  # pid -> "ticks child_ticks rss_kb starttime" from /proc/<pid>/stat (fields 14 to 17, 22, 24).
+  stat_of() {
+    line=""
+    [[ "$1" =~ ^[0-9]+$ && -r "/proc/$1/stat" ]] || return 1
+    read -r line < "/proc/$1/stat" || return 1
+    rest="${line##*) }"
+    read -ra f <<< "$rest"
+    echo "$(( f[11] + f[12] )) $(( f[13] + f[14] )) $(( f[21] * page / 1024 )) ${f[19]}"
+  }
+  # A process kept by its pid and the moment it started, so a pid taken again is never sampled.
+  keep() { # name pid
+    local st
+    st="$(stat_of "$2")" || return 0
+    spid[$1]="$2"; sstart[$1]="${st##* }"
+  }
+  for p in $ports; do keep "api-$p" "$(cat "$state/api-$p.pid" 2>/dev/null)"; done
+  keep redis "$(cat "$state/redis.pid" 2>/dev/null)"
+  echo "at_ms,process,pid,pids,cpu_ticks,hz,rss_kb" > "$csv"
+  while kill -0 "$parent" 2>/dev/null; do
+    now="$(date +%s%3N)"
+    if [[ -z "${spid[runner]:-}" ]]; then
+      for pid in $(ps -o pid= --ppid "$parent"); do [[ "$pid" != "$BASHPID" ]] && keep runner "$pid"; done
+    fi
+    for name in "${!spid[@]}"; do
+      local st t c r s0
+      st="$(stat_of "${spid[$name]}")" || continue
+      read -r t c r s0 <<< "$st"
+      [[ "$s0" == "${sstart[$name]}" ]] || continue
+      echo "$now,$name,${spid[$name]},1,$t,$hz,$r" >> "$csv"
+    done
+    if pid="$(pg_pid)"; then
+      local st t c r s0 pids=1 ticks=0 rss=0
+      if st="$(stat_of "$pid")"; then
+        read -r t c r s0 <<< "$st"; ticks=$(( t + c )); rss=$r
+        for p in $(ps -o pid= --ppid "$pid"); do
+          st="$(stat_of "$p")" || continue
+          read -r t c r s0 <<< "$st"; ticks=$(( ticks + t )); rss=$(( rss + r )); pids=$(( pids + 1 ))
+        done
+        echo "$now,postgres,$pid,$pids,$ticks,$hz,$rss" >> "$csv"
+      fi
+    fi
+    read -ra f < /proc/stat
+    local total avail
+    total="$(sed -n 's/^MemTotal: *\([0-9]*\).*/\1/p' /proc/meminfo)"; avail="$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' /proc/meminfo)"
+    echo "$now,machine,0,$cores,$(( f[1] + f[2] + f[3] + f[6] + f[7] + f[8] )),$hz,$(( total - avail ))" >> "$csv"
+    sleep 5 & sl=$!
+    wait "$sl"; sl=""
+  done
+}
 
 # The readings of the clocks against the target: prints one line each and
 # returns 1 when one is more than 5 s off (D-a rule 1).
@@ -346,7 +424,16 @@ case "$cmd" in
       sim_api_pid_is "$(cat "$state/api-$p.pid" 2>/dev/null)" "stack_$name" "$root/api" || { echo "api $p of stack $name is not running (bash sim/scripts/stack.sh status $name)" >&2; exit 2; }
     done
     . "$state/env"
-    exec "$@"
+    # The sampler beside the command, stopped by its own pid when the command
+    # ends (S4 story 6). The command keeps this terminal and its signals.
+    export SIM_USAGE="$state/usage.csv"
+    sample_usage "$SIM_USAGE" "$$" > /dev/null 2> "$state/sampler.log" &
+    sampler=$!
+    trap 'kill "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null || true' EXIT
+    set +e
+    "$@"
+    code=$?
+    exit "$code"
     ;;
 
   status)

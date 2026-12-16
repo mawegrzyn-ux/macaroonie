@@ -34,15 +34,17 @@ export const AUDITOR_GAP_MS = Math.ceil(60000 / PER_ADDRESS)
  * Venue n's world: its scenario (the template with the chain's menu), plan,
  * ledger and actors. Each actor is `v07/<role>` on its place in the venue's
  * block (an address pool where the plan's busiest minute at this speed
- * passes 150 calls), pinned to a base by pinOf(). Throws when the block has
- * no spare places left for a pool.
+ * passes 150 calls), pinned to a base by pinOf(). With venueAddress
+ * (--venue-address) every device sends the venue's one address and has no
+ * pool. Throws when the block has no spare places left for a pool.
  */
-export function makeWorld({ http, n, name, slug, template = null, wave = null, scenario: s, plan, planHash, minutes, bases, log, sameDay }) {
+export function makeWorld({ http, n, name, slug, template = null, wave = null, scenario: s, plan, planHash, minutes, bases, log, sameDay, venueAddress = false }) {
   const tag = venueTag(n)
   const devices = { tills: s.devices?.tills || 1, counters: s.devices?.counters || 1, kiosks: kioskCount(s) }
   const pollMs = s.kitchen_poll_ms || 3000
   const peaks = plannedPeaks({ plan, scenario: s, minutes, devices, pollMs })
-  const addresses = venueAddresses(n, { peaks, devices })
+  // --venue-address (S4 story 9): every device on the venue's one address, no pools for them.
+  const addresses = venueAddresses(n, { peaks, devices, venueAddress })
   const pin = (role, guest = 0) => pinOf(role, { venue: n, count: bases, guest })
   const who = (key, role = key) => actor(`${tag}/${key}`, addresses.names[key], pin(role))
   return {

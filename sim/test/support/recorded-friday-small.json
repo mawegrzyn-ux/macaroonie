@@ -1,0 +1,561 @@
+{
+ "note": "Recorded by the S4 part 2 proof run: friday-small, seed 42, 3 minutes, stack s4b (3 processes, Friday 16:30). Trimmed to what recheckReport reads.",
+ "run_id": "20261218T163126-42",
+ "scenario": "friday-small",
+ "plan_hash": "c2e4796249013040",
+ "minutes": 3,
+ "exit_code": 0,
+ "failed": [],
+ "checks": [
+  {
+   "id": "A1",
+   "name": "Set-up",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A2",
+   "name": "Bookings",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A3",
+   "name": "Checks",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A4",
+   "name": "Events",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A5",
+   "name": "Kitchen",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A6",
+   "name": "The Z",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A7",
+   "name": "HTTP",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A10",
+   "name": "Online",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "A11",
+   "name": "Kiosk",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "C1",
+   "name": "Chain set-up",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "C2",
+   "name": "Group figures",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "C3",
+   "name": "Every venue",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "K1",
+   "name": "Clock",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "P1",
+   "name": "Processes",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "L1",
+   "name": "Load figures",
+   "ok": true,
+   "mismatches": 0
+  },
+  {
+   "id": "L2",
+   "name": "Thresholds",
+   "ok": true,
+   "mismatches": 0,
+   "skipped": true
+  },
+  {
+   "id": "L3",
+   "name": "The runner kept up",
+   "ok": true,
+   "mismatches": 0
+  }
+ ],
+ "mismatches": [],
+ "refused": [],
+ "failures": [],
+ "http_errors": [],
+ "load": {
+  "arrivals_x": 1,
+  "waves": null,
+  "groups": {
+   "widget": {
+    "count": 494,
+    "p50": 39.8,
+    "p95": 125.9,
+    "p99": 199.5,
+    "max": 277.1,
+    "mean": 48.3,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "office": {
+    "count": 1083,
+    "p50": 15.8,
+    "p95": 39.8,
+    "p99": 56.2,
+    "max": 156.7,
+    "mean": 17.8,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "pos-events": {
+    "count": 742,
+    "p50": 50.1,
+    "p95": 141.3,
+    "p99": 251.2,
+    "max": 368.1,
+    "mean": 59,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "pos-sync": {
+    "count": 26,
+    "p50": 17.8,
+    "p95": 100.9,
+    "p99": 100.9,
+    "max": 100.9,
+    "mean": 37.6,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "kitchen-sync": {
+    "count": 1235,
+    "p50": 5.6,
+    "p95": 11.2,
+    "p99": 17.8,
+    "max": 34.2,
+    "mean": 6,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "card": {
+    "count": 228,
+    "p50": 12.6,
+    "p95": 28.2,
+    "p99": 38.3,
+    "max": 38.3,
+    "mean": 13,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "pairing": {
+    "count": 42,
+    "p50": 11.2,
+    "p95": 25.1,
+    "p99": 26.6,
+    "max": 26.6,
+    "mean": 11.8,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "order-api": {
+    "count": 274,
+    "p50": 28.2,
+    "p95": 70.8,
+    "p99": 89.1,
+    "max": 110.2,
+    "mean": 31.7,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   },
+   "reports": {
+    "count": 3,
+    "p50": 39.8,
+    "p95": 48.1,
+    "p99": 48.1,
+    "max": 48.1,
+    "mean": 34.9,
+    "s429": 0,
+    "s5xx": 0,
+    "unexpected": 0,
+    "no_answer": 0,
+    "retries": 0
+   }
+  },
+  "all": {
+   "count": 4127,
+   "p50": 15.8,
+   "p95": 89.1,
+   "p99": 158.5,
+   "max": 368.1,
+   "mean": 26.1
+  },
+  "per_minute": [
+   {
+    "minute": 0,
+    "at": "2026-12-18T16:31:00.000Z",
+    "calls": 1117,
+    "s429": 0,
+    "s5xx": 0,
+    "groups": {
+     "widget": {
+      "calls": 494,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "office": {
+      "calls": 248,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "pos-events": {
+      "calls": 95,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "pos-sync": {
+      "calls": 14,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "kitchen-sync": {
+      "calls": 161,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "card": {
+      "calls": 22,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "pairing": {
+      "calls": 42,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "order-api": {
+      "calls": 41,
+      "s429": 0,
+      "s5xx": 0
+     }
+    }
+   },
+   {
+    "minute": 1,
+    "at": "2026-12-18T16:32:00.000Z",
+    "calls": 1272,
+    "s429": 0,
+    "s5xx": 0,
+    "groups": {
+     "office": {
+      "calls": 292,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "pos-events": {
+      "calls": 302,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "kitchen-sync": {
+      "calls": 492,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "card": {
+      "calls": 54,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "order-api": {
+      "calls": 132,
+      "s429": 0,
+      "s5xx": 0
+     }
+    }
+   },
+   {
+    "minute": 2,
+    "at": "2026-12-18T16:33:00.000Z",
+    "calls": 1066,
+    "s429": 0,
+    "s5xx": 0,
+    "groups": {
+     "office": {
+      "calls": 192,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "pos-events": {
+      "calls": 284,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "kitchen-sync": {
+      "calls": 446,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "card": {
+      "calls": 66,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "order-api": {
+      "calls": 78,
+      "s429": 0,
+      "s5xx": 0
+     }
+    }
+   },
+   {
+    "minute": 3,
+    "at": "2026-12-18T16:34:00.000Z",
+    "calls": 672,
+    "s429": 0,
+    "s5xx": 0,
+    "groups": {
+     "office": {
+      "calls": 351,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "pos-events": {
+      "calls": 61,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "pos-sync": {
+      "calls": 12,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "kitchen-sync": {
+      "calls": 136,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "card": {
+      "calls": 86,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "order-api": {
+      "calls": 23,
+      "s429": 0,
+      "s5xx": 0
+     },
+     "reports": {
+      "calls": 3,
+      "s429": 0,
+      "s5xx": 0
+     }
+    }
+   }
+  ],
+  "events_per_sec": {
+   "window_s": 10,
+   "chain": {
+    "accepted": 1996,
+    "seconds": 195.5,
+    "mean_per_sec": 10.21,
+    "peak_per_sec": 19.5
+   },
+   "venues": {
+    "v01": {
+     "accepted": 756,
+     "seconds": 195.5,
+     "mean_per_sec": 3.87,
+     "peak_per_sec": 7.6
+    },
+    "v02": {
+     "accepted": 771,
+     "seconds": 195.5,
+     "mean_per_sec": 3.94,
+     "peak_per_sec": 9.2
+    },
+    "v03": {
+     "accepted": 469,
+     "seconds": 195.5,
+     "mean_per_sec": 2.4,
+     "peak_per_sec": 5.7
+    }
+   }
+  },
+  "refused_by_code": {},
+  "conflicts": {
+   "total": 0,
+   "venues": {
+    "v01": 0,
+    "v02": 0,
+    "v03": 0
+   }
+  },
+  "duplicates": {
+   "events": 0,
+   "retries": 0
+  },
+  "runner": {
+   "samples": 18845,
+   "resolution_ms": 10,
+   "lag_p50": 0.2,
+   "lag_p99": 2.1,
+   "lag_max": 90.1,
+   "lag_mean": 0.3,
+   "run": {
+    "samples": 20428,
+    "resolution_ms": 10,
+    "lag_p50": 0.2,
+    "lag_p99": 2.4,
+    "lag_max": 90.1,
+    "lag_mean": 0.3
+   },
+   "starts": 317,
+   "late_starts": 0,
+   "late_share": 0,
+   "worst_late_ms": 10,
+   "late_ms": 2000
+  },
+  "usage": {
+   "sampled": true,
+   "interval_s": 5,
+   "samples": 41,
+   "from": "2026-12-18T16:31:31.240Z",
+   "to": "2026-12-18T16:34:55.420Z",
+   "processes": {
+    "api-3157": {
+     "samples": 41,
+     "pid": 6999,
+     "cpu_peak": 16.8,
+     "cpu_mean": 7.4,
+     "rss_peak": 290.2,
+     "rss_mean": 273.8,
+     "last_at": "2026-12-18T16:34:55.420Z",
+     "over_512mb": false
+    },
+    "api-3156": {
+     "samples": 41,
+     "pid": 6998,
+     "cpu_peak": 19.6,
+     "cpu_mean": 7,
+     "rss_peak": 288.4,
+     "rss_mean": 276.6,
+     "last_at": "2026-12-18T16:34:55.420Z",
+     "over_512mb": false
+    },
+    "api-3155": {
+     "samples": 41,
+     "pid": 6997,
+     "cpu_peak": 19.4,
+     "cpu_mean": 6.5,
+     "rss_peak": 288.3,
+     "rss_mean": 273.4,
+     "last_at": "2026-12-18T16:34:55.420Z",
+     "over_512mb": false
+    },
+    "redis": {
+     "samples": 41,
+     "pid": 6968,
+     "cpu_peak": 1.8,
+     "cpu_mean": 0.6,
+     "rss_peak": 11,
+     "rss_mean": 10.5,
+     "last_at": "2026-12-18T16:34:55.420Z"
+    },
+    "runner": {
+     "samples": 41,
+     "pid": 7320,
+     "cpu_peak": 7.2,
+     "cpu_mean": 4.2,
+     "rss_peak": 127.7,
+     "rss_mean": 114.7,
+     "last_at": "2026-12-18T16:34:55.420Z"
+    },
+    "postgres": {
+     "samples": 41,
+     "pid": 6956,
+     "pids_max": 42,
+     "cpu_peak": 22.5,
+     "cpu_mean": 11.4,
+     "rss_peak": 2057.4,
+     "rss_mean": 1912.4,
+     "last_at": "2026-12-18T16:34:55.420Z"
+    }
+   },
+   "total_rss_peak": 3034.1,
+   "machine": {
+    "cores": 4,
+    "cpu_peak": 94.1,
+    "cpu_mean": 47.1,
+    "rss_peak": 2145.5,
+    "rss_mean": 2072.4
+   },
+   "over_512mb": [],
+   "rss_flag_mb": 512,
+   "file": "sim/.runs/stack-s4b/usage.csv"
+  },
+  "venue_address": null,
+  "thresholds": {
+   "set": null,
+   "skipped": true,
+   "results": [],
+   "runner_kept_up": true,
+   "measured": "the server"
+  }
+ }
+}

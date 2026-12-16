@@ -25,7 +25,7 @@ node sim/run.mjs --base http://127.0.0.1:3093 --seed 42 --minutes 3 \\
   --scenario sim/scenarios/chain-small.json --arrivals-x 2
 
 # the unit tests (random, plan, guard, ledger, reconcile, clock, bases, chain, runChecks, online,
-# kiosk, load, scenario, boundary)
+# kiosk, load, scenario, thresholds, usage, venueAddress, boundary)
 node --test sim/test/*.test.mjs
 
 bash sim/scripts/local-api.sh stop sim1                # stops that API's pid only`
@@ -35,6 +35,10 @@ bash sim/scripts/stack.sh start fri --at 'friday 16:30' --processes 3 --port 311
 bash sim/scripts/stack.sh status fri                   # each process's clock against the target
 bash sim/scripts/stack.sh run fri -- node sim/run.mjs --seed 42 --minutes 5 \\
   --scenario sim/scenarios/friday-small.json           # start it before 17:15 at the venue
+# S4 part 2: stack.sh run samples every process each 5 s into sim/.runs/stack-fri/usage.csv;
+# --venue-address puts each venue's devices on one address, as behind its router
+bash sim/scripts/stack.sh run fri -- node sim/run.mjs --seed 42 --minutes 3 \\
+  --scenario sim/scenarios/friday-small.json --venue-address
 bash sim/scripts/stack.sh stop fri                     # stops what it started; logs stay
 
 # the 50-venue Friday on a fresh stack: about 25 minutes from start to report
@@ -110,7 +114,23 @@ const REPORT = `{ run_id, ok, exit_code, seed, scenario, plan_hash, base, minute
               refused_by_code, conflicts: { total, venues }, duplicates: { events, retries },
               runner: { samples, resolution_ms, lag_p50, lag_p99, lag_max, lag_mean,
                         run: { ... }, starts, late_starts, late_share, worst_late_ms,
-                        late_ms } } }`
+                        late_ms },
+              // from S4 part 2
+              usage: { sampled, interval_s, samples, from, to,   // under stack.sh run
+                       processes: { 'api-3155': { samples, pid, cpu_peak, cpu_mean,
+                                    rss_peak, rss_mean, over_512mb, restarted, gone },
+                                    redis, postgres: { pids_max, ... }, runner },
+                       total_rss_peak, machine: { cores, cpu_peak, cpu_mean, rss_peak,
+                       rss_mean }, over_512mb: ['api-3156'], rss_flag_mb, file },
+                       // off a stack: { sampled: false, why }
+              venue_address: { limit, peak_per_min, of_limit, busiest, s429,   // null without
+                               venues: { v01: { address, peak_per_min, of_limit, base, s429,
+                                 by_base: [{ base, devices, calls, peak_per_min,
+                                             planned_peak, s429 }] } } },
+              thresholds: { set, skipped, results: [{ threshold, limit, value, ok, why,
+                            process }], runner_kept_up, measured } } }
+  // checks from S4 part 2, after P1 when the report has load:
+  // { id: 'L1'..'L3', name, ok, mismatches, skipped (L2, none set), not_server (L2) }`
 
 export function Section() {
   return (
@@ -199,6 +219,21 @@ export function Section() {
         <Mono>sim/scenarios/</Mono> with <Mono>extends</Mono>. A scenario without <Mono>load</Mono> and without{' '}
         <Mono>--arrivals-x</Mono> keeps its plan hash.
       </P>
+      <P>
+        Load mode, part 2. Under <Mono>stack.sh run</Mono> a sampler writes each API process, Redis, Postgres
+        (with its backends), the runner and the machine every 5 s to{' '}
+        <Mono>sim/.runs/stack-&lt;name&gt;/usage.csv</Mono> (CPU from <Mono>/proc</Mono>, memory as RSS) and
+        stops with the run; <Mono>load.usage</Mono> gives each one&apos;s CPU and memory, peak and mean, and names
+        any API process past 512 MB (PM2 restarts a worker there on the server). A scenario&apos;s{' '}
+        <Mono>load.thresholds</Mono> (<Mono>p95_ms</Mono> and <Mono>p99_ms</Mono> per route group or{' '}
+        <Mono>all</Mono>, <Mono>max_5xx</Mono>, <Mono>max_429</Mono>, <Mono>max_refused</Mono>,{' '}
+        <Mono>max_runner_lag_p99_ms</Mono>, <Mono>max_rss_mb</Mono>) is checked by L2; a run meant to bend exits 1
+        and still writes its report. <Mono>--venue-address</Mono> puts every device of a venue (tills,
+        counters, kitchen screen, kiosks) on the venue&apos;s one address with no pool, as behind its router, and{' '}
+        <Mono>load.venue_address</Mono> says how close each venue came to the API&apos;s 200 calls a minute per
+        process. At <Mono>--minutes 3</Mono> a venue&apos;s evening runs 90 times faster, and the kitchen screen
+        alone passed 200 on its process (outstanding 279).
+      </P>
 
       <H3>What a run does</H3>
       <DataTable
@@ -211,7 +246,7 @@ export function Section() {
           ['4 service', 'On a sped-up clock, every venue at once: the host seats parties and walk-ins (a staff hold, then a walk-in booking), servers open checks on the venue\'s tills, send rounds and take payment, the counter takes orders, the kitchen screen pulls on each kitchen signal and every 3 s and finishes each round by items or by a bump, no-shows are marked. Online guests (S3a) order through /order-api for asap, with an email at sim.invalid and the privacy words, paying at the venue or by the demo gateway (a planned share fails and leaves); the kitchen finishes each web- order the planned way; the venue\'s orders actor (v07/orders) waits for ready (every 2 s, up to 30 s), takes a pay-at-venue order\'s payment in cash or by the card terminal and completes the order. A 422 slot_unavailable is the only online turn-away. Kiosk guests (S3a) order one at a time per kiosk, waiting in its queue when it is busy: the order built with kioskOrder() from shared/kiosk.js as the kiosk app does; by card, a payment started on the kiosk\'s test card machine and the card tapped (a planned share declined, then tried again or the guest leaves and nothing is sent), the order sent with a card_integrated payment naming the attempt; or sent unpaid, and the guest walks to the counter, whose till sends it to the kitchen, takes the cash and closes it.'],
           ['5 close', 'Each manager closes the day with the cash expected from the venue\'s ledger.'],
           ['6 read back', "Per venue, six at a time: bookings, checks and their states (read by up to six auditors, each kept under 150 calls a minute), kitchen orders, conflicts, the day's figures and /pos-api/sync; with online guests also the ordering settings, the day's orders (each read whole) and the email log; with kiosks each kiosk's set-up and every card machine attempt, read as the kiosk. It runs whatever the run reached. Then the chain's: the venues, the menus, the forecast reader's day and the reports engine's till.checks and till.days by venue."],
-          ['7 reconcile', 'Checks A1 to A7, A10 and A11 per venue against its ledger and template, then C1 to C3, K1 and P1; the report; the exit code.'],
+          ['7 reconcile', 'Checks A1 to A7, A10 and A11 per venue against its ledger and template, then C1 to C3, K1 and P1, and from S4 part 2 L1 to L3 over the load figures; the report; the exit code.'],
         ]}
       />
 
@@ -233,6 +268,9 @@ export function Section() {
           ['C3 Every venue', 'Every venue passed A1 to A7, A10 and A11 (there is no floor); the report names each one that did not.'],
           ['K1 Clock', 'Each base within 5 s of the runner at the start and the end. With a clock: bookings and the day closed on one date, on the weekday asked. Without: bookings on the next open day after the venue\'s date when they were made, and the day closed on that date, or the day before when the run started before the trading day turned.'],
           ['P1 Processes', 'Every base answered the probe and the health check at the end and served calls; with two or more, each venue\'s till and kitchen screen on different bases and its A5 passed, and with an online order placed on another base than the kitchen screen its A10 passed (a venue whose online orders placed were all on the kitchen screen\'s base is named on P1\'s row as online_not_tried, not failed); with three, the counter on a third.'],
+          ['L1 Load figures', 'S4 part 2, every report with load. Every figure was gathered: calls timed, the minutes, events per second, the conflicts of every venue made, the runner\'s lag over the service and the run; under a stack each API process\'s CPU and memory sampled at least twice; with --venue-address its figures.'],
+          ['L2 Thresholds', 'Each threshold the scenario sets is met; a figure the run does not have fails with the reason. With none set the row is skipped. When L3 fails, each failure is marked not the server\'s.'],
+          ['L3 The runner kept up', 'The runner\'s event-loop lag p99 over the service is under 100 ms, and under 1% of parties and orders started more than 2 s late. When it fails, the run measured the runner, and the report says so.'],
         ]}
       />
       <P>
@@ -271,7 +309,9 @@ export function Section() {
         conflicts from its read-back. <Mono>runner</Mono> measures the runner itself: its event-loop lag over the
         service (<Mono>monitorEventLoopDelay</Mono> at a 10 ms tick, the tick taken off) and its late starts (a
         party or order that began more than 2 s of real time after its moment), so a slow figure can be told
-        apart from a slow runner. The last stderr lines sum it up.
+        apart from a slow runner. The last stderr lines sum it up. From part 2 a saved report can be judged
+        again against other thresholds with <Mono>recheckReport()</Mono> in <Mono>sim/lib/report.mjs</Mono>:
+        L2 and L3 are worked out afresh from its <Mono>load</Mono>, the other rows kept as recorded.
       </P>
 
       <H3>Scenarios</H3>
@@ -335,7 +375,9 @@ export function Section() {
         order is plain dishes, taken away, paid by the test card machine or in cash at the counter (274); its
         waits in the report are the real milliseconds the server took for the guest ahead, not how long a
         guest would queue at a real kiosk (275). No
-        modifiers, discounts, voids or refunds yet (S3b). Outstanding items 220 to 230 and 260 to 277 in{' '}
+        modifiers, discounts, voids or refunds yet (S3b). The sampler&apos;s figures are every 5 s, and
+        Postgres&apos;s memory counts its shared buffers once per backend (280). Outstanding items 220 to 230
+        and 260 to 280 in{' '}
         <Mono>docs/claude/outstanding/sim.md</Mono>.
       </P>
     </section>

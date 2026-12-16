@@ -232,7 +232,8 @@ test('the load block: every figure the design names, the x1 hash only when x is 
   const record = { groups: {}, minutes: {} }
   const runner = { service: { samples: 1, resolution_ms: 10, lag_p50: 0, lag_p99: 3, lag_max: 4, lag_mean: 1 }, run: { samples: 2, resolution_ms: 10, lag_p50: 0, lag_p99: 5, lag_max: 9, lag_mean: 1 } }
   const one = loadFigures({ record, worlds, runner, arrivals: { x: 1, plan_hash_x1: null } })
-  assert.deepEqual(Object.keys(one), ['arrivals_x', 'waves', 'groups', 'all', 'per_minute', 'events_per_sec', 'refused_by_code', 'conflicts', 'duplicates', 'runner'])
+  assert.deepEqual(Object.keys(one), ['arrivals_x', 'waves', 'groups', 'all', 'per_minute', 'events_per_sec', 'refused_by_code', 'conflicts', 'duplicates', 'runner', 'usage', 'venue_address', 'thresholds'])
+  assert.equal(one.venue_address, null, 'no venue address figures without --venue-address')
   assert.equal(one.arrivals_x, 1)
   assert.deepEqual(Object.keys(one.groups), GROUPS)
   assert.equal(one.runner.lag_p99, 3, 'L3 reads the service\'s lag')

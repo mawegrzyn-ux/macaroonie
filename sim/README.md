@@ -133,6 +133,36 @@ walk-in floor of 1 (a booking floor, not scaled) fails A2 (outstanding 278).
 node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/chain-small.json --seed 42 --minutes 3 --arrivals-x 2
 ```
 
+Under `stack.sh run` a sampler runs beside the command (S4 part 2): every 5 s it writes each API
+process, Redis, Postgres (with its backends, summed), the runner and the machine to
+`sim/.runs/stack-<name>/usage.csv` (CPU ticks from `/proc/<pid>/stat`, memory as RSS), on the stack's
+clock, and stops with the run. The report's `load.usage` sums up the run's own window: each process's
+CPU peak and mean (% of one core) and memory peak and mean (MB), the machine's, and `over_512mb`, the
+API processes past 512 MB by name (PM2 restarts a worker there on the server). A run off a stack has
+`usage: {sampled: false, why}`.
+
+A scenario may set `load.thresholds`: `p95_ms` and `p99_ms` per route group (or `all`), `max_5xx`,
+`max_429`, `max_refused`, `max_runner_lag_p99_ms` and `max_rss_mb` (the busiest API process). Three
+run checks join the report when it has `load` (`docs/SIMULATOR.md` 9.7): L1, every figure gathered
+(usage too under a stack); L2, each threshold met, `skipped` when none is set; L3, the runner kept up
+(its lag p99 under 100 ms and under 1% of starts late). When L3 fails, L2's failures are marked
+`not_server`: the run measured the runner. A run meant to bend exits 1 and still writes its report;
+`recheckReport()` in `lib/report.mjs` re-judges a saved report against other thresholds.
+
+`--venue-address` puts every device of a venue (tills, counters, kitchen screen, kiosks) on the
+venue's one address (place 9 of its block), as behind a venue's router, with no address pool; each
+device keeps its process. `load.venue_address` gives each venue's busiest minute on one process from
+that address against the API's 200 a minute (`of_limit`, %), by process with the devices on it. On a
+three-process Friday stack, `friday-small.json --minutes 3` bent there: the kitchen screen alone made
+242 calls in a minute on its process (121% of 200), and 48 of its calls were answered 429, so A4, A7
+and C3 failed at two venues (outstanding 279).
+
+```
+bash sim/scripts/stack.sh start s4 --at 'friday 16:30' --processes 3 --port 3155
+bash sim/scripts/stack.sh run s4 -- node sim/run.mjs --scenario sim/scenarios/friday-small.json --seed 42 --minutes 3 --venue-address
+bash sim/scripts/stack.sh stop s4
+```
+
 `--base` also takes a comma list (each base one API process); each actor keeps to one base: a venue's
 till, host and office on one, its kitchen screen on the next, its counter on the one before; guests
 spread over the bases by number, online guest 1 always off the kitchen screen's, so an online order
@@ -141,7 +171,7 @@ others failed at payment or were turned away) is named on P1's row as `online_no
 launchers start each API under `env -i` with a fixed list of variables, so no mail or model key in your
 shell reaches it.
 
-Exit 0 when everything matched (every venue's A1 to A7, A10 and A11, and C1 to C3, K1 and P1), 1 on any mismatch,
+Exit 0 when everything matched (every venue's A1 to A7, A10 and A11, and C1 to C3, K1, P1 and L1 to L3), 1 on any mismatch,
 refused event, failed step or unexpected answer, 2 when the run could not start (a bad or unknown
 option too, with the usage; `--help` prints it and exits 0). The report (JSON) goes to stdout and to
 `--out`, or `sim/.runs/<run id>/report.json`; progress goes to stderr.
@@ -163,15 +193,15 @@ option too, with the usage; `--help` prints it and exits 0). The report (JSON) g
 | `lib/chain.mjs` | The chain: the tenant, the venues in two passes, every phase at once, the chain's read-back |
 | `lib/venue.mjs` | One venue's world (addresses, actors, ledger) and its phases, read-back and reconcile |
 | `lib/http.mjs` | The local-only guard, the bases and pins, addresses per actor, expected answers, the record of calls, by route group with latency histograms (S4) |
-| `lib/load.mjs` | The report's `load`: latency per group, per minute, events per second, refusals, conflicts, duplicates, the runner's lag and late starts (S4; the only file allowed `node:perf_hooks`) |
-| `lib/addresses.mjs` | Each venue's block of addresses and the pools for busy actors |
+| `lib/load.mjs` | The report's `load`: latency per group, per minute, events per second, refusals, conflicts, duplicates, the runner's lag and late starts, the venue address figures; thresholds and the checks L1 to L3 (S4; the only file allowed `node:perf_hooks`) |
+| `lib/addresses.mjs` | Each venue's block of addresses and the pools for busy actors; with `--venue-address`, its devices on one (S4) |
 | `lib/random.mjs`, `lib/plan.mjs` | The seeded generator and the plan, per venue for a chain (same seed, same plan), the arrival multiplier and the waves (S4) |
 | `lib/clock.mjs` | The sped-up service clock, the service date, the trading-day warning, the FAKETIME offset and the clock checks |
 | `lib/scenario.mjs`, `scenarios/` | Scenario files, chain scenarios and venue templates (`scenarios/venues/`), their checks and outcome floors, `load` and `extends` (S4) |
 | `lib/setup.mjs`, `lib/devices.mjs` | The tenant once, each venue's office writes, then its devices paired; their sockets |
 | `lib/events.mjs`, `lib/actors/` | Device events; guests, host, servers, counter, kitchen, manager, online guests with the venue's orders actor (`actors/online.mjs`), and kiosk guests with each kiosk's queue (`actors/kiosk.mjs`) |
-| `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record per venue, checks A1 to A7, A10 (online orders and the email log) and A11 (kiosk orders and their card machine) per venue, the report |
+| `lib/ledger.mjs`, `lib/reconcile.mjs`, `lib/report.mjs` | The simulator's record per venue, checks A1 to A7, A10 (online orders and the email log) and A11 (kiosk orders and their card machine) per venue, the report, the sampler's usage summed up and a saved report re-checked (S4) |
 | `lib/reconcileChain.mjs` | The run's own checks: C1 the chain's set-up, C2 the group figures by channel (till, kiosk, online), C3 every venue, K1 the clock, P1 the processes |
 | `scripts/local-api.sh` | Starts and stops a local test-mode API of its own, on the real clock |
-| `scripts/stack.sh`, `scripts/common.sh` | A stack of its own on a faked clock with one to three APIs; the refusal and the API's variables both launchers share |
+| `scripts/stack.sh`, `scripts/common.sh` | A stack of its own on a faked clock with one to three APIs, and the sampler beside `run` (S4); the refusal and the API's variables both launchers share |
 | `test/` | Unit tests, with `boundary.test.mjs`: imports only its own files, allowed built-ins and public or unclaimed `shared/` files (also checked by `node scripts/check-areas.mjs imports` from the sim area's `imports` key in `areas.json`) |

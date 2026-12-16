@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clockShapeProblem } from './clock.mjs'
+import { thresholdsProblems } from './load.mjs'
 
 /** The scenarios' folder: a scenario extends only a file inside it (S4 story 8). */
 export const SCENARIOS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scenarios')
@@ -17,7 +18,7 @@ export const SCENARIOS = path.resolve(path.dirname(fileURLToPath(import.meta.url
 export const MAX_ARRIVALS_X = 10
 /** The waves' latest start, in real minutes after the first (S4 story 3). */
 export const MAX_WAVE_MINS = 60
-/** The keys of `load` (story 7's thresholds are checked by their own story). */
+/** The keys of `load` (the thresholds' own keys are load.mjs's THRESHOLD_KEYS). */
 const LOAD_KEYS = ['arrivals_x', 'waves', 'thresholds']
 
 /** The most venues a chain may have: 100 blocks of 600 addresses fit 10.77.x.y (9.3 step 4). */
@@ -210,8 +211,9 @@ export function wavesProblems(waves) {
 
 /**
  * What is wrong with a scenario's `load` (S4, 9.5), as sentences: an object
- * of arrivals_x, waves (a chain's only) and thresholds (an object; its
- * figures are story 7's).
+ * of arrivals_x, waves (a chain's only) and thresholds (thresholdsProblems()
+ * in load.mjs: the keys of THRESHOLD_KEYS, a route group's ms above 0, counts
+ * whole and 0 or more).
  */
 export function loadProblems(s, { chain = false } = {}) {
   if (s?.load === undefined) return []
@@ -228,7 +230,7 @@ export function loadProblems(s, { chain = false } = {}) {
     if (!chain) out.push('load.waves is for a chain: a single venue has one service')
     else out.push(...wavesProblems(l.waves))
   }
-  if (l.thresholds !== undefined) need(l.thresholds && typeof l.thresholds === 'object' && !Array.isArray(l.thresholds), 'load.thresholds is an object')
+  if (l.thresholds !== undefined) out.push(...(l.thresholds === null ? ['load.thresholds is an object'] : thresholdsProblems(l.thresholds)))
   return out
 }
 

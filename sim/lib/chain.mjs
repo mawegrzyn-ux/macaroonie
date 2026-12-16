@@ -93,13 +93,14 @@ export function tenantName(scenario, tag) {
 /**
  * Every venue's world from the run's plan, before any request. Throws when a
  * venue's plan needs more addresses than its block has (the run cannot start).
+ * venueAddress: --venue-address (S4), each venue's devices on one address.
  */
-export function makeWorlds({ http, scenario, planned, minutes, bases, log, sameDay }) {
+export function makeWorlds({ http, scenario, planned, minutes, bases, log, sameDay, venueAddress = false }) {
   return planned.venues.map(pv => {
     const { name, slug } = venueNames(scenario, pv.n)
     return makeWorld({
       http, n: pv.n, name, slug, template: pv.template, wave: pv.wave ?? null, scenario: pv.scenario, plan: pv.plan, planHash: pv.plan_hash,
-      minutes, bases, log, sameDay,
+      minutes, bases, log, sameDay, venueAddress,
     })
   })
 }
