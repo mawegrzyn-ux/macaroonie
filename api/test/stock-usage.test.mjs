@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto'
 const { as, ok, sql, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
 const { menuSaveBody } = await import('../src/routes/menus.js')
+const { SOLD_MAX_DAYS } = await import('../src/routes/menuMargins.js')
 const usage = await import('../src/services/stockUsageSvc.js')
 
 let ids, owner, operator, viewer, bOwner, soho, leeds, bVenue, eatIn, takeOut
@@ -402,7 +403,9 @@ test('the Sold tab: what sold at a venue with its theoretical cost, by dish and 
     for (const k of ['sales_pence', 'net_pence', 'gp_pence', 'cost_pct', 'gp_pct', 'band']) assert.equal(row[k], undefined, k + ' needs till reports view')
   }
   assert.equal((await bOwner.get(`/api/menu-margins/sold?venue_id=${soho}`)).status, 404, 'another group\'s venue')
-  assert.equal((await owner.get(`/api/menu-margins/sold?from=${today}&to=2027-12-31`)).status, 422, 'too many days')
+  // The limit counted from today, never a fixed far day: the span to a fixed day shrinks as the calendar nears it.
+  assert.equal((await owner.get(`/api/menu-margins/sold?from=${addDays(today, -SOLD_MAX_DAYS)}&to=${today}`)).status, 422, 'too many days')
+  assert.equal((await owner.get(`/api/menu-margins/sold?from=${addDays(today, 1 - SOLD_MAX_DAYS)}&to=${today}`)).status, 200, 'the limit itself')
 })
 
 test('Pepper: usage_summary for an item by channel and a dish with why; names, never ids', async () => {
@@ -431,7 +434,9 @@ test('Pepper: usage_summary for an item by channel and a dish with why; names, n
 
 test('the report subjects: usage by day and channel, dish sales with theoretical cost; the starters', async () => {
   const run = spec => ok(owner.post('/api/reports/preview', { spec }))
-  const period = { params: [{ key: 'period', type: 'period', default: { relative: 'this_year' } }], filters: [{ field: 'date', op: 'in_period', param: 'period' }] }
+  // Dates around the trading today the sales sit on, never a named period: a report's today is the calendar
+  // date at the venue (till.md, by design), so this_year was the new year before 04:00 on 1 January.
+  const period = { params: [{ key: 'period', type: 'period', default: { from: addDays(today, -60), to: addDays(today, 14) } }], filters: [{ field: 'date', op: 'in_period', param: 'period' }] }
   const u = await run({ kind: 'list', subject: 'stock.usage', rows: ['venue.name', 'item_name', 'used', 'till', 'online', 'imported', 'value'], ...period })
   const sohoBeef = u.rows.find(r => r.cells[0] === 'Soho' && r.cells[1] === 'Beef patty')
   assert.deepEqual(sohoBeef.cells.slice(2, 6), [6, 5, 1, 0])
