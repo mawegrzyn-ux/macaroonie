@@ -296,8 +296,8 @@ export function Section() {
       <H3>Order emails</H3>
       <P>
         The three order emails, <strong>Order confirmed</strong>, <strong>Order ready</strong>{' '}
-        and <strong>Order cancelled</strong>, are designed on the <strong>Emails</strong> page, like
-        the booking emails: open one from the links under Messages for guests in Ordering setup, or
+        and <strong>Order cancelled</strong>, are designed on the <strong>Emails</strong> page (Guest
+        emails explains the designer), like the booking emails: open one from the links under Messages for guests in Ordering setup, or
         pick it on the Emails page under Online orders. Each location can have its own design, or
         use the group's; until you save one, the built-in design is sent. Change the subject and
         the words, add pictures and buttons, and move the order's details block (its dishes, options,
@@ -305,13 +305,15 @@ export function Section() {
         lines out).
       </P>
       <P>
-        Words in braces are filled in for each order: {'{guest_name}'}, {'{order_number}'},{' '}
+        Besides the fields every guest email has (Guest emails, Text and fields), such as{' '}
+        {'{venue_name}'} in the built-in subjects, words in braces are filled in for each order:{' '}
+        {'{guest_name}'}, {'{order_number}'},{' '}
         {'{collect_day}'}, {'{collect_time}'} and {'{collect_words}'} (from for as soon as possible,
         at for a chosen time), {'{order_link}'} for the order page, {'{payment_line}'} (paid online, or
         please pay when you collect), {'{allergy_note}'}, your {'{collection_instructions}'} and{' '}
         {'{confirmation_note}'}, and on the cancelled email {'{cancel_reason}'} and {'{refund_line}'}.
         A line whose field is empty for an order, such as no allergy note or no refund, is left out.
-        Each email sent is in the Emails page's log.
+        Each email sent is listed under Sent emails on the Emails page.
       </P>
       <H3>Transactions: every online sale with its tender</H3>
       <P>

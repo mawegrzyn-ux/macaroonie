@@ -557,8 +557,7 @@ export function Section() {
         name), then the <Mono>email_log</Mono> row. It runs after the tool&apos;s reply and a failure is
         only logged (<Mono>AI booking code email failed</Mono>), so the reply never says whether a
         booking matched. Test: <Mono>api/test/pepper-guest-menu.test.mjs</Mono> (end to end through
-        the website chat and the guest connector), the pepper test in{' '}
-        <Mono>shared/test/emails-registry.test.mjs</Mono>.
+        the website chat and the guest connector), <Mono>shared/test/pepper-emails.test.mjs</Mono>.
       </P>
       <H3>The chat loop</H3>
       <P>

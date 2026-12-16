@@ -96,22 +96,23 @@ export function Section() {
         buyer who has no recipient email on the voucher gets the voucher itself.
       </P>
       <P>
-        There are three emails, designed on the <strong>Emails</strong> page under Gift vouchers, like the booking
-        emails: <strong>Voucher sent as a gift</strong> (to the recipient, from the buyer),{' '}
+        There are three emails, designed on the <strong>Emails</strong> page under Gift vouchers (Guest emails
+        explains the designer), like the booking emails: <strong>Voucher sent as a gift</strong> (to the recipient, from the buyer),{' '}
         <strong>Voucher to its holder</strong> (bought for themselves, a new code, or Send again) and{' '}
         <strong>Buyer&apos;s receipt for a gift</strong>. Open them from the links in the Emails card of the
         Settings tab. Each is one design for your whole group; until you save one, the built-in design is sent.
         Change the subject and the words, add pictures and buttons, and move the voucher&apos;s details block: on
-        the first two it is the value on a card in your brand&apos;s colour, the code with its QR code and the
-        keep-it-safe line, and the voucher&apos;s number, last day and where it can be spent; on the receipt it is
-        the number, the value, who it is for, the send date and the last day, never the code. The subject can name
-        your brand only, never a person or the code.
+        the first two it is the value on a card in your brand&apos;s colour, the code under Your code with its QR
+        code and the keep-it-safe line, and the voucher&apos;s number, last day and where it can be spent; on the
+        receipt it is the number, the value, who it is for, the send date and the last day, never the code. The
+        subject can name your brand only ({'{brand}'}), never a person or the code.
       </P>
       <P>
-        Words in braces are filled in for each voucher: {'{holder_first_name}'} (the first name of whoever it is
-        sent to), {'{from_name}'} (who it is from, on the recipient&apos;s emails only), {'{message}'},{' '}
-        {'{voucher_number}'}, {'{value_words}'} (what is on it, or what it buys), {'{value_left}'} (what it sold
-        for, once some is spent or added), {'{expiry_words}'}, {'{valid_at}'}, {'{how_to_spend}'}, {'{terms}'}{' '}
+        Besides the fields every guest email has (Guest emails, Text and fields), words in braces are filled in for
+        each voucher: {'{holder_first_name}'} (the first name of whoever it is sent to), {'{from_name}'} (who it is
+        from, on the recipient&apos;s emails only), {'{message}'}, {'{voucher_number}'}, {'{value_words}'} (what
+        is on it, or what it buys), {'{value_left}'} (under the value: left of £60, once some is spent or added;
+        empty until then), {'{expiry_words}'}, {'{valid_at}'}, {'{how_to_spend}'}, {'{terms}'}{' '}
         (the voucher&apos;s own terms, else the Terms in Settings) and {'{voucher_link}'} for its page. The receipt
         has {'{buyer_first_name}'}, {'{recipient_first_name}'}, {'{voucher_number}'}, {'{value_words}'},{' '}
         {'{send_date_words}'}, {'{send_line}'} (We&apos;ll email it to Sam on 15 May, or We&apos;ve emailed it to

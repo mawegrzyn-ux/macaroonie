@@ -328,6 +328,7 @@
     "api/src/services/emailSvc.js",
     "api/src/services/guestEmails.js",
     "shared/emailDesign.js",
+    "shared/emailMjml.js",
     "shared/emailRichText.js",
     "shared/nav/emails.js"
    ]
@@ -862,7 +863,8 @@
     "api/test/support/onlineDays.mjs",
     "office-app/index.js",
     "shared/nav/index.js",
-    "shared/promotions.js"
+    "shared/promotions.js",
+    "shared/test/ordering-emails.test.mjs"
    ],
    "public": [
     "admin/src/components/orders/StripeAccountCard.jsx",
@@ -1001,6 +1003,7 @@
     "shared/test/chatExport.test.mjs",
     "shared/test/diagram.test.mjs",
     "shared/test/imageMakers.test.mjs",
+    "shared/test/pepper-emails.test.mjs",
     "shared/test/plainForm.test.mjs",
     "shared/test/registry.test.mjs",
     "shared/test/venueWords.test.mjs",

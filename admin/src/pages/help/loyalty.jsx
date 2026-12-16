@@ -122,7 +122,8 @@ export function Section() {
       </P>
       <P>
         The email is <strong>Sign-in code</strong>, designed on the <strong>Emails</strong> page
-        under Loyalty, like the booking emails (the Overview tab links to it). It is one design for
+        under Loyalty (Guest emails explains the designer), like the booking emails (the Overview
+        tab links to it). It is one design for
         your whole group, and the same email goes to members and to guests with an account only;
         until you save one, the built-in design is sent. Change the subject and the words, add
         pictures and buttons, and move the code block (the six-digit code in large type). The code
@@ -130,12 +131,11 @@ export function Section() {
         account, and the code.
       </P>
       <P>
-        Words in braces are filled in for each email: {'{account_name}'} (your programme&apos;s
-        name, such as Thai Garden Rewards, or Thai Garden account for an account only),{' '}
-        {'{what_words}'} (Thai Garden Rewards at Thai Garden, or your account at Thai Garden),{' '}
-        {'{minutes}'} (how many minutes the code works for: 15) and {'{code}'}, with{' '}
-        {'{brand}'}, {'{legal_name}'}, {'{year}'}, {'{site_link}'} and {'{privacy_link}'} as on
-        every email.
+        Besides the fields every guest email has (Guest emails, Text and fields), such as your{' '}
+        {'{brand}'}, words in braces are filled in for each email: {'{account_name}'} (your
+        programme&apos;s name, such as Thai Garden Rewards, or Thai Garden account for an account
+        only), {'{what_words}'} (Thai Garden Rewards at Thai Garden, or your account at Thai
+        Garden), {'{minutes}'} (how many minutes the code works for: 15) and {'{code}'}.
       </P>
 
       <H3>The words guests agree to</H3>

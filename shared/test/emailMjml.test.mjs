@@ -145,6 +145,20 @@ test('a line or a total with an option shows only while the block has it on, as 
   assert.ok(!offAgain.text.includes('Includes VAT'), 'hidden with the option off')
 })
 
+test('a code part: its label above the code, the QR picture, the caption under it; escaped; no label, the code alone', () => {
+  const part = { type: 'code', label: 'Your <b>code</b>', code: 'ABCD-EFGH', qr_url: 'https://thai.test/qr/x.png', caption: 'Keep it safe & sound' }
+  const { mjml, text } = draw({ details: [part] })
+  const at = s => mjml.indexOf(s)
+  assert.ok(at('Your &lt;b&gt;code&lt;/b&gt;') > 0 && !mjml.includes('<b>code'), 'the label escaped')
+  assert.ok(at('Your &lt;b&gt;code&lt;/b&gt;') < at('>ABCD-EFGH</p>') && at('>ABCD-EFGH</p>') < at('src="https://thai.test/qr/x.png"')
+    && at('src="https://thai.test/qr/x.png"') < at('Keep it safe &amp; sound'), 'label, code, QR, caption in that order')
+  assert.ok(text.includes('Your <b>code</b>: ABCD-EFGH\nKeep it safe & sound'), 'the plain text: the label before the code, the caption under it')
+  const bare = draw({ details: [{ type: 'code', code: 'ABCD-EFGH' }] })
+  assert.match(bare.text, /^ABCD-EFGH$/m, 'no label: the code on its own line')
+  assert.ok(!bare.mjml.includes('Keep it safe'))
+  assert.ok(!draw({ details: [{ ...part, code: ' ' }] }).mjml.includes('Your &lt;b&gt;code'), 'no code: the label goes with it')
+})
+
 test('dark rules: inside prefers-color-scheme for auto, unconditional for dark, none for light; each !important', () => {
   const auto = styleOf(draw().mjml)
   assert.match(auto, /@media \(prefers-color-scheme: dark\) \{\n\.e-body, \.e-body > div\[role="article"\]\{background:#111111 !important;background-color:#111111 !important;\}/)

@@ -138,7 +138,8 @@ export function Section() {
       </P>
       <P>
         The email is <strong>Kiosk receipt</strong>, designed on the <strong>Emails</strong> page under
-        Kiosk, like the booking emails (the Order done card&apos;s receipts links to it). Make one for the
+        Kiosk (Guest emails explains the designer), like the booking emails (the Receipts part of Order
+        done links to it). Make one for the
         whole group or one for a location; until you save one, the built-in design is sent: the
         location&apos;s name, Your receipt, the receipt, a View it online button and the line &ldquo;You
         asked for this receipt on our self-order kiosk. We don&apos;t keep your email address once this is
@@ -150,10 +151,9 @@ export function Section() {
         is left out.
       </P>
       <P>
-        Words in braces are filled in for each email: {'{receipt_link}'} (the receipt&apos;s own page, the
-        same as the QR code&apos;s), {'{venue_name}'}, {'{venue_address}'}, {'{venue_phone}'} and{' '}
-        {'{venue_email}'} (the location&apos;s), with {'{brand}'}, {'{legal_name}'}, {'{year}'},{' '}
-        {'{site_link}'} and {'{privacy_link}'} as on every email. A name the guest typed on the kiosk shows
+        Besides the fields every guest email has (Guest emails, Text and fields), such as the
+        location&apos;s {'{venue_name}'} and {'{venue_address}'} and your {'{brand}'}, the receipt email
+        has {'{receipt_link}'}: the receipt&apos;s own page, the same as the QR code&apos;s. A name the guest typed on the kiosk shows
         on the receipt as they typed it. The email goes with a plain-text part beside the designed one.
       </P>
 

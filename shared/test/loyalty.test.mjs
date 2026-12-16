@@ -13,6 +13,10 @@ import {
   signupWords, signupProblems, SIGNUP_BOXES,
 } from '../loyalty.js'
 import { businessNames, DEFAULT_NEWSLETTER } from '../businessNames.js'
+import * as codeEmail from '../emails/loyalty.js'
+import { KINDS } from '../emails/index.js'
+import { designProblems } from '../emailDesign.js'
+import { designToMjml } from '../emailMjml.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
 
@@ -281,3 +285,36 @@ test('accountParts: the card, points and wallet only in the programme; Join whil
   assert.equal(accountParts(on, null).join, false, 'signed out: nothing to join yet')
 })
 
+// The sign-in code email as a guest email kind (shared/emails/loyalty.js; the
+// email designer's PR 4).
+const BRAND = { name: 'Thai Garden', legal_name: 'Thai Garden Ltd', origin: 'https://thaigarden.test', privacy_link: '/privacy', year: 2026, legal: ['Thai Garden Ltd'], colours: {} }
+
+test('loyalty: the sign-in code, group-only, the code required and in the subject; the programme\'s words or the account\'s', () => {
+  const k = KINDS[codeEmail.CODE_KIND]
+  assert.equal(codeEmail.CODE_KIND, 'loyalty.code')
+  assert.deepEqual([k.area, k.venue, k.details, k.subject_fields], ['loyalty', false, 'required', ['brand', 'account_name', 'code']])
+  assert.deepEqual(k.fields.filter(f => f.group === 'Sign-in').map(f => f.key), ['account_name', 'what_words', 'minutes', 'code'])
+  // The programme on: its name; off (an account only, for gift vouchers): the account at the brand.
+  const on = codeEmail.fieldsFor({ loyalty: true, programmeName: 'Zqx Club', business: 'Thai House', minutes: 15, code: '012345' })
+  assert.deepEqual(on, { account_name: 'Zqx Club', what_words: 'Zqx Club at Thai House', minutes: '15', code: '012345' })
+  const off = codeEmail.fieldsFor({ loyalty: false, programmeName: 'Zqx Club', business: 'Thai House', minutes: 15, code: '012345' })
+  assert.deepEqual([off.account_name, off.what_words], ['Thai House account', 'your account at Thai House'])
+  assert.deepEqual(codeEmail.detailsFor(on), [{ type: 'code', code: '012345', caption: '' }])
+  // The built-in: today's subject with the code, the words around the code, nothing else in the details.
+  const drawn = designToMjml({ kind: k, design: k.builtIn.design, subject: k.builtIn.subject, preheader: k.builtIn.preheader, brand: BRAND, fields: on, details: codeEmail.detailsFor(on) })
+  assert.deepEqual(drawn.problems, [])
+  assert.equal(drawn.subject, 'Your Zqx Club code: 012345')
+  assert.equal(drawn.preheader, 'Type it in to sign in. It works for 15 minutes.')
+  assert.match(drawn.text, /Your code for Zqx Club at Thai House:\n\n012345\n\nIt works for 15 minutes\. If you didn't ask for it, ignore this email: nothing happens without the code\./)
+  assert.ok(drawn.mjml.includes('>012345</p>'), 'the code drawn large in the details')
+  // A programme name holding markup is a value: escaped in the HTML, as typed in the subject.
+  const odd = codeEmail.fieldsFor({ loyalty: true, programmeName: 'Zqx & <b>Club</b>', business: 'Thai House', minutes: 15, code: '999999' })
+  const oddDrawn = designToMjml({ kind: k, design: k.builtIn.design, subject: k.builtIn.subject, brand: BRAND, fields: odd, details: codeEmail.detailsFor(odd) })
+  assert.equal(oddDrawn.subject, 'Your Zqx & <b>Club</b> code: 999999')
+  assert.ok(oddDrawn.mjml.includes('Zqx &amp; &lt;b&gt;Club&lt;/b&gt; at Thai House') && !oddDrawn.mjml.includes('<b>Club'))
+  // The subject may name the brand, the account and the code only.
+  const other = designProblems(k.builtIn.design, k, { subject: 'Code {minutes}', preheader: '' })
+  assert.ok(other.some(p => p.code === 'subject_field'), 'another field in the subject is refused')
+  const noCode = designProblems({ v: 1, blocks: [] }, k, { subject: 'Your code: {code}', preheader: '' })
+  assert.ok(noCode.some(p => p.code === 'details_missing'), 'the code\'s details block can\'t be left out')
+})

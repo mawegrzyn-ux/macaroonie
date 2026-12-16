@@ -41,7 +41,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The ordering page's loyalty box shows loyalty's own joining words (business names row 5).
 
 **300. Order emails on the designer: follow-ups** *(noted 16 Dec 2026, Emails PR 2, no migration)*
-- Notes in other areas still describe the old sender: `docs/claude/areas/bookings.md` lists `api/src/jobs/orderEmailWorker.js` as a bookings key file ("same venue provider as bookings via `emailCredentials()`"), and `docs/claude/areas/emails.md` says it is bookings' until PR 2. The file is ordering's now (`areas.json`); each area corrects its own line.
+- Bookings' notes still describe the old sender: `docs/claude/areas/bookings.md` lists `api/src/jobs/orderEmailWorker.js` as a bookings key file ("same venue provider as bookings via `emailCredentials()`"). The file is ordering's now (`areas.json`); the bookings area corrects its own line. (The emails area's note was brought up to date in Emails PR 6.)
 - One implementation (rule 12): `venueValues()` in `shared/emailDesign.js` is the rule for the location fields (name, address from its parts, phone, email). Bookings' `fieldsFor()` (`shared/emails/bookings.js`) still writes the same values itself; it should call `venueValues()`.
 - The confirmation's payment line reads `payment_status = 'paid'` as Paid online, as the old email did: an order marked paid at the counter (`markPaid()`) before its confirmation goes, as on a retried job, would say "Paid online." It needs the payment's gateway, not only the status.
 - No email for an accepted order, a changed collection time or a part refund: no kind for them, as before. A new one is a kind in `shared/emails/ordering.js` and a job type in `KIND_OF_JOB` queued by `orderSvc.js`.

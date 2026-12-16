@@ -498,7 +498,7 @@ export function Section() {
         <Mono>contextFor()</Mono> of <Mono>shared/voucherLayout.js</Mono>, <Mono>balanceWords()</Mono> and{' '}
         <Mono>spendWords()</Mono> (the terms: the voucher&apos;s, else the vouchers settings&apos;{' '}
         <Mono>brand().terms</Mono>, else the default), and <Mono>detailsFor()</Mono> gives the details parts: a card
-        (value, what it sold for), a code part (the code formatted, the hosted QR{' '}
+        (value, what it sold for), a code part (the label Your code, the code formatted, the hosted QR{' '}
         <Mono>/voucher-api/qr/&lt;token&gt;.png</Mono>, the keep-it-safe line) and rows (number, expiry, where valid);
         the receipt only rows (number, value, recipient&apos;s first name, send date, expiry). The receipt is never
         handed the code, the page <Mono>/v/&lt;token&gt;</Mono> or the QR, so no design can show them.{' '}

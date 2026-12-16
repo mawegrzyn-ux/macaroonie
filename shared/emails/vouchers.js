@@ -36,6 +36,8 @@ export const GIFT_KIND = 'voucher.gift'
 export const OWN_KIND = 'voucher.own'
 export const RECEIPT_KIND = 'voucher.receipt'
 
+/** Above the code, as the old email had it. */
+export const CODE_LABEL = 'Your code'
 /** Under the code: the code is a bearer credential. */
 export const KEEP_SAFE = 'Keep this email safe: whoever has the code can spend the voucher, like cash.'
 /** The receipt's note: the code went to the person it is for only (D15). */
@@ -50,7 +52,7 @@ const F = {
   recipient_first_name: { key: 'recipient_first_name', label: 'Recipient\'s first name', type: 'text', example: 'Sam', group: 'People', maybe_empty: true },
   voucher_number: { key: 'voucher_number', label: 'Voucher number', type: 'text', example: SAMPLE_NUMBER, group: 'Voucher' },
   value_words: { key: 'value_words', label: 'Value (or what it buys)', type: 'text', example: '£50', group: 'Voucher' },
-  value_left: { key: 'value_left', label: 'What is left, once part is spent', type: 'text', example: 'left of £60', group: 'Voucher', maybe_empty: true },
+  value_left: { key: 'value_left', label: 'Under the value: left of £60 (once some is spent or added)', type: 'text', example: 'left of £60', group: 'Voucher', maybe_empty: true },
   expiry_words: { key: 'expiry_words', label: 'Last day it can be spent', type: 'text', example: '31 Dec 2027', group: 'Voucher' },
   valid_at: { key: 'valid_at', label: 'Where it can be spent', type: 'text', example: 'all our venues', group: 'Voucher', maybe_empty: true },
   how_to_spend: { key: 'how_to_spend', label: 'How to spend it', type: 'text', example: 'Show the code or the QR code at the till or type the code at checkout when you order online.', group: 'Voucher', maybe_empty: true },
@@ -141,8 +143,8 @@ export function fieldsFor({ kindId, voucher, role, venues = [], terms = '', tz =
 /**
  * The details block's parts, from the fields fieldsFor() gave. Gift and own:
  * the value on a coloured card (what is left under it once part is spent),
- * the code with its hosted QR picture (qrUrl) and the keep-it-safe line, then
- * the voucher's rows. The receipt: rows only (the number, the value, who it
+ * the code under its Your code label with its hosted QR picture (qrUrl) and
+ * the keep-it-safe line, then the voucher's rows. The receipt: rows only (the number, the value, who it
  * is for, the send date, the expiry), and it never reads code or qrUrl (D15).
  */
 export function detailsFor({ kindId, voucher, fields, code = '', qrUrl = '', at = new Date() }) {
@@ -162,7 +164,7 @@ export function detailsFor({ kindId, voucher, fields, code = '', qrUrl = '', at 
   }
   return [
     { type: 'card', label: 'Gift voucher', value: f.value_words, caption: f.value_left },
-    { type: 'code', code: code ? formatCode(code) : '', qr_url: qrUrl || '', caption: KEEP_SAFE },
+    { type: 'code', label: CODE_LABEL, code: code ? formatCode(code) : '', qr_url: qrUrl || '', caption: KEEP_SAFE },
     {
       type: 'rows',
       rows: [
@@ -209,16 +211,10 @@ const marked = (doc, key, mark) => ({
   content: doc.content.map(p => ({ ...p, content: (p.content || []).map(n => (n.type === 'field' && n.attrs.key === key ? { ...n, marks: [{ type: mark }] } : n)) })),
 })
 const fromLine = { type: 'text', data: { doc: marked(richText('From {from_name}'), 'from_name', 'bold'), size: 15, align: 'left', colour: 'text' } }
-// The gift's message in italics on a band of the outer colour: a section of
-// its own, so it goes with the message when there is none.
-const message = {
-  type: 'columns',
-  data: {
-    columns: [{ blocks: [{ type: 'text', data: { doc: marked(richText('{message}'), 'message', 'italic'), size: 15, align: 'left', colour: 'text' } }] }],
-    background: 'outer',
-    padding: 'small',
-  },
-}
+// The gift's message in italics, on the email's own background: a section
+// background keeps its light colours in dark mode, so a band would stay
+// cream in a dark email. The line goes when there is no message.
+const message = { type: 'text', data: { doc: marked(richText('{message}'), 'message', 'italic'), size: 15, align: 'left', colour: 'text' } }
 const voucherBlocks = title => [
   heading(title),
   line('Hello {holder_first_name},'),

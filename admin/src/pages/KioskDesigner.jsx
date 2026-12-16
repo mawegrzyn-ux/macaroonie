@@ -1241,7 +1241,7 @@ function gapWords(g, typeName, tentKind) {
   return 'Guests ordering ' + typeName + ' aren\'t asked for ' + what + ', so ' + (g.big ? 'the order number shows big instead.' : 'that line is left out.')
 }
 
-function DonePanel({ s, d, set, setup, stream, onShow }) {
+function DonePanel({ s, d, set, setup, stream, onShow, dirty }) {
   const { canView: canSeeEmails } = usePermission('email_templates')
   const n = d.done
   const raw = s.done || {}
@@ -1320,11 +1320,16 @@ function DonePanel({ s, d, set, setup, stream, onShow }) {
             checked={n.receipt_email} onChange={v => set('done', { receipt_email: v })} />
           {canSeeEmails && (
             <p className="text-xs text-muted-foreground" data-testid="kd-done-email-design">
-              The email&apos;s words and layout are designed on the Emails page, for each location or the whole group:{' '}
-              <Link to="/email-templates?kind=kiosk.receipt"
-                className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
-                <Mail className="w-4 h-4" /> Kiosk receipt
-              </Link>
+              The email&apos;s words and layout are designed on the Emails page, for each location or the whole group{dirty ? ' (save your changes here first)' : ''}:{' '}
+              {/* Leaving with changes not saved would lose them: the link waits for Save. */}
+              {dirty
+                ? <span className="inline-flex items-center gap-1 min-h-[48px]" data-testid="kd-done-email-waiting"><Mail className="w-4 h-4" /> Kiosk receipt</span>
+                : (
+                  <Link to="/email-templates?kind=kiosk.receipt"
+                    className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+                    <Mail className="w-4 h-4" /> Kiosk receipt
+                  </Link>
+                )}
             </p>
           )}
         </div>
@@ -1918,7 +1923,7 @@ export default function KioskDesigner() {
   const stream = streams.find(r => r.id === (streamId || kioskStream)) || streams[0] || null
 
   const onShow = typeId => { setShow({ typeId, n: Date.now() }); setPane('preview') }
-  const panelProps = { s: draft.settings, d: design, set, setup, venueName: venue?.name, canManage, stream, onShow }
+  const panelProps = { s: draft.settings, d: design, set, setup, venueName: venue?.name, canManage, stream, onShow, dirty }
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-page" data-testid="kiosk-designer">

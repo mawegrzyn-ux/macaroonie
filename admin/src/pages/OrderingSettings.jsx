@@ -299,14 +299,23 @@ export default function OrderingSettings() {
                 </label>
                 {canSeeEmails && (
                   <div className="text-sm" data-testid="ordering-email-links">
-                    <p className="text-muted-foreground">Guests get three emails about an order. Change their words and layout on the Emails page:</p>
+                    <p className="text-muted-foreground">
+                      Guests get three emails about an order. Change their words and layout on the Emails page{dirty ? ' (save your changes here first)' : ''}:
+                    </p>
+                    {/* Leaving with changes not saved would lose them: the links wait for Save. */}
                     <div className="flex flex-wrap gap-x-4">
-                      {[['order.confirmation', 'Order confirmed'], ['order.ready', 'Order ready'], ['order.cancelled', 'Order cancelled']].map(([kind, label]) => (
-                        <Link key={kind} to={`/email-templates?kind=${kind}&venue=${venueId}`}
-                          className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
-                          <Mail className="w-4 h-4" /> {label}
-                        </Link>
-                      ))}
+                      {[['order.confirmation', 'Order confirmed'], ['order.ready', 'Order ready'], ['order.cancelled', 'Order cancelled']].map(([kind, label]) => (dirty
+                        ? (
+                          <span key={kind} className="inline-flex items-center gap-1 min-h-[48px] text-muted-foreground" data-testid="ordering-email-link-waiting">
+                            <Mail className="w-4 h-4" /> {label}
+                          </span>
+                        )
+                        : (
+                          <Link key={kind} to={`/email-templates?kind=${kind}&venue=${venueId}`}
+                            className="inline-flex items-center gap-1 min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+                            <Mail className="w-4 h-4" /> {label}
+                          </Link>
+                        )))}
                     </div>
                   </div>
                 )}
