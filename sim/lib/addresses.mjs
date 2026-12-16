@@ -3,13 +3,21 @@
 // fixed places in it, and block 0 is the chain's own. Before the run the plan
 // gives each actor's busiest real minute at the run's speed; an actor planned
 // past 150 calls a minute (the API allows 200 per address, per process) gets
-// more addresses from its venue's spare places, used in turn. Pure: no requests.
+// more addresses from its venue's spare places, used in turn. With
+// --venue-address (S4, 9.5 story 9) every device of a venue sends the venue's
+// one address instead (place 9), with no pool. Pure: no requests.
 
 import { toMins } from './clock.mjs'
 
 export const BLOCK = 600
-/** Places in a venue's block: office, host, six auditors, the online orders' office side, devices (kiosks 35 to 38), spare (pools), guests. */
-export const K = { office: 0, host: 1, auditor: 2, auditors: 6, orders: 8, till: 10, counter: 20, kitchen: 30, kiosk: 35, spare: 40, spareEnd: 99, guest: 100, online: 350 }
+/**
+ * Places in a venue's block: office, host, six auditors, the online orders'
+ * office side, the venue's one address for its devices (--venue-address, S4),
+ * devices (kiosks 35 to 38), spare (pools), guests.
+ */
+export const K = { office: 0, host: 1, auditor: 2, auditors: 6, orders: 8, venue: 9, till: 10, counter: 20, kitchen: 30, kiosk: 35, spare: 40, spareEnd: 99, guest: 100, online: 350 }
+/** The API's limit a minute per address, per process (app.js); routes with a limit of their own (pairing, card payments) count apart. */
+export const API_LIMIT = 200
 /** The most calls a minute one simulated address is planned to make. */
 export const PER_ADDRESS = 150
 
@@ -126,22 +134,39 @@ export function plannedPeaks({ plan, scenario: s, minutes, devices = {}, pollMs 
   return out
 }
 
+/** The device roles of a venue: its tills, counters, kitchen screen and kiosks, by their keys. */
+export function deviceRoles(devices = {}) {
+  const out = []
+  for (let i = 0; i < (devices.tills || 1); i++) out.push(i === 0 ? 'till' : 'till-' + (i + 1))
+  for (let i = 0; i < (devices.counters || 1); i++) out.push(i === 0 ? 'counter' : 'counter-' + (i + 1))
+  out.push('kitchen')
+  for (let i = 0; i < (devices.kiosks || 0); i++) out.push(i === 0 ? 'kiosk' : 'kiosk-' + (i + 1))
+  return out
+}
+
 /**
  * Venue n's actors and their address numbers: office, host and auditors one
  * each; devices from their places; an actor whose planned peak passes the
- * limit takes more from the spare places (40 to 99), in turn. Returns
- * { names: { [role]: [numbers] }, pooled: { [role]: { peak, addresses } }, spareLeft }.
+ * limit takes more from the spare places (40 to 99), in turn. With
+ * venueAddress (--venue-address, S4 story 9) every device takes the venue's
+ * one address (place 9), as behind the venue's router, and no device gets a
+ * pool; the office, host, auditors and orders keep theirs. Returns
+ * { names: { [role]: [numbers] }, pooled: { [role]: { peak, addresses } },
+ * spareLeft, shared: null | { address, roles } }.
  */
-export function venueAddresses(n, { peaks = {}, devices = {}, limit = PER_ADDRESS } = {}) {
+export function venueAddresses(n, { peaks = {}, devices = {}, limit = PER_ADDRESS, venueAddress = false } = {}) {
   const names = { office: [placeOf(n, K.office)], host: [placeOf(n, K.host)], orders: [placeOf(n, K.orders)] }
   for (let i = 0; i < K.auditors; i++) names['auditor-' + (i + 1)] = [placeOf(n, K.auditor + i)]
   for (let i = 0; i < (devices.tills || 1); i++) names[i === 0 ? 'till' : 'till-' + (i + 1)] = [placeOf(n, K.till + i)]
   for (let i = 0; i < (devices.counters || 1); i++) names[i === 0 ? 'counter' : 'counter-' + (i + 1)] = [placeOf(n, K.counter + i)]
   names.kitchen = [placeOf(n, K.kitchen)]
   for (let i = 0; i < (devices.kiosks || 0); i++) names[i === 0 ? 'kiosk' : 'kiosk-' + (i + 1)] = [placeOf(n, K.kiosk + i)]
+  const shared = venueAddress ? { address: placeOf(n, K.venue), roles: deviceRoles(devices) } : null
+  if (shared) for (const role of shared.roles) names[role] = [shared.address]
   let spare = K.spare
   const pooled = {}
   for (const role of Object.keys(names).sort()) {
+    if (shared?.roles.includes(role)) continue
     const want = poolSize(peaks[role], limit)
     if (want <= 1) continue
     while (names[role].length < want) {
@@ -150,7 +175,7 @@ export function venueAddresses(n, { peaks = {}, devices = {}, limit = PER_ADDRES
     }
     pooled[role] = { peak: peaks[role], addresses: names[role].length }
   }
-  return { names, pooled, spareLeft: K.spareEnd - spare + 1 }
+  return { names, pooled, spareLeft: K.spareEnd - spare + 1, shared }
 }
 
 /** A guest's address number in venue n's block (widget guests 1 to 250). */

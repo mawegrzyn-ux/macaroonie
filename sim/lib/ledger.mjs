@@ -195,6 +195,8 @@ export function recordResults(ledger, device, events, answer) {
       day_id: r?.assigned?.day_id ?? null,
       code: r && !r.ok ? (r.code ?? null) : r ? null : 'no_answer',
       error: r && !r.ok ? (r.error ?? null) : r ? null : 'No answer for this event',
+      // S4: when the answer came (accepted events per second).
+      at: Date.now(),
     }
     if (entry.seq != null && entry.seq > ledger.maxSeq) ledger.maxSeq = entry.seq
     ledger.events.push(entry)

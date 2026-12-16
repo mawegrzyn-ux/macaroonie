@@ -14,7 +14,7 @@ import { MAX_VENUES, chainProblems, loadScenario, scenarioProblems, templateProb
 import { BLOCK, K, PER_ADDRESS, guestPlace, placeOf, plannedPeaks, poolSize, venueAddresses } from '../lib/addresses.mjs'
 import { actor, actorLoad, ipOf, makeClient, venueOfActor } from '../lib/http.mjs'
 import { makePuller, wantsPull } from '../lib/actors/kitchen.mjs'
-import { PROGRESS_MS, pool, semaphore, serviceProgress, venueNames } from '../lib/chain.mjs'
+import { PROGRESS_MS, pool, semaphore, serviceInWave, serviceProgress, venueNames } from '../lib/chain.mjs'
 import { makeServiceClock } from '../lib/clock.mjs'
 import { addCheck, addFailure, makeLedger } from '../lib/ledger.mjs'
 import { paced, venueReconcile } from '../lib/venue.mjs'
@@ -611,4 +611,24 @@ test('what failed names at most five venues a check, then how many more', () => 
   const runMismatches = [{ check: 'C3', venue: 2 }, { check: 'C3', venue: 1 }, { check: 'K1' }, { check: 'C3', venue: 2 }]
   assert.deepEqual(failedList({ venues, runMismatches }), ['A2 at v01, v02, v03, v04, v05 and 3 more', 'C3 at v01, v02', 'K1'])
   assert.deepEqual(failedList({ venues: [], runMismatches: [], refused: 2, httpErrors: 1 }), ['2 event(s) refused', '1 unexpected answer(s)'])
+})
+
+test('a venue in a later wave: its wait for the wave is kept apart, and service_ms is the service alone (S4\'s review round)', async () => {
+  const world = () => ({ n: 1, tag: 'v01', broken: false, timings: {}, ledger: makeLedger(), log: () => {} })
+  const serve = async () => { await new Promise(r => setTimeout(r, 60)) }
+  const later = world()
+  await serviceInWave(later, Date.now() + 200, serve)
+  assert.ok(later.timings.wave_wait_ms >= 180, 'the wait for the wave: ' + later.timings.wave_wait_ms)
+  assert.ok(later.timings.service_ms >= 55 && later.timings.service_ms < 180, 'the service alone: ' + later.timings.service_ms)
+  // The first wave (its start now or past) waits for nothing and has no wait to report.
+  const first = world()
+  await serviceInWave(first, Date.now() - 5, serve)
+  assert.equal(first.timings.wave_wait_ms, undefined)
+  assert.ok(first.timings.service_ms >= 55)
+  // A venue already stopped neither waits nor serves.
+  const stopped = { ...world(), broken: true }
+  let served = false
+  await serviceInWave(stopped, Date.now() + 10_000, async () => { served = true })
+  assert.equal(served, false)
+  assert.deepEqual(stopped.timings, {})
 })

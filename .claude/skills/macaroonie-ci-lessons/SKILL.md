@@ -161,8 +161,13 @@ then add a line here.
   `areas-baseline.json`. When one is gone, delete its line by hand and name
   `areas-baseline.json` in the PR title. Never use `--write-baseline`, which would add your new
   crossings.
-- [ ] `cd admin && env -u NODE_ENV npx vite build`: the main bundle stays under 6 MiB
-  (`ls -l dist/assets/index-*.js`).
+- [ ] `cd admin && env -u NODE_ENV npm run build`: the main bundle stays under 6 MiB
+  (`ls -l dist/assets/index-*.js`). Then `rm -rf dist dist-demo`.
+  - `npm run build` is what the deploy runs: the office's build and then the kiosk designer
+    demo's (`vite.demo.config.js`), which puts `src/demo/kiosk/demoApi.js` in place of
+    `src/lib/api.js`. `npx vite build` alone skips the demo, and CI builds neither: a new export
+    of `lib/api.js` missing from `demoApi.js` failed every deploy from 14 to 16 Dec 2026 while
+    CI stayed green (`kiosk.md`).
   - Never build with the test env sourced: `NODE_ENV=test` makes an 8 MB development bundle
     (`infra.md`).
   - Load a big page lazily.

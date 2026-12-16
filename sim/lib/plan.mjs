@@ -2,11 +2,13 @@
 // who books for when, party sizes, dishes, dwell times, tenders, tips and
 // how the kitchen finishes each round. Plain data, no requests, no clock:
 // the same scenario and seed always give the same plan (and the same hash).
+// From S4 (9.5) also the arrival multiplier and a chain's waves; a scenario
+// with neither plans, and hashes, as before.
 
 import { createHash } from 'node:crypto'
 import { makeRandom } from './random.mjs'
 import { toMins } from './clock.mjs'
-import { dishesOf } from './scenario.mjs'
+import { arrivalsXProblem, dishesOf, scenarioProblems } from './scenario.mjs'
 
 /** One line per dish, in menu order: [{ dish, qty }]. */
 function countDishes(names, order) {
@@ -206,23 +208,96 @@ export function planHash(plan) {
   return createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 16)
 }
 
+// ── The arrival multiplier and the waves (S4, 9.5 stories 2 and 3) ──
+
+/** The guest counts the multiplier scales: every arrival the plan draws. */
+export const ARRIVALS = ['widget', 'leave', 'no_show', 'walk_ins', 'counter', 'online', 'kiosk']
+
+/**
+ * A venue scenario with its arrivals times x (S4 story 2): widget guests
+ * (with their leavers and no-shows), walk-ins, counter, online and kiosk
+ * orders, each rounded. The widget booking floor (min_widget_bookings)
+ * stays: the room caps it. The walk-in floor is waived (min_walk_ins 0, set
+ * even when the scenario leaves it out, whose default is 1): above x1 the
+ * widget guests fill the room before the walk-ins come, so a floor of 1
+ * fails on the plan, not the server (S4 part 3, outstanding 278); the
+ * walk-ins seated are still checked. The order floors (min_online_orders,
+ * min_kiosk_orders) scale with x, rounded down. The two limits on guests
+ * turned away grow by the guests added (a full room, or full collection
+ * slots, may turn every one of them away). x of 1 gives the scenario back
+ * unchanged. The floors are not in the plan, so no plan hash moves with them.
+ */
+export function scaleArrivals(s, x) {
+  if (x === 1) return s
+  const was = s.guests || {}
+  const g = { ...was }
+  for (const k of ARRIVALS) if (Number.isInteger(g[k])) g[k] = Math.round(g[k] * x)
+  // Leavers and no-shows are widget guests: rounding never makes them more.
+  if (Number.isInteger(g.widget)) {
+    g.leave = Math.min(g.leave || 0, g.widget)
+    g.no_show = Math.min(g.no_show || 0, g.widget - g.leave)
+  }
+  const e = { ...(s.expect || {}), min_walk_ins: 0 }
+  const added = k => Math.max(0, (g[k] || 0) - (was[k] || 0))
+  if (Number.isInteger(e.max_turned_away)) e.max_turned_away += added('widget') + added('walk_ins')
+  if (Number.isInteger(e.max_online_turned_away)) e.max_online_turned_away += added('online')
+  if (Number.isInteger(e.min_online_orders)) e.min_online_orders = Math.floor(e.min_online_orders * x)
+  if (Number.isInteger(e.min_kiosk_orders)) e.min_kiosk_orders = Math.floor(e.min_kiosk_orders * x)
+  return { ...s, guests: g, expect: e }
+}
+
+/**
+ * A loaded scenario at x: a single venue scaled, or a chain with each of its
+ * templates scaled, each checked again as a whole (a venue's address block
+ * and the read-back caps still hold). Throws a sentence when x is refused or
+ * a scaled venue no longer fits.
+ */
+export function applyArrivals(scenario, x) {
+  const why = arrivalsXProblem(x)
+  if (why) throw new Error('--arrivals-x: ' + why)
+  if (x === 1) return scenario
+  const check = (vs, what) => {
+    const problems = scenarioProblems(vs)
+    if (problems.length) throw new Error('At ' + x + ' times the arrivals, ' + what + ' no longer fits: ' + problems.join('; '))
+    return vs
+  }
+  if (!scenario.chain) return check(scaleArrivals(scenario, x), scenario.name)
+  const templates = Object.fromEntries(Object.entries(scenario.templates).map(([key, t]) => [key, check(scaleArrivals(t, x), 'the template ' + key)]))
+  return { ...scenario, templates }
+}
+
+/**
+ * Each venue's wave (1, 2, ...) for count venues (S4 story 3): in venue
+ * order, each wave takes its `venues`; venues past the last wave's share
+ * join the last wave, and a wave past the venue count is left empty.
+ */
+export function assignWaves(waves, count) {
+  const out = []
+  waves.forEach((w, i) => { for (let k = 0; k < w.venues && out.length < count; k++) out.push(i + 1) })
+  while (out.length < count) out.push(waves.length)
+  return out
+}
+
 /**
  * A chain's plan (docs/SIMULATOR.md 9.3, the plan): a fork per venue picks
  * its template from the mix by weight, then buildPlan(template, seed + ':v' +
  * n). Adding a venue moves no other venue's plan. scenario is a loaded chain
  * scenario (its `templates`); venues overrides chain.venues. The hash is over
- * { version: 2, venues }.
+ * { version: 2, venues }. With load.waves (S4) each venue also carries its
+ * wave, and at an arrival multiplier other than 1 the plan says it
+ * (arrivals_x); without them the plan, and its hash, are as before.
  */
-export function buildChainPlan(scenario, seed, { venues: count } = {}) {
+export function buildChainPlan(scenario, seed, { venues: count, arrivalsX = 1 } = {}) {
   const r = makeRandom(seed)
   const n = count ?? scenario.chain.venues
   const mix = scenario.chain.mix.map(m => [m.template, m.weight])
+  const waves = scenario.load?.waves ? assignWaves(scenario.load.waves, n) : null
   const venues = []
   for (let i = 1; i <= n; i++) {
     const template = r.fork('venue:' + i).weighted(mix)
-    venues.push({ n: i, template, plan: buildPlan(scenario.templates[template], String(seed) + ':v' + i) })
+    venues.push({ n: i, template, ...(waves ? { wave: waves[i - 1] } : {}), plan: buildPlan(scenario.templates[template], String(seed) + ':v' + i) })
   }
-  return { version: 2, scenario: scenario.name, seed: r.seed, venues }
+  return { version: 2, scenario: scenario.name, seed: r.seed, ...(arrivalsX !== 1 ? { arrivals_x: arrivalsX } : {}), venues }
 }
 
 /**
@@ -230,19 +305,23 @@ export function buildChainPlan(scenario, seed, { venues: count } = {}) {
  * without `chain` keeps S1's path exactly: buildPlan(s, seed) and planHash()
  * over the bare plan, wrapped as a chain of one only after hashing (so S1's
  * hash never moves). A chain: buildChainPlan() and the hash of the whole.
- * Each venue: { n, template, scenario, plan, plan_hash }.
+ * arrivalsX (S4): the scenario's arrivals times x first (applyArrivals(),
+ * which throws when a venue no longer fits); at x other than 1 the hash is
+ * over { arrivals_x, plan } for a single venue, so it changes and says why.
+ * Each venue: { n, template, wave (with waves), scenario, plan, plan_hash }.
  */
-export function planRun(scenario, seed, { venues } = {}) {
-  if (!scenario.chain) {
-    const plan = buildPlan(scenario, seed)
-    const hash = planHash(plan)
-    return { kind: 'venue', hash, venues: [{ n: 1, template: null, scenario, plan, plan_hash: hash }] }
+export function planRun(scenario, seed, { venues, arrivalsX = 1 } = {}) {
+  const s = applyArrivals(scenario, arrivalsX)
+  if (!s.chain) {
+    const plan = buildPlan(s, seed)
+    const hash = arrivalsX === 1 ? planHash(plan) : planHash({ arrivals_x: arrivalsX, plan })
+    return { kind: 'venue', hash, venues: [{ n: 1, template: null, scenario: s, plan, plan_hash: hash }] }
   }
-  const chain = buildChainPlan(scenario, seed, { venues })
+  const chain = buildChainPlan(s, seed, { venues, arrivalsX })
   return {
     kind: 'chain',
     hash: planHash(chain),
-    venues: chain.venues.map(v => ({ ...v, scenario: scenario.templates[v.template], plan_hash: planHash(v.plan) })),
+    venues: chain.venues.map(v => ({ ...v, scenario: s.templates[v.template], plan_hash: planHash(v.plan) })),
   }
 }
 
