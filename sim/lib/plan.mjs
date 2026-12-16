@@ -1,0 +1,140 @@
+// The plan of a service (docs/SIMULATOR.md D6): from a scenario and a seed,
+// who books for when, party sizes, dishes, dwell times, tenders, tips and
+// how the kitchen finishes each round. Plain data, no requests, no clock:
+// the same scenario and seed always give the same plan (and the same hash).
+
+import { createHash } from 'node:crypto'
+import { makeRandom } from './random.mjs'
+import { toMins } from './clock.mjs'
+import { dishesOf } from './scenario.mjs'
+
+/** One line per dish, in menu order: [{ dish, qty }]. */
+function countDishes(names, order) {
+  const n = new Map()
+  for (const name of names) n.set(name, (n.get(name) || 0) + 1)
+  return [...n.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([dish, qty]) => ({ dish, qty }))
+}
+
+function meal(g, covers, s, withDessert) {
+  const all = dishesOf(s)
+  const order = all.map(d => d.name)
+  const mains = all.filter(d => d.main).map(d => d.name)
+  const starters = all.filter(d => d.starter).map(d => d.name)
+  const desserts = all.filter(d => d.dessert).map(d => d.name)
+  const first = []
+  for (let c = 0; c < covers; c++) {
+    if (starters.length && g.chance(s.starter ?? 0.5)) first.push(g.pick(starters))
+    first.push(g.pick(mains))
+  }
+  const rounds = [countDishes(first, order)]
+  if (withDessert && g.chance(s.dessert)) {
+    const sweet = []
+    for (let c = 0; c < Math.ceil(covers / 2); c++) sweet.push(g.pick(desserts))
+    rounds.push(countDishes(sweet, order))
+  }
+  return rounds
+}
+
+function payment(g, s) {
+  const tender = g.chance(s.pay.cash) ? 'cash' : 'card_external'
+  const tip_pct = tender === 'card_external' && g.chance(s.pay.tip_card) ? g.pick(s.pay.tip_pct) : 0
+  return { tender, tip_pct }
+}
+
+const span = (g, r) => g.int(r[0], r[1])
+
+export function buildPlan(s, seed) {
+  const r = makeRandom(seed)
+  const opens = toMins(s.service.opens)
+  const closes = toMins(s.service.closes)
+  const last = toMins(s.service.last_seating)
+  const step = s.service.slot_mins
+  const slots = []
+  for (let m = opens; m <= last; m += step) slots.push(m)
+  const [peakFrom, peakTo] = (s.guests.peak || [s.service.opens, s.service.last_seating]).map(toMins)
+  const servers = s.staff.servers.length
+
+  // Which widget guests leave their hold and which do not show.
+  const order = r.fork('roles').shuffle([...Array(s.guests.widget).keys()])
+  const leaves = new Set(order.slice(0, s.guests.leave))
+  const noShows = new Set(order.slice(s.guests.leave, s.guests.leave + s.guests.no_show))
+
+  const guests = []
+  for (let i = 0; i < s.guests.widget; i++) {
+    const g = r.fork('guest:' + i)
+    const covers = g.weighted(s.guests.party)
+    const wish = g.weighted(slots.map(m => [m, m >= peakFrom && m <= peakTo ? 3 : 1]))
+    const rounds = meal(g, covers, s, true)
+    guests.push({
+      n: i + 1,
+      name: 'Sim guest ' + (i + 1),
+      covers,
+      wish,
+      kind: leaves.has(i) ? 'leave' : noShows.has(i) ? 'no_show' : 'dine',
+      rounds,
+      cook: rounds.map(() => span(g, s.dwell.cook)),
+      kitchen: rounds.map(() => (g.chance(0.5) ? 'items' : 'bump')),
+      dwell: { order: span(g, s.dwell.order), eat: span(g, s.dwell.eat), dessert_eat: span(g, s.dwell.dessert_eat), pay: span(g, s.dwell.pay) },
+      server: g.int(0, servers - 1),
+      ...payment(g, s),
+    })
+  }
+
+  const walkIns = []
+  for (let i = 0; i < s.guests.walk_ins; i++) {
+    const g = r.fork('walk_in:' + i)
+    const covers = g.weighted(s.guests.walk_in_party || s.guests.party)
+    const rounds = meal(g, covers, s, false)
+    walkIns.push({
+      n: i + 1,
+      name: 'Walk-in ' + (i + 1),
+      at: g.int(opens, last),
+      covers,
+      rounds,
+      cook: rounds.map(() => span(g, s.dwell.cook)),
+      kitchen: rounds.map(() => (g.chance(0.5) ? 'items' : 'bump')),
+      dwell: { order: span(g, s.dwell.order), eat: span(g, s.dwell.eat), dessert_eat: 0, pay: span(g, s.dwell.pay) },
+      server: g.int(0, servers - 1),
+      ...payment(g, s),
+    })
+  }
+
+  const counter = []
+  const names = dishesOf(s).map(d => d.name)
+  for (let i = 0; i < s.guests.counter; i++) {
+    const g = r.fork('counter:' + i)
+    const picks = []
+    const k = g.int(1, 3)
+    for (let j = 0; j < k; j++) picks.push(g.pick(names))
+    counter.push({
+      n: i + 1,
+      at: g.int(opens, closes - 30),
+      rounds: [countDishes(picks, names)],
+      cook: [span(g, s.dwell.cook)],
+      kitchen: [g.chance(0.5) ? 'items' : 'bump'],
+      server: g.int(0, servers - 1),
+      tender: g.chance(s.pay.cash) ? 'cash' : 'card_external',
+      tip_pct: 0,
+    })
+  }
+  walkIns.sort((a, b) => a.at - b.at || a.n - b.n)
+  counter.sort((a, b) => a.at - b.at || a.n - b.n)
+
+  return { version: 1, scenario: s.name, seed: r.seed, guests, walkIns, counter }
+}
+
+/** A short hash of the plan, for the report: same plan, same hash. */
+export function planHash(plan) {
+  return createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 16)
+}
+
+/** A tip on an amount at a percentage, in whole pence. */
+export function tipOn(amount, pct) {
+  return pct > 0 ? Math.round((amount * pct) / 100) : 0
+}
+
+/** Cash handed over: the amount rounded up to the next 5, 10, 20 or 50 pound note. */
+export function cashTendered(amount) {
+  for (const note of [500, 1000, 2000, 5000]) if (amount <= note) return note
+  return Math.ceil(amount / 5000) * 5000
+}

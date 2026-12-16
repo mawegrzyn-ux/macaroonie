@@ -1,0 +1,15 @@
+{
+  "name": "macaroonie-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The restaurant simulator: runs a venue against a local Macaroonie API through the doors real devices and guests use, then reconciles (docs/SIMULATOR.md).",
+  "engines": {
+    "node": ">=22.4"
+  },
+  "scripts": {
+    "start": "node run.mjs",
+    "test": "node --test test/*.test.mjs",
+    "api": "bash scripts/local-api.sh"
+  }
+}

@@ -1501,6 +1501,14 @@
     "shared/todayTasks.js"
    ]
   },
+  "sim": {
+   "paths": [
+    "sim/**",
+    "docs/SIMULATOR.md",
+    "admin/src/pages/docs/simulator.jsx"
+   ],
+   "public": []
+  },
   "stock": {
    "paths": [
     "admin/src/components/stock/**",
