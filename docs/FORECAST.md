@@ -145,6 +145,11 @@ The forecast itself is made and judged with VAT in. Ex VAT appears in a day's de
   writes a menu file). The only daily figure is what someone typed into Cash Recon. **A venue that also rings
   those orders into the till would count them twice**, so the channel is a venue setting, off until switched
   on (decision D3, section 3.1).
+- Corrected in F2: the sources counted are Cash Recon income sources of type `delivery` that are active,
+  not left out of the reconciliation and count as sales (`isSales()`, as Cash Recon's own sums); the figure
+  is `gross_amount` (VAT in), ex VAT `net_amount`, no orders, no time (slot null). A day is final when it has
+  a counted delivery entry, when its Cash Recon day is submitted, or 7 days after (`DELIVERY_WAIT_DAYS`);
+  the reader's answer gains `venues[id].delivery`.
 - **Guests** come with the Till channel only: `pos_checks.covers` on closed checks, read once per check.
   Counter checks have no guests (`pos/src/screens/Check.jsx`: "Counter orders have no guests";
   `coversMissing()` in `pos/src/lib/checkOps.js`), so the reader also returns the till's sales on checks
@@ -505,6 +510,11 @@ weeks. So:
 
 - A new level applies to weeks that have not started. Weeks already forecast keep their figures at the
   level they were entered, and the page shows such a week at that level.
+- Corrected in F2: a week's level is its stored figures' span, else the venue's setting, so a new level
+  applies to every week with no figures yet (started or not); a save at another span is refused (409
+  `level`). "Sees every channel" (who may type a total) is per venue: the till and online orders always,
+  kiosk, GloriaFood, the other till and Delivery apps where the venue has them, and any channel the
+  venue already has figures for (`venueChannels()` in `api/src/services/salesForecastSvc.js`).
 - A renamed part keeps its figures. **Changing a part's times archives it and makes a new part** with the new
   times (as a delete would), when the part has figures; a part with none is simply changed. Past figures
   and their accuracy keep the hours they were made for.
@@ -617,6 +627,11 @@ No `BEGIN`/`COMMIT`; each builds on an empty Postgres without pg_cron (rule 8). 
 - `shared/registry/forecast.js`, added to `shared/registry/files.js`.
 - `api/test/support/fixtures/forecast.mjs` (`fill(ctx)`, rule 28): settings, two parts, a manager week, a
   proposal run, a day mark, through the API; `kinds` for `:partId`.
+- Corrected in F2: `api/test/reports-catalogue.test.mjs` requires every file in `catalogue/files.js` to
+  export `order` and `subjects` as well, so `catalogue/forecast.js` exports `order = 128`, `subjects = []`
+  and `decisions`. No route has a `:partId` (part ids travel only in bodies, checked by the service), so the
+  fixture has no `kinds`. The registry file is not made in F2: nothing links to a forecast record yet
+  (outstanding 213).
 
 ---
 
@@ -1026,7 +1041,8 @@ file named in the wave 2 pull request's title):
 visible channel** (1.10). With none the route answers 403 with "The forecast shows sales: it needs view of
 Till reports, Online orders or Cash Recon as well as Forecast" (the `routes/stockFoodCost.js` precedent).
 Every figure a person sees (actuals, Pepper's, the manager's, last year) is the sum of their visible
-channels; a manager's total typed as `all` only for people who see every channel. Bookings are shown as a
+channels; a manager's total typed as `all` only for people who see every channel. Corrected in F2: the 403
+(code `sales`) is on every page route, the settings, parts and copy too, not only the week. Bookings are shown as a
 share ("18% more covers booked"); the number of covers only to people with Bookings View, as the stock
 route shows covers only as a share (`stock.md`).
 

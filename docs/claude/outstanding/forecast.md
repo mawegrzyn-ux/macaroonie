@@ -31,3 +31,20 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **208. Sales by channel: the calendar month at ten venues is over its speed budget** *(F1 timing run, 16 Dec 2026)*
 - Measured (`docs/claude/areas/forecast.md`, the F1 timing run): one venue over 830 days 0.79 s, within the 1.5 s budget; the 42-day calendar for ten venues 0.59 s, over the 0.5 s budget (`docs/FORECAST.md` 1.8). The till's part (0.37 s) is a scan of every line in `pos_check_lines`, so it grows with the whole table (every tenant's history), not the range read: `SOLD_FROM.till` (recipes area) filters lines by `l.tenant_id` and the date through the join to `pos_days`, and no index serves that.
 - The design's answer is the stored table `channel_sales_days` behind the same function, kept by a job with a fingerprint per day and channel, the last 14 days read live (1.8). It needs a migration, so it was not built in F1. Smaller steps to try first, each in the recipes area: drive `SOLD_FROM.till` from the range's `pos_days` (`l.day_id = ANY(...)` or a join that starts from `pos_days`), or an index on the lines by tenant and day; and a time bound on `gloriaDayRows()` so it reads only the range's orders through `gloriafood_orders_venue_fulfill` / `_accepted` (one venue's month: 20 ms to 12 ms).
+
+**211. The Week grid's day headers: weather, bookings pace, Local info, Closed, holidays** *(left out of F2, 16 Dec 2026)*
+- `docs/FORECAST.md` 8.2 puts under each day's name the weather (`weatherSummary()`), the bookings pace chip, a dot for a Local info entry, Closed and the holiday's name. F2 shows the day, the date and Started (or Today) only. The holiday match comes with Pepper's last year (5.3, F3); the rest reads other areas' public parts and is a small page step after F3.
+
+**212. The forecast on the calendar: past days and weekly figures** *(left out of F2, 16 Dec 2026)*
+- The Local info calendar shows the manager's figure on days to come only. A past day's "Yours against actual" line in the day window (design 2.2) is not built, and a weekly figure has no day, so a venue forecasting weekly shows nothing on the calendar (Pepper's daily figures fill those days from F3).
+- With Every venue a day to come adds up the venues that have a figure for it; a venue with none is left out silently, not marked.
+
+**213. The forecast's registry file** *(left out of F2, 16 Dec 2026)*
+- `docs/FORECAST.md` 4.5 mentions `shared/registry/forecast.js`. Nothing links to a forecast record yet (no Pepper tool, no Today card, no report subject), so F2 makes none; add it with the first of those (F3's Pepper tools, outstanding 201 or 202).
+
+**214. Forecast page: limits from F2** *(16 Dec 2026)*
+- The draft lives in the browser tab (a module-level map): a reload or a closed tab loses figures not saved, with no prompt (the leave prompt covers moving week or venue on the page only).
+- The week and venue in the address are taken out once read (`useDeepLink()`), so a reload opens this week at the remembered venue, as Rota does.
+- On the grid a day's Actual reads Waiting with the reason in a title, which a touch screen can't show; the Local info calendar's day window has the reason.
+- The tab switch and Total / By channel use the rota's `Segmented` (44 px high), under the 48 px touch rule; changing the shared part is a rota-area step.
+- Delivery apps are final when the day has a counted delivery entry, when its Cash Recon day is submitted (beyond the design's rule) or after 7 days; a venue that types delivery income weekly into one day shows the other days as final 0s once a week has passed.

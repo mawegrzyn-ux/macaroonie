@@ -11,6 +11,7 @@
 import * as bookings from './bookings.js'
 import * as cash from './cash.js'
 import * as common from './common.js'
+import * as forecast from './forecast.js'
 import * as group from './group.js'
 import * as kiosks from './kiosks.js'
 import * as kitchen from './kitchen.js'
@@ -37,6 +38,7 @@ export const FILES = [
   ['bookings.js', bookings],
   ['cash.js', cash],
   ['common.js', common],
+  ['forecast.js', forecast],
   ['group.js', group],
   ['kiosks.js', kiosks],
   ['kitchen.js', kitchen],

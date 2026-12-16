@@ -23,7 +23,14 @@
 //   - the route: the channels each person may see (the default Viewer sees
 //     online orders only; a custom role with the Till group switched off
 //     still sees Loyverse and GloriaFood), sees_sales false with 200, another
-//     group's venue and a venue that isn't one refused, at most 62 days.
+//     group's venue and a venue that isn't one refused, at most 62 days;
+//   - Delivery apps from Cash Recon (F2): only at a venue whose forecast
+//     settings count them, only the delivery sources that count as sales
+//     and aren't left out of the reconciliation, VAT in and ex VAT, final
+//     with an entry or a submitted day, else after seven days; seen with
+//     Cash Recon only;
+//   - the manager's forecast on the calendar's days to come (F2): the day's
+//     figure as each person sees it, for Forecast View only.
 // The reader's `now` is pinned to noon on the venue's trading day found at
 // the start, so the final rules read the same at any hour.
 import { test, before, after } from 'node:test'
@@ -41,7 +48,7 @@ import { remapConnection } from '../src/services/itemMappingSvc.js'
 import { dayFigures } from '../../shared/pos/reports.js'
 import { dayFiguresFromStored } from '../../shared/externalSales.js'
 import { vatIncluded } from '../../shared/orderPricing.js'
-import { addDays } from '../../shared/reports/period.js'
+import { addDays, mondayOf } from '../../shared/reports/period.js'
 
 const TZ = 'Europe/London'
 let ids, filled, owner, bOwner, V, W, X, bVenue, today, now, conn
@@ -327,7 +334,7 @@ test('who sees which channel: the Viewer, a custom role with the Till group off,
   const viewer = await ok(as(A.viewer, ids.a).get(`/api/forecast/sales?from=${from}&to=${to}`))
   assert.equal(viewer.sees_sales, true)
   assert.deepEqual(viewer.channels.map(c => c.key), ['online'])
-  assert.deepEqual(viewer.hidden_channels, ['till', 'kiosk', 'gloriafood', 'imported'])
+  assert.deepEqual(viewer.hidden_channels, ['till', 'kiosk', 'gloriafood', 'imported', 'delivery'])
   for (const d of Object.values(viewer.days)) assert.deepEqual(Object.keys(d.channels).filter(k => k !== 'online'), [])
 
   // A custom role with Cash Recon and Till reports view, then the Till group switched off.
@@ -335,11 +342,11 @@ test('who sees which channel: the Viewer, a custom role with the Till group off,
   await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'fc-mgr@test.local', 'operator', 'a-fc-mgr', ${role.id})`
   const mgr = as('a-fc-mgr', ids.a)
   const on = await ok(mgr.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${V}`))
-  assert.deepEqual(on.channels.map(c => c.key), ['till', 'kiosk', 'gloriafood', 'imported'])
+  assert.deepEqual(on.channels.map(c => c.key), ['till', 'kiosk', 'gloriafood', 'imported', 'delivery'])
   await ok(owner.patch('/api/access/module-groups/pos', { is_enabled: false }))
   try {
     const off = await ok(mgr.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${V}`))
-    assert.deepEqual(off.channels.map(c => c.key), ['gloriafood', 'imported'])
+    assert.deepEqual(off.channels.map(c => c.key), ['gloriafood', 'imported', 'delivery'])
     assert.equal(off.channels.find(c => c.key === 'imported').label, 'Loyverse')
     const loyverse = Object.values(off.days).reduce((s, d) => s + (d.channels.imported || 0), 0)
     assert.ok(loyverse > 0, 'Loyverse sales still seen')
@@ -380,4 +387,82 @@ test('venues and ranges: another group\'s venue and a venue that isn\'t one refu
   assert.ok(Object.keys(all.days).every(d => d <= today))
   assert.equal(all.days[ago(5)].venues[W].total_pence, 5800)
   assert.equal(all.days[ago(6)].venues[W].channels.online, 2100)
+})
+
+test('Delivery apps from Cash Recon: only where the venue counts them, the sources that are sales, final with an entry', async () => {
+  const src = (body) => ok(owner.post(`/api/venues/${W}/cash-recon/config/income-sources`, { type: 'delivery', vat_rate: 20, ...body }))
+  const deliveroo = await src({ name: 'Fc Deliveroo' })
+  const ubereats = await src({ name: 'Fc Uber Eats' })
+  const payout = await src({ name: 'Fc Just Eat payout', exclude_from_recon: true })
+  const notSales = await src({ name: 'Fc delivery deposit', counts_as_sales: false })
+  const till = await ok(owner.post(`/api/venues/${W}/cash-recon/config/income-sources`, { name: 'Fc till', type: 'pos' }))
+  const entry = (s, gross) => ({ source_id: s.id, gross_amount: gross, vat_amount: Math.round(gross / 6 * 100) / 100, net_amount: Math.round(gross / 1.2 * 100) / 100 })
+  const d1 = ago(9), d2 = ago(8), d3 = ago(4)
+  await ok(owner.put(`/api/venues/${W}/cash-recon/daily/${d1}`, { income: [entry(deliveroo, 120), entry(ubereats, 60), entry(payout, 500), entry(notSales, 40), entry(till, 900)] }))
+  // A day typed with the delivery apps at 0, and one with only the till.
+  await ok(owner.put(`/api/venues/${W}/cash-recon/daily/${d2}`, { income: [entry(deliveroo, 0), entry(till, 300)] }))
+  await ok(owner.put(`/api/venues/${W}/cash-recon/daily/${d3}`, { income: [entry(till, 300)] }))
+
+  // Off by default (decision D3): no delivery channel at all.
+  const off = await read({ venueIds: [W], from: ago(10), to: ago(1) })
+  assert.equal(rowsOf(off, W, 'delivery').length, 0)
+  assert.equal(off.final[W][d1].delivery, undefined)
+  assert.equal(off.venues[W].delivery, false)
+
+  await ok(owner.put(`/api/forecast/venues/${W}/settings`, { delivery_from_recon: true }))
+  const on = await read({ venueIds: [W], from: ago(10), to: ago(1) })
+  assert.equal(on.venues[W].delivery, true)
+  const [row] = rowsOf(on, W, 'delivery', d1)
+  assert.equal(row.sales_pence, 18000)
+  assert.equal(row.ex_vat_pence, 10000 + 5000)
+  assert.equal(row.orders, null)
+  assert.equal(rowsOf(on, W, 'delivery', d2).length, 0)
+  // Final: a day with an entry; a day without one waits until seven days have passed.
+  assert.equal(on.final[W][d1].delivery, true)
+  assert.equal(on.final[W][d2].delivery, true)
+  assert.equal(on.final[W][d3].delivery, 'Waiting for the delivery apps in Cash Recon')
+  assert.equal(on.final[W][ago(10)].delivery, true)
+  // By slot: a whole day, so no slot (the Rest of the day).
+  const slots = await read({ venueIds: [W], from: d1, to: d1, by: 'slot' })
+  assert.deepEqual(rowsOf(slots, W, 'delivery').map(r => r.slot), [null])
+  // The calendar: seen with Cash Recon, not by the Viewer.
+  const cal = await ok(owner.get(`/api/forecast/sales?from=${ago(10)}&to=${ago(1)}&venue_id=${W}`))
+  assert.equal(cal.days[d1].channels.delivery, 18000)
+  assert.equal(cal.channels.find(c => c.key === 'delivery').label, 'Delivery apps')
+  assert.equal(cal.days[d3].waiting.delivery, 'Waiting for the delivery apps in Cash Recon')
+  const v = await ok(as(A.viewer, ids.a).get(`/api/forecast/sales?from=${ago(10)}&to=${ago(1)}&venue_id=${W}`))
+  assert.equal(v.days[d1]?.channels?.delivery, undefined)
+  await ok(owner.put(`/api/forecast/venues/${W}/settings`, { delivery_from_recon: false }))
+})
+
+test('the manager\'s forecast on the calendar\'s days to come, as each person sees it', async () => {
+  const week = await ok(owner.get(`/api/forecast/venues/${X}/weeks/${mondayOf(addDays(today, 7))}`))
+  const d1 = addDays(week.week_start, 1), d2 = addDays(week.week_start, 2)
+  await ok(owner.put(`/api/forecast/venues/${X}/weeks/${week.week_start}`, {
+    last_save_id: null,
+    cells: [
+      { span: 'day', day: d1, channel: 'till', amount_pence: 50000 },
+      { span: 'day', day: d1, channel: 'online', amount_pence: 12000 },
+      { span: 'day', day: d2, channel: 'all', amount_pence: 80000 },
+    ],
+  }))
+  const url = `/api/forecast/sales?from=${today}&to=${addDays(week.week_start, 6)}&venue_id=${X}`
+  const own = await ok(owner.get(url))
+  assert.equal(own.days[d1].to_come, true)
+  assert.equal(own.days[d1].forecast_pence, 62000)
+  assert.equal(own.days[d1].venues[X].forecast_pence, 62000)
+  assert.equal(own.days[d2].forecast_pence, 80000)
+  assert.equal(own.days[addDays(week.week_start, 3)], undefined)
+  // Every venue: the venue's figure in the day and under it.
+  const every = await ok(owner.get(`/api/forecast/sales?from=${today}&to=${addDays(week.week_start, 6)}`))
+  assert.equal(every.days[d1].venues[X].forecast_pence, 62000)
+  // A role with Forecast and online orders only: its channel, never the total.
+  const role = await ok(owner.post('/api/access/roles', { key: 'fconline', label: 'Fc online', permissions: { forecast: 'view', web_orders: 'view', pos_reports: 'none', cash_recon: 'none' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'fc-online@test.local', 'operator', 'a-fc-online', ${role.id})`
+  const mine = await ok(as('a-fc-online', ids.a).get(url))
+  assert.equal(mine.days[d1].forecast_pence, 12000)
+  assert.equal(mine.days[d2], undefined)
+  // The Viewer has no Forecast: no days to come at all.
+  const viewer = await ok(as(A.viewer, ids.a).get(url))
+  assert.ok(Object.keys(viewer.days).every(d => d <= today))
 })

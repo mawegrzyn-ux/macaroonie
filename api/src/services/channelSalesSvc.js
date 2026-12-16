@@ -18,9 +18,12 @@
 //
 // rows: [{ venue_id, day, slot?, channel, system?, orders, covers?,
 //          seated_pence?, sales_pence, ex_vat_pence, test_pence? }]
-//   channel  till | kiosk | online | gloriafood | imported (CHANNELS in
-//            shared/channelSales.js); imported carries its system
-//            (loyverse, square, simphony)
+//   channel  till | kiosk | online | gloriafood | imported | delivery
+//            (CHANNELS in shared/channelSales.js); imported carries its
+//            system (loyverse, square, simphony); delivery is the Delivery
+//            apps typed into Cash Recon, read only at a venue whose forecast
+//            settings switch it on (decision D3; F2), a whole day with no
+//            slot and no order count
 //   slot     with by 'slot': the half hour (0 to 47) of the local clock the
 //            sale happened in (till: opened; online: wanted; GloriaFood: its
 //            day basis; other till: closed); the day is still the source's
@@ -48,9 +51,13 @@
 //     when the day is over.
 //   - the other till: dayCovered() (shared/externalSales.js) on the link's
 //     sync and history import; rows with no link: when the day is over.
+//   - Delivery apps: once the day's Cash Recon report has an entry for a
+//     delivery source that counts, or is submitted; else DELIVERY_WAIT_DAYS
+//     after the day.
 //
-// venues: { [venue_id]: { today, timezone, currency } }, today the venue's
-//   trading day now (venueTradingDay()).
+// venues: { [venue_id]: { today, timezone, currency, delivery } }, today the
+//   venue's trading day now (venueTradingDay()); delivery whether its
+//   Delivery apps count (forecast_venue_settings.delivery_from_recon).
 
 import { SOLD_FROM, gloriaDayRows } from './recipeCoverageSvc.js'
 import { venueTradingDay } from './stockSvc.js'
@@ -58,8 +65,9 @@ import { tradingDay } from './loyverseSvc.js'
 import { dayCovered, SYSTEMS } from '../../../shared/externalSales.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
 import { addDays } from '../../../shared/reports/period.js'
+import { isSales } from '../../../shared/cashRecon.js'
 import {
-  CHANNELS, slotOf, TILL_WAIT_DAYS, TILL_TRADED_DAYS, GLORIA_WAIT_HOURS,
+  CHANNELS, slotOf, TILL_WAIT_DAYS, TILL_TRADED_DAYS, GLORIA_WAIT_HOURS, DELIVERY_WAIT_DAYS,
 } from '../../../shared/channelSales.js'
 
 const HOUR = 3600_000
@@ -137,6 +145,38 @@ async function importedRows(tx, tenantId, venues, from, to, { bySlot, zones }) {
 }
 
 /**
+ * Delivery apps typed into Cash Recon (F2): per venue and day, the income
+ * entries of its delivery sources that count as sales (isSales() in
+ * shared/cashRecon.js, the Cash Recon rule) and are not left out of the
+ * reconciliation, with VAT in (gross) and ex VAT (net); and which days have
+ * such an entry or a submitted report, for the final mark.
+ */
+async function deliveryRows(tx, tenantId, venues, from, to) {
+  const list = await tx`
+    SELECT r.venue_id, r.report_date::text AS day, r.status, s.counts_as_sales,
+           e.id AS entry_id, e.gross_amount::float8 AS gross, e.net_amount::float8 AS net
+      FROM cash_daily_reports r
+      LEFT JOIN cash_income_entries e ON e.report_id = r.id AND e.tenant_id = r.tenant_id
+      LEFT JOIN cash_income_sources s ON s.id = e.source_id AND s.tenant_id = r.tenant_id
+             AND s.type = 'delivery' AND s.is_active AND NOT s.exclude_from_recon
+     WHERE r.tenant_id = ${tenantId} AND r.venue_id = ANY(${venues}::uuid[])
+       AND r.report_date BETWEEN ${from}::date AND ${to}::date`
+  const rows = new Map()
+  const entered = new Set()
+  for (const x of list) {
+    const key = x.venue_id + '|' + x.day
+    if (x.status === 'submitted') entered.add(key)
+    if (x.counts_as_sales == null || !isSales({ counts_as_sales: x.counts_as_sales })) continue
+    entered.add(key)
+    const a = rows.get(key) || { venue_id: x.venue_id, day: x.day, channel: 'delivery', orders: null, sales_pence: 0, ex_vat_pence: 0 }
+    a.sales_pence += Math.round(n(x.gross) * 100)
+    a.ex_vat_pence += Math.round(n(x.net) * 100)
+    rows.set(key, a)
+  }
+  return { rows: [...rows.values()].filter(r => r.sales_pence !== 0), entered }
+}
+
+/**
  * Sales by channel at some venues between two trading days (see the header).
  * venueIds null: every venue of the tenant (the caller narrows to what the
  * person may see with `channels`, from visibleChannels()). test: count the
@@ -148,18 +188,20 @@ export async function salesByChannel(tx, tenantId, {
   const want = new Set(channels || CHANNELS)
   const bySlot = by === 'slot'
   const venueList = await tx`
-    SELECT v.id, v.timezone, v.currency, ps.day_starts_at
+    SELECT v.id, v.timezone, v.currency, ps.day_starts_at, COALESCE(fs.delivery_from_recon, false) AS delivery
       FROM venues v
       LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
+      LEFT JOIN forecast_venue_settings fs ON fs.venue_id = v.id AND fs.tenant_id = v.tenant_id
      WHERE v.tenant_id = ${tenantId} ${venueIds ? tx`AND v.id = ANY(${venueIds}::uuid[])` : tx``}`
   const venues = {}
   for (const v of venueList) {
-    venues[v.id] = { today: venueTradingDay(v, now), timezone: v.timezone || 'Europe/London', currency: v.currency || 'GBP' }
+    venues[v.id] = { today: venueTradingDay(v, now), timezone: v.timezone || 'Europe/London', currency: v.currency || 'GBP', delivery: v.delivery === true }
   }
   const ids = Object.keys(venues)
   if (!ids.length || !from || !to || from > to) return { rows: [], final: {}, venues }
 
   const tillWanted = want.has('till') || want.has('kiosk')
+  const deliveryVenues = want.has('delivery') ? ids.filter(id => venues[id].delivery) : []
   const zones = Object.fromEntries(ids.map(id => [id, venues[id].timezone]))
   const todays = ids.map(id => venues[id].today).sort()
   const tradedFrom = addDays(todays[0], -TILL_TRADED_DAYS)
@@ -172,7 +214,7 @@ export async function salesByChannel(tx, tenantId, {
   const [{ mode }] = await tx`SELECT current_setting('plan_cache_mode') AS mode`
   await tx`SELECT set_config('plan_cache_mode', 'force_custom_plan', true)`
 
-  const [till, online, imported, tillDays, kioskVenues, gloriaLinks, extLinks, connections] = await Promise.all([
+  const [till, online, imported, tillDays, kioskVenues, gloriaLinks, extLinks, connections, delivery] = await Promise.all([
     tillWanted ? tillRows(tx, tenantId, ids, from, to, { bySlot, test, zones }) : [],
     want.has('online') ? onlineRows(tx, tenantId, ids, from, to, { bySlot, zones }) : [],
     want.has('imported') ? importedRows(tx, tenantId, ids, from, to, { bySlot, zones }) : [],
@@ -201,6 +243,7 @@ export async function salesByChannel(tx, tenantId, {
             WHERE l.tenant_id = ${tenantId} AND l.venue_id = ANY(${ids}::uuid[])`
       : [],
     want.has('imported') ? tx`SELECT id, system FROM pos_connections WHERE tenant_id = ${tenantId}` : [],
+    deliveryVenues.length ? deliveryRows(tx, tenantId, deliveryVenues, from, to) : { rows: [], entered: new Set() },
   ])
 
   // GloriaFood: the venues with a link, or with orders even so.
@@ -268,7 +311,8 @@ export async function salesByChannel(tx, tenantId, {
     importedAt.set(key, a)
   }
   rows.push(...importedAt.values())
-
+  // Delivery apps: a whole day, so in the Rest of the day when split.
+  for (const r of delivery.rows) rows.push(bySlot ? { ...r, slot: null } : r)
 
   // When each day is final.
   const days = daysBetween(from, to)
@@ -329,6 +373,11 @@ export async function salesByChannel(tx, tenantId, {
     return name + "'s history import hasn't reached this day"
   }
 
+  const deliveryFinal = (venueId, day) => {
+    if (delivery.entered.has(venueId + '|' + day)) return true
+    return addDays(day, DELIVERY_WAIT_DAYS) <= venues[venueId].today ? true : 'Waiting for the delivery apps in Cash Recon'
+  }
+
   const final = {}
   for (const venueId of ids) {
     const v = venues[venueId]
@@ -338,6 +387,7 @@ export async function salesByChannel(tx, tenantId, {
     if (want.has('online')) list.push(['online', () => true])
     if (want.has('gloriafood') && hasGloria.has(venueId)) list.push(['gloriafood', gloriaFinal])
     if (want.has('imported') && hasImported.has(venueId)) list.push(['imported', importedFinal])
+    if (deliveryVenues.includes(venueId)) list.push(['delivery', deliveryFinal])
     final[venueId] = {}
     for (const day of days) {
       const marks = {}

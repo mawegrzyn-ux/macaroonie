@@ -1,16 +1,57 @@
-// Forecast (step F1, docs/FORECAST.md): the calendar's sales by channel,
-// GET /api/forecast/sales. It makes no rows: it reads the till's, online
-// ordering's, GloriaFood's and the other till's (made by their areas'
-// fixtures). Its venue comes in the query, which the sweep's reads (routes
-// with an id in the address) don't reach, so the read is kept with the
-// writes: the sweep sends it again as the other tenant, who must be refused.
+// Forecast (docs/FORECAST.md): the calendar's sales by channel (step F1),
+// GET /api/forecast/sales, which reads the till's, online ordering's,
+// GloriaFood's and the other till's rows (made by their areas' fixtures).
+// Its venue comes in the query, which the sweep's reads (routes with an id
+// in the address) don't reach, so the read is kept with the writes: the sweep
+// sends it again as the other tenant, who must be refused.
+//
+// The Forecast page (step F2, migration 351): the venue's settings (Per part
+// of the day, which gives it the starting parts, and Delivery apps on), its
+// parts saved as a list (renamed, one added), copied to the second venue, and
+// a manager's week three weeks ahead (never started, whatever the clock):
+// figures by part for the till, online and as totals, saved twice so the
+// second save carries the first's id (forecast_venue_settings,
+// forecast_day_parts, sales_forecasts, sales_forecast_saves). Part ids travel
+// in bodies, never in an address, so the area has no id kinds.
 import { MONDAY } from './parts.mjs'
+import { mondayOf, addDays } from '../../../../shared/reports/period.js'
 
 export const order = 230
 
 export async function fill(ctx) {
-  const { V, step, get, writes } = ctx
+  const { V, ids, step, get, put, post, writes } = ctx
   const url = `/api/forecast/sales?from=${MONDAY}&to=2026-10-25&venue_id=${V}`
   const got = await step('sales by channel', () => get(url))
   if (got) writes.push({ method: 'GET', url, body: undefined })
+
+  const base = `/api/forecast/venues/${V}`
+  const set = await step('forecast settings', () => put(`${base}/settings`, { level: 'part', delivery_from_recon: true }))
+  if (!set) return
+  const [lunch, dinner] = set.parts || []
+  const parts = await step('forecast parts', () => put(`${base}/parts`, {
+    parts: [
+      { id: lunch?.id, name: 'Lunch service', starts_at: '11:00', ends_at: '16:00' },
+      { id: dinner?.id, name: 'Dinner', starts_at: '16:00', ends_at: '23:00' },
+      { name: 'Late', starts_at: '23:00', ends_at: '02:00' },
+    ],
+  }))
+  if (ids.venue2) await step('forecast copy settings', () => post(`${base}/copy-settings`, { venue_ids: [ids.venue2] }))
+
+  // A week three weeks ahead: no day of it has started.
+  const today = new Date().toISOString().slice(0, 10)
+  const week = mondayOf(addDays(today, 21))
+  const first = await step('forecast week', () => put(`${base}/weeks/${week}`, {
+    last_save_id: null,
+    cells: (parts?.parts || []).flatMap((p, i) => [
+      { span: 'part', day: week, part_id: p.id, channel: 'till', amount_pence: 40000 + i * 10000 },
+      { span: 'part', day: addDays(week, 1), part_id: p.id, channel: 'all', amount_pence: 60000 },
+    ]).concat([{ span: 'part', day: week, part_id: null, channel: 'online', amount_pence: 5000 }]),
+  }))
+  if (first) {
+    await step('forecast week again', () => put(`${base}/weeks/${week}`, {
+      last_save_id: first.last_save?.id ?? null,
+      cells: first.cells.map(c => ({ span: c.span, day: c.day, part_id: c.part_id, channel: c.channel, amount_pence: c.amount_pence + 100 })),
+    }))
+    await step('forecast week read', () => get(`${base}/weeks/${week}`))
+  }
 }

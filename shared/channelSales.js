@@ -17,12 +17,23 @@
 //   partOfSlot()        which part of the day a slot falls in
 //   groupSales()        the reader's rows by day, part of the day or week
 //   moneyWords()        "£1,240", or "£1.2k" compact
+//
+// And the manager's forecast (F2, docs/FORECAST.md 3 and 4):
+//   FORECAST_LEVELS     the levels a venue forecasts at, in words
+//   STARTING_PARTS      the parts a venue starts with at Per part of the day
+//   partsProblem()      what is wrong with a list of parts of the day, or null
+//   partKey()           a part's key in a figure's cell (null: Rest of the day)
+//   placeKey()          where a figure sits: span, day and part
+//   cellKey()           a figure's cell: its place and channel
+//   forecastSum()       a list of the manager's figures as one person sees them
 
 import { mondayOf } from './reports/period.js'
 import { SYSTEMS } from './externalSales.js'
 
-// Delivery apps (typed into Cash Recon) join as `delivery` in wave 2 (F2).
-export const CHANNELS = ['till', 'kiosk', 'online', 'gloriafood', 'imported']
+// Delivery apps (typed into Cash Recon) are read only at a venue whose
+// forecast settings switch them on (decision D3): a venue that also rings
+// those orders into the till would count them twice.
+export const CHANNELS = ['till', 'kiosk', 'online', 'gloriafood', 'imported', 'delivery']
 
 export const CHANNEL_LABELS = {
   till: 'Till',
@@ -30,6 +41,7 @@ export const CHANNEL_LABELS = {
   online: 'Online orders',
   gloriafood: 'GloriaFood',
   imported: 'Other till',
+  delivery: 'Delivery apps',
 }
 
 /**
@@ -44,6 +56,7 @@ export const CHANNEL_MODULES = {
   online: ['web_orders'],
   gloriafood: ['cash_recon', 'pos_reports'],
   imported: ['cash_recon', 'pos_reports'],
+  delivery: ['cash_recon'],
 }
 
 export const SALES_MODULES = ['pos_reports', 'web_orders', 'cash_recon']
@@ -55,6 +68,9 @@ export const TILL_WAIT_DAYS = 3
 export const TILL_TRADED_DAYS = 28
 // A GloriaFood link that never polls: final this long after the day's end.
 export const GLORIA_WAIT_HOURS = 24
+// Delivery apps typed into Cash Recon: final once the day has an entry, or
+// this many days after it.
+export const DELIVERY_WAIT_DAYS = 7
 // The longest range the calendar's route reads at once.
 export const MAX_RANGE_DAYS = 62
 
@@ -221,4 +237,89 @@ export function moneyWords(pence, currency = 'GBP', { compact = false } = {}) {
     }
     return p.value
   }).join('')
+}
+
+// ── The manager's forecast (F2) ─────────────────────────────
+
+/** The levels a venue forecasts at (forecast_venue_settings.level). */
+export const FORECAST_LEVELS = [
+  { key: 'day', label: 'Daily', words: 'one figure a day' },
+  { key: 'part', label: 'Per part of the day', words: 'one figure for each part of each day' },
+  { key: 'week', label: 'Weekly', words: 'one figure for the week' },
+]
+
+/** The parts a venue starts with when it picks Per part of the day with none (docs/FORECAST.md 3.2). */
+export const STARTING_PARTS = [
+  { name: 'Lunch', starts_at: '11:00', ends_at: '16:00' },
+  { name: 'Dinner', starts_at: '16:00', ends_at: '23:00' },
+]
+
+const halfHour = t => {
+  const m = /^(\d{2}):(\d{2})(?::00)?$/.exec(String(t || ''))
+  if (!m) return null
+  const h = Number(m[1]), mm = Number(m[2])
+  if (h > 23 || (mm !== 0 && mm !== 30)) return null
+  return h * 2 + (mm === 30 ? 1 : 0)
+}
+
+/** The half-hour slots (0 to 47) a part's clock range covers; past midnight when it ends at or before it starts. */
+function slotsOfPart(p) {
+  const a = halfHour(p.starts_at), b = halfHour(p.ends_at)
+  if (a == null || b == null || a === b) return []
+  const out = []
+  for (let s = a; s !== b; s = (s + 1) % 48) out.push(s)
+  return out
+}
+
+/**
+ * What is wrong with a venue's parts of the day ([{ name, starts_at, ends_at }],
+ * times as HH:MM on the hour or half hour), in words, or null when nothing is:
+ * a name from 1 to 40 characters and not used twice, times on the hour or half
+ * hour, an end that isn't the start, and no two parts holding the same time.
+ * A part may run past midnight (22:00 to 02:00).
+ */
+export function partsProblem(parts = []) {
+  const names = new Set()
+  const taken = new Map()
+  for (const p of parts || []) {
+    const name = String(p?.name ?? '').trim()
+    if (!name || name.length > 40) return 'Give each part a name of up to 40 characters'
+    const lower = name.toLowerCase()
+    if (names.has(lower) || lower === REST_PART.label.toLowerCase()) return `"${name}" is used twice`
+    names.add(lower)
+    const a = halfHour(p.starts_at), b = halfHour(p.ends_at)
+    if (a == null || b == null) return `${name}: times are on the hour or half hour`
+    if (a === b) return `${name} starts and ends at the same time`
+    for (const slot of slotsOfPart(p)) {
+      if (taken.has(slot)) return `${name} overlaps ${taken.get(slot)}`
+      taken.set(slot, name)
+    }
+  }
+  return null
+}
+
+/** A part's key in a figure's cell: its id, or null for the Rest of the day (and for days and weeks). */
+export const partKey = id => (id == null || id === '' || id === REST_PART.key ? null : String(id))
+
+/** Where a figure sits as one string: span, day (a week's Monday) and part (or ''), with no channel. */
+export const placeKey = c => [c.span, c.day, partKey(c.part_id) ?? ''].join('|')
+
+/** A figure's cell as one string: its place and its channel. */
+export const cellKey = c => placeKey(c) + '|' + c.channel
+
+/**
+ * The manager's figures ([{ channel, amount_pence }]) as one person sees them:
+ * the sum of the channels they may see (visible), and a total typed as 'all'
+ * only when they see every channel of the venue (seesEvery). null when none
+ * of the figures is theirs to see, so nothing is shown rather than a 0.
+ */
+export function forecastSum(cells = [], { visible = CHANNELS, seesEvery = true } = {}) {
+  let total = 0
+  let any = false
+  for (const c of cells || []) {
+    if (c.channel === 'all' ? !seesEvery : !visible.includes(c.channel)) continue
+    total += Number(c.amount_pence) || 0
+    any = true
+  }
+  return any ? total : null
 }

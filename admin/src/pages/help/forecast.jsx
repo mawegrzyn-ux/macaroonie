@@ -1,0 +1,110 @@
+// src/pages/help/forecast.jsx
+// The Help page's "Sales forecast" section (the forecast area,
+// docs/FORECAST.md). Help.jsx gathers every file in this folder (except
+// parts.jsx) and shows them by order, then id.
+import { H2, H3, P, InfoBox } from './parts.jsx'
+
+export const id = 'forecast'
+export const label = 'Sales forecast'
+export const order = 162
+
+// ── SALES FORECAST ─────────────────────────────────
+export function Section() {
+  return (
+    <section id="forecast" data-help="">
+      <H2>Sales forecast</H2>
+      <P>
+        <strong>Forecast</strong> (main menu, under Money) is where a venue&apos;s manager writes down what
+        they expect each day to take, week by week, beside what the same days took last year and what they are
+        actually taking. The figures are sales after discounts with VAT in, the same figure as the sales on the
+        Local info calendar. Pick the venue at the top and move between weeks with the arrows, the date or{' '}
+        <strong>This week</strong>.
+      </P>
+
+      <H3>The week</H3>
+      <P>
+        The <strong>Week</strong> tab has the seven days and the week across, and three rows down the side:{' '}
+        <strong>Yours</strong>, the figures you type, in whole pounds; <strong>Last year</strong>, the same
+        weekday 52 weeks back; and <strong>Actual</strong>, the sales so far today, the day&apos;s sales on the
+        days gone, <strong>Waiting</strong> where a figure isn&apos;t in yet (the Local info calendar&apos;s day window says why), and
+        nothing on the days to come. The Week column adds each row up. Type your figures and tap{' '}
+        <strong>Save</strong>; <strong>Discard</strong> goes back to what is saved. If you move to another week
+        or venue before saving, the page asks whether to save or discard first.
+      </P>
+      <P>
+        A day&apos;s figure can change until the day starts, at the venue&apos;s day start (04:00 unless the
+        till is set otherwise): from then on the day shows <strong>Started</strong> (or{' '}
+        <strong>Today</strong>) and its figure is locked, so what you expected stays on record beside what
+        happened. If someone else saves the same week on another device while you are typing, your save is
+        refused and the page loads their figures: type yours again.
+      </P>
+
+      <H3>A total or by channel</H3>
+      <P>
+        You can type one total for a day (<strong>Total</strong>, the default) or one figure for each channel
+        (<strong>By channel</strong>: Till, Online orders, Kiosk and so on). A day holds one or the other: typing
+        channel figures for a day that had a total replaces the total when you save, and the other way round. A
+        day you don&apos;t touch keeps what it has. The page remembers which you picked for each week while you
+        use it.
+      </P>
+      <P>
+        Someone who can&apos;t see every channel of the venue (for example a role that sees Online orders but
+        not Till reports) forecasts only the channels they can see, by channel, and their totals add up only
+        those. Figures for the channels they can&apos;t see stay as they are when they save, and a day where
+        someone who sees everything typed a total shows <strong>Kept</strong>: only such a person can change it.
+      </P>
+
+      <H3>Levels and parts of the day</H3>
+      <P>
+        On the <strong>Settings</strong> tab each venue picks its <strong>Level</strong>: <strong>Daily</strong>{' '}
+        (one figure a day), <strong>Per part of the day</strong> (one figure for each part of each day) or{' '}
+        <strong>Weekly</strong> (one figure for the week, in the Week column). A new level applies to weeks with
+        no figures yet; a week already forecast keeps the level it was forecast at, and says so.
+      </P>
+      <P>
+        <strong>Parts of the day</strong> are named times, such as Lunch 11:00 to 16:00 and Dinner 16:00 to
+        23:00 (what a venue starts with when it first picks Per part of the day). Times are on the hour or half
+        hour, parts can&apos;t overlap, and a part may run past midnight (22:00 to 02:00). Hours in no part are
+        the <strong>Rest of the day</strong>. Drag the grip to put them in order, and tap Save under the list. A
+        part that already has figures keeps them: deleting it, or changing its times, keeps the old part for the
+        weeks that used it and makes a new one. A rename is just a rename.
+      </P>
+
+      <H3>Delivery apps and the other settings</H3>
+      <P>
+        <strong>Count Delivery apps from Cash Recon</strong> adds the venue&apos;s delivery income typed into
+        Cash Recon (Deliveroo, Uber Eats and the like, the income sources of the Delivery type that are on and
+        counted as sales) as a channel, <strong>Delivery apps</strong>, in the actual sales, last year and the
+        Local info calendar. The settings card lists the sources it would count. Leave it off if these orders
+        are also rung into the till, or they count twice. A day&apos;s delivery figure is final once the
+        day&apos;s Cash Recon has it or is submitted, or a week after the day.
+      </P>
+      <P>
+        <strong>Pepper writes notes on each week</strong> is kept for Pepper&apos;s proposal, which comes in a
+        later step. <strong>Use for every venue</strong> gives the other venues this venue&apos;s level, parts of
+        the day and switches (it asks first). Each section has its own Save.
+      </P>
+
+      <H3>On the Local info calendar</H3>
+      <P>
+        If you may see the forecast, the days to come on the Local info calendar show the manager&apos;s figure
+        for the day, in grey italics, and the day&apos;s window shows it under <strong>Forecast</strong> with a
+        link to this page. A day forecast by parts shows its parts added up; a weekly figure has no day, so it
+        doesn&apos;t show there.
+      </P>
+
+      <H3>Who sees what</H3>
+      <P>
+        The <strong>Sales forecast</strong> permission (Team, Access): <strong>View</strong> reads the page,{' '}
+        <strong>Use</strong> types and saves the week, <strong>Manage</strong> changes the settings and parts.
+        Owners and admins have Manage, operators Use, viewers none. Because every figure is sales, the page also
+        needs view of Till reports, Online orders or Cash Recon: it shows the channels those allow.
+      </P>
+      <InfoBox type="info">
+        Pepper&apos;s own proposal for the week, and how accurate each forecast turned out, come in the next
+        steps. While Macaroonie is being tested the actual and last year&apos;s figures include the till&apos;s
+        test sales.
+      </InfoBox>
+    </section>
+  )
+}
