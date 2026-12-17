@@ -8,7 +8,7 @@ import {
   normalizeBoard, boardMenuIds, boardContext, renderBoardHtml, renderBlockInner, boardOnAt, itemsOnAt,
   formatPrice, dishPriceText, dishOptionLabels, localParts, clockText, boardFonts, screenFontsUrl, withAlpha,
   orderChanges, keepOrderChanges, orderBoardData, ORDER_CHANGE_KEEP_MS, orderShow, orderFilter, SCREEN_LAYOUT_CSS, stampTechBlocks,
-  blockTech, TECH_STALE_MS, TECH_EVERY_MS, techBlockShows, venuesShowing,
+  blockTech, TECH_STALE_MS, TECH_EVERY_MS, techBlockShows, venuesShowing, WORD_LIMITS,
 } from '../screenLayout.js'
 import { techTiles, screenTiles } from '../techBoard.js'
 
@@ -49,6 +49,46 @@ test('normalizeBoard fills defaults, drops unknown blocks, clamps sizes', () => 
   assert.equal(b.blocks[0].w, 1920)
   assert.equal(b.price_symbol, true)
   assert.equal(b.font_heading, 'Oswald')
+})
+
+test('normalizeBoard cuts words to WORD_LIMITS, strings only, missing stays missing', () => {
+  const long = n => 'w'.repeat(n + 30)
+  const b = normalizeBoard({ blocks: [
+    block('heading', { text: long(500), size: 96, color: '#ffffff' }),
+    block('text', { text: long(500) }),
+    block('ticker', { text: long(500), speed: 80 }),
+    block('menu', { title: long(120), menu_id: MENU.id, title_size: 56 }),
+    block('price', { from_text: long(20), item_id: 'i1' }),
+    block('order_status', { preparing_title: long(40), ready_title: '' }),
+    block('order_status', { show: 'both' }),
+    block('price', { from_text: '' }),
+    block('menu', { title: 42 }),
+    block('image', { url: 'https://example.com/' + long(600) }),
+  ] })
+  const o = b.blocks.map(x => x.opts)
+  assert.equal(o[0].text.length, 500)
+  assert.equal(o[0].size, 96)                 // other keys untouched
+  assert.equal(o[0].color, '#ffffff')
+  assert.equal(o[1].text.length, 500)
+  assert.equal(o[2].text.length, 500)
+  assert.equal(o[2].speed, 80)
+  assert.equal(o[3].title.length, 120)
+  assert.equal(o[3].menu_id, MENU.id)
+  assert.equal(o[4].from_text.length, 20)
+  assert.equal(o[5].preparing_title.length, 40)
+  assert.equal(o[5].ready_title, '')          // empty stays empty
+  assert.equal('preparing_title' in o[6], false)   // missing stays missing ("Preparing")
+  assert.equal('ready_title' in o[6], false)
+  assert.equal(o[7].from_text, '')
+  assert.equal(o[8].title, 42)                // not a string: not cut
+  assert.equal(o[9].url.length > 600, true)   // not a word box
+  // Words within the limit keep the very same options object.
+  const opts = { text: 'Lunch deal' }
+  assert.equal(normalizeBoard({ blocks: [block('text', opts)] }).blocks[0].opts, opts)
+  // Never cut through a character that takes two code units.
+  const emoji = 'a'.repeat(499) + '\u{1F600}'
+  assert.equal(normalizeBoard({ blocks: [block('text', { text: emoji + 'x' })] }).blocks[0].opts.text, 'a'.repeat(499))
+  assert.equal(WORD_LIMITS.order_status.ready_title, 40)
 })
 
 test('boardMenuIds lists only real menu ids', () => {

@@ -8,9 +8,12 @@
 import menusRoutes from '../routes/menus.js'
 import deliverooRoutes from '../routes/deliveroo.js'
 import menuTimesRoutes from '../routes/menuTimes.js'
+import menuAssistAiRoutes from '../routes/menuAssistAi.js'
 
 export const routes = [
   [menusRoutes, { prefix: '/api/menus' }],
   [deliverooRoutes, { prefix: '/api/deliveroo' }],
   [menuTimesRoutes, { prefix: '/api/menu-times' }],
+  // Pepper writes a printed menu's words (the Menu print designer), under /api/ai/ (rule 19).
+  [menuAssistAiRoutes, { prefix: '/api/ai/menu-designs' }],
 ]

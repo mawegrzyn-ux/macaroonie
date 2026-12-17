@@ -496,6 +496,148 @@ export function Section() {
         <li>Reports: <strong>Till buttons tapped</strong> (by layout and button, then by till, person or day), <strong>Till activity by person</strong> and <strong>by till</strong> (orders opened, dishes added, taken off and voided, sends, discounts, bills, payments, refunds and the drawer opened with no sale, from the till&apos;s own record) and <strong>Kitchen screens: taps by screen</strong> (dishes done and ticked off, bumps, tickets brought back, remakes, rushes, collected). Figures about people need Till reports.</li>
       </ul>
 
+      <H3>Writing a till layout&apos;s words with Pepper</H3>
+      <P>
+        Pepper can write the words on a till layout: the words on the buttons, the names of the pop-ups and
+        the words of the Label zones. You say what you want; Pepper writes it into the layout; you check it in
+        the preview and save it, or put your own words back.
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Write with Pepper</strong>, in the bar at the top, writes the words of the whole layout. Ask
+          for less and Pepper changes less: &quot;only the Send button&quot; leaves the rest as it is.
+        </li>
+        <li>
+          <strong>Write this with Pepper</strong>, at the top of a zone&apos;s panel (tap the zone to open it),
+          writes that zone&apos;s words alone: a Buttons zone&apos;s buttons, a pop-up&apos;s name and its
+          buttons, or a Label zone&apos;s words. Zones with no words of their own (the Order, the Dishes) have
+          none. Once Pepper has written a zone, the button reads <strong>Write it again with Pepper</strong>.
+        </li>
+        <li>
+          Say what you want in the box, up to 500 characters, for example &quot;short words that fit the
+          buttons; call the Send button Send to kitchen&quot;. The quick words <strong>Friendlier</strong>,{' '}
+          <strong>Shorter</strong>, <strong>More formal</strong> and <strong>Fix the spelling</strong> add their
+          sentence to the box. Then press <strong>Write it</strong>.
+        </li>
+        <li>
+          A button with no words of its own shows the till&apos;s: its dish&apos;s name, the way to pay, the
+          discount or charge, or what it does (Send, Pay). Pepper leaves those alone unless you
+          tick <strong>Also fill empty boxes</strong>, or ask for a zone that has just that one box. A button
+          whose dish, tender or charge the venue picked at the top doesn&apos;t have is never filled: Pepper
+          would have to guess its name.
+        </li>
+        <li>
+          Dishes, tenders and charges are named as the venue picked at the top has them (discounts are the
+          group&apos;s). The layout is the same at every venue that uses it, so pick the venue whose till you
+          are writing for.
+        </li>
+        <li>
+          Words that come out the same as the till&apos;s own are kept as no words of their own, so the button
+          goes on following its dish&apos;s name when the dish is renamed.
+        </li>
+        <li>
+          While Pepper writes, the layout can&apos;t be changed and Save and Discard are off. <strong>Stop
+          waiting</strong> (under the bar for the whole layout, in the zone&apos;s panel for a zone) gives it
+          back to you: Pepper&apos;s answer is then not put in, but it still counts towards the AI allowance.
+        </li>
+        <li>
+          Pepper&apos;s words go into the layout as changes not saved yet, and the preview shows them at once.
+          A line under the bar says what Pepper wrote, with a note for anything it kept as it was and why.
+        </li>
+        <li>
+          <strong>Undo Pepper&apos;s words</strong> (<strong>Undo</strong> on a narrow screen) puts your words
+          back. It works until you save or discard, Pepper writes again or you close the line with its X. If
+          you changed the layout afterwards, Undo takes those changes out too (the line says so). Only{' '}
+          <strong>Save</strong> saves, and it puts the words on every till using this layout, in every venue,
+          straight away.
+        </li>
+      </ul>
+      <P>
+        Pepper writes words, nothing else: never what a button does, its colour, size or place, the zones, the
+        layout&apos;s name or its settings. Each box it changes is checked before you see it, and a box that
+        fails keeps its words, with a note that says why:
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>A button&apos;s words and a pop-up&apos;s name fit in 40 characters, a Label zone&apos;s words in 200 (on lines of their own if you like).</li>
+        <li>Pepper never adds an amount (a price, a % off) or an address or phone number that isn&apos;t in the layout or in what you asked for.</li>
+        <li>Pepper never adds an allergen or diet word (&quot;vegan&quot;, &quot;gluten free&quot;, your own dietary tags) that the box or what you asked for doesn&apos;t have: a button that says it is safe for an allergy must be your words.</li>
+        <li>A box Pepper would leave empty keeps its words.</li>
+      </ul>
+      <P>
+        If someone else saves this layout while you are working on it, the designer loads their copy over your
+        changes and Pepper&apos;s, as it always has. There is no Pepper button when Pepper is switched off or not
+        set up for your group (Pepper &gt; Settings), or when your role has no Pepper access or only View on
+        Store tech. Each time you press Write it counts towards your group&apos;s AI allowance and your own daily
+        share of it; in Reports, Pepper&apos;s model requests lists it under What for as Pepper in the till
+        layout designer.
+      </P>
+
+      <H3>Putting the most used buttons first with Pepper</H3>
+      <P>
+        Pepper can put a till layout&apos;s buttons in a new order, the most used first, from how often the
+        tills tapped them and how many of each dish they sold. In the layout designer press{' '}
+        <strong>Taps</strong>: the card <strong>Put the most used first</strong> is at the top of the panel on
+        the right. The order is worked out from the figures, not by Pepper: Pepper only writes a line for each
+        zone saying why.
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Which</strong>: <strong>Whole layout</strong>, or the zone you have open when its buttons
+          can move.
+        </li>
+        <li>
+          <strong>Days</strong>: <strong>7, 30 or 90 days</strong>, starting at the days the heat map shows.
+        </li>
+        <li>
+          <strong>By</strong> (for those who can see Till reports): <strong>Taps</strong>, <strong>Sales</strong>{' '}
+          (the dishes sold on the tills of every venue that uses this layout, up to yesterday; the kiosks and
+          online orders don&apos;t count) or <strong>Both</strong> (each button&apos;s share of the zone&apos;s
+          taps and its share of the zone&apos;s sales, added together, so neither outweighs the other). Without
+          Till reports it goes by taps.
+        </li>
+        <li>
+          It goes by every till&apos;s taps, never the till or person picked for the heat map: the order is for
+          every till that uses the layout.
+        </li>
+        <li>Press <strong>Put in order</strong>. There is nothing to type.</li>
+      </ul>
+      <P>What moves, zone by zone:</P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Buttons zones and pop-ups</strong>: dish buttons only, and only among dish buttons of the same
+          size. Every other button (Pay, Exact cash, a discount, a button that opens a pop-up) keeps its place,
+          so it stays where staff reach for it.
+        </li>
+        <li>
+          <strong>Categories</strong> and <strong>Menus</strong> zones: the categories or menus you picked for
+          the zone. With none picked the till shows the menu&apos;s own order, so pick them first. Menus go by
+          taps only (Sales leaves them as they are), and Menu times stays first. A new first category is the one
+          the till opens on, so its dishes show first.
+        </li>
+        <li><strong>Dishes</strong> and <strong>A category&apos;s dishes</strong>: never, they keep the menu&apos;s order.</li>
+        <li>
+          A zone set to Hide the rest moves only when all its buttons fit, and a zone with fewer than 20 taps or
+          dishes sold in the days isn&apos;t moved: too few to go by. A zone added since the layout was saved has
+          no taps yet.
+        </li>
+        <li>
+          Nothing is added, taken out, resized or recoloured, and no words change: a button&apos;s colour comes
+          from its place in the menu, not in the zone.
+        </li>
+      </ul>
+      <P>
+        The new order goes into the layout as changes not saved yet; the preview and the heat map&apos;s colours
+        move with the buttons. The line under the bar says how many zones Pepper put in a new order, with a note
+        for each zone: Pepper&apos;s reason, or a plain line when its reason didn&apos;t keep to the figures, and
+        why any zone stayed as it was. <strong>Undo the new order</strong> puts the buttons back; only{' '}
+        <strong>Save</strong> saves. Saving changes every till using this layout, in every venue, straight away:
+        staff will find these buttons in new places, so tell them before their next shift. When nothing would
+        move, the card says why and nothing counts towards the AI allowance. While Pepper writes, the layout
+        can&apos;t be changed; <strong>Stop waiting</strong> in the card gives it back to you. Each Put in order
+        that moves something counts towards your group&apos;s AI allowance, under Pepper in the till layout
+        designer.
+      </P>
+
       <H3>Phone layouts: the till on a phone</H3>
       <P>
         A till works on a phone too: open the till address in the phone&apos;s browser (or the Android app)

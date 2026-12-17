@@ -25,7 +25,7 @@ import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
 import { LAYOUT_TEMPLATES, templateLayout, normaliseTillLayout, layoutProblems, layoutWarnings, MAX_ZONES } from '../../../shared/pos/tillLayout.js'
-import { ownTillLayout, layoutUses } from '../services/tillLayoutSvc.js'
+import { ownTillLayout, layoutUses, layoutTaps } from '../services/tillLayoutSvc.js'
 import { heatOf, TAPS_KEEP_DAYS } from '../../../shared/pos/tillTaps.js'
 
 const canView = requirePermission('pos_setup', 'view')
@@ -33,9 +33,11 @@ const canManage = requirePermission('pos_setup', 'manage')
 const UUID = z.string().uuid()
 const MAX_LAYOUTS = 30
 const Name = z.string().trim().min(1).max(60)
-const Layout = z.object({ zones: z.array(z.any()).max(MAX_ZONES) }).passthrough()
+/** A layout as PUT /till-layouts/:id takes it (also Pepper's till words, routes/tillLayoutAssistAi.js). */
+export const Layout = z.object({ zones: z.array(z.any()).max(MAX_ZONES) }).passthrough()
 
-async function ownLayoutRow(tx, tenantId, id) {
+/** The company's layout row, else 404 (also Pepper's till words). */
+export async function ownLayoutRow(tx, tenantId, id) {
   const [l] = await tx`SELECT * FROM pos_till_layouts WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!l) throw httpError(404, 'Till layout not found')
   return l
@@ -115,14 +117,8 @@ export default async function tillLayoutRoutes(app) {
     if (q.staff_id && !people) throw httpError(403, 'Taps by person need Till reports view')
     return withTenant(req.tenantId, async tx => {
       await ownLayoutRow(tx, req.tenantId, id)
-      const where = tx`
-        t.tenant_id = ${req.tenantId} AND t.layout_id = ${id} AND t.day > current_date - ${q.days}::int
-        ${q.venue_id ? tx`AND t.venue_id = ${q.venue_id}` : tx``}
-        ${q.device_id ? tx`AND t.device_id = ${q.device_id}` : tx``}
-        ${q.staff_id ? tx`AND t.staff_id = ${q.staff_id}` : tx``}`
       const [cells, tills, staff] = await Promise.all([
-        tx`SELECT t.zone_id, t.zone_type, t.cell, sum(t.taps)::int AS taps, (array_agg(t.label ORDER BY t.updated_at DESC))[1] AS label
-             FROM pos_till_taps t WHERE ${where} GROUP BY 1, 2, 3 ORDER BY 4 DESC`,
+        layoutTaps(tx, req.tenantId, id, { days: q.days, venueId: q.venue_id, deviceId: q.device_id, staffId: q.staff_id }),
         tx`SELECT t.device_id AS id, d.name, v.name AS venue, sum(t.taps)::int AS taps
              FROM pos_till_taps t JOIN pos_devices d ON d.id = t.device_id AND d.tenant_id = t.tenant_id
              JOIN venues v ON v.id = t.venue_id AND v.tenant_id = t.tenant_id

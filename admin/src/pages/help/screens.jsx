@@ -217,6 +217,80 @@ export function Section() {
         stays on for a long time.
       </P>
 
+      <H3>Writing a board&apos;s words with Pepper</H3>
+      <P>
+        Pepper can write the words on a board for you: headings, text blocks, scrolling text, the
+        title over a menu list and the two column titles of an Order status block. You say what you
+        want; Pepper writes it onto the board; you check it on the board and save it, or put your
+        own words back.
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          The <strong>Write with Pepper</strong> button (the sparkle, beside Save) opens a row under
+          the top bar for the whole board. Ask for less and Pepper changes less: &quot;only the
+          scrolling text&quot; or &quot;shorter headings&quot; leaves the rest as it is.
+        </li>
+        <li>
+          <strong>Write this with Pepper</strong>, under a block&apos;s words (tap the block to open
+          it), writes that block alone. Once Pepper has written it, the button reads{' '}
+          <strong>Write it again with Pepper</strong>.
+        </li>
+        <li>
+          Say what you want in the box, up to 500 characters, for example &quot;a scrolling line for
+          our lunch deal, two courses for £12&quot;. The quick words <strong>Friendlier</strong>,{' '}
+          <strong>Shorter</strong>, <strong>More formal</strong> and <strong>Fix the
+          spelling</strong> add their sentence to the box. Then press <strong>Write it</strong>.
+        </li>
+        <li>
+          An empty box stays empty unless it is the only box in the block you ask for, or you tick{' '}
+          <strong>Also fill empty boxes</strong>. A menu list with no title of its own shows its
+          section&apos;s name, and an Order status column with no title shows Preparing or Ready:
+          those count as empty too.
+        </li>
+        <li>
+          While Pepper writes, the board can&apos;t be changed and Save is off. <strong>Stop
+          waiting</strong> gives it back to you: Pepper&apos;s answer is then not put in, but it
+          still counts towards the AI allowance.
+        </li>
+        <li>
+          Pepper&apos;s words go onto the board as changes not saved yet. A line under the bar says
+          what Pepper wrote and where saving shows it (&quot;Saving shows this on the screens at 2
+          venues straight away&quot;), with a note for anything it kept as it was and why.
+        </li>
+        <li>
+          <strong>Undo Pepper&apos;s words</strong> puts your words back. It works until you save,
+          open another board, Pepper writes new words again or you close the line with its X. If you
+          changed things after Pepper wrote, Undo takes those changes out too (the line says so).
+          Only <strong>Save</strong> saves, and a saved board shows on its screens straight away.
+        </li>
+      </ul>
+      <P>
+        Pepper writes words, nothing else. It never changes the dishes, prices, descriptions or
+        section names (they come from your menus), pictures, colours, fonts, sizes or places, and
+        it adds, removes and moves no block. It reads the dish names of each menu list as the
+        designer shows them (Live prices or Draft prices), so its words can name them.
+      </P>
+      <P>
+        Whatever Pepper writes, each box it changes is checked before you see it, and a box that
+        fails keeps your words, with a note that says why: no box is left empty, none is longer than
+        it may be, Pepper never adds a price, an amount, an address or a phone number that
+        isn&apos;t already on the board, in a dish&apos;s name or in what you asked for, and never
+        an allergen or diet word (vegan, gluten free and the like) that isn&apos;t already in that
+        box or in what you asked for. Pepper only guesses how many words fit a block from its size
+        and font, so look at the board before you save.
+      </P>
+      <P>
+        The words have limits, the same when you type them: 500 characters for a heading, a text
+        block or scrolling text, 120 for a menu list&apos;s title and 40 for a column title.
+      </P>
+      <P>
+        There is no Pepper button when Pepper is switched off or not set up for your group (Pepper
+        &gt; Settings), when your role has no Pepper access, or with only View on Menu Screens. Each
+        time you press Write it counts towards your group&apos;s AI allowance and your own daily
+        share of it; in Reports, Pepper&apos;s model requests lists it under What for as Pepper in
+        the menu screen designer.
+      </P>
+
       <H3>Playlists and times of day</H3>
       <P>
         <strong>Screen playlists</strong>: a playlist is a list of boards that take turns, each for the seconds you

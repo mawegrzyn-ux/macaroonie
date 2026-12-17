@@ -327,6 +327,28 @@ export function Section() {
         when cards are see-through) for <Mono>.k-sheet</Mono>, and the designer&apos;s readability check
         reads a see-through colour as the page (<Mono>solidColours()</Mono>).
       </P>
+
+      <H3>Write with Pepper (shared/screenAssist.js)</H3>
+      <P>
+        The board designer&apos;s Pepper assist (17 Dec 2026, the Pepper in the designers spec, 2.4),
+        on the shared parts of <Mono>shared/pepperAssist.js</Mono> and{' '}
+        <Mono>components/ai/PepperAssist.jsx</Mono> (Pepper area). Pepper writes the words of a
+        board&apos;s boxes and nothing else; the answer is a proposal the designer puts in as unsaved
+        changes (<Mono>usePepperProposal()</Mono>, Undo in the strip under the top bar), and the
+        route never saves.
+      </P>
+      <DataTable
+        head={['Part', 'Notes']}
+        rows={[
+          ['POST /api/ai/screen-designs/:id/words', 'routes/screenAssistAi.js, mounted from areas/screens.js. screens manage and ai_assistant view, 10 a minute. Body { name, width, height, layout (the draft, up to 500 KB), version live|draft, scope board|block, block_id (block scope), brief (1 to BRIEF_MAX characters), fill_empty }. The board must be the tenant\'s (404). Reads the menu blocks\' menus with loadMenuVersions() (only uuids the tenant has; the version the designer shows), the brand name (loadBusinessNames()) and the dietary tag labels for claimWords(). Answers { proposal: { layout }, changed: [{ ref, kind, block, key, name }], notes, problems: [] }; 422 with the reason for a block with no words, nothing to write, every box empty, too many words (tokenBudget()) or an answer that changes nothing.'],
+          ['services/screenAssistAi.js', 'writeBoardWords(): one askForJson() call, use screen_designer (the AI usage page and the pepper.requests report: Pepper in the menu screen designer). One block: the fast model at low effort; the board: the main model at medium. The board goes to the model as data with refs (H1, T1, K1, M1, O1p, O1r), never block, menu or dish ids or prices.'],
+          ['boardBoxes(layout, { menus })', 'The boxes: heading, text and ticker text; a menu block\'s title (when show_title is not false); an order status block\'s preparing_title and ready_title, for the columns orderShow() gives. words is what the screen shows (an empty menu title shows its section\'s name, a missing column title Preparing or Ready), old what is stored. Each box carries its limit (WORD_LIMITS), size, font and a rough fit (characters per line and lines), and a menu block lists its section or up to 12 dish names (menuBlockItems()).'],
+          ['assistBoxes(layout, { scope, blockId, fillEmpty, menus })', 'The refs Pepper may write: an empty box only for a block asked for on its own with one box, or with fill_empty (emptyAllowed()).'],
+          ['applyWords(layout, answer, input, opts)', 'The keep rule (applyBoxes()): facts from the boxes\' words, the listed names, the board\'s name, the brand and the brief; allergen and diet words from the box and the brief. Sets only the changed keys on a copy of normalizeBoard(draft), then wordsOnly() checks nothing else differs. wroteWords(changed) is the strip\'s line.'],
+          ['WORD_LIMITS (shared/screenLayout.js)', 'heading, text and ticker text 500; menu title 120; price from_text 20; order status titles 40. normalizeBoard() cuts a longer string (a missing key stays missing), so PUT /designs/:id holds them too; the designer\'s boxes take the same maxLength.'],
+          ['ScreenDesigner.jsx', 'Write with Pepper in the top bar (canAsk: screens manage and useAiStatus().can_chat), Write this with Pepper under a word block\'s words (BlockPepper, between BlockPanel\'s two fieldsets so Stop waiting stays live). canEdit = canManage and not writing: drags, keys, drops, the tray and both panels are read only while Pepper writes. loadKey is the board id, set where the board loads; Save calls pepper.close(). The strip\'s save line counts the venues showing the board (venuesShowing()).'],
+        ]}
+      />
     </section>
   )
 }
