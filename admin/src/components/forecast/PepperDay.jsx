@@ -7,8 +7,13 @@
 //     others get the words), the quality, the flags, the channel split
 //   - last year's matched day (a holiday matched to the same holiday) and
 //     what it took, bookings against recent weeks and last year (cover
-//     counts only with Bookings View: the API leaves them out), the
-//     weather, the day's Local info entries
+//     counts only with Bookings View: the API leaves them out) and when
+//     Pepper read them, the weather (Local info's now, then as it was when
+//     Pepper made its figures), and the day's Local info entries as they
+//     are now, the ones the day's head marks, each Pepper didn't read
+//     marked so (both from Local info's own route, with Local info View
+//     only: useWeekLocal() in dayHead.jsx; the API leaves the entries Pepper
+//     read out of the run without it too)
 //   - the manager's figure, the actual by channel with ex VAT ("Waiting"
 //     with the reason, never a 0, for a day or channel not in yet: design
 //     1.6, as the grid's Actual row)
@@ -30,9 +35,12 @@ import { Modal } from '@/components/staff/shared'
 import { DayMark } from './DayMark'
 import { moneyWords } from '@shared/channelSales.js'
 import { verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
+import { useWeekLocal, weatherWords, missingWords, SEV_WORDS } from './dayHead'
 
 const QUALITY_LABEL = { full: 'Full', partial: 'Partial', rough: 'Rough', none: 'None' }
-const KIND_LABEL = { events: 'Event', traffic: 'Traffic', incidents: 'Incident' }
+const KIND_LABEL = { events: 'Event', traffic: 'Traffic', incidents: 'Incident', weather: 'Weather' }
+// The kinds of Local info entry a run reads (inputs.events, proposalInput()).
+const PEPPER_READS = ['events', 'traffic', 'incidents']
 const longDay = d => format(parseISO(d), 'EEEE d MMMM yyyy')
 
 export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
@@ -60,6 +68,12 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
   const dayNote = notes?.days?.find(n => n.day === day)?.note || null
   const dayFlags = (notes?.flags || []).filter(f => f.day === day)
   const verdict = data.pepper_at ? null : verdictsByDay(data.review)[day] || null
+  // The day's Local info now (Local info View only), as the day's head shows it.
+  const local = useWeekLocal(data.venue.id, data.week_start)
+  const liveWeather = local.days[day]?.weather || null
+  const entries = local.days[day]?.entries || []
+  const read = new Set((inputs?.events || []).map(e => e.id).filter(Boolean))
+  const madeAt = pepper ? format(new Date(pepper.made_at), 'EEE d MMM, HH:mm') : null
 
   return (
     <Modal title={longDay(day)} onClose={onClose}>
@@ -76,7 +90,7 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
               The figures Pepper made {format(new Date(pepper.made_at), 'EEE d MMM, HH:mm')}, the last before the day started.
             </p>
           )}
-          {!pepper && <p className="text-muted-foreground">{data.pepper_at ? 'Pepper had no figures for this day when it started.' : 'Pepper has no figures for this week yet.'}</p>}
+          {!pepper && <p className="text-muted-foreground" data-testid="fc-detail-missing">{data.pepper_at ? 'Pepper had no figures for this day when it started.' : missingWords(data, null)}</p>}
           {pepper && !x && <p className="text-muted-foreground">Pepper has no figure for this day.</p>}
           {x && (
             <>
@@ -149,6 +163,7 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
         {x?.bookings && (
           <Section title="Bookings">
             <p data-testid="fc-detail-bookings">{x.bookings.words}</p>
+            <p className="text-xs text-muted-foreground" data-testid="fc-detail-bookings-at">As Pepper read them on {madeAt}.</p>
             {x.bookings.booked != null && (
               <p className="text-xs text-muted-foreground">
                 {x.bookings.booked} covers booked{x.bookings.usual != null ? `; usually about ${x.bookings.usual} by now` : ''}.
@@ -158,20 +173,31 @@ export function PepperDay({ data, day, yours: typed, canManage, onClose }) {
           </Section>
         )}
 
-        {(x?.weather || inputs?.weather) && (
+        {(liveWeather || x?.weather || inputs?.weather) && (
           <Section title="Weather">
-            <p>{x?.weather?.words || weatherLine(inputs.weather)}</p>
-            {x?.weather?.words && inputs?.weather && <p className="text-xs text-muted-foreground">{weatherLine(inputs.weather)}</p>}
+            {liveWeather && <p data-testid="fc-detail-weather-now">Local info now: {weatherWords(liveWeather)}</p>}
+            {(x?.weather || inputs?.weather) && (
+              <div data-testid="fc-detail-weather-run">
+                <p className="text-xs font-medium text-muted-foreground">When Pepper made its figures</p>
+                <p>{x?.weather?.words || weatherLine(inputs.weather)}</p>
+                {x?.weather?.words && inputs?.weather && <p className="text-xs text-muted-foreground">{weatherLine(inputs.weather)}</p>}
+              </div>
+            )}
           </Section>
         )}
 
-        {inputs?.events?.length > 0 && (
+        {entries.length > 0 && (
           <Section title="Local info">
             <ul className="space-y-1" data-testid="fc-detail-events">
-              {inputs.events.map((e, i) => (
-                <li key={e.id || i}>
+              {entries.map(e => (
+                <li key={e.id} data-testid="fc-detail-event" data-severity={e.severity || 'info'}>
                   {e.title || KIND_LABEL[e.kind] || e.kind}
-                  <span className="block text-xs text-muted-foreground">{KIND_LABEL[e.kind] || e.kind}{e.severity && e.severity !== 'info' ? `, ${e.severity}` : ''}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {[KIND_LABEL[e.kind] || e.kind, SEV_WORDS[e.severity]].filter(Boolean).join(', ')}
+                  </span>
+                  {inputs && PEPPER_READS.includes(e.kind) && !read.has(e.id) && (
+                    <span className="block text-xs text-muted-foreground italic" data-testid="fc-detail-event-after">Added after Pepper's figures were made.</span>
+                  )}
                 </li>
               ))}
             </ul>

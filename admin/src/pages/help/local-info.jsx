@@ -47,8 +47,9 @@ export function Section() {
         figure (£1,240), narrower ones a short one (£1.2k). Today&apos;s figure is grey: it is the
         sales so far. A past day in grey is still waiting for a figure, for example a till that hasn&apos;t sent
         its day yet or an import that hasn&apos;t caught up; with nothing in yet it reads{' '}
-        <strong>Waiting</strong> rather than a 0. Days to come show the manager&apos;s forecast instead, in
-        grey italics, to people who may see the forecast (see Sales forecast). Tap a day and its window
+        <strong>Waiting</strong> rather than a 0. Days to come show the forecast: the manager&apos;s figure
+        where entered, else Pepper&apos;s (marked with Pepper&apos;s sparkle), in grey italics, to people
+        who may see the forecast (see Sales forecast). Tap a day and its window
         starts with <strong>Sales</strong>: each channel&apos;s figure, the total, what is still waiting and why,
         and with <strong>Every venue</strong> each venue&apos;s figure. With Every venue the calendar shows the
         group&apos;s total, unless your venues use more than one currency: then it asks you to pick a venue (the

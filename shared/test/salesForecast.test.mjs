@@ -10,7 +10,7 @@ import {
   makeHistory, screenDays, ordinaryBase, bookingsEffect, bookedShare, weatherEffects, proposeDay, proposeWeek,
   proposeWeeks, weekTotals, QUALITY_WORDS, WEATHER_MIN_DAYS,
   biasCorrection, accuracy, headToHead, accuracyWords, BIAS_MIN_DAYS, BIAS_MAX,
-  judgementRules, judgementCauses, compareForecasts, JUDGEMENT_MAX_PCT,
+  judgementRules, judgementCauses, compareForecasts, JUDGEMENT_MAX_PCT, pepperDayFigure,
 } from '../salesForecast.js'
 
 const DAY = 86_400_000
@@ -876,4 +876,32 @@ test("compareForecasts: a day to talk about at 10% and £50 from Pepper's, or th
   assert.equal(week.days[0].habit, null)
   assert.deepEqual(week.talk, ['2026-12-14'])
   assert.deepEqual(compareForecasts({ days: ['2026-12-14'], pepper: { '2026-12-14': 1 } }).talk, [])
+})
+
+test("pepperDayFigure: the day's own figure only for every channel the run split it into, else the visible channels added up", () => {
+  const x = {
+    figure: 10000, channels: { till: 7000, online: 3000 },
+    before_judgement: 9000, channels_before_judgement: { till: 6000, online: 3000 },
+  }
+  // Every channel, the run's channels a subset of the visible: the figure.
+  assert.equal(pepperDayFigure(x, ['till', 'kiosk', 'online'], { every: true }), 10000)
+  // Not every channel: the visible channels added up.
+  assert.equal(pepperDayFigure(x, ['online'], { every: false }), 3000)
+  assert.equal(pepperDayFigure(x, ['kiosk'], { every: false }), 0)
+  // A run made while Delivery apps were on holds delivery: someone who sees
+  // every channel the venue has now (till and online) gets till plus online.
+  const delivery = { ...x, figure: 12000, channels: { till: 7000, online: 3000, delivery: 2000 } }
+  assert.equal(pepperDayFigure(delivery, ['till', 'online'], { every: true }), 10000)
+  assert.equal(pepperDayFigure(delivery, ['till', 'online', 'delivery'], { every: true }), 12000)
+  // Before judgement: before_judgement and channels_before_judgement.
+  assert.equal(pepperDayFigure(x, ['till', 'online'], { every: true, before: true }), 9000)
+  assert.equal(pepperDayFigure(x, ['till'], { every: false, before: true }), 6000)
+  // A day without judgement keeps its figure and channels before it.
+  assert.equal(pepperDayFigure({ figure: 500, channels: { till: 500 } }, ['till'], { every: true, before: true }), 500)
+  assert.equal(pepperDayFigure({ figure: 500, channels: { till: 500 } }, ['till'], { every: false, before: true }), 500)
+  // A closed day: 0 either way.
+  assert.equal(pepperDayFigure({ figure: 0, channels: {}, closed: true }, ['online'], { every: false }), 0)
+  // None.
+  assert.equal(pepperDayFigure(null, ['till'], { every: true }), null)
+  assert.equal(pepperDayFigure({ figure: null, channels: {} }, ['till'], { every: true }), null)
 })

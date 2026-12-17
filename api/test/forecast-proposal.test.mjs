@@ -26,7 +26,7 @@ import { fillTenant } from './support/fixtures.mjs'
 import { withTenant } from '../src/config/db.js'
 import { venueTradingDay } from '../src/services/stockSvc.js'
 import { tradingDay } from '../src/services/loyverseSvc.js'
-import { proposeWeek, pepperAsOf, sweepSalesForecast } from '../src/services/salesForecastSvc.js'
+import { proposeWeek, pepperAsOf, sweepSalesForecast, nightlyWeeks } from '../src/services/salesForecastSvc.js'
 import { addDays, mondayOf } from '../../shared/reports/period.js'
 
 const TZ = 'Europe/London'
@@ -93,7 +93,8 @@ test('the nightly job: claims a venue with no settings row once a day, with two 
   assert.equal(s.proposal_error, null)
   assert.equal(s.level, 'day', 'the claim leaves the settings at their defaults')
   const runs = await sql`SELECT week_start::text AS week_start, made_by_name, quality, made_at FROM sales_forecast_proposals WHERE venue_id = ${V} ORDER BY week_start`
-  assert.deepEqual(runs.map(r => r.week_start), [thisWeek, nextWeek], 'this week and next')
+  assert.deepEqual(runs.map(r => r.week_start), nightlyWeeks(today), 'the nightly weeks: this week and next')
+  assert.deepEqual(nightlyWeeks(today), [thisWeek, nextWeek])
   assert.ok(runs.every(r => r.made_by_name === null && ['full', 'partial', 'rough'].includes(r.quality)))
   assert.equal(new Date(runs[0].made_at).getTime(), morning.getTime())
 
