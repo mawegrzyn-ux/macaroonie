@@ -78,7 +78,14 @@ async function awayFromMidnight(timeZone) {
   }
   if (!near()) return
   console.log(`sellTwoDays: midnight at the venue (${timeZone}) is near; waiting until ${CLEAR_AFTER / 60_000} minutes past it`)
-  while (near()) await new Promise(resolve => setTimeout(resolve, 1000))
+  // A wait is at most CLEAR_BEFORE + CLEAR_AFTER. Counted in timer ticks, not by
+  // the clock, so a clock that doesn't move (a frozen fake clock) stops the
+  // file with a reason instead of hanging it.
+  let ticks = (CLEAR_BEFORE + CLEAR_AFTER) / 1000 + 60
+  while (near()) {
+    if (--ticks < 0) throw new Error(`sellTwoDays: still near midnight at the venue (${timeZone}) after ${(CLEAR_BEFORE + CLEAR_AFTER) / 60_000 + 1} minutes; is the clock frozen?`)
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
 }
 
 /**
