@@ -62,7 +62,7 @@ const sameStates = (a, b) => {
   return ka.length === kb.length && ka.every(k => String(b[k] || '').toLowerCase() === String(a[k]).toLowerCase())
 }
 const kept = d => ({ id: d.id, name: d.name, look: normaliseKitchenLook(d.look), version: d.version, is_default: d.is_default })
-const timeOf = at => { try { return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
+const timeOf = at => { try { return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) } catch { return '' } }
 
 export default function KitchenDesigner() {
   const root = useLeaveGuardRoot()
@@ -164,8 +164,9 @@ function Designer({ guard }) {
     return (
       <div className="h-full overflow-y-auto bg-page p-6">
         <div className="max-w-lg mx-auto rounded-xl border bg-background p-5 space-y-3" data-testid="kds-designer-gone">
-          <p className="text-sm font-semibold">This kitchen screen design isn&apos;t there any more.</p>
-          <ErrorNote error={list.error} />
+          {list.error
+            ? <ErrorNote error={list.error} />
+            : <p className="text-sm font-semibold">This kitchen screen design isn&apos;t there any more.</p>}
           <Link to="/pos/kitchen" className="inline-flex items-center gap-2 min-h-[48px] px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted">
             <ArrowLeft className="w-4 h-4" /> Back to Kitchen screens
           </Link>
