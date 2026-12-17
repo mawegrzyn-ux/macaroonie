@@ -7,8 +7,11 @@
 // flows themselves are still Till setup's (routes/posSetup.js, till area).
 
 import kitchenPrepRoutes from '../routes/kitchenPrep.js'
+import kitchenDesignRoutes from '../routes/kitchenDesigns.js'
 
 export const routes = [
   // Prep times (migration 323): a Finish together Sleeper's times.
   [kitchenPrepRoutes, { prefix: '/api/pos' }],
+  // Kitchen screen designs (migration 355): how tickets look on the screens.
+  [kitchenDesignRoutes, { prefix: '/api/pos' }],
 ]

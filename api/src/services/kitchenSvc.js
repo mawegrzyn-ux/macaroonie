@@ -10,7 +10,15 @@
 //                           (flowState(), the store's venueState().flow)
 //   kitchenConfigNow()      the same with the flow in use (withFlowInUse()),
 //                           for pages that route dishes outside the sequencer
-//   kdsConfig()             what a kitchen screen downloads (/pos-api/config)
+//   kdsConfig()             what a kitchen screen downloads (/pos-api/config),
+//                           with the screen designs its venue's screens draw
+//                           (looks, look_default; migration 355)
+//   checkKdsDesign() / screensOnDesigns() / venueSections() / designSectionNames()
+//                           kitchen screen designs (kds_designs, migration
+//                           355; routes/kitchenDesigns.js): a screen's pick
+//                           checked, the screens on each design, the
+//                           sections a venue's dish names are coloured by,
+//                           and every section name the designer offers
 //   loadFlows() / ensureFlows() / activeFlowOf()
 //                           a venue's kitchen flows (migration 177): its own,
 //                           then the ones shared by every location (migration
@@ -95,7 +103,8 @@ import { createHash } from 'node:crypto'
 import { makeLink, readLink } from './previewLinks.js'
 import { printLayouts, designLayouts } from './printDesignSvc.js'
 import { hasPrinters, printsDue } from '../../../shared/pos/kitchenPrint.js'
-import { normaliseKitchenColours, sectionColoursById } from '../../../shared/pos/kitchenColours.js'
+import { sectionKey } from '../../../shared/pos/kitchenColours.js'
+import { normaliseKitchenLook, screenLook } from '../../../shared/pos/kitchenLook.js'
 import { resolveTimers, timerResults, timerLabel } from '../../../shared/pos/kitchenTimers.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { dishTimes } from '../../../shared/pos/kitchenTimes.js'
@@ -820,7 +829,7 @@ export async function switchFlow(tenantId, venueId, flowId, { device = null, by 
 export async function kdsConfig(tx, tenantId, venueId) {
   const [venue] = await tx`SELECT id, name, timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
   const [settings] = await tx`
-    SELECT day_starts_at, kds_online_orders, kds_online_ready, kds_active_flow_id, kds_flow_switched_at, kds_flow_switched_by, kds_colours,
+    SELECT day_starts_at, kds_online_orders, kds_online_ready, kds_active_flow_id, kds_flow_switched_at, kds_flow_switched_by,
            pull_content_secs, pull_live_secs, pull_screen_secs, pull_board_secs
       FROM pos_settings
      WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
@@ -838,22 +847,20 @@ export async function kdsConfig(tx, tenantId, venueId) {
   const active = activeFlowOf(flows, settings?.kds_active_flow_id)
   const linksOf = (await flowsWithLinks(tx, tenantId, venueId, stations, { flows })).map(f => f.links)
   const order = Object.fromEntries(stations.map((s, i) => [s.id, i]))
-  // Ticket colours (migration 207): the states as saved, and dish names by
-  // section: every section of the venue's menus with a coloured name, by its
-  // published name (what the tills and online ordering send) and its draft
-  // name (a section added or renamed before publishing).
-  const colours = normaliseKitchenColours(settings?.kds_colours)
-  let sections = []
-  if (colours.sections.length) {
-    const { loadMenuVersions } = await import('./menuReleases.js')
-    const live = (await loadMenuVersions(tx, tenantId, { venueId })).flatMap(m => m.sections || [])
-    const draft = await tx`
-      SELECT s.id, s.title FROM menu_sections s
-        JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
-       WHERE s.tenant_id = ${tenantId} AND (m.venue_id IS NULL OR m.venue_id = ${venueId})
-       ORDER BY s.id`
-    sections = [...live.map(s => ({ id: s.id, title: s.title })), ...draft]
-  }
+  // Kitchen screen designs (migration 355, shared/pos/kitchenLook.js): the
+  // group's default and every design one of this venue's screens picks, each
+  // as a screen draws it (dish names by section id). The screen picks its
+  // own with lookFor(). Never in loadKitchenConfig(): a look change must not
+  // touch the sequencer's context, whose version the venue hub watches.
+  const designs = (await tx`
+    SELECT id, name, look, is_default FROM kds_designs
+     WHERE tenant_id = ${tenantId}
+       AND (is_default OR id::text IN (
+         SELECT settings->>'kds_design_id' FROM pos_devices
+          WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = 'kds' AND revoked_at IS NULL
+            AND settings->>'kds_design_id' IS NOT NULL))
+     ORDER BY id`).map(d => ({ ...d, look: normaliseKitchenLook(d.look) }))
+  const sections = designs.some(d => d.look.colours.sections.length) ? await venueSections(tx, tenantId, venueId) : []
   const config = {
     kind: 'kds',
     venue: { id: venue?.id, name: venue?.name, timezone: venue?.timezone || 'Europe/London' },
@@ -880,7 +887,8 @@ export async function kdsConfig(tx, tenantId, venueId) {
     flow_switched_by: settings?.kds_flow_switched_by || null,
     courses,
     order_types: orderTypes,
-    colours: { states: colours.states, sections: sectionColoursById(colours, sections) },
+    looks: Object.fromEntries(designs.map(d => [d.id, { id: d.id, name: d.name, look: screenLook(d.look, sections) }])),
+    look_default: designs.find(d => d.is_default)?.id || null,
     // Printers plugged into kitchen screens (migration 191): a screen prints
     // the tickets queued for its own (pos pos/src/lib/devicePrint.js).
     printers: await tx`
@@ -891,6 +899,73 @@ export async function kdsConfig(tx, tenantId, venueId) {
   }
   config.version = createHash('sha256').update(JSON.stringify(config)).digest('hex').slice(0, 16)
   return config
+}
+
+// ── Kitchen screen designs (migration 355) ──────────────────────
+
+/** A kitchen screen's design pick is the tenant's (read FOR SHARE: a delete waits for it). */
+export async function checkKdsDesign(tx, tenantId, id) {
+  const [d] = await tx`SELECT id FROM kds_designs WHERE id = ${id} AND tenant_id = ${tenantId} FOR SHARE`
+  if (!d) throw httpError(422, 'Kitchen screen design not found', { code: 'kds_design' })
+  return d
+}
+
+/**
+ * The tenant's kitchen screens (in use) on each of its designs:
+ * { [designId]: [{ id, name, venue_id, venue_name, own }] }. own: the screen
+ * picked the design itself; a screen with no pick, or a pick of a design
+ * gone since, is on the default (own false), as lookFor() draws it. The one
+ * answer for a design's Used on, the delete check and whom a save tells.
+ */
+export async function screensOnDesigns(tx, tenantId) {
+  const designs = await tx`SELECT id, is_default FROM kds_designs WHERE tenant_id = ${tenantId} ORDER BY id`
+  const out = Object.fromEntries(designs.map(d => [d.id, []]))
+  const def = designs.find(d => d.is_default)?.id || null
+  const screens = await tx`
+    SELECT p.id, p.name, p.venue_id, v.name AS venue_name, p.settings->>'kds_design_id' AS pick
+      FROM pos_devices p
+      JOIN venues v ON v.id = p.venue_id AND v.tenant_id = p.tenant_id
+     WHERE p.tenant_id = ${tenantId} AND p.kind = 'kds' AND p.revoked_at IS NULL
+     ORDER BY v.name, p.name, p.id`
+  for (const s of screens) {
+    const own = !!(s.pick && out[s.pick])
+    const on = own ? s.pick : def
+    if (on) out[on].push({ id: s.id, name: s.name, venue_id: s.venue_id, venue_name: s.venue_name, own })
+  }
+  return out
+}
+
+/**
+ * A venue's menu sections ({ id, title }) for dish name colours: every
+ * section of its menus by its published name (what the tills and online
+ * ordering send) and by its draft name (a section added or renamed before
+ * publishing). kdsConfig() and kitchenTestData() (the designer's preview).
+ */
+export async function venueSections(tx, tenantId, venueId) {
+  const { loadMenuVersions } = await import('./menuReleases.js')
+  const live = (await loadMenuVersions(tx, tenantId, { venueId })).flatMap(m => m.sections || [])
+  const draft = await tx`
+    SELECT s.id, s.title FROM menu_sections s
+      JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+     WHERE s.tenant_id = ${tenantId} AND (m.venue_id IS NULL OR m.venue_id = ${venueId})
+     ORDER BY s.id`
+  return [...live.map(s => ({ id: s.id, title: s.title })), ...draft]
+}
+
+/** Every menu section name of the group, once each (case and spaces ignored), sorted: what the designer offers to colour. */
+export async function designSectionNames(tx, tenantId) {
+  const rows = await tx`
+    SELECT s.title FROM menu_sections s
+      JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+     WHERE s.tenant_id = ${tenantId}
+     ORDER BY s.title, s.id`
+  const seen = new Map()
+  for (const r of rows) {
+    const name = String(r.title ?? '').trim().replace(/\s+/g, ' ').slice(0, 80)
+    const key = sectionKey(name)
+    if (key && !seen.has(key)) seen.set(key, name)
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }))
 }
 
 // ── The kitchen test bench ───────────────────────────────────────
@@ -919,7 +994,8 @@ export async function readKitchenTestToken(token) {
  * tables, revenue streams and the live menus' dishes (names and where they
  * sit, no prices), the kitchen ticket designs printer boxes print with
  * (ticket_layout, a box's own as its ticket_layout, as loadKitchenConfig()),
- * and the prep times (prep_times, loadPrepTimes()).
+ * the prep times (prep_times, loadPrepTimes()), and the screen designs
+ * (looks, look_default) with the venue's sections for the designer's preview.
  */
 export async function kitchenTestData(tx, tenantId, venueId) {
   const { tillMenuData } = await import('./posSvc.js')
@@ -953,7 +1029,12 @@ export async function kitchenTestData(tx, tenantId, venueId) {
     ticket_layout: designs.venue,
     courses: base.courses,
     order_types: base.order_types,
-    colours: base.colours,
+    // The screen designs the venue's screens draw (kdsConfig()), and every
+    // section of the venue by id and name, so the designer's preview can
+    // colour a section first named in its draft (screenLook()).
+    looks: base.looks,
+    look_default: base.look_default,
+    sections: await venueSections(tx, tenantId, venueId),
     flows: flows.map((f, i) => ({ id: f.id, name: f.name, shared: f.shared, station_ids: base.flows[i]?.station_ids || [], links: links[i] })),
     // The tills and kiosks a test order can be sent from (flow links filtered by device).
     devices: place.devices.map(d => ({ id: d.id, name: d.name })),
@@ -997,7 +1078,7 @@ export async function readKitchenLiveToken(token) {
 
 /**
  * What the live view works from: the kitchen screen's config (stations,
- * flows, order types, courses, ticket colours), the venue's kitchen
+ * flows, order types, courses, screen designs), the venue's kitchen
  * screens as set up in Store tech, each with its own settings (stations,
  * view, columns, text size, ticket title) and whether a device is linked,
  * and its order ready boards: the menu screens showing an Order status
