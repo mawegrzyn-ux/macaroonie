@@ -33,9 +33,11 @@ const canManage = requirePermission('pos_setup', 'manage')
 const UUID = z.string().uuid()
 const MAX_LAYOUTS = 30
 const Name = z.string().trim().min(1).max(60)
-const Layout = z.object({ zones: z.array(z.any()).max(MAX_ZONES) }).passthrough()
+/** A layout as PUT /till-layouts/:id takes it (also Pepper's till words, routes/tillLayoutAssistAi.js). */
+export const Layout = z.object({ zones: z.array(z.any()).max(MAX_ZONES) }).passthrough()
 
-async function ownLayoutRow(tx, tenantId, id) {
+/** The company's layout row, else 404 (also Pepper's till words). */
+export async function ownLayoutRow(tx, tenantId, id) {
   const [l] = await tx`SELECT * FROM pos_till_layouts WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!l) throw httpError(404, 'Till layout not found')
   return l
