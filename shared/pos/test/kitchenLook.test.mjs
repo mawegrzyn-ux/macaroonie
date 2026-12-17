@@ -11,6 +11,7 @@ import {
 } from '../kitchenLook.js'
 import { KITCHEN_COLOURS, KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, ticketColours, inkOn } from '../kitchenColours.js'
 import { contrast } from '../../themeKit.js'
+import { createBench } from '../kitchenBench.js'
 
 /** Every #rgb colour, written #rrggbb (4096). */
 function everyShortColour() {
@@ -157,4 +158,53 @@ test('kitchen look: words on any colour read 4.5 to 1 or better, so the allergy 
   assert.deepEqual(std.allergy, { bg: '#dc2626', ink: '#ffffff', dim: 1, set: false })
   assert.deepEqual(std.note, { bg: '#fde047', ink: '#000000', dim: 1, set: false })
   assert.equal(KITCHEN_COLOURS.filter(c => c.words).length, 2)
+})
+
+test('kitchen look: the test bench draws the designer\'s draft, and its till lines carry allergies and seats', () => {
+  const GRILL = 'st-grill', FLOW = 'fl-main', BURGER = 'it-burger', MAINS = 'sec-mains'
+  const pass = { id: 'd-pass', name: 'Pass look', look: screenLook(LOOK_DEFAULTS, []) }
+  const grill = { id: 'd-grill', name: 'Grill look', look: screenLook({ ...LOOK_DEFAULTS, course_bands: true }, []) }
+  const data = {
+    venue: { id: 'v1', name: 'Ware' },
+    settings: {},
+    stations: [{ id: GRILL, name: 'Grill', kind: 'prep', settings: {} }],
+    flows: [{ id: FLOW, name: 'Main', station_ids: [GRILL], links: [{ id: 'l1', from: null, to: GRILL, targets: [] }] }],
+    active_flow_id: FLOW,
+    items: { [BURGER]: { id: BURGER, name: 'Burger', section_id: MAINS } },
+    looks: { [pass.id]: pass, [grill.id]: grill },
+    look_default: pass.id,
+  }
+  const bench = createBench(data, { now: () => '2026-12-17T18:00:00.000Z' })
+  const screen = { id: 'k1', name: 'Grill screen', settings: { station_ids: [GRILL], kds_design_id: grill.id } }
+
+  // The venue's designs, and the screen's own pick, as kdsConfig() sends them.
+  const before = bench.screenConfig(screen)
+  assert.deepEqual(Object.keys(before.looks).sort(), ['d-grill', 'd-pass'])
+  assert.equal(before.look_default, 'd-pass')
+  assert.equal(lookFor(before, before.device.settings).id, 'd-grill')
+
+  // A draft: every screen draws it, its own pick put aside, and the version moves so it redraws.
+  const draft = { id: 'draft', name: 'New look', look: screenLook(applyPreset(LOOK_DEFAULTS, 'high_contrast'), []) }
+  bench.setLook(draft)
+  const during = bench.screenConfig(screen)
+  assert.deepEqual(Object.keys(during.looks), ['draft'])
+  assert.equal(during.look_default, 'draft')
+  assert.equal(during.device.settings.kds_design_id, undefined)
+  assert.equal(lookFor(during, during.device.settings).name, 'New look')
+  assert.notEqual(during.version, before.version)
+  assert.equal(screen.settings.kds_design_id, grill.id, 'the screen itself is left alone')
+
+  // Each new draft changes the version again; null gives the venue's own designs back.
+  bench.setLook({ ...draft, name: 'New look 2' })
+  assert.notEqual(bench.screenConfig(screen).version, during.version)
+  bench.setLook(null)
+  const after = bench.screenConfig(screen)
+  assert.equal(lookFor(after, after.device.settings).id, 'd-grill')
+  assert.notEqual(after.version, before.version)
+
+  // A till line's own allergies and seat reach the screen (the preview's sample order); none: as before.
+  const r = bench.sendOrder({ lines: [{ item_id: BURGER, qty: 1, allergies: ['Sesame'], seat: 2 }, { item_id: BURGER, qty: 2 }] })
+  assert.equal(r.ok, true)
+  const items = bench.orders()[r.id].items
+  assert.deepEqual(items.map(i => [i.allergies, i.seat]), [[['Sesame'], 2], [[], null]])
 })

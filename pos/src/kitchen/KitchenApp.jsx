@@ -21,9 +21,12 @@
 // At the pass and runners a tapped dish is ticked off (the packing check):
 // the ticket stays, its top turning CHECKED once every dish is ticked, until
 // READY / DONE (or, with the station's bump_when_checked, the last tick bumps
-// it). Every colour of a ticket comes from the venue's Ticket colours
-// (shared/pos/kitchenColours.js): each state's background, and dish names in
-// their menu section's colour.
+// it). How a ticket looks comes from the screen's design (migration 355, the
+// screen's own pick or the group's default, shared/pos/kitchenLook.js
+// lookFor()): each state's colours (shared/pos/kitchenColours.js), dish names
+// in their menu section's colour, the parts of the ticket it shows, course
+// bands and the order type edge. The allergy lines are never hidden, faded or
+// smaller than dish names, and come first in their block.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -36,6 +39,7 @@ import {
 } from '@shared/pos/kitchen.js'
 import { orderInfo } from '@shared/orderInfo.js'
 import { ticketColours, sectionColour, rowLook, ticketLook, orderTypeLook } from '@shared/pos/kitchenColours.js'
+import { lookFor, courseBand } from '@shared/pos/kitchenLook.js'
 import {
   useKitchen, useOrders, useCfg, bootKitchen, nowIso, myStations, currentStation, setPrefs, bump, recall, itemDone, itemChecked,
   remake, priority, collected, unlockAudio, chime, loadConfig, toast, activeFlow, switchFlow, disconnect, moveScreen, inBench, inLiveView, flowSwitchHere,
@@ -213,11 +217,16 @@ function Kitchen() {
   const waitingFlow = pendingFlow(s)
   const orderLevel = isOrderLevel(station)
   const ready = orderLevel ? readyOrders(orders, station, now) : []
-  // The ticket colours: each state's background and words, dish names by section.
+  // The screen's design: each state's background and words, dish names by
+  // section, the parts of a ticket shown (show), and course bands by course id.
+  const design = useMemo(() => lookFor(s.config, dev), [s.config.looks, s.config.look_default, dev?.kds_design_id]) // eslint-disable-line react-hooks/exhaustive-deps
   const look = useMemo(() => {
-    const colours = s.config.colours
-    return { state: ticketColours(colours), nameOf: sectionId => sectionColour(colours, sectionId) }
-  }, [s.config.colours])
+    const colours = design.look.colours
+    const bands = design.look.course_bands
+      ? Object.fromEntries((s.config.courses || []).map(c => [c.id, courseBand(c.colour)]).filter(([, b]) => b))
+      : {}
+    return { state: ticketColours(colours), nameOf: sectionId => sectionColour(colours, sectionId), show: design.look, bandOf: id => bands[id] || null }
+  }, [design, s.config.courses])
 
   // The trading day starts at day_starts_at (04:00): the speed figures count from then.
   const dayFrom = useMemo(() => {
@@ -460,8 +469,14 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
   const timer = tone === 'late' ? look.state.timer_late : tone === 'warn' ? look.state.timer_warn : null
   const typeLook = orderTypeLook(types, o.type)
   const groups = groupByCourse(t.items)
+  const show = look.show
+  const allergy = look.state.allergy
+  const noteLook = look.state.note
+  // The order type edge: the badge's colour down the left, only when the order has a type.
+  const edge = show.type_edge && o.type ? { borderLeft: '6px solid ' + typeLook.bg } : undefined
   return (
     <div onClick={onSelect} data-testid="kds-ticket" data-order={o.id} data-checked={checked ? 'true' : undefined}
+      data-edge={edge ? 'true' : undefined} style={edge}
       className={cx('min-h-0 flex flex-col rounded overflow-hidden bg-[#0d0d0d] cursor-pointer',
         selected ? 'ring-[3px] ring-[#22d3ee]' : 'ring-1 ring-white/10')}>
       <div className="shrink-0 px-2 py-1.5" style={{ background: head.bg, color: head.ink }} data-testid="kds-head" data-look={headKey}>
@@ -473,10 +488,10 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
             data-testid="kds-timer" data-tone={tone}>{asleep ? 'at ' + hhmm(t.sleeping_until) : clockSince(t.since, now)}</span>
         </div>
         <div className={cx('flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1', text.mod)} data-testid="kds-head-line">
-          <span className="font-semibold opacity-80 tabular-nums">#{n}</span>
+          {show.head.number && <span className="font-semibold opacity-80 tabular-nums" data-testid="kds-number">#{n}</span>}
           {o.priority && <span className="font-black px-1.5 rounded" style={{ background: head.ink, color: head.bg }}>RUSH</span>}
           {fresh && !o.priority && <span className="font-black">NEW</span>}
-          {o.source === 'gloriafood' && <span className="bg-[#e8542a] text-white font-bold px-1.5 rounded whitespace-nowrap shrink-0" data-testid="kds-source">GloriaFood</span>}
+          {show.head.source && o.source === 'gloriafood' && <span className="bg-[#e8542a] text-white font-bold px-1.5 rounded whitespace-nowrap shrink-0" data-testid="kds-source">GloriaFood</span>}
           {checked
             ? <span className="font-black" data-testid="kds-checked">CHECKED</span>
             : allDone && <span className="font-black">PREPARED</span>}
@@ -488,28 +503,34 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
               {[o.type_name, o.tent ? 'Tent ' + o.tent : null].filter(Boolean).join(' · ')}
             </span>
           )}
-          {o.promised_at && <span className="font-semibold">for {new Date(o.promised_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}
-          <span className="ml-auto min-w-0 opacity-80 truncate">{o.covers ? o.covers + ' cvr' : ''}{o.server ? ' · ' + o.server : ''}</span>
+          {show.head.promised && o.promised_at && <span className="font-semibold" data-testid="kds-promised">for {new Date(o.promised_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}
+          <span className="ml-auto min-w-0 opacity-80 truncate">{show.head.covers && o.covers ? o.covers + ' cvr' : ''}{show.head.server && o.server ? ' · ' + o.server : ''}</span>
         </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-        {o.allergy && <div className={cx('bg-red-600 px-2 py-1 font-bold', text.item)} data-testid="kds-allergy"><AlertTriangle size="1em" className="inline -mt-0.5 mr-1" />Allergy: {o.allergy}</div>}
-        {o.note && <div className={cx('bg-yellow-300 text-black px-2 py-1 font-semibold', text.item)} data-testid="kds-note">{o.note}</div>}
-        {t.elsewhere?.length > 0 && (
+        {/* The order's allergy line: first, at the dish name size, never faded (no opacity here or above). */}
+        {o.allergy && <div className={cx('px-2 py-1 font-bold', text.item)} style={{ background: allergy.bg, color: allergy.ink }} data-testid="kds-allergy"><AlertTriangle size="1em" className="inline -mt-0.5 mr-1" />Allergy: {o.allergy}</div>}
+        {o.note && <div className={cx('px-2 py-1 font-semibold', text.item)} style={{ background: noteLook.bg, color: noteLook.ink }} data-testid="kds-note">{o.note}</div>}
+        {show.body.elsewhere && t.elsewhere?.length > 0 && (
           <div className="bg-zinc-800 text-white/80 px-2 py-0.5 text-[12px] font-semibold" data-testid="kds-elsewhere">
             Also on this order: {t.elsewhere.map(x => x.count + ' via ' + (names[x.station_id] || 'another station')).join(', ')}
           </div>
         )}
-        {groups.map(g => (
-          <div key={g.key}>
-            {g.title && (
-              <div className={cx('px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide', g.held ? 'bg-zinc-700 text-zinc-300' : 'bg-zinc-800 text-white/80')}>
-                {g.held ? 'Hold · ' : ''}{g.title}
-              </div>
-            )}
-            {g.items.map(i => <ItemRow key={i.id} item={i} order={o} station={station} text={text} names={names} showNext={showNext} look={look} />)}
-          </div>
-        ))}
+        {groups.map(g => {
+          // A fired course in its own colour (the design's course bands); a held one stays grey.
+          const band = !g.held && g.course_id ? look.bandOf(g.course_id) : null
+          return (
+            <div key={g.key}>
+              {g.title && (
+                <div className={cx('px-2 py-0.5 text-[12px] font-bold uppercase tracking-wide', !band && (g.held ? 'bg-zinc-700 text-zinc-300' : 'bg-zinc-800 text-white/80'))}
+                  style={band ? { background: band.bg, color: band.ink } : undefined} data-testid="kds-course" data-band={band ? 'true' : undefined}>
+                  {g.held ? 'Hold · ' : ''}{g.title}
+                </div>
+              )}
+              {g.items.map(i => <ItemRow key={i.id} item={i} order={o} station={station} text={text} names={names} showNext={showNext} look={look} />)}
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -519,7 +540,7 @@ function groupByCourse(items) {
   const map = new Map()
   for (const i of items) {
     const key = (i.state === 'held' ? 'h:' : '') + (i.course_id || '')
-    if (!map.has(key)) map.set(key, { key, title: i.course || (i.state === 'held' && i.fire_at ? 'Later' : null), held: i.state === 'held', sort: i.course_sort ?? -1, items: [] })
+    if (!map.has(key)) map.set(key, { key, course_id: i.course_id || null, title: i.course || (i.state === 'held' && i.fire_at ? 'Later' : null), held: i.state === 'held', sort: i.course_sort ?? -1, items: [] })
     map.get(key).items.push(i)
   }
   return [...map.values()].sort((a, b) => (a.held ? 1 : 0) - (b.held ? 1 : 0) || a.sort - b.sort)
@@ -557,10 +578,15 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
   // A dish's name in its menu section's colour (not when voided: struck through in the void colour).
   const nameColour = key === 'voided' ? null : look.nameOf(item.section_id)
   const ticked = key === 'ticked'
+  const show = look.show
+  // A ticked, on its way or held dish fades its words (dim), never its allergy line.
+  const dim = c.dim < 1 ? { opacity: c.dim } : undefined
+  const allergy = look.state.allergy
+  const noteLook = look.state.note
   return (
     <div onClick={tap} data-testid="kds-item" data-state={st} data-look={key} data-ticked={item.ticked ? 'true' : undefined}
       className="border-b border-black/60 touch-manipulation" style={{ background: c.bg, color: c.ink }}>
-      <div style={c.dim < 1 ? { opacity: c.dim } : undefined}>
+      <div style={dim}>
         <div className={cx('flex items-start gap-1.5 px-2 py-1 font-bold', text.item, st === 'voided' && 'line-through')}>
           <span className="tabular-nums shrink-0" style={nameColour ? { color: nameColour } : undefined}>{item.qty}</span>
           <span className="flex-1 min-w-0 break-words" style={nameColour ? { color: nameColour } : undefined} data-testid="kds-item-name">{item.name}</span>
@@ -573,23 +599,31 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
           {st === 'voided' && <span className={cx('no-underline bg-red-600 text-white px-1 rounded shrink-0', text.mod)}>VOID</span>}
           {item.added && st !== 'voided' && <span className={cx('bg-white text-black px-1 rounded shrink-0', text.mod)}>ADD</span>}
           {item.remakes > 0 && <span className={cx('bg-orange-500 text-black px-1 rounded shrink-0', text.mod)}>REMAKE</span>}
-          {item.seat != null && <span className={cx('bg-black/40 text-white px-1 rounded shrink-0', text.mod)}>S{item.seat}</span>}
+          {show.body.seats && item.seat != null && <span className={cx('bg-black/40 text-white px-1 rounded shrink-0', text.mod)}>S{item.seat}</span>}
         </div>
-        {st === 'upcoming' && item.sleeps?.length > 0 && (
+      </div>
+      {/* The dish's own allergy line: first under its name, at the dish name size, outside the dim wrapper. */}
+      {item.allergies?.length > 0 && (
+        <div className={cx('pl-5 pr-2 py-0.5 font-bold', text.item)} style={{ background: allergy.bg, color: allergy.ink }} data-testid="kds-item-allergy">
+          Allergy: {item.allergies.join(', ')}
+        </div>
+      )}
+      <div style={dim}>
+        {show.body.route_lines && st === 'upcoming' && item.sleeps?.length > 0 && (
           <div className={info('text-indigo-200')} data-testid="kds-sleeps">
             Waiting at {item.sleeps.map(x => names[x.station_id] || 'a Sleeper').join(', ')} until {hhmm(item.sleeps.map(x => x.until).sort().pop())}
           </div>
         )}
-        {st === 'upcoming' && item.where?.length > 0 && (
+        {show.body.route_lines && st === 'upcoming' && item.where?.length > 0 && (
           <div className={info('text-amber-200')} data-testid="kds-where">At {item.where.map(id => names[id] || 'another station').join(', ')}</div>
         )}
-        {st === 'active' && !orderLevel && from.length > 0 && (
+        {show.body.route_lines && st === 'active' && !orderLevel && from.length > 0 && (
           <div className={info('text-sky-200')} data-testid="kds-from">From {from.join(', ')}</div>
         )}
-        {showNext && st !== 'voided' && item.next?.length > 0 && (
+        {show.body.route_lines && showNext && st !== 'voided' && item.next?.length > 0 && (
           <div className={info('opacity-70')} data-testid="kds-next">Then {item.next.map(id => names[id] || 'another station').join(', ')}</div>
         )}
-        <Mods mods={item.mods} text={text} depth={1} />
+        <Mods mods={item.mods} text={text} depth={1} look={look} />
         {parts && partRows(parts).map((row, idx) => {
           const p = row.part
           const partColour = key === 'voided' ? null : look.nameOf(p.section_id)
@@ -602,26 +636,29 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
                 <span className="flex-1 min-w-0 break-words" style={partColour ? { color: partColour } : undefined} data-testid="kds-part">› {row.count > 1 ? row.count + ' x ' : ''}{p.name}</span>
                 {row.ticked && <Check size={16} className="shrink-0" data-testid="kds-part-tick" />}
               </div>
-              <Mods mods={p.mods} text={text} depth={2} />
+              <Mods mods={p.mods} text={text} depth={2} look={look} />
             </div>
           )
         })}
-        {item.note && <div className={cx('pl-5 pr-2 py-0.5 bg-yellow-300 text-black font-semibold', text.mod)}>{item.note}</div>}
-        {item.allergies?.length > 0 && <div className={cx('pl-5 pr-2 py-0.5 bg-red-600 text-white font-bold', text.mod)}>Allergy: {item.allergies.join(', ')}</div>}
+        {item.note && <div className={cx('pl-5 pr-2 py-0.5 font-semibold', text.mod)} style={{ background: noteLook.bg, color: noteLook.ink }} data-testid="kds-item-note">{item.note}</div>}
       </div>
     </div>
   )
 }
 
-function Mods({ mods, text, depth }) {
+function Mods({ mods, text, depth, look }) {
   if (!mods || !mods.length) return null
-  return mods.map((m, i) => (
-    <div key={i} style={{ paddingLeft: 12 + (depth + (m.depth || 0)) * 10 }}
-      className={cx('pr-2 py-0.5', text.mod,
-        m.kind === 'remove' ? 'bg-white text-red-600 font-bold' : m.kind === 'add' ? 'bg-white text-[#d61fbf] font-bold' : 'font-semibold')}>
-      {m.text}
-    </div>
-  ))
+  // Taken off and added: the design's words on their own background (white unless set).
+  const tone = m => (m.kind === 'remove' ? look.state.option_removed : m.kind === 'add' ? look.state.option_added : null)
+  return mods.map((m, i) => {
+    const t = tone(m)
+    return (
+      <div key={i} style={{ paddingLeft: 12 + (depth + (m.depth || 0)) * 10, ...(t ? { background: t.bg, color: t.ink } : {}) }}
+        className={cx('pr-2 py-0.5', text.mod, t ? 'font-bold' : 'font-semibold')} data-testid={t ? 'kds-option' : undefined} data-kind={t ? m.kind : undefined}>
+        {m.text}
+      </div>
+    )
+  })
 }
 
 // ── The On order board (a station's view, or the SUM panel) ──────
