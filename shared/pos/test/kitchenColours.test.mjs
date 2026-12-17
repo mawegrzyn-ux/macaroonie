@@ -1,5 +1,6 @@
 // Kitchen screen colours (shared/pos/kitchenColours.js): what is saved, the
-// colours a ticket is drawn with, and dish names by menu section.
+// colours a ticket is drawn with, dish names by menu section, and the order
+// type badge.
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
@@ -7,6 +8,7 @@ import assert from 'node:assert/strict'
 import {
   KITCHEN_COLOURS, KITCHEN_COLOUR_KEYS, KITCHEN_COLOUR_GROUPS, SECTION_COLOURS_MAX,
   normaliseKitchenColours, ticketColours, sectionColour, sectionColoursById, sectionKey, inkOn,
+  ORDER_TYPE_COLOURS, orderTypeLook,
 } from '../kitchenColours.js'
 
 test('kitchen colours: every state has a standard look and a group', () => {
@@ -65,4 +67,19 @@ test('kitchen colours: dish names by section, matched by name in every menu', ()
   assert.equal(sectionColour(colours, 'd'), null)
   assert.equal(sectionColour(colours, null), null)
   assert.equal(sectionKey('  Hot   Drinks '), 'hot drinks')
+})
+
+test('kitchen colours: an order type badge takes its own colour or one by its place, with words that read', () => {
+  const types = [{ id: 'a', colour: '#9be7a1' }, { id: 'b', colour: null }, { id: 'c', colour: '#1F2A44' }, { id: 'd' }]
+  assert.deepEqual(orderTypeLook(types, 'a'), { bg: '#9be7a1', ink: '#000000' }, 'a light colour of its own: black words, not white')
+  assert.deepEqual(orderTypeLook(types, 'c'), { bg: '#1F2A44', ink: '#ffffff' }, 'a dark one: white words')
+  assert.deepEqual(orderTypeLook(types, 'b'), { bg: ORDER_TYPE_COLOURS[1], ink: '#ffffff' }, 'no colour: one by its place')
+  assert.deepEqual(orderTypeLook(types, 'd'), { bg: ORDER_TYPE_COLOURS[3], ink: '#000000' })
+  assert.deepEqual(orderTypeLook(types, 'gone'), { bg: ORDER_TYPE_COLOURS[2], ink: '#ffffff' }, 'a type not in the list: the third')
+  assert.deepEqual(orderTypeLook(null, null), { bg: ORDER_TYPE_COLOURS[2], ink: '#ffffff' })
+  const seven = Array.from({ length: 7 }, (_, i) => ({ id: 't' + i }))
+  assert.equal(orderTypeLook(seven, 't5').bg, ORDER_TYPE_COLOURS[0], 'the sixth type starts the list again')
+  assert.deepEqual(orderTypeLook([{ id: 'x', colour: 'teal' }], 'x'), { bg: 'teal', ink: '#ffffff' }, 'not a colour code: drawn as given, white words')
+  // The fallback colours keep the words the screen gave them before (black on the light two).
+  assert.deepEqual(ORDER_TYPE_COLOURS.map(inkOn), ['#000000', '#ffffff', '#ffffff', '#000000', '#ffffff'])
 })

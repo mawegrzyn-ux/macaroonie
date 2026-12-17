@@ -35,7 +35,7 @@ import {
   itemState, readyOrders, isOrderLevel, stationSettings, partRows,
 } from '@shared/pos/kitchen.js'
 import { orderInfo } from '@shared/orderInfo.js'
-import { ticketColours, sectionColour, rowLook, ticketLook } from '@shared/pos/kitchenColours.js'
+import { ticketColours, sectionColour, rowLook, ticketLook, orderTypeLook } from '@shared/pos/kitchenColours.js'
 import {
   useKitchen, useOrders, useCfg, bootKitchen, nowIso, myStations, currentStation, setPrefs, bump, recall, itemDone, itemChecked,
   remake, priority, collected, unlockAudio, chime, loadConfig, toast, activeFlow, switchFlow, disconnect, moveScreen, inBench, inLiveView, flowSwitchHere,
@@ -71,10 +71,14 @@ function useWakeLock(on = true) {
   }, [on])
 }
 
+// The screen's text size (device settings text_size). item: dish names, and the
+// order's allergy line and note; mod: options, parts, a dish's note and
+// allergies, the ticket top's second line and the small badges; info: the
+// Waiting / At / From / Then lines, a step below mod.
 const TEXT = {
-  normal: { item: 'text-[15px]', mod: 'text-[13px]', head: 'text-[15px]' },
-  large:  { item: 'text-[18px]', mod: 'text-[16px]', head: 'text-[17px]' },
-  xl:     { item: 'text-[22px]', mod: 'text-[19px]', head: 'text-[20px]' },
+  normal: { item: 'text-[15px]', mod: 'text-[13px]', head: 'text-[15px]', info: 'text-[11px]' },
+  large:  { item: 'text-[18px]', mod: 'text-[16px]', head: 'text-[17px]', info: 'text-[13px]' },
+  xl:     { item: 'text-[22px]', mod: 'text-[19px]', head: 'text-[20px]', info: 'text-[16px]' },
 }
 
 // Filters: all, one per order type (the tenant's own, migration 170), online
@@ -104,9 +108,6 @@ export function ticketTitle(o, main) {
   if (main === 'number') return { text: 'Order ' + info.value, badge: o.table ? 'Tbl ' + o.table : o.tent ? 'Tent ' + o.tent : '' }
   return { text: info.caption ? info.caption + ' ' + info.value : info.value, badge: o.number || '' }
 }
-// Ticket badge colours by order type position (a type's own colour wins).
-const TYPE_COLOURS = ['bg-[#9be7a1] text-black', 'bg-[#25a7a7] text-white', 'bg-[#7c5cd6] text-white', 'bg-[#e0a33a] text-black', 'bg-[#d6577c] text-white']
-
 const REMAKE_REASONS = ['Dropped', 'Wrong dish', 'Undercooked', 'Cold', 'Sent back', 'Other']
 
 // bench: the kitchen test bench's link when this screen runs inside it
@@ -457,9 +458,7 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
   const showNext = !isOrderLevel(station) && nextKeys.size > 1
   const head = look.state[headKey]
   const timer = tone === 'late' ? look.state.timer_late : tone === 'warn' ? look.state.timer_warn : null
-  const typeIndex = (types || []).findIndex(x => x.id === o.type)
-  const typeColour = (types || [])[typeIndex]?.colour
-  const typeCls = typeColour ? 'text-white' : TYPE_COLOURS[(typeIndex < 0 ? 2 : typeIndex) % TYPE_COLOURS.length]
+  const typeLook = orderTypeLook(types, o.type)
   const groups = groupByCourse(t.items)
   return (
     <div onClick={onSelect} data-testid="kds-ticket" data-order={o.id} data-checked={checked ? 'true' : undefined}
@@ -473,7 +472,7 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
             style={timer ? { background: timer.bg, color: timer.ink } : undefined}
             data-testid="kds-timer" data-tone={tone}>{asleep ? 'at ' + hhmm(t.sleeping_until) : clockSince(t.since, now)}</span>
         </div>
-        <div className="flex items-center gap-1.5 mt-1 text-[12px]">
+        <div className={cx('flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1', text.mod)} data-testid="kds-head-line">
           <span className="font-semibold opacity-80 tabular-nums">#{n}</span>
           {o.priority && <span className="font-black px-1.5 rounded" style={{ background: head.ink, color: head.bg }}>RUSH</span>}
           {fresh && !o.priority && <span className="font-black">NEW</span>}
@@ -485,7 +484,7 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
             <span className="font-semibold opacity-80 tabular-nums" data-testid="kds-ticked">{t.ticked} ticked</span>
           )}
           {(o.type_name || o.tent) && (
-            <span className={cx('px-1.5 rounded font-bold whitespace-nowrap shrink-0', typeCls)} style={typeColour ? { background: typeColour } : undefined} data-testid="kds-type">
+            <span className="px-1.5 rounded font-bold whitespace-nowrap shrink-0" style={{ background: typeLook.bg, color: typeLook.ink }} data-testid="kds-type">
               {[o.type_name, o.tent ? 'Tent ' + o.tent : null].filter(Boolean).join(' · ')}
             </span>
           )}
@@ -494,8 +493,8 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
         </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar">
-        {o.allergy && <div className="bg-red-600 px-2 py-1 font-bold text-[13px]" data-testid="kds-allergy"><AlertTriangle size={14} className="inline -mt-0.5 mr-1" />Allergy: {o.allergy}</div>}
-        {o.note && <div className="bg-yellow-300 text-black px-2 py-1 font-semibold text-[13px]">{o.note}</div>}
+        {o.allergy && <div className={cx('bg-red-600 px-2 py-1 font-bold', text.item)} data-testid="kds-allergy"><AlertTriangle size="1em" className="inline -mt-0.5 mr-1" />Allergy: {o.allergy}</div>}
+        {o.note && <div className={cx('bg-yellow-300 text-black px-2 py-1 font-semibold', text.item)} data-testid="kds-note">{o.note}</div>}
         {t.elsewhere?.length > 0 && (
           <div className="bg-zinc-800 text-white/80 px-2 py-0.5 text-[12px] font-semibold" data-testid="kds-elsewhere">
             Also on this order: {t.elsewhere.map(x => x.count + ' via ' + (names[x.station_id] || 'another station')).join(', ')}
@@ -554,7 +553,7 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
   const c = look.state[key]
   // The info lines' own tints are for dark rows; on a light row they take its words' colour.
   const light = c.ink === '#000000'
-  const info = tint => cx('px-2 pb-0.5 text-[11px] font-semibold', light ? 'opacity-80' : tint)
+  const info = tint => cx('px-2 pb-0.5 font-semibold', text.info, light ? 'opacity-80' : tint)
   // A dish's name in its menu section's colour (not when voided: struck through in the void colour).
   const nameColour = key === 'voided' ? null : look.nameOf(item.section_id)
   const ticked = key === 'ticked'
@@ -566,15 +565,15 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
           <span className="tabular-nums shrink-0" style={nameColour ? { color: nameColour } : undefined}>{item.qty}</span>
           <span className="flex-1 min-w-0 break-words" style={nameColour ? { color: nameColour } : undefined} data-testid="kds-item-name">{item.name}</span>
           {!ticked && item.parts_ticked > 0 && (
-            <span className="text-[11px] font-bold bg-black/40 text-white px-1 rounded shrink-0 tabular-nums" data-testid="kds-parts-count">
+            <span className={cx('font-bold bg-black/40 text-white px-1 rounded shrink-0 tabular-nums', text.mod)} data-testid="kds-parts-count">
               {item.parts_ticked}/{parts.length}
             </span>
           )}
           {ticked && <Check size={18} className="shrink-0" data-testid="kds-tick" />}
-          {st === 'voided' && <span className="no-underline text-[11px] bg-red-600 text-white px-1 rounded shrink-0">VOID</span>}
-          {item.added && st !== 'voided' && <span className="text-[11px] bg-white text-black px-1 rounded shrink-0">ADD</span>}
-          {item.remakes > 0 && <span className="text-[11px] bg-orange-500 text-black px-1 rounded shrink-0">REMAKE</span>}
-          {item.seat != null && <span className="text-[11px] bg-black/40 text-white px-1 rounded shrink-0">S{item.seat}</span>}
+          {st === 'voided' && <span className={cx('no-underline bg-red-600 text-white px-1 rounded shrink-0', text.mod)}>VOID</span>}
+          {item.added && st !== 'voided' && <span className={cx('bg-white text-black px-1 rounded shrink-0', text.mod)}>ADD</span>}
+          {item.remakes > 0 && <span className={cx('bg-orange-500 text-black px-1 rounded shrink-0', text.mod)}>REMAKE</span>}
+          {item.seat != null && <span className={cx('bg-black/40 text-white px-1 rounded shrink-0', text.mod)}>S{item.seat}</span>}
         </div>
         {st === 'upcoming' && item.sleeps?.length > 0 && (
           <div className={info('text-indigo-200')} data-testid="kds-sleeps">

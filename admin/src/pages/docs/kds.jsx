@@ -568,6 +568,21 @@ export function Section() {
         Save) and the station window&apos;s Ticking off dishes choice.
       </P>
       <P>
+        <strong>Sizes and the order type badge</strong> (17 Dec 2026, no migration): the screen&apos;s text size
+        (device <Mono>settings.text_size</Mono>) picks a row of <Mono>TEXT</Mono> in{' '}
+        <Mono>pos/src/kitchen/KitchenApp.jsx</Mono>: <Mono>item</Mono> 15 / 18 / 22 px (dish names, and the
+        order&apos;s allergy line <Mono>kds-allergy</Mono> and note <Mono>kds-note</Mono>), <Mono>mod</Mono>{' '}
+        13 / 16 / 19 (options, parts, a dish&apos;s note and allergies, the top&apos;s second line{' '}
+        <Mono>kds-head-line</Mono>, which wraps, and the small badges: parts ticked, VOID, ADD, REMAKE, the
+        seat), <Mono>head</Mono> 15 / 17 / 20 (the title), <Mono>info</Mono> 11 / 13 / 16 (the Waiting / At /
+        From / Then lines). The order type badge (<Mono>kds-type</Mono>) takes{' '}
+        <Mono>orderTypeLook(types, typeId)</Mono> from kitchenColours.js: the type&apos;s own colour, else{' '}
+        <Mono>ORDER_TYPE_COLOURS</Mono> by its place in the list (the third for a type not in it), with{' '}
+        <Mono>inkOn()</Mono> words, so a light colour gets black words. The walkthrough on macaroonie.com
+        (<Mono>api/platform-site/try-kitchen.js</Mono>) still keeps its own copy of the five colours. Test:{' '}
+        <Mono>shared/pos/test/kitchenColours.test.mjs</Mono>.
+      </P>
+      <P>
         An order is <Mono>ready</Mono> (<Mono>orderFacts()</Mono>) when every dish has reached every board
         and runner on its way, and dishes with neither are done everywhere; it becomes{' '}
         <Mono>collected</Mono> by itself when everything is done and every dish's way ends at a runner
