@@ -82,3 +82,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The first sync after a start is compared with the saved sync's flow (saved 600 ms after each sync): a screen closed within that time of a sync that brought a switch says the same switch again when it is turned on.
 - A screen whose saved sync has no flow (saved before 29 Nov 2026) compares with its saved config's `active_flow_id`, which only reloads on `pos.config` and the config pulls, not on a switch; it can repeat a switch it already announced while running. Once it has synced on this version its saved sync has the flow.
 - Switched and switched back while the screen was off: nothing is said (the flow is the one it knew). Who switched in between is visible only as Last switched in the flow panel.
+
+**345. The walkthrough's order type badges (17 Dec 2026, KDS designer plan step K1, no migration)**
+- The kitchen screen's order type badge now takes `orderTypeLook()` (`shared/pos/kitchenColours.js`: the type's own colour or `ORDER_TYPE_COLOURS`, words from `inkOn()`). The walkthrough on macaroonie.com (`api/platform-site/try-kitchen.js`, shell area) still keeps its own copy (`TYPE_COLOURS`, line 44, whose comment names the kitchen screen's list, now gone) and never reads an order type's own colour. Point it at `orderTypeLook()` in a shell pull request (the plan's step L11, risk 7). The five colours and their words are the same today, so the two only differ once a type has a colour of its own.
+
+**346. Two ticket lines that keep a fixed size (17 Dec 2026, found during K1, not in its cut)**
+- "Also on this order" (`kds-elsewhere`) and the course headers stay at 12 px at every text size; K1 sized the order's allergy and note, the top's second line, the small badges and the route lines. Size them from `TEXT` too (probably `info`) when the designer's Ticket body panel (K2) touches them.
+

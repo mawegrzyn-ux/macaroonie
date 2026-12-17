@@ -19,6 +19,8 @@
 //   a file in pos/dist        that file (hashed assets cached for a year;
 //                             index.html, sw.js and the manifest never cached)
 //   anything else (GET)       index.html (the app has its own screens)
+//   framing                   helmet's SAMEORIGIN, except the office's previews (a kiosk
+//                             design's, the kitchen bench in look mode): framedPreview()
 
 import fp from 'fastify-plugin'
 import fs from 'node:fs'
@@ -57,6 +59,22 @@ function manifestFor(host) {
 }
 
 const NO_CACHE = new Set(['/index.html', '/sw.js', '/registerSW.js', '/manifest.webmanifest'])
+
+/**
+ * Pages the office shows in its own frames, so the platform's own hosts may
+ * frame them (helmet's SAMEORIGIN refuses every other address): a kiosk
+ * design's live preview (?kiosk_preview=, Store tech > Kiosks) and the kitchen
+ * test bench in look mode (?kitchen_test=...&look=1), the kitchen screen
+ * designer's preview, with the screens the bench frames in look mode (they
+ * carry look=1 too). The plain bench and every device's own page stay unframed.
+ * A parameter counts only with a value, as App.jsx reads it: an empty one
+ * draws the device's own page, which must stay unframed.
+ */
+function framedPreview(url) {
+  const q = new URLSearchParams(String(url).split('?')[1] || '')
+  const on = k => !!q.get(k)
+  return on('kiosk_preview') || (on('kitchen_test') && q.get('look') === '1')
+}
 
 function fileFor(urlPath) {
   let p
@@ -169,21 +187,21 @@ async function posSite(app) {
     }
 
     const file = (urlPath !== '/' && fileFor(urlPath)) || fileFor('/index.html')
+    // The app's page (or the note below while there is no build) may be framed
+    // by the platform's own hosts for the office's previews (framedPreview()).
+    // The app's service worker leaves these pages to the network (pos/vite.config.js).
+    if ((!file || path.extname(file) === '.html') && framedPreview(req.url)) {
+      reply.raw.removeHeader('x-frame-options')
+      reply.removeHeader('x-frame-options')
+      const root = env.PUBLIC_ROOT_DOMAIN.toLowerCase()
+      reply.header('Content-Security-Policy', `frame-ancestors 'self' ${env.PUBLIC_SITE_SCHEME}://${root} ${env.PUBLIC_SITE_SCHEME}://*.${root}`)
+    }
     if (!file) {
       reply.code(503).type('text/plain').send('The device app has not been built yet (pos/dist).')
       return reply
     }
     const rel = '/' + path.relative(DIST, file).split(path.sep).join('/')
     const ext = path.extname(file)
-    // A kiosk design's live preview is shown inside the admin (Store tech >
-    // Kiosks), so that page may be framed by the platform's own hosts. The
-    // app's service worker leaves these pages to the network (pos/vite.config.js).
-    if (ext === '.html' && /[?&]kiosk_preview=/.test(req.url)) {
-      reply.raw.removeHeader('x-frame-options')
-      reply.removeHeader('x-frame-options')
-      const root = env.PUBLIC_ROOT_DOMAIN.toLowerCase()
-      reply.header('Content-Security-Policy', `frame-ancestors 'self' ${env.PUBLIC_SITE_SCHEME}://${root} ${env.PUBLIC_SITE_SCHEME}://*.${root}`)
-    }
     reply.header('Cache-Control', NO_CACHE.has(rel) || ext === '.html' || /^\/workbox-/.test(rel)
       ? 'no-cache, no-store, must-revalidate'
       : rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600')
