@@ -6,7 +6,7 @@
 // the station bumped (its kitchen dish times, migration 322), the
 // GloriaFood orders on the screens (the link: cash.mjs), and two kitchen
 // screen designs (kds_designs, migration 355): the default with colours, a
-// section colour and course bands, and a copy.
+// section colour and course bands, and a copy the linked screen picks.
 import { ok, getApp } from '../app.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../../../src/middleware/auth.js'
 import { submitServerEvent } from '../../../src/services/kitchenSvc.js'
@@ -37,9 +37,10 @@ export async function fill(ctx) {
   })
   // Kitchen screen designs (migration 355): the tenant's first is its
   // default; saved whole with a colour, a section colour and course bands;
-  // then a copy. The sweep sends the other tenant's design ids to
-  // /kds-designs/:id (a copy_from naming another tenant's is tested in
-  // kitchen-designs.test.mjs: the sweep can't see a copied look).
+  // then a copy, which the linked screen picks. The sweep sends the other
+  // tenant's design ids to /kds-designs/:id and in the device's settings (a
+  // copy_from naming another tenant's is tested in kitchen-designs.test.mjs:
+  // the sweep can't see a copied look).
   const passLook = await step('kitchen screen design', async () => {
     const d = await post('/api/pos/kds-designs', { name: mark + ' Pass look' })
     return put('/api/pos/kds-designs/' + d.id, {
@@ -50,6 +51,8 @@ export async function fill(ctx) {
   })
   const grillLook = passLook ? await step('kitchen screen design copy', () => post('/api/pos/kds-designs', { name: mark + ' Grill look', copy_from: passLook.id })) : null
   if (grillLook) ids.kdsDesign = grillLook.id
+  // The screen draws the copy (T2: settings.kds_design_id, checked as the tenant's).
+  if (screen && grillLook) await step('kitchen screen design pick', () => patch(`/api/pos/devices/${screen.id}`, { name: mark + ' Pass screen', settings: { kds_design_id: grillLook.id } }))
   // A prep station with extra time for a Finish together Sleeper (29 Nov 2026).
   const station = await step('kitchen station', () => post(`/api/pos/venues/${V}/kds-stations`, { name: mark + ' Wok', kind: 'prep', settings: { extra_mins: 1 } }))
   // A kitchen printer in the flow (migration 191), with a ticket design of

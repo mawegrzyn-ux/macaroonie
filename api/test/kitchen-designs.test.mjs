@@ -5,7 +5,9 @@
 // refused; copy and make default; what can't be deleted; another group's
 // designs are never touched or copied; the screens' config carries the looks
 // (the venue colours are gone); the test bench's data. A screen's own pick
-// goes through the till's device settings (T2: posSetup.js), tested here too.
+// goes through the till's device settings (T2: posSetup.js), tested here too:
+// another group's design refused, the pick in the screen's config, a screen
+// brought back after its design went, the venue settings without colours.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -13,7 +15,7 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
-import { KDS_DESIGNS_MAX } from '../../shared/pos/kitchenLook.js'
+import { KDS_DESIGNS_MAX, lookFor } from '../../shared/pos/kitchenLook.js'
 
 const BASE = '/api/pos/kds-designs'
 let ids, owner, other, V, screen, theirs
@@ -47,6 +49,8 @@ async function bench(token) {
 const list = async (client = owner) => ok(client.get(BASE))
 const byName = async name => (await list()).designs.find(d => d.name === name)
 const save = (d, look, client = owner, extra = {}) => client.put(`${BASE}/${d.id}`, { name: d.name, look, version: d.version, ...extra })
+/** A kitchen screen's own pick (T2), through the till's device settings: the whole settings, as Store tech sends them. */
+const pick = (d, designId, client = owner) => client.patch(`/api/pos/devices/${d.device_id}`, { settings: { kds_design_id: designId } })
 
 before(async () => {
   ids = await resetAndSeed()
@@ -176,12 +180,20 @@ test('copy keeps the look; make default moves the mark', async () => {
   await ok(owner.delete(`${BASE}/${copy.id}`))
 })
 
-test('the default can\'t be deleted; a free design can', async () => {
+test('the default can\'t be deleted, nor a design a screen picks; a free design can', async () => {
   const pass = await byName('Zqx Pass look')
   const res = await owner.delete(`${BASE}/${pass.id}`)
   assert.equal(res.status, 422)
   assert.equal(res.json.code, 'default')
   assert.equal(res.json.error, 'Make another design the default first')
+  // The fixtures' screen picks the Grill look (T2).
+  const grill = await byName('Zqx Grill look')
+  const busy = await owner.delete(`${BASE}/${grill.id}`)
+  assert.equal(busy.status, 422)
+  assert.equal(busy.json.code, 'in_use')
+  assert.deepEqual(busy.json.screens.map(x => [x.name, x.own]), [['Zqx Pass screen', true]])
+  assert.match(busy.json.error, /^Zqx Pass screen at .+ uses this design: pick another design for it first$/)
+  assert.ok(await byName('Zqx Grill look'), 'still there')
   const free = await ok(owner.post(BASE, { name: 'Zqd Free' }))
   await ok(owner.delete(`${BASE}/${free.id}`))
   assert.equal((await owner.delete(`${BASE}/${free.id}`)).status, 404)
@@ -199,6 +211,13 @@ test('another group\'s design is not found here, and never copied', async () => 
     assert.equal(res.status, 404, method + ' ' + url)
   }
   assert.equal((await list()).designs.length, before, 'nothing made')
+  // Nor a screen's pick (T2): through the device's settings, or its settings when linked.
+  const theirsPick = await pick(screen, theirs.id)
+  assert.equal(theirsPick.status, 422)
+  assert.equal(theirsPick.json.code, 'kds_design')
+  const shown = await device(screen, 'GET', '/pos-api/config')
+  assert.equal(shown.json.device.settings.kds_design_id, undefined, 'the screen keeps what it had')
+  await assert.rejects(linkDevice(owner, V, { kind: 'kds', name: 'Zqd Stolen look screen', settings: { kds_design_id: theirs.id } }), /422/)
   const [row] = await sql`SELECT name, is_default, version FROM kds_designs WHERE id = ${theirs.id}`
   assert.deepEqual(row, { name: 'Yyd Their look', is_default: true, version: 1 }, 'theirs is untouched')
   // And theirs list only their own.
@@ -210,9 +229,11 @@ test('a kitchen screen\'s config carries the designs it may draw; the venue colo
   const first = await device(screen, 'GET', '/pos-api/config')
   assert.equal(first.status, 200, first.body)
   const c = first.json
+  const grill = await byName('Zqx Grill look')
   assert.equal(c.colours, undefined)
   assert.equal(c.look_default, pass.id)
-  assert.deepEqual(Object.keys(c.looks), [pass.id], 'the default only: no screen here picks another')
+  assert.deepEqual(Object.keys(c.looks).sort(), [pass.id, grill.id].sort(), 'the default and the fixtures\' screen\'s pick')
+  assert.equal(lookFor(c, c.device.settings).id, pass.id, 'no pick of its own: the default')
   assert.equal(c.looks[pass.id].name, 'Zqx Pass look')
   assert.equal(c.looks[pass.id].look.course_bands, true)
   assert.equal(c.looks[pass.id].look.colours.states.allergy, '#b91c1c')
@@ -224,6 +245,46 @@ test('a kitchen screen\'s config carries the designs it may draw; the venue colo
   assert.equal(after.json.looks[pass.id].look.type_edge, true)
   const same = await device(screen, 'GET', '/pos-api/config?version=' + encodeURIComponent(after.json.version))
   assert.equal(same.json.unchanged, true, 'and steady while nothing changes')
+
+  // A screen's own pick (K3, T2): this screen draws the Grill look, the venue's others still the default.
+  const picked = await ok(pick(screen, grill.id))
+  assert.equal(picked.settings.kds_design_id, grill.id)
+  const mine = await device(screen, 'GET', '/pos-api/config?version=' + encodeURIComponent(after.json.version))
+  assert.notEqual(mine.json.unchanged, true, 'a new pick is a new config for the screen')
+  assert.equal(lookFor(mine.json, mine.json.device.settings).id, grill.id)
+  const otherScreen = await linkDevice(owner, V, { kind: 'kds', name: 'Zqd Fryer screen' })
+  const theirsNow = await device(otherScreen, 'GET', '/pos-api/config')
+  assert.equal(lookFor(theirsNow.json, theirsNow.json.device.settings).id, pass.id)
+  // Back to the default (null): the screen draws the default again.
+  await ok(pick(screen, null))
+  const back = await device(screen, 'GET', '/pos-api/config')
+  assert.equal(lookFor(back.json, back.json.device.settings).id, pass.id)
+  await ok(owner.delete(`/api/pos/devices/${otherScreen.device_id}`))
+})
+
+test('a screen brought back after its design was deleted comes back on the default', async () => {
+  const look = await ok(owner.post(BASE, { name: 'Zqd Gone soon' }))
+  const s = await linkDevice(owner, V, { kind: 'kds', name: 'Zqd Gone screen', settings: { kds_design_id: look.id } })
+  assert.equal(s.device.settings.kds_design_id, look.id)
+  await ok(owner.delete(`/api/pos/devices/${s.device_id}`))
+  await ok(owner.delete(`${BASE}/${look.id}`), 'a removed screen doesn\'t hold its design')
+  const again = await linkDevice(owner, V, { kind: 'kds', deviceId: s.device_id })
+  assert.equal(again.device.id, s.device_id, 'the same screen, brought back')
+  assert.equal(again.device.settings.kds_design_id, null)
+  const c = await device(again, 'GET', '/pos-api/config')
+  assert.equal(c.status, 200)
+  assert.equal(lookFor(c.json, c.json.device.settings).name, 'Zqx Pass look')
+  await ok(owner.delete(`/api/pos/devices/${s.device_id}`))
+})
+
+test('the venue settings no longer keep ticket colours (T2)', async () => {
+  const res = await owner.patch(`/api/pos/venues/${V}/settings`, { kds_colours: { states: { todo: '#123456' }, sections: [] } })
+  assert.equal(res.status, 200, 'an old client\'s colours are stripped, not refused')
+  assert.equal('kds_colours' in res.json, false)
+  const setup = await ok(owner.get(`/api/pos/venues/${V}/setup`))
+  assert.equal('kds_colours' in setup.settings, false)
+  const cols = await sql`SELECT 1 FROM information_schema.columns WHERE table_name = 'pos_settings' AND column_name = 'kds_colours'`
+  assert.equal(cols.length, 0, 'the column is gone (migration 356)')
 })
 
 test('the test bench\'s data has the looks and the venue\'s sections', async () => {
