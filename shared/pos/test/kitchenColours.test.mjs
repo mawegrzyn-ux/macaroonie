@@ -12,7 +12,13 @@ import {
 } from '../kitchenColours.js'
 
 test('kitchen colours: every state has a standard look and a group', () => {
-  assert.deepEqual(KITCHEN_COLOUR_KEYS, ['todo', 'ticked', 'upcoming', 'held', 'voided', 'head', 'head_new', 'head_rush', 'head_prepared', 'head_checked', 'timer_warn', 'timer_late'])
+  assert.deepEqual(KITCHEN_COLOUR_KEYS, [
+    'todo', 'ticked', 'upcoming', 'held', 'voided', 'head', 'head_new', 'head_rush', 'head_prepared', 'head_checked', 'timer_warn', 'timer_late',
+    'note', 'allergy', 'option_removed', 'option_added',
+  ])
+  assert.equal(KITCHEN_COLOURS.length, 16)
+  assert.deepEqual(KITCHEN_COLOUR_GROUPS.map(g => g.key), ['dish', 'head', 'timer', 'band', 'option'])
+  assert.deepEqual(KITCHEN_COLOURS.filter(c => c.words).map(c => c.key), ['option_removed', 'option_added'], 'the option keys are word colours')
   const groups = new Set(KITCHEN_COLOUR_GROUPS.map(g => g.key))
   for (const c of KITCHEN_COLOURS) {
     assert.match(c.bg, /^#[0-9a-f]{6}$/, c.key)
@@ -53,6 +59,14 @@ test('kitchen colours: a set colour gets readable words; not set keeps the stand
   assert.equal(inkOn('#fbbf24'), '#000000')
   assert.equal(inkOn('#2563eb'), '#ffffff')
   assert.equal(inkOn('nope'), '#ffffff')
+  // By contrast, not by brightness: a mid green gets black words (white read 2.28 to 1).
+  assert.equal(inkOn('#22c55e'), '#000000')
+  assert.equal(inkOn('#00ff00'), '#000000')
+  // An option colour is the words: the chip stays white.
+  const o = ticketColours({ states: { option_added: '#7E22CE', option_removed: '#B91C1C' } })
+  assert.deepEqual(o.option_added, { bg: '#ffffff', ink: '#7e22ce', dim: 1, set: true })
+  assert.deepEqual(o.option_removed, { bg: '#ffffff', ink: '#b91c1c', dim: 1, set: true })
+  assert.deepEqual(std.option_added, { bg: '#ffffff', ink: '#d61fbf', dim: 1, set: false })
 })
 
 test('kitchen colours: dish names by section, matched by name in every menu', () => {
@@ -73,13 +87,13 @@ test('kitchen colours: an order type badge takes its own colour or one by its pl
   const types = [{ id: 'a', colour: '#9be7a1' }, { id: 'b', colour: null }, { id: 'c', colour: '#1F2A44' }, { id: 'd' }]
   assert.deepEqual(orderTypeLook(types, 'a'), { bg: '#9be7a1', ink: '#000000' }, 'a light colour of its own: black words, not white')
   assert.deepEqual(orderTypeLook(types, 'c'), { bg: '#1F2A44', ink: '#ffffff' }, 'a dark one: white words')
-  assert.deepEqual(orderTypeLook(types, 'b'), { bg: ORDER_TYPE_COLOURS[1], ink: '#ffffff' }, 'no colour: one by its place')
+  assert.deepEqual(orderTypeLook(types, 'b'), { bg: ORDER_TYPE_COLOURS[1], ink: '#000000' }, 'no colour: one by its place')
   assert.deepEqual(orderTypeLook(types, 'd'), { bg: ORDER_TYPE_COLOURS[3], ink: '#000000' })
   assert.deepEqual(orderTypeLook(types, 'gone'), { bg: ORDER_TYPE_COLOURS[2], ink: '#ffffff' }, 'a type not in the list: the third')
   assert.deepEqual(orderTypeLook(null, null), { bg: ORDER_TYPE_COLOURS[2], ink: '#ffffff' })
   const seven = Array.from({ length: 7 }, (_, i) => ({ id: 't' + i }))
   assert.equal(orderTypeLook(seven, 't5').bg, ORDER_TYPE_COLOURS[0], 'the sixth type starts the list again')
   assert.deepEqual(orderTypeLook([{ id: 'x', colour: 'teal' }], 'x'), { bg: 'teal', ink: '#ffffff' }, 'not a colour code: drawn as given, white words')
-  // The fallback colours keep the words the screen gave them before (black on the light two).
-  assert.deepEqual(ORDER_TYPE_COLOURS.map(inkOn), ['#000000', '#ffffff', '#ffffff', '#000000', '#ffffff'])
+  // Words by contrast (K2): black on the teal and the rose too (7.16 and 5.51 to 1, white read 2.93 and 3.81).
+  assert.deepEqual(ORDER_TYPE_COLOURS.map(inkOn), ['#000000', '#000000', '#ffffff', '#000000', '#000000'])
 })

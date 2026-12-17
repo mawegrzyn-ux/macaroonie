@@ -86,7 +86,6 @@ import {
   STATION_KINDS, FLOW_TARGET_KINDS, BUMP_KINDS, NAMED_TARGET_KINDS, KIND_LABELS, SLEEP_MINS_MAX, STATUS_LOOKS, STATUS_ANIMS,
   SHARE_MODES, RUSH_COUNT_MAX, HOLD_MODES, EXTRA_MINS_MAX, dealPicks, KITCHEN_FLOW_SWITCH,
 } from '../../../shared/pos/kitchen.js'
-import { KITCHEN_COLOUR_KEYS, SECTION_COLOURS_MAX, normaliseKitchenColours } from '../../../shared/pos/kitchenColours.js'
 import { tableLabelSql } from '../../../shared/pos/tables.js'
 import { MAX_TIMERS, TIMER_PER, TIMER_FROM_WHEN, normaliseTimers, timerProblems, resolveTimers } from '../../../shared/pos/kitchenTimers.js'
 import { PULL_TIMES } from '../../../shared/pos/pullTimes.js'
@@ -98,7 +97,7 @@ import { hubOlderThan, HUB_FLOWS_FROM } from '../services/hubFirstSvc.js'
 import { forgetDevice } from './posApi.js'
 import {
   ensureFlows, loadFlows, activeFlowOf, switchFlow, flowPlace, pinActiveFlows, gloriaFoodTypes, GF_TYPES, kitchenTestToken,
-  kitchenLiveToken, readKitchenLiveToken, kitchenTimers,
+  kitchenLiveToken, readKitchenLiveToken, kitchenTimers, checkKdsDesign,
 } from '../services/kitchenSvc.js'
 import { checkDesign, ownDesign, previewToken, menuChanges, unpricedDishes } from '../services/kioskSvc.js'
 import { normaliseDesign } from '../../../shared/kiosk.js'
@@ -166,12 +165,6 @@ const SettingsBody = z.object({
   kds_gloriafood:            z.boolean().optional(),
   kds_gloriafood_types:      z.record(z.enum(GF_TYPES), UUID.nullable()).optional(),
   kds_gloriafood_lead_mins:  z.number().int().min(0).max(240).optional(),
-  // Kitchen screen colours (migration 207, shared/pos/kitchenColours.js): the
-  // whole set, replaced on each save.
-  kds_colours:               z.object({
-    states:   z.record(z.enum(KITCHEN_COLOUR_KEYS), HEX_COLOUR).default({}),
-    sections: z.array(z.object({ name: z.string().trim().min(1).max(80), colour: HEX_COLOUR })).max(SECTION_COLOURS_MAX).default([]),
-  }).optional(),
   pull:                      PullBody.optional(),
   // Hub first (migration 218): devices on the venue network talk to the venue hub first.
   hub_first:                 z.boolean().optional(),
@@ -298,6 +291,9 @@ const DeviceSettings = z.object({
   // Self-order kiosks (kind 'kiosk', shared/kiosk.js): its design (null = the
   // tenant's first).
   design_id:          UUID.nullable().optional(),
+  // Kitchen screens (kind 'kds', migration 355): the screen design it draws
+  // (null = the group's default). A key of its own: design_id is a kiosk design.
+  kds_design_id:      UUID.nullable().optional(),
   // A till's or kiosk's card machine (migration 193): a pos_card_readers id
   // at its venue, or 'none'.
   card_reader:        z.union([z.literal('none'), UUID]).optional(),
@@ -978,7 +974,6 @@ export default async function posSetupRoutes(app) {
         if (known.length !== ids.length) throw httpError(422, 'Order type not found')
         set.kds_gloriafood_types = tx.json(body.kds_gloriafood_types)
       }
-      if (body.kds_colours) set.kds_colours = tx.json(normaliseKitchenColours(body.kds_colours))
       if (body.till_layout_id) {
         const [l] = await tx`SELECT id FROM pos_till_layouts WHERE id = ${body.till_layout_id} AND tenant_id = ${req.tenantId}`
         if (!l) throw httpError(422, 'Till layout not found')
@@ -1234,6 +1229,7 @@ export default async function posSetupRoutes(app) {
       if (found.length !== ids.length) throw httpError(422, 'Kitchen station not found (order ready boards, Splitters and Sleepers aren\'t shown on a kitchen screen)')
     }
     if (s.design_id) await checkDesign(tx, tenantId, s.design_id)
+    if (s.kds_design_id) await checkKdsDesign(tx, tenantId, s.kds_design_id)
     if (s.till_layout && !['venue', 'standard'].includes(s.till_layout)) {
       const [l] = await tx`SELECT id FROM pos_till_layouts WHERE id = ${s.till_layout} AND tenant_id = ${tenantId}`
       if (!l) throw httpError(422, 'Till layout not found')
@@ -1275,6 +1271,7 @@ export default async function posSetupRoutes(app) {
       s.station_ids = s.station_ids.filter(id => ok.has(id))
     }
     if (s.design_id && !await has(tx`SELECT 1 FROM kiosk_designs WHERE id = ${s.design_id} AND tenant_id = ${tenantId}`)) s.design_id = null
+    if (s.kds_design_id && !await has(tx`SELECT 1 FROM kds_designs WHERE id = ${s.kds_design_id} AND tenant_id = ${tenantId}`)) s.kds_design_id = null
     if (s.till_layout && !['venue', 'standard'].includes(s.till_layout) && !await has(tx`SELECT 1 FROM pos_till_layouts WHERE id = ${s.till_layout} AND tenant_id = ${tenantId}`)) s.till_layout = 'venue'
     if (s.card_reader && s.card_reader !== 'none' && !await has(tx`SELECT 1 FROM pos_card_readers WHERE id = ${s.card_reader} AND tenant_id = ${tenantId} AND venue_id = ${venueId} AND removed_at IS NULL`)) s.card_reader = 'none'
     return s

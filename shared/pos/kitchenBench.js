@@ -18,6 +18,9 @@
 //     .sendOrder(spec)       a test order into the kitchen (till, online or GloriaFood)
 //     .randomSpec()          a test order made up from the menu
 //     .fireCourse(orderId, courseId) / .voidItem(orderId, itemId) / .clear()
+//     .setLook(entry | null) the kitchen screen designer's draft { id, name, look }
+//                            (look with section ids, screenLook()): every screen
+//                            draws it in place of the venue's designs; null: theirs again
 //
 // Pure apart from the clock and random numbers it is given.
 
@@ -85,6 +88,8 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     webNumber: 0,
     gfNumber: 0,
     balanceLast: {},   // each Splitter's last pick (the sequencer keeps it in kds_balance_turns)
+    look: null,        // the designer's draft (setLook), drawn by every screen
+    lookStamp: 0,      // one more on each setLook(): the config's version changes, so the screens redraw
   }
   const by = (rows, f) => Object.fromEntries((rows || []).map(r => [r.id, f(r)]))
   const ctx = { itemsById: data.items || {}, sectionItems: data.section_items || {} }
@@ -159,7 +164,10 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
 
   function screenConfig(screen, { sound = false } = {}) {
     const flow = activeFlow()
-    const device = { id: screen.id, kind: 'kds', name: screen.name, short_code: screen.short_code || null, settings: { ...(screen.settings || {}), sound } }
+    const settings = { ...(screen.settings || {}), sound }
+    // A draft from the designer: the screen's own pick would win over it, so it goes.
+    if (st.look) delete settings.kds_design_id
+    const device = { id: screen.id, kind: 'kds', name: screen.name, short_code: screen.short_code || null, settings }
     return {
       kind: 'kds',
       bench: true,
@@ -174,8 +182,10 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
       flow_switched_by: st.switchedBy,
       courses: data.courses || [],
       order_types: data.order_types || [],
-      colours: data.colours || { states: {}, sections: {} },
-      version: 'bench.' + st.activeFlowId + '.' + (st.switchedAt || '') + '.' + screen.id + '.' + sound,
+      // The screen designs (kdsConfig()), or only the designer's draft.
+      looks: st.look ? { [st.look.id]: st.look } : (data.looks || {}),
+      look_default: st.look ? st.look.id : (data.look_default ?? null),
+      version: 'bench.' + st.activeFlowId + '.' + (st.switchedAt || '') + '.' + screen.id + '.' + sound + '.' + st.lookStamp,
       device,
     }
   }
@@ -264,9 +274,10 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
    *               and when its dishes go to the kitchen (an order for later)
    *   hold_courses  dishes in later courses wait to be fired
    *   note
-   *   lines       [{ item_id, qty, note, parts, modifiers }] (parts: a combo's
-   *               picks, made up when missing; modifiers: till lines'
-   *               [{ label, prefix }], online lines' options [{ label }])
+   *   lines       [{ item_id, qty, note, parts, modifiers, allergies, seat }]
+   *               (parts: a combo's picks, made up when missing; modifiers:
+   *               till lines' [{ label, prefix }], online lines' options
+   *               [{ label }]; allergies (words) and seat: till lines only)
    * Returns { ok, id, number } or { ok: false, error }.
    */
   function sendOrder(spec) {
@@ -327,7 +338,7 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
         const sort = it.course_id ? (c.courses[it.course_id]?.sort_order ?? 0) : null
         return {
           id: ulid(), item_id: it.id, section_id: it.section_id || null, name: it.name, kitchen_name: it.kitchen_name || null,
-          qty: l.qty, modifiers: l.modifiers || [], note: l.note || null, allergies: [], seat: null,
+          qty: l.qty, modifiers: l.modifiers || [], note: l.note || null, allergies: l.allergies || [], seat: l.seat ?? null,
           course_id: it.course_id || null, combo: partsOf(l), revenue_stream_id: streamId,
           send_id: sendId, status: 'sent', held: !!(spec.hold_courses && sort != null && sort > first),
         }
@@ -356,6 +367,12 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
 
   const fireCourse = (orderId, courseId) => tillEvent(orderId, 'course.fired', { course_id: courseId })
   const voidItem = (orderId, itemId) => tillEvent(orderId, 'line.voided', { line_id: itemId, reason: 'Test' })
+
+  /** The designer's draft on every screen ({ id, name, look }), or null for the venue's own designs. */
+  function setLook(entry) {
+    st.look = entry || null
+    st.lookStamp++
+  }
 
   /** Every order off the bench (the screens start again from nothing). */
   function clear() {
@@ -403,6 +420,7 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     fireCourse,
     voidItem,
     clear,
+    setLook,
     randomSpec,
     orders: () => st.orders,
   }

@@ -10,7 +10,13 @@
 //
 // The screens talk to the bench through window.kdsBench.connect(screenId),
 // which gives them the same calls they make to /pos-api (config, kitchen
-// sync, events, flow switch) and pushes in place of the socket.
+// sync, events, flow switch) and pushes in place of the socket: one link,
+// useBenchLink(), for this page and for look mode.
+//
+// Look mode (?look=1, KDS designer K2): the kitchen screen designer's preview
+// in Store tech (admin/src/pages/KitchenDesigner.jsx) frames this page with
+// look=1. It shows one screen with sample orders and draws the designer's
+// draft, sent with postMessage (BenchLook.jsx).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -19,8 +25,12 @@ import {
 } from 'lucide-react'
 import { createBench, benchScreens } from '@shared/pos/kitchenBench.js'
 import { routeOrder, nodeState, boardNumbers, BUMP_KINDS, flowTimes, isOrderLevel } from '@shared/pos/kitchen.js'
+import BenchLook from './BenchLook.jsx'
 
 const cx = (...p) => p.filter(Boolean).join(' ')
+
+// Look mode: the kitchen screen designer's preview (this page framed with look=1).
+const LOOK_MODE = new URLSearchParams(location.search).get('look') === '1'
 
 const SIZES = [
   { key: 'tablet', label: 'Tablet', w: 1280, h: 800 },
@@ -65,7 +75,8 @@ function useWidth(ref) {
   return w
 }
 
-export default function Bench({ token }) {
+/** The venue's kitchen setup for the bench (GET /pos-api/kitchen-test): { data, error, reload }. */
+function useBenchData(token) {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
   const [loadKey, setLoadKey] = useState(0)
@@ -84,6 +95,24 @@ export default function Bench({ token }) {
     return () => { gone = true }
   }, [token, loadKey])
 
+  const reload = useCallback(() => { setData(null); setLoadKey(k => k + 1) }, [])
+  return { data, error, loadKey, reload }
+}
+
+export default function Bench({ token }) {
+  return LOOK_MODE ? <LookMode token={token} /> : <BenchTest token={token} />
+}
+
+function LookMode({ token }) {
+  const { data, error } = useBenchData(token)
+  if (error) return <Message icon={AlertTriangle} title="Can't show the preview" text={error} />
+  if (!data) return <div className="h-full flex items-center justify-center text-muted">Loading the kitchen setup...</div>
+  return <BenchLook data={data} token={token} sizes={SIZES} useLink={useBenchLink} />
+}
+
+function BenchTest({ token }) {
+  const { data, error, loadKey, reload } = useBenchData(token)
+
   useEffect(() => { document.title = 'Kitchen test' + (data?.venue?.name ? ' · ' + data.venue.name : '') }, [data])
 
   if (error) return <Message icon={AlertTriangle} title="Can't open the kitchen test" text={error} />
@@ -91,7 +120,7 @@ export default function Bench({ token }) {
   if (!data.stations.some(s => BUMP_KINDS.includes(s.kind))) {
     return <Message icon={Workflow} title="No kitchen stations yet" text="Add stations (Grill, Fryer, Pass...) in Store tech, Kitchen screens, then open Test the kitchen again." />
   }
-  return <BenchPage key={loadKey} data={data} token={token} onReload={() => { setData(null); setLoadKey(k => k + 1) }} />
+  return <BenchPage key={loadKey} data={data} token={token} onReload={reload} />
 }
 
 function Message({ icon: Icon, title, text }) {
@@ -106,30 +135,30 @@ function Message({ icon: Icon, title, text }) {
   )
 }
 
-function BenchPage({ data, token, onReload }) {
-  const bench = useMemo(() => createBench(data), [data])
-  const [prefs, setPrefsState] = useState(loadPrefs)
-  const setPrefs = patch => setPrefsState(p => { const next = { ...p, ...patch }; savePrefs(next); return next })
-  const mode = prefs.mode === 'stations' || !(data.screens || []).length ? 'stations' : 'setup'
-  const size = SIZES.find(s => s.key === prefs.size) || SIZES[0]
-  const sound = !!prefs.sound
-  const screens = useMemo(() => benchScreens(data, mode), [data, mode])
-  const [focus, setFocus] = useState(null)
-  const [offline, setOffline] = useState(() => new Set())
-  const [builder, setBuilder] = useState(false)
-  const [tab, setTab] = useState('orders')
-  const [, setVersion] = useState(0)
-  const bump = useCallback(() => setVersion(v => v + 1), [])
+const NO_SCREENS = new Set()
 
-  // ── The link the screens use (window.kdsBench) ────────────────────
+/**
+ * The link the bench's screen frames use (window.kdsBench.connect(screenId),
+ * BenchScreen.jsx): their /pos-api calls (config, kitchen sync, events)
+ * answered by the bench, and pushes in place of the socket. The one copy of
+ * request() for the bench page and look mode (kitchen.md: a new call the
+ * kitchen screen makes is added here).
+ *   screens   the screens in frames now ({ id, name, settings })
+ *   offline   ids of screens taken offline (their calls fail)
+ *   sound     the screens beep (in their config)
+ *   onChange  after a screen's taps, changed or refused (the page redraws)
+ * Returns { broadcast(msg), kitchenChanged(from) }.
+ */
+function useBenchLink(bench, data, { screens, offline = NO_SCREENS, sound = false, onChange }) {
   const screensRef = useRef(screens)
   screensRef.current = screens
   const offlineRef = useRef(offline)
   offlineRef.current = offline
   const soundRef = useRef(sound)
   soundRef.current = sound
+  const changeRef = useRef(onChange)
+  changeRef.current = onChange
   const subs = useRef(new Map())
-  const frames = useRef(new Map())
 
   // One listener per screen: a frame that loads again replaces its old one.
   const broadcast = useCallback(msg => {
@@ -139,8 +168,8 @@ function BenchPage({ data, token, onReload }) {
   }, [])
   const kitchenChanged = useCallback(from => {
     broadcast({ type: 'pos.seq', seq: bench.state.seq, from, kinds: ['kitchen'] })
-    bump()
-  }, [bench, broadcast, bump])
+    changeRef.current?.()
+  }, [bench, broadcast])
 
   useEffect(() => {
     window.kdsBench = {
@@ -164,7 +193,7 @@ function BenchPage({ data, token, onReload }) {
           if (method === 'POST' && url.pathname === '/pos-api/events') {
             const res = bench.submit(screen, body?.events || [])
             if (res.results.some(r => r.ok)) kitchenChanged(screen.id)
-            else bump()
+            else changeRef.current?.()
             return res
           }
           throw fail('Not on the bench: ' + method + ' ' + url.pathname, { status: 404 })
@@ -185,10 +214,30 @@ function BenchPage({ data, token, onReload }) {
       },
     }
     return () => { delete window.kdsBench }
-  }, [bench, data, broadcast, bump, kitchenChanged])
+  }, [bench, data, broadcast, kitchenChanged])
 
   // Sound on or off reaches the screens through their config.
   useEffect(() => { broadcast({ type: 'pos.config' }) }, [sound, broadcast])
+
+  return { broadcast, kitchenChanged }
+}
+
+function BenchPage({ data, token, onReload }) {
+  const bench = useMemo(() => createBench(data), [data])
+  const [prefs, setPrefsState] = useState(loadPrefs)
+  const setPrefs = patch => setPrefsState(p => { const next = { ...p, ...patch }; savePrefs(next); return next })
+  const mode = prefs.mode === 'stations' || !(data.screens || []).length ? 'stations' : 'setup'
+  const size = SIZES.find(s => s.key === prefs.size) || SIZES[0]
+  const sound = !!prefs.sound
+  const screens = useMemo(() => benchScreens(data, mode), [data, mode])
+  const [focus, setFocus] = useState(null)
+  const [offline, setOffline] = useState(() => new Set())
+  const [builder, setBuilder] = useState(false)
+  const [tab, setTab] = useState('orders')
+  const [, setVersion] = useState(0)
+  const bump = useCallback(() => setVersion(v => v + 1), [])
+  const frames = useRef(new Map())
+  const { kitchenChanged } = useBenchLink(bench, data, { screens, offline, sound, onChange: bump })
 
   function setScreenOffline(id, off) {
     setOffline(prev => {

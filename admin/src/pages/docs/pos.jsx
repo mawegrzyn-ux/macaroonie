@@ -169,7 +169,7 @@ export function Section() {
           ['pos_venue_state', 'last_seq, next_z_number, device_numbers jsonb { device_id: { date, check, order } } (each till\'s or kiosk\'s highest numbers per trading day, migration 217; next_check_no / next_order_no dropped).'],
           ['pos_print_jobs', 'Print queue (ops jsonb from tickets.js), status queued | printing | printed | failed, for the hub.'],
           ['pos_devices', 'Tills, kitchen screens, kiosks and venue hubs: kind terminal | kds | kiosk | hub, short_code, secret_hash, pairing_code_hash + pairing_expires_at (only the move hand-over code of POST /pos-api/move), settings jsonb (mode, revenue_stream_id, receipt_printer_id, floor_area_id, order_numbers { from, to } for tills and kiosks (migration 217), receipt_mode stream | ask | always | never (224; stream since 296, was venue), order_prompt stream | one | two (226; same), covers stream | off | ask | must and courses stream | on | off (231) for tills; a hub\'s auto_update), pending_changes + pending_at (changes the device says it hasn\'t sent, X-Pos-Pending), revoked_at; a hub\'s info + info_at (what it says about itself) and update_requested_at (migration 195).'],
-          ['pos_settings', 'Per venue: pin_salt, day_starts_at, receipt texts, tenders jsonb, tips, auto_logout_secs, recon_map, recon_auto_fill, approvals jsonb. (Migration 296 moved receipt_mode and order_prompt to pos_revenue_streams and dropped them here. Migration 170 dropped the VAT defaults and counter_revenue_centre_id; 231 dropped require_covers, moved to the streams.)'],
+          ['pos_settings', 'Per venue: pin_salt, day_starts_at, receipt texts, tenders jsonb, tips, auto_logout_secs, recon_map, recon_auto_fill, approvals jsonb. (Migration 296 moved receipt_mode and order_prompt to pos_revenue_streams and dropped them here. Migration 170 dropped the VAT defaults and counter_revenue_centre_id; 231 dropped require_covers, moved to the streams. Migration 356 dropped kds_colours: the kitchen screens\' colours are in their designs, kds_designs, migration 355.)'],
           ['pos_revenue_streams', 'Migration 170 (was pos_revenue_centres): name, menu_ids, colour, sort_order, is_active, default_order_type_id, covers off | ask | must and courses boolean (migration 231: what its tables ask and whether it uses courses; require_covers on became must, off became off), seats boolean (246), receipt_mode ask | always | never and order_prompt one | two (migration 296, from the venue\'s pos_settings: each stream took its venue\'s values). Which order types it offers and what each asks for: pos_stream_order_types (stream_id, order_type_id, enabled, ask_name / ask_tent off | ask | required; no row = off). See Tax, Order Types & Streams.'],
           ['pos_charges', 'Migration 231, tenant-wide, forced RLS: the company\'s till charges (shared/pos/charges.js): name, kind percent | amount, value numeric(10,2) (percent 0.01-50 or whole pence 1-100000, CHECK), optional, min_covers 0-100, tax_rate_id (SET NULL), basis check | dishes, per check | dish, item_ids / section_ids uuid[] (no foreign keys: menu rows are re-inserted on every save; at most 100 / 30; basis dishes needs one), sort_order. Replaced order_types.charges (migration 225), which the migration moved here: each different charge once per group.'],
           ['pos_charge_rules', 'Migration 231, forced RLS: the matrix at each location: (charge_id, revenue_stream_id, order_type_id) primary key, tenant_id, venue_id; cascades from all three. The migration put each moved charge on every stream that offered its order type. A new location copies its template\'s (storeSetup.js).'],
@@ -515,6 +515,21 @@ export function Section() {
         <Mono>RevenueStreamsSection.jsx</Mono>, Type a discount in <Mono>RolesSection.jsx</Mono>. Tests:{' '}
         <Mono>api/test/till-fixes.test.mjs</Mono>, <Mono>shared/pos/test/charges.test.mjs</Mono>,{' '}
         <Mono>approvals.test.mjs</Mono>.
+      </P>
+      <H3>A kitchen screen's design (17 Dec 2026, migrations 355 and 356)</H3>
+      <P>
+        <Mono>DeviceSettings</Mono> (<Mono>routes/posSetup.js</Mono>) takes <Mono>kds_design_id</Mono> (uuid or null,
+        a kitchen screen&apos;s design; null or left out = the group&apos;s default). It is a key of its own:{' '}
+        <Mono>design_id</Mono> is a kiosk design and is checked against <Mono>kiosk_designs</Mono> for every kind.{' '}
+        <Mono>checkDeviceSettings()</Mono> calls <Mono>checkKdsDesign()</Mono> (<Mono>services/kitchenSvc.js</Mono>:
+        the tenant&apos;s, read FOR SHARE so a delete waits; another group&apos;s or a gone id is 422 code{' '}
+        <Mono>kds_design</Mono>) for <Mono>POST /venues/:venueId/link</Mono> and <Mono>PATCH /devices/:id</Mono>;{' '}
+        <Mono>cleanDeviceSettings()</Mono> sets it to null when a screen brought back points at a design deleted
+        since, so it comes back on the default. The PATCH replaces the settings and tells the venue&apos;s screens, and
+        the device&apos;s config version covers its settings, so a new pick redraws the screen. The venue settings
+        (<Mono>PATCH /api/pos/venues/:id/settings</Mono>) no longer take <Mono>kds_colours</Mono> (a client that
+        still sends it has it stripped) and the settings view no longer has it: the column is gone (migration 356).
+        The designs and their routes are in the Kitchen screens docs.
       </P>
       <H3>Swipe left asks first, leaving with items not sent, take one off (14 Nov 2026, no migration)</H3>
       <P>

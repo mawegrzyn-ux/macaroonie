@@ -1,7 +1,8 @@
 // Kitchen screen colours and the pass's packing check (migration 207).
-// Checked here: Ticket colours saved for a venue (cleaned, refused when
-// wrong, only by Store tech manage, never another tenant's venue) and sent to
-// the venue's kitchen screens with section colours by section id; dishes
+// Checked here: ticket colours saved on the group's default screen design
+// (migration 355: cleaned, only by Store tech manage, never another tenant's
+// design) and sent to the venue's kitchen screens with section colours by
+// section id; dishes
 // keeping their menu section; the pass ticking dishes off through the
 // sequencer without sending the order on, prep stations refused, and with
 // the station's Bump when every dish is ticked the last tick bumping it.
@@ -77,34 +78,40 @@ before(async () => {
 })
 after(closeApp)
 
-test('ticket colours: saved for the venue, cleaned, and sent to its kitchen screens by section', async () => {
+test('ticket colours: saved on the default screen design, cleaned, and sent to the venue\'s kitchen screens by section', async () => {
   const before = await device(screen, 'GET', '/pos-api/config')
   assert.equal(before.status, 200, before.body)
-  assert.deepEqual(before.json.colours, { states: {}, sections: {} }, 'nothing set: the standard look')
+  assert.equal(before.json.colours, undefined, 'no venue colours since the screen designs (migration 355)')
+  let design = (await ok(owner.get('/api/pos/kds-designs'))).designs.find(d => d.is_default)
+  assert.ok(design, 'the fixtures made the default design')
+  assert.equal(before.json.look_default, design.id, 'a screen with no pick draws the default')
+  const saveColours = async colours => {
+    design = await ok(owner.put('/api/pos/kds-designs/' + design.id, { name: design.name, look: { ...design.look, colours }, version: design.version }))
+    return design
+  }
+  const lookOf = config => config.looks[config.look_default].look
 
-  const saved = await ok(owner.patch(`/api/pos/venues/${V}/settings`, { kds_colours: {
-    states: { todo: '#ABCDEF', head_checked: '#123456' },
-    sections: [{ name: '  ' + section.title.toUpperCase() + ' ', colour: '#FFCC00' }, { name: 'Zqx nothing like it', colour: '#00aaff' }, { name: section.title, colour: '#000000' }],
-  } }))
-  assert.deepEqual(saved.kds_colours, {
+  const saved = await saveColours({
+    states: { todo: '#ABCDEF', head_checked: '#123456', ticked: 'red', nope: '#000000' },
+    sections: [{ name: '  ' + section.title.toUpperCase() + ' ', colour: '#FFCC00' }, { name: 'Zqx nothing like it', colour: '#00aaff' }, { name: section.title, colour: '#000000' }, { name: '', colour: '#ffffff' }],
+  })
+  assert.deepEqual(saved.look.colours, {
     states: { todo: '#abcdef', head_checked: '#123456' },
     sections: [{ name: section.title.toUpperCase(), colour: '#ffcc00' }, { name: 'Zqx nothing like it', colour: '#00aaff' }],
-  }, 'lower case, trimmed, each section name once')
-  const setup = await ok(owner.get(`/api/pos/venues/${V}/setup`))
-  assert.deepEqual(setup.settings.kds_colours, saved.kds_colours)
-  const [row] = await sql`SELECT kds_colours FROM pos_settings WHERE venue_id = ${V} AND tenant_id = ${ids.a}`
-  assert.deepEqual(row.kds_colours, saved.kds_colours, 'stored cleaned, not as sent')
+  }, 'lower case, trimmed, each section name once; wrong colours, unknown states and empty names dropped')
+  const [row] = await sql`SELECT look FROM kds_designs WHERE id = ${design.id} AND tenant_id = ${ids.a}`
+  assert.deepEqual(row.look.colours, saved.look.colours, 'stored cleaned, not as sent')
 
   const config = await device(screen, 'GET', '/pos-api/config?version=' + encodeURIComponent(before.json.version))
   assert.notEqual(config.json.unchanged, true, 'a colour change is a new config')
-  assert.deepEqual(config.json.colours.states, { todo: '#abcdef', head_checked: '#123456' })
+  assert.deepEqual(lookOf(config.json).colours.states, { todo: '#abcdef', head_checked: '#123456' })
   // Every section of the venue's menus with that name, by id; names with no section aren't sent.
   const named = await sql`
     SELECT s.id FROM menu_sections s JOIN menus m ON m.id = s.menu_id
      WHERE s.tenant_id = ${ids.a} AND lower(trim(s.title)) = lower(${section.title}) AND (m.venue_id IS NULL OR m.venue_id = ${V})`
   assert.ok(named.length >= 1)
-  assert.deepEqual(Object.keys(config.json.colours.sections).sort(), named.map(r => r.id).sort())
-  assert.ok(Object.values(config.json.colours.sections).every(c => c === '#ffcc00'))
+  assert.deepEqual(Object.keys(lookOf(config.json).colours.sections).sort(), named.map(r => r.id).sort())
+  assert.ok(Object.values(lookOf(config.json).colours.sections).every(c => c === '#ffcc00'))
 
   // A section renamed in the draft (not published yet) keeps its colour by its
   // published name: that is what the tills still send.
@@ -112,28 +119,22 @@ test('ticket colours: saved for the venue, cleaned, and sent to its kitchen scre
   draft.sections.find(s => s.id === section.id).title = 'Zqx renamed in the draft'
   await ok(owner.patch('/api/menus/' + menuId, draft))
   const renamed = await device(screen, 'GET', '/pos-api/config')
-  assert.equal(renamed.json.colours.sections[section.id], '#ffcc00', 'the published name still has the colour')
-  await ok(owner.patch(`/api/pos/venues/${V}/settings`, { kds_colours: { states: {}, sections: [{ name: 'Zqx renamed in the draft', colour: '#123123' }] } }))
+  assert.equal(lookOf(renamed.json).colours.sections[section.id], '#ffcc00', 'the published name still has the colour')
+  await saveColours({ states: {}, sections: [{ name: 'Zqx renamed in the draft', colour: '#123123' }] })
   const byDraft = await device(screen, 'GET', '/pos-api/config')
-  assert.equal(byDraft.json.colours.sections[section.id], '#123123', 'and the draft name (a section renamed before publishing)')
+  assert.equal(lookOf(byDraft.json).colours.sections[section.id], '#123123', 'and the draft name (a section renamed before publishing)')
   draft.sections.find(s => s.id === section.id).title = section.title
   await ok(owner.patch('/api/menus/' + menuId, draft))
-  await ok(owner.patch(`/api/pos/venues/${V}/settings`, { kds_colours: saved.kds_colours }))
 
-  // Wrong colours, unknown states and empty names are refused; nothing changes.
-  for (const bad of [{ states: { todo: 'red' } }, { states: { nope: '#000000' } }, { sections: [{ name: '', colour: '#000000' }] }, { sections: [{ name: 'X', colour: '#00' }] }]) {
-    const res = await owner.patch(`/api/pos/venues/${V}/settings`, { kds_colours: bad })
-    assert.equal(res.status, 400, JSON.stringify(bad))
-  }
-  assert.deepEqual((await ok(owner.get(`/api/pos/venues/${V}/setup`))).settings.kds_colours, saved.kds_colours)
-  // Store tech view can't change them; another tenant can't touch this venue.
-  assert.equal((await as(A.viewer, ids.a).patch(`/api/pos/venues/${V}/settings`, { kds_colours: { states: {} } })).status, 403)
-  assert.equal((await as(B.owner, ids.b).patch(`/api/pos/venues/${V}/settings`, { kds_colours: { states: {} } })).status, 404)
+  // Store tech view can't change them; another tenant can't touch this design.
+  const body = { name: design.name, look: design.look, version: design.version }
+  assert.equal((await as(A.viewer, ids.a).put('/api/pos/kds-designs/' + design.id, body)).status, 403)
+  assert.equal((await as(B.owner, ids.b).put('/api/pos/kds-designs/' + design.id, body)).status, 404)
 
   // Cleared: back to the standard look.
-  await ok(owner.patch(`/api/pos/venues/${V}/settings`, { kds_colours: { states: {}, sections: [] } }))
+  await saveColours({ states: {}, sections: [] })
   const cleared = await device(screen, 'GET', '/pos-api/config')
-  assert.deepEqual(cleared.json.colours, { states: {}, sections: {} })
+  assert.deepEqual(lookOf(cleared.json).colours, { states: {}, sections: {} })
 })
 
 test('the pass ticks dishes off without sending the order on; Bump when every dish is ticked bumps on the last tick', async () => {
