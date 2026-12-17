@@ -5,7 +5,8 @@
 // card (describe()) and its change (run()), then Undo; an item added at the
 // top or the bottom lands where the board shows it; a move to a place number
 // lands there in GET /api/backlog's order, Undo puts it back (also from the
-// top of a column whose items shared one sort order), and a place two items
+// top of a column whose items shared one sort order, made within one
+// millisecond: ties go by the microsecond, as the board orders them), and a place two items
 // with one sort order make unreachable is refused with the nearest ones, never
 // the item's own; an edit sends only the fields that change, and Undo puts
 // back only those; the card shows a whole description; Undo is refused once
@@ -53,9 +54,18 @@ const BOARD = [
   { title: 'India done thing', type: 'task', status: 'done', priority: 'low', labels: [], sort_order: 0 },
 ]
 
+// The board's items are all made within one millisecond, a microsecond apart
+// in the order listed (as a fast run can make them): the board orders ties by
+// the microsecond, so the tools must too, never by the JSON created_at, which
+// is to the millisecond (the Undo of a move among ties once failed now and then).
 async function resetBoard(rows = BOARD) {
   await sql`DELETE FROM backlog_items`
   for (const b of rows) await ok(platform.post('/api/backlog', b), 'add ' + b.title)
+  await sql`
+    UPDATE backlog_items b SET created_at = timestamptz '2026-12-01 10:00:00+00' + o.n * interval '1 microsecond'
+    FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) AS n FROM backlog_items) o
+    WHERE b.id = o.id
+  `
 }
 /** The board as GET /api/backlog orders it: titles per column. */
 async function board() {

@@ -24,6 +24,14 @@ then add a line here.
   moves them, under CI's load only: the till config's version changed between two calls
   because `pos_devices` is written on every device call. `general.md`, "A list that goes into
   a hash".
+- [ ] **A client that works out a list's order again compares what the list orders by, at
+  the list's precision.** A `timestamptz` reaches JS as a `Date`, to the millisecond, while
+  `ORDER BY created_at` uses microseconds: rows a fast run makes within one millisecond tie in
+  JS and not in Postgres, so the client's place is wrong now and then, under CI's speed only
+  (Pepper's backlog Undo of a move among tied items). Send the microseconds as text
+  (`created_us` on `GET /api/backlog`), end the ORDER BY on a unique column, and pin the test's
+  rows to one millisecond so the failure shows on every run. `core.md`, "A timestamp sent as
+  JSON is to the millisecond".
 - [ ] **A test that finds a row again by a value that isn't unique (an order number) uses a
   value no other test in the file sends, and asserts one row.** `const [row]` from an unordered
   query takes whichever row the plan meets first, and the plan changes once autovacuum
