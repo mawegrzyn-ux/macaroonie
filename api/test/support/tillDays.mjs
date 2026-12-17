@@ -19,6 +19,16 @@
 // "this week", so without this they would find nothing in those hours (they
 // did, on CI at 00:22).
 //
+// That day is read once, when the sales are made, and the tests ask for
+// "today" later: a file that runs across the venue's midnight asks for a day
+// with no sales. So sellTwoDays() first waits out the last minutes of the
+// venue's day and the first minutes of the next (awayFromMidnight()), then
+// sells. The first minutes count too: the schedule tests make a run due "a
+// minute ago", and a run's "today" is its due time's day. On CI (PR #625) the
+// day was read just after midnight, 17 Dec 2026, and a run due at 23:59:07 on
+// the 16th found no sales (docs/claude/areas/infra.md, "A test file that puts
+// rows on today").
+//
 // sellTwoDays() returns the ids and each day's own figures as the till
 // reports them (GET /pos-api/reports/day: dayFigures() in shared/pos/reports.js).
 import assert from 'node:assert/strict'
@@ -47,6 +57,37 @@ export async function device(d, method, url, body) {
   return { status: res.statusCode, json, body: res.body }
 }
 
+// How far from the venue's midnight the sales are made (see the top of the
+// file). Before it, ten minutes: of the files that call sellTwoDays(),
+// reports-build runs longest after it returns, 138 s here and about 120 s on
+// CI (Dec 2026); a slow CI run takes up to 1.6 times as long (reports-catalogue
+// took 26 s on one run and 43 s on another), so about 3.7 minutes, and ten
+// minutes leaves room for that and for the files to grow. After it, two
+// minutes: the schedule tests make a run due "a minute ago", and a run's
+// "today" is its due time's day.
+const CLEAR_BEFORE = 10 * 60_000
+const CLEAR_AFTER = 2 * 60_000
+
+/** Waits while the venue's midnight is less than CLEAR_BEFORE ahead or CLEAR_AFTER behind. */
+async function awayFromMidnight(timeZone) {
+  // By calendar days, not hours, so it holds across a clock change.
+  const near = () => {
+    const now = Date.now()
+    const today = todayIn(timeZone, new Date(now))
+    return todayIn(timeZone, new Date(now + CLEAR_BEFORE)) !== today || todayIn(timeZone, new Date(now - CLEAR_AFTER)) !== today
+  }
+  if (!near()) return
+  console.log(`sellTwoDays: midnight at the venue (${timeZone}) is near; waiting until ${CLEAR_AFTER / 60_000} minutes past it`)
+  // A wait is at most CLEAR_BEFORE + CLEAR_AFTER. Counted in timer ticks, not by
+  // the clock, so a clock that doesn't move (a frozen fake clock) stops the
+  // file with a reason instead of hanging it.
+  let ticks = (CLEAR_BEFORE + CLEAR_AFTER) / 1000 + 60
+  while (near()) {
+    if (--ticks < 0) throw new Error(`sellTwoDays: still near midnight at the venue (${timeZone}) after ${(CLEAR_BEFORE + CLEAR_AFTER) / 60_000 + 1} minutes; is the clock frozen?`)
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
+}
+
 /**
  * Sells the two days at the fixtures' venue. `owner` is the owner's client
  * (as(A.owner, tenantId)), `filled` what fillTenant() returned.
@@ -56,6 +97,9 @@ export async function sellTwoDays({ owner, tenantId, filled, mark = 'Zrp' }) {
   const leadId = filled.ids.staff
   const bossId = filled.ids.staff2
   let number = 0
+  const [{ timezone }] = await sql`SELECT timezone FROM venues WHERE id = ${V}`
+  const zone = timezone || 'Europe/London'
+  await awayFromMidnight(zone)
 
   const menu = await ok(owner.get('/api/menus/' + filled.ids.menu))
   const dishes = menu.sections.flatMap(s => s.items.map(i => ({ ...i, section_id: s.id, section_name: s.name })))
@@ -196,8 +240,7 @@ export async function sellTwoDays({ owner, tenantId, filled, mark = 'Zrp' }) {
   assert.equal(dayRows.length, 2, 'two trading days')
   const [day1, day2] = dayRows.map(r => r.id)
   // The calendar day at the venue, whatever the hour (see the top of the file).
-  const [{ timezone }] = await sql`SELECT timezone FROM venues WHERE id = ${V}`
-  const calendarDay = todayIn(timezone || 'Europe/London')
+  const calendarDay = todayIn(zone)
   await sql`UPDATE pos_days SET business_date = ${calendarDay}::date WHERE venue_id = ${V}`
   const r1 = await device(till, 'GET', '/pos-api/reports/day?day_id=' + day1)
   const r2 = await device(till, 'GET', '/pos-api/reports/day')
