@@ -548,7 +548,8 @@ export function Section() {
           <strong>Undo Pepper&apos;s words</strong> (<strong>Undo</strong> on a narrow screen) puts your words
           back. It works until you save or discard, Pepper writes again or you close the line with its X. If
           you changed the layout afterwards, Undo takes those changes out too (the line says so). Only{' '}
-          <strong>Save</strong> saves, and it puts the words on every till that uses this layout.
+          <strong>Save</strong> saves, and it puts the words on every till using this layout, in every venue,
+          straight away.
         </li>
       </ul>
       <P>

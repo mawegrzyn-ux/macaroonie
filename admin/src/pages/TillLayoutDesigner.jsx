@@ -471,7 +471,7 @@ export default function TillLayoutDesigner() {
           )}
           <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} testId="tl-pepper"
             waitScope={waitHere ? pepper.writing.scope : 'layout'} summary={c => (isOrder(c) ? wroteOrder(c) : wroteWords(c))}
-            saveLine={order ? REORDER_SAVE : 'Save puts them on every till that uses this layout.'}
+            saveLine={order ? REORDER_SAVE : SAVE_EVERY_TILL}
             undoLabel={order ? 'Undo the new order' : undefined} />
           {bandNote && <PepperNote note={bandNote} testId="tl-pepper-note" />}
         </div>
@@ -666,7 +666,9 @@ function TapsPanel({ q, setQ, taps, layout, names, onPick, reorder = null }) {
   )
 }
 
-const REORDER_SAVE = 'Saving changes every till using this layout, in every venue, straight away. Staff will find these buttons in new places: tell them before their next shift.'
+// What a save of Pepper's words or new order reaches (spec 2.3): the same line on both.
+const SAVE_EVERY_TILL = 'Saving changes every till using this layout, in every venue, straight away.'
+const REORDER_SAVE = SAVE_EVERY_TILL + ' Staff will find these buttons in new places: tell them before their next shift.'
 const REORDER_BY = [{ value: 'taps', label: 'Taps' }, { value: 'sales', label: 'Sales' }, { value: 'both', label: 'Both' }]
 
 /** A note from Pepper: an error, or what it found (a reorder's notes as a list). */
@@ -1432,9 +1434,9 @@ function ZonePanel({ zone, ctx, canManage, onBack, onChange, onRemove, onDuplica
               <p className="text-xs text-muted-foreground -mt-2">{OVERFLOW_HINTS[zone.overflow]}</p>
             </>
           )}
-          {zone.type === 'categories' && <CategoriesPicker zone={zone} ctx={ctx} onChange={onChange} />}
+          {zone.type === 'categories' && <CategoriesPicker zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} />}
           {zone.type === 'categories' && <FollowedBy zone={zone} ctx={ctx} canManage={canManage} onPick={onPick} onPatchZone={onPatchZone} />}
-          {zone.type === 'menus' && <MenusZoneOptions zone={zone} ctx={ctx} onChange={onChange} />}
+          {zone.type === 'menus' && <MenusZoneOptions zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} />}
           {zone.type === 'items' && (
             <>
               <FollowsPicker zone={zone} ctx={ctx} onChange={onChange} />
@@ -1829,7 +1831,7 @@ const OVERFLOW_HINTS = {
   hide: 'The rest isn\'t shown.',
 }
 
-function CategoriesPicker({ zone, ctx, onChange }) {
+function CategoriesPicker({ zone, ctx, canManage, onChange }) {
   const { setup, names } = ctx
   const sections = setup?.sections || []
   const menus = setup?.menus || []
@@ -1846,7 +1848,7 @@ function CategoriesPicker({ zone, ctx, onChange }) {
       {picked && (
         <>
           <p className="text-xs text-muted-foreground">In this order on the till. Drag to change it. A section that isn't on a till's menus doesn't show there.</p>
-          <SortableRows items={picked.map(sid => ({ id: sid }))} onReorder={ids => onChange({ sections: ids })}
+          <SortableRows items={picked.map(sid => ({ id: sid }))} locked={!canManage} onReorder={ids => onChange({ sections: ids })}
             renderItem={r => (
               <div className="flex items-center gap-2 min-h-[44px]" data-testid="tl-section" data-id={r.id}>
                 <span className="flex-1 min-w-0 text-sm truncate">
@@ -2085,7 +2087,7 @@ function LeftOutDishes({ zone, ctx, onChange }) {
  * The Menus zone: which menus it offers (all of the till's, or picked and
  * sorted), what a tap does, the Menu times button and the times on each.
  */
-function MenusZoneOptions({ zone, ctx, onChange }) {
+function MenusZoneOptions({ zone, ctx, canManage, onChange }) {
   const menus = ctx.setup?.menus || []
   const byId = new Map(menus.map(m => [m.id, m]))
   const picked = zone.menu_ids
@@ -2102,7 +2104,7 @@ function MenusZoneOptions({ zone, ctx, onChange }) {
         {picked && (
           <>
             <p className="text-xs text-muted-foreground">In this order on the till. Drag to change it. A menu the till's revenue stream doesn't offer doesn't show there; with none of these on a till, it shows all of its menus.</p>
-            <SortableRows items={picked.map(id => ({ id }))} onReorder={ids => onChange({ menu_ids: ids })}
+            <SortableRows items={picked.map(id => ({ id }))} locked={!canManage} onReorder={ids => onChange({ menu_ids: ids })}
               renderItem={r => {
                 const m = byId.get(r.id)
                 return (
