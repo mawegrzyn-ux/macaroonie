@@ -8,7 +8,7 @@
 //     screen's config, where section names become section ids
 //     (sectionColoursById(), kdsConfig() in api/src/services/kitchenSvc.js)
 //   - the kitchen screen and the test bench (pos/src/kitchen/KitchenApp.jsx):
-//     ticketColours() and sectionColour()
+//     ticketColours(), sectionColour() and orderTypeLook()
 //   - the admin's preview ticket (components/pos/KitchenColours.jsx)
 //   - the kitchen walkthrough on macaroonie.com (api/platform-site/try-kitchen.js)
 //
@@ -86,6 +86,25 @@ export function inkOn(hex) {
   const n = parseInt(hex.slice(1), 16)
   const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
   return lum > 0.6 ? '#000000' : '#ffffff'
+}
+
+// An order type badge's colour when the type has none of its own (Store tech >
+// Order types), by the type's place in the list; a type not in the list takes
+// the third.
+export const ORDER_TYPE_COLOURS = ['#9be7a1', '#25a7a7', '#7c5cd6', '#e0a33a', '#d6577c']
+
+/**
+ * An order type badge on a ticket's top (types: the config's order_types,
+ * { id, colour } in their order): { bg, ink }. bg is the type's own colour,
+ * else one of ORDER_TYPE_COLOURS by its place; the words are black or white
+ * from inkOn(), so a light colour gets black words.
+ */
+export function orderTypeLook(types, typeId) {
+  const list = Array.isArray(types) ? types : []
+  const i = list.findIndex(t => t?.id === typeId)
+  const own = i >= 0 && list[i].colour ? String(list[i].colour) : null
+  const bg = own || ORDER_TYPE_COLOURS[(i < 0 ? 2 : i) % ORDER_TYPE_COLOURS.length]
+  return { bg, ink: inkOn(bg) }
 }
 
 /** What is saved, cleaned: known states with colour codes, sections by name once each. */

@@ -157,3 +157,28 @@ test('the device app is served on each address, named for it; kds. forwards to k
     assert.equal(JSON.parse(m.body).name, name)
   }
 })
+
+// The office frames the kitchen test bench in look mode (the kitchen screen
+// designer's preview), as it frames a kiosk design's preview; the plain bench
+// and the devices' own pages keep helmet's SAMEORIGIN. Checked with or
+// without a pos/ build: the rule holds for the not-built note as well.
+test('the kitchen bench may be framed by the platform\'s hosts in look mode only', async () => {
+  const esc = s => s.replace(/\./g, '\\.')
+  const framedBy = new RegExp("^frame-ancestors 'self' \\S+://" + esc(ROOT) + ' \\S+://\\*\\.' + esc(ROOT) + '$')
+  const page = (host, url) => call('GET', url, { headers: { host: host + '.' + ROOT } })
+  for (const url of ['/?kitchen_test=abc&look=1', '/?kitchen_test=abc&screen=s1&look=1', '/?look=1&kitchen_test=abc']) {
+    const res = await page('kitchen', url)
+    assert.ok([200, 503].includes(res.status), url + ' ' + res.status)
+    assert.equal(res.headers['x-frame-options'], undefined, url + ': no SAMEORIGIN')
+    assert.match(String(res.headers['content-security-policy']), framedBy, url)
+  }
+  // An empty parameter draws the device's own page (App.jsx needs a value).
+  for (const url of ['/?kitchen_test=abc', '/?kitchen_test=abc&screen=s1', '/?kitchen_test=abc&look=0', '/?look=1', '/', '/?kitchen_test=&look=1', '/?kiosk_preview=']) {
+    const res = await page('kitchen', url)
+    assert.equal(res.headers['x-frame-options'], 'SAMEORIGIN', url + ' stays unframed')
+    assert.equal(res.headers['content-security-policy'], undefined, url)
+  }
+  const kiosk = await page('kiosk', '/?kiosk_preview=abc')
+  assert.equal(kiosk.headers['x-frame-options'], undefined, 'a kiosk design\'s preview as before')
+  assert.match(String(kiosk.headers['content-security-policy']), framedBy)
+})
