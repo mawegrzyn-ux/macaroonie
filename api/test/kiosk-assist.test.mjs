@@ -124,6 +124,9 @@ test('one box: the stand-in\'s words on the fast model; nothing saved; counted a
   assert.equal(req.max_tokens, 1000 + 100 + Math.ceil('Order your noodles'.length / 2), 'the answer\'s budget')
   assert.equal(data.kiosk.design, 'Zqk Main kiosk')
   assert.equal(data.kiosk.language, 'English')
+  const brand = (await ok(owner.get('/api/business-details'))).names.brand.name
+  assert.ok(typeof brand === 'string' && brand, 'the group has a brand name')
+  assert.equal(data.kiosk.brand, brand, 'the brand is the group\'s name, a string')
   // Names, not ids: what a box is for, and what shows in place of an empty one.
   const b = Object.fromEntries(data.boxes.map(x => [x.ref, x]))
   assert.equal(b[refOf(data, 'the order type Zqk Eat in')].words, 'Sit in')

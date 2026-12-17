@@ -106,7 +106,7 @@ export async function kioskWordsTarget(tx, tenantId, id, body) {
     },
     tagLabels: tags.map(t => t.label),
     saved: byKey,
-    brand: names?.brand || null,
+    brand: names?.brand?.name || null,
   }
 }
 
