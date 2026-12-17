@@ -353,6 +353,14 @@ function sectionHeadHtml(s, o) {
   return h + '</h2></div>'
 }
 
+// The words a footer block prints: its own, else the menu's footer line
+// (footer_motto), else FOOTER_LINE. Pepper's words in the designer
+// (shared/menuAssist.js) read an empty footer through it too.
+export const FOOTER_LINE = '— honest cooking, made fresh in our kitchen —'
+export function footerLine(block, menu) {
+  return block?.opts?.text || menu?.footer_motto || FOOTER_LINE
+}
+
 // Inner HTML of one block. null = its section / dish no longer exists;
 // '' = nothing to show (an empty intro line, say).
 export function renderBlockInner(block, ctx, pageIndex) {
@@ -424,7 +432,7 @@ export function renderBlockInner(block, ctx, pageIndex) {
     case 'key':
       return keyHtml(ctx)
     case 'footer':
-      return '<div class="ml-foot">' + esc(o.text || m.footer_motto || '— honest cooking, made fresh in our kitchen —') + '</div>'
+      return '<div class="ml-foot">' + esc(footerLine(block, m)) + '</div>'
     case 'page_number':
       return '<div class="ml-page-num">Page ' + (pageIndex + 1) + ' of ' + ctx.pageCount + '</div>'
     default:

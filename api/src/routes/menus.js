@@ -260,7 +260,8 @@ const LayoutBlock = z.object({
   }).default({}),
 })
 
-const LayoutBody = z.object({
+// Exported for Pepper's words in the designer (routes/menuAssistAi.js), which takes the same body.
+export const LayoutBody = z.object({
   paper_size:  z.enum(['A4', 'A3']).default('A4'),
   orientation: z.enum(['landscape', 'portrait']).default('landscape'),
   margin_mm:   z.number().min(0).max(25).default(10),
@@ -722,7 +723,7 @@ function remapLayout(layout, newId) {
 // print templates read and menuDiff.js's MENU_DROP leaves out of releases;
 // tenant_name_source ('brand' | 'account') is where it came from, for the
 // designer's "Using ..." line.
-async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', releaseId = null } = {}) {
+export async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', releaseId = null } = {}) {
   // Printed as guests see it: no allergens or calories on retail goods and services.
   const menu = resolveItemTypes(await loadMenuVersion(tx, menuId, tenantId, { version, releaseId }))
   if (!menu) return null
@@ -760,6 +761,22 @@ async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', releaseI
     site_fonts: { heading: meta?.site_heading_font || null, body: meta?.site_body_font || null },
     address_line1, postcode, phone,
   }
+}
+
+/**
+ * The tenant's menu by id, inside its transaction, or a 404 (a menu id that
+ * isn't a uuid, or another tenant's). -> { id, print_design_id }
+ * The print design routes and Pepper's words in the designer
+ * (routes/menuAssistAi.js) check the menu in the address with it.
+ */
+export async function menuOf(tx, tenantId, menuId) {
+  if (!z.string().uuid().safeParse(menuId).success) throw httpError(404, 'Menu not found')
+  const [m] = await tx`
+    SELECT id, print_design_id FROM menus
+     WHERE id = ${menuId} AND tenant_id = ${tenantId} LIMIT 1
+  `
+  if (!m) throw httpError(404, 'Menu not found')
+  return m
 }
 
 // ── Bulk upsert: rewrite the menu tree under one menu_id ─────
@@ -1309,15 +1326,6 @@ export default async function menusRoutes(app) {
   // the one the print page uses (null = automatic layout). Designs save
   // on their own, never through the whole-tree PATCH.
   const DesignName = z.string().trim().min(1).max(80)
-  const menuOf = async (tx, req) => {
-    if (!z.string().uuid().safeParse(req.params.id).success) throw httpError(404, 'Menu not found')
-    const [m] = await tx`
-      SELECT id, print_design_id FROM menus
-       WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId} LIMIT 1
-    `
-    if (!m) throw httpError(404, 'Menu not found')
-    return m
-  }
   const designOf = async (tx, req) => {
     if (!z.string().uuid().safeParse(req.params.designId).success) throw httpError(404, 'Design not found')
     const [d] = await tx`
@@ -1342,7 +1350,7 @@ export default async function menusRoutes(app) {
   app.post('/:id/designs', { preHandler: PERM.manage}, async (req, reply) => {
     const body = z.object({ name: DesignName, layout: LayoutBody }).parse(req.body)
     const row = await withTenant(req.tenantId, async tx => {
-      const menu = await menuOf(tx, req)
+      const menu = await menuOf(tx, req.tenantId, req.params.id)
       const [{ count }] = await tx`
         SELECT count(*)::int AS count FROM menu_print_designs
          WHERE menu_id = ${menu.id} AND tenant_id = ${req.tenantId}
@@ -1365,7 +1373,7 @@ export default async function menusRoutes(app) {
   app.put('/:id/designs/:designId', { preHandler: PERM.manage}, async (req) => {
     const body = z.object({ name: DesignName.optional(), layout: LayoutBody.optional() }).parse(req.body)
     return withTenant(req.tenantId, async tx => {
-      await menuOf(tx, req)
+      await menuOf(tx, req.tenantId, req.params.id)
       const d = await designOf(tx, req)
       const [row] = await tx`
         UPDATE menu_print_designs
@@ -1383,7 +1391,7 @@ export default async function menusRoutes(app) {
   // automatic layout (ON DELETE SET NULL).
   app.delete('/:id/designs/:designId', { preHandler: PERM.manage}, async (req) => {
     return withTenant(req.tenantId, async tx => {
-      await menuOf(tx, req)
+      await menuOf(tx, req.tenantId, req.params.id)
       const d = await designOf(tx, req)
       await tx`DELETE FROM menu_print_designs WHERE id = ${d.id} AND tenant_id = ${req.tenantId}`
       return { ok: true }
@@ -1394,7 +1402,7 @@ export default async function menusRoutes(app) {
   app.put('/:id/print-design', { preHandler: PERM.manage}, async (req) => {
     const { design_id } = z.object({ design_id: z.string().uuid().nullable() }).parse(req.body)
     return withTenant(req.tenantId, async tx => {
-      const menu = await menuOf(tx, req)
+      const menu = await menuOf(tx, req.tenantId, req.params.id)
       if (design_id) {
         const [d] = await tx`
           SELECT id FROM menu_print_designs

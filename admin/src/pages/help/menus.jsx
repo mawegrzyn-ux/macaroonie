@@ -693,6 +693,66 @@ export function Section() {
         panel on the right; if it was the one used for printing, printing goes back to the
         automatic layout. The Print layout settings above only apply to the automatic layout.
       </InfoBox>
+      <H3>Writing a printed menu's words with Pepper</H3>
+      <P>
+        In the Menu print designer, Pepper can write the words you type yourself: the text blocks
+        and the footer line. You say what you want; Pepper writes it onto the pages; you check it
+        and save it, or put your own words back. You need Menus Manage, Pepper must be on for your
+        group (Pepper &gt; Settings), and your role needs Pepper too.
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Write with Pepper</strong>, in the bar at the top, writes every text block and
+          footer line in the design, on every page and on the blocks shown on every page. Ask for
+          less and Pepper changes less: &quot;make the footer friendlier&quot; leaves the rest as it is.
+        </li>
+        <li>
+          Empty boxes are left alone unless you tick <strong>Also fill empty boxes</strong>. An
+          empty footer line prints the menu&apos;s own line, so Pepper is shown that line.
+        </li>
+        <li>
+          <strong>Write this with Pepper</strong>, under the words of a text block or a footer line
+          (tap the block to open it on the right), writes that block alone, even an empty one. Once
+          Pepper has written it, the button reads <strong>Write it again with Pepper</strong>.
+        </li>
+        <li>
+          Say what you want in the box, up to 500 characters, for example &quot;a line about our
+          Sunday roast&quot; or &quot;shorter&quot;. The quick words <strong>Friendlier</strong>,{' '}
+          <strong>Shorter</strong>, <strong>More formal</strong> and <strong>Fix the spelling</strong>{' '}
+          add their sentence to the box. Then press <strong>Write it</strong>.
+        </li>
+        <li>
+          While Pepper writes, the design can&apos;t be changed and Save is off. <strong>Stop
+          waiting</strong> gives it back to you: Pepper&apos;s answer is then not put in, but it still
+          counts towards the AI allowance.
+        </li>
+        <li>
+          Pepper&apos;s words go onto the pages as changes not saved yet. A line under the top bar
+          says what Pepper wrote, with a note for any box it kept as it was and why. A red line
+          along the bottom of a block means the new words don&apos;t fit: make the block taller or
+          tap <strong>Fit height to content</strong>.
+        </li>
+        <li>
+          <strong>Undo Pepper&apos;s words</strong> puts your words back. It works until you save,
+          open or discard a design, start a new one, Pepper writes again or you close the line with
+          its X. If you changed things after Pepper wrote, Undo takes those changes out too.
+        </li>
+        <li>
+          Saving changes this printed design at once. It doesn&apos;t wait for the menu to be
+          published.
+        </li>
+      </ul>
+      <P>
+        Pepper writes words, nothing else. Dish names, prices, descriptions and allergens come from
+        the menu, and Pepper never changes them, never moves, adds or removes a block, and never
+        changes the header, pictures or the look. It is not given your prices, your address or your
+        phone number. A box keeps your words, with a note that says why, when Pepper&apos;s words
+        are empty or too long, or add a price, an amount, a phone number or a web or email address
+        that isn&apos;t in the design, the menu or what you asked for, or an allergen or diet word
+        (gluten, vegan, any word ending -free, &quot;free from&quot; or one of your own dietary
+        tags) that the box and what you asked for don&apos;t already have. To have Pepper mention
+        one, say it in what you ask for.
+      </P>
       <H3>Deliveroo menu file</H3>
       <P>
         <strong>Menus &rarr; Deliveroo menu</strong> updates the menu file Deliveroo gives you

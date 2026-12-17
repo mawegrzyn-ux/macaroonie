@@ -1,0 +1,8 @@
+# Pepper writes a printed menu's words
+
+- The Menu print designer has **Write with Pepper** in the top bar: Pepper writes the words of every text block and footer line in the design, on every page and on the blocks shown on every page. Empty boxes are left alone unless **Also fill empty boxes** is ticked. Under the words of a text block or a footer line, **Write this with Pepper** writes that block alone (then **Write it again with Pepper**).
+- Say what you want in a box of up to 500 characters; the quick words Friendlier, Shorter, More formal and Fix the spelling add their sentence to it.
+- Pepper's words go onto the pages as changes not saved yet. **Undo Pepper's words** puts yours back until you save, open, discard or start a design, Pepper writes again or you close the line. Only Save saves, and saving changes the printed design at once, without waiting for the menu to be published. While Pepper writes the design can't be changed and Save is off; **Stop waiting** gives it back.
+- Pepper changes words only: never dishes, prices, allergens, the header, pictures, the look or where blocks sit. It is not given prices, the venue's address or phone. A box keeps your words, with a note saying why, when Pepper's words are empty or too long, or add a price, amount, phone number or web or email address, or an allergen or diet word (one of your own dietary tags too), that isn't in the design, the menu or what you asked for.
+- For Menus Manage with Pepper access, when Pepper is on for the group; Menus View sees no ask. Each request counts towards the AI allowance (Pepper's model requests: Pepper in the printed menu designer).
+- No migration.
