@@ -1885,8 +1885,9 @@ export function Section() {
         (<Mono>{"frame-ancestors 'self' <scheme>://<root> <scheme>://*.<root>"}</Mono>): a kiosk design&apos;s
         preview (<Mono>?kiosk_preview=</Mono>) and the kitchen test bench in look mode
         (<Mono>?kitchen_test=...&amp;look=1</Mono>, the kitchen screen designer&apos;s preview, and the screens
-        it frames, which carry <Mono>look=1</Mono> too). The plain bench stays unframed; the rule holds for
-        the not-built note as well (<Mono>device-addresses.test.mjs</Mono>).
+        it frames, which carry <Mono>look=1</Mono> too). Each parameter counts only with a value, as the app
+        reads it: an empty one draws the device&apos;s own page. The plain bench stays unframed; the rule holds
+        for the not-built note as well (<Mono>device-addresses.test.mjs</Mono>).
       </P>
       <DataTable
         head={['Part', 'How']}

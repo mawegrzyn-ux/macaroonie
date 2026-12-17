@@ -172,7 +172,8 @@ test('the kitchen bench may be framed by the platform\'s hosts in look mode only
     assert.equal(res.headers['x-frame-options'], undefined, url + ': no SAMEORIGIN')
     assert.match(String(res.headers['content-security-policy']), framedBy, url)
   }
-  for (const url of ['/?kitchen_test=abc', '/?kitchen_test=abc&screen=s1', '/?kitchen_test=abc&look=0', '/?look=1', '/']) {
+  // An empty parameter draws the device's own page (App.jsx needs a value).
+  for (const url of ['/?kitchen_test=abc', '/?kitchen_test=abc&screen=s1', '/?kitchen_test=abc&look=0', '/?look=1', '/', '/?kitchen_test=&look=1', '/?kiosk_preview=']) {
     const res = await page('kitchen', url)
     assert.equal(res.headers['x-frame-options'], 'SAMEORIGIN', url + ' stays unframed')
     assert.equal(res.headers['content-security-policy'], undefined, url)
