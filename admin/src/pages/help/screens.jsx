@@ -242,7 +242,7 @@ export function Section() {
           spelling</strong> add their sentence to the box. Then press <strong>Write it</strong>.
         </li>
         <li>
-          An empty box stays empty unless you ask for that block on its own, or tick{' '}
+          An empty box stays empty unless it is the only box in the block you ask for, or you tick{' '}
           <strong>Also fill empty boxes</strong>. A menu list with no title of its own shows its
           section&apos;s name, and an Order status column with no title shows Preparing or Ready:
           those count as empty too.
