@@ -8,6 +8,7 @@
 import posSetupRoutes from '../routes/posSetup.js'
 import printDesignRoutes from '../routes/printDesigns.js'
 import tillLayoutRoutes from '../routes/tillLayouts.js'
+import tillLayoutAssistAiRoutes from '../routes/tillLayoutAssistAi.js'
 import orderFlowRoutes from '../routes/orderFlows.js'
 import cardSetupRoutes from '../routes/cardSetup.js'
 import taxSetupRoutes from '../routes/taxSetup.js'
@@ -22,6 +23,8 @@ export const routes = [
   [posSetupRoutes, { prefix: '/api/pos' }],
   [printDesignRoutes, { prefix: '/api/pos' }],
   [tillLayoutRoutes, { prefix: '/api/pos' }],
+  // Pepper writes a till layout's words (under /api/ai/ for the proxy's timeout).
+  [tillLayoutAssistAiRoutes, { prefix: '/api/ai/till-layouts' }],
   [orderFlowRoutes, { prefix: '/api/pos' }],
   [cardSetupRoutes, { prefix: '/api/pos' }],
   [taxSetupRoutes, { prefix: '/api' }],

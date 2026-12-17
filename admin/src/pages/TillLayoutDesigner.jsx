@@ -73,6 +73,24 @@
 // or one, and one person's for those who can read Till reports), with the
 // most tapped buttons listed (the preview shows a zone's first page and a
 // Dishes zone's first category only).
+//
+// Pepper (17 Dec 2026; the Pepper in the designers spec, 2.3;
+// shared/pos/tillLayoutAssist.js): Write with Pepper at the top writes the
+// layout's words (the buttons' words, the pop-ups' titles, the Label zones'
+// words), Write this with Pepper in a zone's panel that zone's. The answer
+// (POST /api/ai/till-layouts/:id/words, with the venue picked at the top,
+// whose setup names the dishes, tenders and charges) goes into the draft
+// unsaved, with Undo (components/ai/PepperAssist.jsx). The canvas, the
+// panels, Save and Discard are locked while Pepper writes; a load of the
+// layout (loadKey) drops an answer still on its way, and Save and Discard
+// close the strip. Only those who can change layouts and use Pepper see it.
+// Put the most used first, at the top of the Taps panel (spec 2.3.1;
+// shared/pos/tillReorder.js), puts the whole layout's or the picked zone's
+// buttons in a new order from every till's taps, the dishes sold on the
+// tills (Till reports viewers), or both (POST /api/ai/till-layouts/:id/reorder).
+// The server decides the order and Pepper writes a line of reason per zone;
+// it goes in through the same hook, so one strip and one Undo at a time.
+// Its wait and its notes show in the card while Taps is on.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -80,7 +98,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, Save, PanelsTopLeft, Plus, Minus, Eye, EyeOff, AlertTriangle, Info, X,
   AlignLeft, AlignCenter, AlignRight, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  LayoutGrid, List, Smartphone, Tablet, Copy, Flame,
+  LayoutGrid, List, Smartphone, Tablet, Copy, Flame, Sparkles,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -91,6 +109,11 @@ import {
   usePosVenue, usePosSetup, VenueSelect, ColourPick, money,
 } from '@/components/pos/shared'
 import { usedByText } from '@/components/pos/TillLayoutsSection'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { layoutBoxes, wroteWords } from '@shared/pos/tillLayoutAssist.js'
+import { canReorder, isOrder, wroteOrder } from '@shared/pos/tillReorder.js'
 import {
   ZONE_TYPES, zoneLabel, GRID_ZONES, OVERFLOWS, CHOICE_KINDS, COVERS, BUTTON_ACTIONS, actionOf, CHECK_BUTTONS,
   normaliseTillLayout, layoutProblems, layoutWarnings, packCells, buttonLabel, choiceZones, overlaps, buttonTextStyle,
@@ -205,6 +228,18 @@ function useWidth(ref) {
   return w
 }
 
+function useMedia(query) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const change = () => setOn(mq.matches)
+    change()
+    mq.addEventListener('change', change)
+    return () => mq.removeEventListener('change', change)
+  }, [query])
+  return on
+}
+
 function useWindowHeight() {
   const [h, setH] = useState(() => window.innerHeight)
   useEffect(() => {
@@ -221,6 +256,8 @@ export default function TillLayoutDesigner() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { canManage } = usePermission('pos_setup')
+  // Going by sales is for those who can see Till reports (the server checks it too).
+  const { canView: canSales } = usePermission('pos_reports')
   const { venues, venueId, setVenueId } = usePosVenue()
   const { data: setup } = usePosSetup(venueId)
   const { data: discounts = [] } = useQuery({ queryKey: ['pos-discounts'], queryFn: () => api.get('/pos/discounts') })
@@ -244,15 +281,64 @@ export default function TillLayoutDesigner() {
     enabled: heatOn,
   })
 
-  useEffect(() => { if (saved) setDraft({ name: saved.name, layout: normaliseTillLayout(saved.layout) }) }, [saved])
+  // Each load of the layout (the first, after a save, a refetch) has its own
+  // key: an answer from Pepper for an earlier load is never put in.
+  const loads = useRef(0)
+  const loaded = useRef(null)
+  const [loadKey, setLoadKey] = useState(null)
+  useEffect(() => {
+    if (!saved) return
+    setDraft({ name: saved.name, layout: normaliseTillLayout(saved.layout) })
+    const key = id + '|' + ++loads.current
+    loaded.current = key
+    setLoadKey(key)
+  }, [saved])
   useEffect(() => setSelB(null), [selId])
+
+  // Pepper writes the words: the answer goes into the draft, unsaved.
+  const wide = useMedia('(min-width: 1015px)')
+  const { data: ai } = useAiStatus()
+  const [asking, setAsking] = useState(false)
+  const [note, setNote] = useState(null)   // { kind: 'error' | 'info', text, lines, from }
+  // Which ask the hook's note is about ('words' or 'reorder'), and a reorder
+  // that found nothing to move (its notes, said as information, not an error).
+  const asked = useRef('words')
+  const unchanged = useRef(null)
+  const pepperNote = n => setNote(n && (n.kind === 'error' && unchanged.current
+    ? { kind: 'info', text: n.text, lines: unchanged.current, from: asked.current }
+    : { ...n, from: asked.current }))
+  const pepper = usePepperProposal({
+    draft, setDraft, loadKey, loaded, setNote: pepperNote,
+    send: async (d, scope, { brief, zoneId = null, fillEmpty = false, days, by }) => {
+      asked.current = scope === 'reorder' ? 'reorder' : 'words'
+      unchanged.current = null
+      if (scope === 'reorder') {
+        try {
+          const r = await api.post('/ai/till-layouts/' + id + '/reorder', {
+            name: d.name, layout: d.layout, venue_id: venueId || null, scope: zoneId ? 'zone' : 'layout', zone_id: zoneId, days, by,
+          })
+          return { next: { ...d, layout: normaliseTillLayout(r.proposal.layout) }, changed: r.changed, notes: r.notes }
+        } catch (e) {
+          if (e?.status === 422 && e.body?.code === 'unchanged') unchanged.current = Array.isArray(e.body.notes) ? e.body.notes : []
+          throw e
+        }
+      }
+      const r = await api.post('/ai/till-layouts/' + id + '/words', {
+        name: d.name, layout: d.layout, venue_id: venueId || null, scope, zone_id: zoneId, brief, fill_empty: !!fillEmpty,
+      })
+      return { next: { ...d, layout: normaliseTillLayout(r.proposal.layout) }, changed: r.changed, notes: r.notes }
+    },
+  })
 
   const save = useMutation({
     mutationFn: () => api.put('/pos/till-layouts/' + id, { name: draft.name.trim() || saved.name, layout: draft.layout }),
-    onSuccess: () => {
+    onSuccess: (_, key) => {
       qc.invalidateQueries({ queryKey: ['till-layout', id] })
       qc.invalidateQueries({ queryKey: ['till-layouts'] })
       qc.invalidateQueries({ queryKey: ['pos-setup'] })
+      if (loaded.current !== key) return
+      pepper.close()
+      setNote(null)
     },
   })
 
@@ -320,6 +406,26 @@ export default function TillLayoutDesigner() {
   const tenders = setup?.settings?.tenders || []
   const charges = setup?.charges || []
   const ctx = { setup, names, discounts, tenders, charges, layout, heat: heatOn ? taps.data || null : null }
+  // Nothing changes the draft while Pepper writes: the answer goes in only
+  // over the draft it was asked about.
+  const editable = canManage && !pepper.writing
+  const canAsk = canManage && !!ai?.can_chat
+  // A zone's ask waits in its own panel while that panel is open; anywhere
+  // else, and for the whole layout, the strip shows the wait.
+  // The reorder's wait and notes show in its card while Taps is on.
+  const waitHere = !!pepper.writing && !(pepper.writing.scope === 'zone' && pepper.writing.zoneId === sel?.id)
+    && !(pepper.writing.scope === 'reorder' && heatOn)
+  const cardNote = heatOn && note?.from === 'reorder' ? note : null
+  const bandNote = cardNote ? null : note
+  const order = isOrder(pepper.done?.changed)
+  const zonePepper = canAsk ? { pepper, ask: (zoneId, brief, fillEmpty) => pepper.ask('zone', { zoneId, brief, fillEmpty }) } : null
+  const reorder = canAsk ? { pepper, sel, canSales, note: cardNote, ask: opts => pepper.ask('reorder', opts) } : null
+  const discard = () => {
+    setDraft({ name: saved.name, layout: normaliseTillLayout(saved.layout) })
+    save.reset()
+    pepper.close()
+    setNote(null)
+  }
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -328,9 +434,14 @@ export default function TillLayoutDesigner() {
         <VenueSelect venues={venues} venueId={venueId} onChange={setVenueId} />
         {canManage && (
           <>
-            <Btn disabled={!dirty || save.isPending} onClick={() => { setDraft({ name: saved.name, layout: normaliseTillLayout(saved.layout) }); save.reset() }} data-testid="tl-discard">Discard</Btn>
-            <Btn variant="primary" disabled={!dirty || save.isPending || problems.length > 0} onClick={() => save.mutate()} data-testid="tl-save"
-              title={problems.length ? 'Fix the problems first' : undefined}>
+            {canAsk && (
+              <Btn onClick={() => setAsking(a => !a)} aria-expanded={asking} data-testid="tl-pepper-open" title={'Write with ' + ASSISTANT_NAME}>
+                <Sparkles className="w-4 h-4" /> <span className="hidden sm:inline">{'Write with ' + ASSISTANT_NAME}</span>
+              </Btn>
+            )}
+            <Btn disabled={!dirty || save.isPending || !!pepper.writing} onClick={discard} data-testid="tl-discard">Discard</Btn>
+            <Btn variant="primary" disabled={!dirty || save.isPending || problems.length > 0 || !!pepper.writing} onClick={() => save.mutate(loadKey)} data-testid="tl-save"
+              title={pepper.writing ? ASSISTANT_NAME + ' is writing' : problems.length ? 'Fix the problems first' : undefined}>
               {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {dirty ? 'Save' : 'Saved'}
             </Btn>
           </>
@@ -341,6 +452,28 @@ export default function TillLayoutDesigner() {
           <span className="flex-1 min-w-[200px]">Leave without saving your changes?</span>
           <Btn variant="danger" onClick={() => navigate('/pos/layouts')}>Leave</Btn>
           <Btn onClick={() => setLeaving(false)}>Stay</Btn>
+        </div>
+      )}
+      {((asking && canAsk) || bandNote || pepper.done || waitHere) && (
+        <div className="px-4 py-2 border-b bg-background space-y-2 shrink-0 max-h-[45vh] overflow-y-auto" data-testid="tl-pepper-band">
+          {asking && canAsk && (
+            <div className="space-y-2" data-testid="tl-pepper-ask">
+              <p className="text-xs text-muted-foreground">
+                {ASSISTANT_NAME} writes the words on the buttons, the pop-ups&apos; names and the Label zones&apos; words.
+                What each button does, the zones and their places stay as they are. Dishes, tenders and charges are
+                named as {setup?.venue?.name || 'the venue picked'} has them. A button with no words of its own shows
+                the till&apos;s own; tick Also fill empty boxes for {ASSISTANT_NAME} to write those too.
+              </p>
+              <AskRow testId="tl-pepper-row" fillTick writing={pepper.writing?.scope === 'layout'} busy={!!pepper.writing}
+                placeholder="For example: short words that fit the buttons; call the Send button Send to kitchen"
+                onWrite={(brief, { fillEmpty }) => pepper.ask('layout', { brief, fillEmpty }).then(ok => { if (ok) setAsking(false) })} />
+            </div>
+          )}
+          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} testId="tl-pepper"
+            waitScope={waitHere ? pepper.writing.scope : 'layout'} summary={c => (isOrder(c) ? wroteOrder(c) : wroteWords(c))}
+            saveLine={order ? REORDER_SAVE : 'Save puts them on every till that uses this layout.'}
+            undoLabel={order ? 'Undo the new order' : undefined} />
+          {bandNote && <PepperNote note={bandNote} testId="tl-pepper-note" />}
         </div>
       )}
       {/* Room for the scrollbar always: the canvas sizes from the width, so a
@@ -367,7 +500,7 @@ export default function TillLayoutDesigner() {
               <span className="text-xs text-muted-foreground">Dishes, discounts, tenders and charges from {setup?.venue?.name || 'the venue'}.</span>
             </div>
             <Canvas layout={layout} screen={screen} selId={selId} onSelect={setSelId} showChoices={showChoices}
-              canEdit={canManage} onMove={patchZone} ctx={ctx} focus={selB}
+              canEdit={editable} onMove={patchZone} ctx={ctx} focus={selB}
               bad={new Set(problems.flatMap(p => p.zones))} />
             <p className="text-xs text-muted-foreground">
               Tap a zone to change it. {canManage ? 'Drag it to move it, its corner to resize it. ' : ''}Dish choices zones (dashed blue) show on the till only while a dish is being added, and pop-ups (dashed purple: a Pop-up zone, or any zone shown as a pop-up) only when a button opens them, over the zones under them or the whole screen: tap a dashed zone's name to change it.
@@ -375,14 +508,14 @@ export default function TillLayoutDesigner() {
           </div>
 
           <div className="space-y-4 min-w-0 lg:sticky lg:top-0" data-testid="tl-panel">
-            {heatOn && <TapsPanel q={heatQ} setQ={setHeatQ} taps={taps} layout={layout} names={names} onPick={setSelId} />}
+            {heatOn && <TapsPanel q={heatQ} setQ={setHeatQ} taps={taps} layout={layout} names={names} onPick={setSelId} reorder={reorder} />}
             {sel
-              ? <ZonePanel zone={sel} ctx={ctx} canManage={canManage} onBack={() => setSelId(null)} selB={selB} setSelB={setSelB}
+              ? <ZonePanel zone={sel} ctx={ctx} canManage={editable} onBack={() => setSelId(null)} selB={selB} setSelB={setSelB}
                   onChange={patch => patchZone(sel.id, patch)} onRemove={() => removeZone(sel.id)} onDuplicate={() => duplicate(sel.id)}
-                  onPatchZone={patchZone} onPick={setSelId} />
+                  onPatchZone={patchZone} onPick={setSelId} zonePepper={zonePepper} />
               : (
                 <>
-                  <ReadOnlyFieldset disabled={!canManage}>
+                  <ReadOnlyFieldset disabled={!editable}>
                     <Section title="Layout">
                       <Field label="Name">
                         <input className={inputCls} value={draft.name} maxLength={60} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} data-testid="tl-name" />
@@ -439,7 +572,7 @@ export default function TillLayoutDesigner() {
                     {canManage && (
                       <label className="flex items-center gap-2">
                         <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
-                        <select className={cn(inputCls, 'flex-1')} value="" disabled={layout.zones.length >= MAX_ZONES}
+                        <select className={cn(inputCls, 'flex-1')} value="" disabled={layout.zones.length >= MAX_ZONES || !editable}
                           onChange={e => e.target.value && addZone(e.target.value)} aria-label="Add a zone" data-testid="tl-add-zone">
                           <option value="">Add a zone…</option>
                           {ZONE_TYPES.map(t => {
@@ -468,10 +601,12 @@ const TAP_DAYS = [{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }
  * reports viewers) which person, the taps counted and the most tapped
  * buttons, each opening its zone.
  */
-function TapsPanel({ q, setQ, taps, layout, names, onPick }) {
+function TapsPanel({ q, setQ, taps, layout, names, onPick, reorder = null }) {
   const d = taps.data
   const zoneOf = zid => layout.zones.find(z => z.id === zid)
   return (
+    <>
+    {reorder && <ReorderCard {...reorder} days0={q.days} layout={layout} names={names} />}
     <Section title="Taps on this layout" hint="How often the tills tapped each button: the hotter, the more.">
       <div className="space-y-3" data-testid="tl-taps-panel">
         <Segmented value={q.days} options={TAP_DAYS} onChange={v => setQ(x => ({ ...x, days: v }))} />
@@ -527,6 +662,106 @@ function TapsPanel({ q, setQ, taps, layout, names, onPick }) {
         )}
       </div>
     </Section>
+    </>
+  )
+}
+
+const REORDER_SAVE = 'Saving changes every till using this layout, in every venue, straight away. Staff will find these buttons in new places: tell them before their next shift.'
+const REORDER_BY = [{ value: 'taps', label: 'Taps' }, { value: 'sales', label: 'Sales' }, { value: 'both', label: 'Both' }]
+
+/** A note from Pepper: an error, or what it found (a reorder's notes as a list). */
+function PepperNote({ note, testId }) {
+  return (
+    <div className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')} role="status" data-testid={testId}>
+      {note.lines?.length > 1
+        ? <ul className="list-disc ml-5 space-y-1">{note.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        : <p>{note.text}</p>}
+    </div>
+  )
+}
+
+/**
+ * Put the most used first (spec 2.3.1): the whole layout, or the zone picked
+ * when its buttons can move (canReorder()); the days, from the heat map's;
+ * By Taps, or Sales and Both for Till reports viewers. Every till's taps,
+ * never the till or person picked below. The server decides the order;
+ * the answer goes into the draft, unsaved, with Undo in the strip. Its wait
+ * and its notes show here.
+ */
+function ReorderCard({ pepper, sel, canSales, note, ask, days0, layout, names }) {
+  const [which, setWhich] = useState('layout')
+  const [days, setDays] = useState(days0)
+  const [by, setBy] = useState('taps')
+  useEffect(() => setDays(days0), [days0])
+  const zoneOk = !!sel && !canReorder(sel)
+  const zone = which === 'zone' && zoneOk
+  const going = by === 'taps' || !canSales ? 'taps' : by
+  const mine = pepper.writing?.scope === 'reorder'
+  const busy = !!pepper.writing
+  return (
+    <Section title="Put the most used first" hint="From every till's taps, not the till or person picked below.">
+      <div className="space-y-3" data-testid="tl-reorder">
+        <Field label="Which" group>
+          <Segmented value={zone ? 'zone' : 'layout'} onChange={setWhich} disabled={busy} testid="tl-reorder-which"
+            options={[{ value: 'layout', label: 'Whole layout' }, ...(zoneOk ? [{ value: 'zone', label: zoneName(sel, layout, names) }] : [])]} />
+        </Field>
+        <Field label="Days" group>
+          <Segmented value={days} options={TAP_DAYS} onChange={setDays} disabled={busy} testid="tl-reorder-days" />
+        </Field>
+        {canSales && (
+          <Field label="By" group hint={going === 'taps' ? undefined : 'Dishes sold on the tills of every venue that uses this layout, up to yesterday. Menus zones go by their taps.'}>
+            <Segmented value={going} options={REORDER_BY} onChange={setBy} disabled={busy} testid="tl-reorder-by" />
+          </Field>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Only dish buttons move, and only among dish buttons of the same size; categories and menus picked in a zone move too.
+          Every other button keeps its place. {ASSISTANT_NAME} says why, zone by zone.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Btn variant="primary" className="h-12" disabled={busy} data-testid="tl-reorder-go"
+            onClick={() => ask({ zoneId: zone ? sel.id : null, days, by: going })}>
+            <Sparkles className="w-4 h-4" /> Put in order
+          </Btn>
+          {mine && (
+            <>
+              <span className="text-sm inline-flex items-center gap-1.5" role="status" data-testid="tl-reorder-writing">
+                <Loader2 className="w-4 h-4 animate-spin" />{ASSISTANT_NAME} is writing...
+              </span>
+              <Btn className="h-12" onClick={pepper.stop} data-testid="tl-reorder-stop">Stop waiting</Btn>
+            </>
+          )}
+        </div>
+        {note && <PepperNote note={note} testId="tl-reorder-note" />}
+      </div>
+    </Section>
+  )
+}
+
+/**
+ * Write this with Pepper in a zone's panel, for a zone with words (buttons, a
+ * pop-up's name, a Label zone's words): the button opens the row, Write it
+ * asks for this zone alone. Its wait shows here, with Stop waiting. A zone
+ * with more than one box has the Also fill empty boxes tick; one empty box
+ * asked for alone is written without it.
+ */
+function ZonePepper({ zone, layout, pepper, ask }) {
+  const [open, setOpen] = useState(false)
+  const boxes = layoutBoxes(layout).filter(b => b.zone === zone.id)
+  if (!boxes.length) return null
+  const mine = pepper.writing?.scope === 'zone' && pepper.writing.zoneId === zone.id
+  const again = (pepper.done?.changed || []).some(c => c.zone === zone.id && c.kind !== 'order')
+  return (
+    <div className="space-y-2" data-testid="tl-zone-pepper-box">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open || mine} disabled={!!pepper.writing} data-testid="tl-zone-pepper"
+        className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation disabled:opacity-50">
+        <Sparkles className="w-4 h-4" />{(again ? 'Write it again with ' : 'Write this with ') + ASSISTANT_NAME}
+      </button>
+      {(open || mine) && (
+        <AskRow testId="tl-zone-pepper-row" writing={mine} busy={!!pepper.writing} fillTick={boxes.length > 1}
+          placeholder="For example: shorter words that fit the buttons" onStop={pepper.stop}
+          onWrite={(brief, { fillEmpty }) => ask(zone.id, brief, fillEmpty).then(ok => { if (ok) setOpen(false) })} />
+      )}
+    </div>
   )
 }
 
@@ -1061,7 +1296,7 @@ function PlaceRow({ label, value, options, icons, onChange, testid }) {
   )
 }
 
-function ZonePanel({ zone, ctx, canManage, onBack, onChange, onRemove, onDuplicate = () => {}, onPatchZone = () => {}, onPick = () => {}, selB = null, setSelB = () => {} }) {
+function ZonePanel({ zone, ctx, canManage, onBack, onChange, onRemove, onDuplicate = () => {}, onPatchZone = () => {}, onPick = () => {}, selB = null, setSelB = () => {}, zonePepper = null }) {
   const t = ZONE_TYPES.find(x => x.key === zone.type)
   const { layout } = ctx
   // Zones a layout can have several of can be copied, while it has room for another.
@@ -1101,6 +1336,7 @@ function ZonePanel({ zone, ctx, canManage, onBack, onChange, onRemove, onDuplica
             : 'The layout has ' + ofKind + ' ' + t.label + ' zones, the most it can take, so this one can\'t be copied.'}
         </p>
       )}
+      {zonePepper && <ZonePepper key={zone.id} zone={zone} layout={layout} {...zonePepper} />}
       <ReadOnlyFieldset disabled={!canManage}>
         <div className="space-y-4" data-testid="tl-zone-panel" data-zone-id={zone.id} data-type={zone.type}>
           <div className="grid grid-cols-2 gap-3">

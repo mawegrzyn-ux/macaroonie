@@ -112,6 +112,7 @@ import {
 } from '../../../shared/pos/charges.js'
 import { tillsMayNeedConfig } from '../services/posNotify.js'
 import { channelMenuTimes } from '../services/menuTimesSvc.js'
+import { venueMenus } from '../services/tillLayoutSvc.js'
 
 const UUID = z.string().uuid()
 const TIME = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/)
@@ -881,7 +882,7 @@ export default async function posSetupRoutes(app) {
       const venue = await ownVenue(tx, tenantId, venueId)
       const settings = await ensureSettings(tx, tenantId, venueId)
       await ensureTaxDefaults(tx, tenantId)
-      const [streams, orderTypes, printers, devices, areas, tables, staff, roles, courses, menus, kdsStations, kdsFlows, kioskDesigns, jobCounts] = await Promise.all([
+      const [streams, orderTypes, printers, devices, areas, tables, staff, roles, courses, { menus, sections, items }, kdsStations, kdsFlows, kioskDesigns, jobCounts] = await Promise.all([
         loadStreams(tx, tenantId, venueId),
         loadOrderTypes(tx, tenantId),
         tx`SELECT id, name, kind, connection, device_id, local_id, host, port, columns, language, impact, backup_printer_id, sort_order, is_active, status, status_at
@@ -898,8 +899,7 @@ export default async function posSetupRoutes(app) {
         tx`SELECT id, name, permissions, sort_order FROM pos_roles WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
         tx`SELECT id, name, short_name, hold_by_default, colour, sort_order, is_active FROM pos_courses
             WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
-        tx`SELECT id, name, venue_id, is_published FROM menus WHERE tenant_id = ${tenantId} AND (venue_id IS NULL OR venue_id = ${venueId})
-            ORDER BY sort_order, name`,
+        venueMenus(tx, tenantId, venueId),
         tx`SELECT id, name, kind, colour, settings, sort_order, is_active FROM kds_stations
             WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY sort_order, name`,
         flowsView(tx, tenantId, venueId, settings),
@@ -918,20 +918,14 @@ export default async function posSetupRoutes(app) {
       const gloriafood = gfLink
         ? { show_on_board: gfLink.show_on_board, types: (await gloriaFoodTypes(tx, tenantId, settings.kds_gloriafood_types)).map }
         : null
-      // Sections and dishes, for the kitchen flow's link filters (and each
-      // dish's price, for the till layout designer's preview); option
-      // groups with their own kiosk look (migration 206), for the kiosk
-      // design editor's groups shown their own way.
-      const menuIds = menus.map(m => m.id)
+      // Sections and dishes (venueMenus(), read with the menus above), for the
+      // kitchen flow's link filters (and each dish's price, for the till
+      // layout designer's preview); option groups with their own kiosk look
+      // (migration 206), for the kiosk design editor's groups shown their own way.
       // Each menu's times on the tills (Menus > Menu times, migration 230),
       // for the till layout designer's Menus zone: false = off on the tills.
       const tillTimes = await channelMenuTimes(tx, tenantId, venueId, 'till')
-      const [sections, items, optionGroups, tillLayouts] = await Promise.all([
-        tx`SELECT id, menu_id, title FROM menu_sections
-            WHERE tenant_id = ${tenantId} AND menu_id = ANY(${menuIds}::uuid[]) ORDER BY sort_order, title`,
-        tx`SELECT i.id, i.section_id, i.name, i.price_pence, i.kind, i.combo FROM menu_items i
-             JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
-            WHERE i.tenant_id = ${tenantId} AND s.menu_id = ANY(${menuIds}::uuid[]) ORDER BY i.sort_order, i.name`,
+      const [optionGroups, tillLayouts] = await Promise.all([
         tx`SELECT id, name, display_name, kiosk_display, kiosk_tiles, kiosk_pictures, kiosk_entrance
              FROM menu_variant_groups WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`,
         // Till layouts (migration 228), for the venue's and each till's choice
