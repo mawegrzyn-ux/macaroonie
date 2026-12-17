@@ -6,7 +6,10 @@
 // depend on their order, so the files need none.
 
 import kioskAnalyticsRoutes from '../routes/kioskAnalytics.js'
+import kioskAssistAiRoutes from '../routes/kioskAssistAi.js'
 
 export const routes = [
   [kioskAnalyticsRoutes, { prefix: '/api/pos/kiosk-analytics' }],
+  // Pepper writes a design's words (the Kiosk designer): under /api/ai/ for the proxy timeout.
+  [kioskAssistAiRoutes, { prefix: '/api/ai/kiosk-designs' }],
 ]
