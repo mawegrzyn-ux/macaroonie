@@ -361,9 +361,10 @@ export function Section() {
         localStorage as <Mono>maca_local_info_sales</Mono> (<Mono>&apos;0&apos;</Mono> off); the day window keeps
         the sales. With Every venue and more than one currency the route&apos;s <Mono>currency</Mono> is null:
         no cell totals and <Mono>li-sales-currency</Mono> above the grid; a failed read shows{' '}
-        <Mono>li-sales-error</Mono> and the calendar works as before. Days to come have no figure (the route
-        leaves out days after each venue&apos;s today); forecasts on them come with the Forecast page. What
-        counts and when a day is final: Docs, Sales forecast.
+        <Mono>li-sales-error</Mono> and the calendar works as before. Days to come have no sales; for people with
+        Forecast View the route gives them the forecast (<Mono>to_come</Mono>, the manager&apos;s figure where
+        entered, else Pepper&apos;s), and past days carry the forecasts beside the actual: Docs, Sales forecast,
+        Forecasts on the calendar. What counts and when a day is final: Docs, Sales forecast.
       </P>
     </section>
   )

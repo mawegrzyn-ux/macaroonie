@@ -65,7 +65,7 @@ export default async function forecastAiRoutes(app) {
     await pepperOn(req.tenantId)
     const byName = await personName(req)
     const row = await reviewWeek(req.tenantId, req.params.venueId, weekStart, {
-      cells: body.cells, channels: req.salesChannels, seesBookings: req.seesBookings, person: person(req), byName,
+      cells: body.cells, channels: req.salesChannels, seesBookings: req.seesBookings, seesLocalInfo: req.seesLocalInfo, person: person(req), byName,
     })
     return { review: notesView(row, { every: row.body?.seen === 'every', channels: req.salesChannels }) }
   })

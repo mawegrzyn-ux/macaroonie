@@ -171,7 +171,9 @@ function Body({ data, canManage, onOpen }) {
           {data.possibly_unusual.map(u => (
             <div key={u.day} className="px-4 py-3 space-y-2" data-testid="fc-acc-possibly" data-day={u.day}>
               <p className="text-sm"><span className="font-medium">{shortDay(u.day)}</span> <span className="tabular-nums text-muted-foreground">{money(u.actual)}</span></p>
-              <p className="text-xs text-muted-foreground">Pepper's screen thinks this day may be unusual, so it is left out. Confirm it if it was an ordinary day.</p>
+              <p className="text-xs text-muted-foreground">
+                Pepper's screen thinks this day may be unusual, so it is left out. {canManage ? 'Confirm it if it was an ordinary day.' : 'Someone with Manage can confirm it if it was an ordinary day.'}
+              </p>
               <DayMark venueId={data.venue.id} day={u.day} mark={null} screened canManage={canManage} compact />
             </div>
           ))}
@@ -192,7 +194,7 @@ function Body({ data, canManage, onOpen }) {
             <p className="px-4 py-3 text-sm text-muted-foreground">No day in these weeks is marked or left out as possibly unusual.</p>
           )}
         </div>
-        <p className="px-4 pb-3 text-xs text-muted-foreground">An unusual day is left out of the accuracy and of Pepper's history; a week holding one is left out of the weekly figures. Mark a day from its detail on the Week tab.</p>
+        <p className="px-4 pb-3 text-xs text-muted-foreground">An unusual day is left out of the accuracy and of Pepper's history; a week holding one is left out of the weekly figures. {canManage ? 'Mark a day from its detail on the Week tab.' : 'Someone with Manage can mark a day from its detail on the Week tab.'}</p>
       </Card>
 
       {data.learning && (

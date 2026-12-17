@@ -22,7 +22,14 @@
 //   - the bias step reads Pepper's own past figures in a new run;
 //   - who may: View, Use and Manage read it, a role that sees online orders
 //     only gets its own channel, the default viewer is refused, another
-//     group's venue refused.
+//     group's venue refused;
+//   - the Local info calendar's past days (follow-up, outstanding 212)
+//     agree with the tab: the manager's figure, Pepper's at the day's start
+//     and how far each was off in the tab's words; unusual and possibly
+//     unusual days left out; a final day with no sales kept as 0, a closed
+//     one not; a day before any run; the weekly week with its actual and
+//     per cents (By week's for Pepper); today from the run made before it
+//     started; a run that holds delivery read the same by both readers.
 // The reader's `now` is pinned to noon on the venue's trading day found at
 // the start; the routes are only asked who may.
 import { test, before, after } from 'node:test'
@@ -36,6 +43,7 @@ import { venueTradingDay } from '../src/services/stockSvc.js'
 import { tradingDay } from '../src/services/loyverseSvc.js'
 import { readAccuracy, dayStart, proposeWeek } from '../src/services/salesForecastSvc.js'
 import { addDays, mondayOf } from '../../shared/reports/period.js'
+import { accuracy, accuracyWords } from '../../shared/salesForecast.js'
 
 const TZ = 'Europe/London'
 const WEEKS = 4
@@ -364,4 +372,155 @@ test('who may: View, Use and Manage read it; a role that sees online orders only
   const bVenue = (await ok(bOwner.post('/api/venues', { name: 'Fa Theirs', slug: 'fa-theirs', timezone: TZ, currency: 'GBP' }))).id
   assert.ok([403, 404].includes((await bOwner.get(url)).status))
   assert.ok([403, 404].includes((await owner.get(`${base(bVenue)}/accuracy`)).status))
+})
+
+// ── The Local info calendar's past days (outstanding 212) ───
+
+const calendar = (from, to = ago(1), who = owner) => ok(who.get(`/api/forecast/sales?from=${from}&to=${to}&venue_id=${W}`))
+/** The Accuracy tab's words for one day's figure: accuracy() over the one row. */
+const tabWords = (forecast, actual_) => accuracyWords(accuracy([{ day: 'x', span: 'day', forecast, actual: actual_ }])).high_low
+
+test('the calendar\'s past days agree with the tab: the manager\'s, Pepper\'s at the day\'s start, how far each was off', async () => {
+  const cal = await calendar(W1)
+  // Week 3: the manager's channel figures (exact); Pepper's run made before
+  // each day started, so Monday and Tuesday 20% high (the run of the
+  // Monday before), Wednesday on exact (made on the Tuesday night, after
+  // Tuesday had started: never Tuesday's).
+  for (const d of weekOf(W3)) {
+    const v = cal.days[d].venues[W]
+    assert.equal(v.total_pence, actual(d), d)
+    assert.equal(v.yours_pence, till(d) + online(d))
+    const pepper = d < addDays(W3, 2) ? actual(d) + actual(d) / 5 : actual(d)
+    assert.equal(v.pepper_pence, pepper, 'Pepper at the start of ' + d)
+    assert.deepEqual(v.vs, { yours: tabWords(v.yours_pence, actual(d)), pepper: tabWords(pepper, actual(d)) })
+    assert.equal(v.left_out, undefined)
+  }
+  assert.equal(cal.days[addDays(W3, 1)].venues[W].vs.pepper, '20% high')
+  assert.equal(cal.days[addDays(W3, 2)].venues[W].vs.pepper, 'Neither high nor low')
+  // The tab's misses carry the same Pepper figure for a day they list.
+  const acc = await read()
+  for (const m of acc.misses.filter(x => x.pepper)) assert.equal(cal.days[m.day].venues[W].pepper_pence, m.pepper.forecast, m.day)
+
+  // Week 1: the marked Wednesday is left out (no per cents), the Tuesday
+  // still open has figures but no per cents.
+  const wed = cal.days[addDays(W1, 2)].venues[W]
+  assert.equal(wed.left_out, 'unusual')
+  assert.equal(wed.vs, undefined)
+  assert.equal(wed.yours_pence, actual(addDays(W1, 2)) - actual(addDays(W1, 2)) / 10)
+  const tue = cal.days[addDays(W1, 1)].venues[W]
+  assert.equal(tue.final, false)
+  assert.ok(tue.pepper_pence > 0)
+  assert.equal(tue.vs, undefined)
+
+  // A day the latest run screened as possibly unusual, unmarked.
+  const thu = addDays(W3, 3)
+  await sql`UPDATE sales_forecast_proposals SET inputs = ${sql.json({ screened: [thu] })} WHERE id = ${runs.r4.id}`
+  try {
+    const again = await calendar(W3, addDays(W3, 6))
+    assert.equal(again.days[thu].venues[W].left_out, 'possibly_unusual')
+    assert.equal(again.days[thu].venues[W].vs, undefined)
+    assert.equal((await read()).possibly_unusual.map(x => x.day).join(), thu, 'the tab leaves out the same day')
+  } finally {
+    await sql`UPDATE sales_forecast_proposals SET inputs = ${sql.json({ screened: [] })} WHERE id = ${runs.r4.id}`
+  }
+})
+
+test('the calendar\'s past days: a day before any run, a final day with no sales kept as 0, a closed day not', async () => {
+  const W0 = addDays(W1, -7)
+  // A sale on W0's Wednesday, before any run of that week.
+  const wed = addDays(W0, 2)
+  await tillSale(wed, 42000)
+  let cal = await calendar(W0, addDays(W0, 6))
+  assert.equal(cal.days[wed].venues[W].total_pence, 42000)
+  assert.equal(cal.days[wed].venues[W].pepper_pence, undefined, 'no run before the day')
+  assert.equal(cal.days[wed].venues[W].vs, undefined)
+  assert.equal(cal.days[addDays(W0, 3)], undefined, 'no sales and no forecast: nothing to show')
+
+  // Pepper's run for W0, made before the week: Thursday forecast, no sales
+  // (kept as a final 0); Friday closed (0 and 0: not shown).
+  const run = await pepperRun(W0, new Date(dayStart(venue, W0).getTime() - HOUR), d => (d === addDays(W0, 4) ? 0 : 30000))
+  await sql`UPDATE sales_forecast_proposals SET days = jsonb_set(days, ${[addDays(W0, 4)]}::text[], ${sql.json({ figure: 0, before_bias: 0, quality: 'full', closed: true, channels: {}, steps: [] })}) WHERE id = ${run.id}`
+  try {
+    cal = await calendar(W0, addDays(W0, 6))
+    const thu = cal.days[addDays(W0, 3)]
+    assert.equal(thu.total_pence, 0)
+    assert.equal(thu.final, true)
+    assert.equal(thu.venues[W].pepper_pence, 30000)
+    assert.deepEqual(thu.venues[W].vs, { yours: null, pepper: null }, 'no sales: no per cent')
+    assert.equal(cal.days[addDays(W0, 4)], undefined, 'closed, nothing sold: not shown')
+    assert.equal(cal.days[wed].venues[W].pepper_pence, 30000)
+    assert.equal(cal.days[wed].venues[W].vs.pepper, tabWords(30000, 42000))
+  } finally {
+    await sql`DELETE FROM sales_forecast_proposals WHERE id = ${run.id}`
+  }
+})
+
+test('the calendar\'s weekly week: the manager\'s week, Pepper\'s days added up, the actual and By week\'s per cent', async () => {
+  const s2 = weekOf(W2).reduce((a, d) => a + actual(d), 0)
+  let cal = await calendar(W1)
+  let w = cal.weeks[W2][W]
+  assert.equal(w.yours_pence, s2 + s2 / 20)
+  assert.equal(w.pepper_pence, s2 + s2 / 5, 'the run made just before the week, day by day')
+  assert.equal(w.actual_pence, s2)
+  assert.equal(w.final, true)
+  assert.deepEqual(w.vs, { yours: '5% high', pepper: '20% high' })
+  assert.equal(w.left_out, undefined)
+  assert.equal(cal.days[W2].venues[W].yours_pence, undefined, 'a weekly figure has no day')
+  assert.equal(cal.weeks[W1], undefined, 'a week by day has no week block')
+
+  // A day of the week marked unusual: the manager's week is left out, and
+  // Pepper's per cent covers the other days, as the By week card.
+  const thu = addDays(W2, 3)
+  await ok(owner.put(`${base(W)}/days/${thu}/mark`, { kind: 'unusual', reason: 'Fa a street party' }))
+  try {
+    cal = await calendar(W1)
+    w = cal.weeks[W2][W]
+    assert.equal(w.left_out, 'unusual')
+    assert.equal(w.vs.yours, null)
+    assert.equal(w.vs.pepper, weekRow(await read(), W2).pepper.words.high_low)
+    assert.equal(cal.days[thu].venues[W].left_out, 'unusual')
+  } finally {
+    await ok(owner.delete(`${base(W)}/days/${thu}/mark`))
+  }
+})
+
+test('the calendar\'s today: Pepper\'s figure from the run made before the day started, no per cent', async () => {
+  // On a Monday this week has no run in this file's setup (W4 is last
+  // week's): plant one made before today started.
+  const planted = mondayOf(today) !== W4
+    ? await pepperRun(mondayOf(today), new Date(dayStart(venue, today).getTime() - HOUR), d => actual(d) + actual(d) / 5)
+    : null
+  try {
+    const cal = await calendar(today, today)
+    const v = cal.days[today].venues[W]
+    assert.equal(v.final, false)
+    assert.equal(v.pepper_pence, actual(today) + actual(today) / 5)
+    assert.equal(v.vs, undefined)
+  } finally {
+    if (planted) await sql`DELETE FROM sales_forecast_proposals WHERE id = ${planted.id}`
+  }
+})
+
+test('a run that still holds delivery: both readers give Pepper\'s figures as the channels the venue has', async () => {
+  // W counts no Delivery apps; a run made while it did holds them.
+  const [{ days: kept }] = await sql`SELECT days FROM sales_forecast_proposals WHERE id = ${runs.r4.id}`
+  const withDelivery = Object.fromEntries(Object.entries(kept).map(([d, x]) => [d, { ...x, figure: x.figure + 7000, channels: { ...x.channels, delivery: 7000 } }]))
+  const before_ = weekRow(await read(), W4).pepper
+  await sql`UPDATE sales_forecast_proposals SET days = ${sql.json(withDelivery)} WHERE id = ${runs.r4.id}`
+  try {
+    // The owner and a role that sees the till and online (not delivery).
+    const both = await personWith('faboth', { forecast: 'view', pos_reports: 'view', web_orders: 'view', cash_recon: 'none' })
+    const tillAndOnline = ['till', 'kiosk', 'online', 'gloriafood', 'imported']
+    const theirs = await withTenant(ids.a, tx => readAccuracy(tx, ids.a, W, { weeks: WEEKS, channels: tillAndOnline, now }))
+    assert.equal(weekRow(theirs, W4).pepper.forecast, before_.forecast, 'till plus online, never the figure with delivery')
+    assert.equal(weekRow(await read(), W4).pepper.forecast, before_.forecast)
+    // The calendar for the same role: the same figures.
+    const d = W4 < today ? W4 : null
+    if (d) {
+      const cal = await calendar(d, d, both)
+      assert.equal(cal.days[d].venues[W].pepper_pence, kept[d].figure)
+    }
+  } finally {
+    await sql`UPDATE sales_forecast_proposals SET days = ${sql.json(kept)} WHERE id = ${runs.r4.id}`
+  }
 })

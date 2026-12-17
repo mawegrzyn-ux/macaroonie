@@ -22,6 +22,13 @@
 // Take Pepper's figures (Use): Pepper's figures into the draft for every
 // place not started, in the form on screen (totals or by channel); it saves
 // nothing.
+// Under each day's name (outstanding 219, dayHead.jsx): the holiday, Closed,
+// Today or Started, then the day's weather from Local info and one mark for
+// its Local info entries (both only with Local info View, through Local
+// info's own route), and on days not over the bookings pace from Pepper's
+// latest run. The footnote's legend says it all in words; the head's button
+// label says the day's own. A week Pepper has no figures for says why in
+// what is true for that week and person (outstanding 235, missingWords()).
 // Under the grid (step F5, PepperNotes.jsx): Pepper's notes on the week with
 // Ask Pepper, and Ask Pepper about my forecast, which sends the draft as the
 // PUT would; its verdicts show in a row under the days ("Pepper says"), and
@@ -46,6 +53,7 @@ import { Segmented, ErrorNote } from '@/components/staff/shared'
 import { moneyWords, placeKey, cellKey, partKey, REST_PART, FORECAST_LEVELS } from '@shared/channelSales.js'
 import { PepperDay } from './PepperDay'
 import { PepperNotes, PepperReview, verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
+import { useWeekLocal, HeadWeather, LocalMark, PaceChip, paceOf, headWords, missingWords } from './dayHead'
 
 // ── The draft cache ─────────────────────────────────────────
 
@@ -86,6 +94,8 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
     staleTime: 30_000,
   })
   const data = q.data
+  // The week's Local info under the day names (Local info View only).
+  const local = useWeekLocal(venueId, week)
   const key = draftKey(venueId, week)
   const [draft, setDraftState] = useState(() => drafts.get(key) || null)
   const [picked, setPicked] = useState(() => modes.get(key) || null)
@@ -274,10 +284,15 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
   function takePepper() {
     const { took, missing } = fillFromPepper()
     const what = data.level === 'part' ? 'parts of days' : data.level === 'week' ? 'weeks' : 'days'
+    // With no parts of the day the runs have none either: making them again
+    // can't help, adding parts can (outstanding 235).
+    const noParts = !data.parts.some(pt => !pt.archived)
     setPepperNote(took
       ? { ok: true, text: `Pepper's figures are in your draft: check them, then Save.${missing ? ` Pepper had none for ${missing} of the ${what} still to come.` : ''}` }
       : { ok: false, text: data.level === 'part' && missing
-        ? "Pepper's figures for this week aren't split into parts of the day: make them again first."
+        ? (noParts
+          ? `This venue has no parts of the day yet: ${canManage ? 'add them' : 'someone with Manage can add them'} on Settings, and Pepper's next figures are split by them.`
+          : "Pepper's figures for this week aren't split into parts of the day: make them again first.")
         : 'Pepper has no figures for the days still to come.' })
   }
 
@@ -321,6 +336,10 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
   const levelLabel = FORECAST_LEVELS.find(l => l.key === data.level)?.label || data.level
   const venueLevelLabel = FORECAST_LEVELS.find(l => l.key === data.venue_level)?.label || data.venue_level
   const allStarted = model.places.every(p => !model.editablePlace(p))
+  // The pace on days not over, from the latest run (the legend says when it
+  // was made): worked out once, so the legend speaks of it only when a head shows it.
+  const paces = Object.fromEntries(data.days.map(d => [d, d >= data.today ? paceOf(data.pepper?.days?.[d]) : null]))
+  const legend = headLegend(data, local.sees, Object.values(paces).some(Boolean))
 
   // ── The grid's rows ──
   const cols = [...data.days, 'week']
@@ -595,19 +614,32 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
             <thead>
               <tr>
                 <th className="sticky left-0 z-10 bg-background" />
-                {data.days.map(d => (
-                  <th key={d} scope="col" className={cn('px-0.5 pt-1 pb-1 text-center font-medium align-top', d === data.today && 'text-primary')} data-day={d}>
-                    <button type="button" onClick={() => setDetail(d)} data-testid="fc-day-head" data-day={d}
-                      aria-label={`${format(parseISO(d), 'EEEE d MMMM')}: open the day`}
-                      className="w-full min-h-[48px] rounded-lg px-0.5 py-1 hover:bg-muted touch-manipulation">
-                      <span className="block text-xs uppercase tracking-wide">{format(parseISO(d), 'EEE')}</span>
-                      <span className="block text-sm tabular-nums">{format(parseISO(d), 'd MMM')}</span>
-                      {data.holidays?.[d] && <span className="block text-[10px] leading-3 font-normal text-violet-700 dark:text-violet-300 line-clamp-2" data-testid="fc-holiday">{data.holidays[d]}</span>}
-                      {data.closed?.[d] && <span className="block text-[10px] font-normal text-muted-foreground" data-testid="fc-closed">Closed</span>}
-                      {data.started[d] && <span className="block text-[10px] font-normal text-muted-foreground" data-testid="fc-started">{d === data.today ? 'Today' : 'Started'}</span>}
-                    </button>
-                  </th>
-                ))}
+                {data.days.map(d => {
+                  const { weather = null, entries = [] } = local.days[d] || {}
+                  const pace = paces[d]
+                  const marks = [data.holidays?.[d], data.closed?.[d] && 'Closed', data.started[d] && (d === data.today ? 'Today' : 'Started')].filter(Boolean)
+                  const words = headWords({ marks, weather, entries, pace })
+                  return (
+                    <th key={d} scope="col" className={cn('px-0.5 pt-1 pb-1 text-center font-medium align-top', d === data.today && 'text-primary')} data-day={d}>
+                      <button type="button" onClick={() => setDetail(d)} data-testid="fc-day-head" data-day={d}
+                        aria-label={`${format(parseISO(d), 'EEEE d MMMM')}: ${words ? words + '; ' : ''}open the day`}
+                        className="w-full min-h-[48px] rounded-lg px-0.5 py-1 hover:bg-muted touch-manipulation">
+                        <span className="block text-xs uppercase tracking-wide">{format(parseISO(d), 'EEE')}</span>
+                        <span className="block text-sm tabular-nums">{format(parseISO(d), 'd MMM')}</span>
+                        {data.holidays?.[d] && <span className="block text-[10px] leading-3 font-normal text-violet-700 dark:text-violet-300 line-clamp-2" data-testid="fc-holiday">{data.holidays[d]}</span>}
+                        {data.closed?.[d] && <span className="block text-[10px] font-normal text-muted-foreground" data-testid="fc-closed">Closed</span>}
+                        {data.started[d] && <span className="block text-[10px] font-normal text-muted-foreground" data-testid="fc-started">{d === data.today ? 'Today' : 'Started'}</span>}
+                        {(weather || entries.length > 0) && (
+                          <span className="mt-0.5 flex items-center justify-center gap-1 min-w-0" data-testid="fc-head-local-row">
+                            {weather && <HeadWeather it={weather} />}
+                            <LocalMark entries={entries} weather={weather} />
+                          </span>
+                        )}
+                        {pace && <span className="mt-0.5 flex justify-center"><PaceChip pace={pace} /></span>}
+                      </button>
+                    </th>
+                  )
+                })}
                 <th scope="col" className="px-1 pt-2 pb-1 text-center font-semibold bg-muted/40 rounded-t-lg">Week</th>
               </tr>
             </thead>
@@ -642,6 +674,7 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
       <p className="text-xs text-muted-foreground px-1">
         Sales after discounts, with VAT in, of the channels you can see. Last year is the same weekday 52 weeks back,
         or the same holiday last year (its date under the figure). A day's forecast can change until the day starts. Tap a day for Pepper's working.
+        {legend && <span data-testid="fc-head-legend"> {legend}</span>}
         {data.includes_test_sales && <span data-testid="fc-test-sales"> Includes the till&apos;s test sales.</span>}
       </p>
       <PepperNotes data={data} canUse={canUse} allStarted={allStarted} asking={asking === 'notes'} onAsk={() => ask('notes')} error={askError.notes} />
@@ -670,7 +703,7 @@ function PepperLine({ data, canUse, allStarted, proposing, onPropose, onTake, no
       <p className="text-xs">
         {p
           ? <>Pepper's figures made {made}. <span className="text-muted-foreground">{p.quality_words}.</span>{!data.sees_every && <span className="text-muted-foreground"> Shown for the channels you can see.</span>}</>
-          : <span className="text-muted-foreground">Pepper has no figures for this week yet.{data.proposal?.can_propose ? ' It makes this week and next overnight.' : ''}</span>}
+          : <span className="text-muted-foreground" data-testid="fc-pepper-missing">{missingWords(data, canUse)}</span>}
       </p>
       {data.proposal?.error && (
         <p className="text-xs text-amber-800 dark:text-amber-300" data-testid="fc-proposal-error">Pepper's overnight run failed: {data.proposal.error}</p>
@@ -696,6 +729,25 @@ function PepperLine({ data, canUse, allStarted, proposing, onPropose, onTake, no
         : <p className={cn('text-xs', note.ok ? 'text-green-700 dark:text-green-400' : 'text-muted-foreground')} role="status" data-testid="fc-pepper-note">{note.text}</p>)}
     </div>
   )
+}
+
+/**
+ * The legend of what sits under each day's name, in words: only the parts
+ * this person can see (Local info's with Local info View, the pace when a
+ * head shows its chip: anyPace). Null when there is nothing to say.
+ */
+function headLegend(data, seesLocal, anyPace) {
+  const parts = []
+  if (seesLocal) {
+    parts.push('the weather from Local info (red for a weather warning, amber when worth knowing)')
+    parts.push('a mark for the loudest of the day\'s Local info entries and weather (a triangle for a warning, a filled dot for worth knowing, a ring for other entries)')
+  }
+  if (anyPace && data.pepper) {
+    parts.push(`the bookings pace: covers booked against the usual (on a holiday, last year's) by the same point, as Pepper read them on ${format(new Date(data.pepper.made_at), 'EEE d MMM, HH:mm')}`)
+  }
+  if (!parts.length) return null
+  const list = parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1]
+  return `Under each day: ${list}.`
 }
 
 const labelCls = 'sticky left-0 z-10 bg-background px-2 py-1 text-left text-sm font-medium whitespace-nowrap'

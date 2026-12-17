@@ -56,7 +56,9 @@ export function DayMark({ venueId, day, mark, screened, canManage, compact = fal
   return (
     <div className="space-y-2" data-testid="fc-day-mark" data-day={day}>
       {!compact && mark && <p data-testid="fc-detail-mark" data-kind={mark.kind}>{markWords(mark)}</p>}
-      {!compact && !mark && screened && <p>Pepper's screen thinks this day may be unusual, so it leaves it out. Confirm it if it was an ordinary day.</p>}
+      {!compact && !mark && screened && (
+        <p>Pepper's screen thinks this day may be unusual, so it leaves it out. {canManage ? 'Confirm it if it was an ordinary day.' : 'Someone with Manage can confirm it if it was an ordinary day.'}</p>
+      )}
       {!compact && !mark && !screened && <p className="text-muted-foreground">Pepper uses this day in its history.</p>}
       {canManage && (
         <>
