@@ -1880,7 +1880,13 @@ export function Section() {
         <Mono>kitchen</Mono>, <Mono>kds</Mono> and <Mono>kiosk</Mono> are in <Mono>RESERVED_SUBDOMAINS</Mono>.{' '}
         <Mono>deviceOrigin(kind)</Mono> and <Mono>DEVICE_KIND_OF_HOST</Mono> in{' '}
         <Mono>services/platformHost.js</Mono>; kiosk previews are made on the kiosk address and the kitchen
-        test bench on the kitchen address.
+        test bench on the kitchen address. Framing: every page keeps helmet&apos;s SAMEORIGIN except the
+        office&apos;s previews (<Mono>framedPreview()</Mono>), which the platform&apos;s own hosts may frame
+        (<Mono>{"frame-ancestors 'self' <scheme>://<root> <scheme>://*.<root>"}</Mono>): a kiosk design&apos;s
+        preview (<Mono>?kiosk_preview=</Mono>) and the kitchen test bench in look mode
+        (<Mono>?kitchen_test=...&amp;look=1</Mono>, the kitchen screen designer&apos;s preview, and the screens
+        it frames, which carry <Mono>look=1</Mono> too). The plain bench stays unframed; the rule holds for
+        the not-built note as well (<Mono>device-addresses.test.mjs</Mono>).
       </P>
       <DataTable
         head={['Part', 'How']}
