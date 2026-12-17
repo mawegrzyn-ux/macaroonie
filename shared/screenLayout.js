@@ -269,6 +269,40 @@ export function toReactStyle(style) {
 
 // ── Board ───────────────────────────────────────────────────
 
+/**
+ * The longest words each word box keeps, in characters, by block type and
+ * option key. normalizeBoard() cuts to them, so a save and every screen keep
+ * no more; the designer's boxes and Pepper (shared/screenAssist.js) use the
+ * same numbers.
+ */
+export const WORD_LIMITS = {
+  heading: { text: 500 },
+  text: { text: 500 },
+  ticker: { text: 500 },
+  menu: { title: 120 },
+  price: { from_text: 20 },
+  order_status: { preparing_title: 40, ready_title: 40 },
+}
+
+// A block's options with its words cut to WORD_LIMITS. Only strings are cut,
+// and a missing key stays missing (a missing order status title shows
+// "Preparing", an empty one nothing). The same object comes back when
+// nothing is cut.
+function cutWords(type, opts) {
+  const limits = WORD_LIMITS[type]
+  if (!limits) return opts
+  let out = opts
+  for (const [key, max] of Object.entries(limits)) {
+    const v = opts[key]
+    if (typeof v !== 'string' || v.length <= max) continue
+    if (out === opts) out = { ...opts }
+    // Never end on half of a character that takes two code units.
+    const code = v.charCodeAt(max - 1)
+    out[key] = v.slice(0, code >= 0xd800 && code <= 0xdbff ? max - 1 : max)
+  }
+  return out
+}
+
 /** The layout with every setting filled in and blocks cleaned up. */
 export function normalizeBoard(layout, width = 1920, height = 1080) {
   const l = layout || {}
@@ -283,7 +317,7 @@ export function normalizeBoard(layout, width = 1920, height = 1080) {
         id: typeof b.id === 'string' && b.id ? b.id.slice(0, 40) : 'b' + i,
         type: b.type,
         x: Math.round(num(b.x, -W, W, 0)), y: Math.round(num(b.y, -H, H, 0)), w, h,
-        opts: b.opts && typeof b.opts === 'object' && !Array.isArray(b.opts) ? b.opts : {},
+        opts: b.opts && typeof b.opts === 'object' && !Array.isArray(b.opts) ? cutWords(b.type, b.opts) : {},
       }
     })
   return {
@@ -450,8 +484,13 @@ export function boardContext(layout, data = {}) {
   return ctx
 }
 
-// Dishes a menu block lists, in order (sold out ones left out when the block hides them).
-function menuBlockItems(o, ctx) {
+/**
+ * The dishes a menu block lists, in order, from boardContext(): null when its
+ * section isn't one of the context's (hidden, or not a loaded menu's).
+ * Sold out dishes are still in it; the renderer leaves them out where the
+ * block hides them.
+ */
+export function menuBlockItems(o, ctx) {
   if (o.source === 'dishes') {
     return (Array.isArray(o.item_ids) ? o.item_ids : []).map(id => ctx.itemsById[id]).filter(Boolean)
   }

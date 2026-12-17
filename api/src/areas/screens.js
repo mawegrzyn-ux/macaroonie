@@ -7,8 +7,11 @@
 
 import screensRoutes from '../routes/screens.js'
 import screenApiRoutes from '../routes/screenApi.js'
+import screenAssistAiRoutes from '../routes/screenAssistAi.js'
 
 export const routes = [
   [screensRoutes, { prefix: '/api/screens' }],
   [screenApiRoutes, { prefix: '/screen-api' }],
+  // Pepper writes a board's words: under /api/ai/ for the proxy's five-minute timeout (rule 19).
+  [screenAssistAiRoutes, { prefix: '/api/ai/screen-designs' }],
 ]
