@@ -34,7 +34,7 @@ import {
   Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, NumberBox, Toggle, SortableRows, ColourPick, PageLink,
 } from './shared'
 import KitchenFlow, { useKitchenDesigns, printerDesignOf, printAsWords } from './KitchenFlow'
-import ScreenDesignsCard from './KitchenDesigns'
+import ScreenDesignsCard, { useScreenDesigns } from './KitchenDesigns'
 import { PrepTimesCard, SleeperDishes, changedTimes, usePrepTimes } from './KitchenPrepTimes'
 import { deviceUrl, InstallerLine, status, ShownCodeField, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices } from './TillsSection'
 import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, PACE_TICKETS, PACE_MINUTES, RUSH_COUNT_MAX, flowName, EXTRA_MINS_MAX, SLEEP_MINS_MAX } from '@shared/pos/kitchen.js'
@@ -88,14 +88,22 @@ function ScreenModal({ venueId, setup, device, onClose }) {
     sound: s.sound !== false,
     can_switch_flow: s.can_switch_flow !== false,
     ticket_main: s.ticket_main || 'auto',
+    kds_design_id: s.kds_design_id || '',
   })
   const set = patch => setForm(f => ({ ...f, ...patch }))
   const stations = setup.kds_stations.filter(x => x.is_active && isBumpKind(x.kind))
+  // The screen's design (K3): the group's default unless it picks another. A
+  // pick of a design that has gone shows (and draws) the default.
+  const { data: looks } = useScreenDesigns()
+  const designs = looks?.designs || []
+  const defaultDesign = designs.find(d => d.is_default)
+  const designPick = !looks || designs.some(d => d.id === form.kds_design_id) ? form.kds_design_id : ''
+  // Every setting the modal edits, sent whole: PATCH replaces the screen's settings.
   const body = () => ({
     name: form.name.trim(),
     settings: {
       station_ids: form.station_ids, view: form.view, columns: form.columns || undefined, text_size: form.text_size, sound: form.sound,
-      can_switch_flow: form.can_switch_flow, ticket_main: form.ticket_main,
+      can_switch_flow: form.can_switch_flow, ticket_main: form.ticket_main, kds_design_id: designPick || null,
     },
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
@@ -147,6 +155,14 @@ function ScreenModal({ venueId, setup, device, onClose }) {
           ? 'The table, or the name typed on the till or kiosk, with the order number beside it.'
           : 'An order without one shows the table or name instead. The order number stays beside it (or the table or tent, when the title is the order number).'}>
           <Segmented value={form.ticket_main} options={TICKET_TITLES} onChange={v => set({ ticket_main: v })} />
+        </Field>
+        <Field label="Design" hint={designs.length
+          ? 'How its tickets look: colours, what each ticket shows and what stands out. Designs are made in Screen designs below.'
+          : 'How its tickets look. With no designs made yet, every screen shows the standard look (Screen designs, below).'}>
+          <select className={inputCls} value={designPick} onChange={e => set({ kds_design_id: e.target.value })} data-testid="screen-design">
+            <option value="">{defaultDesign ? 'The group\'s default (' + defaultDesign.name + ')' : 'The standard look'}</option>
+            {designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
         </Field>
         <Toggle label="Beep for new orders" checked={form.sound} onChange={v => set({ sound: v })} />
         <Toggle label="Can switch the kitchen flow"
