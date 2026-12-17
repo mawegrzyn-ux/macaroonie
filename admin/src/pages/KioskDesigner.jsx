@@ -13,6 +13,15 @@
 // Text fields edit the raw draft (so a space typed at the end stays while
 // typing); everything else reads the normalised design, which is what the
 // kiosk gets and what Save stores.
+//
+// Pepper writes the words (the Pepper in the designers spec, 2.2): "Write
+// the kiosk's words with Pepper" at the top of the settings, and a button
+// beside each word box (PepperBox) for that one box. The answer from
+// POST /ai/kiosk-designs/:id/words (shared/kioskAssist.js decides what may
+// change) goes into the draft as unsaved changes with Undo
+// (usePepperProposal(), components/ai/PepperAssist.jsx); only Save saves.
+// The design's id is the load key, and Save and Discard close the strip.
+// While Pepper writes the settings are read only and Save is off.
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
@@ -33,8 +42,10 @@ import {
   groupLook, PART_COLORS, PART_FOLLOWS, partColours, TEXT_SIZE_PARTS, TEXT_SIZE_STEP,
   pictureFit, PICTURE_FOCUS, PICTURE_BGS, PICTURE_SIZE_MIN, BANNER_SHAPES, BANNER_SIDE_MAX, BANNER_RATIO_MAX, bannerRatio,
   KIOSK_SCREENS, SCREEN_MIN, SCREEN_MAX, kioskZoom, kioskBox,
-  DONE_MAIN, DONE_LINES, DONE_DEFAULT_LINES, doneLook, doneGaps,
+  DONE_MAIN, DONE_LINES, DONE_DEFAULT_LINES, doneLook, doneGaps, designWords,
 } from '@shared/kiosk.js'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
@@ -151,6 +162,74 @@ function IconBtn({ onClick, title, children, testId }) {
 
 // View access: pictures can't be dropped either (a fieldset doesn't stop drops).
 const LockedCtx = createContext(false)
+
+// Pepper's "Write this" beside each word box: { paths (the boxes Pepper may
+// write, designWords()), open (the box whose ask is open), setOpen, pepper,
+// askBox(path, brief) }; null when the person can't ask.
+const PepperCtx = createContext(null)
+
+/** The settings card a word box is in (the lock while Pepper writes one box). */
+const panelOf = path => (/^(headline|question|type:)/.test(path) ? 'start'
+  : /^(banner:|featured:|tile:)/.test(path) ? 'menu'
+    : /^(counter_note|upsell_title)$/.test(path) ? 'checkout' : 'done')
+
+const andList = xs => (xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1])
+
+/** What Pepper wrote, for the strip: up to three boxes by name. */
+function wroteWords(changed) {
+  const names = (changed || []).map(c => c.name).filter(Boolean)
+  if (!names.length) return ASSISTANT_NAME + ' wrote new words.'
+  const more = names.length - 3
+  return ASSISTANT_NAME + ' wrote ' + (more > 0 ? names.slice(0, 3).join(', ') + ' and ' + more + ' more' : andList(names)) + '.'
+}
+
+function useMedia(query) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const change = () => setOn(mq.matches)
+    change()
+    mq.addEventListener('change', change)
+    return () => mq.removeEventListener('change', change)
+  }, [query])
+  return on
+}
+
+/**
+ * A word box with "Write this with Pepper" beside it (a 48 px button), and
+ * its ask under it once tapped. Only for a box Pepper may write (path in
+ * PepperCtx's paths); anything else is the box alone. The ask row stays
+ * usable while Pepper writes this box (its Stop waiting), when the rest of
+ * the card is locked.
+ */
+function PepperBox({ path, what, children }) {
+  const p = useContext(PepperCtx)
+  if (!p || !p.paths.has(path)) return children
+  const open = p.open === path
+  const writing = p.pepper.writing
+  const label = 'Write ' + what + ' with ' + ASSISTANT_NAME
+  return (
+    <div className="space-y-2">
+      <div className="flex items-start gap-2">
+        <div className="flex-1 min-w-0">{children}</div>
+        <button type="button" onClick={() => p.setOpen(open ? null : path)} disabled={!!writing} aria-expanded={open}
+          aria-label={label} title={label} data-testid="kd-pepper-box" data-path={path}
+          className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-lg border touch-manipulation disabled:opacity-50',
+            open ? 'bg-primary/10 border-primary/40 text-primary' : 'bg-background hover:bg-muted')}>
+          <Sparkles className="w-4 h-4" />
+        </button>
+      </div>
+      {open && (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-2 space-y-1 pointer-events-auto" data-testid="kd-pepper-box-ask">
+          <p className="text-xs font-medium">Write this with {ASSISTANT_NAME}</p>
+          <p className="text-[11px] text-muted-foreground">Only this box changes, empty or not. Nothing is saved until you press Save.</p>
+          <AskRow testId="kd-pepper-box-row" placeholder="e.g. friendlier, or shorter" writing={writing?.box === path} busy={!!writing}
+            onStop={p.pepper.stop} onWrite={brief => p.askBox(path, brief)} />
+        </div>
+      )}
+    </div>
+  )
+}
 
 /** One picture from the Media library (or dropped from the computer). */
 function ImagePick({ value, onChange, label = 'picture', contain, testId }) {
@@ -356,7 +435,10 @@ function DishAdder({ setup, exclude, onAdd, label = 'Add a dish' }) {
 }
 
 /** A folding card; the header stays usable with View access. */
-function Panel({ id, icon: Icon, title, summary, open, onToggle, canManage, children }) {
+// writing: Pepper is writing. 'all' locks the card's boxes; 'box' (the card
+// holding the one box asked about) takes taps away from all but that box's ask
+// row, so its Stop waiting works. Everything stays in place.
+function Panel({ id, icon: Icon, title, summary, open, onToggle, canManage, writing = null, children }) {
   return (
     <section className="rounded-xl border bg-background overflow-hidden">
       <button type="button" onClick={onToggle} aria-expanded={open} data-testid={'kd-panel-' + id}
@@ -370,8 +452,8 @@ function Panel({ id, icon: Icon, title, summary, open, onToggle, canManage, chil
       </button>
       {open && (
         <LockedCtx.Provider value={!canManage}>
-          <ReadOnlyFieldset disabled={!canManage}>
-            <div className="p-4 space-y-5">{children}</div>
+          <ReadOnlyFieldset disabled={!canManage || writing === 'all'}>
+            <div className={cn('p-4 space-y-5', writing === 'box' && 'pointer-events-none')} aria-busy={writing ? true : undefined}>{children}</div>
           </ReadOnlyFieldset>
         </LockedCtx.Provider>
       )}
@@ -555,12 +637,16 @@ function StartPanel({ s, d, set, setup, stream, canManage }) {
         <NumberBox value={d.start.media_secs} min={3} max={30} onChange={v => set('start', { media_secs: v })} ariaLabel="Seconds per picture" />
       </Field>
       <Field label="Headline" hint="Leave empty for the kiosk's own words, which come in every language. Words you type are translated on Menus > Translations.">
-        <input className={inputCls} maxLength={60} value={s.start.headline || ''} placeholder={uiText(src, 'order_here')}
-          onChange={e => set('start', { headline: e.target.value })} data-testid="kd-headline" />
+        <PepperBox path="headline" what="the headline">
+          <input className={inputCls} maxLength={60} value={s.start.headline || ''} placeholder={uiText(src, 'order_here')}
+            onChange={e => set('start', { headline: e.target.value })} data-testid="kd-headline" />
+        </PepperBox>
       </Field>
       <Field label="Question" hint="Above the order type buttons, when the kiosk offers more than one order type.">
-        <input className={inputCls} maxLength={60} value={s.start.question || ''} placeholder={uiText(src, 'staying_or_going')}
-          onChange={e => set('start', { question: e.target.value })} />
+        <PepperBox path="question" what="the question">
+          <input className={inputCls} maxLength={60} value={s.start.question || ''} placeholder={uiText(src, 'staying_or_going')}
+            onChange={e => set('start', { question: e.target.value })} />
+        </PepperBox>
       </Field>
       <Field group label="Order type buttons" hint="Which order types a kiosk offers comes from its revenue stream (Store tech > Revenue streams). Empty words use the order type's name.">
         {!types.length && <p className="text-xs text-muted-foreground">No order types yet.</p>}
@@ -574,8 +660,10 @@ function StartPanel({ s, d, set, setup, stream, canManage }) {
                   {t.name}
                   {stream && !offered.has(t.id) && <span className="ml-2 text-[11px] font-normal text-muted-foreground">(not offered by {stream.name})</span>}
                 </p>
-                <input className={inputCls} maxLength={40} value={card.label || ''} placeholder={t.name} aria-label={t.name + ' button words'}
-                  onChange={e => setCard(t.id, { label: e.target.value })} />
+                <PepperBox path={'type:' + t.id} what={'the ' + t.name + ' button'}>
+                  <input className={inputCls} maxLength={40} value={card.label || ''} placeholder={t.name} aria-label={t.name + ' button words'}
+                    onChange={e => setCard(t.id, { label: e.target.value })} />
+                </PepperBox>
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label={t.name + ' icon'}>
                   {TYPE_ICON_CHOICES.map(o => (
                     <button key={o.value} type="button" aria-pressed={icon === o.value} onClick={() => setCard(t.id, { icon: o.value })}
@@ -673,8 +761,10 @@ function BannerList({ items, onChange, setup, venueName, locked, colors }) {
                     {!b.image_url && <p className="text-[11px] text-amber-800">Not shown or saved until it has a picture.</p>}
                   </>
                 )}
-                <input className={inputCls} maxLength={80} value={b.title || ''} placeholder={video ? 'Words over the video (optional)' : 'Words over the picture (optional)'} aria-label="Banner words"
-                  onChange={e => patch(b.id, { title: e.target.value })} />
+                <PepperBox path={'banner:' + b.id} what="this banner's words">
+                  <input className={inputCls} maxLength={80} value={b.title || ''} placeholder={video ? 'Words over the video (optional)' : 'Words over the picture (optional)'} aria-label="Banner words"
+                    onChange={e => patch(b.id, { title: e.target.value })} />
+                </PepperBox>
                 <LinkSelect value={b.link} onChange={link => patch(b.id, { link })} setup={setup} venueName={venueName} />
                 <PictureFit value={b.fit} onChange={fit => patch(b.id, { fit })} colors={colors} testId="kd-banner-fit" />
               </div>
@@ -709,10 +799,14 @@ function FeaturedList({ items, onChange, setup, venueName, locked, colors }) {
                   options={[{ value: 'normal', label: 'Half' }, { value: 'wide', label: 'Full width' }]} />
                 {!locked && <IconBtn onClick={() => onChange(items.filter(x => x.id !== f.id))} title="Remove this tile"><X className="w-4 h-4" /></IconBtn>}
               </div>
-              <input className={inputCls} maxLength={60} value={f.title || ''} placeholder="Title" aria-label="Tile title"
-                onChange={e => patch(f.id, { title: e.target.value })} />
-              <input className={inputCls} maxLength={80} value={f.subtitle || ''} placeholder="Second line (optional)" aria-label="Tile second line"
-                onChange={e => patch(f.id, { subtitle: e.target.value })} />
+              <PepperBox path={'featured:' + f.id + ':title'} what="this tile's title">
+                <input className={inputCls} maxLength={60} value={f.title || ''} placeholder="Title" aria-label="Tile title"
+                  onChange={e => patch(f.id, { title: e.target.value })} />
+              </PepperBox>
+              <PepperBox path={'featured:' + f.id + ':subtitle'} what="this tile's second line">
+                <input className={inputCls} maxLength={80} value={f.subtitle || ''} placeholder="Second line (optional)" aria-label="Tile second line"
+                  onChange={e => patch(f.id, { subtitle: e.target.value })} />
+              </PepperBox>
               <LinkSelect value={f.link} onChange={link => patch(f.id, { link })} setup={setup} venueName={venueName} />
               {f.image_url && <PictureFit value={f.fit} onChange={fit => patch(f.id, { fit })} colors={colors} testId="kd-featured-fit" />}
             </div>
@@ -873,8 +967,10 @@ function SectionTilesList({ s, d, set, setup, locked }) {
                 options={[{ value: 'normal', label: 'Normal' }, { value: 'wide', label: 'Two wide' }]} />
             )}
           </div>
-          <input className={inputCls} maxLength={60} value={t.title || ''} placeholder={title(t.section_id)} aria-label={'Words on the ' + title(t.section_id) + ' tile'}
-            onChange={e => patch(t.id, { title: e.target.value })} />
+          <PepperBox path={'tile:' + t.section_id} what={'the ' + title(t.section_id) + ' tile'}>
+            <input className={inputCls} maxLength={60} value={t.title || ''} placeholder={title(t.section_id)} aria-label={'Words on the ' + title(t.section_id) + ' tile'}
+              onChange={e => patch(t.id, { title: e.target.value })} />
+          </PepperBox>
           {!t.image_url && <p className="text-[11px] text-muted-foreground">No picture: the section's own, else its first dish's.</p>}
         </div>
       )} />
@@ -1138,9 +1234,11 @@ function CheckoutPanel({ s, d, set, setup, canManage }) {
       </div>
       {c.pay_counter && (
         <Field label="Pay at the counter note" hint="On the order number screen. Leave empty for the kiosk's own words.">
-          <textarea className={cn(inputCls, 'h-auto py-2 min-h-[72px]')} maxLength={200} rows={2} value={s.checkout.counter_note || ''}
-            placeholder={uiText(src, c.send_counter ? 'counter_note_sent' : 'counter_note')}
-            onChange={e => set('checkout', { counter_note: e.target.value })} />
+          <PepperBox path="counter_note" what="the pay at the counter note">
+            <textarea className={cn(inputCls, 'h-auto py-2 min-h-[72px]')} maxLength={200} rows={2} value={s.checkout.counter_note || ''}
+              placeholder={uiText(src, c.send_counter ? 'counter_note_sent' : 'counter_note')}
+              onChange={e => set('checkout', { counter_note: e.target.value })} />
+          </PepperBox>
         </Field>
       )}
       <Toggle label={'Ask "Anything else?"'} hint="Dishes offered on the order page before paying, left out when already in the order or sold out."
@@ -1148,8 +1246,10 @@ function CheckoutPanel({ s, d, set, setup, canManage }) {
       {c.upsell && (
         <>
           <Field label="Heading">
-            <input className={inputCls} maxLength={60} value={s.checkout.upsell_title || ''} placeholder={uiText(src, 'anything_else')}
-              onChange={e => set('checkout', { upsell_title: e.target.value })} />
+            <PepperBox path="upsell_title" what="the heading">
+              <input className={inputCls} maxLength={60} value={s.checkout.upsell_title || ''} placeholder={uiText(src, 'anything_else')}
+                onChange={e => set('checkout', { upsell_title: e.target.value })} />
+            </PepperBox>
           </Field>
           <Field group label="Dishes to offer" hint="Up to 8, in this order. Drinks, sides and desserts work well.">
             <div className="space-y-2">
@@ -1195,7 +1295,7 @@ const chipCls = on => cn('min-h-[44px] px-3 py-1.5 rounded-lg border text-sm tou
 
 const doneFieldLabel = (k, tentKind) => ({ auto: 'Automatic', number: 'Order number', tent: tentKind ? 'Tent number' : 'Table number', name: 'Customer name', type: 'Order type' }[k])
 
-function DoneLookEditor({ look, follow, onChange, tentKind, messageRaw, src, testId }) {
+function DoneLookEditor({ look, follow, onChange, tentKind, messageRaw, src, testId, pepperPath, pepperWhat }) {
   const mains = [...(follow ? [null] : []), ...DONE_MAIN]
   const linesOwn = look.lines != null
   const lines = look.lines || []
@@ -1229,8 +1329,10 @@ function DoneLookEditor({ look, follow, onChange, tentKind, messageRaw, src, tes
         )}
       </Field>
       <Field label="Message" hint={follow ? 'Leave empty for the message for every type.' : 'Optional, under the rest: where to wait, what happens next.'}>
-        <textarea className={cn(inputCls, 'h-auto py-2 min-h-[64px]')} maxLength={200} rows={2} value={messageRaw || ''} data-testid={testId + '-message'}
-          placeholder={follow ? 'As for every type' : 'e.g. ' + uiText(src, 'paid_note')} onChange={e => onChange({ message: e.target.value })} />
+        <PepperBox path={pepperPath} what={pepperWhat}>
+          <textarea className={cn(inputCls, 'h-auto py-2 min-h-[64px]')} maxLength={200} rows={2} value={messageRaw || ''} data-testid={testId + '-message'}
+            placeholder={follow ? 'As for every type' : 'e.g. ' + uiText(src, 'paid_note')} onChange={e => onChange({ message: e.target.value })} />
+        </PepperBox>
       </Field>
     </div>
   )
@@ -1263,13 +1365,15 @@ function DonePanel({ s, d, set, setup, stream, onShow, dirty }) {
   return (
     <>
       <Field label="Heading">
-        <input className={inputCls} maxLength={60} value={s.checkout?.thanks || ''} placeholder={uiText(src, 'thank_you')}
-          onChange={e => set('checkout', { thanks: e.target.value })} />
+        <PepperBox path="thanks" what="the heading">
+          <input className={inputCls} maxLength={60} value={s.checkout?.thanks || ''} placeholder={uiText(src, 'thank_you')}
+            onChange={e => set('checkout', { thanks: e.target.value })} />
+        </PepperBox>
       </Field>
       <div className="rounded-lg border p-3 space-y-3" data-testid="kd-done-all">
         <p className="text-sm font-medium">Every order type</p>
         <DoneLookEditor look={n} tentKind={tentKind} src={src} messageRaw={raw.message} testId="kd-done-all"
-          onChange={patch => set('done', patch)} />
+          pepperPath="done_message" pepperWhat="the message" onChange={patch => set('done', patch)} />
       </div>
       <Field group label="Each order type" hint={'What guests are asked comes from the revenue stream' + (stream ? ' (as ' + stream.name + ' here: pick another above the preview)' : '') + ', Store tech > Revenue streams.'}>
         <div className="space-y-2">
@@ -1294,7 +1398,7 @@ function DonePanel({ s, d, set, setup, stream, onShow, dirty }) {
                   onChange={v => (v ? addType(t.id) : dropType(t.id))} />
                 {own && (
                   <DoneLookEditor look={own} follow tentKind={tentKind} src={src} messageRaw={rawOwn?.message} testId="kd-done-own"
-                    onChange={patch => setType(t.id, patch)} />
+                    pepperPath={'done_message:' + t.id} pepperWhat={'the ' + t.name + ' message'} onChange={patch => setType(t.id, patch)} />
                 )}
               </div>
             )
@@ -1834,6 +1938,9 @@ export default function KioskDesigner() {
   const { venues, venueId, setVenueId, venue } = usePosVenue()
   const { data: setup } = usePosSetup(venueId)
   const { data: designs, isLoading, error } = useQuery({ queryKey: ['kiosk-designs'], queryFn: () => api.get('/pos/kiosk-designs') })
+  // Whether Pepper can write here (the chat's own status query; the kiosk demo says no).
+  const { data: ai } = useQuery({ queryKey: ['ai-status'], queryFn: () => api.get('/ai/status'), staleTime: 60_000 })
+  const wide = useMedia('(min-width: 1015px)')
   const row = designs?.find(x => x.id === id)
 
   const [draft, setDraft] = useState(null) // { name, settings } as typed
@@ -1848,14 +1955,22 @@ export default function KioskDesigner() {
     saved.current = x
     setDraft(x)
     setSavedKey(keyOf(x))
+    setBoxOpen(null)
+    setStale(null)
   }, [row])
 
   const design = useMemo(() => (draft ? normaliseDesign(draft.settings) : null), [draft?.settings]) // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!draft && keyOf(draft) !== savedKey
-  const set = (part, patch) => setDraft(x => {
-    const cur = x.settings[part] || {}
-    return { ...x, settings: { ...x.settings, [part]: { ...cur, ...(typeof patch === 'function' ? patch(cur) : patch) } } }
-  })
+  // Read only while Pepper writes: its answer replaces the draft (a key typed
+  // into a locked box changes nothing).
+  const writingNow = useRef(false)
+  const set = (part, patch) => {
+    if (writingNow.current) return
+    setDraft(x => {
+      const cur = x.settings[part] || {}
+      return { ...x, settings: { ...x.settings, [part]: { ...cur, ...(typeof patch === 'function' ? patch(cur) : patch) } } }
+    })
+  }
 
   const save = useMutation({
     mutationFn: () => api.put('/pos/kiosk-designs/' + id, { name: draft.name.trim(), settings: design }),
@@ -1865,12 +1980,42 @@ export default function KioskDesigner() {
       setSavedKey(keyOf(x))
       qc.invalidateQueries({ queryKey: ['kiosk-designs'] })
       qc.invalidateQueries({ queryKey: ['pos-setup'] })
+      // Saved: Pepper's Undo ends. Translations of the words it wrote still hold the old words.
+      setStale((pepper.done?.changed || []).some(c => c.translations?.length) || null)
+      pepper.close()
+      setPepperNote(null)
     },
   })
   function discard() {
     setDraft(JSON.parse(JSON.stringify(saved.current)))
     save.reset()
+    pepper.close()
+    setPepperNote(null)
+    setStale(null)
   }
+
+  // Pepper's words: the design's id is the load key (Save as opens the new
+  // design's own address). The ask posts the draft as it is on screen; the
+  // proposal comes back as the next draft, never saved.
+  const [pepperNote, setPepperNote] = useState(null)
+  const [askOpen, setAskOpen] = useState(false)
+  const [boxOpen, setBoxOpen] = useState(null) // the word box whose "Write this" ask is open
+  const [stale, setStale] = useState(null)     // saved words Pepper wrote have translations to update
+  const pepper = usePepperProposal({
+    draft, setDraft, loadKey: id, loaded: loadedFor, setNote: setPepperNote,
+    send: async (d, scope, { box = null, brief, fillEmpty = false }) => {
+      const res = await api.post('/ai/kiosk-designs/' + id + '/words', { name: d.name, settings: d.settings, scope, box, brief, fill_empty: fillEmpty })
+      return { next: { name: d.name, settings: res.proposal.settings }, changed: res.changed, notes: res.notes }
+    },
+  })
+  writingNow.current = !!pepper.writing
+  const canAsk = canManage && !!ai?.can_chat
+  const askDesign = (brief, { fillEmpty }) => pepper.ask('design', { brief, fillEmpty }).then(done => {
+    if (done) { setAskOpen(false); setStale(null) }
+  })
+  const askBox = (path, brief) => pepper.ask('box', { box: path, brief }).then(done => {
+    if (done) { setBoxOpen(null); setStale(null) }
+  })
 
   const [open, setOpen] = useState(() => new Set(['brand']))
   const toggle = p => setOpen(o => { const n = new Set(o); if (n.has(p)) n.delete(p); else n.add(p); return n })
@@ -1924,6 +2069,13 @@ export default function KioskDesigner() {
 
   const onShow = typeId => { setShow({ typeId, n: Date.now() }); setPane('preview') }
   const panelProps = { s: draft.settings, d: design, set, setup, venueName: venue?.name, canManage, stream, onShow, dirty }
+  // The boxes Pepper may write: designWords() with a button for every active order type, as the start card shows them.
+  const writing = pepper.writing
+  const pepperBoxes = canAsk ? {
+    paths: new Set(designWords(design, { typeIds: (setup?.order_types || []).filter(t => t.is_active).map(t => t.id) }).map(w => w.path)),
+    open: boxOpen, setOpen: setBoxOpen, pepper, askBox,
+  } : null
+  const lockOf = panelId => (!writing ? null : writing.scope === 'box' && panelOf(writing.box) === panelId ? 'box' : 'all')
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-page" data-testid="kiosk-designer">
@@ -1952,17 +2104,45 @@ export default function KioskDesigner() {
         </Btn>
         {canManage ? (
           <>
-            {dirty && <Btn onClick={discard}>Discard</Btn>}
-            <Btn onClick={() => setSavingAs(true)} disabled={save.isPending} title="Save as a new design" data-testid="kd-save-as">
+            {dirty && <Btn onClick={discard} disabled={!!writing}>Discard</Btn>}
+            <Btn onClick={() => setSavingAs(true)} disabled={save.isPending || !!writing} title="Save as a new design" data-testid="kd-save-as">
               <Copy className="w-4 h-4" /> <span className="hidden sm:inline">Save as</span>
             </Btn>
-            <Btn variant="primary" disabled={!dirty || !draft.name.trim() || save.isPending} onClick={() => save.mutate()}>
+            <Btn variant="primary" disabled={!dirty || !draft.name.trim() || save.isPending || !!writing} onClick={() => save.mutate()}
+              title={writing ? ASSISTANT_NAME + ' is writing' : undefined}>
               {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} <span data-testid="kd-save">{dirty ? 'Save' : 'Saved'}</span>
             </Btn>
           </>
         ) : <span className="text-xs text-muted-foreground px-2">View only</span>}
       </div>
       {save.isError && <div className="shrink-0 bg-destructive/10 text-destructive text-sm px-4 py-2 border-b">Save failed: {save.error?.message || String(save.error)}</div>}
+      {(writing?.scope === 'design' || pepper.done || pepperNote || (stale && !dirty)) && (
+        <div className="shrink-0 bg-background border-b px-4 py-2 space-y-2" data-testid="kd-pepper-area">
+          {pepperNote && (
+            <div role={pepperNote.kind === 'error' ? 'alert' : 'status'} data-testid="kd-pepper-note"
+              className={cn('flex items-start gap-2 rounded-md pl-3 text-sm', pepperNote.kind === 'error' ? 'bg-destructive/10 text-destructive' : 'bg-muted/50 text-muted-foreground')}>
+              <p className="flex-1 py-3">{pepperNote.text}</p>
+              <button type="button" onClick={() => setPepperNote(null)} aria-label="Close"
+                className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
+            </div>
+          )}
+          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} testId="kd-pepper" waitScope="design"
+            summary={wroteWords} saveLine="Saving changes every kiosk using this design straight away." />
+          {stale && !dirty && !pepper.done && (
+            <div className="flex items-start gap-2 text-sm" role="status" data-testid="kd-pepper-translations">
+              <Languages className="w-4 h-4 mt-3.5 shrink-0" />
+              <p className="flex-1 py-2">
+                Saved. Some of the words {ASSISTANT_NAME} wrote have translations that still hold the old words:{' '}
+                <Link to="/menus/translations" className="inline-flex items-center min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
+                  update them on Menus &gt; Translations
+                </Link>.
+              </p>
+              <button type="button" onClick={() => setStale(null)} aria-label="Close"
+                className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
+            </div>
+          )}
+        </div>
+      )}
       {sharing && <ShareDialog designId={id} share={row.share} dirty={dirty} venues={venues} defaultVenueId={venueId} canManage={canManage} onClose={() => setSharing(false)} />}
       {savingAs && canManage && (
         <SaveAsDialog draft={draft} design={design} savedName={saved.current?.name || row.name} dirty={dirty}
@@ -1978,15 +2158,46 @@ export default function KioskDesigner() {
         <div className={cn('md:w-[360px] lg:w-[420px] xl:w-[460px] shrink-0 md:border-r overflow-y-auto w-full', pane !== 'settings' && 'max-md:hidden')}>
           <div className="p-4 space-y-3">
             {!canManage && <ReadOnlyNotice what="kiosk designs" />}
-            <ReadOnlyFieldset disabled={!canManage}>
+            {canAsk && (
+              <div className="rounded-xl border bg-background p-3 space-y-2" data-testid="kd-pepper-ask">
+                {!askOpen ? (
+                  <button type="button" onClick={() => setAskOpen(true)} disabled={!!writing} data-testid="kd-pepper-open"
+                    className="w-full min-h-[48px] px-3 rounded-lg border text-sm font-medium inline-flex items-center justify-center gap-2 hover:bg-muted touch-manipulation disabled:opacity-50">
+                    <Sparkles className="w-4 h-4 text-primary" /> Write the kiosk&apos;s words with {ASSISTANT_NAME}
+                  </button>
+                ) : (
+                  <>
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium">Write the kiosk&apos;s words with {ASSISTANT_NAME}</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {ASSISTANT_NAME} rewrites every box with words in it: the start screen, banners, tiles, checkout and order done.
+                          An empty box shows the kiosk&apos;s own words (in every language), the order type&apos;s or section&apos;s name, or
+                          nothing: tick &quot;Also fill empty boxes&quot; to have those written too. Pictures, colours, dishes and prices stay
+                          as they are, and nothing is saved until you press Save.
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => setAskOpen(false)} disabled={writing?.scope === 'design'} aria-label="Close"
+                        className="w-12 h-12 shrink-0 -mt-2 -mr-2 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation disabled:opacity-50">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <AskRow testId="kd-pepper-row" fillTick writing={writing?.scope === 'design'} busy={!!writing}
+                      placeholder="e.g. friendlier, or words for a breakfast kiosk" onWrite={askDesign} />
+                  </>
+                )}
+              </div>
+            )}
+            <ReadOnlyFieldset disabled={!canManage || !!writing}>
               <Field label="Design name" hint="Shown in Store tech when picking a kiosk's design.">
                 <input className={inputCls} maxLength={80} value={draft.name} onChange={e => setDraft(x => ({ ...x, name: e.target.value }))} data-testid="kd-name" />
               </Field>
             </ReadOnlyFieldset>
             {[...problems, ...kioskProblems].map(p => <Note key={p} tone="warn">{p}</Note>)}
+            <PepperCtx.Provider value={pepperBoxes}>
             {PANELS.map(p => (
               <Panel key={p.id} id={p.id} icon={p.icon} title={p.title} summary={summaryOf(p.id, design)}
-                open={open.has(p.id)} onToggle={() => toggle(p.id)} canManage={canManage}>
+                open={open.has(p.id)} onToggle={() => toggle(p.id)} canManage={canManage} writing={lockOf(p.id)}>
                 {p.id === 'brand' && <BrandPanel {...panelProps} />}
                 {p.id === 'layout' && <LayoutPanel {...panelProps} />}
                 {p.id === 'screen' && <ScreenPanel {...panelProps} />}
@@ -1999,6 +2210,7 @@ export default function KioskDesigner() {
                 {p.id === 'timing' && <TimingPanel {...panelProps} />}
               </Panel>
             ))}
+            </PepperCtx.Provider>
           </div>
         </div>
         <div className={cn('flex-1 min-w-0 flex', pane !== 'preview' && 'max-md:hidden')}>

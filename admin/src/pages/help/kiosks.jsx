@@ -105,6 +105,68 @@ export function Section() {
         show as typed: translate them on <strong>Menus → Translations</strong>.
       </InfoBox>
 
+      <H3>Writing the kiosk's words with Pepper</H3>
+      <P>
+        Pepper can write the words guests read on the kiosk: the start screen&apos;s headline and
+        question, each order type&apos;s button, the words on banners, featured tiles and section tiles,
+        the counter note, the &quot;Anything else?&quot; heading, the thank you and the order done
+        messages. You say what you want; Pepper writes it into the design; you check it in the preview
+        and save it, or put your own words back.
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Write the kiosk&apos;s words with Pepper</strong>, at the top of the settings, rewrites
+          every box that has words in it. Ask for less and Pepper changes less: &quot;only the start
+          screen&quot; leaves the rest as it is.
+        </li>
+        <li>
+          An empty box shows something else on the kiosk: the kiosk&apos;s own words (which come in all
+          nine languages), the order type&apos;s or section&apos;s name, or nothing. So Pepper leaves empty
+          boxes empty unless you tick <strong>Also fill empty boxes</strong>. Once Pepper has written
+          one, it shows only as written: translate it on <strong>Menus → Translations</strong>.
+        </li>
+        <li>
+          The button with the sparkle beside a box (<strong>Write this with Pepper</strong>) writes that
+          box alone, empty or not. A section tile has one once the section is on the tiles list.
+        </li>
+        <li>
+          Say what you want, up to 500 characters, for example &quot;words for a breakfast kiosk&quot;.
+          The quick words <strong>Friendlier</strong>, <strong>Shorter</strong>, <strong>More
+          formal</strong> and <strong>Fix the spelling</strong> add their sentence to it. Then
+          press <strong>Write it</strong>.
+        </li>
+        <li>
+          While Pepper writes, the design can&apos;t be changed and Save is off. <strong>Stop
+          waiting</strong> gives it back to you: Pepper&apos;s answer is then not put in, but it still
+          counts towards the AI allowance.
+        </li>
+        <li>
+          Pepper&apos;s words go into the design as changes not saved yet, and the preview shows them at
+          once. A line under the top bar says which boxes Pepper wrote, with a note for any box it kept
+          as it was and why. <strong>Undo Pepper&apos;s words</strong> puts your words back, until you
+          save, open another design or close the line. Only <strong>Save</strong> saves, and a save
+          changes every kiosk using the design straight away.
+        </li>
+        <li>
+          After a save, if a box Pepper wrote had translations, a line says they still hold the old
+          words, with a link to <strong>Menus → Translations</strong>, where you update them.
+        </li>
+      </ul>
+      <P>
+        Pepper writes words, nothing else: pictures, colours, the layout, dishes and prices stay as they
+        are. It writes in the language the design&apos;s words are in. Each box it changes is checked
+        before you see it, and a box keeps your words, with a note, when Pepper&apos;s words come back
+        empty, longer than the box takes, with an address, phone number or amount that isn&apos;t in the
+        design or in what you asked for, or with an allergen or diet word that wasn&apos;t there (one of
+        the 14 allergens, one of your dietary labels such as Vegan, &quot;gluten-free&quot; or &quot;free
+        from&quot;). Read its words in the preview before you save.
+      </P>
+      <P>
+        The Pepper buttons show for people who can change kiosk designs (Store tech at Manage) and use
+        Pepper (Pepper at View or more), when Pepper is switched on for your group. A shared preview and
+        the demo designer have no Pepper.
+      </P>
+
       <H3>The order done screen and receipts</H3>
       <P>
         After paying, the kiosk shows a big number guests keep an eye on, and a few lines under it. You

@@ -18,6 +18,7 @@
 //                                               (built-in words: shared/kioskText.js)
 //   TK, translationSources()              the menu's own words a person translates
 //                                         (menu_translations rows, key -> text)
+//   designWords(), WORD_MAX               a design's word boxes (their keys and limits)
 //   kioskStaff(), kioskLine(), kioskOrder()  a basket as till events
 //   kioskBox(), kioskZoom()               the kiosk on a screen of another shape
 //                                         (bars) or size (zoomed to the design's)
@@ -470,6 +471,14 @@ export function fitLayout(raw, clear = false) {
 
 const MAX = { media: 8, reach_media: 4, banners: 10, featured: 12, upsell: 8, hidden: 200, tiles: 200, group_looks: 200, done_types: 50 }
 
+// The longest words a person may type in each box of a design (characters),
+// by the box's kind in designWords(). normaliseDesign() cuts to these, and
+// Pepper's words for a box are held to them (shared/kioskAssist.js).
+export const WORD_MAX = Object.freeze({
+  headline: 60, question: 60, type: 40, banner: 80, featured: 60, featured_sub: 80, tile: 60,
+  counter_note: 200, upsell_title: 60, thanks: 60, done_message: 200, done_type: 200,
+})
+
 // ── The screen a design is made for ──────────────────────────────
 // design.screen: the screen's size upright (short x long CSS px; turned on
 // its side the same screen is long x short), what a screen of another shape
@@ -525,7 +534,7 @@ function doneTypes(v) {
   for (const x of asList(v)) {
     if (!isUuid(x?.order_type_id) || seen.has(x.order_type_id)) continue
     seen.add(x.order_type_id)
-    out.push({ order_type_id: x.order_type_id, main: oneOf(x.main, DONE_MAIN, null), lines: doneLines(x.lines), message: text(x.message, 200) })
+    out.push({ order_type_id: x.order_type_id, main: oneOf(x.main, DONE_MAIN, null), lines: doneLines(x.lines), message: text(x.message, WORD_MAX.done_type) })
     if (out.length >= MAX.done_types) break
   }
   return out
@@ -542,7 +551,7 @@ function sectionTiles(v) {
   for (const x of asList(v)) {
     if (!isUuid(x?.section_id) || seen.has(x.section_id)) continue
     seen.add(x.section_id)
-    out.push({ section_id: x.section_id, image_url: url(x.image_url), title: text(x.title, 60), size: oneOf(x.size, ['normal', 'wide'], 'normal') })
+    out.push({ section_id: x.section_id, image_url: url(x.image_url), title: text(x.title, WORD_MAX.tile), size: oneOf(x.size, ['normal', 'wide'], 'normal') })
     if (out.length >= MAX.tiles) break
   }
   return out
@@ -598,7 +607,7 @@ export function normaliseDesign(raw) {
   const typeCards = {}
   for (const [id, v] of Object.entries(s.type_cards && typeof s.type_cards === 'object' ? s.type_cards : {})) {
     if (!isUuid(id) || !v || typeof v !== 'object') continue
-    typeCards[id] = { label: text(v.label, 40), icon: oneOf(v.icon, TYPE_ICONS, 'none'), image_url: url(v.image_url) }
+    typeCards[id] = { label: text(v.label, WORD_MAX.type), icon: oneOf(v.icon, TYPE_ICONS, 'none'), image_url: url(v.image_url) }
   }
   return {
     brand: {
@@ -651,8 +660,8 @@ export function normaliseDesign(raw) {
       media: asList(s.media).map((x, i) => ({ id: shortId(x?.id, i), type: oneOf(x?.type, ['image', 'video'], 'image'), url: url(x?.url), fit: pictureFit(x?.fit) }))
         .filter(x => x.url).slice(0, MAX.media),
       media_secs: num(s.media_secs, 3, 30, 6),
-      headline: text(s.headline, 60),
-      question: text(s.question, 60),
+      headline: text(s.headline, WORD_MAX.headline),
+      question: text(s.question, WORD_MAX.question),
       type_cards: typeCards,
       show_allergens: s.show_allergens !== false,
     },
@@ -665,7 +674,7 @@ export function normaliseDesign(raw) {
         const type = oneOf(x?.type, BANNER_TYPES, 'image')
         return {
           id: shortId(x?.id, i), type, image_url: url(x?.image_url), video_url: type === 'video' ? url(x?.video_url) : null,
-          title: text(x?.title, 80), link: link(x?.link), fit: pictureFit(x?.fit),
+          title: text(x?.title, WORD_MAX.banner), link: link(x?.link), fit: pictureFit(x?.fit),
         }
       }).filter(x => (x.type === 'video' ? x.video_url : x.image_url)).slice(0, MAX.banners),
       // How long a picture banner shows; a video banner plays to its end.
@@ -673,7 +682,7 @@ export function normaliseDesign(raw) {
       banner_shape: oneOf(m.banner_shape, BANNER_SHAPES, 'wide'),
       banner_ratio: { w: num(m.banner_ratio?.w, 1, BANNER_SIDE_MAX, 16), h: num(m.banner_ratio?.h, 1, BANNER_SIDE_MAX, 7) },
       featured: asList(m.featured).map((x, i) => ({
-        id: shortId(x?.id, i), image_url: url(x?.image_url), title: text(x?.title, 60), subtitle: text(x?.subtitle, 80),
+        id: shortId(x?.id, i), image_url: url(x?.image_url), title: text(x?.title, WORD_MAX.featured), subtitle: text(x?.subtitle, WORD_MAX.featured_sub),
         size: oneOf(x?.size, ['normal', 'wide'], 'normal'), link: link(x?.link), fit: pictureFit(x?.fit),
       })).filter(x => x.image_url || x.title || x.link.kind !== 'none').slice(0, MAX.featured),
       rail: oneOf(m.rail, RAIL_KINDS, 'images'),
@@ -704,12 +713,12 @@ export function normaliseDesign(raw) {
       pay_card: c.pay_card !== false,
       pay_counter: c.pay_counter !== false,
       send_counter: !!c.send_counter,
-      counter_note: text(c.counter_note, 200),
+      counter_note: text(c.counter_note, WORD_MAX.counter_note),
       upsell: c.upsell !== false,
-      upsell_title: text(c.upsell_title, 60),
+      upsell_title: text(c.upsell_title, WORD_MAX.upsell_title),
       upsell_item_ids: ids(c.upsell_item_ids, MAX.upsell),
       receipt: oneOf(c.receipt, ['off', 'ask', 'always'], 'off'),
-      thanks: text(c.thanks, 60),
+      thanks: text(c.thanks, WORD_MAX.thanks),
       // What the number a stream's order type asks for is (Store tech >
       // Revenue streams, Tent): a numbered tent picked up beside the kiosk
       // and put on the table, or the number already on the table.
@@ -719,7 +728,7 @@ export function normaliseDesign(raw) {
     done: {
       main: oneOf(n.main, DONE_MAIN, 'auto'),
       lines: doneLines(n.lines) ?? DONE_DEFAULT_LINES,
-      message: text(n.message, 200),
+      message: text(n.message, WORD_MAX.done_message),
       types: doneTypes(n.types),
       receipt_qr: !!n.receipt_qr,
       receipt_email: !!n.receipt_email,
@@ -1226,6 +1235,41 @@ export const TK = {
 export const KEY_PATTERN = /^[a-z_]+:[A-Za-z0-9:_ .,'&()/-]{1,190}$/
 
 /**
+ * The words a person types on a design, one entry per box, in the
+ * designer's order: [{ kind, id, path, label, text, max }]. path is the
+ * box's translation key after the design's id (TK.design(designId, path)),
+ * label its name on the Translations page, text its words (null when
+ * empty), max its limit (WORD_MAX). The one list of a design's word boxes:
+ * translationSources() and Pepper's words (shared/kioskAssist.js) read it.
+ *   kind  headline | question | type | banner | featured | featured_sub |
+ *         tile | counter_note | upsell_title | thanks | done_message | done_type
+ *   id    the order type's id (type, done_type), the banner's or featured
+ *         tile's own id, the section's id (tile); null for the others
+ * typeIds: the order types to list a button for, in that order (a type
+ * with no words of its own yet too); every type with words when not given.
+ *   s: a normalised design
+ */
+export function designWords(s, { typeIds = null } = {}) {
+  const out = []
+  const add = (kind, id, path, label, text) => out.push({ kind, id, path, label, text: text ?? null, max: WORD_MAX[kind] })
+  add('headline', null, 'headline', 'Start screen headline', s.start.headline)
+  add('question', null, 'question', 'Start screen question', s.start.question)
+  for (const typeId of typeIds ?? Object.keys(s.start.type_cards)) add('type', typeId, 'type:' + typeId, 'Order type button', s.start.type_cards[typeId]?.label)
+  for (const x of s.menu.banners) add('banner', x.id, 'banner:' + x.id, 'Banner', x.title)
+  for (const x of s.menu.featured) {
+    add('featured', x.id, 'featured:' + x.id + ':title', 'Featured tile', x.title)
+    add('featured_sub', x.id, 'featured:' + x.id + ':subtitle', 'Featured tile, second line', x.subtitle)
+  }
+  for (const x of s.menu.section_tiles) add('tile', x.section_id, 'tile:' + x.section_id, 'Section tile', x.title)
+  add('counter_note', null, 'counter_note', 'Pay at the counter note', s.checkout.counter_note)
+  add('upsell_title', null, 'upsell_title', '"Anything else?" heading', s.checkout.upsell_title)
+  add('thanks', null, 'thanks', 'Order placed heading', s.checkout.thanks)
+  add('done_message', null, 'done_message', 'Order done message', s.done.message)
+  for (const x of s.done.types) add('done_type', x.order_type_id, 'done_message:' + x.order_type_id, 'Order done message for an order type', x.message)
+  return out
+}
+
+/**
  * Every word a kiosk can show that a person may translate, in groups:
  *   [{ key, group, context, text }]
  * (text = the words as written, in the design's source language). From:
@@ -1283,22 +1327,8 @@ export function translationSources({ menus = [], groups = [], types = [], tags =
     add(TK.notice('removable_note'), 'Allergen notice', 'Asterisk note', notice.removable_note)
   }
   for (const d of designs) {
-    const s = normaliseDesign(d.settings)
     const g = 'Kiosk design: ' + d.name
-    add(TK.design(d.id, 'headline'), g, 'Start screen headline', s.start.headline)
-    add(TK.design(d.id, 'question'), g, 'Start screen question', s.start.question)
-    for (const [typeId, v] of Object.entries(s.start.type_cards)) add(TK.design(d.id, 'type:' + typeId), g, 'Order type button', v.label)
-    for (const x of s.menu.banners) add(TK.design(d.id, 'banner:' + x.id), g, 'Banner', x.title)
-    for (const x of s.menu.featured) {
-      add(TK.design(d.id, 'featured:' + x.id + ':title'), g, 'Featured tile', x.title)
-      add(TK.design(d.id, 'featured:' + x.id + ':subtitle'), g, 'Featured tile, second line', x.subtitle)
-    }
-    for (const x of s.menu.section_tiles) add(TK.design(d.id, 'tile:' + x.section_id), g, 'Section tile', x.title)
-    add(TK.design(d.id, 'counter_note'), g, 'Pay at the counter note', s.checkout.counter_note)
-    add(TK.design(d.id, 'upsell_title'), g, '"Anything else?" heading', s.checkout.upsell_title)
-    add(TK.design(d.id, 'thanks'), g, 'Order placed heading', s.checkout.thanks)
-    add(TK.design(d.id, 'done_message'), g, 'Order done message', s.done.message)
-    for (const x of s.done.types) add(TK.design(d.id, 'done_message:' + x.order_type_id), g, 'Order done message for an order type', x.message)
+    for (const w of designWords(normaliseDesign(d.settings))) add(TK.design(d.id, w.path), g, w.label, w.text)
   }
   for (const f of flows) {
     if (!f || f.kind !== 'ask' || !(f.apps || []).includes('kiosk')) continue

@@ -37,3 +37,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The kind has no order number, tent or total field of its own: the subject and the words around the receipt can't name them (they are inside the receipt only). Add fields to `shared/emails/kiosk.js` (`fieldsFor()` from the check) if owners ask.
 - Kiosk receipts are still not in `email_log` (the address isn't kept), so the Emails page's sent list and Email monitoring don't show them; a failed send is in `pos_receipts.email_error` only (item 26).
 - ~~Notes in other areas still say the receipt email is drawn by `receiptSvc.js` itself: `docs/claude/outstanding/emails.md` (item 192) is the emails area's to bring up to date once PRs 2 to 6 are in.~~ Done in Emails PR 6 (16 Dec 2026).
+
+**352. Pepper in the Kiosk designer: section tiles** *(noted 17 Dec 2026, Pepper in the designers PR 3, no migration)*
+- A section tile gets Write this, and is written by the whole-design ask, only once the section is on the design's tiles list (`menu.section_tiles`): the Menu card's tiles list shows every section the kiosk shows, but one not listed yet has no path in `designWords()`, so Pepper can't write it. Adding the row to the list when Pepper writes it would let it, at the cost of a design change beyond words.
+
+**353. Pepper in the Kiosk designer: empty boxes and the claim check** *(noted 17 Dec 2026, Pepper in the designers PR 3, no migration)*
+- An order type's own done message (D1..) that is empty shows the every-type message, not nothing (`doneLook()` in `shared/kiosk.js`), so Pepper writes one only on its own ask or with Also fill empty boxes; once written it shows only that type's words, and the every-type message no longer reaches it.
+- The claim check holds the 14 allergens in English and in the design's own language, the group's dietary tag labels, any "-free" word and "free from": a diet word that is none of these ("plant-based" where the tag is "Vegan") goes through, as it does in the email designer. The model is told not to write one.
+- A word Pepper writes into an empty box shows only as written: the kiosk's own words came in every language, Pepper's need translating on Menus > Translations (the designer says so before the ask, not after the save).
+

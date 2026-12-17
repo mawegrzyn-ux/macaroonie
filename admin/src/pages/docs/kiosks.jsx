@@ -58,6 +58,7 @@ export function Section() {
           ['POST /api/pos/kiosk-designs', 'pos_setup manage. { name, settings, copy_from? } (copy_from: another design of the tenant). Up to 50 per tenant. The design editor\'s Save as sends the editor\'s normalised draft as settings (unsaved changes included); the new row has no share.'],
           ['PUT /api/pos/kiosk-designs/:id', 'pos_setup manage. { name, settings }, stored as ownDesign(settings) (services/kioskSvc.js: normaliseDesign(), then only the tenant\'s own sections (left off, section tiles, banner and tile links), dishes (links, "Anything else?") and order types (type buttons) are kept; another tenant\'s ids are dropped, a link becomes none). POST does the same. Broadcasts pos.config to every venue with a kiosk (kiosksChanged()).'],
           ['DELETE /api/pos/kiosk-designs/:id', 'pos_setup manage. Refused (422, names the kiosks) while a kiosk picks it.'],
+          ['POST /api/ai/kiosk-designs/:id/words', 'Pepper writes the design\'s words (17 Dec 2026; routes/kioskAssistAi.js, services/kioskAssistAi.js, see Pepper writes the words below). pos_setup manage and ai_assistant view. { name?, settings (the designer\'s draft, saved or not), scope box | design, box? (a box\'s path, for box), brief (1 to BRIEF_MAX 500), fill_empty? } -> { proposal { settings }, changed [{ ref, path, name, translations }], notes, problems }. Nothing is saved. 400 a bad body, an empty brief, no box, a draft past DESIGN_CHARS_MAX; 404 a design not the group\'s; 503 no AI key, 403 Pepper off (pepperOn()); 422 code box, nothing, too_long or unchanged (with notes), and the model\'s refusal or a cut-off answer; 429 the allowance; 502 an unreadable answer; 503 the model busy. 10 a minute.'],
           ['POST /api/pos/kiosk-designs/:id/preview', 'pos_setup view. { venue_id, revenue_stream_id?, menu? \'live\' | \'draft\' } (both the tenant\'s, the stream at that venue) -> { token, url (deviceOrigin(\'kiosk\') + ?kiosk_preview=), menu, menus_changed [{ id, name }], unpriced [{ id, name, menu }] } (menuChanges() in services/kioskSvc.js: the menus this preview shows, published or draft, whose draft differs from what is published, contentKey() from shared/menuDiff.js; unpricedDishes(): the dishes the kiosk leaves off for having no price, shown above the editor\'s preview as kd-unpriced).'],
           ['PUT /api/pos/kiosk-designs/:id/share', 'pos_setup manage. Migrations 187, 188: a lasting link for people outside the group. { venue_id, revenue_stream_id?, menu? \'live\' | \'draft\' (kiosk_designs.share_menu, absent = live), expires_on? } (the tenant\'s venue, a stream at it, a date after today). Makes the token once (24 random bytes, base64url, kiosk_designs.share_token, unique), then only moves it. -> share { url (deviceOrigin(\'kiosk\') + ?kiosk_share=), venue_id, revenue_stream_id, menu, expires_at, expired, views, last_viewed_at, created_at, created_by }. GET /kiosk-designs carries share on each design; the setup snapshot carries shared.'],
           ['POST /api/pos/kiosk-designs/:id/share/new-link', 'pos_setup manage. A new token (the old link stops), views back to 0. 422 when not shared.'],
@@ -189,6 +190,41 @@ export function Section() {
           ['behaviour', 'idle_secs 20-600, warn_secs 5-60, done_secs 5-120, reach, reach_media [{ id, type image | video, url, fit }] (up to 4: filling .k-reach-band while reach mode has slid the kiosk down, with Start.jsx Media taking turns every start.media_secs and k-reach-back at the foot; empty = the brand colour and the reach sign; pictures kept offline by configImages())'],
         ]}
       />
+      <H3>Pepper writes the words</H3>
+      <P>
+        The Pepper in the designers spec, 2.2 (17 Dec 2026, no migration). <Mono>designWords(design, {'{ typeIds }'})</Mono>{' '}
+        in <Mono>shared/kiosk.js</Mono> lists a design's word boxes with their paths and limits (<Mono>WORD_MAX</Mono>,
+        the same limits <Mono>normaliseDesign()</Mono> cuts to), in the designer's order; <Mono>translationSources()</Mono>{' '}
+        makes the design's translation keys from the same list, so a box's key is <Mono>{"TK.design(id, path)"}</Mono>.
+        The rule is <Mono>shared/kioskAssist.js</Mono> (pure, unit-tested): <Mono>kioskBoxes()</Mono> gives each box a
+        ref (H headline, Q question, T1.. a type button, B1.. a banner, F1 / F1s a featured tile's title and second
+        line, S1.. a section tile, C the counter note, U the upsell heading, K thanks, D the done message, D1.. a
+        type's own) and what an empty box shows now (the kiosk's own words, with the source language's{' '}
+        <Mono>ui:</Mono> overrides, the order type's or section's name, the every-type message, or nothing);{' '}
+        <Mono>boxesToWrite()</Mono> picks the refs (a box: that one, empty or not; the design: boxes with words, and
+        the empty ones with <Mono>fill_empty</Mono>) and the token budget (<Mono>tokenBudget()</Mono>, too_long past
+        it); <Mono>kioskData()</Mono> is what the model is sent: refs, names and words, never an id or a price;{' '}
+        <Mono>applyKioskWords()</Mono> is the keep rule (<Mono>applyBoxes()</Mono> in{' '}
+        <Mono>shared/pepperAssist.js</Mono>: empty, past the limit, a new address, phone number or amount, a new
+        allergen or diet word from <Mono>kioskClaims()</Mono>, the 14 allergens in English and in the design's
+        language and the group's tag labels), setting only the written paths on a copy of the draft;{' '}
+        <Mono>translationNotes()</Mono> names the languages whose saved translations still hold the old words.
+      </P>
+      <P>
+        <Mono>services/kioskAssistAi.js</Mono>: <Mono>kioskWordsTarget()</Mono> reads, in the tenant's transaction,
+        the design (404), the group's order types, the sections and dishes the draft names, the dietary tag labels,
+        the design's saved translations in other languages, the source language's <Mono>ui:</Mono> overrides and the
+        Brand name (<Mono>loadBusinessNames()</Mono>); only the group's own order types and sections become boxes.{' '}
+        <Mono>writeKioskWords()</Mono> makes one <Mono>askForJson()</Mono> call after the transaction (use{' '}
+        <Mono>kiosk_designer</Mono>, counted in the AI allowance; one box on the fast model at low effort, the
+        whole design on the main model at medium; max tokens the budget), with the design as data and the person's
+        brief after it. Nothing is saved: the designer loads <Mono>proposal.settings</Mono> into its draft through{' '}
+        <Mono>usePepperProposal()</Mono> (<Mono>components/ai/PepperAssist.jsx</Mono>) as unsaved changes with Undo,
+        locks the settings while it waits (Stop waiting drops the answer) and only Save stores it. After a save
+        whose changed boxes had translations, the designer shows a line with a link to Menus &gt; Translations.
+        The buttons show with Store tech manage and Pepper view when <Mono>/ai/status</Mono> says the person can
+        chat; the shared preview and the demo designer have none.
+      </P>
       <H3>The order done screen and receipts</H3>
       <P>
         What the screen after paying shows comes from three rules in <Mono>shared/kiosk.js</Mono> (unit-tested in{' '}
