@@ -212,7 +212,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Auth', 'Description']}
         rows={[
-          ['/api/backlog GET /', 'platform admin', 'List all backlog items grouped by status column.'],
+          ['/api/backlog GET /', 'platform admin', 'List all backlog items grouped by status column, each column by sort_order, then created_at, then id. Each item also has created_us: created_at to the microsecond (UTC, fixed width), since the JSON created_at is to the millisecond and items made within one millisecond still have an order on the board.'],
           ['/api/backlog POST /', 'platform admin', 'Create backlog item (title, type, priority, story_points, labels).'],
           ['/api/backlog PATCH /:id', 'platform admin', 'Update item fields.'],
           ['/api/backlog DELETE /:id', 'platform admin', 'Delete item.'],
