@@ -14,9 +14,9 @@
 //     its own page and menu entry since migration 241 (Store tech > Kitchen
 //     flow designer, /pos/kitchen-flow: KitchenFlowSection at the end of this
 //     file, drawing KitchenFlow.jsx); this page links to it
-//   - ticket colours: each state's background, the timer, dish names by
-//     menu section (KitchenColours.jsx, migration 207); the pass and runners
-//     tick dishes off, bumping on the last tick only when set to
+//   - screen designs (migration 355, KitchenDesigns.jsx): how tickets look,
+//     the group's designs with the default; each opens in the designer
+//     (pages/KitchenDesigner.jsx), and a screen may pick its own (ScreenModal)
 //   - online orders: into the kitchen when accepted, ready when finished;
 //     GloriaFood orders too when the venue is linked (migration 178)
 //   - the live view (every screen with the real orders, any one full screen,
@@ -34,7 +34,7 @@ import {
   Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, NumberBox, Toggle, SortableRows, ColourPick, PageLink,
 } from './shared'
 import KitchenFlow, { useKitchenDesigns, printerDesignOf, printAsWords } from './KitchenFlow'
-import TicketColoursCard from './KitchenColours'
+import ScreenDesignsCard from './KitchenDesigns'
 import { PrepTimesCard, SleeperDishes, changedTimes, usePrepTimes } from './KitchenPrepTimes'
 import { deviceUrl, InstallerLine, status, ShownCodeField, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices } from './TillsSection'
 import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, PACE_TICKETS, PACE_MINUTES, RUSH_COUNT_MAX, flowName, EXTRA_MINS_MAX, SLEEP_MINS_MAX } from '@shared/pos/kitchen.js'
@@ -839,7 +839,7 @@ function TestCard({ venueId }) {
   )
 }
 
-// Store tech > Kitchen screens: stations, prep times, screens, colours,
+// Store tech > Kitchen screens: stations, prep times, screens, screen designs,
 // online orders, the live view and the test kitchen. The kitchen flow has its own page
 // (Kitchen flow designer, /pos/kitchen-flow: KitchenFlowSection below).
 export default function KitchenSection({ venueId, setup, canManage = true }) {
@@ -858,7 +858,7 @@ export default function KitchenSection({ venueId, setup, canManage = true }) {
       <StationsCard venueId={venueId} setup={setup} onEdit={setEditing} />
       <PrepTimesCard venueId={venueId} />
       <ScreensCard venueId={venueId} setup={setup} />
-      <TicketColoursCard venueId={venueId} setup={setup} />
+      <ScreenDesignsCard canManage={canManage} />
       <OnlineCard venueId={venueId} setup={setup} />
       {editing && (
         <StationModal venueId={venueId} setup={setup} station={editing.id ? editing : null} kind={editing.kind}
@@ -878,7 +878,7 @@ export function KitchenFlowSection({ venueId, setup, canManage = true }) {
       <KitchenFlow venueId={venueId} setup={setup} canManage={canManage} onStation={setEditing} />
       <TestCard venueId={venueId} />
       <PageLink to="/pos/kitchen" icon={CookingPot} title="Kitchen screens" label="Open Kitchen screens" testId="kitchen-screens-link">
-        Stations, the screens themselves, ticket colours, online orders and the live view.
+        Stations, the screens themselves, their designs, online orders and the live view.
       </PageLink>
       {editing && (
         <StationModal venueId={venueId} setup={setup} station={editing.id ? editing : null} kind={editing.kind}
