@@ -73,7 +73,8 @@ export const order = 70
 export const decisions = {
   // kds_prep_times (migration 323): each dish's prep time at a station, set or
   // learned from kitchen dish times (which the dish times subject reports).
-  settings: ['kds_flows', 'kds_prep_times'],
+  // kds_designs (migration 355): how tickets look on the kitchen screens.
+  settings: ['kds_flows', 'kds_prep_times', 'kds_designs'],
   out: {
     'Working state that changes from minute to minute': ['kds_flow_edges', 'kds_balance_turns'],
   },

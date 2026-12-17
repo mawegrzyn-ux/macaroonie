@@ -9,8 +9,8 @@ export const pages = [
   {
     path: '/pos/kitchen', label: 'Kitchen screens', icon: 'CookingPot', module: 'pos_setup',
     section: 'Store tech', order: 70, catalogOrder: 240,
-    keywords: 'kitchen screens kds stations bump expo prep pass splitter sleeper live view ticket colours test',
-    description: 'Kitchen screens at a venue: stations, the screens, ticket colours, online orders, the live view and the test kitchen.',
+    keywords: 'kitchen screens kds stations bump expo prep pass splitter sleeper live view ticket colours test design designs look',
+    description: 'Kitchen screens at a venue: stations, the screens, their designs, online orders, the live view and the test kitchen.',
   },
   {
     path: '/pos/kitchen-flow', label: 'Kitchen flow designer', icon: 'Route', module: 'pos_setup',

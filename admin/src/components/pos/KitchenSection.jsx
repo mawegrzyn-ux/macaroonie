@@ -14,9 +14,9 @@
 //     its own page and menu entry since migration 241 (Store tech > Kitchen
 //     flow designer, /pos/kitchen-flow: KitchenFlowSection at the end of this
 //     file, drawing KitchenFlow.jsx); this page links to it
-//   - ticket colours: each state's background, the timer, dish names by
-//     menu section (KitchenColours.jsx, migration 207); the pass and runners
-//     tick dishes off, bumping on the last tick only when set to
+//   - screen designs (migration 355, KitchenDesigns.jsx): how tickets look,
+//     the group's designs with the default; each opens in the designer
+//     (pages/KitchenDesigner.jsx), and a screen may pick its own (ScreenModal)
 //   - online orders: into the kitchen when accepted, ready when finished;
 //     GloriaFood orders too when the venue is linked (migration 178)
 //   - the live view (every screen with the real orders, any one full screen,
@@ -34,7 +34,7 @@ import {
   Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, NumberBox, Toggle, SortableRows, ColourPick, PageLink,
 } from './shared'
 import KitchenFlow, { useKitchenDesigns, printerDesignOf, printAsWords } from './KitchenFlow'
-import TicketColoursCard from './KitchenColours'
+import ScreenDesignsCard, { useScreenDesigns } from './KitchenDesigns'
 import { PrepTimesCard, SleeperDishes, changedTimes, usePrepTimes } from './KitchenPrepTimes'
 import { deviceUrl, InstallerLine, status, ShownCodeField, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices } from './TillsSection'
 import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, PACE_TICKETS, PACE_MINUTES, RUSH_COUNT_MAX, flowName, EXTRA_MINS_MAX, SLEEP_MINS_MAX } from '@shared/pos/kitchen.js'
@@ -88,17 +88,30 @@ function ScreenModal({ venueId, setup, device, onClose }) {
     sound: s.sound !== false,
     can_switch_flow: s.can_switch_flow !== false,
     ticket_main: s.ticket_main || 'auto',
+    kds_design_id: s.kds_design_id || '',
   })
   const set = patch => setForm(f => ({ ...f, ...patch }))
   const stations = setup.kds_stations.filter(x => x.is_active && isBumpKind(x.kind))
+  // The screen's design (K3): the group's default unless it picks another. A
+  // pick of a design that has gone shows (and draws) the default.
+  const { data: looks } = useScreenDesigns()
+  const designs = looks?.designs || []
+  const defaultDesign = designs.find(d => d.is_default)
+  const designPick = !looks || designs.some(d => d.id === form.kds_design_id) ? form.kds_design_id : ''
+  // Every setting the modal edits, sent whole: PATCH replaces the screen's settings.
   const body = () => ({
     name: form.name.trim(),
     settings: {
       station_ids: form.station_ids, view: form.view, columns: form.columns || undefined, text_size: form.text_size, sound: form.sound,
-      can_switch_flow: form.can_switch_flow, ticket_main: form.ticket_main,
+      can_switch_flow: form.can_switch_flow, ticket_main: form.ticket_main, kds_design_id: designPick || null,
     },
   })
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+  // The Screen designs card and the designer read each design's Used on from
+  // ['kds-designs']: a pick, a new screen or a removed one changes those counts.
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+    qc.invalidateQueries({ queryKey: ['kds-designs'] })
+  }
   const save = useMutation({
     mutationFn: () => device
       ? api.patch(`/pos/devices/${device.id}`, body())
@@ -147,6 +160,14 @@ function ScreenModal({ venueId, setup, device, onClose }) {
           ? 'The table, or the name typed on the till or kiosk, with the order number beside it.'
           : 'An order without one shows the table or name instead. The order number stays beside it (or the table or tent, when the title is the order number).'}>
           <Segmented value={form.ticket_main} options={TICKET_TITLES} onChange={v => set({ ticket_main: v })} />
+        </Field>
+        <Field label="Design" hint={designs.length
+          ? 'How its tickets look: colours, what each ticket shows and what stands out. Designs are made in Screen designs below.'
+          : 'How its tickets look. With no designs made yet, every screen shows the standard look (Screen designs, below).'}>
+          <select className={inputCls} value={designPick} onChange={e => set({ kds_design_id: e.target.value })} data-testid="screen-design">
+            <option value="">{defaultDesign ? 'The group\'s default (' + defaultDesign.name + ')' : 'The standard look'}</option>
+            {designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
         </Field>
         <Toggle label="Beep for new orders" checked={form.sound} onChange={v => set({ sound: v })} />
         <Toggle label="Can switch the kitchen flow"
@@ -839,7 +860,7 @@ function TestCard({ venueId }) {
   )
 }
 
-// Store tech > Kitchen screens: stations, prep times, screens, colours,
+// Store tech > Kitchen screens: stations, prep times, screens, screen designs,
 // online orders, the live view and the test kitchen. The kitchen flow has its own page
 // (Kitchen flow designer, /pos/kitchen-flow: KitchenFlowSection below).
 export default function KitchenSection({ venueId, setup, canManage = true }) {
@@ -858,7 +879,7 @@ export default function KitchenSection({ venueId, setup, canManage = true }) {
       <StationsCard venueId={venueId} setup={setup} onEdit={setEditing} />
       <PrepTimesCard venueId={venueId} />
       <ScreensCard venueId={venueId} setup={setup} />
-      <TicketColoursCard venueId={venueId} setup={setup} />
+      <ScreenDesignsCard canManage={canManage} />
       <OnlineCard venueId={venueId} setup={setup} />
       {editing && (
         <StationModal venueId={venueId} setup={setup} station={editing.id ? editing : null} kind={editing.kind}
@@ -878,7 +899,7 @@ export function KitchenFlowSection({ venueId, setup, canManage = true }) {
       <KitchenFlow venueId={venueId} setup={setup} canManage={canManage} onStation={setEditing} />
       <TestCard venueId={venueId} />
       <PageLink to="/pos/kitchen" icon={CookingPot} title="Kitchen screens" label="Open Kitchen screens" testId="kitchen-screens-link">
-        Stations, the screens themselves, ticket colours, online orders and the live view.
+        Stations, the screens themselves, their designs, online orders and the live view.
       </PageLink>
       {editing && (
         <StationModal venueId={venueId} setup={setup} station={editing.id ? editing : null} kind={editing.kind}

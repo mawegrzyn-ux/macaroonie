@@ -1,15 +1,18 @@
 // shared/pos/kitchenColours.js
 //
-// Kitchen screen colours (Store tech > Kitchen screens > Ticket colours,
-// pos_settings.kds_colours, migration 207): the background a dish row and a
-// ticket's top take in each state, the timer's amber and late colours, and
-// dish names coloured by their menu section. ONE implementation used by:
-//   - the API: what is saved (normaliseKitchenColours()) and the kitchen
-//     screen's config, where section names become section ids
-//     (sectionColoursById(), kdsConfig() in api/src/services/kitchenSvc.js)
+// Kitchen screen colours: the background a dish row and a ticket's top take
+// in each state, the timer's amber and late colours, the notes and allergy
+// bands, the option chips' words, and dish names coloured by their menu
+// section. Since 17 Dec 2026 (KDS designer plan K2) the colours live in a
+// kitchen screen design (kds_designs.look.colours, shared/pos/kitchenLook.js),
+// no longer in the venue's settings. ONE implementation used by:
+//   - the API: what is saved (normaliseKitchenColours(), through
+//     normaliseKitchenLook()) and the kitchen screen's config, where section
+//     names become section ids (sectionColoursById(), through screenLook(),
+//     kdsConfig() in api/src/services/kitchenSvc.js)
 //   - the kitchen screen and the test bench (pos/src/kitchen/KitchenApp.jsx):
 //     ticketColours(), sectionColour() and orderTypeLook()
-//   - the admin's preview ticket (components/pos/KitchenColours.jsx)
+//   - the admin's kitchen screen designer
 //   - the kitchen walkthrough on macaroonie.com (api/platform-site/try-kitchen.js)
 //
 // rowLook() and ticketLook() pick which of these colours a dish row and a
@@ -17,9 +20,13 @@
 //
 // Saved: { states: { [key]: '#rrggbb' }, sections: [{ name, colour }] }.
 // A state not set keeps the standard look (KITCHEN_COLOURS' bg and ink); a
-// colour that is set gets black or white words, whichever reads better.
-// Sections go by name (case and spaces ignored), so "Sides" in every menu
-// takes the one colour, and a copied or new menu keeps it.
+// colour that is set gets black or white words, whichever has the higher
+// contrast (inkOn(), WCAG: 4.58 to 1 or better on any colour). The option
+// keys (words: true) are word colours on a white chip. Sections go by name
+// (case and spaces ignored), so "Sides" in every menu takes the one colour,
+// and a copied or new menu keeps it.
+
+import { contrast } from '../themeKit.js'
 
 // dim: how strongly a dish row's words show in that state (ticked off and on
 // its way read as quieter); customDim: the same once a colour is set (held
@@ -37,12 +44,18 @@ export const KITCHEN_COLOURS = [
   { key: 'head_checked', group: 'head', label: 'All ticked off', hint: 'At the pass or a runner: every dish ticked off, waiting for READY or DONE.', bg: '#2563eb', ink: '#ffffff' },
   { key: 'timer_warn', group: 'timer', label: 'Amber', hint: 'The timer from the station\'s amber time.', bg: '#fbbf24', ink: '#000000' },
   { key: 'timer_late', group: 'timer', label: 'Late', hint: 'The timer from the station\'s red time.', bg: '#dc2626', ink: '#ffffff' },
+  { key: 'note', group: 'band', label: 'Notes', hint: 'The order\'s note and each dish\'s own note.', bg: '#fde047', ink: '#000000' },
+  { key: 'allergy', group: 'band', label: 'Allergies', hint: 'The order\'s allergy line and each dish\'s own allergies.', bg: '#dc2626', ink: '#ffffff' },
+  { key: 'option_removed', group: 'option', label: 'Option taken off', hint: 'Options taken off a dish ("no onion"): the words\' colour on a white chip.', bg: '#ffffff', ink: '#dc2626', words: true },
+  { key: 'option_added', group: 'option', label: 'Option added', hint: 'Options added to a dish ("add cheese"): the words\' colour on a white chip.', bg: '#ffffff', ink: '#d61fbf', words: true },
 ]
 export const KITCHEN_COLOUR_KEYS = KITCHEN_COLOURS.map(c => c.key)
 export const KITCHEN_COLOUR_GROUPS = [
   { key: 'dish', label: 'Dishes' },
   { key: 'head', label: 'Ticket tops' },
   { key: 'timer', label: 'Timer' },
+  { key: 'band', label: 'Notes and allergies' },
+  { key: 'option', label: 'Options' },
 ]
 export const SECTION_COLOURS_MAX = 100
 
@@ -80,12 +93,14 @@ const isHex = v => typeof v === 'string' && HEX.test(v)
 /** A section name as matched: case and spaces ignored. */
 export const sectionKey = name => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 
-/** Black or white, whichever reads better on the colour. */
+/**
+ * Black or white, whichever has the higher contrast on the colour (WCAG, as
+ * shared/themeKit.js measures it): the words read at 4.58 to 1 or better on
+ * any colour. Not a colour code: white.
+ */
 export function inkOn(hex) {
   if (!isHex(hex)) return '#ffffff'
-  const n = parseInt(hex.slice(1), 16)
-  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
-  return lum > 0.6 ? '#000000' : '#ffffff'
+  return contrast('#000000', hex) >= contrast('#ffffff', hex) ? '#000000' : '#ffffff'
 }
 
 // An order type badge's colour when the type has none of its own (Store tech >
@@ -126,17 +141,20 @@ export function normaliseKitchenColours(raw) {
 }
 
 /**
- * The colours a ticket is drawn with, from the kitchen screen's config
- * colours ({ states, sections }): { [key]: { bg, ink, dim, set } }.
+ * The colours a ticket is drawn with, from a design's colours ({ states,
+ * sections }): { [key]: { bg, ink, dim, set } }. A word colour key (the
+ * option chips) set keeps its white chip and takes the colour as its words.
  */
 export function ticketColours(colours) {
   const states = colours?.states || {}
   const out = {}
   for (const c of KITCHEN_COLOURS) {
     const v = isHex(states[c.key]) ? states[c.key].toLowerCase() : null
-    out[c.key] = v
-      ? { bg: v, ink: inkOn(v), dim: c.customDim ?? c.dim ?? 1, set: true }
-      : { bg: c.bg, ink: c.ink, dim: c.dim ?? 1, set: false }
+    out[c.key] = !v
+      ? { bg: c.bg, ink: c.ink, dim: c.dim ?? 1, set: false }
+      : c.words
+        ? { bg: c.bg, ink: v, dim: 1, set: true }
+        : { bg: v, ink: inkOn(v), dim: c.customDim ?? c.dim ?? 1, set: true }
   }
   return out
 }
