@@ -161,7 +161,9 @@ function Designer({ guard }) {
 
   const back = () => guard(() => navigate('/pos/kitchen'))
 
-  if (list.isLoading || (row && !draft)) {
+  // Save as opens the copy as a new page before the designs list has it: while
+  // the list is still fetching, a design it lacks is loading, not gone.
+  if (list.isLoading || (row && !draft) || (!row && !saved && list.isFetching)) {
     return <div className="h-full flex items-center justify-center bg-page"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
   }
   if (!row && !saved) {
