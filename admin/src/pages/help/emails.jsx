@@ -203,6 +203,96 @@ export function Section() {
         <li><strong>Inbox line (preheader)</strong>: up to 150 characters, shown after the subject in most inboxes. Left empty, the inbox shows the email&apos;s first words instead.</li>
       </ul>
 
+      <H3>Writing with Pepper</H3>
+      <P>
+        Pepper can write an email&apos;s words for you. You say what you want; Pepper writes it into
+        the email; you check it in the preview and save it, or put your own words back.
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Write the email with Pepper</strong>, in the bar at the top, writes the whole email:
+          the subject, the inbox line and the words in every heading, text, button and footer. Ask
+          for less and Pepper changes less: &quot;only the subject&quot; or &quot;make the heading
+          shorter&quot; leaves the rest as it is.
+        </li>
+        <li>
+          <strong>Write this with Pepper</strong>, under the words of a text or footer block (tap the
+          block to open it), writes that block alone. Once Pepper has written it, the button
+          reads <strong>Write it again with Pepper</strong>.
+        </li>
+        <li>
+          Say what you want in the box, up to 500 characters, for example &quot;a warm welcome for
+          our new Sunday brunch; mention parking at the back&quot;. The quick
+          words <strong>Friendlier</strong>, <strong>Shorter</strong>, <strong>More formal</strong>{' '}
+          and <strong>Fix the spelling</strong> add their sentence to the box, on their own or after
+          your words. Then press <strong>Write it</strong>.
+        </li>
+        <li>
+          While Pepper writes, the email can&apos;t be changed and Save is off. <strong>Stop
+          waiting</strong> (under the bar for the whole email, beside Write it for a block) gives it
+          back to you: Pepper&apos;s answer is then not put in, but it still counts towards the AI
+          allowance.
+        </li>
+        <li>
+          Pepper&apos;s words go into the email as changes not saved yet, and the preview shows them
+          at once. A line under the bar says what Pepper wrote, with a note for anything it kept as it
+          was and why (on a phone the notes are behind <strong>Show notes</strong>).
+        </li>
+        <li>
+          <strong>Undo Pepper&apos;s words</strong> (<strong>Undo</strong> on a phone) puts your words back. It works until you save,
+          open another email or location, Pepper writes new words again or you close the line with
+          its X (while Pepper writes again the line stays, greyed out). If you
+          changed Pepper&apos;s words afterwards, Undo takes those changes out too (the line says
+          so). Only <strong>Save</strong> saves.
+        </li>
+      </ul>
+      <P>
+        Pepper writes words, nothing else. It never changes pictures or their words, links (a
+        button&apos;s, a picture&apos;s or the addresses on your words), the Details, the look round
+        every email, or the blocks themselves: it adds, removes and moves none. It writes in the
+        language your words are in.
+      </P>
+      <P>
+        Whatever Pepper writes, each box it changes is checked before you see it, and a box that
+        fails keeps your words, with a note that says why:
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          Every field and link the email had is still in it, so a guest still gets the booking time,
+          the manage link or the link to your menu. Pepper may move a field to another box, never
+          drop it. The inbox line doesn&apos;t count here: the opened email doesn&apos;t show it, so
+          a field Pepper moves only into the inbox line goes back where it was.
+        </li>
+        <li>
+          A field that can be empty (a guest&apos;s notes, a refund line) keeps a line of its own:
+          when it is empty its whole line is left out, and your other words must not go with it.
+          Where you put words beside one yourself (&quot;Hi {'{guest_name}'},&quot;), Pepper may
+          reword that line, a word or two longer at most, but not move more of your words onto it.
+        </li>
+        <li>
+          Pepper never adds an address, phone number or amount (a price, a refund, a % off) that
+          isn&apos;t in the email or in what you asked for. It is told not to make up offers or
+          policies, so read its words in the preview before you save.
+        </li>
+        <li>
+          No box is left empty, and none is longer than it may be. Underlining is not kept on the
+          words Pepper writes: put it back with the U button if you want it.
+        </li>
+      </ul>
+      <P>
+        One thing changes without keeping your words: a field that isn&apos;t one of the
+        email&apos;s own, or a link field such as <Mono>{'{manage_link}'}</Mono> written as words
+        rather than as a link on words, is left out of Pepper&apos;s words, with a note.
+      </P>
+      <P>
+        There is no Pepper button when Pepper is switched off or not set up for your group (Pepper
+        &gt; Settings), when your role has no Pepper access or only View on Guest emails, on a
+        location that uses the group&apos;s design (press <strong>Make one for this
+        location</strong> first), and on the Look. Each time you press Write it counts towards your
+        group&apos;s AI allowance and your own daily share of it; in Reports, Pepper&apos;s model
+        requests lists it under What for as Writing a guest email&apos;s words.
+      </P>
+
       <H3>The look round every email</H3>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
@@ -274,7 +364,8 @@ export function Section() {
         email. <strong>View</strong> opens the page, the designs, the preview and Sent emails, with a
         View only notice; nothing can be changed. <strong>Manage</strong> saves and resets designs,
         location designs and the look, sends tests and changes Settings, and adds pictures to the
-        Media library for the Picture and Logo blocks. Online ordering, Gift vouchers or Loyalty
+        Media library for the Picture and Logo blocks; with Pepper access as well, it has Pepper
+        write the words (Writing with Pepper). Online ordering, Gift vouchers or Loyalty
         permission gives nothing here.
       </P>
 

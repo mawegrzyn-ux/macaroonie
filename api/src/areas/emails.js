@@ -7,8 +7,11 @@
 
 import emailTemplateRoutes from '../routes/emailTemplates.js'
 import emailMonitoringRoutes from '../routes/emailMonitoring.js'
+import emailAssistAiRoutes from '../routes/emailAssistAi.js'
 
 export const routes = [
   [emailTemplateRoutes, { prefix: '/api/email-templates' }],
   [emailMonitoringRoutes, { prefix: '/api/email-monitoring' }],
+  // Pepper's words in the designer: under /api/ai/ for the five-minute proxy timeout (rule 19).
+  [emailAssistAiRoutes, { prefix: '/api/ai/email-templates' }],
 ]

@@ -13,6 +13,11 @@
 // { error, problems }). The preview and the test send are drawn by
 // renderGuestEmail() (services/guestEmails.js) with the kind's sample and the
 // real brand: the same code a sent email takes.
+//
+// Exported for Pepper's words in the designer (routes/emailAssistAi.js, the
+// Pepper assist spec 7.5.3), so the kind and venue checks stay one
+// implementation: Draft (a draft's body shapes), Refusal, draftTarget() (the
+// kind, the venue and the brand of a draft) and guarded() (a Refusal as a 422).
 
 import { z }  from 'zod'
 import { withTenant } from '../config/db.js'
@@ -54,7 +59,7 @@ const Look = z.object({
   footer: z.array(z.unknown()).max(LIMITS.lookBlocks).optional(),
 }).passthrough()
 
-const Draft = {
+export const Draft = {
   venue_id:  z.string().uuid().nullable().default(null),
   kind:      z.string().max(60),
   subject:   z.string().max(LIMITS.subject),
@@ -69,18 +74,31 @@ const LookBody    = z.object({ look: Look })
 const ContextQuery = z.object({ venue_id: z.string().uuid().optional() })
 
 // A check that refuses: 422 with the problems beside the words.
-class Refusal extends Error {
+export class Refusal extends Error {
   constructor(message, problems) { super(message); this.problems = problems }
 }
 const refusal = (message, code, where = 'blocks') => new Refusal(message, [{ level: 'error', code, where, message }])
 
+// A refused draft: 422 with its problems (objects, so not through
+// httpError(), whose problems are sentences).
+const refused = (reply, err) => reply.code(422).send({ error: err.message, problems: err.problems })
+
+/** A route handler whose Refusal is a 422 { error, problems }; any other error goes on. */
+export const guarded = handler => async (req, reply) => {
+  try { return await handler(req, reply) } catch (err) {
+    if (err instanceof Refusal) return refused(reply, err)
+    throw err
+  }
+}
+
 /**
- * A draft's checks, inside the tenant's transaction: the kind, the venue
- * (the tenant's, and none for a group-only kind), the brand it is drawn
- * with, then the design's (and a draft look's) problems. Throws a Refusal
- * on an error; a missing venue is a 404.
+ * What a draft is for, inside the tenant's transaction: the kind (a
+ * registered one), the venue (the tenant's, and none for a group-only kind)
+ * and the brand it is drawn with. Throws a Refusal for the kind or the
+ * venue; a venue that isn't the tenant's is a 404.
+ * -> { kind, venue: { id, name } | null, brand }
  */
-async function checkDraft(tx, tenantId, body, { look } = {}) {
+export async function draftTarget(tx, tenantId, body) {
   const kind = kindOf(body.kind)
   if (!kind) throw refusal('There is no guest email called ' + String(body.kind).slice(0, 60) + '.', 'kind')
   if (kind.venue === false && body.venue_id) {
@@ -92,6 +110,16 @@ async function checkDraft(tx, tenantId, body, { look } = {}) {
     if (!venue) throw httpError(404, 'Venue not found')
   }
   const brand = await emailContext(tx, tenantId, venue?.id ?? null)
+  return { kind, venue, brand }
+}
+
+/**
+ * A draft's checks, inside the tenant's transaction: draftTarget() (the
+ * kind, the venue, the brand), then the design's (and a draft look's)
+ * problems. Throws a Refusal on an error; a missing venue is a 404.
+ */
+async function checkDraft(tx, tenantId, body, { look } = {}) {
+  const { kind, venue, brand } = await draftTarget(tx, tenantId, body)
   const problems = [
     ...designProblems(body.design, kind, { subject: body.subject, preheader: body.preheader, brand, tenantId }),
     ...(look == null ? [] : lookProblems(look, { brand, tenantId })),
@@ -179,16 +207,6 @@ function settingsView(row, manage) {
 
 export default async function emailTemplateRoutes(app) {
   app.addHook('preHandler', requireAuth)
-
-  // A refused draft: 422 with its problems (objects, so not through
-  // httpError(), whose problems are sentences).
-  const refused = (reply, err) => reply.code(422).send({ error: err.message, problems: err.problems })
-  const guarded = handler => async (req, reply) => {
-    try { return await handler(req, reply) } catch (err) {
-      if (err instanceof Refusal) return refused(reply, err)
-      throw err
-    }
-  }
 
   // ── GET /context?venue_id= ──────────────────────────────
   // What the designer draws with: the brand (for the location, else the
