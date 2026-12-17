@@ -93,6 +93,11 @@ then add a line here.
     Saturday, when the rota task falls due and suggests `/rota` anyway). Every read of rows
     made for a pinned day asks for that same day (`onWed`). `infra.md`, "Tests that share rows
     made for a pinned weekday".
+  - the venue's midnight, for a file that puts rows on today in its before() and asks for
+    today later: `sellTwoDays()` read the day just after midnight and a schedule run due a
+    minute earlier was still on the day before (CI on PR #625 at 00:00 UTC on 17 Dec 2026).
+    The helper now waits out the venue's last 10 minutes and first 2 before it sells; pin a
+    test's day where it can (`t.date`). `infra.md`, "A test file that puts rows on today".
 - [ ] **Reproduce any hour with the fake-clock scripts** (`scripts/` beside this file; root, Postgres
   16 and Redis; `apt-get install -y faketime` if libfaketime is missing):
   - `.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh <name> '2026-11-30 03:30:00' test/<file>.test.mjs`
