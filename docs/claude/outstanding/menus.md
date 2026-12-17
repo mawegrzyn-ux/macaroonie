@@ -46,3 +46,16 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **140. Printed menus and the group's name: what pull request 9 left** *(business names, 6 Dec 2026)*
 - The menu's own print Settings (Menus page, automatic layout) doesn't say which name the header prints: `GET /api/menus/:id` carries no names, and `GET /api/business-details` needs Settings View, which a Menus user may not have. The designer's header panel and Help say it.
 - The key is still `tenant_name` though it holds the Brand name. Renaming it (to `brand_name`) means changing `menu_print.eta`, `menu_print_dietary.eta` and `menu_print_designed.eta`, which `areas.json` gives the hub area (they are menus' print templates), `shared/menuLayout.js` and `MENU_DROP`, and `shared/test/menuLayout.test.mjs`'s digest; best done when the templates move to the menus area.
+
+**350. Pepper in the print designer: what PR 2 left** *(the Pepper in the designers spec, 17 Dec 2026)*
+- The browser check of guard rail 16 (Pepper writes, then a switch of design or Discard this design, then no Undo left) and of the lock while Pepper writes was not run in the build lane; the integrator runs it at 1280 and 1015 px.
+- Pepper writes words only. The spec's wave 2 (2.1, ranked): place what isn't placed yet (a layout assist on `printGrid.js`'s rules plus a no-overlap rule), Check my design with no model (overlaps, cut-off text, dishes not placed, a missing allergen key, a block across the fold), and a picture for an image block through `make_picture` (which saves to Media at once).
+- New words don't resize their block: a text that no longer fits shows the red cut-off line and the person taps Fit height to content. A fit after Pepper writes would change `h`, which the rule keeps as sent.
+- The designer has no general Undo: Pepper's Undo is the only one, and it ends at Save, a load, the next answer or Close.
+
+**351. Pepper's words in the print designer: limits of the checks** *(the Pepper in the designers spec, 17 Dec 2026)*
+- The fact check covers web and email addresses, phone numbers, amounts and percentages (`factTokens()`, shared/pepperAssist.js). A street address, a date or an opening time Pepper makes up is not caught; the prompt tells it not to, and Help says to read the words before saving.
+- The venue's address and phone are never sent, so Pepper can't write them even when asked; a person who wants them on the page asks with the words in the brief (then they are facts it may use), or types them.
+- `plainChars()` cleans invisible characters, no-break spaces and odd line breaks; it leaves typographic quotes and dashes in (the spec's guard rail 13 says it removes typographic quotes). They are fine in a design's words, which are data, not code.
+- A dish or section name in the design that isn't in this menu is not checked: Pepper is told to name only the menu's, and the dish blocks print from the menu anyway.
+- The design's Save still trusts `LayoutBody` alone for what a block's `ref` points at (a section or dish id of another menu draws nothing): not new with Pepper, whose answer never changes a `ref`.

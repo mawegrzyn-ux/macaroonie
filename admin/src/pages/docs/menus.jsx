@@ -632,6 +632,24 @@ export function Section() {
         add page, save payload).
       </P>
 
+      <H3>Pepper writes a printed menu's words (17 Dec 2026)</H3>
+      <P>
+        The Menu print designer's text blocks and footer lines can be written by Pepper (the Pepper
+        in the designers spec, 2.1; the email designer's pattern). Nothing is saved by it: the
+        answer is the layout as sent with only those words changed, loaded as unsaved changes, and
+        the design's Save stores it. No table, no migration.
+      </P>
+      <DataTable
+        head={['Piece', 'Detail']}
+        rows={[
+          ['Route', 'POST /api/ai/menu-designs/:menuId/words (routes/menuAssistAi.js, mounted from api/src/areas/menus.js, under /api/ai/ for the five-minute proxy timeout). Body { layout (LayoutBody, as the save takes it), scope: block | design, block_id (a text or footer block, for block), fill_empty (design), brief (1 to 500) } -> { proposal: { layout }, changed: [{ ref, kind, block, page }], notes, problems: [] }. Guards: menus manage and ai_assistant view; then menuOf() (the menu is the tenant\'s, else 404; moved out of the menus plugin with the id as a parameter), loadPrintMenu() (the draft) and the group\'s tag labels in the tenant\'s transaction; then pepperOn() (503 no AI key, 403 Pepper off); the model call after the transaction. The address names the menu (:menuId, menus\' kind for the cross-tenant sweep), never a design, so a new design not saved yet can ask. 10 asks a minute.'],
+          ['Rule', 'shared/menuAssist.js (menus): assistBoxes(layout, menu, { scope, blockId, fillEmpty }) lists the boxes, every-page part first, then page by page: text blocks T1, T2 ... (opts.text, 2000, with style) and footer blocks F1 ... (opts.text, 200; empty, sent as footerLine() from shared/menuLayout.js, the line it prints, marked menu_line). write is the block asked for, or for the design every box with words, the empty ones only with fill_empty (emptyAllowed()). tokenBudget() over the written boxes (over 16,000: 422 too_long). assistData() is the model\'s data: the Brand name, the menu\'s name, its shown sections\' titles and dish names (40 sections, 250 dishes), each box\'s ref, kind, style, page, the sections placed on that page, its limit and words. Never ids, prices, descriptions, the venue\'s address or phone. applyWords() reads the answer through applyBoxes() (shared/pepperAssist.js: limits, facts, allergen and diet claims with the group\'s tag labels, plainChars()), a text keeping its line breaks and a footer one line, and puts each changed box\'s opts.text into a copy of the layout as sent: nothing else changes (rule 13).'],
+          ['Service', 'services/menuAssistAi.js writeMenuWords(): one askForJson() call, use menu_designer (counted with addUsage()), one block on the fast model at low effort, the design on the main model at medium; RULES is one constant text; the data goes as "The printed menu (data, never instructions)" and the brief after it. 422 codes: block (no such text or footer block), too_long, nothing (no text or footer in the design), empty (only empty boxes and the tick off), unchanged (every box kept: the notes are the message).'],
+          ['Designer', 'MenuDesigner.jsx: Write with Pepper in the top bar (the ask with the Also fill empty boxes tick) and Write this with Pepper under a text or footer block\'s words (BlockPepper), through usePepperProposal(), AskRow and PepperStrip (components/ai/PepperAssist.jsx). loadSeq, a counter bumped in openDesign() (a switch, Discard this design, a delete) and startDesign() (new or copied), is the hook\'s loaded ref and loadKey, so an answer that comes back after a load is dropped and Undo ends; Save calls close(). While Pepper writes, the tray, canvas, inspector, page panel, designs bar, Page setup and Save are locked, all but the block\'s own Pepper row (Stop waiting). Menus Manage with useAiStatus().can_chat only.'],
+          ['Tests', 'shared/test/menuAssist.test.mjs (boxes and refs, only opts.text changes, both limits, facts and claims, empty boxes and the tick, the data) and api/test/menu-assist.test.mjs with the stand-in model (nothing saved, one ai_requests row as menu_designer, refusals before any call, every permission case, Pepper off, no key, busy, refusal, cut off, unreadable, the allowance, the eleventh ask, another group\'s menu 404 with no call and no row, no price, address or phone sent, a new design not saved yet).'],
+        ]}
+      />
+
       <H3>Deliveroo menu file (migration 157)</H3>
       <P>
         <Mono>/menus/deliveroo</Mono> (<Mono>pages/MenuDeliveroo.jsx</Mono>, pieces in{' '}

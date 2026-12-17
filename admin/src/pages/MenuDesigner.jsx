@@ -35,6 +35,19 @@
 //
 // Nothing saves until Save (POST /api/menus/:id/designs for a new design,
 // PUT /api/menus/:id/designs/:designId after that).
+//
+// Pepper writes the words (the Pepper in the designers spec, 2.1): "Write
+// with Pepper" in the top bar covers every text block and footer line, on
+// every page and on the every-page part; "Write this with Pepper" under a
+// text or footer block's words covers that block. The ask posts the layout
+// on screen, saved or not, to POST /api/ai/menu-designs/:menuId/words; the
+// answer is the same layout with only those words changed, loaded as unsaved
+// changes with Undo (usePepperProposal(), components/ai/PepperAssist.jsx).
+// Menus Manage with Pepper on (useAiStatus().can_chat) only. The designer is
+// locked while Pepper writes. loadKey changes wherever the layout is
+// replaced from outside (openDesign(): a switch, Discard this design, a
+// delete; startDesign(): a new or copied design), which drops an answer on
+// its way and Pepper's Undo; Save closes it too (guard rail 16).
 
 import { useState, useEffect, useMemo, useRef, useLayoutEffect, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
@@ -42,7 +55,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, Plus, Minus, Printer, Save, Settings as SettingsIcon, GripVertical,
   Trash2, Copy, ChevronUp, ChevronDown, X, Check, Maximize2, RotateCcw, Image as ImageIcon,
-  LayoutTemplate, Repeat,
+  LayoutTemplate, Repeat, Sparkles,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { useOpenPreview } from '@/components/menus/MenuPublish'
@@ -65,6 +78,11 @@ import { printFromKit } from '@shared/themeKit.js'
 import { ThemeMakerButton } from '@/components/themes/ThemeMaker'
 import { ColourPicker } from '@/components/ColourPicker'
 import { FontPicker } from '@/components/website-builder/FontPicker'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { SAVE_LINE, wroteWords } from '@shared/menuAssist.js'
 
 const DESIGNER_CSS = `
 .md-block { outline: 1px dashed rgba(99, 8, 18, 0.28); outline-offset: -1px; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -157,6 +175,19 @@ function regrid(layout, next) {
   }
 }
 
+// Whether a media query matches now (the strip's short form below 1015 px).
+function useMedia(query) {
+  const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const change = () => setOn(mq.matches)
+    change()
+    mq.addEventListener('change', change)
+    return () => mq.removeEventListener('change', change)
+  }, [query])
+  return on
+}
+
 // ════════════════════════════════════════════════════════════
 //  Page
 // ════════════════════════════════════════════════════════════
@@ -202,8 +233,38 @@ export default function MenuDesigner() {
 
   const designs = menu?.designs || []
 
+  // Pepper's words. loadSeq counts the loads (openDesign(), startDesign()):
+  // bumped at once, so an answer that comes back after a switch is dropped
+  // even before the page draws again; loadKey follows it for the hook.
+  const wide = useMedia('(min-width: 1015px)')
+  const { data: ai } = useAiStatus()
+  const [note, setNote] = useState(null)          // a failed or stopped ask: { kind: 'error' | 'info', text }
+  const [askOpen, setAskOpen] = useState(false)
+  const loadSeq = useRef(0)
+  const [loadKey, setLoadKey] = useState(0)
+  const newLoad = useCallback(() => {
+    loadSeq.current += 1
+    setLoadKey(loadSeq.current)
+    setNote(null)
+    setAskOpen(false)
+  }, [])
+  const pepper = usePepperProposal({
+    draft: layout, setDraft: setLayout, loadKey, loaded: loadSeq, setNote,
+    send: async (l, scope, { blockId = null, brief, fillEmpty = false }) => {
+      const res = await api.post(`/ai/menu-designs/${id}/words`, {
+        layout: l, scope, block_id: scope === 'block' ? blockId : null,
+        fill_empty: scope === 'design' && fillEmpty === true, brief,
+      })
+      if (!res?.proposal?.layout) throw new Error(ASSISTANT_NAME + '\'s answer couldn\'t be read. Try again.')
+      return { next: res.proposal.layout, changed: res.changed, notes: res.notes }
+    },
+  })
+  // Locked while Pepper writes: the answer replaces the layout.
+  const writing = !!pepper.writing
+
   // Open a saved design (or none: the start screen) in the editor.
   const openDesign = useCallback((d) => {
+    newLoad()
     const l = d ? normalizeLayout(d.layout) : null
     setDesignId(d?.id ?? null)
     setDesignName(d?.name ?? '')
@@ -213,7 +274,7 @@ export default function MenuDesigner() {
     setSel(null)
     setNeedsFit(new Set())
     setSearchParams(d ? { design: d.id } : {}, { replace: true, state: navState })
-  }, [setSearchParams, navState])
+  }, [setSearchParams, navState, newLoad])
 
   // First load: the design in the URL, else the one used for printing,
   // else the first. Later switches go through openDesign() directly, so a
@@ -235,6 +296,7 @@ export default function MenuDesigner() {
   }
   // A new design, not saved until Save.
   function startDesign(from) {
+    newLoad()
     const l = from ? structuredClone(from) : newLayout(menu)
     setDesignId(null)
     setDesignName(from ? `${designName || 'Design'} copy` : nextName())
@@ -307,6 +369,9 @@ export default function MenuDesigner() {
       setDesignId(row.id)
       setDesignName(row.name)
       setSearchParams({ design: row.id }, { replace: true, state: navState })
+      // What Pepper wrote is saved now: no Undo past the save.
+      pepper.close()
+      setNote(null)
       refreshMenu()
     },
   })
@@ -348,7 +413,7 @@ export default function MenuDesigner() {
   const removeBlock = blockId => { mutate(l => mapBlocks(l, b => b.id === blockId ? null : b)); setSel(null) }
 
   function addBlock(pageId, tpl, at) {
-    if (!layout) return
+    if (!layout || writing) return
     const kind = tpl.type === 'section' ? (tpl.opts.mode === 'full' ? 'section_full' : 'section_title') : tpl.type
     const size = sizeFor(kind, layout)
     const page = layout.pages.find(p => p.id === pageId) || layout.pages[0]
@@ -516,6 +581,7 @@ export default function MenuDesigner() {
 
   function onBlockPointerDown(e, block, scope, pageId) {
     if (e.button != null && e.button !== 0) return
+    if (writing) return
     e.stopPropagation()
     const wasSelected = sel?.id === block.id
     setSel({ scope, id: block.id })
@@ -546,7 +612,7 @@ export default function MenuDesigner() {
   // picture's own shape, as wide as a new image block).
   const [dropNote, setDropNote] = useState(null)   // { busy } | { error }
   async function dropFiles(files, e) {
-    if (!layout) return
+    if (!layout || writing) return
     const over = pageUnder(e.clientX, e.clientY)
     const hitEl = document.elementsFromPoint(e.clientX, e.clientY).find(el => el.dataset?.blockId)
     const hit = hitEl ? findBlock(layout, hitEl.dataset.blockId) : null
@@ -575,12 +641,12 @@ export default function MenuDesigner() {
     }
   }
   const fileDrop = useFileDrop({
-    disabled: !canManage || !!dropNote?.busy,
+    disabled: !canManage || !!dropNote?.busy || writing,
     onFiles: dropFiles, onRefused: msg => setDropNote({ error: msg }),
   })
 
   function onTrayPointerDown(e, tpl, label) {
-    if (!layout) return
+    if (!layout || writing) return
     e.preventDefault()
     const kind = tpl.type === 'section' ? (tpl.opts.mode === 'full' ? 'section_full' : 'section_title') : tpl.type
     const size = sizeFor(kind, layout)
@@ -590,7 +656,7 @@ export default function MenuDesigner() {
   // Keyboard: arrows nudge the selected block, Delete removes it.
   useEffect(() => {
     const onKey = e => {
-      if (!sel || !layout) return
+      if (!sel || !layout || writing) return
       const tag = (e.target.tagName || '').toLowerCase()
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable) return
       const found = findBlock(layout, sel.id)
@@ -617,6 +683,15 @@ export default function MenuDesigner() {
 
   const selected = sel && layout ? findBlock(layout, sel.id) : null
   const curPage = layout ? (layout.pages.find(p => p.id === curPageId) || layout.pages[0]) : null
+  // Menus Manage with Pepper on for the group; View users see no ask.
+  const canAsk = canManage && !!ai?.can_chat && !!layout
+  const blockPepper = canAsk ? {
+    busy: writing || save.isPending,
+    writing: pepper.writing?.scope === 'block' ? pepper.writing.blockId : null,
+    wrote: (pepper.done?.changed || []).map(c => c.block).filter(Boolean),
+    ask: (blockId, brief) => pepper.ask('block', { blockId, brief }),
+    stop: pepper.stop,
+  } : null
   const curPageIndex = layout && curPage ? layout.pages.indexOf(curPage) : 0
   return (
     <div className="h-full flex flex-col bg-muted/30">
@@ -640,8 +715,8 @@ export default function MenuDesigner() {
               <button onClick={() => setZoom(Math.min(2, +(scale + 0.1).toFixed(2)))} className="w-10 h-10 flex items-center justify-center touch-manipulation" title="Zoom in"><Plus className="w-4 h-4" /></button>
               <button onClick={() => setZoom(null)} className={cn('w-10 h-10 flex items-center justify-center touch-manipulation', zoom === null && 'text-primary')} title="Fit to width"><Maximize2 className="w-4 h-4" /></button>
             </div>
-            <button onClick={() => setSettingsOpen(true)} aria-label="Page setup" title="Page setup"
-              className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[44px] touch-manipulation hover:bg-accent">
+            <button onClick={() => setSettingsOpen(true)} aria-label="Page setup" title="Page setup" disabled={writing}
+              className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[44px] touch-manipulation hover:bg-accent disabled:opacity-50">
               <SettingsIcon className="w-4 h-4" /> <span className="hidden lg:inline">Page setup</span>
             </button>
           </>
@@ -658,8 +733,16 @@ export default function MenuDesigner() {
             <Printer className="w-4 h-4" /> <span className="hidden lg:inline">Preview</span>
           </button>
         )}
+        {canAsk && (
+          <button type="button" onClick={() => setAskOpen(o => !o)} aria-expanded={askOpen} disabled={save.isPending}
+            aria-label={'Write with ' + ASSISTANT_NAME} title={'Write the words with ' + ASSISTANT_NAME} data-testid="md-pepper-open"
+            className="inline-flex items-center gap-1.5 text-sm border rounded-md px-3 min-h-[48px] touch-manipulation hover:bg-accent disabled:opacity-50">
+            <Sparkles className="w-4 h-4" /> <span className="hidden md:inline">{'Write with ' + ASSISTANT_NAME}</span>
+          </button>
+        )}
         {canManage ? (
-          <button disabled={!dirty || save.isPending || !layout} onClick={() => save.mutate()}
+          <button disabled={!dirty || save.isPending || !layout || writing} onClick={() => save.mutate()}
+            title={writing ? ASSISTANT_NAME + ' is writing' : undefined} data-testid="md-save"
             className="inline-flex items-center gap-1.5 rounded-md px-4 min-h-[44px] text-sm font-medium bg-primary text-primary-foreground disabled:opacity-50 touch-manipulation">
             {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             {dirty ? 'Save' : 'Saved'}
@@ -671,6 +754,28 @@ export default function MenuDesigner() {
       {save.isError && (
         <div className="shrink-0 bg-destructive/10 text-destructive text-sm px-4 py-2 border-b">
           Save failed: {save.error?.body?.error || save.error?.message || 'Unknown error'}
+        </div>
+      )}
+      {layout && ((askOpen && canAsk) || note || pepper.writing?.scope === 'design' || pepper.done) && (
+        <div className="shrink-0 bg-background border-b px-4 py-2 space-y-2" data-testid="md-pepper-bar">
+          {askOpen && canAsk && (
+            <div className="space-y-2" data-testid="md-pepper-ask">
+              <p className="text-xs text-muted-foreground">
+                {ASSISTANT_NAME} rewrites the words in every text block and footer line, on every page. Dishes, prices,
+                allergens, pictures and where the blocks sit stay as they are.
+              </p>
+              <AskRow testId="md-pepper-row" fillTick writing={pepper.writing?.scope === 'design'} busy={writing || save.isPending}
+                placeholder="For example: a line about our Sunday roast; make the footer friendlier"
+                onWrite={(brief, { fillEmpty }) => pepper.ask('design', { brief, fillEmpty }).then(ok => { if (ok) setAskOpen(false) })} />
+            </div>
+          )}
+          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} testId="md-pepper" waitScope="design"
+            summary={wroteWords} saveLine={SAVE_LINE} />
+          {note && (
+            <p className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')} role="status" data-testid="md-pepper-note">
+              {note.text}
+            </p>
+          )}
         </div>
       )}
       {(fileDrop.over || dropNote) && (
@@ -687,7 +792,7 @@ export default function MenuDesigner() {
 
       {(designs.length > 0 || layout) && (
         <DesignBar designs={designs} designId={designId} designName={designName} layout={layout}
-          printingId={menu.print_design_id} dirty={dirty}
+          printingId={menu.print_design_id} dirty={dirty || writing}
           onOpen={openDesign}
           onNew={() => startDesign(null)}
           onCopy={() => layout && startDesign(layout)} />
@@ -701,13 +806,16 @@ export default function MenuDesigner() {
         )
       ) : (
         <div className="flex-1 min-h-0 flex">
-          <Tray menu={menu} layout={layout} curPageIndex={curPageIndex}
-            onAdd={(tpl) => addBlock(curPage.id, tpl)}
-            onDragStart={onTrayPointerDown} />
+          <ReadOnlyFieldset disabled={writing} className={cn('flex min-h-0 shrink-0', writing && 'pointer-events-none opacity-60')}>
+            <Tray menu={menu} layout={layout} curPageIndex={curPageIndex}
+              onAdd={(tpl) => addBlock(curPage.id, tpl)}
+              onDragStart={onTrayPointerDown} />
+          </ReadOnlyFieldset>
 
           {/* Canvas */}
           <div ref={canvasRef} className={cn('flex-1 min-w-0 overflow-auto py-6 px-6', fileDrop.over && 'ring-4 ring-inset ring-primary/50 bg-primary/5')}
-            onPointerDown={() => setSel(null)} onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="menu-design-canvas">
+            onPointerDown={() => { if (!writing) setSel(null) }} onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="menu-design-canvas">
+            <ReadOnlyFieldset disabled={writing} className={cn(writing && 'pointer-events-none')}>
             <div className="flex flex-col items-center gap-3">
               {layout.pages.map((page, pi) => (
                 <DesignPage key={page.id}
@@ -728,6 +836,7 @@ export default function MenuDesigner() {
                 <Plus className="w-4 h-4" /> Add page
               </button>
             </div>
+            </ReadOnlyFieldset>
           </div>
 
           <aside className="w-72 shrink-0 border-l bg-background overflow-y-auto">
@@ -739,8 +848,10 @@ export default function MenuDesigner() {
                 onEveryPage={on => setEveryPage(selected.block.id, on)}
                 onDuplicate={() => duplicateBlock(selected.block.id)}
                 onRemove={() => removeBlock(selected.block.id)}
-                onClose={() => setSel(null)} />
+                onClose={() => setSel(null)}
+                locked={writing} pepper={blockPepper} />
             ) : (
+              <ReadOnlyFieldset disabled={writing}>
               <PagePanel page={curPage} pageIndex={curPageIndex} layout={layout}
                 onPatch={patch => patchPage(curPage.id, patch)}
                 design={{
@@ -755,6 +866,7 @@ export default function MenuDesigner() {
                 confirmReset={confirmReset} setConfirmReset={setConfirmReset}
                 resetting={reset.isPending} onReset={() => reset.mutate()}
                 onDiscardNew={() => openDesign(designs.find(d => d.id === menu.print_design_id) || designs[0] || null)} />
+              </ReadOnlyFieldset>
             )}
           </aside>
         </div>
@@ -1125,7 +1237,9 @@ function Select({ value, onChange, children }) {
 
 const SCALES = [50, 60, 70, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300]
 
-function BlockInspector({ found, layout, geo, menu, onUpdate, onOpts, onFit, onEveryPage, onDuplicate, onRemove, onClose }) {
+// locked: Pepper is writing (everything is read only but the block's own
+// Pepper row, which holds Stop waiting); pepper: the row's ask, or null.
+function BlockInspector({ found, layout, geo, menu, onUpdate, onOpts, onFit, onEveryPage, onDuplicate, onRemove, onClose, locked = false, pepper = null }) {
   const { block, scope } = found
   const o = block.opts || {}
   const [mediaOpen, setMediaOpen] = useState(false)
@@ -1143,9 +1257,10 @@ function BlockInspector({ found, layout, geo, menu, onUpdate, onOpts, onFit, onE
           <p className="text-sm font-semibold truncate">{title}</p>
           {refName && <p className="text-[11px] text-muted-foreground truncate">{refName}</p>}
         </div>
-        <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-md hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
+        <button onClick={onClose} disabled={locked} aria-label="Close" className="w-9 h-9 flex items-center justify-center rounded-md hover:bg-accent touch-manipulation disabled:opacity-50"><X className="w-4 h-4" /></button>
       </div>
 
+      <ReadOnlyFieldset disabled={locked}>
       <PanelSection title="Position (grid squares)">
         <div className="grid grid-cols-2 gap-2">
           <Stepper label="Across" value={block.x} min={0} max={geo.cols - block.w} onChange={v => onUpdate({ x: v })} />
@@ -1196,9 +1311,18 @@ function BlockInspector({ found, layout, geo, menu, onUpdate, onOpts, onFit, onE
           </div>
         )}
       </PanelSection>
+      </ReadOnlyFieldset>
 
-      <TypeOptions block={block} o={o} menu={menu} layout={layout} onOpts={onOpts} openMedia={() => setMediaOpen(true)} />
+      {block.type === 'text' || block.type === 'footer' ? (
+        <TypeOptions block={block} o={o} menu={menu} layout={layout} onOpts={onOpts} openMedia={() => setMediaOpen(true)}
+          locked={locked} pepper={pepper} />
+      ) : (
+        <ReadOnlyFieldset disabled={locked}>
+          <TypeOptions block={block} o={o} menu={menu} layout={layout} onOpts={onOpts} openMedia={() => setMediaOpen(true)} />
+        </ReadOnlyFieldset>
+      )}
 
+      <ReadOnlyFieldset disabled={locked}>
       <PanelSection>
         {block.type !== 'item' && (
           <button onClick={onDuplicate} className="w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[44px] hover:bg-accent touch-manipulation">
@@ -1210,6 +1334,7 @@ function BlockInspector({ found, layout, geo, menu, onUpdate, onOpts, onFit, onE
         </button>
         <p className="text-[11px] text-muted-foreground">Removing a block never changes the menu. Sections and dishes go back to the tray.</p>
       </PanelSection>
+      </ReadOnlyFieldset>
 
       <MediaLibraryModal open={mediaOpen} mode="picker" onClose={() => setMediaOpen(false)}
         onPick={url => { onOpts({ url }); setMediaOpen(false) }} />
@@ -1256,7 +1381,26 @@ function ImageDrop({ onUploaded, children }) {
   )
 }
 
-function TypeOptions({ block, o, menu, layout, onOpts, openMedia }) {
+// A text or footer block's words with Write this with Pepper under them.
+function BlockPepper({ blockId, pepper }) {
+  const [open, setOpen] = useState(false)
+  const again = (pepper.wrote || []).includes(blockId)
+  return (
+    <div className="space-y-2">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} disabled={!!pepper.busy} data-testid="md-block-pepper"
+        className="w-full min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center justify-center gap-1.5 hover:bg-accent touch-manipulation disabled:opacity-50">
+        <Sparkles className="w-4 h-4" />{(again ? 'Write it again with ' : 'Write this with ') + ASSISTANT_NAME}
+      </button>
+      {open && (
+        <AskRow testId="md-block-pepper-row" writing={pepper.writing === blockId} busy={!!pepper.busy}
+          placeholder="For example: shorter; mention our Sunday roast" onStop={pepper.stop}
+          onWrite={brief => pepper.ask(blockId, brief).then(ok => { if (ok) setOpen(false) })} />
+      )}
+    </div>
+  )
+}
+
+function TypeOptions({ block, o, menu, layout, onOpts, openMedia, locked = false, pepper = null }) {
   switch (block.type) {
     case 'header': {
       // The group's name beside the menu's: the Brand name by the names rule
@@ -1313,15 +1457,21 @@ function TypeOptions({ block, o, menu, layout, onOpts, openMedia }) {
     case 'text':
       return (
         <PanelSection title="Text">
-          <textarea value={o.text || ''} maxLength={2000} rows={4} onChange={e => onOpts({ text: e.target.value })}
-            className="w-full text-sm border rounded-md px-2 py-1.5" />
-          <Select value={o.style || 'body'} onChange={v => onOpts({ style: v })}>
-            <option value="heading">Heading</option>
-            <option value="subheading">Small capitals heading</option>
-            <option value="body">Body</option>
-            <option value="script">Handwritten</option>
-            <option value="small">Small print</option>
-          </Select>
+          <ReadOnlyFieldset disabled={locked}>
+            <textarea value={o.text || ''} maxLength={2000} rows={4} onChange={e => onOpts({ text: e.target.value })}
+              aria-label="Words" data-testid="md-text-words"
+              className="w-full text-sm border rounded-md px-2 py-1.5" />
+          </ReadOnlyFieldset>
+          {pepper && <BlockPepper blockId={block.id} pepper={pepper} />}
+          <ReadOnlyFieldset disabled={locked}>
+            <Select value={o.style || 'body'} onChange={v => onOpts({ style: v })}>
+              <option value="heading">Heading</option>
+              <option value="subheading">Small capitals heading</option>
+              <option value="body">Body</option>
+              <option value="script">Handwritten</option>
+              <option value="small">Small print</option>
+            </Select>
+          </ReadOnlyFieldset>
         </PanelSection>
       )
     case 'image':
@@ -1395,9 +1545,12 @@ function TypeOptions({ block, o, menu, layout, onOpts, openMedia }) {
     case 'footer':
       return (
         <PanelSection title="Footer line">
-          <input value={o.text || ''} maxLength={200} placeholder={menu.footer_motto || 'The menu\'s footer line'}
-            onChange={e => onOpts({ text: e.target.value })}
-            className="w-full text-sm border rounded-md px-2 min-h-[40px]" />
+          <ReadOnlyFieldset disabled={locked}>
+            <input value={o.text || ''} maxLength={200} placeholder={menu.footer_motto || 'The menu\'s footer line'}
+              onChange={e => onOpts({ text: e.target.value })} aria-label="Footer line" data-testid="md-footer-words"
+              className="w-full text-sm border rounded-md px-2 min-h-[40px]" />
+          </ReadOnlyFieldset>
+          {pepper && <BlockPepper blockId={block.id} pepper={pepper} />}
         </PanelSection>
       )
     default:
