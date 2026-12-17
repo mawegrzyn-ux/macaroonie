@@ -184,11 +184,14 @@ export function AskRow({ placeholder, onWrite, onStop, writing = false, busy = f
  * then what Pepper wrote with Undo and Close. pepper: usePepperProposal()'s
  * result. waitScope: the ask whose wait shows here (the whole design's).
  * summary(changed): what Pepper wrote, in the designer's words; saveLine:
- * what Save will do, after it. wide: the designer is 1015 px or wider; below
- * that the strip stays short (every note behind Show N notes, the list held
- * to a sixth of the screen), so the edit pane under it keeps the screen.
+ * what Save will do, after it. undoLabel: the Undo button's words ("Undo
+ * the new order" for the till's reorder). wide: the designer is 1015 px or
+ * wider; below that the strip stays short (every note behind Show N notes,
+ * the list held to a sixth of the screen, the button just Undo), so the
+ * edit pane under it keeps the screen.
  */
-export function PepperStrip({ pepper, wide = true, testId = 'pepper', waitScope = 'design', summary, saveLine }) {
+export function PepperStrip({ pepper, wide = true, testId = 'pepper', waitScope = 'design', summary, saveLine,
+  undoLabel = 'Undo ' + ASSISTANT_NAME + '\'s words' }) {
   const [all, setAll] = useState(false)
   const id = part => testId + '-' + part
   // An ask for one box waits in its own row (AskRow's Stop waiting), with the
@@ -241,9 +244,9 @@ export function PepperStrip({ pepper, wide = true, testId = 'pepper', waitScope 
       )}
       {/* Below 1015 px just Undo, so the row stays one line beside Show N notes and Close. */}
       <button type="button" onClick={pepper.undo} disabled={busy} data-testid={id('undo')}
-        aria-label={'Undo ' + ASSISTANT_NAME + '\'s words'}
+        aria-label={undoLabel}
         className={cn('min-h-[48px] rounded-md border bg-background text-sm hover:bg-accent touch-manipulation disabled:opacity-50', wide ? 'px-3' : 'px-4 whitespace-nowrap')}>
-        {wide ? 'Undo ' + ASSISTANT_NAME + '\'s words' : 'Undo'}
+        {wide ? undoLabel : 'Undo'}
       </button>
       {!wide && close}
     </div>

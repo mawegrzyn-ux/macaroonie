@@ -217,7 +217,9 @@ export function briefLinks(brief) {
 
 const LETTER = '[\\p{L}\\p{N}]'
 const HYPHEN = '[-\\u2010\\u2011]'
-const claimKey = s => String(s).toLowerCase().replace(/[-\u2010\u2011]/g, '-').replace(/\s+/g, ' ').trim()
+// A claim's key: lower case, a run of spaces or hyphens as one '-', so "Dairy
+// free" and "dairy-free" are one claim ("free from" keeps its own key).
+const claimKey = s => String(s).toLowerCase().trim().replace(/[\s\-\u2010\u2011]+/g, '-')
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // A name as a pattern: any case, any spacing, a hyphen as any hyphen or a
@@ -268,6 +270,12 @@ function claimsIn(text, claims) {
   return out
 }
 
+// The keys of "X free" written with a space in had: the box or the brief
+// that says "nut free" holds Pepper's "nut-free". Read on the had side only,
+// so "feel free" in Pepper's words is never a claim.
+const SPACED_FREE = new RegExp('(?<!' + LETTER + ')(' + LETTER + '+)\\s+free(?!' + LETTER + ')', 'giu')
+const spacedFree = text => [...plainChars(text).matchAll(SPACED_FREE)].map(m => claimKey(m[1]) + '-free')
+
 /**
  * The allergen and diet words in text that the words in had (the box's own
  * words as sent, the brief) don't hold, each once, as Pepper wrote them; a
@@ -276,7 +284,7 @@ function claimsIn(text, claims) {
  * not given). -> [string]
  */
 export function newClaims(text, { had = [], claims = STANDARD_CLAIMS } = {}) {
-  const held = new Set(arr(had).flatMap(h => claimsIn(h, claims).map(c => c.key)))
+  const held = new Set(arr(had).flatMap(h => [...claimsIn(h, claims).map(c => c.key), ...spacedFree(h)]))
   const found = claimsIn(text, claims).filter(c => !held.has(c.key))
   const out = [], keys = new Set()
   for (const c of found.sort((a, b) => a.from - b.from || b.to - a.to)) {
@@ -296,7 +304,7 @@ export function newClaims(text, { had = [], claims = STANDARD_CLAIMS } = {}) {
  * fill empty boxes" (fillEmpty). Code decides, never the model: a designer
  * leaves a box out of the refs to write when this is false. empty: the
  * designer's own reading of the box (a till pop-up titled "Pop-up"), else
- * its words as sent hold no letter or digit.
+ * its words as sent are blank.
  */
 export function emptyAllowed(box, { oneBox = false, fillEmpty = false, empty } = {}) {
   const isEmpty = typeof empty === 'boolean' ? empty : !lineOf(box?.words).trim()
@@ -324,8 +332,9 @@ const readLine = (box, words) => ({ value: plainChars(words).replace(/\s+/g, ' '
  *             the box's reading of Pepper's words: value is what would be
  *             set, plain its words for the checks (value when not given),
  *             notes go in before any other, same is no change (value equal
- *             to the box's old words when not given), empty (no letter or
- *             digit), wasEmpty (the old words were), long (past box.max).
+ *             to the box's old words when not given), empty (plain is
+ *             blank when not given), wasEmpty (the old words were blank),
+ *             long (past box.max).
  *             One line, cleaned, when not given.
  *     facts   Set of factTokens() keys the design and the brief hold
  *             (factSet()); every box's words and the brief when not given

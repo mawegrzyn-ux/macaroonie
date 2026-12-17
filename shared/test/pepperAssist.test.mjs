@@ -104,7 +104,9 @@ test('claimWords: the 14 allergens, the group\'s tag labels and names passed in,
   assert.ok(keys.includes('free from'))
   const more = claimWords({ tagLabels: ['Vegan', 'Gluten-free', 'Nuts', '', null], names: Object.values(ALLERGEN_NAMES.es) })
   const moreKeys = more.map(c => c.key).filter(Boolean)
-  assert.ok(moreKeys.includes('vegan') && moreKeys.includes('gluten-free') && moreKeys.includes('frutos de cáscara'))
+  assert.ok(moreKeys.includes('vegan') && moreKeys.includes('gluten-free') && moreKeys.includes('frutos-de-cáscara'))
+  // A space and a hyphen are one key: "Dairy free" and "Dairy-free" are one claim.
+  assert.equal(claimWords({ tagLabels: ['Dairy free', 'Dairy-free'] }).filter(c => c.key === 'dairy-free').length, 1)
   assert.equal(moreKeys.filter(k => k === 'nuts').length, 1)
   // 'Gluten' is in both lists: once.
   assert.equal(moreKeys.filter(k => k === 'gluten').length, 1)
@@ -129,8 +131,16 @@ test('newClaims: an allergen or diet word the box and the brief don\'t hold', ()
   assert.deepEqual(newClaims('Fresh nuts', { had: ['Nuts'] }), [])
   // "nuts" held does not let "nut-free" in.
   assert.deepEqual(newClaims('Nut-free', { had: ['contains nuts'] }), ['Nut-free'])
+  // "X free" with a space in the box or the brief holds Pepper's "X-free", and the other way round.
+  assert.deepEqual(newClaims('All our dishes are nut-free', { had: ['All our dishes are nut free'] }), [])
+  assert.deepEqual(newClaims('Our curries are nut-free', { had: ['', 'Say our curries are nut free'] }), [])
+  assert.deepEqual(newClaims('Our curries are nut free', { had: ['Say our curries are nut-free'] }), [])
+  assert.deepEqual(newClaims('dairy-free', { had: ['dairy free please'], claims: claimWords({ tagLabels: ['Dairy free'] }) }), [])
+  assert.deepEqual(newClaims('Gluten free', { had: ['gluten-free'], claims }), [])
+  // ...but only that word: "nut free" held does not let "gluten-free" in.
+  assert.deepEqual(newClaims('Nut-free and gluten-free', { had: ['nut free'] }), ['gluten-free'])
   // Ordinary words are no claim: a word only beginning like an allergen, "free" on its own.
-  for (const words of ['Free delivery on Fridays', 'Kids eat free', 'Nutmeg and cinnamon', 'Fishermen welcome', 'Eggplant curry', 'A milkshake']) assert.deepEqual(newClaims(words, { claims }), [], words)
+  for (const words of ['Free delivery on Fridays', 'Kids eat free', 'Feel free to ask', 'Nutmeg and cinnamon', 'Fishermen welcome', 'Eggplant curry', 'A milkshake']) assert.deepEqual(newClaims(words, { claims }), [], words)
 })
 
 test('newClaims: the allergens in the design\'s language (the kiosk passes ALLERGEN_NAMES)', () => {
@@ -214,6 +224,11 @@ test('applyBoxes: empty, too long, a new fact and a new claim keep the box\'s wo
   const one = applyBoxes([{ ref: 'T2', words: 'Hello', max: 60, name: 'the greeting' }], answer(['T2', 'Hello, nut-free here']), { write: ['T2'], claims })
   assert.deepEqual(orderNotes(one.notes), ['Pepper wrote "nut-free", an allergen or diet word that isn\'t in its words or what you asked for, so the greeting keeps its words.'])
   assert.deepEqual([...applyBoxes([{ ref: 'T2', words: 'Hello', max: 60 }], answer(['T2', 'Hello, nut-free here']), { write: ['T2'], claims, brief: 'say we are nut-free' }).changed.keys()], ['T2'])
+  // The box says "nut free" and Pepper fixes the spelling to "nut-free": it goes in.
+  const fix = applyBoxes([{ ref: 'T2', words: 'All our dishes are nut free', max: 60 }], answer(['T2', 'All our dishes are nut-free']), { write: ['T2'], claims: claimWords() })
+  assert.deepEqual([...fix.changed.keys()], ['T2'])
+  assert.deepEqual(fix.notes, [])
+  assert.deepEqual([...applyBoxes([{ ref: 'T2', words: 'Our curries', max: 60 }], answer(['T2', 'Our curries are nut-free']), { write: ['T2'], claims, brief: 'Say our curries are nut free' }).changed.keys()], ['T2'])
   // No claims passed: no claim check.
   assert.deepEqual([...applyBoxes([{ ref: 'T2', words: 'Hello', max: 60 }], answer(['T2', 'Vegan, nut-free']), { write: ['T2'] }).changed.keys()], ['T2'])
 })
