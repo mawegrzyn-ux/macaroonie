@@ -29,7 +29,8 @@ import { httpError } from '../middleware/error.js'
 import { pepperOn } from '../services/aiJson.js'
 import { writeWords } from '../services/emailAssistAi.js'
 import { Draft, draftTarget, guarded } from './emailTemplates.js'
-import { ASSIST_SCOPES, BRIEF_MAX } from '../../../shared/emailAssist.js'
+import { ASSIST_SCOPES } from '../../../shared/emailAssist.js'
+import { BRIEF_MAX } from '../../../shared/pepperAssist.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
 const AssistBody = z.object({
