@@ -229,17 +229,19 @@ export function Section() {
         </li>
         <li>
           While Pepper writes, the email can&apos;t be changed and Save is off. <strong>Stop
-          waiting</strong> gives it back to you: Pepper&apos;s answer is then not put in, but it still
-          counts towards the AI allowance.
+          waiting</strong> (under the bar for the whole email, beside Write it for a block) gives it
+          back to you: Pepper&apos;s answer is then not put in, but it still counts towards the AI
+          allowance.
         </li>
         <li>
           Pepper&apos;s words go into the email as changes not saved yet, and the preview shows them
           at once. A line under the bar says what Pepper wrote, with a note for anything it kept as it
-          was and why.
+          was and why (on a phone the notes are behind <strong>Show notes</strong>).
         </li>
         <li>
-          <strong>Undo Pepper&apos;s words</strong> puts your words back. It works until you save,
-          open another email or location, ask Pepper again or close the line with its X. If you
+          <strong>Undo Pepper&apos;s words</strong> (<strong>Undo</strong> on a phone) puts your words back. It works until you save,
+          open another email or location, Pepper writes new words again or you close the line with
+          its X (while Pepper writes again the line stays, greyed out). If you
           changed Pepper&apos;s words afterwards, Undo takes those changes out too (the line says
           so). Only <strong>Save</strong> saves.
         </li>
@@ -258,22 +260,30 @@ export function Section() {
         <li>
           Every field and link the email had is still in it, so a guest still gets the booking time,
           the manage link or the link to your menu. Pepper may move a field to another box, never
-          drop it. Only the email&apos;s own fields can go in, and a link field such
-          as <Mono>{'{manage_link}'}</Mono> only as a link on words.
+          drop it. The inbox line doesn&apos;t count here: the opened email doesn&apos;t show it, so
+          a field Pepper moves only into the inbox line goes back where it was.
         </li>
         <li>
           A field that can be empty (a guest&apos;s notes, a refund line) keeps a line of its own:
           when it is empty its whole line is left out, and your other words must not go with it.
+          Where you put words beside one yourself (&quot;Hi {'{guest_name}'},&quot;), Pepper may
+          reword that line, a word or two longer at most, but not move more of your words onto it.
         </li>
         <li>
-          Pepper never adds an address, phone number, price or offer that isn&apos;t in the email or
-          in what you asked for.
+          Pepper never adds an address, phone number or amount (a price, a refund, a % off) that
+          isn&apos;t in the email or in what you asked for. It is told not to make up offers or
+          policies, so read its words in the preview before you save.
         </li>
         <li>
           No box is left empty, and none is longer than it may be. Underlining is not kept on the
           words Pepper writes: put it back with the U button if you want it.
         </li>
       </ul>
+      <P>
+        One thing changes without keeping your words: a field that isn&apos;t one of the
+        email&apos;s own, or a link field such as <Mono>{'{manage_link}'}</Mono> written as words
+        rather than as a link on words, is left out of Pepper&apos;s words, with a note.
+      </P>
       <P>
         There is no Pepper button when Pepper is switched off or not set up for your group (Pepper
         &gt; Settings), when your role has no Pepper access or only View on Guest emails, on a

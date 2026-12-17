@@ -159,6 +159,13 @@ test('round trip: underline goes, and italic inside a word is written without it
   assert.equal(docToWords(d), 'Please read this.')
   const mid = doc(p(t('in'), t('side', I), t(' word')))
   assert.equal(docToWords(mid), 'inside word')
+  // Italic that ends in a space (a double-click selection) keeps its italic:
+  // the space goes outside the underscores, and reads back drawn the same.
+  const trail = doc(p(t('Your table at '), f('venue_name'), t(' is '), t('really ', I), t('confirmed.')))
+  assert.equal(docToWords(trail), 'Your table at {venue_name} is _really_ confirmed.')
+  assert.deepEqual(norm(wordsToDoc(docToWords(trail), { defs }).doc), norm(doc(p(t('Your table at '), f('venue_name'), t(' is '), t('really', I), t(' confirmed.')))))
+  const both = doc(p(t('A'), t(' bold move ', I), t('here')))
+  assert.equal(docToWords(both), 'A _bold move_ here')
 })
 
 // ── Reading the model's markup (7.3.2, 7.3.3) ───────────────
@@ -274,6 +281,9 @@ test('briefLinks: web, mailto:, tel: and site paths; never javascript: or data:'
   assert.deepEqual(links.map(l => l.href), ['https://x.example/menu', 'mailto:hi@x.example', 'tel:+442079460958', '/p/about'])
   assert.equal(links[0].typed, 'https://x.example/menu')
   assert.deepEqual(briefLinks('the same https://a.example and https://a.example'), [{ typed: 'https://a.example', href: 'https://a.example' }])
+  // A bare domain only with a lower-case ending: a missing space after a full stop, or a name, stays words.
+  assert.deepEqual(briefLinks('Mention our new Sunday brunch.Parking is at the back, e.g. by the bins. Ask Mr.Smith'), [])
+  assert.deepEqual(briefLinks('See ThaiGarden.co.uk or www.Example.COM').map(l => l.href), ['https://ThaiGarden.co.uk', 'https://www.Example.COM'])
 })
 
 test('factTokens: addresses, phone numbers and amounts, and nothing in ordinary words', () => {
@@ -286,6 +296,19 @@ test('factTokens: addresses, phone numbers and amounts, and nothing in ordinary 
   assert.deepEqual(keys('We have refunded £24.50'), ['amount £24.50'])
   assert.deepEqual(keys('10% off'), ['amount 10%'])
   for (const words of ['We hold tables for 15 minutes', '19:30', 'Friday 15 May', 'e.g.', 'a.m. and p.m.', 'Order #42', 'first_last']) assert.deepEqual(factTokens(words), [], words)
+  // Phone numbers with dots or a slash; dates and times are none.
+  assert.deepEqual(keys('Call us on 020.7946.0958'), ['address tel:02079460958'])
+  assert.deepEqual(keys('Appelez le 01.23.45.67.89'), ['address tel:0123456789'])
+  assert.deepEqual(keys('Ruf an: 030/12345678'), ['address tel:03012345678'])
+  for (const words of ['On 15.05.2026 at 19.30', 'On 15/05/2026', 'On 2026-05-15', 'Open 12.00-22.00', 'From 12.00 - 15.00']) assert.deepEqual(factTokens(words), [], words)
+  // Amounts with the currency after the number, and currency codes, as one key.
+  for (const words of ['We refunded 24,50 €.', 'We refunded 24.50 EUR.', 'Refunded €24.50']) assert.deepEqual(keys(words), ['amount €24.50'], words)
+  for (const words of ['Refund: GBP 24.50', '24.50 GBP back', '£24.50']) assert.deepEqual(keys(words), ['amount £24.50'], words)
+  assert.deepEqual(keys('A £1,000 deposit'), ['amount £1000'])
+  assert.deepEqual(keys('10,5 % off'), ['amount 10.50%'])
+  // A missing space after a full stop is no address.
+  assert.deepEqual(factTokens('See you soon.Thanks for booking'), [])
+  assert.deepEqual(keys('Book at ThaiGarden.co.uk'), ['address web:thaigarden.co.uk'])
 })
 
 // ── The boxes ───────────────────────────────────────────────
@@ -619,4 +642,100 @@ test('applyWords: rich text from the model is cleaned, and a <script> stays word
   assert.deepEqual(d, cleanRichText(d))
   // A text written as words with a field from the kind's builder reads the same.
   assert.deepEqual(norm(richText('Hi {guest_name}')), norm(wordsToDoc('Hi {guest_name}', { defs }).doc))
+})
+
+// ── The review's fixes (17 Dec 2026) ────────────────────────
+
+test('a link whose words are its own address goes as [L1](L1): no address, path or id reaches the model, and its words come back', () => {
+  const tenant = '3f2b7c1e-1d2a-4b5c-9e8f-0a1b2c3d4e5f'
+  const upload = '/uploads/' + tenant + '/media/menu.pdf', web = 'https://x.example/secret/path'
+  // What the link button writes with no words picked: the address as the words.
+  const d = doc(p(t('See '), t(upload, L(upload)), t(' or '), t('x.example/secret/path', [...B, ...L(web)]), t('.')))
+  const draft = { subject: 'Hi', preheader: '', design: design(textBlock('t1', d)) }
+  const input = assistBoxes(draft, booking, { scope: 'block', blockId: 't1', brief: 'Make it shorter.' })
+  assert.equal(input.boxes[2].words, 'See [L1](L1) or [**L2**](L2).')
+  const json = JSON.stringify(assistData(booking, input, { brand: { name: 'G' }, venue: null }))
+  assert.ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(json), 'no id')
+  assert.ok(!json.includes('/uploads/'), 'no upload path')
+  assert.ok(!json.includes('secret'), 'no web path')
+  assert.ok(json.includes('{"ref":"L2","kind":"web page","host":"x.example"}'))
+  // Written back as sent: no change.
+  const same = applyWords(draft, booking, answer(['B1', input.boxes[2].words]), input)
+  assert.deepEqual([same.changed, same.notes], [[], []])
+  // Kept in new words: the person's own words for each address come back, bold kept.
+  const out = applyWords(draft, booking, answer(['B1', 'Our menu: [L1](L1), or [**l2**](L2).']), input)
+  assert.deepEqual(out.notes, [])
+  assert.deepEqual(norm(blockOf(out.proposal, 't1').data.doc), norm(doc(p(t('Our menu: '), t(upload, L(upload)), t(', or '), t('x.example/secret/path', [...B, ...L(web)]), t('.')))))
+  // A ref written as its own words where the link had other words: the address is the words.
+  const named = { subject: 'Hi', preheader: '', design: design(textBlock('t1', doc(p(t('See '), t('our story', L(web)))))) }
+  const ni = assistBoxes(named, booking, { scope: 'block', blockId: 't1', brief: 'x' })
+  const nw = applyWords(named, booking, answer(['B1', 'Read [L1](L1)']), ni)
+  assert.deepEqual(norm(blockOf(nw.proposal, 't1').data.doc), norm(doc(p(t('Read '), t(web, L(web))))))
+})
+
+test('applyWords: a join the person made may be reworded, never grown into a sentence (pepper.booking_code)', () => {
+  const code = kindOf('pepper.booking_code')
+  // The greeting and the body in one text, as a person may type them.
+  const draft = { subject: 'Your code', preheader: '', design: design(textBlock('t1', richText('Hi {guest_name},\n\nYour table is confirmed and we look forward to seeing you.'))) }
+  const input = assistBoxes(draft, code, { scope: 'block', blockId: 't1', brief: 'Make it shorter.' })
+  const merged = applyWords(draft, code, answer(['B1', 'Hi {guest_name}, your table is confirmed and we look forward to seeing you.']), input)
+  assert.deepEqual(merged.changed, [])
+  assert.deepEqual(merged.notes, ['{guest_name} can be empty, and then its whole line is left out, so Pepper may not put more words on its line: the text "Hi {guest_name}, Your table is..." keeps its words.'])
+  // Reworded with a word or two more: kept (a guest with no name loses only the greeting).
+  for (const words of ['Hello {guest_name}!\n\nYour table is confirmed.', 'Hi there {guest_name}, welcome!\n\nYour table is confirmed.']) {
+    assert.deepEqual(applyWords(draft, code, answer(['B1', words]), input).changed.map(c => c.ref), ['B1'], words)
+  }
+  // Three more words is a sentence folded in.
+  assert.deepEqual(applyWords(draft, code, answer(['B1', 'Hi {guest_name}, thanks for booking!\n\nYour table is confirmed.']), input).changed, [])
+  // The built-in, the whole email: the next text's words folded into the greeting's text.
+  const built = draftOf(code)
+  const bi = assistBoxes(built, code, { scope: 'email', brief: 'Make it one text' })
+  const folded = applyWords(built, code, answer(['B1', 'Hi {guest_name}, someone asked an AI assistant to change or cancel your booking at {venue_name}. Give it this code:']), bi)
+  assert.deepEqual(folded.changed, [])
+  assert.deepEqual(folded.notes, ['{guest_name} can be empty, and then its whole line is left out, so Pepper may not put more words on its line: the text "Hi {guest_name}," keeps its words.'])
+  // shown(): the most words a line puts beside the field.
+  assert.equal(shown(built, code, bi.boxes).get('B1').joinWords.get('guest_name'), 1)
+})
+
+test('applyWords: a field moved out of the opened email into the inbox line only goes back (order.cancelled)', () => {
+  const draft = draftOf(cancelled)
+  const input = assistBoxes(draft, cancelled, { scope: 'email', brief: 'x' })
+  const out = applyWords(draft, cancelled, answer(['preheader', 'Sorry, we can\'t make your order. {refund_line}'], ['B5', 'We hope to see you again soon.']), input)
+  assert.deepEqual(out.changed.map(c => c.ref), ['preheader'])
+  assert.deepEqual(blockOf(out.proposal, 'ox5'), draft.design.blocks[4])
+  assert.deepEqual(out.notes, ['Pepper put {refund_line} only in the inbox line, which the opened email doesn\'t show, so the text "{refund_line}" keeps its words.'])
+  // The inbox line holds what it holds and shows none of it for sure; the subject shows all it holds.
+  const s = shown(out.proposal, cancelled, input.boxes)
+  assert.ok(s.get('preheader').holds.has('refund_line') && s.get('preheader').sure.size === 0)
+  assert.ok(s.get('subject').sure.has('order_number'))
+  // A field the body held but didn't show for sure, moved into the inbox line only, goes back too.
+  const held = { subject: 'Your booking', preheader: 'See you soon', design: design(textBlock('t1', richText('Your table: {table_label} at {booking_time}'))) }
+  const hi = assistBoxes(held, booking, { scope: 'email', brief: 'x' })
+  const ho = applyWords(held, booking, answer(['preheader', 'See you at {booking_time}'], ['B1', 'Your table: {table_label}']), hi)
+  assert.deepEqual(ho.changed.map(c => c.ref), ['preheader'])
+  assert.deepEqual(ho.notes, ['Pepper put {booking_time} only in the inbox line, which the opened email doesn\'t show, so the text "Your table: {table_label} at..." keeps its words.'])
+})
+
+test('applyWords: a made-up address built from a field, a dotted phone number and an amount after its number keep the old words', () => {
+  const draft = draftOf(booking)
+  const input = assistBoxes(draft, booking, { scope: 'email', brief: 'Make it friendlier' })
+  const address = 'Pepper wrote an address or phone number that isn\'t in the email or what you asked for, so the text "Your table at {venue_name} is..." keeps its words.'
+  const money = 'Pepper wrote a price or an offer that isn\'t in the email or what you asked for, so the text "Your table at {venue_name} is..." keeps its words.'
+  for (const [words, why] of [
+    ['Your table at {venue_name} is confirmed. Book again at {brand}.co.uk', address],
+    ['Your table at {venue_name} is confirmed. Write to bookings@{brand}.co.uk', address],
+    ['Your table at {venue_name} is confirmed. See www.{brand}.com', address],
+    ['Your table at {venue_name} is confirmed. Questions? Call 020.7946.0958.', address],
+    ['Your table at {venue_name} is confirmed. Ruf an: 030/12345678', address],
+    ['Your table at {venue_name} is confirmed. We have refunded 24,50 € to your card.', money],
+    ['Your table at {venue_name} is confirmed. Refund: GBP 24.50', money],
+  ]) {
+    const out = applyWords(draft, booking, answer(['B2', words]), input)
+    assert.deepEqual([out.changed, out.notes], [[], [why]], words)
+  }
+  // The same address built from a field, already in the email, passes; so does a date or a time.
+  const own = { ...draft, design: design(textBlock('t1', richText('Book again at {brand}.co.uk'))) }
+  const oi = assistBoxes(own, booking, { scope: 'email', brief: 'x' })
+  assert.deepEqual(applyWords(own, booking, answer(['B1', 'Book your next visit at {brand}.co.uk']), oi).changed.map(c => c.ref), ['B1'])
+  assert.deepEqual(applyWords(draft, booking, answer(['B2', 'Your table at {venue_name} is ready from 19.30.']), input).changed.map(c => c.ref), ['B2'])
 })

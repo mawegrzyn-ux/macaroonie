@@ -15,9 +15,11 @@
 //
 // A text or footer block has Write this with Pepper under its words (the
 // Pepper assist spec 7.5.5), when the designer passes ctx.pepper.canAsk. It
-// sits inside the fieldset, so while Pepper writes it stays where the person
-// tapped, disabled, and the row's Write it shows Pepper is writing...; the
-// row closes when the answer is put in.
+// sits under the words, outside the fieldset: while Pepper writes nothing
+// above it moves (the words' toolbar stays, greyed out: RichText's busy), the
+// row stays where the person tapped, disabled, its Write it shows Pepper is
+// writing... and Stop waiting sits beside it. The row closes when the answer
+// is put in.
 
 import { useEffect, useState } from 'react'
 import { AlignLeft, AlignCenter, AlignRight, ArrowRightLeft, Sparkles, Trash2 } from 'lucide-react'
@@ -157,20 +159,20 @@ function PictureChoice({ label, url, onChange, readOnly, note }) {
 /**
  * Write this with Pepper under a text or footer block's words: the button
  * opens the row, Write it asks for this block alone.
- * pepper: { canAsk, busy, writing (the block id Pepper is writing), wrote (block ids), ask(blockId, brief) }
+ * pepper: { canAsk, busy, writing (the block id Pepper is writing), wrote (block ids), ask(blockId, brief), stop() }
  */
 function BlockPepper({ blockId, pepper }) {
   const [open, setOpen] = useState(false)
   const again = (pepper.wrote || []).includes(blockId)
   return (
     <div className="space-y-2">
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="email-block-pepper"
-        className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} disabled={!!pepper.busy} data-testid="email-block-pepper"
+        className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation disabled:opacity-50">
         <Sparkles className="w-4 h-4" />{(again ? 'Write it again with ' : 'Write this with ') + ASSISTANT_NAME}
       </button>
       {open && (
         <AskRow testId="email-block-pepper-row" writing={pepper.writing === blockId} busy={!!pepper.busy}
-          placeholder="For example: mention we hold tables for 15 minutes"
+          placeholder="For example: mention we hold tables for 15 minutes" onStop={pepper.stop}
           onWrite={brief => pepper.ask(blockId, brief).then(ok => { if (ok) setOpen(false) })} />
       )}
     </div>
@@ -202,6 +204,9 @@ export function BlockInspector({ block, onChange, ctx }) {
   const targets = (ctx.targets || []).filter(t => t.parent.kind === 'top' || COLUMN_TYPES.includes(block.type))
 
   let body = null
+  let words = null   // a text or footer block's words, with Write this with Pepper under them
+  // While Pepper writes the words are locked, the toolbar kept in place (RichText's busy).
+  const busy = !!ctx.pepper?.busy
   switch (block.type) {
     case 'columns': {
       const cols = d.columns || []
@@ -237,10 +242,9 @@ export function BlockInspector({ block, onChange, ctx }) {
       )
       break
     case 'text':
+      words = <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly && !busy} busy={busy} label="Text" testId="email-rich-text" />
       body = (
         <>
-          <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly} label="Text" testId="email-rich-text" />
-          {ctx.pepper?.canAsk && <BlockPepper blockId={block.id} pepper={ctx.pepper} />}
           <Segmented label="Size" value={d.size} onChange={v => set({ size: v })} options={[{ value: 15, label: 'Normal' }, { value: 13, label: 'Small' }]} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
           <Segmented label="Colour" value={d.colour} onChange={v => set({ colour: v })} options={[{ value: 'text', label: 'Text' }, { value: 'muted', label: 'Muted' }]} />
@@ -326,10 +330,9 @@ export function BlockInspector({ block, onChange, ctx }) {
       )
       break
     case 'footer':
+      words = <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly && !busy} busy={busy} label="Footer words" testId="email-footer-text" />
       body = (
         <>
-          <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly} label="Footer words" testId="email-footer-text" />
-          {ctx.pepper?.canAsk && <BlockPepper blockId={block.id} pepper={ctx.pepper} />}
           <ToggleRow label="Legal lines" hint="From Settings > Your business." value={d.legal} onChange={v => set({ legal: v })} />
           <ToggleRow label="Privacy policy link" value={d.privacy_link} onChange={v => set({ privacy_link: v })} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
@@ -344,6 +347,9 @@ export function BlockInspector({ block, onChange, ctx }) {
     <div className="border-t border-b bg-muted/20 px-3 py-3 space-y-3" data-testid="email-inspector" data-block-id={block.id}>
       <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{BLOCK_LABELS[block.type]} settings</p>
       <Problems list={problems} />
+      {words && <ReadOnlyFieldset disabled={readOnly}>{words}</ReadOnlyFieldset>}
+      {/* Outside the fieldset, so its Stop waiting works while the rest is locked. */}
+      {words && ctx.pepper?.canAsk && <BlockPepper blockId={block.id} pepper={ctx.pepper} />}
       <ReadOnlyFieldset disabled={readOnly} className="space-y-3">
         {body}
       </ReadOnlyFieldset>

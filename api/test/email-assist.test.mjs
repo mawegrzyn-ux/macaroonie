@@ -148,6 +148,20 @@ test('a typed link holds no id: an upload\'s path and a web address go as refs, 
   assert.deepEqual(out.proposal.design.blocks[0].data.doc,
     doc(para(text('Read '), text('our menu', link(menu)), text(', or '), text('our story', link('https://x.example/secret/path')), text('.'))),
     'the addresses come back from the refs')
+
+  // Words that are the link's own address (what the link button writes with nothing picked) go as the ref.
+  const own = { v: 1, blocks: [b('text', { doc: doc(para(text('See '), text(menu, link(menu)), text(' or '), text('x.example/secret/path', link('https://x.example/secret/path')), text('.'))) })] }
+  claude.script.push(writes({ B1: 'Our menu: [L1](L1), or [L2](L2).' }))
+  const back = await ok(owner.post(URL, { ...draftOf(own), scope: 'block', block_id: own.blocks[0].id, brief: 'Friendlier please' }))
+  const sent = JSON.stringify(claude.requests.at(-1).body)
+  assert.doesNotMatch(sent, UUID)
+  assert.ok(!sent.includes('/uploads/'), 'no upload path in the words')
+  assert.ok(!sent.includes('media/menu.pdf'), 'no file path in the words')
+  assert.ok(!sent.includes('secret/path'), 'no web path in the words')
+  assert.equal(dataOf(claude.requests.at(-1).body).boxes.find(x => x.ref === 'B1').words, 'See [L1](L1) or [L2](L2).')
+  assert.deepEqual(back.proposal.design.blocks[0].data.doc,
+    doc(para(text('Our menu: '), text(menu, link(menu)), text(', or '), text('x.example/secret/path', link('https://x.example/secret/path')), text('.'))),
+    'the link\'s own words come back')
 })
 
 test('the whole email from a brief, on the main model: every word box written, the picture, links and details as sent', async () => {

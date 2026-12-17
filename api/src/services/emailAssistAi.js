@@ -65,6 +65,7 @@ The words of a text or footer box are a small markup:
 - - words is a list item, and 1. words a numbered one;
 - **words** is bold, _words_ italic;
 - [words](L1) is a link to that ref, [words]({manage_link}) a link to a link field;
+- [L1](L1) is a link whose words are its own address: write it the same way to keep it, never the address;
 - {key} is a field;
 - \\ before a character writes it as words: \\{ \\} \\[ \\] \\* \\_ \\\\, and \\# \\- or 1\\. at the start of a line.
 The subject, the inbox line, a heading and a button's words are one line of plain words and {key}s, with the same backslash before a brace, a square bracket, a star or a backslash.

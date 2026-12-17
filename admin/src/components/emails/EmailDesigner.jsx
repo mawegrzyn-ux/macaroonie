@@ -32,8 +32,9 @@
 // (not the look, not a location that uses the group's design) when Pepper can
 // chat (useAiStatus().can_chat). The answer loads as unsaved changes, shown
 // in the preview at once; Undo puts the words back until Save, a load, the
-// next ask or Close. While Pepper writes the boxes are read only and Save is
-// off. Save stays the only save.
+// next answer or Close. While Pepper writes the boxes are read only and Save is
+// off; the whole email's wait shows under the bar, a block's in its own row
+// (nothing above the block moves). Save stays the only save.
 //
 // Layout: from 1015 px the blocks on the left (420 px, 360 px when the room
 // is short) with the selected block's settings under it, the preview on the
@@ -323,6 +324,7 @@ export default function EmailDesigner({ canManage }) {
                   writing: pepper.writing?.scope === 'block' ? pepper.writing.blockId : null,
                   wrote: (pepper.done?.changed || []).filter(c => c.block).map(c => c.block),
                   ask: (blockId, brief) => pepper.ask('block', { blockId, brief }),
+                  stop: pepper.stop,
                 },
               }} />
           </div>
@@ -399,7 +401,7 @@ export default function EmailDesigner({ canManage }) {
       </div>
 
       {/* Questions and answers under the bar */}
-      {((ask && (ask !== 'pepper' || canAsk)) || note || (dirty && errors) || pepper.writing || pepper.done) && (
+      {((ask && (ask !== 'pepper' || canAsk)) || note || (dirty && errors) || pepper.writing?.scope === 'email' || pepper.done) && (
         <div className="bg-background border-b px-3 py-2 space-y-2 shrink-0">
           {ask === 'pepper' && canAsk && (
             <div className="space-y-2" data-testid="email-pepper-ask">
@@ -441,7 +443,7 @@ export default function EmailDesigner({ canManage }) {
               </div>
             </div>
           )}
-          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} />
+          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} />
           {dirty && errors && <p className="text-xs text-destructive">Put the problems marked below right to save.</p>}
           {note && (
             <p className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : note.kind === 'info' ? 'text-muted-foreground' : 'text-emerald-700')}

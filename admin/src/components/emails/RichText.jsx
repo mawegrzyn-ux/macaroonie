@@ -94,9 +94,13 @@ function fieldNode(fields) {
  * @param doc       the TipTap JSON (block.data.doc)
  * @param onChange  (doc) => void, on every change
  * @param fields    the email's fields (the kind's, or the look's)
- * @param readOnly  View only: the words can be read, not changed
+ * @param readOnly  View only: the words can be read, not changed (no toolbar)
+ * @param busy      Pepper is writing: the words can't be changed for now, and
+ *                  the toolbar stays where it is, greyed out, so nothing under
+ *                  it moves
  */
-export function RichText({ doc, onChange, fields, readOnly = false, label = 'Words', testId }) {
+export function RichText({ doc, onChange, fields, readOnly = false, busy = false, label = 'Words', testId }) {
+  const locked = readOnly || busy
   const changeRef = useRef(onChange)
   changeRef.current = onChange
   // The last tree given or sent: a doc from outside (Reset) that differs is
@@ -125,7 +129,7 @@ export function RichText({ doc, onChange, fields, readOnly = false, label = 'Wor
   const editor = useEditor({
     extensions,
     content: doc,
-    editable: !readOnly,
+    editable: !locked,
     editorProps: { attributes: { 'aria-label': label, 'aria-multiline': 'true', role: 'textbox' } },
     onUpdate: ({ editor: ed }) => {
       const json = ed.getJSON()
@@ -145,7 +149,7 @@ export function RichText({ doc, onChange, fields, readOnly = false, label = 'Wor
   // No update event: a saved doc read back by the editor differs from the
   // stored JSON in key order and default attributes, and would mark the
   // email as changed when nothing was.
-  useEffect(() => { editor?.setEditable(!readOnly, false) }, [editor, readOnly])
+  useEffect(() => { editor?.setEditable(!locked, false) }, [editor, locked])
 
   if (!editor) return null
 
@@ -181,6 +185,7 @@ export function RichText({ doc, onChange, fields, readOnly = false, label = 'Wor
   return (
     <div className="border rounded-md bg-background" data-testid={testId}>
       {!readOnly && (
+        <fieldset disabled={busy} className={cn('min-w-0 m-0 p-0 border-0', busy && 'opacity-50')} data-testid={testId && testId + '-tools'}>
         <div className="flex flex-wrap items-center gap-0.5 border-b px-1 py-1 bg-muted/30" role="toolbar" aria-label={label + ': styles'}>
           <ToolBtn active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Bold"><Bold className="w-4 h-4" /></ToolBtn>
           <ToolBtn active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic"><Italic className="w-4 h-4" /></ToolBtn>
@@ -195,6 +200,7 @@ export function RichText({ doc, onChange, fields, readOnly = false, label = 'Wor
           <ToolBtn active={editor.isActive('link') || row === 'link'} onClick={openLink} title="Link"><Link2 className="w-4 h-4" /></ToolBtn>
           <ToolBtn active={row === 'field'} onClick={() => setRow(r => (r === 'field' ? null : 'field'))} title="Insert field"><Braces className="w-4 h-4" /></ToolBtn>
         </div>
+        </fieldset>
       )}
 
       {row === 'link' && (
@@ -250,7 +256,7 @@ export function RichText({ doc, onChange, fields, readOnly = false, label = 'Wor
           '[&_.ProseMirror_h3]:text-base [&_.ProseMirror_h3]:font-bold [&_.ProseMirror_h3]:my-1',
           '[&_.ProseMirror_ul]:list-disc [&_.ProseMirror_ul]:pl-6 [&_.ProseMirror_ol]:list-decimal [&_.ProseMirror_ol]:pl-6',
           '[&_.ProseMirror_a]:underline [&_.ProseMirror_a]:text-primary',
-          readOnly && 'bg-muted/20')} />
+          locked && 'bg-muted/20')} />
     </div>
   )
 }

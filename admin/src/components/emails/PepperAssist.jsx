@@ -15,13 +15,22 @@
 //     the save's own guard), the person hasn't pressed Stop waiting and the
 //     draft is still the one sent (the editor is read only while Pepper
 //     writes, so that holds unless the email was switched). done lasts until
-//     Save, a load (another email, location or Reset), the next ask, Undo or
-//     Close; editing does not end it, and Undo then takes the edits out too.
+//     Save, a load (another email, location or Reset), the next answer put
+//     in, Undo or Close; editing does not end it, and Undo then takes the
+//     edits out too. An ask leaves it (and the note line) where they are,
+//     greyed out while Pepper writes: a failed or stopped ask changes
+//     nothing, so its Undo still holds, and nothing above the row the person
+//     tapped moves.
 //   AskRow      the brief (up to BRIEF_MAX characters), the four quick words
 //               that add their sentence to it (ASSIST_PICKS, addToBrief() in
-//               shared/emailAssist.js) and Write it.
-//   PepperStrip under the header bar: Pepper is writing... with Stop waiting,
-//               then what Pepper wrote, its notes (three, then Show N more),
+//               shared/emailAssist.js) and Write it; a block's row has its
+//               own Stop waiting beside Write it while Pepper writes.
+//   PepperStrip under the header bar: Pepper is writing... with Stop waiting
+//               for the whole email (a block's ask waits in its own row, and
+//               the last answer's strip stays, greyed out, so nothing above
+//               the block moves), then what Pepper wrote, its
+//               notes (three, then Show N more; below 1015 px every note is
+//               behind Show N notes, so the edit pane keeps the screen),
 //               Undo Pepper's words and Close.
 //   failWords(e) the words for a failed ask (7.3.8): the server's, else the
 //               long wait's for a 502 or 504 without a body or no answer.
@@ -31,6 +40,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Sparkles, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { ASSIST_PICKS, BRIEF_MAX, addToBrief } from '@shared/emailAssist.js'
 
@@ -92,8 +102,6 @@ export function usePepperWords({ api, draft, setDraft, loadKey, loaded, venueId,
     const w = { key: loadKey, sent: JSON.stringify(draft), scope, blockId: scope === 'block' ? blockId : null, id }
     waiting.current = id
     setWriting(w)
-    setDone(null)
-    setNote(null)
     try {
       const res = await api.post('/ai/email-templates/words', {
         venue_id: venueId, kind: kind.id,
@@ -107,6 +115,7 @@ export function usePepperWords({ api, draft, setDraft, loadKey, loaded, venueId,
       const p = res?.proposal || {}
       const next = { subject: p.subject ?? '', preheader: p.preheader ?? '', design: p.design }
       setDone({ id, before: now.current, after: JSON.stringify(next), changed: res.changed || [], notes: res.notes || [] })
+      setNote(null)
       setDraft(next)
       return true
     } catch (e) {
@@ -141,9 +150,11 @@ export function usePepperWords({ api, draft, setDraft, loadKey, loaded, venueId,
 /**
  * What to write: the four quick words, the brief and Write it. The brief is
  * the row's own; writing: this row's ask is the one Pepper is writing; busy:
- * any ask is (one at a time).
+ * any ask is (one at a time). onStop: Stop waiting beside Write it while this
+ * row's ask is the one being written (a block's row; the whole email's wait
+ * is in PepperStrip).
  */
-export function AskRow({ placeholder, onWrite, writing = false, busy = false, testId }) {
+export function AskRow({ placeholder, onWrite, onStop, writing = false, busy = false, testId }) {
   const [brief, setBrief] = useState('')
   const ready = !!brief.trim()
   return (
@@ -162,20 +173,35 @@ export function AskRow({ placeholder, onWrite, writing = false, busy = false, te
         aria-label={'What should ' + ASSISTANT_NAME + ' write?'} placeholder={placeholder}
         data-testid={testId && testId + '-brief'}
         className="w-full min-h-[48px] border rounded-md px-3 py-2 text-sm bg-background touch-manipulation" />
-      <button type="button" onClick={() => onWrite(brief.trim())} disabled={!ready || busy}
-        data-testid={testId && testId + '-write'}
-        className="h-12 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 touch-manipulation">
-        {writing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-        {writing ? ASSISTANT_NAME + ' is writing...' : 'Write it'}
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => onWrite(brief.trim())} disabled={!ready || busy}
+          data-testid={testId && testId + '-write'}
+          className="h-12 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 touch-manipulation">
+          {writing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+          {writing ? ASSISTANT_NAME + ' is writing...' : 'Write it'}
+        </button>
+        {writing && onStop && (
+          <button type="button" onClick={onStop} data-testid={testId && testId + '-stop'}
+            className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent touch-manipulation">
+            Stop waiting
+          </button>
+        )}
+      </div>
     </div>
   )
 }
 
-/** Under the header bar: the wait with Stop waiting, then what Pepper wrote with Undo and Close. */
-export function PepperStrip({ pepper }) {
+/**
+ * Under the header bar: the whole email's wait with Stop waiting, then what
+ * Pepper wrote with Undo and Close. wide: the designer is 1015 px or wider;
+ * below that the strip stays short (every note behind Show N notes, the list
+ * held to a sixth of the screen), so the edit pane under it keeps the screen.
+ */
+export function PepperStrip({ pepper, wide = true }) {
   const [all, setAll] = useState(false)
-  if (pepper.writing) {
+  // A block's ask waits in its own row (AskRow's Stop waiting), with the last
+  // answer's strip kept below, so nothing above the block moves.
+  if (pepper.writing?.scope === 'email') {
     return (
       <div className="flex flex-wrap items-center gap-2" role="status" data-testid="email-pepper-writing">
         <span className="text-sm inline-flex items-center gap-1.5">
@@ -190,41 +216,72 @@ export function PepperStrip({ pepper }) {
   }
   const done = pepper.done
   if (!done) return null
+  // Kept while Pepper writes a block (greyed out, its buttons off) until the answer replaces it.
+  const busy = !!pepper.writing
   const notes = done.notes || []
-  const shown = all ? notes : notes.slice(0, NOTES_SHOWN)
-  const more = notes.length - NOTES_SHOWN
+  const first = wide ? NOTES_SHOWN : 0
+  const shown = all ? notes : notes.slice(0, first)
+  const more = notes.length - first
+  const list = shown.length > 0 && (
+    <ul className={cn('list-disc ml-5 space-y-1 text-xs text-muted-foreground', !wide && 'max-h-[15vh] overflow-y-auto')}
+      data-testid="email-pepper-notes">
+      {shown.map((n, i) => <li key={i}>{n}</li>)}
+    </ul>
+  )
+  const close = (
+    <button type="button" onClick={pepper.close} aria-label="Close" disabled={busy} data-testid="email-pepper-close"
+      className={cn('w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation disabled:opacity-50',
+        wide ? '-mt-2 -mr-2' : 'ml-auto')}>
+      <X className="w-4 h-4" />
+    </button>
+  )
+  // Below 1015 px Close sits at the end of the button row, so the words take the strip's whole width.
+  const buttons = (
+    <div className={cn('flex items-center gap-2', wide && 'flex-wrap')}>
+      {more > 0 && (
+        <button type="button" onClick={() => setAll(a => !a)} aria-expanded={all} disabled={busy} data-testid="email-pepper-more"
+          className={cn('min-h-[48px] rounded-md text-sm text-primary hover:bg-accent touch-manipulation disabled:opacity-50', wide ? 'px-3' : 'px-2 whitespace-nowrap')}>
+          {wide
+            ? (all ? 'Show fewer' : 'Show ' + more + ' more')
+            : (all ? 'Hide the notes' : 'Show ' + more + (more === 1 ? ' note' : ' notes'))}
+        </button>
+      )}
+      {/* Below 1015 px just Undo, so the row stays one line beside Show N notes and Close. */}
+      <button type="button" onClick={pepper.undo} disabled={busy} data-testid="email-pepper-undo"
+        aria-label={'Undo ' + ASSISTANT_NAME + '\'s words'}
+        className={cn('min-h-[48px] rounded-md border bg-background text-sm hover:bg-accent touch-manipulation disabled:opacity-50', wide ? 'px-3' : 'px-4 whitespace-nowrap')}>
+        {wide ? 'Undo ' + ASSISTANT_NAME + '\'s words' : 'Undo'}
+      </button>
+      {!wide && close}
+    </div>
+  )
+  const edited = pepper.edited && (
+    <p className="text-xs text-muted-foreground" data-testid="email-pepper-edited">
+      This also takes out what you changed after {ASSISTANT_NAME} wrote.
+    </p>
+  )
+  if (!wide) {
+    // Short, so the edit pane under it keeps the screen: the words, the notes
+    // folded (held to a sixth of the screen when shown), one row of buttons.
+    return (
+      <div className={cn('rounded-md border border-primary/30 bg-primary/5 p-2 space-y-1', busy && 'opacity-60')} role="status" data-testid="email-pepper-done">
+        <p className="text-xs">{wroteWords(done.changed)}</p>
+        {list}
+        {buttons}
+        {edited}
+      </div>
+    )
+  }
   return (
-    <div className="rounded-md border border-primary/30 bg-primary/5 p-3 flex items-start gap-2" role="status" data-testid="email-pepper-done">
+    <div className={cn('rounded-md border border-primary/30 bg-primary/5 p-3 flex items-start gap-2', busy && 'opacity-60')} role="status" data-testid="email-pepper-done">
       <Sparkles className="w-4 h-4 mt-0.5 shrink-0 text-primary" />
       <div className="flex-1 min-w-0 space-y-2">
         <p className="text-sm">{wroteWords(done.changed)}</p>
-        {shown.length > 0 && (
-          <ul className="list-disc ml-5 space-y-1 text-xs text-muted-foreground" data-testid="email-pepper-notes">
-            {shown.map((n, i) => <li key={i}>{n}</li>)}
-          </ul>
-        )}
-        <div className="flex flex-wrap items-center gap-2">
-          {more > 0 && (
-            <button type="button" onClick={() => setAll(a => !a)} aria-expanded={all} data-testid="email-pepper-more"
-              className="min-h-[48px] px-3 rounded-md text-sm text-primary hover:bg-accent touch-manipulation">
-              {all ? 'Show fewer' : 'Show ' + more + ' more'}
-            </button>
-          )}
-          <button type="button" onClick={pepper.undo} data-testid="email-pepper-undo"
-            className="min-h-[48px] px-3 rounded-md border bg-background text-sm hover:bg-accent touch-manipulation">
-            Undo {ASSISTANT_NAME}&apos;s words
-          </button>
-        </div>
-        {pepper.edited && (
-          <p className="text-xs text-muted-foreground" data-testid="email-pepper-edited">
-            This also takes out what you changed after {ASSISTANT_NAME} wrote.
-          </p>
-        )}
+        {list}
+        {buttons}
+        {edited}
       </div>
-      <button type="button" onClick={pepper.close} aria-label="Close" data-testid="email-pepper-close"
-        className="w-12 h-12 shrink-0 -mt-2 -mr-2 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
-        <X className="w-4 h-4" />
-      </button>
+      {close}
     </div>
   )
 }
