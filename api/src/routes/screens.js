@@ -54,11 +54,11 @@ const PERM = {
 }
 
 const UUID = z.string().uuid()
-const SIZE = z.number().int().min(MIN_SIZE).max(MAX_SIZE)
+export const SIZE = z.number().int().min(MIN_SIZE).max(MAX_SIZE)
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const ONLINE_MS = SCREEN_ONLINE_MS   // shared/techBoard.js
-const MAX_LAYOUT_BYTES = 500_000
+export const MAX_LAYOUT_BYTES = 500_000
 
 /** Can the person saving a board see the venue's kit (Store tech view, as the Tech board asks)? */
 async function canSeeKit(req) {
@@ -198,7 +198,7 @@ const WallBody = z.object({
   playlist_id: UUID.nullable().optional(),
 })
 
-const LayoutBody = z.record(z.any())
+export const LayoutBody = z.record(z.any())
 
 export default async function screensRoutes(app) {
   app.addHook('preHandler', requireAuth)
