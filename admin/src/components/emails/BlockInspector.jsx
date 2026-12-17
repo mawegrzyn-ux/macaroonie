@@ -33,7 +33,7 @@ import {
 } from '@shared/emailDesign.js'
 import { LineInput, LinkInput, Problems } from './FieldPicker'
 import { RichText } from './RichText'
-import { AskRow } from './PepperAssist'
+import { AskRow } from '@/components/ai/PepperAssist'
 
 const TOKEN_LABELS = {
   primary: 'Primary', accent: 'Accent', text: 'Text', muted: 'Muted', border: 'Border', card: 'Card', outer: 'Outer',

@@ -105,6 +105,9 @@ export function Section() {
           ['Looking things up on the web', '"What does the Food Standards Agency say about cooling rice?", "Is there a recall on this brand of hummus?", "When does the Ware Christmas market start?"', 'Everyone who can use Pepper, once web search is switched on in Settings'],
         ]}
       />
+      <P>
+        In some designers, Write with Pepper writes the words; each designer&apos;s Help says what it writes.
+      </P>
       <H3>Asking about the page you&apos;re on</H3>
       <P>
         When you open Ask Pepper from the sidebar, a small label above the message box shows

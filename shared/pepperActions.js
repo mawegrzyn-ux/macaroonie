@@ -35,6 +35,10 @@ export const USE_LABELS = {
   alt_text: 'Writing a picture\'s alt text',
   forecast: 'Sales forecast',
   email_writer: 'Writing a guest email\'s words',
+  menu_designer: ASSISTANT_NAME + ' in the printed menu designer',
+  screen_designer: ASSISTANT_NAME + ' in the menu screen designer',
+  kiosk_designer: ASSISTANT_NAME + ' in the kiosk designer',
+  till_designer: ASSISTANT_NAME + ' in the till layout designer',
   other: 'Something else',
 }
 

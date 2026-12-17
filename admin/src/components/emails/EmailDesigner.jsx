@@ -61,7 +61,8 @@ import { LookEditor } from './LookEditor'
 import { EmailPreview } from './EmailPreview'
 import { LineInput, Problems } from './FieldPicker'
 import { Segmented } from './BlockInspector'
-import { AskRow, PepperStrip, usePepperWords } from './PepperAssist'
+import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
+import { wroteWords } from './PepperAssist'
 
 export const LOOK = 'look'
 
@@ -156,8 +157,20 @@ export default function EmailDesigner({ canManage }) {
   }, [ready, loadKey])
 
   // Pepper's words: a new loadKey also drops what Pepper wrote and an answer
-  // still on its way (the hook's own effect).
-  const pepper = usePepperWords({ api, draft, setDraft, loadKey, loaded, venueId, kind, setNote })
+  // still on its way (the hook's own effect). The ask posts the draft as it
+  // is on screen; the proposal comes back as the next draft, never saved.
+  const pepper = usePepperProposal({
+    draft, setDraft, loadKey, loaded, setNote,
+    send: async (d, scope, { blockId = null, brief }) => {
+      const res = await api.post('/ai/email-templates/words', {
+        venue_id: venueId, kind: kind.id,
+        subject: d.subject, preheader: d.preheader, design: d.design,
+        scope, block_id: scope === 'block' ? blockId : null, brief,
+      })
+      const p = res?.proposal || {}
+      return { next: { subject: p.subject ?? '', preheader: p.preheader ?? '', design: p.design }, changed: res?.changed, notes: res?.notes }
+    },
+  })
 
   const current = ready && loaded.current === loadKey && draft
   const editable = canManage && (isLook || !venueId || !!venueRow || own)
@@ -443,7 +456,7 @@ export default function EmailDesigner({ canManage }) {
               </div>
             </div>
           )}
-          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} />
+          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} testId="email-pepper" waitScope="email" summary={wroteWords} />
           {dirty && errors && <p className="text-xs text-destructive">Put the problems marked below right to save.</p>}
           {note && (
             <p className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : note.kind === 'info' ? 'text-muted-foreground' : 'text-emerald-700')}

@@ -22,49 +22,28 @@
 //       rich text as the small markup the model reads and writes, and back
 //       (7.3.2); a link whose words are its own address goes as [L1](L1).
 //   cleanLine(words, { defs, only, had, empties, box })   a one-line box.
-//   briefLinks(brief), factTokens(text), shown(draft, kind, boxes), boxName(box)
+//   shown(draft, kind, boxes), boxName(box)
 //   applyWords(draft, kind, answer, input)   the proposal: only words change,
 //       fields only from the kind's list, nothing a guest was sure to see lost
 //       (kept() and lineHoldsEmpty(), the renderer's own rules), no empty
 //       box, the limits held, no address, phone number or amount that the
 //       email and the brief don't hold, every rich text through cleanRichText().
 //
-// The admin imports BRIEF_MAX, ASSIST_TYPES, ASSIST_PICKS and addToBrief().
+// The parts every designer's assist shares are Pepper's, in
+// shared/pepperAssist.js: the brief's limit and quick words, the token
+// budget, the fact check (factTokens(), briefLinks()) and the keep rule's
+// loop, applyBoxes(), which applyWords() runs each box through. Only what
+// is about guest emails is here.
 
 import { flatBlocks, fieldMap, lineTokens, lineHoldsEmpty, fillLine, LIMITS, BLOCK_LABELS } from './emailDesign.js'
 import { cleanRichText, richTextParts, kept, fieldOf, FIELD_KEY, LINK_FIELD, RICH_TEXT } from './emailRichText.js'
 import { typedLink } from './links.js'
+import { plainChars, clip, tokenBudget, factSet, briefLinks, applyBoxes, orderNotes } from './pepperAssist.js'
 
 /** What Pepper is asked to write: one text or footer block, or the whole email. */
 export const ASSIST_SCOPES = Object.freeze(['block', 'email'])
 /** The block types scope 'block' writes. */
 export const ASSIST_TYPES = Object.freeze(['text', 'footer'])
-/** A brief's characters at most. */
-export const BRIEF_MAX = 500
-/** The answer's token budget at most: askForJson()'s default; past it the request is refused before the call. */
-export const TOKENS_MAX = 16000
-
-/** The quick words: each adds its sentence to the brief, nothing else. */
-export const ASSIST_PICKS = Object.freeze([
-  { label: 'Friendlier', words: 'Make it friendlier and more personal.' },
-  { label: 'Shorter', words: 'Make it shorter.' },
-  { label: 'More formal', words: 'Make it more formal.' },
-  { label: 'Fix the spelling', words: 'Fix the spelling, grammar and punctuation only. Change nothing else.' },
-].map(Object.freeze))
-
-/**
- * A quick word's sentence added to the brief: after the brief's own words
- * (closed with a full stop), never twice and never past BRIEF_MAX (the brief
- * comes back as it was).
- */
-export function addToBrief(brief, words) {
-  const was = String(brief ?? '')
-  const b = was.trim(), w = String(words ?? '').trim()
-  if (!w || b.includes(w)) return was
-  const out = b ? (/[.!?]$/.test(b) ? b : b + '.') + ' ' + w : w
-  return out.length > BRIEF_MAX ? was : out
-}
-
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v)
 const arr = v => (Array.isArray(v) ? v : [])
 const lineOf = v => (v == null ? '' : String(v))
@@ -80,27 +59,6 @@ const BOX_WORD = { subject: 'subject', preheader: 'inbox line' }
 const KEY = FIELD_KEY.source.slice(1, -1)
 // A letter or digit: an italic _ opens and closes only away from one.
 const WORD_CHAR = /[\p{L}\p{N}]/u
-
-/**
- * What a model can write that breaks builds and templates (rule 25) or a
- * line: U+2028 and U+2029 as line breaks, a tab or no-break space as a
- * space, zero-width characters and other control characters out.
- */
-function plainChars(s) {
-  return String(s ?? '')
-    .replace(/\r\n?|[\u2028\u2029]/g, '\n')
-    .replace(/[\t\u00a0]/g, ' ')
-    .replace(/[\ufeff\u200b-\u200d\u2060]/g, '')
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
-}
-
-// Words cut to about n characters for a note, at a space where there is one
-// in the second half, so a field is never cut in two.
-function clip(s, n = 30) {
-  if (s.length <= n) return s
-  const cut = s.slice(0, n + 1).lastIndexOf(' ')
-  return s.slice(0, cut > n / 2 ? cut : n).trimEnd() + '...'
-}
 
 // ── The draft's boxes ───────────────────────────────────────
 
@@ -218,9 +176,8 @@ export function assistBoxes(draft, kind, { scope = 'email', blockId = null, brie
   } else {
     write = boxes.map(b => b.ref)
   }
-  const chars = boxes.filter(b => write.includes(b.ref)).reduce((n, b) => n + b.words.length, 0)
-  const budget = 1000 + 100 * write.length + Math.ceil(chars / 2)
-  if (budget > TOKENS_MAX) return { error: 'too_long' }
+  const budget = tokenBudget(boxes, write)
+  if (budget == null) return { error: 'too_long' }
   const hasDetails = flatBlocks(design.blocks).some(b => b.type === 'details')
   return { boxes, links, write, budget, brief: String(brief ?? ''), hasDetails }
 }
@@ -678,109 +635,7 @@ export function cleanLine(words, { defs = {}, only = null, had = [], empties = t
   return { text, notes: [...new Set(notes)] }
 }
 
-// ── Facts: addresses, phone numbers and amounts (7.3.5) ─────
-
-const webKey = u => u.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '')
-const trimPunct = w => w.replace(/^[([{<"'\u2018\u201c]+/, '').replace(/[)\]}>"'.,;:!?\u2019\u201d]+$/, '')
-
-/**
- * typedLink() for words in prose: a bare domain counts only when it ends in
- * lower case (thaigarden.co.uk, ThaiGarden.co.uk), so a missing space after
- * a full stop ("brunch.Parking", "soon.Thanks") or a name ("Mr.Smith") stays
- * words. An address with a scheme, mailto:, tel:, www. or a site path is as
- * typedLink() takes it.
- */
-function proseLink(w, opts) {
-  const t = typedLink(w, opts)
-  if (!t || t !== 'https://' + w.trim() || /^www\./i.test(w)) return t
-  const host = w.trim().split(/[/?#:]/)[0]
-  const end = host.slice(host.lastIndexOf('.') + 1)
-  return end === end.toLowerCase() ? t : null
-}
-
-// A word as an address's compare key, or null.
-function addressKey(w) {
-  if (/^[^@\s:/]+@[^@\s]+\.[^@\s]+$/.test(w)) return 'mail:' + w.toLowerCase()
-  const t = proseLink(w, { mail: true, paths: false })
-  if (t) {
-    if (/^mailto:/i.test(t)) return 'mail:' + t.slice(7).split('?')[0].toLowerCase()
-    if (/^tel:/i.test(t)) { const d = t.replace(/\D/g, ''); return d ? 'tel:' + d : null }
-    return 'web:' + webKey(t)
-  }
-  return /^www\./i.test(w) ? 'web:' + webKey(w) : null
-}
-
-// A phone number: 7 or more digits with only spaces, +, -, (, ), . or / between.
-const PHONE = /\+?\(?\d(?:[\s()+./-]*\d){6,}/g
-// Dates (15.05.2026, 15/05/26, 2026-05-15) and times (19.30, 12.00-22.00)
-// are taken out before phone numbers are looked for, so they never count as one.
-const DATE = /(?<![\d./-])(?:\d{1,2}([./-])\d{1,2}\1(?:\d{4}|\d{2})|\d{4}([./-])\d{1,2}\2\d{1,2})(?![./-]?\d)/g
-const TIME = /(?<![\d.,:])\d{1,2}[.:]\d{2}(?![.,:]?\d)/g
-// An amount: a currency sign or code before or after a number, or a number before %.
-const NUM = '\\d+(?:[.,]\\d+)*'
-const CUR_CODES = ['GBP', 'EUR', 'USD', 'CHF', 'JPY', 'AUD', 'CAD', 'NZD', 'SEK', 'NOK', 'DKK', 'PLN', 'CZK', 'HUF', 'RON', 'TRY', 'AED', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR', 'EGP', 'ZAR', 'INR', 'SGD', 'HKD', 'THB']
-const CUR = '[£€$¥]|(?<![A-Za-z])(?:' + CUR_CODES.join('|') + ')(?![A-Za-z])'
-const MONEY = new RegExp('(' + CUR + ')\\s?(' + NUM + ')|(' + NUM + ')\\s?(' + CUR + ')', 'g')
-const PERCENT = new RegExp('(' + NUM + ')\\s?%', 'g')
-const SIGN_OF = { GBP: '£', EUR: '€', USD: '$', JPY: '¥' }
-
-// A number as one compare form: the last . or , with one or two digits after
-// it is the decimal point, any other groups thousands ('24,50' and '24.50'
-// are 24.50; '1.000' is 1000).
-function numberKey(num) {
-  const m = /^(.*?)(?:[.,](\d{1,2}))?$/.exec(num)
-  const v = Number(m[1].replace(/[.,]/g, '') + (m[2] ? '.' + m[2] : ''))
-  return Number.isInteger(v) ? String(v) : v.toFixed(2)
-}
-
-/**
- * The address-, phone- and amount-like tokens in plain words (7.3.5), each
- * once as a compare key: an address is whatever typedLink(t, { mail: true,
- * paths: false }) takes (a bare domain only with a lower-case ending), a
- * word with @ and a dot after it, or one starting www. (web:host/path,
- * mail:..., tel:digits); a phone number is 7 or more digits with only
- * spaces, +, -, (, ), . or / between, dates and times left out (tel:digits);
- * an amount is a currency sign or code before or after a number
- * ('£24.50', '24,50 €', 'GBP 24.50', all as '£24.50') or a number before %.
- * -> [{ kind: 'address' | 'amount', key }]
- */
-export function factTokens(text) {
-  const s = plainChars(text)
-  const out = new Map()
-  const add = (kind, key) => { if (key && !out.has(key)) out.set(key, { kind, key }) }
-  for (const raw of s.split(/\s+/)) {
-    const w = trimPunct(raw)
-    if (w) add('address', addressKey(w))
-  }
-  for (const m of s.replace(DATE, ' ').replace(TIME, ' ').matchAll(PHONE)) {
-    const d = m[0].replace(/\D/g, '')
-    if (d.length >= 7) add('address', 'tel:' + d)
-  }
-  for (const m of s.matchAll(MONEY)) {
-    const cur = (m[1] ?? m[4]).toUpperCase()
-    add('amount', (SIGN_OF[cur] ?? cur) + numberKey(m[2] ?? m[3]))
-  }
-  for (const m of s.matchAll(PERCENT)) add('amount', numberKey(m[1]) + '%')
-  return [...out.values()]
-}
-
-/**
- * The addresses in a brief that typedLink(s, { mail: true, paths: true })
- * takes (https://..., a bare domain with a lower-case ending, mailto:, tel:,
- * www., a site path), in order, each once. -> [{ typed, href }]
- */
-export function briefLinks(brief) {
-  const out = [], seen = new Set()
-  for (const raw of plainChars(brief).split(/\s+/)) {
-    const typed = trimPunct(raw)
-    if (typed.length < 2) continue
-    const href = proseLink(typed, { mail: true, paths: true })
-    if (!href || seen.has(href)) continue
-    seen.add(href)
-    out.push({ typed, href })
-  }
-  return out
-}
+// ── Facts (7.3.5; the check is shared/pepperAssist.js) ──────
 
 // A field as a word for the fact check, so "{brand}.co.uk",
 // "bookings@{brand}.co.uk" and "www.{brand}.com" read as addresses (a
@@ -799,15 +654,10 @@ const linePlain = text => lineTokens(lineOf(text)).parts.map(p => p.text ?? p.ba
 
 // The compare keys of every fact in the email as sent (its words and its
 // links, pictures' and buttons' too) and in the brief; a web address's host
-// counts too (the model is given it).
+// counts too (the model is given it). factSet() does the reading.
 function factKeys(draft, brief) {
-  const keys = new Set()
-  const add = text => {
-    for (const t of factTokens(text)) {
-      keys.add(t.key)
-      if (t.key.startsWith('web:')) keys.add('web:' + t.key.slice(4).split(/[/?#:]/)[0])
-    }
-  }
+  const texts = []
+  const add = text => texts.push(text)
   add(linePlain(draft?.subject))
   add(linePlain(draft?.preheader))
   add(brief)
@@ -822,7 +672,7 @@ function factKeys(draft, brief) {
       for (const href of richTextParts(cleanRichText(d.doc)).links) add(href)
     }
   }
-  return keys
+  return factSet(texts)
 }
 
 // ── What a box shows (7.3.4) ────────────────────────────────
@@ -1047,79 +897,60 @@ const hasUnderline = n => isObj(n) && (arr(n.marks).some(m => m.type === 'underl
 export function applyWords(draft, kind, answer, input) {
   const defs = fieldMap(kind?.fields)
   const boxes = arr(input?.boxes)
-  const write = new Set(arr(input?.write))
   const links = Object.create(null), linkWords = Object.create(null)
   for (const l of arr(input?.links)) {
     links[l.ref] = l.href
     if (typeof l.words === 'string' && l.words) linkWords[l.ref] = l.words
   }
   const proposal = structuredClone({ subject: draft?.subject, preheader: draft?.preheader, design: draft?.design })
-  const notes = []
-  const note = (at, text) => notes.push({ at, text })
 
-  const said = new Map()
-  for (const a of arr(answer?.boxes)) {
-    if (isObj(a) && typeof a.ref === 'string' && write.has(a.ref) && typeof a.words === 'string' && !said.has(a.ref)) said.set(a.ref, a.words)
-  }
-
-  const facts = factKeys(draft, input?.brief)
-  const changed = new Map()
-  boxes.forEach((box, at) => {
-    // Not written, or written back exactly as sent: no change (and nothing the
-    // markup leaves out, such as underline, goes).
-    if (!said.has(box.ref) || said.get(box.ref) === box.words) return
-    const name = boxName(box)
-    const link = buttonLink(draft, box)
-    let value, empty, wasEmpty, long, plain
+  // Each box read (rich text through wordsToDoc() and cleanRichText(), a
+  // line through cleanLine()), then the shared keep rule (applyBoxes(): the
+  // same once read, empty, too long, a new fact), then the join.
+  const read = (box, words) => {
     if (RICH.includes(box.type)) {
-      const r = wordsToDoc(said.get(box.ref), { defs, links, linkWords })
-      r.notes.forEach(n => note(at, n))
-      value = cleanRichText(r.doc)
-      if (canon(value) === canon(box.old)) return
+      const r = wordsToDoc(words, { defs, links, linkWords })
+      const value = cleanRichText(r.doc)
+      // Nothing the markup leaves out, such as underline, goes for words the same once cleaned.
+      if (canon(value) === canon(box.old)) return { notes: r.notes, same: true }
       const parts = richTextParts(value)
-      empty = emptyDocOf(value)
-      wasEmpty = emptyDocOf(box.old)
-      long = parts.chars > LIMITS.text || parts.nodes > LIMITS.textNodes
-      plain = docPlain(value)
-    } else {
-      const old = lineOf(box.old)
-      const r = cleanLine(said.get(box.ref), {
-        defs,
-        only: box.where === 'subject' && Array.isArray(kind?.subject_fields) ? kind.subject_fields : null,
-        had: lineTokens(old).parts.filter(p => p.field).map(p => p.field),
-        empties: box.type === 'line',
-        box: box.type === 'button' ? 'the button\'s words' : 'the heading',
-      })
-      r.notes.forEach(n => note(at, n))
-      value = r.text
-      if (value === old) return
-      empty = !value.trim()
-      wasEmpty = !old.trim()
-      long = value.length > box.max
-      plain = linePlain(value)
+      return {
+        value, notes: r.notes, same: false,
+        empty: emptyDocOf(value), wasEmpty: emptyDocOf(box.old),
+        long: parts.chars > LIMITS.text || parts.nodes > LIMITS.textNodes,
+        plain: docPlain(value),
+      }
     }
-    if (empty) { if (!wasEmpty) note(at, 'Pepper left ' + name + ' empty, so it keeps its words.'); return }
-    if (long) { note(at, 'Pepper\'s words for ' + name + ' were too long, so it keeps its words.'); return }
-    const made = factTokens(plain).filter(t => !facts.has(t.key))
-    if (made.length) {
-      note(at, made.some(t => t.kind === 'address')
-        ? 'Pepper wrote an address or phone number that isn\'t in the email or what you asked for, so ' + name + ' keeps its words.'
-        : 'Pepper wrote a price or an offer that isn\'t in the email or what you asked for, so ' + name + ' keeps its words.')
-      return
-    }
-    // A join counts per line: a new one, or one the person made with more
-    // than a few words put beside it (their longest such line, plus two).
+    const old = lineOf(box.old)
+    const r = cleanLine(words, {
+      defs,
+      only: box.where === 'subject' && Array.isArray(kind?.subject_fields) ? kind.subject_fields : null,
+      had: lineTokens(old).parts.filter(p => p.field).map(p => p.field),
+      empties: box.type === 'line',
+      box: box.type === 'button' ? 'the button\'s words' : 'the heading',
+    })
+    const value = r.text
+    if (value === old) return { notes: r.notes, same: true }
+    return { value, notes: r.notes, same: false, empty: !value.trim(), wasEmpty: !old.trim(), long: value.length > box.max, plain: linePlain(value) }
+  }
+  // A join counts per line: a new one, or one the person made with more
+  // than a few words put beside it (their longest such line, plus two).
+  const join = (box, value) => {
+    const link = buttonLink(draft, box)
     const had = thingsOf(box, box.old, link, defs).joinWords
     const joined = [...thingsOf(box, value, link, defs).joinWords].find(([k, n]) => !had.has(k) || n > had.get(k) + JOIN_MORE_WORDS)
-    if (joined) {
-      const [k] = joined
-      note(at, had.has(k)
-        ? thingName(k) + ' can be empty, and then its whole line is left out, so Pepper may not put more words on its line: ' + name + ' keeps its words.'
-        : thingName(k) + ' can be empty, and then its whole line is left out, so it stays on a line of its own: ' + name + ' keeps its words.')
-      return
-    }
-    changed.set(box.ref, value)
+    if (!joined) return null
+    const [k] = joined
+    const name = boxName(box)
+    return had.has(k)
+      ? thingName(k) + ' can be empty, and then its whole line is left out, so Pepper may not put more words on its line: ' + name + ' keeps its words.'
+      : thingName(k) + ' can be empty, and then its whole line is left out, so it stays on a line of its own: ' + name + ' keeps its words.'
+  }
+  const { changed, notes } = applyBoxes(boxes, answer, {
+    write: input?.write, read, check: join, name: boxName, where: 'the email',
+    facts: factKeys(draft, input?.brief), brief: input?.brief,
   })
+  const note = (at, text) => notes.push({ at, text })
   for (const box of boxes) if (changed.has(box.ref)) setValue(proposal, box, changed.get(box.ref))
 
   // The keep rule (7.3.4): a thing some box held before is still held after;
@@ -1168,12 +999,9 @@ export function applyWords(draft, kind, answer, input) {
     }
   })
 
-  const seen = new Set()
-  const ordered = notes.map((n, i) => ({ ...n, i })).sort((a, b) => a.at - b.at || a.i - b.i)
-    .map(n => n.text).filter(t => (seen.has(t) ? false : seen.add(t)))
   return {
     proposal,
     changed: boxes.filter(b => changed.has(b.ref)).map(b => ({ ref: b.ref, where: b.where, block: b.block, type: b.type, name: boxName(b) })),
-    notes: ordered,
+    notes: orderNotes(notes),
   }
 }
