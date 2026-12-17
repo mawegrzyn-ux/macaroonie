@@ -33,3 +33,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A block's problems show at the top of its settings and as a mark on its row, not under the box they are about (a button's link, a picture's address): Help says so. Per-box problems are not built.
 - Typing in a saved text block and then undoing it leaves Save on: the editor's JSON differs from the stored one in key order and default attributes. Only opening the block no longer turns Save on.
 - In dark mode an order's "small" and "discount" total rows take the light text colour, not the muted one (readable; no booking email draws an order, PR 2's do).
+
+**340. Pepper in the email designer: not built, and its limits** *(noted 17 Dec 2026, Emails PR 7b)*
+- Pepper's chat can't write an email's words (the owner's question 1 in the Pepper assist spec, answered inline only for now). A `write_email_words` tool would open the designer on the kind with the words loaded as a proposal (a link with a one-use proposal key) and never save: a save behind the designer would land under the person's unsaved draft. Worth building once people ask for it in chat.
+- Words only (the owner's question 2): no "suggest a layout" assist that adds, removes or moves blocks.
+- No Pepper button on the Subject card, on a heading or on a button's words (the whole-email ask covers them: "only the subject"); none for the look's words, a picture's words (the Media library's alt reader reads the picture itself, `mediaAltAi.js`), other languages, or marking the blocks Pepper changed in the block list.
+- Underline is not in the markup: a box Pepper changes comes back without it, with a note to put it back with the U button.
+- When `cleanLine()` drops a field from the middle of a one-line box (a field the subject can't hold, a maybe-empty field new to a heading), the words round it stay: a group-only voucher subject came back as "A gift for from {brand}", with the note. The person sees it in the preview and can Undo; keeping the box's old words instead would be the stricter rule.
+- The vouchers kind's `value_left` field label holds its own example ("Under the value: left of £60 (once some is spent or added)", `shared/emails/vouchers.js`, the vouchers area's file), so "£60" reaches the model through the label, which `assistData()` sends. The fact check still sends back a new "£60" the model writes (facts come from the email's words and the brief, never labels). A label without the amount is the vouchers area's change.
+- `usePepperWords()` has no automated test outside the browser check (the admin has no DOM test runner): the guards (another email open, Stop waiting, the draft changed), Undo after an edit and the strip's words are checked in the browser only.
+- The client sets no timeout of its own (`useApi()` takes none, item 192): Stop waiting is the way out, and the model's answer still counts towards the allowance.
+

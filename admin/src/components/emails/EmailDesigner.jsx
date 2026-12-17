@@ -7,8 +7,9 @@
 //
 // Header bar: the Location picker (All locations, then each venue) and the
 // Email picker (Look (every email) first, then each kinds file's group),
-// Send test, Reset and Save. The page opens on ?kind=<id> (or ?kind=look)
-// and ?venue=<id>, and keeps them in the address as they change.
+// Write the email with Pepper, Send test, Reset and Save. The page opens on
+// ?kind=<id> (or ?kind=look) and ?venue=<id>, and keeps them in the address
+// as they change.
 //
 // Where a design comes from (spec 4.7): All locations edits the group's
 // design (its row, else the built-in). A location shows the design it uses,
@@ -25,6 +26,15 @@
 // another tab) asks first through website's leaveGuard.jsx. Send a test
 // sends what is on screen, saved or not, with the sample fields.
 //
+// Pepper (PepperAssist.jsx, the Pepper assist spec 7.5.5): Write the email
+// with Pepper in the bar, and Write this with Pepper under a text or footer
+// block's words, for Guest emails Manage on an email that can be edited here
+// (not the look, not a location that uses the group's design) when Pepper can
+// chat (useAiStatus().can_chat). The answer loads as unsaved changes, shown
+// in the preview at once; Undo puts the words back until Save, a load, the
+// next ask or Close. While Pepper writes the boxes are read only and Save is
+// off. Save stays the only save.
+//
 // Layout: from 1015 px the blocks on the left (420 px, 360 px when the room
 // is short) with the selected block's settings under it, the preview on the
 // right at its true 600 px or scaled to fit; below 1015 px one column with an
@@ -34,11 +44,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { Eye, Loader2, Pencil, RotateCcw, Save, Send } from 'lucide-react'
+import { Eye, Loader2, Pencil, RotateCcw, Save, Send, Sparkles } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { useGuard, useReportUnsaved } from '@/components/website-builder/leaveGuard'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { GROUPS, KIND_LIST, kindOf } from '@shared/emails/index.js'
 import {
   BLOCK_TYPES, LIMITS, defaultLook, designProblems, lookProblems, hasErrors, tokenColours,
@@ -48,6 +60,7 @@ import { LookEditor } from './LookEditor'
 import { EmailPreview } from './EmailPreview'
 import { LineInput, Problems } from './FieldPicker'
 import { Segmented } from './BlockInspector'
+import { AskRow, PepperStrip, usePepperWords } from './PepperAssist'
 
 export const LOOK = 'look'
 
@@ -82,6 +95,7 @@ export default function EmailDesigner({ canManage }) {
 
   const { data: venues = [], isSuccess: venuesLoaded } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
+  const { data: ai } = useAiStatus()
 
   // ── What is open ──────────────────────────────────────────
   const kindParam = params.get('kind')
@@ -116,8 +130,8 @@ export default function EmailDesigner({ canManage }) {
   const [own, setOwn] = useState(false)          // Make one for this location, not saved yet
   const [reload, setReload] = useState(0)
   const [selected, setSelected] = useState(null)
-  const [ask, setAsk] = useState(null)           // 'test' | 'reset' | 'reset-sure' | null
-  const [note, setNote] = useState(null)         // { kind: 'saved' | 'sent' | 'error', text }
+  const [ask, setAsk] = useState(null)           // 'test' | 'reset' | 'reset-sure' | 'pepper' | null
+  const [note, setNote] = useState(null)         // { kind: 'saved' | 'sent' | 'error' | 'info', text }
   const [refusal, setRefusal] = useState(null)   // the server's 422: { at, problems }
   const loaded = useRef(null)
   const loadKey = isLook ? LOOK + '|' + reload : kindId + '|' + (venueId || '') + '|' + reload
@@ -140,8 +154,15 @@ export default function EmailDesigner({ canManage }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, loadKey])
 
+  // Pepper's words: a new loadKey also drops what Pepper wrote and an answer
+  // still on its way (the hook's own effect).
+  const pepper = usePepperWords({ api, draft, setDraft, loadKey, loaded, venueId, kind, setNote })
+
   const current = ready && loaded.current === loadKey && draft
   const editable = canManage && (isLook || !venueId || !!venueRow || own)
+  const canAsk = canManage && editable && !!current && !isLook && !!ai?.can_chat
+  // The boxes are read only while Pepper writes: its answer replaces them.
+  const locked = !editable || !!pepper.writing
   const draftStr = current ? JSON.stringify(draft) : ''
   const dirty = !!current && editable && draftStr !== baseline
 
@@ -179,6 +200,7 @@ export default function EmailDesigner({ canManage }) {
       qc.invalidateQueries({ queryKey: ['email-context'] })
       if (loaded.current !== key) return
       setBaseline(JSON.stringify(d))
+      pepper.close()
       const warnings = (row?.problems || []).filter(p => p.level === 'warning').length
       setNote({ kind: 'saved', text: 'Saved.' + (warnings ? ' ' + warnings + (warnings === 1 ? ' warning' : ' warnings') + ': see the marked blocks.' : '') })
     },
@@ -276,12 +298,12 @@ export default function EmailDesigner({ canManage }) {
           </Card>
           <div className="bg-background border rounded-xl overflow-hidden">
             <div className="px-4 py-2 section-head"><h3 className="text-sm font-semibold">Subject and inbox line</h3></div>
-            <ReadOnlyFieldset disabled={!editable} className="p-3 space-y-3">
+            <ReadOnlyFieldset disabled={locked} className="p-3 space-y-3">
               <LineInput label="Subject" value={draft.subject} onChange={v => setDraft(d => ({ ...d, subject: v }))}
-                fields={kind.fields} only={kind.subject_fields} maxLength={LIMITS.subject} readOnly={!editable}
+                fields={kind.fields} only={kind.subject_fields} maxLength={LIMITS.subject} readOnly={locked}
                 problems={shown.filter(p => p.where === 'subject')} testId="email-subject" />
               <LineInput label="Inbox line (preheader)" value={draft.preheader} onChange={v => setDraft(d => ({ ...d, preheader: v }))}
-                fields={kind.fields} maxLength={LIMITS.preheader} readOnly={!editable}
+                fields={kind.fields} maxLength={LIMITS.preheader} readOnly={locked}
                 hint="Shown after the subject in most inboxes."
                 problems={shown.filter(p => p.where === 'preheader')} testId="email-preheader" />
             </ReadOnlyFieldset>
@@ -292,7 +314,17 @@ export default function EmailDesigner({ canManage }) {
             <BlockList blocks={draft.design.blocks} listName="the email" types={BLOCK_TYPES}
               onChange={blocks => setDraft(d => ({ ...d, design: { ...d.design, blocks } }))}
               selectedId={selected} onSelect={setSelected} testId="email-blocks"
-              ctx={{ fields: kind.fields, kind, tokens, readOnly: !editable, problems: shown.filter(p => p.where === 'blocks') }} />
+              ctx={{
+                fields: kind.fields, kind, tokens, readOnly: locked, problems: shown.filter(p => p.where === 'blocks'),
+                // A text or footer block's Write this with Pepper (BlockInspector).
+                pepper: {
+                  canAsk,
+                  busy: !!pepper.writing,
+                  writing: pepper.writing?.scope === 'block' ? pepper.writing.blockId : null,
+                  wrote: (pepper.done?.changed || []).filter(c => c.block).map(c => c.block),
+                  ask: (blockId, brief) => pepper.ask('block', { blockId, brief }),
+                },
+              }} />
           </div>
         </>
       )}
@@ -335,6 +367,13 @@ export default function EmailDesigner({ canManage }) {
         <div className="flex-1" />
         {canManage && current && (
           <div className="flex flex-wrap gap-2">
+            {canAsk && (
+              <button type="button" onClick={() => setAsk(a => (a === 'pepper' ? null : 'pepper'))} aria-expanded={ask === 'pepper'}
+                data-testid="email-pepper-open"
+                className="h-12 px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation">
+                <Sparkles className="w-4 h-4" />{'Write the email with ' + ASSISTANT_NAME}
+              </button>
+            )}
             <button type="button" onClick={() => setAsk(a => (a === 'test' ? null : 'test'))} aria-expanded={ask === 'test'}
               data-testid="email-test-open"
               className="h-12 px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation">
@@ -349,8 +388,8 @@ export default function EmailDesigner({ canManage }) {
             )}
             {editable && (
               <button type="button" onClick={() => save.mutate({ d: draft, key: loadKey })} data-testid="email-save"
-                disabled={!dirty || errors || save.isPending}
-                title={errors ? 'Put the problems right to save' : !dirty ? 'No changes to save' : undefined}
+                disabled={!dirty || errors || save.isPending || !!pepper.writing}
+                title={pepper.writing ? ASSISTANT_NAME + ' is writing' : errors ? 'Put the problems right to save' : !dirty ? 'No changes to save' : undefined}
                 className="h-12 px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 touch-manipulation">
                 {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}Save
               </button>
@@ -360,8 +399,19 @@ export default function EmailDesigner({ canManage }) {
       </div>
 
       {/* Questions and answers under the bar */}
-      {(ask || note || (dirty && errors)) && (
+      {((ask && (ask !== 'pepper' || canAsk)) || note || (dirty && errors) || pepper.writing || pepper.done) && (
         <div className="bg-background border-b px-3 py-2 space-y-2 shrink-0">
+          {ask === 'pepper' && canAsk && (
+            <div className="space-y-2" data-testid="email-pepper-ask">
+              <p className="text-xs text-muted-foreground">
+                {ASSISTANT_NAME} rewrites the subject, the inbox line and the words in every heading, text, button and
+                footer. Pictures, links, the details and the look stay as they are.
+              </p>
+              <AskRow testId="email-pepper-row" writing={pepper.writing?.scope === 'email'} busy={!!pepper.writing}
+                placeholder="For example: a warm welcome for our new Sunday brunch; mention parking at the back"
+                onWrite={brief => pepper.ask('email', { brief }).then(ok => { if (ok) setAsk(a => (a === 'pepper' ? null : a)) })} />
+            </div>
+          )}
           {ask === 'test' && (
             <div className="flex flex-wrap items-center gap-2" data-testid="email-test-row">
               <input type="email" value={to} onChange={e => setTo(e.target.value)} aria-label="Send the test to"
@@ -391,9 +441,11 @@ export default function EmailDesigner({ canManage }) {
               </div>
             </div>
           )}
+          <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} />
           {dirty && errors && <p className="text-xs text-destructive">Put the problems marked below right to save.</p>}
           {note && (
-            <p className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : 'text-emerald-700')} role="status" data-testid="email-note">
+            <p className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : note.kind === 'info' ? 'text-muted-foreground' : 'text-emerald-700')}
+              role="status" data-testid="email-note">
               {note.text}
             </p>
           )}

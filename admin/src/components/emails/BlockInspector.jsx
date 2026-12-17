@@ -12,18 +12,26 @@
 // also be none. Delete asks "Are you sure?" on the page, never in a browser
 // pop-up. View only: everything is shown in a ReadOnlyFieldset, the editor
 // read only, the picture without its drop and remove.
+//
+// A text or footer block has Write this with Pepper under its words (the
+// Pepper assist spec 7.5.5), when the designer passes ctx.pepper.canAsk. It
+// sits inside the fieldset, so while Pepper writes it stays where the person
+// tapped, disabled, and the row's Write it shows Pepper is writing...; the
+// row closes when the answer is put in.
 
 import { useEffect, useState } from 'react'
-import { AlignLeft, AlignCenter, AlignRight, ArrowRightLeft, Trash2 } from 'lucide-react'
+import { AlignLeft, AlignCenter, AlignRight, ArrowRightLeft, Sparkles, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ColourPicker, Swatch } from '@/components/ColourPicker'
 import { PicturePick } from '@/components/media/PicturePick'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
 import {
   BLOCK_LABELS, COLUMN_TYPES, HEADING_SIZES, LIMITS, LOGO_SIZES, PADDING, SPACER_HEIGHTS, IMAGE_WIDTH, newId,
 } from '@shared/emailDesign.js'
 import { LineInput, LinkInput, Problems } from './FieldPicker'
 import { RichText } from './RichText'
+import { AskRow } from './PepperAssist'
 
 const TOKEN_LABELS = {
   primary: 'Primary', accent: 'Accent', text: 'Text', muted: 'Muted', border: 'Border', card: 'Card', outer: 'Outer',
@@ -146,6 +154,29 @@ function PictureChoice({ label, url, onChange, readOnly, note }) {
   )
 }
 
+/**
+ * Write this with Pepper under a text or footer block's words: the button
+ * opens the row, Write it asks for this block alone.
+ * pepper: { canAsk, busy, writing (the block id Pepper is writing), wrote (block ids), ask(blockId, brief) }
+ */
+function BlockPepper({ blockId, pepper }) {
+  const [open, setOpen] = useState(false)
+  const again = (pepper.wrote || []).includes(blockId)
+  return (
+    <div className="space-y-2">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="email-block-pepper"
+        className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation">
+        <Sparkles className="w-4 h-4" />{(again ? 'Write it again with ' : 'Write this with ') + ASSISTANT_NAME}
+      </button>
+      {open && (
+        <AskRow testId="email-block-pepper-row" writing={pepper.writing === blockId} busy={!!pepper.busy}
+          placeholder="For example: mention we hold tables for 15 minutes"
+          onWrite={brief => pepper.ask(blockId, brief).then(ok => { if (ok) setOpen(false) })} />
+      )}
+    </div>
+  )
+}
+
 /** Labels for the places Move to offers (moveTargets(), blockTree.js). */
 export function targetLabel(target, blocks, listName) {
   if (target.parent.kind === 'top') return (target.at === 'start' ? 'Top of ' : 'End of ') + listName
@@ -159,7 +190,8 @@ export function targetLabel(target, blocks, listName) {
  * @param block     { id, type, data }
  * @param onChange  (data) => void
  * @param ctx       { fields, kind, tokens (colours by token), readOnly, problems,
- *                    onDelete, targets, onMove, listName, blocks }
+ *                    onDelete, targets, onMove, listName, blocks, pepper? (the
+ *                    designer's Write this with Pepper; the look passes none) }
  */
 export function BlockInspector({ block, onChange, ctx }) {
   const { fields, kind, tokens, readOnly, problems } = ctx
@@ -208,6 +240,7 @@ export function BlockInspector({ block, onChange, ctx }) {
       body = (
         <>
           <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly} label="Text" testId="email-rich-text" />
+          {ctx.pepper?.canAsk && <BlockPepper blockId={block.id} pepper={ctx.pepper} />}
           <Segmented label="Size" value={d.size} onChange={v => set({ size: v })} options={[{ value: 15, label: 'Normal' }, { value: 13, label: 'Small' }]} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
           <Segmented label="Colour" value={d.colour} onChange={v => set({ colour: v })} options={[{ value: 'text', label: 'Text' }, { value: 'muted', label: 'Muted' }]} />
@@ -296,6 +329,7 @@ export function BlockInspector({ block, onChange, ctx }) {
       body = (
         <>
           <RichText doc={d.doc} onChange={doc => set({ doc })} fields={fields} readOnly={readOnly} label="Footer words" testId="email-footer-text" />
+          {ctx.pepper?.canAsk && <BlockPepper blockId={block.id} pepper={ctx.pepper} />}
           <ToggleRow label="Legal lines" hint="From Settings > Your business." value={d.legal} onChange={v => set({ legal: v })} />
           <ToggleRow label="Privacy policy link" value={d.privacy_link} onChange={v => set({ privacy_link: v })} />
           <AlignChoice value={d.align} onChange={v => set({ align: v })} />
