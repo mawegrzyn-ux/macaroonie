@@ -1005,7 +1005,9 @@ export function Section() {
         <Mono>ai_requests</Mono>: <Mono>channel</Mono>, <Mono>use</Mono> (<Mono>USES</Mono>: chat, smart_builder,
         menu_reader, invoice_reader, receipt_reader, local_info, theme_maker, translation, new_location, rule_parser,
         item_mapping, recipe_reader, yield_suggestion, allergen_reader, alt_text, forecast (the sales forecast&apos;s
-        model calls), email_writer (Write with Pepper in the email designer, from its PR), other; the words are{' '}
+        model calls), email_writer (Write with Pepper in the email designer, from its PR), menu_designer, screen_designer,
+        kiosk_designer and till_designer (Write with Pepper in the printed menu, menu screen, kiosk and till layout
+        designers, ahead of their PRs), other; the words are{' '}
         <Mono>USE_LABELS</Mono> in <Mono>shared/pepperActions.js</Mono>), <Mono>model</Mono>, the four token counts, web searches,{' '}
         <Mono>units</Mono>, <Mono>cost_usd</Mono> and <Mono>ms</Mono>. <Mono>usageUnits()</Mono> and <Mono>usageCost()</Mono> both
         come from <Mono>costMicros()</Mono> over <Mono>PRICES</Mono>, so the units and the dollars never disagree. The chat
@@ -1524,6 +1526,35 @@ export function Section() {
         that refuses a reference to a tool missing from <Mono>tools</Mono>; on the narrow gate, a
         platform admin who is an operator gets an operator&apos;s tools and the two Backlog tools
         on their token), and core&apos;s own test in <Mono>api/test/core-signin.test.mjs</Mono>.
+      </P>
+      <H3>Write with Pepper in the designers: the shared parts</H3>
+      <P>
+        No migration (17 Dec 2026). Every designer&apos;s Write with Pepper follows the email designer&apos;s
+        pattern (Docs: Email System, Pepper&apos;s words): the page sends its whole draft, saved or not, to its own
+        route under <Mono>/api/ai/</Mono>; the server gives the model refs, never ids, calls it once with{' '}
+        <Mono>askForJson()</Mono> under the designer&apos;s use, and runs the answer through the designer&apos;s rule;
+        the proposal goes into the draft as unsaved changes and Save stays the only save. The parts every designer
+        shares are Pepper&apos;s public files; each designer keeps its own rule file (which boxes, their refs and
+        limits, how a box&apos;s words are read and set back), its service, route and wiring in its own area.
+      </P>
+      <DataTable
+        head={['Part', 'Where']}
+        rows={[
+          ['The brief and the quick words', 'shared/pepperAssist.js: BRIEF_MAX (500), ASSIST_PICKS (Friendlier, Shorter, More formal, Fix the spelling), addToBrief(brief, words) (a quick word\'s sentence after the brief, once, never past BRIEF_MAX).'],
+          ['The token budget', 'tokenBudget(boxes, write): 1000, plus 100 for each box to write, plus half their characters as sent; null past TOKENS_MAX (16,000), and the route refuses (422) before any call.'],
+          ['Words cleaned', 'plainChars(s) (rule 25: U+2028 and U+2029 as line breaks, a tab or no-break space as a space, zero-width and control characters out) and clip(s, n) for a box\'s words in a note.'],
+          ['Facts', 'factTokens(text): addresses, phone numbers and amounts as compare keys (dates and times are never phone numbers; 24,50 € and £24.50 are one key each); factSet(texts) for everything the design, the brief and the model\'s data hold, a web address\'s host too; briefLinks(brief) for the addresses typed in a brief.'],
+          ['Allergen and diet words', 'claimWords({ tagLabels, names }): the 14 allergens (STANDARD_ALLERGENS, shared/menuTags.js), the group\'s own allergen and dietary tag labels and names a designer adds (the kiosk: ALLERGEN_NAMES of the design\'s language, shared/kioskText.js); any case, a plural s or es, a hyphen as a space. newClaims(text, { had, claims }) lists those words, any word ending -free and the phrase free from, that the box\'s own words and the brief (had) don\'t hold. A space and a hyphen are one claim (Dairy free is dairy-free), and nut free with a space in had holds Pepper\'s nut-free; only had is read that way, so feel free in Pepper\'s words is no claim.'],
+          ['Empty boxes', 'emptyAllowed(box, { oneBox, fillEmpty, empty }): an empty box is written only when the person asked for that one box, or ticked Also fill empty boxes; a designer leaves a box out of the refs to write when it is false, so code decides, never the model. empty is the designer\'s own reading (a till pop-up titled Pop-up).'],
+          ['The keep rule', 'applyBoxes(boxes, answer, { write, read, facts, claims, brief, check, name, where }): the answer\'s refs to write only, the first of each, strings only; words exactly as sent are no change; each box read by the designer\'s read(box, words) (one cleaned line when not given) and kept at the first check it fails: the same once read, empty (a note only when it had words), past box.max, a new fact, a new allergen or diet word (when claims is given), the designer\'s own check. Returns { changed: Map(ref, value), notes: [{ at, text }] }; orderNotes(notes) puts the notes in box order, each once. The email designer\'s applyWords() runs through it.'],
+          ['The ask in the page', 'admin/src/components/ai/PepperAssist.jsx: usePepperProposal({ draft, setDraft, loadKey, loaded, setNote, send }), where send(draft, scope, opts) is the designer\'s POST and resolves { next, changed, notes }. The answer goes in only while the same design is open, the ask is the one waited for and the draft is unchanged; Undo puts the draft back (and the edits made since, which the strip says), until Save, a load, the next answer or Close; Stop waiting drops the answer (it still counts). The designer changes loadKey wherever it replaces the draft and calls close() on Save and Discard.'],
+          ['The row and the strip', 'AskRow (placeholder, onWrite(brief, { fillEmpty }), onStop, writing, busy, testId, picks, max, fillTick: the Also fill empty boxes tick, off until ticked) and PepperStrip (pepper, wide, testId, waitScope: the whole design\'s ask, summary(changed), saveLine: what Save will do, undoLabel: the Undo button\'s words at 1015 px and wider, Undo Pepper\'s words unless given, such as Undo the new order for the till\'s reorder). The strip\'s parts are testId-writing, -stop, -done, -notes, -more, -undo, -edited and -close; below 1015 px every note folds behind Show N notes. failWords(e), WAIT_WORDS and STOPPED_WORDS are the words for a failed or stopped ask.'],
+          ['Uses', 'email_writer, menu_designer, screen_designer, kiosk_designer and till_designer in USES (ai/context.js) with their words in USE_LABELS (shared/pepperActions.js), so the AI usage page and the pepper.requests report show which designer spends.'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>shared/test/pepperAssist.test.mjs</Mono>; the email designer&apos;s own rule on top of them is{' '}
+        <Mono>shared/test/emailAssist.test.mjs</Mono> and <Mono>api/test/email-assist.test.mjs</Mono>.
       </P>
       <H3>Staff: a role&apos;s description and pages suggested to a role</H3>
       <P>

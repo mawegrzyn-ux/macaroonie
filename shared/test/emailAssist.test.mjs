@@ -5,8 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ASSIST_SCOPES, ASSIST_TYPES, ASSIST_PICKS, BRIEF_MAX, TOKENS_MAX, addToBrief,
-  assistBoxes, assistData, detailLabels, docToWords, wordsToDoc, cleanLine, briefLinks, factTokens, shown, applyWords, boxName,
+  ASSIST_SCOPES, ASSIST_TYPES,
+  assistBoxes, assistData, detailLabels, docToWords, wordsToDoc, cleanLine, shown, applyWords, boxName,
 } from '../emailAssist.js'
 import { cleanRichText, RICH_TEXT } from '../emailRichText.js'
 import { fieldMap, flatBlocks, richText } from '../emailDesign.js'
@@ -74,25 +74,12 @@ const design = (...blocks) => ({ v: 1, blocks })
 const answer = (...pairs) => ({ boxes: pairs.map(([ref, words]) => ({ ref, words })) })
 const blockOf = (proposal, id) => flatBlocks(proposal.design.blocks).find(b => b.id === id)
 
-// ── Constants and the brief ─────────────────────────────────
+// ── Constants (the brief's, the quick words and the fact check are
+// shared/pepperAssist.js's: shared/test/pepperAssist.test.mjs) ──
 
-test('the scopes, the block types, the brief and the token cap', () => {
+test('the scopes and the block types', () => {
   assert.deepEqual([...ASSIST_SCOPES], ['block', 'email'])
   assert.deepEqual([...ASSIST_TYPES], ['text', 'footer'])
-  assert.equal(BRIEF_MAX, 500)
-  assert.equal(TOKENS_MAX, 16000)
-  assert.deepEqual(ASSIST_PICKS.map(x => x.label), ['Friendlier', 'Shorter', 'More formal', 'Fix the spelling'])
-  assert.equal(ASSIST_PICKS[0].words, 'Make it friendlier and more personal.')
-  assert.equal(ASSIST_PICKS[3].words, 'Fix the spelling, grammar and punctuation only. Change nothing else.')
-})
-
-test('a quick word adds its sentence to the brief, once, never past BRIEF_MAX', () => {
-  assert.equal(addToBrief('', 'Make it shorter.'), 'Make it shorter.')
-  assert.equal(addToBrief('mention parking', 'Make it shorter.'), 'mention parking. Make it shorter.')
-  assert.equal(addToBrief('Mention parking!  ', 'Make it shorter.'), 'Mention parking! Make it shorter.')
-  assert.equal(addToBrief('Make it shorter.', 'Make it shorter.'), 'Make it shorter.')
-  const long = 'x'.repeat(490)
-  assert.equal(addToBrief(long, 'Make it shorter.'), long)
 })
 
 // ── The markup's round trip ─────────────────────────────────
@@ -272,43 +259,6 @@ test('cleanLine: a new maybe_empty field is dropped from a heading, one it had i
   assert.deepEqual(cleanLine('Your table {table_label}', { defs, empties: false, had: ['table_label'] }), { text: 'Your table {table_label}', notes: [] })
   assert.equal(cleanLine('Go {table_label}', { defs, empties: false, box: 'the button\'s words' }).notes[0],
     '{table_label} can be empty, so it was left out of the button\'s words (an empty field there hides the block).')
-})
-
-// ── Addresses and facts ─────────────────────────────────────
-
-test('briefLinks: web, mailto:, tel: and site paths; never javascript: or data:', () => {
-  const links = briefLinks('Link (https://x.example/menu), mail mailto:hi@x.example, call tel:+442079460958, see /p/about. Not javascript:alert(1) or data:text/html,x or /')
-  assert.deepEqual(links.map(l => l.href), ['https://x.example/menu', 'mailto:hi@x.example', 'tel:+442079460958', '/p/about'])
-  assert.equal(links[0].typed, 'https://x.example/menu')
-  assert.deepEqual(briefLinks('the same https://a.example and https://a.example'), [{ typed: 'https://a.example', href: 'https://a.example' }])
-  // A bare domain only with a lower-case ending: a missing space after a full stop, or a name, stays words.
-  assert.deepEqual(briefLinks('Mention our new Sunday brunch.Parking is at the back, e.g. by the bins. Ask Mr.Smith'), [])
-  assert.deepEqual(briefLinks('See ThaiGarden.co.uk or www.Example.COM').map(l => l.href), ['https://ThaiGarden.co.uk', 'https://www.Example.COM'])
-})
-
-test('factTokens: addresses, phone numbers and amounts, and nothing in ordinary words', () => {
-  const keys = text => factTokens(text).map(x => x.kind + ' ' + x.key)
-  assert.deepEqual(keys('https://x.example/a'), ['address web:x.example/a'])
-  assert.deepEqual(keys('visit thaigarden.co.uk.'), ['address web:thaigarden.co.uk'])
-  assert.deepEqual(keys('(www.x.example)'), ['address web:x.example'])
-  assert.deepEqual(keys('hello@x.example'), ['address mail:hello@x.example'])
-  assert.deepEqual(keys('Call +44 20 7946 0958 today'), ['address tel:442079460958'])
-  assert.deepEqual(keys('We have refunded £24.50'), ['amount £24.50'])
-  assert.deepEqual(keys('10% off'), ['amount 10%'])
-  for (const words of ['We hold tables for 15 minutes', '19:30', 'Friday 15 May', 'e.g.', 'a.m. and p.m.', 'Order #42', 'first_last']) assert.deepEqual(factTokens(words), [], words)
-  // Phone numbers with dots or a slash; dates and times are none.
-  assert.deepEqual(keys('Call us on 020.7946.0958'), ['address tel:02079460958'])
-  assert.deepEqual(keys('Appelez le 01.23.45.67.89'), ['address tel:0123456789'])
-  assert.deepEqual(keys('Ruf an: 030/12345678'), ['address tel:03012345678'])
-  for (const words of ['On 15.05.2026 at 19.30', 'On 15/05/2026', 'On 2026-05-15', 'Open 12.00-22.00', 'From 12.00 - 15.00']) assert.deepEqual(factTokens(words), [], words)
-  // Amounts with the currency after the number, and currency codes, as one key.
-  for (const words of ['We refunded 24,50 €.', 'We refunded 24.50 EUR.', 'Refunded €24.50']) assert.deepEqual(keys(words), ['amount €24.50'], words)
-  for (const words of ['Refund: GBP 24.50', '24.50 GBP back', '£24.50']) assert.deepEqual(keys(words), ['amount £24.50'], words)
-  assert.deepEqual(keys('A £1,000 deposit'), ['amount £1000'])
-  assert.deepEqual(keys('10,5 % off'), ['amount 10.50%'])
-  // A missing space after a full stop is no address.
-  assert.deepEqual(factTokens('See you soon.Thanks for booking'), [])
-  assert.deepEqual(keys('Book at ThaiGarden.co.uk'), ['address web:thaigarden.co.uk'])
 })
 
 // ── The boxes ───────────────────────────────────────────────
