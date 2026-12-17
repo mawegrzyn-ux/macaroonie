@@ -42,7 +42,7 @@ export const KDS_DESIGNS_MAX = 20
 /** The parts of a ticket a design may hide, each with its words for the designer. */
 export const LOOK_SWITCHES = {
   head: [
-    { key: 'number', label: 'Order number', hint: '#12 on the ticket top\'s second line.' },
+    { key: 'number', label: 'Ticket place number', hint: 'The 1, 2, 3 on the ticket top that matches the numbered buttons along the bottom.' },
     { key: 'covers', label: 'Covers', hint: '"4 cvr" on the ticket top.' },
     { key: 'server', label: 'Server\'s name', hint: 'Who took the order, after the covers.' },
     { key: 'promised', label: 'Promised time', hint: '"for 18:30" on online and GloriaFood orders.' },
@@ -174,7 +174,9 @@ const ratioText = r => (Math.round(r * 10) / 10).toFixed(1)
  * so what is left are colours a person picked as words.
  *   section_name   a section's dish name colour reads under 3 to 1 on the dish row
  *   option         a set option colour reads under 3 to 1 on its white chip
- *   number_hidden  the order number is hidden
+ *   number_hidden  the ticket place number (#1, #2 on the ticket top, the
+ *                  bottom bar's buttons) is hidden; the order number in the
+ *                  title's badge never is
  */
 export function lookProblems(look) {
   const n = normaliseKitchenLook(look)
@@ -203,7 +205,7 @@ export function lookProblems(look) {
     }
   }
   if (!n.head.number) {
-    out.push({ code: 'number_hidden', key: 'number', ratio: null, message: 'The order number is hidden. Cooks may only see the table or name.' })
+    out.push({ code: 'number_hidden', key: 'number', ratio: null, message: 'Ticket place numbers are hidden: cooks match tickets to the numbered buttons by position only.' })
   }
   return out
 }

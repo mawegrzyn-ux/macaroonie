@@ -98,14 +98,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **349. Amber and red minutes by order type (17 Dec 2026, the owner's Q8, plan L1, not built)**
 - A station's timer colours are one set for every order. Delivery wants tighter minutes than dine-in: `StationSettings` in `posSetup.js` first (till), then `ageTone()` and the station modal (kitchen). About 2.5 hours over two pull requests.
 
-**350. Pepper in the kitchen screen designer (17 Dec 2026, the owner's Q9, plan section 5 and P1, not built)**
+**360. Pepper in the kitchen screen designer (17 Dec 2026, the owner's Q9, plan section 5 and P1, not built)**
 - A look from a brief ("delivery only, two TVs above the pass, delivery must stand out"): Pepper proposes colours, section colours, the switches, course bands and the type edge on the shared Pepper designer parts, tested on the stand-in model only. About 145 minutes once the shared parts exist, plus the use's own pull request.
 
-**351. Check the designer against Fresh KDS (17 Dec 2026, the owner's Q10, not done)**
+**361. Check the designer against Fresh KDS (17 Dec 2026, the owner's Q10, not done)**
 - The plan was checked against Toast's and Square's documented kitchen screen settings. No public documentation for Fresh KDS was found: compare when screenshots or a manual arrive.
 
-**352. Sounds and bump bar keys in a design (17 Dec 2026, plan L2 and L3, not built)**
+**362. Sounds and bump bar keys in a design (17 Dec 2026, plan L2 and L3, not built)**
 - A design holds no sounds (which events, tones, volume) and no bump bar key map; the preview is silent. Both need real hardware first (sound on a real tablet, outstanding 23; a real bump bar). About 120 minutes each. The plan's other later items (reordering the ticket's parts, tile mode, an all-day rail, the group's own remake reasons, sizes per part) are not built either: estimate each again when its spec is written.
 
-**353. The walkthrough's bench data still sends `colours` (17 Dec 2026, a nit, shell)**
+**363. The walkthrough's bench data still sends `colours` (17 Dec 2026, a nit, shell)**
 - `api/platform-site/kitchen-story.js` line 156 sends `colours: { states: {}, sections: {} }`, which nothing reads since the screen designs (the screen draws `lookFor()`, Standard with no `looks`). Drop it with L11 in the shell pull request.

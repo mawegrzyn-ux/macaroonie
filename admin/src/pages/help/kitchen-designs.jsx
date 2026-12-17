@@ -33,12 +33,12 @@ export function Section() {
         <li>Then each colour on its own: tap its square and pick one (your website&apos;s colours come first, then any colour of your own); <strong>Standard colour</strong> puts one back. <strong>Dishes</strong>: a dish&apos;s row when it&apos;s to do, ticked off, on its way, held or voided. <strong>Ticket tops</strong>: an order being made, new, rush, prepared and all ticked off. <strong>Timer</strong>: amber and late. <strong>Notes and allergies</strong>: the yellow note and the red allergy lines. <strong>Options</strong>: the words of an option taken off (<em>No onion</em>) and added (<em>Cheese</em>) on their white chips.</li>
         <li>Words on a coloured row or band turn black or white by themselves, whichever reads better, so they always stay readable.</li>
         <li><strong>Dish names by section</strong>: pick a section from your menus and a colour, and those dishes&apos; names show in it, so drinks or sides stand out. Sections go by name, so one colour covers <em>Sides</em> in every menu at every location.</li>
-        <li><strong>Things to check</strong> lists colours that may be hard to read (a section colour or an option colour too close to its background) and a hidden order number, each also beside its colour. They are warnings only: Save still works.</li>
+        <li><strong>Things to check</strong> lists colours that may be hard to read (a section colour or an option colour too close to its background) and hidden ticket place numbers, each also beside its colour or switch. They are warnings only: Save still works.</li>
       </ul>
 
       <H3>What can be hidden and what never is</H3>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Ticket top</strong>: the order number, covers, the server&apos;s name, the promised time of online and GloriaFood orders, and the GloriaFood chip can each be switched off.</li>
+        <li><strong>Ticket top</strong>: the ticket place number (the 1, 2, 3 that matches the numbered buttons along the bottom; the order number in the title&apos;s badge always shows), covers, the server&apos;s name, the promised time of online and GloriaFood orders, and the GloriaFood chip can each be switched off.</li>
         <li><strong>Ticket body</strong>: seat numbers, the <em>Also on this order</em> line, and the Waiting at, At, From and Then lines under a dish.</li>
         <li>Always shown, whatever the design: the title, the timer, RUSH, NEW, CHECKED and PREPARED, the order type, allergies, notes, options, course headers, VOID, ADD and REMAKE, and meal deal parts.</li>
       </ul>
@@ -58,7 +58,7 @@ export function Section() {
       <H3>The preview</H3>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>The right of the designer is a kitchen screen with three made-up orders on the location&apos;s live menu: a late table order with an allergy, a note, options and a voided dish; a GloriaFood order with its promised time; and a rush with a remade dish. Each change shows in it at once. Nothing there reaches the kitchen.</li>
-        <li><strong>Venue</strong>: whose menu and stations to use (locations with screens on this design first). <strong>Try on</strong>: one of that location&apos;s screens (those on this design first), or a station&apos;s screen as a tablet, a TV or a portrait screen, with the <strong>Station</strong> to show. <strong>View</strong>: tickets or the On order counts.</li>
+        <li><strong>Venue</strong>: whose menu and stations to use (locations with screens on this design first). <strong>Try on</strong>: one of that location&apos;s screens (those on this design first), or a station&apos;s screen as a tablet, a TV or a portrait screen, with the <strong>Station</strong> to show. <strong>View</strong>: tickets or the On order counts. Save as keeps the venue and screen you were looking at.</li>
         <li>The server&apos;s name isn&apos;t in the preview (the test kitchen has no staff); the switch still works on your screens.</li>
         <li>A location with no kitchen stations has nothing to preview, and says so; one whose live menu has no dishes says that instead.</li>
       </ul>

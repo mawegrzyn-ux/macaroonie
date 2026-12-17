@@ -106,7 +106,12 @@ function ScreenModal({ venueId, setup, device, onClose }) {
       can_switch_flow: form.can_switch_flow, ticket_main: form.ticket_main, kds_design_id: designPick || null,
     },
   })
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+  // The Screen designs card and the designer read each design's Used on from
+  // ['kds-designs']: a pick, a new screen or a removed one changes those counts.
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+    qc.invalidateQueries({ queryKey: ['kds-designs'] })
+  }
   const save = useMutation({
     mutationFn: () => device
       ? api.patch(`/pos/devices/${device.id}`, body())

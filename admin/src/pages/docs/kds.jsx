@@ -607,10 +607,12 @@ export function Section() {
         <Mono>pages/KitchenDesigner.jsx</Mono> at <Mono>/pos/kitchen-designs/:id</Mono> (lazy in{' '}
         <Mono>routes/kitchen.jsx</Mono>, no menu record): panels in a <Mono>ReadOnlyFieldset</Mono> for View,
         one Save with the version, Discard (after a 409 it loads the stored design), Save as (POST, then PUT the
-        draft into it, then open it), the website area&apos;s leave guard on Back and{' '}
+        draft into it, then open it with the preview&apos;s venue, screen, station and view in the navigation&apos;s
+        state, as the shell remounts a page whose path changes), the website area&apos;s leave guard on Back and{' '}
         <Mono>beforeunload</Mono> while there are changes. <Mono>ScreenModal</Mono> in{' '}
         <Mono>KitchenSection.jsx</Mono> has the Design pick; its hand-built <Mono>body()</Mono> sends{' '}
-        <Mono>kds_design_id</Mono> with the other settings (the PATCH replaces them). Tests:{' '}
+        <Mono>kds_design_id</Mono> with the other settings (the PATCH replaces them), and its save and remove
+        invalidate <Mono>[&apos;kds-designs&apos;]</Mono> too, as each design&apos;s Used on changes. Tests:{' '}
         <Mono>api/test/kitchen-designs.test.mjs</Mono>, <Mono>shared/pos/test/kitchenLook.test.mjs</Mono>,{' '}
         <Mono>kitchenColours.test.mjs</Mono>. Report decision: settings, in <Mono>catalogue/kitchen.js</Mono>.
       </P>

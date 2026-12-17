@@ -27,7 +27,7 @@
 // a look is worked out here.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useNavigate, useParams, useLocation, Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Loader2, X, AlertTriangle, Copy, Save, ChevronDown, ChevronUp, MonitorPlay } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -77,6 +77,10 @@ export default function KitchenDesigner() {
 function Designer({ guard }) {
   const { id } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  // The preview's venue, screen, station and view, carried into the copy Save
+  // as opens: the shell keys each page by its path, so the copy is a new page.
+  const previewAt = useRef(null)
   const api = useApi()
   const qc = useQueryClient()
   const { canManage } = usePermission('pos_setup')
@@ -128,7 +132,7 @@ function Designer({ guard }) {
       setSavingAs(null)
       setSavedNote(true)
       changed()
-      navigate(`/pos/kitchen-designs/${d.id}`)
+      navigate(`/pos/kitchen-designs/${d.id}`, { state: { preview: previewAt.current } })
     },
   })
   async function discard() {
@@ -277,7 +281,8 @@ function Designer({ guard }) {
             </Panel>
           </div>
         </div>
-        <Preview designId={id} designs={designs} usedOn={usedOn} name={draft.name.trim() || saved.name} look={look} />
+        <Preview designId={id} designs={designs} usedOn={usedOn} name={draft.name.trim() || saved.name} look={look}
+          start={location.state?.preview} at={previewAt} />
       </div>
     </div>
   )
@@ -438,7 +443,7 @@ function SwitchesPanel({ title, part, look, setLook, problems }) {
 // The preview bar's pickers sit outside the panels' fieldset, so a View user
 // can still change the venue, the screen, the station and the view.
 
-function Preview({ designId, designs, usedOn, name, look }) {
+function Preview({ designId, designs, usedOn, name, look, start, at }) {
   const api = useApi()
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   // Venues with screens on this design first.
@@ -446,8 +451,11 @@ function Preview({ designId, designs, usedOn, name, look }) {
     const on = new Set(usedOn.screens.map(s => s.venue_id))
     return [...venues].sort((a, b) => (on.has(b.id) ? 1 : 0) - (on.has(a.id) ? 1 : 0))
   }, [venues, usedOn])
-  const [venuePick, setVenuePick] = useState(null)
+  const [venuePick, setVenuePick] = useState(start?.venue || null)
   const venueId = ordered.some(v => v.id === venuePick) ? venuePick : (ordered[0]?.id || null)
+  // The venue is fixed once first resolved, so a change of the venues' order
+  // (Used on) never moves the preview.
+  useEffect(() => { if (!venuePick && venueId) setVenuePick(venueId) }, [venueId, venuePick])
   const link = useQuery({
     queryKey: ['kitchen-test-link', venueId],
     queryFn: () => api.post(`/pos/venues/${venueId}/kitchen-test`, {}),
@@ -495,10 +503,16 @@ function Preview({ designId, designs, usedOn, name, look }) {
     const list = (info?.screens || []).map(s => ({ ...s, on: draws(s) === designId }))
     return list.sort((a, b) => (b.on ? 1 : 0) - (a.on ? 1 : 0))
   }, [info, ids, defaultId, designId])
-  const [tryPick, setTryPick] = useState(null)
-  const [stationPick, setStationPick] = useState(null)
-  const [view, setView] = useState('tickets')
-  useEffect(() => { setTryPick(null); setStationPick(null) }, [venueId])
+  const [tryPick, setTryPick] = useState(start?.try || null)
+  const [stationPick, setStationPick] = useState(start?.station || null)
+  const [view, setView] = useState(start?.view || 'tickets')
+  // Another venue resets the screen and station; the first venue doesn't, so
+  // what Save as carried over stays.
+  const lastVenue = useRef(null)
+  useEffect(() => {
+    if (venueId && lastVenue.current && lastVenue.current !== venueId) { setTryPick(null); setStationPick(null) }
+    if (venueId) lastVenue.current = venueId
+  }, [venueId])
   const tryOn = (tryPick && (tryPick.startsWith('size:') || screens.some(s => 'screen:' + s.id === tryPick)))
     ? tryPick
     : (screens.length ? 'screen:' + screens[0].id : 'size:tablet')
@@ -506,6 +520,11 @@ function Preview({ designId, designs, usedOn, name, look }) {
   const stationId = stations.some(s => s.id === stationPick) ? stationPick : (stations[0]?.id || null)
   const size = tryOn.startsWith('size:') ? SIZES.find(z => 'size:' + z.key === tryOn) : SIZES[0]
   const tryMsg = tryOn.startsWith('screen:') ? { screen_id: tryOn.slice(7) } : { size: size.key, station_id: stationId }
+  // What Save as carries over: until the frame says which screens there are,
+  // the picks as asked.
+  useEffect(() => {
+    if (at) at.current = { venue: venueId, try: info ? tryOn : tryPick, station: info ? stationId : stationPick, view }
+  }, [at, venueId, info, tryOn, tryPick, stationId, stationPick, view])
 
   useEffect(() => {
     if (!info || !frameOrigin.current) return
@@ -549,7 +568,7 @@ function Preview({ designId, designs, usedOn, name, look }) {
             {VIEWS.map(v => (
               <button key={v.value} type="button" role="radio" aria-checked={view === v.value} onClick={() => setView(v.value)}
                 data-testid={'kds-preview-view-' + v.value}
-                className={cn('min-h-[44px] px-3 rounded-md text-sm touch-manipulation', view === v.value ? 'bg-background shadow-sm font-medium text-foreground' : 'text-muted-foreground')}>
+                className={cn('min-h-[48px] px-3 rounded-md text-sm touch-manipulation', view === v.value ? 'bg-background shadow-sm font-medium text-foreground' : 'text-muted-foreground')}>
                 {v.label}
               </button>
             ))}
