@@ -6,7 +6,10 @@
 // clean-up of the taps counted on them (cleanUpTillTaps(), migration 266).
 // venueMenus(): the menus, sections and dishes a venue's tills show, the one
 // reader for the setup snapshot (GET /api/pos/venues/:venueId/setup) and
-// Pepper's till words (services/tillLayoutAssistAi.js).
+// Pepper's till words (services/tillLayoutAssistAi.js). layoutTaps(): the
+// taps counted on a layout's buttons, the one reader for the heat map
+// (GET /api/pos/till-layouts/:id/taps) and Pepper's reorder
+// (services/tillReorderAi.js).
 
 import { normaliseTillLayout, ownLayout, layoutIds } from '../../../shared/pos/tillLayout.js'
 import { TAPS_KEEP_DAYS } from '../../../shared/pos/tillTaps.js'
@@ -100,6 +103,25 @@ export async function layoutUses(tx, tenantId) {
   for (const v of venues) at(v.layout_id).venues.push({ id: v.id, name: v.name, phone: v.phone })
   for (const t of tills) at(t.layout_id).tills.push({ id: t.id, name: t.name, venue_id: t.venue_id, venue_name: t.venue_name })
   return out
+}
+
+/**
+ * The taps counted on a layout's buttons (pos_till_taps, migration 266) over
+ * the last days (today and the days - 1 before it), by zone and cell, most
+ * first, with the words each cell last showed. venueId, deviceId and staffId
+ * narrow it (null: every venue, till and person). Rows of
+ * { zone_id, zone_type, cell, taps, label }; heatOf() (shared/pos/tillTaps.js)
+ * turns them into the heat map.
+ */
+export async function layoutTaps(tx, tenantId, layoutId, { days, venueId = null, deviceId = null, staffId = null }) {
+  return tx`
+    SELECT t.zone_id, t.zone_type, t.cell, sum(t.taps)::int AS taps, (array_agg(t.label ORDER BY t.updated_at DESC))[1] AS label
+      FROM pos_till_taps t
+     WHERE t.tenant_id = ${tenantId} AND t.layout_id = ${layoutId} AND t.day > current_date - ${days}::int
+       ${venueId ? tx`AND t.venue_id = ${venueId}` : tx``}
+       ${deviceId ? tx`AND t.device_id = ${deviceId}` : tx``}
+       ${staffId ? tx`AND t.staff_id = ${staffId}` : tx``}
+     GROUP BY 1, 2, 3 ORDER BY 4 DESC, 1, 3`
 }
 
 /**

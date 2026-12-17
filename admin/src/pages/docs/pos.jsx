@@ -1287,6 +1287,61 @@ export function Section() {
         <Mono>can_chat</Mono> sees it. Tests: <Mono>shared/pos/test/tillLayoutAssist.test.mjs</Mono>,{' '}
         <Mono>api/test/till-layout-assist.test.mjs</Mono> (the model stand-in <Mono>test/support/fake-claude.mjs</Mono>).
       </P>
+      <H3>Pepper puts a till layout&apos;s buttons in order from taps and sales (17 Dec 2026, no migration)</H3>
+      <P>
+        The rule is <Mono>shared/pos/tillReorder.js</Mono> (pure). <Mono>canReorder(zone)</Mono> says whether a
+        zone&apos;s shape lets it move (<Mono>null</Mono>, else <Mono>menu_order</Mono> for Dishes and A
+        category&apos;s dishes, <Mono>no_list</Mono> for Categories or Menus with none picked, <Mono>one</Mono>,{' '}
+        <Mono>hidden</Mono> when Hide the rest leaves some out (<Mono>leftOutButtons()</Mono>, or{' '}
+        <Mono>packCells()</Mono> over the picked list with Menu times for a Categories or Menus zone),{' '}
+        <Mono>none</Mono>). <Mono>reorderLayout(layout, {'{ taps, sold, sectionOf, by, zoneIds, savedIds, min }'})</Mono>{' '}
+        sorts, stable and highest first: Buttons and Pop-up zones move dish buttons (action <Mono>item</Mono>) only
+        among dish buttons of the same <Mono>w</Mono> x <Mono>h</Mono>, in those buttons&apos; own places, so every
+        other button keeps its index and <Mono>packCells()</Mono> gives every slot the same page and cell;
+        Categories move <Mono>sections</Mono>, Menus <Mono>menu_ids</Mono> (taps only; <Mono>times_button</Mono>{' '}
+        untouched). Taps are <Mono>heatOf()</Mono>&apos;s cells (a button by id, a section or menu bare); sales a
+        dish&apos;s till quantity, a section the sum of its dishes; <Mono>both</Mono> adds a button&apos;s share
+        of the zone&apos;s taps to its share of its sales. A figure with fewer than <Mono>REORDER_MIN</Mono> (20)
+        counted in the zone is not used, and a zone with none left is <Mono>few</Mono>; a zone not in{' '}
+        <Mono>savedIds</Mono> is <Mono>new</Mono>; one already in order is <Mono>same</Mono>.{' '}
+        <Mono>checkReorder(before, after)</Mono> is the backstop: the same buttons or ids per zone, nothing else
+        changed, function buttons at their index, the same sizes and cells, the same left out, no problem and no
+        new warning code; a zone that fails goes back as sent. <Mono>reorderData()</Mono> is what the model sees
+        (refs <Mono>Z1</Mono>..., kind, pop-up title, counted, the first five before and after with the words the
+        till shows and their figures; never an id, price, money, till or person); <Mono>applyReasons()</Mono>{' '}
+        keeps a reason of at most 160 characters through <Mono>applyBoxes()</Mono> and a check that every number
+        is one of the figures given, else <Mono>plainReason()</Mono>; <Mono>leftNote()</Mono>,{' '}
+        <Mono>wroteOrder()</Mono> and <Mono>isOrder()</Mono> are the words.
+      </P>
+      <P>
+        <Mono>POST /api/ai/till-layouts/:id/reorder</Mono> (<Mono>routes/tillLayoutAssistAi.js</Mono>; Store tech
+        manage and Pepper view, and Till reports view for <Mono>sales</Mono> or <Mono>both</Mono>, else 403; 10 a
+        minute) takes <Mono>{'{ name, layout, venue_id, scope, zone_id, days (7, 30, 90), by }'}</Mono>; a{' '}
+        <Mono>zone</Mono> scope must name a zone <Mono>canReorder()</Mono> passes (400). Then{' '}
+        <Mono>ownLayoutRow()</Mono> and <Mono>ownVenue()</Mono> (404), and in the same transaction{' '}
+        <Mono>tillNames()</Mono> (now with <Mono>sections</Mono> and <Mono>menus</Mono>) and{' '}
+        <Mono>reorderFigures()</Mono> (<Mono>services/tillReorderAi.js</Mono>): taps from{' '}
+        <Mono>layoutTaps()</Mono> (<Mono>services/tillLayoutSvc.js</Mono>, the heat map&apos;s own reader, which the
+        taps route now calls too) with no till and no person; sales from <Mono>loadSold()</Mono>{' '}
+        (<Mono>services/recipeCoverageSvc.js</Mono>) over <Mono>lastDays()</Mono>, <Mono>till</Mono> channel rows
+        and quantities only, at the venues <Mono>layoutUses()</Mono> gives (never called with none, which would read
+        every venue); dish to section from <Mono>menu_items</Mono> for the picked sections. After{' '}
+        <Mono>pepperOn()</Mono>, <Mono>reorderTill()</Mono> refuses a draft with a problem, Sales or Both with no
+        venue using the layout (<Mono>no_venue</Mono>) and nothing to move (code <Mono>unchanged</Mono> with the
+        notes; no model call and no <Mono>ai_requests</Mono> row), then makes one <Mono>askForJson()</Mono> call on
+        the fast model at low effort (use <Mono>till_designer</Mono>) and answers{' '}
+        <Mono>{'{ proposal: { layout }, changed, notes, problems, warnings }'}</Mono>, each change{' '}
+        <Mono>{'{ ref, kind: \'order\', zone, moved, name }'}</Mono>. Nothing is saved; a model failure puts nothing in.
+      </P>
+      <P>
+        The designer: <Mono>ReorderCard</Mono> at the top of <Mono>TapsPanel</Mono> (shown with Taps on, for
+        Store tech manage with <Mono>can_chat</Mono>; By for <Mono>pos_reports</Mono> view) asks through the same{' '}
+        <Mono>usePepperProposal()</Mono> as the words, with scope <Mono>reorder</Mono>, so one strip and one Undo;
+        the strip&apos;s line, save line and <Mono>undoLabel</Mono> (Undo the new order) follow{' '}
+        <Mono>isOrder(changed)</Mono>. The reorder&apos;s wait and notes (a 422 <Mono>unchanged</Mono> shown as
+        information) show in the card while Taps is on, in the band otherwise. Tests:{' '}
+        <Mono>shared/pos/test/tillReorder.test.mjs</Mono>, <Mono>api/test/till-layout-reorder.test.mjs</Mono>.
+      </P>
       <H3>Sending to the kitchen</H3>
       <P>
         <Mono>sendCheck(check, heldCourseIds)</Mono> (<Mono>lib/checkOps.js</Mono>) sends every new line as one{' '}

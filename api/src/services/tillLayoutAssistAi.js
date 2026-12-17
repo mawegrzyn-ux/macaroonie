@@ -7,10 +7,12 @@
 // is made outside any transaction, so no pooled connection waits on it.
 //
 //   tillNames(tx, tenantId, venueId)
-//     -> { names: { items, presets, tenders, charges }, tagLabels }
-//     what the designer names buttons with: the picked venue's dishes
-//     (venueMenus(), the setup snapshot's own reader), tenders and charges,
-//     and the company's discounts; none of the venue's with no venue picked.
+//     -> { names: { items, presets, tenders, charges, sections, menus }, tagLabels }
+//     what the designer names buttons with: the picked venue's dishes,
+//     categories (section id to title) and menus (id to name) (venueMenus(),
+//     the setup snapshot's own reader), tenders and charges, and the
+//     company's discounts; none of the venue's with no venue picked. Also
+//     the names Pepper's reorder gives the model (services/tillReorderAi.js).
 //     tagLabels: the group's allergen and dietary tag labels, for the claims.
 //   writeTillWords({ tenantId, person, name, layout, names, tagLabels, body })
 //     body: { scope ('layout' | 'zone'), zone_id, brief, fill_empty }
@@ -83,10 +85,12 @@ export async function tillNames(tx, tenantId, venueId) {
       ? Promise.all([venueMenus(tx, tenantId, venueId), ensureSettings(tx, tenantId, venueId), loadCharges(tx, tenantId, venueId)])
       : null,
   ])
-  const names = { items: {}, presets: presets.map(p => ({ id: p.id, name: p.name })), tenders: [], charges: [] }
+  const names = { items: {}, presets: presets.map(p => ({ id: p.id, name: p.name })), tenders: [], charges: [], sections: {}, menus: {} }
   if (venue) {
-    const [{ items }, settings, charges] = venue
+    const [{ items, sections, menus }, settings, charges] = venue
     names.items = Object.fromEntries(items.map(i => [i.id, { name: i.name }]))
+    names.sections = Object.fromEntries(sections.map(s => [s.id, s.title]))
+    names.menus = Object.fromEntries(menus.map(m => [m.id, m.name]))
     names.tenders = settingsView(settings).tenders.map(t => ({ key: t.key, label: t.label }))
     names.charges = charges.map(c => ({ id: c.id, name: c.name }))
   }

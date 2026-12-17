@@ -571,6 +571,72 @@ export function Section() {
         layout designer.
       </P>
 
+      <H3>Putting the most used buttons first with Pepper</H3>
+      <P>
+        Pepper can put a till layout&apos;s buttons in a new order, the most used first, from how often the
+        tills tapped them and how many of each dish they sold. In the layout designer press{' '}
+        <strong>Taps</strong>: the card <strong>Put the most used first</strong> is at the top of the panel on
+        the right. The order is worked out from the figures, not by Pepper: Pepper only writes a line for each
+        zone saying why.
+      </P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Which</strong>: <strong>Whole layout</strong>, or the zone you have open when its buttons
+          can move.
+        </li>
+        <li>
+          <strong>Days</strong>: <strong>7, 30 or 90 days</strong>, starting at the days the heat map shows.
+        </li>
+        <li>
+          <strong>By</strong> (for those who can see Till reports): <strong>Taps</strong>, <strong>Sales</strong>{' '}
+          (the dishes sold on the tills of every venue that uses this layout, up to yesterday; the kiosks and
+          online orders don&apos;t count) or <strong>Both</strong> (each button&apos;s share of the zone&apos;s
+          taps and its share of the zone&apos;s sales, added together, so neither outweighs the other). Without
+          Till reports it goes by taps.
+        </li>
+        <li>
+          It goes by every till&apos;s taps, never the till or person picked for the heat map: the order is for
+          every till that uses the layout.
+        </li>
+        <li>Press <strong>Put in order</strong>. There is nothing to type.</li>
+      </ul>
+      <P>What moves, zone by zone:</P>
+      <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
+        <li>
+          <strong>Buttons zones and pop-ups</strong>: dish buttons only, and only among dish buttons of the same
+          size. Every other button (Pay, Exact cash, a discount, a button that opens a pop-up) keeps its place,
+          so it stays where staff reach for it.
+        </li>
+        <li>
+          <strong>Categories</strong> and <strong>Menus</strong> zones: the categories or menus you picked for
+          the zone. With none picked the till shows the menu&apos;s own order, so pick them first. Menus go by
+          taps only (Sales leaves them as they are), and Menu times stays first. A new first category is the one
+          the till opens on, so its dishes show first.
+        </li>
+        <li><strong>Dishes</strong> and <strong>A category&apos;s dishes</strong>: never, they keep the menu&apos;s order.</li>
+        <li>
+          A zone set to Hide the rest moves only when all its buttons fit, and a zone with fewer than 20 taps or
+          dishes sold in the days isn&apos;t moved: too few to go by. A zone added since the layout was saved has
+          no taps yet.
+        </li>
+        <li>
+          Nothing is added, taken out, resized or recoloured, and no words change: a button&apos;s colour comes
+          from its place in the menu, not in the zone.
+        </li>
+      </ul>
+      <P>
+        The new order goes into the layout as changes not saved yet; the preview and the heat map&apos;s colours
+        move with the buttons. The line under the bar says how many zones Pepper put in a new order, with a note
+        for each zone: Pepper&apos;s reason, or a plain line when its reason didn&apos;t keep to the figures, and
+        why any zone stayed as it was. <strong>Undo the new order</strong> puts the buttons back; only{' '}
+        <strong>Save</strong> saves. Saving changes every till using this layout, in every venue, straight away:
+        staff will find these buttons in new places, so tell them before their next shift. When nothing would
+        move, the card says why and nothing counts towards the AI allowance. While Pepper writes, the layout
+        can&apos;t be changed; <strong>Stop waiting</strong> in the card gives it back to you. Each Put in order
+        that moves something counts towards your group&apos;s AI allowance, under Pepper in the till layout
+        designer.
+      </P>
+
       <H3>Phone layouts: the till on a phone</H3>
       <P>
         A till works on a phone too: open the till address in the phone&apos;s browser (or the Android app)
