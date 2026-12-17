@@ -50,7 +50,7 @@ export function Section() {
 
       <H3>Using a kitchen screen</H3>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Tickets run left to right, oldest first (rush orders first). The header shows the table, tab or customer name (or what the screen's <strong>Ticket title</strong> asks for: with <em>Tent</em>, "Tent 12" with the order number beside it; an order without a tent shows its table or name instead), the order number, the timer, the order type and tent number, covers and server. Notes are yellow, allergies red (an order flagged for allergies on the till shows its flag in red at the top of the ticket), options pink and removals red. The order&apos;s allergy and note at the top of the ticket are as big as the dish names, and grow with the screen&apos;s text size (Normal, Large, Extra large), as do the line under the title, the small labels (VOID, ADD, REMAKE, the seat) and the Waiting, At, From and Then lines. The order type label takes the order type&apos;s colour with black or white words, whichever reads better.</li>
+        <li>Tickets run left to right, oldest first (rush orders first). The header shows the table, tab or customer name (or what the screen's <strong>Ticket title</strong> asks for: with <em>Tent</em>, "Tent 12" with the order number beside it; an order without a tent shows its table or name instead), the order number, the timer, the order type and tent number, covers and server. In the standard design notes are yellow, allergies red (an order flagged for allergies on the till shows its flag in red at the top of the ticket), options pink and removals red. The order&apos;s allergy and note at the top of the ticket are as big as the dish names, and grow with the screen&apos;s text size (Normal, Large, Extra large), as do the line under the title, the small labels (VOID, ADD, REMAKE, the seat) and the Waiting, At, From and Then lines. The order type label takes the order type&apos;s colour with black or white words, whichever reads better.</li>
         <li>At a prep station, <strong>tap a dish</strong> to mark it done (tap again to undo): it goes on to the next station at once. <strong>Tap a ticket</strong> to pick it (blue outline), then <strong>BUMP</strong> to finish it here: its dishes go on to the next station in the flow ("From Grill" on the next station's ticket). Marking the last dish of a ticket done bumps it too. When dishes on one ticket go different ways, each says where it goes next ("Then Prep 2", "Then Pass").</li>
         <li><strong>The expo</strong> sees whole orders, each dish marked where it is now ("At Fryer"), and <strong>READY</strong> marks the order ready (it also finishes dishes still at earlier stations). Tapping a dish at the expo ticks it off instead of sending it on: see <em>Ticking dishes off at the pass</em> below. A line says when some of the order goes through another expo. Ready orders wait under the tick button until <strong>Collected</strong>.</li>
         <li><strong>A runner</strong> gets the order once the expo is done, and <strong>DONE</strong> when it's taken out. When the runner is the last step for every dish, DONE hands the order over (it leaves the order ready board).</li>
@@ -107,20 +107,15 @@ export function Section() {
         <li><strong>A combo's parts</strong>: tap a part to tick just it off (the pass sees every part of a combo); the combo's row says how many are ticked (<em>2/4</em>), and ticking the last part ticks the combo off, the same as tapping the combo's name. Untick a part by tapping it again: the other parts stay ticked. A combo with some parts ticked doesn't count as ticked off yet, so the ticket says CHECKED only once every part is.</li>
       </ul>
 
-      <H3>Ticket colours</H3>
+      <H3>How tickets look (screen designs)</H3>
       <P>
-        Store tech → Kitchen screens → <strong>Ticket colours</strong> sets the colours every kitchen
-        screen of the venue draws tickets in. Tap a colour square to change it (the website's colours come
-        first, then any colour of your own); <strong>Standard colour</strong> puts one back. Words turn
-        black or white by themselves to stay readable. The preview beside the list shows a ticket in your
-        colours. Press <strong>Save</strong>; the screens change at once.
+        How a kitchen screen draws its tickets (the colours, which parts of a ticket show, course bands and
+        an order type edge) comes from a <strong>screen design</strong>. Designs belong to the whole group:
+        Store tech → Kitchen screens → <strong>Screen designs</strong> lists them, one is the default, and a
+        screen shows the default unless its own settings pick another (the screen&apos;s <strong>Design</strong>
+        in its window). With no design made, every screen shows the standard look. See <strong>Kitchen screen
+        designs</strong> for the designer.
       </P>
-      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Dishes</strong>: the background of a dish's row when it's <em>To do</em>, <em>Ticked off</em> (done at a prep station, ticked off at the pass), <em>On its way</em> (still at an earlier station), <em>Held</em> (its course not fired yet) and <em>Voided</em>.</li>
-        <li><strong>Ticket tops</strong>: an order being made, <em>New</em> (the first 30 seconds), <em>Rush</em>, <em>Prepared</em> (every dish has reached the pass) and <em>All ticked off</em> (every dish ticked off at the pass, waiting for READY).</li>
-        <li><strong>Timer</strong>: its colour from the station's amber time and from its red time.</li>
-        <li><strong>Dish names by section</strong>: pick a section from your menus (<em>Colour a section's dishes</em>) and a colour: those dishes' names show in it, so drinks or sides stand out on a busy ticket. A meal deal's parts take their own section's colour. Sections go by name, so one colour covers <em>Sides</em> in every menu. Remove one with its X.</li>
-      </ul>
 
       <H3>How long each dish takes (dish times)</H3>
       <P>

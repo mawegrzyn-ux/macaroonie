@@ -13,7 +13,7 @@ export function Section() {
     <section id="kds" data-doc="">
       <H2>Kitchen screens (KDS)</H2>
       <P>
-        Migrations 168, 169 (kitchen flow), 177 (several kitchen flows), 182 (stations out of a flow), 183 (Splitters), 200 (Sleepers), 191 (kitchen printers), 207 (ticket colours) and 323 (prep times, Finish together Sleepers). Design in <Mono>docs/POS.md</Mono> section 9. A kitchen screen is a till device of
+        Migrations 168, 169 (kitchen flow), 177 (several kitchen flows), 182 (stations out of a flow), 183 (Splitters), 200 (Sleepers), 191 (kitchen printers), 207 (ticket colours, which 355 moved into screen designs and 356 dropped), 323 (prep times, Finish together Sleepers) and 355 (screen designs). Design in <Mono>docs/POS.md</Mono> section 9. A kitchen screen is a till device of
         kind <Mono>kds</Mono> (<Mono>pos_devices</Mono>, short code K1, K2 ...), paired with a one-time
         code like a till. The same app at <Mono>pos.&lt;domain&gt;</Mono> boots{' '}
         <Mono>pos/src/kitchen/KitchenApp.jsx</Mono> (lazy) when the device's kind is <Mono>kds</Mono>.
@@ -542,30 +542,95 @@ export function Section() {
         ticked. The test bench applies the same events. Tests:{' '}
         <Mono>shared/pos/test/kitchenParts.test.mjs</Mono>, <Mono>api/test/kitchen-parts.test.mjs</Mono>.
       </P>
+      <H3>Screen designs (17 Dec 2026, migrations 355 and 356)</H3>
       <P>
-        <strong>Ticket colours</strong> (migration 207): <Mono>pos_settings.kds_colours</Mono> jsonb{' '}
-        <Mono>{'{ states: { [key]: \'#rrggbb\' }, sections: [{ name, colour }] }'}</Mono>, per venue, written by{' '}
-        <Mono>PATCH /api/pos/venues/:id/settings</Mono> (<Mono>kds_colours</Mono>: Zod checks keys and codes,
-        then <Mono>normaliseKitchenColours()</Mono> stores it cleaned: lower case, names trimmed and spaces
-        collapsed, each section name once ignoring case, at most <Mono>SECTION_COLOURS_MAX</Mono> 100;{' '}
-        <Mono>configChanged()</Mono> tells the screens). <Mono>shared/pos/kitchenColours.js</Mono> is the one
-        implementation: <Mono>KITCHEN_COLOURS</Mono> (12 keys in groups dish / head / timer, each with the
-        standard <Mono>bg</Mono>, <Mono>ink</Mono> and <Mono>dim</Mono>: todo, ticked, upcoming, held, voided,
-        head, head_new, head_rush, head_prepared, head_checked, timer_warn, timer_late),{' '}
-        <Mono>ticketColours(colours)</Mono> (a set colour gets <Mono>inkOn()</Mono> words: black when its
-        luminance is over 0.6, else white; a held row with its own colour dims to 0.65),{' '}
-        <Mono>sectionColour()</Mono>, <Mono>sectionColoursById()</Mono>, <Mono>sectionKey()</Mono>.{' '}
-        <Mono>kdsConfig()</Mono> sends <Mono>colours: {'{ states, sections: { [sectionId]: colour } }'}</Mono>:
-        sections match by name over the venue&apos;s menus (draft tables and the live versions, so a section
-        renamed before publishing keeps the colour of either name). Kitchen items and meal deal parts carry{' '}
-        <Mono>section_id</Mono> (<Mono>itemFromLine()</Mono> / <Mono>itemFromOnline()</Mono>; a typed-in part
-        takes the combo&apos;s section). The kitchen screen draws rows, tops, the RUSH chip and the timer from
-        these with inline styles (<Mono>rowLook()</Mono> and <Mono>ticketLook()</Mono> in kitchenColours.js, the head key rush &gt; new &gt; checked &gt;
-        prepared &gt; head; the kitchen walkthrough on macaroonie.com draws with the same two), names and parts in their section colour except on voided rows. The test bench
-        passes the venue&apos;s colours to its screens (<Mono>kitchenTestData()</Mono>). A new location
-        copies them (<Mono>storeSetup.js</Mono>). Admin: <Mono>components/pos/KitchenColours.jsx</Mono>{' '}
-        (<Mono>TicketColoursCard</Mono> on Store tech → Kitchen screens with <Mono>TicketPreview</Mono>, one
-        Save) and the station window&apos;s Ticking off dishes choice.
+        How tickets look on the kitchen screens is a <strong>screen design</strong>, the group&apos;s, in{' '}
+        <Mono>kds_designs</Mono> (migration 355; name 1-60 unique ignoring case, <Mono>look</Mono> jsonb,{' '}
+        <Mono>is_default</Mono> at most one per tenant, <Mono>version</Mono> one more on every save,{' '}
+        <Mono>updated_by</Mono> the email; RLS forced; no seed: the first design made is the default; at most{' '}
+        <Mono>KDS_DESIGNS_MAX</Mono> 20). The venue&apos;s own ticket colours (<Mono>pos_settings.kds_colours</Mono>,
+        migration 207) are gone (migration 356). A screen draws its own pick (<Mono>pos_devices.settings.kds_design_id</Mono>,
+        set in the screen&apos;s window, checked by <Mono>checkKdsDesign()</Mono>: see the till docs), else the
+        default, else the Standard look: <Mono>lookFor(config, deviceSettings)</Mono>, the one rule.
+      </P>
+      <P>
+        <Mono>shared/pos/kitchenLook.js</Mono> (kitchen, public) is the one implementation of a look:{' '}
+        <Mono>{'{ v: 1, colours: { states, sections: [{ name, colour }] }, head: { number, covers, server, promised, source }, body: { seats, elsewhere, route_lines }, course_bands, type_edge }'}</Mono>.{' '}
+        <Mono>normaliseKitchenLook()</Mono> keeps only those keys (switches booleans, else on; the two extras
+        else off), so what <Mono>NEVER_HIDDEN</Mono> lists has no switch and no client can hide it;{' '}
+        <Mono>LOOK_SWITCHES</Mono> (the words for each switch), <Mono>LOOK_PRESETS</Mono> (standard,
+        high_contrast, colour_blind: the 16 state colours only) with <Mono>applyPreset()</Mono>,{' '}
+        <Mono>screenLook(look, sections)</Mono> (section names to section ids, as screens draw them),{' '}
+        <Mono>lookProblems(look)</Mono> (warnings only: section_name and option under 3 to 1, number_hidden;
+        none refuses a save) and <Mono>courseBand()</Mono>. <Mono>shared/pos/kitchenColours.js</Mono> keeps
+        the colours: <Mono>KITCHEN_COLOURS</Mono> 16 keys in groups dish, head, timer, band (note, allergy) and
+        option (option_removed, option_added: <Mono>words: true</Mono>, the words&apos; colour on a white chip),
+        each with its standard <Mono>bg</Mono>, <Mono>ink</Mono> and <Mono>dim</Mono>;{' '}
+        <Mono>ticketColours()</Mono>; <Mono>inkOn(hex)</Mono> picks black or white words by WCAG contrast (4.58
+        to 1 or better on any colour; <Mono>kitchenLook.test.mjs</Mono> proves 4.5 over all 4096 #rgb colours);{' '}
+        <Mono>sectionColour()</Mono>, <Mono>sectionColoursById()</Mono>, <Mono>sectionKey()</Mono>.
+      </P>
+      <P>
+        <strong>Routes</strong> (<Mono>api/src/routes/kitchenDesigns.js</Mono>, prefix <Mono>/api/pos</Mono>,
+        pos_setup view to read, manage to change): <Mono>GET /kds-designs</Mono> gives{' '}
+        <Mono>{'{ designs: [{ id, name, look, is_default, version, updated_by, updated_at, used_on: { screens: [{ id, name, venue_id, venue_name, own }], venues } }], section_names, max }'}</Mono>{' '}
+        (<Mono>screensOnDesigns()</Mono>: a screen with no pick or a gone pick is on the default with own
+        false; <Mono>designSectionNames()</Mono>: every section name of the group once).{' '}
+        <Mono>POST /kds-designs</Mono> <Mono>{'{ name, copy_from? }'}</Mono> (201; 422 code max or name; 404 for a
+        copy_from not the tenant&apos;s; the group&apos;s first is the default and tells its screens).{' '}
+        <Mono>PUT /kds-designs/:id</Mono> <Mono>{'{ name, look, version }'}</Mono>, the whole design (rule 13),
+        answers the view with <Mono>problems</Mono>; an older version is 409 code stale with{' '}
+        <Mono>updated_by</Mono>, <Mono>updated_at</Mono> and <Mono>version</Mono>.{' '}
+        <Mono>PUT /kds-designs/:id/default</Mono> (clear, then set: the partial unique index can&apos;t be
+        deferred). <Mono>DELETE /kds-designs/:id</Mono>: 422 code default, or in_use with the screens named.
+        New, copy, make default and delete take the tenant&apos;s advisory lock; a save relies on its version.
+        After the commit a write that changes what screens draw sends <Mono>pos.config</Mono> to the venues of
+        the screens on the design (and for the default, those with no pick); new, copy and delete send nothing.
+      </P>
+      <P>
+        <strong>Screens</strong>: <Mono>kdsConfig()</Mono> sends <Mono>looks</Mono>{' '}
+        <Mono>{'{ [id]: { id, name, look } }'}</Mono> (each in screen form, sections by the venue&apos;s{' '}
+        <Mono>venueSections()</Mono>, published and draft names) and <Mono>look_default</Mono>; the config
+        version covers them. <Mono>KitchenApp.jsx</Mono> draws <Mono>lookFor(config, device.settings)</Mono>:
+        rows, tops, the timer, the note and allergy bands, option chips, the switches, course bands (a fired
+        course&apos;s header in its <Mono>#rrggbb</Mono> colour; held stays grey) and the type edge
+        (<Mono>orderTypeLook().bg</Mono>, the badge&apos;s colour). The order&apos;s allergy line{' '}
+        (<Mono>kds-allergy</Mono>) is first under the top at <Mono>text.item</Mono>; a dish&apos;s allergies
+        (<Mono>kds-item-allergy</Mono>) are first under its name at <Mono>text.item</Mono>, between ItemRow&apos;s
+        two dim wrappers, so a ticked, on its way or held dish never fades them. The test bench, the live view
+        and the hub&apos;s kitchen screens get the same config.
+      </P>
+      <P>
+        <strong>Admin</strong>: <Mono>components/pos/KitchenDesigns.jsx</Mono>, the Screen designs card on Store
+        tech → Kitchen screens (<Mono>useScreenDesigns()</Mono>, query <Mono>[&apos;kds-designs&apos;]</Mono>; not{' '}
+        <Mono>useKitchenDesigns()</Mono> in KitchenFlow.jsx, which is the printed ticket designs), and{' '}
+        <Mono>pages/KitchenDesigner.jsx</Mono> at <Mono>/pos/kitchen-designs/:id</Mono> (lazy in{' '}
+        <Mono>routes/kitchen.jsx</Mono>, no menu record): panels in a <Mono>ReadOnlyFieldset</Mono> for View,
+        one Save with the version, Discard (after a 409 it loads the stored design), Save as (POST, then PUT the
+        draft into it, then open it), the website area&apos;s leave guard on Back and{' '}
+        <Mono>beforeunload</Mono> while there are changes. <Mono>ScreenModal</Mono> in{' '}
+        <Mono>KitchenSection.jsx</Mono> has the Design pick; its hand-built <Mono>body()</Mono> sends{' '}
+        <Mono>kds_design_id</Mono> with the other settings (the PATCH replaces them). Tests:{' '}
+        <Mono>api/test/kitchen-designs.test.mjs</Mono>, <Mono>shared/pos/test/kitchenLook.test.mjs</Mono>,{' '}
+        <Mono>kitchenColours.test.mjs</Mono>. Report decision: settings, in <Mono>catalogue/kitchen.js</Mono>.
+      </P>
+      <P>
+        <strong>The preview</strong>: the designer asks <Mono>POST /api/pos/venues/:venueId/kitchen-test</Mono>{' '}
+        and frames its link with <Mono>&amp;look=1</Mono> (<Mono>framedPreview()</Mono> in{' '}
+        <Mono>routes/posSite.js</Mono> lets the platform&apos;s hosts frame it). <Mono>pos/src/kitchen/Bench.jsx</Mono>{' '}
+        reads <Mono>look=1</Mono> and renders <Mono>BenchLook.jsx</Mono>: one screen frame, silent, no
+        controls. It sends three sample orders through <Mono>createBench(data, {'{ now }'})</Mono> with the clock set back
+        (a late dine-in till order with an allergy object, a note, held and fired courses, a dish with options
+        taken off and added, a dish allergy and a seat, and its last fired dish voided when it has more than
+        one; a GloriaFood order 9 minutes old with a promised time; a counter order with a meal deal or two
+        dishes, made a rush, and order 1&apos;s first dish remade, Dropped) before the frame is put on the page.
+        Messages: the bench posts <Mono>{'{ type: \'kds.ready\', venue, screens: [{ id, name, kds_design_id }], stations, notice }'}</Mono>{' '}
+        (notice no_stations or no_dishes) to its parent; the designer answers{' '}
+        <Mono>{'{ type: \'kds.look\', name, look, try: { screen_id } | { size, station_id }, view }'}</Mono> to the
+        origin the ready came from, listening only to its own frame&apos;s window, and the bench only to its
+        parent. Each message is <Mono>bench.setLook()</Mono> (the look stamp is part of the bench&apos;s config
+        version) and a <Mono>pos.config</Mono> to the frame. The bench&apos;s link for its screens is one hook,{' '}
+        <Mono>useBenchLink()</Mono>, shared with the test bench (one <Mono>request()</Mono>).
       </P>
       <P>
         <strong>Sizes and the order type badge</strong> (17 Dec 2026, no migration): the screen&apos;s text size
@@ -624,7 +689,7 @@ export function Section() {
           ['kds_dish_times', 'Kitchen dish times (322): one row per dish per station it was done at (prep, expo, runner) or printed at (printer), written only from dishTimes() (shared/pos/kitchenTimes.js) by saveDishTimes() / keepDishTimes(). kitchen_order_id (FK kds_orders, CASCADE), order_number, order_source, order_type_id, revenue_stream_id, item_key (the check line or online item id), part_index (a meal deal part at a station that makes only some parts; no upper bound) with meal_item_id / meal_name, item_id, item_name, qty, section_id, station_id (FK kds_stations, SET NULL) with station_name / station_kind as they were, trading_day and hour (venue clock, of reaching the station; the day by pos_settings.day_starts_at), fired_at, reached_at, done_at, seconds_at_station, asleep_seconds, how (tapped | alone | with_ticket | later_station | order_ready | printed), prints, remade, recalled (a meal deal\'s on its first part\'s row at a station), voided / voided_at. Indexes: (kitchen_order_id), (station_id) (the foreign keys\' own deletes), (tenant_id, venue_id, trading_day), kds_dish_times_own (tenant_id, venue_id, station_id, item_id, trading_day) INCLUDE (seconds_at_station) WHERE how IN (tapped, alone) AND NOT voided. Forced RLS.'],
           ['kds_prep_times', 'Prep times (323): one row per venue, station (FK kds_stations, CASCADE) and dish (item_id, a menu_items id with no FK, as in kds_dish_times), unique (station_id, item_id). learned_secs / learned_n / learned_at (the median of the dish\'s own times there over 28 trading days and how many, learnPrepTimes()), set_secs (0-14400, typed by a person) / set_by / set_at. Used = usedPrepSecs(). Read by loadKitchenConfig() (prep_times), kitchenTestData() and prepTimesView(); a report decision of settings. Forced RLS.'],
           ['kds_log', 'One row per bump and remake: station (id, name, kind), seconds since the dishes arrived or were fired, items, order source / type / number, reason, recalled_at (a recalled bump is left out of the report). Feeds the Kitchen report and its CSV.'],
-          ['pos_devices', 'kind kds; settings { station_ids, view tickets | on_order, columns, text_size, sound, can_switch_flow (absent = true: its flow button may put another flow in use), ticket_main auto | number | tent | table | name (the ticket header\'s title: ticketTitle() in pos/src/kitchen/KitchenApp.jsx; auto or absent = table, tab or guest name with the order number beside it; another field falls back to auto when the order lacks it) }.'],
+          ['pos_devices', 'kind kds; settings { station_ids, view tickets | on_order, columns, text_size, sound, can_switch_flow (absent = true: its flow button may put another flow in use), ticket_main auto | number | tent | table | name (the ticket header\'s title: ticketTitle() in pos/src/kitchen/KitchenApp.jsx; auto or absent = table, tab or guest name with the order number beside it; another field falls back to auto when the order lacks it), kds_design_id (migration 355: the screen\'s own design, null or absent = the group\'s default; checkKdsDesign()) }.'],
           ['pos_settings', 'kds_online_orders (send accepted online orders), kds_online_ready (ready in the kitchen marks the online order ready, collected completes it; for GloriaFood orders: their board status), kds_gloriafood (178, default off: send GloriaFood orders), kds_gloriafood_types jsonb ({ pickup | delivery | dine_in | order_ahead | table_reservation: order type id | null }; a key left out is matched by name by gloriaFoodTypes()), kds_gloriafood_lead_mins (0-240, default 20: an order for later comes on this long before its time), kds_active_flow_id (the flow in use, ON DELETE SET NULL; NULL = the first), kds_flow_switched_at / kds_flow_switched_by (the last switch: a screen\'s name or a person\'s email). kds_flow_layout moved to kds_flows.layout (177).'],
         ]}
       />
@@ -706,7 +771,7 @@ export function Section() {
       <DataTable
         head={['Route', 'What it does']}
         rows={[
-          ['GET /pos-api/config (kds device)', 'kdsConfig(): stations (active only, boards too), flow (the links of the flow in use, a shared one resolved at the venue), flows [{ id, name, shared, station_ids (the stations its links send dishes to, in station order), ready (whether a screen may put it in use: flowReadyForScreens(), the rule decideFlowSwitch() refuses flow_empty by, over the same links and whether the venue has a kitchen; false shows Not ready) }], active_flow_id, flow_switched_at / flow_switched_by, the device\'s settings, courses, venue name and time zone. No staff, PINs or menus. version changes with any of them (a switch too); the flow in use here is only the starting value: the screen follows its kitchen sync\'s flow.'],
+          ['GET /pos-api/config (kds device)', 'kdsConfig(): stations (active only, boards too), flow (the links of the flow in use, a shared one resolved at the venue), flows [{ id, name, shared, station_ids (the stations its links send dishes to, in station order), ready (whether a screen may put it in use: flowReadyForScreens(), the rule decideFlowSwitch() refuses flow_empty by, over the same links and whether the venue has a kitchen; false shows Not ready) }], active_flow_id, flow_switched_at / flow_switched_by, the device\'s settings, courses, venue name and time zone, looks { [design id]: { id, name, look } } and look_default (the group\'s screen designs, migration 355). No staff, PINs or menus. version changes with any of them (a switch too); the flow in use here is only the starting value: the screen follows its kitchen sync\'s flow.'],
           ['PUT /pos-api/kitchen/flow', '{ flow_id } the same switch as kitchen.flow_switched from this kds device, answered at once: switchFlow() with the screen as the device; returns { flow_id, name, switched_at, switched_by, changed } (changed false: already in use). 403 for any other device kind or a screen with can_switch_flow false (read fresh from pos_devices), 404 for a flow not at its venue. The kitchen screen itself sends the event (offline too).'],
           ['GET /pos-api/kitchen/sync?since=', 'Kitchen orders changed since a seq (reset with every live order when far behind), flow (the flow in use: { id, switched_at, switched_by }, flowInUseNow()) and server_time for the screen\'s clock. The venue hub answers the same with its view\'s flow.'],
           ['POST /pos-api/events', 'Takes kitchen events from kds devices (server-only types refused), kitchen.flow_switched among them. The answer has kitchen (orders touched). Broadcasts pos.seq with kinds [checks | kitchen] (tills skip kitchen-only changes; a switch counts as kitchen) and kitchen.board to screens:<venue>.'],
@@ -923,8 +988,11 @@ export function Section() {
         preview link never opens the bench and back. Kitchen links last 8 hours.{' '}
         <Mono>GET /pos-api/kitchen-test?token=</Mono> (rate limited, no device) returns{' '}
         <Mono>kitchenTestData()</Mono> (<Mono>services/kitchenSvc.js</Mono>): the kitchen screen config
-        (stations, courses, order types), every flow with its links, the venue&apos;s kitchen screens,
-        tables, revenue streams and the live menus&apos; dishes (no prices). It only reads.
+        (stations, courses, order types, the screen designs as <Mono>looks</Mono> and{' '}
+        <Mono>look_default</Mono>, and the venue&apos;s <Mono>sections</Mono> for the designer&apos;s section
+        colours), every flow with its links, the venue&apos;s kitchen screens, tables, revenue streams and the
+        live menus&apos; dishes (no prices). It only reads. With <Mono>&amp;look=1</Mono> the page is the
+        designer&apos;s preview (Screen designs, above).
       </P>
       <P>
         The page (<Mono>pos/src/kitchen/Bench.jsx</Mono>) runs a pretend kitchen in the browser:{' '}
@@ -965,7 +1033,7 @@ export function Section() {
         <Mono>pos/src/kitchen/Live.jsx</Mono>, lazy in <Mono>pos/src/App.jsx</Mono>; no service worker
         update reloads, <Mono>main.jsx</Mono>; kept out of <Mono>navigateFallback</Mono>) loads{' '}
         <Mono>GET /pos-api/kitchen-live</Mono>: <Mono>kitchenLiveData()</Mono>, the kitchen screen config
-        (stations, flows, courses, order types, colours, no printers) and the venue&apos;s kitchen screens
+        (stations, flows, courses, order types, the screen designs, no printers) and the venue&apos;s kitchen screens
         from <Mono>pos_devices</Mono> (kind kds, not removed) with their settings, whether a device is linked
         and when it was last seen. It reloads that on a <Mono>pos.config</Mono> or <Mono>pos.revoked</Mono>{' '}
         push (800 ms debounce) and every <Mono>pull.content</Mono> seconds.

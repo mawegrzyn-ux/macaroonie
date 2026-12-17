@@ -84,8 +84,28 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Switched and switched back while the screen was off: nothing is said (the flow is the one it knew). Who switched in between is visible only as Last switched in the flow panel.
 
 **345. The walkthrough's order type badges (17 Dec 2026, KDS designer plan step K1, no migration)**
-- The kitchen screen's order type badge now takes `orderTypeLook()` (`shared/pos/kitchenColours.js`: the type's own colour or `ORDER_TYPE_COLOURS`, words from `inkOn()`). The walkthrough on macaroonie.com (`api/platform-site/try-kitchen.js`, shell area) still keeps its own copy (`TYPE_COLOURS`, line 44, whose comment names the kitchen screen's list, now gone) and never reads an order type's own colour. Point it at `orderTypeLook()` in a shell pull request (the plan's step L11, risk 7). The five colours and their words are the same today, so the two only differ once a type has a colour of its own.
+- The kitchen screen's order type badge now takes `orderTypeLook()` (`shared/pos/kitchenColours.js`: the type's own colour or `ORDER_TYPE_COLOURS`, words from `inkOn()`). The walkthrough on macaroonie.com (`api/platform-site/try-kitchen.js`, shell area) still keeps its own copy (`TYPE_COLOURS`, line 44, whose comment names the kitchen screen's list, now gone) and never reads an order type's own colour. Point it at `orderTypeLook()` in a shell pull request (the plan's step L11, risk 7). The two differ already: since the screen designs (17 Dec 2026), `inkOn()` picks words by WCAG contrast, so the screen gives `#25a7a7` and `#d6577c` black words while the walkthrough still draws them white (2.93 and 3.81 to 1). L11 matters now. (Corrected 17 Dec 2026; it read: the five colours and their words are the same today, so the two only differ once a type has a colour of its own.)
 
 **346. Two ticket lines that keep a fixed size (17 Dec 2026, found during K1, not in its cut)**
 - "Also on this order" (`kds-elsewhere`) and the course headers stay at 12 px at every text size; K1 sized the order's allergy and note, the top's second line, the small badges and the route lines. Size them from `TEXT` too (probably `info`) when the designer's Ticket body panel (K2) touches them.
 
+**347. A design picker in the installer app (17 Dec 2026, KDS designer plan L10, not built)**
+- A kitchen screen linked from the installer app (`admin/src/pages/installer/shared.jsx`, till area) draws the group's default design until someone picks its own in Store tech → Kitchen screens → the screen's window (Design). Offer the pick in the installer too: `kds_design_id` in the settings it sends, checked by `checkDeviceSettings()`. About 50 minutes.
+
+**348. A Kitchen screens permission (17 Dec 2026, the owner's Q4, not built)**
+- Screen designs are changed with Store tech (pos_setup) at Manage, like every kitchen setting. A "Kitchen screens" permission would let a head chef change looks, stations and timers without till, PIN and printer access. It touches core (`api/src/config/modules.js`, a shared file), till (the station and screen routes in `posSetup.js`) and kitchen, so more than one pull request. About 2 hours.
+
+**349. Amber and red minutes by order type (17 Dec 2026, the owner's Q8, plan L1, not built)**
+- A station's timer colours are one set for every order. Delivery wants tighter minutes than dine-in: `StationSettings` in `posSetup.js` first (till), then `ageTone()` and the station modal (kitchen). About 2.5 hours over two pull requests.
+
+**350. Pepper in the kitchen screen designer (17 Dec 2026, the owner's Q9, plan section 5 and P1, not built)**
+- A look from a brief ("delivery only, two TVs above the pass, delivery must stand out"): Pepper proposes colours, section colours, the switches, course bands and the type edge on the shared Pepper designer parts, tested on the stand-in model only. About 145 minutes once the shared parts exist, plus the use's own pull request.
+
+**351. Check the designer against Fresh KDS (17 Dec 2026, the owner's Q10, not done)**
+- The plan was checked against Toast's and Square's documented kitchen screen settings. No public documentation for Fresh KDS was found: compare when screenshots or a manual arrive.
+
+**352. Sounds and bump bar keys in a design (17 Dec 2026, plan L2 and L3, not built)**
+- A design holds no sounds (which events, tones, volume) and no bump bar key map; the preview is silent. Both need real hardware first (sound on a real tablet, outstanding 23; a real bump bar). About 120 minutes each. The plan's other later items (reordering the ticket's parts, tile mode, an all-day rail, the group's own remake reasons, sizes per part) are not built either: estimate each again when its spec is written.
+
+**353. The walkthrough's bench data still sends `colours` (17 Dec 2026, a nit, shell)**
+- `api/platform-site/kitchen-story.js` line 156 sends `colours: { states: {}, sections: {} }`, which nothing reads since the screen designs (the screen draws `lookFor()`, Standard with no `looks`). Drop it with L11 in the shell pull request.
