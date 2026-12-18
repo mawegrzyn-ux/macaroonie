@@ -6,11 +6,22 @@
 //
 // Mounted at /api/email-monitoring (api/src/areas/emails.js).
 //
-//   GET  /summary?venue_id=...&days=30   — outbound stats + recent suppressions
+//   GET  /summary?venue_id=&days=30      — the local log's totals by status for
+//                                          the venue (none: the group), and that
+//                                          venue's SendGrid stats + suppressions
 //   GET  /stats?venue_id=...&days=30     — daily breakdown (delivered/bounced/etc)
 //   GET  /suppressions/:type?venue_id    — bounces / blocks / spam_reports / invalid_emails
 //   DELETE /suppressions/:type/:email?venue_id — remove from suppression
-//   GET  /log?venue_id=...&limit=100     — local email_log (paginated)
+//   GET  /log?venue_id=&limit=100&before= — the local email_log, newest first, a
+//                                          page at a time (before: the last row read)
+//
+// A row of email_log belongs to its booking's venue, else its online
+// order's: the bookings.emails report subject's rule (venue in
+// api/src/reports/catalogue/bookings.js). A row with neither (a test email
+// from the designer or the Widget test page) belongs to no venue, so it is
+// counted and listed only when no venue is asked for. Every venue_id is
+// checked as the tenant's (rule 4): another tenant's, or an id that is no
+// venue, is a 404.
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -32,6 +43,48 @@ const PERM = {
 }
 
 const SUPPRESSION_TYPES = ['bounces', 'blocks', 'spam_reports', 'invalid_emails']
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Days back the figures cover: 1 to 90, 30 when not given. */
+const windowDays = d => Math.min(Math.max(Math.trunc(Number(d)) || 30, 1), 90)
+
+/** The venue a request asks about (?venue_id), checked as the tenant's:
+ *  null when none is asked for (the group), a 404 for an id that is not one
+ *  of the tenant's venues. */
+async function venueAsked(tx, tenantId, raw) {
+  if (raw === undefined || raw === '') return null
+  if (typeof raw !== 'string' || !UUID_RE.test(raw)) throw httpError(404, 'Venue not found')
+  const [v] = await tx`SELECT id FROM venues WHERE id = ${raw} AND tenant_id = ${tenantId}`
+  if (!v) throw httpError(404, 'Venue not found')
+  return v.id
+}
+
+/** The row a page of the log starts after (?before, the last row read),
+ *  checked as the tenant's: null for the first page. */
+async function cursorAsked(tx, tenantId, raw) {
+  if (raw === undefined || raw === '') return null
+  if (typeof raw !== 'string' || !UUID_RE.test(raw)) throw httpError(404, 'Email not found')
+  const [row] = await tx`SELECT id FROM email_log WHERE id = ${raw} AND tenant_id = ${tenantId}`
+  if (!row) throw httpError(404, 'Email not found')
+  return row.id
+}
+
+/** email_log with the booking or online order that places each row at a
+ *  venue (the row's venue is COALESCE(b.venue_id, o.venue_id)). */
+const logWithVenue = tx => tx`
+  email_log el
+  LEFT JOIN bookings b ON b.id = el.booking_id AND b.tenant_id = el.tenant_id
+  LEFT JOIN orders   o ON o.id = el.order_id   AND o.tenant_id = el.tenant_id`
+
+/** Only the venue's rows, or every row of the tenant when venueId is null. */
+const atVenue = (tx, venueId) => venueId ? tx`AND COALESCE(b.venue_id, o.venue_id) = ${venueId}` : tx``
+
+/** The checked venue of a SendGrid route, which needs one (its key). */
+async function sendgridVenue(req) {
+  const venueId = await withTenant(req.tenantId, tx => venueAsked(tx, req.tenantId, req.query.venue_id))
+  if (!venueId) throw httpError(400, 'venue_id is required')
+  return venueId
+}
 
 /**
  * Loads the SendGrid API key for a given venue (or null if the venue
@@ -62,30 +115,37 @@ export default async function emailMonitoringRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
   // ── GET /summary ────────────────────────────────────────
-  // One-shot: stats + all suppression counts + recent log. Used by the
-  // page on first load so we don't need 5 round-trips.
+  // One-shot: the local log's totals by status over the window (the
+  // venue's rows, or with no venue_id the group's, test emails included),
+  // and for a venue its SendGrid stats and suppression lists (its own key),
+  // so the page needs no 5 round-trips. With no venue there is no key to
+  // ask SendGrid with: sendgrid and suppressions are null.
   app.get('/summary', { preHandler: PERM.view}, async (req) => {
-    const venueId = req.query.venue_id
-    const days    = Math.min(Number(req.query.days) || 30, 90)
-    if (!venueId) throw httpError(400, 'venue_id is required')
+    const days  = windowDays(req.query.days)
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+
+    const { venueId, localTotals } = await withTenant(req.tenantId, async tx => {
+      const venueId = await venueAsked(tx, req.tenantId, req.query.venue_id)
+      const rows = await tx`
+        SELECT el.status, COUNT(*)::int AS c
+          FROM ${logWithVenue(tx)}
+         WHERE el.tenant_id = ${req.tenantId}
+           AND el.created_at >= ${since}
+           ${atVenue(tx, venueId)}
+         GROUP BY el.status
+      `
+      return { venueId, localTotals: Object.fromEntries(rows.map(r => [r.status, r.c])) }
+    })
+
+    if (!venueId) {
+      return { venue_id: null, provider: null, configured: false, days, local: localTotals, sendgrid: null, suppressions: null }
+    }
 
     const { provider, apiKey } = await loadSendgridKey(req.tenantId, venueId)
 
-    // Local email_log totals over the same window.
-    const sinceIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
-    const localTotals = await withTenant(req.tenantId, async tx => {
-      const rows = await tx`
-        SELECT status, COUNT(*)::int AS c
-          FROM email_log
-         WHERE tenant_id = ${req.tenantId}
-           AND created_at >= ${sinceIso}
-         GROUP BY status
-      `
-      return Object.fromEntries(rows.map(r => [r.status, r.c]))
-    })
-
     if (provider !== 'sendgrid' || !apiKey) {
       return {
+        venue_id:          venueId,
         provider,
         configured:        false,
         days,
@@ -122,6 +182,7 @@ export default async function emailMonitoringRoutes(app) {
     }
 
     return {
+      venue_id:     venueId,
       provider:     'sendgrid',
       configured:   ping,
       days,
@@ -142,9 +203,8 @@ export default async function emailMonitoringRoutes(app) {
 
   // ── GET /stats ──────────────────────────────────────────
   app.get('/stats', { preHandler: PERM.view}, async (req) => {
-    const venueId = req.query.venue_id
-    const days    = Math.min(Number(req.query.days) || 30, 90)
-    if (!venueId) throw httpError(400, 'venue_id is required')
+    const venueId = await sendgridVenue(req)
+    const days    = windowDays(req.query.days)
     const { provider, apiKey } = await loadSendgridKey(req.tenantId, venueId)
     if (provider !== 'sendgrid') throw httpError(400, `Venue is using ${provider}, not SendGrid`)
     if (!apiKey) throw httpError(400, 'No SendGrid API key configured for this venue')
@@ -157,8 +217,7 @@ export default async function emailMonitoringRoutes(app) {
     if (!SUPPRESSION_TYPES.includes(req.params.type)) {
       throw httpError(400, 'Invalid suppression type')
     }
-    const venueId = req.query.venue_id
-    if (!venueId) throw httpError(400, 'venue_id is required')
+    const venueId = await sendgridVenue(req)
     const { provider, apiKey } = await loadSendgridKey(req.tenantId, venueId)
     if (provider !== 'sendgrid') throw httpError(400, `Venue is using ${provider}, not SendGrid`)
     if (!apiKey) throw httpError(400, 'No SendGrid API key configured')
@@ -170,8 +229,7 @@ export default async function emailMonitoringRoutes(app) {
     if (!SUPPRESSION_TYPES.includes(req.params.type)) {
       throw httpError(400, 'Invalid suppression type')
     }
-    const venueId = req.query.venue_id
-    if (!venueId) throw httpError(400, 'venue_id is required')
+    const venueId = await sendgridVenue(req)
     const { provider, apiKey } = await loadSendgridKey(req.tenantId, venueId)
     if (provider !== 'sendgrid') throw httpError(400, `Venue is using ${provider}, not SendGrid`)
     if (!apiKey) throw httpError(400, 'No SendGrid API key configured')
@@ -179,20 +237,32 @@ export default async function emailMonitoringRoutes(app) {
   })
 
   // ── GET /log ────────────────────────────────────────────
-  // Local email_log (what WE tried to send). Cross-references with
-  // SendGrid suppressions on the frontend via recipient match.
+  // Local email_log (what WE tried to send), newest first: the venue's rows
+  // (each with venue_id and venue_name, its booking's or order's), or with
+  // no venue_id every row of the group. A page is up to `limit` rows (1 to
+  // 500, 100 when not given); before= the last row's id gives the rows
+  // after it. The page starts after that row's own created_at and id,
+  // compared in SQL: a time read back into JavaScript keeps milliseconds
+  // only, so a cursor of it would skip or repeat rows (general.md). Fewer
+  // rows than the limit: the last page. Still an array, as every caller
+  // reads it (the page, Today's failed booking emails, the simulator).
   app.get('/log', { preHandler: PERM.view}, async (req) => {
-    const limit = Math.min(Number(req.query.limit) || 100, 500)
-    const venueIdFilter = req.query.venue_id
-    return withTenant(req.tenantId, tx => tx`
-      SELECT el.*, b.guest_name, b.starts_at, b.venue_id, v.name AS venue_name
-        FROM email_log el
-        LEFT JOIN bookings b ON b.id = el.booking_id
-        LEFT JOIN venues   v ON v.id = b.venue_id
-       WHERE el.tenant_id = ${req.tenantId}
-         ${venueIdFilter ? tx`AND (b.venue_id = ${venueIdFilter} OR el.booking_id IS NULL)` : tx``}
-       ORDER BY el.created_at DESC
-       LIMIT ${limit}
-    `)
+    const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 100, 1), 500)
+    const rows = await withTenant(req.tenantId, async tx => {
+      const venueId = await venueAsked(tx, req.tenantId, req.query.venue_id)
+      const before  = await cursorAsked(tx, req.tenantId, req.query.before)
+      return tx`
+        SELECT el.*, b.guest_name, b.starts_at,
+               COALESCE(b.venue_id, o.venue_id) AS venue_id, v.name AS venue_name
+          FROM ${logWithVenue(tx)}
+          LEFT JOIN venues v ON v.id = COALESCE(b.venue_id, o.venue_id) AND v.tenant_id = el.tenant_id
+         WHERE el.tenant_id = ${req.tenantId}
+           ${atVenue(tx, venueId)}
+           ${before ? tx`AND (el.created_at, el.id) < (SELECT c.created_at, c.id FROM email_log c WHERE c.id = ${before} AND c.tenant_id = ${req.tenantId})` : tx``}
+         ORDER BY el.created_at DESC, el.id DESC
+         LIMIT ${limit}
+      `
+    })
+    return rows
   })
 }

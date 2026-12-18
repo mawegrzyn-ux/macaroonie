@@ -14,8 +14,25 @@ export function Section() {
       <H2>Email Monitoring</H2>
       <P>
         The <strong>Email monitor</strong> page (sidebar, under the Emails section)
-        shows what your venue is sending and what&apos;s being blocked at the SendGrid
-        gateway. It&apos;s split into two sections.
+        shows what a venue is sending and what&apos;s being blocked at the SendGrid
+        gateway. Pick the venue at the top; the page opens on your first venue. It&apos;s
+        split into two sections.
+      </P>
+
+      <H3>One venue or every venue</H3>
+      <P>
+        With a venue picked, the sent and failed figures and the send log are that
+        venue&apos;s own emails: those for its bookings and for its online orders. Pick{' '}
+        <strong>Every venue</strong> for the whole group. The send log then has a Venue
+        column, and it also lists the emails that belong to no venue, such as the test
+        emails sent from the email designer or the Widget test page (shown as{' '}
+        <em>No venue</em>). Those are counted and listed only under Every venue, never at
+        a venue.
+      </P>
+      <P>
+        SendGrid&apos;s figures and the suppression lists belong to a venue (each venue can
+        have its own SendGrid key), so Every venue shows only the send log and its sent and
+        failed figures. Pick a venue to see the rest.
       </P>
 
       <H3>What went out</H3>
@@ -26,8 +43,10 @@ export function Section() {
       </P>
       <P>
         Below the cards is a daily breakdown table (one row per day) and the local send
-        log — every email Macaroonie tried to send, with status, recipient, subject, and
-        provider. Cross-reference the two: if a row in the local log shows
+        log — every email Macaroonie tried to send, newest first, with status, recipient,
+        subject, and provider. It shows the newest 100: tap <strong>Show more</strong> under
+        it for the 100 before those, as many times as you need. Refresh reads the figures and
+        the log again. Cross-reference the two: if a row in the local log shows
         &ldquo;sent&rdquo; but the recipient claims they didn&apos;t receive it, look
         at the SendGrid bounces column for that day.
       </P>
