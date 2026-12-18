@@ -103,6 +103,7 @@ import { hubRelease, installScript, hubSetupPage } from '../services/hubRelease.
 import { LINK_MINUTES, newLinkCode, linkCodeHash, linkCodeTaken, linkUrl } from '../services/linkCodes.js'
 import { dayFigures } from '../../../shared/pos/reports.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
+import { withoutVoucherCode } from '../../../shared/pos/checks.js'
 import { deviceEvent } from '../../../shared/pos/deviceRules.js'
 import { printJobKey } from '../../../shared/pos/printing.js'
 import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS, FLOW_SWITCH_OFF } from '../../../shared/pos/kitchen.js'
@@ -111,6 +112,7 @@ import { kioskConfig, readPreviewToken, previewDevice } from '../services/kioskS
 import { saveVisits, MAX_VISITS } from '../services/kioskJourneySvc.js'
 import { kioskReceipt, sendWaitingReceipts } from '../services/receiptSvc.js'
 import { settleChangedChecks } from '../services/loyaltySvc.js'
+import { settleChangedVoucherChecks } from '../services/tillVouchers.js'
 import { hubFor, hubContext, hubSync, hubTime, HUB_DEVICE_KINDS } from '../services/hubFirstSvc.js'
 import { loyaltyDeviceRoutes } from './loyaltyPos.js'
 import { voucherDeviceRoutes } from './voucherPos.js'
@@ -1112,7 +1114,7 @@ export default async function posApiRoutes(app) {
               INSERT INTO pos_event_rejections (id, tenant_id, venue_id, check_id, device_id, staff_id, type, payload, client_at, error, code, hub_id)
               VALUES (${e.id}, ${d.tenant_id}, ${d.venue_id}, ${typeof e.check_id === 'string' ? e.check_id.slice(0, 64) : null}, ${dev.id},
                       ${UUID.safeParse(e.staff_id).success ? e.staff_id : null}, ${String(e.type || 'unknown').slice(0, 60)},
-                      ${tx.json(e.payload && typeof e.payload === 'object' ? e.payload : {})}, ${validTime(e.client_at)}, ${error}, ${code ?? null}, ${d.id})
+                      ${tx.json(e.payload && typeof e.payload === 'object' ? withoutVoucherCode(e.payload) : {})}, ${validTime(e.client_at)}, ${error}, ${code ?? null}, ${d.id})
               ON CONFLICT (id) DO NOTHING`
           }
         })
@@ -1204,6 +1206,10 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
   // and stamps worked out again (migration 211; the minute sweep catches
   // anything missed).
   settleChangedChecks(from.tenant_id, from.venue_id, changed, req.log)
+  // Gift vouchers on them (T1, tillVouchers.js): sales activated at the
+  // close, sales and holds taken off, value given back (the minute sweep
+  // catches anything missed).
+  settleChangedVoucherChecks(from.tenant_id, from.venue_id, changed, req.log)
   return { results, seq, checks: Object.values(changed), kitchen: Object.values(kitchen) }
 }
 
