@@ -431,7 +431,7 @@ export function Section() {
           ['screens_status / reload_screen', 'screens view / manage', 'GET /api/screens/screens, POST .../:id/reload', ''],
           ['email_log', 'email_templates view', 'GET /api/email-templates/log?limit=200', 'search by guest name or email; only_failed'],
           ['report_issue / list_issues / request_feature', 'issue_log manage / view, feature_requests manage', 'POST, GET /api/issues, POST /api/feature-requests', 'list_issues keeps only this tenant\'s rows (the route lists every tenant only for a platform admin asking with ?scope=all)'],
-          ['open_page', 'the page\'s own module, view', 'DEFAULT_NAV_TREE pruned to the pages the person can view (pagesTree(), page-list names from ROUTE_CATALOG), searched with the menu search\'s searchNavTree() (shared/navSearch.js); pageLink() (shared/nav/links.js)', 'Since 22 Nov 2026 one matcher: the menu search\'s ranking, then pickPages(): a page whose whole name or address was asked for; else the pages whose search words hold the phrase word for word when it has a filler word ("cash up", "page designer"); else the best with any page within one place (label 4 - keywords 3) of it as choices (at most 6). Its own synonyms (ALSO) are now the pages\' keywords. Optional venue (by name, venueFor()), date, week (any day; its Monday), tab: the link carries only what the page accepts (opens_at says where; note says what it left out). staff_chat gets [Label](/route?venue=..) that ChatView renders as an in-app Link (only paths starting with one /), MCP gets the full address on officeOrigin(); several matches return choices, each link built for its own page. Since 23 Nov 2026 the person\'s own menu too: navTreeFor(staffReq(ctx)) through pagesTree(..., { own: true }) is searched beside the standard tree and bestByRoute() keeps each page once (the own menu winning a tie); page is the name in their menu, standard_name the page-list name when it differs, and a page they can view that their menu leaves out (hidden from their role, never added) is still offered with in_menu: false. A group with no nav_items has the standard menu'],
+          ['open_page', 'the page\'s own module, view', 'DEFAULT_NAV_TREE pruned to the pages the person can view (pagesTree(), page-list names from ROUTE_CATALOG), searched with the menu search\'s searchNavTree() (shared/navSearch.js); pageLink() (shared/nav/links.js)', 'Since 22 Nov 2026 one matcher: the menu search\'s ranking, then pickPages(): a page whose whole name or address was asked for; else the pages whose search words hold the phrase word for word when it has a filler word ("cash up", "page designer"); else the best with any page within one place (label 4 - keywords 3) of it as choices (at most 6). Its own synonyms (ALSO) are now the pages\' keywords. Optional venue (by name, venueFor()), date, week (any day; its Monday), tab: the link carries only what the page accepts (opens_at says where; note says what it left out). staff_chat gets [Label](/route?venue=..) that ChatView renders as an in-app Link (only a path of the office itself: appPath(), sameOriginPath() in shared/links.js since 18 Dec 2026, as a leading slash alone let /\\host through to another site; anything else shows as words, and the nav card drops it), MCP gets the full address on officeOrigin(); several matches return choices, each link built for its own page. Since 23 Nov 2026 the person\'s own menu too: navTreeFor(staffReq(ctx)) through pagesTree(..., { own: true }) is searched beside the standard tree and bestByRoute() keeps each page once (the own menu winning a tie); page is the name in their menu, standard_name the page-list name when it differs, and a page they can view that their menu leaves out (hidden from their role, never added) is still offered with in_menu: false. A group with no nav_items has the standard menu'],
           ['how_do_i', 'none (anyone with Pepper; OPEN_TOOLS)', 'searchHelp() in ai/helpIndex.js', 'Up to three Help passages, each with [Help: heading](/help#anchor) in the chat or the full address over MCP; nothing found = answers [] and a note to say so'],
           ['what_can_i_do', 'none (open area); each change judged by its tool\'s own modules and level', 'findObjects() in shared/registry/index.js, objectActions() in ai/registry.js, staffPermissionLevels()', 'you_can (card by class, before_it_runs from preconditions, undo) / you_cant (why_not: the permission) / forms / page; a change asked about that no tool makes gets a note'],
           ['day_briefing', 'each part its own (the reading tools it calls)', 'day_overview, whos_working, hs_status, purchase_orders (due today, and late: true as orders_running_late), order_requests, cash_day, online_orders, sold_out, email_log, screens_status (tools/briefing.js PARTS)', 'One venue, default today; a part refused with 403 goes in not_included, any other failure is an error line for that part only'],
@@ -918,9 +918,25 @@ export function Section() {
         gate), the person taps Allow, and the app gets an ordinary access token. A login that
         starts there comes back there: <Mono>RequireAuth</Mono> passes{' '}
         <Mono>appState.returnTo</Mono> and <Mono>onRedirectCallback</Mono> in{' '}
-        <Mono>main.jsx</Mono> goes to it. Expired and used sign-in requests are deleted by the
+        <Mono>main.jsx</Mono> goes to it when it is a page of the office (Authentication, Where
+        sign-in comes back to). Expired and used sign-in requests are deleted by the
         hourly <Mono>cleanUpAi()</Mono>. A client that sends headers (Claude Code, Cursor)
         connects with an access token, for example:
+      </P>
+      <P>
+        Anyone can register an app with any https address (<Mono>POST /oauth/register</Mono>), so
+        nothing here sends a person to an app&apos;s address without them choosing it (RFC 9700
+        4.11.2, 18 Dec 2026). <Mono>GET /oauth/authorize</Mono> answers every request it can&apos;t
+        take with <Mono>problemPage()</Mono> (400, no Location): an unknown app or address as
+        before, and now also a wrong <Mono>response_type</Mono>, no or a bad PKCE challenge and a{' '}
+        <Mono>resource</Mono> that isn&apos;t a staff connector, which RFC 6749 4.1.2.1 would have
+        sent back to the app with <Mono>error=</Mono> (a link to macaroonie.com that lands on any
+        site). <Mono>POST .../deny</Mono> still returns the app&apos;s address with{' '}
+        <Mono>access_denied</Mono>, but the Connect page never opens it by itself: Cancel shows{' '}
+        <Mono>connect-ai-cancelled</Mono> and offers <strong>Back to</strong> the app&apos;s host as a
+        plain link (<Mono>connect-ai-back</Mono>, drawn through <Mono>webLink()</Mono>), since the
+        person may be cancelling because of where it goes. Allow still goes back by itself: the
+        person chose the app with its host on the page.
       </P>
       <Code>{'claude mcp add --transport http macaroonie https://macaroonie.com/mcp/staff/<slug> \\\n  --header "Authorization: Bearer mcp_..."'}</Code>
       <H3>Form cards: open_form</H3>

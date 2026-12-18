@@ -475,3 +475,24 @@ test('a menu entry\'s own description is saved, shown and searched; over 260 cha
   me = await ok(owner.get('/api/me'))
   assert.ok(flat(me.nav_tree).every(n => !n.description))
 })
+
+test('a menu link is a page of the app: another site\'s address is refused, added or changed', async () => {
+  // The sidebar follows a link's route as a page of the app; //host and
+  // /\host are other sites to the browser, and the router leaves for them.
+  ids = await resetAndSeed()
+  const owner = as(A.owner, ids.a)
+  const rota = (await ok(owner.get('/api/nav/items'))).find(n => n.route === '/rota')
+  for (const route of ['//evil.example', '/\\evil.example', '/\t/evil.example', 'https://evil.example/', 'javascript:alert(1)', 'rota']) {
+    const made = await owner.post('/api/nav/items', { kind: 'link', label: 'Zq away', route })
+    assert.equal(made.status, 400, JSON.stringify(route))
+    assert.match(made.body, /page of the app/, JSON.stringify(route))
+    assert.equal((await owner.patch('/api/nav/items/' + rota.id, { route })).status, 400, JSON.stringify(route))
+  }
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM nav_items WHERE tenant_id = ${ids.a} AND label = 'Zq away'`
+  assert.equal(n, 0, 'nothing added')
+  assert.equal((await ok(owner.get('/api/nav/items'))).find(x => x.id === rota.id).route, '/rota', 'nothing changed')
+  // Pages of the app still save, with their venue or tab.
+  assert.equal((await ok(owner.post('/api/nav/items', { kind: 'link', label: 'Zq rota', route: '/rota?tab=week' }))).route, '/rota?tab=week')
+  assert.equal((await ok(owner.patch('/api/nav/items/' + rota.id, { route: '/bookings' }))).route, '/bookings')
+  await ok(owner.post('/api/nav/reset', {}))
+})

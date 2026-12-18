@@ -2,7 +2,7 @@
 // kind a page of ours belongs to (the app remembers it when the web app moves).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ROLES, KIND_OF_SUB, roleOf, urlFor, kindOfUrl, ours, staysPut } from '../roles.js'
+import { ROLES, KIND_OF_SUB, roleOf, urlFor, kindOfUrl, ours, staysPut, hostOf } from '../roles.js'
 
 const ROOT = 'macaroonie.com'
 
@@ -34,4 +34,16 @@ test('guest-facing devices never leave for another site', () => {
   assert.ok(staysPut('screen'))
   assert.ok(!staysPut('terminal'))
   assert.ok(!staysPut('kds'))
+})
+
+test('an address with a user name in it is never one of ours, whatever it starts with', () => {
+  // The host of https://kiosk.macaroonie.com:443@evil.example/ is evil.example:
+  // what comes before the @ is a user name and password.
+  for (const url of ['https://kiosk.macaroonie.com:443@evil.example/', 'https://pos.macaroonie.com@evil.example/',
+    'https://screens.macaroonie.com:x@evil.example/', 'https://x@kiosk.macaroonie.com/', 'https://kiosk.macaroonie.com:abc/']) {
+    assert.ok(!ours(hostOf(url), ROOT), url)
+    assert.equal(kindOfUrl(url, ROOT), null, url)
+  }
+  assert.equal(hostOf('https://KIOSK.macaroonie.com:443/#pair=AB'), 'kiosk.macaroonie.com', 'a port is fine')
+  assert.equal(hostOf('https://kiosk.macaroonie.com\\@evil.example/'), 'kiosk.macaroonie.com', 'a backslash ends the host, as the browser reads it')
 })

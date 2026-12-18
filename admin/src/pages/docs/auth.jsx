@@ -29,6 +29,29 @@ export function Section() {
           </li>
         ))}
       </ol>
+      <H3>Where sign-in comes back to (18 Dec 2026)</H3>
+      <P>
+        <Mono>RequireAuth</Mono> signs a person in with{' '}
+        <Mono>{"loginWithRedirect({ appState: { returnTo: pathname + search } })"}</Mono> (<Mono>renewSignIn()</Mono> in{' '}
+        <Mono>lib/api.js</Mono> does the same), Auth0 comes back to the origin, and <Mono>main.jsx</Mono>&apos;s{' '}
+        <Mono>onRedirectCallback</Mono> goes on to <Mono>returnTo</Mono>. That is the address the person opened while
+        signed out, so anyone can choose it with a link. A leading slash is not enough: the browser reads{' '}
+        <Mono>{'//host'}</Mono> and <Mono>{'/\\host'}</Mono> as another site, so{' '}
+        <Mono>{'https://office.<domain>//evil.example'}</Mono> signed the person in and then sent them to evil.example.
+        The callback now goes to <Mono>{'sameOriginPath(returnTo, window.location.origin)'}</Mono> and Home when that is
+        null.
+      </P>
+      <P>
+        <Mono>{'sameOriginPath(to, origin)'}</Mono> (<Mono>shared/links.js</Mono>) reads <Mono>to</Mono> with{' '}
+        <Mono>{'new URL(to, origin)'}</Mono>, the way the browser does, and returns pathname, search and hash only for an
+        http or https address on that origin. <Mono>{'//host'}</Mono> and <Mono>{'/\\host'}</Mono> (also with a tab or
+        new line hidden in them, which the browser drops),{' '}
+        <Mono>{'user@host'}</Mono>, javascript:, data: and blob: give null, and leading slashes come back as one
+        (<Mono>{'/.//host'}</Mono> collapses to <Mono>{'//host'}</Mono>, another site again). Use it for any address the app
+        opens by itself that came from a query, storage, app state or a reply: Pepper&apos;s chat links and nav cards
+        (<Mono>appPath()</Mono> in <Mono>ChatView</Mono>) and menu routes (<Mono>routes/nav.js</Mono> refuses a route that
+        isn&apos;t a path of the app) use it too. A whole address someone typed is <Mono>webLink()</Mono>&apos;s job.
+      </P>
       <H3>The token check (13 Dec 2026)</H3>
       <P>
         <Mono>verifyAccessToken(token)</Mono> in <Mono>middleware/auth.js</Mono> is the one check of a staff
@@ -207,7 +230,8 @@ export function Section() {
         same <Mono>error</Mono> code and the SDK&apos;s error as <Mono>cause</Mono>, after{' '}
         <Mono>renewSignIn(loginWithRedirect)</Mono> has started the trip:{' '}
         <Mono>{"loginWithRedirect({ appState: { returnTo: pathname + search } })"}</Mono>, which{' '}
-        <Mono>main.jsx</Mono>&apos;s <Mono>onRedirectCallback</Mono> brings back to the same page. The guard is a time
+        <Mono>main.jsx</Mono>&apos;s <Mono>onRedirectCallback</Mono> brings back to the same page (a page of this
+        origin only: Where sign-in comes back to, above). The guard is a time
         in <Mono>sessionStorage</Mono> under <Mono>maca_signin_renewal</Mono>: one automatic trip per tab every two
         minutes (<Mono>RENEWAL_GUARD_MS</Mono>). Within that time, or when <Mono>sessionStorage</Mono> can&apos;t be
         written, nothing goes by itself. Nor does it from a browser page with changes not saved:{' '}
