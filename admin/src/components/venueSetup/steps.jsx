@@ -651,7 +651,7 @@ export function AreaCard({ area, hasTemplate, onMode, onDeepDive, readOnly, crea
         <div className="flex rounded-lg border overflow-hidden" role="radiogroup" aria-label={area.label + ': how to set it up'}>
           {area.modes.map(m => {
             const on = area.mode === m
-            const off = readOnly || !area.can_set_up || (m === 'copy' && !hasTemplate)
+            const off = readOnly || !area.can_set_up || (m === 'copy' && !hasTemplate) || (m === 'new' && !!area.new_needs)
             return (
               <button key={m} type="button" role="radio" aria-checked={on} disabled={off || on} onClick={() => onMode(area.key, m)}
                 data-testid="nl-mode" data-value={m}
@@ -665,6 +665,7 @@ export function AreaCard({ area, hasTemplate, onMode, onDeepDive, readOnly, crea
       <p className="text-sm">{created && r ? (r.lines?.length ? r.lines.join('. ') + '.' : r.status === 'skipped' ? 'Left for later.' : '') : area.preview}</p>
       {!created && area.note && <p className="text-xs text-muted-foreground flex gap-1.5"><Sparkles className="w-3.5 h-3.5 shrink-0 mt-0.5 text-primary" />{area.note}</p>}
       {!created && !area.can_set_up && <p className="text-xs text-muted-foreground flex gap-1.5"><Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />Your role can&apos;t set this up: it&apos;s left for someone who can.</p>}
+      {!created && area.can_set_up && !readOnly && area.new_needs && <p className="text-xs text-muted-foreground" data-testid="nl-new-needs">New: {area.new_needs}</p>}
       {!created && !readOnly && onDeepDive && area.can_set_up && area.mode !== 'skip' && (
         <button type="button" onClick={() => onDeepDive(area.key)} className="self-start text-xs text-primary inline-flex items-center gap-1 min-h-[32px] touch-manipulation" data-testid="nl-deep-dive">
           <Search className="w-3.5 h-3.5" />Ask {ASSISTANT_NAME} about this
@@ -691,9 +692,11 @@ export function RestStep({ o, readOnly, patch, guard, onNext, onBack, onDeepDive
   const [devices, setDevices] = useState(initDevices)
   const [orderingOn, setOrderingOn] = useState(!!o.plan.ordering.enabled)
   const [busy, setBusy] = useState(false)
+  const [modeError, setModeError] = useState(null)
   const devicesArea = areaOf(o, 'devices')
   const ordering = areaOf(o, 'ordering')
-  const devicesNew = devicesArea?.mode === 'new' || (devicesArea?.mode === 'skip' && !o.plan.template_venue_id)
+  // The counts show unless the devices are copied: setting them is how New is picked.
+  const devicesNew = !!devicesArea && devicesArea.mode !== 'copy'
   const dirty = (devicesNew && !same(devices, initDevices)) || orderingOn !== !!o.plan.ordering.enabled
   const { saving, error, run } = useStepSave(patch, onNext)
   const body = () => {
@@ -709,7 +712,8 @@ export function RestStep({ o, readOnly, patch, guard, onNext, onBack, onDeepDive
   useGuard(guard, dirty, () => run(body(), false))
   const setMode = async (key, mode) => {
     setBusy(true)
-    try { await patch({ overrides: { modes: { [key]: mode } } }) } catch { /* the card stays as it was */ } finally { setBusy(false) }
+    setModeError(null)
+    try { await patch({ overrides: { modes: { [key]: mode } } }) } catch (e) { setModeError(e) } finally { setBusy(false) }
   }
   const rest = o.areas.filter(a => !EARLIER.has(a.key))
   return (
@@ -717,7 +721,7 @@ export function RestStep({ o, readOnly, patch, guard, onNext, onBack, onDeepDive
       intro={o.template
         ? 'Each area is copied from ' + o.template.name + ' unless you pick otherwise. "Later" leaves it for its own page.'
         : 'Pick how each area starts: set up here with sensible defaults, or later on its own page.'}
-      dirty={dirty} saving={saving || busy} error={error} onSave={() => run(body())} onBack={onBack}>
+      dirty={dirty} saving={saving || busy} error={error || modeError} onSave={() => run(body())} onBack={onBack}>
       <div className="space-y-5">
         {devicesNew && (
           <div className="rounded-lg border p-3 space-y-2" data-testid="wz-devices">

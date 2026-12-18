@@ -63,13 +63,18 @@ export function Section() {
           ['Kitchen screens', 'Stations and kitchen flows, the flow in use', ''],
           ['Devices to link', 'The same tills, kitchen screens, kiosks and menu screens, with their settings, waiting to be linked', 'As many as you said'],
           ['Cash reconciliation', 'Income sources, payment channels, tips sources, expense categories', 'A standard set'],
-          ['Food safety', 'Fridges and freezers, hold stations, check times, cooking sessions and dishes', 'The equipment and check times you gave'],
-          ['Checklists', 'Every checklist with its tasks', 'Opening, closing and cleaning lists'],
+          ['Food safety', 'Fridges and freezers, hold stations, check times, cooking sessions and dishes', 'The equipment and check times Pepper wrote down, or a starting set: Fridge 1, Freezer 1, checks at 09:00 and 16:00'],
+          ['Checklists', 'Every checklist with its tasks', 'The lists Pepper wrote down, or a starting set: Opening (5 tasks) and Closing (6 tasks), daily'],
           ['Dashboards', 'H&S, cash, rota and other dashboards with their widgets', ''],
           ['Purchasing', 'Suppliers\' delivery days and cutoffs, order lists, pars (scaled if trade will differ), its own prices', ''],
           ['Team', '', 'The people you named, with their role and pay'],
         ]}
       />
+      <P>
+        A starting set is only a start: change it on Food safety or Checklists once the venue is open. New can&apos;t
+        be picked for Team until someone is named (describe the team to Pepper), or for Devices to link until you
+        set how many of each: the card says so under its buttons.
+      </P>
       <P>
         Some things are never copied because they belong to one place: supplier account numbers, the team,
         links to Loyverse or GloriaFood, card machines, and paired devices (the new ones wait to be linked). An area your role
