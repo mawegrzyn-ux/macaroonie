@@ -98,14 +98,16 @@ export default {
   async start({ order, venue, tenant }) {
     const s = tenant?.stripe
     if (!s?.ready || !s.via) throw httpError(422, 'Card payments aren\'t set up here')
+    // The card pays what gift vouchers don't (orders.voucher_pence, migration 358; index.js onlinePart()).
+    const amount = Math.max(0, (Number(order.total_pence) || 0) - (Number(order.voucher_pence) || 0))
     // The platform's fee only through Connect: Stripe takes no application fee on an account of the group's own.
-    const fee = s.fee_allowed ? Math.max(0, Math.min(Number(order.platform_fee_pence) || 0, order.total_pence - 1)) : 0
+    const fee = s.fee_allowed ? Math.max(0, Math.min(Number(order.platform_fee_pence) || 0, amount - 1)) : 0
     const r = await stripeCall('/v1/payment_intents', {
       method: 'POST',
       ...s.via,
       idempotency: 'mcrn-order-' + order.id + '-' + randomUUID(),
       form: {
-        amount: order.total_pence,
+        amount,
         currency: String(order.currency || 'GBP').toLowerCase(),
         automatic_payment_methods: { enabled: true },
         application_fee_amount: fee > 0 ? fee : undefined,

@@ -160,6 +160,15 @@ const cfgJson = JSON.stringify(cfg).split('<').join('\\u003c')
 :is(.mo, .mo-sheet-back) .mo-link { border: 0; background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 2px; padding: 0; min-height: 40px; }
 :is(.mo, .mo-sheet-back) .mo-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; margin: 6px 6px 0 0; border-radius: 999px; border: 1px solid currentColor; font-size: .85rem; font-weight: 600; letter-spacing: .03em; }
 :is(.mo, .mo-sheet-back) .mo-chip button { border: 0; background: transparent; color: inherit; width: 28px; height: 28px; font-size: 1rem; line-height: 1; }
+/* Gift vouchers (O1, migration 358): the checkout's Gift voucher box */
+.mo .mo-gv { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--c-border, #e5e7eb); }
+.mo .mo-gv:last-of-type { border-bottom: 0; }
+.mo .mo-gv-name { flex: 1; min-width: 0; }
+.mo .mo-gv-take { font-weight: 600; color: #047857; white-space: nowrap; }
+.mo .mo-gv .mo-btn { min-height: 48px; padding: 0 14px; flex: none; touch-action: manipulation; }
+.mo .mo-gv-error { color: #b91c1c; }
+.mo [data-voucher-open] { min-height: 48px; touch-action: manipulation; }
+.mo [data-gift-vouchers] .mo-code-row input, .mo [data-gift-vouchers] .mo-code-row .mo-btn { min-height: 48px; }
 :is(.mo, .mo-sheet-back) .mo-promo-badge { display: inline-block; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; margin: 0 4px 4px 0; border-radius: 999px; background: var(--c-primary, #630812); color: #fff; }
 :is(.mo, .mo-sheet-back) .mo-fav + .mo-promo-badge, :is(.mo, .mo-sheet-back) .mo-promo-badge + .mo-promo-badge { margin-left: 8px; }
 /* Promo box (migration 134): promotions with show_in_box, as cards above
@@ -457,6 +466,17 @@ async function startOrdering() {
     codeOpen: false,
     codeBusy: false,
     codeError: null,
+    // Gift vouchers (O1): the codes typed in the checkout's Gift voucher box,
+    // in memory only (never localStorage: a code is money), each with what
+    // the server said it takes off this order ([{ code, hint, take }]), what
+    // is left to pay after them, and the basket that was worked out for.
+    vouchers: [],
+    voucherDue: null,
+    voucherFor: null,
+    voucherOpen: false,
+    voucherBusy: false,
+    voucherError: null,
+    voucherText: '',
     // Order flows: what the guest took off ({ key: true }) and the prompts asked.
     flowsOff: {},
     flowsAsked: {},
@@ -836,6 +856,121 @@ async function startOrdering() {
   }
   function promoKey(e, rerender) {
     if (e.key === 'Enter' && 'codeInput' in e.target.dataset) { e.preventDefault(); applyCode(e.target.value, rerender) }
+  }
+
+  // ── Gift vouchers (O1, docs/VOUCHERS.md 6.7) ──
+  // The basket as the server prices it (the /quote and /voucher body, and
+  // most of the order's): the box never sends a total.
+  function basketBody() {
+    return {
+      lines: state.basket, tip_percent: state.tip,
+      promo_codes: state.unlocked.map(p => p.code), promo_ids: state.chosen,
+      loyalty: LOY && loy.session ? { session: loy.session, rewards: pickedRewards().map(r => (r.member_reward_id ? { member_reward_id: r.member_reward_id } : { reward_id: r.reward_id })) } : null,
+      flows_off: Object.keys(state.flowsOff),
+      flows_asked: Object.entries(state.flowsAsked).map(([flow_id, a]) => ({ flow_id, answer: a.answer, item_ids: a.item_ids || [], n: a.n })),
+    }
+  }
+  // What the vouchers' takes were worked out for: the basket and its total.
+  function voucherKey() {
+    return JSON.stringify([quote().total_pence, basketBody()])
+  }
+  const MAX_VOUCHERS = 2
+  // The takes match the basket as it is now: null while they are being checked again.
+  function voucherTakes() {
+    if (!state.vouchers.length || state.voucherFor !== voucherKey()) return null
+    const pence = state.vouchers.reduce((n, v) => n + v.take, 0)
+    return { pence, due: state.voucherDue, covered: pence > 0 && state.voucherDue === 0 }
+  }
+  // Ask the server what these codes take off the basket (the code just typed last).
+  async function askVouchers(codes) {
+    const key = voucherKey()
+    const r = await api('/venues/' + venue.id + '/voucher', { method: 'POST', body: { ...basketBody(), codes } })
+    state.vouchers = codes.map((code, i) => ({ code, hint: (r.vouchers[i] || {}).code_hint || '', take: (r.vouchers[i] || {}).take_pence || 0 }))
+    state.voucherDue = r.due_pence
+    state.voucherFor = key
+  }
+  async function applyVoucher(raw) {
+    const code = String(raw || '').trim()
+    if (!code || state.voucherBusy) return
+    if (state.vouchers.length >= MAX_VOUCHERS) { state.voucherError = 'Use up to ' + MAX_VOUCHERS + ' gift vouchers on one order'; draw(); return }
+    state.voucherBusy = true
+    state.voucherError = null
+    draw()
+    try {
+      await askVouchers([...state.vouchers.map(v => v.code), code])
+      state.voucherOpen = false
+      state.voucherText = ''
+    } catch (e) {
+      state.voucherError = e.message
+      state.voucherText = code
+      if (e.data && e.data.code === 'vouchers_off') { ord.gift_vouchers = false; state.vouchers = [] }
+    }
+    state.voucherBusy = false
+    draw()
+  }
+  // The basket or the tip changed: the same codes asked again. A voucher
+  // that can no longer be used is taken off, with the server's words.
+  async function refreshVouchers() {
+    if (state.voucherBusy || !state.vouchers.length) return
+    state.voucherBusy = true
+    try {
+      await askVouchers(state.vouchers.map(v => v.code))
+    } catch (e) {
+      const hint = e.data && e.data.code_hint
+      const keep = hint ? state.vouchers.filter(v => v.hint !== hint) : []
+      // Only ever fewer codes than before (none when the refused one isn't found).
+      state.vouchers = keep.length < state.vouchers.length ? keep : []
+      state.voucherFor = null
+      state.voucherError = e.message
+      if (e.data && e.data.code === 'vouchers_off') ord.gift_vouchers = false
+      state.voucherBusy = false
+      if (state.vouchers.length) return refreshVouchers()
+    }
+    state.voucherBusy = false
+    draw()
+  }
+  function syncVouchers() {
+    if (state.step === 'checkout' && state.vouchers.length && !state.voucherBusy && state.voucherFor !== voucherKey()) refreshVouchers()
+  }
+  function voucherClick(t) {
+    const d = t.dataset
+    if ('voucherOpen' in d) {
+      state.voucherOpen = true
+      state.voucherError = null
+      draw()
+      root.querySelector('[data-voucher-input]')?.focus()
+      return true
+    }
+    if ('voucherApply' in d) { applyVoucher(root.querySelector('[data-voucher-input]')?.value); return true }
+    if (d.voucherRemove != null) {
+      state.vouchers = state.vouchers.filter((v, i) => i !== +d.voucherRemove)
+      state.voucherFor = null
+      state.voucherError = null
+      if (state.vouchers.length) refreshVouchers()
+      else draw()
+      return true
+    }
+    return false
+  }
+  // The Gift voucher box: apart from promo codes, at the checkout only.
+  function voucherHtml() {
+    if (!ord.gift_vouchers && !state.vouchers.length) return ''
+    const takes = voucherTakes()
+    let h = '<div class="mo-panel" data-gift-vouchers><h2 style="margin-top:0;">Gift voucher</h2>'
+    state.vouchers.forEach((v, i) => {
+      h += '<div class="mo-gv"><span class="mo-gv-name">Gift voucher ending ' + esc(v.hint) + '</span>' +
+        '<span class="mo-gv-take">' + (takes ? '&minus;' + money(v.take) : '&hellip;') + '</span>' +
+        '<button type="button" class="mo-btn mo-btn-ghost" data-voucher-remove="' + i + '" aria-label="Remove gift voucher ending ' + esc(v.hint) + '">Remove</button></div>'
+    })
+    if (takes && state.vouchers.some(v => !v.take)) h += '<p class="mo-muted mo-hint">The vouchers before it pay for everything, so nothing is taken from it.</p>'
+    if (state.voucherOpen && state.vouchers.length < MAX_VOUCHERS && ord.gift_vouchers) {
+      h += '<div class="mo-code-row" style="margin-top:6px;"><input data-voucher-input placeholder="Gift voucher code" aria-label="Gift voucher code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" value="' + esc(state.voucherText || '') + '">' +
+        '<button type="button" class="mo-btn" data-voucher-apply' + (state.voucherBusy ? ' disabled' : '') + '>' + (state.voucherBusy ? '&hellip;' : 'Apply') + '</button></div>'
+    } else if (state.vouchers.length < MAX_VOUCHERS && ord.gift_vouchers) {
+      h += '<div><button type="button" class="mo-link mo-muted" data-voucher-open>' + (state.vouchers.length ? 'Add another gift voucher' : 'Have a gift voucher?') + '</button></div>'
+    }
+    if (state.voucherError) h += '<p class="mo-hint mo-gv-error" role="alert">' + esc(state.voucherError) + '</p>'
+    return h + '</div>'
   }
 
   // levels = the dish's allergen_levels: an allergen that can be removed
@@ -1574,10 +1709,17 @@ async function startOrdering() {
         [0, ...ord.tip_percents].map(p => '<button class="mo-slot' + (state.tip === p ? ' is-on' : '') + '" data-tip="' + p + '">' + (p ? p + '%' : 'No tip') + '</button>').join('') + '</div></div>'
     }
 
+    h += voucherHtml()
+    // Gift vouchers that pay for everything: no payment method to choose.
+    const gv = voucherTakes()
     h += '<div class="mo-panel"><h2 style="margin-top:0;">Payment</h2>'
-    if (!ord.payment_methods.length) h += '<p class="mo-muted">Online ordering is not taking payments right now.</p>'
-    for (const m of ord.payment_methods) {
-      h += '<label class="mo-choice' + (state.method === m.key ? ' is-on' : '') + '"><input type="radio" name="pm" data-method="' + esc(m.key) + '"' + (state.method === m.key ? ' checked' : '') + '><span>' + esc(m.label) + '</span></label>'
+    if (gv && gv.covered) h += '<p style="margin:0;">Your gift vouchers pay for the whole order.</p>'
+    else {
+      if (gv && gv.pence) h += '<p class="mo-muted" style="margin:0 0 8px;">Choose how to pay the rest: ' + money(gv.due) + '</p>'
+      if (!ord.payment_methods.length) h += '<p class="mo-muted">Online ordering is not taking payments right now.</p>'
+      for (const m of ord.payment_methods) {
+        h += '<label class="mo-choice' + (state.method === m.key ? ' is-on' : '') + '"><input type="radio" name="pm" data-method="' + esc(m.key) + '"' + (state.method === m.key ? ' checked' : '') + '><span>' + esc(m.label) + '</span></label>'
+      }
     }
     h += '</div>'
 
@@ -1585,12 +1727,17 @@ async function startOrdering() {
     if (q.tip_pence) h += '<div class="mo-row"><span>Tip</span><span>' + money(q.tip_pence) + '</span></div>'
     h += '<div class="mo-row mo-total"><span>Total</span><span>' + money(q.total_pence) + '</span></div>'
     if (OPT.showVat && q.vat_pence) h += '<div class="mo-row mo-muted" style="font-size:.9rem;"><span>Includes VAT</span><span>' + money(q.vat_pence) + '</span></div>'
+    if (gv && gv.pence) {
+      h += '<div class="mo-row mo-disc" data-voucher-row><span>Paid by gift voucher</span><span>&minus;' + money(gv.pence) + '</span></div>'
+      h += '<div class="mo-row mo-total"><span>To pay</span><span>' + money(gv.due) + '</span></div>'
+    }
     h += '</div>'
 
     const m = ord.payment_methods.find(x => x.key === state.method)
     const ready = readyToPlace()
+    const toPay = gv ? gv.due : q.total_pence
     h += '<button class="mo-btn mo-btn-block" data-place' + (ready && !state.busy ? '' : ' disabled') + '>' +
-      (state.busy ? 'Placing order&hellip;' : (m && m.online ? 'Continue to payment' : 'Place order') + ' · ' + money(q.total_pence)) + '</button>'
+      (state.busy ? 'Placing order&hellip;' : (m && m.online && !(gv && gv.covered) ? 'Continue to payment' : 'Place order') + ' · ' + money(toPay)) + '</button>'
     if (!ready && !state.busy) h += '<p class="mo-muted" style="font-size:.9rem;margin-top:8px;">Choose a time, fill in your name, email and phone, and agree to how we use your details to continue.</p>'
     return h
   }
@@ -1707,7 +1854,9 @@ async function startOrdering() {
   function readyToPlace() {
     const f = state.form
     return !!(canCheckout(quote()) && state.when && f.name.trim() && /.+@.+\..+/.test(f.email.trim()) &&
-      f.phone.trim().length >= 5 && f.data_consent && ord.payment_methods.some(x => x.key === state.method))
+      f.phone.trim().length >= 5 && f.data_consent && !state.voucherBusy &&
+      (state.vouchers.length ? !!voucherTakes() : true) &&
+      ((voucherTakes() || {}).covered || ord.payment_methods.some(x => x.key === state.method)))
   }
 
   async function placeOrder() {
@@ -1719,17 +1868,16 @@ async function startOrdering() {
       const res = await api('/venues/' + venue.id + '/orders', {
         method: 'POST',
         body: {
-          lines: state.basket, when: state.when,
+          ...basketBody(), when: state.when,
           customer: { name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim() },
           notes: f.notes.trim() || null, allergy_note: f.allergy_note.trim() || null,
-          data_consent: !!f.data_consent, marketing_opt_in: !!f.marketing_opt_in, tip_percent: state.tip, payment_method: state.method,
+          data_consent: !!f.data_consent, marketing_opt_in: !!f.marketing_opt_in,
+          // Gift vouchers that pay for everything need no payment method (O1).
+          payment_method: (voucherTakes() || {}).covered ? undefined : state.method,
+          voucher_codes: state.vouchers.map(v => v.code),
           // The fingerprint of the privacy words shown (business names): the
           // server refuses with words_changed when they changed since.
           consent_words: (data.privacy && data.privacy.fingerprint) || undefined,
-          promo_codes: state.unlocked.map(p => p.code), promo_ids: state.chosen,
-          loyalty: LOY && loy.session ? { session: loy.session, rewards: pickedRewards().map(r => (r.member_reward_id ? { member_reward_id: r.member_reward_id } : { reward_id: r.reward_id })) } : null,
-          flows_off: Object.keys(state.flowsOff),
-          flows_asked: Object.entries(state.flowsAsked).map(([flow_id, a]) => ({ flow_id, answer: a.answer, item_ids: a.item_ids || [], n: a.n })),
         },
       })
       state.basket = []
@@ -1739,6 +1887,8 @@ async function startOrdering() {
       state.unlocked = []
       savePromos()
       loy.picks = []
+      state.vouchers = []
+      state.voucherFor = null
       if (res.payment) {
         state.pay = { token: res.token, payment: res.payment }
         state.step = 'pay'
@@ -1753,6 +1903,12 @@ async function startOrdering() {
       if (e.data && e.data.code === 'slot_unavailable') { state.when = null; loadSlots() }
       if (e.data && e.data.code === 'promo_invalid') await refreshPromos(state.unlocked.map(p => p.code))
       if (e.data && (e.data.code === 'reward_invalid' || e.data.code === 'loyalty_signed_out')) { loy.picks = []; await loadLoyalty() }
+      // Gift vouchers: one that can't be used now comes off (its words shown),
+      // a short one shows what is left to pay, Vouchers off takes them all off.
+      if (e.data && e.data.code === 'vouchers_off') { ord.gift_vouchers = false; state.vouchers = []; state.voucherFor = null }
+      if (e.data && e.data.code === 'voucher_unknown') { state.vouchers = []; state.voucherFor = null }
+      if (e.data && e.data.code === 'voucher' && e.data.code_hint) state.vouchers = state.vouchers.filter(v => v.hint !== e.data.code_hint)
+      if (e.data && /^voucher/.test(e.data.code || '')) state.voucherFor = null
       if (e.data && e.data.code === 'words_changed' && e.data.privacy) {
         // The words changed while the page was open: the new ones shown,
         // both ticks cleared, the guest reads and ticks again.
@@ -1891,6 +2047,7 @@ async function startOrdering() {
     }
     root.innerHTML = h
     if (state.step === 'menu') { spy(); syncPromoBoxes(false) }
+    syncVouchers()
   }
 
   function openBasketSheet() {
@@ -1971,7 +2128,7 @@ async function startOrdering() {
     else if (t.dataset.loy) loyAction(t.dataset.loy)
     else if (t.dataset.loyPick) togglePick(t.dataset.loyPick)
     else if (t.dataset.pay) pay(t.dataset.pay)
-    else promoClick(t, draw)
+    else if (!voucherClick(t)) promoClick(t, draw)
   })
   // Swap just the bar (and the dishes, for search) so the page keeps its place.
   function redrawNav() {
@@ -1994,6 +2151,9 @@ async function startOrdering() {
   phoneMq.addEventListener?.('change', () => { if (state.step === 'menu' && OPT.searchStyle === 'icon_phone' && OPT.search) redrawNav() })
 
   root.addEventListener('keydown', e => promoKey(e, draw))
+  root.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && 'voucherInput' in e.target.dataset) { e.preventDefault(); applyVoucher(e.target.value) }
+  })
   root.addEventListener('change', e => {
     const d = e.target.dataset
     if (d.when) { state.when = d.when; draw() }
@@ -2004,6 +2164,7 @@ async function startOrdering() {
   root.addEventListener('input', e => {
     const d = e.target.dataset
     if ('codeInput' in d) { state.codeText = e.target.value; return }
+    if ('voucherInput' in d) { state.voucherText = e.target.value; return }
     if (d.lf) { loy[d.lf] = e.target.value; return }
     if ('search' in d) {
       // Redraw only the tabs and the dishes so the box keeps focus.
@@ -2225,7 +2386,12 @@ async function startStatus() {
       if (o.status !== 'completed') {
         h += '<p class="mo-muted">' + (o.status === 'ready' ? 'Your order is waiting for you.' : 'Ready ' + (o.is_asap ? 'around ' : 'at ') + fmtTime(o.promised_at, tz)) + '</p>'
       }
-      if (o.payment_status !== 'paid' && o.payment_method === 'pay_at_venue') h += '<p>Please pay when you collect.</p>'
+      // What is still due at the counter: all of it (Pay when you collect), or
+      // what gift vouchers didn't pay (O1).
+      const left = (o.total_pence || 0) - (o.paid_pence || 0)
+      if (o.payment_status !== 'paid' && left > 0 && (o.payment_method === 'pay_at_venue' || o.voucher_pence > 0)) {
+        h += '<p>Please pay ' + (o.paid_pence > 0 ? money(left) + ' ' : '') + 'when you collect.</p>'
+      }
     }
     h += '<div class="mo-panel" style="margin-top:20px;">'
     for (const i of o.items) {
@@ -2241,7 +2407,8 @@ async function startStatus() {
     if (o.tip_pence) h += '<div class="mo-row"><span>Tip</span><span>' + money(o.tip_pence) + '</span></div>'
     h += '<div class="mo-row mo-total"><span>Total</span><span>' + money(o.total_pence) + '</span></div>'
     if (o.vat_pence) h += '<div class="mo-row mo-muted" style="font-size:.9rem;"><span>Includes VAT</span><span>' + money(o.vat_pence) + '</span></div>'
-    h += '<p class="mo-muted" style="font-size:.9rem;">' + (o.payment_status === 'paid' ? 'Paid' : o.payment_status === 'refunded' ? 'Refunded' : o.payment_status === 'partially_refunded' ? 'Partly refunded' : 'Not paid yet') + '</p>'
+    if (o.voucher_pence) h += '<div class="mo-row mo-disc" data-voucher-row><span>Paid by gift voucher</span><span>&minus;' + money(o.voucher_pence) + '</span></div>'
+    h += '<p class="mo-muted" style="font-size:.9rem;">' + (o.payment_status === 'paid' ? 'Paid' : o.payment_status === 'refunded' ? 'Refunded' : o.payment_status === 'partially_refunded' ? 'Partly refunded' : o.paid_pence > 0 ? 'Part paid' : 'Not paid yet') + '</p>'
     h += '</div><p class="mo-muted" style="font-size:.9rem;">This page updates by itself. We have also emailed you a confirmation.</p>'
     root.innerHTML = h
   }

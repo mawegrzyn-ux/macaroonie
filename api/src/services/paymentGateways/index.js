@@ -46,12 +46,21 @@
 import payAtVenue from './payAtVenue.js'
 import demo from './demo.js'
 import stripe from './stripe.js'
+import giftVoucher from './giftVoucher.js'
 import { paymentContext as stripeContext } from '../stripeConnect.js'
 
 const GATEWAYS = {
   [payAtVenue.key]: payAtVenue,
   [stripe.key]:     stripe,
   [demo.key]:       demo,
+}
+
+// Parts of an order paid some other way than a payment method the venue
+// offers: found by key (refunds, labels) but never listed in Ordering setup
+// or offered at checkout. The gift voucher part of an online order
+// (giftVoucher.js, docs/VOUCHERS.md 6.7, migration 358).
+const PARTS = {
+  [giftVoucher.key]: giftVoucher,
 }
 
 /**
@@ -73,7 +82,22 @@ export const COUNTER_METHODS = {
 }
 
 export function getGateway(key) {
-  return GATEWAYS[key] ?? null
+  return GATEWAYS[key] ?? PARTS[key] ?? null
+}
+
+// What staff call every key an order's payment_method or a payment's gateway
+// can hold: the methods, the parts (Gift voucher) and the counter methods.
+export function gatewayLabels() {
+  return Object.fromEntries([
+    ...[...Object.values(GATEWAYS), ...Object.values(PARTS)].map(g => [g.key, g.adminLabel ?? g.label]),
+    ...Object.entries(COUNTER_METHODS),
+  ])
+}
+
+// What a gateway charges online: the order's total less the part gift
+// vouchers pay (orders.voucher_pence, migration 358).
+export function onlinePart(order) {
+  return Math.max(0, (Number(order.total_pence) || 0) - (Number(order.voucher_pence) || 0))
 }
 
 export function listGateways() {
@@ -88,6 +112,6 @@ export function listGateways() {
 // ordering settings, skipping unknown or unavailable ones.
 export function checkoutGateways(settings, ctx) {
   return (settings.payment_methods || [])
-    .map(getGateway)
+    .map(key => GATEWAYS[key] ?? null)
     .filter(g => g && (!g.isAvailable || g.isAvailable(ctx)))
 }

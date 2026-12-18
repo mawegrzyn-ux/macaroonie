@@ -293,6 +293,40 @@ export function Section() {
         <strong>Report</strong> tab shows orders, sales, average order, tips, refunds, money
         taken by payment method, your top dishes, discounts given and how often each promotion was used.
       </P>
+      <H3>Gift vouchers at checkout</H3>
+      <P>
+        Guests can pay for an online order with your money gift vouchers. At checkout there is a{' '}
+        <strong>Gift voucher</strong> box, just above Payment: they tap Have a gift voucher?, type
+        the code and Apply, and the order shows what the voucher pays and what is left to pay. Up
+        to two vouchers go on one order. A voucher only ever pays up to the order&apos;s total: the
+        rest of its balance stays on it for next time.
+      </P>
+      <DataTable
+        head={['When', 'What happens']}
+        rows={[
+          ['The vouchers pay for everything', "There is no payment to choose: the guest taps Place order and the order comes in paid, like an order paid online. The card shows Paid by gift voucher."],
+          ['They pay part, the rest by card', "The guest pays the rest by card. The voucher is held for the order first, so nobody else can spend it, and it is only taken off once the card payment goes through."],
+          ['They pay part, the rest at the counter', "The order comes in unpaid with the voucher part already paid. The order says Take £X when the guest collects: take that and tap Paid cash or Paid card as usual."],
+          ['The card fails or the guest leaves', "Nothing is taken from the voucher. The hold is let go when the order is released (after 30 minutes unpaid), and the guest can use the voucher again."],
+          ['You reject or cancel the order, or refund it', "The card part goes back to the card first, then the voucher part back onto the voucher, with the refund in its history. A voucher that has expired or been cancelled since keeps the refund in its history but stays expired or cancelled."],
+        ]}
+      />
+      <P>
+        The guest sees a clear answer when a code can&apos;t be used: a code that doesn&apos;t exist, a
+        voucher that has been used, one being used on another order, one that can&apos;t be used online
+        or at this venue, or a printed card (those are for the till only). After ten wrong codes
+        from one place in an hour, the box stops taking codes for a while. Only money vouchers work
+        online; item vouchers are for the till.
+      </P>
+      <InfoBox type="info">
+        The box shows at checkout while <strong>Gift vouchers are on</strong> (Gift vouchers, Settings).
+        A voucher can be used online when its design has <strong>Online ordering</strong> ticked under
+        Spent, and the venue is one it can be spent at. In the{' '}
+        <strong>Report</strong> and on the <strong>Transactions</strong> tab, Gift voucher is its own
+        payment method, and the Online orders report has a Paid by gift voucher figure. Sales still
+        count the whole order: the voucher&apos;s money was taken when it was sold, so when you add up
+        takings, the Paid by gift voucher amount is not new money.
+      </InfoBox>
       <H3>Order emails</H3>
       <P>
         The three order emails, <strong>Order confirmed</strong>, <strong>Order ready</strong>{' '}

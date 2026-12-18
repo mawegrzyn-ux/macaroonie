@@ -48,6 +48,8 @@ const PAYMENT = {
   unpaid: 'Not paid', pending: 'Payment pending', paid: 'Paid', failed: 'Payment failed',
   partially_refunded: 'Partly refunded', refunded: 'Refunded',
 }
+// An unpaid order with a gift voucher part paid (O1, migration 358) is Part paid.
+const paymentWords = o => (o.payment_status === 'unpaid' && Number(o.paid_pence) > 0 ? 'Part paid' : PAYMENT[o.payment_status] || '')
 
 export const COLUMNS = [
   { key: 'new',      label: 'New',         statuses: ['placed'] },
@@ -226,7 +228,7 @@ export function printTicket(order, venue) {
     ${(order.charges || []).map(x => `<div class="l"><div>${esc(x.label || x.name)}</div><div>${money(x.amount_pence, order.currency)}</div></div>`).join('')}
     ${order.tip_pence > 0 ? `<div class="l"><div>Tip</div><div>${money(order.tip_pence, order.currency)}</div></div>` : ''}
     <div class="t"><span>Total</span><span>${money(order.total_pence, order.currency)}</span></div>
-    <div>${isGloriaFood(order) ? esc(order.payment_label) : (PAYMENT[order.payment_status] || '')}</div>
+    <div>${isGloriaFood(order) ? esc(order.payment_label) : paymentWords(order)}</div>
   </body></html>`
   const frame = document.createElement('iframe')
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;'
@@ -328,7 +330,7 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
               {o.is_test && <span className="text-[11px] px-2 py-0.5 rounded bg-gray-100 text-gray-700">Test order</span>}
             </>
           ) : (
-            <span className={cn('text-[11px] px-2 py-0.5 rounded', o.payment_status === 'paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700')}>{PAYMENT[o.payment_status]}</span>
+            <span className={cn('text-[11px] px-2 py-0.5 rounded', o.payment_status === 'paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700')}>{paymentWords(o)}</span>
           )}
           {o.allergy_note && <span className="text-[11px] px-2 py-0.5 rounded bg-red-100 text-red-700 font-semibold inline-flex items-center gap-1"><AlertTriangle className="w-3 h-3" />Allergy</span>}
         </div>
@@ -532,6 +534,9 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
             ))}
             {o.tip_pence > 0 && <div className="flex justify-between text-sm"><span>Tip</span><span>{money(o.tip_pence, o.currency)}</span></div>}
             <div className="flex justify-between font-bold"><span>Total</span><span>{money(o.total_pence, o.currency)}</span></div>
+            {o.voucher_pence > 0 && (
+              <div className="flex justify-between text-sm text-emerald-700" data-testid="order-gift-voucher"><span>Paid by gift voucher</span><span>-{money(o.voucher_pence, o.currency)}</span></div>
+            )}
             {Object.entries(vatByRate).map(([r, v]) => (
               <div key={r} className="flex justify-between text-xs text-muted-foreground"><span>Includes VAT at {Number(r)}%</span><span>{money(v, o.currency)}</span></div>
             ))}
@@ -539,10 +544,13 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
 
           <div className="rounded-md border p-3 space-y-2">
             <div className="flex justify-between text-sm">
-              <span className="font-semibold">{PAYMENT[o.payment_status]}</span>
-              <span className="text-muted-foreground">{o.payment_method === 'pay_at_venue' ? 'Pay at the counter' : o.payment_method}</span>
+              <span className="font-semibold">{paymentWords(o)}</span>
+              <span className="text-muted-foreground">{o.payment_method === 'pay_at_venue' ? 'Pay at the counter' : o.payment_method === 'gift_voucher' ? 'Gift voucher' : o.payment_method}</span>
             </div>
-            {o.paid_pence > 0 && <div className="text-xs text-muted-foreground">Paid {money(o.paid_pence, o.currency)}{o.refunded_pence ? ` · refunded ${money(o.refunded_pence, o.currency)}` : ''}</div>}
+            {o.paid_pence > 0 && <div className="text-xs text-muted-foreground">Paid {money(o.paid_pence, o.currency)}{o.voucher_pence > 0 ? ` (${money(o.voucher_pence, o.currency)} by gift voucher)` : ''}{o.refunded_pence ? ` · refunded ${money(o.refunded_pence, o.currency)}` : ''}</div>}
+            {o.voucher_pence > 0 && o.paid_pence < o.total_pence && o.status !== 'pending_payment' && (
+              <div className="text-sm font-medium" data-testid="order-still-due">Take {money(o.total_pence - o.paid_pence, o.currency)} when the guest collects</div>
+            )}
             {open && o.paid_pence < o.total_pence && o.status !== 'pending_payment' && (
               <div className="grid grid-cols-2 gap-2">
                 <Btn onClick={() => actions.markPaid.mutate({ id: o.id, method: 'cash' })}><Banknote className="w-4 h-4" />Paid cash</Btn>
