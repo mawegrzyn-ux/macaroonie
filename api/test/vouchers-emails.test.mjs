@@ -335,6 +335,7 @@ test('the guest\'s page by token: on the site\'s address with no published site,
   const qr = await page('/voucher-api/qr/' + token + '.png', siteB)
   assert.equal(qr.status, 200)
   assert.equal(qr.headers['content-type'], 'image/png')
+  assert.equal(qr.headers['cross-origin-resource-policy'], 'cross-origin', 'mail apps show it from their own site')
   assert.deepEqual([...qr.raw.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
   assert.equal((await page('/voucher-api/qr/' + 'y'.repeat(32) + '.png', siteB)).status, 404)
   // Cancelled: the page says so and shows no code; the QR is gone.
