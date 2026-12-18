@@ -327,12 +327,40 @@ export function Section() {
           ['GET /order-api/venues/:id', "Menu (publicItem: prepared choices, no raw variant rows; keeps vat_rate so the page can show Includes VAT, and featured = menu_items.is_featured), ordering settings, dates, payment methods. 404 when ordering is off."],
           ['GET /order-api/venues/:id/slots?date=&items=', "computeSlots(). items (the basket's dish ids, comma separated) drops times when a dish is not on any of its menus (isOn predicate from itemOffAt()); off_menu counts the dropped times, and ASAP is off when its promised time is dropped."],
           ['POST /order-api/venues/:id/quote', "priceBasket() for display."],
+          ['POST /order-api/venues/:id/voucher', "The checkout's Gift voucher box (O1, migration 358): the quote body plus codes (1 or 2). Prices the basket on the server, then quoteVouchers(): { vouchers: [{ code_hint, take_pence }], voucher_pence, due_pence }. Route limit 20 a minute, on top of 10 wrong codes an hour per address (voucher_tries, key order-ip:<hmac>). 404 voucher_unknown, 409 voucher (spendProblem's words, with code_hint), 422 vouchers_off, 429 tries."],
           ['POST /order-api/venues/:id/orders', "Place an order; returns token, status and the payment client action."],
           ['GET /order-api/orders/:token; POST .../pay; POST .../payments/:id/confirm', "Guest status, retry, browser confirmation."],
           ['/api/orders (admin)', "GET / (board: venue + day), GET /:id (events, payments), POST /:id/status | promised | mark-paid | refund, GET|PUT /settings/:venueId, POST /pause/:venueId (web_orders manage, no setup rights needed), POST /hours/:venueId ({ until: 'HH:MM' | null }, web_orders manage: today's hours later than usual, migration 223), GET|PUT /availability/:venueId[/:itemId], GET /report, GET /transactions[.csv] (see Transactions below), GET /gateways."],
           ['Site', "/order (sole ordering venue, or a location picker) and /locations/:slug/order render the tenant's built-in ordering page (website_pages.system_key = 'order', migration 126) through page.eta, passing orderView/orderVenue(s); its online_ordering block (blocks/online_ordering.eta) includes shared/ordering.eta. Sites published before 126 use DEFAULT_ORDER_PAGE (services/systemPages.js) until republished. /p/<slug> of that page redirects to /order. /order/status/:token still renders each template's order.eta around shared/ordering.eta."],
         ]}
       />
+      <H3>Gift vouchers at checkout (O1, migration 358)</H3>
+      <P>
+        Money vouchers pay all or part of an online order (<Mono>docs/VOUCHERS.md</Mono> 6.7, 7, 13).
+        The service is <Mono>api/src/services/orderVouchers.js</Mono> (ordering, public); the voucher
+        rules it calls are the vouchers area&apos;s: <Mono>reserveHold()</Mono>, <Mono>addHistory()</Mono>,{' '}
+        <Mono>findByCode()</Mono>, <Mono>behindTries()</Mono> in <Mono>voucherSvc.js</Mono> and{' '}
+        <Mono>spendProblem()</Mono> in <Mono>shared/vouchers.js</Mono> (channel online: printed cards and
+        item vouchers are refused in its words). Migration 358 adds <Mono>orders.voucher_pence</Mono>{' '}
+        (what the vouchers were planned to pay; lowered if a hold is gone at placement) and{' '}
+        <Mono>orders.voucher_settled_key</Mono> (status:payment_status:refunded when last settled).
+      </P>
+      <DataTable
+        head={['Step', 'Code']}
+        rows={[
+          ['Placing', "OrderBody.voucher_codes (up to 2, deduped); payment_method optional when they cover the total. checkOrderCodes() counts wrong codes first, in a transaction that commits. In createOrder()'s transaction, under the venue day's advisory lock, after server pricing and the promotion locks (lockUses): planOrderVouchers() locks each voucher FOR UPDATE, then its reserved holds, and takes min(available, still due). Covered: the order's gateway is gift_voucher; not covered and no method: 422 voucher_short. The online fee is on the food less the vouchers. holdOrderVouchers() then reserves a hold per voucher (channel online, order_id, expires_at = now + 30 + 15 minutes) and an order_payments row (gateway gift_voucher, gateway_ref = hold id, pending)."],
+          ['Card for the rest', "The gateways charge onlinePart(order) = total_pence - voucher_pence (stripe.js, demo.js); Stripe's application fee is capped below it. A card success adds its amount to paid_pence; payment_status turns paid only when paid_pence >= total_pence."],
+          ['Placed', "placeWithVouchers() in orderSvc.js, in the placing transaction (startPayment none or success, applyPaymentResult): useOrderVouchers() turns each reserved hold used (used_event_id order:<id>) with a redeem history row (source hold, once), its payment succeeded; a hold gone since fails its payment, lowers voucher_pence and adds an order note (take the amount at collection). Then placeOrder(). A second webhook or confirm finds the order placed and the holds used: nothing twice."],
+          ['Ended unplaced, rejected, cancelled', "settleOrderVouchers(): reserved holds released (release reason in the guest's words), pending voucher payments cancelled, voucher_settled_key set. Called from changeStatus() and expireStaleOrders(), and by sweepOrderVouchers() from the vouchers minute job (jobs/vouchers.js) for any order of the last 60 days whose key differs, which covers a crash in between."],
+          ['Refunds', "refundOrder() takes payments newest first, so the card goes back before the voucher. The gift_voucher gateway (paymentGateways/giftVoucher.js, kept out of GATEWAYS: getGateway() and gatewayLabels() find it) refunds by addHistory credit, source refund with id payment:refunded_before:amount, so a retry credits once; a voucher expired or cancelled since gets the credit and then an expire or cancel of the same amount."],
+          ['Shown', "publicOrder() adds voucher_pence and paid_pence; the guest page, the order emails (paymentLine, detailsFor in shared/emails/ordering.js), the admin order panel (Take £X when the guest collects), Transactions (tender Gift voucher) and the online orders report (Paid by gift voucher, gift_voucher_total) read them."],
+        ]}
+      />
+      <P>
+        Locks go order, then voucher, then its holds. Sales figures still count the order&apos;s whole
+        total; treating the voucher part as not new money (and its VAT) is the vouchers reporting
+        step&apos;s (outstanding 374).
+      </P>
       <H3>Admin</H3>
       <P>
         <Mono>pages/Orders.jsx</Mono> (board, report, transactions), <Mono>pages/OrderingSettings.jsx</Mono>,{' '}

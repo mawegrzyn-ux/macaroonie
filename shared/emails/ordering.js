@@ -64,14 +64,21 @@ function when(order, venue) {
 // How the order is paid, as each email said it: the confirmation says paid
 // online or pay when you collect; the ready email only asks an unpaid pay at
 // the counter order to pay; the cancelled email says nothing (refund_line).
+// A gift voucher part (O1, migration 358): paid by it in full, or what is
+// left to pay when the guest collects.
 function paymentLine(order, kindId) {
+  const voucher = Number(order.voucher_pence) || 0
+  const left = Math.max(0, (Number(order.total_pence) || 0) - (Number(order.paid_pence) || 0))
+  const atCounter = voucher > 0 && left > 0 ? 'Please pay ' + formatPence(left, order.currency) + ' when you collect.' : 'Please pay when you collect.'
   if (kindId === 'order.confirmation') {
-    return order.payment_status === 'paid'
-      ? 'Paid online.'
-      : order.payment_method === 'pay_at_venue' ? 'Please pay when you collect.' : ''
+    if (order.payment_status === 'paid') {
+      return voucher > 0 && voucher >= (Number(order.total_pence) || 0) ? 'Paid by gift voucher.'
+        : voucher > 0 ? 'Paid online and by gift voucher.' : 'Paid online.'
+    }
+    return order.payment_method === 'pay_at_venue' || (voucher > 0 && left > 0) ? atCounter : ''
   }
   if (kindId === 'order.ready') {
-    return order.payment_status !== 'paid' && order.payment_method === 'pay_at_venue' ? 'Please pay when you collect.' : ''
+    return order.payment_status !== 'paid' && (order.payment_method === 'pay_at_venue' || (voucher > 0 && left > 0)) ? atCounter : ''
   }
   return ''
 }
@@ -137,6 +144,7 @@ export function detailsFor({ order, items = [], promotions = [] }) {
     ...charges.map(x => ({ label: x.label || x.name, amount: money(x.amount_pence) })),
     ...(order.tip_pence ? [{ label: 'Tip', amount: money(order.tip_pence) }] : []),
     { label: 'Total', amount: money(order.total_pence), kind: 'total' },
+    ...(Number(order.voucher_pence) > 0 ? [{ label: 'Paid by gift voucher', amount: '-' + money(order.voucher_pence) }] : []),
     ...Object.entries(vatByRate).map(([r, v]) => ({ label: 'Includes VAT at ' + Number(r) + '%', amount: money(v), kind: 'small', option: 'show_vat' })),
   ]
   return [{ type: 'lines', lines, totals }]

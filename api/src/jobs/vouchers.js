@@ -37,6 +37,10 @@ export const queue = new Queue(name, { connection, prefix })
 // rows (wrong codes, look-ups and purchase attempts) with no live lock whose
 // window started over a day ago are deleted, so a guest's mistyped look-up
 // leaves no lasting row.
+// Step O1 (migration 358) adds services/orderVouchers.js sweepOrderVouchers():
+// online orders a gift voucher paid for whose vouchers weren't settled since
+// their last change (expired, rejected or cancelled: the holds released), as
+// loyalty's sweep does, in case the settle after the change failed.
 
 export function start(log) {
   const worker = new Worker(name, async () => {
@@ -54,6 +58,13 @@ export function start(log) {
       if (sales.expired || sales.settled || sales.hashes) log.info(sales, 'Gift voucher website sales swept')
     } catch (err) {
       log.warn({ err: err?.message }, 'Gift voucher website sales not swept')
+    }
+    try {
+      const { sweepOrderVouchers } = await import('../services/orderVouchers.js')
+      const orders = await sweepOrderVouchers({ log })
+      if (orders.released) log.info(orders, 'Online order gift vouchers settled')
+    } catch (err) {
+      log.warn({ err: err?.message }, 'Online order gift vouchers not settled')
     }
     try {
       const { sweepTries } = await import('../services/voucherSvc.js')
