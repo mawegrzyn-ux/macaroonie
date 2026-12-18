@@ -2247,8 +2247,8 @@ const sameLineSet = (a, b) => {
   return x.length === y.length && x.every(id => y.includes(id))
 }
 
-/** A hold, its voucher's row locked first, then the hold (FOR UPDATE), or null. */
-async function lockHold(tx, tenantId, id) {
+/** A hold, its voucher's row locked first, then the hold (FOR UPDATE), or null. (Also the till's settle, tillVouchers.js.) */
+export async function lockHold(tx, tenantId, id) {
   if (!UUID.test(String(id || ''))) return null
   const [head] = await tx`SELECT voucher_id FROM voucher_holds WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!head) return null
@@ -2257,8 +2257,8 @@ async function lockHold(tx, tenantId, id) {
   return h || null
 }
 
-/** A voucher sale, its voucher's row locked first, then the issue (FOR UPDATE), or null. */
-async function lockIssue(tx, tenantId, id) {
+/** A voucher sale, its voucher's row locked first, then the issue (FOR UPDATE), or null. (Also the till's settle, tillVouchers.js.) */
+export async function lockIssue(tx, tenantId, id) {
   if (!UUID.test(String(id || ''))) return null
   const [head] = await tx`SELECT voucher_id FROM voucher_issues WHERE id = ${id} AND tenant_id = ${tenantId}`
   if (!head) return null
@@ -2321,7 +2321,8 @@ export async function keepHold(tx, tenantId, id, { device_id = null } = {}) {
 /** A voucher sale as the till sees it: what it puts in voucher.added (docs/VOUCHERS.md 6.1). */
 export function issueView(i, v, design = null) {
   return {
-    issue_id: i.id, voucher_no: v?.voucher_no || null, hint: v?.code_hint || null, kind: i.kind, form: i.form,
+    // voucher_id: the voucher it sells, which voucher.added carries so a sale refund can name it (T1).
+    issue_id: i.id, voucher_id: i.voucher_id, voucher_no: v?.voucher_no || null, hint: v?.code_hint || null, kind: i.kind, form: i.form,
     amount: i.amount_pence, vat_rate: i.vat_rate == null ? null : Number(i.vat_rate),
     design_id: v?.design_id || design?.id || null, name: design?.name || v?.rules?.name || null, for: firstName(v?.recipient_name),
     status: i.status, expires_at: i.expires_at, released_at: i.released_at || null, release_reason: i.release_reason || null,
@@ -2428,9 +2429,10 @@ export async function reserveIssue(tx, tenantId, body, { venue, device_id = null
  * is cancelled with nothing on it (history cancel of 0) and its people cleared
  * at once (no sale happened); a printed card goes back to inactive, as its
  * batch made it (no rules, no sale, no email). The issue is released with the
- * reason. Returns the issue row.
+ * reason. Returns the issue row. (Also the till's settle, tillVouchers.js: a
+ * sale taken off the check, or never put on one that closed.)
  */
-async function releaseIssueRow(tx, tenantId, i, reason, by = null) {
+export async function releaseIssueRow(tx, tenantId, i, reason, by = null) {
   const [v] = await tx`SELECT * FROM vouchers WHERE id = ${i.voucher_id} AND tenant_id = ${tenantId} FOR UPDATE`
   if (v?.form === 'card' && v.status === 'pending') {
     await tx`
@@ -2467,6 +2469,56 @@ export async function releaseIssue(tx, tenantId, id, { device_id = null, by = nu
   if (i.status !== 'reserved') throw httpError(409, 'This voucher is on the check: take it off the check instead', { code: 'on_check' })
   const out = await releaseIssueRow(tx, tenantId, i, reason, by)
   return issueView(out, await loadVoucher(tx, tenantId, i.voucher_id))
+}
+
+/**
+ * Activate a till's sale at its check's close (T1: tillVouchers.js
+ * settleVoucherCheck(), docs/VOUCHERS.md 6.1), under the voucher's row lock
+ * (lockIssue()). An issue on the check whose voucher is still pending: a
+ * printed card takes what it was sold for as its face value (a batch's fixed
+ * value is that already, saleProblem()); activateVoucher() with source
+ * { kind: 'check', id }, channel till, the selling venue, at `at` (when the
+ * close reached the cloud); the buyer's loyalty account (buyerAccountId, the
+ * member on the check: a loyalty_members row of this tenant); a digital
+ * voucher's emails: the recipient's at its send time, and the buyer's when
+ * it is for them (no recipient email) or they asked for a copy. A card works
+ * at once and is emailed nothing. The issue is done. A voucher no longer
+ * pending (the office cancelled it meanwhile) isn't activated: the issue is
+ * done with nothing on it. Done or released already: as it is. Returns
+ * { issue, voucher, activated } or null when there is no such issue.
+ */
+export async function activateIssue(tx, tenantId, issueId, { venue, at = new Date(), buyerAccountId = null }) {
+  const i = await lockIssue(tx, tenantId, issueId)
+  if (!i) return null
+  if (i.status === 'done' || i.status === 'released') return { issue: i, voucher: null, activated: false }
+  const [v] = await tx`SELECT * FROM vouchers WHERE id = ${i.voucher_id} AND tenant_id = ${tenantId}`
+  let voucher = v || null
+  const activated = v?.status === 'pending'
+  if (activated) {
+    if (v.form === 'card' && v.face_value_pence !== i.amount_pence) {
+      await tx`UPDATE vouchers SET face_value_pence = ${i.amount_pence}, updated_at = now() WHERE id = ${v.id} AND tenant_id = ${tenantId}`
+    }
+    voucher = await activateVoucher(tx, tenantId, v.id, {
+      source: { kind: 'check', id: i.check_id }, channel: 'till', venue, by: v.sold_by || null, at,
+    })
+    if (buyerAccountId && UUID.test(String(buyerAccountId))) {
+      ;[voucher] = await tx`
+        UPDATE vouchers
+           SET buyer_account_id = (SELECT m.id FROM loyalty_members m WHERE m.id = ${buyerAccountId} AND m.tenant_id = ${tenantId}),
+               updated_at = now()
+         WHERE id = ${v.id} AND tenant_id = ${tenantId}
+         RETURNING *`
+    }
+    if (v.form !== 'card') {
+      if (voucher.recipient_email_secret) await queueEmail(tx, voucher, { kind: 'recipient', due_at: voucher.deliver_at, by: v.sold_by || null, at })
+      if (!voucher.recipient_email_secret || i.copy_to_buyer) await queueEmail(tx, voucher, { kind: 'buyer', by: v.sold_by || null, at })
+    }
+  }
+  const [out] = await tx`
+    UPDATE voucher_issues SET status = 'done', done_at = now(), updated_at = now()
+     WHERE id = ${i.id} AND tenant_id = ${tenantId}
+     RETURNING *`
+  return { issue: out, voucher, activated }
 }
 
 // ── The sequencer's store (T1 wires these into posSvc.js) ───────────────────

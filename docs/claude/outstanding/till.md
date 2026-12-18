@@ -111,3 +111,23 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **355. The till layout designer: a refetch puts the saved copy over unsaved edits; no Undo of its own** *(found while mapping, 17 Dec 2026; spec limits 21 and 3)*
 - Whenever a refetch brings a changed layout (the admin refetches on window focus once the data is 30 seconds old), for example after someone else saved it, `TillLayoutDesigner.jsx` puts the saved copy over the unsaved edits without asking. Pepper's load key only stops its Undo outliving that (the strip closes and an answer on its way is dropped); keeping the edits, or asking first, is a till fix of its own.
 - The designer has no general Undo: Pepper's Undo covers only its own last answer, and Discard goes back to the saved copy.
+
+**364. Gift vouchers on a check (T1): the till's screens and the hub** *(shipped 18 Dec 2026, migration 357; gift vouchers step T1)*
+- The till has no buttons to sell or take a gift voucher yet (step T2): `gift_voucher` is left out of Store tech's tenders (`VENUE_TENDERS`) until then, and the rules can be reached only by a device sending the events. The kiosk (K1) neither sells nor takes them (`KIOSK_EVENTS`).
+- A hub refuses every gift voucher event (no `loadVoucher`, "Gift vouchers need the internet"), as D28 wants; but a hub running an older release decides an item voucher discount or a sale refund by `applyEvent()` alone while offline and sends it on, which the cloud then refuses as a conflict. The hub's own refusal and its release are H1.
+
+**365. Gift vouchers on a check: what the Z and Cash Recon count** *(shipped 18 Dec 2026, migration 357; R1 follows)*
+- Until R1, money taken for vouchers sold counts as takings in the Z and Cash Recon (`dayFigures()` adds payments), gift voucher payments count as a tender, and item voucher discounts count as discounts (kind `voucher` in `checkBreakdowns()`, `CHECK_BREAKDOWNS_V` not raised). R1 takes vouchers sold out of sales, counts gift voucher payments as not takings, and raises the version.
+
+**366. Gift vouchers on a check: refunds of a voucher the office cancelled, and right after the close** *(shipped 18 Dec 2026, migration 357)*
+- A voucher sold on a check and then cancelled in the office (its issue is marked done, nothing activated) can't be refunded on the check: the sale refund refuses a cancelled voucher, and the money cap still counts it as live. Giving the money back is a refund the office makes outside the till for now.
+- A sale refund sent before the settle has activated the voucher (the check closed a moment before) is refused as "isn't active"; sending it again a moment later works.
+
+**367. Gift vouchers on a check: the settle's cost** *(shipped 18 Dec 2026, migration 357)*
+- After each batch of events, checks that closed without any gift voucher state are looked up in `voucher_holds` and `voucher_issues` (one query per batch), so a reserved hold or sale whose event never came is released. The minute sweep reads holds and issues of the last 30 days; a check settled more than 30 days after its first hold or sale is left to the vouchers' own sweep.
+
+**368. Gift vouchers on a check: Other voucher doesn't touch our voucher** *(shipped 18 Dec 2026, migration 357; D3)*
+- An Other voucher payment that names one of ours by its number or last 4 takes nothing off it; staff adjust it in Gift vouchers afterwards. The list of such payments to reconcile is P2's.
+
+**369. Gift vouchers on a check: tried by tests only** *(shipped 18 Dec 2026, migration 357)*
+- No till screen changed, so there was no browser check; Store tech's Needs a manager every time list shows the new Selling gift vouchers row from the data alone. The rules are tested in `shared/pos/test/tillVouchers.test.mjs` and through `/pos-api/events` in `api/test/till-vouchers.test.mjs`.

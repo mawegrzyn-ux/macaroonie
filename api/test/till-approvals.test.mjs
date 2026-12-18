@@ -75,9 +75,9 @@ after(closeApp)
 // The receipt choice is a revenue stream's since migration 296 (till-order-prompt.test.mjs).
 test('the switches: saved per venue, cleaned, refused for viewers and other groups', async () => {
   const setup = await ok(owner.get('/api/pos/venues/' + V + '/setup'))
-  assert.deepEqual(setup.settings.approvals, { delete_unsent: false, void_sent: false, cancel_order: false, refund: false, remove_charge: false })
+  assert.deepEqual(setup.settings.approvals, { delete_unsent: false, void_sent: false, cancel_order: false, refund: false, remove_charge: false, sell_voucher: false })
   const saved = await ok(owner.patch(`/api/pos/venues/${V}/settings`, { approvals: { void_sent: true } }))
-  assert.deepEqual(saved.approvals, { delete_unsent: false, void_sent: true, cancel_order: false, refund: false, remove_charge: false })
+  assert.deepEqual(saved.approvals, { delete_unsent: false, void_sent: true, cancel_order: false, refund: false, remove_charge: false, sell_voucher: false })
   // Left out of a later save, they stay.
   const again = await ok(owner.patch(`/api/pos/venues/${V}/settings`, { tips_enabled: true }))
   assert.equal(again.approvals.void_sent, true)
@@ -87,7 +87,7 @@ test('the switches: saved per venue, cleaned, refused for viewers and other grou
   assert.equal((await viewer.patch(`/api/pos/venues/${V}/settings`, { approvals: { refund: true } })).status, 403)
   assert.equal((await as(B.owner, ids.b).patch(`/api/pos/venues/${V}/settings`, { approvals: { refund: true } })).status, 404)
   const [row] = await sql`SELECT approvals FROM pos_settings WHERE venue_id = ${V}`
-  assert.deepEqual(row.approvals, { delete_unsent: false, void_sent: true, cancel_order: false, refund: false, remove_charge: false })
+  assert.deepEqual(row.approvals, { delete_unsent: false, void_sent: true, cancel_order: false, refund: false, remove_charge: false, sell_voucher: false })
 })
 
 test('a till has its own receipt choice; it and the switches reach the till in its config', async () => {

@@ -1223,6 +1223,8 @@ export function voucherProblem(event, need, row) {
   if (!isHold) {
     const v = need.voucher || {}
     if (v.design_id && row.design_id && v.design_id !== row.design_id) return 'The voucher sale is for another design'
+    // The voucher it sells (the till keeps it for a sale refund, T1).
+    if (v.voucher_id && row.voucher_id && v.voucher_id !== row.voucher_id) return 'The voucher doesn\'t match the sale that was taken out'
     if (v.kind !== row.kind || v.form !== row.form) return 'The voucher doesn\'t match the sale that was taken out'
     if (v.amount !== row.amount_pence) return 'The voucher sale is ' + money(row.amount_pence) + ', not ' + money(v.amount)
     if (rateOf(v.vat_rate) !== rateOf(row.vat_rate)) return 'The voucher\'s VAT doesn\'t match its sale'

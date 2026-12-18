@@ -340,6 +340,12 @@ function discountOff(d, base) {
  * VAT is the VAT inside what is paid for each line, at the line's rate.
  * service_charge is every charge that counts, added up (pos_checks.service_charge,
  * reports, Cash Recon); charges lists each, with what it would come to.
+ * Gift vouchers sold on the check (check.vouchers, docs/VOUCHERS.md 7) aren't
+ * lines: nothing above sees them (no discount, promotion, charge or loyalty
+ * points on a voucher, D10). vouchers = { total, vat, list }: vat is the VAT
+ * by rate of item vouchers sold (single-purpose, VAT at sale, D2); a money
+ * voucher carries none. due = total + vouchers.total is what the guest pays,
+ * and balance = due - paid.
  */
 export function checkTotals(check) {
   const lines = (check.lines || []).filter(isActiveLine)
@@ -431,6 +437,8 @@ export function checkTotals(check) {
   const paid = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0)
   const tips = payments.reduce((s, p) => s + (Number(p.tip) || 0), 0)
   const refunded = (check.refunds || []).reduce((s, r) => s + (Number(r.amount) || 0), 0)
+  const vouchers = voucherTotals(check)
+  const due = total + vouchers.total
 
   return {
     lines: lineTotals,
@@ -438,9 +446,28 @@ export function checkTotals(check) {
     net, service_charge: serviceCharge, charges, total,
     vat, vat_total: vat.reduce((s, v) => s + v.vat, 0),
     paid, tips, refunded,
-    balance: total - paid,
+    vouchers, due,
+    balance: due - paid,
     items: lines.reduce((s, l) => s + (Number(l.qty) || 0), 0),
   }
+}
+
+/** The gift vouchers sold on a check: what they add to pay, and the VAT of item vouchers by rate. */
+export function voucherTotals(check) {
+  const list = (check?.vouchers || []).map(v => ({
+    id: v.id, voucher_id: v.voucher_id, kind: v.kind, form: v.form, amount: Number(v.amount) || 0,
+    vat_rate: v.vat_rate == null ? null : Number(v.vat_rate), name: v.name || null, refunded: v.refunded || null,
+  }))
+  const byRate = new Map()
+  for (const v of list) {
+    if (v.kind !== 'item' || v.vat_rate == null) continue
+    const x = byRate.get(v.vat_rate) || { rate: v.vat_rate, gross: 0, vat: 0 }
+    x.gross += v.amount
+    x.vat += vatIncluded(v.amount, v.vat_rate)
+    byRate.set(v.vat_rate, x)
+  }
+  const vat = [...byRate.values()].sort((a, b) => a.rate - b.rate).map(x => ({ rate: x.rate, net: x.gross - x.vat, vat: x.vat, gross: x.gross }))
+  return { total: list.reduce((s, v) => s + v.amount, 0), vat, list }
 }
 
 /** Lines with what is left on them, for a promotion engine run (shared/promotions.js). */
