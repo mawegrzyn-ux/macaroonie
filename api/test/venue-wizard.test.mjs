@@ -50,6 +50,8 @@ test('from scratch: a draft without Pepper, the steps\' settings, then the venue
   const mode = (v, k) => v.areas.find(a => a.key === k).mode
   for (const k of ['booking_rules', 'website', 'ordering', 'till', 'cash']) assert.equal(mode(o, k), 'new', k + ' starts set up new')
   assert.equal(mode(o, 'hours'), 'skip', 'hours wait for their step')
+  const listed = async () => (await ok(owner.get(BASE))).find(x => x.id === o.id)
+  assert.equal((await listed()).name, '', 'no name yet: the list shows the title')
 
   const venue = await ok(owner.patch(BASE + '/' + o.id, {
     overrides: {
@@ -58,6 +60,9 @@ test('from scratch: a draft without Pepper, the steps\' settings, then the venue
     },
   }))
   assert.equal(venue.plan.venue.name, 'Zqx Leeds')
+  const row = await listed()
+  assert.equal(row.name, 'Zqx Leeds', 'the drafts list names the venue as its page does')
+  assert.equal(row.title, 'New venue')
 
   const steps = await ok(owner.patch(BASE + '/' + o.id, {
     overrides: { modes: { hours: 'new', tables: 'new', devices: 'new' } },
@@ -82,6 +87,7 @@ test('from scratch: a draft without Pepper, the steps\' settings, then the venue
   const made = await ok(owner.post(BASE + '/' + o.id + '/create', {}))
   assert.equal(made.status, 'created')
   const v = made.venue.id
+  assert.equal((await listed()).venue_name, 'Zqx Leeds')
   const days = await sql`SELECT day_of_week, is_open, slot_interval_mins FROM venue_schedule_templates WHERE venue_id = ${v} ORDER BY day_of_week`
   assert.deepEqual(days.filter(d => d.is_open).map(d => d.day_of_week), [1, 6])
   assert.equal(days[0].slot_interval_mins, 30)
@@ -203,6 +209,7 @@ test('Pepper fills in what the person hasn\'t set; their own settings stay', asy
   assert.equal(res.status, 200, res.body)
   const after = res.json
   assert.equal(after.plan.venue.name, 'Zqx Bath', 'the name the person typed stays')
+  assert.equal((await ok(owner.get(BASE))).find(x => x.id === o.id).name, 'Zqx Bath', 'and the list shows it, not Pepper\'s')
   assert.equal(after.plan.hours.slot_interval_mins, 30, 'their hours stay')
   assert.equal(after.plan.location.city, 'Bath', 'Pepper fills in what was empty')
   assert.equal(after.plan.devices.kiosks, 2)

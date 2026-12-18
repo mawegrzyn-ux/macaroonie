@@ -16,7 +16,8 @@ export function Section() {
         <strong>New venue</strong> (Venues &gt; New venue in the menu, or the button on the Venues page) sets up a
         venue step by step: the venue itself, the brand, the menu, opening hours, tables and bookings, everything
         else, then a check. Nothing is made until you press <strong>Create</strong> on the last step, and you can
-        stop at any point and come back: the draft is listed on the New venue page. It needs Manage on Venues.
+        stop at any point and come back: the draft is listed on the New venue page under the venue&apos;s name (New
+        venue until you give it one). It needs Manage on Venues.
         Pepper is optional: it can fill the steps in from a description, and it reads the menu from your files.
       </P>
 

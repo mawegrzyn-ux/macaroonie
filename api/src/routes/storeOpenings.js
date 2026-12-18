@@ -39,7 +39,7 @@ import { askPepper } from '../services/storeOpeningAi.js'
 import { createStore, venueSummary, tenantContext, freeSlug } from '../services/storeSetup.js'
 import { venueZone } from '../services/guestBookingSvc.js'
 import {
-  OPENING_AREAS, AREA_KEYS, MODES, MAX_ROUNDS, SETTING_KEYS, normalisePlan, planProblems, previewPlan, buildFollowups, newNeeds,
+  OPENING_AREAS, AREA_KEYS, MODES, MAX_ROUNDS, SETTING_KEYS, normalisePlan, planProblems, previewPlan, buildFollowups, newNeeds, planName,
 } from '../../../shared/storeOpening.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
@@ -248,13 +248,18 @@ export default async function storeOpeningRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
   app.get('/', { preHandler: canView }, async req => {
-    return withTenant(req.tenantId, tx => tx`
+    const rows = await withTenant(req.tenantId, tx => tx`
       SELECT o.id, o.title, o.status, o.venue_id, v.name AS venue_name, o.created_by_email, o.created_at, o.updated_at, o.opened_at,
-             (o.busy_until IS NOT NULL AND o.busy_until > now()) AS busy
+             (o.busy_until IS NOT NULL AND o.busy_until > now()) AS busy,
+             o.overrides->'venue' AS own_venue, o.ai->'raw_plan'->'venue' AS plan_venue, o.ai->'raw_plan'->>'title' AS plan_title
         FROM store_openings o LEFT JOIN venues v ON v.id = o.venue_id AND v.tenant_id = o.tenant_id
        WHERE o.tenant_id = ${req.tenantId}
        ORDER BY o.updated_at DESC
        LIMIT 100`)
+    // name: what the opening's page calls the new venue ('' when it has none yet).
+    return rows.map(({ own_venue, plan_venue, plan_title, ...o }) => ({
+      ...o, name: planName({ venue: plan_venue, title: plan_title }, { venue: own_venue }),
+    }))
   })
 
   app.get('/:id', { preHandler: canView }, async req => {

@@ -275,6 +275,17 @@ function emptyNew(key, p) {
 }
 
 /**
+ * The new venue's name: the person's own, else Pepper's, else Pepper's title
+ * for the plan; '' when there is none yet (normalisePlan() then calls it
+ * New location). The list of openings shows the same name as the opening.
+ */
+export function planName(raw = {}, overrides = {}) {
+  const r = raw || {}
+  const v = { ...(r.venue || {}), ...(overrides?.venue || {}) }
+  return str(v.name, 120) || str(r.title, 120)
+}
+
+/**
  * A checked plan from Pepper's (or anyone's) raw plan, with the person's own
  * choices laid over it. Never throws: anything unusable falls back to a
  * default, an area that can't be done the way asked is changed (copy without
@@ -287,7 +298,7 @@ export function normalisePlan(raw = {}, overrides = {}, opts = {}) {
   const r = raw || {}
   const o = overrides || {}
   const v = { ...(r.venue || {}), ...(o.venue || {}) }
-  const name = str(v.name, 120) || str(r.title, 120) || 'New location'
+  const name = planName(r, o) || 'New location'
   const slug = slugify(str(v.slug, 60) || name)
   const loc = { ...(r.location || {}), ...(o.location || {}) }
   const templates = opts.templates || new Set()

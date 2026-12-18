@@ -64,7 +64,7 @@ function OpeningList({ openings, current, onNew, canManage }) {
           className={cn('block rounded-lg border bg-background px-3 py-2.5 touch-manipulation', current === o.id && 'ring-2 ring-primary')}>
           <div className="flex items-center gap-2">
             <Store className="w-4 h-4 text-muted-foreground shrink-0" />
-            <span className="font-medium text-sm truncate flex-1">{o.venue_name || o.title}</span>
+            <span className="font-medium text-sm truncate flex-1">{o.venue_name || o.name || o.title}</span>
             {o.busy && <Loader2 className="w-4 h-4 animate-spin text-primary" />}
           </div>
           <div className="flex items-center gap-2 mt-1">
