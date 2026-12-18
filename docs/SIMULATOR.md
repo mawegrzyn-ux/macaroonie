@@ -1398,6 +1398,12 @@ and `sim.md`; a changelog file. Its own small PR (infra; shared, named in the ti
 
 **Estimate.** S, about 1 h: the workflow 25 min; a CI round trip 20; fixes and notes 15.
 
+**As built (18 Dec 2026).** The owner asked for it, and chose the unit tests on every pull request and the
+scenarios nightly on main and by hand (`workflow_dispatch`), not on pull requests: a run whose outcome can
+vary stays off other areas' pull requests, and a nightly record shows whether it is steady. Story 2's
+`pull_request` paths are not used; the rest is as written, with the reports and the API's log kept as the
+artifact `sim-reports` and a job summary with each scenario's seed and run id.
+
 ### 9.7 The named checks
 
 A1 to A7 run per venue from S2 (section 5). A8 and A9 stay S1's wave checks; each v3 wave's own acceptance
