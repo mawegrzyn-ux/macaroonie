@@ -39,7 +39,7 @@ import { askPepper } from '../services/storeOpeningAi.js'
 import { createStore, venueSummary, tenantContext, freeSlug } from '../services/storeSetup.js'
 import { venueZone } from '../services/guestBookingSvc.js'
 import {
-  OPENING_AREAS, AREA_KEYS, MODES, MAX_ROUNDS, SETTING_KEYS, normalisePlan, planProblems, previewPlan, buildFollowups,
+  OPENING_AREAS, AREA_KEYS, MODES, MAX_ROUNDS, SETTING_KEYS, normalisePlan, planProblems, previewPlan, buildFollowups, newNeeds,
 } from '../../../shared/storeOpening.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
@@ -126,6 +126,7 @@ async function view(tx, req, o, acc = null) {
       modes: a.modes,
       mode: plan.modes[a.key],
       chosen: !!o.overrides?.modes?.[a.key],
+      new_needs: plan.modes[a.key] === 'skip' ? newNeeds(a.key, plan) : null,
       note: notes[a.key]?.note || '',
       deep_dive: !!notes[a.key]?.deep_dive,
       preview: preview[a.key],

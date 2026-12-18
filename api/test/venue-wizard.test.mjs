@@ -111,6 +111,53 @@ test('from scratch: a draft without Pepper, the steps\' settings, then the venue
   assert.ok(made.followups.some(f => f.key === 'menus'), 'a to-do to check and publish the menu')
 })
 
+test('New on food safety and checklists starts with a starting set; Team needs someone named first', async () => {
+  const o = await ok(owner.post(BASE + '/wizard', {}))
+  const area = (v, k) => v.areas.find(a => a.key === k)
+  assert.equal(area(o, 'food_safety').mode, 'skip')
+  assert.equal(area(o, 'food_safety').new_needs, null, 'food safety can always be picked as New')
+  assert.match(area(o, 'staff').new_needs, /Nobody is named yet/)
+  assert.match(area(o, 'devices').new_needs, /how many of each device/)
+
+  const picked = await ok(owner.patch(BASE + '/' + o.id, {
+    overrides: { venue: { name: 'Zqx Starters', slug: 'starters', timezone: 'Europe/London' }, modes: { food_safety: 'new', checklists: 'new', staff: 'new' } },
+  }))
+  assert.equal(area(picked, 'food_safety').mode, 'new', 'New sticks with nothing written down')
+  assert.equal(area(picked, 'checklists').mode, 'new')
+  assert.equal(area(picked, 'staff').mode, 'skip', 'nobody to add: still Later')
+  assert.match(area(picked, 'food_safety').preview, /^1 fridge, 1 freezer, checks at 09:00, 16:00\. A starting set: change it on Food safety/)
+  assert.match(area(picked, 'checklists').preview, /^Opening \(5 tasks\), Closing \(6 tasks\)\. A starting set/)
+  assert.deepEqual(picked.plan.starters, ['food_safety', 'checklists'])
+  assert.deepEqual(picked.problems, [])
+
+  const made = await ok(owner.post(BASE + '/' + o.id + '/create', {}))
+  const v = made.venue.id
+  assert.equal(made.results.food_safety.status, 'done')
+  const eq = await sql`SELECT name, equipment_type FROM fs_equipment WHERE venue_id = ${v} ORDER BY sort_order`
+  assert.deepEqual(eq.map(e => [e.name, e.equipment_type]), [['Fridge 1', 'fridge'], ['Freezer 1', 'freezer']])
+  const times = await sql`SELECT time_of_day::text AS t FROM fs_capture_times WHERE venue_id = ${v} ORDER BY sort_order`
+  assert.deepEqual(times.map(t => t.t.slice(0, 5)), ['09:00', '16:00'])
+  const lists = await sql`
+    SELECT t.name, t.frequency, count(i.id)::int AS tasks FROM checklist_templates t
+    LEFT JOIN checklist_template_items i ON i.template_id = t.id
+    WHERE t.venue_id = ${v} GROUP BY t.id ORDER BY t.sort_order`
+  assert.deepEqual(lists.map(l => [l.name, l.frequency, l.tasks]), [['Opening', 'daily', 5], ['Closing', 'daily', 6]])
+  assert.equal(made.results.staff.status, 'skipped')
+
+  // Like another venue: New over the copy gets the starting set too; Pepper's
+  // own food safety, when it wrote any, is kept as written.
+  const like = await ok(owner.post(BASE + '/wizard', { template_venue_id: ware }))
+  assert.equal(area(like, 'food_safety').mode, 'copy')
+  const fresh = await ok(owner.patch(BASE + '/' + like.id, { overrides: { modes: { food_safety: 'new' } } }))
+  assert.equal(area(fresh, 'food_safety').mode, 'new')
+  assert.equal(fresh.plan.food_safety.equipment.length, 2)
+  const own = await ok(owner.patch(BASE + '/' + like.id, { settings: { food_safety: { equipment: [{ name: 'Walk-in', type: 'fridge' }], check_times: ['08:30'] } } }))
+  assert.deepEqual(own.plan.food_safety.equipment, [{ name: 'Walk-in', type: 'fridge' }])
+  assert.deepEqual(own.plan.starters, [])
+  assert.doesNotMatch(area(own, 'food_safety').preview, /starting set/)
+  await ok(owner.delete(BASE + '/' + like.id))
+})
+
 test('like another venue: areas copy unless a step sets them up here', async () => {
   const o = await ok(owner.post(BASE + '/wizard', { template_venue_id: ware }))
   assert.equal(o.template.name, 'Ware')

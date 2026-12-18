@@ -88,6 +88,7 @@ The Pepper-first plan is built, steps 0 to 8 (`docs/PEPPER_FIRST.md` section 13)
 - Use the brand on other designs saves designs one after another; a failure leaves the earlier ones changed (each row says which failed). Kiosk designs only change their brand colours and fonts, not their layout pictures.
 - The wizard's own-look kit applies to the venue's web page only (not its kiosk designs or boards, which are company-wide).
 - The wizard has no undo for settings saved in earlier steps other than changing them again; deleting a draft is the reset.
+- (18 Dec 2026) The starting sets for New on Food safety and Checklists (`NEW_STARTERS`) are the same for every group, and the wizard has no editor for food safety, checklists or the team: they are changed on their own pages once the venue is open, or through Pepper's description. A group that wants its own starting set (from its busiest venue, say) would pick Copy.
 
 **51. Measuring Pepper, step 0 follow-ups (Pepper-first, 22 Nov 2026; migration 271)**
 

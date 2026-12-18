@@ -30,6 +30,7 @@
 // (overrides, SETTING_KEYS); Pepper's plan only fills what it hasn't set.
 
 import { normaliseKit } from './themeKit.js'
+import { ASSISTANT_NAME } from './assistant.js'
 
 export const MODES = ['copy', 'new', 'skip']
 
@@ -313,6 +314,7 @@ export function normalisePlan(raw = {}, overrides = {}, opts = {}) {
     opening_date: null,
     template_venue_id: typeof template === 'string' && UUID_RE.test(template) && templates.has(template) ? template : null,
     modes: {},
+    starters: [],
     hours: cleanHours(pick('hours')),
     tables: cleanTables(pick('tables')),
     booking_rules: cleanRules(pick('booking_rules')),
@@ -335,10 +337,53 @@ export function normalisePlan(raw = {}, overrides = {}, opts = {}) {
     let m = MODES.includes(rawModes[a.key]) ? rawModes[a.key] : (plan.template_venue_id && a.modes.includes('copy') ? 'copy' : 'skip')
     if (!a.modes.includes(m)) m = a.modes.includes('new') && m === 'copy' ? 'new' : 'skip'
     if (m === 'copy' && !plan.template_venue_id) m = a.modes.includes('new') ? 'new' : 'skip'
-    if (m === 'new' && emptyNew(a.key, plan)) m = 'skip'
+    if (m === 'new' && emptyNew(a.key, plan)) {
+      // Picked New with nothing written down: a starting set where there is
+      // one (the wizard has no editor for these), else nothing to set up.
+      if (rawModes[a.key] === 'new' && NEW_STARTERS[a.key]) {
+        plan[a.key] = NEW_STARTERS[a.key]()
+        plan.starters.push(a.key)
+      } else m = 'skip'
+    }
     plan.modes[a.key] = m
   }
   return plan
+}
+
+/**
+ * What an area picked as New starts with when nothing was written down for
+ * it. Food safety and checklists only: an area whose New needs the person's
+ * own details (people, devices, hours, tables) has none and stays Later.
+ */
+export const NEW_STARTERS = {
+  food_safety: () => ({
+    equipment: [{ name: 'Fridge 1', type: 'fridge' }, { name: 'Freezer 1', type: 'freezer' }],
+    check_times: ['09:00', '16:00'],
+    hold_stations: [],
+    hold_check_times: [],
+    cooking_sessions: [],
+  }),
+  checklists: () => ({
+    lists: [
+      { name: 'Opening', frequency: 'daily', tasks: ['Fridge and freezer temperatures checked', 'Hand wash basins stocked with soap and towels', 'Work surfaces cleaned and sanitised', 'Food in date, covered and labelled', 'Floors clear and dry'] },
+      { name: 'Closing', frequency: 'daily', tasks: ['Food covered, labelled and put away', 'Work surfaces and equipment cleaned', 'Bins emptied', 'Floors swept and mopped', 'Gas and electrics off', 'Doors and windows locked'] },
+    ],
+  }),
+}
+
+/**
+ * Why New can't be picked for an area yet, or null when it can: the area
+ * offers New, has no starting set and nothing was written down for it.
+ */
+export function newNeeds(key, plan) {
+  if (!AREA_BY_KEY[key]?.modes.includes('new') || NEW_STARTERS[key] || !emptyNew(key, plan)) return null
+  return NEW_NEEDS[key] || null
+}
+const NEW_NEEDS = {
+  hours: 'Open at least one day on Opening hours first.',
+  tables: 'Add a table on Tables first.',
+  devices: 'Set how many of each device above.',
+  staff: 'Nobody is named yet: describe the team to ' + ASSISTANT_NAME + ', or add people on the Staff page once it is open.',
 }
 
 /** Problems that stop the location being created (the API adds slug and time zone checks). */
@@ -433,6 +478,7 @@ export function previewPlan(plan, template) {
       case 'staff': out.staff = plural(plan.staff.people.length, 'person', 'people') + ': ' + plan.staff.people.map(p => p.name).join(', ') + '.'; break
       default: out[a.key] = 'Set up new.'
     }
+    if (plan.starters.includes(a.key)) out[a.key] += ' A starting set: change it on ' + (a.key === 'food_safety' ? 'Food safety' : 'Checklists') + ' once it is open.'
   }
   return out
 }
