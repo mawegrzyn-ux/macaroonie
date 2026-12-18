@@ -70,6 +70,32 @@ export function Section() {
         CSV (<Mono>venueTime(b.starts_at, tz)</Mono>).
       </P>
 
+      <H3>Booking times a client sends: bookingInstant()</H3>
+      <P>
+        <Mono>bookingInstant(tx, text, tz)</Mono> in <Mono>services/guestBookingSvc.js</Mono> (outstanding 226)
+        is the one reader for a booking time a guest, a device or staff sends: the widget&apos;s hold (
+        <Mono>starts_at</Mono>), the widget&apos;s one-step <Mono>/book</Mono> and{' '}
+        <Mono>POST /bookings/admin-override</Mono> (date and time), and <Mono>rescheduleBooking()</Mono> (the
+        manage page, Pepper&apos;s change_booking). It takes YYYY-MM-DD, T or a space, HH:MM, seconds and a
+        fraction if given, then Z, an offset (+01:00, +0100 or +01) or nothing. With a zone it is that
+        instant, kept as sent (Pepper, the simulator and the staff screens send Z). Without one it is the
+        venue&apos;s clock, read by Postgres the way the slot grid reads it (
+        <Mono>make_timestamp(...) AT TIME ZONE tz</Mono>: the hour a clock change repeats is the later one,
+        a skipped hour is read on the offset before the change), whatever zone the API process runs in. It
+        is null for a date or time that doesn&apos;t exist (30 February, 24:00, a date alone, any other
+        text): the widget answers 400, <Mono>rescheduleBooking()</Mono> 422 That date or time doesn&apos;t
+        exist. The staff routes that take an instant (<Mono>/holds</Mono>, <Mono>/move</Mono>,{' '}
+        <Mono>/duration</Mono>, <Mono>/relocate</Mono>) keep Zod&apos;s <Mono>datetime()</Mono>, which takes Z
+        only and refuses a naive time with 400.
+      </P>
+      <P>
+        Never pass a naive date-and-time string as a parameter cast <Mono>::timestamp</Mono>: the statement
+        is prepared, Postgres names the parameter&apos;s type, and postgres.js serializes a timestamp through{' '}
+        <Mono>new Date(x).toISOString()</Mono>, which reads the string in the API process&apos;s zone before
+        Postgres sees it. The widget&apos;s <Mono>/book</Mono>, admin-override and{' '}
+        <Mono>rescheduleBooking()</Mono> did, and were right only while the process ran in UTC.
+      </P>
+
       <H3>Changing a booking from the sheet</H3>
       <P>
         <Mono>BookingSheet</Mono> shows an Edit row (Guest, Time, Ends, Table, Notes) with bookings Manage, none
