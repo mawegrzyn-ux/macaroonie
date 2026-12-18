@@ -7,10 +7,12 @@ waves are in `docs/SIMULATOR.md`; the notes in `docs/claude/areas/sim.md`; Docs,
 Plain Node 22.4 or later, no packages. Only an API on this computer: any other address is refused
 before a request is made. **Never on the server**: both launchers refuse a deployed checkout (exit 2),
 and the simulator signs in with the test-mode sign-in, which a production API does not accept.
-**Not on an untrusted network either**: every API the launchers start listens on all of the
-computer's addresses (the API's own `0.0.0.0`) and accepts the test sign-in, so anyone who can reach
-the computer (the same Wi-Fi, a container network) can act as the platform admin on it while it
-runs. Redis and Postgres of a stack listen on localhost only (outstanding 268).
+Every API the launchers start accepts the test sign-in, so it answers on this computer only: both
+launchers start it with `HOST=127.0.0.1` (`sim_api_env` in `sim/scripts/common.sh`), and nothing on
+the same Wi-Fi or container network reaches it (outstanding 268, done 18 Dec 2026). A stack's Redis
+and Postgres listen on localhost only too. Give a run the base `http://127.0.0.1:<port>`. An API
+started any other way (a dev server, the browser-check harness) listens on every interface unless its
+`HOST` says otherwise.
 
 ```
 # from the repo root

@@ -71,6 +71,7 @@ export function Section() {
         rows={[
           ['DATABASE_URL', 'API', 'postgres.js connection string (set by setup.sh)'],
           ['REDIS_URL', 'API', 'BullMQ + hold sweep. Update password to match Redis config.'],
+          ['HOST', 'API', "Optional. The address the API listens on, beside PORT (default 3000). Unset or empty: 0.0.0.0, every interface, as on the server, where nginx reaches the API on 127.0.0.1:3000 and the firewall keeps 3000 closed, so the server's .env needs nothing. 127.0.0.1 (or localhost) answers this computer only: the simulator's launchers start their APIs, which take the test sign-in, that way. Only an IP address or localhost: anything else stops the API at start with HOST named."],
           ['AUTH0_DOMAIN', 'API', "The Auth0 tenant's own domain (obscurekitty.uk.auth0.com), also once a custom domain exists: the key set and the Management API are read there, and tokens issued on it are accepted. A leading https://, a closing slash or capitals are dropped when the API starts."],
           ['AUTH0_CUSTOM_DOMAIN', 'API', 'Optional. An Auth0 custom domain on the same tenant (e.g. auth.macaroonie.com): tokens issued on it are accepted too. Empty is unset. Never put a custom domain in AUTH0_DOMAIN.'],
           ['AUTH0_AUDIENCE', 'API', 'JWT audience identifier (the API Identifier in Auth0, https://api.macaroonie.com)'],

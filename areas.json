@@ -259,6 +259,7 @@
     "api/src/services/platformHost.js",
     "api/src/services/storageSvc.js",
     "api/src/services/vault.js",
+    "api/test/core-listen-host.test.mjs",
     "api/test/core-moves.test.mjs",
     "api/test/core-role-description.test.mjs",
     "api/test/core-signin-domains.test.mjs",
