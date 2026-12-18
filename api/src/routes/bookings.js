@@ -22,7 +22,7 @@ import {
 } from '../services/occupancySvc.js'
 import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
-import { bookingLimits, comboForTables, queueBookingEmail } from '../services/guestBookingSvc.js'
+import { bookingInstant, bookingLimits, comboForTables, queueBookingEmail } from '../services/guestBookingSvc.js'
 import { cancelDepositIntent } from '../services/depositSvc.js'
 import { canEmailGuest, isNewEmail } from '../../../shared/bookingEmail.js'
 
@@ -539,10 +539,8 @@ export default async function bookingsRoutes(app) {
       const durationMins  = rules?.slot_duration_mins ?? 90
       const defaultStatus = rules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
       const initialStatus = body.status ?? defaultStatus
-      const [{ ts }] = await tx`
-        SELECT (${body.date + ' ' + body.time + ':00'}::timestamp AT TIME ZONE ${venue.timezone || 'UTC'}) AS ts
-      `
-      const startsAt = new Date(ts)
+      // Day and Time are real ones, so this is never null.
+      const startsAt = await bookingInstant(tx, body.date + 'T' + body.time, venue.timezone)
       const endsAt   = new Date(startsAt.getTime() + durationMins * 60_000)
 
       // ── Resolve table / combination ──────────────────────

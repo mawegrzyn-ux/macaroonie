@@ -34,6 +34,16 @@ export function Section() {
         <li><strong>Confirmation</strong> — booking reference shown; confirmation email sent.</li>
       </ol>
 
+      <H3>Times are the restaurant's own clock</H3>
+      <P>
+        The times the widget offers, and the time a guest picks, are your restaurant's own clock,
+        set by the venue's <strong>timezone</strong> on the Venues page: a guest who picks 19:00 is
+        booked for 19:00 at your restaurant, in summer and in winter, wherever the guest is. A
+        website or app that books through the public booking address can send its time the same
+        way, or with a time zone of its own, and either lands on the same slot. A date or time
+        that doesn't exist, such as 30 February, is refused.
+      </P>
+
       <H3>Hold timer</H3>
       <P>
         Once a guest selects a slot, it is temporarily reserved with a countdown timer (based on
