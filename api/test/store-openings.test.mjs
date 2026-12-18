@@ -78,6 +78,9 @@ test('scope: Pepper reads the group, copies from a similar location and asks wha
   opening = res.json
   assert.equal(opening.status, 'questions')
   assert.equal(opening.title, 'Leeds city centre')
+  const listed = (await ok(owner.get(BASE))).find(x => x.id === opening.id)
+  assert.equal(listed.name, 'Zqx Leeds', 'the list names the venue from Pepper\'s plan')
+  for (const k of ['own_venue', 'plan_venue', 'plan_title']) assert.ok(!(k in listed), k + ' stays in the route')
   assert.equal(opening.template.name, 'Zqx Ware')
   assert.deepEqual(opening.questions.map(q => q.id), ['r1-q1', 'r1-q2', 'r1-q3'])
   assert.equal(opening.questions[2].kind, 'text', 'a choice without options becomes a text question')
