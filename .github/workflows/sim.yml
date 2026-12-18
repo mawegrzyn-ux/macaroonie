@@ -1,0 +1,126 @@
+name: Simulator
+
+# The restaurant simulator's small scenarios (docs/SIMULATOR.md 9.6) against
+# a local API on this runner: every night on main, and by hand from the
+# Actions tab (Run workflow, on main or a branch that has this file). Not
+# on pull requests: a run's
+# outcome can vary (D6, a run repeats its plan, not its outcome), and the
+# owner chose a nightly record over a job beside every pull request. Its unit
+# tests run on every pull request in ci.yml's Shared unit tests.
+#
+# Reading a red run: the job's summary, then the reports (the artifact
+# sim-reports): each holds the seed, the run id, the failed checks and their
+# mismatches (check, what, expected, actual, venue). The API's log is in the
+# artifact too. docs/claude/areas/sim.md has the rest.
+
+on:
+  schedule:
+    # 05:17 UTC: after the trading day turns (04:00 at the venue, in
+    # Europe/London: 04:00 UTC in winter, 03:00 UTC in summer time) and far
+    # from the venue's midnight, so a run stays on the path checked by hand,
+    # even when GitHub starts it late.
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sim-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scenarios:
+    name: Simulator scenarios (s1-small, chain-small)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+
+    # local-api.sh checks Postgres through PG_ADMIN_URL and Redis over TCP
+    # (the runner's own Postgres isn't started, so its socket is no use), and
+    # scripts/test-env.sh makes the run's database as that admin. These two
+    # are all it reads: it starts test-env.sh and the API under env -i, and
+    # every psql it runs names a full address, so PGHOST and PGPORT (in 9.6's
+    # plan) would reach nothing.
+    env:
+      PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
+      REDIS_BASE_URL: redis://localhost:6379
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm install --no-audit --no-fund
+
+      # A database of its own (macaroonie_test_ci), migrated, and the API in
+      # test mode on port 3093; it waits for /api/health.
+      - name: Start the simulator's API
+        id: api
+        run: bash sim/scripts/local-api.sh start ci 3093 --fresh
+
+      # The real clock, two minutes of service each. A non-zero exit (1 a
+      # check failed, 2 the run could not start) turns the job red; the
+      # second scenario still runs.
+      - name: Scenario s1-small
+        if: ${{ !cancelled() && steps.api.outcome == 'success' }}
+        run: |
+          node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/s1-small.json \
+            --minutes 2 --out sim/.runs/ci/s1-small.json > /dev/null
+
+      - name: Scenario chain-small
+        if: ${{ !cancelled() && steps.api.outcome == 'success' }}
+        run: |
+          node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/chain-small.json \
+            --minutes 2 --out sim/.runs/ci/chain-small.json > /dev/null
+
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          {
+            echo "## Simulator scenarios"
+            for f in sim/.runs/ci/*.json; do
+              [ -f "$f" ] || continue
+              node -e '
+                const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+                const name = require("path").basename(process.argv[1], ".json")
+                const failed = (r.failed || []).join("; ") || (r.error || "")
+                console.log("- " + name + ": " + (r.ok ? "all checks passed" : "failed: " + failed)
+                  + (r.seed ? " (seed " + r.seed + ")" : "") + (r.run_id ? ", run " + r.run_id : ""))
+              ' "$f"
+            done
+            echo
+            echo "Reports and the API log are in the artifact sim-reports. How to read a failed run: docs/claude/areas/sim.md."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-reports
+          path: |
+            sim/.runs/ci/
+            sim/.runs/api-ci.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop the API
+        if: ${{ always() }}
+        run: bash sim/scripts/local-api.sh stop ci
