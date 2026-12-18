@@ -418,7 +418,9 @@ export default async function emailTemplateRoutes(app) {
     }
   })
 
-  // ── GET /email-templates/log?venue_id=X&limit=50 ────────
+  // ── GET /email-templates/log?limit=50 ───────────────────
+  // The whole group's newest rows: the Sent emails tab and Pepper's
+  // email_log tool. A venue's rows, and older pages: /api/email-monitoring/log.
   app.get('/log', { preHandler: PERM.view }, async (req) => {
     const limit = Math.min(Number(req.query.limit) || 50, 200)
     return withTenant(req.tenantId, tx => tx`

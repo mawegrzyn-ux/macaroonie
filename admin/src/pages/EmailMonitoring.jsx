@@ -6,10 +6,17 @@
 // (bounces / blocks / spam reports / invalid emails — the things SendGrid
 // blocks at the gateway).
 //
+// One venue (the first until another is picked) or Every venue. A venue's
+// send log and totals are its own emails: a row's venue is its booking's,
+// else its online order's (GET /api/email-monitoring/log). Every venue is
+// the whole group, test emails included, with no SendGrid part: SendGrid
+// is asked with a venue's own key. The log reads a page at a time (Show
+// more asks for the rows before the last one shown).
+//
 // RBAC: admin/owner can view; only owner can remove suppressions.
 
 import { useState, useMemo } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, Mail, AlertTriangle, ShieldAlert, MailX, Ban,
   Loader2, RefreshCw, Send, CheckCircle2, XCircle, Trash2,
@@ -26,40 +33,55 @@ const SUPPRESSION_META = {
 }
 
 const STATUS_DOT = {
-  sent:   'bg-emerald-500',
-  failed: 'bg-rose-500',
-  retry:  'bg-amber-400',
+  sent:    'bg-emerald-500',
+  failed:  'bg-rose-500',
+  bounced: 'bg-amber-500',
+  retry:   'bg-amber-400',
 }
+
+// Rows of the send log asked for at a time (Show more asks for the next).
+const LOG_PAGE = 100
 
 export default function EmailMonitoring() {
   const api = useApi()
   const qc  = useQueryClient()
-  const [selectedVenueId, setSelectedVenueId] = useState('')
+  // null: not picked yet (the first venue); '': Every venue; else a venue's id.
+  const [picked, setPicked] = useState(null)
   const [days,    setDays]    = useState(30)
 
-  const { data: venues = [] } = useQuery({
+  const { data: venues = [], isFetched: venuesFetched } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
   })
 
-  const venueId = selectedVenueId || venues[0]?.id || ''
+  const venueId = picked ?? (venues[0]?.id || '')
+  // Wait for the venues before the first venue is known, so the group's
+  // figures aren't asked for on the way.
+  const ready   = picked !== null || venuesFetched
+  const venueQs = venueId ? `venue_id=${venueId}&` : ''
   // Removing a suppression: owner with Emails manage (the API's rule).
   const emailPerm = usePermission('email_templates')
   const canRemove = emailPerm.canManage && emailPerm.isOwner
 
-  const { data: summary, isLoading: summaryLoading, refetch: refetchSummary } = useQuery({
+  const { data: summary, isLoading: summaryLoading, isFetching: summaryFetching, refetch: refetchSummary } = useQuery({
     queryKey: ['email-monitoring', 'summary', venueId, days],
-    queryFn:  () => api.get(`/email-monitoring/summary?venue_id=${venueId}&days=${days}`),
-    enabled:  !!venueId,
+    queryFn:  () => api.get(`/email-monitoring/summary?${venueQs}days=${days}`),
+    enabled:  ready,
     staleTime: 30_000,
   })
 
-  const { data: log = [] } = useQuery({
+  const logQuery = useInfiniteQuery({
     queryKey: ['email-monitoring', 'log', venueId],
-    queryFn:  () => api.get(`/email-monitoring/log?venue_id=${venueId}&limit=200`),
-    enabled:  !!venueId,
+    queryFn:  ({ pageParam }) => api.get(`/email-monitoring/log?${venueQs}limit=${LOG_PAGE}` + (pageParam ? `&before=${pageParam}` : '')),
+    initialPageParam: null,
+    // A full page may have more behind it: the next starts after its last row.
+    getNextPageParam: last => (last.length === LOG_PAGE ? last[last.length - 1].id : undefined),
+    enabled:  ready,
     staleTime: 30_000,
   })
+  const log = useMemo(() => logQuery.data?.pages.flat() ?? [], [logQuery.data])
+  // Every venue: the group's figures, which have no SendGrid part.
+  const isGroup = !!summary && !summary.venue_id
 
   const removeSuppression = useMutation({
     mutationFn: ({ type, email }) => api.delete(`/email-monitoring/suppressions/${type}/${encodeURIComponent(email)}?venue_id=${venueId}`),
@@ -85,30 +107,31 @@ export default function EmailMonitoring() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
+      <div className="flex items-center justify-between gap-3 px-6 max-lg:notouch:pl-14 h-14 border-b shrink-0 bg-background">
         <div>
           <h1 className="font-semibold flex items-center gap-2">
             <Activity className="w-4 h-4" /> Email monitoring
           </h1>
           <p className="text-xs text-muted-foreground">
-            SendGrid stats + suppressions for the selected venue, plus the platform&apos;s own send log.
+            The send log of a venue or every venue, and a venue&apos;s SendGrid stats and suppressions.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <select value={venueId} onChange={e => setSelectedVenueId(e.target.value)}
-            className="text-sm border rounded-md px-3 py-2 bg-background min-h-[40px] touch-manipulation">
+          <select value={venueId} onChange={e => setPicked(e.target.value)} aria-label="Venue" data-testid="em-venue"
+            className="text-sm border rounded-md px-3 py-2 bg-background min-h-[48px] touch-manipulation">
+            <option value="">Every venue</option>
             {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
-          <select value={days} onChange={e => setDays(Number(e.target.value))}
-            className="text-sm border rounded-md px-3 py-2 bg-background min-h-[40px] touch-manipulation">
+          <select value={days} onChange={e => setDays(Number(e.target.value))} aria-label="Days"
+            className="text-sm border rounded-md px-3 py-2 bg-background min-h-[48px] touch-manipulation">
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
             <option value={90}>Last 90 days</option>
           </select>
-          <button onClick={() => refetchSummary()}
-            className="p-2 rounded-md border hover:bg-accent touch-manipulation min-h-[40px] min-w-[40px] inline-flex items-center justify-center"
-            title="Refresh">
-            <RefreshCw className={cn('w-4 h-4', summaryLoading && 'animate-spin')} />
+          <button onClick={() => { refetchSummary(); logQuery.refetch() }}
+            className="p-2 rounded-md border hover:bg-accent touch-manipulation min-h-[48px] min-w-[48px] inline-flex items-center justify-center"
+            title="Refresh" aria-label="Refresh">
+            <RefreshCw className={cn('w-4 h-4', (summaryFetching || (logQuery.isFetching && !logQuery.isFetchingNextPage)) && 'animate-spin')} />
           </button>
         </div>
       </div>
@@ -116,15 +139,21 @@ export default function EmailMonitoring() {
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-6xl mx-auto p-6 space-y-6">
 
-          {!venueId && <p className="text-sm text-muted-foreground">Pick a venue to load monitoring.</p>}
-
           {summaryLoading && (
             <div className="flex justify-center py-12">
               <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
             </div>
           )}
 
-          {summary && summary.provider !== 'sendgrid' && (
+          {isGroup && (
+            <Banner type="info">
+              <strong>Every venue</strong>: the whole group&apos;s send log, with test emails and any
+              email that belongs to no venue. SendGrid&apos;s figures and suppressions are each
+              venue&apos;s own: pick a venue to see them.
+            </Banner>
+          )}
+
+          {summary && !isGroup && summary.provider !== 'sendgrid' && (
             <Banner type="info">
               This venue is using <strong>{summary.provider}</strong>, not SendGrid. Monitoring
               currently supports SendGrid only — switch the provider in Email Templates →
@@ -132,7 +161,7 @@ export default function EmailMonitoring() {
             </Banner>
           )}
 
-          {summary && summary.provider === 'sendgrid' && !summary.configured && (
+          {summary && !isGroup && summary.provider === 'sendgrid' && !summary.configured && (
             <Banner type="warn">
               No SendGrid API key configured for this venue (or the key is invalid).
               Add it in <strong>Email Templates → Settings</strong>. Local send log is still
@@ -144,25 +173,31 @@ export default function EmailMonitoring() {
             <>
               {/* ── What went out ─────────────────────────── */}
               <Section icon={Send} title="What went out">
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <Stat label="Requested" value={totals?.requests ?? '—'} sub="SendGrid" />
-                  <Stat label="Delivered" value={totals?.delivered ?? '—'}
-                        sub={deliveryRate ? `${deliveryRate}% rate` : 'SendGrid'}
-                        valueClass="text-emerald-700" />
-                  <Stat label="Opened (unique)" value={totals?.unique_opens ?? '—'}
-                        sub={openRate ? `${openRate}% of delivered` : 'SendGrid'} />
-                  <Stat label="Clicked (unique)" value={totals?.unique_clicks ?? '—'} sub="SendGrid" />
-                </div>
+                {!isGroup && (
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                    <Stat label="Requested" value={totals?.requests ?? '—'} sub="SendGrid" />
+                    <Stat label="Delivered" value={totals?.delivered ?? '—'}
+                          sub={deliveryRate ? `${deliveryRate}% rate` : 'SendGrid'}
+                          valueClass="text-emerald-700" />
+                    <Stat label="Opened (unique)" value={totals?.unique_opens ?? '—'}
+                          sub={openRate ? `${openRate}% of delivered` : 'SendGrid'} />
+                    <Stat label="Clicked (unique)" value={totals?.unique_clicks ?? '—'} sub="SendGrid" />
+                  </div>
+                )}
 
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
-                  <Stat label="Sent (local log)" value={totalSent} sub="our DB" />
-                  <Stat label="Failed (local log)" value={totalFail} sub="our DB"
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <Stat label="Sent (local log)" value={totalSent} sub={isGroup ? 'our DB, every venue' : 'our DB, this venue'} />
+                  <Stat label="Failed (local log)" value={totalFail} sub={isGroup ? 'our DB, every venue' : 'our DB, this venue'}
                         valueClass={totalFail > 0 ? 'text-rose-700' : ''} />
-                  <Stat label="Bounces" value={totals?.bounces ?? '—'}
-                        sub={bounceRate ? `${bounceRate}% rate` : 'SendGrid'}
-                        valueClass={(totals?.bounces ?? 0) > 0 ? 'text-amber-700' : ''} />
-                  <Stat label="Spam reports" value={totals?.spam_reports ?? '—'}
-                        valueClass={(totals?.spam_reports ?? 0) > 0 ? 'text-rose-700' : ''} />
+                  {!isGroup && (
+                    <>
+                      <Stat label="Bounces" value={totals?.bounces ?? '—'}
+                            sub={bounceRate ? `${bounceRate}% rate` : 'SendGrid'}
+                            valueClass={(totals?.bounces ?? 0) > 0 ? 'text-amber-700' : ''} />
+                      <Stat label="Spam reports" value={totals?.spam_reports ?? '—'}
+                            valueClass={(totals?.spam_reports ?? 0) > 0 ? 'text-rose-700' : ''} />
+                    </>
+                  )}
                 </div>
 
                 {/* Daily breakdown table */}
@@ -202,23 +237,31 @@ export default function EmailMonitoring() {
                   </div>
                 )}
 
-                {/* Local email_log */}
-                <div className="mt-4 border rounded-xl overflow-hidden bg-background">
-                  <div className="px-4 py-2 section-head text-xs font-semibold flex items-center justify-between">
+                {/* Local email_log, a page at a time */}
+                <div className="mt-4 border rounded-xl overflow-hidden bg-background" data-testid="email-log">
+                  <div className="px-4 py-2 section-head text-xs font-semibold flex items-center justify-between gap-3">
                     <span>Recent sends (local log)</span>
-                    <span className="text-muted-foreground font-normal">
-                      Last {log.length} entries
+                    <span className="text-muted-foreground font-normal" data-testid="email-log-count">
+                      {log.length} shown, newest first
                     </span>
                   </div>
+                  <p className="px-4 pt-2 text-[11px] text-muted-foreground">
+                    {isGroup
+                      ? 'Every email the group sent, with the venue it belongs to: its booking\'s, or its online order\'s. Test emails belong to no venue.'
+                      : 'This venue\'s emails: those for its bookings and its online orders. Test emails belong to no venue, so they are only under Every venue.'}
+                  </p>
                   <div className="max-h-96 overflow-y-auto">
                     {log.length === 0 ? (
-                      <p className="text-sm text-muted-foreground text-center py-6">No sends yet.</p>
+                      <p className="text-sm text-muted-foreground text-center py-6">
+                        {logQuery.isLoading ? 'Loading…' : isGroup ? 'No sends yet.' : 'No sends for this venue yet.'}
+                      </p>
                     ) : (
                       <table className="w-full text-xs">
                         <thead className="bg-muted/20 sticky top-0">
                           <tr className="text-left text-muted-foreground">
                             <th className="px-3 py-2">Status</th>
                             <th className="px-3 py-2">When</th>
+                            {isGroup && <th className="px-3 py-2">Venue</th>}
                             <th className="px-3 py-2">Type</th>
                             <th className="px-3 py-2">Recipient</th>
                             <th className="px-3 py-2">Subject</th>
@@ -235,6 +278,11 @@ export default function EmailMonitoring() {
                               <td className="px-3 py-1.5 text-muted-foreground">
                                 {new Date(row.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                               </td>
+                              {isGroup && (
+                                <td className="px-3 py-1.5 truncate max-w-[10rem]">
+                                  {row.venue_name || <span className="italic text-muted-foreground">No venue</span>}
+                                </td>
+                              )}
                               <td className="px-3 py-1.5 font-mono text-[11px]">{row.template_type}</td>
                               <td className="px-3 py-1.5 truncate max-w-xs">{row.recipient}</td>
                               <td className="px-3 py-1.5 truncate max-w-xs text-muted-foreground">{row.subject}</td>
@@ -245,10 +293,23 @@ export default function EmailMonitoring() {
                       </table>
                     )}
                   </div>
+                  {logQuery.hasNextPage && (
+                    <button onClick={() => logQuery.fetchNextPage()} disabled={logQuery.isFetchingNextPage} data-testid="email-log-more"
+                      className="w-full min-h-[48px] border-t text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center justify-center gap-2 disabled:opacity-60">
+                      {logQuery.isFetchingNextPage && <Loader2 className="w-4 h-4 animate-spin" />}
+                      Show more
+                    </button>
+                  )}
+                  {logQuery.isError && (
+                    <p className="px-4 py-2 border-t text-xs text-rose-700">
+                      The send log could not be read: {logQuery.error?.message || 'try Refresh'}.
+                    </p>
+                  )}
                 </div>
               </Section>
 
               {/* ── What's in (suppressions) ──────────────── */}
+              {!isGroup && (
               <Section icon={AlertTriangle} title="What's in (suppressions)">
                 <p className="text-xs text-muted-foreground mb-3">
                   Addresses SendGrid is currently NOT delivering to. Click an entry to copy the
@@ -266,6 +327,7 @@ export default function EmailMonitoring() {
                   ))}
                 </div>
               </Section>
+              )}
             </>
           )}
         </div>
