@@ -134,12 +134,20 @@ export async function buildApp() {
   })
 
   // ── Uploaded files (served on all hosts) ────────────────
+  // Public pictures that other sites show: the office's email preview loads
+  // a logo from the tenant's site address, and mail apps that don't fetch
+  // through a proxy load it from wherever they run. Helmet's
+  // Cross-Origin-Resource-Policy (same-origin, on every reply) made browsers
+  // refuse them, so these two folders say cross-origin. API answers keep
+  // same-origin.
+  const anySite = res => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
   await app.register(fastifyStatic, {
     root:   env.UPLOAD_DIR,
     prefix: '/uploads/',
     decorateReply: false,
     cacheControl: true,
     maxAge: '30d',
+    setHeaders: anySite,
   })
 
   // ── Template-shipped assets (icons, dividers, etc.) ─────
@@ -151,6 +159,7 @@ export async function buildApp() {
     decorateReply: false,
     cacheControl: true,
     maxAge: '30d',
+    setHeaders: anySite,
   })
 
   // ── Error handler ─────────────────────────────────────────
