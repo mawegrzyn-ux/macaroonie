@@ -207,3 +207,8 @@ jobs:
       # The venue hub: printing, USB printers, its page, updates and the launcher.
       - name: hub tests
         run: node --test hub/test/*.test.mjs
+      # The restaurant simulator's unit tests: no services (they make no
+      # requests, and they don't vary). Its scenario runs are sim.yml,
+      # nightly on main and by hand.
+      - name: simulator tests
+        run: node --test sim/test/*.test.mjs
