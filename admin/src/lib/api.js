@@ -5,7 +5,7 @@
 import { useAuth0 } from '@auth0/auth0-react'
 import { useCallback } from 'react'
 import { needsSignIn, mayRenew, leaveGuarded, RENEWAL_KEY, SIGN_IN_WORDS } from '@shared/signIn.js'
-import { sharedHeaders, askWho, forgetDevice, PERSON_CODES } from './sharedDevice'
+import { sharedHeaders, askWho, forgetDevice, PERSON_CODES, OTHER_GROUP } from './sharedDevice'
 import { inOfficeApp } from './officeApp'
 
 const BASE = '/api'
@@ -65,11 +65,15 @@ function authHeaders(token, extra = {}) {
  * On a shared device (migration 280) a change can come back asking who this
  * is: ask (SharedDeviceLayer's PIN pad), then send it once more. A device
  * the server no longer knows stops being shared here, and the call goes again.
+ * A device shared in another group than the one picked (the group switched
+ * on it) is refused, 409 OTHER_GROUP: kept, never forgotten, and the call is
+ * never sent again as the account; TenantGate asks to switch back.
  */
 async function sharedRetry(send) {
   try {
     return await send()
   } catch (err) {
+    if (err?.body?.code === OTHER_GROUP) throw err
     if (err?.status === 403 && PERSON_CODES.has(err.body?.code)) {
       await askWho(err.body.code)
       return send()

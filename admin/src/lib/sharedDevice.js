@@ -13,6 +13,11 @@
 //                     office_pin_needed, lib/api.js asks "Who is this?"
 //                     through the handler SharedDeviceLayer registers, then
 //                     sends the change again once.
+//   Another group     a call sent in a group the device isn't shared in
+//                     (the group switched on it) comes back 409 OTHER_GROUP
+//                     with the device's own group: the device is kept, the
+//                     call is not sent again, and TenantGate asks to switch
+//                     back (18 Dec 2026).
 //   Idle              IDLE_MS after the last tap or key the person is locked
 //                     here too; while they use the device, "still here" goes
 //                     to the server at most every STILL_HERE_MS.
@@ -30,6 +35,8 @@ export const DEVICE_HEADER = 'X-Shared-Device'
 export const ACT_HEADER = 'X-Acting-Person'
 /** The codes a refused change comes back with on a shared device. */
 export const PERSON_CODES = new Set(['person_needed', 'office_pin_needed'])
+/** A call sent in another group than the device's own: refused, and the device kept. */
+export const OTHER_GROUP = 'shared_device_other_group'
 export const IDLE_MS = 120_000
 const STILL_HERE_MS = 30_000
 
