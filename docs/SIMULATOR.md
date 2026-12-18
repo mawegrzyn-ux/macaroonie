@@ -8,7 +8,7 @@ S2 is built (16 Dec 2026, in two parts; where it found this document wrong, the 
 says so). S3a is built (16 Dec 2026, in two parts: online orders, section 9.12; the kiosk, the Friday
 templates and the 50-venue Friday, section 9.13), reviewed and fixed in one round (section 9.14). S4 is
 built (16 Dec 2026, in three parts: section 9.15, section 9.16, and the calibration with the load scenario,
-section 9.17, which says where the stack bent). The CI job is not started.** v1 and v2 were written from two read-only maps of the code
+section 9.17, which says where the stack bent). The CI job is built (18 Dec 2026, 9.6's As built): the unit tests on every pull request, the small scenarios nightly on main and by hand, never on pull requests.** v1 and v2 were written from two read-only maps of the code
 (the device and till side; guests, bookings and set-up), v3 from three more (the simulator for a chain;
 the clock, with experiments; the online and kiosk doors). What each wave did goes in
 `docs/claude/history/sim.md`, what is left in `docs/claude/outstanding/sim.md` (S1's items are 220 to
@@ -1401,8 +1401,14 @@ and `sim.md`; a changelog file. Its own small PR (infra; shared, named in the ti
 **As built (18 Dec 2026).** The owner asked for it, and chose the unit tests on every pull request and the
 scenarios nightly on main and by hand (`workflow_dispatch`), not on pull requests: a run whose outcome can
 vary stays off other areas' pull requests, and a nightly record shows whether it is steady. Story 2's
-`pull_request` paths are not used; the rest is as written, with the reports and the API's log kept as the
-artifact `sim-reports` and a job summary with each scenario's seed and run id.
+`pull_request` paths are not used, so the opening's "a red run shows on the pull request", the Goal's
+scenarios on pull requests and the Done when's pull-request runs do not apply. Done means: a Run workflow on
+main runs both scenarios to exit 0, the shared tests job runs the sim unit tests, and `sim.yml` has no
+`pull_request` trigger. The job sets `PG_ADMIN_URL` and `REDIS_BASE_URL` only: `local-api.sh` starts
+`test-env.sh` and the API under `env -i` and every `psql` it runs names a full address, so `PGHOST` and
+`PGPORT` would reach nothing. The rest is as written, with the reports and the API's log kept as the
+artifact `sim-reports` (14 days), a job summary with each scenario's seed and run id, and the schedule at
+05:17 UTC, after the venue's trading day turns all year and far from its midnight.
 
 ### 9.7 The named checks
 

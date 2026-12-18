@@ -2,7 +2,8 @@ name: Simulator
 
 # The restaurant simulator's small scenarios (docs/SIMULATOR.md 9.6) against
 # a local API on this runner: every night on main, and by hand from the
-# Actions tab (Run workflow, on any branch). Not on pull requests: a run's
+# Actions tab (Run workflow, on main or a branch that has this file). Not
+# on pull requests: a run's
 # outcome can vary (D6, a run repeats its plan, not its outcome), and the
 # owner chose a nightly record over a job beside every pull request. Its unit
 # tests run on every pull request in ci.yml's Shared unit tests.
@@ -14,7 +15,11 @@ name: Simulator
 
 on:
   schedule:
-    - cron: '17 3 * * *'
+    # 05:17 UTC: after the trading day turns (04:00 at the venue, in
+    # Europe/London: 04:00 UTC in winter, 03:00 UTC in summer time) and far
+    # from the venue's midnight, so a run stays on the path checked by hand,
+    # even when GitHub starts it late.
+    - cron: '17 5 * * *'
   workflow_dispatch:
 
 permissions:
@@ -47,11 +52,12 @@ jobs:
 
     # local-api.sh checks Postgres through PG_ADMIN_URL and Redis over TCP
     # (the runner's own Postgres isn't started, so its socket is no use), and
-    # scripts/test-env.sh makes the run's database as that admin.
+    # scripts/test-env.sh makes the run's database as that admin. These two
+    # are all it reads: it starts test-env.sh and the API under env -i, and
+    # every psql it runs names a full address, so PGHOST and PGPORT (in 9.6's
+    # plan) would reach nothing.
     env:
       PG_ADMIN_URL: postgres://postgres:postgres@localhost:5432/postgres
-      PGHOST: localhost
-      PGPORT: '5432'
       REDIS_BASE_URL: redis://localhost:6379
 
     steps:

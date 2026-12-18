@@ -399,10 +399,10 @@ export function Section() {
       <P>
         The unit tests (<Mono>sim/test</Mono>) run on every pull request in <Mono>ci.yml</Mono>&apos;s Shared
         unit tests job. <Mono>.github/workflows/sim.yml</Mono> runs <Mono>s1-small.json</Mono> and{' '}
-        <Mono>chain-small.json</Mono> at <Mono>--minutes 2</Mono> on the real clock every night on main (03:17
-        UTC) and by hand (Run workflow, any branch), never on pull requests, so it blocks no merge: Postgres 16
+        <Mono>chain-small.json</Mono> at <Mono>--minutes 2</Mono> on the real clock every night on main (05:17
+        UTC) and by hand (Run workflow, on main or a branch that has the file), never on pull requests, so it blocks no merge: Postgres 16
         and Redis 7 service containers, <Mono>local-api.sh start ci 3093 --fresh</Mono> with{' '}
-        <Mono>PG_ADMIN_URL</Mono>, then both runs; a non-zero exit turns it red and the second still runs. The
+        <Mono>PG_ADMIN_URL</Mono> and <Mono>REDIS_BASE_URL</Mono>, then both runs; a non-zero exit turns it red and the second still runs. The
         job summary has each scenario&apos;s result, seed and run id, and the artifact <Mono>sim-reports</Mono>{' '}
         both reports and the API&apos;s log for 14 days.
       </P>
