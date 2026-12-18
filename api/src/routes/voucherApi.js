@@ -90,6 +90,9 @@ export default async function voucherApiRoutes(app) {
     return reply
       .header('Cache-Control', 'private, no-store')
       .header('X-Robots-Tag', 'noindex, nofollow')
+      // Shown in the voucher emails, from wherever the mail app runs (see
+      // the uploads in app.js): not Helmet's same-origin.
+      .header('Cross-Origin-Resource-Policy', 'cross-origin')
       .type('image/png')
       .send(Buffer.from(png))
   })

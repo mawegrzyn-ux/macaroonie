@@ -167,6 +167,17 @@ export function Section() {
         all of it inside the sender&apos;s transaction and does no MJML: the first compile in a process
         loads MJML (about 0.25 to 0.5 s) and must not hold a pooled connection.
       </P>
+      <P>
+        <strong>Pictures load from the site&apos;s address.</strong> Every picture in an email (the
+        logo, a picture block, the voucher QR) is an absolute address on the site&apos;s origin (the
+        verified custom domain, else the <Mono>&lt;slug&gt;.</Mono> address), so the designer&apos;s
+        preview frame on the office&apos;s address and every mail app load it from another site.{' '}
+        <Mono>/uploads/</Mono> and <Mono>/template-assets/</Mono> (<Mono>setHeaders</Mono> on their
+        static registrations in <Mono>app.js</Mono>) and <Mono>/voucher-api/qr/:token.png</Mono> send{' '}
+        <Mono>Cross-Origin-Resource-Policy: cross-origin</Mono>; helmet gives every other answer{' '}
+        <Mono>same-origin</Mono>, which made browsers refuse the logo in the preview before 18 Dec
+        2026. <Mono>api/test/email-pictures.test.mjs</Mono> checks both.
+      </P>
 
       <H3>Tables</H3>
       <DataTable
