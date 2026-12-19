@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { as, ok, closeApp } from './support/app.mjs'
+import { as, ok, closeApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { refreshTestList } from '../src/services/testingList.js'
 
@@ -30,7 +30,7 @@ const REGISTRY = {
     { id: 'api', name: 'API tests', group: 'api', kind: 'node', globs: ['api/test/*.test.mjs'], needs: ['postgres-redis'],
       wipes: { database: 'A database of its own' }, parts: { total: 2, alone: [] }, runs: { where: 'every-pr' } },
     { id: 'eval', name: 'Pepper evaluation', group: 'hand', kind: 'tool', file: 'api/eval/run.mjs', needs: ['postgres-redis', 'paid-model'],
-      runs: { where: 'by-hand' } },
+      wipes: { database: 'A test-env database' }, who: 'Developers, by hand', runs: { where: 'by-hand' } },
   ],
 }
 const AREAS = { templates: [], shared: [], areas: { money: { paths: ['shared/test/money.test.mjs'] }, till: { paths: ['api/test/till-*.test.mjs'] } } }
@@ -106,7 +106,8 @@ test('the filters: area, where it runs, what it needs, wipes', async () => {
   assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?area=money'))), [['shared', 1, 3]])
   assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?area=none'))), [['api', 1, 1], ['eval', 1, 1]])
   assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?area=shared'))), [['shared', 1, 1]])
-  assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?wipes=1'))), [['api', 1, 2]])
+  // A node file wipes when it calls resetAndSeed; a tool that wipes, always.
+  assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?wipes=1'))), [['api', 1, 2], ['eval', 1, 1]])
   assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?runs=by-hand'))), [['eval', 1, 1]])
   assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?needs=nothing'))), [['shared', 2, 4]])
   assert.deepEqual(suites(await ok(pa.get(BASE + '/tests?needs=paid-model'))), [['eval', 1, 1]])
@@ -146,6 +147,10 @@ test('a suite: what it is, then its files by area with their tests, part, wipes 
   assert.deepEqual(shared.files.map(f => [f.file, f.rows, f.tests, f.loops]), [['shared/test/money.test.mjs', 2, 3, 1]])
   assert.equal((await pa.get(BASE + '/tests/nope')).status, 404)
   assert.equal((await pa.get(BASE + '/tests/NOPE')).status, 400)
+  const tool = await ok(pa.get(BASE + '/tests/eval'))
+  assert.equal(tool.suite.who, 'Developers, by hand')
+  assert.deepEqual(tool.files.map(f => [f.file, f.wipes]), [['api/eval/run.mjs', true]])
+  assert.deepEqual(tool.gone_files, [])
 })
 
 test('a file: its tests in order with their lines, a loop as one line, and tests gone in the last 30 days', async () => {
@@ -172,6 +177,41 @@ test('a file: its tests in order with their lines, a loop as one line, and tests
   const list = await ok(pa.get(BASE + '/tests'))
   assert.equal(list.list.commit, gone)
   assert.deepEqual(list.groups[0].suites.map(s => [s.id, s.files, s.tests]), [['shared', 1, 1]])
+})
+
+test('what went in the last 30 days still has a way in: the suite lists a gone file, search finds a gone test, a removed suite opens', async () => {
+  const pa = as(PLATFORM, null)
+  const shared = await ok(pa.get(BASE + '/tests/shared'))
+  assert.deepEqual(shared.files.map(f => f.file), ['shared/test/money.test.mjs'])
+  assert.deepEqual(shared.gone_files.map(f => [f.file, f.rows, f.gone_commit]), [['shared/test/other.test.mjs', 1, shared.list.commit]])
+  const found = await ok(pa.get(BASE + '/tests/search?q=' + encodeURIComponent('something else')))
+  assert.deepEqual(found.results.map(r => [r.file, r.name, !!r.gone_at]), [['shared/test/other.test.mjs', 'something else', true]])
+  const listedFirst = await ok(pa.get(BASE + '/tests/search?q=test'))
+  assert.ok(listedFirst.results.findIndex(r => r.gone_at) > listedFirst.results.findLastIndex(r => !r.gone_at), 'listed ones come before gone ones')
+
+  // The evaluation is taken out of the registry: its rows go, and it still opens.
+  const reg = structuredClone(REGISTRY)
+  reg.suites = reg.suites.filter(x => x.id !== 'eval')
+  const out = commit({ 'scripts/testing/suites.json': reg })
+  assert.equal((await refreshTestList({ root: dir })).listed, out)
+  const list = await ok(pa.get(BASE + '/tests'))
+  assert.ok(!list.groups.some(g => g.suites.some(x => x.id === 'eval')))
+  const removed = await ok(pa.get(BASE + '/tests/eval'))
+  assert.equal(removed.suite.removed, true)
+  assert.deepEqual(removed.files, [])
+  assert.deepEqual(removed.gone_files.map(f => [f.file, f.gone_commit]), [['api/eval/run.mjs', out]])
+  const file = await ok(pa.get(BASE + '/tests/eval/file?path=' + encodeURIComponent('api/eval/run.mjs')))
+  assert.deepEqual(file.tests, [])
+  assert.deepEqual(file.gone.map(t => [t.name, t.gone_commit]), [['Pepper evaluation', out]])
+})
+
+test('a commit the lister failed on: the header says so, and when it is tried again', async () => {
+  const pa = as(PLATFORM, null)
+  await sql`UPDATE test_list SET tried_sha = ${'f'.repeat(40)}, tried_at = now() - interval '2 minutes', error = 'the lister broke' WHERE id = 1`
+  const r = await ok(pa.get(BASE + '/tests'))
+  assert.equal(r.list.error.commit, 'f'.repeat(40))
+  assert.equal(r.list.error.text, 'the lister broke')
+  assert.equal(new Date(r.list.error.retry_at) - new Date(r.list.error.at), 10 * 60_000, 'ten minutes after the failed try')
 })
 
 test('before the job has made a list the page says so', async () => {

@@ -4,11 +4,13 @@
 // admins only. Mounted at /api/platform/testing (api/src/areas/testing.js).
 //
 //   GET tests                      the list's commit, the totals and the suites by group
-//   GET tests/search?q=            tests and checks by name or file
-//   GET tests/:suite               a suite and its files
+//   GET tests/search?q=            tests and checks by name or file, those gone in the last 30 days too
+//   GET tests/:suite               a suite and its files, and its files gone in the last 30 days
 //   GET tests/:suite/file?path=    a file's tests, with those gone in the last 30 days
 //
 // The list and filters take area, runs (where it runs), needs and wipes.
+// A suite taken out of the registry still opens for 30 days, from its gone
+// rows.
 // test_cases and test_list (migration 373) are platform tables, written by
 // the test-runs job (services/testingList.js); read in system mode.
 
@@ -16,7 +18,7 @@ import { z } from 'zod'
 import { systemSql } from '../config/db.js'
 import { requireAuth, requirePlatformAdmin } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
-import { checkedOut, KEEP_GONE_DAYS } from '../services/testingList.js'
+import { checkedOut, KEEP_GONE_DAYS, RETRY_MS } from '../services/testingList.js'
 
 const RUNS = ['every-pr', 'some-prs', 'nightly', 'deploy', 'by-hand', 'office']
 const NEEDS = ['nothing', 'postgres-redis', 'windows', 'android-sdk', 'hardware', 'paid-model']
@@ -31,12 +33,18 @@ const SearchQuery = z.object({ q: z.string().trim().min(2).max(200) })
 const FileQuery = Filters.extend({ path: z.string().min(1).max(500) })
 const SuiteParams = z.object({ suite: z.string().min(1).max(60).regex(/^[a-z0-9-]+$/) })
 
-// How many tests a row stands for: a loop its entries (1 when they can't be
-// read), a simulator scenario its named checks, anything else one. The
-// lister counts the same way (scripts/testing/catalogue.mjs).
-const weight = () => systemSql`CASE WHEN kind = 'loop' THEN coalesce(made, 1) WHEN kind = 'check' AND made IS NOT NULL THEN made ELSE 1 END`
+// How many tests a row stands for is the lister's countOf
+// (scripts/testing/catalogue.mjs), kept in test_cases.counts: every count
+// here is a sum of it.
 
-/** The file-level filters as SQL: an area ('none' for no area) and wipes. */
+/** Gone rows stay this long, as SQL. */
+const recentlyGone = () => systemSql`gone_at > now() - make_interval(days => ${KEEP_GONE_DAYS})`
+
+/**
+ * The file-level filters as SQL: an area ('none' for no area) and wipes (a
+ * row the lister marked: a node file that calls resetAndSeed, or any file of
+ * another kind of suite that wipes a database).
+ */
 function fileWhere(f) {
   const area = !f.area ? systemSql`` : f.area === 'none' ? systemSql`AND area IS NULL` : systemSql`AND area = ${f.area}`
   const wipes = f.wipes ? systemSql`AND wipes` : systemSql``
@@ -55,8 +63,20 @@ function suitePasses(s, f) {
 function suiteOf(s) {
   return {
     id: s.id, name: s.name, group: s.group, kind: s.kind, command: s.command ?? null, needs: s.needs || [],
-    wipes: s.wipes ?? null, runs: s.runs ?? null, docs: s.docs ?? null, about: s.about ?? null,
+    wipes: s.wipes ?? null, writes: s.writes ?? null, who: s.who ?? null, runs: s.runs ?? null, docs: s.docs ?? null, about: s.about ?? null,
   }
+}
+
+/**
+ * A suite of the list; one taken out of the registry is named by its id
+ * while its gone rows are kept (removed: true), so their links still open.
+ */
+async function findSuite(l, id) {
+  const s = (l?.suites || []).find(x => x.id === id)
+  if (s) return suiteOf(s)
+  const [had] = await systemSql`SELECT 1 FROM test_cases WHERE suite = ${id} AND ${recentlyGone()} LIMIT 1`
+  if (!had) throw httpError(404, 'No such suite in the Tests list')
+  return { ...suiteOf({ id, name: id, group: null, kind: null }), removed: true }
 }
 
 async function theList() {
@@ -72,7 +92,9 @@ function header(l) {
   return {
     commit: l?.commit_sha ?? null, branch: l?.branch ?? null, commit_date: l?.commit_date ?? null, listed_at: l?.listed_at ?? null,
     unlisted: l?.unlisted ?? [],
-    error: l?.error && l.tried_sha !== l.commit_sha ? { commit: l.tried_sha, at: l.tried_at, text: l.error } : null,
+    error: l?.error && l.tried_sha !== l.commit_sha
+      ? { commit: l.tried_sha, at: l.tried_at, text: l.error, retry_at: new Date(new Date(l.tried_at).getTime() + RETRY_MS).toISOString() }
+      : null,
     checked_out: now.commit, checked_out_branch: now.branch,
   }
 }
@@ -89,12 +111,12 @@ export default async function testingRoutes(app) {
     const l = await theList()
     if (!l?.commit_sha) return { list: header(l), totals: null, groups: [], filters: { areas: [] }, filtered: false }
     const counts = await systemSql`
-      SELECT suite, count(DISTINCT file)::int AS files, sum(${weight()})::int AS tests, count(*)::int AS rows
+      SELECT suite, count(DISTINCT file)::int AS files, sum(counts)::int AS tests, count(*)::int AS rows
       FROM test_cases WHERE gone_at IS NULL ${fileWhere(f)}
       GROUP BY suite`
     const bySuite = new Map(counts.map(c => [c.suite, c]))
     const areas = await systemSql`
-      SELECT coalesce(area, 'none') AS area, sum(${weight()})::int AS tests
+      SELECT coalesce(area, 'none') AS area, sum(counts)::int AS tests
       FROM test_cases WHERE gone_at IS NULL GROUP BY 1 ORDER BY 1`
     const filtered = Object.values(f).some(Boolean)
     const groups = (l.groups || []).map(g => {
@@ -108,17 +130,18 @@ export default async function testingRoutes(app) {
   })
 
   // ── GET /tests/search?q= ──────────────────────────────────
-  // Any listed test or check whose name or file has the words, names that
-  // start with them first. At most 50, with how many matched.
+  // Any test or check whose name or file has the words: listed ones first,
+  // then those gone in the last 30 days (gone_at), names that start with the
+  // words first. At most 50, with how many matched.
   app.get('/tests/search', async req => {
     const { q } = SearchQuery.parse(req.query)
     const like = '%' + q.replace(/[\\%_]/g, m => '\\' + m) + '%'
     const start = q.replace(/[\\%_]/g, m => '\\' + m) + '%'
     const rows = await systemSql`
-      SELECT suite, file, name, kind, line, made, area, part, count(*) OVER ()::int AS matched
+      SELECT suite, file, name, kind, line, made, area, part, gone_at, gone_commit, count(*) OVER ()::int AS matched
       FROM test_cases
-      WHERE gone_at IS NULL AND (name ILIKE ${like} OR file ILIKE ${like})
-      ORDER BY (name ILIKE ${start}) DESC, (name ILIKE ${like}) DESC, suite, file, line NULLS LAST, name
+      WHERE (gone_at IS NULL OR ${recentlyGone()}) AND (name ILIKE ${like} OR file ILIKE ${like})
+      ORDER BY (gone_at IS NULL) DESC, (name ILIKE ${start}) DESC, (name ILIKE ${like}) DESC, suite, file, line NULLS LAST, name
       LIMIT 50`
     const l = await theList()
     const names = new Map((l?.suites || []).map(s => [s.id, s.name]))
@@ -130,23 +153,30 @@ export default async function testingRoutes(app) {
 
   // ── GET /tests/:suite ─────────────────────────────────────
   // A suite: what it is, how it runs and what it needs, then its files by
-  // area with their tests, CI part, wipes and tags.
+  // area with their tests, CI part, wipes and tags; then the files it lost
+  // in the last 30 days (every row gone), newest first, so they still open.
   app.get('/tests/:suite', async req => {
     const { suite } = SuiteParams.parse(req.params)
     const f = Filters.parse(req.query)
     const l = await theList()
-    const s = (l?.suites || []).find(x => x.id === suite)
-    if (!s) throw httpError(404, 'No such suite in the Tests list')
+    const s = await findSuite(l, suite)
     const files = await systemSql`
-      SELECT file, area, part, bool_or(wipes) AS wipes, count(*)::int AS rows, sum(${weight()})::int AS tests,
+      SELECT file, area, part, bool_or(wipes) AS wipes, count(*)::int AS rows, sum(counts)::int AS tests,
              count(*) FILTER (WHERE kind = 'loop')::int AS loops, jsonb_agg(tags) AS tag_sets
       FROM test_cases WHERE suite = ${suite} AND gone_at IS NULL ${fileWhere(f)}
       GROUP BY file, area, part
       ORDER BY area NULLS LAST, file`
+    const gone = await systemSql`
+      SELECT file, count(*)::int AS rows, max(gone_at) AS gone_at, (array_agg(gone_commit ORDER BY gone_at DESC))[1] AS gone_commit
+      FROM test_cases WHERE suite = ${suite} ${fileWhere(f)}
+      GROUP BY file
+      HAVING bool_and(gone_at IS NOT NULL) AND max(gone_at) > now() - make_interval(days => ${KEEP_GONE_DAYS})
+      ORDER BY max(gone_at) DESC, file`
     return {
       list: header(l),
-      suite: suiteOf(s),
+      suite: s,
       files: files.map(({ tag_sets, ...x }) => ({ ...x, tags: commonTags(tag_sets) })),
+      gone_files: gone,
     }
   })
 
@@ -158,12 +188,11 @@ export default async function testingRoutes(app) {
     const { suite } = SuiteParams.parse(req.params)
     const { path } = FileQuery.parse(req.query)
     const l = await theList()
-    const s = (l?.suites || []).find(x => x.id === suite)
-    if (!s) throw httpError(404, 'No such suite in the Tests list')
+    const s = await findSuite(l, suite)
     const rows = await systemSql`
-      SELECT name, kind, line, made, area, part, wipes, tags, first_seen, first_commit, gone_at, gone_commit
+      SELECT name, kind, line, made, counts, area, part, wipes, tags, first_seen, first_commit, gone_at, gone_commit
       FROM test_cases WHERE suite = ${suite} AND file = ${path}
-        AND (gone_at IS NULL OR gone_at > now() - make_interval(days => ${KEEP_GONE_DAYS}))
+        AND (gone_at IS NULL OR ${recentlyGone()})
       ORDER BY line NULLS LAST, name`
     const listed = rows.filter(r => !r.gone_at)
     if (!rows.length) throw httpError(404, 'No such file in this suite')
@@ -171,10 +200,10 @@ export default async function testingRoutes(app) {
     const strip = ({ area, part, wipes, gone_at, gone_commit, ...r }) => r
     return {
       list: header(l),
-      suite: suiteOf(s),
+      suite: s,
       file: {
         path, area: first.area, part: first.part, wipes: listed.some(r => r.wipes), tags: commonTags(listed.map(r => r.tags)),
-        tests: listed.reduce((n, r) => n + (r.kind === 'loop' ? (r.made ?? 1) : r.kind === 'check' && r.made ? r.made : 1), 0),
+        tests: listed.reduce((n, r) => n + r.counts, 0),
       },
       tests: listed.map(strip),
       gone: rows.filter(r => r.gone_at).map(r => ({ ...strip(r), gone_at: r.gone_at, gone_commit: r.gone_commit }))

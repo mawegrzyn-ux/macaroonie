@@ -144,6 +144,21 @@ test('a lister that fails is kept with its error, the list stays, and the commit
   assert.equal(l.error, null)
 })
 
+test('a row the lister names twice is written once, the first standing, with how many tests each row counts', async () => {
+  const eighth = commit({ 'shared/test/new.test.mjs': "test('n', () => {})\ntest('o', () => {})\n" }, 'eight')
+  const twice = async (root, c) => {
+    const doc = await listAt(root, c)
+    const f = doc.files.find(x => x.file === 'shared/test/new.test.mjs')
+    doc.files.push({ ...f, tests: f.tests.map(t => ({ ...t, line: 99 })) })
+    return doc
+  }
+  assert.deepEqual(await refreshTestList({ root: dir, list: twice }), { listed: eighth, rows: 6 })
+  assert.deepEqual((await sql`SELECT name, line, counts FROM test_cases WHERE file = 'shared/test/new.test.mjs' AND gone_at IS NULL ORDER BY name`)
+    .map(r => [r.name, r.line, r.counts]), [['n', 1, 1], ['o', 2, 1]])
+  assert.deepEqual((await sql`SELECT made, counts FROM test_cases WHERE name = ${'rounds ${x}'}`).map(r => [r.made, r.counts]), [[2, 2]])
+  assert.equal((await listRow()).error, null)
+})
+
 test('no git checkout: nothing to do', async () => {
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'tests-list-none-'))
   try {

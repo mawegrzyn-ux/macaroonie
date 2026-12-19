@@ -59,6 +59,13 @@ export function ago(when) {
 
 export const day = when => (when ? new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
+/** "14:20" on today's date, else the day and time. */
+export function clock(when) {
+  const d = new Date(when)
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? time : day(when) + ', ' + time
+}
+
 /** The address of a suite, a file (its path after the suite), with the filters kept. */
 export function suiteLink(suite, search = '') {
   return '/testing/tests/' + encodeURIComponent(suite) + search

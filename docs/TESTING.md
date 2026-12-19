@@ -814,9 +814,10 @@ never run, not seen for 30 days).
   its history, links to its run (`/testing/runs/:id`) and to the GitHub job, and an **Add to backlog**
   button that makes a platform backlog item with the test's name and the run's link.
 
-Tags come from the code: a file that calls `resetAndSeed()` wipes; clock helpers such as
-`sellTwoDays()`, `openDay()` and `reopenClosedDays()` tag a file "near midnight" or "closed days"; a
-conditional skip tags its test.
+Tags come from the code: an API test file that calls `resetAndSeed()` wipes (every file of another
+kind of suite wipes when its suite does, from the registry's `wipes`); `sellTwoDays()` tags a file
+"near midnight", and `openDay()` and `reopenClosedDays()`, which step past or reopen the fixture
+venue's closed days, tag it "closed days"; a conditional skip tags its test.
 
 The standard design rules apply: 48 px rows, nothing hover-only, each status a word as well as a
 colour, `section-head` cards, a scroll container per page and `max-h-[85vh]` panels. At 1015 px a row

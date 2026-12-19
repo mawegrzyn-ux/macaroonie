@@ -13,9 +13,10 @@
 // The list is read from the code, never run here: results come with C2.
 // API: /api/platform/testing (api/src/routes/testing.js).
 
+import { useEffect, useRef } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Loader2, RefreshCw, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import TestsHeader from '@/components/testing/TestsHeader'
 import TestsFilters from '@/components/testing/TestsFilters'
@@ -25,16 +26,27 @@ import FileView from '@/components/testing/FileView'
 import SearchResults from '@/components/testing/SearchResults'
 import { filterQuery } from '@/components/testing/words'
 
-/** Ask again every 30 seconds while the server's commit has no list yet. */
+/**
+ * Ask again every 30 seconds while the server's commit has no list yet, and
+ * every 5 minutes while the lister has failed on it (the job tries again 10
+ * minutes after a failure).
+ */
 const waiting = q => {
   const l = q.state.data?.list
-  return l && (!l.commit || (l.checked_out && l.checked_out !== l.commit)) ? 30_000 : false
+  if (!l) return false
+  if (l.error && l.error.commit === (l.checked_out || l.error.commit)) return 5 * 60_000
+  return !l.commit || (l.checked_out && l.checked_out !== l.commit) ? 30_000 : false
 }
+
+/** The queries that show the list's rows: made again when the list moves to a new commit. */
+const ROWS = new Set(['testing-suite', 'testing-file', 'testing-search'])
+const showsRows = q => ROWS.has(q.queryKey[0]) || (q.queryKey[0] === 'testing-list' && q.queryKey[1] !== '')
 
 export default function Testing() {
   const api = useApi()
+  const queryClient = useQueryClient()
   const { suite, '*': path } = useParams()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const q = (params.get('q') || '').trim()
   const keep = filterQuery(params)
 
@@ -42,18 +54,28 @@ export default function Testing() {
   const isPlatformAdmin = !!me?.is_platform_admin
 
   // The header's list: never filtered. The suites under the filters.
-  const { data: whole, error: wholeError } = useQuery({
+  const { data: whole, error: wholeError, refetch, isFetching } = useQuery({
     queryKey: ['testing-list', ''],
     queryFn: () => api.get('/platform/testing/tests'),
     enabled: isPlatformAdmin,
     refetchInterval: waiting,
   })
   const listView = !suite && !q
-  const { data: shown, isLoading: shownLoading } = useQuery({
+  const { data: shown, isLoading: shownLoading, error: shownError } = useQuery({
     queryKey: ['testing-list', keep],
     queryFn: () => api.get('/platform/testing/tests' + keep),
     enabled: isPlatformAdmin && listView && !!keep,
   })
+
+  // When the header's list moves to a new commit, the suite, file, search
+  // and filtered list below it are fetched again, so they never show the
+  // old commit's rows under the new commit's header.
+  const commit = whole?.list?.commit
+  const shownCommit = useRef(commit)
+  useEffect(() => {
+    if (shownCommit.current && commit && commit !== shownCommit.current) queryClient.invalidateQueries({ predicate: showsRows })
+    shownCommit.current = commit
+  }, [commit, queryClient])
 
   if (meLoading) return <div className="flex justify-center items-center h-full"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
   if (!isPlatformAdmin) {
@@ -82,16 +104,33 @@ export default function Testing() {
 
       <div className="flex-1 overflow-y-auto bg-page">
         <div className="max-w-5xl mx-auto p-6 space-y-6">
-          {wholeError && <p className="text-sm text-red-700">{wholeError.message}</p>}
-          {whole && <TestsHeader list={whole.list} totals={whole.totals} groups={whole.groups} />}
-          {whole?.list?.commit && (
-            <TestsFilters areas={whole.filters?.areas || []} show={listView ? 'all' : suite && !path ? 'files' : 'search'} />
+          {wholeError && !whole && (
+            <div className="border rounded-xl bg-background px-5 py-4 flex flex-wrap items-center gap-3" role="alert" data-testid="tests-load-error">
+              <p className="flex-1 min-w-0 text-sm text-red-700">The Tests list could not be loaded: {wholeError.message}</p>
+              <button type="button" onClick={() => refetch()} disabled={isFetching}
+                className="min-h-[48px] px-4 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-2 touch-manipulation disabled:opacity-50">
+                <RefreshCw className={'w-4 h-4' + (isFetching ? ' animate-spin' : '')} /> Try again
+              </button>
+            </div>
           )}
+          {whole && <TestsHeader list={whole.list} totals={whole.totals} groups={whole.groups} />}
+          {whole?.list?.commit ? (
+            <TestsFilters areas={whole.filters?.areas || []} show={listView ? 'all' : suite && !path ? 'files' : 'search'} />
+          ) : wholeError && !whole ? <TestsFilters show="search" /> : null}
 
           {q && !suite ? <SearchResults q={q} />
             : suite && path ? <FileView suite={suite} path={path} />
             : suite ? <SuiteView suite={suite} />
-            : !list ? (keep && shownLoading) || !whole ? <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div> : null
+            : keep && shownError && !shown ? (
+              <div className="border rounded-xl bg-background px-5 py-4 flex flex-wrap items-center gap-3" role="alert" data-testid="filters-error">
+                <p className="flex-1 min-w-0 text-sm text-red-700">These filters could not be applied: {shownError.message}</p>
+                <button type="button" onClick={() => setParams(new URLSearchParams())}
+                  className="min-h-[48px] px-4 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-2 touch-manipulation">
+                  <X className="w-4 h-4" /> Clear filters
+                </button>
+              </div>
+            )
+            : !list ? (keep && shownLoading) || (!whole && !wholeError) ? <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div> : null
             : list.list?.commit ? <SuiteList groups={list.groups} filtered={list.filtered} />
             : null}
         </div>

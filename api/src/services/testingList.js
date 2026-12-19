@@ -69,7 +69,7 @@ export function checkedOut(root = REPO) {
 /** One row of test_cases from the lister's file and test. */
 function rowOf(file, t) {
   return {
-    suite: file.suite, file: file.file, name: t.name, kind: t.kind, line: t.line ?? null, made: t.made ?? null,
+    suite: file.suite, file: file.file, name: t.name, kind: t.kind, line: t.line ?? null, made: t.made ?? null, counts: t.counts ?? 1,
     area: file.area ?? null, part: file.part ?? null, wipes: !!file.wipes,
     tags: [...new Set([...(file.tags || []), ...(t.tags || [])])],
   }
@@ -110,7 +110,7 @@ export async function refreshTestList({ root = REPO, log = null, list = listAt }
 
   try {
     const doc = await list(root, commit)
-    const rows = doc.files.flatMap(f => f.tests.map(t => rowOf(f, t)))
+    const rows = oneEach(doc.files.flatMap(f => f.tests.map(t => rowOf(f, t))))
     await write(doc, rows, commit, branch)
     log?.info({ commit: commit.slice(0, 7), rows: rows.length, unlisted: doc.unlisted.length }, 'Tests list made')
     return { listed: commit, rows: rows.length }
@@ -124,6 +124,22 @@ export async function refreshTestList({ root = REPO, log = null, list = listAt }
 }
 
 /**
+ * The rows with each suite, file and name once (test_cases' key): the
+ * lister's check refuses a repeat in CI, and one that got through would
+ * fail the whole insert ("cannot affect row a second time"). The first
+ * stands.
+ */
+function oneEach(rows) {
+  const seen = new Set()
+  return rows.filter(r => {
+    const key = r.suite + '\0' + r.file + '\0' + r.name
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
  * One transaction: the commit's rows in (a row seen again loses its gone_at),
  * the rows it no longer has marked gone, those gone over KEEP_GONE_DAYS
  * removed, and the list's own row, lease released.
@@ -132,13 +148,13 @@ async function write(doc, rows, commit, branch) {
   await withSystem(async tx => {
     for (let i = 0; i < rows.length; i += 1000) {
       await tx`
-        INSERT INTO test_cases (suite, file, name, kind, line, made, area, part, wipes, tags, first_commit, seen_commit)
-        SELECT x.suite, x.file, x.name, x.kind, x.line, x.made, x.area, x.part, x.wipes,
+        INSERT INTO test_cases (suite, file, name, kind, line, made, counts, area, part, wipes, tags, first_commit, seen_commit)
+        SELECT x.suite, x.file, x.name, x.kind, x.line, x.made, x.counts, x.area, x.part, x.wipes,
                ARRAY(SELECT jsonb_array_elements_text(x.tags)), ${commit}, ${commit}
         FROM jsonb_to_recordset(${tx.json(rows.slice(i, i + 1000))})
-          AS x(suite text, file text, name text, kind text, line int, made int, area text, part text, wipes boolean, tags jsonb)
+          AS x(suite text, file text, name text, kind text, line int, made int, counts int, area text, part text, wipes boolean, tags jsonb)
         ON CONFLICT (suite, file, name) DO UPDATE SET
-          kind = EXCLUDED.kind, line = EXCLUDED.line, made = EXCLUDED.made, area = EXCLUDED.area, part = EXCLUDED.part,
+          kind = EXCLUDED.kind, line = EXCLUDED.line, made = EXCLUDED.made, counts = EXCLUDED.counts, area = EXCLUDED.area, part = EXCLUDED.part,
           wipes = EXCLUDED.wipes, tags = EXCLUDED.tags, seen_commit = EXCLUDED.seen_commit, gone_at = NULL, gone_commit = NULL`
     }
     await tx`UPDATE test_cases SET gone_at = now(), gone_commit = ${commit} WHERE seen_commit <> ${commit} AND gone_at IS NULL`

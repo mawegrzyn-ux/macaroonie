@@ -3,17 +3,22 @@
 // The Tests tab's header: the commit the list was made at (the one the
 // server has checked out: the list says what is in the code, never what is
 // running), when it was made, and the totals. It says when the server has
-// checked out a newer commit than the list, when the lister failed, and what
-// the lister could not place (the CI check fails on the same).
+// checked out a newer commit than the list, when the lister failed on a
+// commit and when the job tries it again, and what the lister could not
+// place (the CI check fails on the same).
 
 import { useState } from 'react'
 import { GitCommit, AlertTriangle, Loader2, ChevronDown, ChevronUp } from 'lucide-react'
-import { fmt, ago, short, day } from './words'
+import { fmt, ago, short, day, clock } from './words'
 
 export default function TestsHeader({ list, totals, groups }) {
   const [showUnlisted, setShowUnlisted] = useState(false)
   if (!list) return null
-  const newer = list.checked_out && list.commit && list.checked_out !== list.commit
+  // The lister failed on what the server has checked out: nothing is being
+  // made until the job tries again.
+  const failedHere = !!list.error && list.error.commit === (list.checked_out || list.error.commit)
+  const behind = !!(list.checked_out && list.commit && list.checked_out !== list.commit)
+  const newer = behind && !failedHere
   const unlisted = list.unlisted || []
 
   return (
@@ -21,9 +26,9 @@ export default function TestsHeader({ list, totals, groups }) {
       <div className="px-5 py-3 section-head flex items-center gap-2">
         <GitCommit className="w-4 h-4 shrink-0" />
         <h2 className="text-sm font-semibold">
-          {list.commit
-            ? <>At {list.branch || 'commit'} <span className="font-mono">{short(list.commit)}</span>, checked out on the server</>
-            : 'No list yet'}
+          {!list.commit ? 'No list yet'
+            : behind ? <>Listed at {list.branch || 'commit'} <span className="font-mono">{short(list.commit)}</span>, the code before the last deploy</>
+            : <>At {list.branch || 'commit'} <span className="font-mono">{short(list.commit)}</span>, checked out on the server</>}
         </h2>
       </div>
       <div className="px-5 py-4 space-y-2 text-sm">
@@ -31,11 +36,11 @@ export default function TestsHeader({ list, totals, groups }) {
           <>
             <p className="text-muted-foreground">
               Listed {ago(list.listed_at)}{list.commit_date ? <> from the code as committed on {day(list.commit_date)}</> : null}.
-              {' '}Read from the code at that commit: nothing here has been run.
+              {' '}Read from the code at that commit: nothing here has been run. A merge shows here once its deploy has run.
             </p>
             {totals && <p data-testid="tests-totals">{totalsLine(totals, groups)}</p>}
           </>
-        ) : (
+        ) : failedHere ? null : (
           <p className="text-muted-foreground">
             The list is made by the Tests list job within a minute of the server starting on a commit. Look again shortly.
           </p>
@@ -43,13 +48,17 @@ export default function TestsHeader({ list, totals, groups }) {
         {newer && (
           <p className="flex items-start gap-2 text-amber-800">
             <Loader2 className="w-4 h-4 mt-0.5 animate-spin shrink-0" />
-            The server has checked out <span className="font-mono">{short(list.checked_out)}</span>; its list is being made and shows here within a minute.
+            <span>The server has checked out <span className="font-mono">{short(list.checked_out)}</span>; its list is being made and shows here within a minute.</span>
           </p>
         )}
         {list.error && (
-          <p className="flex items-start gap-2 text-red-700">
+          <p className="flex items-start gap-2 text-red-700" data-testid="tests-list-error">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            <span>The list for <span className="font-mono">{short(list.error.commit)}</span> could not be made ({ago(list.error.at)}), so this is the last one that could: {list.error.text}</span>
+            <span>
+              The list for <span className="font-mono">{short(list.error.commit)}</span> could not be made ({ago(list.error.at)})
+              {list.commit ? ', so this is the last one that could' : ', so there is no list yet'}: {sentence(list.error.text)}
+              {list.error.retry_at && <> It is tried again {retryWords(list.error.retry_at)}.</>}
+            </span>
           </p>
         )}
         {unlisted.length > 0 && (
@@ -70,6 +79,17 @@ export default function TestsHeader({ list, totals, groups }) {
       </div>
     </div>
   )
+}
+
+/** The lister's error as a sentence: trimmed, ending with a full stop. */
+function sentence(text) {
+  const t = String(text || '').trim()
+  return /[.!?]$/.test(t) ? t : t + '.'
+}
+
+/** "at 14:20", or "within a minute" once that time has passed (the job runs every minute). */
+function retryWords(at) {
+  return new Date(at).getTime() > Date.now() ? 'at ' + clock(at) : 'within a minute'
 }
 
 /**

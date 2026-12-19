@@ -14,8 +14,11 @@
 //   node scripts/testing/catalogue.mjs [json] [--rev <rev>]  the list as one JSON document
 //   node scripts/testing/catalogue.mjs summary [--rev <rev>]  the counts, for a pull request's text
 //   node scripts/testing/catalogue.mjs check                  fails when a test file is in no suite,
-//                                                             a registry path is gone, or a workflow
-//                                                             job the registry names is not in its file
+//                                                             a registry path (docs and checkFiles too)
+//                                                             is gone, a workflow job or step the registry
+//                                                             names is not in its file, a match text is
+//                                                             gone, nothing is read where rows were
+//                                                             expected, or a row's name comes twice
 //   node scripts/testing/catalogue.mjs pr <base>              one line for a pull request's job
 //                                                             summary: the counts and what it adds
 //   --registry <file>                                         list with this registry in place of the
@@ -121,12 +124,34 @@ export function scan(src) {
   let i = 0, line = 1
   const n = src.length
   const prevSig = () => toks[toks.length - 1]
+  // A ) that closes an if, while, for or with head, and a } that closes a
+  // block, end no value: a regex literal may follow them (if (s) /'/.test(s)).
+  const parens = [], braces = []
   const regexCanStart = () => {
     const p = prevSig()
     if (!p) return true
-    if (p.t === 'punct') return !')]}'.includes(p.v)
-    if (p.t === 'name') return /^(return|typeof|case|in|of|delete|void|throw|new|do|else|yield|await)$/.test(p.v)
+    if (p.t === 'punct') return p.v === ')' ? !!p.head : p.v === '}' ? !!p.block : p.v !== ']'
+    if (p.t === 'name') return KEYWORD_BEFORE_VALUE.test(p.v)
     return false
+  }
+  const startsBlock = () => {
+    const p = prevSig()
+    if (!p) return true
+    if (p.t === 'punct') return [')', ';', '{', '}', '=>'].includes(p.v)
+    return p.t === 'name' && /^(else|try|finally|do)$/.test(p.v)
+  }
+  /** The end of the regex literal that starts at `from` (its flags included). */
+  const regexEnd = from => {
+    let j = from + 1, inClass = false
+    for (; j < n; j++) {
+      if (src[j] === '\\') { j++; continue }
+      if (src[j] === '\n') throw new Error('line ' + line + ': a regex literal that does not end')
+      if (src[j] === '[') inClass = true
+      else if (src[j] === ']') inClass = false
+      else if (src[j] === '/' && !inClass) break
+    }
+    for (j++; /[a-z]/i.test(src[j] || ''); j++);
+    return j
   }
   const readString = q => { // i at the opening quote
     let s = ''
@@ -150,14 +175,25 @@ export function scan(src) {
         parts.push(s); s = ''
         const start = i + 2
         i = start
-        let depth = 0
-        while (i < n) { // to the matching }, past strings and nested templates
-          const d = src[i]
+        let depth = 0, last = ''
+        while (i < n) { // to the matching }, past strings, nested templates, comments and regex literals
+          const d = src[i], e = src[i + 1]
           if (d === '\n') line++
-          if (d === "'" || d === '"') { readString(d); continue }
-          if (d === '`') { readTemplate(); continue }
+          if (d === "'" || d === '"') { readString(d); last = d; continue }
+          if (d === '`') { readTemplate(); last = d; continue }
+          if (d === '/' && e === '/') { while (i < n && src[i] !== '\n') i++; continue }
+          if (d === '/' && e === '*') {
+            const j = src.indexOf('*/', i + 2), end = j < 0 ? n : j + 2
+            for (let k = i; k < end; k++) if (src[k] === '\n') line++
+            i = end; continue
+          }
+          if (d === '/' && (!last || '(,=:[!&|?{;+-*%<>~^'.includes(last)
+            || (/[\w$]/.test(last) && KEYWORD_BEFORE_VALUE.test(/[\w$]+$/.exec(src.slice(start, i).trimEnd())?.[0] || '')))) {
+            i = regexEnd(i); last = '/'; continue
+          }
           if (d === '{') depth++
           if (d === '}') { if (depth === 0) break; depth-- }
+          if (!/\s/.test(d)) last = d
           i++
         }
         exprs.push(src.slice(start, i).trim())
@@ -184,15 +220,7 @@ export function scan(src) {
     if (c === "'" || c === '"') { const v = readString(c); toks.push({ t: 'str', v, line: at, start, end: i }); continue }
     if (c === '`') { const v = readTemplate(); toks.push({ t: 'tpl', v, line: at, start, end: i }); continue }
     if (c === '/' && regexCanStart()) {
-      let j = i + 1, inClass = false
-      for (; j < n; j++) {
-        if (src[j] === '\\') { j++; continue }
-        if (src[j] === '\n') throw new Error('line ' + line + ': a regex literal that does not end')
-        if (src[j] === '[') inClass = true
-        else if (src[j] === ']') inClass = false
-        else if (src[j] === '/' && !inClass) break
-      }
-      for (j++; /[a-z]/i.test(src[j] || ''); j++);
+      const j = regexEnd(i)
       toks.push({ t: 're', v: src.slice(i, j), line: at, start, end: j }); i = j; continue
     }
     if (/[A-Za-z_$]/.test(c)) {
@@ -207,10 +235,20 @@ export function scan(src) {
     }
     if (c === '.' && d === '.' && src[i + 2] === '.') { toks.push({ t: 'punct', v: '...', line: at, start, end: i + 3 }); i += 3; continue }
     if (c === '=' && d === '>') { toks.push({ t: 'punct', v: '=>', line: at, start, end: i + 2 }); i += 2; continue }
-    toks.push({ t: 'punct', v: c, line: at, start, end: i + 1 }); i++
+    const tk = { t: 'punct', v: c, line: at, start, end: i + 1 }
+    if (c === '(') {
+      const p = prevSig(), q = toks[toks.length - 2]
+      parens.push(p?.t === 'name' && (/^(if|while|for|with)$/.test(p.v) || (p.v === 'await' && q?.v === 'for')))
+    } else if (c === ')') tk.head = parens.pop() || false
+    else if (c === '{') braces.push(startsBlock())
+    else if (c === '}') tk.block = braces.length ? braces.pop() : true
+    toks.push(tk); i++
   }
   return toks
 }
+
+/** A name after which a / starts a regex literal, not a division. */
+const KEYWORD_BEFORE_VALUE = /^(return|typeof|case|in|of|delete|void|throw|new|do|else|yield|await)$/
 
 function unescape(c, next4) {
   switch (c) {
@@ -229,6 +267,18 @@ function unescape(c, next4) {
 
 const OPEN = { '(': ')', '[': ']', '{': '}' }
 const CLOSE = new Set([')', ']', '}'])
+
+/** The index of the token that opens the bracket closed at `at`. */
+function opener(toks, at) {
+  let depth = 0
+  for (let k = at; k >= 0; k--) {
+    const tk = toks[k]
+    if (tk.t !== 'punct') continue
+    if (CLOSE.has(tk.v)) depth++
+    else if (OPEN[tk.v]) { depth--; if (depth === 0) return k }
+  }
+  return 0
+}
 
 /** The index of the token that closes the bracket at `at`. */
 function closer(toks, at) {
@@ -325,13 +375,12 @@ function loopCount(toks, open, decls) {
     else if (depth === 0 && tk.t === 'name' && tk.v === 'of') {
       const e = open + 1 + k + 1
       const first = toks[e]
-      if (first?.t === 'punct' && first.v === '[') return closer(toks, e) === end - 1 ? arrayCount(toks, e, decls) : null
-      if (first?.t === 'name') {
-        const after = toks[e + 1]
-        if (e + 1 === end) return identCount(toks, first.v, decls, new Set())
-        if (after?.v === '.' && toks[e + 2]?.v === 'map') return identCount(toks, first.v, decls, new Set())
-      }
-      return null
+      // [ ... ], NAME, and either with .map(...) after it, to the head's end
+      const last = first?.t === 'punct' && first.v === '[' ? closer(toks, e) : first?.t === 'name' ? e : null
+      if (last == null) return null
+      const mapped = toks[last + 1]?.v === '.' && toks[last + 2]?.v === 'map' && toks[last + 3]?.v === '(' && closer(toks, last + 3) === end - 1
+      if (last !== end - 1 && !mapped) return null
+      return first.v === '[' ? arrayCount(toks, e, decls) : identCount(toks, first.v, decls, new Set())
     }
   }
   // for (let i = A; i < B; i++)
@@ -342,6 +391,17 @@ function loopCount(toks, open, decls) {
 }
 
 const TEST_CALL = new Set(['test', 'it'])
+
+/** How many times [...].forEach( or NAME.map( runs its callback, when it can be read; `open` is the call's (. */
+function eachCount(toks, open, decls) {
+  const recv = toks[open - 3]
+  if (recv?.t === 'punct' && recv.v === ']') return arrayCount(toks, opener(toks, open - 3), decls)
+  if (recv?.t === 'name' && toks[open - 4]?.v !== '.') return identCount(toks, recv.v, decls, new Set())
+  return null
+}
+
+/** How many tests a row stands for: what it makes when it says (a loop's entries, a scenario's checks), else one. */
+export const countOf = t => (t.made ?? 1)
 
 /**
  * The tests a node test file holds: [{ name, line, loop?, made?, tags }],
@@ -364,17 +424,25 @@ export function readTests(src) {
   const calls = new Set()
   toks.forEach((tk, k) => { if (tk.t === 'name' && toks[k + 1]?.v === '(' && toks[k - 1]?.v !== '.') calls.add(tk.v) })
   const tests = []
-  const stack = [] // { v, loop: { count, line } | null }
-  let pendingLoop = null
+  // An open bracket and the loops whose body it is: for (...) { ... }, or the
+  // callback of [...].forEach( / NAME.map(. A for with no braces is pending
+  // until the statement after its head: a test call, or another loop
+  // (for (a of A) for (b of B) test(...) runs A times B).
+  const stack = [] // { v, loops: [{ count, line }] }
+  let pendingLoop = null // { count, line, after, outer: [loops] }
   for (let k = 0; k < toks.length; k++) {
     const tk = toks[k]
-    if (tk.t === 'name' && tk.v === 'for' && toks[k + 1]?.v === '(') {
-      const open = k + 1, end = closer(toks, open)
-      pendingLoop = { count: loopCount(toks, open, decls), line: tk.line, after: end }
+    const forOpen = tk.t === 'name' && tk.v === 'for' ? (toks[k + 1]?.v === '(' ? k + 1 : toks[k + 1]?.v === 'await' && toks[k + 2]?.v === '(' ? k + 2 : null) : null
+    if (forOpen != null) {
+      const end = closer(toks, forOpen)
+      const outer = pendingLoop && k === pendingLoop.after + 1 ? [pendingLoop, ...pendingLoop.outer] : []
+      pendingLoop = { count: loopCount(toks, forOpen, decls), line: tk.line, after: end, outer }
     }
     if (tk.t === 'punct' && OPEN[tk.v]) {
-      const loop = pendingLoop && k === pendingLoop.after + 1 && tk.v === '{' ? pendingLoop : null
-      stack.push({ v: tk.v, loop })
+      const loops = []
+      if (pendingLoop && k === pendingLoop.after + 1 && tk.v === '{') loops.push(pendingLoop, ...pendingLoop.outer)
+      if (tk.v === '(' && toks[k - 2]?.v === '.' && /^(forEach|map)$/.test(toks[k - 1]?.v || '')) loops.push({ count: eachCount(toks, k, decls), line: tk.line })
+      stack.push({ v: tk.v, loops })
       continue
     }
     if (tk.t === 'punct' && CLOSE.has(tk.v)) { stack.pop(); continue }
@@ -384,6 +452,8 @@ export function readTests(src) {
     if (toks[open]?.v !== '(') continue
     const { list, end } = args(toks, open)
     if (!list.length) continue
+    // { test(a) { ... } }: a method of that name, not a call
+    if (toks[end + 1]?.v === '{') continue
     const { name } = nameOf(toks, list[0], src)
     const tags = []
     if (mode) tags.push(mode === 'only' ? 'only' : 'skipped')
@@ -391,8 +461,8 @@ export function readTests(src) {
     const opts = list.length > 2 ? toks.slice(list[1][0], list[1][1]) : []
     if (opts[0]?.v === '{' && opts.some(o => o.t === 'name' && (o.v === 'skip' || o.v === 'todo'))) tags.push('may skip')
     else if (toks.slice(open, end).some((o, j, all) => o.v === 'skip' && all[j - 1]?.v === '.' && all[j + 1]?.v === '(')) tags.push('may skip')
-    const loops = stack.filter(s => s.loop).map(s => s.loop)
-    if (pendingLoop && k === pendingLoop.after + 1) loops.push(pendingLoop) // for (...) test(...) with no braces
+    const loops = stack.flatMap(s => s.loops)
+    if (pendingLoop && k === pendingLoop.after + 1) loops.push(pendingLoop, ...pendingLoop.outer) // for (...) test(...) with no braces
     const entry = { name, line: tk.line, tags }
     if (loops.length) {
       entry.loop = true
@@ -445,10 +515,21 @@ export function workflowJobs(text) {
   return jobs
 }
 
-/** The check arrays of the simulator ([['A1', 'Set-up'], ...]) by their exported names. */
-function simChecks(read) {
+/** Whether a workflow job has this step: a step's name, or its one-line run, is the text. */
+export function stepIn(jobText, step) {
+  return jobText.split('\n').some(l => {
+    const m = /^\s*(?:-\s+)?(?:name|run):\s*(.*?)\s*$/.exec(l)
+    return m && m[1].replace(/^(['"])(.*)\1$/, '$2') === step
+  })
+}
+
+/**
+ * The check arrays of the simulator ([['A1', 'Set-up'], ...]) by their
+ * exported names, from the files a simulator suite names (checkFiles).
+ */
+function simChecks(read, files) {
   const out = {}
-  for (const f of ['sim/lib/reconcile.mjs', 'sim/lib/reconcileChain.mjs', 'sim/lib/load.mjs']) {
+  for (const f of files) {
     const text = read(f)
     if (!text) continue
     for (const m of text.matchAll(/export const (\w*CHECKS) = \[([\s\S]*?)\n\]/g)) {
@@ -457,6 +538,9 @@ function simChecks(read) {
   }
   return out
 }
+
+/** The arrays a scenario's report names (sim/lib/report.mjs): CHECKS always, RUN_CHECKS with a chain, LOAD_CHECKS with load. */
+const checksFor = s => ['CHECKS', ...(s?.chain ? ['RUN_CHECKS'] : []), ...(s?.load ? ['LOAD_CHECKS'] : [])]
 
 function scenarioOf(read, file, seen = new Set()) {
   const text = read(file)
@@ -476,10 +560,7 @@ function scenarioOf(read, file, seen = new Set()) {
  * load checks when it has load.
  */
 function scenarioChecks(s, checks) {
-  const list = [...(checks.CHECKS || [])]
-  if (s?.chain) list.push(...(checks.RUN_CHECKS || []))
-  if (s?.load) list.push(...(checks.LOAD_CHECKS || []))
-  return list
+  return checksFor(s).flatMap(name => checks[name] || [])
 }
 
 // ── The list ────────────────────────────────────────────────
@@ -490,11 +571,18 @@ function scenarioChecks(s, checks) {
  * A row is known by its suite, file and name (test_cases' key).
  */
 export function numbered(rows) {
+  // A place never takes a name the file has of its own: with tests "X", "X"
+  // and "X (2)", the second "X" is "X (3)".
+  const written = new Set(rows.map(r => r.name))
+  const used = new Set()
   const seen = new Map()
   return rows.map(r => {
-    const n = (seen.get(r.name) || 0) + 1
+    if (!used.has(r.name)) { used.add(r.name); return r }
+    let n = seen.get(r.name) || 1, name
+    do { n++; name = `${r.name} (${n})` } while (used.has(name) || written.has(name))
     seen.set(r.name, n)
-    return n === 1 ? r : { ...r, name: `${r.name} (${n})` }
+    used.add(name)
+    return { ...r, name }
   })
 }
 
@@ -546,14 +634,20 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
   const suites = []
   const claimed = new Set()
   const tagRules = registry.tags || []
-  const checks = simChecks(tree.read)
   const nodeFiles = []
 
   for (const s of registry.suites) {
     const out = { id: s.id, name: s.name, group: s.group, kind: s.kind, command: s.command || null, needs: s.needs || [],
-      wipes: s.wipes || null, runs: s.runs || null, docs: s.docs || null, about: s.about || null, files: 0, tests: 0 }
+      wipes: s.wipes || null, writes: s.writes || null, who: s.who || null, runs: s.runs || null, docs: s.docs || null, about: s.about || null, files: 0, tests: 0 }
     suites.push(out)
-    const add = (file, rows, extra = {}) => { files.push({ suite: s.id, file, area: null, part: null, wipes: !!extra.wipes, tags: extra.tags || [], tests: numbered(rows) }); out.files++ }
+    // A file wipes when its suite does: a node file only when it calls
+    // resetAndSeed (extra.wipes), any other kind's files all (a browser
+    // check's, Test data's actions).
+    const add = (file, rows, extra = {}) => {
+      files.push({ suite: s.id, file, area: null, part: null, wipes: extra.wipes ?? !!s.wipes, tags: extra.tags || [],
+        tests: numbered(rows).map(r => ({ ...r, counts: countOf(r) })) })
+      out.files++
+    }
     const need = file => { if (!tree.files.has(file)) { unlisted.push(`${s.id}: the registry names ${file}, which is not in the code`); return false } return true }
     const job = runs => {
       if (!runs?.workflow) return null
@@ -563,6 +657,10 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
       return runs.job ? jobs[runs.job] : null
     }
     const theJob = job(s.runs)
+    if (theJob && s.runs.step && !stepIn(theJob.text, s.runs.step)) {
+      unlisted.push(`${s.id}: the registry names step "${s.runs.step}", which is not a step of job ${s.runs.job} in ${s.runs.workflow}`)
+    }
+    if (s.docs && !/^https?:/.test(s.docs)) need(s.docs)
 
     if (s.kind === 'node') {
       const list = matching(tree.names, s.globs)
@@ -601,17 +699,25 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
         add(s.runs.workflow, rows)
       }
     } else if (s.kind === 'simulator') {
+      // A job may run one scenario more than once (two seeds): it is one file.
       const list = s.globs ? matching(tree.names, s.globs)
-        : theJob ? [...theJob.text.matchAll(/--scenario\s+(\S+\.json)/g)].map(m => m[1]) : []
+        : theJob ? [...new Set([...theJob.text.matchAll(/--scenario\s+(\S+\.json)/g)].map(m => m[1]))] : []
+      const checkFiles = (s.checkFiles || []).filter(f => need(f))
+      if (!s.checkFiles?.length) unlisted.push(`${s.id}: the registry names no checkFiles to read the simulator's checks from`)
+      const checks = simChecks(tree.read, checkFiles)
+      const missing = new Set()
       for (const f of list) {
         if (!need(f)) continue
         const sc = scenarioOf(tree.read, f)
+        for (const name of checksFor(sc)) if (!checks[name]?.length) missing.add(name)
+        if (!sc) unlisted.push(`${s.id}: ${f} cannot be read as a scenario`)
         const named = scenarioChecks(sc, checks)
         const rows = s.perScenario
           ? [{ name: sc?.name || path.posix.basename(f, '.json'), line: 1, kind: 'check', made: named.length }]
           : named.map(([id, what]) => ({ name: `${id} ${what}`, line: null, kind: 'check' }))
         add(f, rows)
       }
+      for (const name of missing) unlisted.push(`${s.id}: no ${name} = [['id', 'what'], ...] is read from ${(s.checkFiles || []).join(', ') || 'the code'}`)
     } else if (s.kind === 'tool') {
       const list = s.files || [s.file]
       const present = list.filter(f => need(f))
@@ -636,6 +742,17 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
   // Every test file is in a suite.
   for (const f of tree.names) if (TEST_FILE.test(f) && !claimed.has(f)) unlisted.push(`${f}: a test file in no suite of ${REGISTRY}`)
 
+  // A row is known by its suite, file and name (test_cases' key): the same
+  // twice would be refused by the platform's job, so CI refuses it first.
+  const keys = new Set()
+  for (const f of files) {
+    for (const t of f.tests) {
+      const key = f.suite + '\0' + f.file + '\0' + t.name
+      if (keys.has(key)) unlisted.push(`${f.suite}: ${f.file} lists "${t.name}" twice`)
+      keys.add(key)
+    }
+  }
+
   // Areas, and the API parts by Node's rule.
   const areas = areasOf(root, tree, files.map(f => f.file).filter((f, i, a) => a.indexOf(f) === i))
   for (const f of files) f.area = areas.get(f.file) ?? null
@@ -645,12 +762,11 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
     for (const f of files) if (f.suite === s.id) f.part = parts.get(f.file) ?? null
   }
 
-  // Counts per suite: a loop counts its entries (1 when they can't be read).
-  const weight = t => (t.kind === 'loop' ? (t.made ?? 1) : t.kind === 'check' && t.made ? t.made : 1)
+  // Counts per suite: each row's counts (countOf).
   for (const s of suites) {
     const mine = files.filter(f => f.suite === s.id)
     s.files = mine.length
-    s.tests = mine.reduce((n, f) => n + f.tests.reduce((m, t) => m + weight(t), 0), 0)
+    s.tests = mine.reduce((n, f) => n + f.tests.reduce((m, t) => m + t.counts, 0), 0)
     s.rows = mine.reduce((n, f) => n + f.tests.length, 0)
   }
   const groups = (registry.groups || []).map(g => {

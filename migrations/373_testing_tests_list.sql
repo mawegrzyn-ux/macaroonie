@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS test_cases (
   kind         text NOT NULL CHECK (kind IN ('test', 'loop', 'check', 'tool', 'action', 'trial')),
   line         int,
   made         int,             -- a loop's entries, or a scenario's named checks
+  counts       int NOT NULL DEFAULT 1, -- how many tests the row stands for (the lister's countOf)
   area         text,
   part         text,            -- the API suite's CI part: 1 to 4, or sweep
   wipes        boolean NOT NULL DEFAULT false,

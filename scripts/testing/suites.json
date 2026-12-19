@@ -10,8 +10,8 @@
   ],
   "automated": ["unit", "api"],
   "tags": [
-    { "tag": "near midnight", "calls": ["sellTwoDays", "openDay"] },
-    { "tag": "closed days", "calls": ["reopenClosedDays"] }
+    { "tag": "near midnight", "calls": ["sellTwoDays"] },
+    { "tag": "closed days", "calls": ["reopenClosedDays", "openDay"] }
   ],
   "suites": [
     {
@@ -98,6 +98,7 @@
     },
     {
       "id": "sim-nightly", "name": "Simulator, nightly", "group": "pipeline", "kind": "simulator",
+      "checkFiles": ["sim/lib/reconcile.mjs", "sim/lib/reconcileChain.mjs", "sim/lib/load.mjs"],
       "command": "the sim workflow (Run workflow on GitHub)",
       "needs": ["postgres-redis"],
       "wipes": { "database": "A database of its own on the job's Postgres container (local-api.sh --fresh)" },
@@ -190,6 +191,7 @@
     {
       "id": "sim-scenarios", "name": "Simulator scenarios", "group": "hand", "kind": "simulator", "perScenario": true,
       "globs": ["sim/scenarios/*.json"],
+      "checkFiles": ["sim/lib/reconcile.mjs", "sim/lib/reconcileChain.mjs", "sim/lib/load.mjs"],
       "command": "node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/<name>.json",
       "needs": ["postgres-redis"],
       "wipes": { "database": "macaroonie_test_<name> (local-api.sh --fresh drops and makes it again), or a cluster of its own in /tmp" },
@@ -229,7 +231,7 @@
       "file": "api/scripts/report-requests.js", "pattern": "^\\s*\\{ area: '[^']+', request: '((?:[^'\\\\]|\\\\.)*)'", "rowKind": "check",
       "command": "cd api && node scripts/report-smart-check.js --tenant <slug>",
       "needs": ["paid-model"],
-      "wipes": { "database": "None. It writes to whatever database api/.env names" },
+      "wipes": null, "writes": "whatever database api/.env names",
       "runs": { "where": "by-hand", "trigger": "By hand, before each release of the smart builder" },
       "docs": "docs/REPORTS.md"
     },
@@ -238,7 +240,7 @@
       "file": "api/scripts/forecast-notes-check.js",
       "command": "cd api && node scripts/forecast-notes-check.js",
       "needs": ["paid-model"],
-      "wipes": { "database": "None. It writes a notes row to whatever database api/.env names, and can make Pepper's figures for the week again" },
+      "wipes": null, "writes": "whatever database api/.env names: a notes row, and it can make Pepper's figures for the week again",
       "runs": { "where": "by-hand", "trigger": "By hand" },
       "docs": "docs/FORECAST.md"
     },
@@ -309,7 +311,8 @@
       "file": "admin/src/pages/TestData.jsx",
       "command": "Office: Test data (module test_data)",
       "needs": [], "wipes": { "database": "Live, the group's own: Clear removes only the rows its generator marked, never a booking with a card payment" },
-      "runs": { "where": "office", "trigger": "In the office, by people with the Test data module" },
+      "who": "People with the Test data module at Manage (owners and admins unless their roles are changed)",
+      "runs": { "where": "office", "trigger": "In the office" },
       "items": [
         { "name": "Generate dummy bookings", "match": "title=\"Generate dummy bookings\"" },
         { "name": "Clear test bookings", "match": "title=\"Clear test bookings\"" },
@@ -324,7 +327,8 @@
       "id": "widget-test", "name": "Widget test", "group": "office", "kind": "office",
       "file": "admin/src/pages/WidgetTest.jsx",
       "command": "Office: Widget test (module widget_test)",
-      "needs": [], "wipes": { "database": "Live: a booking made here is a real booking" },
+      "needs": [], "wipes": null, "writes": "the live database: a booking made here is a real booking",
+      "who": "People with the Widget test module (View or more)",
       "runs": { "where": "office", "trigger": "In the office" },
       "items": [
         { "name": "Try the booking widget with a venue, date and covers", "match": "live widget preview running the real booking flow" }
@@ -336,6 +340,7 @@
       "file": "pos/src/kitchen/Bench.jsx",
       "command": "Office: Store tech > Kitchen screens > Test the kitchen",
       "needs": [], "wipes": null,
+      "who": "People with the Store tech module (View or more)",
       "runs": { "where": "office", "trigger": "In the office" },
       "items": [
         { "name": "Build a test order dish by dish", "match": "data-testid=\"bench-new-order\"" },
@@ -355,6 +360,7 @@
       "file": "admin/src/components/emails/EmailDesigner.jsx",
       "command": "Office: an email's designer, Send test",
       "needs": [], "wipes": null,
+      "who": "People with the Guest emails module at Manage",
       "runs": { "where": "office", "trigger": "In the office" },
       "items": [
         { "name": "Send a test email to yourself", "match": "Send test" }
@@ -366,6 +372,7 @@
       "file": "admin/src/pages/PrintDesigner.jsx",
       "command": "Office: a receipt or ticket design, Test print",
       "needs": ["hardware"], "wipes": null,
+      "who": "People with the Store tech module at Manage",
       "runs": { "where": "office", "trigger": "In the office, with a venue's printer" },
       "items": [
         { "name": "Print the saved design with the example order", "match": "Print a test" }
@@ -377,17 +384,19 @@
       "file": "admin/src/components/notices/NoticeSettings.jsx",
       "command": "Office: notice settings, Send a test",
       "needs": [], "wipes": null,
+      "who": "Anyone signed in to a group, to their own devices",
       "runs": { "where": "office", "trigger": "In the office or the phone app" },
       "items": [
         { "name": "Send a test notice to this device", "match": "Send a test" }
       ],
-      "docs": "admin/src/pages/help/notices.jsx"
+      "docs": "admin/src/pages/help/mobile-app.jsx"
     },
     {
       "id": "key-checks", "name": "Model key checks", "group": "office", "kind": "office",
       "command": "Platform: AI usage, the model keys",
       "needs": ["paid-model"], "wipes": null,
-      "runs": { "where": "office", "trigger": "On the Platform page, by platform admins" },
+      "who": "Platform admins",
+      "runs": { "where": "office", "trigger": "On the Platform page" },
       "items": [
         { "name": "Check the Claude key", "file": "admin/src/components/platform/AiKeyCard.jsx", "match": "Check the key now" },
         { "name": "Check a picture maker's key", "file": "admin/src/components/platform/ImageKeysCard.jsx", "match": "Check the key" }

@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { readTests, scan, partsOf, globRe, workflowJobs, numbered, listTests, prLine, summaryText } from '../catalogue.mjs'
+import { readTests, scan, partsOf, globRe, workflowJobs, numbered, listTests, prLine, summaryText, stepIn } from '../catalogue.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const LISTER = path.join(REPO, 'scripts/testing/catalogue.mjs')
@@ -245,4 +245,125 @@ test('the registry given in place of the commit\'s lists a commit from before it
   const dir = tree(t, files)
   assert.throws(() => listTests({ root: dir, rev: 'HEAD' }), /suites\.json is not in HEAD/)
   assert.equal(listTests({ root: dir, rev: 'HEAD', registry: JSON.stringify(REGISTRY) }).totals.automated.tests, 8)
+})
+
+test('readTests reads the other loop shapes: forEach and map callbacks, for await, nested loops with no braces', () => {
+  const { tests } = readTests(`
+const NAMES = ['a', 'b']
+;[1, 2, 3].forEach(x => test('each ' + x, () => {}))
+NAMES.map(n => test(\`mapped \${n}\`, () => {}))
+something().forEach(x => { test('unknown each', () => {}) })
+for await (const x of gen()) {
+  test('awaited', () => {})
+}
+for (const x of [1, 2, 3].map(f)) test('over a map', () => {})
+for (const a of [1, 2]) for (const b of [1, 2, 3]) test('nested', () => {})
+for (const a of NAMES) for (let i = 0; i < 4; i++) {
+  test('nested in braces', () => {})
+}
+`)
+  assert.deepEqual(tests.map(t => [t.name, t.loop, t.made]), [
+    ['each ${x}', true, 3], ['mapped ${n}', true, 2], ['unknown each', true, null], ['awaited', true, null],
+    ['over a map', true, 3], ['nested', true, 6], ['nested in braces', true, 8],
+  ])
+})
+
+test('readTests reads a regex after an if head or a block, and inside a template, and skips a method named test', () => {
+  const { tests } = readTests(`
+const o = { test(a) { return a } }
+test('one', () => {
+  if (name) /'/.test(name)
+  while (x) /"/.exec(x)
+})
+if (ok) { done() }
+/'/.test(s)
+test(\`two \${/'/.test(s) ? 'yes' : 'no'} \${a /* it's */ + b}\`, () => {})
+const half = a / b / c
+test('three', () => {})
+`)
+  assert.deepEqual(tests.map(t => [t.name, t.line]), [
+    ['one', 3], ["two ${/'/.test(s) ? 'yes' : 'no'} ${a /* it's */ + b}", 9], ['three', 11],
+  ])
+})
+
+test('numbered never gives a place a name the file has of its own', () => {
+  assert.deepEqual(numbered([{ name: 'X' }, { name: 'X' }, { name: 'X (2)' }]).map(r => r.name), ['X', 'X (3)', 'X (2)'])
+  assert.deepEqual(numbered([{ name: 'X (2)' }, { name: 'X' }, { name: 'X' }, { name: 'X' }]).map(r => r.name), ['X (2)', 'X', 'X (3)', 'X (4)'])
+})
+
+test('stepIn finds a step by its name or its one-line run', () => {
+  const job = workflowJobs(CI)['shared-tests'].text
+  assert.ok(stepIn(job, 'node --test shared/test/*.test.mjs'))
+  assert.ok(stepIn(workflowJobs(CI).database.text, 'Migrate an empty database'))
+  assert.ok(!stepIn(job, 'node --test'))
+  assert.ok(!stepIn(job, 'hub tests'))
+})
+
+const SIM = {
+  'sim/lib/reconcile.mjs': "export const CHECKS = [\n  ['A1', 'Set-up'],\n  ['A2', 'Bookings'],\n]\n",
+  'sim/lib/reconcileChain.mjs': "export const RUN_CHECKS = [\n  ['C1', 'Chain totals'],\n]\n",
+  'sim/scenarios/small.json': JSON.stringify({ name: 'small' }),
+  'sim/scenarios/chain.json': JSON.stringify({ name: 'chain', chain: true }),
+}
+const simRegistry = (job, extra = {}) => {
+  const reg = structuredClone(REGISTRY)
+  reg.suites.push({ id: 'sim-nightly', name: 'Nightly', group: 'pipeline', kind: 'simulator', wipes: { database: 'its own' },
+    checkFiles: ['sim/lib/reconcile.mjs', 'sim/lib/reconcileChain.mjs'], runs: { where: 'nightly', workflow: '.github/workflows/sim.yml', job }, ...extra })
+  reg.suites.push({ id: 'sim-scenarios', name: 'Scenarios', group: 'hand', kind: 'simulator', perScenario: true, globs: ['sim/scenarios/*.json'],
+    checkFiles: ['sim/lib/reconcile.mjs', 'sim/lib/reconcileChain.mjs'] })
+  return reg
+}
+const SIM_YML = `name: Sim
+on: [workflow_dispatch]
+jobs:
+  scenarios:
+    runs-on: ubuntu-latest
+    steps:
+      - run: node sim/run.mjs --scenario sim/scenarios/small.json --seed 42
+      - run: node sim/run.mjs --scenario sim/scenarios/small.json --seed 43
+      - run: node sim/run.mjs --scenario sim/scenarios/chain.json --seed 42
+`
+
+test('a job that runs one scenario twice lists it once, and every row is one of a kind', t => {
+  const dir = tree(t, {
+    ...BASE, ...SIM, '.github/workflows/sim.yml': SIM_YML, 'scripts/testing/suites.json': simRegistry('scenarios'),
+    'shared/test/twice.test.mjs': "test('X', () => {})\ntest('X', () => {})\ntest('X (2)', () => {})\n",
+  })
+  const doc = listTests({ root: dir })
+  assert.deepEqual(doc.unlisted, [])
+  assert.deepEqual(doc.files.find(f => f.file === 'shared/test/twice.test.mjs').tests.map(r => r.name), ['X', 'X (3)', 'X (2)'])
+  const nightly = doc.files.filter(f => f.suite === 'sim-nightly')
+  assert.deepEqual(nightly.map(f => [f.file, f.tests.map(r => r.name)]), [
+    ['sim/scenarios/small.json', ['A1 Set-up', 'A2 Bookings']],
+    ['sim/scenarios/chain.json', ['A1 Set-up', 'A2 Bookings', 'C1 Chain totals']],
+  ])
+  assert.deepEqual(doc.files.filter(f => f.suite === 'sim-scenarios').map(f => [f.file, f.tests[0].made, f.tests[0].counts]), [
+    ['sim/scenarios/chain.json', 3, 3], ['sim/scenarios/small.json', 2, 2],
+  ])
+  assert.equal(doc.suites.find(s => s.id === 'sim-scenarios').tests, 5)
+  // A suite that wipes a database marks every file of a kind other than node.
+  assert.ok(nightly.every(f => f.wipes))
+  assert.ok(doc.files.filter(f => f.suite === 'sim-scenarios').every(f => !f.wipes))
+})
+
+test('check names a simulator whose checks cannot be read, a gone docs path and a gone step', t => {
+  const reg = simRegistry('scenarios')
+  reg.suites.find(s => s.id === 'shared').runs.step = 'node --test shared/test/*.test.mjs'
+  reg.suites.find(s => s.id === 'database').runs.step = 'Migrate again'
+  reg.suites.find(s => s.id === 'report-tool').docs = 'docs/GONE.md'
+  const files = { ...BASE, ...SIM, '.github/workflows/sim.yml': SIM_YML, 'scripts/testing/suites.json': reg }
+  // The checks moved to a file the registry does not name, and RUN_CHECKS written another way.
+  delete files['sim/lib/reconcile.mjs']
+  files['sim/lib/checks.mjs'] = SIM['sim/lib/reconcile.mjs']
+  files['sim/lib/reconcileChain.mjs'] = 'export const RUN_CHECKS = [{ id: "C1" }]\n'
+  const dir = tree(t, files)
+  const { unlisted } = listTests({ root: dir })
+  const has = text => assert.ok(unlisted.some(u => u.includes(text)), text + ' in ' + JSON.stringify(unlisted, null, 1))
+  has('sim-nightly: the registry names sim/lib/reconcile.mjs, which is not in the code')
+  has("sim-nightly: no CHECKS = [['id', 'what'], ...] is read")
+  has("sim-nightly: no RUN_CHECKS = [['id', 'what'], ...] is read")
+  has("sim-scenarios: no CHECKS = [['id', 'what'], ...] is read")
+  has('report-tool: the registry names docs/GONE.md, which is not in the code')
+  has('database: the registry names step "Migrate again", which is not a step of job database')
+  assert.ok(!unlisted.some(u => u.startsWith('shared:')), 'a step found by its run')
 })
