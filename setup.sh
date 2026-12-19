@@ -148,6 +148,12 @@ chown -R ubuntu:ubuntu "${APP_DIR}"
 log "App directory ready: ${APP_DIR}"
 
 # ═══════════════════════════════════════════════════════════
+# 8. Swap — 2 GB, kept across reboots (every deploy checks it too)
+# ═══════════════════════════════════════════════════════════
+info "Checking swap…"
+bash "${APP_DIR}/scripts/ensure-swap.sh" || warn "Swap check failed — the server runs without swap"
+
+# ═══════════════════════════════════════════════════════════
 # 9. .env file
 # ═══════════════════════════════════════════════════════════
 info "Writing .env…"

@@ -15,7 +15,8 @@ import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { DEVICE_HEADER, ACT_HEADER } from '../src/middleware/sharedDevice.js'
 import { attachWss } from '../src/config/ws.js'
 import { _timing, _local } from '../src/services/remoteRelay.js'
-import { endStaleSessions } from '../src/services/remoteSvc.js'
+import { endStaleSessions, verifyAgent, _agentCacheSize } from '../src/services/remoteSvc.js'
+import { randomUUID } from 'node:crypto'
 
 let ids, owner, other, V, VB
 const USER = 'a-support', VIEWONLY = 'a-looker'
@@ -178,6 +179,24 @@ test('a device shows a code, is linked in Store tech and signs in with its secre
   assert.equal(renamed.name, 'Office PC')
   assert.equal(renamed.consent, 'unattended')
   assert.equal((await owner.patch(`/api/pos/remote/agents/${agent.id}`, { consent: 'sometimes' })).status, 400)
+})
+
+// Outstanding 283: a device's sign-in kept a miss for any well-formed id in
+// the cache, before the secret was checked, so made-up ids grew it without
+// end. Only devices that exist are kept now.
+test('made-up device ids never grow the sign-in cache', async () => {
+  const { agent, secret } = await linked({ name: 'Cache PC' })
+  const before = _agentCacheSize()
+  for (let i = 0; i < 50; i++) assert.equal(await verifyAgent(randomUUID(), 'x'.repeat(40)), null)
+  assert.equal((await device.get('/remote-api/me', undefined, remoteHeaders(randomUUID(), 'y'.repeat(40)))).status, 401)
+  assert.equal(_agentCacheSize(), before, 'no misses kept')
+  // A real device signs in and is kept; a wrong secret for it adds nothing.
+  assert.equal((await verifyAgent(agent.id, secret))?.id, agent.id)
+  const withIt = _agentCacheSize()
+  assert.ok(withIt <= before + 1)
+  assert.equal(await verifyAgent(agent.id, 'z'.repeat(40)), null)
+  assert.equal(_agentCacheSize(), withIt)
+  assert.equal((await device.get('/remote-api/me', undefined, remoteHeaders(agent.id, secret))).status, 200)
 })
 
 test('who may see, connect and set up', async () => {
