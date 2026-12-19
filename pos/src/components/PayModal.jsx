@@ -40,9 +40,9 @@ const p2s = p => (p / 100).toFixed(2)
  * table-service tills when their Items not sent at Pay setting says so
  * (lib/checkOps.js unsentAtPay). From a till layout's buttons: autoExact
  * 'cash' | 'card' pays the amount left straight away (as Exact cash / Exact
- * card), initialTender opens with that tender picked. gift: { code, voucher }
+ * card), initialTender opens with that tender picked. gift: { code, voucher, at }
  * a gift voucher the order screen's scanner read and looked up, with Gift
- * voucher picked.
+ * voucher picked (a new one scanned while Pay is open opens in its place).
  */
 export default function PayModal({ check, onClose, onClosed, sendOnClose = false, autoExact = null, initialTender = null, gift = null }) {
   const { config, online } = useTill()
@@ -54,6 +54,11 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
   const [amount, setAmount] = useState(p2s(Math.max(0, t.balance)))
   const [tender, setTender] = useState(() => (gift && tenders.some(x => x.key === GIFT_VOUCHER) ? GIFT_VOUCHER
     : initialTender && tenders.some(x => x.key === initialTender) ? initialTender : null))
+  // A gift voucher scanned while Pay is open (Check.jsx scanVoucher(): a new
+  // gift, its own `at`): Gift voucher opens with it (GiftVoucherPay's key).
+  useEffect(() => {
+    if (gift && tenders.some(x => x.key === GIFT_VOUCHER)) setTender(GIFT_VOUCHER)
+  }, [gift]) // eslint-disable-line react-hooks/exhaustive-deps
   const [tendered, setTendered] = useState('')
   const [tip, setTip] = useState('')
   const [ref, setRef] = useState('')
@@ -261,7 +266,7 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
             ))}
             {(check.vouchers || []).map(v => (
               <div key={v.id} className="flex justify-between gap-3" data-testid="pay-voucher-sold">
-                <span className="min-w-0 truncate">{soldVoucherText(v)}{waitIds.has(v.id) && <WaitingTag />}</span><span className="tabular-nums">{money(v.amount)}</span>
+                <span className="min-w-0 truncate">{soldVoucherText(v, config.venue?.timezone)}{waitIds.has(v.id) && <WaitingTag />}</span><span className="tabular-nums">{money(v.amount)}</span>
               </div>
             ))}
             <div className="flex justify-between"><span>Total</span><b className="tabular-nums">{money(t.due)}</b></div>
@@ -368,10 +373,13 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
                   {p.amount > Math.max(0, t.balance) && <div className="text-xs text-muted">It is more than is left to pay: refund it on the card machine's own app, or take another payment off first.</div>}
                 </div>
               ))}
-              <div>
-                <div className="label">Amount</div>
-                <div className="text-4xl font-bold tabular-nums py-2">£{amount || '0'}</div>
-              </div>
+              {/* The gift voucher panel shows its own amount (at first this one). */}
+              {tender !== GIFT_VOUCHER && (
+                <div>
+                  <div className="label">Amount</div>
+                  <div className="text-4xl font-bold tabular-nums py-2">£{amount || '0'}</div>
+                </div>
+              )}
               {!tender && (exactCash || exactCard) && amountP > 0 && (
                 <div className="grid grid-cols-2 gap-2">
                   {exactCash && (
@@ -405,7 +413,7 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
 
               {tender === GIFT_VOUCHER && (
                 <>
-                  <GiftVoucherPay check={check} initial={gift} onDone={afterGift} />
+                  <GiftVoucherPay key={gift?.at || 'gift'} check={check} initial={gift} want={amountP} onDone={afterGift} />
                   <button className="btn h-14" onClick={() => setTender(null)}>Another way to pay</button>
                 </>
               )}

@@ -1208,6 +1208,16 @@ export function screenSize(w, h, screen) {
 }
 
 /**
+ * What the card pays on a kiosk order a gift voucher pays first (K1): the
+ * order's total less the voucher's amount, never below 0 (pence). The one
+ * rule for the amount the card machine is sent (the kiosk's leftToPay()) and
+ * the card payment kioskOrder() writes, so the two always agree.
+ */
+export function cardLeft(total, voucherAmount = 0) {
+  return Math.max(0, (Number(total) || 0) - (Number(voucherAmount) || 0))
+}
+
+/**
  * Ways a guest can pay on this kiosk: ['card', 'voucher', 'counter'] in that
  * order. 'voucher' (gift vouchers K1, docs/VOUCHERS.md 6.6): the design's
  * pay_voucher is on and the kiosk's venue spends money vouchers (vouchers:
@@ -1473,15 +1483,15 @@ export function kioskOrder(config, basket, opts) {
   const totals = checkTotals(state.check)
   const sendAll = () => events.push(ev('lines.sent', { send_id: newId(), line_ids: state.check.lines.map(l => l.id), held_course_ids: [] }))
   if (opts.payment || opts.voucher) {
-    let due = totals.total
-    const v = opts.voucher
-    if (v && due > 0) {
+    const v = totals.total > 0 ? opts.voucher : null
+    if (v) {
       // More than the order comes to is refused by the check's own rule (replay below).
       events.push(ev('payment.added', { payment: {
         id: v.payment_id, tender: GIFT_VOUCHER, amount: v.amount, voucher_hold_id: v.hold_id, label: text(v.label, 80),
       } }))
-      due -= v.amount
     }
+    // What the card pays: the amount the card machine was sent (cardLeft()).
+    const due = cardLeft(totals.total, v?.amount)
     if (opts.payment && due > 0) {
       const card = opts.payment.card_payment_id || null
       events.push(ev('payment.added', { payment: {

@@ -140,7 +140,7 @@ import { seal, deriveKey } from './vault.js'
 import { brandColours } from './themeColours.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 import { systemSql, withTenant } from '../config/db.js'
-import { spendProblem, available, heldOn, itemCoverProblem, saleProblem } from '../../../shared/vouchers.js'
+import { spendProblem, available, heldOn, itemCoverProblem, saleProblem, saleDesignProblem } from '../../../shared/vouchers.js'
 
 const toDate = v => (v instanceof Date ? v : new Date(v))
 
@@ -2156,10 +2156,10 @@ export async function tillVoucherConfig(tx, tenantId, venueId) {
      ORDER BY sort_order, created_at, id` : []
   const designs = []
   for (const r of rows) {
-    const product = normaliseProduct(r.product, r.kind)
-    if (!product.sell.till) continue
-    if (Array.isArray(product.venue_ids) && !product.venue_ids.includes(venueId)) continue
-    designs.push({ id: r.id, name: r.name, kind: r.kind, product })
+    // The design part of the sale's own rule (saleProblem(), reserveIssue()):
+    // the sheet never offers a design the sale then refuses.
+    if (saleDesignProblem(r, { channel: 'till', venue_id: venueId })) continue
+    designs.push({ id: r.id, name: r.name, kind: r.kind, product: normaliseProduct(r.product, r.kind) })
   }
   return { on, tender_label: settings.tender_label, designs }
 }
@@ -2208,6 +2208,8 @@ export function deviceView(v, { holds = [], kind, venue, order_type_id = null, t
     const probe = price ?? p.amounts?.[0] ?? p.open?.min ?? null
     sale = {
       design_id: design.id, design_name: design.name, kind: design.kind, value_pence: price,
+      // What an item card buys, so the sell sheet names the card's own dish.
+      item: design.kind === 'item' && p.item ? { label: p.item.label || design.name || null, qty: p.item.qty || 1 } : null,
       amounts: price == null ? p.amounts || [] : [], open: price == null ? p.open || null : null,
       problem: saleProblem(design, { channel: 'till', venue_id: venue.id, currency: venue.currency, form: 'card', amount: probe, card: v }),
     }
@@ -2785,17 +2787,38 @@ async function eventBy(tx, tenantId, event) {
 // ── The minute job's part (api/src/jobs/vouchers.js) ────────────────────────
 
 /**
+ * Whether a hold is named where the cloud can see it (the sweep leaves it
+ * then): its online order is there, or its check is there with a payment or
+ * a discount naming it (voided or not: settle deals with those). Read under
+ * the hold's lock, after the sequencer's transaction that names it.
+ */
+async function holdNamed(tx, tenantId, h) {
+  const ref = tx.json([{ voucher_hold_id: h.id }])
+  const [named] = await tx`
+    SELECT 1 FROM pos_checks c
+     WHERE c.tenant_id = ${tenantId} AND c.id = ${h.check_id}
+       AND (c.state->'payments' @> ${ref} OR c.state->'discounts' @> ${ref})
+    UNION ALL SELECT 1 FROM orders o WHERE o.tenant_id = ${tenantId} AND o.id = ${h.order_id}
+    LIMIT 1`
+  return !!named
+}
+
+/**
  * Release what has run out and expire vouchers past their date, in system
  * mode (filtered by the tenant found; tenantId narrows it, the tests' way in)
  * at `at` (now). Each row is acted on in its tenant's transaction under the
  * voucher's row lock and looked at again there, so two runs never do it
  * twice:
  *   - reserved holds past expires_at that no cloud check or order names:
- *     their check (check_id) never reached the cloud, or their order
- *     (order_id) isn't there. A hold on a check the cloud has waits for the
- *     check's close (T1's settle) or its event, judged by status (D28);
+ *     their order (order_id) isn't there, and their check (check_id) never
+ *     reached the cloud or names no payment or discount with the hold
+ *     (holdNamed()). A till that reserved one and lost the reply, or left it
+ *     after a refusal, can't hold the voucher's money on an open check past
+ *     its time (2 hours on a till). A hold the check names waits for the
+ *     check's close (T1's settle), judged by status (D28);
  *   - reserved sales (issues) past expires_at whose check never reached the
- *     cloud, taken off (releaseIssueRow());
+ *     cloud or has no voucher sold with the issue, taken off
+ *     (releaseIssueRow());
  *   - active vouchers past expires_at with no reserved hold: history expire
  *     of what is left (breakage), source expiry. A voucher with a live hold
  *     waits until it is used or released.
@@ -2808,7 +2831,9 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
   const lateHolds = await systemSql`
     SELECT x.id, x.tenant_id FROM voucher_holds x
      WHERE x.status = 'reserved' AND x.expires_at <= ${now} ${only}
-       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id)
+       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id
+                         AND (c.state->'payments' @> jsonb_build_array(jsonb_build_object('voucher_hold_id', x.id::text))
+                           OR c.state->'discounts' @> jsonb_build_array(jsonb_build_object('voucher_hold_id', x.id::text))))
        AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.tenant_id = x.tenant_id AND o.id = x.order_id)
      ORDER BY x.expires_at, x.id
      LIMIT ${limit}`
@@ -2817,11 +2842,7 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
       const done = await withTenant(r.tenant_id, async tx => {
         const h = await lockHold(tx, r.tenant_id, r.id)
         if (!h || h.status !== 'reserved' || new Date(h.expires_at) > now) return false
-        const [named] = await tx`
-          SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${h.check_id}
-          UNION ALL SELECT 1 FROM orders o WHERE o.tenant_id = ${r.tenant_id} AND o.id = ${h.order_id}
-          LIMIT 1`
-        if (named) return false
+        if (await holdNamed(tx, r.tenant_id, h)) return false
         await releaseHoldRow(tx, r.tenant_id, h, 'Not used in time')
         return true
       })
@@ -2833,7 +2854,8 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
   const lateIssues = await systemSql`
     SELECT x.id, x.tenant_id FROM voucher_issues x
      WHERE x.status = 'reserved' AND x.expires_at <= ${now} ${only}
-       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id)
+       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id
+                         AND c.state->'vouchers' @> jsonb_build_array(jsonb_build_object('id', x.id::text)))
      ORDER BY x.expires_at, x.id
      LIMIT ${limit}`
   for (const r of lateIssues) {
@@ -2841,7 +2863,9 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
       const done = await withTenant(r.tenant_id, async tx => {
         const i = await lockIssue(tx, r.tenant_id, r.id)
         if (!i || i.status !== 'reserved' || new Date(i.expires_at) > now) return false
-        const [named] = await tx`SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${i.check_id}`
+        const [named] = await tx`
+          SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${i.check_id}
+             AND c.state->'vouchers' @> ${tx.json([{ id: i.id }])}`
         if (named) return false
         await releaseIssueRow(tx, r.tenant_id, i, 'Not on a check in time')
         return true

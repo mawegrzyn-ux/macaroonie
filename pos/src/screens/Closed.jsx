@@ -21,6 +21,13 @@ import { useVoucherWaiting, waitingIds } from '../components/GiftVouchers.jsx'
 import { Modal, Keypad, ReasonPicker, cx, money, poundsToPence, useApproval } from '../components/ui.jsx'
 import { useNarrow } from '../lib/tillLayout.js'
 
+/**
+ * A gift voucher payment in a refund's words: its code's last 4 without the
+ * balance its label had when it paid ("Gift voucher ...8RWC (£5.00 left)"),
+ * which is out of date by now.
+ */
+const giftName = p => (p.label || 'Gift voucher').replace(/\s*\([^()]*\)\s*$/, '').replace(/^Gift voucher/, 'gift voucher')
+
 export default function Closed() {
   const { config, online } = useTill()
   const checks = useChecks()
@@ -40,7 +47,8 @@ export default function Closed() {
     const ids = new Set(local.map(c => c.id))
     const rows = [
       ...local.map(c => ({ id: c.id, number: c.number, number_code: c.number_code, order_no: c.order_no, table_id: c.table_id, joined_table_ids: c.joined_table_ids || [], tab_name: c.tab_name, closed_at: c.closed_at, total: checkTotals(c).due, status: c.status, cancelled: !!c.cancelled, local: true })),
-      ...remote.filter(r => !ids.has(r.id)),
+      // The server's rows as the local ones: what was due, vouchers sold included (checkTotals().due).
+      ...remote.filter(r => !ids.has(r.id)).map(r => ({ ...r, total: (Number(r.total) || 0) + (Number(r.vouchers_pence) || 0) })),
     ].sort((a, b) => String(b.closed_at || '').localeCompare(String(a.closed_at || '')))
     const term = q.trim().toLowerCase()
     if (!term) return rows
@@ -113,6 +121,7 @@ function ClosedDetail({ check, config }) {
   const soldLeft = (check.vouchers || []).filter(v => !v.refunded)
   const waiting = useVoucherWaiting(check.id)
   const waitIds = waitingIds(waiting)
+  const tz = config.venue?.timezone || 'Europe/London'
   const pence = x => (Math.max(0, x) / 100).toFixed(2)
   const startRefund = () => {
     setMode('refund'); setReason(''); setSold([])
@@ -172,7 +181,7 @@ function ClosedDetail({ check, config }) {
       setBusy(true)
       const answer = await cloudAnswer(r.events[0].id)
       setBusy(false)
-      if (answer.waiting) { setMode(null); return toast('Waiting for Macaroonie to confirm the voucher sale refund: give the money back once it shows as refunded', 'info', 9000) }
+      if (answer.waiting) { setMode(null); return toast('Waiting for Macaroonie to confirm the voucher sale refund: don\'t give the money back until Waiting goes', 'info', 9000) }
       if (!answer.ok) return toast('Not refunded: ' + answer.error, 'bad', 9000)
       setMode(null)
       return toast('Confirmed: give back ' + money(poundsToPence(amount)) + (tender === 'cash' ? ' in cash' : ' on the card machine'), 'ok', 9000)
@@ -211,7 +220,7 @@ function ClosedDetail({ check, config }) {
               <button className={cx('chip min-h-[48px]', what === 'money' && 'chip-on')} onClick={() => pick('money')}>Money back</button>
               {giftPays.map(p => (
                 <button key={p.id} className={cx('chip min-h-[48px]', what === 'gift' && giftPay === p.id && 'chip-on')} onClick={() => pick('gift', p.id)} data-testid="refund-gift">
-                  Back on {p.label || 'the gift voucher'}
+                  Back on {giftName(p)}
                 </button>
               ))}
               {soldLeft.length > 0 && <button className={cx('chip min-h-[48px]', what === 'sale' && 'chip-on')} onClick={() => pick('sale')} data-testid="refund-sale">Gift voucher sold</button>}
@@ -226,7 +235,7 @@ function ClosedDetail({ check, config }) {
                   return (
                     <button key={v.id} className={cx('w-full min-h-[52px] flex items-center gap-3 p-3 text-left touch-manipulation', on && 'bg-brand-soft')} onClick={() => pickSold(v.voucher_id)} data-testid="refund-sold">
                       <span className={cx('w-6 h-6 rounded-md border-2 flex items-center justify-center', on ? 'bg-brand border-brand text-white' : 'border-line')}>{on && <Check size={14} />}</span>
-                      <span className="flex-1">{soldVoucherText(v)}</span>
+                      <span className="flex-1">{soldVoucherText(v, tz)}</span>
                       <span className="tabular-nums">{money(v.amount)}</span>
                     </button>
                   )
@@ -276,7 +285,7 @@ function ClosedDetail({ check, config }) {
       </div>
       <div className="card p-4 space-y-1">
         {(check.vouchers || []).map(v => (
-          <div key={v.id} className="flex justify-between text-sm" data-testid="closed-voucher"><span>{soldVoucherText(v)}{v.refunded ? ' (refunded)' : ''}</span><span>{money(v.amount)}</span></div>
+          <div key={v.id} className="flex justify-between text-sm" data-testid="closed-voucher"><span>{soldVoucherText(v, tz)}{v.refunded ? (waitIds.has(v.refunded) ? ' (refund waiting)' : ' (refunded)') : ''}</span><span>{money(v.amount)}</span></div>
         ))}
         <div className="flex justify-between"><span>Total</span><b>{money(t.due)}</b></div>
         {(check.payments || []).filter(p => !p.voided).map(p => (

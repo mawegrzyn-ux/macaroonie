@@ -77,7 +77,13 @@ export function Section() {
         design&apos;s channels and venues, an item voucher&apos;s order types, then the amount.{' '}
         <Mono>itemCoverProblem()</Mono> holds an item voucher to covered dishes, each line once (a line id sent
         twice is refused, or it would pay for units the line hasn&apos;t got), its units, not comped or typed in,
-        and at most those units&apos; own price.
+        and at most those units&apos; own price. Its parts are exported so the till and the check&apos;s rules use the
+        same ones (T2 review fixes): <Mono>itemCovers(rules, line)</Mono> (the line&apos;s dish or section is
+        covered) and <Mono>voucherLineProblem(check, line)</Mono> (missing, voided, comped, another discount on it, or
+        a typed price), which <Mono>applyEvent()</Mono> runs on an item voucher&apos;s discount and the till&apos;s
+        Use on this check list runs before offering a dish. <Mono>saleDesignProblem(design, &#123; channel, venue_id &#125;)</Mono>{' '}
+        is the design part of <Mono>saleProblem()</Mono> (pick a design, on sale, sold on the channel, valid at the
+        venue): <Mono>tillVoucherConfig()</Mono> lists only the designs it passes.
       </P>
 
       <H3>Voucher designs and their VAT</H3>
@@ -579,7 +585,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Devices', 'What it does']}
         rows={[
-          ['POST /pos-api/vouchers/lookup', 'till, kiosk', 'code, order_type_id?, total?: deviceView(). Both: code_hint, kind, form, state, can_spend and problem (spendProblem() with the device\'s channel and venue, every live hold counted), available_pence or uses_available, take_pence and left_after_pence (money, with total). A kiosk nothing more. A till also voucher_no, design, status, balance, uses, face value, held_pence, expires_on (the venue\'s calendar), valid_at (venue names, null for every venue), item (label, qty, item_ids, section_ids, order_type_ids), recipient_first_name, and for a printed card not sold yet sale (design, fixed value or the amounts it sells for, saleProblem()).'],
+          ['POST /pos-api/vouchers/lookup', 'till, kiosk', 'code, order_type_id?, total?: deviceView(). Both: code_hint, kind, form, state, can_spend and problem (spendProblem() with the device\'s channel and venue, every live hold counted), available_pence or uses_available, take_pence and left_after_pence (money, with total). A kiosk nothing more. A till also voucher_no, design, status, balance, uses, face value, held_pence, expires_on (the venue\'s calendar), valid_at (venue names, null for every venue), item (label, qty, item_ids, section_ids, order_type_ids), recipient_first_name, and for a printed card not sold yet sale (design, fixed value or the amounts it sells for, item { label, qty } for a dish card, saleProblem()).'],
           ['POST /pos-api/vouchers/holds', 'till, kiosk', 'Money: code, check_id, payment_id, amount. Item (till only): code, check_id, line_ids, amount, check (order_type_id, lines, discounts as the till has them). reserveHold(): 201 with the hold and its label; the same payment sent again 200 with the same hold.'],
           ['POST /pos-api/vouchers/holds/:holdId/release', 'till, kiosk', 'The device that took it: released (a release sent again is fine); used: 409.'],
           ['POST /pos-api/vouchers/holds/:holdId/keep', 'till, kiosk', 'Kept to KEEP_HOURS (24) from when it was reserved, never longer; released: 409. K1: a kiosk keeps its hold on Pay when the voucher covers the order, and cardSvc keeps the kiosk\'s holds for a check when its card is approved (keepKioskHolds(); kioskHeldPence() is the card\'s amount check; deviceVouchers() the kiosk config\'s vouchers block). See Self-order kiosks, Gift vouchers on the kiosk.'],
@@ -639,12 +645,16 @@ export function Section() {
       </P>
       <P>
         The minute job (<Mono>api/src/jobs/vouchers.js</Mono>) runs <Mono>sweepVouchers(&#123; tenantId, at &#125;)</Mono>{' '}
-        before the emails: in system mode it finds reserved holds past expires_at whose check isn&apos;t a cloud check
-        (pos_checks) and whose order isn&apos;t an order, reserved sales past expires_at whose check isn&apos;t a cloud
-        check, and active vouchers past expires_at with no reserved hold; each is done in its tenant&apos;s transaction
+        before the emails: in system mode it finds reserved holds past expires_at that no cloud check names (a
+        payment or discount with the hold&apos;s voucher_hold_id in pos_checks.state, <Mono>holdNamed()</Mono>) and
+        whose order isn&apos;t an order, reserved sales past expires_at that no cloud check has sold (state.vouchers
+        with the issue&apos;s id), and active vouchers past expires_at with no reserved hold; each is done in its tenant&apos;s transaction
         under the voucher&apos;s row lock and looked at again there (released Not used in time; taken off Not on a check
-        in time; history expire of what is left, source expiry), so a second run does nothing. A hold on a check the
-        cloud has waits for its event or the check&apos;s close (T1).
+        in time; history expire of what is left, source expiry), so a second run does nothing. A hold the check names waits for the check&apos;s close (T1&apos;s settle). Since the
+        T2 review fixes an open cloud check that doesn&apos;t name a hold no longer keeps it: a till that lost a reply,
+        or left a hold after a refusal, can&apos;t keep a voucher&apos;s money past the hold&apos;s time. The cost: a till
+        offline for more than 2 hours with a gift voucher payment still in its outbox has it refused when it comes
+        back (the hold was released), and takes the payment again.
       </P>
       <P>
         Tests: <Mono>shared/test/vouchers.test.mjs</Mono>, <Mono>shared/test/voucherLayout.test.mjs</Mono>,{' '}

@@ -6,4 +6,6 @@
 - The voucher pays the whole order (Pay with my voucher), or the card reader asks for the rest only ("After your gift voucher of £10.00"). Once paid, the amount set aside is kept for 24 hours, so an order paid while the internet is down still goes through when the kiosk sends it; one that can't be sent in that time is listed in Till reports, Refused changes.
 - Pay at the counter puts the voucher back and the order number screen says Show your voucher at the counter. Printed cards ("Use this card at the counter") and item vouchers are taken at the counter.
 - The order number screen shows the gift voucher and card amounts and what is left on the voucher. The payment counts in Gift vouchers taken on the X, the Z and Cash Recon.
+- Remove my voucher and Back wait until the voucher is put back, and say so if it couldn't be. Scanning a second voucher swaps it for the first.
+- A voucher-only order Macaroonie refuses says Your voucher wasn't used, instead of showing the order as paid. Used and expired vouchers tell the guest to pay another way or ask at the counter.
 - No migration.

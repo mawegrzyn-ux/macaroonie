@@ -109,7 +109,8 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
     toast('Added ' + item.name, 'ok')
   }
   // A gift voucher's QR (MV1.): looked up on the cloud, then Pay with it, or
-  // the sale of a printed card not sold yet.
+  // the sale of a printed card not sold yet. Scanned while Pay or Sell is
+  // open, the open sheet takes it (its own `at` makes the panel start again).
   const scanVoucher = async code => {
     if (!check || check.closed_at) return toast('This check can\'t take a gift voucher now', 'bad')
     if (!config?.vouchers) return toast('Gift vouchers are switched off', 'bad')
@@ -118,11 +119,13 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
     const v = r.data.voucher
     if (v.status === 'inactive' && v.form === 'card') {
       if (!config.vouchers.on) return toast('Gift vouchers are switched off: the office switches them on in Gift vouchers, Settings', 'bad', 6000)
-      return setModal({ kind: 'sell_voucher', card: { code, voucher: v } })
+      return setModal({ kind: 'sell_voucher', card: { code, voucher: v, at: Date.now() } })
     }
     if (!v.can_spend) return toast(v.problem || 'This gift voucher can\'t be used here', 'bad', 6000)
     if (!check.lines.length) return toast('Add the order first, then scan the gift voucher', 'bad')
-    pay({ gift: { code, voucher: v } })
+    const gift = { code, voucher: v, at: Date.now() }
+    if (modal?.kind === 'pay') return setModal({ ...modal, gift })
+    pay({ gift })
   }
   useEffect(() => {
     let buf = ''
@@ -638,7 +641,7 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
       {modal?.kind === 'sc' && <ChargesModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'offers' && <OffersModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'loyalty' && <LoyaltyModal check={check} config={config} onClose={close} />}
-      {modal?.kind === 'sell_voucher' && <SellVoucherModal check={check} config={config} start={modal.card ? { card: modal.card } : null} onClose={close} />}
+      {modal?.kind === 'sell_voucher' && <SellVoucherModal key={modal.card?.at || 'sell'} check={check} config={config} start={modal.card ? { card: modal.card } : null} onClose={close} />}
       {modal?.kind === 'allergy' && <AllergyModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'move' && <MoveModal check={check} config={config} preselect={modal.lineIds || []} onClose={close} onOpen={onOpen} />}
       {modal?.kind === 'merge' && <MergeModal check={check} config={config} onClose={close} />}

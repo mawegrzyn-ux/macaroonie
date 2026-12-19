@@ -564,20 +564,26 @@ test('the sequencer\'s store: a hold used once by its event (history redeem), re
   })
 })
 
-test('the minute job: late holds and sales whose check never reached the cloud are released; vouchers past their date expire, never with a live hold', async () => {
+test('the minute job: late holds and sales no cloud check names are released; vouchers past their date expire, never with a live hold', async () => {
   const v = await newVoucher(4000)
-  // A hold on a check the cloud never had, and one on a check it has: both past their time.
+  // A hold on a check the cloud never had, one on a cloud check that names it and one on a cloud check that
+  // doesn't (its till lost the reply or left it after a refusal: T2 review F1): all past their time.
   const lost = await hold(till, v.code, 1000)
-  const onCloud = await hold(till, v.code, 500, { check_id: await cloudCheck() })
+  const namedCheck = await cloudCheck()
+  const onCloud = await hold(till, v.code, 500, { check_id: namedCheck })
+  const unnamed = await hold(till, v.code, 700, { check_id: await cloudCheck() })
+  await sql`UPDATE pos_checks SET state = jsonb_set(state, '{payments}', COALESCE(state->'payments', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('id', ${ulid()}::text, 'tender', 'gift_voucher', 'amount', 500, 'voucher_hold_id', ${onCloud.json.hold.id}::text)))
+             WHERE tenant_id = ${ids.a} AND id = ${namedCheck}`
   const sale = await ok(call(till, 'POST', '/pos-api/vouchers/issues', { form: 'digital', design_id: money.id, amount: 2500, check_id: ulid(), buyer: { email: 'b@example.test' } }))
-  await sql`UPDATE voucher_holds SET expires_at = now() - interval '1 minute' WHERE id IN ${sql([lost.json.hold.id, onCloud.json.hold.id])}`
+  await sql`UPDATE voucher_holds SET expires_at = now() - interval '1 minute' WHERE id IN ${sql([lost.json.hold.id, onCloud.json.hold.id, unnamed.json.hold.id])}`
   await sql`UPDATE voucher_issues SET expires_at = now() - interval '1 minute' WHERE id = ${sale.issue_id}`
   // The voucher is past its date too, but a hold is still live on it.
   await sql`UPDATE vouchers SET expires_at = now() - interval '1 minute' WHERE id = ${v.id}`
   const first = await sweepVouchers({ tenantId: ids.a })
   assert.ok(first.holds >= 1 && first.issues >= 1, JSON.stringify(first))
   assert.deepEqual([(await holdRow(lost.json.hold.id)).status, (await holdRow(lost.json.hold.id)).release_reason], ['released', 'Not used in time'])
-  assert.equal((await holdRow(onCloud.json.hold.id)).status, 'reserved', 'its check is in the cloud: its event or the close decides (judged by status)')
+  assert.equal((await holdRow(onCloud.json.hold.id)).status, 'reserved', 'its cloud check names it: the close decides (judged by status)')
+  assert.deepEqual([(await holdRow(unnamed.json.hold.id)).status, (await holdRow(unnamed.json.hold.id)).release_reason], ['released', 'Not used in time'], 'a cloud check that names no payment or discount with it')
   const issue = await issueRow(sale.issue_id)
   assert.deepEqual([issue.status, issue.release_reason], ['released', 'Not on a check in time'])
   assert.equal((await voucherRow(issue.voucher_id)).status, 'cancelled')

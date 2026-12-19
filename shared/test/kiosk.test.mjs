@@ -7,7 +7,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   normaliseDesign, designProblems, payMethods, uiText, allergenName, translationSources, TK, pickImages, hexLayout, cornerWidths,
-  configImages, MAX_SAVED_PICTURES, configVideos, MAX_SAVED_VIDEOS, guestFit, countFits, cleanPrefs, prefsOn, kioskOrder, basketCheck, kioskStaff, kioskFontsUrl, UI_TEXT, ALLERGEN_NAMES, KIOSK_LANGUAGES, DESIGN_COLORS, CLEAR_COLORS, CHOICE_ENTRANCES,
+  configImages, MAX_SAVED_PICTURES, configVideos, MAX_SAVED_VIDEOS, guestFit, countFits, cleanPrefs, prefsOn, kioskOrder, cardLeft, basketCheck, kioskStaff, kioskFontsUrl, UI_TEXT, ALLERGEN_NAMES, KIOSK_LANGUAGES, DESIGN_COLORS, CLEAR_COLORS, CHOICE_ENTRANCES,
   groupLook, ENTRANCE_KEYS, bundleParts, bundleLayout, bundleBox, BUNDLE_MAX, PART_COLORS, PART_FOLLOWS, COLOR_LABELS, partColours,
   DONE_MAIN, DONE_LINES, DONE_DEFAULT_LINES, doneLook, doneInfo, doneGaps, isEmail, emailHint,
   TEXT_SIZE_PARTS, textSizes, kioskTextVars,
@@ -478,6 +478,12 @@ test('kioskOrder: a gift voucher pays first, a card pays the rest, and the order
   assert.equal(order([wings()], { voucher: { hold_id: hold, payment_id: ulid(), amount: 500 } }).ok, false)
   // More than the order comes to is refused too.
   assert.equal(order([wings()], { voucher: { hold_id: hold, payment_id: ulid(), amount: total + 1 }, payment: { ref: null } }).ok, false)
+  // The card pays what cardLeft() says: the amount the kiosk sends the card machine (review fix F12).
+  assert.equal(card.amount, cardLeft(total, 500))
+  assert.equal(cardLeft(total, 0), total)
+  assert.equal(cardLeft(total, total + 100), 0, 'never below nothing')
+  assert.equal(cardLeft(1000, undefined), 1000)
+  assert.equal(cardLeft('1000', '250'), 750)
 })
 
 // ── Kiosk rules ────────────────────────────────────────────────

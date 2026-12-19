@@ -26,7 +26,7 @@ import { ulid } from '@shared/pos/ids.js'
 import {
   kioskOrder, normaliseDesign, uiText, payMethods, TK, emailHint,
   dishLevels, mergeLevels, itemLevels as sharedItemLevels, guestFit, countFits, cleanPrefs,
-  kioskFlows, kioskPrompts, promptChoices,
+  kioskFlows, kioskPrompts, promptChoices, cardLeft,
 } from '@shared/kiosk.js'
 import { askedAfter } from '@shared/pos/orderFlows.js'
 import { soldOutMap, comboCtx, configItem } from '@shared/pos/offers.js'
@@ -782,7 +782,7 @@ async function printReceipt(check) {
     ])
   }
   printTickets([billOps(check, {
-    venue: { name: c.venue?.name }, settings: c.settings, printers: {}, tables: {},
+    venue: { name: c.venue?.name }, timezone: c.venue?.timezone || 'Europe/London', settings: c.settings, printers: {}, tables: {},
     staff: { [state.device.id]: { name: state.device.name } }, courses: {},
     order_types: by((c.all_order_types || []).map(t => ({ id: t.id, name: t.name }))), devices: {},
   }, { layout, receiptLink: link })])
@@ -933,8 +933,9 @@ export async function voucherScan(raw, total) {
   if (!look.ok) return { ok: false, why: why(look) }
   const v = look.data.voucher
   if (!v.can_spend || !(v.take_pence > 0)) return { ok: false, why: voucherRefusal(v) }
-  // One voucher an order: a new one takes the place of the one held.
-  if (state.voucher) await voucherRemove()
+  // One voucher an order: a new one takes the place of the one held (put
+  // back first; when that fails the first stays on the order).
+  if (state.voucher && !(await voucherRemove()).ok) return { ok: false, why: 'voucher_remove_failed' }
   const paymentId = ulid()
   const hold = await voucherCall('/pos-api/vouchers/holds', { code, check_id: orderCheckId(), payment_id: paymentId, amount: v.take_pence })
   if (!hold.ok) return { ok: false, why: hold.status === 409 ? 'voucher_cant' : why(hold) }
@@ -948,12 +949,22 @@ export async function voucherScan(raw, total) {
   return { ok: true }
 }
 
-/** Take the gift voucher off this order (put back on the server). */
+/**
+ * Take the gift voucher off this order: put back on the server first, then
+ * off the order. -> { ok } or { ok: false } when it couldn't be put back (no
+ * answer): the voucher stays on the order, as its hold still counts against
+ * the card's amount (cardSvc's check), and the guest can try again. A hold
+ * the server no longer has, or can't put back, is taken off the order.
+ */
 export async function voucherRemove() {
   const v = state.voucher
-  if (!v) return
-  setState({ voucher: null })
-  if (!state.preview) await voucherCall('/pos-api/vouchers/holds/' + v.hold_id + '/release', {})
+  if (!v) return { ok: true }
+  if (!state.preview) {
+    const r = await voucherCall('/pos-api/vouchers/holds/' + v.hold_id + '/release', {})
+    if (!r.ok && r.status !== 404 && r.status !== 409) return { ok: false }
+  }
+  if (state.voucher?.hold_id === v.hold_id) setState({ voucher: null })
+  return { ok: true }
 }
 
 /**
@@ -976,8 +987,8 @@ export async function voucherPay() {
   return { ok: true }
 }
 
-/** What is left to pay once the gift voucher held for this order is taken off. */
-export const leftToPay = (total, s = state) => Math.max(0, (Number(total) || 0) - (s.voucher?.amount || 0))
+/** What is left to pay by card once the gift voucher held for this order is taken off (shared/kiosk.js cardLeft()). */
+export const leftToPay = (total, s = state) => cardLeft(total, s.voucher?.amount)
 
 export async function placeOrder(method, payment = null) {
   const { config, device, basket, details, orderType } = state
@@ -989,8 +1000,10 @@ export async function placeOrder(method, payment = null) {
     setState({ voucher: null, voucherAtCounter: true })
   }
   const voucher = method !== 'counter' && state.voucher ? state.voucher : null
-  // Paid on the kiosk (a card, a gift voucher or both): it must reach the till.
-  const paid = method !== 'counter'
+  // A card was charged: the order must reach the till, refused or not. A
+  // gift voucher alone charged nothing: refused, the guest is told it wasn't
+  // used (Failed), its hold stays for Try again and Start again puts it back.
+  const paid = method === 'card'
   // A card approved with a gift voucher on the order: the server kept the
   // hold on approval; asked again in case that didn't reach it.
   if (voucher && method === 'card' && !state.preview) {
@@ -1040,7 +1053,9 @@ export async function placeOrder(method, payment = null) {
     if (design.checkout.receipt === 'always') printReceipt(check).catch(() => {})
   } catch (err) {
     handleError(err)
-    if (paid) return paidButNotSent(r, nums.order_no, null)
+    // No answer: it may have arrived. Paid by card or by a gift voucher (its
+    // hold kept to 24 hours), it waits in the outbox and is sent again.
+    if (method !== 'counter') return paidButNotSent(r, nums.order_no, null)
     setState({ screen: 'failed', error: null })
   }
 }

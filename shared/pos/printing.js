@@ -85,7 +85,9 @@ export function billOps(check, cfg, { preBill = false, at = null, drawer = false
     charges: t.charges.filter(x => x.amount > 0).map(x => ({ label: chargeLabel(x), amount: x.amount })),
     // Gift vouchers sold (docs/VOUCHERS.md 6.1): "Gift voucher, card ...8RWC",
     // added to what is paid; an item voucher's VAT joins the dishes' VAT.
-    vouchers: (check.vouchers || []).map(v => ({ label: soldVoucherText(v), amount: Number(v.amount) || 0 })),
+    // The day in words on the venue's clock (cfg.timezone: the till's and
+    // the server's print config both carry it).
+    vouchers: (check.vouchers || []).map(v => ({ label: soldVoucherText(v, cfg.timezone || cfg.venue?.timezone), amount: Number(v.amount) || 0 })),
     total: t.due,
     vat: vatRows([...t.vat, ...t.vouchers.vat]),
     payments: preBill ? [] : payments,

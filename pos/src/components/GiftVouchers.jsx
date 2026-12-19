@@ -22,7 +22,7 @@ import { ulid } from '@shared/pos/ids.js'
 import { checkTotals, isActiveLine } from '@shared/pos/pricing.js'
 import { nonMoneyLeft, soldVoucherText } from '@shared/pos/checks.js'
 import {
-  parseVoucherCode, saleAmountProblem, sendDateProblem, localDay, itemCoverValue, moneyShort, MESSAGE_MAX, NAME_MAX, CODE_PREFIX,
+  parseVoucherCode, saleAmountProblem, sendDateProblem, localDay, itemCoverValue, itemCovers, voucherLineProblem, moneyShort, MESSAGE_MAX, NAME_MAX, CODE_PREFIX,
 } from '@shared/vouchers.js'
 import { Modal, cx, money, poundsToPence, useApproval } from './ui.jsx'
 import QrScan, { CAN_SCAN } from './QrScan.jsx'
@@ -38,6 +38,11 @@ const longDay = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d))
   ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   : String(d)
 const WAITING = 'Waiting for Macaroonie to confirm the gift voucher: it shows Waiting on the check until it does'
+// The sell sheet's words for something not filled in yet: muted help, not a red refusal.
+const TODO = new Set([
+  'Pick a design', 'Add their email, or the buyer\'s if it is for the buyer', 'Scan the printed card or type its code',
+  'Pick an amount',
+])
 
 /** Whether a scan or typed text is a gift voucher's QR (MV1.), for the order screen's scanner. */
 export const isVoucherScan = raw => String(raw || '').trim().toUpperCase().startsWith(CODE_PREFIX)
@@ -126,31 +131,56 @@ function VoucherFacts({ v }) {
 /**
  * Pay's panel for the gift voucher tender. A money voucher pays an amount
  * (at most what it has and what a gift voucher may pay here, nonMoneyLeft():
- * vouchers sold are paid in money, D6); an item voucher takes the dishes it
- * covers off ("Use on this check"). onDone(r) after the cloud accepts or
- * while it is still waiting (r.waiting). initial: { code, voucher? } from the
- * order screen's scanner (its look-up's answer, so it isn't asked again).
+ * vouchers sold are paid in money, D6; at first the amount Pay shows, `want`
+ * in pence, as a split share); an item voucher takes the dishes it covers
+ * off ("Use on this check"). onDone(r) after the cloud accepts or while it is
+ * still waiting (r.waiting). initial: { code, voucher? } from the order
+ * screen's scanner (its look-up's answer, so it isn't asked again).
+ *
+ * A reservation is never left behind: a money payment keeps one payment id
+ * per voucher and amount, so pressing Pay again after a lost reply finds the
+ * same hold (voucherSvc reserveHold()); leaving the panel (Another way to
+ * pay, closing Pay) puts back a hold kept for Try again, and a hold that
+ * comes back after the panel has gone; a refusal after the 12 s wait is put
+ * back by the store (flush()).
  */
-export function GiftVoucherPay({ check, initial = null, onDone }) {
+export function GiftVoucherPay({ check, initial = null, want = null, onDone }) {
   const t = checkTotals(check)
   const may = nonMoneyLeft(check)
+  // What it pays at first: what it has, what a gift voucher may pay, and the amount Pay shows.
+  const startAt = voucher => p2s(Math.min(voucher.available_pence || 0, may, want > 0 ? want : may))
   const [code, setCode] = useState(initial?.voucher ? initial.code : null)
   const [v, setV] = useState(initial?.voucher || null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const [amount, setAmount] = useState(() => (initial?.voucher && initial.voucher.kind !== 'item' ? p2s(Math.min(initial.voucher.available_pence || 0, may)) : ''))
+  const [amount, setAmount] = useState(() => (initial?.voucher && initial.voucher.kind !== 'item' ? startAt(initial.voucher) : ''))
   const [picked, setPicked] = useState([])
   // A refused event the hub couldn't send yet: the same reservation, again.
-  const [again, setAgain] = useState(null)
+  const [again, setAgainState] = useState(null)
+  const againRef = useRef(null)
+  const setAgain = x => { againRef.current = x; setAgainState(x) }
+  // The payment a money hold is for, kept while the voucher and amount stay the same.
+  const payRef = useRef(null)
+  // The panel has gone: a reservation that comes back now is put back.
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      const a = againRef.current
+      if (a) a.release(a.hold.id)
+    }
+  }, [])
 
   const look = async raw => {
     setBusy(true); setError(null); setV(null); setPicked([]); setAgain(null)
+    payRef.current = null
     const r = await voucherLookup(raw, check)
     setBusy(false)
     if (!r.ok) return setError(r.error)
     setCode(raw)
     setV(r.data.voucher)
-    if (r.data.voucher.kind !== 'item') setAmount(p2s(Math.min(r.data.voucher.available_pence || 0, may)))
+    if (r.data.voucher.kind !== 'item') setAmount(startAt(r.data.voucher))
   }
   useEffect(() => { if (initial?.code && !initial.voucher) look(initial.code) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -161,33 +191,42 @@ export function GiftVoucherPay({ check, initial = null, onDone }) {
     : v.kind !== 'item' && amountP > Math.min(v.available_pence || 0, may) ? 'At most ' + money(Math.min(v.available_pence || 0, may)) + ' can be paid with it here'
     : null
 
-  // Item voucher: the dishes it covers, not voided, comped, typed in at another price or under another discount.
-  const covered = useMemo(() => {
-    if (v?.kind !== 'item' || !v.item) return []
-    const taken = new Set((check.discounts || []).filter(d => d.scope === 'line').flatMap(d => d.line_ids || []))
-    const comped = (check.discounts || []).some(d => d.comp && d.scope !== 'line')
-    return comped ? [] : check.lines.filter(l => isActiveLine(l) && !l.price_override && !taken.has(l.id)
-      && ((l.item_id && v.item.item_ids.includes(l.item_id)) || (l.section_id && v.item.section_ids.includes(l.section_id))))
-  }, [v, check])
+  // Item voucher: the dishes it covers that may take it (shared/vouchers.js
+  // voucherLineProblem(): not voided, comped, under another discount or typed
+  // in at another price), the rule the hold and the check rule use too.
   const rules = v?.item ? { item: v.item } : null
+  const covered = useMemo(() => (rules
+    ? check.lines.filter(l => isActiveLine(l) && itemCovers(rules, l) && !voucherLineProblem(check, l))
+    : []), [v, check]) // eslint-disable-line react-hooks/exhaustive-deps
   const cover = rules ? itemCoverValue(rules, check, picked) : 0
 
   const finish = async (send, hold, release) => {
     const out = await send()
-    if (out.ok) { setBusy(false); return onDone({ ok: true }) }
-    if (out.waiting) { setBusy(false); toast(WAITING, 'info', 7000); return onDone({ waiting: true }) }
-    if (out.code === 'hub_busy') { setBusy(false); setAgain({ send, hold, release }); return setError(out.error) }
+    if (out.ok) { setBusy(false); payRef.current = null; return onDone({ ok: true }) }
+    if (out.waiting) { setBusy(false); payRef.current = null; toast(WAITING, 'info', 7000); return onDone({ waiting: true }) }
+    // The hub couldn't send it yet: kept for Try again, unless the panel has gone.
+    if (out.code === 'hub_busy' && !gone.current) { setBusy(false); setAgain({ send, hold, release }); return setError(out.error) }
     await release(hold.id)
     setBusy(false)
     setError(out.error)
+  }
+  /** A hold that came back after the panel went: put it back. */
+  const keptAfterGone = (h, release) => {
+    if (!gone.current || !h.ok) return false
+    release(h.data.hold.id)
+    return true
   }
 
   const payMoney = async () => {
     setBusy(true); setError(null)
     const ready = await voucherReady(check.id)
     if (!ready.ok) { setBusy(false); return setError(ready.error) }
-    const paymentId = ulid()
+    // One payment id for this voucher and amount: pressed again after a lost
+    // reply, the server finds the hold it made (reserveHold()).
+    if (!payRef.current || payRef.current.code !== code || payRef.current.amount !== amountP) payRef.current = { id: ulid(), code, amount: amountP }
+    const paymentId = payRef.current.id
     const h = await voucherHold({ code, check_id: check.id, payment_id: paymentId, amount: amountP })
+    if (keptAfterGone(h, voucherHoldRelease)) return
     if (!h.ok) { setBusy(false); return setError(h.error) }
     const hold = h.data.hold
     const send = () => sendAndWait('payment.added', {
@@ -206,6 +245,7 @@ export function GiftVoucherPay({ check, initial = null, onDone }) {
     }))
     const discounts = (check.discounts || []).map(d => ({ scope: d.scope, line_ids: d.line_ids || [], comp: !!d.comp }))
     const h = await voucherHold({ code, check_id: check.id, line_ids: picked, amount: cover, check: { order_type_id: check.order_type_id || null, lines, discounts } })
+    if (keptAfterGone(h, voucherHoldRelease)) return
     if (!h.ok) { setBusy(false); return setError(h.error) }
     const hold = h.data.hold
     const send = () => sendAndWait('discount.applied', {
@@ -244,7 +284,7 @@ export function GiftVoucherPay({ check, initial = null, onDone }) {
       {v && v.kind === 'item' && v.can_spend && (
         <div className="space-y-2">
           <div className="label">Use on this check: pick {v.item?.qty > 1 ? 'up to ' + v.item.qty + ' dishes' : 'the dish'}</div>
-          {!covered.length && <div className="rounded-xl bg-warn-soft p-3 text-sm" data-testid="gv-none-covered">No dish on this check is one it covers, or each has a discount on it already.</div>}
+          {!covered.length && <div className="rounded-xl bg-warn-soft p-3 text-sm" data-testid="gv-none-covered">No dish on this check is one it covers, or each has a discount, a comp or a typed price on it.</div>}
           <div className="card divide-y divide-line">
             {covered.map(l => {
               const on = picked.includes(l.id)
@@ -271,7 +311,7 @@ export function GiftVoucherPay({ check, initial = null, onDone }) {
       )}
       {v && !again && (
         <div className="flex gap-2">
-          <button className="btn h-14" disabled={busy} onClick={() => { setV(null); setCode(null); setError(null) }}>Another voucher</button>
+          <button className="btn h-14" disabled={busy} onClick={() => { setV(null); setCode(null); setError(null); payRef.current = null }}>Another voucher</button>
           {v.kind === 'item'
             ? <button className="btn btn-ok h-14 flex-1 text-lg" disabled={busy || !v.can_spend || !picked.length || cover <= 0} onClick={useItem} data-testid="gv-use">
                 {busy ? <Loader2 size={20} className="animate-spin" /> : <Check size={20} />} Use on this check{cover ? ': ' + money(cover) + ' off' : ''}
@@ -309,7 +349,19 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
   const [cardEmail, setCardEmail] = useState('')
   const [busy, setBusy] = useState(null)            // words while working
   const [error, setError] = useState(null)
-  const [again, setAgain] = useState(null)
+  // A refused sale the hub couldn't send yet: the same issue, again.
+  const [again, setAgainState] = useState(null)
+  const againRef = useRef(null)
+  const setAgain = x => { againRef.current = x; setAgainState(x) }
+  // The sheet has gone: an issue reserved now is put back, as is one kept for Try again.
+  const gone = useRef(false)
+  useEffect(() => {
+    gone.current = false
+    return () => {
+      gone.current = true
+      if (againRef.current) voucherIssueRelease(againRef.current.issue.issue_id)
+    }
+  }, [])
 
   const design = designs.find(d => d.id === designId) || null
   const sale = card?.voucher?.sale || null
@@ -319,6 +371,8 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
     : design?.product || null
   const kind = form === 'card' ? sale?.kind : design?.kind
   const fixed = offer && (kind === 'item' || (form === 'card' && sale?.value_pence)) ? offer.amounts[0] : null
+  // What an item voucher buys: the printed card's own design, else the design picked.
+  const buys = form === 'card' ? sale?.item || null : design?.product.item || null
   const price = fixed ?? (typed ? poundsToPence(typed) : amount)
   useEffect(() => { setAmount(null); setTyped('') }, [designId, form, card])
 
@@ -339,10 +393,12 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
     : !sale ? 'This card\'s design can\'t be sold here: ask the office'
     : sale.problem || (cardEmail.trim() && !EMAIL.test(cardEmail.trim()) ? 'Enter a valid email' : null)
   const problem = digitalProblem || cardProblem || amountProblem
+  // Something still to fill in (muted help), not a refusal (the red box).
+  const todo = problem && TODO.has(problem)
 
   const lookCard = async raw => {
     setBusy('Looking the card up…'); setError(null)
-    const r = await voucherLookup(raw, check)
+    const r = await voucherLookup(raw, check, { sale: true })
     setBusy(null)
     if (!r.ok) return setError(r.error)
     setCard({ code: raw, voucher: r.data.voucher })
@@ -358,7 +414,8 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
     }, { check_id: check.id, approved_by: approvedBy })
     if (out.ok) { toast('Gift voucher on the check: ' + money(issue.amount), 'ok'); return onClose() }
     if (out.waiting) { toast(WAITING, 'info', 7000); return onClose() }
-    if (out.code === 'hub_busy') { setBusy(null); setAgain({ issue, approvedBy }); return setError(out.error) }
+    // The hub couldn't send it yet: kept for Try again, unless the sheet has gone.
+    if (out.code === 'hub_busy' && !gone.current) { setBusy(null); setAgain({ issue, approvedBy }); return setError(out.error) }
     await voucherIssueRelease(issue.issue_id)
     setBusy(null)
     setError(out.error)
@@ -369,7 +426,7 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
     const approvedBy = await approve(null, null, 'Selling a gift voucher needs a manager.', ['sell_voucher'])
     if (approvedBy === false) return
     setError(null); setBusy('Sending the check…')
-    const ready = await voucherReady(check.id)
+    const ready = await voucherReady(check.id, { sale: true })
     if (!ready.ok) { setBusy(null); return setError(ready.error) }
     setBusy('Taking out the voucher…')
     const body = form === 'card'
@@ -382,6 +439,7 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
           deliver_on: f.send_on && f.send_on !== today ? f.send_on : null, copy_to_buyer: !!f.copy,
         }
     const r = await voucherIssue(body)
+    if (r.ok && gone.current) return voucherIssueRelease(r.data.issue_id)
     if (!r.ok) { setBusy(null); return setError(r.error) }
     setBusy('Waiting for Macaroonie…')
     await send(r.data, approvedBy)
@@ -468,7 +526,7 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
           </div>
         )}
         {offer && fixed != null && (
-          <div className="text-lg"><span className="label mr-2">Price</span><b className="tabular-nums">{money(fixed)}</b>{kind === 'item' && design?.product.item ? <span className="text-muted"> · {design.product.item.label}{design.product.item.qty > 1 ? ', ' + design.product.item.qty + ' dishes' : ''}</span> : null}</div>
+          <div className="text-lg"><span className="label mr-2">Price</span><b className="tabular-nums">{money(fixed)}</b>{kind === 'item' && buys ? <span className="text-muted" data-testid="gv-sell-buys"> · {buys.label}{buys.qty > 1 ? ', ' + buys.qty + ' dishes' : ''}</span> : null}</div>
         )}
 
         {form === 'digital' && design && (
@@ -479,7 +537,7 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
             <div className="block">
               <span className="label">Send on</span>
               <div className="relative">
-                <button type="button" className="btn w-full justify-start"><CalendarDays size={18} />{f.send_on && f.send_on !== today ? f.send_on : 'When the check is paid'}</button>
+                <button type="button" className="btn w-full justify-start"><CalendarDays size={18} />{f.send_on && f.send_on !== today ? longDay(f.send_on) : 'When the check is paid'}</button>
                 <input type="date" className="absolute inset-0 opacity-0 w-full h-full cursor-pointer" min={today} value={f.send_on || today}
                   onChange={e => set({ send_on: e.target.value })} aria-label="Send on" data-testid="gv-send-on" />
               </div>
@@ -500,7 +558,8 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
           <label className="block"><span className="label">Email for balance checks (optional)</span><input className="input" type="email" inputMode="email" value={cardEmail} onChange={e => setCardEmail(e.target.value)} /></label>
         )}
 
-        <Problem text={error || (busy ? null : problem)} />
+        <Problem text={error || (busy || todo ? null : problem)} />
+        {!error && !busy && todo && <div className="text-muted" data-testid="gv-sell-todo">{problem}</div>}
         {busy && <div className="text-muted flex items-center gap-2" data-testid="gv-sell-busy"><Loader2 size={18} className="animate-spin" />{busy}</div>}
       </div>
     </Modal>
@@ -513,6 +572,7 @@ export function SellVoucherModal({ check, config, onClose, start = null }) {
  * check not closed) to take it off: Take it off asks again first.
  */
 export function SoldVoucherRows({ check, clear = false }) {
+  const tz = useTill().config?.venue?.timezone || 'Europe/London'
   const waiting = useVoucherWaiting(check.id)
   const ids = useMemo(() => waitingIds(waiting), [waiting])
   const [asking, setAsking] = useState(null)
@@ -526,8 +586,8 @@ export function SoldVoucherRows({ check, clear = false }) {
   }
   return list.map(v => (
     <div key={v.id} data-testid="check-voucher">
-      <button className="w-full flex justify-between gap-3 tabular-nums text-left touch-manipulation min-h-[32px]" disabled={v.locked} onClick={() => setAsking(asking === v.id ? null : v.id)}>
-        <span className="flex items-center gap-1 min-w-0"><Ticket size={14} className="shrink-0" /><span className="truncate">{soldVoucherText(v)}</span>
+      <button className="w-full flex justify-between gap-3 tabular-nums text-left touch-manipulation min-h-[48px]" disabled={v.locked} onClick={() => setAsking(asking === v.id ? null : v.id)}>
+        <span className="flex items-center gap-1 min-w-0"><Ticket size={14} className="shrink-0" /><span className="truncate">{soldVoucherText(v, tz)}</span>
           {ids.has(v.id) && <span className="ml-1 inline-flex items-center rounded-full bg-warn-soft text-warn px-2 text-xs font-semibold" data-testid="voucher-waiting">Waiting</span>}
         </span>
         <span>{money(v.amount)}</span>
@@ -551,6 +611,8 @@ export function waitingIds(events) {
     if (p.voucher?.id) ids.add(p.voucher.id)
     if (p.payment?.id) ids.add(p.payment.id)
     if (p.discount?.id) ids.add(p.discount.id)
+    // A voucher sale refunded: its refund (the sold voucher's v.refunded names it).
+    if (p.refund?.id) ids.add(p.refund.id)
   }
   return ids
 }

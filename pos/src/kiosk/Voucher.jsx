@@ -7,6 +7,10 @@
 // stays in this screen until it is sent (data-jprivate keeps the keys' taps
 // out of the record). The store (store.js voucherScan / voucherRemove /
 // voucherPay) talks to the server; the order carries the hold (kioskOrder()).
+// The scanner works on both views: a second voucher scanned while one is
+// held takes its place. Taking a voucher off waits for the server: until it
+// has put it back the voucher stays on the order (its hold counts against
+// the card), and the guest is asked to try again.
 
 import { useEffect, useRef, useState } from 'react'
 import { Gift, Camera, CreditCard, Store, X, Check } from 'lucide-react'
@@ -26,13 +30,34 @@ export function Voucher() {
   const total = totals?.total || 0
   const v = s.voucher
   const m = methods(s.config)
+  const [status, setStatus] = useState(null) // null | 'busy' | a word key
+  const busy = useRef(false)
+  /** One thing at a time: fn's answer is a word key to show, or null. */
+  const work = async fn => {
+    if (busy.current) return false
+    busy.current = true
+    setStatus('busy')
+    const why = await fn()
+    busy.current = false
+    setStatus(why || null)
+    return !why
+  }
+  const scan = raw => work(async () => {
+    const r = await voucherScan(raw, total)
+    return r.ok ? null : WORDS[r.why] || r.why || 'voucher_error'
+  })
+  const remove = () => work(async () => ((await voucherRemove()).ok ? null : 'voucher_remove_failed'))
+  // The kiosk's scanner types the code and presses Enter, wherever the focus is.
+  const scanRef = useRef(scan)
+  scanRef.current = scan
+  useScanner(raw => scanRef.current(raw))
   // The order changed under a held voucher (Back puts it back first, so this
   // shouldn't happen): take it off, and the guest scans it again.
   useEffect(() => {
-    if (v && totals && v.total !== total) voucherRemove()
-  }, [v, totals, total])
-  const back = () => {
-    if (v) voucherRemove()
+    if (v && totals && v.total !== total) remove()
+  }, [v, totals, total]) // eslint-disable-line react-hooks/exhaustive-deps
+  const back = async () => {
+    if (v && !(await remove())) return
     go(m.length > 1 ? 'pay' : 'basket')
   }
   return (
@@ -40,7 +65,9 @@ export function Voucher() {
       <div className="flex-1 min-h-0 k-scroll p-[var(--k-pad)] flex flex-col items-center gap-[var(--k-pad)]">
         <Gift size={64} strokeWidth={1.4} className="text-[var(--k-primary)] shrink-0" />
         <h2 className="k-head text-[2.2em] m-0 text-center">{ui('voucher_title')}</h2>
-        {v ? <Held v={v} total={total} methods={m} texts={texts} /> : <Scan total={total} texts={texts} preview={s.preview} />}
+        {v
+          ? <Held v={v} total={total} methods={m} texts={texts} status={status} work={work} onRemove={remove} />
+          : <Scan total={total} texts={texts} preview={s.preview} status={status} setStatus={setStatus} onCode={scan} />}
       </div>
       <div className="k-bar shrink-0">
         <BackButton onClick={back} label={ui('back')} />
@@ -54,33 +81,28 @@ const WORDS = {
   not_found: 'voucher_not_found', tries: 'voucher_tries', error: 'voucher_error', preview: 'voucher_preview', released: 'voucher_released',
 }
 
-function Scan({ total, texts, preview }) {
-  const { ui, money } = texts
-  const [code, setCode] = useState('')     // what the guest typed: never recorded
-  const [camera, setCamera] = useState(false)
-  const [status, setStatus] = useState(null) // null | 'busy' | a word key
-  const buffer = useRef('')
-  const busy = useRef(false)
-
-  const send = async raw => {
-    if (busy.current || !String(raw || '').trim()) return
-    busy.current = true
-    setStatus('busy')
-    const r = await voucherScan(raw, total)
-    busy.current = false
-    if (r.ok) return
-    setStatus(WORDS[r.why] || r.why || 'voucher_error')
-    setCamera(false)
-  }
-  // The kiosk's scanner types the code and presses Enter, wherever the focus is.
+/** The kiosk's scanner: it types a code and presses Enter, wherever the focus is. */
+function useScanner(onCode) {
   useEffect(() => {
+    let buffer = ''
     const onKey = e => {
-      if (e.key === 'Enter') { const x = buffer.current; buffer.current = ''; if (x) send(x); return }
-      if (e.key.length === 1) buffer.current = (buffer.current + e.key).slice(-300)
+      if (e.key === 'Enter') { const x = buffer; buffer = ''; if (x.trim()) onCode(x); return }
+      if (e.key.length === 1) buffer = (buffer + e.key).slice(-300)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [total]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+function Scan({ total, texts, preview, status, setStatus, onCode }) {
+  const { ui, money } = texts
+  const [code, setCode] = useState('')     // what the guest typed: never recorded
+  const [camera, setCamera] = useState(false)
+
+  const send = async raw => {
+    if (!String(raw || '').trim()) return
+    if (!(await onCode(raw))) setCamera(false)
+  }
 
   const compact = code.replace(/-/g, '')
   return (
@@ -120,17 +142,16 @@ function Row({ label, value, big = false, testid }) {
   )
 }
 
-function Held({ v, total, methods: m, texts }) {
+function Held({ v, total, methods: m, texts, status, work, onRemove }) {
   const { ui, money } = texts
-  const [status, setStatus] = useState(null) // null | 'busy' | a word key
   const rest = leftToPay(total)
   const card = m.includes('card')
   const counter = m.includes('counter')
-  const payAll = async () => {
-    setStatus('busy')
+  const busy = status === 'busy'
+  const payAll = () => work(async () => {
     const r = await voucherPay()
-    if (!r.ok) setStatus(WORDS[r.why] || 'voucher_error')
-  }
+    return r.ok ? null : WORDS[r.why] || 'voucher_error'
+  })
   return (
     <div className="w-full max-w-[760px] flex flex-col gap-[var(--k-pad)]" data-testid="k-voucher-held">
       <div className="k-card p-[var(--k-pad)] flex flex-col gap-[.7em]">
@@ -143,22 +164,24 @@ function Held({ v, total, methods: m, texts }) {
       {status && status !== 'busy' && <div className="k-card p-[.8em] font-semibold text-center text-[var(--k-danger,#b91c1c)]" data-testid="k-voucher-problem" data-why={status}>{ui(status)}</div>}
       <div className="flex flex-col gap-[var(--k-gap)] items-stretch">
         {rest === 0 && (
-          <button className="k-btn k-btn-accent k-btn-big" disabled={status === 'busy'} onClick={payAll} data-testid="k-voucher-pay">
+          <button className="k-btn k-btn-accent k-btn-big" disabled={busy} onClick={payAll} data-testid="k-voucher-pay">
             <Gift /> {ui('voucher_pay_all')}
           </button>
         )}
         {rest > 0 && card && (
-          <button className="k-btn k-btn-accent k-btn-big" onClick={() => go('card')} data-testid="k-voucher-card">
+          <button className="k-btn k-btn-accent k-btn-big" disabled={busy} onClick={() => go('card')} data-testid="k-voucher-card">
             <CreditCard /> {ui('voucher_pay_card', { amount: money(rest) })}
           </button>
         )}
         {rest > 0 && counter && (
-          <button className="k-btn k-btn-big flex-col !gap-[.2em]" onClick={() => placeOrder('counter')} data-testid="k-voucher-counter">
+          <button className="k-btn k-btn-big flex-col !gap-[.2em]" disabled={busy} onClick={() => placeOrder('counter')} data-testid="k-voucher-counter">
             <span className="flex items-center gap-[.5em]"><Store /> {ui('pay_counter')}</span>
             <span className="k-muted text-[.8em] font-semibold">{ui('voucher_show')}</span>
           </button>
         )}
-        <button className="k-btn k-btn-ghost" disabled={status === 'busy'} onClick={() => voucherRemove()} data-testid="k-voucher-remove"><X /> {ui('voucher_remove')}</button>
+        <button className="k-btn k-btn-ghost" disabled={busy} onClick={onRemove} data-testid="k-voucher-remove">
+          {busy ? <span className="k-spinner" style={{ width: '1em', height: '1em', borderWidth: '.18em' }} /> : <X />} {ui('voucher_remove')}
+        </button>
       </div>
     </div>
   )

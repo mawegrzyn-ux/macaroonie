@@ -27,7 +27,7 @@ import { checkTotals, isActiveLine, lineGross } from './pricing.js'
 import { CHECK_NO_MAX, ORDER_NO_MAX, numberText } from './numbers.js'
 import { chargeProblem, chargeMismatch, chargeList, onCheck, switchCharges, CHECK_CHARGES_MAX } from './charges.js'
 import { discountList, presetMismatch } from './discounts.js'
-import { looksLikeCode, normaliseVoucherNo, money, moneyShort } from '../vouchers.js'
+import { looksLikeCode, normaliseVoucherNo, money, moneyShort, voucherLineProblem, localDay } from '../vouchers.js'
 import { allergyProblem, cleanAllergy, mergeAllergy } from './allergy.js'
 import { flowChargeAdd, cleanFlowsOff, isFlowKey, FLOWS_OFF_MAX } from './orderFlows.js'
 import { CHECK_TABLES_MAX, joinedTables, tablesOf, joinedElsewhere, heldElsewhere, withJoined } from './tables.js'
@@ -560,22 +560,48 @@ export function moneyRefundLeft(c, voucherIds = []) {
 /**
  * A gift voucher sold on a check in words, as the check and the receipt show
  * it (docs/VOUCHERS.md 6.1): "Gift voucher, card ...8RWC" or "Gift voucher
- * for Sam, emailed 12 Dec" (its send date, else the day it was sold). An item
- * voucher names what it buys. The amount goes beside it.
+ * for Sam, emailed 12 Dec" (its send date, else the day it was sold, on the
+ * venue's clock: `tz` is the venue's time zone, so a receipt the server or
+ * hub prints says what the till says). An item voucher names what it buys.
+ * The amount goes beside it. A day that isn't a real day is left out.
  */
-export function soldVoucherText(v) {
+export function soldVoucherText(v, tz = 'Europe/London') {
   const what = v?.kind === 'item' && v.name ? 'Gift voucher: ' + v.name : 'Gift voucher'
   if (v?.form === 'card') return what + ', card' + (v.hint ? ' ...' + v.hint : '')
-  const day = v?.send_on || v?.at
-  return what + (v?.for ? ' for ' + v.for : '') + (day ? ', emailed ' + shortDay(day) : ', emailed')
+  const day = shortDay(v?.send_on || dayOf(v?.at, tz))
+  return what + (v?.for ? ' for ' + v.for : '') + (day ? ', emailed ' + day : ', emailed')
 }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-/** "12 Dec" from a YYYY-MM-DD day, or from a time on the device's clock. */
+/** The venue's day (YYYY-MM-DD) a time falls on, or null. */
+function dayOf(at, tz) {
+  if (!at || Number.isNaN(new Date(at).getTime())) return null
+  return localDay(at, tz || 'Europe/London')
+}
+/** "12 Dec" from a real YYYY-MM-DD day, else ''. */
 function shortDay(x) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x))
-  if (m) return Number(m[3]) + ' ' + MONTHS[Number(m[2]) - 1]
-  const d = new Date(x)
-  return Number.isNaN(d.getTime()) ? '' : d.getDate() + ' ' + MONTHS[d.getMonth()]
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x || ''))
+  if (!m) return ''
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  if (d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) return ''
+  return Number(m[3]) + ' ' + MONTHS[Number(m[2]) - 1]
+}
+
+/**
+ * Whether a gift voucher event's voucher, payment or discount is still on the
+ * check as it now stands (D28; docs/VOUCHERS.md 6.1: a check waits for the
+ * cloud's answer "or until staff take it off"): a sale not taken off
+ * (voucher.removed), a gift payment not taken off (payment.voided), an item
+ * voucher's discount not taken off (discount.removed). The till's close guard
+ * (pos/src/lib/store.js voucherWaiting()) waits only on these. Anything else,
+ * and a check it can't see, counts as on.
+ */
+export function voucherEventOn(c, e) {
+  const p = e?.payload || {}
+  if (!c) return true
+  if (e?.type === 'voucher.added') return (c.vouchers || []).some(v => v.id === p.voucher?.id)
+  if (e?.type === 'payment.added') return (c.payments || []).some(x => x.id === p.payment?.id && !x.voided)
+  if (e?.type === 'discount.applied') return (c.discounts || []).some(d => d.id === p.discount?.id)
+  return true
 }
 
 /** Whether a check has gift vouchers sold, paid with or taken off dishes. */
@@ -1004,13 +1030,14 @@ export function applyEvent(checks, e, ctx = {}) {
       const covered = voucherDiscounts(c)
       if (d.voucher_hold_id) {
         // An item gift voucher: on dishes nothing else takes off, a check no
-        // comp is on (D10, D22); the sequencer checks the hold, so no
-        // discount permission is needed.
+        // comp is on (D10, D22), by voucherLineProblem(), the rule the till's
+        // picker and the hold (itemCoverProblem()) use too; the sequencer
+        // checks the hold, so no discount permission is needed.
         if (covered.some(x => x.voucher_hold_id === d.voucher_hold_id)) return fail('This gift voucher is already on the check', 'duplicate')
-        if (c.discounts.some(x => x.scope === 'line' && x.line_ids.some(id => d.line_ids.includes(id)))) {
-          return fail('These dishes have a discount on them: take it off before the gift voucher', 'voucher')
+        for (const id of d.line_ids || []) {
+          const why = voucherLineProblem(c, findLine(id))
+          if (why) return fail(why, 'voucher')
         }
-        if (c.discounts.some(x => x.scope !== 'line' && x.comp)) return fail('This check is comped: a gift voucher can\'t go on it', 'voucher')
         const units = sum(d.line_ids.map(findLine), x => (Number(x.unit_price) || 0) * (Number(x.qty) || 0))
         if (d.value > units) return fail('The gift voucher takes off more than these dishes cost', 'voucher')
       } else if (d.scope === 'line' && covered.some(x => x.line_ids.some(id => d.line_ids.includes(id)))) {

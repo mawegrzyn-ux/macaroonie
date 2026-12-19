@@ -726,7 +726,8 @@ export function Failed() {
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-[var(--k-pad)] p-[var(--k-pad)] text-center" data-testid="k-failed">
       <AlertTriangle size={90} />
       <h1 className="k-head text-[2.4em] m-0">{ui('failed_title')}</h1>
-      <div className="text-[1.2em] max-w-[700px]">{ui('failed_body')}</div>
+      {/* Paid with a gift voucher alone: nothing was charged and the voucher wasn't used (K1). */}
+      <div className="text-[1.2em] max-w-[700px]" data-testid="k-failed-body">{ui(s.method === 'voucher' ? 'voucher_not_used' : 'failed_body')}</div>
       {s.error && <div className="k-muted max-w-[700px]">{s.error}</div>}
       <div className="flex gap-[var(--k-gap)] flex-wrap justify-center">
         <button className="k-btn k-btn-big" onClick={() => go('basket')}><ShoppingBag /> {ui('your_order')}</button>

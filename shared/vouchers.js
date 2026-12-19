@@ -673,12 +673,45 @@ export function spendProblem(v, { channel = 'till', venue_id = null, currency = 
 }
 
 /**
+ * Whether an item voucher covers this line of a till check: one of its
+ * dishes, or a dish of one of its sections (rules.item). With
+ * voucherLineProblem(), what the till's picker offers (GiftVoucherPay) and
+ * what itemCoverProblem() allows.
+ */
+export function itemCovers(rules, line) {
+  const item = rules?.item
+  if (!item || !line) return false
+  return !!((line.item_id && (item.item_ids || []).includes(line.item_id))
+    || (line.section_id && (item.section_ids || []).includes(line.section_id)))
+}
+
+/**
+ * Why an item voucher's discount can't go on this line of a till check, in
+ * words, or null (D10, D22): the dish is on the check and not voided, no comp
+ * is on it or on the whole check, no other line discount is on it, and it
+ * wasn't typed in at another price. The one rule for the till's picker
+ * (GiftVoucherPay), the hold (itemCoverProblem()) and the check rule
+ * (shared/pos/checks.js applyEvent()'s discount.applied), so none of the
+ * three lets a dish through that another refuses.
+ */
+export function voucherLineProblem(check, line) {
+  if (!line) return 'That dish isn\'t on the check'
+  if (line.status === 'voided' || line.voided) return 'That dish was voided'
+  const discounts = check?.discounts || []
+  if (discounts.some(d => d.comp && (d.scope !== 'line' || (d.line_ids || []).includes(line.id)))) return 'That dish is comped: take the comp off first'
+  if (discounts.some(d => d.scope === 'line' && (d.line_ids || []).includes(line.id))) return 'That dish has a discount on it: take it off before the gift voucher'
+  if (line.price_override) return 'That dish has a typed price: ring it up at the menu price'
+  return null
+}
+
+/**
  * Whether an item voucher may take `value` (pence) off these lines of a till
- * check: each line once, covered dishes (or dishes of covered sections), not
- * voided, comped or typed in at another price, at most rules.item.qty units
- * (as many lines as units at most), and at most those units' own dish price
- * (options and upgrades are paid extra, D22): the dearest units when more
- * are picked. Words, or null.
+ * check: each line once, covered dishes (itemCovers()) that may take it
+ * (voucherLineProblem(): not voided, comped, under another discount or typed
+ * in at another price), at most rules.item.qty units (as many lines as units
+ * at most), and at most those units' own dish price (options and upgrades
+ * are paid extra, D22): the dearest units when more are picked. Words, or
+ * null.
  */
 export function itemCoverProblem(rules, check, lineIds, value) {
   const item = rules?.item
@@ -697,10 +730,9 @@ export function itemCoverProblem(rules, check, lineIds, value) {
     const l = lines.find(x => x.id === id)
     if (!l) return 'That dish isn\'t on the check'
     if (l.status === 'voided' || l.voided) return 'That dish was voided'
-    const covered = (l.item_id && (item.item_ids || []).includes(l.item_id)) || (l.section_id && (item.section_ids || []).includes(l.section_id))
-    if (!covered) return 'This voucher doesn\'t cover the dish you picked'
-    if (discounts.some(d => d.comp && (d.scope === 'check' || (d.line_ids || []).includes(l.id)))) return 'That dish is comped: take the comp off first'
-    if (l.price_override) return 'That dish has a typed price: ring it up at the menu price'
+    if (!itemCovers(rules, l)) return 'This voucher doesn\'t cover the dish you picked'
+    const why = voucherLineProblem({ discounts }, l)
+    if (why) return why
     for (let i = 0; i < (Number(l.qty) || 1); i++) units.push(Number(l.unit_price) || 0)
   }
   const most = dearestUnits(units, item.qty)
@@ -1302,6 +1334,22 @@ function saleRefundProblem(event, need, row) {
 }
 
 /**
+ * Why this design can't be sold on `channel` at this venue at all, whatever
+ * the form and amount, in words, or null: on sale, sold there, valid at this
+ * venue. The first part of saleProblem(); the till's Sell sheet lists the
+ * designs it passes (voucherSvc tillVoucherConfig()), so the sheet never
+ * offers a design the sale then refuses.
+ */
+export function saleDesignProblem(design, { channel = 'till', venue_id = null } = {}) {
+  if (!design) return 'Pick a design'
+  if (design.status !== 'on_sale') return 'This design isn\'t on sale'
+  const p = normaliseProduct(design.product, design.kind)
+  if (!p.sell[channel]) return 'This design isn\'t sold ' + (CHANNEL_PLACE[channel] || 'here')
+  if (venue_id && Array.isArray(p.venue_ids) && !p.venue_ids.includes(venue_id)) return 'This design can\'t be used at this venue, so it isn\'t sold here'
+  return null
+}
+
+/**
  * Why this design can't be sold on `channel` (the till from V6; the website
  * from W1) at this venue, as this form, for this amount, in words, or null:
  * on sale, sold there, valid at this venue (the till's sheet lists the
@@ -1315,11 +1363,9 @@ function saleRefundProblem(event, need, row) {
  * printed sells at an amount the design offers.
  */
 export function saleProblem(design, { channel = 'till', venue_id = null, currency = null, form = 'digital', amount = null, card = null } = {}) {
-  if (!design) return 'Pick a design'
-  if (design.status !== 'on_sale') return 'This design isn\'t on sale'
+  const no = saleDesignProblem(design, { channel, venue_id })
+  if (no) return no
   const p = normaliseProduct(design.product, design.kind)
-  if (!p.sell[channel]) return 'This design isn\'t sold ' + (CHANNEL_PLACE[channel] || 'here')
-  if (venue_id && Array.isArray(p.venue_ids) && !p.venue_ids.includes(venue_id)) return 'This design can\'t be used at this venue, so it isn\'t sold here'
   if (form === 'card' && !p.spend.till) return 'Printed cards are spent at the till: tick Till under where this design can be spent'
   if (card) {
     const cur = String(card.currency || 'GBP').trim().toUpperCase()

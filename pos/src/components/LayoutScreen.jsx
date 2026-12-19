@@ -501,7 +501,7 @@ export default function LayoutScreen({
   const orderNote = useMemo(() => {
     if (!check) return noOrderNote
     const t = checkTotals(check)
-    return t.items + (t.items === 1 ? ' item' : ' items') + ' · ' + money(t.total)
+    return t.items + (t.items === 1 ? ' item' : ' items') + ' · ' + money(t.due)
   }, [check, noOrderNote])
   const noteOf = z => {
     if (z.type === 'check') return orderNote

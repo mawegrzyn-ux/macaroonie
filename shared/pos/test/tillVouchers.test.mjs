@@ -12,7 +12,7 @@ import { ulid } from '../ids.js'
 import {
   applyEvent, eventProblem, replay, TENDERS, VENUE_TENDERS, MONEY_TENDERS, GIFT_VOUCHER,
   otherVoucherRef, moneyPaid, hasVouchers, voucherDiscounts, summary, withoutVoucherCode, voidProblem,
-  nonMoneyLeft, giftRefundLeft, moneyRefundLeft, soldVoucherText,
+  nonMoneyLeft, giftRefundLeft, moneyRefundLeft, soldVoucherText, voucherEventOn,
 } from '../checks.js'
 import { checkTotals, voucherTotals } from '../pricing.js'
 import { checkBreakdowns } from '../reports.js'
@@ -291,12 +291,19 @@ test('an item voucher on its dishes: the rules around it (D10, D22) and its brea
   const other = ev('discount.applied', { discount: { id: ulid(), scope: 'line', type: 'percent', value: 10, line_ids: [a.id], name: 'Staff' } }, { check_id: id, staff_id: CARA })
   let r = apply(checks, other)
   assert.ok(r.ok, r.error)
-  assert.match(apply(r.checks, ev('discount.applied', { discount: vd() }, { check_id: id })).error, /have a discount on them/)
+  assert.match(apply(r.checks, ev('discount.applied', { discount: vd() }, { check_id: id })).error, /has a discount on it/)
 
   // A comp on the check: refused.
   r = apply(checks, ev('discount.applied', { discount: { id: ulid(), scope: 'check', comp: true, reason: 'Birthday', name: 'Comp' } }, { check_id: id, staff_id: CARA }))
   assert.ok(r.ok, r.error)
   assert.match(apply(r.checks, ev('discount.applied', { discount: vd() }, { check_id: id })).error, /comped/)
+
+  // A dish typed in at another price: refused here as the hold refuses it (one rule, voucherLineProblem(); review fix F10).
+  const typedChecks = structuredClone(checks)
+  Object.assign(typedChecks[id].lines.find(l => l.id === a.id), { price_override: true, unit_price: 1300 })
+  const typed = apply(typedChecks, ev('discount.applied', { discount: vd() }, { check_id: id }))
+  assert.equal(typed.code, 'voucher')
+  assert.match(typed.error, /typed price/)
 
   // Anna has no discount permission; the voucher needs none.
   r = apply(checks, ev('discount.applied', { discount: vd() }, { check_id: id }))
@@ -589,9 +596,48 @@ test('T2: a voucher sold, in words (docs/VOUCHERS.md 6.1)', () => {
   assert.equal(soldVoucherText({ kind: 'item', name: 'Afternoon tea', form: 'digital', send_on: '2027-01-03' }), 'Gift voucher: Afternoon tea, emailed 3 Jan')
   assert.equal(soldVoucherText({ kind: 'item', name: 'Afternoon tea', form: 'card', hint: 'AB12' }), 'Gift voucher: Afternoon tea, card ...AB12')
   assert.equal(soldVoucherText({ kind: 'money', form: 'digital' }), 'Gift voucher, emailed', 'no day known')
-  // Sold today and sent when the check is paid: the day it was sold, on the till's clock.
-  const at = new Date(2026, 11, 19, 14, 0).toISOString()
-  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', for: 'Jo', at }), 'Gift voucher for Jo, emailed 19 Dec')
+  // Sold today and sent when the check is paid: the day it was sold, on the venue's clock.
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', for: 'Jo', at: '2026-12-19T14:00:00Z' }), 'Gift voucher for Jo, emailed 19 Dec')
+  // Half past midnight in London in June is still the 10th in UTC: the venue's day (review fix F6).
+  const late = { kind: 'money', form: 'digital', at: '2026-06-10T23:30:00Z' }
+  assert.equal(soldVoucherText(late), 'Gift voucher, emailed 11 Jun', 'London by default')
+  assert.equal(soldVoucherText(late, 'Europe/London'), 'Gift voucher, emailed 11 Jun')
+  assert.equal(soldVoucherText(late, 'America/New_York'), 'Gift voucher, emailed 10 Jun')
+  // A day that isn't one is left out, never "45 undefined".
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', send_on: '2026-13-45' }), 'Gift voucher, emailed')
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', send_on: '2026-02-30' }), 'Gift voucher, emailed')
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', at: 'not a time' }), 'Gift voucher, emailed')
+})
+
+test('T2: a check waits for a gift voucher event only while what it names is still on the check (D28; review fix F2)', () => {
+  const id = ulid()
+  const v = sold()
+  const pay = { id: ulid(), tender: GIFT_VOUCHER, amount: 1000, voucher_hold_id: uuid() }
+  const added = ev('voucher.added', { voucher: v }, { check_id: id })
+  const paid = ev('payment.added', { payment: pay }, { check_id: id })
+  let checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('line.added', { line: line(3000) }, { check_id: id }),
+    added, paid,
+  ])
+  assert.equal(voucherEventOn(checks[id], added), true)
+  assert.equal(voucherEventOn(checks[id], paid), true)
+  // Staff take the sale off and the payment off: neither waits any more.
+  checks = apply(checks, ev('voucher.removed', { id: v.id }, { check_id: id })).checks
+  checks = apply(checks, ev('payment.voided', { payment_id: pay.id, reason: 'Wrong voucher' }, { check_id: id, staff_id: CARA })).checks
+  assert.equal(voucherEventOn(checks[id], added), false)
+  assert.equal(voucherEventOn(checks[id], paid), false)
+  // An item voucher's discount, then taken off.
+  const a = checks[id].lines[0]
+  const disc = { id: ulid(), scope: 'line', type: 'amount', value: 1000, line_ids: [a.id], name: 'Gift voucher', voucher_hold_id: uuid() }
+  const applied = ev('discount.applied', { discount: disc }, { check_id: id })
+  checks = apply(checks, applied).checks
+  assert.equal(voucherEventOn(checks[id], applied), true)
+  checks = apply(checks, ev('discount.removed', { discount_id: disc.id }, { check_id: id, staff_id: CARA })).checks
+  assert.equal(voucherEventOn(checks[id], applied), false)
+  // Anything else, and a check it can't see, waits.
+  assert.equal(voucherEventOn(checks[id], ev('refund.added', { refund: { id: ulid() } }, { check_id: id })), true)
+  assert.equal(voucherEventOn(null, added), true)
 })
 
 test('T2: what a gift voucher may pay, and what can go back where (D6, D9)', () => {
@@ -646,6 +692,14 @@ test('T2: the receipt lists the vouchers sold before TOTAL, which is what was du
   const pairs = ops.filter(o => o.t === 'pair').map(o => o.left + ' | ' + o.right)
   const at = name => pairs.findIndex(x => x.startsWith(name))
   assert.ok(at('Gift voucher for Sam, emailed 12 Dec | ') >= 0, pairs.join('\n'))
+  // Sold late in the evening, sent when paid: the receipt says the venue's day, from the print config's time zone.
+  const late = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ for: 'Jo' }) }, { check_id: id, client_at: '2026-06-10T23:30:00Z' }),
+  ])
+  const words = cfg => billOps(late[id], cfg).filter(o => o.t === 'pair').map(o => o.left).find(x => x.startsWith('Gift voucher for Jo'))
+  assert.equal(words({ settings: {}, venue: { name: 'Thai Cafe' }, timezone: 'Europe/London' }), 'Gift voucher for Jo, emailed 11 Jun')
+  assert.equal(words({ settings: {}, venue: { name: 'Thai Cafe' }, timezone: 'America/New_York' }), 'Gift voucher for Jo, emailed 10 Jun')
   assert.ok(pairs.some(x => /^Gift voucher: Afternoon tea, card \.\.\.AB12 \| .*15\.00/.test(x)), pairs.join('\n'))
   assert.ok(at('Gift voucher for Sam') < at('TOTAL'))
   assert.match(pairs[at('TOTAL')], /52\.00/, 'TOTAL is the meal and the vouchers')

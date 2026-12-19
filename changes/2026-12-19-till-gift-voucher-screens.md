@@ -8,4 +8,9 @@
 - Closed checks → Refund offers money back, back on the gift voucher that paid, or a gift voucher sold (in cash or card recorded by hand, once Macaroonie confirms nothing was spent from it).
 - Receipts name each voucher sold ("Gift voucher for Sam, emailed 12 Dec", "Gift voucher, card ...8RWC") above the total, and gift voucher payments by their voucher.
 - Without the internet the Gift voucher button is off; Other voucher → One of our gift vouchers takes the voucher's number or last 4 characters, never its whole code.
+- A dish voucher can't go on a dish with a discount, a comp or a typed price; it comes off by tapping the dish, then Discounts on this item, then Take off.
+- A voucher scanned but not used is let go when Pay or Sell closes; Try again keeps the same hold; a Waiting voucher taken off no longer stops the order closing.
+- Scanning another voucher while Pay or Sell is open switches the window to it, and Pay starts from the amount typed under Pay.
+- The floor plan, the layout screen and Closed checks show what the guest pays, vouchers sold included. A voucher sale refund still waiting shows (refund waiting).
+- Days on vouchers and receipts are the venue's own day.
 - No migration.
