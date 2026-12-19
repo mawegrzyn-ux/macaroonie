@@ -1115,13 +1115,22 @@ export function reconValues(figures, map, fields) {
   return out
 }
 
-/** Write a closed day's figures into Cash Recon. Returns { filled, skipped, fields }. */
-export async function fillReconFromDay(tenantId, venueId, dayId, by) {
+/**
+ * Write a closed day's figures into Cash Recon. Returns { filled, skipped, fields }.
+ * once: the fill after a Z (posApi.js afterZ), which a till sending its Z
+ * again repeats: a day the fill already reached (filled, or an error kept)
+ * is skipped ('already'), under a lock on the day, so two at once fill it
+ * once. keepHandEdits: leave the fields a manager changed since (reconFill.js).
+ * The Fill from the till button (neither) always fills.
+ */
+export async function fillReconFromDay(tenantId, venueId, dayId, by, { once = false, keepHandEdits = false } = {}) {
   return withTenant(tenantId, async tx => {
     const [day] = await tx`
-      SELECT id, business_date::text AS business_date, figures, closed_at, is_generated FROM pos_days
-       WHERE id = ${dayId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
+      SELECT id, business_date::text AS business_date, figures, closed_at, is_generated, recon_filled_at, recon_error FROM pos_days
+       WHERE id = ${dayId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}
+       FOR UPDATE`
     if (!day) throw httpError(404, 'Trading day not found')
+    if (once && (day.recon_filled_at || day.recon_error)) return { filled: false, skipped: 'already', date: day.business_date, fields: [] }
     // Test days (the Test data page, migration 245) never reach Cash Recon: Clear couldn't take them back out.
     if (day.is_generated) throw httpError(422, 'This is a test day made on the Test data page: test days don\'t go into Cash Recon', { code: 'test_day' })
     const figures = day.figures || dayFigures(await loadDayChecks(tx, tenantId, venueId, day.id), day.id)
@@ -1131,7 +1140,7 @@ export async function fillReconFromDay(tenantId, venueId, dayId, by) {
       await tx`UPDATE pos_days SET recon_error = 'Nothing is mapped to Cash Recon yet' WHERE id = ${day.id} AND tenant_id = ${tenantId}`
       return { filled: false, skipped: 'not_mapped', fields }
     }
-    const r = await fillReconDay(tx, { tenantId, venueId, date: day.business_date, fields, source: 'pos', by })
+    const r = await fillReconDay(tx, { tenantId, venueId, date: day.business_date, fields, source: 'pos', by, keepHandEdits })
     await tx`
       UPDATE pos_days SET recon_filled_at = ${r.filled ? new Date() : null},
              recon_error = ${r.skipped ? 'The Cash Recon day is already submitted' : null}

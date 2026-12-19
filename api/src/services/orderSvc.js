@@ -616,14 +616,26 @@ function settleLoyalty(order) {
   import('./loyaltySvc.js').then(m => m.settleOrder(order.tenant_id, order.id)).catch(() => {})
 }
 
+/**
+ * The one job id of an order's email of a type (order_confirmation,
+ * order_ready, order_cancelled: each goes at most once per order). BullMQ
+ * keeps one job per id, so adding it again (the catch-up sweep, a step run
+ * twice) is a no-op while the first is kept; the worker also skips an email
+ * email_log already has (jobs/orderEmailWorker.js).
+ */
+export const orderEmailJobId = (orderId, type) => 'order_email-' + type + '-' + orderId
+
+// Fire and forget in a request (rule 17: Redis may be down); the sweep awaits it.
 function queueEmail(order, type) {
-  if (!order.guest_email) return
-  notificationQueue.add('order_email', { orderId: order.id, tenantId: order.tenant_id, type })
-    .catch(() => {})
+  if (!order.guest_email) return Promise.resolve(false)
+  return notificationQueue.add('order_email', { orderId: order.id, tenantId: order.tenant_id, type }, { jobId: orderEmailJobId(order.id, type) })
+    .then(() => true, () => false)
 }
 
 // An order just became 'placed' (paid, or pay at venue): tell the kitchen
-// and the guest.
+// and the guest. Each step runs after the commit, so a worker killed in
+// between leaves it undone: catchUpOnlineOrders() (the online-catch-up job)
+// does it again a minute later, and every step is safe to run twice.
 function afterPlaced(order) {
   notify(order, 'created')
   queueEmail(order, 'order_confirmation')
@@ -1044,8 +1056,27 @@ export async function startPayment(venue, order, settings, gateway, gatewayCtx =
 
 // A gateway reports a payment's outcome (from the browser via
 // confirmFromClient, or from a webhook). Idempotent: a payment that has
-// already succeeded is left alone.
-export async function applyPaymentResult(tenantId, paymentId, { status, raw = {} }) {
+// already succeeded is left alone, and so is a repeat of its webhook: the
+// steps after the commit (afterPlaced()) aren't run again here. A worker
+// killed between the commit and those steps is caught up by the minute
+// sweep (catchUpOnlineOrders()), not by the repeat: the repeat only comes
+// when the first answer never reached the sender, and these steps can be
+// cut after it has (the browser's confirm, then a webhook answered at once).
+export async function applyPaymentResult(tenantId, paymentId, result) {
+  const { res, placed, updated, duplicate } = await commitPaymentResult(tenantId, paymentId, result)
+  if (placed) afterPlaced(placed)
+  else if (updated) notify(updated, 'updated')
+  if (duplicate) await refundDuplicate(tenantId, duplicate)
+  return res
+}
+
+/**
+ * applyPaymentResult()'s transaction alone: the payment and the order as
+ * they are committed, and what the steps after the commit need ({ res,
+ * placed, updated, duplicate }). Only applyPaymentResult() calls it; the
+ * tests call it to leave an order as a worker killed after the commit does.
+ */
+export async function commitPaymentResult(tenantId, paymentId, { status, raw = {} }) {
   let placed = null
   let updated = null
   let duplicate = null
@@ -1095,10 +1126,7 @@ export async function applyPaymentResult(tenantId, paymentId, { status, raw = {}
     }
     return { order: o, payment: pay }
   })
-  if (placed) afterPlaced(placed)
-  else if (updated) notify(updated, 'updated')
-  if (duplicate) await refundDuplicate(tenantId, duplicate)
-  return res
+  return { res, placed, updated, duplicate }
 }
 
 async function refundDuplicate(tenantId, { payment, order }) {
@@ -1311,6 +1339,106 @@ export async function expireStaleOrders(log) {
     notify(o, 'updated')
   }
   return rows.length
+}
+
+// ── Catch-up sweep (the online-catch-up job) ──────────────────
+// The steps after an online order's commit (afterPlaced(), afterStatus(), a
+// kitchen screen's bump in routes/posApi.js afterKitchen()) run once the
+// answer may already have gone, so a worker killed in between (a memory
+// restart, a deploy) leaves them undone and nothing sends the request again.
+// Every minute this does the ones that matter again, for orders whose step
+// is between CATCH_UP_GRACE_SECS (the live step has had its chance) and
+// CATCH_UP_MINS old: an accepted order with no kitchen ticket goes to the
+// kitchen, an order the kitchen finished moves to ready (and collected), and
+// a confirmation or ready email that email_log doesn't have is queued (its
+// one job id, so never twice). The broadcast needs nothing: the Online orders
+// board polls. Loyalty has its own sweep (sweepLoyalty()).
+export const CATCH_UP_GRACE_SECS = 30
+export const CATCH_UP_MINS = 15
+// Who moved an order on, in its history, when the sweep did it.
+export const CATCH_UP_ACTOR = 'Kitchen screen (caught up)'
+
+/**
+ * What the sweep does for one order (a row of catchUpOnlineOrders()'s
+ * query): { kitchen: send it to the kitchen, moves: [{ source, order_id,
+ * status }] for applyOnlineMoves(), emails: [type] }. Pure.
+ */
+export function catchUpSteps(r) {
+  const preparing = ['accepted', 'preparing'].includes(r.status)
+  const kitchen = preparing && r.has_kitchen && r.kitchen_takes && !r.kitchen_status && !!r.accepted_due
+  const moves = []
+  if (r.kitchen_moves && r.kitchen_status === 'ready' && preparing && r.kitchen_ready_due) {
+    moves.push({ source: 'online', order_id: r.id, status: 'ready' })
+  }
+  if (r.kitchen_moves && r.kitchen_status === 'collected' && r.kitchen_collected_due && (preparing || r.status === 'ready')) {
+    if (preparing) moves.push({ source: 'online', order_id: r.id, status: 'ready' })
+    moves.push({ source: 'online', order_id: r.id, status: 'completed' })
+  }
+  const emails = []
+  if (r.guest_email && r.placed_due && !r.confirmation_logged) emails.push('order_confirmation')
+  if (r.guest_email && r.status === 'ready' && r.ready_due && !r.ready_logged) emails.push('order_ready')
+  return { kitchen, moves, emails }
+}
+
+/**
+ * The online-catch-up job's sweep, across tenants (system mode to find the
+ * orders, each order's steps as its tenant). Online orders still in the
+ * kitchen's hands (placed to ready) placed within the kitchen's day
+ * (STALE_HOURS); each step only within its own window. Every step is safe to
+ * run twice. Returns { kitchen, moved, emails }; never throws.
+ */
+export async function catchUpOnlineOrders({ log = console } = {}) {
+  const out = { kitchen: 0, moved: 0, emails: 0 }
+  try {
+    const k = await import('./kitchenSvc.js')
+    const { STALE_HOURS } = await import('../../../shared/pos/kitchen.js')
+    const due = col => systemSql`(${col} < now() - make_interval(secs => ${CATCH_UP_GRACE_SECS})
+                            AND ${col} > now() - make_interval(mins => ${CATCH_UP_MINS}))`
+    const sent = type => systemSql`EXISTS (SELECT 1 FROM email_log e WHERE e.order_id = o.id AND e.tenant_id = o.tenant_id
+                                      AND e.template_type = ${type} AND e.status <> 'failed')`
+    const rows = await systemSql`
+     SELECT * FROM (
+      SELECT o.*, o.service_date::text AS service_date,
+             k.status AS kitchen_status,
+             EXISTS (SELECT 1 FROM kds_stations s
+                      WHERE s.tenant_id = o.tenant_id AND s.venue_id = o.venue_id AND s.is_active
+                        AND s.kind = ANY(${k.KITCHEN_KINDS}::text[])) AS has_kitchen,
+             COALESCE(ps.kds_online_orders, true) AS kitchen_takes,
+             COALESCE(ps.kds_online_ready, true) AS kitchen_moves,
+             COALESCE(${due(systemSql`o.placed_at`)}, false) AS placed_due,
+             COALESCE(${due(systemSql`o.accepted_at`)}, false) AS accepted_due,
+             COALESCE(${due(systemSql`o.ready_at`)}, false) AS ready_due,
+             COALESCE(${due(systemSql`k.ready_at`)}, false) AS kitchen_ready_due,
+             COALESCE(${due(systemSql`k.collected_at`)}, false) AS kitchen_collected_due,
+             ${sent('order_confirmation')} AS confirmation_logged,
+             ${sent('order_ready')} AS ready_logged
+        FROM orders o
+        LEFT JOIN kds_orders k ON k.id = 'web-' || o.id::text AND k.tenant_id = o.tenant_id
+        LEFT JOIN pos_settings ps ON ps.venue_id = o.venue_id AND ps.tenant_id = o.tenant_id
+       WHERE o.status IN ('placed', 'accepted', 'preparing', 'ready')
+         AND o.placed_at > now() - make_interval(hours => ${STALE_HOURS})
+     ) x
+     WHERE placed_due OR accepted_due OR ready_due OR kitchen_ready_due OR kitchen_collected_due`
+    for (const r of rows) {
+      const steps = catchUpSteps(r)
+      try {
+        if (steps.kitchen && await k.kitchenOnOnlineOrder(r)) out.kitchen++
+        if (steps.moves.length) {
+          out.moved += await k.applyOnlineMoves(r.tenant_id, r.venue_id, steps.moves, { actor: CATCH_UP_ACTOR, log })
+        }
+        for (const type of steps.emails) {
+          // One already queued (waiting, or failed and kept) is left to its job.
+          if (await notificationQueue.getJob(orderEmailJobId(r.id, type))) continue
+          if (await queueEmail(r, type)) out.emails++
+        }
+      } catch (err) {
+        log.warn?.({ err, order: r.id }, 'Online order catch-up failed')
+      }
+    }
+  } catch (err) {
+    log.warn?.({ err }, 'Online order catch-up sweep failed')
+  }
+  return out
 }
 
 // ── Loading for the admin and the guest ───────────────────────

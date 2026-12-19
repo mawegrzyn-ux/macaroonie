@@ -42,6 +42,23 @@ for (const file of fs.readdirSync(AREAS_DIR).filter(f => f.endsWith('.js')).sort
   AREAS.push({ area: file.slice(0, -3), routes })
 }
 
+// How long a kept-alive connection may sit idle once the server is stopping
+// (closeHttp()). Node closes it about a second after this past its last
+// answer, so the stop isn't held for Fastify's 72 s keep-alive by an nginx
+// connection that was busy when the stop began.
+export const STOPPING_IDLE_MS = 250
+
+/**
+ * Stop taking requests and finish the running ones (server.js's shutdown()).
+ * Idle connections close at once (Fastify); one that is busy answers, then
+ * closes STOPPING_IDLE_MS after its last answer, unless another request comes
+ * on it first, which is answered with Connection: close.
+ */
+export function closeHttp(app) {
+  app.server.keepAliveTimeout = STOPPING_IDLE_MS
+  return app.close()
+}
+
 export async function buildApp() {
   const app = Fastify({
     logger: {
@@ -56,6 +73,11 @@ export async function buildApp() {
     // the gift voucher purchase limit are keyed on it): from loopback only,
     // req.ip is the address nginx appended.
     trustProxy: 'loopback',
+    // A stopping server (closeHttp(), below) still answers a request that
+    // arrives on a kept-alive connection, with Connection: close. Fastify's
+    // default answers it 503, which nginx passes on and never retries,
+    // whatever the method (review of outstanding 283, 19 Dec 2026).
+    return503OnClosing: false,
   })
 
   // Every route as it is added: the cross-tenant sweep in api/test calls
