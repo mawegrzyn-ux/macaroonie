@@ -29,7 +29,7 @@ const SHOTS = process.env.HARNESS_SHOTS || H + '/shots'
 fs.mkdirSync(SHOTS, { recursive: true })
 const ports = Object.fromEntries(fs.readFileSync(H + '/ports.env', 'utf8').split('\n').filter(Boolean).map(l => l.split('=')))
 const BASE = 'http://localhost:' + ports.ADMIN_PORT
-const API = 'http://localhost:' + ports.API_PORT
+const API = 'http://127.0.0.1:' + ports.API_PORT   // the API listens on 127.0.0.1 only (start.sh)
 const PLAYER = 'http://screens.macaroonie.com:' + ports.API_PORT + '/'
 const seed = JSON.parse(fs.readFileSync(H + '/seed.json', 'utf8'))
 if (!seed.plain) { console.error('seed.json is not from seed-screen-previews.mjs'); process.exit(1) }

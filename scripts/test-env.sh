@@ -14,7 +14,15 @@
 # Postgres is reached as an admin through PG_ADMIN_URL when it is set,
 # otherwise as the postgres OS user (sudo -u postgres psql). Cloud sessions
 # each have their own container and don't need this; it does no harm there.
+#
+# It refuses to run in a deployed checkout, before anything else
+# (scripts/refuse-deployed.sh: /home/ubuntu/app, NODE_ENV=production in
+# api/.env, or pm2 running macaroonie-api).
 set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+. "$root/scripts/refuse-deployed.sh"
+refuse_deployed "$root" "scripts/test-env.sh"
 
 name="${1:-}"
 fresh="${2:-}"
@@ -23,7 +31,6 @@ if [[ ! "$name" =~ ^[a-z0-9_]{1,30}$ ]]; then
   exit 2
 fi
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
 db="macaroonie_test_${name}"
 role="maca_app"
 # The test role's password is not a secret: CI uses the same one.

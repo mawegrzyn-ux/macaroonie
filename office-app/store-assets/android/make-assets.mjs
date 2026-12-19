@@ -311,7 +311,7 @@ export const withAuthenticationRequired = c => c
 `
 
 function viteConfig(standIn) {
-  const api = `http://localhost:${API_PORT}`
+  const api = `http://127.0.0.1:${API_PORT}`
   return `import { mergeConfig } from 'vite'
 import base from ${JSON.stringify(path.join(ADMIN_DIR, 'vite.config.js'))}
 const merged = mergeConfig(base, {
@@ -428,12 +428,16 @@ async function shoot(seeded) {
 }
 
 async function main() {
+  // An early word before anything starts: the seed's resetAndSeed() makes
+  // the real check (assertTestDatabase(), api/test/support/seed.mjs: the
+  // name and a role that is not a superuser).
   const db = process.env.DATABASE_URL || ''
-  if (!/test/i.test(new URL(db || 'postgres://x/none').pathname)) {
-    throw new Error('DATABASE_URL must name a test database (eval "$(scripts/test-env.sh playassets)"): this empties it')
+  if (!new URL(db || 'postgres://x/none').pathname.slice(1).startsWith('macaroonie_test')) {
+    throw new Error('DATABASE_URL must name a database whose name starts with macaroonie_test (eval "$(scripts/test-env.sh playassets)"): this empties it')
   }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'office-store-assets-'))
-  const env = { ...process.env, PORT: String(API_PORT), LOG_LEVEL: 'warn', ANTHROPIC_API_KEY: 'not-a-real-key', PUBLIC_ROOT_DOMAIN: 'localhost' }
+  // HOST: the API takes the test sign-in, so it listens on this computer only.
+  const env = { ...process.env, HOST: '127.0.0.1', PORT: String(API_PORT), LOG_LEVEL: 'warn', ANTHROPIC_API_KEY: 'not-a-real-key', PUBLIC_ROOT_DOMAIN: 'localhost' }
   process.on('exit', () => {
     if (process.env.KEEP) return
     stopAll()
@@ -453,7 +457,7 @@ async function main() {
   fs.writeFileSync(config, viteConfig(standIn))
   fs.symlinkSync(path.join(ADMIN_DIR, 'node_modules'), path.join(work, 'node_modules'))
   start('admin', path.join(ADMIN_DIR, 'node_modules/.bin/vite'), ['--config', config, '--port', String(ADMIN_PORT), '--strictPort'], { cwd: ADMIN_DIR, env: process.env, logDir: work })
-  await waitFor(`http://localhost:${API_PORT}/api/health`, 'The API')
+  await waitFor(`http://127.0.0.1:${API_PORT}/api/health`, 'The API')
   await waitFor(`http://localhost:${ADMIN_PORT}/`, 'The admin')
   await shoot(seeded)
   if (process.env.KEEP) {

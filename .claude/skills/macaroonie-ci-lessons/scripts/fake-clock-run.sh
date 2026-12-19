@@ -27,6 +27,7 @@
 # cluster and the upload folders are removed when the run ends; the log stays at
 # ${TMPDIR:-/tmp}/fakeclock-<name>.log. Exits 1 when a test (or a migration) failed, 2
 # when the run could not be set up (a prerequisite missing, the cluster not starting).
+# It refuses (exit 2) to run in a deployed checkout (scripts/refuse-deployed.sh).
 # After changing this script, run fake-clock-selftest.sh beside it.
 #
 # The machine's load matters more than the clock for the report tests: run one at a
@@ -35,6 +36,17 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 REPO="${FAKE_CLOCK_REPO:-$here/../../../..}"
 REPO="$(cd "$REPO" 2>/dev/null && pwd)" || { echo "no such checkout: ${FAKE_CLOCK_REPO:-}" >&2; exit 2; }
+# Never in a deployed checkout, this script's own or the one tested
+# (scripts/refuse-deployed.sh, exit 2). A stub checkout (fake-clock-selftest.sh's)
+# has no scripts/: the copy in this script's own checkout is used then.
+own="$(cd "$here/../../../.." 2>/dev/null && pwd)" || own="$REPO"
+for r in "$REPO" "$own"; do
+  if [ -f "$r/scripts/refuse-deployed.sh" ]; then . "$r/scripts/refuse-deployed.sh"; break; fi
+done
+if declare -F refuse_deployed >/dev/null; then
+  refuse_deployed "$REPO" "fake-clock-run.sh"
+  refuse_deployed "$own" "fake-clock-run.sh"
+fi
 [ $# -ge 3 ] || { sed -n '7,8p' "$0" >&2; exit 2; }
 name="$1"; at="$2"; shift 2
 [[ "$name" =~ ^[a-z0-9]{1,20}$ ]] || { echo "bad name (a-z, 0-9, up to 20): $name" >&2; exit 2; }

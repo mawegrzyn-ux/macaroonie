@@ -35,6 +35,11 @@ ln -s <main checkout>/pos/node_modules <worktree>/pos/node_modules       # a dev
 ```
 
 What `test-env.sh` does:
+- It refuses a deployed checkout first and exits 2 (`scripts/refuse-deployed.sh`): a folder at
+  or under `/home/ubuntu/app` (links resolved too), an `api/.env` that sets `NODE_ENV` to
+  `production`, or PM2 running or having saved `macaroonie-api`. The browser harness and the
+  fake-clock runner refuse the same way. Never run any of them on the server, and never work
+  around the refusal (`infra.md`, `scripts/refuse-deployed.sh`).
 - It makes `macaroonie_test_<name>`, owned by `maca_app`, a role that isn't a superuser
   (superusers skip RLS).
 - It migrates the database.
@@ -100,8 +105,10 @@ node --import ./test/support/register.mjs --test --test-force-exit --test-concur
 
 ## 5. Traps
 
-- **`npm test` empties the database** named in `DATABASE_URL`, and it must have `test` in its
-  name. Stop a browser harness's API before running tests on its database: its background jobs
+- **`npm test` empties the database** named in `DATABASE_URL`. `resetAndSeed()` refuses one
+  whose name doesn't start with `macaroonie_test`, and a role that is a superuser
+  (`assertTestDatabase()` in `api/test/support/seed.mjs`): use the database and role
+  `test-env.sh` makes. Stop a browser harness's API before running tests on its database: its background jobs
   write rows while the sweep compares checksums.
 - **A test that passes locally and fails in CI** is usually the clock or a race. See
   macaroonie-ci-lessons.

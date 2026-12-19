@@ -3,7 +3,7 @@
 // MCP, access tokens, memberships, the platform pages and the background
 // jobs. With RLS forced on every tenant table, a query here that forgot
 // system mode sees nothing, so each of these must still work. Run as a
-// role that isn't a superuser (superusers skip RLS): CI does.
+// role that isn't a superuser (superusers skip RLS): resetAndSeed() refuses one.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -23,7 +23,7 @@ import { kioskOrder, normaliseDesign } from '../../shared/kiosk.js'
 import { posChoices } from '../../shared/pos/pricing.js'
 import { ulid } from '../../shared/pos/ids.js'
 
-let ids, filled, owner, V, dish, superuser
+let ids, filled, owner, V, dish
 
 /** A request with no login (internal header only, to stay out of the rate limit). */
 async function pub(method, url, { body, headers = {} } = {}) {
@@ -55,24 +55,17 @@ before(async () => {
   V = filled.ids.venue
   const menu = await ok(owner.get('/api/menus/' + filled.ids.menu))
   dish = menu.sections[0].items[1]   // the first is sold out today (fixtures)
-  ;[{ superuser }] = await sql`SELECT rolsuper AS superuser FROM pg_roles WHERE rolname = current_user`
 })
 after(closeApp)
 
-test('RLS holds for the app\'s own role: the bare pool sees no tenant rows', t => {
-  if (superuser) {
-    if (process.env.CI) assert.fail('CI must run the API tests as a role that isn\'t a superuser (superusers skip RLS)')
-    t.skip('connected as a superuser, which skips RLS')
-    return
-  }
-  return (async () => {
-    const [{ n }] = await appSql`SELECT count(*)::int AS n FROM venues`
-    assert.equal(n, 0, 'a query outside withTenant / system mode saw venues')
-    await assert.rejects(appSql`INSERT INTO venues (tenant_id, name, slug, timezone) VALUES (${ids.a}, 'x', 'x', 'Europe/London')`,
-      /row-level security/, 'a write outside withTenant / system mode was allowed')
-    const [{ m }] = await sql`SELECT count(*)::int AS m FROM venues WHERE tenant_id = ${ids.a}`
-    assert.ok(m >= 2, 'system mode sees every tenant\'s rows')
-  })()
+// resetAndSeed() refuses a superuser (support/seed.mjs), so this always runs.
+test('RLS holds for the app\'s own role: the bare pool sees no tenant rows', async () => {
+  const [{ n }] = await appSql`SELECT count(*)::int AS n FROM venues`
+  assert.equal(n, 0, 'a query outside withTenant / system mode saw venues')
+  await assert.rejects(appSql`INSERT INTO venues (tenant_id, name, slug, timezone) VALUES (${ids.a}, 'x', 'x', 'Europe/London')`,
+    /row-level security/, 'a write outside withTenant / system mode was allowed')
+  const [{ m }] = await sql`SELECT count(*)::int AS m FROM venues WHERE tenant_id = ${ids.a}`
+  assert.ok(m >= 2, 'system mode sees every tenant\'s rows')
 })
 
 test('booking widget: venue, slots, a booking, then the guest\'s manage page', async () => {
