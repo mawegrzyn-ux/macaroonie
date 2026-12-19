@@ -43,10 +43,15 @@ sim_pm2_runs_api() {
 # shell holds. Each launcher adds the port, the instance, its database, Redis,
 # queue prefix and folders, and with --at the faked clock, then starts the API
 # as: env -i "${SIM_API_ENV[@]}" ... node --import ./test/support/register.mjs src/server.js
+# HOST=127.0.0.1: the API answers on this computer only. It takes the test
+# sign-in, so anyone who could reach it could act as the platform admin
+# (outstanding 268). The launchers check their APIs on 127.0.0.1, and a run's
+# base names it too (http://127.0.0.1:<port>).
 sim_api_env() {
   SIM_API_ENV=(
     "PATH=$PATH"
     "HOME=${HOME:-/tmp}"
+    HOST=127.0.0.1
     TZ=UTC
     NODE_ENV=test
     LOG_LEVEL=warn

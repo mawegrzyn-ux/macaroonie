@@ -456,10 +456,12 @@ const SOURCES = {
   // Booking emails that failed or bounced on the feed's day (Email monitor's
   // log, read as the person). A failed email stays failed in the log, so
   // these are done by hand (MANUAL_DONE_KINDS) once someone has dealt with it.
+  // The venue's log also holds its online order emails (a row's venue is its
+  // booking's, else its order's): only the booking emails are listed here.
   async failed_emails(ctx, v, s) {
     const rows = await callApi(ctx, 'GET', `/api/email-monitoring/log?venue_id=${v.id}&limit=200`)
     return rows
-      .filter(e => ['failed', 'bounced'].includes(e.status) && e.venue_id === v.id && localParts(e.created_at, v.timezone).date === s.date)
+      .filter(e => e.booking_id && ['failed', 'bounced'].includes(e.status) && e.venue_id === v.id && localParts(e.created_at, v.timezone).date === s.date)
       .slice(0, 10)
       .map(e => ({
         key: 'email_failed:' + e.id, area: 'failed_emails', kind: 'failed_email', compliance: false,
