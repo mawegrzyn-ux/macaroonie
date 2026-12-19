@@ -111,3 +111,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **355. The till layout designer: a refetch puts the saved copy over unsaved edits; no Undo of its own** *(found while mapping, 17 Dec 2026; spec limits 21 and 3)*
 - Whenever a refetch brings a changed layout (the admin refetches on window focus once the data is 30 seconds old), for example after someone else saved it, `TillLayoutDesigner.jsx` puts the saved copy over the unsaved edits without asking. Pepper's load key only stops its Undo outliving that (the strip closes and an answer on its way is dropped); keeping the edits, or asking first, is a till fix of its own.
 - The designer has no general Undo: Pepper's Undo covers only its own last answer, and Discard goes back to the saved copy.
+
+**422. SumUp: the platform's affiliate key, and a real Solo** *(19 Dec 2026, no migration; the till part of outstanding 283)*
+- Set `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY` on the server (SumUp's developer dashboard, Affiliate Keys: the key and the app id it was made for). Until then a SumUp sale whose start never answered fails with "look at the card machine before taking the payment again" instead of being found.
+- Built from SumUp's SDK types (0.2.0 and 0.2.6) and the stand-in only, never tried against SumUp: check on a real Solo that a reader checkout with the `affiliate` object is taken, that `GET /v2.1/merchants/:code/transactions?foreign_transaction_id=` finds the transaction it made, and how soon after the card.
+- A sale looked up by the payment id that never reached SumUp waits `NEVER_STARTED_MS` (3 minutes) before it is cancelled; Cancel on the till ends it sooner. A sale started before the key was set and asked about after is never found (it carried no id) and is cancelled the same way.
+
+**423. The Z's Cash Recon fill is tried once** *(19 Dec 2026, no migration; the till part of outstanding 283)*
+- A Z sent again fills only a day the fill never reached: one that failed (the error kept in `recon_error`, shown in Till reports) or found nothing mapped is not tried again by the resend. Fill Cash Recon on the day in Till reports does it.
+- The Z's answer now waits for the fill (a few queries; more for a venue with many Cash Recon fields).

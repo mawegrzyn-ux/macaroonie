@@ -1148,6 +1148,7 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
   let accepted = 0
   let printing = false
   let kioskIds = kiosks ? new Set(kiosks.map(k => k.id)) : null
+  const zs = []
   for (const { raw, device: d } of items) {
     // The device rules (shared/pos/deviceRules.js), the same at the venue hub.
     if (d.kind !== 'kiosk' && raw.staff_id && kioskIds === null) {
@@ -1179,7 +1180,7 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
       // A switch of the kitchen flow: kitchen screens pull the flow in use with their orders.
       if (r.flow && !r.duplicate) kinds.add('kitchen')
       results.push({ id: e.id, ok: true, seq: r.seq, duplicate: !!r.duplicate, assigned: r.event?.assigned || null })
-      if (e.type === 'day.closed' && !r.duplicate) afterZ(req, d, r.event.assigned?.day_id)
+      if (e.type === 'day.closed') zs.push({ device: d, dayId: r.event?.assigned?.day_id, again: !!r.duplicate })
     } else {
       results.push({ id: e.id, ok: false, error: r.error, code: r.code, duplicate: !!r.duplicate })
     }
@@ -1203,6 +1204,10 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
   // and stamps worked out again (migration 211; the minute sweep catches
   // anything missed).
   settleChangedChecks(from.tenant_id, from.venue_id, changed, req.log)
+  // The Z's Cash Recon fill is done before the till has its answer: a worker
+  // stopped before the fill never answered, so the till sends the Z again,
+  // and the Z sent again (a duplicate) fills a day not filled yet.
+  if (zs.length) await Promise.all(zs.map(z => afterZ(req, z.device, z.dayId, z.again)))
   return { results, seq, checks: Object.values(changed), kitchen: Object.values(kitchen) }
 }
 
@@ -1224,14 +1229,18 @@ function afterKitchen(req, device, results) {
     .catch(err => req.log.warn({ err }, 'kitchen: online order moves failed'))
 }
 
-/** After a Z report: fill Cash Recon when the venue wants it. Never fails the Z. */
-function afterZ(req, device, dayId) {
-  if (!dayId) return
-  ;(async () => {
+/**
+ * After a Z report: fill Cash Recon when the venue wants it, once (again: the
+ * Z sent again, which keeps the figures a manager typed since). Never fails
+ * the Z: the promise always resolves.
+ */
+function afterZ(req, device, dayId, again = false) {
+  if (!dayId) return null
+  return (async () => {
     const [s] = await withTenant(device.tenant_id, tx => tx`
       SELECT recon_auto_fill FROM pos_settings WHERE venue_id = ${device.venue_id} AND tenant_id = ${device.tenant_id}`)
     if (!s?.recon_auto_fill) return
-    await fillReconFromDay(device.tenant_id, device.venue_id, dayId, 'Till ' + device.name)
+    await fillReconFromDay(device.tenant_id, device.venue_id, dayId, 'Till ' + device.name, { once: true, keepHandEdits: again })
   })().catch(async err => {
     req.log.warn({ err }, 'pos: Cash Recon fill after Z failed')
     await withTenant(device.tenant_id, tx => tx`
