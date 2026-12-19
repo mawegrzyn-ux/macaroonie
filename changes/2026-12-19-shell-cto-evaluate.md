@@ -5,5 +5,5 @@
 - Expand all, Collapse all, Open all in this step, and two print buttons: Print summary (the verdicts and key points) and Print everything (every part open). Printed links show their addresses. Every line has its own link.
 - Every statement was checked against the code: certifications, uptime, hosting region and backups are stated as not in place or left out, never claimed.
 - The home page and the Features page link to it.
-- The Privacy policy and the Terms now name the loyalty link: a code made from a guest's email that links their loyalty memberships at different restaurants, kept for a scheme across restaurants that isn't run yet and shown to no restaurant.
+- The page says a guest's loyalty memberships at different restaurant groups are not linked: loyalty across groups is a future feature, kept ready but switched off. The Privacy policy and the Terms are unchanged.
 - No migration.

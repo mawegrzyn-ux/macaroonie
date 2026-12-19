@@ -110,10 +110,13 @@ export function Section() {
         <Mono>{'<code>'}</Mono> row in the cookies part; while the venue hub serves the venue&apos;s devices with{' '}
         <Mono>http.createServer</Mono> (<Mono>hub/src/lan.js</Mono>), both pages must say so instead of promising
         HTTPS everywhere; the tables every customer can read (a <Mono>SELECT</Mono> policy <Mono>USING (true)</Mono> in
-        any migration) must be only the feature request board, which both pages call shared; the tables with no{' '}
-        <Mono>tenant_id</Mono> that tenant rows link to must be only <Mono>ai_oauth_clients</Mono>,{' '}
-        <Mono>backlog_items</Mono> and <Mono>loyalty_identities</Mono> (the loyalty link, which Privacy sections 6, 7
-        and 10 and the Terms&apos; schedule name, so a new one fails until the pages say what it holds); a provider that works
+        any migration) must be only the feature request board, which both pages call shared; the tables outside every
+        customer&apos;s data that tenant rows link to (no <Mono>tenant_id</Mono>, and no policy a tenant&apos;s
+        transaction sees rows through: none, or a system-mode one only) must be only <Mono>ai_oauth_clients</Mono>,{' '}
+        <Mono>backlog_items</Mono> and <Mono>loyalty_identities</Mono> (scaffolding for loyalty across groups, a
+        future feature switched off by migration 369: empty, system mode only, no member linked to it), so a new one
+        fails until it is named with its reason, and one that would link guests across groups needs Privacy section 6
+        and the Terms&apos; schedule 3.12 changed first; a provider that works
         for us in Privacy section 7 (its row says nothing of its own terms or agreement) must not appear in Terms
         clause 10; the website clause keeps death, personal injury and fraud for every user; and neither page names
         the Information Commissioner (the Information Commission since 30 September 2026).

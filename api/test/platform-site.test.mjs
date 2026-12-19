@@ -372,21 +372,30 @@ test('the legal pages say what the code does', async () => {
   assert.ok(section(privacy, 'sharing').includes('feature request board') && section(terms, 'feedback').includes('feature request board'), 'both pages say the board is shared')
   assert.ok(section(terms, 'dps').includes('feature request board'), 'and the security measures make it the exception')
 
-  // The tables outside every customer's data (no tenant_id and no row-level
-  // security) that a customer's rows point to, or that point to them. Each is
-  // named here with why; a new one is a decision, and one that links
-  // customers' data across groups is said in both pages and on For CTOs.
+  // The tables outside every customer's data that a customer's rows point to,
+  // or that point to them. A customer's table has a tenant_id, or a policy a
+  // tenant's transaction sees rows through (one that reads app.tenant_id, or
+  // one that goes through another customer table without system mode, as
+  // table_combination_members' does). A table with no tenant_id and no policy,
+  // or only a system-mode one (app.bypass_rls), is outside. Each is named
+  // here with why; a new one is a decision, and one that would link
+  // customers' data across groups needs Privacy 6 ("or combine them across
+  // restaurants"), Terms schedule 3.12 and For CTOs (s4-15) changed first.
   //   ai_oauth_clients    the AI apps registered with the MCP connector
   //                       (their names and return addresses), no customer data
   //   backlog_items       Macaroonie's own development backlog (platform admins
   //                       only); a feature request or issue points to its item
-  //   loyalty_identities  the loyalty link: one guest's memberships in
-  //                       different groups, by a hash of their email
+  //   loyalty_identities  scaffolding for loyalty across groups, a future
+  //                       feature switched off (migration 369, loyalty
+  //                       outstanding 439): empty while it is off, system mode
+  //                       only, and loyalty_members.identity_id always NULL
   const crossing = (await sql`
-    WITH t AS (SELECT c.oid, c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WITH t AS (SELECT c.oid, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                 WHERE n.nspname = 'public' AND c.relkind = 'r'),
-         tenant AS (SELECT t.oid FROM t WHERE t.relrowsecurity OR EXISTS (
-                      SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped))
+         tenant AS (SELECT t.oid FROM t
+                     WHERE EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+                        OR EXISTS (SELECT 1 FROM pg_policy p, concat(pg_get_expr(p.polqual, p.polrelid), ' ', pg_get_expr(p.polwithcheck, p.polrelid)) e(x)
+                                    WHERE p.polrelid = t.oid AND (e.x LIKE '%app.tenant_id%' OR e.x NOT LIKE '%app.bypass_rls%')))
     SELECT DISTINCT g.relname
       FROM pg_constraint k
       JOIN t g ON g.oid IN (k.conrelid, k.confrelid)
@@ -394,12 +403,6 @@ test('the legal pages say what the code does', async () => {
        AND (CASE WHEN g.oid = k.conrelid THEN k.confrelid ELSE k.conrelid END) IN (SELECT oid FROM tenant)
      ORDER BY 1`).map(r => r.relname)
   assert.deepEqual(crossing, ['ai_oauth_clients', 'backlog_items', 'loyalty_identities'], 'the tables outside every customer\'s data that their rows link to')
-  assert.ok(section(privacy, 'guests').includes('id="loyalty-link"') && section(privacy, 'guests').includes('SHA-256 hash'), 'Privacy 6 says what the loyalty link keeps')
-  assert.ok(!section(privacy, 'guests').includes('or combine them across restaurants'), 'Privacy 6 no longer says nothing is combined across restaurants')
-  assert.ok(section(privacy, 'sharing').includes('two exceptions') && section(privacy, 'sharing').includes('loyalty link'), 'Privacy 7 names the loyalty link as an exception')
-  assert.ok(section(privacy, 'security').includes('loyalty link'), 'and Privacy 10')
-  assert.ok(section(terms, 'dps').includes('two exceptions') && section(terms, 'dps').includes('the loyalty link, a record we hold'), 'the security measures name it')
-  assert.ok(section(terms, 'dps').includes('and for the loyalty link in paragraph 6.1(b)'), 'and schedule 3.12 allows it')
 
   // A provider that works for us (Privacy section 7, not under its own terms
   // or agreement) is not a third-party service under its own terms (Terms 10).
@@ -771,7 +774,6 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
   assert.match(read('migrations/176_forced_rls.sql'), /FORCE ROW LEVEL SECURITY/, 'RLS is forced (s4-2, s4-15)')
   assert.match(read('api/src/config/db.js'), /export const systemSql = postgres\(env\.DATABASE_URL, \{\s+max:\s+5,/, 'the system pool has 5 connections (s4-16)')
   assert.match(read('api/src/app.js'), /register\(rateLimit, \{\s+max:\s+200,\s+timeWindow: '1 minute'/, '200 requests a minute per address (s4-27)')
-  has('a table that links one guest\'s loyalty memberships in different groups', 'the loyalty link (s4-15), as the legal pages say')
   assert.match(read('migrations/218_hub_first.sql'), /hub_first boolean NOT NULL DEFAULT true/, 'hub first is on by default (s2-20)')
   assert.ok(ls('migrations/').filter(f => f.endsWith('.sql')).length > 350, 'over 350 migrations (s3-22, s4-7)')
   const sections = dir => ls(dir).filter(f => f.endsWith('.jsx') && read(dir + f).includes('export const id')).length
@@ -783,6 +785,9 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
     '252 API test files', '135 shared rule test files', 'office-app/test',
     'card data never reaches', 'every session recorded', 'no outgoing webhooks', 'every change waits for the person',
     'Every route refuses a venue id', 'signature checks on Stripe and Square webhooks', '67 operator sections', 'with no schema change',
+    // The loyalty link, disclosed by the first review round, then switched off
+    // (loyalty, migration 369): memberships at different groups are not linked.
+    'unsalted SHA-256', 'links one guest\'s loyalty memberships', 'The legal pages name both',
   ]) assert.ok(!text.toLowerCase().includes(gone.toLowerCase()), 'struck out: ' + gone)
   for (const claim of [/\b9\d(\.\d+)?\s?%/, /\bSLA of\b/i, /\b(is|are|we are) (certified|accredited)\b/i, /\b(ISO 27001|SOC 2|Cyber Essentials)(?: Plus)? (certified|compliant|accredited)\b/i,
     /\b(daily|nightly|hourly) backups?\b/i, /\bbacked up (daily|nightly|every)\b/i, /\bhosted in (the UK|London|Ireland|the EU)\b/i, /\bpen(etration)? tested\b/i]) {
