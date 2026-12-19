@@ -11,13 +11,11 @@ export const kinds = {
 }
 
 // The days (MM-DD) the schedule below can't be booked on: Christmas Day and
-// Boxing Day (the closed exception), and 1 January 2027, the New Year
-// exception's Friday, whose slots get_available_slots() can't read yet (on
-// an exception day with its own day template it reads v_override, never
-// set: 'record "v_override" is not assigned yet'). 2 January, the
-// exception's Saturday, has no day template of its own and keeps the weekly
-// one, so it is open.
-export const CLOSED = ['12-25', '12-26', '01-01']
+// Boxing Day (the closed exception). The New Year exception is open: 1
+// January 2027, its Friday, has the exception's own 'All day' sitting and
+// caps, and 2 January, its Saturday, has no day template of its own and
+// keeps the weekly one.
+export const CLOSED = ['12-25', '12-26']
 
 /**
  * The day n days from now (YYYY-MM-DD, UTC), moved on past CLOSED. A test
