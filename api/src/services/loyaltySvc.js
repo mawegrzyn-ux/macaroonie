@@ -19,6 +19,7 @@
 //                                       sales to settle, points past their expiry
 //   requestSignInCode() / verifySignInCode() / sessionMember()  the web app's sign-in
 //   exportMember() / eraseMember()      GDPR
+//   linkNetworkIdentity()               the cross-group link: switched off (migration 369), links nothing
 //   joiningWords(tx, tenantId, programme)  the joining words with the group's names in
 //   tenantSite(tx, tenantId)            the site's address, look and the group's names
 //
@@ -157,12 +158,30 @@ export async function searchMembers(tx, tenantId, q, limit = 8) {
      LIMIT ${limit}`
 }
 
-async function ensureIdentity(tx, hash) {
-  const [row] = await tx`
-    INSERT INTO loyalty_identities (email_hash) VALUES (${hash})
-    ON CONFLICT (email_hash) DO UPDATE SET email_hash = EXCLUDED.email_hash
-    RETURNING id`
-  return row.id
+// ── Cross-group loyalty: switched off (migration 369, outstanding 439) ──────
+
+/**
+ * The one way a member would be linked across groups (loyalty_identities and
+ * loyalty_members.identity_id), for a future Macaroonie-wide programme. The
+ * owner switched cross-group loyalty off (19 Dec 2026): this links nothing,
+ * nothing calls it, and the schema refuses a link
+ * (CHECK loyalty_members_network_off). It is the seam the network step fills,
+ * after that step's own migration drops the CHECK. It must then refuse unless
+ * every one of these holds:
+ *   1 the network programme row is on (loyalty_programmes scope 'network');
+ *   2 the group takes part (settings.features.network; PUT /programme forces
+ *     it false today);
+ *   3 the member is active, in the programme, and agreed to the network
+ *     themselves, in their own signed-in web app (consent.network);
+ *   4 the platform key it hashes with is there and readable (a missing one
+ *     refuses; its existence is not a switch): the identity's email_hmac is an
+ *     HMAC-SHA256 of the trimmed, lower-cased email under it, never emailHash().
+ * System mode in its own transaction (it crosses groups on purpose), called
+ * after the transaction that recorded the guest's consent commits, never
+ * inside a join. -> { linked: false, reason }
+ */
+export async function linkNetworkIdentity(tenantId, memberId) {
+  return { linked: false, reason: 'off' }
 }
 
 /**
@@ -207,7 +226,6 @@ export async function joinMember(tx, {
   const [{ member_seq: seq }] = await tx`
     UPDATE loyalty_programmes SET member_seq = member_seq + 1, updated_at = now()
      WHERE id = ${programme.id} AND tenant_id = ${tenantId} RETURNING member_seq`
-  const identityId = await ensureIdentity(tx, hash)
   const customerId = await upsertCustomer(tx, tenantId, { name: nm, email: mail, phone: phone || null })
   const consent = {
     // A closed membership coming back keeps the account words it agreed to
@@ -219,7 +237,8 @@ export async function joinMember(tx, {
     channel, by: by || null,
   }
   const values = {
-    tenant_id: tenantId, programme_id: programme.id, identity_id: identityId, customer_id: customerId,
+    // No cross-group link (migration 369): a membership coming back drops any.
+    tenant_id: tenantId, programme_id: programme.id, identity_id: null, customer_id: customerId,
     member_no: memberNo(Number(seq)), card_token: newToken(), status: 'active',
     name: nm, email: mail, email_hash: hash, phone: phone ? String(phone).trim().slice(0, 30) : null,
     joined_venue_id: venueId, joined_channel: channel,
@@ -801,7 +820,9 @@ export function settleChangedChecks(tenantId, venueId, changed, log) {
  * The minute sweep: reservations nobody used (past their time) put back,
  * checks and orders that changed since they were last settled settled
  * again, and points of members who haven't earned or spent for the
- * programme's expiry time taken off.
+ * programme's expiry time taken off. Last, cross-group identities no member
+ * uses are deleted (none exist while cross-group loyalty is off, migration
+ * 369): the one place an identity goes, whatever cleared its last link.
  */
 export async function sweepLoyalty({ log } = {}) {
   let done = 0
@@ -850,6 +871,17 @@ export async function sweepLoyalty({ log } = {}) {
        WHERE status = 'available' AND expires_at IS NOT NULL AND expires_at <= now()`
   } catch (err) {
     log?.warn({ err }, 'loyalty sweep failed')
+  }
+  try {
+    // Rows locked by a transaction linking them are skipped, not deleted
+    // under it (NOT EXISTS would read the snapshot from before its link).
+    await systemSql`
+      DELETE FROM loyalty_identities WHERE id IN (
+        SELECT i.id FROM loyalty_identities i
+         WHERE NOT EXISTS (SELECT 1 FROM loyalty_members m WHERE m.identity_id = i.id)
+         LIMIT 500 FOR UPDATE SKIP LOCKED)`
+  } catch (err) {
+    log?.warn({ err }, 'loyalty identities sweep failed')
   }
   return done
 }
@@ -998,12 +1030,13 @@ export async function exportMember(tx, member) {
 }
 
 /**
- * Erase a member: name, email, phone, notes, tags, consents and wallet
- * cleared; sessions, codes and wallet devices deleted; the card stops
- * working. The ledger keeps its numbers (no personal data in it). Rewards
- * taken out and not used are put back first. Gift vouchers (step W3): the
- * person's own details on vouchers, as a buyer and as a recipient, found by
- * the account's email and the account itself (voucherSvc
+ * Erase a member: name, email, phone, notes, tags, consents, the
+ * cross-group link and wallet cleared; sessions, codes and wallet devices
+ * deleted; the card stops working. The ledger keeps its numbers (no
+ * personal data in it). Rewards taken out and not used are put back
+ * first. Gift vouchers (step W3): the person's own details on vouchers, as
+ * a buyer and as a recipient, found by the account's email and the account
+ * itself (voucherSvc
  * forgetVoucherPerson(), D21), so the account's delete, staff's erase and
  * Customers > Anonymise all forget them by role: the other person on each
  * voucher keeps theirs and a gift still works.
@@ -1033,12 +1066,7 @@ export async function eraseMember(tx, tenantId, memberId) {
            consent = '{}'::jsonb, marketing_opt_in = false, marketing_opt_in_at = NULL, customer_id = NULL, identity_id = NULL,
            card_token = ${newToken(24)}, wallet_token = NULL, points = 0, erased_at = now(), updated_at = now()
      WHERE id = ${m.id} AND tenant_id = ${tenantId} RETURNING *`
-  // The identity goes when no tenant's member uses it any more.
-  if (m.identity_id) {
-    await systemSql`
-      DELETE FROM loyalty_identities i WHERE i.id = ${m.identity_id}
-         AND NOT EXISTS (SELECT 1 FROM loyalty_members x WHERE x.identity_id = i.id)`
-  }
+  // An identity no member uses any more goes in the minute sweep (sweepLoyalty()).
   return erased
 }
 

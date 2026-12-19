@@ -161,7 +161,8 @@ export default async function loyaltyRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const programme = await ensureProgramme(tx, req.tenantId)
       settings.venue_ids = (await ownIds(tx, req.tenantId, { venue_ids: settings.venue_ids })).venue_ids
-      // The Macaroonie-wide programme isn't open yet.
+      // No group takes part: cross-group loyalty is switched off (migration
+      // 369, outstanding 439).
       settings.features.network = false
       const [row] = await tx`
         UPDATE loyalty_programmes SET enabled = ${body.enabled}, settings = ${tx.json(settings)}, updated_at = now()
@@ -440,6 +441,8 @@ export default async function loyaltyRoutes(app) {
         if (other) throw httpError(409, 'That email belongs to member ' + other.member_no)
         set.email = body.email.toLowerCase()
         set.email_hash = hash
+        // A cross-group link rests on the old email (none while it is off, migration 369).
+        set.identity_id = null
       }
       if (!Object.keys(set).length) return memberRow(m)
       if (set.status === 'closed') await tx`DELETE FROM loyalty_sessions WHERE tenant_id = ${req.tenantId} AND member_id = ${m.id}`
