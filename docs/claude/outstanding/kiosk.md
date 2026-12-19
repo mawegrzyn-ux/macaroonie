@@ -46,7 +46,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The claim check holds the 14 allergens in English and in the design's own language, the group's dietary tag labels, any "-free" word and "free from": a diet word that is none of these ("plant-based" where the tag is "Vegan") goes through, as it does in the email designer. The model is told not to write one.
 - A word Pepper writes into an empty box shows only as written: the kiosk's own words came in every language, Pepper's need translating on Menus > Translations (the designer says so before the ask, not after the save).
 
-**440. Gift vouchers on the kiosk: what K1 leaves** *(noted 19 Dec 2026, gift vouchers K1, no migration)*
+**452. Gift vouchers on the kiosk: what K1 leaves** *(noted 19 Dec 2026, gift vouchers K1, no migration)*
 - Switching Gift vouchers on or off, or changing where a design's vouchers are spent, reaches a kiosk on its next whole-config load (every 3 minutes by default; the config's version changes), not straight away: the vouchers settings send no `pos.config` push to kiosks.
 - One voucher an order on the kiosk. A second voucher, an item voucher (a free dish) and a printed card are taken at the counter.
 - The code keyboard has every letter, I, O, L and U included, though codes don't use them. The look-up reads O as 0 and I or L as 1 (`normaliseCode()` in `shared/vouchers.js`), so those still find the voucher; a U never matches. A keyboard of only the code's own letters would be shorter and leave nothing to mistype.
