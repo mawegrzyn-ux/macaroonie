@@ -1062,7 +1062,9 @@ GET /robots.txt`}</Code>
         <Mono>checkPassword()</Mono> (scrypt, random salt, <Mono>s1$salt$hash</Mono>), <Mono>cookieValue()</Mono> /{' '}
         <Mono>cookieOk()</Mono> (cookie <Mono>mcrn_staging</Mono> = issued-at + HMAC, 30 days, host-only, HttpOnly,
         SameSite=Lax, Secure on https), <Mono>previewKey()</Mono> / <Mono>previewKeyOk()</Mono> (expiry + HMAC, 10
-        minutes), <Mono>safeNext()</Mono> (same-host paths only). Every HMAC is keyed by the stored hash, so changing
+        minutes), <Mono>safeNext()</Mono> (same-host paths only, read through <Mono>sameOriginPath()</Mono> from{' '}
+        <Mono>shared/links.js</Mono> as the browser reads the Location: <Mono>//host</Mono>, a backslash, a tab or new
+        line inside, or a full URL all go to <Mono>/</Mono>). Every HMAC is keyed by the stored hash, so changing
         or removing the password ends all cookies and links, and one tenant&apos;s cookie means nothing on another
         tenant&apos;s staging host.
       </P>

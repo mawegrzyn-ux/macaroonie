@@ -5,7 +5,10 @@
 // connectors, ChatGPT) sends the person here from /oauth/authorize: they
 // see which app wants Pepper and for which restaurant group, choose read
 // only and how long it works, then Allow (back to the app, which gets an
-// ordinary connector token) or Cancel. Outside the app shell, inside the
+// ordinary connector token) or Cancel. Cancel never sends them anywhere by
+// itself: anyone can register an app with any address, and the person may
+// be cancelling because of it (RFC 9700 4.11.2), so the app's address is
+// offered as a link with its host shown. Outside the app shell, inside the
 // login and tenant gate. API: api/src/routes/mcpOauth.js.
 
 import { useState } from 'react'
@@ -15,6 +18,7 @@ import { Loader2, Plug, CircleAlert } from 'lucide-react'
 import { useApi, setSelectedTenant } from '@/lib/api'
 import { ErrorNote } from '@/components/staff/shared'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { webLink } from '@shared/links.js'
 
 const DAY_LABEL = d => (d === 365 ? 'a year' : d + ' days')
 
@@ -44,30 +48,54 @@ export default function ConnectAi() {
   })
   const [readOnly, setReadOnly] = useState(false)
   const [days, setDays] = useState(90)
-  const [leaving, setLeaving] = useState(null)
-  const go = (what, url) => { setLeaving(what); window.location.assign(url) }
+  const [leaving, setLeaving] = useState(false)
+  // Cancelled: the app's address to offer as a link ('' when there is none to offer).
+  const [cancelled, setCancelled] = useState(null)
   const allow = useMutation({
     mutationFn: () => api.post('/ai/oauth/requests/' + encodeURIComponent(id) + '/allow', { read_only: readOnly, expires_in_days: days }),
-    onSuccess: r => go('allowed', r.redirect),
+    onSuccess: r => {
+      const to = webLink(r.redirect)
+      if (to) { setLeaving(true); window.location.assign(to) }
+    },
   })
   const deny = useMutation({
     mutationFn: () => api.post('/ai/oauth/requests/' + encodeURIComponent(id) + '/deny'),
-    onSuccess: r => go('cancelled', r.redirect),
+    onSuccess: r => setCancelled(webLink(r.redirect) || ''),
   })
 
   if (!id) return <Frame><p className="text-sm">This page opens from your AI app when you connect it. Start from there.</p></Frame>
-  if (isLoading) return <Frame><Loader2 className="w-5 h-5 animate-spin mx-auto text-muted-foreground" /></Frame>
-  if (error) return <Frame><ErrorNote error={error} /></Frame>
   if (leaving) {
     return (
       <Frame>
         <p className="text-sm flex items-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" />
-          {leaving === 'allowed' ? 'Connected. Going back to ' : 'Cancelled. Going back to '}{data.client_name}...
+          Connected. Going back to {data?.client_name}...
         </p>
       </Frame>
     )
   }
+  if (cancelled !== null) {
+    return (
+      <Frame>
+        <p className="text-sm" data-testid="connect-ai-cancelled">
+          Cancelled. {data?.client_name} isn't connected and nothing was shared with it. You can close this page.
+        </p>
+        {cancelled && (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">
+              If you started this from {data?.client_name}, you can go back to tell it you cancelled. Only go if you know the address on the button.
+            </p>
+            <a href={cancelled} rel="noopener noreferrer" data-testid="connect-ai-back"
+              className="w-full min-h-[48px] rounded-lg border text-sm font-medium hover:bg-muted touch-manipulation inline-flex items-center justify-center">
+              Back to {data?.redirect_host}
+            </a>
+          </div>
+        )}
+      </Frame>
+    )
+  }
+  if (isLoading) return <Frame><Loader2 className="w-5 h-5 animate-spin mx-auto text-muted-foreground" /></Frame>
+  if (error) return <Frame><ErrorNote error={error} /></Frame>
   if (!data.member) {
     return (
       <Frame>

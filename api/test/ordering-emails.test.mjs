@@ -6,8 +6,9 @@
 // a promotion, a charge, the tip, VAT shown and hidden by the design's
 // details option), guest text escaped, a line with an empty field left out,
 // the plain-text part first, email_log rows with the job type, the venue's
-// own design, an order with no email skipped and another tenant's id refused.
-// The orders carry a fixed collection time: nothing here reads the clock.
+// own design, an order with no email skipped and another tenant's id refused,
+// and each email once per order (a job run again sends nothing, a failed one
+// goes again). The orders carry a fixed collection time: nothing here reads the clock.
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -225,4 +226,31 @@ test('no guest email: skipped with no log row; another tenant cannot send for th
   const [{ c }] = await sql`SELECT count(*)::int AS c FROM email_log WHERE order_id IN (${o.id}, ${theirs.id})`
   assert.equal(c, 0)
   await assert.rejects(processOrderEmailJob({ data: { orderId: theirs.id, tenantId: ids.a, type: 'order_paid' }, log: () => {} }), /Unknown order email type 'order_paid'/)
+})
+
+test('each email goes once per order: a job run again (a worker killed mid-job, the catch-up sweep) sends nothing; a failed one is sent again', async () => {
+  const o = await placeOrder()
+  await send(o.id, 'order_confirmation')
+  const n = sent.length
+  assert.deepEqual(await processOrderEmailJob({ data: { orderId: o.id, tenantId: ids.a, type: 'order_confirmation' }, log: () => {} }), { status: 'already_sent' })
+  assert.equal(sent.length, n, 'not sent twice')
+  // Another type for the same order still goes.
+  await sql`UPDATE orders SET status = 'ready' WHERE id = ${o.id}`
+  await send(o.id, 'order_ready')
+  const logs = await sql`SELECT template_type, status FROM email_log WHERE order_id = ${o.id} ORDER BY created_at`
+  assert.deepEqual(logs.map(l => l.template_type + ':' + l.status), ['order_confirmation:sent', 'order_ready:sent'])
+  // An email that failed is no reason to skip: the provider refuses it once, then takes it.
+  const failing = await placeOrder()
+  const fetchBefore = globalThis.fetch
+  globalThis.fetch = async (url, opts) => String(url).startsWith('https://api.sendgrid.com/')
+    ? new Response('{"errors":[{"message":"busy"}]}', { status: 500 })
+    : fetchBefore(url, opts)
+  try {
+    await assert.rejects(processOrderEmailJob({ data: { orderId: failing.id, tenantId: ids.a, type: 'order_confirmation' }, log: () => {} }))
+  } finally {
+    globalThis.fetch = fetchBefore
+  }
+  await send(failing.id, 'order_confirmation')
+  const [{ c }] = await sql`SELECT count(*)::int AS c FROM email_log WHERE order_id = ${failing.id} AND status = 'sent'`
+  assert.equal(c, 1)
 })

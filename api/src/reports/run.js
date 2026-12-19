@@ -16,7 +16,8 @@
 //
 // A result is kept for a minute per person, definition and choices, so a
 // page that asks twice (a refresh, the same report in two tabs) reads the
-// database once. `fresh: true` asks again.
+// database once. `fresh: true` asks again. What is kept is bounded by rows
+// (CACHE_ROWS, resultCache.js): a bigger result, such as a file's, is not kept.
 
 import crypto from 'node:crypto'
 import { withReport, withTenant } from '../config/db.js'
@@ -28,6 +29,7 @@ import { CATALOGUE, CATALOGUE_MODULES, listColumns, tenantCatalogue } from './ca
 import { compileReport, countedKey, ReportError, SCREEN_ROWS } from './compile.js'
 import { shapeList, summaryShaper, matrixShaper } from './shape.js'
 import { fillWorks } from './work/index.js'
+import { resultCache } from './resultCache.js'
 
 const SCREEN_MS = 20000
 const EXPORT_MS = 120000
@@ -35,10 +37,16 @@ const SLOTS = 2
 const SLOT_WAIT_MS = 5000
 const CACHE_MS = 60000
 const CACHE_MAX = 200
+/**
+ * The most rows the kept results hold in all, per API worker. A data link's
+ * whole result (LINK_LIMITS.rows, 50,000) fits, so a client paging through it
+ * reads the database once; a file's (up to EXPORT_ROWS) is not kept.
+ */
+export const CACHE_ROWS = 60000
 /** The most rows a list's file holds. */
 export const EXPORT_ROWS = 250000
 
-const cache = new Map()
+const cache = resultCache({ ms: CACHE_MS, max: CACHE_MAX, rows: CACHE_ROWS })
 
 // The moment a run is for: now, or a schedule's due time (ctx.at), so a send
 // the sweep makes late still means the days it was due for ("yesterday" at
@@ -321,7 +329,7 @@ export async function runReport(ctxIn, rawSpec, given = {}, opts = {}) {
   const key = cacheKey(ctx, spec0, params, mode, cap)
   if (!opts.fresh) {
     const hit = cache.get(key)
-    if (hit && Date.now() - hit.at < CACHE_MS) return { ...hit.result, meta: { ...hit.result.meta, cached_at: new Date(hit.at).toISOString() } }
+    if (hit) return { ...hit.result, meta: { ...hit.result.meta, cached_at: new Date(hit.at).toISOString() } }
   }
 
   let result
@@ -372,8 +380,7 @@ export async function runReport(ctxIn, rawSpec, given = {}, opts = {}) {
     throw e
   }
 
-  cache.set(key, { at: Date.now(), result })
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value)
+  cache.set(key, result)
   return result
 }
 

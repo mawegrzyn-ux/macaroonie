@@ -190,6 +190,11 @@ test('an API or a migration is only ever started under env -i, with no key in th
   assert.match(list, /NODE_ENV=test/)
   assert.match(list, /EMAIL_FROM=noreply@sim\.invalid/)
   assert.match(list, /TZ=UTC/)
+  // Every API the launchers start answers on this computer only: it takes the
+  // test sign-in, so anyone who could reach it could act as the platform admin
+  // (outstanding 268). No launcher names a HOST of its own.
+  assert.match(list, /^\s*HOST=127\.0\.0\.1$/m)
+  for (const name of ['stack.sh', 'local-api.sh']) assert.doesNotMatch(code(script(name)), /\bHOST=/, name)
   assert.match(script('stack.sh'), /fakeTimeOffset/, 'stack.sh works the offset out with the tested function')
   assert.match(script('stack.sh'), /FAKETIME_DONT_FAKE_MONOTONIC=1/)
 })

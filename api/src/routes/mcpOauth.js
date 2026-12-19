@@ -15,14 +15,18 @@
 //   GET  /oauth/authorize     checks the app and its redirect address, keeps
 //                             the request (ai_oauth_grants, 15 minutes) and
 //                             sends the person to the admin's Connect page
-//                             (office.<domain>/connect-ai?request=...)
+//                             (office.<domain>/connect-ai?request=...); a
+//                             request it can't take gets a page, never a
+//                             redirect (any app can register any address)
 //   POST /oauth/token         authorization_code + PKCE (S256) -> the token;
 //                             a code works once (a second try revokes it)
 //
 //   GET  /api/ai/oauth/requests/:id         the Connect page: the app, the
 //                                           restaurant group, what's allowed
 //   POST /api/ai/oauth/requests/:id/allow   { read_only, expires_in_days }
-//   POST /api/ai/oauth/requests/:id/deny
+//   POST /api/ai/oauth/requests/:id/deny    the app's address with
+//        access_denied, which the page offers as a link and never opens
+//        by itself (the person may be cancelling because of where it goes)
 //
 // The public routes find their rows by id or code in system mode; the
 // Connect page's routes are the person's own login (requireAuth) and check
@@ -190,13 +194,16 @@ export default async function mcpOauthRoutes(app) {
     if (!redirect || !client.redirect_uris.includes(redirect)) {
       return problemPage(reply, 'The app asked to come back to an address it didn\'t register.')
     }
-    // From here problems go back to the app (RFC 6749 4.1.2.1).
-    const fail = (error, description) => reply.redirect(withParams(redirect, { error, error_description: description, state: q.state, iss: publicOrigin(req) }))
-    if (q.response_type !== 'code') return fail('unsupported_response_type', 'Only response_type=code is supported')
-    if (!q.code_challenge || q.code_challenge_method !== 'S256') return fail('invalid_request', 'PKCE with code_challenge_method S256 is required')
-    if (!/^[A-Za-z0-9_-]{43,128}$/.test(String(q.code_challenge))) return fail('invalid_request', 'code_challenge is not valid')
+    // RFC 6749 4.1.2.1 sends the remaining problems back to the app, but
+    // anyone can register an app with any https address (/oauth/register):
+    // a request made wrong on purpose would turn this address into a link
+    // to any site (RFC 9700 4.11.2). A page instead; the apps we serve
+    // send these right.
+    if (q.response_type !== 'code') return problemPage(reply, 'The app asked for a kind of sign-in this server doesn\'t do (response_type must be code).')
+    if (!q.code_challenge || q.code_challenge_method !== 'S256') return problemPage(reply, 'The app didn\'t send the check this sign-in needs (PKCE with code_challenge_method S256).')
+    if (!/^[A-Za-z0-9_-]{43,128}$/.test(String(q.code_challenge))) return problemPage(reply, 'The app sent a sign-in check (code_challenge) that isn\'t valid.')
     const tenant = await tenantOfResource(q.resource)
-    if (tenant === undefined) return fail('invalid_target', 'resource is not a Macaroonie staff connector address')
+    if (tenant === undefined) return problemPage(reply, 'The app asked for an address that isn\'t a Macaroonie staff connector.')
 
     const id = randomId()
     await systemSql`

@@ -7,6 +7,12 @@
 // lib/api.js has usually sent the person to sign in already, and the box shows
 // when its guard holds a second trip back or the page has changes not saved.
 // Only when GET /me itself fails is there no page behind it.
+// A shared device opened in another restaurant than its own (the group
+// switched on it) is refused by the API on every call (409
+// shared_device_other_group, 18 Dec 2026): This device is shared for ...,
+// with Switch back and Sign out. The device stays shared, Switch back
+// keeps it there whatever organisation the login picked, and Sign out leaves
+// the device's restaurant as the pick for the next sign-in.
 
 import { useEffect, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
@@ -14,6 +20,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { needsSignIn } from '@shared/signIn.js'
 import { useApi, getSelectedTenant, setSelectedTenant, onSignInNeeded, onSignedInAgain, renewSignIn } from '@/lib/api'
 import { inOfficeApp } from '@/lib/officeApp'
+import { OTHER_GROUP } from '@/lib/sharedDevice'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 
 // The organisation picked on Auth0's login screen wins once per login:
@@ -68,6 +75,40 @@ function Renewal({ held, onAgain, onSignOut }) {
   )
 }
 
+// The device is shared in another restaurant than the one picked: the API
+// refuses every call here, so the ways on are back to its own, or out.
+// Stopping sharing is done there (Settings, This device on the phone).
+function OtherGroup({ refusal, onBack, onSignOut }) {
+  const { device, group } = refusal
+  return (
+    <div data-testid="shared-other-group">
+      <h1 className="text-lg font-semibold mb-1">This device is shared for {group.name}</h1>
+      <p className="text-sm text-muted-foreground mb-4">
+        {device.name} is set up as a shared device for {device.venue_name} in {group.name}, so it only
+        works there. Switch back to carry on. To use it anywhere else, stop sharing it in {group.name} first.
+      </p>
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          data-testid="shared-switch-back"
+          autoFocus
+          onClick={onBack}
+          className="w-full min-h-[48px] text-sm font-medium rounded px-3 py-2 bg-primary text-primary-foreground touch-manipulation"
+        >
+          Switch back to {group.name}
+        </button>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="w-full min-h-[48px] text-sm rounded px-3 py-2 border touch-manipulation"
+        >
+          Sign out
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function TenantGate({ children }) {
   const { user, logout, getIdTokenClaims, loginWithRedirect } = useAuth0()
   const api = useApi()
@@ -106,7 +147,8 @@ export default function TenantGate({ children }) {
   const { data: me, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['me', selected ?? 'none'],
     queryFn:  () => api.get('/me'),
-    retry:    1,
+    // Once, but not for a shared device in another restaurant: that answer stands.
+    retry:    (failures, err) => failures < 1 && err?.body?.code !== OTHER_GROUP,
   })
 
   const tenants = me?.available_tenants ?? []
@@ -158,6 +200,20 @@ export default function TenantGate({ children }) {
     logout({ logoutParams: { returnTo: window.location.origin } })
   }
 
+  // This device is shared for another restaurant. Switch back counts this
+  // login's organisation as applied, or the effect above would switch to it
+  // again once /me answers in the device's own restaurant (refused again: a
+  // first tap that seemed to do nothing). Sign out leaves the device's own
+  // restaurant as the pick, so the next sign-in on it starts there.
+  function backToDevice(id) {
+    if (freshLogin) markLogin(freshLogin.key)
+    pick(id)
+  }
+  function signOutToDevice(id) {
+    setSelectedTenant(id)
+    signOut()
+  }
+
   const again = () => renewSignIn(loginWithRedirect, { force: true })
 
   // GET /me itself found the sign-in ended: there is no page to keep yet.
@@ -192,6 +248,18 @@ export default function TenantGate({ children }) {
     return withBox(
       <Screen>
         <p className="text-sm text-muted-foreground animate-pulse text-center">Loading…</p>
+      </Screen>
+    )
+  }
+
+  if (error?.body?.code === OTHER_GROUP && error.body.group?.id) {
+    return withBox(
+      <Screen>
+        <OtherGroup
+          refusal={error.body}
+          onBack={() => backToDevice(error.body.group.id)}
+          onSignOut={() => signOutToDevice(error.body.group.id)}
+        />
       </Screen>
     )
   }
