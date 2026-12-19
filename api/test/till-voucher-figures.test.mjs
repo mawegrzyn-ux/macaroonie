@@ -4,15 +4,18 @@
 // filled into Cash Recon (POST /api/pos/venues/:id/days/:id/fill-recon), the
 // day then read through the week route the Cash Recon page reads:
 //   a voucher sold for 50.00 cash: 50.00 of other money in (a counted, not
-//     sales source mapped to vouchers_sold), 50.00 cash taken, balanced;
+//     sales source mapped to money_vouchers_sold), 50.00 cash taken, balanced;
 //   a meal paid by gift voucher: income from the food, takings on a channel
 //     that isn't cash (mapped to gift_voucher), balanced;
 //   an item voucher on its dish: the dish at nothing, no takings, balanced,
 //     with Item vouchers redeemed and what the voucher was sold for.
-// Then a voucher sale refunded on a later day (vouchers_sold nets it out and
-// -refunds leaves it to vouchers_sold), the Cash Recon links naming the new
-// terms, and CHECK_BREAKDOWNS_V raised: a check stored before is written
-// again by the start-up backfill.
+// Then a dish voucher sold at the till (item_vouchers_sold: income on the
+// food source, as the dish it covers is sold at nothing), a voucher sale
+// refunded on a later day (money_vouchers_sold nets it out and -refunds
+// leaves it to it), a voucher sold on a check opened again after its day's Z
+// (on the day it was sold), the Cash Recon links naming the new terms, and
+// CHECK_BREAKDOWNS_V raised: a check stored before is written again by the
+// start-up backfill.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -99,12 +102,13 @@ before(async () => {
   eatIn = (await ok(owner.get('/api/tax-rates'))).order_types.find(t => t.name === 'Eat in')
   ;[dish] = await sql`SELECT id, section_id FROM menu_items WHERE id = ${item.product.item.item_ids[0]}`
   staffId = mine.ids.staff
-  const role = await ok(owner.post('/api/pos/roles', { name: 'Voucher closer', permissions: { refund: true, void: true, reopen: true, close_day: true } }))
+  const role = await ok(owner.post('/api/pos/roles', { name: 'Voucher closer', permissions: { refund: true, void: true, comp: true, reopen: true, close_day: true } }))
   await ok(owner.put(`/api/pos/venues/${V}/staff/${staffId}/pos`, { pos_role_id: role.id, pin: '6148' }))
   till = await linkDevice(owner, V, { kind: 'terminal', name: 'Figures till' })
 
-  // Cash Recon as Help sets it up: food as sales; vouchers sold counted but
-  // not sales (C1); gift vouchers taken on a channel that isn't cash.
+  // Cash Recon as Help sets it up: food (and dish vouchers sold) as sales;
+  // money vouchers sold counted but not sales (C1); gift vouchers taken on a
+  // channel that isn't cash.
   food = await ok(owner.post(`${C}/config/income-sources`, { name: 'R1 Food', type: 'pos' }))
   vouchersSold = await ok(owner.post(`${C}/config/income-sources`, { name: 'R1 Vouchers sold', counts_as_sales: false }))
   cashCh = await ok(owner.post(`${C}/config/payment-channels`, { name: 'R1 Cash', type: 'cash' }))
@@ -112,7 +116,7 @@ before(async () => {
   giftCh = await ok(owner.post(`${C}/config/payment-channels`, { name: 'R1 Gift vouchers', type: 'voucher', counts_as_cash: false }))
   await ok(owner.patch(`/api/pos/venues/${V}/settings`, {
     recon_map: {
-      income: { [food.id]: ['all', '-refunds'], [vouchersSold.id]: ['vouchers_sold'] },
+      income: { [food.id]: ['all', '-refunds', 'item_vouchers_sold'], [vouchersSold.id]: ['money_vouchers_sold'] },
       takings: { [cashCh.id]: ['cash'], [cardCh.id]: ['card_external'], [giftCh.id]: ['gift_voucher'] },
       sc: {},
     },
@@ -202,6 +206,33 @@ test('an item voucher on its dish: the dish at nothing, no takings, the day bala
   assert.deepEqual([recon.total_income, recon.total_other_in, recon.total_takings, recon.variance], [0, 0, 0, 0])
 })
 
+test('a dish voucher sold at the till for cash: its money is income on the day it is sold (its VAT is on that Z), never other money in', async () => {
+  const checkId = ulid()
+  const s = await ok(call(till, 'POST', '/pos-api/vouchers/issues', {
+    form: 'digital', design_id: item.id, check_id: checkId, staff_id: staffId, buyer: { email: 'kim@example.test' },
+  }))
+  assert.equal(s.kind, 'item')
+  await tillDoes([
+    ['check.opened', { mode: 'counter' }, checkId],
+    ['voucher.added', { voucher: {
+      id: s.issue_id, voucher_id: s.voucher_id, design_id: s.design_id, kind: s.kind, form: s.form, amount: s.amount,
+      vat_rate: s.vat_rate, name: s.name, for: s.for, hint: s.hint, voucher_no: s.voucher_no,
+    } }, checkId],
+    ['payment.added', { payment: { id: ulid(), tender: 'cash', amount: s.amount } }, checkId],
+    ['check.closed', {}, checkId],
+  ])
+  await routeSettled(checkId)
+
+  const { figures: f, fill, recon } = await closeAndFill(checkId)
+  assert.deepEqual([f.vouchers.sold.by_kind.item.count, f.vouchers.sold.by_kind.item.gross], [1, s.amount])
+  assert.ok(f.vat.some(v => v.item_vouchers && v.gross === s.amount), 'its VAT on the Z of the day it is sold')
+  assert.equal(f.sales.total, 0, 'not a sale on the Z')
+  assert.deepEqual([f.counts.closed, f.vouchers.checks], [0, 1], 'a counter sale of a voucher alone is not one of the day\'s checks')
+  const pounds = s.amount / 100
+  assert.deepEqual(fill, { [food.id]: pounds, [vouchersSold.id]: 0, [cashCh.id]: pounds, [cardCh.id]: 0, [giftCh.id]: 0 })
+  assert.deepEqual([recon.total_income, recon.total_other_in, recon.total_takings, recon.variance], [pounds, 0, pounds, 0])
+})
+
 test('a voucher sale refunded on a later day: vouchers sold less refunded, not taken off the food', async () => {
   const before = (await sql`SELECT id FROM pos_days WHERE venue_id = ${V}`).map(r => r.id)
   await tillDoes([['refund.added', { refund: { id: ulid(), tender: 'cash', amount: 5000, voucher_ids: [soldVoucherId], reason: 'Not wanted' } }, soldCheckId]])
@@ -215,10 +246,56 @@ test('a voucher sale refunded on a later day: vouchers sold less refunded, not t
   assert.deepEqual([recon.total_income, recon.total_other_in, recon.total_takings, recon.variance], [0, -50, -50, 0])
 })
 
+test('a voucher sold on a check opened again after its day\'s Z, with nothing paid that day: on that day\'s Z and in its Cash Recon', async () => {
+  // Day one: a meal paid in cash, closed, and the day's Z taken.
+  const checkId = ulid()
+  const kept = line(3000)
+  const comped = line(2000)
+  await tillDoes([
+    ['check.opened', { mode: 'counter' }, checkId],
+    ['line.added', { line: kept }, checkId], ['line.added', { line: comped }, checkId],
+    ['payment.added', { payment: { id: ulid(), tender: 'cash', amount: 5000 } }, checkId],
+    ['check.closed', {}, checkId],
+  ])
+  const [{ day_id: dayOne }] = await sql`SELECT day_id FROM pos_checks WHERE id = ${checkId}`
+  const first = await closeAndFill(checkId)
+  assert.equal(first.figures.vouchers.sold.count, 0)
+
+  // The next day: opened again, a dish comped, and a 20.00 voucher sold for
+  // what that left paid, so it closes with nothing new to pay that day.
+  const before = (await sql`SELECT id FROM pos_days WHERE venue_id = ${V}`).map(r => r.id)
+  await tillDoes([
+    ['check.reopened', { reason: 'Voucher for the guest' }, checkId],
+    ['discount.applied', { discount: { id: ulid(), scope: 'line', comp: true, line_ids: [comped.id], name: 'Comp', reason: 'Cold' } }, checkId],
+  ])
+  const s = await ok(call(till, 'POST', '/pos-api/vouchers/issues', {
+    form: 'digital', design_id: money.id, amount: 2000, check_id: checkId, staff_id: staffId, buyer: { email: 'sam@example.test' },
+  }))
+  await tillDoes([
+    ['voucher.added', { voucher: {
+      id: s.issue_id, voucher_id: s.voucher_id, design_id: s.design_id, kind: s.kind, form: s.form, amount: s.amount,
+      vat_rate: s.vat_rate, name: s.name, for: s.for, hint: s.hint, voucher_no: s.voucher_no,
+    } }, checkId],
+    ['check.closed', {}, checkId],
+  ])
+  await routeSettled(checkId)
+  const [day] = await sql`SELECT id FROM pos_days WHERE venue_id = ${V} AND closed_at IS NULL AND NOT (id = ANY(${before}::uuid[]))`
+  assert.ok(day, 'opening it again started a new day')
+  const row = await checkRow(checkId)
+  assert.equal(row.day_id, dayOne, 'the check stays on the day it was opened')
+  assert.deepEqual([row.state.vouchers[0].day_id, row.state.vouchers[0].locked], [day.id, true])
+  assert.equal((await sql`SELECT count(*)::int AS n FROM pos_payments WHERE check_id = ${checkId} AND day_id = ${day.id}`)[0].n, 0, 'nothing paid that day')
+
+  const { figures: f, fill } = await closeDayAndFill(day.id)
+  assert.deepEqual([f.vouchers.sold.count, f.vouchers.sold.amount], [1, 2000], 'the voucher is sold on the day it was added')
+  assert.equal(fill[vouchersSold.id], 20)
+})
+
 test('Cash Recon links name the new terms: Vouchers sold, Gift voucher', async () => {
   const links = await ok(owner.get(`${C}/links`))
   const pos = key => links.fields[key].find(e => e.source === 'pos').terms
-  assert.deepEqual(pos('income:' + vouchersSold.id), [{ label: 'Vouchers sold', sign: 1 }])
+  assert.deepEqual(pos('income:' + vouchersSold.id), [{ label: 'Money vouchers sold', sign: 1 }])
+  assert.deepEqual(pos('income:' + food.id).map(t => t.label), ['All sales', 'Refunds', 'Item vouchers sold'])
   assert.deepEqual(pos('takings:' + giftCh.id), [{ label: 'Gift voucher', sign: 1 }])
 })
 

@@ -114,10 +114,13 @@ export function Section() {
       </P>
       <P>
         From the till, a closed day fills these for you once Store tech → Cash Recon link maps{' '}
-        <strong>Vouchers sold</strong> to the not-sales source and <strong>Gift vouchers taken</strong> to a payment
-        channel with Counts as cash off (Help, Till, Gift vouchers in the X, the Z and Cash Recon). A voucher sale
-        refunded on a later day comes off Vouchers sold that day, not off the food. Don&apos;t map Vouchers sold to a
-        source that counts as sales: the voucher and then the meal it pays for would both be income.
+        <strong>Money vouchers sold</strong> to the not-sales source, <strong>Item vouchers sold</strong> to a source
+        that counts as sales, and <strong>Gift vouchers taken</strong> to a payment channel with Counts as cash off
+        (Help, Till, Gift vouchers in the X, the Z and Cash Recon). A voucher sale refunded on a later day comes off
+        what it was sold under that day, not off the food. Don&apos;t map Money vouchers sold to a source that
+        counts as sales: the voucher and then the meal it pays for would both be income. A dish (item) voucher is
+        the other way round: the dish it covers is sold at nothing when it is eaten, and its VAT is on the day it is
+        sold, so its money is income on the day it is sold, or it is never income at all.
       </P>
       <H3>Wages</H3>
       <P>

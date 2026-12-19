@@ -48,8 +48,9 @@ export const LINK_SOURCES = [
         if (group === 'income') {
           if (t === 'all') return { label: 'All sales', sign: 1 }
           if (t === '-refunds') return { label: 'Refunds', sign: -1 }
-          // Gift vouchers sold less those refunded (docs/VOUCHERS.md 7): never sales.
-          if (t === 'vouchers_sold') return { label: 'Vouchers sold', sign: 1 }
+          // Gift vouchers sold less those refunded, by kind (docs/VOUCHERS.md 7).
+          if (t === 'money_vouchers_sold') return { label: 'Money vouchers sold', sign: 1 }
+          if (t === 'item_vouchers_sold') return { label: 'Item vouchers sold', sign: 1 }
           return { label: 'Sales: ' + (streamName.get(t) || 'a revenue stream no longer there'), sign: 1 }
         }
         if (group === 'takings') return { label: tenderName(t), sign: 1 }

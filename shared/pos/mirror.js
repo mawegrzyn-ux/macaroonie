@@ -44,7 +44,9 @@
 // dishes or refunded (gift vouchers step H1, docs/VOUCHERS.md 6.5). The hub
 // passes them through (hub/src/venue.js throughCloud()) and never decides
 // them over the view: the sequencer here has no card, loyalty or voucher
-// service, so it would refuse them.
+// service, so it would refuse them. Before it does, the events the cloud
+// needs first go up (toSendBefore(): the waiting events on the checks it
+// touches and a day closed), never the whole venue's.
 //
 // Tickets: each pending event keeps the keys of the print jobs the hub made
 // for it (printJobKey()), sent up as hub_jobs, so the cloud marks printed
@@ -55,6 +57,7 @@
 // gives it back to createMirror() after a restart.
 
 import { createSequencer } from './sequencer.js'
+import { checksTouched } from './checks.js'
 import { flowInUse, decideFlowSwitch, KITCHEN_FLOW_SWITCH, FLOW_SWITCH_SETUP_CODES } from './kitchen.js'
 import { printJobKey } from './printing.js'
 import { dayFigures } from './reports.js'
@@ -384,6 +387,19 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
     }))
   }
 
+  /**
+   * How many events waiting to go up the cloud needs before it decides
+   * `event` (one only it decides, cloudNeed()): those on the checks it
+   * touches (checksTouched(): its check, and the one a move or merge goes
+   * to) and a day closed, which changes the day the cloud would put it on.
+   * Other checks' events don't change how the cloud decides it, so a busy
+   * venue's other tills never hold it up.
+   */
+  function toSendBefore(event) {
+    const ids = new Set(checksTouched(event))
+    return pending.filter(p => !p.acked && (p.event.type === 'day.closed' || checksTouched(p.event).some(id => ids.has(id)))).length
+  }
+
   /** Refusals the cloud should list; drop() once sent. */
   function refusalsOut() {
     const list = refusalsToSend.slice(0, 100)
@@ -488,7 +504,7 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
   }
 
   return {
-    ready, submit, applyCloud, confirm, setContext, toSend, refusalsOut, sync, kitchenSync, dayReport,
+    ready, submit, applyCloud, confirm, setContext, toSend, toSendBefore, refusalsOut, sync, kitchenSync, dayReport,
     listChecks, getCheck, needsCloud, cloudNeed, kitchenOrders, status, snapshot, source, flowNow, switchNeedsSetup,
     get rev() { return rev },
     get cloudSeq() { return base.seq },

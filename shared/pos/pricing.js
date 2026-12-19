@@ -460,6 +460,20 @@ export function checkTotals(check) {
   }
 }
 
+/**
+ * One gift voucher sold (a check's vouchers[]): { amount, rate, vat, net } in
+ * pence. An item voucher carries its dishes' VAT, inside its price, when it is
+ * sold (single-purpose); a money voucher, or an item one without a rate,
+ * carries none (rate null). The one rule for a voucher's VAT: voucherTotals()
+ * (the check, the receipt) and dayFigures() (the X and Z) both use it.
+ */
+export function voucherVat(v) {
+  const amount = Number(v?.amount) || 0
+  const rate = v?.kind === 'item' && v.vat_rate != null ? Number(v.vat_rate) : null
+  const vat = rate == null ? 0 : vatIncluded(amount, rate)
+  return { amount, rate, vat, net: amount - vat }
+}
+
 /** The gift vouchers sold on a check: what they add to pay, and the VAT of item vouchers by rate. */
 export function voucherTotals(check) {
   const list = (check?.vouchers || []).map(v => ({
@@ -468,11 +482,12 @@ export function voucherTotals(check) {
   }))
   const byRate = new Map()
   for (const v of list) {
-    if (v.kind !== 'item' || v.vat_rate == null) continue
-    const x = byRate.get(v.vat_rate) || { rate: v.vat_rate, gross: 0, vat: 0 }
-    x.gross += v.amount
-    x.vat += vatIncluded(v.amount, v.vat_rate)
-    byRate.set(v.vat_rate, x)
+    const t = voucherVat(v)
+    if (t.rate == null) continue
+    const x = byRate.get(t.rate) || { rate: t.rate, gross: 0, vat: 0 }
+    x.gross += t.amount
+    x.vat += t.vat
+    byRate.set(t.rate, x)
   }
   const vat = [...byRate.values()].sort((a, b) => a.rate - b.rate).map(x => ({ rate: x.rate, net: x.gross - x.vat, vat: x.vat, gross: x.gross }))
   return { total: list.reduce((s, v) => s + v.amount, 0), vat, list }

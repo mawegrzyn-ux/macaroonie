@@ -9,7 +9,7 @@
 // closed first); payments, refunds and voids count on the day they happened
 // (each carries day_id), so a refund on yesterday's check counts today.
 
-import { checkTotals, isActiveLine, lineGross, vatIncluded } from './pricing.js'
+import { checkTotals, isActiveLine, lineGross, voucherVat } from './pricing.js'
 import { TENDERS, GIFT_VOUCHER } from './checks.js'
 import { numberText } from './numbers.js'
 
@@ -108,18 +108,20 @@ export function checkBreakdowns(check, totals = checkTotals(check)) {
 
 const ITEM_VOUCHERS_NONE = () => ({ count: 0, gross: 0, net: 0, vat: 0 })
 const voucherCounts = () => ({ count: 0, amount: 0, by_kind: { money: { count: 0, amount: 0 }, item: ITEM_VOUCHERS_NONE() } })
-/** One gift voucher sold (check.vouchers) into a voucherCounts(); an item voucher's VAT by its rate into vat. */
+/**
+ * One gift voucher sold (check.vouchers) into a voucherCounts(); an item
+ * voucher's VAT by its rate into vat. Its VAT is voucherVat() (pricing.js),
+ * the rule the check and the receipt use.
+ */
 function countVoucher(into, v, vat) {
-  const amount = Number(v.amount) || 0
+  const { amount, rate, vat: tax, net } = voucherVat(v)
   into.count++; into.amount += amount
   if (v.kind === 'item') {
-    const rate = v.vat_rate == null ? null : Number(v.vat_rate)
-    const tax = rate == null ? 0 : vatIncluded(amount, rate)
     const k = into.by_kind.item
-    k.count++; k.gross += amount; k.vat += tax; k.net += amount - tax
+    k.count++; k.gross += amount; k.vat += tax; k.net += net
     if (vat && rate != null) {
       const row = add(vat, rate, () => ({ rate, net: 0, vat: 0, gross: 0, item_vouchers: true }))
-      row.gross += amount; row.vat += tax; row.net += amount - tax
+      row.gross += amount; row.vat += tax; row.net += net
     }
   } else {
     into.by_kind.money.count++; into.by_kind.money.amount += amount
@@ -147,6 +149,10 @@ function countVoucher(into, v, vat) {
  *   vouchers.items_redeemed  item vouchers spent on dishes of the day's closed
  *                      checks: count, cover (what came off the dishes: the
  *                      discount of kind voucher) and face (what they were sold for)
+ *   vouchers.checks    closed checks of the day that only sold vouchers (no
+ *                      active line): not in counts.closed, covers, order_types
+ *                      or staff checks, so Checks and Average check are the
+ *                      food checks (their money is in the tenders as any other)
  * sales and discounts leave the item vouchers' cover out (a covered dish counts
  * its units with net 0, and no VAT: that was paid at sale); tenders include
  * gift_voucher and takings keep their meaning (every tender plus tips, less
@@ -177,12 +183,16 @@ export function dayFigures(checks, dayId) {
     sold: voucherCounts(), refunded: voucherCounts(),
     redeemed: { count: 0, amount: 0, refunds: 0 },
     items_redeemed: { count: 0, cover: 0, face: 0 },
+    checks: 0,
   }
   const vatVouchers = new Map()
 
   for (const c of checks) {
     const inDay = c.day_id === dayId
-    if (inDay) counts[c.status] = (counts[c.status] || 0) + 1
+    // A counter sale of gift vouchers alone: a check, but not a meal (vouchers.checks).
+    const vouchersOnly = c.status === 'closed' && (c.vouchers || []).length > 0 && !(c.lines || []).some(isActiveLine)
+    if (inDay && vouchersOnly) vouchers.checks++
+    else if (inDay) counts[c.status] = (counts[c.status] || 0) + 1
 
     if (c.cancelled && (c.cancelled.day_id ?? c.day_id) === dayId) {
       // What it was worth when cancelled (checks.js); older ones: every line left on it.
@@ -205,7 +215,7 @@ export function dayFigures(checks, dayId) {
       const t = checkTotals(c)
       // What item gift vouchers took off dishes: not sales, not a discount.
       const cover = t.voucher_cover || 0
-      covers += Number(c.covers) || 0
+      if (!vouchersOnly) covers += Number(c.covers) || 0
       sales.gross += t.subtotal - cover
       sales.discounts += t.discount - cover
       sales.net += t.net
@@ -245,10 +255,12 @@ export function dayFigures(checks, dayId) {
         const row = add(discounts, (d.promotion ? 'promo:' : d.comp ? 'comp:' : 'disc:') + d.name, () => ({ name: d.name, comp: !!d.comp, promotion: !!d.promotion, count: 0, amount: 0 }))
         row.count++; row.amount += d.amount
       }
-      const ot = add(byType, c.order_type_id || null, () => ({ id: c.order_type_id || null, checks: 0, net: 0, total: 0 }))
-      ot.checks++; ot.net += t.net; ot.total += t.total
-      const s = add(byStaff, c.server_id, () => ({ id: c.server_id, checks: 0, net: 0, total: 0, tips: 0, covers: 0 }))
-      s.checks++; s.net += t.net; s.total += t.total; s.covers += Number(c.covers) || 0
+      if (!vouchersOnly) {
+        const ot = add(byType, c.order_type_id || null, () => ({ id: c.order_type_id || null, checks: 0, net: 0, total: 0 }))
+        ot.checks++; ot.net += t.net; ot.total += t.total
+        const s = add(byStaff, c.server_id, () => ({ id: c.server_id, checks: 0, net: 0, total: 0, tips: 0, covers: 0 }))
+        s.checks++; s.net += t.net; s.total += t.total; s.covers += Number(c.covers) || 0
+      }
     }
 
     for (const p of c.payments || []) {

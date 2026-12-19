@@ -73,6 +73,11 @@ async function standInCloud({ ctx = context } = {}) {
     events: [], byId: new Map(), rejections: new Map(), checks: new Map(), checkSeq: new Map(), orders: new Map(), orderSeq: new Map(),
     state: { last_seq: 0, numbers: {}, day: null, flow: null }, down: false, hubFirst: true, uploads: [], calls: [],
     removed: false, disconnected: false, ctx, contextFails: 0, uploadsFail: false,
+    // Events on these checks are answered with nothing (still waiting at the
+    // hub, as when another till's change comes mid-round); and the event whose
+    // upload makes the cloud's sync fail for a moment just after (an API
+    // restarting between taking it and the hub following it).
+    holdUploadsOf: new Set(), syncDownAfter: null, syncDownUntil: 0,
     // Gift voucher reservations (voucherSvc.loadForEvent() in the API): holds
     // and sales by id, and the vouchers a sale refund names by voucher id.
     voucherRows: new Map(), voucherUses: [],
@@ -135,6 +140,7 @@ async function standInCloud({ ctx = context } = {}) {
         return send(200, url.searchParams.get('version') === b.version ? { unchanged: true, version: b.version } : b)
       }
       if (url.pathname === '/pos-api/hub/sync') {
+        if (Date.now() < s.syncDownUntil) return send(502, { error: 'Bad gateway' })
         const since = Number(url.searchParams.get('since')) || 0
         const reset = !since || since > s.state.last_seq
         return send(200, {
@@ -154,9 +160,11 @@ async function standInCloud({ ctx = context } = {}) {
         s.uploads.push(body)
         const results = []
         for (const e of body.events || []) {
+          if (s.holdUploadsOf.has(e.check_id)) continue
           const { hub_printed, hub_at, hub_jobs, ...raw } = e
           const r = await seq.submit(raw, { now: new Date(hub_at || Date.now()) })
           results.push({ id: e.id, ok: r.ok, seq: r.seq, duplicate: !!r.duplicate, error: r.error, code: r.code })
+          if (e.id === s.syncDownAfter) s.syncDownUntil = Date.now() + 400
         }
         for (const x of body.rejections || []) s.rejections.set(x.event.id, { error: x.error, code: x.code, from: 'hub' })
         return send(200, { results })
@@ -764,6 +772,76 @@ test('the hub\'s own switch, taken by the cloud while the hub\'s set-up won\'t l
     assert.equal((await kitchenFlow()).id, FLOW_WOK, 'a round later too')
   } finally {
     cloud.s.contextFails = 0
+    await hub.stop()
+    cloud.server.close()
+  }
+})
+
+test('a gift voucher through the hub waits only for its own order: another till\'s waiting order never holds it up, its own says busy; the cloud\'s answer stands when following fails', async () => {
+  const cloud = await standInCloud()
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-venue-'))
+  const hub = await hubOn(cloud, dir)
+  const send = async events => (await call(hub.port, 'POST', '/pos-api/events', { body: { events } })).json.results
+  const decidedBy = id => cloud.s.byId.get(id)
+  const itemVoucher = (checkId, dishLine) => {
+    const hold = uuid()
+    cloud.s.voucherRows.set(hold, { id: hold, venue_id: VENUE, check_id: checkId, status: 'reserved', used_event_id: null, kind: 'item', line_ids: [dishLine.id], amount_pence: dishLine.unit_price })
+    return ev(T1, 'discount.applied', { discount: { id: ulid(), scope: 'line', type: 'amount', value: dishLine.unit_price, line_ids: [dishLine.id], name: 'Gift voucher', voucher_hold_id: hold } }, checkId)
+  }
+  try {
+    // Two orders: the front till's and the bar's.
+    const c1 = ulid()
+    const c2 = ulid()
+    const dish = line('Pad Thai', 1200)
+    const rolls = line('Spring rolls', 1000)
+    const curry = line('Green curry', 1100)
+    assert.ok((await send([
+      ev(T1, 'check.opened', { mode: 'counter', number: 1, order_no: 100 }, c1), ev(T1, 'line.added', { line: dish }, c1), ev(T1, 'line.added', { line: rolls }, c1),
+    ])).every(r => r.ok))
+    assert.ok((await send([ev(T2, 'check.opened', { mode: 'counter', number: 2, order_no: 101 }, c2), ev(T2, 'line.added', { line: curry }, c2)])).every(r => r.ok))
+    await until(() => hub.venue.status().to_send === 0)
+
+    // The bar's next dish is still on its way up (the cloud answers, but not for it yet).
+    cloud.s.holdUploadsOf.add(c2)
+    assert.ok((await send([ev(T2, 'line.added', { line: line('Rice', 300) }, c2)]))[0].ok)
+    await until(() => hub.venue.status().cloud_ok === true && hub.venue.status().to_send === 1)
+
+    // A dish voucher on the front till's order goes through: the bar's order doesn't hold it up.
+    const onDish = itemVoucher(c1, dish)
+    const [r1] = await send([onDish])
+    assert.equal(r1.ok, true, JSON.stringify(r1))
+    assert.ok(decidedBy(onDish.id), 'the cloud decided it')
+    assert.equal(hub.venue.status().to_send, 1, 'the bar\'s rice still waits')
+
+    // One on the bar's order waits for that order's own change: busy, not the internet.
+    const onCurry = itemVoucher(c2, curry)
+    const [busy] = await send([onCurry])
+    assert.equal(busy.ok, false)
+    assert.equal(busy.code, 'hub_busy')
+    assert.equal(busy.error, 'The venue hub is still sending this order: try again in a moment')
+    assert.equal(decidedBy(onCurry.id), undefined, 'never sent before the order\'s own change')
+    cloud.s.holdUploadsOf.clear()
+    await until(() => hub.venue.status().to_send === 0)
+    const [again] = await send([onCurry])
+    assert.equal(again.ok, true, JSON.stringify(again))
+
+    // A gift voucher paying for the spring rolls: the cloud takes it, then
+    // its sync fails for a moment (an API restarting). The till gets the
+    // cloud's answer, never a refusal of a payment the cloud has.
+    const payHold = uuid()
+    const payId = ulid()
+    cloud.s.voucherRows.set(payHold, { id: payHold, venue_id: VENUE, check_id: c1, status: 'reserved', used_event_id: null, kind: 'money', payment_id: payId, amount_pence: 1000 })
+    const pay = ev(T1, 'payment.added', { payment: { id: payId, tender: 'gift_voucher', amount: 1000, voucher_hold_id: payHold } }, c1)
+    cloud.s.syncDownAfter = pay.id
+    const [r3] = await send([pay])
+    assert.equal(r3.ok, true, JSON.stringify(r3))
+    assert.ok(decidedBy(pay.id))
+    assert.ok(cloud.s.syncDownUntil > 0, 'the sync was down just after')
+    // The hub follows once the cloud is back, and agrees with it.
+    await until(async () => (await call(hub.port, 'GET', '/pos-api/checks/' + c1, { id: T2 })).json?.payments?.some(p => p.id === payId), 6000)
+    assert.ok((await call(hub.port, 'GET', '/pos-api/checks/' + c1, { id: T2 })).json.payments.some(p => p.id === payId), 'the payment is on the hub\'s copy')
+    assert.equal(hub.venue.status().conflicts.length, 0)
+  } finally {
     await hub.stop()
     cloud.server.close()
   }

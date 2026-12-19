@@ -389,7 +389,7 @@ test('devices moving between the hub and the cloud start their cursor again', as
   assert.equal(h.source, 'hub:' + hub.id)
 })
 
-test('gift vouchers on: a hub too old to pass them to the cloud has hub first off, and Store tech says why; with vouchers off it stays on', async () => {
+test('a hub too old to pass gift vouchers to the cloud has hub first off, and Store tech says why; with vouchers switched off too', async () => {
   const settingsOf = async () => ok(owner.get('/api/vouchers/settings'))
   const vouchers = async enabled => ok(owner.put('/api/vouchers/settings', { enabled, settings: (await settingsOf()).settings }))
   // Knows the kitchen flow in use (1.3.0), not gift vouchers (1.4.0).
@@ -412,15 +412,18 @@ test('gift vouchers on: a hub too old to pass them to the cloud has hub first of
     assert.equal((await ctxOf(hub)).hub_first, true)
     assert.equal((await rowOf(hub.id)).hub_first_from, null)
 
-    // Vouchers off: the older hub takes events again.
+    // Vouchers switched off: still off at the older hub. Switching them off
+    // stops new sales only; a voucher sold before still comes back to the
+    // till (a sale refunded, an item voucher on its dish), and that hub would
+    // decide it by itself offline.
     await vouchers(false)
     const off = await ctxOf(old)
-    assert.equal(off.hub_first, true, 'vouchers off: hub first stays on')
-    assert.equal(off.update_needed, undefined)
-    assert.notEqual(off.version, ctx.version, 'the set-up\'s version moves, so the hub reloads it')
+    assert.equal(off.hub_first, false, 'vouchers off: hub first still off at an older hub')
+    assert.equal(off.update_needed, true)
     const offRow = await rowOf(old.id)
-    assert.equal(offRow.hub_first_from, null)
-    assert.equal(offRow.hub_first_for, null)
+    assert.equal(offRow.hub_first_from, '1.4.0')
+    assert.equal(offRow.hub_first_for, 'vouchers')
+    assert.equal((await ctxOf(hub)).hub_first, true, 'a hub that knows them stays on')
   } finally {
     await vouchers(was)
     await ok(owner.delete('/api/pos/devices/' + old.id))

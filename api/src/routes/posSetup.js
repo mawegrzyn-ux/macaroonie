@@ -93,7 +93,7 @@ import { cleanOrderRange, rangesOverlap, freeOrderRange, ORDER_NO_MAX } from '..
 import { deviceOrigin, installerOrigin } from '../services/platformHost.js'
 import { linkCodeHash } from '../services/linkCodes.js'
 import { hubRelease } from '../services/hubRelease.js'
-import { hubFirstWait, vouchersOn } from '../services/hubFirstSvc.js'
+import { hubFirstWait } from '../services/hubFirstSvc.js'
 import { forgetDevice } from './posApi.js'
 import {
   ensureFlows, loadFlows, activeFlowOf, switchFlow, flowPlace, pinActiveFlows, gloriaFoodTypes, GF_TYPES, kitchenTestToken,
@@ -820,8 +820,8 @@ async function dropDeviceStation(tx, tenantId, venueId, stationId) {
   }
 }
 
-export function deviceView(d, { vouchers = false } = {}) {
-  const wait = d.kind === 'hub' ? hubFirstWait(d.app_version, { vouchers }) : null
+export function deviceView(d) {
+  const wait = d.kind === 'hub' ? hubFirstWait(d.app_version) : null
   return {
     id: d.id, name: d.name, kind: d.kind, short_code: d.short_code, settings: d.settings || {},
     paired: !!d.secret_hash, paired_at: d.paired_at, last_seen_at: d.last_seen_at,
@@ -830,8 +830,8 @@ export function deviceView(d, { vouchers = false } = {}) {
     // A venue hub (migration 195): what it last said about itself, and Update
     // now; hub_first_from: the version hub first waits for when it is older
     // (hubFirstWait(): its set-up tells it hub first is off), else null, and
-    // hub_first_for why: 'vouchers' (gift vouchers are on, `vouchers`, which
-    // the setup reads; H1) or 'flows'.
+    // hub_first_for why: 'flows' (older than the kitchen flow's version) or
+    // 'vouchers' (it can't pass gift vouchers to the cloud; H1).
     ...(d.kind === 'hub' ? {
       info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null,
       hub_first_from: wait?.from || null, hub_first_for: wait?.why || null,
@@ -882,8 +882,6 @@ export default async function posSetupRoutes(app) {
       const venue = await ownVenue(tx, tenantId, venueId)
       const settings = await ensureSettings(tx, tenantId, venueId)
       await ensureTaxDefaults(tx, tenantId)
-      // Gift vouchers on: a hub too old for them has hub first off (H1, deviceView()).
-      const vouchers = await vouchersOn(tx, tenantId)
       const [streams, orderTypes, printers, devices, areas, tables, staff, roles, courses, { menus, sections, items }, kdsStations, kdsFlows, kioskDesigns, jobCounts] = await Promise.all([
         loadStreams(tx, tenantId, venueId),
         loadOrderTypes(tx, tenantId),
@@ -940,7 +938,7 @@ export default async function posSetupRoutes(app) {
         settings: settingsView(settings),
         revenue_streams: streams, order_types: orderTypes,
         printers: printers.map(p => ({ ...p, jobs: jobsOf[p.id] || { waiting: 0, failed: 0 } })),
-        devices: devices.map(d => deviceView(d, { vouchers })),
+        devices: devices.map(d => deviceView(d)),
         floor_areas: areas.map(a => ({ ...a, decor: a.decor || [] })),
         tables, staff,
         roles: roles.map(r => ({ ...r, permissions: normalisePermissions(r.permissions || {}) })),

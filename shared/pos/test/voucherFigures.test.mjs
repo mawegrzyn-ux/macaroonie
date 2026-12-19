@@ -9,7 +9,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ulid } from '../ids.js'
 import { applyEvent, GIFT_VOUCHER } from '../checks.js'
-import { checkTotals } from '../pricing.js'
+import { checkTotals, voucherVat } from '../pricing.js'
 import { dayFigures, checkBreakdowns } from '../reports.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
@@ -184,4 +184,51 @@ test('a voucher sale refunded: counted on the day of the refund, as the refund i
   assert.equal(next.cash_expected, -1500)
   assert.deepEqual(next.vat, [], 'VAT by rate is on what was sold that day')
   assert.equal(next.sales.total, 0)
+})
+
+test('a counter sale of gift vouchers alone is not a meal: Checks, Average check, order types and staff count the food checks', () => {
+  const food = ulid(), counter = ulid()
+  const checks = run([
+    ev('check.opened', { mode: 'counter', covers: 2 }, { check_id: food }),
+    ev('line.added', { line: line('Pad Thai', 3000) }, { check_id: food }),
+    ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: 3000 } }, { check_id: food }),
+    ev('check.closed', {}, { check_id: food }),
+    ev('check.opened', { mode: 'counter', covers: 1 }, { check_id: counter }),
+    ev('voucher.added', { voucher: sold() }, { check_id: counter }),
+    ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: 5000 } }, { check_id: counter }),
+    ev('check.closed', {}, { check_id: counter }),
+  ])
+  assert.equal(checks[counter].status, 'closed')
+  const f = day(checks)
+  assert.equal(f.counts.closed, 1, 'the voucher-only check is not one of the day\'s checks')
+  assert.equal(f.vouchers.checks, 1, 'it is counted with the vouchers')
+  assert.equal(f.covers, 2)
+  assert.equal(f.sales.total, 3000)
+  assert.equal(f.sales.average_check, 3000, 'the average is over the food checks')
+  assert.deepEqual(f.order_types.map(o => o.checks), [1])
+  assert.deepEqual(f.staff.map(x => [x.checks, x.covers]), [[1, 2]])
+  assert.equal(f.takings, 8000, 'its money is taken as any other')
+  assert.equal(f.vouchers.sold.amount, 5000)
+})
+
+test('a voucher\'s VAT has one rule: the X and Z\'s by rate is the check\'s own (voucherVat())', () => {
+  assert.deepEqual(voucherVat({ kind: 'item', amount: 1500, vat_rate: 20 }), { amount: 1500, rate: 20, vat: 250, net: 1250 })
+  assert.deepEqual(voucherVat({ kind: 'item', amount: '1050', vat_rate: '5' }), { amount: 1050, rate: 5, vat: 50, net: 1000 })
+  assert.deepEqual(voucherVat({ kind: 'item', amount: 1500, vat_rate: null }), { amount: 1500, rate: null, vat: 0, net: 1500 })
+  assert.deepEqual(voucherVat({ kind: 'money', amount: 5000, vat_rate: 20 }), { amount: 5000, rate: null, vat: 0, net: 5000 }, 'a money voucher never carries VAT')
+
+  const id = ulid()
+  const checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ kind: 'item', amount: 1599, vat_rate: 20 }) }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ kind: 'item', amount: 1001, vat_rate: 20 }) }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ kind: 'item', amount: 1050, vat_rate: 5 }) }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ amount: 2000 }) }, { check_id: id }),
+    ev('payment.added', { payment: { id: ulid(), tender: 'card_external', amount: 5650 } }, { check_id: id }),
+    ev('check.closed', {}, { check_id: id }),
+  ])
+  const own = checkTotals(checks[id]).vouchers.vat
+  const z = day(checks).vat.filter(v => v.item_vouchers).map(({ item_vouchers, ...v }) => v)
+  assert.deepEqual(z, own, 'the Z\'s VAT on item vouchers sold is the check\'s')
+  assert.equal(day(checks).vouchers.sold.by_kind.item.vat, own.reduce((n, v) => n + v.vat, 0))
 })

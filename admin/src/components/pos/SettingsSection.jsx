@@ -182,8 +182,10 @@ export function ReconSection({ venueId, setup }) {
     { value: 'all', label: 'All sales' },
     ...setup.revenue_streams.map(r => ({ value: r.id, label: r.name })),
     { value: '-refunds', label: 'minus refunds' },
-    // Gift vouchers sold, less those refunded: for a source that isn't sales (docs/VOUCHERS.md 7).
-    { value: 'vouchers_sold', label: 'Vouchers sold' },
+    // Gift vouchers sold, less those refunded, by kind (docs/VOUCHERS.md 7):
+    // money ones for a source that isn't sales, dish ones for one that is.
+    { value: 'money_vouchers_sold', label: 'Money vouchers sold' },
+    { value: 'item_vouchers_sold', label: 'Item vouchers sold' },
   ]
   // The venue's tenders, then a gift voucher taken (tender gift_voucher in
   // shared/pos/checks.js, tracked: the venue doesn't set it up in its tenders).

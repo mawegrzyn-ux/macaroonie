@@ -129,13 +129,13 @@ function updateState(d, latest) {
 
 /**
  * Hub first waits for this hub to be updated (hub_first_from: the version it
- * needs, from the API; hub_first_for 'vouchers' when gift vouchers being on
- * is why, H1): what will update it, in words. The cloud never asks for an
- * update by itself (hubContext()).
+ * needs, from the API; hub_first_for 'vouchers' when gift vouchers are all
+ * its version lacks, H1): what will update it, in words. The cloud never
+ * asks for an update by itself (hubContext()).
  */
 function hubFirstWait(d) {
   if (!d.hub_first_from) return null
-  const why = d.hub_first_for === 'vouchers' ? ', because gift vouchers are on and this version can\'t check them with the cloud' : ''
+  const why = d.hub_first_for === 'vouchers' ? ', because this version can\'t check gift vouchers with the cloud' : ''
   const u = d.info?.update || {}
   const how = u.updates === 'manual' ? 'install it again on the mini PC'
     : d.update_requested_at ? 'it updates at its next quiet moment'

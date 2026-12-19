@@ -230,8 +230,8 @@ export function Section() {
           ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, gift vouchers (selling one, paying with one, a dish voucher, and refunding an order that sold one), receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
           ['Switching the kitchen flow', 'Works through the hub with the internet down: a kitchen screen in the app switches at once for the whole kitchen on the venue network, and the hub sends the switch up later (Kitchen screens → Switching the kitchen flow). A switch made in Store tech reaches the hub within a few seconds once it can reach Macaroonie.'],
           ['A change Macaroonie refused', 'Rare: two tills changed the same order at once, one through the hub, one straight to Macaroonie. The hub\'s row in Store tech counts them; the till that made the change lists it under Not saved, as for a till that was offline, and Till reports, Refused changes lists it too (with a kitchen screen\'s switch of the kitchen flow that wasn\'t kept).'],
-          ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, and only once the hub has sent everything it holds. On a busy night with the internet slow, the till can say Gift vouchers need the internet (or the card or loyalty words) for a few seconds while the hub still has orders waiting to send. Nothing is lost: try again a moment later. If it keeps saying so, the internet is down: take cash or card, or record a voucher from another company as Other voucher.'],
-          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so, and says why. While gift vouchers are on, a hub older than version 1.4.0 has hub first off, because it can\'t check vouchers with Macaroonie. With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
+          ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, once the hub has sent that order\'s own changes (other orders never hold it up). If a change to the same order is still on its way, the till says The venue hub is still sending this order: try again in a moment. Nothing is lost: try again a few seconds later. Gift vouchers need the internet (or the card or loyalty words) means the hub couldn\'t reach Macaroonie: take cash or card, or take one of your own vouchers as Other voucher with its number (V and 8 digits) or the last 4 characters of its code and adjust it in Gift vouchers afterwards (Gift vouchers at the till below). Other voucher is also for another company\'s vouchers.'],
+          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so, and says why. A hub older than version 1.4.0 has hub first off, because it can\'t check gift vouchers with Macaroonie (also with gift vouchers switched off: vouchers already sold still come back to the till). With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
         ]}
       />
       <InfoBox type="info">
@@ -981,8 +981,9 @@ export function Section() {
         Your own gift vouchers (Gift vouchers in the sidebar) work with the till&apos;s orders, through the
         internet only: a till without it, or one working through the venue hub without it, says{' '}
         <strong>Gift vouchers need the internet</strong> and takes cash or card instead. Through the hub a voucher
-        can also be refused for a few seconds on a busy night while the hub still has orders waiting to send: try
-        again a moment later (Hub first, Refused for a moment on a busy night). The till&apos;s buttons to
+        can also be refused for a few seconds while the hub is still sending that order&apos;s own changes
+        (<strong>The venue hub is still sending this order</strong>): try again a moment later (Hub first, Refused
+        for a moment on a busy night). The till&apos;s buttons to
         sell and take them come with the next till update; this is how an order treats them.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -1013,16 +1014,23 @@ export function Section() {
         ]}
       />
       <P>
+        An order that only sold gift vouchers, with no dishes on it, is not counted in <strong>Checks</strong>,{' '}
+        <strong>Average check</strong>, guests, order types or a member of staff&apos;s checks: it is not a meal, so
+        it would only pull the average down. Its voucher is in Vouchers sold.
+      </P>
+      <P>
         For Cash Recon, set up two things once (Store tech → Cash Recon link):
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Map <strong>Vouchers sold</strong> to an income source of its own, say Vouchers sold, with <strong>Counts as sales</strong> off (Cash Recon settings, Income Sources). The money taken for them is then expected in the till, so the day balances, but it is Other money in, never income.</li>
+        <li>Map <strong>Money vouchers sold</strong> to an income source of its own, say Vouchers sold, with <strong>Counts as sales</strong> off (Cash Recon settings, Income Sources). The money taken for them is then expected in the till, so the day balances, but it is Other money in: the meal a money voucher pays for is the income, on the day it is eaten.</li>
+        <li>Map <strong>Item vouchers sold</strong> (dish vouchers) to a source that counts as sales: your food source, or one of its own, say Dish vouchers sold, with Counts as sales on. The dish a dish voucher covers is sold at nothing when it is eaten, and its VAT is on the Z of the day the voucher is sold, so the day it is sold is when its money is income.</li>
         <li>Map <strong>Gift vouchers taken</strong> to a payment channel that isn&apos;t cash (say Gift vouchers, with Counts as cash off), so the cash expected stays the cash.</li>
       </ul>
       <P>
         Then a £50 voucher sold for cash expects £50 of other money in and counts £50 of cash: balanced. A meal
-        paid by voucher is food income, with the takings on the gift voucher channel: balanced. A dish voucher
-        spent on its dish is nothing in either: balanced. A voucher sale refunded takes it off Vouchers sold, not
+        paid by voucher is food income, with the takings on the gift voucher channel: balanced. A £20 dish voucher
+        sold for cash is £20 of income and £20 of cash: balanced; spent on its dish later, it is nothing in either:
+        balanced. A voucher sale refunded takes it off what it was sold under (Money or Item vouchers sold), not
         off the food (<strong>minus refunds</strong> leaves it out). Vouchers sold online or in the office never
         reach a trading day or Cash Recon.
       </P>

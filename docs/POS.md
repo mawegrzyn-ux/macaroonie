@@ -1126,13 +1126,16 @@ where each piece lives, 11.4 what isn't covered).
 Events that need the cloud to decide (a card machine payment or refund, a loyalty reward, both
 reserved there; from hub 1.4.0, 19 Dec 2026, a gift voucher's sale, payment, item voucher discount
 and sale refund, held or issued there: `voucherNeed()` in `shared/vouchers.js`) pass through: the
-hub sends its pending events first, then this one, and answers with the cloud's result; offline,
-or while events are still waiting to upload (a busy night on a slow line), they are refused in
-words for their kind ("Card machine payments need the internet", "Loyalty rewards need the
-internet", "Gift vouchers need the internet"), as card machines need it anyway. A refusal is never
-remembered: the same event sent again a moment later goes to the cloud. While vouchers are on for
-the group, a hub older than `HUB_VOUCHERS_FROM` (1.4.0) has hub first off, since it would decide an
-item voucher discount or a sale refund by itself offline.
+hub sends its pending events first, then this one, and answers with the cloud's result, which
+stands even if the sync after it fails. Offline they are refused in words for their kind ("Card
+machine payments need the internet", "Loyalty rewards need the internet", "Gift vouchers need the
+internet"), as card machines need it anyway; while the check's own events (or a day closed) are
+still waiting to upload (a busy night on a slow line) in words of their own ("The venue hub is still
+sending this order: try again in a moment", code `hub_busy`). Other checks' waiting events never
+hold one up (the mirror's `toSendBefore()`). A refusal is never remembered: the same event sent
+again a moment later goes to the cloud. A hub older than `HUB_VOUCHERS_FROM` (1.4.0) has hub first
+off, vouchers on or not, since it would decide an item voucher discount or a sale refund by itself
+offline.
 
 ### 11.3 Pieces (as built)
 

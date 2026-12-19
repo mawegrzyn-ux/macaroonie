@@ -25,3 +25,4 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **411. The report builder's till subjects and the day figures disagree on vouchers** *(found in R1, 19 Dec 2026; P1's)*
 - `till.checks` and `till.lines` (`api/src/reports/catalogue/till.js`) read a check's stored columns: an item voucher's cover is inside a check's Discount and its Gross sales there, where the X and Z leave it out of both; `till.discounts` lists it as kind `voucher`; `till.payments` lists gift voucher payments as a tender, as the Z does. Aligning the subjects with `dayFigures()` (and the voucher subjects) is step P1's.
+- `till.checks`' Checks and Average check count a closed check that only sold vouchers, which `dayFigures()` keeps out of the checks, average check, covers, order types and staff since the wave 2 review (19 Dec 2026; it counts them in `vouchers.checks`). P1 leaves such checks out there too.

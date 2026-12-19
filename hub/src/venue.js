@@ -34,8 +34,9 @@
 // loyalty reward, a gift voucher sold, paid with, taken off dishes or
 // refunded: all reserved in the cloud; mirror.cloudNeed()) pass through: the
 // hub sends what waits first, then this one, and answers with the cloud's
-// result. With the cloud not answering, or events still waiting to go up, it
-// refuses in that kind's words (NEEDS_INTERNET).
+// result. With the cloud not answering it refuses in that kind's words
+// (NEEDS_INTERNET); with the cloud answering but that order's own changes
+// still on their way up, as busy (HUB_BUSY).
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -61,6 +62,10 @@ export const NEEDS_INTERNET = {
   loyalty: { error: 'Loyalty rewards need the internet', code: 'loyalty' },
   voucher: { error: 'Gift vouchers need the internet', code: 'voucher' },
 }
+// What it says when the cloud answers but the order's own changes (or a day
+// closed) are still on their way up after two rounds (mirror.toSendBefore()):
+// a moment's wait, not the internet down.
+export const HUB_BUSY = { error: 'The venue hub is still sending this order: try again in a moment', code: 'hub_busy' }
 
 /** Write a file so that a crash leaves either the old one or the new one. */
 function writeDurable(file, text) {
@@ -352,27 +357,38 @@ export function startVenue({
 
   /**
    * An event the cloud must decide (need: mirror.cloudNeed(), 'card',
-   * 'loyalty' or 'voucher'): what waits goes first, then this one, then the
-   * copy follows. Refused in the words of its kind while the cloud doesn't
-   * answer or events still wait to go up (a busy night can refuse a gift
-   * voucher for a moment); never remembered, so the same event sent again
-   * once the line is clear goes to the cloud.
+   * 'loyalty' or 'voucher'): what the cloud needs first goes up (the
+   * waiting events of the orders it touches and a day closed:
+   * mirror.toSendBefore(); other tills' orders never hold it up), then this
+   * one, then the copy follows. Refused in the words of its kind while the
+   * cloud doesn't answer, and as HUB_BUSY while it answers but the order's
+   * own changes are still on their way; never remembered, so the same event
+   * sent again goes to the cloud. Once the cloud has answered, its answer
+   * stands: following it afterwards can fail (an API restarting) without
+   * turning a payment the cloud took into a refusal at the till.
    */
   async function throughCloud(e, need) {
-    const why = NEEDS_INTERNET[need] || NEEDS_INTERNET.card
+    const offline = { id: e.id, ok: false, ...(NEEDS_INTERNET[need] || NEEDS_INTERNET.card) }
+    let r
     try {
       await round()
       // A round already under way when this came started before the events
       // just taken (the same till's, a moment ago): one more sends them.
-      if (mirror.status().to_send) await round()
-      if (mirror.status().to_send) return { id: e.id, ok: false, ...why }
-      const r = await cloud.hubEvents({ events: [{ ...e, hub_at: new Date().toISOString() }] })
-      await follow()
-      changed()
-      return r.results?.[0] || { id: e.id, ok: false, ...why }
+      if (mirror.toSendBefore(e)) await round()
+      if (mirror.toSendBefore(e)) return state.cloud_ok === false ? offline : { id: e.id, ok: false, ...HUB_BUSY }
+      r = await cloud.hubEvents({ events: [{ ...e, hub_at: new Date().toISOString() }] })
     } catch {
-      return { id: e.id, ok: false, ...why }
+      return offline
     }
+    try {
+      await follow()
+    } catch (err) {
+      // The next round follows it; the cloud's answer is what the till gets.
+      state.error = err.message
+      kick()
+    }
+    changed()
+    return r.results?.[0] || offline
   }
 
   // Tickets for a printer plugged into a till or kitchen screen: they collect them here.
