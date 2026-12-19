@@ -39,6 +39,13 @@ then add a line here.
   `kitchen-flows.test.mjs`. Check it with `ANALYZE <table>` just before the read.
   `general.md`, "A test that finds a row again".
 
+- [ ] **A test that reads a row a fire-and-forget write makes waits for it.** The remote access
+  relay records a session's accept and end without awaiting the write (`acceptSession(...).catch()`)
+  and tells the viewer at once, so a test that read `remote_sessions` the moment the viewer heard
+  "connected" failed now and then in CI ("when it was allowed is recorded", 19 Dec 2026). Read the
+  row again until it shows (`rowWhen()` in `remote-access.test.mjs`), or await the write in the app
+  when the reply must mean it is saved.
+
 **Fixtures and the cross-tenant sweep**
 - [ ] **A fixture that changes a shared row puts it back.** Shared rows are the fixtures' menu
   draft, a venue's settings and the tenant's settings. After pushing prices to a menu, restore
