@@ -78,3 +78,18 @@ test('a card that asked first: its lines, what became of it, and a picture it ma
   assert.match(md, /\*\*Move the booking\?\*\* \(Failed\)\n\nFailed: The table is taken\./)
   assert.match(md, /!\[A bowl of pad Thai\]\(https:\/\/cdn\.example\.com\/p\.png\)/)
 })
+
+test('a slide deck or handout: its name and version; the deck itself stays in the chat', () => {
+  const md = chatMarkdown({
+    title: 'Decks', exportedAt: AT, origin: ORIGIN,
+    items: [
+      { type: 'deck', deck: { id: '7f0c1f7e-6a43-4c3c-9a43-2f1f1f1f1f1f', version: 2, title: 'Week 50: sales', kind: 'slides', count: 5 } },
+      { type: 'deck', deck: { id: '7f0c1f7e-6a43-4c3c-9a43-2f1f1f1f1f20', version: 1, title: 'Closing\nchecklist', kind: 'handout', count: 3 } },
+      { type: 'deck', deck: { id: '7f0c1f7e-6a43-4c3c-9a43-2f1f1f1f1f21', version: 1, title: 'One', kind: 'slides', count: 1 } },
+    ],
+  })
+  assert.match(md, /\*\*Slide deck: Week 50: sales\*\* \(version 2, 5 slides; open the chat to view or download it\)/)
+  assert.match(md, /\*\*Handout: Closing checklist\*\* \(version 1; open the chat to view or download it\)/)
+  assert.match(md, /\*\*Slide deck: One\*\* \(version 1, 1 slide;/)
+  assert.ok(!md.includes('7f0c1f7e'), 'no deck id in the file')
+})

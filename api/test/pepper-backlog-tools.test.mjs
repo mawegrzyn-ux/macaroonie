@@ -105,8 +105,8 @@ test('the connector lists both tools to a platform admin\'s token, full or read-
     const names = (await listed(t)).map(x => x.name)
     assert.ok(!names.includes('list_backlog') && !names.includes('get_backlog_item'), 'hidden from the owner')
   }
-  // The owner otherwise sees every tool.
-  assert.equal((await listed(tokens.owner)).length, all.filter(t => !t.platform).length)
+  // The owner otherwise sees every tool (but those for Pepper's own chat only: chatOnly).
+  assert.equal((await listed(tokens.owner)).length, all.filter(t => !t.platform && !t.chatOnly).length)
   // A call by name is an unknown tool for the owner, and the route was never asked.
   for (const name of ['list_backlog', 'get_backlog_item']) {
     const r = await call(tokens.owner, name, { title: 'Pepper backlog tools' })

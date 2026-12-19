@@ -7,7 +7,8 @@
 //   chatExportName(title, exportedAt)                   -> pepper-<title>-<yyyy-mm-dd>.md
 //
 // Every card is written as text: a table as a Markdown table, a chart as its
-// figures, a diagram as its boxes and arrows, a picture as an image link, a
+// figures, a diagram as its boxes and arrows, a slide deck or handout as its
+// name and version (the deck stays in the chat), a picture as an image link, a
 // card that asked first as its lines and what became of it. Addresses inside
 // the app (a picture in /uploads, a page link) are made whole with `origin`.
 
@@ -93,6 +94,14 @@ function cardLines(item, origin) {
       const arrows = (d.edges || []).map(e => '- ' + (label.get(e.from) ?? e.from) + ' -> ' + (label.get(e.to) ?? e.to) + (e.label ? ' (' + e.label + ')' : ''))
       const alone = (d.nodes || []).filter(n => !(d.edges || []).some(e => e.from === n.id || e.to === n.id)).map(n => '- ' + n.label)
       return ['**Diagram' + (d.title ? ': ' + d.title : '') + '**', '', ...arrows, ...alone]
+    }
+    case 'deck': {
+      // The deck itself stays in the chat (GET /api/ai/decks/:id): the file names it.
+      const d = item.deck || {}
+      const title = String(d.title || '').replace(/\s+/g, ' ').trim()
+      return [d.kind === 'handout'
+        ? '**Handout: ' + title + '** (version ' + d.version + '; open the chat to view or download it)'
+        : '**Slide deck: ' + title + '** (version ' + d.version + ', ' + d.count + (d.count === 1 ? ' slide' : ' slides') + '; open the chat to view or download it)']
     }
     case 'picture':
       return pictureLines(item.picture, origin)

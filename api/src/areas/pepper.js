@@ -18,6 +18,7 @@ import plainFormRoutes from '../routes/plainForms.js'
 import customFieldRoutes from '../routes/customFields.js'
 import ruleRoutes from '../routes/rules.js'
 import aiImageRoutes from '../routes/aiImages.js'
+import aiDeckRoutes from '../routes/aiDecks.js'
 
 export const routes = [
   // AI: MCP connectors (guest + staff) and the chats (migration 148)
@@ -40,4 +41,6 @@ export const routes = [
   [ruleRoutes, { prefix: '/api/ai/rules' }],
   // Pictures from an image maker, and each group's maker keys (migration 336)
   [aiImageRoutes, { prefix: '/api/ai/images' }],
+  // Slide decks and handouts made in Pepper's chat (migration 363)
+  [aiDeckRoutes, { prefix: '/api/ai/decks' }],
 ]

@@ -259,3 +259,38 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - The Emails page's sent list shows the type as written, `ai_access_code` capitalised ("Ai_access_code"); a readable name there ("Booking change code") is the emails area's (`EmailTemplates.jsx`).
 - The kind has no booking date, time, covers or reference field: the words can't say which booking the code is for. Add fields to `shared/emails/pepper.js` (`fieldsFor()` from the booking) if owners ask; the code itself stays in the details only.
 - The kind is grouped under the assistant's staff name (Pepper) on the Emails page, while the email's built-in words and the guest chat say "an AI assistant"; a group that changes the words should keep the assistant unnamed to guests.
+
+**395. Slide decks: sharing and finding** *(noted 19 Dec 2026, migration 363, task #270)*
+- Share a deck with a colleague, or by a link that needs signing in.
+- "Your decks" across chats, with search.
+- Keeping a deck longer than its chat (today it goes with the chat: Delete, the clean-up, erasure).
+- Managers seeing their staff's decks.
+- A "newer version further down" line on an older version's card.
+- More decks in one chat: earlier versions' inputs shortened in the replayed history, so the 160 KB budget (`CHAT_DECK_BYTES_MAX`) can grow.
+
+**396. Slide decks: look and layouts** *(noted 19 Dec 2026, migration 363)*
+- Brand fonts embedded as data: `fontsAsData()` is vouchers' private `voucherPrint.js`, so vouchers must first move it to `shared/` or make it public. Today a deck uses the font names with system fallbacks.
+- A dark look.
+- The group's language in `lang` (always `en` today).
+- Speaker notes.
+- More layouts (a quote, two columns).
+- Swipe between slides on a phone.
+
+**397. Slide decks: pictures** *(noted 19 Dec 2026, migration 363)*
+- Picture slides from the Media library and this chat's attachments, by name: `referencesFor()` takes 3 and isn't exported, so a deck needs its own picker.
+- A `find_pictures` tool.
+- Dish photos by dish name.
+- Built pictures (the logo today) cached instead of resized on every GET.
+
+**398. Slide decks: print and files** *(noted 19 Dec 2026, migration 363)*
+- A Print button: a print frame needs `allow-modals`; check `print()` from a frame on an iPhone.
+- Save as PDF through `htmlToPdf()` (reports, public; one PDF at a time machine-wide).
+- Download and print in the Office app (with 131, 132).
+- A `.pptx` export.
+- Emailing or scheduling a deck.
+
+**399. Slide decks: trust and richer pages** *(noted 19 Dec 2026, migration 363)*
+- A real-model run and an eval task for decks (the tests use a stand-in model only).
+- Decks from the main model, if the everyday model's prove weak.
+- Checking slide figures against the chat's tool results (`factTokens()` in `shared/pepperAssist.js`; left out because worked-out figures would be refused).
+- Model-written HTML, scripts, links (opened by the app after a confirm) and interactive pages, each only with its own design and security review.
