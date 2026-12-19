@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { webLink, typedLink, siteLink, scriptJson } from '../links.js'
+import { webLink, typedLink, siteLink, scriptJson, sameOriginPath } from '../links.js'
 
 test('webLink: only http and https addresses can be opened', () => {
   assert.equal(webLink('https://example.com/a?b=1'), 'https://example.com/a?b=1')
@@ -52,3 +52,30 @@ test('scriptJson: JSON that can never end the script it sits in', () => {
   assert.equal(scriptJson('a<b'), '"a\\u003cb"')
 })
 
+
+test('sameOriginPath: only a path of this site comes back (the page to go back to after sign-in)', () => {
+  const O = 'https://office.macaroonie.test'
+  assert.equal(sameOriginPath('/rota?venue=1#today', O), '/rota?venue=1#today')
+  assert.equal(sameOriginPath('/', O), '/')
+  assert.equal(sameOriginPath(O + '/cash-recon?week=2026-12-14', O), '/cash-recon?week=2026-12-14', 'a whole address on this site: its path')
+  assert.equal(sameOriginPath('/bookings', 'http://localhost:5173'), '/bookings', 'http on a computer of its own')
+  assert.equal(sameOriginPath('/%5C%5Cevil.example', O), '/%5C%5Cevil.example', 'an encoded backslash is only a path')
+  // Paths that only collapse to //host come back with one slash: still this site.
+  assert.equal(sameOriginPath('/.//evil.example/x', O), '/evil.example/x')
+  assert.equal(sameOriginPath('/a/..//evil.example', O), '/evil.example')
+  assert.equal(sameOriginPath('/./\\evil.example', O), '/evil.example')
+  for (const bad of ['//evil.example', '//evil.example/rota', '/\\evil.example', '\\\\evil.example', '\\/evil.example',
+    '/\t/evil.example', '/\n/evil.example', ' //evil.example', 'https://evil.example/x', 'HTTPS://EVIL.EXAMPLE',
+    'http://office.macaroonie.test/x', 'https://office.macaroonie.test:8443/x', 'https://office.macaroonie.test@evil.example/',
+    'https://office.macaroonie.test:443@evil.example/', 'https://evil.example\\@office.macaroonie.test/',
+    'javascript:alert(1)', 'data:text/html,hi', 'blob:' + O + '/0b8f', '', null, undefined, 42, { toString: () => '/rota' }]) {
+    assert.equal(sameOriginPath(bad, O), null, JSON.stringify(String(bad)))
+  }
+  for (const origin of ['', 'null', 'file:///tmp/x', 'not an origin', null]) {
+    assert.equal(sameOriginPath('/rota', origin), null, String(origin))
+  }
+  // What the sign-in return checked before (admin/src/main.jsx): a leading
+  // slash. Both of these passed it and left the site.
+  const before = to => !!to && to !== '/' && to.startsWith('/')
+  assert.ok(before('//evil.example') && before('/\\evil.example'))
+})

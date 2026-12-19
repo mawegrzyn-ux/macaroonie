@@ -4,10 +4,18 @@
 // opens in the phone's browser. Kept apart from App.js so the tests can
 // check it without React Native.
 
-/** The host of an http(s) address, lower case, or null. */
+/**
+ * The host of an http(s) address, lower case, or null. Read the way the
+ * browser reads it: the authority runs to the first / ? # or \, and an
+ * address with a user name in it (https://ops.<root>:443@evil.example/, whose
+ * host is evil.example) or a malformed port gives null, so it opens outside
+ * the app and never gets the bridge. The port is left out.
+ */
 export function hostOf(url) {
-  const m = /^https?:\/\/([^/?#:]+)/i.exec(String(url || ''))
-  return m ? m[1].toLowerCase() : null
+  const m = /^https?:\/\/([^/?#\\]*)/i.exec(String(url || ''))
+  if (!m || m[1].includes('@')) return null
+  const host = /^([^:]+)(:\d*)?$/.exec(m[1])
+  return host ? host[1].toLowerCase() : null
 }
 
 /** The phone pages' address, at a path (default the phone app's home). */

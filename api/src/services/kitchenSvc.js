@@ -47,7 +47,15 @@
 //                           a switch from Store tech)
 //   kitchenOnOnlineOrder()  called by orderSvc after an online order changes:
 //                           accepted -> into the kitchen, ready / completed /
-//                           cancelled -> the kitchen follows
+//                           cancelled -> the kitchen follows; safe to call
+//                           again (one ticket per order: kds_orders.id
+//                           'web-' + the order's id), so orderSvc's catch-up
+//                           sweep (catchUpOnlineOrders()) calls it too
+//   onlineMoves() / applyOnlineMoves()
+//                           online and GloriaFood orders the kitchen just
+//                           finished or handed over, and moving them on
+//                           (after kitchen events in routes/posApi.js, and
+//                           the catch-up sweep); safe to run again
 //   kitchenOnGloriaFood()   the same for GloriaFood orders (migration 178),
 //                           called after orders are stored (push, poll) and
 //                           after a board move; gloriaFoodTypes() is which
@@ -252,7 +260,7 @@ export async function flowInUseNow(tx, tenantId, venueId) {
 const stationView = s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colour, settings: stationSettings(s) })
 // Stations that make a venue have a kitchen: something to bump, or a kitchen
 // printer in the flow (migration 191).
-const KITCHEN_KINDS = [...BUMP_KINDS, 'printer']
+export const KITCHEN_KINDS = [...BUMP_KINDS, 'printer']
 
 /**
  * What the venue's printer boxes draw their tickets with: { venue: the
@@ -1264,34 +1272,55 @@ async function onlineSnapshot(tx, order) {
 const ONLINE_TO_KITCHEN = { ready: 'ready', completed: 'collected', cancelled: 'cancelled', rejected: 'cancelled' }
 
 /**
- * After an online order changes (orderSvc afterPlaced / afterStatus). Never
- * throws: the kitchen copy is best effort, the order itself is already saved.
+ * After an online order changes (orderSvc afterPlaced / afterStatus, and the
+ * catch-up sweep catchUpOnlineOrders()). Safe to call again: an order already
+ * in the kitchen isn't sent twice (its ticket's id is 'web-' + the order's
+ * id, and kitchen.order_in refuses one the kitchen has). Returns true when an
+ * event went in. Never throws: the kitchen copy is best effort, the order
+ * itself is already saved.
+ *
+ * Planned from the order's status as it is now, never the caller's copy: the
+ * sweep's rows were read before its loop reached this one, and a change's
+ * own call can run after a later change. And a change made while a ticket is
+ * on its way in (a cancel between this read and the ticket's commit) finds no
+ * ticket to copy itself to, so once a ticket went in the order is read again
+ * and a status it has moved to since is copied after it (review of
+ * outstanding 283): of the two, whichever commits last sees the other.
  */
-export async function kitchenOnOnlineOrder(order) {
+export async function kitchenOnOnlineOrder(order, { follow = true } = {}) {
   try {
-    if (!order?.tenant_id || !order?.venue_id) return
+    if (!order?.tenant_id || !order?.venue_id) return false
     const tenantId = order.tenant_id
     const venueId = order.venue_id
     const kid = onlineOrderId(order.id)
     const plan = await withTenant(tenantId, async tx => {
+      const [now] = await tx`SELECT status FROM orders WHERE id = ${order.id} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
+      if (!now) return null
+      const status = now.status
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM kds_stations WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active AND kind = ANY(${KITCHEN_KINDS})`
       if (!n) return null
       const [s] = await tx`SELECT kds_online_orders FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
       const [existing] = await tx`SELECT status FROM kds_orders WHERE id = ${kid} AND tenant_id = ${tenantId}`
-      if (['accepted', 'preparing'].includes(order.status)) {
+      if (['accepted', 'preparing'].includes(status)) {
         if (existing || s?.kds_online_orders === false) return null
         return { type: 'kitchen.order_in', payload: { order: await onlineSnapshot(tx, order) } }
       }
-      const to = ONLINE_TO_KITCHEN[order.status]
+      const to = ONLINE_TO_KITCHEN[status]
       if (!existing || !to || existing.status === to || ['collected', 'cancelled', 'merged'].includes(existing.status)) return null
       return { type: 'kitchen.order_status', payload: { order_id: kid, status: to } }
     })
-    if (!plan) return
-    if (plan.type === 'kitchen.order_in' && !plan.payload.order.items.length) return
+    if (!plan) return false
+    if (plan.type === 'kitchen.order_in' && !plan.payload.order.items.length) return false
     const r = await submitServerEvent(tenantId, venueId, plan.type, plan.payload)
     if (!r.ok && r.code !== 'duplicate') console.warn('[kitchen] online order', order.id, r.error)
+    const went = !!(r.ok && !r.duplicate)
+    // The ticket is in: a cancel, rejection or move made since the read above
+    // reaches it now (once: the ticket is there, so this can't send it again).
+    if (went && follow && plan.type === 'kitchen.order_in') await kitchenOnOnlineOrder(order, { follow: false })
+    return went
   } catch (err) {
     console.warn('[kitchen] online order failed', order?.id, err.message)
+    return false
   }
 }
 
@@ -1313,6 +1342,57 @@ export function onlineMoves(results) {
     }
   }
   return out
+}
+
+/**
+ * Move online and GloriaFood orders on as the kitchen finished them (moves
+ * from onlineMoves(), or the catch-up sweep's own: orderSvc
+ * catchUpOnlineOrders()), when the venue wants it (pos_settings
+ * kds_online_ready). Safe to run again: each move happens only while the
+ * order isn't past it (ready from accepted or preparing, completed from
+ * ready), and changeStatus() checks that again under the order's lock, so the
+ * guest's ready email (queued by changeStatus) goes once. actor: who moved
+ * it, for the order's history. Returns how many orders moved; never throws.
+ */
+export async function applyOnlineMoves(tenantId, venueId, moves, { actor, log = console } = {}) {
+  let moved = 0
+  try {
+    if (!moves?.length) return 0
+    const [s] = await withTenant(tenantId, tx => tx`
+      SELECT kds_online_ready FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`)
+    if (s && s.kds_online_ready === false) return 0
+    const { changeStatus } = await import('./orderSvc.js')
+    let gfMoved = false
+    for (const m of moves) {
+      try {
+        if (m.source === 'gloriafood') {
+          const from = m.status === 'ready' ? ['accepted', 'preparing'] : ['accepted', 'preparing', 'ready']
+          const [g] = await withTenant(tenantId, tx => tx`
+            UPDATE gloriafood_orders
+               SET board_status = ${m.status}, board_status_by = ${actor},
+                   board_status_at = now(), updated_at = now()
+             WHERE id = ${m.order_id} AND tenant_id = ${tenantId} AND venue_id = ${venueId}
+               AND status = 'accepted' AND received_via <> 'import' AND board_status = ANY(${from}::text[])
+            RETURNING id`)
+          if (g) { gfMoved = true; moved++ }
+          continue
+        }
+        const [o] = await withTenant(tenantId, tx => tx`
+          SELECT status FROM orders WHERE id = ${m.order_id} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`)
+        if (!o) continue
+        if (m.status === 'ready' && !['accepted', 'preparing'].includes(o.status)) continue
+        if (m.status === 'completed' && o.status !== 'ready') continue
+        await changeStatus(tenantId, m.order_id, m.status, { actor })
+        moved++
+      } catch (err) {
+        log.warn?.({ err, order: m.order_id }, 'kitchen: online order status change failed')
+      }
+    }
+    if (gfMoved) broadcast(venueId, { type: 'order.updated', source: 'gloriafood' })
+  } catch (err) {
+    log.warn?.({ err }, 'kitchen: online order moves failed')
+  }
+  return moved
 }
 
 // ── GloriaFood orders (migration 178) ────────────────────────────

@@ -1782,6 +1782,26 @@ export function Section() {
         <Mono>DOJO_SOFTWARE_HOUSE_ID</Mono> / <Mono>DOJO_RESELLER_ID</Mono> are the platform&apos;s.
       </P>
       <P>
+        A sale whose start never answered (no <Mono>provider_ref</Mono>: a network error, a 5xx, a worker stopped
+        mid-call) is asked about again by <Mono>refreshPayment()</Mono> (the till&apos;s poll and the minute sweep),
+        but only once <Mono>STARTING_MS</Mono> (two provider calls of <Mono>TIMEOUT_MS</Mono>, 20 s, plus 10 s:
+        50 s) has passed since the row was made and nothing has checked it yet: until then its own start may still
+        be running in a worker, and the row is left alone (the sweep skips it too). A late answer never overwrites
+        a final status or its words: <Mono>writeResult()</Mono> keeps both.
+        Stripe and Dojo start it again with the same idempotency keys (<Mono>macaroonie-pi-</Mono> /{' '}
+        <Mono>-ts-</Mono> / <Mono>-proc-</Mono> plus the payment id) and answer with the same sale. A SumUp reader
+        checkout takes no key and gives its own reference (<Mono>client_transaction_id</Mono>) only in its answer, so
+        the adapter has <Mono>resumeSale()</Mono> instead and never starts a second checkout: with{' '}
+        <Mono>SUMUP_AFFILIATE_APP_ID</Mono> and <Mono>SUMUP_AFFILIATE_KEY</Mono> set (the platform&apos;s, from
+        SumUp&apos;s Affiliate Keys page) every checkout carries{' '}
+        <Mono>{'affiliate: { app_id, key, foreign_transaction_id: <payment id> }'}</Mono>, and the transaction is
+        looked up by <Mono>foreign_transaction_id</Mono> (SumUp&apos;s <Mono>client_transaction_id</Mono> is kept
+        once found); pending until <Mono>NEVER_STARTED_MS</Mono> (3 minutes), then cancelled. Without them{' '}
+        <Mono>resumeSale()</Mono> first cancels whatever is on the reader (SumUp&apos;s terminate, errors
+        ignored), so a checkout that did reach it can&apos;t be paid after the till says failed, then fails the
+        payment with &quot;look at the card machine before taking the payment again&quot;.
+      </P>
+      <P>
         Devices. The till&apos;s config carries <Mono>card_machine</Mono> ({'{ id, name, provider, test, can_simulate, signature }'}, part of
         its version) from <Mono>cardMachineOf()</Mono>; the kiosk&apos;s too (<Mono>kioskConfig()</Mono>; previews
         none, they keep the pretend reader). Till: <Mono>cardStart()</Mono> / <Mono>cardCheck()</Mono> /{' '}
@@ -2099,6 +2119,17 @@ export function Section() {
         counted, and <Mono>tips</Mono>) and{' '}
         <Mono>fillReconDay()</Mono> (<Mono>services/reconFill.js</Mono>, shared with Loyverse) writes only
         mapped fields and skips a submitted Cash Recon day.
+      </P>
+      <P>
+        The fill after a Z (<Mono>afterZ()</Mono> in <Mono>routes/posApi.js</Mono>) runs once the Z&apos;s own
+        transaction has committed and before <Mono>takeEvents()</Mono> answers, so a worker stopped in between
+        leaves the device with no answer and it sends the Z again. A Z sent again is a duplicate to the sequencer;{' '}
+        <Mono>takeEvents()</Mono> runs the fill for it too, with <Mono>{'{ once: true, keepHandEdits: true }'}</Mono>:{' '}
+        <Mono>fillReconFromDay()</Mono> locks the <Mono>pos_days</Mono> row (<Mono>FOR UPDATE</Mono>) and skips a
+        day the fill already reached (<Mono>recon_filled_at</Mono> or <Mono>recon_error</Mono> set), and keeps the
+        fields a manager changed since (<Mono>changedByHand()</Mono>). The Z&apos;s own fill is <Mono>once</Mono> too;
+        Fill Cash Recon in Till reports (<Mono>POST /api/pos/venues/:venueId/days/:dayId/fill-recon</Mono>) always
+        fills. The cash-autofill job fills from Loyverse and GloriaFood only, never from a Z.
       </P>
       <H3>Admin pages</H3>
       <DataTable

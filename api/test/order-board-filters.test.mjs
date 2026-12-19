@@ -110,7 +110,10 @@ test('an online order carries the stream set in Ordering setup into the kitchen'
   assert.equal(placed.status, 201, placed.body)
   const [order] = await sql`SELECT * FROM orders WHERE public_token = ${placed.json.token}`
   assert.equal(order.revenue_stream_id, drive.id)
-  await kitchenOnOnlineOrder({ ...order, status: 'accepted' })
+  // Accepted, as staff would: kitchenOnOnlineOrder() plans from the order's
+  // status as stored, never the copy it is given (review of outstanding 283).
+  const [acc] = await sql`UPDATE orders SET status = 'accepted', accepted_at = now() WHERE id = ${order.id} RETURNING *`
+  await kitchenOnOnlineOrder(acc)
   const [ko] = await sql`SELECT state FROM kds_orders WHERE tenant_id = ${ids.a} AND order_id = ${order.id}`
   assert.ok(ko, 'the order reached the kitchen')
   assert.equal(ko.state.stream, drive.id)

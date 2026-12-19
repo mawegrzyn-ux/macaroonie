@@ -185,7 +185,7 @@ export function Section() {
         rows={[
           ['email_templates', 'id, tenant_id, venue_id (NULL: the group), kind, subject, preheader, design jsonb, updated_by, created_at, updated_at', "One row per group or location and kind: unique (tenant_id, venue_id, kind) NULLS NOT DISTINCT. kind CHECK '^[a-z]+\\.[a-z_]+$'. design is stored as the server cleaned it. Migration 347 deleted the old HTML rows and dropped body_html and is_active; type was renamed kind. Forced RLS (migration 176)."],
           ['email_look', 'tenant_id (primary key), look jsonb, updated_by, updated_at', 'The look round every kind. No row: the built-in look. Forced RLS (migration 347).'],
-          ['email_log', 'template_type, recipient, subject, provider, provider_id, status, error', "A booking email logs its job type (confirmation ...), an order email its job type (order_confirmation ...) with order_id, Pepper's booking code 'ai_access_code' with booking_id; voucher, loyalty and kiosk emails are not logged here (The kinds). A designer test logs '<kind>_test', the Widget test page '<type>_test', both with booking_id NULL."],
+          ['email_log', 'template_type, recipient, subject, provider, provider_id, status, error', "A booking email logs its job type (confirmation ...), an order email its job type (order_confirmation ...) with order_id, Pepper's booking code 'ai_access_code' with booking_id; voucher, loyalty and kiosk emails are not logged here (The kinds). A designer test logs '<kind>_test', the Widget test page '<type>_test', both with booking_id NULL. No venue column: a row's venue is its booking's, else its online order's, COALESCE(b.venue_id, o.venue_id) (the bookings.emails report's rule), so a test email belongs to no venue. Index (tenant_id, created_at DESC)."],
         ]}
       />
 
@@ -210,12 +210,14 @@ export function Section() {
           ['DELETE', '/look',                                         'Back to the built-in look.'],
           ['POST',   '/test',                                         'Sends what is on screen, saved or not, with the sample fields, subject "[TEST] ...", through the location\'s sender (a group-only kind or All locations: mailVenue()). 20 an hour per tenant, counted from email_log: under pg_advisory_xact_lock(hashtext(\'email-test:\' || tenant)) the count is read and the test\'s row written queued in one transaction (its place in the count), then marked sent or failed after the send, so tests sent at once can\'t all read the same count.'],
           ['POST',   '/send-test',                                    'The Widget test page: a booking email\'s saved design with sample fields through the venue\'s sender. Body { venue_id, type, to }.'],
-          ['GET',    '/log?venue_id=&limit=',                         'The Sent emails tab.'],
+          ['GET',    '/log?limit=',                                   'The Sent emails tab and Pepper\'s email_log tool: the whole group\'s newest rows (limit up to 200, 50 when not given), with the booking\'s guest_name, covers and starts_at. It takes no venue: a venue\'s rows are /api/email-monitoring/log?venue_id.'],
           ['GET',    '/settings/:venueId',                            'Read a venue\'s email settings (keys hidden).'],
           ['POST',   '/settings/:venueId',                            'Upsert a venue\'s email settings (PATCH is the same).'],
-          ['GET',    '/api/email-monitoring/summary?venue_id&days',   'One-shot: SendGrid stats + suppression lists + local log totals.'],
-          ['GET',    '/api/email-monitoring/suppressions/:type',      'Bounces / blocks / spam_reports / invalid_emails.'],
-          ['DELETE', '/api/email-monitoring/suppressions/:type/:email', 'Owner-only: clear a suppression so retries can flow.'],
+          ['GET',    '/api/email-monitoring/summary?venue_id&days',   'One-shot: local (the log\'s totals by status over days, 1 to 90, 30 when not given) and, for a venue, the SendGrid stats and suppression lists of its own key (provider_api_key, never SENDGRID_API_KEY: none of its own gives configured false and sendgrid and suppressions null). venue_id is optional: with it local is that venue\'s (a row\'s venue as in email_log above), while sendgrid and suppressions are the whole SendGrid account the key opens, never narrowed by venue: a key entered at several venues gives the same at each, test emails sent with it included. Without it local is the group\'s, test emails included, and sendgrid and suppressions are null. Returns venue_id (null for the group). 404 for a venue_id that is not one of the tenant\'s venues.'],
+          ['GET',    '/api/email-monitoring/log?venue_id&limit&before', 'The log newest first, ORDER BY created_at DESC, id DESC, each row with venue_id and venue_name (its booking\'s, else its order\'s) and the booking\'s guest_name and starts_at: the venue\'s rows, or with no venue_id every row of the group. limit 1 to 500, 100 when not given. before = the last row read: the next page is the rows after it, (created_at, id) compared in SQL against that row, so rows a microsecond apart are neither skipped nor repeated. A page shorter than limit is the last. Still a bare array (the page, Today\'s failed booking emails in opsToday.js, the simulator). 404 for another tenant\'s or no venue, and for a before that is not one of the tenant\'s emails.'],
+          ['GET',    '/api/email-monitoring/stats?venue_id&days',     'SendGrid\'s daily breakdown of the venue\'s own key\'s account. venue_id is required here and on the suppression routes: 400 without, 404 for one not the tenant\'s, 400 for a venue on another provider or with no key of its own (the platform\'s SENDGRID_API_KEY is never used: its account holds every tenant\'s sends and guests\' addresses).'],
+          ['GET',    '/api/email-monitoring/suppressions/:type',      'Bounces / blocks / spam_reports / invalid_emails, for ?venue_id.'],
+          ['DELETE', '/api/email-monitoring/suppressions/:type/:email', 'Owner-only: clear a suppression so retries can flow (?venue_id).'],
           ['POST',   '/api/ai/email-templates/words',                 'Pepper writes a draft\'s words (api/src/routes/emailAssistAi.js; Pepper\'s words below). Guest emails Manage and Pepper View, then pepperOn() (503 no AI key, 403 Pepper off); 10 a minute. Body: the designer\'s draft as PUT /designs takes it (venue_id, kind, subject, preheader, design) with scope block | email, block_id (a text or footer block, for block) and brief (1 to 500 characters). The kind and venue go through draftTarget(), the designer\'s own checks (404 another tenant\'s venue, 422 { error, problems }). 200 { proposal: { subject, preheader, design }, changed: [{ ref, where, block, type, name }], notes, problems }. Nothing is saved. 400 a bad body or an empty brief; 422 with code block, too_long, nothing or unchanged (with notes), or the model\'s refusal or a cut-off answer; 429 the allowance; 502 an unreadable answer; 503 the model busy.'],
         ]}
       />
@@ -304,7 +306,7 @@ export function Section() {
       <DataTable
         head={['Provider', 'When to use', 'Config fields used']}
         rows={[
-          ['sendgrid', 'Default. Free 100/day for trial. Provides Email Activity API for monitoring.', 'provider_api_key (or SENDGRID_API_KEY env)'],
+          ['sendgrid', 'Default. Free 100/day for trial. Provides Email Activity API for monitoring.', 'provider_api_key (or SENDGRID_API_KEY env for sending; monitoring uses provider_api_key only)'],
           ['postmark', 'Recommended for transactional. Strong deliverability, $15/10k. Click tracking via shared click.pstmrk.it (no custom tracking domains supported by Postmark).', 'provider_api_key (Server Token), provider_domain (message stream, defaults to "outbound")'],
           ['mailgun',  'High-volume option. EU/US regions are different endpoints — use the dropdown.', 'provider_api_key, provider_domain (sending domain), provider_region (us|eu)'],
           ['ses',      'Cheapest at scale. AWS Lightsail account already in place. Production access required.', 'provider_api_key (access key id), provider_secret (secret access key; it was kept in provider_domain until migration 179), provider_region'],
@@ -389,6 +391,24 @@ export function Section() {
         admin page combines the SendGrid data with the local <Mono>email_log</Mono> table
         for a complete &ldquo;what went out / what&apos;s in&rdquo; view. Other providers
         show a graceful banner; local log still works.
+      </P>
+      <P>
+        One venue or Every venue (outstanding 270, 18 Dec 2026). The page opens on the first
+        venue and its picker adds <Mono>Every venue</Mono> (no <Mono>venue_id</Mono>): the
+        group&apos;s totals and log, with a Venue column and the rows that belong to no venue,
+        and no SendGrid cards or suppressions, since SendGrid is asked with a venue&apos;s own
+        key. <Mono>loadSendgridKey()</Mono> takes only the venue&apos;s sealed{' '}
+        <Mono>provider_api_key</Mono>, never the platform&apos;s <Mono>SENDGRID_API_KEY</Mono> that
+        sending falls back to (outstanding 383): that account holds every tenant&apos;s sends and
+        suppressions. A venue with no key of its own gets <Mono>configured: false</Mono> and the
+        page&apos;s no-key banner. What a key returns is its whole SendGrid account, so the page
+        labels those cards SendGrid account (this venue&apos;s key), apart from the local Sent and
+        Failed cards (this venue&apos;s log rows). The log is read with <Mono>useInfiniteQuery</Mono> in pages of 100: Show more
+        asks with <Mono>before</Mono> set to the last row shown, and Refresh reads the summary
+        and every page shown again. Today&apos;s failed booking emails
+        (<Mono>failed_emails</Mono> in <Mono>api/src/services/opsToday.js</Mono>) read the
+        venue&apos;s log and keep the rows with a <Mono>booking_id</Mono>, now that a
+        venue&apos;s log also holds its online order emails.
       </P>
 
       <H3>Guest manage page</H3>

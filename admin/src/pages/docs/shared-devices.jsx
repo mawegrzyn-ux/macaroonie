@@ -42,7 +42,7 @@ export function Section() {
           ['GET /', 'The group\'s shared devices and who is on each (Settings View)'],
           ['POST /', '{ venue_id, name, kind }: mark this device shared (Settings Manage); the answer holds the device token (sd_ + 64 hex) once'],
           ['DELETE /:id', 'Stop a device being shared: Settings Manage or the person who shared it (created_by). Judged by stopRefusal(), not the guard (config FREE): an office PIN person switched in answers for themselves; otherwise the account, and on a shared device an account with an office PIN of its own gets person_needed / office_pin_needed first. Answers { ok, sign_out }: sign_out true when the device stopped itself with no office PIN person switched in, and SharedDeviceSettings then calls logout() (the Office app: its auth.signOut), so nobody holding the device keeps the account without signing in. Stopping a different device from a shared one needs an office PIN person who may (else person_needed / office_pin_needed). GET / and GET /this give can_stop'],
-          ['GET /this', 'The device the X-Shared-Device header names and the person switched in; 404 code shared_device_unknown (another group\'s token too)'],
+          ['GET /this', 'The device the X-Shared-Device header names and the person switched in; 404 code shared_device_unknown for a token no group the account is in knows. Another group\'s device the account belongs to is refused by the guard first (409 shared_device_other_group)'],
           ['GET /people', 'Who can switch in: the venue\'s cash_staff with a till PIN, the group\'s users with an office PIN'],
           ['POST /act', '{ person: staff:<id> | user:<id>, pin }: the switch; an act token (sp_ + 64 hex) for X-Acting-Person. 403 pin_wrong (tries_left), 429 / 403 pin_locked'],
           ['POST /lock', 'Ends the switch (the given act token, or whoever is on the device)'],
@@ -65,9 +65,27 @@ export function Section() {
         report runs and exports, the switch itself, Lock, still here).
       </P>
       <P>
+        A device token the request&apos;s group doesn&apos;t know (<Mono>findDevice()</Mono>, under the
+        group&apos;s RLS) is looked up again by its token alone in system mode (<Mono>deviceByToken()</Mono>,
+        CLAUDE.md rule 2: the token finds the row, and only its own group&apos;s name and venue are read). When it
+        is another group&apos;s and the signed-in account belongs to that group too (<Mono>isMember()</Mono>; a
+        platform admin to every group), the group was switched on a shared device: every request, reads
+        included, is refused with 409 code <Mono>shared_device_other_group</Mono> (<Mono>OTHER_GROUP</Mono>) and{' '}
+        <Mono>{'{ device: { id, name, venue_name }, group: { id, name } }'}</Mono>, before the person token is
+        read (18 Dec 2026, outstanding 57). Before, that was <Mono>shared_device_unknown</Mono>, the admin forgot
+        the device and sent the change again as the account, in either group. A token no group the account is
+        in knows (a stopped device, a browser another account signed in on) stays unknown: 404 on a change, a
+        read passes as the account, and nothing about the other group is said. Every request with a device
+        token now reads the device (one index look-up), reads included; <Mono>req.sharedDevice</Mono> is still
+        set only for a change or with an act token.
+      </P>
+      <P>
         <Mono>req.acting</Mono> then holds the person. <Mono>permissionLevel()</Mono> /{' '}
         <Mono>permissionLevels()</Mono> return the lower of the account&apos;s level and an office PIN
-        person&apos;s own (platform admins included), and <Mono>requireRole()</Mono> checks both roles.{' '}
+        person&apos;s own (platform admins included), and <Mono>requireRole()</Mono> checks both roles through{' '}
+        <Mono>hasRole(req, ...roles)</Mono> (<Mono>middleware/auth.js</Mono>), which a role rule inside a route
+        asks too, never <Mono>req.user.role</Mono> alone (the account&apos;s): <Mono>team.js</Mono>&apos;s only an
+        owner invites or promotes an owner (18 Dec 2026).{' '}
         A platform admin&apos;s powers are for the platform admin in person: <Mono>requirePlatformAdmin()</Mono>{' '}
         refuses while anyone is switched in (an office or till PIN, a platform admin&apos;s own PIN included), and
         the cross-tenant branches (the issue log&apos;s <Mono>scope=all</Mono> and status changes, feature request
@@ -103,7 +121,15 @@ export function Section() {
         the act token (memory only: a reload is a Lock), and the idle timer (taps and keys;{' '}
         <Mono>IDLE_MS</Mono>). <Mono>lib/api.js</Mono> sends both headers on every call, and on 403{' '}
         <Mono>person_needed</Mono> / <Mono>office_pin_needed</Mono> asks <Mono>askWho()</Mono> and sends the call
-        once more; on 404 <Mono>shared_device_unknown</Mono> it forgets the device. Whenever the person changes
+        once more; on 404 <Mono>shared_device_unknown</Mono> it forgets the device. On 409{' '}
+        <Mono>shared_device_other_group</Mono> (<Mono>OTHER_GROUP</Mono>, the group switched on the device) it
+        does neither: the device is kept, the call is not sent again (never as the account), and{' '}
+        <Mono>TenantGate</Mono>, whose <Mono>GET /me</Mono> gets the same refusal and doesn&apos;t retry it, shows{' '}
+        <Mono>This device is shared for</Mono> the device&apos;s group with Switch back (<Mono>backToDevice()</Mono>:
+        this login&apos;s organisation marked applied in <Mono>maca_login_org</Mono>, then <Mono>pick()</Mono> of
+        that group, so the login-organisation effect doesn&apos;t switch to the refused group again once{' '}
+        <Mono>/me</Mono> answers) and Sign out (<Mono>signOutToDevice()</Mono>: the device&apos;s group stored as
+        the pick first, so the next sign-in on it starts there; fix round, 18 Dec 2026). Whenever the person changes
         (a switch, Lock, the idle lock, still-here finding the switch ended, the device forgotten),{' '}
         <Mono>lib/sharedDevice.js</Mono>&apos;s <Mono>set()</Mono> calls the layer&apos;s <Mono>onPersonChange</Mono>{' '}
         (handed over with <Mono>setServerCalls()</Mono>), which invalidates every query: the page is read again

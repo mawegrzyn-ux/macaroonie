@@ -1,7 +1,9 @@
 // Remote access (migration 239): devices linked by the code they show, who
 // may see, connect and set up, and sessions through real WebSockets with a
 // stand-in device: asked, allowed, pictures and input relayed, and every way
-// a session ends. Also the relay between two API processes (Redis).
+// a session ends. Also the relay between two API processes (Redis). On a
+// shared tablet a session is the person switched in's, never the signed-in
+// account's (18 Dec 2026).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -9,10 +11,12 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import WebSocket from 'ws'
 import { getApp, as, ok, closeApp, sql } from './support/app.mjs'
-import { resetAndSeed, A, B } from './support/seed.mjs'
+import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
+import { DEVICE_HEADER, ACT_HEADER } from '../src/middleware/sharedDevice.js'
 import { attachWss } from '../src/config/ws.js'
 import { _timing, _local } from '../src/services/remoteRelay.js'
-import { endStaleSessions } from '../src/services/remoteSvc.js'
+import { endStaleSessions, verifyAgent, _agentCacheSize } from '../src/services/remoteSvc.js'
+import { randomUUID } from 'node:crypto'
 
 let ids, owner, other, V, VB
 const USER = 'a-support', VIEWONLY = 'a-looker'
@@ -175,6 +179,24 @@ test('a device shows a code, is linked in Store tech and signs in with its secre
   assert.equal(renamed.name, 'Office PC')
   assert.equal(renamed.consent, 'unattended')
   assert.equal((await owner.patch(`/api/pos/remote/agents/${agent.id}`, { consent: 'sometimes' })).status, 400)
+})
+
+// Outstanding 283: a device's sign-in kept a miss for any well-formed id in
+// the cache, before the secret was checked, so made-up ids grew it without
+// end. Only devices that exist are kept now.
+test('made-up device ids never grow the sign-in cache', async () => {
+  const { agent, secret } = await linked({ name: 'Cache PC' })
+  const before = _agentCacheSize()
+  for (let i = 0; i < 50; i++) assert.equal(await verifyAgent(randomUUID(), 'x'.repeat(40)), null)
+  assert.equal((await device.get('/remote-api/me', undefined, remoteHeaders(randomUUID(), 'y'.repeat(40)))).status, 401)
+  assert.equal(_agentCacheSize(), before, 'no misses kept')
+  // A real device signs in and is kept; a wrong secret for it adds nothing.
+  assert.equal((await verifyAgent(agent.id, secret))?.id, agent.id)
+  const withIt = _agentCacheSize()
+  assert.ok(withIt <= before + 1)
+  assert.equal(await verifyAgent(agent.id, 'z'.repeat(40)), null)
+  assert.equal(_agentCacheSize(), withIt)
+  assert.equal((await device.get('/remote-api/me', undefined, remoteHeaders(agent.id, secret))).status, 200)
 })
 
 test('who may see, connect and set up', async () => {
@@ -479,4 +501,84 @@ test('the Windows download page and installer', async () => {
   const short = await app.inject({ method: 'GET', url: '/remote', headers: { host: 'pos.macaroonie.com', 'x-forwarded-proto': 'https' } })
   assert.equal(short.statusCode, 302)
   assert.equal(short.headers.location, '/remote-api/setup')
+})
+
+// The support person (Use) switches in with their office PIN on a tablet
+// another account signed in and marked shared at the venue (outstanding 57,
+// 18 Dec 2026).
+async function sharedTablet(who, name) {
+  const tablet = await ok(who.post('/api/shared-devices', { venue_id: V, name }), 'marks ' + name)
+  const [me] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${USER}`
+  const sw = await ok(who.post('/api/shared-devices/act', { person: 'user:' + me.id, pin: '6283' }, { [DEVICE_HEADER]: tablet.token }), 'switched in')
+  return { tablet, h: { [DEVICE_HEADER]: tablet.token, [ACT_HEADER]: sw.token } }
+}
+async function dropTablets(tablets) {
+  for (const t of tablets) {
+    if (t) await sql`DELETE FROM shared_devices WHERE id = ${t.device.id} AND tenant_id = ${ids.a}`
+  }
+}
+
+test('on a shared tablet a session is the person\'s, never the signed-in account\'s', async () => {
+  // Started on the owner's tablet: recorded as the person, who opens it and ends it.
+  await startWs()
+  const { agent, secret } = await linked({ name: 'Shared desk PC', consent: 'unattended' })
+  const dev = await online(agent, secret)
+  const made = {}
+  try {
+    await ok(user.put('/api/shared-devices/my-pin', { pin: '6283' }), 'support office PIN')
+    const { tablet, h } = await sharedTablet(owner, 'Office tablet')
+    made.tablet = tablet
+    const s = await ok(owner.post(`/api/pos/remote/agents/${agent.id}/sessions`, {}, h), 'start')
+    assert.equal(s.session.started_by, USER, 'the person, not the account')
+    assert.equal(s.session.started_by_name, 'Sam Support')
+    const view = viewerSocket(s.token)
+    const asked = await until(() => has(dev, m => m.type === 'session.request' && m.session_id === s.session.id), 'request')
+    assert.equal(asked.by, 'Sam Support', 'the device is told who')
+    dev.send({ type: 'session.accept', session_id: asked.session_id })
+    await until(() => has(view, m => m.state === 'connected'), 'the viewer opens for the person')
+    await ok(owner.post(`/api/pos/remote/sessions/${s.session.id}/end`, {}, h), 'theirs to end')
+    assert.equal((await until(() => has(view, m => m.state === 'ended'), 'ended')).reason, 'viewer')
+  } finally {
+    await dropTablets([made.tablet])
+    await user.delete('/api/shared-devices/my-pin')
+    await sql`UPDATE remote_sessions SET ended_at = now(), end_reason = 'viewer' WHERE agent_id = ${agent.id} AND ended_at IS NULL`
+  }
+})
+
+test('on a shared tablet someone else\'s session needs Manage for the person, whoever signed the tablet in', async () => {
+  // The owner's own session, started from their own device. The support
+  // person (Use) switched in may not end it: not because the owner signed
+  // the tablet in (its sub matched the account's), nor through the platform
+  // admin's pass on a tablet a platform admin signed in.
+  const { agent } = await linked({ name: 'Back desk PC' })
+  const pa = as(PLATFORM, ids.a)
+  const made = {}
+  try {
+    await ok(user.put('/api/shared-devices/my-pin', { pin: '6283' }), 'support office PIN')
+    const [other] = await sql`
+      INSERT INTO remote_sessions (tenant_id, venue_id, agent_id, started_by, started_by_name)
+      VALUES (${ids.a}, ${V}, ${agent.id}, ${A.owner}, 'The owner') RETURNING id`
+    const endIt = (who, headers) => who.post(`/api/pos/remote/sessions/${other.id}/end`, {}, headers)
+    const stillGoing = async () => (await sql`SELECT ended_at FROM remote_sessions WHERE id = ${other.id}`)[0].ended_at === null
+
+    const onOwners = await sharedTablet(owner, 'Office tablet')
+    made.ownerTablet = onOwners.tablet
+    assert.equal((await endIt(owner, onOwners.h)).status, 403, 'not on the owner\'s tablet')
+    assert.ok(await stillGoing(), 'still going')
+
+    const onPa = await sharedTablet(pa, 'Platform tablet')
+    made.paTablet = onPa.tablet
+    const flags = await ok(pa.get(`/api/pos/remote/venues/${V}`, undefined, onPa.h))
+    assert.deepEqual([flags.can_use, flags.can_manage], [true, false], 'the person\'s own level, no platform admin pass')
+    assert.equal((await endIt(pa, onPa.h)).status, 403, 'not on the platform admin\'s tablet')
+    assert.ok(await stillGoing(), 'still going')
+
+    // The platform admin in person still may.
+    await ok(endIt(pa), 'the platform admin on their own device')
+    assert.ok(!(await stillGoing()), 'ended')
+  } finally {
+    await dropTablets([made.ownerTablet, made.paTablet])
+    await user.delete('/api/shared-devices/my-pin')
+    await sql`UPDATE remote_sessions SET ended_at = now(), end_reason = 'viewer' WHERE agent_id = ${agent.id} AND ended_at IS NULL`
+  }
 })

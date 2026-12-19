@@ -157,9 +157,10 @@ export function Section() {
         Never on the server. The simulator runs only against an API on this computer: it refuses any other
         address before making a request (exit 2), and signs in with the test-mode sign-in, which a production
         API does not accept. Both launchers refuse a deployed checkout (exit 2) and start the API with a fixed
-        list of variables, so no mail or model key in the shell reaches it. Not on an untrusted network
-        either: the APIs they start listen on every address of the computer and accept the test sign-in, so
-        anyone who can reach the port can act as the platform admin while it runs (outstanding 268).
+        list of variables, so no mail or model key in the shell reaches it. That list holds{' '}
+        <Mono>HOST=127.0.0.1</Mono>: the APIs they start accept the test sign-in, so they answer on this
+        computer only, never on its other addresses (outstanding 268). A stack&apos;s Redis and Postgres listen
+        on localhost only too.
       </InfoBox>
 
       <H3>The boundary</H3>

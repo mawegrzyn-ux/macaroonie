@@ -25,7 +25,8 @@ What `start.sh` does:
   environment to `$HARNESS_DIR/env.sh`.
 - It writes a Vite config that merges `admin/vite.config.js` and swaps `@auth0/auth0-react`
   for `auth0-stand-in.jsx`. The stand-in signs in as `localStorage.harness_sub`, and the API's
-  test stub takes the token `test:<sub>`.
+  test stub takes the token `test:<sub>`. `localStorage.harness_org` (with `harness_sid`) is the
+  organisation picked on Auth0's login screen, for `TenantGate`'s login organisation.
 - It runs the seed. The default, `seed-basic.mjs`, gives tenants A and B and fills A with
   every area's fixtures. The seed's last JSON line is kept in `$HARNESS_DIR/seed.json`.
 - It starts the API with the test sign-in on `API_PORT` (3049) and Vite on `ADMIN_PORT` (5219).

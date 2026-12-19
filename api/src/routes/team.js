@@ -27,7 +27,7 @@
 
 import { z } from 'zod'
 import { withTenant, sql } from '../config/db.js'
-import { requireAuth, requireRole } from '../middleware/auth.js'
+import { requireAuth, requireRole, hasRole } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import {
   isConfigured     as auth0IsConfigured,
@@ -144,8 +144,9 @@ export default async function teamRoutes(app) {
     `)
     if (existing) throw httpError(409, 'User already exists in this tenant')
 
-    // Only owners can invite other owners
-    if (body.role === 'owner' && req.user.role !== 'owner' && !req.isPlatformAdmin) {
+    // Only owners can invite other owners: on a shared device the person
+    // switched in too, never the account alone (hasRole()).
+    if (body.role === 'owner' && !hasRole(req, 'owner')) {
       throw httpError(403, 'Only owners can invite other owners')
     }
 
@@ -249,7 +250,7 @@ export default async function teamRoutes(app) {
     if (!isCustomRole && body.role && !ROLES.includes(body.role)) {
       throw httpError(400, 'Invalid role')
     }
-    if (!isCustomRole && body.role === 'owner' && req.user.role !== 'owner' && !req.isPlatformAdmin) {
+    if (!isCustomRole && body.role === 'owner' && !hasRole(req, 'owner')) {
       throw httpError(403, 'Only owners can promote to owner')
     }
 

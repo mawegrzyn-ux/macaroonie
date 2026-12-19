@@ -248,6 +248,27 @@ export function attachWss(httpServer) {
 }
 
 /**
+ * Closes every socket before this process stops (server.js's shutdown(),
+ * outstanding 283). Each is told 1012 (service restart), so the till, kitchen
+ * screen, kiosk, menu screen or office page reconnects within a second or two,
+ * to another process of the cluster, and the HTTP server's close no longer
+ * waits on it until PM2's kill. A peer that doesn't answer the close within
+ * `graceMs` (a device whose network went away) is cut. No socket is taken
+ * after this (an upgrade still in its handshake is refused with 503 by ws).
+ * Resolves once every socket has gone.
+ */
+export function closeWss(graceMs = 1000) {
+  const server = wss
+  wss = null
+  if (!server) return Promise.resolve()
+  return new Promise(resolve => {
+    const cut = setTimeout(() => { for (const ws of server.clients) ws.terminate() }, graceMs)
+    server.close(() => { clearTimeout(cut); resolve() })
+    for (const ws of server.clients) ws.close(1012, 'Service restart')
+  })
+}
+
+/**
  * May this sub hear one of a venue's staff rooms? A platform admin may;
  * anyone else needs an active users row in the venue's group, found by sub,
  * whose role has the room's module (bookings or web_orders) at View or above
@@ -285,6 +306,9 @@ function joinRoom(ws, room) {
 }
 
 function joinRooms(ws, list) {
+  // Closed while its checks ran (by the device, or by closeWss() at a
+  // shutdown): its 'close' has fired already, so it would never leave.
+  if (ws.readyState !== ws.OPEN) return
   for (const room of list) {
     if (!rooms.has(room)) rooms.set(room, new Set())
     rooms.get(room).add(ws)

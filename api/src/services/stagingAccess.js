@@ -14,6 +14,7 @@ import crypto from 'node:crypto'
 import { promisify } from 'node:util'
 import { withTenant } from '../config/db.js'
 import { env } from '../config/env.js'
+import { sameOriginPath } from '../../../shared/links.js'
 
 const scrypt = promisify(crypto.scrypt)
 
@@ -113,12 +114,16 @@ export function stagingOrigin(slug) {
 }
 
 /**
- * Where to send someone after signing in: a path on the same host only
- * ("/x", never "//evil.com" or a full URL), else the home page.
+ * Where to send someone after signing in: a path on the same host only, else
+ * the home page. sameOriginPath() (shared/links.js) reads it as the browser
+ * will read the Location, so //host, /\host, a full URL and a tab or new
+ * line inside (the browser drops them: /<TAB>/host is //host) all go home
+ * (18 Dec 2026, security batch fix round).
  */
 export function safeNext(next) {
   const s = String(next || '')
-  if (!s.startsWith('/') || s.startsWith('//') || s.startsWith('/\\')) return '/'
-  if (/[\r\n]/.test(s)) return '/'
-  return s.slice(0, 2000)
+  if (!s.startsWith('/')) return '/'
+  return (sameOriginPath(s, SAME_HOST) || '/').slice(0, 2000)
 }
+// Any origin will do: only whether the path stays on it counts.
+const SAME_HOST = 'https://staging.invalid'

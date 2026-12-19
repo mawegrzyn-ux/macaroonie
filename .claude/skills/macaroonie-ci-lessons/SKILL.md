@@ -221,6 +221,11 @@ then add a line here.
   - Also build `pos/` when a device app changed.
 - [ ] **No typographic quotes as delimiters and no invisible characters** in the changed files
   (rule 25).
+- [ ] **A change to `deploy.yml`'s script: one command per line.** The ssh step's
+  `script_stop` puts an exit check after every line that doesn't end with a backslash, so a
+  quoted string, `$( )`, heredoc or pipe that runs on to the next line breaks only on the
+  server, after the API has been reloaded (19 Dec 2026). Put anything longer in `scripts/` and
+  run `test/infra-deploy-script.test.mjs` (`infra.md`).
 - [ ] **No ORDER BY on a `::text AS <same name>` column.** It sorts the text by the database's
   collation: CI's en_US puts '-infinity' after the dates, a local C database before them
   (`general.md`, 9 Dec 2026). Sort by the table column.

@@ -315,6 +315,7 @@ export function Section() {
         <li>Card machines need the internet. Without it, take the card on the machine by itself and tap <strong>Card</strong> as before.</li>
         <li>The <strong>Card payments</strong> list on the Card machines tab shows every payment and refund with the machine, the till and the card (e.g. Visa •••• 4242). Payments that went through but aren&apos;t on any bill are flagged: add them on the till (Pay offers it) or refund them in the provider&apos;s own app. Till reports staff can see the list too.</li>
         <li>Cash Recon: venues that counted Card into a takings field now count Card machine there too.</li>
+        <li>If the connection to SumUp breaks just as a payment starts, the till never sends the same payment to a SumUp machine twice. It keeps waiting and finds the payment on the machine when the guest pays. If it can&apos;t look (the platform hasn&apos;t set up its SumUp link yet), the payment is stopped on the machine and shows as failed with <strong>look at the card machine before taking the payment again</strong>. Check the machine: if it took the money, don&apos;t take it again. A payment that is only slow to start (SumUp, Stripe or Dojo taking a while to answer) is left to finish for about 50 seconds before the till looks for it.</li>
       </ul>
 
       <H3>Device addresses and disconnecting</H3>
@@ -1152,6 +1153,9 @@ export function Section() {
         day is closed</strong> is on (Store tech → Cash Recon link), the day's sales, takings by way of paying,
         charges and tips are written into that day of Cash Recon; otherwise use{' '}
         <strong>Fill Cash Recon</strong> on the day in Till reports. A submitted Cash Recon day isn't changed.
+        The fill is done before the till hears the day is closed. If the connection drops at that moment,
+        the till sends the Z again and the fill is done then. It fills the day once, and leaves any figure a
+        manager typed in Cash Recon in between as it is.
       </P>
 
       <H3>Till reports</H3>
