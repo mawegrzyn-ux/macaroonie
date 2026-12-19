@@ -27,9 +27,11 @@
 //
 // Scope: a programme is a tenant's (scope 'tenant', earned and redeemed at
 // every venue taking part) or Macaroonie's own network programme (scope
-// 'network', tenant_id NULL, members across tenants linked by
-// loyalty_identities). Only tenant programmes are built so far; the
-// network one exists in the data model and stays switched off.
+// 'network', tenant_id NULL). Only tenant programmes are built. Cross-group
+// loyalty is switched off (migration 369, outstanding 439): the network row
+// stays off, no group takes part (features.network false), and nothing links
+// a guest's memberships of different groups (loyalty_identities stays empty;
+// loyaltySvc.js linkNetworkIdentity() is the seam a network step fills).
 
 import { fillNames, wordingProblems, DEFAULT_NEWSLETTER, NEWSLETTER_MAX } from './businessNames.js'
 

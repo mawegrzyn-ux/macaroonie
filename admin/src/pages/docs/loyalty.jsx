@@ -25,11 +25,27 @@ export function Section() {
       <P>
         A programme is a <Mono>loyalty_programmes</Mono> row with a scope: <Mono>tenant</Mono> (one per tenant,
         made on first read by <Mono>ensureProgramme()</Mono>, starts switched off) or <Mono>network</Mono>{' '}
-        (Macaroonie&apos;s own, <Mono>tenant_id</Mono> NULL, seeded switched off). Members of different tenants
-        with the same email are linked by <Mono>loyalty_identities</Mono> (only the sha-256 of the email, global,
-        system mode only), so a network programme can later count across tenants without copying anyone&apos;s
-        details. Only tenant programmes are built: the network row, the identities and the{' '}
-        <Mono>network</Mono> feature switch are there, nothing reads them yet.
+        (Macaroonie&apos;s own, <Mono>tenant_id</Mono> NULL, seeded switched off). Only tenant programmes are
+        built. Cross-group loyalty is switched off (migration 369, the owner&apos;s decision of 19 Dec 2026):
+        nothing links a guest&apos;s memberships of different groups. Until then every join wrote{' '}
+        <Mono>loyalty_identities</Mono> (the plain sha-256 of the email) and the member&apos;s{' '}
+        <Mono>identity_id</Mono>; 369 removed every identity and link. Kept as scaffolding for a future network
+        programme: the network row (off), the group&apos;s <Mono>network</Mono> feature switch (the Programme
+        tab&apos;s Macaroonie loyalty, disabled; <Mono>PUT /api/loyalty/programme</Mono> stores false),{' '}
+        <Mono>loyalty_identities</Mono> (empty) and <Mono>loyalty_members.identity_id</Mono> (NULL).
+      </P>
+      <P>
+        The off switch is in the schema: <Mono>CHECK loyalty_members_network_off (identity_id IS NULL)</Mono>{' '}
+        refuses a link from a tenant&apos;s transaction and from system mode alike, so a seed, a script or copied
+        code fails loudly. <Mono>loyalty_identities</Mono> is a new kind of global table: no{' '}
+        <Mono>tenant_id</Mono>, RLS forced with one policy, <Mono>system_only</Mono>{' '}
+        (<Mono>app.bypass_rls = &apos;on&apos;</Mono>), so a tenant&apos;s transaction reads no row and can&apos;t
+        write one; its <Mono>email_hmac</Mono> is to hold an HMAC-SHA256 of the trimmed, lower-cased email under
+        a platform key, never a plain sha-256. <Mono>linkNetworkIdentity(tenantId, memberId)</Mono>{' '}
+        (<Mono>services/loyaltySvc.js</Mono>) is the one seam a network step fills: it returns{' '}
+        <Mono>{'{ linked: false, reason: \'off\' }'}</Mono> and nothing calls it. Its doc comment lists the four
+        conditions it must check then (the network row on, the group taking part, the guest&apos;s own consent
+        in their signed-in web app, the platform key); outstanding 439 lists what turning it on needs.
       </P>
       <H3>Tables</H3>
       <DataTable
@@ -38,10 +54,11 @@ export function Section() {
           ['loyalty_programmes', 'enabled, accounts_open (guest accounts with the programme off, migration 325; only Vouchers sets it), settings (normaliseProgramme(): name, points { label, per_pound, min_spend_pence, welcome, expiry_months }, features { points, stamps, rewards, wallet_apple, wallet_google, web_app, network }, channels { till | kiosk | online: { earn, redeem } }, venue_ids (null = every venue), signup { ask_phone, terms_text, marketing_text, welcome_text, account_terms_text }, card colours), member_seq.'],
           ['loyalty_rewards', 'data (normaliseReward(): kind amount_off | percent_off | free_item, value, item_ids / section_ids, min_spend_pence, channels, valid_days, image), points_cost (null = not for points), is_active, sort_order.'],
           ['loyalty_stamp_cards', 'data (normaliseStampCard(): stamps_needed, earn { per item | visit, item_ids, section_ids, min_spend_pence, max_per_sale }), reward_id (ON DELETE RESTRICT).'],
-          ['loyalty_members', 'The guest\'s account: member_no (9 digits, Luhn), card_token (the QR code, unique), status active | closed | erased, name, email, email_hash, phone, points, points_earned / spent, visits, spend_pence, consents ({ terms, account, marketing }), notes, tags, customer_id, identity_id, wallet_token (sealed) and wallet times, joined_at (the account made), loyalty_joined_at (in the programme since; NULL = an account only, migration 325), joined_channel (web | till | kiosk | online | staff | voucher).'],
+          ['loyalty_members', 'The guest\'s account: member_no (9 digits, Luhn), card_token (the QR code, unique), status active | closed | erased, name, email, email_hash, phone, points, points_earned / spent, visits, spend_pence, consents ({ terms, account, marketing }), notes, tags, customer_id, identity_id (the cross-group link: always NULL, CHECK loyalty_members_network_off, migration 369), wallet_token (sealed) and wallet times, joined_at (the account made), loyalty_joined_at (in the programme since; NULL = an account only, migration 325), joined_channel (web | till | kiosk | online | staff | voucher).'],
           ['loyalty_ledger', 'Every change of points or stamps: kind earn | redeem | release | adjust | welcome | expire | stamps | card_full, points, stamps, stamp_card_id, source (check | order | redemption | staff | join | expiry | stamp_card + source_id), venue, channel, spend. A redemption takes and gives back points once (partial unique index).'],
           ['loyalty_member_rewards', 'Rewards a member holds (from a full stamp card or given by staff): available | reserved | used | expired | cancelled, expires_at.'],
           ['loyalty_redemptions', 'A reward taken out to spend: reserved (points taken at once) → used (on a check or an order) or released (points / held reward back). channel, venue, check_id or order_id, discount (what it may take off), used_event_id, expires_at (2 hours; an online order\'s 1 day).'],
+          ['loyalty_identities', 'Cross-group scaffolding (migration 369): global (no tenant_id), RLS forced with one policy system_only (system mode only), empty; email_hmac (an HMAC-SHA256 of the email under a platform key, never a plain sha-256), created_at. Nothing writes it; the minute sweep deletes any identity no member uses.'],
           ['loyalty_codes / loyalty_sessions', 'The web app\'s emailed codes (hash of email + code, attempts, 15 minutes) and sign-ins (hash of the token, 120 days).'],
           ['loyalty_wallet_settings / loyalty_wallet_devices', 'A tenant\'s own Apple / Google accounts (sealed) and the Apple devices holding a member\'s pass (push tokens sealed).'],
           ['pos_checks / orders', 'loyalty_member_id and loyalty_settled_key (what settling last saw).'],
@@ -72,7 +89,20 @@ export function Section() {
         settles anything whose <Mono>loyalty_settled_key</Mono> is behind (checks of the last 30 days, orders
         of 60), releases reservations past their time that are on no check, takes off points past the
         programme&apos;s expiry (the whole balance after the months with no activity), marks held rewards past
-        their date expired, and deletes old codes and sessions; then <Mono>pushWalletUpdates()</Mono>.
+        their date expired, and deletes old codes and sessions; then, in its own try, deletes cross-group
+        identities no member uses, 500 at a time; then <Mono>pushWalletUpdates()</Mono>.
+      </P>
+      <P>
+        The identities delete is two statements in one system-mode <Mono>READ COMMITTED</Mono> transaction
+        (<Mono>withSystem()</Mono>). The first selects the unused identities <Mono>FOR UPDATE SKIP LOCKED</Mono>,
+        passing over any a linking transaction holds (its foreign-key check&apos;s key share lock). Its snapshot
+        can be from before a link that commits while it runs, and that row is then free to lock, so the second
+        statement deletes only the locked ids that are still unused, read with a fresh snapshot once the locks
+        are held: a link committed meanwhile keeps its identity, and a link tried after the locks waits and then
+        fails (<Mono>23503</Mono>). One <Mono>DELETE ... WHERE NOT EXISTS</Mono> statement, even with{' '}
+        <Mono>SKIP LOCKED</Mono>, would read the old snapshot and delete the identity, and{' '}
+        <Mono>ON DELETE SET NULL</Mono> would clear the new link without an error. Nothing links today (the
+        CHECK), so this is for the network step to rely on.
       </P>
       <H3>Spending: reserve, use, release</H3>
       <P>
@@ -103,7 +133,7 @@ export function Section() {
       <H3>Guest accounts apart from the programme (migration 325)</H3>
       <P>
         A <Mono>loyalty_members</Mono> row is the guest&apos;s account (docs/VOUCHERS.md section 3): one per email
-        per tenant, with its sign-in, consents and identity. It is in the points programme once{' '}
+        per tenant, with its sign-in and consents. It is in the points programme once{' '}
         <Mono>loyalty_joined_at</Mono> is set; without it, it is an account only, made for gift vouchers while
         the programme is off (or with the account words while it is on), which earns nothing, holds no rewards
         and has no card. The rules are in <Mono>shared/loyalty.js</Mono>: <Mono>accountsOpen(p)</Mono>{' '}
@@ -148,7 +178,8 @@ export function Section() {
         head={['Function (services/loyaltySvc.js)', 'Does']}
         rows={[
           ['setAccountsOpen(tx, tenantId, on)', 'Public, for Vouchers: opens or closes accounts while the programme is off. Nothing else sets accounts_open; the programme\'s PUT leaves it alone.'],
-          ['joinMember(tx, { ..., loyalty, policyUrl })', 'Refused only while accounts are closed. loyalty (the programme tick, default true) joins the programme, with its welcome points, only while it is on; otherwise an account only, consent.account = the account words (joiningWords(), filled in) with the time and, from the web, policy_url. An active account only coming back with loyalty while the programme is on joins it ({ created: false, joined: true }), and joinAnswers() keeps what the form gave: the name and phone typed (the customer row too; a blank phone keeps theirs) and a newsletter yes with consent.marketing (a no never unsubscribes). A closed membership coming back with loyalty keeps its first loyalty_joined_at; coming back on the account words (loyalty false or the programme off) it is an account only: loyalty_joined_at NULL, the old consent.terms dropped (consent.account kept), its points left on the row, hidden until it joins again (D18).'],
+          ['joinMember(tx, { ..., loyalty, policyUrl })', 'Refused only while accounts are closed. loyalty (the programme tick, default true) joins the programme, with its welcome points, only while it is on; otherwise an account only, consent.account = the account words (joiningWords(), filled in) with the time and, from the web, policy_url. An active account only coming back with loyalty while the programme is on joins it ({ created: false, joined: true }), and joinAnswers() keeps what the form gave: the name and phone typed (the customer row too; a blank phone keeps theirs) and a newsletter yes with consent.marketing (a no never unsubscribes). A closed membership coming back with loyalty keeps its first loyalty_joined_at; coming back on the account words (loyalty false or the programme off) it is an account only: loyalty_joined_at NULL, the old consent.terms dropped (consent.account kept), its points left on the row, hidden until it joins again (D18). Writes no cross-group link (identity_id NULL; a membership coming back drops one, migration 369).'],
+          ['linkNetworkIdentity(tenantId, memberId)', 'Cross-group loyalty, switched off (migration 369): returns { linked: false, reason: \'off\' } and writes nothing; nothing calls it. The seam the network step fills, after dropping CHECK loyalty_members_network_off; its doc comment lists the conditions it must then check (outstanding 439).'],
           ['joinLoyalty(tx, member, { programme, channel, by, policyUrl })', 'A later join (the guest\'s Join, the till, staff): loyalty_joined_at = now(), consent.terms (the filled words) recorded with the channel and, from the web, policy_url, welcome points once (giveWelcome() checks the ledger for a welcome row).'],
           ['settleCheck() / settleOrder()', 'Earning targets only for a member inProgramme, and only for a sale that became theirs at or after loyalty_joined_at: a check by the later of its first check.closed event and the last check.member_set naming the member (pos_events.created_at, the server\'s clock, so a till\'s clock doesn\'t matter; a card shown after paying still counts); an order by placed_at. A sale settled again after a late join gives nothing for before it. A member on a sale who doesn\'t earn for it is passed to settleSource() in upTo: they keep no more than the ledger already gave for that source (a sale of a membership closed before keeps its points less refunds; nothing is ever added, and no visit is counted). Otherwise unchanged: what the sale should give now minus the ledger.'],
           ['memberSummary()', 'An account only: { id, member_no, name, email, phone, status, joined_at, marketing_opt_in, in_programme: false, account_only: true } (no card token, points, stamps or rewards). spendableRewards() is empty and reserveReward() refuses (422).'],
@@ -400,8 +431,10 @@ export function Section() {
         redemptions. <Mono>eraseMember()</Mono>: releases reserved rewards, deletes sessions, codes and wallet
         devices, cancels held rewards, clears staff notes on the ledger and the member&apos;s name, email,
         email_hash, phone, notes, tags, consents, newsletter, customer and identity links; a new random card
-        token stops the card; status <Mono>erased</Mono>. The ledger keeps its numbers. The identity row goes
-        when no member uses it. Customers → Anonymise calls <Mono>eraseMembersOfCustomer()</Mono> in the same
+        token stops the card; status <Mono>erased</Mono>. The ledger keeps its numbers. The minute sweep deletes
+        a cross-group identity no member uses (none exist while cross-group loyalty is off; before migration 369
+        the erase&apos;s own delete ran on a second connection before its transaction committed, so it never
+        deleted one). A staff email change clears <Mono>identity_id</Mono> too. Customers → Anonymise calls <Mono>eraseMembersOfCustomer()</Mono> in the same
         transaction (by customer id or any of the emails it anonymises). The newsletter is set only by the
         guest (joining, the web app); staff can only take it off.
       </P>
