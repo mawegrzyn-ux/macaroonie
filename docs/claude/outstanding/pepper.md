@@ -259,3 +259,24 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - The Emails page's sent list shows the type as written, `ai_access_code` capitalised ("Ai_access_code"); a readable name there ("Booking change code") is the emails area's (`EmailTemplates.jsx`).
 - The kind has no booking date, time, covers or reference field: the words can't say which booking the code is for. Add fields to `shared/emails/pepper.js` (`fieldsFor()` from the booking) if owners ask; the code itself stays in the details only.
 - The kind is grouped under the assistant's staff name (Pepper) on the Emails page, while the email's built-in words and the guest chat say "an AI assistant"; a group that changes the words should keep the assistant unnamed to guests.
+
+**390. Ask Pepper now: limits** *(noted 19 Dec 2026, task #269, no migration)*
+- **Not tried on a phone or with the live model**: no evaluation task in `api/eval` for a capture asked at once; the browser check ran against the stand-in model only.
+- **The chat is the only record**: nothing is kept on For review, so someone who manages Pepper doesn't see a capture asked at once unless they read that person's chat.
+- **No offline queue**: without a connection the upload fails and the window says so; Keep for review fails the same way.
+- **Closing or leaving while it sends drops the photo**: the upload is deleted and nothing opens; the person takes it again.
+- **A first send that gets no answer from the server** puts the line back on the chat's box but not the photo (`ChatView` discards files after an error with no status, as for any message).
+- To try on a phone with today's Office build: Ask Pepper now from Photo, From phone and a shared picture; Pepper's Attach with two pictures and a PDF; Pepper's Camera with and without the camera permission (the web view's file chooser, read in react-native-webview 14.0.1's Android source, not tried).
+
+**391. What Pepper can't do from a capture yet** *(noted 19 Dec 2026, task #269)*
+- Book a purchase invoice: `purchase_invoices` is written only by the Receive page's `POST /api/ai/invoices/read`; Pepper says what it read and offers the page.
+- Put the receipt photo on the expense it adds (`POST /:venueId/cash-recon/expenses/:expenseId/receipt` is the page's).
+- Put the photo on an H&S action (`attachment_media_id` is a Media library item).
+- Tick a paper checklist from a photo.
+- Log a temperature read off a picture (a thermometer, a probe display): the owner question of the design, built as recommended (not now): a measured value comes only from the person's own words (`checkValues()`, the H&S note "Never make up a temperature", the Captures paragraph). Revisit after a live try.
+
+**392. Several pictures or a PDF shared to the Office app, straight to Pepper** *(noted 19 Dec 2026, task #269; waits on shell's item 67, a new Office build)*
+- Until then Pepper's own Attach takes several pictures and PDFs, and the app's share keeps the first picture for Capture.
+- When it is built: the page's bridge posts `args || {}` and `makeHandler()` hands `msg.args` on, so a file call takes `{ index }`, never a bare number (0 would arrive as `{}`); one file per bridge reply (a 5 MB picture is 6.7 MB of base64 in one `injectJavaScript`); five 5 MB files are more than a chat takes (`MAX_CONVERSATION_BYTES`, 20 MB); the hub's `shared-no-capture` says "A picture was shared". `office-app/App.js` is hub's in `areas.json` and `admin/src/lib/officeApp.jsx` shell's.
+- Also later: Capture's files mode, `takeShared()` for files, the app's intent filters for PDFs and several files, `expo-file-system` as a direct dependency, `share.file({ index })` (about 60 minutes for the app and 20 for Capture's files mode, plus the owner's build); Keep for review with several files or a PDF (a migration, the route, For review, Open in Pepper); Ask Pepper now also leaving the capture on For review; sharing to the iPhone app.
+

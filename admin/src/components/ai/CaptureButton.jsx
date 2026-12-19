@@ -19,16 +19,28 @@
 // (the camera where the browser or the app has it). Four buttons, two by two:
 // each is one tap, nothing hides behind a second choice, and the labels fit
 // on one line at 390 px. Images only, as Photo: a capture is a photo.
+//
+// Ask Pepper now (task #269, 19 Dec 2026): when the person can chat with
+// Pepper (useAiStatus().can_chat), the window also sends the capture straight
+// into a new chat on the Pepper page: the photo through the chat's own upload
+// (POST /api/ai/attachments), then the ask hand-off For review's Open in Pepper
+// uses ({ ask: { text, files, fresh: true } }), the line from captureText()
+// (shared/assistant.js). Nothing is kept on For review: the chat is the record.
+// A sending ref stops a second tap; a live ref (set in the effect body, as the
+// admin runs under StrictMode) stops a window closed while the photo uploads
+// from opening the chat, and its upload is deleted.
 
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Camera, ImagePlus, Mic, Type, X, Loader2, Check, Inbox, Square } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Camera, ImagePlus, Mic, Type, X, Loader2, Check, Inbox, Square, Sparkles } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { prepareFile } from './attachments'
 import { canListen, listen } from '@/lib/speech'
 import { useVenueWords } from './venueWords'
-import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { useAiStatus } from './ChatView'
+import { ASSISTANT_NAME, CAPTURE_WORDS, captureText } from '@shared/assistant.js'
 import { photoCapture } from '../../lib/officeApp'
 
 const NOTE_MAX = 2000
@@ -40,6 +52,7 @@ export default function CaptureButton({ venueId = null, className, shared = null
   const [open, setOpen] = useState(false)
   const [done, setDone] = useState(null)
   const [initial, setInitial] = useState(null)
+  const canChat = !!useAiStatus().data?.can_chat
   // Something shared to the app: open the window with it (each share its own window).
   useEffect(() => {
     if (!shared) return
@@ -55,7 +68,7 @@ export default function CaptureButton({ venueId = null, className, shared = null
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-semibold">Capture</span>
           <span className="block text-xs text-muted-foreground truncate">
-            {done || 'A photo, a voice note or a line, kept for For review'}
+            {done || (canChat ? 'Send to ' + ASSISTANT_NAME + ' now, or keep for review' : 'A photo, a voice note or a line, kept for For review')}
           </span>
         </span>
       </button>
@@ -70,13 +83,15 @@ const NOT_A_PHOTO = 'Capture keeps a photo (JPEG, PNG, GIF or WebP). That file i
 function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
   const api = useApi()
   const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { data: status } = useAiStatus()
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const [venue, setVenue] = useState(venueId || '')
   const [mode, setMode] = useState(null)        // 'photo' | 'voice' | 'text'
   const [note, setNote] = useState('')
   const [photo, setPhoto] = useState(null)      // { file, preview, from: 'camera' | 'phone' | 'shared' }
   const [hearing, setHearing] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false)        // false | 'keep' | 'ask'
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)   // not an error: e.g. only the first of several shared pictures was kept
   const stop = useRef(null)
@@ -85,7 +100,15 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
   const words = useVenueWords(venue || null)
   useEffect(() => { if (!venue && venues.length) setVenue(venues[0].id) }, [venues, venue])
   const preview = useRef(null)
-  useEffect(() => () => { stop.current?.(); if (preview.current) URL.revokeObjectURL(preview.current) }, [])
+  // One send at a time (a second tap lands before the buttons are disabled),
+  // and whether the window is still open after an await. live is set here, not
+  // by useRef(true): StrictMode's test unmount would leave it false for good.
+  const sending = useRef(false)
+  const live = useRef(false)
+  useEffect(() => {
+    live.current = true
+    return () => { live.current = false; stop.current?.(); if (preview.current) URL.revokeObjectURL(preview.current) }
+  }, [])
 
   /** A photo from the camera, the phone or a share: shrunk (prepareFile()) and shown; the server checks it again. */
   async function takePhoto(f, from) {
@@ -133,7 +156,9 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
   }
 
   async function save() {
-    setBusy(true); setError(null)
+    if (sending.current) return
+    sending.current = true
+    setBusy('keep'); setError(null)
     try {
       let saved
       if (mode === 'photo') saved = await api.upload('/ai/captures', photo.file, { venue_id: venue, note: note.trim() || null })
@@ -144,11 +169,44 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
     } catch (err) {
       setError(errText(err))
     } finally {
+      sending.current = false
       setBusy(false)
     }
   }
 
+  /** Ask Pepper now: the photo as the person's own chat file, then a new chat that sends the line at once. */
+  async function askNow() {
+    if (sending.current) return
+    sending.current = true
+    setBusy('ask'); setError(null)
+    try {
+      let file = null
+      if (mode === 'photo') {
+        file = await api.upload('/ai/attachments', photo.file)
+        // Closed while it uploaded: nothing opens, and the upload goes.
+        if (!live.current) { api.delete('/ai/attachments/' + file.id).catch(() => {}); return }
+      }
+      const text = captureText({ what: CAPTURE_WORDS[mode], venue: venueName, note: note.trim() || null })
+      onClose()
+      navigate('/mobile/assistant', { state: { ask: { text, files: file ? [file] : [], fresh: true } } })
+    } catch (err) {
+      if (live.current) setError(errText(err))
+    } finally {
+      sending.current = false
+      if (live.current) setBusy(false)
+    }
+  }
+
   const ready = venue && !busy && !hearing && (mode === 'photo' ? !!photo : !!note.trim())
+  // Ask Pepper now: only when the person can chat (Pepper set up, on, and theirs),
+  // with the picked venue's name, and while the chat's two limits allow a message.
+  const canChat = !!status?.can_chat
+  const venueName = venues.find(v => v.id === venue)?.name || null
+  const askOff = !canChat ? null
+    : status.units_left === 0 ? ASSISTANT_NAME + ' has used this month\'s allowance, so keep it for review.'
+    : status.share_left === 0 ? 'You\'ve used your share of ' + ASSISTANT_NAME + ' for today, so keep it for review.'
+    : null
+  const askReady = ready && !!venueName && !askOff
   return (
     <div className="fixed inset-0 z-[55] bg-black/40 flex items-end sm:items-center justify-center p-3" data-testid="capture-sheet">
       <div className="w-full max-w-md bg-background rounded-2xl shadow-xl max-h-[85vh] overflow-y-auto">
@@ -159,8 +217,10 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
           </button>
         </div>
         <div className="p-4 space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Kept as it is, with your name and the time, on For review. Nothing reads it until someone opens it in {ASSISTANT_NAME}.
+          <p className="text-sm text-muted-foreground" data-testid="capture-intro">
+            {canChat
+              ? 'Ask ' + ASSISTANT_NAME + ' now and it reads this straight away and offers what to do; nothing changes until you confirm. Keep for review keeps it as it is, with your name and the time, until someone opens it in ' + ASSISTANT_NAME + '.'
+              : 'Kept as it is, with your name and the time, on For review. Nothing reads it until someone opens it in ' + ASSISTANT_NAME + '.'}
           </p>
           {venues.length > 1 && (
             <label className="block text-sm font-medium">Venue
@@ -201,9 +261,17 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
             </label>
           )}
           {error && <p className="text-sm text-destructive" role="alert" data-testid="capture-error">{error}</p>}
+          {canChat && (
+            <>
+              <button type="button" onClick={askNow} disabled={!askReady} className={cn(btnPrimary, 'w-full')} data-testid="capture-ask">
+                {busy === 'ask' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Ask {ASSISTANT_NAME} now
+              </button>
+              {askOff && <p className="text-sm text-muted-foreground" data-testid="capture-ask-off">{askOff}</p>}
+            </>
+          )}
           <div className="flex gap-2">
-            <button type="button" onClick={save} disabled={!ready} className={cn(btnPrimary, 'flex-1')} data-testid="capture-save">
-              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Keep for review
+            <button type="button" onClick={save} disabled={!ready} className={cn(canChat ? btn : btnPrimary, 'flex-1')} data-testid="capture-save">
+              {busy === 'keep' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Keep for review
             </button>
             <button type="button" onClick={onClose} className={btn}>Cancel</button>
           </div>

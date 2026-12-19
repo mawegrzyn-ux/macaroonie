@@ -739,7 +739,37 @@ export function Section() {
         <strong>Open in Pepper</strong> (a new chat with the photo or the words in it, where Pepper reads it)
         or <strong>Dismiss</strong>. You see your own captures; people who manage Pepper see everyone&apos;s.
         Photos are JPEG, PNG, GIF or WebP up to 5 MB (big ones are made smaller on the phone first). Captures
-        opened or dismissed are cleared after 30 days.
+        opened or dismissed are cleared after 30 days. When you can chat with Pepper, Capture can also send it to
+        Pepper straight away: see Ask Pepper about a capture straight away, below.
+      </P>
+      <H3>Ask Pepper about a capture straight away</H3>
+      <P>
+        When Pepper is set up and switched on for you, the Capture button says{' '}
+        <strong>Send to Pepper now, or keep for review</strong>, and its window has{' '}
+        <strong>Ask Pepper now</strong> above Keep for review. Take or pick the photo, or say or type the line,
+        check the venue and tap <strong>Ask Pepper now</strong>. The Pepper page opens with a new chat: your line
+        (&quot;A photo captured for Soho: Brakes delivery, one box short&quot;) with the photo under it. Pepper
+        says what it read and offers what it needs with its card: a delivery received against its supplier
+        order (or a delivery check when there is no order), an expense from a receipt, a supplier&apos;s price
+        list, an H&amp;S action for something broken, waste. Nothing changes until you tap{' '}
+        <strong>Confirm</strong> on the card.
+      </P>
+      <P>
+        Pepper never takes a delivery&apos;s checks (packaging, damage, quality, accepted) or a temperature from
+        a picture: it asks you for them. An invoice can&apos;t be booked from the chat, so Pepper says what it
+        read and links the page. An expense or H&amp;S action Pepper adds doesn&apos;t keep the photo; Pepper
+        says so and offers the page where you can add it.
+      </P>
+      <P>
+        The chat is the record: nothing is kept on For review, and you find it again in Pepper&apos;s Earlier
+        chats. On a shared tablet or phone, Ask Pepper now sends with nobody switched in, and the chat stays
+        in the device&apos;s Earlier chats; tapping Confirm asks for a PIN, as every change does there. When
+        Pepper has used this month&apos;s allowance, or you have used your share for today, Ask Pepper now is
+        greyed out and a line under it says so: keep it for review instead. If the chat still turns the
+        message down, it says why and puts your line and photo back in its message box. Close the window or
+        tap Cancel while the photo is still sending and nothing opens (the photo isn&apos;t kept); a second tap
+        on Ask Pepper now while it sends does nothing. When Pepper isn&apos;t set up, is switched off for the
+        group or isn&apos;t in your role, the window shows only Keep for review, as before.
       </P>
       <H3>Capture a picture from your gallery</H3>
       <P>
@@ -748,10 +778,11 @@ export function Section() {
         Android app you can also start from the picture: open it in your gallery (or any app), tap{' '}
         <strong>Share</strong> and choose <strong>Macaroonie Office</strong>. The app opens on its home screen
         with Capture showing the picture; add a line if you like, check the venue and tap{' '}
-        <strong>Keep for review</strong>. If you aren&apos;t signed in yet, sign in first and Capture opens after
+        <strong>Keep for review</strong> or <strong>Ask Pepper now</strong>. If you aren&apos;t signed in yet, sign in first and Capture opens after
         (the picture waits ten minutes). A capture keeps one photo: share several and the first is kept, so
         share the others one at a time. A link or a note shared from another app opens as a typed capture.
-        Capture keeps pictures only, not PDFs or other files. If your role doesn&apos;t have Pepper, the app
+        Capture keeps pictures only, not PDFs or other files. To send Pepper several pictures or a PDF, open
+        Pepper and use its paperclip (<strong>Attach a photo, screenshot or file</strong>). If your role doesn&apos;t have Pepper, the app
         says the picture wasn&apos;t kept. Sharing to the app needs a version of the app from 26 Nov 2026 or
         later, and isn&apos;t on the iPhone yet.
       </P>

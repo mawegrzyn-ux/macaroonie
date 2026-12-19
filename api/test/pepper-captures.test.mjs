@@ -3,26 +3,37 @@
 // who, when and the venue; listed on For review's Waiting tab; Open in Pepper
 // hands the words and the photo to a new chat; Dismiss takes it off. No model
 // call when a capture is made. Another group's captures are not found.
+// Ask Pepper now (19 Dec 2026, task #269): the capture's line from
+// captureText() (shared/assistant.js), never longer than the chat takes, and
+// the chat's own two calls (upload, then a new chat) with nobody switched in
+// on a shared device, against a stand-in Claude (support/fake-claude.mjs),
+// started before anything imports the app: it sets the API's key and address.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { as, ok, closeApp, sql, getApp } from './support/app.mjs'
-import { resetAndSeed, A, B } from './support/seed.mjs'
-import { fillTenant } from './support/fixtures.mjs'
-import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
-import { DEVICE_HEADER, ACT_HEADER } from '../src/middleware/sharedDevice.js'
+import { startFakeClaude } from './support/fake-claude.mjs'
+
+const claude = await startFakeClaude()
+const { as, ok, closeApp, sql, getApp } = await import('./support/app.mjs')
+const { resetAndSeed, A, B } = await import('./support/seed.mjs')
+const { fillTenant } = await import('./support/fixtures.mjs')
+const { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } = await import('../src/middleware/auth.js')
+const { DEVICE_HEADER, ACT_HEADER } = await import('../src/middleware/sharedDevice.js')
+const { staffInstructions } = await import('../src/ai/prompts.js')
+// A namespace, so a missing export fails its own test rather than the file.
+const assistant = await import('../../shared/assistant.js')
 
 let ids, owner, operator, viewer, other, V
 
 // A 1 x 1 PNG.
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex')
 
-async function upload(sub, tenantId, { name, data, fields = {}, headers = {} }) {
+async function upload(sub, tenantId, { name, data, fields = {}, headers = {}, url = '/api/ai/captures' }) {
   const boundary = '----cap' + Math.random().toString(16).slice(2)
   const parts = []
   for (const [k, v] of Object.entries(fields)) parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`))
   parts.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\n\r\n`), data, Buffer.from(`\r\n--${boundary}--\r\n`))
   const res = await (await getApp()).inject({
-    method: 'POST', url: '/api/ai/captures', payload: Buffer.concat(parts),
+    method: 'POST', url, payload: Buffer.concat(parts),
     headers: {
       authorization: 'Bearer test:' + sub, 'x-tenant-id': tenantId,
       'content-type': `multipart/form-data; boundary=${boundary}`, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, ...headers,
@@ -45,7 +56,7 @@ before(async () => {
   other = as(B.owner, ids.b)
   V = filled.ids.venue
 })
-after(closeApp)
+after(async () => { await claude.close(); await closeApp() })
 
 test('a typed line and a voice note wait on For review, with who, when and the venue; no model call', async () => {
   const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM ai_requests WHERE tenant_id = ${ids.a}`
@@ -128,4 +139,86 @@ test('on a shared device a capture is the person\'s, and needs their office PIN'
   assert.match(item.source, /on Pass phone/)
   const photo = await upload(A.owner, ids.a, { name: 'p.png', data: PNG, fields: { venue_id: V }, headers: { [DEVICE_HEADER]: device.token, [ACT_HEADER]: sw.token } })
   assert.equal(photo.status, 201)
+})
+
+// ── Ask Pepper now (task #269) ───────────────────────────────────────────
+
+test('captureText(): the capture\'s line, with the note cut to what the chat takes', () => {
+  const { captureText, CAPTURE_WORDS, MESSAGE_MAX } = assistant
+  assert.equal(MESSAGE_MAX, 2000)
+  assert.deepEqual(CAPTURE_WORDS, { photo: 'A photo', voice: 'A voice note', text: 'A note' })
+  assert.equal(captureText({ what: CAPTURE_WORDS.photo, venue: 'Soho', note: 'Brakes delivery, one box short' }),
+    'A photo captured for Soho: "Brakes delivery, one box short". What does it need?')
+  assert.equal(captureText({ what: CAPTURE_WORDS.photo, venue: 'Soho' }), 'A photo captured for Soho. What does it need?')
+  assert.equal(captureText({ what: CAPTURE_WORDS.voice, venue: 'Soho', note: '' }), 'A voice note captured for Soho. What does it need?')
+  assert.equal(captureText({ what: CAPTURE_WORDS.text, venue: 'Soho', by: 'Sam Lee', when: 'Mon 23 Nov, 14:05', note: 'Hand sink has no soap' }),
+    'A note captured for Soho by Sam Lee (Mon 23 Nov, 14:05): "Hand sink has no soap". What does it need?')
+  assert.equal(captureText({ what: CAPTURE_WORDS.text, venue: 'Soho', by: 'Sam Lee', when: 'Mon 23 Nov, 14:05' }),
+    'A note captured for Soho by Sam Lee (Mon 23 Nov, 14:05). What does it need?')
+  // A note as long as a capture takes: only the note is cut, inside its quotes.
+  const long = captureText({ what: CAPTURE_WORDS.text, venue: 'Soho', by: 'Sam Lee', when: 'Mon 23 Nov, 14:05', note: 'Walk-in door seal is torn. '.repeat(80) })
+  assert.ok(long.length <= MESSAGE_MAX, 'at most MESSAGE_MAX: ' + long.length)
+  assert.ok(long.startsWith('A note captured for Soho by Sam Lee (Mon 23 Nov, 14:05): "Walk-in door seal is torn. '))
+  assert.ok(long.endsWith('...". What does it need?'), long.slice(-40))
+  const plain = captureText({ what: CAPTURE_WORDS.text, venue: 'Soho', note: 'x'.repeat(2000) })
+  assert.ok(plain.length <= MESSAGE_MAX && plain.startsWith('A note captured for') && plain.endsWith('...". What does it need?'))
+  // Never half a character: a cut between the two halves of an emoji would be refused by the database's JSON.
+  const faces = captureText({ what: CAPTURE_WORDS.text, venue: 'Soho', note: '\u{1F600}'.repeat(1000) })
+  assert.ok(faces.length <= MESSAGE_MAX)
+  assert.doesNotMatch(faces, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, 'no lone high surrogate')
+  // Too long even without the note (not possible with today's name limits): the note is left out.
+  assert.equal(captureText({ what: CAPTURE_WORDS.text, venue: 'V'.repeat(1990), note: 'x' }), 'A note captured for ' + 'V'.repeat(1990) + '. What does it need?')
+})
+
+test('Open in Pepper on a capture with a 2000-character note: the line fits the chat, and the chat takes it', async () => {
+  const max = assistant.MESSAGE_MAX ?? 2000
+  const note = 'Fridge 2 door does not close and the seal is split. '.repeat(40).slice(0, 2000).trim()
+  const line = await ok(owner.post('/api/ai/captures', { venue_id: V, kind: 'text', note }))
+  const opened = await ok(owner.post('/api/ai/captures/' + line.id + '/open', {}))
+  assert.ok(opened.text.length <= max, 'the first message is at most ' + max + ' characters, not ' + opened.text.length)
+  assert.match(opened.text, /^A note captured for .+ by .+ \(.+\): "Fridge 2 door does not close/)
+  assert.ok(opened.text.endsWith('...". What does it need?'), opened.text.slice(-40))
+  claude.script.length = 0
+  claude.script.push(() => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'The fridge door: I can log an H&S action.' }] }))
+  const sent = await owner.post('/api/ai/chat', { message: opened.text })
+  assert.equal(sent.status, 200, JSON.stringify(sent.json))
+  assert.ok(sent.json.conversation_id)
+})
+
+test('the Captures paragraph is in the chat\'s instructions only', () => {
+  const chat = staffInstructions({ chat: true })
+  assert.match(chat, /Captures: a message that starts "A photo captured for <venue>"/)
+  assert.match(chat, /was sent from Capture on the phone/)
+  assert.match(chat, /never from a picture or a file/)
+  assert.match(chat, /receive_delivery against its supplier order \(log_delivery when there is no order\)/)
+  assert.match(chat, /An invoice can't be booked from the chat/)
+  const connector = staffInstructions({ chat: false })
+  assert.doesNotMatch(connector, /was sent from Capture on the phone/)
+  assert.doesNotMatch(connector, /never from a picture or a file/)
+})
+
+test('Ask Pepper now on a shared device with nobody switched in: the photo as a chat file, then a new chat with the capture\'s line', async () => {
+  const { captureText, CAPTURE_WORDS } = assistant
+  assert.equal(typeof captureText, 'function', 'captureText() in shared/assistant.js')
+  const device = await ok(owner.post('/api/shared-devices', { venue_id: V, name: 'Back door tablet' }))
+  const on = { [DEVICE_HEADER]: device.token }
+  const [venue] = await sql`SELECT name FROM venues WHERE id = ${V} AND tenant_id = ${ids.a}`
+  // The chat's own upload, free on a shared device (no person needed).
+  const file = await upload(A.owner, ids.a, { name: 'delivery.png', data: PNG, headers: on, url: '/api/ai/attachments' })
+  assert.equal(file.status, 201, JSON.stringify(file.json))
+  assert.equal(file.json.kind, 'image')
+  const text = captureText({ what: CAPTURE_WORDS.photo, venue: venue.name, note: 'Brakes delivery, one box short' })
+  assert.equal(text, 'A photo captured for ' + venue.name + ': "Brakes delivery, one box short". What does it need?')
+  claude.script.length = 0
+  claude.script.push(() => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'A Brakes delivery note, one box short.' }] }))
+  const sent = await owner.post('/api/ai/chat', { message: text, attachments: [file.json.id] }, on)
+  assert.equal(sent.status, 200, JSON.stringify(sent.json))
+  const asked = claude.requests.at(-1).body.messages.at(-1).content
+  assert.ok(asked.some(b => b.type === 'image'), 'the photo went to the model')
+  assert.ok(asked.some(b => b.type === 'text' && b.text === text), 'with the line as the person\'s own message')
+  const [conv] = await sql`SELECT id, system_prompt FROM ai_conversations WHERE id = ${sent.json.conversation_id} AND tenant_id = ${ids.a}`
+  assert.match(conv.system_prompt, /was sent from Capture on the phone/)
+  assert.match(conv.system_prompt, /never from a picture or a file/)
+  const [att] = await sql`SELECT conversation_id FROM ai_attachments WHERE id = ${file.json.id}`
+  assert.equal(att.conversation_id, conv.id, 'the photo belongs to the new chat')
 })

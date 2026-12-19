@@ -75,7 +75,7 @@ import { ACTION_LABELS } from '../../../shared/pepperActions.js'
 import { wantsStream, eventStream, errorEvent } from '../ai/sse.js'
 import { staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, MESSAGE_MAX } from '../../../shared/assistant.js'
 import { IMAGE_MAKER_KEYS } from '../../../shared/imageMakers.js'
 import { chatMarkdown, chatExportName, cleanTitle, TITLE_MAX } from '../../../shared/chatExport.js'
 import { publicOrigin } from './mcpOauth.js'
@@ -87,7 +87,7 @@ const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(s => !Number.isNaN(Date.parse(s + 'T12:00:00Z')) && new Date(s + 'T12:00:00Z').toISOString().slice(0, 10) === s, 'Not a real date')
 const ChatBody = z.object({
   conversation_id: z.string().uuid().optional(),
-  message:         z.string().trim().max(2000).default(''),
+  message:         z.string().trim().max(MESSAGE_MAX).default(''),
   attachments:     z.array(z.string().uuid()).max(MAX_PER_MESSAGE).default([]),
   // The page the message was sent from (the Ask Pepper drawer): see pageNote().
   // Context only: a page that doesn't fit is dropped, never a reason to refuse
