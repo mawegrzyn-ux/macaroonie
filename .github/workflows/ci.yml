@@ -225,3 +225,40 @@ jobs:
       # nightly on main and by hand.
       - name: simulator tests
         run: node --test sim/test/*.test.mjs
+
+  # The deploy's builds (docs/TESTING.md Part 1, section 3; infra outstanding
+  # 287): exactly what .github/workflows/deploy.yml builds on the server
+  # before it reloads the API, so a build that breaks fails here, on the pull
+  # request, and not in the deploy after the merge (every deploy from 14 to 16
+  # Dec 2026 failed at the kiosk designer demo's build). In admin/, npm run
+  # build is the office and then the kiosk designer demo (vite.demo.config.js);
+  # the office's build fails when a file is over the service worker's 6 MiB
+  # precache limit (admin/vite.config.js), and the step after it says the main
+  # bundle's size. Then pos/ (the till, kitchen screen and kiosk apps). No
+  # secrets, no services and nothing deployed. The Testing page shows this job
+  # as its own tool (api/src/testing/tools.js, the registry's deploy-builds).
+  builds:
+    name: The deploy's builds (office, kiosk designer demo, till apps)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The office and the kiosk designer demo
+        working-directory: admin
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: The office's main bundle under 6 MiB
+        working-directory: admin
+        run: node ../scripts/testing/bundle-size.mjs dist/assets 6291456
+
+      - name: The till, kitchen screen and kiosk apps
+        working-directory: pos
+        run: |
+          npm install --no-audit --no-fund
+          npm run build

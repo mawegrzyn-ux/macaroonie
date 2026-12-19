@@ -145,6 +145,18 @@
       "docs": "docs/claude/areas/infra.md"
     },
     {
+      "id": "deploy-builds", "name": "The deploy's builds", "group": "pipeline", "kind": "steps",
+      "command": "part of ci.yml (cd admin && npm run build, then cd pos && npm run build)",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "builds", "trigger": "Every pull request and every push to main" },
+      "checks": [
+        { "name": "The office and the kiosk designer demo build", "match": "name: The office and the kiosk designer demo" },
+        { "name": "The office's main bundle is under 6 MiB", "match": "name: The office's main bundle under 6 MiB" },
+        { "name": "The till, kitchen screen and kiosk apps build", "match": "name: The till, kitchen screen and kiosk apps" }
+      ],
+      "docs": "docs/claude/areas/infra.md"
+    },
+    {
       "id": "office-bundle", "name": "Office app bundle", "group": "pipeline", "kind": "steps",
       "command": "the office-app workflow",
       "needs": [], "wipes": null,
