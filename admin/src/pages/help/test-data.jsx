@@ -30,14 +30,17 @@ export function Section() {
       <P>
         Deletes the test bookings the generator made, for the dates you choose or every test
         booking of the venue. Press <strong>Clear test bookings</strong>: it first says how
-        many it will delete and what it keeps, then asks you to type DELETE.
+        many it will delete and what it keeps, then asks you to type DELETE. If test bookings
+        were made or removed after it counted, it deletes nothing, counts again and asks you
+        to type DELETE again.
       </P>
       <DataTable
         head={['Booking', 'What happens']}
         rows={[
           ['Made by Generate dummy bookings', 'Deleted for good.'],
-          ['Made by the generator but paid by card', 'Kept and counted: a card payment is never deleted here. Refund or cancel it from the booking if it should go.'],
-          ['Any other booking', 'Kept: guests\' bookings from the widget, bookings staff made, walk-ins and Pepper\'s bookings are never touched, even when they fall in the dates you chose. Test bookings made before 19 Dec 2026 are not marked, so they stay too: delete those one at a time with Delete booking on the booking.'],
+          ['Made by the generator but paid by card', 'Kept and counted, for good: its card payment record is never deleted, so neither Clear test bookings nor Delete booking can remove it. Cancel it from the booking (and refund it if money was taken) so it no longer holds its table.'],
+          ['A test booking staff gave a guest\'s name, email or phone', 'Kept: changing the guest\'s details (on the booking, or by asking Pepper) makes it that guest\'s booking, no longer a test one.'],
+          ['Any other booking', 'Kept: guests\' bookings from the widget, bookings staff made, walk-ins and Pepper\'s bookings are never touched, even when they fall in the dates you chose. Test bookings made before Clear test bookings was changed are not marked, so they stay too: delete those one at a time with Delete booking on the booking.'],
         ]}
       />
       <H3>Generate past till sales</H3>

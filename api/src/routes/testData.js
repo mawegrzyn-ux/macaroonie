@@ -194,7 +194,10 @@ export default async function testDataRoutes(app) {
   // what it removes (count), what it skipped for a payment (skipped) and
   // the bookings it left because the generator didn't make them (others).
   // dry_run: true counts the same way and removes nothing (no confirm
-  // needed); dry_run: false requires confirm: true.
+  // needed); dry_run: false requires confirm: true. expected_count (the dry
+  // run's count, which the page sends) ties the delete to what the person
+  // confirmed: when the test bookings to delete are no longer that many, it
+  // deletes nothing and answers 409 code count_changed.
   app.post('/:venueId/test-data/clear', { preHandler: requirePermission('test_data', 'manage') }, async (req) => {
     const { venueId } = req.params
     const body = z.object({
@@ -203,6 +206,7 @@ export default async function testDataRoutes(app) {
       date_to:   z.string().regex(DATE_RE).optional(),
       dry_run:   z.boolean().optional().default(false),
       confirm:   z.boolean().optional().default(false),
+      expected_count: z.number().int().min(0).optional(),
     }).parse(req.body)
 
     if (body.mode === 'range' && (!body.date_from || !body.date_to)) {
@@ -231,9 +235,11 @@ export default async function testDataRoutes(app) {
       const skipped = rows.filter(r => r.is_generated && r.paid).length
       const others  = rows.filter(r => !r.is_generated).length
 
-      if (body.dry_run || ids.length === 0) {
-        return { count: ids.length, deleted: 0, skipped, others }
+      if (body.dry_run) return { count: ids.length, deleted: 0, skipped, others }
+      if (body.expected_count !== undefined && body.expected_count !== ids.length) {
+        throw httpError(409, 'The test bookings changed since they were counted: check the new count before deleting.', { code: 'count_changed' })
       }
+      if (ids.length === 0) return { count: 0, deleted: 0, skipped, others }
 
       // None of these has a payments row (ON DELETE RESTRICT); the booking's
       // other rows cascade or are set null.

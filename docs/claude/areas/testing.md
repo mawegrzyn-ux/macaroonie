@@ -18,7 +18,7 @@ The test tools themselves stay where they are and with the areas that own them: 
 
 Paths are from the repo root.
 
-- `docs/TESTING.md` — the design: Part 1 (schedule, run, monitor and report; waves 0 to 2, wave 3 not being built), Part 2 (the Tests list: the registry, the lister, results per test, manual checks), the owner's decisions of 19 Dec 2026 (D1 (a), D2 and D3 none for now, D4 (b) a read-only key only), and the counts on 19 Dec 2026 (1,555 tests in `api/test` and `shared/`).
+- `docs/TESTING.md` — the design: Part 1 (schedule, run, monitor and report; waves 0 to 2, wave 3 not being built), Part 2 (the Tests list: the registry, the lister, results per test, manual checks), the owner's decisions of 19 Dec 2026 (D1 (a), D2 and D3 none for now, D4 (b) a read-only key only), and the counts on 19 Dec 2026 (4,135 automated tests in 428 files at `main` e8e2b82, 1,912 of them unit tests with no database; what "the 1,555" was is in Part 2, section 1).
 - `areas.json`, the `testing` entry — what the area will own, claimed before it exists so the first wave needs no `areas.json` change: `admin/src/components/testing/**`, `admin/src/pages/Testing*.jsx`, `admin/src/pages/help/testing*.jsx`, `admin/src/pages/docs/testing*.jsx`, `api/src/routes/testing*.js`, `api/src/services/testing*.js`, `api/src/testing/**`, `api/src/jobs/test-runs.js`, `api/test/testing-*.test.mjs`, `scripts/testing/**` (the registry `suites.json` and the lister `catalogue.mjs`, Part 2 appendix C), `docs/TESTING.md`. Public: `shared/nav/testing.js` (the menu record, when the page is built). Migrations and changelog files are claimed by no area, as for every other area: name them `NNN_testing_<slug>.sql` and `changes/YYYY-MM-DD-testing-<slug>.md`.
 
 ## Mistakes to avoid

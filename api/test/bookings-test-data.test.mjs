@@ -10,6 +10,8 @@
 //   an office booking (admin-override, unallocated)
 //   a booking made before 370 by the old generator: unmarked
 //   the generator's bookings, one of them given a payments row
+// then test bookings given a guest's details (kept), and a confirmed delete
+// whose count moved since the dry run (409, nothing deleted).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -175,6 +177,83 @@ test('Every test booking of the venue: the whole venue, the same rule', async ()
   const rows = await atVenue()
   assert.deepEqual(rows.filter(b => b.is_generated).map(b => b.id), [made.seededPaid])
   for (const k of ['paid', 'office', 'old']) assert.ok(rows.some(b => b.id === made[k]), k + ' booking stays')
+})
+
+// The venue's unpaid test bookings.
+const seedCount = async () => (await sql`
+  SELECT count(*)::int AS n FROM bookings
+   WHERE venue_id = ${V} AND is_generated AND id <> ${made.seededPaid}
+`)[0].n
+const markOf = async id => (await sql`SELECT is_generated, customer_id FROM bookings WHERE id = ${id}`)[0]
+
+/** Generates test bookings on the day again (times over); the day's unpaid
+ *  test bookings after it, in time order. */
+async function seedDay(times = 1) {
+  const before = await seedCount()
+  let created = 0
+  for (let i = 0; i < times; i++) {
+    created += (await ok(owner.post(`/api/venues/${V}/test-data/seed`, { date_from: day, date_to: day, occupancy_pct: 100 }))).created
+  }
+  const rows = await sql`
+    SELECT id FROM bookings
+     WHERE venue_id = ${V} AND is_generated AND id <> ${made.seededPaid}
+       AND starts_at >= ${day}::date AND starts_at < ${day}::date + 1
+     ORDER BY starts_at, id
+  `
+  assert.ok(created > 0, 'made some')
+  assert.equal(rows.length, before + created, 'all on the day, all unpaid')
+  return rows.map(x => x.id)
+}
+
+test('a test booking staff give a guest\'s name, email or phone is the guest\'s: Clear keeps it', async () => {
+  assert.equal(await seedCount(), 0)
+  const seeded = await seedDay(2)
+  assert.ok(seeded.length >= 4, 'enough to edit: ' + seeded.length)
+  const [given, phoned, covers, same] = seeded
+
+  // A real guest's name and email (the drawer, or Pepper's update_guest_details through this route).
+  await ok(owner.patch(`/api/bookings/${given}/guest`, { guest_name: 'Rosa Real', guest_email: 'rosa@zqx.test', guest_notes: 'Anniversary' }))
+  const g = await markOf(given)
+  assert.equal(g.is_generated, false, 'the guest\'s booking now')
+  assert.ok(g.customer_id, 'linked to the guest')
+  // A phone number alone makes it a guest's too.
+  await ok(owner.patch(`/api/bookings/${phoned}/guest`, { guest_phone: '07700 900123' }))
+  assert.equal((await markOf(phoned)).is_generated, false)
+  // Covers and notes alone leave a test booking a test one, and so does its own name sent again.
+  await ok(owner.patch(`/api/bookings/${covers}/guest`, { covers: 2, guest_notes: 'Window please' }))
+  assert.equal((await markOf(covers)).is_generated, true)
+  const [own] = await sql`SELECT guest_name FROM bookings WHERE id = ${same}`
+  await ok(owner.patch(`/api/bookings/${same}/guest`, { guest_name: own.guest_name }))
+  assert.equal((await markOf(same)).is_generated, true)
+
+  const dry = await ok(clear({ ...range(), dry_run: true }))
+  assert.equal(dry.count, seeded.length - 2, 'the two given a guest are not counted as test bookings')
+  const r = await ok(clear({ ...range(), confirm: true, expected_count: dry.count }))
+  assert.equal(r.deleted, seeded.length - 2)
+  const left = new Set((await atVenue()).map(b => b.id))
+  assert.ok(left.has(given), 'the guest\'s booking stays')
+  assert.ok(left.has(phoned), 'the booking with a guest\'s phone stays')
+  assert.ok(!left.has(covers) && !left.has(same), 'the test bookings go')
+})
+
+test('a confirmed delete whose count has moved since the dry run deletes nothing', async () => {
+  assert.equal(await seedCount(), 0)
+  const first = await seedDay()
+  const dry = await ok(clear({ ...range(), dry_run: true }))
+  assert.equal(dry.count, first.length)
+  // Someone generates more while the confirmation is open.
+  const both = await seedDay()
+  assert.ok(both.length > first.length)
+  const stale = await clear({ ...range(), confirm: true, expected_count: dry.count })
+  assert.equal(stale.status, 409, stale.body)
+  assert.equal(stale.json.code, 'count_changed')
+  assert.equal(await seedCount(), both.length, 'nothing deleted')
+
+  const again = await ok(clear({ ...range(), dry_run: true }))
+  assert.equal(again.count, both.length)
+  const r = await ok(clear({ ...range(), confirm: true, expected_count: again.count }))
+  assert.equal(r.deleted, both.length)
+  assert.equal(await seedCount(), 0)
 })
 
 test('another group\'s venue and a viewer are refused', async () => {

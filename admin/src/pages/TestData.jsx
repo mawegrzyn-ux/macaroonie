@@ -187,11 +187,18 @@ function ClearSection({ api, venueId }) {
     staleTime: 0, gcTime: 0,
   })
 
+  // The delete carries the count the person confirmed: when the test
+  // bookings changed since (someone generated more), the API deletes nothing
+  // and answers 409 count_changed, and the count is taken again.
   const clear = useMutation({
     mutationFn: () => api.post(`/venues/${venueId}/test-data/clear`, {
       mode, date_from: dateFrom, date_to: dateTo, dry_run: false, confirm: true,
+      expected_count: preview.data.count,
     }),
     onSuccess: () => { setConfirmOpen(false); setTypedConfirm(''); qc.invalidateQueries() },
+    onError: err => {
+      if (err?.body?.code === 'count_changed') { setTypedConfirm(''); preview.refetch() }
+    },
   })
 
   useEffect(() => { setConfirmOpen(false); setTypedConfirm('') }, [mode, dateFrom, dateTo, venueId])
@@ -254,7 +261,7 @@ function ClearSection({ api, venueId }) {
           <div className="flex gap-2">
             <button
               onClick={() => clear.mutate()}
-              disabled={typedConfirm !== 'DELETE' || clear.isPending || !preview.data || preview.data.count === 0}
+              disabled={typedConfirm !== 'DELETE' || clear.isPending || preview.isFetching || !preview.data || preview.data.count === 0}
               className="flex-1 min-h-[48px] rounded-lg bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
               data-testid="bookings-clear-yes"
             >
