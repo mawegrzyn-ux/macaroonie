@@ -102,6 +102,7 @@
 //   addressKey(kind, ip) / sweepTries() / TRIES_KEEP_HOURS   (W3 review fixes) a client's address as a
 //                                       keyed hash, and spent tries rows swept by the minute job
 //   loadForEvent / useForEvent          the sequencer's store (T1 calls them from posSvc.js)
+//   tillVoucherConfig(tx, tenantId, venueId)   (T2) the till config's vouchers block: what it sells, the tender's name
 //   sweepVouchers({ tenantId, at })     the minute job's: late holds and sales released, vouchers expired
 //   Office cancel, freeze and a new code release the voucher's reserved holds first; an adjust
 //   does when what is left would no longer cover them.
@@ -2123,6 +2124,41 @@ export async function deviceVenue(tx, tenantId, venueId) {
   const [v] = await tx`SELECT id, name, timezone, currency FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
   if (!v) throw httpError(404, 'Venue not found')
   return { ...v, timezone: v.timezone || 'Europe/London', currency: String(v.currency || 'GBP').trim() }
+}
+
+/**
+ * Gift vouchers on a till's config (T2: tillConfig()'s vouchers block,
+ * docs/VOUCHERS.md 6.1 and D4), or null when vouchers are
+ * off and none was ever sold: nothing to sell and nothing to take. Else
+ * { on (selling allowed: vouchers switched on), tender_label (the settings'
+ * name for the gift voucher tender), designs }: the designs on sale at tills
+ * (product.sell.till) for this venue, in the office's order, each
+ * { id, name, kind, product (normaliseProduct(): the amounts, the open
+ * range, what an item voucher covers, where it is spent) }; [] while
+ * vouchers are off. A voucher sold before vouchers were switched off can still be taken
+ * (switching off stops new sales only), so the tender stays while any was
+ * sold. No card faces or pictures: the till lists names and amounts.
+ */
+export async function tillVoucherConfig(tx, tenantId, venueId) {
+  const [row] = await tx`SELECT enabled, settings FROM voucher_settings WHERE tenant_id = ${tenantId}`
+  const on = !!row?.enabled
+  if (!on) {
+    const [sold] = await tx`SELECT 1 AS one FROM vouchers WHERE tenant_id = ${tenantId} AND activated_at IS NOT NULL LIMIT 1`
+    if (!sold) return null
+  }
+  const settings = normaliseVoucherSettings(row?.settings || {})
+  const rows = on ? await tx`
+    SELECT id, name, kind, status, product FROM voucher_designs
+     WHERE tenant_id = ${tenantId} AND status = 'on_sale'
+     ORDER BY sort_order, created_at, id` : []
+  const designs = []
+  for (const r of rows) {
+    const product = normaliseProduct(r.product, r.kind)
+    if (!product.sell.till) continue
+    if (Array.isArray(product.venue_ids) && !product.venue_ids.includes(venueId)) continue
+    designs.push({ id: r.id, name: r.name, kind: r.kind, product })
+  }
+  return { on, tender_label: settings.tender_label, designs }
 }
 
 /** A voucher's reserved holds (lock: FOR UPDATE, after its voucher row). */

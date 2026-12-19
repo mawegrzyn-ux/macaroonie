@@ -113,7 +113,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The designer has no general Undo: Pepper's Undo covers only its own last answer, and Discard goes back to the saved copy.
 
 **364. Gift vouchers on a check (T1): the till's screens and the hub** *(shipped 18 Dec 2026, migration 357; gift vouchers step T1)*
-- The till has no buttons to sell or take a gift voucher yet (step T2): `gift_voucher` is left out of Store tech's tenders (`VENUE_TENDERS`) until then, and the rules can be reached only by a device sending the events. The kiosk (K1) neither sells nor takes them (`KIOSK_EVENTS`).
+- ~~The till has no buttons to sell or take a gift voucher yet (step T2): `gift_voucher` is left out of Store tech's tenders (`VENUE_TENDERS`) until then, and the rules can be reached only by a device sending the events. The kiosk (K1) neither sells nor takes them (`KIOSK_EVENTS`).~~ Done in T2 (19 Dec 2026, no migration): the till sells, takes, scans and refunds them; the config adds the gift_voucher tender (Store tech's `VENUE_TENDERS` still leaves it out). What is left is in 450. The kiosk is K1's.
 - ~~A hub refuses every gift voucher event (no `loadVoucher`, "Gift vouchers need the internet"), as D28 wants; but a hub running an older release decides an item voucher discount or a sale refund by `applyEvent()` alone while offline and sends it on, which the cloud then refuses as a conflict. The hub's own refusal and its release are H1.~~ Done in H1 (19 Dec 2026, hub 1.4.0): a hub passes every gift voucher event to the cloud while it can reach it and refuses it in its own words when it can't (`cloudNeed()`, `NEEDS_INTERNET`), and while vouchers are on a hub older than 1.4.0 has hub first off (`HUB_VOUCHERS_FROM`). What is left is item 406 (`outstanding/hub.md`).
 
 **365. Gift vouchers on a check: what the Z and Cash Recon count** *(shipped 18 Dec 2026, migration 357; done in R1, 19 Dec 2026, migration 365)*
@@ -132,6 +132,19 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **369. Gift vouchers on a check: tried by tests only** *(shipped 18 Dec 2026, migration 357)*
 - No till screen changed, so there was no browser check; Store tech's Needs a manager every time list shows the new Selling gift vouchers row from the data alone. The rules are tested in `shared/pos/test/tillVouchers.test.mjs` and through `/pos-api/events` in `api/test/till-vouchers.test.mjs`.
+
+**450. Gift vouchers at the till (T2): limits** *(shipped 19 Dec 2026, no migration; gift vouchers step T2, `docs/VOUCHERS.md` 6.1 to 6.4)*
+- A till learns of a design put on sale, a venue added to one, the tender's new name or vouchers switched on or off on its 10 minute config refresh (`tillVoucherConfig()` is in the config's version); the till doesn't hear of a change to Gift vouchers sooner.
+- A refusal that comes after the till stopped waiting (12 s; the voucher shows Waiting, then Not saved: ...) is not released by the till: the hold or sale is left to the server (the settle releases a hold not used on a check that closed, and the minute sweep a hold or sale past its time). While the check stays open the hold keeps that much of the voucher held until it expires.
+- A voucher sale is refunded in cash or as Card recorded by hand, never through the card machine (a card machine refund sends the money back before the cloud says whether the voucher is unspent). A guest who paid by card on the machine is refunded from the machine's own app.
+- A layout's Pay by button can't be set to Gift voucher: the designer lists Store tech's tenders, which leave it out (`VENUE_TENDERS`); the till would open Pay with it picked (`initialTender`). Sell a gift voucher is a layout action.
+- An item voucher's discount comes off with Discount → On this check → Take off; Pay has no button of its own for it, and the payment list shows only money vouchers.
+- A printed card sold at the till takes the buyer's email only for balance checks; there is no recipient on a card. The sheet doesn't print the voucher: the receipt names it.
+- Offline the Gift voucher button is off (Needs a connection) and staff take Other voucher → One of our gift vouchers, which takes nothing off the voucher (368); the list to reconcile is P2's.
+- What was tried is in 451.
+
+**451. T2: what was tried** *(19 Dec 2026)*
+- Rules: `shared/pos/test/tillVouchers.test.mjs` (send_on, `soldVoucherText()`, `nonMoneyLeft()`, `giftRefundLeft()`, `moneyRefundLeft()`, the receipt's voucher lines and VAT, the layout action, `itemCoverValue()` against `itemCoverProblem()`); the config's vouchers block and tender through `/pos-api/config` in `api/test/till-vouchers.test.mjs`. The screens have no unit tests: the wait (`cloudAnswer()`), the close guard and the refund choices were tried in a browser only (the T2 browser check), never on a real till, a hub-first venue or a camera scan.
 
 **422. SumUp: the platform's affiliate key, and a real Solo** *(19 Dec 2026, no migration; the till part of outstanding 283)*
 - Since the review (19 Dec 2026): a sale is looked at again only once its start has had `STARTING_MS` (50 s) to answer, and without the key the reader is cancelled (terminate) before the sale fails. Not tried on a real Solo either: whether terminate stops a checkout the reader is showing, and what a guest who taps at that moment sees.

@@ -2,15 +2,22 @@
 // refund. Today's are on the till; older ones come from Macaroonie. On a
 // phone-sized screen the list takes the screen, then the check picked (with a
 // way back to the list).
+// Gift vouchers (gift vouchers step T2, docs/VOUCHERS.md 6.3): a refund is
+// money back (at most what money paid, less the vouchers sold that stay live,
+// moneyRefundLeft()), back on a gift voucher that paid (giftRefundLeft()), or
+// a voucher sale refunded for what the vouchers were sold for, in cash or by
+// card recorded by hand, once Macaroonie confirms they haven't been spent
+// (the till waits for its answer, D28).
 
 import { useEffect, useMemo, useState } from 'react'
-import { Printer, RotateCcw, Undo2, Search, RefreshCw, Loader2, ArrowLeft } from 'lucide-react'
+import { Printer, RotateCcw, Undo2, Search, RefreshCw, Loader2, ArrowLeft, Check } from 'lucide-react'
 import { ulid } from '@shared/pos/ids.js'
 import { checkTotals, modifierText, groupModifiers } from '@shared/pos/pricing.js'
-import { checkLabel, TENDERS } from '@shared/pos/checks.js'
+import { checkLabel, TENDERS, GIFT_VOUCHER, giftRefundLeft, moneyRefundLeft, soldVoucherText } from '@shared/pos/checks.js'
 import { numberText } from '@shared/pos/numbers.js'
 import { tablesOf, tableTitle } from '@shared/pos/tables.js'
-import { useTill, useChecks, dispatch, toast, printBill, server, loadCheck, cardRefund, serverName } from '../lib/store.js'
+import { useTill, useChecks, dispatch, toast, printBill, server, loadCheck, cardRefund, serverName, cloudAnswer } from '../lib/store.js'
+import { useVoucherWaiting, waitingIds } from '../components/GiftVouchers.jsx'
 import { Modal, Keypad, ReasonPicker, cx, money, poundsToPence, useApproval } from '../components/ui.jsx'
 import { useNarrow } from '../lib/tillLayout.js'
 
@@ -32,7 +39,7 @@ export default function Closed() {
     const local = Object.values(checks).filter(c => c.status === 'closed' || c.status === 'void')
     const ids = new Set(local.map(c => c.id))
     const rows = [
-      ...local.map(c => ({ id: c.id, number: c.number, number_code: c.number_code, order_no: c.order_no, table_id: c.table_id, joined_table_ids: c.joined_table_ids || [], tab_name: c.tab_name, closed_at: c.closed_at, total: checkTotals(c).total, status: c.status, cancelled: !!c.cancelled, local: true })),
+      ...local.map(c => ({ id: c.id, number: c.number, number_code: c.number_code, order_no: c.order_no, table_id: c.table_id, joined_table_ids: c.joined_table_ids || [], tab_name: c.tab_name, closed_at: c.closed_at, total: checkTotals(c).due, status: c.status, cancelled: !!c.cancelled, local: true })),
       ...remote.filter(r => !ids.has(r.id)),
     ].sort((a, b) => String(b.closed_at || '').localeCompare(String(a.closed_at || '')))
     const term = q.trim().toLowerCase()
@@ -91,12 +98,40 @@ export default function Closed() {
 }
 
 function ClosedDetail({ check, config }) {
+  const { online } = useTill()
   const approve = useApproval()
   const [mode, setMode] = useState(null)
   const [reason, setReason] = useState('')
   const [amount, setAmount] = useState('')
-  const [tender, setTender] = useState('cash')
+  const [tenderPicked, setTender] = useState('cash')
+  // What the refund is: money back, back on a gift voucher that paid, or a gift voucher sale.
+  const [what, setWhat] = useState('money')
+  const [giftPay, setGiftPay] = useState(null)
+  const [sold, setSold] = useState([])
   const t = checkTotals(check)
+  const giftPays = (check.payments || []).filter(p => !p.voided && p.tender === GIFT_VOUCHER)
+  const soldLeft = (check.vouchers || []).filter(v => !v.refunded)
+  const waiting = useVoucherWaiting(check.id)
+  const waitIds = waitingIds(waiting)
+  const pence = x => (Math.max(0, x) / 100).toFixed(2)
+  const startRefund = () => {
+    setMode('refund'); setReason(''); setSold([])
+    const back = Math.min(moneyRefundLeft(check), t.paid - t.refunded)
+    if (back <= 0 && giftPays.length) return pick('gift', giftPays[0].id)
+    setWhat('money'); setTender('cash'); setAmount(pence(back))
+  }
+  // Pick what the refund is; its amount follows.
+  const pick = (kind, payId = null) => {
+    setWhat(kind); setSold([])
+    if (kind === 'gift') { setGiftPay(payId); setAmount(pence(giftRefundLeft(check, payId))) }
+    if (kind === 'money') { setTender('cash'); setAmount(pence(Math.min(moneyRefundLeft(check), t.paid - t.refunded))) }
+    if (kind === 'sale') { setTender('cash'); setAmount('') }
+  }
+  const pickSold = id => {
+    const next = sold.includes(id) ? sold.filter(x => x !== id) : [...sold, id]
+    setSold(next)
+    setAmount(pence(soldLeft.filter(v => next.includes(v.voucher_id)).reduce((n, v) => n + v.amount, 0)))
+  }
   const tables = tableTitle(check, config.tables)
   const reopen = async () => {
     const approver = await approve('reopen', null, 'Reopening a closed check needs a manager.')
@@ -111,8 +146,10 @@ function ClosedDetail({ check, config }) {
   const [sale, setSale] = useState(null)
   const [busy, setBusy] = useState(false)
   const refund = async () => {
+    if (what === 'sale' && online === false) return toast('Refunding a gift voucher sale needs a connection: Macaroonie checks the voucher hasn\'t been spent', 'bad', 7000)
     const approver = await approve('refund', null, 'Refunds need a manager.', ['refund'])
     if (approver === false) return
+    const tender = what === 'gift' ? GIFT_VOUCHER : tenderPicked
     let cardRefundId = null
     if (tender === 'card_integrated') {
       const from = cardSales.find(p => p.id === sale) || cardSales[0]
@@ -123,9 +160,24 @@ function ClosedDetail({ check, config }) {
       if (!back.ok) return toast(back.error, 'bad', 7000)
       cardRefundId = back.refund.id
     }
-    const r = dispatch('refund.added', { refund: { id: ulid(), tender, amount: poundsToPence(amount), reason: reason.trim(), ...(cardRefundId ? { card_refund_id: cardRefundId } : {}) } }, { check_id: check.id, approved_by: approver })
-    if (!r.ok) return toast(r.error, 'bad')
-    toast((cardRefundId ? 'Refunded to the card: ' : 'Refunded ') + money(poundsToPence(amount)), 'ok')
+    const r = dispatch('refund.added', {
+      refund: {
+        id: ulid(), tender, amount: poundsToPence(amount), reason: reason.trim(), ...(cardRefundId ? { card_refund_id: cardRefundId } : {}),
+        ...(what === 'gift' ? { payment_id: giftPay } : {}), ...(what === 'sale' ? { voucher_ids: sold } : {}),
+      },
+    }, { check_id: check.id, approved_by: approver })
+    if (!r.ok) return toast(r.error, 'bad', 7000)
+    if (what === 'sale') {
+      // Macaroonie checks the vouchers haven't been spent (D28): the money goes back once it says so.
+      setBusy(true)
+      const answer = await cloudAnswer(r.events[0].id)
+      setBusy(false)
+      if (answer.waiting) { setMode(null); return toast('Waiting for Macaroonie to confirm the voucher sale refund: give the money back once it shows as refunded', 'info', 9000) }
+      if (!answer.ok) return toast('Not refunded: ' + answer.error, 'bad', 9000)
+      setMode(null)
+      return toast('Confirmed: give back ' + money(poundsToPence(amount)) + (tender === 'cash' ? ' in cash' : ' on the card machine'), 'ok', 9000)
+    }
+    toast((cardRefundId ? 'Refunded to the card: ' : what === 'gift' ? 'Back on the gift voucher: ' : 'Refunded ') + money(poundsToPence(amount)), 'ok')
     setMode(null)
   }
   return (
@@ -135,7 +187,7 @@ function ClosedDetail({ check, config }) {
         <button className="btn" onClick={() => printBill(check)}><Printer size={18} /> Receipt</button>
         {check.status === 'closed' && <>
           <button className="btn" onClick={() => { setMode('reopen'); setReason('') }}><RotateCcw size={18} /> Reopen</button>
-          <button className="btn" onClick={() => { setMode('refund'); setReason(''); setAmount((Math.max(0, t.paid - t.refunded) / 100).toFixed(2)) }}><Undo2 size={18} /> Refund</button>
+          <button className="btn" onClick={startRefund} data-testid="closed-refund"><Undo2 size={18} /> Refund</button>
         </>}
         {check.status === 'open' && <div className="chip chip-on">Open again</div>}
       </div>
@@ -154,12 +206,44 @@ function ClosedDetail({ check, config }) {
       {mode === 'refund' && (
         <div className="card p-4 space-y-3 border-bad border-2">
           <div className="font-semibold">Refund on check {checkLabel(check)} (paid {money(t.paid)}{t.refunded ? ', refunded ' + money(t.refunded) : ''})</div>
+          {(giftPays.length > 0 || soldLeft.length > 0) && (
+            <div className="flex gap-2 flex-wrap" data-testid="refund-what">
+              <button className={cx('chip min-h-[48px]', what === 'money' && 'chip-on')} onClick={() => pick('money')}>Money back</button>
+              {giftPays.map(p => (
+                <button key={p.id} className={cx('chip min-h-[48px]', what === 'gift' && giftPay === p.id && 'chip-on')} onClick={() => pick('gift', p.id)} data-testid="refund-gift">
+                  Back on {p.label || 'the gift voucher'}
+                </button>
+              ))}
+              {soldLeft.length > 0 && <button className={cx('chip min-h-[48px]', what === 'sale' && 'chip-on')} onClick={() => pick('sale')} data-testid="refund-sale">Gift voucher sold</button>}
+            </div>
+          )}
+          {what === 'sale' && (
+            <div className="space-y-2">
+              <div className="text-sm">Pick the vouchers to refund. They are cancelled, for what they were sold for, once Macaroonie confirms they haven't been spent: give the money back then.</div>
+              <div className="card divide-y divide-line">
+                {soldLeft.map(v => {
+                  const on = sold.includes(v.voucher_id)
+                  return (
+                    <button key={v.id} className={cx('w-full min-h-[52px] flex items-center gap-3 p-3 text-left touch-manipulation', on && 'bg-brand-soft')} onClick={() => pickSold(v.voucher_id)} data-testid="refund-sold">
+                      <span className={cx('w-6 h-6 rounded-md border-2 flex items-center justify-center', on ? 'bg-brand border-brand text-white' : 'border-line')}>{on && <Check size={14} />}</span>
+                      <span className="flex-1">{soldVoucherText(v)}</span>
+                      <span className="tabular-nums">{money(v.amount)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+          {what !== 'gift' && (
           <div className="flex gap-2 flex-wrap">
-            {TENDERS.filter(x => (config.settings.tenders || []).find(y => y.key === x.key)?.enabled && (x.key !== 'card_integrated' || cardSales.length)).map(x => (
-              <button key={x.key} className={cx('chip', tender === x.key && 'chip-on')} onClick={() => setTender(x.key)} data-testid={'refund-tender-' + x.key}>{(config.settings.tenders || []).find(y => y.key === x.key)?.label || x.label}</button>
+            {TENDERS.filter(x => x.key !== GIFT_VOUCHER && (config.settings.tenders || []).find(y => y.key === x.key)?.enabled && (x.key !== 'card_integrated' || cardSales.length)
+              && (what !== 'sale' || ['cash', 'card_external'].includes(x.key))).map(x => (
+              <button key={x.key} className={cx('chip', tenderPicked === x.key && 'chip-on')} onClick={() => setTender(x.key)} data-testid={'refund-tender-' + x.key}>{(config.settings.tenders || []).find(y => y.key === x.key)?.label || x.label}</button>
             ))}
           </div>
-          {tender === 'card_integrated' && (
+          )}
+          {what === 'sale' && cardSales.length > 0 && <div className="text-sm text-muted">A voucher sale goes back in cash, or as Card on the card machine's own app once Macaroonie confirms it.</div>}
+          {tenderPicked === 'card_integrated' && what === 'money' && (
             <div className="space-y-2">
               <div className="text-sm">The money goes back to the card the guest paid with, through the card machine's provider.</div>
               {cardSales.length > 1 && (
@@ -176,9 +260,10 @@ function ClosedDetail({ check, config }) {
               <div className="text-3xl font-bold tabular-nums">£{amount || '0'}</div>
               <ReasonPicker options={['Food quality', 'Overcharged', 'Item not served']} value={reason} onChange={setReason} />
             </div>
-            <Keypad value={amount} onChange={setAmount} decimal max={7} />
+            {what === 'sale' ? <div className="text-sm text-muted">The refund is what the vouchers picked were sold for.</div> : <Keypad value={amount} onChange={setAmount} decimal max={7} />}
           </div>
-          <div className="flex gap-2"><button className="btn btn-bad" disabled={!reason.trim() || !poundsToPence(amount) || busy} onClick={refund} data-testid="refund-confirm">{busy ? <Loader2 size={18} className="animate-spin" /> : <Undo2 size={18} />} Refund {money(poundsToPence(amount))}{tender === 'card_integrated' ? ' to the card' : ''}</button><button className="btn" onClick={() => setMode(null)}>Cancel</button></div>
+          {busy && what === 'sale' && <div className="text-muted flex items-center gap-2" data-testid="refund-waiting"><Loader2 size={18} className="animate-spin" />Checking with Macaroonie…</div>}
+          <div className="flex gap-2"><button className="btn btn-bad" disabled={!reason.trim() || !poundsToPence(amount) || busy || (what === 'sale' && !sold.length)} onClick={refund} data-testid="refund-confirm">{busy ? <Loader2 size={18} className="animate-spin" /> : <Undo2 size={18} />} Refund {money(poundsToPence(amount))}{what === 'gift' ? ' to the gift voucher' : tenderPicked === 'card_integrated' ? ' to the card' : ''}</button><button className="btn" onClick={() => setMode(null)}>Cancel</button></div>
         </div>
       )}
       <div className="card divide-y divide-line">
@@ -190,12 +275,15 @@ function ClosedDetail({ check, config }) {
         ))}
       </div>
       <div className="card p-4 space-y-1">
-        <div className="flex justify-between"><span>Total</span><b>{money(t.total)}</b></div>
+        {(check.vouchers || []).map(v => (
+          <div key={v.id} className="flex justify-between text-sm" data-testid="closed-voucher"><span>{soldVoucherText(v)}{v.refunded ? ' (refunded)' : ''}</span><span>{money(v.amount)}</span></div>
+        ))}
+        <div className="flex justify-between"><span>Total</span><b>{money(t.due)}</b></div>
         {(check.payments || []).filter(p => !p.voided).map(p => (
-          <div key={p.id} className="flex justify-between text-sm"><span>{TENDERS.find(x => x.key === p.tender)?.label}{p.tender === 'card_integrated' && p.ref ? ' · ' + p.ref : ''}{p.tip ? ' (tip ' + money(p.tip) + ')' : ''}</span><span>{money(p.amount)}</span></div>
+          <div key={p.id} className="flex justify-between text-sm"><span>{p.label || TENDERS.find(x => x.key === p.tender)?.label}{p.tender === 'card_integrated' && p.ref ? ' · ' + p.ref : ''}{p.tip ? ' (tip ' + money(p.tip) + ')' : ''}</span><span>{money(p.amount)}</span></div>
         ))}
         {(check.refunds || []).map(r => (
-          <div key={r.id} className="flex justify-between text-sm text-bad"><span>Refund · {r.reason}</span><span>−{money(r.amount)}</span></div>
+          <div key={r.id} className="flex justify-between text-sm text-bad"><span>Refund · {r.reason}{r.tender === GIFT_VOUCHER ? ' (to the gift voucher)' : r.voucher_ids ? ' (gift voucher sale)' : ''}{waitIds.has(r.id) ? ' · Waiting' : ''}</span><span>−{money(r.amount)}</span></div>
         ))}
       </div>
     </div>

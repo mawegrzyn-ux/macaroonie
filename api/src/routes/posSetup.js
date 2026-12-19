@@ -148,7 +148,7 @@ const SettingsBody = z.object({
   vat_number:                z.string().max(40).nullable().optional(),
   receipt_name:              z.string().max(80).nullable().optional(),
   receipt_address:           z.array(z.string().max(80)).max(6).optional(),
-  // The venue's own tenders: a gift voucher (tracked, T1) isn't set here until the till takes it (T2).
+  // The venue's own tenders. A gift voucher (tracked) isn't set here: tills offer it while vouchers are on or any was sold (T2, tillConfig()).
   tenders:                   z.array(z.object({ key: z.enum(VENUE_TENDERS.map(t => t.key)), label: z.string().min(1).max(30), enabled: z.boolean() })).optional(),
   tips_enabled:              z.boolean().optional(),
   auto_logout_secs:          z.number().int().min(0).max(3600).optional(),

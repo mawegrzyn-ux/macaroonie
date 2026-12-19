@@ -703,9 +703,28 @@ export function itemCoverProblem(rules, check, lineIds, value) {
     if (l.price_override) return 'That dish has a typed price: ring it up at the menu price'
     for (let i = 0; i < (Number(l.qty) || 1); i++) units.push(Number(l.unit_price) || 0)
   }
-  const most = units.sort((a, b) => b - a).slice(0, item.qty).reduce((s, x) => s + x, 0)
+  const most = dearestUnits(units, item.qty)
   if (value > most) return 'The voucher takes off at most ' + money(most) + ' here'
   return null
+}
+
+const dearestUnits = (units, qty) => [...units].sort((a, b) => b - a).slice(0, qty).reduce((s, x) => s + x, 0)
+
+/**
+ * What an item voucher takes off these lines of a till check: the dish price
+ * of the dearest rules.item.qty units among them (options and upgrades paid
+ * extra, D22), the most itemCoverProblem() allows. 0 when no line is found.
+ * The till sends this as the hold's amount and the discount's value (T2).
+ */
+export function itemCoverValue(rules, check, lineIds) {
+  const qty = Number(rules?.item?.qty) || 1
+  const lines = check?.lines || []
+  const units = []
+  for (const id of Array.isArray(lineIds) ? lineIds : []) {
+    const l = lines.find(x => x.id === id)
+    if (l) for (let i = 0; i < (Number(l.qty) || 1); i++) units.push(Number(l.unit_price) || 0)
+  }
+  return dearestUnits(units, qty)
 }
 
 // ── Words ───────────────────────────────────────────────────────────────────

@@ -528,3 +528,53 @@ test('a till refund to a gift voucher that expired since: credited and lapsed ag
   row = await voucherRow(v.id)
   assert.deepEqual([row.status, row.balance_pence], ['active', 3500])
 })
+
+test('T2: the till\'s config offers the gift voucher tender and the designs on sale at the till here; off, what was sold can still be taken', async () => {
+  const cfgOf = async d => {
+    const res = await call(d, 'GET', '/pos-api/config')
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    return res.json
+  }
+  const label = (await ok(owner.get('/api/vouchers/settings'))).settings.tender_label
+  let cfg = await cfgOf(till)
+  assert.equal(cfg.vouchers.on, true)
+  assert.equal(cfg.vouchers.tender_label, label)
+  const tender = cfg.settings.tenders.find(t => t.key === 'gift_voucher')
+  assert.deepEqual(tender, { key: 'gift_voucher', label, enabled: true }, 'named by the vouchers settings')
+  const listed = cfg.vouchers.designs.map(d => d.id)
+  assert.ok(listed.includes(money.id) && listed.includes(item.id), JSON.stringify(listed))
+  const m = cfg.vouchers.designs.find(d => d.id === money.id)
+  assert.deepEqual(Object.keys(m).sort(), ['id', 'kind', 'name', 'product'])
+  assert.ok(Array.isArray(m.product.amounts) && m.product.sell.till)
+
+  // A design not sold at the till, or valid at another venue only, isn't listed; the venue's own still are.
+  const [was] = await sql`SELECT product FROM voucher_designs WHERE id = ${item.id}`
+  const [moneyWas] = await sql`SELECT product FROM voucher_designs WHERE id = ${money.id}`
+  try {
+    await sql`UPDATE voucher_designs SET product = jsonb_set(product, '{sell,till}', 'false') WHERE id = ${item.id}`
+    await sql`UPDATE voucher_designs SET product = jsonb_set(product, '{venue_ids}', jsonb_build_array(${venue2.id}::text)) WHERE id = ${money.id}`
+    cfg = await cfgOf(till)
+    assert.deepEqual(cfg.vouchers.designs.filter(d => d.id === item.id || d.id === money.id), [])
+    const there = await linkDevice(owner, venue2.id, { kind: 'terminal', name: 'Quayside till' })
+    assert.ok((await cfgOf(there)).vouchers.designs.some(d => d.id === money.id), 'valid at Quayside: its till lists it')
+  } finally {
+    await sql`UPDATE voucher_designs SET product = ${sql.json(was.product)} WHERE id = ${item.id}`
+    await sql`UPDATE voucher_designs SET product = ${sql.json(moneyWas.product)} WHERE id = ${money.id}`
+  }
+
+  // Switched off: nothing to sell, but the vouchers sold can still be taken.
+  try {
+    await sql`UPDATE voucher_settings SET enabled = false WHERE tenant_id = ${ids.a}`
+    cfg = await cfgOf(till)
+    assert.equal(cfg.vouchers.on, false)
+    assert.deepEqual(cfg.vouchers.designs, [])
+    assert.ok(cfg.settings.tenders.some(t => t.key === 'gift_voucher'), 'vouchers sold before stay spendable')
+  } finally {
+    await sql`UPDATE voucher_settings SET enabled = true WHERE tenant_id = ${ids.a}`
+  }
+
+  // Tenant B: vouchers never on and none sold: no block and no tender.
+  const theirs = await cfgOf(bTill)
+  assert.equal(theirs.vouchers, null)
+  assert.ok(!theirs.settings.tenders.some(t => t.key === 'gift_voucher'))
+})

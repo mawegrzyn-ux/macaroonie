@@ -6,19 +6,28 @@
 // in one tap. Once it is all paid, the receipt follows the till's choice
 // (receiptModeOf: ask, always print, or don't print; the till's own choice,
 // else the check's revenue stream's).
+// Gift voucher (gift vouchers step T2, docs/VOUCHERS.md 6.2): one of the
+// tenant's own vouchers, scanned or typed, held on the cloud and waited for
+// (components/GiftVouchers.jsx); the check can't close while a gift voucher
+// event waits for the cloud's answer (D28). Other voucher stays for another
+// scheme's, and for one of ours taken offline by its number or last 4 (D3).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Banknote, CreditCard, Ticket, Wallet, CircleDot, Check, Printer, X, Ban, Split, ListChecks, Nfc, Loader2, AlertTriangle, PenLine } from 'lucide-react'
+import { Banknote, CreditCard, Ticket, Wallet, CircleDot, Check, Printer, X, Ban, Split, ListChecks, Nfc, Loader2, AlertTriangle, PenLine, Gift, Clock } from 'lucide-react'
 import { ulid } from '@shared/pos/ids.js'
 import { checkTotals } from '@shared/pos/pricing.js'
 import { chargeLabel } from '@shared/pos/charges.js'
+import { GIFT_VOUCHER, voidProblem, otherVoucherRef, soldVoucherText } from '@shared/pos/checks.js'
+import { looksLikeCode } from '@shared/vouchers.js'
 import { Modal, Keypad, ReasonPicker, cx, money, poundsToPence, useApproval } from './ui.jsx'
 import {
   dispatch, dispatchMany, toast, useTill, setPrefs, cardStart, cardCheck, cardCancel, cardSignature, cardTest, cardPayments, cardRefund,
+  currentChecks, voucherWaiting, VOUCHER_WAITING,
 } from '../lib/store.js'
+import { GiftVoucherPay, useVoucherWaiting, waitingIds } from './GiftVouchers.jsx'
 import { receiptModeOf, sendAllSpecs } from '../lib/checkOps.js'
 
-const ICONS = { cash: Banknote, card_external: CreditCard, card_integrated: Nfc, voucher: Ticket, account: Wallet, other: CircleDot }
+const ICONS = { cash: Banknote, card_external: CreditCard, card_integrated: Nfc, voucher: Ticket, gift_voucher: Gift, account: Wallet, other: CircleDot }
 const CARD_FINAL = ['approved', 'declined', 'cancelled', 'failed']
 const WITH_TIP = ['card_external', 'card_integrated', 'other']
 
@@ -31,9 +40,11 @@ const p2s = p => (p / 100).toFixed(2)
  * table-service tills when their Items not sent at Pay setting says so
  * (lib/checkOps.js unsentAtPay). From a till layout's buttons: autoExact
  * 'cash' | 'card' pays the amount left straight away (as Exact cash / Exact
- * card), initialTender opens with that tender picked.
+ * card), initialTender opens with that tender picked. gift: { code, voucher }
+ * a gift voucher the order screen's scanner read and looked up, with Gift
+ * voucher picked.
  */
-export default function PayModal({ check, onClose, onClosed, sendOnClose = false, autoExact = null, initialTender = null }) {
+export default function PayModal({ check, onClose, onClosed, sendOnClose = false, autoExact = null, initialTender = null, gift = null }) {
   const { config, online } = useTill()
   const approve = useApproval()
   const t = checkTotals(check)
@@ -41,10 +52,16 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
   // Card machine only on a till that has one (Store tech, Tills).
   const tenders = (config.settings.tenders || []).filter(x => x.enabled && (x.key !== 'card_integrated' || machine))
   const [amount, setAmount] = useState(p2s(Math.max(0, t.balance)))
-  const [tender, setTender] = useState(() => (initialTender && tenders.some(x => x.key === initialTender) ? initialTender : null))
+  const [tender, setTender] = useState(() => (gift && tenders.some(x => x.key === GIFT_VOUCHER) ? GIFT_VOUCHER
+    : initialTender && tenders.some(x => x.key === initialTender) ? initialTender : null))
   const [tendered, setTendered] = useState('')
   const [tip, setTip] = useState('')
   const [ref, setRef] = useState('')
+  // Other voucher: another scheme's (a reference), or one of ours by its number or last 4 (D3).
+  const [ours, setOurs] = useState(false)
+  // Gift voucher events of this check the cloud hasn't answered yet (D28).
+  const waiting = useVoucherWaiting(check.id)
+  const waitIds = useMemo(() => waitingIds(waiting), [waiting])
   const [split, setSplit] = useState(null)        // { ways, done }
   const [pickLines, setPickLines] = useState(false)
   const [picked, setPicked] = useState([])
@@ -92,8 +109,13 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
     const tipP = WITH_TIP.includes(tender) ? poundsToPence(tip) : 0
     const tenderedP = tender === 'cash' && tendered ? poundsToPence(tendered) : null
     if (tenderedP != null && tenderedP < amountP) return toast('Less cash given than the amount', 'bad')
+    const voucherNo = tender === 'voucher' && ours ? ref.trim() : null
+    if (voucherNo != null && otherProblem) return toast(otherProblem, 'bad')
     const r = dispatch('payment.added', {
-      payment: { id: ulid(), tender, amount: amountP, tip: tipP, tendered: tenderedP ?? (tender === 'cash' ? amountP : null), ref: ref.trim() || null },
+      payment: {
+        id: ulid(), tender, amount: amountP, tip: tipP, tendered: tenderedP ?? (tender === 'cash' ? amountP : null),
+        ref: voucherNo != null ? null : ref.trim() || null, ...(voucherNo != null ? { voucher_no: voucherNo } : {}),
+      },
     }, { check_id: check.id })
     if (!r.ok) return toast(r.error, 'bad')
     const change = tenderedP != null ? tenderedP - amountP : 0
@@ -172,15 +194,21 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
 
   const afterPayment = r => {
     const nb = checkTotals(r.checks[check.id]).balance
-    // All paid and the till doesn't ask: close now, printing or not as set.
-    if (nb <= 0 && receiptMode !== 'ask') return close(receiptMode === 'always')
-    setTender(null); setTendered(''); setTip(''); setRef(''); setPicked([]); setPickLines(false)
+    // All paid and the till doesn't ask: close now, printing or not as set;
+    // not while a gift voucher waits for the cloud (the Paid panel says so).
+    if (nb <= 0 && receiptMode !== 'ask' && !waitingNow()) return close(receiptMode === 'always')
+    setTender(null); setTendered(''); setTip(''); setRef(''); setOurs(false); setPicked([]); setPickLines(false)
     if (split && nb > 0) {
       const done = split.done + 1
       setSplit({ ...split, done })
       setAmount(p2s(done >= split.ways - 1 ? nb : Math.min(nb, Math.ceil(nb / (split.ways - done)))))
     } else setAmount(p2s(Math.max(0, nb)))
   }
+
+  // Read from the store at the time, not the render's copy: a gift voucher's answer may have just come.
+  const waitingNow = () => voucherWaiting(check.id).length > 0
+  // A gift voucher paid or taken off dishes: the check as it is now, answered or still waiting.
+  const afterGift = () => afterPayment({ checks: currentChecks() })
 
   const close = printReceipt => {
     const specs = sendOnClose ? sendAllSpecs(check) : []
@@ -193,6 +221,8 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
   }
 
   const voidPayment = async () => {
+    const no = voidProblem(check, voiding)
+    if (no) return toast(no.error, 'bad', 7000)
     const approver = await approve('void', null, 'Taking a payment off needs a manager.')
     if (approver === false) return
     let cardRefundId = null
@@ -211,19 +241,30 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
   }
 
   const payments = (check.payments || []).filter(p => !p.voided)
+  // One of ours by hand (D3): a number or last 4, never a whole code.
+  const otherProblem = tender !== 'voucher' || !ref.trim() ? null
+    : looksLikeCode(ref) ? 'A whole voucher code can\'t be taken here: type the voucher number or its last 4 characters'
+    : ours && !otherVoucherRef(ref) ? 'Type the voucher number (V and 8 digits) or the last 4 characters of its code'
+    : null
   const quickCash = [...new Set([amountP, Math.ceil(amountP / 500) * 500, Math.ceil(amountP / 1000) * 1000, 2000, 5000].filter(x => x >= amountP))].slice(0, 4)
   const tipBase = amountP
   const tipQuick = config.settings.tips_enabled ? [10, 12.5, 15] : []
 
   return (
-    <Modal title={'Pay ' + money(t.total)} onClose={onClose} full>
+    <Modal title={'Pay ' + money(t.due)} onClose={onClose} full>
       <div className="h-full grid md:grid-cols-[1fr_1.2fr] gap-5">
         <div className="space-y-4 min-w-0">
           <div className="card p-4 space-y-1 text-[15px]">
-            <div className="flex justify-between"><span>Total</span><b className="tabular-nums">{money(t.total)}</b></div>
+            {t.vouchers.total > 0 && <div className="flex justify-between"><span>Order</span><span className="tabular-nums">{money(t.total)}</span></div>}
             {t.charges.filter(x => x.amount > 0).map(x => (
               <div key={x.id} className="flex justify-between text-muted" data-testid="pay-charge"><span>incl. {chargeLabel(x)}</span><span className="tabular-nums">{money(x.amount)}</span></div>
             ))}
+            {(check.vouchers || []).map(v => (
+              <div key={v.id} className="flex justify-between gap-3" data-testid="pay-voucher-sold">
+                <span className="min-w-0 truncate">{soldVoucherText(v)}{waitIds.has(v.id) && <WaitingTag />}</span><span className="tabular-nums">{money(v.amount)}</span>
+              </div>
+            ))}
+            <div className="flex justify-between"><span>Total</span><b className="tabular-nums">{money(t.due)}</b></div>
             <div className="flex justify-between text-ok"><span>Paid</span><span className="tabular-nums">{money(t.paid)}</span></div>
             {t.tips > 0 && <div className="flex justify-between text-muted"><span>Tips</span><span className="tabular-nums">{money(t.tips)}</span></div>}
             <div className="flex justify-between text-2xl font-bold pt-1"><span>Left to pay</span><span className="tabular-nums">{money(Math.max(0, t.balance))}</span></div>
@@ -235,7 +276,7 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
                 <div key={p.id} className="flex items-center gap-3 p-3">
                   {(() => { const I = ICONS[p.tender] || CircleDot; return <I size={20} className="text-muted" /> })()}
                   <div className="flex-1">
-                    <div className="font-semibold">{(config.settings.tenders || []).find(x => x.key === p.tender)?.label || p.tender}{p.change ? ' · change ' + money(p.change) : ''}</div>
+                    <div className="font-semibold">{p.label || (config.settings.tenders || []).find(x => x.key === p.tender)?.label || p.tender}{p.change ? ' · change ' + money(p.change) : ''}{waitIds.has(p.id) && <WaitingTag />}</div>
                     {(p.tip || (p.tender === 'card_integrated' && p.ref)) ? <div className="text-xs text-muted">{[p.tender === 'card_integrated' ? p.ref : null, p.tip ? 'tip ' + money(p.tip) : null].filter(Boolean).join(' · ')}</div> : null}
                   </div>
                   <div className="font-bold tabular-nums">{money(p.amount)}</div>
@@ -248,6 +289,7 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
             <div className="rounded-xl border-2 border-bad p-4 space-y-3">
               <div className="font-semibold">Take off the {money(voiding.amount)} payment?</div>
               {voiding.tender === 'card_integrated' && <div className="text-sm">The {money(voiding.amount + (voiding.tip || 0))} goes back to the card through the card machine's provider first.</div>}
+              {voiding.tender === GIFT_VOUCHER && <div className="text-sm">The {money(voiding.amount)} goes back on the gift voucher.</div>}
               <ReasonPicker options={['Wrong amount', 'Wrong card / tender', 'Card declined after all']} value={voidReason} onChange={setVoidReason} />
               <div className="flex gap-2">
                 <button className="btn btn-bad" disabled={!voidReason.trim() || voidBusy} onClick={voidPayment} data-testid="pay-void-confirm">
@@ -302,9 +344,14 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
               <div className="w-20 h-20 rounded-full bg-ok text-white flex items-center justify-center"><Check size={44} /></div>
               <div className="text-3xl font-bold">Paid</div>
               {payments.some(p => p.change) && <div className="text-xl">Change given: <b>{money(payments.reduce((s, p) => s + (p.change || 0), 0))}</b></div>}
+              {waiting.length > 0 && (
+                <div className="rounded-xl bg-warn-soft p-3 flex gap-2 items-center max-w-sm text-left" data-testid="pay-voucher-waiting">
+                  <Loader2 size={20} className="animate-spin shrink-0" /><span>{VOUCHER_WAITING}</span>
+                </div>
+              )}
               <div className="flex flex-col gap-3 w-full max-w-sm">
-                <button className="btn btn-primary h-16 text-lg" onClick={() => close(true)}><Printer size={20} /> Close and print receipt</button>
-                <button className="btn h-16 text-lg" onClick={() => close(false)}>Close, no receipt</button>
+                <button className="btn btn-primary h-16 text-lg" disabled={waiting.length > 0} onClick={() => close(true)}><Printer size={20} /> Close and print receipt</button>
+                <button className="btn h-16 text-lg" disabled={waiting.length > 0} onClick={() => close(false)}>Close, no receipt</button>
               </div>
             </div>
           ) : card ? (
@@ -342,16 +389,26 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
               <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
                 {tenders.map(x => {
                   const I = ICONS[x.key] || CircleDot
+                  // A gift voucher needs the cloud (D3): offline, Other voucher takes ours by its number or last 4.
+                  const off = x.key === GIFT_VOUCHER && online === false
                   return (
-                    <button key={x.key} className={cx('btn h-16 text-lg', tender === x.key && 'btn-primary')} onClick={() => { setTender(x.key); setTendered(''); setTip('') }}
+                    <button key={x.key} className={cx('btn h-16 text-lg', tender === x.key && 'btn-primary')} disabled={off}
+                      onClick={() => { setTender(x.key); setTendered(''); setTip(''); setRef(''); setOurs(false) }}
                       aria-pressed={tender === x.key} data-testid="pay-tender" data-tender={x.key}>
-                      <I size={22} /> {x.label}
+                      <I size={22} /> {off ? <span className="leading-tight">{x.label}<span className="block text-xs font-normal">Needs a connection</span></span> : x.label}
                     </button>
                   )
                 })}
               </div>
 
               {!tender && <Keypad value={amount} onChange={setAmount} decimal max={7} />}
+
+              {tender === GIFT_VOUCHER && (
+                <>
+                  <GiftVoucherPay check={check} initial={gift} onDone={afterGift} />
+                  <button className="btn h-14" onClick={() => setTender(null)}>Another way to pay</button>
+                </>
+              )}
 
               {tender === 'cash' && (
                 <div className="space-y-3">
@@ -388,11 +445,24 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
                 </div>
               )}
 
-              {(tender === 'voucher' || tender === 'account') && (
-                <input className="input" placeholder={tender === 'voucher' ? 'Voucher number' : 'Account / name'} value={ref} onChange={e => setRef(e.target.value)} maxLength={60} />
+              {tender === 'voucher' && config.vouchers && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    <button className={cx('chip min-h-[48px]', !ours && 'chip-on')} onClick={() => { setOurs(false); setRef('') }}>Another scheme's voucher</button>
+                    <button className={cx('chip min-h-[48px]', ours && 'chip-on')} onClick={() => { setOurs(true); setRef('') }} data-testid="pay-other-ours">One of our gift vouchers</button>
+                  </div>
+                  {ours && <div className="rounded-xl bg-brand-soft p-3 text-sm">{online === false
+                    ? 'No connection: type the voucher number or the last 4 characters of its code. Take the money off the voucher in the office later.'
+                    : 'With a connection, use Gift voucher: it takes the money off the voucher.'}</div>}
+                </div>
               )}
+              {(tender === 'voucher' || tender === 'account') && (
+                <input className="input" placeholder={tender === 'voucher' ? (ours ? 'Voucher number (V and 8 digits) or last 4' : 'Voucher number') : 'Account / name'}
+                  value={ref} onChange={e => setRef(e.target.value)} maxLength={60} data-testid="pay-ref" />
+              )}
+              {otherProblem && ref.trim() && <div className="text-sm text-bad" data-testid="pay-other-problem">{otherProblem}</div>}
 
-              {tender && (
+              {tender && tender !== GIFT_VOUCHER && (
                 <div className="flex gap-2">
                   <button className="btn" onClick={() => setTender(null)}>Change amount</button>
                   {tender === 'card_integrated' ? (
@@ -400,7 +470,7 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
                       <Nfc size={22} /> {online === false ? 'Needs a connection' : 'Send to the card machine: ' + money(amountP + poundsToPence(tip))}
                     </button>
                   ) : (
-                    <button className="btn btn-ok flex-1 h-16 text-lg" disabled={amountP <= 0} onClick={take}>
+                    <button className="btn btn-ok flex-1 h-16 text-lg" disabled={amountP <= 0 || !!otherProblem} onClick={take}>
                       <Check size={22} /> Done: {money(amountP)}{tender === 'cash' && tendered && poundsToPence(tendered) > amountP ? ' (change ' + money(poundsToPence(tendered) - amountP) + ')' : ''}
                     </button>
                   )}
@@ -412,6 +482,11 @@ export default function PayModal({ check, onClose, onClosed, sendOnClose = false
       </div>
     </Modal>
   )
+}
+
+/** Beside a gift voucher payment or sale the cloud hasn't answered yet (D28). */
+export function WaitingTag() {
+  return <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-warn-soft text-warn px-2 py-0.5 text-xs font-semibold align-middle" data-testid="voucher-waiting"><Clock size={12} />Waiting</span>
 }
 
 /** The card machine at work: waiting, the signature check, how it ended. */

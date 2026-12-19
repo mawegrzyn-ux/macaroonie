@@ -24,7 +24,7 @@ import { opsForPrinter } from './ticketGraphics.js'
 import { checkTotals, isActiveLine, modifierText, groupModifiers } from './pricing.js'
 import { countParts } from '../combos.js'
 import { chargeLabel } from './charges.js'
-import { TENDERS, checkLabel } from './checks.js'
+import { TENDERS, checkLabel, soldVoucherText } from './checks.js'
 import { tableLabel } from './tables.js'
 
 function header(check, cfg, at) {
@@ -83,13 +83,28 @@ export function billOps(check, cfg, { preBill = false, at = null, drawer = false
     discounts: t.discounts.filter(d => d.amount > 0).map(d => ({ name: d.name, amount: d.amount })),
     // Each charge that counts (shared/pos/charges.js): "Service charge 12.5%".
     charges: t.charges.filter(x => x.amount > 0).map(x => ({ label: chargeLabel(x), amount: x.amount })),
-    total: t.total,
-    vat: t.vat.map(v => ({ rate: v.rate, net: v.net, vat: v.vat })),
+    // Gift vouchers sold (docs/VOUCHERS.md 6.1): "Gift voucher, card ...8RWC",
+    // added to what is paid; an item voucher's VAT joins the dishes' VAT.
+    vouchers: (check.vouchers || []).map(v => ({ label: soldVoucherText(v), amount: Number(v.amount) || 0 })),
+    total: t.due,
+    vat: vatRows([...t.vat, ...t.vouchers.vat]),
     payments: preBill ? [] : payments,
     change: preBill ? 0 : change,
     drawer,
     receiptLink,
   }, layout || cfg.layouts?.receipt)
+}
+
+/** VAT rows by rate, rows of one rate added together (the dishes' and item vouchers'). */
+function vatRows(rows) {
+  const by = new Map()
+  for (const r of rows) {
+    const x = by.get(r.rate) || { rate: r.rate, net: 0, vat: 0 }
+    x.net += r.net
+    x.vat += r.vat
+    by.set(r.rate, x)
+  }
+  return [...by.values()].sort((a, b) => a.rate - b.rate)
 }
 
 /** The printer a device's bills and receipts go to (its receipt printer), or null for its own browser's. */

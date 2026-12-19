@@ -1820,8 +1820,9 @@ export function Section() {
       <H3>Gift vouchers on a check (18 Dec 2026, migration 357)</H3>
       <P>
         Gift vouchers step T1 (<Mono>docs/VOUCHERS.md</Mono> 6.1 to 6.4 and 7): the check&apos;s rules, the totals
-        and the cloud&apos;s side. The till&apos;s screens are T2; until then the tender list in Store tech offers no
-        gift voucher (<Mono>VENUE_TENDERS</Mono> leaves out <Mono>tracked</Mono> tenders). Reserving a hold or a
+        and the cloud&apos;s side. The till&apos;s screens are T2 (below). The tender list in Store tech offers no
+        gift voucher (<Mono>VENUE_TENDERS</Mono> leaves out <Mono>tracked</Mono> tenders): the till&apos;s config adds
+        it. Reserving a hold or a
         sale is V6&apos;s (<Mono>routes/voucherPos.js</Mono>, <Mono>voucher_holds</Mono>, <Mono>voucher_issues</Mono>;
         the vouchers area&apos;s Docs).
       </P>
@@ -1941,6 +1942,30 @@ export function Section() {
         reach a till day. Tests: <Mono>shared/pos/test/voucherFigures.test.mjs</Mono>, the X and Z lines in{' '}
         <Mono>shared/pos/test/tickets.test.mjs</Mono>, and section 7&apos;s three examples through the till&apos;s
         events, closed with a Z and filled into Cash Recon, in <Mono>api/test/till-voucher-figures.test.mjs</Mono>.
+      </P>
+      <H3>Gift vouchers at the till: the screens (19 Dec 2026, no migration)</H3>
+      <P>
+        Gift vouchers step T2 (<Mono>docs/VOUCHERS.md</Mono> 6.1 to 6.4, D3, D28). The till sells, takes, scans and
+        refunds gift vouchers through the T1 events, reserving through V6&apos;s <Mono>/pos-api/vouchers</Mono> routes
+        first and then waiting for the cloud&apos;s answer to the event.
+      </P>
+      <DataTable
+        head={['Part', 'What']}
+        rows={[
+          ['Config', 'tillConfig() (posSvc.js) adds vouchers = tillVoucherConfig(tx, tenantId, venueId) (voucherSvc.js, public): null when gift vouchers are off and none was ever sold (vouchers.activated_at), else { on, tender_label, designs: [{ id, name, kind, product }] }, the designs on sale whose product.sell.till is on and whose venue_ids is empty or names the venue ([] while off). While it is not null, settings.tenders gets { key: gift_voucher, label: tender_label, enabled: true } after the venue\'s own, so a check paid by gift voucher still shows its tender after they are switched off. Tills read it on the 10 minute config refresh.'],
+          ['Store (pos/src/lib/store.js)', 'voucherLookup(code), voucherHold(body), voucherHoldRelease(id), voucherIssue(body), voucherIssueRelease(id) call /pos-api/vouchers; voucherReady() flushes the outbox first (the cloud reads the check as it holds it). cloudAnswer(eventId, 12000) watches the outbox and state.conflicts: { ok: true } once sent and not refused, { ok: false, error, code } on a refusal, { ok: false, waiting: true } after 12 s. voucherWaiting(checkId) lists the check\'s outbox events voucherNeed() names. dispatchMany() refuses check.closed while any is waiting (VOUCHER_WAITING, code voucher_waiting, D28).'],
+          ['pos/src/components/GiftVouchers.jsx', 'CodeBox (typed, pasted or camera scan; parseVoucherCode() first), GiftVoucherPay (lookup; money: voucherHold { code, check_id, payment_id, amount } then payment.added tender gift_voucher with voucher_hold_id and the hold\'s label, amount default min(available_pence, nonMoneyLeft(check)); item: covered lines picked up to item.qty, itemCoverValue() as the amount, voucherHold with line_ids and check { order_type_id, lines, discounts }, then discount.applied scope line, type amount, value the hold\'s amount, with voucher_hold_id), SellVoucherModal (designs from config.vouchers, amounts or a typed amount in range, recipient, from, message, send date, buyer and copy; a card by its code, its sale from the lookup; useApproval sell_voucher; voucherIssue then voucher.added, send_on when later than today), SoldVoucherRows (on the check panel and Pay, Waiting, take off with voucher.removed). A refusal releases the hold or issue; hub_busy keeps it and offers Try again (a new event id) or Put it back.'],
+          ['Pay (PayModal.jsx)', 'Gift voucher tender (disabled offline: Needs a connection); Total is checkTotals().due; the Paid panel waits while a voucher event is unconfirmed; voidProblem() before a void; Other voucher has the chips Another scheme\'s voucher / One of our gift vouchers, refusing a whole code (looksLikeCode) and, for ours, a reference otherVoucherRef() can\'t read.'],
+          ['Order screen (Check.jsx, CheckActions.jsx, LayoutScreen.jsx)', 'A scan starting MV1. is looked up: a card not sold yet opens the sale, a voucher that can be spent opens Pay with it filled in, anything else toasts the lookup\'s problem. More has Sell a gift voucher and a layout button action sell_voucher (BUTTON_ACTIONS, shared/pos/tillLayout.js), greyed while vouchers are off; Void order is hidden once vouchers are on the check.'],
+          ['Closed checks (Closed.jsx)', 'Refund picks Money back (moneyRefundLeft()), Back on the gift voucher that paid (giftRefundLeft(), payment_id), or Gift voucher sold (voucher_ids, cash or card_external only, online only), the last waiting for cloudAnswer() before Confirmed: give back.'],
+          ['Rules (shared/pos/checks.js)', 'nonMoneyLeft(c) (what a non-money tender may still pay), giftRefundLeft(c, paymentId), moneyRefundLeft(c, voucherIds), soldVoucherText(v) ("Gift voucher, card ...8RWC" or "Gift voucher for Sam, emailed 12 Dec": the send date, else the day sold); voucher.added takes send_on (YYYY-MM-DD) and keeps it. payment.added and refund.added use the same helpers. shared/vouchers.js itemCoverValue(rules, check, lineIds): the dearest units the voucher covers, as itemCoverProblem() counts them.'],
+          ['Receipts (shared/pos/printing.js, tickets.js)', 'billOps() adds vouchers [text, pence] pairs, prints them before TOTAL, total is due and the VAT rows include item vouchers sold. Gift voucher payments print the payment\'s label (the hold\'s).'],
+        ]}
+      />
+      <P>
+        Tests: <Mono>shared/pos/test/tillVouchers.test.mjs</Mono> (send_on, the receipt, the helpers, the layout action,
+        itemCoverValue) and <Mono>api/test/till-vouchers.test.mjs</Mono> (the config&apos;s vouchers block and tender:
+        till sale off, a venue left out, switched off, another tenant).
       </P>
       <H3>Till and kiosk improvements (24 Nov 2026, migrations 295 and 296)</H3>
       <P>

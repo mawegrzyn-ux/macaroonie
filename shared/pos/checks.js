@@ -65,8 +65,9 @@ export const TENDERS = [
   { key: 'other',         label: 'Other' },
   // One of our gift vouchers (docs/VOUCHERS.md 6.2): the payment names the
   // hold the server reserved (voucher_hold_id), checked by the sequencer.
-  // Tracked: the venue's tender list doesn't offer it (VENUE_TENDERS) until
-  // the till's screens can take it (T2).
+  // Tracked: not one of the venue's own tenders (VENUE_TENDERS). Tills offer
+  // it from T2 while gift vouchers are on or any was sold, named by the Gift
+  // vouchers settings (posSvc.js tillConfig(), voucherSvc.tillVoucherConfig()).
   { key: 'gift_voucher',  label: 'Gift voucher', tracked: true },
 ]
 export const TENDER_KEYS = TENDERS.map(t => t.key)
@@ -149,6 +150,7 @@ function kioskProblem(checks, e) {
 const isUuid = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
 const isRef = v => isUuid(v) || isId(v)
 const isPence = v => Number.isInteger(v) && v >= 0 && v <= 100_000_000
+const DAY = /^\d{4}-\d{2}-\d{2}$/
 const isText = (v, max = 300) => typeof v === 'string' && v.length <= max
 const optText = (v, max) => v == null || isText(v, max)
 const isQty = v => Number.isInteger(v) && v >= 1 && v <= 999
@@ -450,6 +452,8 @@ export function eventProblem(e) {
       if (!optText(v.name, 120) || !optText(v.for, 80)) return bad('voucher.name')
       if (v.hint != null && !(typeof v.hint === 'string' && /^[0-9A-Z]{4}$/.test(v.hint))) return bad('voucher.hint')
       if (v.voucher_no != null && !normaliseVoucherNo(v.voucher_no)) return bad('voucher.voucher_no')
+      // A digital voucher emailed on a later day (its send date, for the receipt's words, T2).
+      if (v.send_on != null && !(typeof v.send_on === 'string' && DAY.test(v.send_on))) return bad('voucher.send_on')
       return null
     }
     case 'voucher.removed':
@@ -516,6 +520,59 @@ export function voidProblem(c, x) {
   }
   return null
 }
+/**
+ * What a tender other than cash or card may pay on the check now (D6): what
+ * is left to pay, less the gift vouchers sold that money hasn't paid yet.
+ * payment.added refuses more; the till's Pay offers a gift voucher this much.
+ */
+export function nonMoneyLeft(c) {
+  const t = checkTotals(c)
+  return Math.max(0, t.balance - Math.max(0, t.vouchers.total - moneyPaid(c)))
+}
+
+/**
+ * What can go back on a gift voucher payment of a closed check (D9): what it
+ * paid less its earlier refunds, or 0 when it isn't one of the check's.
+ */
+export function giftRefundLeft(c, paymentId) {
+  const pay = livePayments(c).find(x => x.id === paymentId && x.tender === GIFT_VOUCHER)
+  return pay ? Math.max(0, pay.amount - sum((c.refunds || []).filter(x => x.payment_id === pay.id))) : 0
+}
+
+/**
+ * What can go back in money (every tender but a gift voucher) on a closed
+ * check (D9): what was paid, less the gift voucher payments, less the
+ * vouchers sold that stay live (all but those refunded and those this refund
+ * names, voucherIds), less the money refunded already. May be below 0.
+ */
+export function moneyRefundLeft(c, voucherIds = []) {
+  const t = checkTotals(c)
+  const giftPaid = sum(livePayments(c).filter(x => x.tender === GIFT_VOUCHER))
+  const live = sum((c.vouchers || []).filter(v => !v.refunded && !voucherIds.includes(v.voucher_id)))
+  return t.paid - giftPaid - live - sum((c.refunds || []).filter(x => x.tender !== GIFT_VOUCHER))
+}
+
+/**
+ * A gift voucher sold on a check in words, as the check and the receipt show
+ * it (docs/VOUCHERS.md 6.1): "Gift voucher, card ...8RWC" or "Gift voucher
+ * for Sam, emailed 12 Dec" (its send date, else the day it was sold). An item
+ * voucher names what it buys. The amount goes beside it.
+ */
+export function soldVoucherText(v) {
+  const what = v?.kind === 'item' && v.name ? 'Gift voucher: ' + v.name : 'Gift voucher'
+  if (v?.form === 'card') return what + ', card' + (v.hint ? ' ...' + v.hint : '')
+  const day = v?.send_on || v?.at
+  return what + (v?.for ? ' for ' + v.for : '') + (day ? ', emailed ' + shortDay(day) : ', emailed')
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "12 Dec" from a YYYY-MM-DD day, or from a time on the device's clock. */
+function shortDay(x) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x))
+  if (m) return Number(m[3]) + ' ' + MONTHS[Number(m[2]) - 1]
+  const d = new Date(x)
+  return Number.isNaN(d.getTime()) ? '' : d.getDate() + ' ' + MONTHS[d.getMonth()]
+}
+
 /** Whether a check has gift vouchers sold, paid with or taken off dishes. */
 export const hasVouchers = c => !!c && ((c.vouchers || []).length > 0
   || livePayments(c).some(x => x.tender === GIFT_VOUCHER) || voucherDiscounts(c).length > 0)
@@ -1166,11 +1223,11 @@ export function applyEvent(checks, e, ctx = {}) {
       if (x.voucher_hold_id && livePayments(c).some(y => y.voucher_hold_id === x.voucher_hold_id)) return fail('This gift voucher is already paying on the check', 'duplicate')
       // Gift vouchers sold are paid in money (D6): another tender pays only what they leave.
       if (!MONEY_TENDERS.includes(x.tender)) {
-        const owed = Math.max(0, t.vouchers.total - moneyPaid(c))
-        if (owed > 0 && x.amount > t.balance - owed) {
-          return fail(owed >= t.balance
+        const may = nonMoneyLeft(c)
+        if (x.amount > may) {
+          return fail(may <= 0
             ? 'The gift vouchers sold on this check are paid in cash or by card'
-            : 'Only ' + moneyShort(t.balance - owed) + ' can be paid this way: the gift vouchers sold are paid in cash or by card', 'voucher_money')
+            : 'Only ' + moneyShort(may) + ' can be paid this way: the gift vouchers sold are paid in cash or by card', 'voucher_money')
         }
       }
       c.payments.push({
@@ -1261,14 +1318,13 @@ export function applyEvent(checks, e, ctx = {}) {
       if (c.refunds.some(y => y.id === r.id)) return fail('This refund is already on the check', 'duplicate')
       const t = checkTotals(c)
       if (r.amount > t.paid - t.refunded) return fail('That is more than was paid', 'invalid')
-      const giftPaid = sum(livePayments(c).filter(x => x.tender === GIFT_VOUCHER))
       const sold = c.vouchers || []
       if (r.tender === GIFT_VOUCHER) {
         // Back on the gift voucher that paid it, at most what it paid less what went back already (D9).
         const pay = livePayments(c).find(x => x.id === r.payment_id && x.tender === GIFT_VOUCHER)
         if (!pay) return fail('Refund to a gift voucher that paid this check', 'voucher')
-        const left = pay.amount - sum(c.refunds.filter(x => x.payment_id === pay.id))
-        if (r.amount > left) return fail('That is more than this gift voucher paid (' + moneyShort(Math.max(0, left)) + ' can go back on it)', 'voucher_refund')
+        const left = giftRefundLeft(c, pay.id)
+        if (r.amount > left) return fail('That is more than this gift voucher paid (' + moneyShort(left) + ' can go back on it)', 'voucher_refund')
       } else {
         // A sale refund names the vouchers sold here, for what they were sold for.
         const named = (r.voucher_ids || []).map(id => sold.find(v => v.voucher_id === id))
@@ -1279,7 +1335,7 @@ export function applyEvent(checks, e, ctx = {}) {
         // Money back (D9, every tender but a gift voucher): what was paid that
         // way, less the vouchers sold that stay live, less what went back already.
         const live = sum(sold.filter(v => !v.refunded && !named.includes(v)))
-        const cap = t.paid - giftPaid - live - sum(c.refunds.filter(x => x.tender !== GIFT_VOUCHER))
+        const cap = moneyRefundLeft(c, named.map(v => v.voucher_id))
         if (r.amount > cap) {
           if (cap <= 0) {
             return fail(live ? 'The gift vouchers sold on this check stay live: refund the vouchers themselves'
@@ -1312,7 +1368,7 @@ export function applyEvent(checks, e, ctx = {}) {
       c.vouchers = [...list, {
         id: v.id, voucher_id: v.voucher_id, design_id: v.design_id ?? null, kind: v.kind, form: v.form, amount: v.amount,
         vat_rate: v.vat_rate ?? null, name: (v.name || '').trim() || null, for: (v.for || '').trim() || null, hint: v.hint || null,
-        voucher_no: v.voucher_no ? normaliseVoucherNo(v.voucher_no) : null,
+        voucher_no: v.voucher_no ? normaliseVoucherNo(v.voucher_no) : null, send_on: v.send_on || null,
         by: e.staff_id, at: e.client_at ?? null, day_id: e.assigned?.day_id ?? null, locked: false, refunded: null,
       }]
       c.billed = false

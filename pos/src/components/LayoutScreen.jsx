@@ -338,6 +338,8 @@ function ButtonsZone({ zone, layoutId, config, check, soldOut, onDish, onHold, o
     const missing = (b.action === 'item' && !item) || (b.action === 'discount_preset' && !presets.some(p => p.id === b.preset_id))
       || (b.action === 'tender' && !tenders.some(t => t.key === b.tender && t.enabled))
       || (b.action === 'charge' && !charges.some(x => x.id === b.charge_id))
+      // Sell a gift voucher: greyed while gift vouchers are off (T2).
+      || (b.action === 'sell_voucher' && !config.vouchers?.on)
     const disabled = missing || (action?.check && !check) || (b.action === 'back' && !canBack) || (b.action === 'open_popup' && !!idle?.has(b.popup_id))
     const sold = item && soldOut.has(item.id)
     return {

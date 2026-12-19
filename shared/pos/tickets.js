@@ -182,6 +182,7 @@ function commonBlock(ops, b) {
  * bill: { venue: { name, address: [], vatNumber }, table, tab, name, tabName, number, type, tent, checkNo, server, covers, at, preBill,
  *         lines: [{ qty, name, total, modifiers: [{ text, price }] }],   total = dish x qty, add-ons priced separately
  *         discounts: [{ name, amount }], charges: [{ label, amount }],
+ *         vouchers: [{ label, amount }]   gift vouchers sold, in TOTAL
  *         vat: [{ rate, net, vat }], total, payments: [{ tender, amount }], change, drawer,
  *         site, receiptLink }
  * site (the company's website, a QR code's {site}) comes from the bill, else
@@ -231,6 +232,7 @@ export function receipt(bill, layout = null) {
       if (o.subtotal !== false) pair('Subtotal', money(billSubtotal(bill.lines)))
       for (const d of bill.discounts || []) pair(d.name, money(-Math.abs(d.amount)))
       for (const x of bill.charges || []) if (x.amount) pair(x.label || 'Service charge', money(x.amount))
+      for (const v of bill.vouchers || []) pair(v.label, money(v.amount))
       ops.push({ t: 'pair', left: 'TOTAL', right: money(bill.total), bold: true, tall: o.size !== 'normal' })
     } else if (b.type === 'vat') {
       if (bill.vat?.length) {

@@ -1765,6 +1765,7 @@
     "pos/src/components/CombineModal.jsx",
     "pos/src/components/DraftLine.jsx",
     "pos/src/components/FlowPrompt.jsx",
+    "pos/src/components/GiftVouchers.jsx",
     "pos/src/components/ItemModal.jsx",
     "pos/src/components/LayoutChoices.jsx",
     "pos/src/components/LayoutScreen.jsx",
