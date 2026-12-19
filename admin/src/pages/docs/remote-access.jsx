@@ -25,7 +25,7 @@ export function Section() {
         rows={[
           ['remote_agents', 'A linked device: venue, name, platform android | windows, consent ask | unattended, secret_hash (sha256 of the device\'s secret, NULL when unlinked), info jsonb (what it said in hello: OS, model / hostname, screens, version, control, sharing), connected + conn_id (the live link\'s id, so an old link closing doesn\'t mark a newer one offline), last_seen_at, removed_at.'],
           ['remote_pairings', 'Codes a device shows until linked: code_hash (unique; the code is also checked against pos_pairings and screen_pairings by linkCodeTaken()), secret_hash, platform, device_info, expires_at (15 min), then claimed_at, agent_id, tenant_id. tenant_id is NULL until claimed (its RLS policy lets system mode find it by code).'],
-          ['remote_sessions', 'Every session: agent, venue, started_by (auth0 sub), started_by_name, view_only, asked, started_at, accepted_at, seen_at (written every SEEN_EVERY_SECS by the viewer\'s process), ended_at, end_reason viewer | device | declined | no_answer | offline | lost | removed. One open session per device (index on ended_at IS NULL).'],
+          ['remote_sessions', 'Every session: agent, venue, started_by (auth0 sub; on a shared device the office PIN person\'s own), started_by_name, view_only, asked, started_at, accepted_at, seen_at (written every SEEN_EVERY_SECS by the viewer\'s process), ended_at, end_reason viewer | device | declined | no_answer | offline | lost | removed. One open session per device (index on ended_at IS NULL).'],
         ]}
       />
       <H3>Linking and the device&apos;s link</H3>
@@ -66,13 +66,13 @@ export function Section() {
       <DataTable
         head={['Route', 'What']}
         rows={[
-          ['GET /api/pos/remote/venues/:venueId', 'View: { agents, removed, sessions (last 100), setup_url, can_use, can_manage }.'],
+          ['GET /api/pos/remote/venues/:venueId', 'View: { agents, removed, sessions (last 100), setup_url, can_use, can_manage } (a platform admin\'s full flags only in person: platformAdminInPerson()).'],
           ['POST /api/pos/remote/venues/:venueId/link', 'Manage: link a code (above).'],
           ['GET /api/pos/remote/agents/:id', 'View: one device with venue_name, its open session and can_use (the viewer page).'],
           ['PATCH /api/pos/remote/agents/:id', 'Manage: { name, consent }; tells the device (type settings).'],
           ['DELETE /api/pos/remote/agents/:id', 'Manage: removed_at, secret cleared, its open session ended (removed), the device told (removed).'],
-          ['POST /api/pos/remote/agents/:id/sessions', 'Use: start a session (above).'],
-          ['POST /api/pos/remote/sessions/:id/end', 'Manage, or the person who started it: end a session.'],
+          ['POST /api/pos/remote/agents/:id/sessions', 'Use: start a session (above). On a shared device the session is the office PIN person\'s (started_by their sub, started_by_name their name, the viewer token their sub), never the account\'s (18 Dec 2026); a till PIN person can\'t start one (office_pin_needed).'],
+          ['POST /api/pos/remote/sessions/:id/end', 'Manage, or the person who started it: end a session. On a shared device both are the person switched in (actorSub(), permissionLevel()), and a platform admin passes only in person (platformAdminInPerson()), never for whoever is switched in on their device.'],
           ['/remote-api/setup, /remote-api/windows/install.ps1, /remote-api/windows/setup.cmd', 'Public: the PC setup page (pos.<root>/remote redirects there) and the installer files, with the API address filled in (services/remoteInstall.js).'],
         ]}
       />

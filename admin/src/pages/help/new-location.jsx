@@ -79,7 +79,9 @@ export function Section() {
       <P>
         Some things are never copied because they belong to one place: supplier account numbers, the team,
         links to Loyverse or GloriaFood, card machines, and paired devices (the new ones wait to be linked). An area your role
-        can&apos;t set up is left for someone who can, and goes on the list of things still to do.
+        can&apos;t set up is left for someone who can, and goes on the list of things still to do. On a shared tablet it
+        is the role of the person who gave their PIN, not of the account signed in: Cash reconciliation needs an owner
+        or admin either way.
       </P>
 
       <H3>Letting Pepper fill it in</H3>

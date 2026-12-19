@@ -11,6 +11,7 @@ const { as, sql, ok, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
 const { fillTenant } = await import('./support/fixtures.mjs')
 const { AREA_KEYS, MAX_ROUNDS } = await import('../../shared/storeOpening.js')
+const { DEVICE_HEADER, ACT_HEADER } = await import('../src/middleware/sharedDevice.js')
 
 const BASE = '/api/ai/store-openings'
 // Opening dates must be in the future (a past one is dropped from the plan),
@@ -382,6 +383,38 @@ test('someone who can\'t set up an area: it is left out and listed for someone e
   assert.equal(pos.n, 0)
   assert.ok(made.followups.some(f => f.key === 'access-till'))
   await ok(owner.patch('/api/access/roles/' + op.id, { permissions: { ...(op.permissions || {}), venues: 'view' } }))
+})
+
+// Cash Recon's owner-or-admin rule reads the person switched in on a shared
+// tablet (hasRole()), never the signed-in account's role (18 Dec 2026).
+test('on an owner\'s shared tablet, Cash Recon setup goes by the person switched in', async () => {
+  // Someone whose role is operator, with a custom role at Manage on Venues and Cash Recon.
+  const SUB = 'a-so-cash-lead'
+  const role = await ok(owner.post('/api/access/roles', { key: 'so_cash_lead', label: 'Zqx cash lead', permissions: { venues: 'manage', cash_recon: 'manage' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, ${SUB + '@test.local'}, 'operator', ${SUB}, ${role.id})`
+  const lead = as(SUB, ids.a)
+  await ok(lead.put('/api/shared-devices/my-pin', { pin: '6295' }), 'their office PIN')
+  const [row] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${SUB}`
+  const tablet = await ok(owner.post('/api/shared-devices', { venue_id: ware, name: 'Zqx office tablet' }), 'the owner marks a tablet shared')
+  const sw = await ok(owner.post('/api/shared-devices/act', { person: 'user:' + row.id, pin: '6295' }, { [DEVICE_HEADER]: tablet.token }), 'switched in')
+  const h = { [DEVICE_HEADER]: tablet.token, [ACT_HEADER]: sw.token }
+  const cashOf = o => o.areas.find(a => a.key === 'cash').can_set_up
+  // On their own login Cash Recon is left for an owner or admin...
+  const own = await ok(lead.post(BASE + '/wizard', { template_venue_id: ware }))
+  assert.equal(cashOf(own), false, 'their own login')
+  // ...and on the owner's tablet too: the owner's role is not theirs.
+  const draft = await ok(owner.post(BASE + '/wizard', { template_venue_id: ware }, h))
+  assert.equal(cashOf(draft), false, 'switched in on the owner\'s tablet')
+  assert.equal(cashOf(await ok(owner.get(BASE + '/' + draft.id))), true, 'the owner themselves')
+  await ok(owner.patch(BASE + '/' + draft.id, { overrides: { venue: { name: 'Zqx Selby', slug: 'zqx-selby', timezone: 'Europe/London' } } }, h))
+  const made = await ok(owner.post(`${BASE}/${draft.id}/create`, {}, h))
+  assert.equal(made.results.cash.status, 'no_access', 'Cash Recon left out')
+  assert.ok(made.venue?.id, 'the location is made')
+  const [cash] = await sql`SELECT count(*)::int AS n FROM cash_payment_channels WHERE venue_id = ${made.venue.id}`
+  assert.equal(cash.n, 0, 'no cash recon set-up at the new location')
+  assert.ok(made.followups.some(f => f.key === 'access-cash'), 'listed for someone who can')
+  await ok(owner.post('/api/shared-devices/lock', {}, h))
+  await ok(lead.delete(BASE + '/' + own.id))
 })
 
 test('a failed first look keeps the draft, and the last round always ends in a brief', async () => {

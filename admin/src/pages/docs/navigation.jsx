@@ -39,7 +39,7 @@ export function Section() {
           ['POST', '/items', 'Create a section or link. New items land at the end of their sibling list.'],
           ['PATCH', '/items/reorder', 'Body { parent_id, ids } — re-sequences sort_order for one sibling list (move up/down).'],
           ['PATCH', '/items/:id/reparent', 'Body { parent_id, index } — moves an item to a new parent at a position. Used for both "indent" (new parent = previous sibling) and "outdent" (new parent = grandparent) from the frontend.'],
-          ['PATCH', '/items/:id', 'Generic field update (label, icon, route, module, description, hidden_role_ids, is_active, …). description (also on POST) is trimmed, an empty one becomes null (= the standard words), and one over 260 characters is a 400.'],
+          ['PATCH', '/items/:id', 'Generic field update (label, icon, route, module, description, hidden_role_ids, is_active, …). description (also on POST) is trimmed, an empty one becomes null (= the standard words), and one over 260 characters is a 400. route (also on POST) must be a page of the app: it starts with a slash and sameOriginPath() (shared/links.js) keeps it as a path of the office, so //host, /\\host, a whole address, javascript: or a word without a slash is a 400 (since 18 Dec 2026; the sidebar draws routes with React Router\'s Link, which leaves the site for an address of another host). It is not held to the catalogue: a deep link such as /rota?tab=week is fine.'],
           ['DELETE', '/items/:id', 'Hard delete — children cascade via the FK.'],
           ['POST', '/reset', 'Deletes every nav_items row for the tenant and re-seeds via seedDefaultNav().'],
         ]}

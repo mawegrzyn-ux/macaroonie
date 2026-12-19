@@ -12,6 +12,7 @@
 //   A token is one of this address's site's or nothing.
 //   A version is laid over the live copy, never over staging.
 //   auth and login are kept for sign-in: never an address, never a site.
+//   The staging sign-in sends back to a page of the site only.
 //   A password change keeps links; an address change stops them all.
 //   History keeps a version off the 10 while a link shows it, then the
 //   tidying removes it a day after the link ends; History's routes refuse it
@@ -459,6 +460,43 @@ test('a password change keeps links; an address change stops them all', async ()
     assert.equal((await page('/', { cookie: token })).status, 404, 'the old address is no one\'s')
   } finally {
     await patchSite({ subdomain_slug: 'zqx-site' })
+  }
+})
+
+// The staging sign-in sends back to a page of the site only: next is read
+// as the browser reads the Location (sameOriginPath()), so a tab or a new
+// line inside can't make //host of it (18 Dec 2026, security batch fix round).
+test('the staging sign-in sends back only to a page of the site', async () => {
+  const app = await getApp()
+  const login = (next, { host = STAGING, password } = {}) => app.inject({
+    method: 'POST', url: '/_staging/login',
+    headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, host, 'content-type': 'application/x-www-form-urlencoded' },
+    payload: new URLSearchParams({ next, ...(password ? { password } : {}) }).toString(),
+  })
+  const away = ['/\t/zqp-evil.example/phish', '/\n/zqp-evil.example', '/\r/zqp-evil.example', '//zqp-evil.example',
+    '/\\zqp-evil.example', 'https://zqp-evil.example/']
+  for (const next of away) {
+    const res = await login(next)
+    assert.equal(res.statusCode, 303, JSON.stringify(next))
+    assert.equal(res.headers.location, '/', JSON.stringify(next))
+  }
+  assert.equal((await login('/p/zqp-menu?x=1')).headers.location, '/p/zqp-menu?x=1', 'a page of the site')
+  assert.equal((await login('/.//zqp-evil.example')).headers.location, '/zqp-evil.example', 'a path that looks like a host stays on this one')
+  // A staging address no group owns redirects at once, the same way.
+  const nobody = await login('/\t/zqp-evil.example', { host: 'staging-zqp-nobody.' + ROOT })
+  assert.equal(nobody.statusCode, 303)
+  assert.equal(nobody.headers.location, '/')
+  // With a password: the page asks again holding a safe next only, and the right password goes home.
+  await ok(owner.put(URL_TS + '/staging-access', { password: 'zqp-secret-2' }))
+  try {
+    const wrong = await login('/\t/zqp-evil.example', { password: 'zqp-not-it' })
+    assert.equal(wrong.statusCode, 401)
+    assert.doesNotMatch(wrong.body, /zqp-evil/)
+    const right = await login('/\t/zqp-evil.example', { password: 'zqp-secret-2' })
+    assert.equal(right.statusCode, 303)
+    assert.equal(right.headers.location, '/')
+  } finally {
+    await ok(owner.put(URL_TS + '/staging-access', { password: null }))
   }
 })
 

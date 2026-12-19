@@ -62,7 +62,7 @@ export function Section() {
           ['POST /:id/deep-dive', '{ area }: questions about one area (not a round).'],
           ['POST /:id/change', '{ request }: Pepper changes the plan.'],
           ['PATCH /:id', '{ title?, overrides: { venue, location, opening_date, template_venue_id, modes } }: the person\'s own choices, merged into overrides.'],
-          ['POST /:id/create', 'createStore() in one transaction with the row update (status created, venue_id, plan, results, followups). Any area failing rolls everything back (422 naming the area).'],
+          ['POST /:id/create', 'createStore() in one transaction with the row update (status created, venue_id, plan, results, followups). Any area failing rolls everything back (422 naming the area). Which areas it sets up is access(req): Manage on each area\'s modules (permissionLevels(), the lower of the account and an office PIN person on a shared tablet), and for an admin area (cash) hasRole(req, \'owner\', \'admin\'), which reads the person switched in too, never req.user.role alone (18 Dec 2026, security batch fix round).'],
           ['PATCH /:id/followups/:key', '{ done }.'],
           ['DELETE /:id', 'A draft only.'],
         ]}
