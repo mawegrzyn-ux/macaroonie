@@ -42,7 +42,7 @@ const { loadTasks, runTasks } = await import('./harness.mjs')
 const { assertTestDatabase } = await import('../test/support/seed.mjs')
 const { closeApp } = await import('../test/support/app.mjs')
 const { env } = await import('../src/config/env.js')
-assertTestDatabase()
+await assertTestDatabase()
 
 let tasks = await loadTasks()
 if (typeof args.only === 'string') {

@@ -1,20 +1,41 @@
 // Two tenants made the way the platform makes them (POST /api/platform/
 // tenants: roles, nav, tiles, allergens, tax, inventory and till defaults),
 // with a venue each and one person per role. Empties the database first,
-// so it refuses to run against a database whose name doesn't say test.
+// so it refuses to run unless assertTestDatabase() below passes.
 import { as, ok, sql } from './app.mjs'
 
 export const PLATFORM = 'test-platform-admin'
 export const A = { owner: 'a-owner', admin: 'a-admin', operator: 'a-operator', viewer: 'a-viewer' }
 export const B = { owner: 'b-owner' }
 
-export function assertTestDatabase() {
-  const name = new URL(process.env.DATABASE_URL).pathname.slice(1)
-  if (!/test/i.test(name)) throw new Error('The API tests empty the database: DATABASE_URL must name a test database (got "' + name + '").')
+// The databases made for tests are named macaroonie_test (CI's) and
+// macaroonie_test_<name> (scripts/test-env.sh, the browser harness, the
+// fake-clock runner).
+export const TEST_DATABASE_PREFIX = 'macaroonie_test'
+
+/**
+ * The tests empty the database they run against, so it must be one made for
+ * them: its name starts with macaroonie_test, and the role is not a
+ * superuser (a superuser skips row-level security even where it is forced,
+ * so every tenant test would pass for the wrong reason). Throws, saying what
+ * to do, before anything is changed.
+ */
+export async function assertTestDatabase() {
+  let name = ''
+  try { name = decodeURIComponent(new URL(process.env.DATABASE_URL).pathname.slice(1)) } catch { name = '' }
+  if (!name.startsWith(TEST_DATABASE_PREFIX)) {
+    throw new Error('The API tests empty the database they run against: DATABASE_URL must name a database whose name starts with '
+      + TEST_DATABASE_PREFIX + ' (got "' + name + '"). Make one of your own with: eval "$(scripts/test-env.sh <name>)" (CLAUDE.md rule 27).')
+  }
+  const [{ superuser }] = await sql`SELECT current_setting('is_superuser') = 'on' AS superuser`
+  if (superuser) {
+    throw new Error('The API tests must not run as a superuser: one skips row-level security, so the tenant tests prove nothing. '
+      + 'DATABASE_URL connects as a superuser; use the maca_app role that scripts/test-env.sh and CI use (CLAUDE.md rule 27).')
+  }
 }
 
 export async function resetAndSeed() {
-  assertTestDatabase()
+  await assertTestDatabase()
   await sql.begin(async tx => {
     await tx`SET LOCAL client_min_messages = warning`
     await tx`TRUNCATE tenants, platform_admins, platform_secrets, platform_settings, platform_interest, backlog_items, changelog_entries CASCADE`

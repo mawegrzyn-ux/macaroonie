@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import { assertTestDatabase } from './support/seed.mjs'
 import { normaliseDesign } from '../../shared/blockStyle.js'
 
-assertTestDatabase()
+await assertTestDatabase()
 const { systemSql } = await import('../src/config/db.js')
 
 const FILE = new URL('../../migrations/333_website_block_design.sql', import.meta.url)

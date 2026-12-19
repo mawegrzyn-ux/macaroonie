@@ -80,6 +80,7 @@
     "api/test/bookings-staff-anywhere.test.mjs",
     "api/test/bookings-staff-limits.test.mjs",
     "api/test/bookings-times.test.mjs",
+    "api/test/bookings-test-data.test.mjs",
     "api/test/customers-delete.test.mjs",
     "shared/bookingEmail.js",
     "shared/test/bookingEmail.test.mjs"
@@ -536,6 +537,7 @@
     "scripts/nginx-apex-landing.sh",
     "scripts/nginx-office-ops.sh",
     "scripts/pm2-all-online.mjs",
+    "scripts/refuse-deployed.sh",
     "scripts/test-env.sh"
    ],
    "public": [
@@ -1644,6 +1646,24 @@
     "shared/stock.js",
     "shared/stockItems.js",
     "shared/variance.js"
+   ]
+  },
+  "testing": {
+   "paths": [
+    "admin/src/components/testing/**",
+    "admin/src/pages/Testing*.jsx",
+    "admin/src/pages/docs/testing*.jsx",
+    "admin/src/pages/help/testing*.jsx",
+    "api/src/jobs/test-runs.js",
+    "api/src/routes/testing*.js",
+    "api/src/services/testing*.js",
+    "api/src/testing/**",
+    "api/test/testing-*.test.mjs",
+    "docs/TESTING.md",
+    "scripts/testing/**"
+   ],
+   "public": [
+    "shared/nav/testing.js"
    ]
   },
   "till": {

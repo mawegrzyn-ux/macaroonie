@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { assertTestDatabase } from './support/seed.mjs'
 
-assertTestDatabase()
+await assertTestDatabase()
 const { systemSql } = await import('../src/config/db.js')
 
 const FILE = new URL('../../migrations/334_website_scrolling_text_accent.sql', import.meta.url)

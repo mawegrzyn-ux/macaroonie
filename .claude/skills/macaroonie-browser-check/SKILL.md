@@ -20,6 +20,8 @@ HARNESS_DIR=<scratchpad>/h1 HARNESS_DB=h1ui \
 ```
 
 What `start.sh` does:
+- It refuses a deployed checkout and exits 2 (`scripts/refuse-deployed.sh`, `infra.md`): the
+  harness empties its database, so it never runs on the server.
 - It starts Postgres and Redis if they are down.
 - It makes and migrates `macaroonie_test_h1ui` with `scripts/test-env.sh`, and saves its
   environment to `$HARNESS_DIR/env.sh`.
@@ -30,6 +32,8 @@ What `start.sh` does:
 - It runs the seed. The default, `seed-basic.mjs`, gives tenants A and B and fills A with
   every area's fixtures. The seed's last JSON line is kept in `$HARNESS_DIR/seed.json`.
 - It starts the API with the test sign-in on `API_PORT` (3049) and Vite on `ADMIN_PORT` (5219).
+  The API listens on `127.0.0.1` only (`HOST`), so nobody else on the network can sign in with
+  `test:<sub>`: reach it at `http://127.0.0.1:<API_PORT>`, not the computer's other addresses.
 - Run again, it first stops this harness's own API and Vite. So running it again reseeds, and
   loads `api/src` edits (the API has no watch mode).
 - It refuses a port another process holds, and fails if its API or Vite exits on start. When

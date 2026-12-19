@@ -49,7 +49,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `docs/claude/outstanding/<area>.md` | What isn't built, known limits and follow-ups, one file per area (`OUTSTANDING.md` is only the index). |
 | `docs/claude/estimates.md` | Each feature step's estimate against what it took (build, merge, model, effort). Add a row for every step you build. |
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
-| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`. |
+| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `TESTING.md`. |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
 | `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`. They point to the notes, never copy them. |
 
@@ -84,6 +84,7 @@ The areas:
 | `docs/claude/areas/shell.md` | AppShell and the sidebar, the navigation designer and menu search, the launcher, Settings, the phone app (/mobile, ops.), Today, platform hosts, shared UI parts, the in-app Help and Docs pages |
 | `docs/claude/areas/infra.md` | Deployment and CI, nginx and certificates, WebSockets and Redis, uploads and storage, the API tests and browser checks |
 | `docs/claude/areas/sim.md` | The restaurant simulator in `sim/`: a black box that runs a venue against a local API through the doors real guests, devices and staff use, then reconciles what Macaroonie reports with its own record (`docs/SIMULATOR.md`) |
+| `docs/claude/areas/testing.md` | The test platform: the Testing page for platform admins, every test run and deploy recorded from GitHub, results, trends and the weekly email, and the Tests list of every test and check with its registry and lister (`docs/TESTING.md`) |
 | `docs/claude/areas/general.md` | React, JSX, CSS, Tailwind and SQL mistakes that are not about one area |
 
 To find the notes on a function, table, route or page, search `docs/claude/areas` for its name.
@@ -322,7 +323,7 @@ The detail and the reasons are in the area files. These are the ones that bite i
 
 **Tests**
 
-27. `npm test` in `api/` empties the database it runs against: `DATABASE_URL` must name a database with `test` in it, owned by a role that is not a superuser, and migrated first (`node scripts/migrate.js`). On a computer other runs share, use one of your own: `eval "$(scripts/test-env.sh <name>)"` makes and migrates `macaroonie_test_<name>` and sets its own Redis database, queue prefix and folders.
+27. `npm test` in `api/` empties the database it runs against: `DATABASE_URL` must name a database whose name starts with `macaroonie_test`, used by a role that is not a superuser (`resetAndSeed()` refuses anything else), and migrated first (`node scripts/migrate.js`). On a computer other runs share, use one of your own: `eval "$(scripts/test-env.sh <name>)"` makes and migrates `macaroonie_test_<name>` and sets its own Redis database, queue prefix and folders. It, the browser harness and the fake-clock runner refuse a deployed checkout (`docs/claude/areas/infra.md`).
 28. A new table, or a route that takes ids, gets a row made through the API in its area's `api/test/support/fixtures/<area>.mjs` (`fill(ctx)`, run by `order`; rows a later area needs go in `ctx.made`), so the cross-tenant sweep covers it. A named id parameter whose ids come from one table goes in that file's `kinds`.
 
 ---
