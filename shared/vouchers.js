@@ -40,7 +40,7 @@
 //   saleAmountProblem(product, kind, amount)   an amount a design sells for
 //   actionProblem(v, action, at)               extend, recipient, reissue, adjust, cancel, freeze, unfreeze, forget
 //   adjustSplit(v, amount, { lapsed })  adjustProblem(v, amount, { at })   a minus past the balance: the rest is lost
-//   lapsedValue(history)                       what the latest expiry took and isn't put back yet
+//   lapsedValue(history)                       what expiry took and isn't put back yet (every expire row)
 //   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
 //   looksLikeCode(raw)  searchText(raw)        the office's search never sends a code, whole or mistyped
 // Print files and printed card batches (step V4, migration 328):
@@ -829,18 +829,26 @@ export function actionProblem(v, action, at = new Date()) {
 }
 
 /**
- * What the latest expiry took off a voucher and hasn't been put back since,
- * from its history oldest first (rows { kind, amount_pence, uses }): the
- * expire row's value less the reinstate rows after it. { amount (pence),
- * uses }, both 0 when it never expired. Extend puts this back; an adjust
- * on an expired voucher takes a spend found later out of it first.
+ * What expiry took off a voucher and hasn't been put back since, from its
+ * history oldest first (rows { kind, amount_pence, uses }): every expire
+ * row's value less the reinstate rows, kept as a running tally (never below
+ * 0). { amount (pence), uses }, both 0 when it never expired. Extend puts
+ * this back (all of it, so the tally starts again at 0 for a later expiry);
+ * an adjust on an expired voucher takes a spend found later out of it first.
+ * Every expire row counts, not only the latest (T1/O1 review fixes): value
+ * given back to an expired voucher (a till or online refund, creditVoucher())
+ * is credited and expired again at once, and that second, small expiry must
+ * not hide the balance that lapsed first.
  */
 export function lapsedValue(history) {
   let amount = 0
   let uses = 0
   for (const h of history || []) {
-    if (h.kind === 'expire') { amount = -(Number(h.amount_pence) || 0); uses = -(Number(h.uses) || 0) }
-    else if (h.kind === 'reinstate') { amount -= Number(h.amount_pence) || 0; uses -= Number(h.uses) || 0 }
+    if (h.kind === 'expire') { amount -= Number(h.amount_pence) || 0; uses -= Number(h.uses) || 0 }
+    else if (h.kind === 'reinstate') {
+      amount = Math.max(0, amount - (Number(h.amount_pence) || 0))
+      uses = Math.max(0, uses - (Number(h.uses) || 0))
+    }
   }
   return { amount: Math.max(0, amount), uses: Math.max(0, uses) }
 }
@@ -1223,6 +1231,8 @@ export function voucherProblem(event, need, row) {
   if (!isHold) {
     const v = need.voucher || {}
     if (v.design_id && row.design_id && v.design_id !== row.design_id) return 'The voucher sale is for another design'
+    // The voucher it sells (the till keeps it for a sale refund, T1).
+    if (v.voucher_id && row.voucher_id && v.voucher_id !== row.voucher_id) return 'The voucher doesn\'t match the sale that was taken out'
     if (v.kind !== row.kind || v.form !== row.form) return 'The voucher doesn\'t match the sale that was taken out'
     if (v.amount !== row.amount_pence) return 'The voucher sale is ' + money(row.amount_pence) + ', not ' + money(v.amount)
     if (rateOf(v.vat_rate) !== rateOf(row.vat_rate)) return 'The voucher\'s VAT doesn\'t match its sale'

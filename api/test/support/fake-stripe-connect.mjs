@@ -24,6 +24,9 @@
 // account and mode with its client secret (as Stripe.js does), nothing else.
 // The platform has a live key too (PLATFORM_LIVE_KEY), for a platform that
 // swaps its test keys for live ones: its calls are then in live mode.
+// As Stripe, an online PaymentIntent under the least charge (30p in pounds)
+// is refused (amount_too_small); st.failNextIntent = true makes the next
+// PaymentIntent fail once with a 500.
 import http from 'node:http'
 
 export const PLATFORM_KEY = 'sk_test_platform_key_1234'
@@ -134,6 +137,13 @@ export async function startFakeStripe({ port = 0 } = {}) {
 
       // PaymentIntents and refunds live on the account the call is on.
       if (p === '/v1/payment_intents' && req.method === 'POST') {
+        // st.failNextIntent: the next one fails as Stripe having a problem (a 500, once).
+        if (st.failNextIntent) { st.failNextIntent = false; return send(res, 500, { error: { message: 'Something went wrong on Stripe\'s end' } }) }
+        // As Stripe: an online payment under the currency's least charge (30p in pounds, 50 otherwise) is refused.
+        const least = String(f.currency || '').toLowerCase() === 'gbp' ? 30 : 50
+        if (f['automatic_payment_methods[enabled]'] === 'true' && Number(f.amount) < least) {
+          return send(res, 400, { error: { code: 'amount_too_small', message: 'Amount must be at least ' + (least === 30 ? '\u00a30.30 gbp' : '0.50 ' + f.currency) } })
+        }
         const id = 'pi_' + (++st.n)
         st.pis[id] = {
           id, object: 'payment_intent', account: on, livemode: live, status: 'requires_payment_method', client_secret: id + '_secret_' + st.n,
