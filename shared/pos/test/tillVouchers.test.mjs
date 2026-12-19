@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import { ulid } from '../ids.js'
 import {
   applyEvent, eventProblem, replay, TENDERS, VENUE_TENDERS, MONEY_TENDERS, GIFT_VOUCHER,
-  otherVoucherRef, moneyPaid, hasVouchers, voucherDiscounts, summary, withoutVoucherCode,
+  otherVoucherRef, moneyPaid, hasVouchers, voucherDiscounts, summary, withoutVoucherCode, voidProblem,
 } from '../checks.js'
 import { checkTotals, voucherTotals } from '../pricing.js'
 import { checkBreakdowns } from '../reports.js'
@@ -390,6 +390,64 @@ test('refunds: back on the gift voucher that paid, money capped (D9), sale refun
   ])
   const cash = apply(only, ev('refund.added', { refund: { id: ulid(), tender: 'cash', amount: 500, reason: 'x' } }, { check_id: id2, staff_id: CARA }))
   assert.match(cash.error, /refund it to the voucher/)
+})
+
+test('a payment refunded against, or paying for vouchers sold and kept, is not taken off (D9, D6; T1 review fixes)', () => {
+  // A meal of 20.00 paid by gift voucher; 20.00 back on the voucher; opened again.
+  const id = ulid()
+  const giftPay = ulid()
+  let checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('line.added', { line: line(2000) }, { check_id: id }),
+    ev('payment.added', { payment: { id: giftPay, tender: GIFT_VOUCHER, amount: 2000, voucher_hold_id: uuid() } }, { check_id: id }),
+    ev('check.closed', {}, { check_id: id }),
+    ev('refund.added', { refund: { id: ulid(), tender: GIFT_VOUCHER, amount: 500, payment_id: giftPay, reason: 'Cold' } }, { check_id: id, staff_id: CARA }),
+    ev('check.reopened', { reason: 'Wrong voucher' }, { check_id: id, staff_id: CARA }),
+  ])
+  // Taking it off would give the voucher its 20.00 back on top of the 5.00 refunded.
+  const voided = apply(checks, ev('payment.voided', { payment_id: giftPay, reason: 'Wrong voucher' }, { check_id: id, staff_id: CARA }))
+  assert.equal(voided.code, 'refunded')
+  assert.match(voided.error, /refunded already/)
+  assert.equal(voidProblem(checks[id], checks[id].payments[0]).code, 'refunded')
+  // Not refunded: it comes off as before.
+  const id1 = ulid()
+  const free = ulid()
+  checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id1 }),
+    ev('line.added', { line: line(2000) }, { check_id: id1 }),
+    ev('payment.added', { payment: { id: free, tender: GIFT_VOUCHER, amount: 2000, voucher_hold_id: uuid() } }, { check_id: id1 }),
+  ])
+  assert.ok(apply(checks, ev('payment.voided', { payment_id: free, reason: 'Wrong voucher' }, { check_id: id1, staff_id: CARA })).ok)
+
+  // A 50.00 voucher sold for cash, the check closed (the voucher sold and kept), opened again.
+  const id2 = ulid()
+  const v = sold({ amount: 5000 })
+  const cashId = ulid(), cardId = ulid()
+  checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id2 }),
+    ev('line.added', { line: line(1000) }, { check_id: id2 }),
+    ev('voucher.added', { voucher: v }, { check_id: id2 }),
+    ev('payment.added', { payment: { id: cashId, tender: 'cash', amount: 5000 } }, { check_id: id2 }),
+    ev('payment.added', { payment: { id: cardId, tender: 'card_external', amount: 1000 } }, { check_id: id2 }),
+    ev('check.closed', {}, { check_id: id2 }),
+    ev('check.reopened', { reason: 'Add a drink' }, { check_id: id2, staff_id: CARA }),
+  ])
+  const cash = apply(checks, ev('payment.voided', { payment_id: cashId, reason: 'Given back' }, { check_id: id2, staff_id: CARA }))
+  assert.equal(cash.code, 'voucher_money', 'the guest would have the voucher and the cash')
+  assert.match(cash.error, /refund the voucher sale instead/)
+  // The dish's card payment can come off: the cash still covers the voucher.
+  const card = apply(checks, ev('payment.voided', { payment_id: cardId, reason: 'Wrong card' }, { check_id: id2, staff_id: CARA }))
+  assert.ok(card.ok, card.error)
+  // While the check is open and the voucher not sold yet (not locked), the close checks D6 instead.
+  const id3 = ulid()
+  const v3 = sold({ amount: 2500 })
+  const cash3 = ulid()
+  checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id3 }),
+    ev('voucher.added', { voucher: v3 }, { check_id: id3 }),
+    ev('payment.added', { payment: { id: cash3, tender: 'cash', amount: 2500 } }, { check_id: id3 }),
+  ])
+  assert.ok(apply(checks, ev('payment.voided', { payment_id: cash3, reason: 'Wrong amount' }, { check_id: id3, staff_id: CARA })).ok)
 })
 
 test('a sale refund: the vouchers sold here, for what they were sold for; the rest stays live', () => {

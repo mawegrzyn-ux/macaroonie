@@ -84,6 +84,16 @@ export function stripeEvent(event, account = null) {
   return { ref: obj.id, status, tenant_id: obj.metadata.tenant_id || null, raw: { event: event.id, event_type: event.type, account } }
 }
 
+/**
+ * Stripe's least charge, in the currency's minor units: 30p in pounds, 50
+ * cents in euros, dollars and most others. A card part under it is refused
+ * (amount_too_small), so gift vouchers leave at least this much for the card
+ * (leaveMinimum() in orderVouchers.js).
+ */
+export function cardMinimum(currency) {
+  return String(currency || 'GBP').toUpperCase() === 'GBP' ? 30 : 50
+}
+
 export default {
   key: 'stripe',
   label: 'Card',
@@ -94,6 +104,9 @@ export default {
   isAvailable({ tenant } = {}) {
     return !!tenant?.stripe_ready
   },
+
+  // What the card must charge at least (index.js leastCharge()).
+  minimumPence: cardMinimum,
 
   async start({ order, venue, tenant }) {
     const s = tenant?.stripe

@@ -120,7 +120,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Until R1, money taken for vouchers sold counts as takings in the Z and Cash Recon (`dayFigures()` adds payments), gift voucher payments count as a tender, and item voucher discounts count as discounts (kind `voucher` in `checkBreakdowns()`, `CHECK_BREAKDOWNS_V` not raised). R1 takes vouchers sold out of sales, counts gift voucher payments as not takings, and raises the version.
 
 **366. Gift vouchers on a check: refunds of a voucher the office cancelled, and right after the close** *(shipped 18 Dec 2026, migration 357)*
-- A voucher sold on a check and then cancelled in the office (its issue is marked done, nothing activated) can't be refunded on the check: the sale refund refuses a cancelled voucher, and the money cap still counts it as live. Giving the money back is a refund the office makes outside the till for now.
+- While a voucher's sale is on a till check being paid (its issue `on_check`), the office can't cancel it or its card batch: 409 `on_check`, take it off the check there or cancel once the check is closed (review fix F3, 19 Dec 2026). Freezing was never offered for a voucher not yet active.
+- A voucher sold on a check and cancelled in the office after the check closed can't be refunded on the check: the sale refund refuses a cancelled voucher, and the money cap still counts it as live. Giving the money back is a refund the office makes outside the till for now.
 - A sale refund sent before the settle has activated the voucher (the check closed a moment before) is refused as "isn't active"; sending it again a moment later works.
 
 **367. Gift vouchers on a check: the settle's cost** *(shipped 18 Dec 2026, migration 357)*

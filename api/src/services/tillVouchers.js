@@ -21,6 +21,9 @@
 //     discount taken off or come to nothing on a closed check (credit of its
 //     face and its use, source hold '<hold id>');
 //   - holds reserved for a check that closed without them are released.
+// Each is decided from the check read again once its voucher's row is
+// locked, the lock the sequencer holds while it puts a voucher on a check
+// (T1 review fixes), so an event that commits meanwhile is never missed.
 // settleChangedVoucherChecks() runs it after each batch of till events
 // (routes/posApi.js, fire and forget), sweepVoucherChecks() from the minute
 // job (jobs/vouchers.js) for anything missed: checks whose holds or sales are
@@ -30,10 +33,9 @@
 import { withTenant, systemSql } from '../config/db.js'
 import { checkTotals } from '../../../shared/pos/pricing.js'
 import { GIFT_VOUCHER } from '../../../shared/pos/checks.js'
-import { lockHold, lockIssue, releaseIssueRow, activateIssue, addHistory } from './voucherSvc.js'
+import { lockHold, lockIssue, releaseIssueRow, releaseHoldRow, activateIssue, creditVoucher } from './voucherSvc.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const ENDED = { expired: { kind: 'expire', source_kind: 'expiry' }, cancelled: { kind: 'cancel', source_kind: null } }
 
 /** Whether a check's own state shows gift vouchers, also ones taken off (a voided payment, a refund to one). */
 export function touchesVouchers(c) {
@@ -45,45 +47,52 @@ export function touchesVouchers(c) {
 }
 
 /**
- * Value back on a hold's voucher (its row locked first, lockHold()), once:
- * history credit with its source. A voucher that has ended meanwhile
- * (expired, cancelled) gets it and loses it again at once (history expire or
- * cancel of the same), so its status and balance stay as they were; an
- * expired one's office extend puts it back (D1). Returns true when written.
+ * Value back on a hold's voucher (its row locked by the caller, lockHold()),
+ * once by its source: voucherSvc creditVoucher(), the one rule for a credit
+ * (a voucher that has ended meanwhile gets it and loses it again, so its
+ * status and balance stay; Extend puts an expired one's back, D1). Returns
+ * true when written.
  */
-async function credit(tx, tenantId, holdId, { amount, uses = 0, source_kind, source_id, venue_id, by, note }) {
-  const h = await lockHold(tx, tenantId, holdId)
-  if (!h) return false
-  const [v] = await tx`SELECT * FROM vouchers WHERE id = ${h.voucher_id} AND tenant_id = ${tenantId}`
-  if (!v) return false
-  const { voucher, history } = await addHistory(tx, v, {
-    kind: 'credit', amount_pence: amount, uses, source_kind, source_id, venue_id, channel: 'till', created_by: by, note,
-  })
-  if (!history) return false
-  const ended = ENDED[v.status]
-  if (ended) {
-    await addHistory(tx, voucher, {
-      kind: ended.kind, amount_pence: -amount, uses: -uses, source_kind: ended.source_kind, venue_id,
-      note: 'Given back after it ' + (v.status === 'expired' ? 'expired' : 'was cancelled'), status: v.status,
-    })
+async function credit(tx, tenantId, h, { amount, uses = 0, source_kind, source_id, venue_id, by, note }) {
+  if (!h || !(amount > 0 || uses > 0)) return false
+  return !!(await creditVoucher(tx, tenantId, h.voucher_id, {
+    amount_pence: amount, uses, source_kind, source_id, venue_id, channel: 'till', by, note,
+  }))
+}
+
+/** A check as the settle reads it: its row and what follows from its state. */
+async function readCheck(tx, tenantId, venueId, checkId) {
+  const [row] = await tx`
+    SELECT id, venue_id, status, state, last_seq FROM pos_checks
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ${checkId}`
+  if (!row) return null
+  const c = row.state || {}
+  const t = checkTotals(c)
+  return {
+    row, c, open: row.status === 'open',
+    sold: new Map((c.vouchers || []).map(v => [v.id, v])),
+    took: new Map(t.discounts.map(d => [d.id, d.amount])),
   }
-  return true
 }
 
 /**
  * Settle one check's gift vouchers (see the top of this file), as its
- * tenant, under an advisory lock of its own. Returns what it did, or null
- * when there is no such check.
+ * tenant, under an advisory lock of its own. Each issue or hold is decided
+ * from the check as it is once its voucher's row is locked (T1 review
+ * fixes): the sequencer takes that lock (loadForEvent()) for every event
+ * that puts a voucher on a check and keeps it to its commit, so a sale, a
+ * payment or a discount that went on meanwhile is seen and never taken for
+ * one taken off. The settled key is the check as first read: anything that
+ * changed since leaves it different, and the next settle or the minute
+ * sweep looks again. Returns what it did, or null when there is no such
+ * check.
  */
 export async function settleVoucherCheck(tenantId, venueId, checkId) {
   return withTenant(tenantId, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'voucher-check:' + checkId}, 0))`
-    const [row] = await tx`
-      SELECT id, venue_id, status, state, last_seq FROM pos_checks
-       WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ${checkId}`
-    if (!row) return null
-    const c = row.state || {}
-    const open = row.status === 'open'
+    const first = await readCheck(tx, tenantId, venueId, checkId)
+    if (!first) return null
+    const { row } = first
     const out = { activated: 0, released: 0, credited: 0 }
     const [venue] = await tx`SELECT id, timezone, currency FROM venues WHERE id = ${row.venue_id} AND tenant_id = ${tenantId}`
     const names = new Map()
@@ -106,50 +115,53 @@ export async function settleVoucherCheck(tenantId, venueId, checkId) {
        WHERE tenant_id = ${tenantId} AND check_id = ${checkId} AND status IN ('reserved', 'used')`
     const work = [...issues.map(x => ({ ...x, is: 'issue' })), ...holds.map(x => ({ ...x, is: 'hold' }))]
       .sort((a, b) => (a.voucher_id < b.voucher_id ? -1 : a.voucher_id > b.voucher_id ? 1 : a.id < b.id ? -1 : 1))
-
-    const sold = new Map((c.vouchers || []).map(v => [v.id, v]))
-    const t = checkTotals(c)
-    const took = new Map(t.discounts.map(d => [d.id, d.amount]))
     const at = new Date()
 
     for (const x of work) {
       if (x.is === 'issue') {
-        const entry = sold.get(x.id)
+        // Its voucher's row locked (waits for a batch putting it on), then the check as it is now.
+        const i = await lockIssue(tx, tenantId, x.id)
+        if (!i || (i.status !== 'reserved' && i.status !== 'on_check')) continue
+        const now = await readCheck(tx, tenantId, venueId, checkId)
+        if (!now) continue
+        const entry = now.sold.get(i.id)
         if (entry?.locked) {
-          const r = await activateIssue(tx, tenantId, x.id, { venue, at, buyerAccountId: c.loyalty?.member_id || null })
+          const r = await activateIssue(tx, tenantId, i.id, { venue, at, buyerAccountId: now.c.loyalty?.member_id || null })
           if (r?.activated) out.activated++
-        } else if (!entry && (x.status === 'on_check' || !open)) {
-          const i = await lockIssue(tx, tenantId, x.id)
-          if (i && (i.status === 'reserved' || i.status === 'on_check')) {
-            await releaseIssueRow(tx, tenantId, i, i.status === 'on_check' ? 'Taken off the check' : 'Not put on the check before it closed')
-            out.released++
-          }
-        }
-        continue
-      }
-      if (x.status === 'reserved') {
-        // Reserved and never on the check: put back once the check is done with (D28).
-        if (open) continue
-        const h = await lockHold(tx, tenantId, x.id)
-        if (h?.status === 'reserved') {
-          await tx`
-            UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = 'Not used on the check', updated_at = now()
-             WHERE id = ${h.id} AND tenant_id = ${tenantId}`
+        } else if (!entry && (i.status === 'on_check' || !now.open)) {
+          await releaseIssueRow(tx, tenantId, i, i.status === 'on_check' ? 'Taken off the check' : 'Not put on the check before it closed')
           out.released++
         }
         continue
       }
-      if (x.kind === 'money') {
-        const pay = (c.payments || []).find(p => p.voucher_hold_id === x.id)
+      const h = await lockHold(tx, tenantId, x.id)
+      if (!h || (h.status !== 'reserved' && h.status !== 'used')) continue
+      const now = await readCheck(tx, tenantId, venueId, checkId)
+      if (!now) continue
+      const c = now.c
+      if (h.status === 'reserved') {
+        // Reserved and never on the check: put back once the check is done with (D28).
+        if (now.open) continue
+        await releaseHoldRow(tx, tenantId, h, 'Not used on the check')
+        out.released++
+        continue
+      }
+      if (h.kind === 'money') {
+        const pay = (c.payments || []).find(p => p.voucher_hold_id === h.id)
         if (!pay) continue
+        const refunds = (c.refunds || []).filter(r => r.tender === GIFT_VOUCHER && r.payment_id === pay.id)
         if (pay.voided) {
-          if (await credit(tx, tenantId, x.id, {
-            amount: pay.amount, source_kind: 'payment', source_id: 'void:' + pay.id, venue_id: row.venue_id,
+          // What it paid, less what went back on it by refunds already (the
+          // check refuses that void, voidProblem(); this keeps one credit per
+          // pence whatever a device sent).
+          const back = pay.amount - refunds.reduce((n, r) => n + (Number(r.amount) || 0), 0)
+          if (await credit(tx, tenantId, h, {
+            amount: back, source_kind: 'payment', source_id: 'void:' + pay.id, venue_id: row.venue_id,
             by: await nameOf(pay.voided_by), note: 'Payment taken off check ' + checkLabel(c),
           })) out.credited++
         }
-        for (const r of (c.refunds || []).filter(r => r.tender === GIFT_VOUCHER && r.payment_id === pay.id)) {
-          if (await credit(tx, tenantId, x.id, {
+        for (const r of refunds) {
+          if (await credit(tx, tenantId, h, {
             amount: r.amount, source_kind: 'refund', source_id: r.id, venue_id: row.venue_id,
             by: await nameOf(r.by), note: 'Refunded on check ' + checkLabel(c),
           })) out.credited++
@@ -157,12 +169,12 @@ export async function settleVoucherCheck(tenantId, venueId, checkId) {
         continue
       }
       // An item voucher: its use back when its discount came off, or took nothing on a closed check.
-      const d = (c.discounts || []).find(y => y.voucher_hold_id === x.id)
-      const nothing = d && row.status === 'closed' && !(took.get(d.id) > 0)
+      const d = (c.discounts || []).find(y => y.voucher_hold_id === h.id)
+      const nothing = d && now.row.status === 'closed' && !(now.took.get(d.id) > 0)
       if (!d || nothing) {
-        const [v] = await tx`SELECT face_value_pence FROM vouchers WHERE id = ${x.voucher_id} AND tenant_id = ${tenantId}`
-        if (await credit(tx, tenantId, x.id, {
-          amount: Number(v?.face_value_pence) || 0, uses: 1, source_kind: 'hold', source_id: x.id, venue_id: row.venue_id, by: null,
+        const [v] = await tx`SELECT face_value_pence FROM vouchers WHERE id = ${h.voucher_id} AND tenant_id = ${tenantId}`
+        if (await credit(tx, tenantId, h, {
+          amount: Number(v?.face_value_pence) || 0, uses: 1, source_kind: 'hold', source_id: h.id, venue_id: row.venue_id, by: null,
           note: (d ? 'Took nothing off check ' : 'Taken off check ') + checkLabel(c),
         })) out.credited++
       }
