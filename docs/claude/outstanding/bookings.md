@@ -133,3 +133,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - `GET /bookings/slots` plans each moves time twice: `canWidgetDisplace()` (core) chooses the combination, then the route runs `planDisplaceCombo()` again for its names. Returning the plan from `canWidgetDisplace()` would halve it (a core change).
 - Each pick of one table in the phone's Table editor runs the real cascade with its row locks inside a rolled-back transaction; on a busy evening many quick picks take the same locks briefly. A plan-only read (no locks) would be lighter.
 - On a short Timeline tile the Walk-in chip takes room from the name (a 90-minute walk-in at 1280 px reads "2 W... Walk-in"); a smaller mark on tiles, or the chip giving way first, would keep the name.
+
+**437. Slots fail on an alternative schedule's open day** *(noted 19 Dec 2026, the holiday-days test fix)*
+- `get_available_slots()` (`migrations/346_bookings_staff_slots.sql`) reads `v_override.id` in its sittings query while the record is unassigned when the date falls in a schedule exception with an open day template (`v_use_exception` true). PL/pgSQL raises `record "v_override" is not assigned yet`, so widget and staff slots answer 500 for every such day (the test fixture's New Year exception on a Friday showed it). Migration 015 fixed the same mistake for `v_exc_template`. Fix: a `v_override_id uuid` that stays NULL unless an override is found, used in the query.
+
+**438. The widget's one-shot `/book` doesn't check the schedule** *(noted 19 Dec 2026, the holiday-days test fix)*
+- `POST /widget-api/venues/:venueId/book` (`api/src/routes/widgetApi.js`, the AI agents' one-shot booking) checks the booking rules and assigns a table but never asks `get_available_slots()`, so under a fake clock it booked 13:00 on 25 Dec, a closed day. If that isn't meant (for example for a staff-side agent), it should refuse a time that isn't a free slot, as the hold route does.
