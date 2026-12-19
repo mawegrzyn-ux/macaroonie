@@ -226,7 +226,8 @@ export function Section() {
         Whatever was snoozed, skipped or marked done shows under the tasks in <strong>Off today&apos;s list</strong>,
         with the reason or the time it comes back; <strong>Bring back</strong> puts it on the list again. You can
         change a task where your role can do the everyday work of its area (Use, or View where the area has no Use).
-        Every change is kept in the task&apos;s history.
+        Every change is kept in the task&apos;s history. When part of the list couldn&apos;t be loaded (Home says
+        which part), a change may say so too: try it again a moment later.
       </P>
       <H3>Skipped today and For review</H3>
       <P>
