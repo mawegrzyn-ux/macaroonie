@@ -807,7 +807,37 @@ export function Section() {
         orders); ready / completed / rejected / cancelled on the orders board follow as{' '}
         <Mono>kitchen.order_status</Mono>. The other way, a pass bump or collect calls{' '}
         <Mono>changeStatus()</Mono> (actor "Kitchen screen &lt;name&gt;") when{' '}
-        <Mono>kds_online_ready</Mono> is on, so the guest gets the ready email.
+        <Mono>kds_online_ready</Mono> is on, so the guest gets the ready email:{' '}
+        <Mono>afterKitchen()</Mono> in <Mono>posApi.js</Mono> takes <Mono>onlineMoves()</Mono> and hands
+        them to <Mono>applyOnlineMoves(tenantId, venueId, moves, {'{ actor, log }'})</Mono>, which moves an
+        order only while it isn&apos;t past the move (ready from accepted or preparing, completed from
+        ready; GloriaFood&apos;s board status the same way), so it is safe to run again.
+      </P>
+      <H3>Catch-up after a killed worker (19 Dec 2026)</H3>
+      <P>
+        Both directions run after the commit, once the answer may already have gone: a worker killed in
+        between (a memory restart, a deploy) leaves them undone, and nothing sends the request again (a
+        payment webhook that comes again finds the payment succeeded and stops; a kitchen bump sent again is
+        a duplicate, which <Mono>onlineMoves()</Mono> skips). The <Mono>online-catch-up</Mono> job
+        (<Mono>jobs/online-catch-up.js</Mono>, every minute) runs <Mono>catchUpOnlineOrders()</Mono>{' '}
+        (<Mono>services/orderSvc.js</Mono>): one query in system mode over online orders placed to ready
+        and placed within <Mono>STALE_HOURS</Mono>, joined to their ticket (<Mono>kds_orders.id</Mono>{' '}
+        <Mono>'web-' || orders.id</Mono>), the venue&apos;s kitchen stations and{' '}
+        <Mono>pos_settings</Mono>, and <Mono>email_log</Mono>; <Mono>catchUpSteps(row)</Mono> (pure)
+        decides per order. Each step only between <Mono>CATCH_UP_GRACE_SECS</Mono> (30: the live step has
+        had its chance) and <Mono>CATCH_UP_MINS</Mono> (15) after its own time: an accepted or preparing
+        order with no ticket at a venue whose kitchen takes online orders goes in by{' '}
+        <Mono>kitchenOnOnlineOrder()</Mono> (from <Mono>accepted_at</Mono>); a ticket the kitchen made
+        ready (<Mono>kds_orders.ready_at</Mono>) or handed over (<Mono>collected_at</Mono>) while the order
+        is behind it moves on by <Mono>applyOnlineMoves()</Mono> with actor{' '}
+        <Mono>CATCH_UP_ACTOR</Mono> &quot;Kitchen screen (caught up)&quot;, when{' '}
+        <Mono>kds_online_ready</Mono> is on; the guest&apos;s emails are the ordering side&apos;s (see
+        Web ordering). One ticket per order: <Mono>kds_orders.id</Mono> is the primary key and{' '}
+        <Mono>kitchen.order_in</Mono> refuses an order the kitchen has, and{' '}
+        <Mono>kitchenOnOnlineOrder()</Mono> returns whether an event went in. Migration 366 adds the
+        indexes it reads by (<Mono>orders_in_kitchen_idx</Mono>, <Mono>email_log_order_idx</Mono>). Not
+        caught up: the kitchen following the board (ready, completed, cancelled copied to the ticket),
+        GloriaFood orders. Tests: <Mono>api/test/kitchen-online-catch-up.test.mjs</Mono>.
       </P>
       <H3>GloriaFood orders (migration 178)</H3>
       <P>
@@ -833,7 +863,7 @@ export function Section() {
         routes by order type and default links. For a row already in the kitchen:{' '}
         <Mono>kitchen.order_status</Mono> cancelled (status canceled in GloriaFood), ready (board ready) or
         collected (board completed). The other way, <Mono>onlineMoves()</Mono> returns GloriaFood moves too
-        and <Mono>afterKitchen()</Mono> in <Mono>posApi.js</Mono> sets <Mono>board_status</Mono> ready (from
+        and <Mono>applyOnlineMoves()</Mono> (from <Mono>afterKitchen()</Mono> in <Mono>posApi.js</Mono>) sets <Mono>board_status</Mono> ready (from
         accepted / preparing) or completed, <Mono>board_status_by</Mono> &quot;Kitchen screen &lt;name&gt;&quot;,
         and broadcasts <Mono>order.updated</Mono> (source gloriafood) when <Mono>kds_online_ready</Mono> is
         on. GloriaFood itself is never told. A change to an order&apos;s dishes after it reached the kitchen
