@@ -9,6 +9,10 @@
 //                              without one takes its file's only area
 //   activity                   the line the chat shows for a call ("Looked
 //                              at the rota"), src/ai/chat.js
+//   busy                       optional: the activity line while the model
+//                              is still writing a long call ("Writing the
+//                              slides..."), instead of "Looking it up..."
+//                              (src/ai/chat.js streamEvents())
 //   core                       loaded in every staff chat request; the rest
 //                              are found with tool search (src/ai/chat.js).
 //                              Only for the everyday questions: each one is
@@ -21,6 +25,11 @@
 //                              staff connector, the object registry), and
 //                              refused by its own run(). Every tool of an area
 //                              marked `platform` is; never a core tool
+//   chatOnly                   offered in Pepper's own chat only: the staff
+//                              connector (routes/mcp.js) neither lists nor
+//                              runs it (make_deck: AI apps make their own
+//                              slides). Its run() refuses outside the chat
+//                              as well
 //   input                      Zod object schema (validated before run;
 //                              sent to the model / MCP client as JSON Schema)
 //   run(ctx, input)            does the work, returns a plain object
@@ -87,8 +96,8 @@
 // past runs), reportSchedules.js (report schedules and sends), site.js
 // (website, promotions, reviews, menu screens, booking emails, support),
 // general.js (open_page, how_do_i, what_can_i_do), forms.js (open_form), briefing.js
-// (day_briefing) and artifacts.js (make_picture, and the tables, charts and
-// diagrams shown in the chat), roles.js (a role's description and pages
+// (day_briefing) and artifacts.js (make_picture, and the tables, charts,
+// diagrams, slide decks and handouts shown in the chat), roles.js (a role's description and pages
 // suggested to a role), backlog.js (the platform's Backlog board, for
 // platform admins only).
 

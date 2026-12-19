@@ -847,7 +847,9 @@ function streamEvents(ctx, emit, step, searches = new Map()) {
           emit({ type: 'step', text: searchLine(searches.get(b.tool_use_id), b), web: true })
         }
         else if (b.type === 'tool_use') {
-          emit({ type: 'activity', text: findTool(ctx, b.name)?.confirm ? 'Getting a card ready...' : 'Looking it up...' })
+          // A tool's own busy words while the model writes a long call (make_deck).
+          const tool = findTool(ctx, b.name)
+          emit({ type: 'activity', text: tool?.confirm ? 'Getting a card ready...' : tool?.busy || 'Looking it up...' })
         }
       } else if (event.type === 'content_block_stop' && calls.has(event.index)) {
         const call = calls.get(event.index)
