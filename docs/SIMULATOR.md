@@ -502,6 +502,7 @@ touches in its title.
 - Load on four cores: the runner can be the bottleneck, and a 429 can come from how the simulator assigns
   addresses rather than from the server. Compressing a service multiplies every actor's calls a minute by
   the speed, against a limit (200 a minute per address) that is about real minutes (D-c, 9.3 step 4).
+  (Corrected 19 Dec 2026, infra's follow-up to outstanding 283: only the planned calls, the guests' and staff's steps, are compressed. Calls made on a timer, a device's polls, pulls and heartbeats, run on real time, so a compressed run makes fewer calls in all, not the same calls in less time: 9.17's calibration of `friday-chain.json` made 81,094 calls at `--minutes 20` and 68,723 at `--minutes 10`. A peak per actor still rises with the speed.)
 - What a local run proves: where this stack bends, not whether the live server copes (9.1).
 
 **Open questions.**
@@ -634,7 +635,10 @@ changed.
   and close sit on a Friday. A compressed run (`--minutes 20`) plays the evening's 4.5 hours of guests in 20
   real minutes, so on the server's clock they happen between about 16:40 and 17:00: Friday's trading day,
   not Friday's hours. A run at real speed, with sales in their real half hours, is S5's `--real-time` (4.5
-  hours a run).
+  hours a run). (Corrected 19 Dec 2026, infra's follow-up to outstanding 283: `run.mjs` takes `--minutes`
+  up to 60 and stops with exit 2 past it, so the slowest compressed run plays the 270-minute evening at 4.5
+  times real speed, and a measure at the evening's own pace, the server's memory over a whole service
+  included, waits for `--real-time`; outstanding 283 in `docs/claude/outstanding/sim.md`.)
 
 ### 9.2 Decisions
 
@@ -916,7 +920,7 @@ bash sim/scripts/stack.sh stop <name>
    limit (200 a minute per address, per process) is about real minutes. So before the run the plan works
    out each actor's peak calls a minute at the run's speed; an actor whose peak passes 150 is given more
    addresses from its venue's spare k (0 to 99), used in turn, and the report says so (`assign`). Under the
-   pool, every address still stays under 150 a minute.
+   pool, every address still stays under 150 a minute. (Corrected 19 Dec 2026, infra's follow-up to outstanding 283: only the planned calls, the guests' and staff's steps, are compressed. Calls made on a timer, a device's polls, pulls and heartbeats, run on real time, so a compressed run makes fewer calls in all, not the same calls in less time: 9.17's calibration of `friday-chain.json` made 81,094 calls at `--minutes 20` and 68,723 at `--minutes 10`. A peak per actor still rises with the speed.)
 5. Pinning, with N processes: venue n's till and host on base n mod N, its kitchen screen on (n + 1) mod
    N, its counter on (n + N - 1) mod N, each guest by its number. With three processes the till, kitchen
    screen and counter are on three different processes; with two, the counter shares the kitchen screen's,
