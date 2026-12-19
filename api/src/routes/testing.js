@@ -10,6 +10,9 @@
 //   GET tests/:suite/file?path=    a file's tests, with those gone in the last 30 days
 //
 // The list and filters take area, runs (where it runs), needs and wipes.
+// From C2 each answer carries the last results on main: the header the
+// latest CI run's counts, a suite each file's, a file each test's with its
+// error and its last failure (services/testingResults.js).
 // A suite taken out of the registry still opens for 30 days, from its gone
 // rows.
 // test_cases and test_list (migration 373) are platform tables, written by
@@ -36,6 +39,7 @@ import { httpError } from '../middleware/error.js'
 import { checkedOut, KEEP_GONE_DAYS, RETRY_MS } from '../services/testingList.js'
 import { toolsOverview, listRuns, getRun, runLog, watchStatus, STATUSES } from '../services/testingRuns.js'
 import { githubKeyInfo, checkGithubKey, saveGithubKey, removeGithubKey } from '../services/testingKey.js'
+import { lastMainRun, lastFileResults, lastTestResults, suiteHasResults } from '../services/testingResults.js'
 import { TOOL_DEFS } from '../testing/tools.js'
 
 const RUNS = ['every-pr', 'some-prs', 'nightly', 'deploy', 'by-hand', 'office']
@@ -146,7 +150,7 @@ export default async function testingRoutes(app) {
   app.get('/tests', async req => {
     const f = Filters.parse(req.query)
     const l = await theList()
-    if (!l?.commit_sha) return { list: header(l), totals: null, groups: [], filters: { areas: [] }, filtered: false }
+    if (!l?.commit_sha) return { list: header(l), totals: null, groups: [], filters: { areas: [] }, filtered: false, last_main: await lastMainRun() }
     const counts = await systemSql`
       SELECT suite, count(DISTINCT file)::int AS files, sum(counts)::int AS tests, count(*)::int AS rows
       FROM test_cases WHERE gone_at IS NULL ${fileWhere(f)}
@@ -163,7 +167,7 @@ export default async function testingRoutes(app) {
       }).filter(s => !filtered || s.rows > 0)
       return { id: g.id, name: g.name, counts: g.counts, suites, files: suites.reduce((n, s) => n + s.files, 0), tests: suites.reduce((n, s) => n + s.tests, 0) }
     })
-    return { list: header(l), totals: l.totals, groups, filters: { areas, runs: RUNS, needs: NEEDS }, filtered }
+    return { list: header(l), totals: l.totals, groups, filters: { areas, runs: RUNS, needs: NEEDS }, filtered, last_main: await lastMainRun() }
   })
 
   // ── GET /tests/search?q= ──────────────────────────────────
@@ -209,10 +213,13 @@ export default async function testingRoutes(app) {
       GROUP BY file
       HAVING bool_and(gone_at IS NOT NULL) AND max(gone_at) > now() - make_interval(days => ${KEEP_GONE_DAYS})
       ORDER BY max(gone_at) DESC, file`
+    const last = await lastFileResults(files.map(x => x.file))
     return {
       list: header(l),
       suite: s,
-      files: files.map(({ tag_sets, ...x }) => ({ ...x, tags: commonTags(tag_sets) })),
+      files: files.map(({ tag_sets, ...x }) => ({ ...x, tags: commonTags(tag_sets), last: last.get(x.file) || null })),
+      // Whether runs on main report this suite's results: a file with none then shows "No result yet".
+      has_results: last.size > 0 || await suiteHasResults(suite),
       gone_files: gone,
     }
   })
@@ -235,14 +242,19 @@ export default async function testingRoutes(app) {
     if (!rows.length) throw httpError(404, 'No such file in this suite')
     const first = listed[0] || rows[0]
     const strip = ({ area, part, wipes, gone_at, gone_commit, ...r }) => r
+    const results = await lastTestResults(path, listed)
     return {
       list: header(l),
       suite: s,
       file: {
         path, area: first.area, part: first.part, wipes: listed.some(r => r.wipes), tags: commonTags(listed.map(r => r.tags)),
         tests: listed.reduce((n, r) => n + r.counts, 0),
+        last: results.last,
       },
-      tests: listed.map(strip),
+      tests: listed.map(r => ({ ...strip(r), last: results.tests.get(r.name) || null })),
+      // Failures in the file's last run that match no listed name: tests made in a loop.
+      other_results: results.others,
+      has_results: !!results.last || await suiteHasResults(suite),
       gone: rows.filter(r => r.gone_at).map(r => ({ ...strip(r), gone_at: r.gone_at, gone_commit: r.gone_commit }))
         .sort((a, b) => new Date(b.gone_at) - new Date(a.gone_at)),
     }

@@ -156,7 +156,7 @@ test('a suite: what it is, then its files by area with their tests, part, wipes 
 test('a file: its tests in order with their lines, a loop as one line, and tests gone in the last 30 days', async () => {
   const pa = as(PLATFORM, null)
   const r = await ok(pa.get(BASE + '/tests/shared/file?path=' + encodeURIComponent('shared/test/money.test.mjs')))
-  assert.deepEqual(r.file, { path: 'shared/test/money.test.mjs', area: 'money', part: null, wipes: false, tags: [], tests: 3 })
+  assert.deepEqual(r.file, { path: 'shared/test/money.test.mjs', area: 'money', part: null, wipes: false, tags: [], tests: 3, last: null })
   assert.deepEqual(r.tests.map(t => [t.name, t.kind, t.line, t.made]), [['adds pence', 'test', 1, null], ['rounds half ${x}', 'loop', 4, 2]])
   assert.equal(r.tests[0].first_commit, sha)
   assert.deepEqual(r.gone, [])

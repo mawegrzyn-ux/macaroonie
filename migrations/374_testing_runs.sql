@@ -7,8 +7,8 @@
 -- GitHub key saved on the Testing page (platform_secrets, sealed). Platform
 -- tables like test_cases (migration 373): no tenant_id, no RLS, read and
 -- written in system mode, behind requirePlatformAdmin
--- (api/src/routes/testing.js). The per-test results (C2) add their own
--- tables here before this file is first applied.
+-- (api/src/routes/testing.js). The per-test results (C2) are the last two
+-- tables, test_file_results and test_failures.
 
 -- One row per tool and GitHub run. A re-run of the same run (a new attempt)
 -- updates the row: its jobs, result and notices start again. A run from a
@@ -81,3 +81,61 @@ CREATE TABLE IF NOT EXISTS test_github (
 );
 
 INSERT INTO test_github (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- Results per test (C2, docs/TESTING.md Part 2, C4, C5 and C7): what each
+-- finished run's result lines said, written by the test-runs job when it
+-- reads them (services/testingRuns.js). One row per run, step and file: CI's
+-- node test files (kind 'tests', a step being one test step of a job, such
+-- as api-2 or shared) and the Windows installers' scripts (kind 'checks', a
+-- step being one PowerShell). on_main and created_at are the run's, kept
+-- here so the Tests tab finds each file's last result on main without the
+-- runs table. A re-run's new attempt replaces its rows. Kept 30 days, as
+-- the design keeps result files; the runs themselves 13 months.
+CREATE TABLE IF NOT EXISTS test_file_results (
+  id           bigserial PRIMARY KEY,
+  run_id       bigint NOT NULL REFERENCES test_runs(id) ON DELETE CASCADE,
+  tool         text NOT NULL,
+  kind         text NOT NULL CHECK (kind IN ('tests', 'checks')),
+  step         text NOT NULL,          -- api-2, shared, hub...; for checks the PowerShell
+  suite        text,                   -- the registry's suite (scripts/testing/suites.json), when the file is in one
+  file         text NOT NULL,          -- from the repository's root
+  passed       int NOT NULL DEFAULT 0,
+  failed       int NOT NULL DEFAULT 0,
+  skipped      int NOT NULL DEFAULT 0,
+  todo         int NOT NULL DEFAULT 0,
+  listed       int,                    -- what the lister read in the file at the run's commit; null when it can't say
+  file_failed  boolean NOT NULL DEFAULT false, -- failed outside its tests (on import), or a script stopped before its end
+  last_line    int,                    -- a script that stopped: the line of the last check it printed (the ones above it ran)
+  duration_ms  int,
+  on_main      boolean NOT NULL,
+  created_at   timestamptz NOT NULL,   -- the run's
+  UNIQUE (run_id, step, file)
+);
+
+CREATE INDEX IF NOT EXISTS test_file_results_main ON test_file_results (file, created_at DESC) WHERE on_main;
+CREATE INDEX IF NOT EXISTS test_file_results_time ON test_file_results (created_at);
+
+-- Each run's failing tests and checks, and its skipped and todo tests (the
+-- design's T3: failures and skips as rows; a test not among them passed
+-- when its file's count is whole). name is the test's own name as the
+-- lister lists it (the describe() it sits in goes in path), the file's path
+-- for a file that failed outside its tests (kind 'file'), or a check's text.
+-- line is where the error was thrown, or the check's line in its script.
+CREATE TABLE IF NOT EXISTS test_failures (
+  id           bigserial PRIMARY KEY,
+  run_id       bigint NOT NULL REFERENCES test_runs(id) ON DELETE CASCADE,
+  step         text NOT NULL,
+  file         text NOT NULL,
+  name         text NOT NULL,
+  path         text,
+  status       text NOT NULL CHECK (status IN ('failed', 'skipped', 'todo')),
+  kind         text NOT NULL CHECK (kind IN ('test', 'hook', 'suite', 'file', 'check')),
+  line         int,
+  error        text,                   -- the first lines of the error (2 KB at most), a skip's reason, or a check's step
+  on_main      boolean NOT NULL,
+  created_at   timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS test_failures_run ON test_failures (run_id);
+CREATE INDEX IF NOT EXISTS test_failures_file ON test_failures (file, created_at DESC) WHERE on_main;
+CREATE INDEX IF NOT EXISTS test_failures_time ON test_failures (created_at);

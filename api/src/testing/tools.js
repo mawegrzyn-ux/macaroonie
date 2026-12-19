@@ -17,7 +17,10 @@
 //              (workflow_dispatch in its on: block)
 //   result     the kind of TESTPLAT-RESULT line its result jobs print
 //              (testing/resultLine.js); read from the suite's job's log, or
-//              from resultJobs (job ids) when given. C2 adds CI's.
+//              from resultJobs (job ids) when given, every matrix job of each
+//              (C2: CI's test steps, kind 'tests', from its API test parts,
+//              its shared unit tests and its areas job; the Windows
+//              installers' checks, kind 'checks', once per PowerShell).
 //
 // timeoutMin is when a run that has not finished is called stuck (mailed
 // once). mail: 'change' mails when the tool's state on main flips (fails
@@ -36,7 +39,7 @@ export const GITHUB_SITE = 'https://github.com'
 
 export const TOOL_DEFS = [
   {
-    id: 'ci', name: 'CI', suite: 'database', timeoutMin: 40, mail: 'change',
+    id: 'ci', name: 'CI', suite: 'database', timeoutMin: 40, mail: 'change', result: 'tests', resultJobs: ['api-tests', 'shared-tests', 'areas'],
     about: 'Every pull request and every push to main: migrations on an empty database, the API tests in four parts and the cross-tenant sweep, the area checks, the unit tests and the deploy\'s builds.',
   },
   {
@@ -52,11 +55,11 @@ export const TOOL_DEFS = [
     about: 'The restaurant simulator\'s small scenarios against a local API on GitHub\'s machine, every night on main: checks, mismatches and timings per scenario.',
   },
   {
-    id: 'hub-windows', name: 'Venue hub on Windows', suite: 'hub-windows', timeoutMin: 40, mail: 'change',
+    id: 'hub-windows', name: 'Venue hub on Windows', suite: 'hub-windows', timeoutMin: 40, mail: 'change', result: 'checks',
     about: 'The hub\'s Windows installer run for real, once in each PowerShell, when the hub changes.',
   },
   {
-    id: 'remote-windows', name: 'Remote on Windows', suite: 'remote-windows', timeoutMin: 40, mail: 'change',
+    id: 'remote-windows', name: 'Remote on Windows', suite: 'remote-windows', timeoutMin: 40, mail: 'change', result: 'checks',
     about: 'Macaroonie Remote\'s Windows installer run for real, once in each PowerShell, when Remote changes.',
   },
   {
@@ -69,7 +72,10 @@ export const TOOL_DEFS = [
   },
 ]
 
-/** A job's name as GitHub shows it, up to any ${{ }} in it (a matrix job's name goes on with its values). */
+/**
+ * A job's name as GitHub shows it, up to any ${{ }} in it (a matrix job's
+ * name goes on with its values: "API tests (" stands for each part's job).
+ */
 export function jobNameIn(workflowText, jobId) {
   const job = workflowJobs(workflowText)[jobId]
   if (!job) return null
@@ -114,7 +120,7 @@ export function loadTools(root = REPO_ROOT) {
     }) : []
     return {
       id: def.id, name: def.name, about: def.about, timeoutMin: def.timeoutMin, mail: def.mail, result: def.result || null,
-      suite: def.suite, workflow, file, jobName, resultJobs,
+      suite: def.suite, workflow, file, jobName, resultJobs, script: s.file || null,
       trigger: s.runs.trigger || null,
       dispatch: hasDispatch(text),
       html: GITHUB_SITE + '/' + REPOSITORY + '/actions/workflows/' + file,
@@ -130,6 +136,17 @@ export function tools() {
 }
 
 export const toolById = id => tools().find(t => t.id === id) || null
+
+/**
+ * The jobs of a run that a job name in the workflow stands for: the job of
+ * that name, or each of its matrix jobs ("API tests (" for "API tests (part
+ * 1 of 4)" and the rest; "Windows installer (" for each PowerShell).
+ */
+export function jobsNamed(jobs, name) {
+  if (!name) return []
+  const open = name.endsWith('(')
+  return jobs.filter(j => j.name === name || j.name?.startsWith(open ? name : name + ' '))
+}
 
 /** GitHub's page for a run (and a job of it): built from the ids, never taken from an answer. */
 export function runHtml(runId, attempt = null) {

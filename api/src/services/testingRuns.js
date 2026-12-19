@@ -17,8 +17,10 @@
 //      never mailed about;
 //   3. up to FOLLOW_MAX of this repository's runs still being followed: the
 //      run, its jobs and steps (progress), and once it has finished its
-//      one-line result, with the tool's TESTPLAT-RESULT line read from the
-//      tail of its result job's log (testing/resultLine.js). CI's runs also
+//      one-line result, with the tool's TESTPLAT-RESULT lines read from the
+//      tail of its result jobs' logs (testing/resultLine.js): CI's test steps
+//      and the Windows checks also write each file's counts and the failing
+//      and skipped tests (services/testingResults.js, C2). CI's runs also
 //      give the deploy's builds their rows (the job `builds` of ci.yml);
 //   4. stuck runs (past their tool's timeout), mailed once;
 //   5. the mail on a change, once per run (notified_at): a tool's state on
@@ -26,7 +28,7 @@
 //      passes after failing. Runs that finished before the key was saved are
 //      recorded without mail;
 //   6. the key's expiry within KEY_WARN_DAYS, mailed once; runs older than
-//      KEEP_MONTHS deleted.
+//      KEEP_MONTHS deleted, results per file and test older than 30 days.
 // A rate limit stops the cycle and the job waits until GitHub's reset
 // (backoff_until). Nothing here logs or mails the key.
 //
@@ -44,8 +46,9 @@ import { sendEmail, emailCredentials } from './emailSvc.js'
 import { officeOrigin } from './platformHost.js'
 import { githubKey, githubState } from './testingKey.js'
 import { github, GitHubError } from '../testing/github.js'
-import { tools, toolById, runHtml, jobHtml, commitHtml, prHtml, REPOSITORY } from '../testing/tools.js'
-import { readResult } from '../testing/resultLine.js'
+import { tools, toolById, jobsNamed, runHtml, jobHtml, commitHtml, prHtml, REPOSITORY } from '../testing/tools.js'
+import { readJobResults, combineResults } from '../testing/resultLine.js'
+import { writeResults, dropResults, pruneResults } from './testingResults.js'
 
 export const LEASE_MS = 3 * 60_000
 export const KEEP_MONTHS = 13
@@ -142,7 +145,7 @@ export function jobsLine(status, jobs) {
 }
 
 /** A job of `jobs` whose name is `name` (a matrix job's name goes on after it). */
-const jobNamed = (jobs, name) => jobs.find(j => j.name === name) || jobs.find(j => j.name?.startsWith(name + ' ')) || null
+const jobNamed = (jobs, name) => jobsNamed(jobs, name)[0] || null
 
 // ── Writing runs ────────────────────────────────────────────────────────
 
@@ -193,6 +196,7 @@ async function writeRun(f) {
   }
   if (f.gh_attempt < old.gh_attempt) return { id: old.id, changed: false }   // an older attempt's answer
   if (f.gh_attempt > old.gh_attempt) {
+    await dropResults(old.id)
     await systemSql`
       UPDATE test_runs SET
         gh_attempt = ${f.gh_attempt}, actor = ${f.actor}, status = ${f.status}, waiting_reason = ${f.waiting_reason},
@@ -267,30 +271,49 @@ async function follow(gh, row, seen) {
   let resultLine = current.result_line
   let error = null
   let readAt = current.result_read_at
+  let entries = null
   if (finished && !readAt) {
     resultLine = jobsLine(current.status, jobs)
     if (tool.result) {
-      const job = tool.resultJobs.map(n => jobNamed(jobs, n)).find(j => j && j.conclusion !== 'skipped' && j.conclusion !== null)
-      if (job) {
+      // Every job the tool's results come from, each matrix job of it too.
+      const reading = tool.resultJobs.flatMap(n => jobsNamed(jobs, n)).filter(j => j.conclusion && j.conclusion !== 'skipped')
+      entries = []
+      for (const job of reading) {
         try {
           const log = await gh.jobLog(job.id)
-          const read = readResult(log.text, tool.result)
-          if (read.error) error = read.error
-          else { result = read.result; resultLine = read.line }
+          entries.push({ job: job.name, ...readJobResults(log.text, tool.result) })
         } catch (err) {
           if (err instanceof GitHubError && err.kind === 'rate') throw err
-          error = 'Couldn\'t read the result from the log: ' + (err instanceof GitHubError ? err.message : 'an unexpected error.')
+          entries.push({ job: job.name, error: 'Couldn\'t read the result from the log: ' + (err instanceof GitHubError ? err.message : 'an unexpected error.') })
+        }
+      }
+      if (entries.length) {
+        const read = combineResults(tool.result, entries)
+        if (read.error) error = cut(read.error, 300)
+        else {
+          result = read.result
+          // A run that failed with no test failing failed elsewhere: say where.
+          const failedElsewhere = (current.status === 'failed' || current.status === 'timed_out') && !(read.result.counts?.failed || read.result.counts?.files_failed)
+            && !(read.result.shells || []).some(x => x.failed)
+          resultLine = cut(read.line + (failedElsewhere && resultLine ? '. ' + resultLine : ''), 300)
+          const missing = (read.result.missing || []).filter(m => m.error && m.error !== 'No result line in the log.')
+          if (missing.length) error = cut(missing.map(m => m.job + ': ' + m.error).join('; '), 300)
         }
       }
     }
     readAt = new Date()
   }
-  await systemSql`
-    UPDATE test_runs SET
-      jobs = ${systemSql.json(jobs)}, progress = ${systemSql.json(progressOf(jobs))}, jobs_read_at = now(),
-      jobs_final = ${finished}, result = ${result ? systemSql.json(result) : null}, result_line = ${resultLine},
-      result_read_at = ${readAt}, error = ${error}, updated_at = now()
-    WHERE id = ${current.id}`
+  await withSystem(async tx => {
+    if (entries && result && (tool.result === 'tests' || tool.result === 'checks')) {
+      await writeResults(tx, current, tool, tool.result, entries, onMain(current))
+    }
+    await tx`
+      UPDATE test_runs SET
+        jobs = ${tx.json(jobs)}, progress = ${tx.json(progressOf(jobs))}, jobs_read_at = now(),
+        jobs_final = ${finished}, result = ${result ? tx.json(result) : null}, result_line = ${resultLine},
+        result_read_at = ${readAt}, error = ${error}, updated_at = now()
+      WHERE id = ${current.id}`
+  })
   if (tool.id === 'ci') {
     const builds = toolById('builds')
     const job = builds && jobNamed(jobs, builds.jobName)
@@ -328,7 +351,16 @@ async function mailAdmins(subject, html, log) {
 
 function runLines(run) {
   const where = [run.ref ? 'Branch ' + run.ref : null, run.sha ? 'commit ' + run.sha.slice(0, 7) : null].filter(Boolean).join(', ')
-  return [(where + (run.title ? ': ' + run.title : '')) || null, run.result_line]
+  return [(where + (run.title ? ': ' + run.title : '')) || null, run.result_line, ...failingLines(run.result)]
+}
+
+/** Up to five failing tests or checks of a run's result, one line each. */
+export function failingLines(result) {
+  const failing = result?.kind === 'tests' ? (result.failures || []).map(f => 'Failed: ' + (f.path || f.n) + ' (' + f.f + ')')
+    : result?.kind === 'checks' ? (result.shells || []).flatMap(sh => sh.checks.filter(c => !c.ok).map(c => 'Failed in ' + (sh.shell || sh.job) + ': ' + c.text))
+    : []
+  const total = result?.kind === 'tests' ? Math.max(result.failures_total || 0, failing.length) : failing.length
+  return [...failing.slice(0, 5), total > 5 ? 'and ' + (total - 5) + ' more on the run\'s page.' : null].filter(Boolean)
 }
 const runLinks = run => [
   { text: 'Open it on the Testing page', href: officeOrigin() + '/testing/runs/' + run.id },
@@ -563,6 +595,7 @@ export async function pollRuns({ log = null, now = new Date() } = {}) {
     out.mailed += wf.mailed
     out.mailed += await keyNotice(st, log, now)
     await systemSql`DELETE FROM test_runs WHERE created_at < now() - make_interval(months => ${KEEP_MONTHS})`
+    await pruneResults()
     await systemSql`
       UPDATE test_github SET
         polled_at = now(), key_checked_at = now(),
@@ -685,6 +718,9 @@ export async function getRun(id) {
     ...shapeRun(row),
     tool_name: tool?.name || row.tool,
     tool_html: tool?.html || null,
+    // The suite and script a Windows run's checks link to (the Tests tab's file page).
+    tool_suite: tool?.suite || null,
+    tool_script: tool?.script || null,
     jobs: row.fork ? [] : row.jobs || [],
   }
 }

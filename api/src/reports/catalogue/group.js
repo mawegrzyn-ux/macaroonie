@@ -57,8 +57,9 @@ export const decisions = {
       'platform_admins', 'platform_interest', 'platform_settings', 'backlog_items', 'schema_migrations', 'changelog_entries',
       // The Tests list (migration 373): the platform's tests and checks, for the Testing page.
       'test_cases', 'test_list',
-      // The Testing page's runs from GitHub and the poller's own row (migration 374).
-      'test_runs', 'test_github',
+      // The Testing page's runs from GitHub and the poller's own row, and each
+      // run's results per file and its failing and skipped tests (migration 374).
+      'test_runs', 'test_github', 'test_file_results', 'test_failures',
     ],
   },
 }
