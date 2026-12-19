@@ -1,6 +1,7 @@
 // src/pages/help/testing.jsx
 // The Help page's "Testing" section: the Testing page's Tests tab, for
-// platform admins (docs/TESTING.md Part 2, step C1). Help.jsx gathers every
+// platform admins (docs/TESTING.md Part 2, steps C1 and C2: the list, and
+// each test's last result on main). Help.jsx gathers every
 // file in this folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
 
@@ -21,9 +22,10 @@ export function Section() {
         <strong> Tools</strong> tab (see Testing: tools and runs).
       </P>
       <InfoBox type="info">
-        The list is read from the code at the commit the server has checked out. Nothing on it
-        has been run: the tab says what tests exist, not whether each passes. How each tool did on
-        GitHub is on the Tools and Runs tabs; results per test come later.
+        The list is read from the code at the commit the server has checked out: it says what
+        tests exist. Whether each one passes comes from CI&apos;s runs on <strong>main</strong>,
+        read from GitHub (see Last results below). How each tool did is on the Tools and Runs
+        tabs.
       </InfoBox>
 
       <H3>The header</H3>
@@ -38,6 +40,34 @@ export function Section() {
         is no list yet), and says when it is tried again: ten minutes after the failed try. A file
         or registry line the list cannot place is named under <strong>not listed</strong>: the
         pull request check fails on the same thing.
+      </P>
+
+      <H3>Last results</H3>
+      <P>
+        Below the totals, <strong>Last results on main</strong> names the last CI run on
+        <strong> main</strong> that was read, with its status, how long ago, its commit and its
+        counts (&ldquo;1,612 passed, 1 failed, 3 skipped&rdquo;); tap it to open the run. Only
+        runs on main set a test&apos;s result: a pull request&apos;s failures show on its own run
+        page and change nothing here. Until a run on main has been read (a GitHub key saved on
+        the Settings tab), the line says there are no results from main yet.
+      </P>
+      <P>
+        Every result is a word in its colour, never the colour alone:
+      </P>
+      <DataTable
+        head={['Result', 'What it means']}
+        rows={[
+          ['Passed', 'It passed in the last run on main that ran it'],
+          ['Failed', 'It failed there; its error shows under it'],
+          ['Skipped', 'The test was told to skip; the reason shows when it gave one'],
+          ['To do', 'Marked to do: not counted as a failure'],
+          ['Did not run', 'The file failed outside its tests (on loading, or in a hook of the whole file), so its tests did not run'],
+          ['Results incomplete', 'The run reported fewer tests than the file holds: it stopped before the end of the file'],
+          ['No result', 'No run on main in the last 30 days ran it, or the run stopped before it reported'],
+        ]}
+      />
+      <P>
+        Results are kept for 30 days; the runs themselves stay 13 months on the Runs tab.
       </P>
 
       <H3>Why a count can be behind</H3>
@@ -82,8 +112,11 @@ export function Section() {
         admins) and the database it wipes or writes to, with its files below grouped by area.
         Each file shows its number of tests, its CI part for API tests (four parts, and the
         cross-tenant sweep on its own), whether it wipes its database (an API test file that
-        calls <Mono>resetAndSeed</Mono>, which empties it) and its tags. Tap a file to see its
-        tests.
+        calls <Mono>resetAndSeed</Mono>, which empties it) and its tags. When runs on main report
+        the suite&apos;s results, each file starts with its last result there, for example
+        &ldquo;Failed, 1 of 12 tests failed&rdquo; (with how many were reported when the run
+        stopped short), or &ldquo;Results incomplete, 20 of 24 reported&rdquo;. A test the run
+        did not report shows No result, never Passed. Tap a file to see its tests.
       </P>
       <P>
         A file taken out in the last 30 days is listed under <strong>Files gone in the last 30
@@ -95,7 +128,15 @@ export function Section() {
       <P>
         A file lists its tests in the order they are written, each with its line. A test made in a
         loop is one line, for example &ldquo;7 tests made in a loop&rdquo;, with the name it is
-        made from: the names themselves come from a run. A test can carry a tag:
+        made from: the names themselves come from a run. The file&apos;s <strong>Last on
+        main</strong> says how it did in the last run on main, with a link to that run. Each test
+        shows its last result: a failed one with what failed (the test itself, a before or after
+        hook, its describe block, or the file outside its tests), the test it was in and its
+        error; a skipped one with its reason; and a test that passes now but failed in the last 30
+        days with <strong>Last failed on main</strong> and the day, linked to that run. Tests made
+        in a loop that failed or were skipped are listed by their own names under
+        <strong> Tests made in a loop, from the last run on main</strong>. A test can carry a
+        tag:
       </P>
       <DataTable
         head={['Tag', 'What it means']}
@@ -141,11 +182,17 @@ export function Section() {
         <Mono> /testing/tests/api/api/test/core-moves.test.mjs</Mono> for a file.
       </P>
 
+      <P>
+        A failing test on a run&apos;s page links to its file here with the test marked
+        <strong> From the run</strong>, and <strong>Back to the run</strong> above the file returns
+        to it.
+      </P>
+
       <H3>Not on the page yet</H3>
       <P>
-        Results per test, running anything from the page, recording a check done by hand, and
-        adding a failing test to the backlog come in later steps. The views by area, by pipeline
-        and of manual checks are not built yet.
+        Running anything from the page, recording a check done by hand, a filter by last result,
+        trends over time and adding a failing test to the backlog come in later steps. The views
+        by area, by pipeline and of manual checks are not built yet.
       </P>
     </section>
   )

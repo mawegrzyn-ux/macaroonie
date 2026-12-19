@@ -90,8 +90,11 @@ export function Section() {
         Every run, newest first, 50 at a time (<strong>Show older runs</strong> for more). Each row
         shows its status, its title (the commit message or pull request), the tool, its run number,
         branch, pull request, how it started and who started it, how long ago and how long it took,
-        and its one-line result: &ldquo;All 6 jobs passed&rdquo;, &ldquo;Failed at Tests in API
-        tests (part 2 of 4)&rdquo;, or the simulator&apos;s &ldquo;2 scenarios: 2 passed&rdquo;.
+        and its one-line result: CI&apos;s counts (&ldquo;1,612 passed, 1 failed, 3
+        skipped&rdquo;), the installers&apos; checks by PowerShell (&ldquo;powershell: 48 of 48
+        passed; pwsh: 48 of 48 passed&rdquo;, Windows PowerShell 5.1 and PowerShell 7), the simulator&apos;s &ldquo;2 scenarios: 2
+        passed&rdquo;, or for the other tools &ldquo;All 6 jobs passed&rdquo; and &ldquo;Failed at
+        Tests in API tests (part 2 of 4)&rdquo;.
         Filter by <strong>Tool</strong>, <strong>Status</strong> (with <strong>Not
         finished</strong> and <strong>Looks stuck</strong>), <strong>Branch</strong> (type it and
         tap Show) and <strong>Forks</strong>. The filters are in the page&apos;s address, so a
@@ -116,6 +119,39 @@ export function Section() {
         whole log there. GitHub keeps logs for 90 days. The simulator&apos;s runs add a table of its
         scenarios: passed or failed, the checks that passed, mismatches (the first few, with what
         was expected), the p95 time and the seed. A run still going is read again every 15 seconds.
+      </P>
+
+      <H3>A CI run&apos;s test results</H3>
+      <P>
+        Every test step of CI (the API tests&apos; four parts and the sweep, the shared, hub and
+        simulator unit tests, and the Tests list&apos;s own tests) ends its log with one line of
+        results, which the page reads when the run finishes. A CI run&apos;s page then shows
+        <strong> Test results</strong>: a row per step with how many passed, failed and were
+        skipped, its files and how long it took. Below it:
+      </P>
+      <DataTable
+        head={['Part', 'What it shows']}
+        rows={[
+          ['Failing tests', 'Each failing test (up to 100) with its file, the line the error came from, the step and its error. A test that failed in a before or after hook, or in its describe block, says so; a file that failed outside its tests shows Did not run with its real error. Tap the file to open it on the Tests tab with the test marked'],
+          ['Results incomplete', 'Files that reported fewer tests than they hold: the step stopped before the end of the file'],
+          ['No results from', 'A job whose results could not be read, and why: it printed no result line (cancelled, or stopped before its tests), its line was too long or not the shape expected, or its log could not be fetched'],
+          ['Skipped and to do', 'Tap to list the tests that were skipped or marked to do, with their reasons'],
+        ]}
+      />
+      <P>
+        The job&apos;s own status stays the truth for passed or failed: the results say which
+        tests, never whether the run passed. A run that is run again starts its results again.
+        Only runs on <strong>main</strong> set each test&apos;s last result on the Tests tab; a
+        pull request&apos;s results show on its own page only. Results are kept 30 days.
+      </P>
+
+      <H3>The installers&apos; checks</H3>
+      <P>
+        The venue hub and Remote installer tests on Windows print a line for each of their checks.
+        Their runs show <strong>The installer&apos;s checks</strong>: Windows PowerShell 5.1 and
+        PowerShell 7, each with how many checks passed and the checks that failed, by what they
+        check and the line of the test script (tap to open it on the Tests tab). When a script
+        stopped before its end, it says so: the checks after the one it stopped on did not run.
       </P>
 
       <H3>Mail</H3>

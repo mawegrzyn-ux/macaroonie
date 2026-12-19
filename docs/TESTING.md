@@ -10,8 +10,10 @@ revised after a scope review, a safety review and the owner's answers the same d
 127.0.0.1, and the developer scripts' refusal of a deployed checkout (Test platform PR A, 19 Dec
 2026). The Tests list (C1, migration 373) and wave 1, monitor and report (the Tools, Runs and
 Settings tabs, every run recorded from GitHub with a read-only key, the mail, CI's builds job and
-the simulator's result line; migration 374), are built (19 Dec 2026). C2 (results per test) adds
-to wave 1's tables and its `tests` result line. **Not being built**: the temporary copy of live and its rehearsal
+the simulator's result line; migration 374), are built (19 Dec 2026), and with it C2, results per
+test (CI's reporter and result lines, the Windows check lines, `test_file_results` and
+`test_failures`, each test's last result on main and a run's failing tests; how it was built differs
+from appendix C4 and C7 where the notes under them say so). **Not being built**: the temporary copy of live and its rehearsal
 (wave 3, section 2), and the key that can start runs with everything that hangs on it (section 4).
 
 Part 1 is the main design. Part 2 is the Tests list, a tab of the same page.
@@ -703,6 +705,14 @@ on the three steps of `shared-tests`, the five `api-tests` parts, and the test s
 `office-app.yml` and `android-app.yml` (which call `node --test` directly instead of `npm test`). Two
 steps follow, both `if: always()`:
 
+> **As built (C2, 19 Dec 2026).** The reporter is on CI's test steps only: the five `api-tests`
+> parts, the three steps of `shared-tests` and the Tests list's own tests in the `areas` job; the two
+> phone app workflows are outstanding 465. The result line is printed in the same step, by
+> `scripts/testing/tests-result.mjs` (one line per step, each step labelled), and the step ends with
+> the tests' own exit code (`code=0; node --test ... || code=$?; node tests-result.mjs ...; exit
+> $code`). No artifact is uploaded (outstanding 466). Each file in the line carries its registry suite
+> and the lister's count at the commit.
+
 1. **`node scripts/testing/result-line.mjs` prints `TESTPLAT-RESULT {json}`**: the commit and the
    suite; counts and time per file; every failure and skip by file and name, with the first line of
    its error; files whose reported count is short of the list. At most 100 failures and under 64 KB.
@@ -774,11 +784,16 @@ lister's output.
 | Table | Holds | Kept |
 |---|---|---|
 | `test_cases` | One row per test, check, manual check or office tool at the checked-out commit: suite, file, name, area, kind, part, wipes, tags, `first_seen`, `gone_at`. Also its last status on `main` with the run and time, last pass, last fail, the 30-result strip, and fails in 30 days | While listed, and 30 days after it is gone |
-| `test_file_results` | Per run and file: passed, failed, skipped, not run, short of the list, time | 90 days |
-| `test_failures` | Per run: file, test (or the file itself), and error text up to 2 KB | 90 days |
+| `test_file_results` | Per run and file: passed, failed, skipped, not run, short of the list, time | 30 days (as built) |
+| `test_failures` | Per run: file, test (or the file itself), and error text up to 2 KB | 30 days (as built) |
 | `test_manual_runs` | Check, result, what and where, notes, evidence files, who and when | 13 months |
 
 A renamed test is a new test. The old name shows "gone since <commit>" for 30 days.
+
+As built (C2): `test_file_results` and `test_failures` are in migration 374 and kept 30 days; a
+test's last status on `main`, its last failure and the file's last result are worked out when the
+page asks (`api/src/services/testingResults.js`), not stored on `test_cases`. The 30-result strip,
+the last pass and fails in 30 days are not built (outstanding 470).
 
 The routes, under `/api/platform/testing`, all behind `requirePlatformAdmin`: `GET tests` (the header
 totals and the suites), `GET tests/:suite` (its files), `GET tests/:suite/file?path=` (a file's tests),

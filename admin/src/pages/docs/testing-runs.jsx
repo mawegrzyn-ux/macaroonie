@@ -146,8 +146,9 @@ export function Section() {
       <P>
         Platform tables: no <Mono>tenant_id</Mono>, system mode only, behind
         <Mono> requirePlatformAdmin</Mono>. Reports leave them out (the platform&apos;s line in
-        <Mono> api/src/reports/catalogue/group.js</Mono>). C2 adds its per-test tables to the
-        same migration file.
+        <Mono> api/src/reports/catalogue/group.js</Mono>). C2&apos;s per-test tables,
+        <Mono> test_file_results</Mono> and <Mono>test_failures</Mono>, are in the same file (see
+        Results per test).
       </P>
 
       <H3>The result line</H3>
@@ -158,8 +159,9 @@ export function Section() {
         normalised to the fields that kind knows (strings cut, lists capped). Anything else is
         ignored and the run says why in its error. Wave 1 has <Mono>sim</Mono>, written by
         <Mono> scripts/testing/sim-result.mjs</Mono> in <Mono>sim.yml</Mono>&apos;s step
-        &ldquo;Result line for the Testing page&rdquo; (always exits 0); C2 adds
-        <Mono> tests</Mono> for CI beside it.
+        &ldquo;Result line for the Testing page&rdquo; (always exits 0). C2 adds
+        <Mono> tests</Mono> (CI&apos;s test steps, a line per step) and <Mono>checks</Mono> (the
+        Windows installers), described under Results per test.
       </P>
       <Code>{RESULT}</Code>
 
