@@ -98,6 +98,21 @@ then add a line here.
     minute earlier was still on the day before (CI on PR #625 at 00:00 UTC on 17 Dec 2026).
     The helper now waits out the venue's last 10 minutes and first 2 before it sells; pin a
     test's day where it can (`t.date`). `infra.md`, "A test file that puts rows on today".
+- [ ] **A fixture that reads a feed at a pinned moment acts at that same moment.** Every call that
+  finds the item again sends the feed's own `date` (and time, where the route takes one), the item
+  is one its own fixtures made (never "the first on the list": what else is on it depends on every
+  other area's rows), and rows for it go on the feed's day, never `current_date` (the database's
+  UTC day). `shell.mjs` `fillLate()`.
+- [ ] **A failure that comes "at certain hours" on the shared machine may be load, not the clock.**
+  `fillTenant()` failed with "task people" or "task owner" 404 "That task isn't on the list for
+  this day" on 18 Dec 23:05 to 23:21 and 19 Dec 06:12 to 06:55 UTC, and passed at those moments
+  under the fake clock: the shared Postgres had no connection slots left while many runs went at
+  once ("remaining connection slots are reserved" in its log), the Today feed's areas that got
+  none dropped off that read (`errors`), and the task routes' own read didn't have the task.
+  Before sweeping the clock, rerun the file on a cluster of its own at the real moment
+  (`fake-clock-run.sh` with today's date and time does that) and look for refused connections in
+  the Postgres log and other steps failing with plain 500s in the same window. `shell.md`, "A task
+  store route answers 503".
 - [ ] **Reproduce any hour with the fake-clock scripts** (`scripts/` beside this file; root, Postgres
   16 and Redis; `apt-get install -y faketime` if libfaketime is missing):
   - `.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh <name> '2026-11-30 03:30:00' test/<file>.test.mjs`

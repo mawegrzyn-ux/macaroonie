@@ -14,8 +14,10 @@
 //                          undone (only kinds the feed can't see finish).
 //                          The task is first found on the person's own feed
 //                          for the day, so one they can't see can't be
-//                          changed; then Use on its module where the module
-//                          offers Use, else Manage (stateLevel()).
+//                          changed (404; 503 when an area of that feed
+//                          failed to load, as it may be there); then Use on
+//                          its module where the module offers Use, else
+//                          Manage (stateLevel()).
 //   GET  /tasks/people     who a task can be assigned to: active team members
 //                          who can do it (Use where offered, else Manage)
 //   GET  /tasks/history    a task's changes, newest first
@@ -92,6 +94,10 @@ export default async function opsRoutes(app) {
     const levels = await permissionLevels(req, OPS_MODULES)
     const feed = await opsToday(contextFor(req), venue, { date, levels })
     const task = feed.tasks.find(t => t.key === key) || feed.aside.find(t => t.key === key)
+    // An area that failed to load (feed.errors: its read failed, as when the database has no
+    // connection to spare) leaves its tasks off this read, so a missing task may still be there:
+    // a 503 to try again, never "not on the list".
+    if (!task && feed.errors?.length) throw httpError(503, 'Part of the list for this day couldn\'t be loaded just now, so the task couldn\'t be found. Try again.')
     if (!task) throw httpError(404, 'That task isn\'t on the list for this day')
     return { venue, feed, task, levels }
   }
