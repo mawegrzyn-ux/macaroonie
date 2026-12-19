@@ -38,6 +38,7 @@ import { makeLink, readLink } from './previewLinks.js'
 import { printLayouts } from './printDesignSvc.js'
 import { cardMachineOf } from './cardSvc.js'
 import { deviceLoyalty } from './loyaltySvc.js'
+import { deviceVouchers } from './voucherSvc.js'
 
 // The device id a preview runs as (never a real device).
 export const PREVIEW_DEVICE_ID = '00000000-0000-4000-8000-00000000000a'
@@ -159,6 +160,10 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
     // Loyalty on kiosks (migration 211): null = off. Previews show it but
     // never take a reward out.
     loyalty: await deviceLoyalty(tx, tenantId, venueId, 'kiosk'),
+    // Gift vouchers on kiosks (K1, voucherSvc deviceVouchers()): null while
+    // Vouchers is off, else { spend } (payMethods() offers Gift voucher when
+    // the design's pay_voucher is on too). Previews show it but take no hold.
+    vouchers: await deviceVouchers(tx, tenantId, venueId, 'kiosk'),
   }
   config.version = sha256(JSON.stringify(config)).slice(0, 16)
   // Sold out and the prices stamp come after the version (liveFields() in posSvc.js).

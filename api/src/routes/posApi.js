@@ -780,6 +780,8 @@ export default async function posApiRoutes(app) {
         amount: z.number().int().min(1).max(10_000_000),
         tip: z.number().int().min(0).max(1_000_000).default(0),
         staff_id: UUID.nullable().optional(),
+        // A kiosk's order total with its check id (gift vouchers K1): the card pays what its vouchers leave.
+        total: z.number().int().min(0).max(10_000_000).nullable().optional(),
       }).parse(req.body)
       if (d.kind === 'kiosk' && b.tip) throw httpError(422, 'A kiosk takes no tips')
       const [own] = await withTenant(d.tenant_id, tx => tx`SELECT settings FROM pos_devices WHERE id = ${d.id} AND tenant_id = ${d.tenant_id}`)

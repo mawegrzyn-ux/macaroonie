@@ -359,6 +359,20 @@ test('design: ways to pay and what stops a kiosk taking orders', () => {
   assert.equal(designProblems({ checkout: { pay_counter: false } }, { card_reader: 'none' }).length, 1)
 })
 
+test('design: a gift voucher is a way to pay where the venue spends them, never the only way (K1)', () => {
+  const both = normaliseDesign({})
+  assert.equal(both.checkout.pay_voucher, true, 'on unless switched off')
+  assert.equal(normaliseDesign({ checkout: { pay_voucher: false } }).checkout.pay_voucher, false)
+  const spend = { spend: true }
+  assert.deepEqual(payMethods(both, { card_reader: 'test' }, spend), ['card', 'voucher', 'counter'])
+  assert.deepEqual(payMethods(both, { card_reader: 'test' }, { spend: false }), ['card', 'counter'], 'no design spends on kiosks here')
+  assert.deepEqual(payMethods(both, { card_reader: 'test' }, null), ['card', 'counter'], 'Vouchers off')
+  assert.deepEqual(payMethods(normaliseDesign({ checkout: { pay_voucher: false } }), { card_reader: 'test' }, spend), ['card', 'counter'])
+  assert.deepEqual(payMethods(both, { card_reader: 'none' }, spend), ['voucher', 'counter'], 'the rest at the counter')
+  assert.deepEqual(payMethods(normaliseDesign({ checkout: { pay_counter: false } }), { card_reader: 'test' }, spend), ['card', 'voucher'])
+  assert.deepEqual(payMethods(normaliseDesign({ checkout: { pay_counter: false } }), { card_reader: 'none' }, spend), [], 'nothing pays the rest')
+})
+
 test('words: every language has every English word; allergens in every language', () => {
   for (const { code } of KIOSK_LANGUAGES) {
     assert.ok(UI_TEXT[code], 'no words for ' + code)
@@ -444,12 +458,34 @@ test('kioskOrder: a missing choice or an unknown dish is refused before anything
   assert.deepEqual(combo.check.lines[0].combo.map(p => p.name), ['Wings', 'Fries'])
 })
 
+test('kioskOrder: a gift voucher pays first, a card pays the rest, and the order closes (K1)', () => {
+  const hold = uuid()
+  const vid = ulid()
+  const total = order([wings()]).totals.total
+  const part = order([wings()], { voucher: { hold_id: hold, payment_id: vid, amount: 500, label: 'Gift voucher ...8RWC (\u00a30.00 left)' }, payment: { ref: 'Visa 1234', label: 'Card' } })
+  assert.ok(part.ok, part.error)
+  assert.deepEqual(part.events.map(e => e.type), ['check.opened', 'line.added', 'payment.added', 'payment.added', 'lines.sent', 'check.closed'])
+  const [gift, card] = part.check.payments
+  assert.deepEqual([gift.tender, gift.amount, gift.voucher_hold_id, gift.id], ['gift_voucher', 500, hold, vid])
+  assert.deepEqual([card.tender, card.amount], ['card_external', total - 500])
+  assert.equal(part.check.status, 'closed')
+  // The voucher alone: no card payment.
+  const whole = order([wings()], { voucher: { hold_id: hold, payment_id: ulid(), amount: total, label: 'Gift voucher' } })
+  assert.ok(whole.ok, whole.error)
+  assert.deepEqual(whole.check.payments.map(p => [p.tender, p.amount]), [['gift_voucher', total]])
+  assert.equal(whole.check.status, 'closed')
+  // A voucher that doesn't cover it, with no card: refused before anything is sent.
+  assert.equal(order([wings()], { voucher: { hold_id: hold, payment_id: ulid(), amount: 500 } }).ok, false)
+  // More than the order comes to is refused too.
+  assert.equal(order([wings()], { voucher: { hold_id: hold, payment_id: ulid(), amount: total + 1 }, payment: { ref: null } }).ok, false)
+})
+
 // ── Kiosk rules ────────────────────────────────────────────────
 
 const ev = (type, payload, { check_id = null, staff_id = KIOSK.id, device_id = KIOSK.id, approved_by = null } = {}) =>
   ({ id: ulid(), venue_id: VENUE, device_id, staff_id, approved_by, check_id, type, payload, client_at: new Date().toISOString() })
 
-test('kiosk rules: counter orders only, its own orders only, menu dishes, card only', () => {
+test('kiosk rules: counter orders only, its own orders only, menu dishes, a card or a gift voucher only', () => {
   assert.deepEqual(KIOSK_EVENTS, ['check.opened', 'line.added', 'promotions.set', 'lines.sent', 'payment.added', 'check.closed',
     'check.member_set', 'discount.applied', 'check.flow_asked', 'charge.added'])
   const id = ulid()
@@ -464,6 +500,10 @@ test('kiosk rules: counter orders only, its own orders only, menu dishes, card o
   assert.equal(refused(ev('line.added', { line: open }, { check_id: id }), checks).code, 'kiosk')
   assert.equal(refused(ev('discount.applied', { discount: { id: ulid(), scope: 'check', type: 'percent', value: 10 } }, { check_id: id }), checks).code, 'kiosk')
   assert.equal(refused(ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: 100, tendered: 100 } }, { check_id: id }), checks).code, 'kiosk')
+  // A gift voucher the server held for it (K1): no tip.
+  assert.equal(refused(ev('payment.added', { payment: { id: ulid(), tender: 'other', amount: 100 } }, { check_id: id }), checks).code, 'kiosk')
+  assert.equal(refused(ev('payment.added', { payment: { id: ulid(), tender: 'gift_voucher', amount: 100, tip: 50, voucher_hold_id: uuid() } }, { check_id: id }), checks).ok, false)
+  assert.equal(refused(ev('payment.added', { payment: { id: ulid(), tender: 'voucher', amount: 100 } }, { check_id: id }), checks).code, 'kiosk')
   // A check a person opened on a till is off limits.
   const tillId = ulid()
   const till = applyEvent({}, ev('check.opened', { mode: 'counter' }, { check_id: tillId, staff_id: TILL_PERSON, device_id: 'T1' }), { staffById }).checks

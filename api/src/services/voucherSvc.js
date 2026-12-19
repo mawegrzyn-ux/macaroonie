@@ -95,6 +95,9 @@
 //                                       activates it; a till's sale stays pending until T1)
 //   lookupVoucher / deviceView          a code looked up by a till or kiosk (a kiosk: spendable facts only)
 //   reserveHold / releaseHold / keepHold / holdView   a spend reserved under the voucher's row lock
+//   deviceVouchers(tx, tenantId, venueId, channel)    (K1) whether a venue's till or kiosk spends money vouchers
+//   kioskHeldPence / keepKioskHolds    (K1) a kiosk's holds for an order: cardSvc's amount check, and kept
+//                                       to 24 hours when its card is approved
 //   reserveIssue / releaseIssue / issueView           a voucher sale reserved on a till check
 //   behindTries / deviceTries          wrong codes checked and counted in one step in Postgres (voucher_tries)
 //   triesLocked / countFailure          the two halves, for callers that take the key's lock themselves
@@ -2407,12 +2410,72 @@ export async function keepHold(tx, tenantId, id, { device_id = null } = {}) {
   const h = await devicesHold(tx, tenantId, id, device_id)
   if (h.status === 'released') throw httpError(409, 'This gift voucher was put back: scan it again', { code: 'released' })
   if (h.status === 'used') return h
+  return keepRow(tx, tenantId, h)
+}
+
+/** A reserved hold kept to KEEP_HOURS from when it was reserved (its voucher's row locked first, lockHold()). */
+async function keepRow(tx, tenantId, h) {
   const [out] = await tx`
     UPDATE voucher_holds
        SET expires_at = GREATEST(expires_at, reserved_at + make_interval(hours => ${KEEP_HOURS})),
            kept_at = COALESCE(kept_at, now()), updated_at = now()
      WHERE id = ${h.id} AND tenant_id = ${tenantId}
      RETURNING *`
+  return out
+}
+
+// ── The kiosk (gift vouchers K1, docs/VOUCHERS.md 6.6) ──────────
+
+/**
+ * Whether a till's or kiosk's venue spends gift vouchers (kioskConfig()'s
+ * vouchers block, shared/kiosk.js payMethods()): null while Vouchers is off
+ * for the group; else { spend }, true when a money design that has been on
+ * sale (on sale or retired: its vouchers still work) may be spent on the
+ * channel (till | kiosk) at this venue. A voucher's own rules, copied from
+ * its design when it was sold, still decide at the look-up and the hold
+ * (spendProblem()).
+ */
+export async function deviceVouchers(tx, tenantId, venueId, channel) {
+  const [s] = await tx`SELECT enabled FROM voucher_settings WHERE tenant_id = ${tenantId}`
+  if (!s?.enabled) return null
+  const rows = await tx`
+    SELECT kind, product FROM voucher_designs
+     WHERE tenant_id = ${tenantId} AND kind = 'money' AND status <> 'draft'`
+  const spend = rows.some(r => {
+    const p = normaliseProduct(r.product, r.kind)
+    return !!p.spend?.[channel] && (!Array.isArray(p.venue_ids) || p.venue_ids.includes(venueId))
+  })
+  return { spend }
+}
+
+/** Pence a kiosk holds on gift vouchers for one of its orders (cardSvc's amount check: the card pays the rest). */
+export async function kioskHeldPence(tx, tenantId, { check_id, device_id }) {
+  const [r] = await tx`
+    SELECT COALESCE(SUM(amount_pence), 0)::int AS pence FROM voucher_holds
+     WHERE tenant_id = ${tenantId} AND check_id = ${check_id} AND device_id = ${device_id}
+       AND channel = 'kiosk' AND kind = 'money' AND status = 'reserved'`
+  return r?.pence || 0
+}
+
+/**
+ * A kiosk's card payment for an order was approved (cardSvc.js): the gift
+ * vouchers that kiosk holds for the same order are kept to KEEP_HOURS, as
+ * Pay does for an order a voucher pays in full (keepHold()), so the paid
+ * order isn't refused when it is sent from the kiosk's outbox later. Each
+ * voucher's row is locked before its hold (lockHold()). Returns the rows kept.
+ */
+export async function keepKioskHolds(tx, tenantId, { check_id, device_id }) {
+  if (!check_id || !device_id) return []
+  const ids = await tx`
+    SELECT id FROM voucher_holds
+     WHERE tenant_id = ${tenantId} AND check_id = ${check_id} AND device_id = ${device_id}
+       AND channel = 'kiosk' AND status = 'reserved'
+     ORDER BY id`
+  const out = []
+  for (const { id } of ids) {
+    const h = await lockHold(tx, tenantId, id)
+    if (h?.status === 'reserved') out.push(await keepRow(tx, tenantId, h))
+  }
   return out
 }
 

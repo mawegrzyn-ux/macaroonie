@@ -24,8 +24,9 @@ export function Section() {
         recipients and look after each one; each voucher has its own page for the guest. Guests buy them on your
         website, on its Gift vouchers page or wherever you put the Gift voucher shop block, paid by card to your own
         Stripe account, and check what is left on one, on its own or signed in to their guest account (see Checking
-        what is left on a gift voucher, below). Selling and spending vouchers at the till, the kiosk and online
-        ordering come in the next updates.
+        what is left on a gift voucher, below). Guests can pay with a money voucher on a kiosk (see Gift vouchers at
+        the till and the kiosk, below). Selling and spending vouchers at the till and online ordering come in the next
+        updates.
         Gift vouchers start switched off, and nothing reaches guests until you switch them on in Settings and press Save.
       </InfoBox>
 
@@ -154,7 +155,12 @@ export function Section() {
 
       <H3>Gift vouchers at the till and the kiosk</H3>
       <P>
-        Nothing at the till or the kiosk takes or sells gift vouchers yet: staff can&apos;t scan one, take one as a
+        Guests can pay with a money voucher on a kiosk, for all of an order or part of it with a card for the rest,
+        where a design&apos;s Sold and spent lets its vouchers be spent on kiosks and the kiosk&apos;s design offers it
+        (Self-order kiosks, Paying with a gift voucher). Printed cards and item vouchers are taken at the counter.
+      </P>
+      <P>
+        Nothing at the till takes or sells gift vouchers yet: staff can&apos;t scan one, take one as a
         payment or sell one until the till&apos;s next updates. Until then, take one of your vouchers at the till as an{' '}
         <strong>Other voucher</strong> payment and settle it here (below). The server side is ready, so when the
         till&apos;s update comes:

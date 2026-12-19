@@ -108,7 +108,8 @@ export const CHECK_MODES = ['table', 'tab', 'counter']
 // staffById under its device id as { kiosk: true }, with no permissions. It
 // opens counter orders and works on its own orders only: dishes from the
 // menu at their menu price, the offers that apply, sending to the kitchen,
-// one card payment and closing. Staff on a till can do anything else to a
+// a gift voucher the server held for the order and one card payment for the
+// rest (gift vouchers K1), and closing. Staff on a till can do anything else to a
 // kiosk order (take payment at the counter, add, void, discount ...).
 // A kiosk may also put the guest's loyalty card on its order and spend a
 // reward the server reserved (shared/loyalty.js), nothing else of discounts.
@@ -140,7 +141,11 @@ function kioskProblem(checks, e) {
   if (e.type === 'charge.added' && !(p.charge?.list && p.charge?.flow)) return 'A kiosk only adds the charges its order flows put on'
   if (e.type === 'payment.added') {
     const x = p.payment || {}
-    if (!['card_external', 'card_integrated'].includes(x.tender) || (x.tip || 0) > 0 || x.tendered != null) return 'A kiosk only takes card payments'
+    // A card, or a gift voucher the server held for this order (gift vouchers
+    // K1, docs/VOUCHERS.md 6.6): no tip and no change either way.
+    const card = ['card_external', 'card_integrated'].includes(x.tender)
+    const voucher = x.tender === GIFT_VOUCHER && !!x.voucher_hold_id
+    if (!(card || voucher) || (x.tip || 0) > 0 || x.tendered != null) return 'A kiosk only takes card payments and gift vouchers'
   }
   return null
 }

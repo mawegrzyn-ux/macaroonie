@@ -32,7 +32,10 @@ export function Section() {
         <Mono>posTax()</Mono>), <Mono>promotions.set</Mono> when <Mono>checkOffers()</Mono>{' '}
         (<Mono>shared/pos/offers.js</Mono>: automatic combos and automatic till promotions) finds any, then
         for a card payment <Mono>payment.added</Mono> (<Mono>card_external</Mono>, the whole total),{' '}
-        <Mono>lines.sent</Mono> and <Mono>check.closed</Mono>; for pay at the counter{' '}
+        <Mono>lines.sent</Mono> and <Mono>check.closed</Mono>; with a gift voucher held for the order
+        (<Mono>opts.voucher</Mono>, K1) first <Mono>payment.added</Mono> <Mono>gift_voucher</Mono> with its{' '}
+        <Mono>voucher_hold_id</Mono>, <Mono>id</Mono> = the hold&apos;s payment id and the held amount, then the card
+        for what is still due (none when the voucher covers it); for pay at the counter{' '}
         <Mono>lines.sent</Mono> only when <Mono>checkout.send_counter</Mono> is on (else staff send it when
         they take payment).
       </P>
@@ -42,15 +45,18 @@ export function Section() {
         <Mono>services/posSvc.js</Mono>). <Mono>kioskProblem()</Mono> in <Mono>shared/pos/checks.js</Mono>{' '}
         refuses (code <Mono>kiosk</Mono>) anything but <Mono>KIOSK_EVENTS</Mono>, approvals, events sent by
         another device in the kiosk's name, table orders, other servers' checks, lines not from the menu
-        (price override, open item) and payments other than <Mono>card_external</Mono> without tip or
-        tendered cash.
+        (price override, open item) and payments other than a card (<Mono>card_external</Mono>,{' '}
+        <Mono>card_integrated</Mono>) or a <Mono>gift_voucher</Mono> with a <Mono>voucher_hold_id</Mono> (K1), each
+        without tip or tendered cash. The shape check runs before it, so a gift voucher with a tip comes back as{' '}
+        <Mono>invalid</Mono>; the voucher&apos;s own check (<Mono>voucherNeed()</Mono> / <Mono>voucherProblem()</Mono>{' '}
+        in <Mono>shared/vouchers.js</Mono>) then judges the hold.
       </P>
       <H3>API</H3>
       <DataTable
         head={['Route', 'What it does']}
         rows={[
-          ['GET /pos-api/config (kiosk)', 'kioskConfig() in services/kioskSvc.js: venue, settings, the kiosk\'s stream and its order types (ask_name / ask_tent), all order types, tax rates, menus / items / section_items (tillMenuData guest view: a section\'s item_ids leave out dishes isPriced() in shared/orderPricing.js says can\'t be priced, as online ordering does; they stay in items and section_items for combos), option groups with their kiosk fields, guest-visible dietary tags, the allergen notice, automatic till promotions, the design (normalised), translations for the design\'s languages, the device. No staff, no PINs. version = a hash of it; then sold_out and the prices stamp (liveFields(), not in the version, also in an unchanged reply; GET /pos-api/live sends just those).'],
-          ['Kiosk device routes', 'A kiosk may only call GET /pos-api/me, GET /pos-api/config, GET /pos-api/live, POST /pos-api/events, its card machine routes, POST /pos-api/kiosk/journeys and POST /pos-api/kiosk/receipts (KIOSK_ROUTES); anything else is 403 code kiosk.'],
+          ['GET /pos-api/config (kiosk)', 'kioskConfig() in services/kioskSvc.js: venue, settings, the kiosk\'s stream and its order types (ask_name / ask_tent), all order types, tax rates, menus / items / section_items (tillMenuData guest view: a section\'s item_ids leave out dishes isPriced() in shared/orderPricing.js says can\'t be priced, as online ordering does; they stay in items and section_items for combos), option groups with their kiosk fields, guest-visible dietary tags, the allergen notice, automatic till promotions, the design (normalised), translations for the design\'s languages, the device, loyalty (deviceLoyalty()), vouchers (K1: deviceVouchers() in services/voucherSvc.js, null while Vouchers is off, else { spend }, true when a money design on sale or retired may be spent on kiosks at this venue; payMethods() offers Gift voucher with the design\'s checkout.pay_voucher). No staff, no PINs. version = a hash of it; then sold_out and the prices stamp (liveFields(), not in the version, also in an unchanged reply; GET /pos-api/live sends just those).'],
+          ['Kiosk device routes', 'A kiosk may only call GET /pos-api/me, GET /pos-api/config, GET /pos-api/live, POST /pos-api/events, its card machine routes (POST /pos-api/card/payments takes total with check_id from a kiosk, K1: see Gift vouchers below), POST /pos-api/kiosk/journeys, POST /pos-api/kiosk/receipts, the loyalty look-up and redemptions, and the gift voucher look-up, hold, release and keep (KIOSK_ROUTES); anything else is 403 code kiosk.'],
           ['POST /pos-api/kiosk/receipts', 'Kiosks only (migration 209, services/receiptSvc.js kioskReceipt()). { check_id, email? }: the order must be one this kiosk placed at its venue (pos_checks.server_id = the kiosk, else 404). Makes the order\'s pos_receipts row once (token: 24 random bytes, base64url) -> { url (deviceOrigin(\'kiosk\') + /receipt/<token>), sent_to }. With email (isEmail() in shared/kiosk.js, else 400): 422 for a void check, 429 after MAX_EMAILS (3), counted before sending. A paid check: the receipt (the guest email kind kiosk.receipt, built with buildGuestEmail() inside the transaction) is drawn and sent with its plain-text part through the venue\'s provider (mailFrom(): its email settings, else the platform\'s) after the transaction, the kiosk waiting; 422 when the provider refuses; only emailHint() (first letter and domain) and emailed_at are stored; sent_to is the hint. An open check (to pay at the counter, migration 210): the address is kept sealed until the till takes payment (sendWaitingReceipts()), -> will_send_to (the hint), sent_to null. 60 a minute.'],
           ['GET /receipt/:token', 'No login, device hosts only (pos., kitchen., kiosk.; else 404), served by routes/posSite.js (\'/receipt/\' in PASS_PREFIXES; the pos app\'s service worker leaves it to the network). receiptPage(): the token found in system mode (rows under 400 days), then the check in its tenant, drawn with billOps() in the kiosk receipt design (printConfig().layouts.kiosk_receipt) and previewHtml() at DEFAULT_COLS; an open check is a bill with a Not paid yet note. Cache-Control no-store, Referrer-Policy no-referrer, X-Robots-Tag noindex, a CSP of its own. Counts views. 120 a minute.'],
           ['GET /pos-api/kiosk-preview?token=', 'The preview\'s config: kioskConfig() with previewDevice() (the editor\'s stream and design, the test card reader) and the token\'s menu version (m: \'draft\' = the menus with changes not published yet; menu_version in the config). The token is the key: readPreviewToken(), HMAC with platform_secrets kiosk_preview_key, 12 hours.'],
@@ -85,6 +91,46 @@ export function Section() {
         checks list, check history, refused changes and day names show the kiosk's name (a{' '}
         <Mono>pos_devices</Mono> join on the server / staff id).
       </P>
+      <H3>Gift vouchers on the kiosk (K1)</H3>
+      <P>
+        Gift vouchers step K1, no migration (<Mono>docs/VOUCHERS.md</Mono> 6.6; the server side is step V6&apos;s
+        holds, in the Gift vouchers docs). <Mono>payMethods(design, kioskSettings, vouchers)</Mono> offers{' '}
+        <Mono>voucher</Mono> when <Mono>checkout.pay_voucher</Mono> is on (<Mono>normaliseDesign()</Mono>: on
+        unless false), the config&apos;s <Mono>vouchers.spend</Mono> is true and a card or the counter is offered too,
+        so a voucher is never the only way to pay. The pay screen&apos;s Gift voucher tile opens{' '}
+        <Mono>pos/src/kiosk/Voucher.jsx</Mono>: the kiosk&apos;s scanner types the code and Enter (a window{' '}
+        <Mono>keydown</Mono> listener), <Mono>QrScan</Mono> where the device has a camera, or{' '}
+        <Mono>CodeKeyboard</Mono> (<Mono>parts.jsx</Mono>). The code is shown inside <Mono>data-jprivate</Mono>,
+        so the journey never records it, and the kiosk never sees a name or the whole code.
+      </P>
+      <DataTable
+        head={['In pos/src/kiosk/store.js', 'What it does']}
+        rows={[
+          ['orderCheckId()', 'The order\'s check id (a ULID), made once per order and shared with loyalty\'s rewards; restart() clears it. Holds are reserved for it before the order exists.'],
+          ['voucherScan(raw, total)', 'POST /pos-api/vouchers/lookup { code, order_type_id, total } (a kiosk gets the spendable facts only). Not can_spend or take_pence 0: voucherRefusal() gives the words (a printed card voucher_card "Use this card at the counter", an item voucher voucher_at_counter, voucher_used, voucher_expired, else voucher_cant); 404 not_found, 429 tries. Then POST /pos-api/vouchers/holds { code, check_id, payment_id (a new ULID), amount: take_pence } (the lesser of what is available and the total; 30 minutes, HOLD_MINUTES.kiosk). One voucher an order: a new one releases the one held. state.voucher { hold_id, payment_id, amount, hint, left_after, total, label }. A preview never looks up.'],
+          ['voucherRemove()', 'Releases the hold and clears state.voucher (Remove my voucher).'],
+          ['voucherPay()', 'The voucher covers the order: POST /pos-api/vouchers/holds/:id/keep first (to KEEP_HOURS 24 from when it was reserved); 409 or 404 means it was put back (voucher_released, scan again); then placeOrder(\'voucher\').'],
+          ['leftToPay(total)', 'The total less state.voucher.amount: what the card screen asks for (AmountDue, k-card-voucher) and the Pay £x by card button.'],
+          ['cardStart(paymentId, amount, { check_id, total })', 'Every kiosk card attempt sends the order\'s check id and total; startSale() in services/cardSvc.js then allows at most the total less kioskHeldPence() (the kiosk\'s reserved money holds for that check), else 409 code amount. A kiosk check_id without total is 422.'],
+          ['placeOrder(method)', 'counter: releases the hold (the till takes the voucher; the done screen says voucher_show) and takes no voucher. card with a voucher: asks keep again, fire and forget (the server already kept it on approval). kioskOrder() gets opts.voucher { hold_id, payment_id, amount, label }: payment.added gift_voucher first, then the card for what is due. A voucher-paid order is a paid order: if it can\'t be sent it waits in the outbox like a card one.'],
+          ['restart()', 'Start again and the idle timeout release a hold whose order never went (no result.check); a release that fails lapses after 30 minutes.'],
+        ]}
+      />
+      <P>
+        On the server: <Mono>writeResult()</Mono> in <Mono>services/cardSvc.js</Mono> calls{' '}
+        <Mono>keepKioskHolds(tx, tenantId, {'{ check_id, device_id }'})</Mono> (<Mono>services/voucherSvc.js</Mono>)
+        when a sale with a check id is approved, after its update has committed and never failing the card&apos;s
+        answer: each reserved kiosk hold of that check and device is kept to 24 hours under its voucher&apos;s row lock
+        (<Mono>lockHold()</Mono>, then <Mono>keepRow()</Mono>, split out of <Mono>keepHold()</Mono>). A till&apos;s
+        check has no kiosk holds. The sequencer judges the <Mono>gift_voucher</Mono> payment against its hold
+        (<Mono>voucherProblem()</Mono>); a paid order resent after its hold was released or ran out is refused (put
+        back), the check stays open and the refusal lands in <Mono>pos_event_rejections</Mono> (Till reports, Refused
+        changes) with no code in it; sent again, the same event id is a duplicate and no second row is written. The
+        done screen shows the voucher and card parts from the check (<Mono>k-done-voucher</Mono>), with what is
+        left on the voucher, and <Mono>voucher_show</Mono> after Pay at the counter. Tests:{' '}
+        <Mono>api/test/kiosk-vouchers.test.mjs</Mono>, the K1 tests in <Mono>shared/test/kiosk.test.mjs</Mono>.
+      </P>
+
       <H3>Shared preview links</H3>
       <P>
         Migration 187. Each design can have one lasting link (Share in the design editor:{' '}
