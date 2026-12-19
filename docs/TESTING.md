@@ -392,9 +392,9 @@ rules. Every count below was redone independently, every CI claim was read again
 - **The list builds itself.** A lister reads the code at the deployed commit, and a CI check fails
   when a test file sits outside every suite. Results per test come from a small reporter of our own
   on each CI test step, because Node's built-in reporters do not name a passing test's file.
-- **C1, the list on its own, is the first step after wave 0**: no GitHub key, no runner, no workflow
-  change, 2 to 2.5 h. Results per test follow with wave 1 (C2, 1 to 1.5 h more), manual records take
-  1.5 to 2 h (C3), and per-test trends join wave 2 (C4).
+- **C1, the list on its own, is the first step after wave 0**: no GitHub key and no runner; three
+  steps added to CI's areas job, 2 to 2.5 h. Results per test follow with wave 1 (C2, 1 to 1.5 h
+  more), manual records take 1.5 to 2 h (C3), and per-test trends join wave 2 (C4).
 - **On the earlier ask:** the Wipes column names the database each tool empties. None is live; the
   office's Clear bookings, which deleted real bookings, was fixed in wave 0. Two paid checks wipe
   nothing, but they write to whatever database `api/.env` names.
