@@ -39,7 +39,8 @@ export const decisions = {
   out: {
     'Tokens, codes and sessions': ['ai_access_tokens', 'ai_oauth_clients', 'ai_oauth_grants', 'ai_booking_codes', 'ai_booking_grants'],
     // ai_captures (migration 281): a photo, a voice note or a line waiting on For review.
-    'Conversations and files': ['ai_messages', 'ai_attachments', 'ai_pending_actions', 'ai_captures'],
+    // ai_decks (migration 363): the slide decks and handouts made in a chat, as versions of checked slides.
+    'Conversations and files': ['ai_messages', 'ai_attachments', 'ai_pending_actions', 'ai_captures', 'ai_decks'],
     'Unsaved form drafts, each person\'s own': ['form_drafts'],
     // pepper_rule_firings (migration 286): each rule's claim on an event and the day's count, for the cap.
     'A rule\'s claim on each event and its runs that day (the changes are in Pepper\'s audit)': ['pepper_rule_firings'],
