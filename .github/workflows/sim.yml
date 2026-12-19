@@ -110,6 +110,14 @@ jobs:
             echo "Reports and the API log are in the artifact sim-reports. How to read a failed run: docs/claude/areas/sim.md."
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # One TESTPLAT-RESULT line with each scenario's checks, mismatches and
+      # timings, read by the Testing page (docs/TESTING.md, wave 1) from this
+      # job's log. It always exits 0: the scenario steps decide the job.
+      - name: Result line for the Testing page
+        if: ${{ always() }}
+        continue-on-error: true
+        run: node scripts/testing/sim-result.mjs sim/.runs/ci/*.json
+
       - name: Keep the reports
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
