@@ -913,6 +913,10 @@ test('the sign-in code email on the guest email designer: the programme\'s or th
 // ── Cross-group loyalty switched off (migration 369, outstanding 439) ───────
 // Last in the file: the network row and the groups' network switches are set
 // here by SQL, standing in for a future platform switch, and put back after.
+// The second and third tests are the off-state guards: the network step
+// replaces them as outstanding 439 says (the CHECK's refusals become the
+// guard's, and the writers test allows linkNetworkIdentity() only), never
+// deletes them.
 
 const linkedCount = () => sql`SELECT count(*)::int AS n FROM loyalty_members WHERE identity_id IS NOT NULL`.then(r => r[0].n)
 const networkConsents = () => sql`SELECT count(*)::int AS n FROM loyalty_members WHERE consent ? 'network'`.then(r => r[0].n)
@@ -1012,7 +1016,13 @@ test('cross-group loyalty is off in the schema: a link is refused in a tenant tr
       withTenant(ids.a, tx => tx`INSERT INTO loyalty_identities (email_hmac) VALUES (${randomHex()})`),
       e => e.code === '42501', 'a tenant transaction can\'t write one')
     assert.equal((await sql`SELECT count(*)::int AS n FROM loyalty_identities WHERE id = ${idn.id}`)[0].n, 1)
-    // The minute sweep deletes an identity no member uses.
+    // The sweep skips an identity a linking transaction holds (its foreign-key
+    // check's key share lock), then deletes it once no member uses it.
+    await sql.begin(async tx => {
+      await tx`SELECT id FROM loyalty_identities WHERE id = ${idn.id} FOR KEY SHARE`
+      await sweepLoyalty()
+      assert.equal((await sql`SELECT count(*)::int AS n FROM loyalty_identities WHERE id = ${idn.id}`)[0].n, 1, 'held by a transaction: kept')
+    })
     await sweepLoyalty()
     assert.equal((await sql`SELECT count(*)::int AS n FROM loyalty_identities`)[0].n, 0, 'the sweep deleted it')
     assert.equal(await linkedCount(), 0)

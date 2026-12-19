@@ -35,7 +35,7 @@
 // (loadBusinessNames()), read live; nothing here works a name out itself.
 
 import crypto from 'node:crypto'
-import { withTenant, systemSql } from '../config/db.js'
+import { withTenant, withSystem, systemSql } from '../config/db.js'
 import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import {
@@ -873,13 +873,27 @@ export async function sweepLoyalty({ log } = {}) {
     log?.warn({ err }, 'loyalty sweep failed')
   }
   try {
-    // Rows locked by a transaction linking them are skipped, not deleted
-    // under it (NOT EXISTS would read the snapshot from before its link).
-    await systemSql`
-      DELETE FROM loyalty_identities WHERE id IN (
+    // Identities no member uses, 500 at a time: two statements in one
+    // system-mode READ COMMITTED transaction. The first locks the unused ones,
+    // skipping any a linking transaction holds (its foreign-key check's key
+    // share lock); its snapshot can be from before a link that commits while
+    // it runs, and that row is then free to lock. The delete takes a fresh
+    // snapshot once the locks are held, so it sees such a link and keeps the
+    // identity; a link tried after the locks waits, then fails (23503). One
+    // statement can't do this: its NOT EXISTS reads the old snapshot and ON
+    // DELETE SET NULL clears the new link without an error.
+    await withSystem(async tx => {
+      await tx`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`
+      const unused = await tx`
         SELECT i.id FROM loyalty_identities i
          WHERE NOT EXISTS (SELECT 1 FROM loyalty_members m WHERE m.identity_id = i.id)
-         LIMIT 500 FOR UPDATE SKIP LOCKED)`
+         LIMIT 500 FOR UPDATE SKIP LOCKED`
+      if (!unused.length) return
+      await tx`
+        DELETE FROM loyalty_identities i
+         WHERE i.id = ANY(${unused.map(r => r.id)}::uuid[])
+           AND NOT EXISTS (SELECT 1 FROM loyalty_members m WHERE m.identity_id = i.id)`
+    })
   } catch (err) {
     log?.warn({ err }, 'loyalty identities sweep failed')
   }

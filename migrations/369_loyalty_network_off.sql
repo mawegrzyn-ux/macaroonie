@@ -27,8 +27,10 @@
 --                              transaction sees no row and can't write one
 --
 -- Deploy: the old API runs until the restart after this migration, and its
--- joinMember() still writes an identity: a join with a new email answers 500
--- for those minutes (rolled back, nothing half written). Existing members are
+-- joinMember() still writes an identity whenever it makes or reopens a
+-- membership: a join that makes or reopens one (a new email, an erased
+-- guest's included, or a closed membership coming back) answers 500 until the
+-- restart (rolled back, nothing half written). Joins of active members are
 -- not affected.
 
 -- DELETE, never TRUNCATE ... CASCADE: a TRUNCATE of loyalty_identities with

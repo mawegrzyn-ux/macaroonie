@@ -90,8 +90,19 @@ export function Section() {
         of 60), releases reservations past their time that are on no check, takes off points past the
         programme&apos;s expiry (the whole balance after the months with no activity), marks held rewards past
         their date expired, and deletes old codes and sessions; then, in its own try, deletes cross-group
-        identities no member uses (500 at a time, rows another transaction holds skipped); then{' '}
-        <Mono>pushWalletUpdates()</Mono>.
+        identities no member uses, 500 at a time; then <Mono>pushWalletUpdates()</Mono>.
+      </P>
+      <P>
+        The identities delete is two statements in one system-mode <Mono>READ COMMITTED</Mono> transaction
+        (<Mono>withSystem()</Mono>). The first selects the unused identities <Mono>FOR UPDATE SKIP LOCKED</Mono>,
+        passing over any a linking transaction holds (its foreign-key check&apos;s key share lock). Its snapshot
+        can be from before a link that commits while it runs, and that row is then free to lock, so the second
+        statement deletes only the locked ids that are still unused, read with a fresh snapshot once the locks
+        are held: a link committed meanwhile keeps its identity, and a link tried after the locks waits and then
+        fails (<Mono>23503</Mono>). One <Mono>DELETE ... WHERE NOT EXISTS</Mono> statement, even with{' '}
+        <Mono>SKIP LOCKED</Mono>, would read the old snapshot and delete the identity, and{' '}
+        <Mono>ON DELETE SET NULL</Mono> would clear the new link without an error. Nothing links today (the
+        CHECK), so this is for the network step to rely on.
       </P>
       <H3>Spending: reserve, use, release</H3>
       <P>
