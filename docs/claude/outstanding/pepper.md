@@ -282,3 +282,39 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - When it is built: the page's bridge posts `args || {}` and `makeHandler()` hands `msg.args` on, so a file call takes `{ index }`, never a bare number (0 would arrive as `{}`); one file per bridge reply (a 5 MB picture is 6.7 MB of base64 in one `injectJavaScript`); five 5 MB files are more than a chat takes (`MAX_CONVERSATION_BYTES`, 20 MB); the hub's `shared-no-capture` says "A picture was shared". `office-app/App.js` is hub's in `areas.json` and `admin/src/lib/officeApp.jsx` shell's.
 - Also later: Capture's files mode, `takeShared()` for files, the app's intent filters for PDFs and several files, `expo-file-system` as a direct dependency, `share.file({ index })` (about 60 minutes for the app and 20 for Capture's files mode, plus the owner's build); Keep for review with several files or a PDF (a migration, the route, For review, Open in Pepper); Ask Pepper now also leaving the capture on For review; sharing to the iPhone app.
 
+**395. Slide decks: sharing and finding** *(noted 19 Dec 2026, migration 363, task #270)*
+- Share a deck with a colleague, or by a link that needs signing in.
+- "Your decks" across chats, with search.
+- Keeping a deck longer than its chat (today it goes with the chat: Delete, the clean-up, erasure).
+- Managers seeing their staff's decks.
+- A "newer version further down" line on an older version's card.
+- More decks in one chat: earlier versions' and refused calls' inputs shortened in the replayed history, so the 160 KB budget (`CHAT_DECK_BYTES_MAX`, which counts every make_deck input in the chat's history) can grow.
+
+**396. Slide decks: look and layouts** *(noted 19 Dec 2026, migration 363)*
+- Brand fonts embedded as data: `fontsAsData()` is vouchers' private `voucherPrint.js`, so vouchers must first move it to `shared/` or make it public. Today a deck uses the font names with system fallbacks.
+- A dark look.
+- The group's language in `lang` (always `en` today).
+- Speaker notes.
+- More layouts (a quote, two columns).
+- Swipe between slides on a phone.
+- Chart labels sized for a slide through a size option in `drawChart()` (reports' `shared/reports/chart.js`): today a slide's chart is drawn 560 wide so its 12-unit labels scale less, and on a phone card they are still small.
+- The Office app turning to landscape for full screen (expo-screen-orientation) instead of the slide turned on its side; a browser check on a real iPhone and iPad of the turn line.
+
+**397. Slide decks: pictures** *(noted 19 Dec 2026, migration 363)*
+- Picture slides from the Media library and this chat's attachments, by name: `referencesFor()` takes 3 and isn't exported, so a deck needs its own picker.
+- A `find_pictures` tool.
+- Dish photos by dish name.
+- Built pictures (the logo today) cached instead of resized on every GET.
+
+**398. Slide decks: print and files** *(noted 19 Dec 2026, migration 363)*
+- A Print button: a print frame needs `allow-modals`; check `print()` from a frame on an iPhone.
+- Save as PDF through `htmlToPdf()` (reports, public; one PDF at a time machine-wide).
+- Download and print in the Office app (with 131, 132).
+- A `.pptx` export.
+- Emailing or scheduling a deck.
+
+**399. Slide decks: trust and richer pages** *(noted 19 Dec 2026, migration 363)*
+- A real-model run and an eval task for decks (the tests use a stand-in model only).
+- Decks from the main model, if the everyday model's prove weak.
+- Checking slide figures against the chat's tool results (`factTokens()` in `shared/pepperAssist.js`; left out because worked-out figures would be refused).
+- Model-written HTML, scripts, links (opened by the app after a confirm) and interactive pages, each only with its own design and security review.
