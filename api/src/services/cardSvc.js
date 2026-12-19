@@ -15,13 +15,22 @@ import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { unseal } from './vault.js'
 import { stripeFor, platformKeys, keyMode, ownNotReadyError } from './stripeConnect.js'
-import { provider, FINAL, CardMachineError } from './cardMachines/index.js'
+import { provider, FINAL, CardMachineError, TIMEOUT_MS } from './cardMachines/index.js'
 import { checkTotals } from '../../../shared/pos/pricing.js'
 
 // How often a waiting device may make us ask the provider again.
 const CHECK_EVERY_MS = 1200
 // A sale waiting this long is given up (the card machine timed out long ago).
 const GIVE_UP_MS = 15 * 60_000
+// A start still running. startSale() writes the row (no provider_ref, never
+// checked) before it asks the provider, and its answer can take two calls
+// of up to TIMEOUT_MS each (Stripe and Dojo: the intent, then the machine).
+// Until then a row with no reference may be one whose start is still under
+// way on another process, not one whose answer was lost: asked about then
+// (the till's pickup of a busy machine, the minute sweep), it would be
+// resumed, and SumUp without the affiliate key fails it while the checkout
+// goes on to the machine (review of outstanding 283, 19 Dec 2026).
+export const STARTING_MS = 2 * TIMEOUT_MS + 10_000
 
 const ROW = `id, tenant_id, venue_id, reader_id, account_id, provider, kind, sale_id, device_id, staff_id, check_id, payment_id,
   reference, amount, tip, status, message, provider_ref, provider_ref2, card_brand, card_last4, refunded, used_event_id,
@@ -108,7 +117,9 @@ async function writeResult(tenantId, id, res, { final = false } = {}) {
   const rows = await withTenant(tenantId, tx => tx`
     UPDATE pos_card_payments
        SET status = CASE WHEN status IN ('approved', 'declined', 'cancelled', 'failed') THEN status ELSE ${status} END,
-           message = COALESCE(${res.message ?? null}, CASE WHEN ${status} IN ('pending', 'signature') THEN NULL ELSE message END),
+           -- A final row keeps its words with its status: a late answer can't clear them.
+           message = CASE WHEN status IN ('approved', 'declined', 'cancelled', 'failed') THEN message
+                          ELSE COALESCE(${res.message ?? null}, CASE WHEN ${status} IN ('pending', 'signature') THEN NULL ELSE message END) END,
            provider_ref = COALESCE(${res.provider_ref ?? null}, provider_ref),
            provider_ref2 = COALESCE(${res.provider_ref2 ?? null}, provider_ref2),
            card_brand = COALESCE(${res.card_brand ?? null}, card_brand),
@@ -200,6 +211,8 @@ export async function refreshPayment(tenantId, id, { force = false } = {}) {
     return writeResult(tenantId, id, { status: 'cancelled', message: 'The card machine timed out' })
   }
   if (!row.provider_ref && row.provider !== 'test') {
+    // Its start may still be running (STARTING_MS): left alone till it answers.
+    if (!row.checked_at && Date.now() - new Date(row.created_at).getTime() < STARTING_MS) return row
     // Never reached the provider, or its answer was lost: started again with
     // the same idempotency keys (Stripe, Dojo), or looked for by our own
     // reference where the provider takes no key (SumUp's resumeSale).
@@ -319,12 +332,17 @@ export async function devicePayments(device, { check_id = null } = {}) {
   })
 }
 
-/** Sales left waiting by devices that went away: the minute sweep asks once more. */
+/**
+ * Sales left waiting by devices that went away: the minute sweep asks once
+ * more. A sale whose start may still be running (no answer yet, younger than
+ * STARTING_MS) is left to it.
+ */
 export async function sweepPending() {
   const rows = await systemSql`
     SELECT id, tenant_id FROM pos_card_payments
      WHERE status IN ('pending', 'signature') AND kind = 'sale'
-       AND (checked_at IS NULL OR checked_at < now() - interval '1 minute')
+       AND (checked_at < now() - interval '1 minute'
+            OR (checked_at IS NULL AND created_at < now() - make_interval(secs => ${STARTING_MS / 1000})))
      ORDER BY created_at LIMIT 50`
   for (const r of rows) await refreshPayment(r.tenant_id, r.id, { force: true }).catch(() => {})
   return rows.length

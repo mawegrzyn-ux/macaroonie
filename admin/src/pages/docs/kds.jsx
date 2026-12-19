@@ -834,7 +834,12 @@ export function Section() {
         <Mono>kds_online_ready</Mono> is on; the guest&apos;s emails are the ordering side&apos;s (see
         Web ordering). One ticket per order: <Mono>kds_orders.id</Mono> is the primary key and{' '}
         <Mono>kitchen.order_in</Mono> refuses an order the kitchen has, and{' '}
-        <Mono>kitchenOnOnlineOrder()</Mono> returns whether an event went in. Migration 366 adds the
+        <Mono>kitchenOnOnlineOrder()</Mono> returns whether an event went in. It plans from the order&apos;s
+        status read again inside its own transaction, not the copy it was given (the catch-up&apos;s row can be
+        a minute old: an order cancelled since is never sent in), and after a <Mono>kitchen.order_in</Mono>{' '}
+        that went in it reads the order once more and copies a status that changed meanwhile
+        (<Mono>follow</Mono>), so a cancel that ran while the ticket was being made, and found no ticket to
+        cancel, still reaches the kitchen screens. Migration 366 adds the
         indexes it reads by (<Mono>orders_in_kitchen_idx</Mono>, <Mono>email_log_order_idx</Mono>). Not
         caught up: the kitchen following the board (ready, completed, cancelled copied to the ticket),
         GloriaFood orders. Tests: <Mono>api/test/kitchen-online-catch-up.test.mjs</Mono>.

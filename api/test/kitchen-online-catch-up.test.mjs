@@ -24,6 +24,7 @@ import {
   applyPaymentResult, commitPaymentResult, catchUpOnlineOrders, catchUpSteps, orderEmailJobId, CATCH_UP_ACTOR,
 } from '../src/services/orderSvc.js'
 import { sequencer } from '../src/services/posSvc.js'
+import { kitchenOnOnlineOrder } from '../src/services/kitchenSvc.js'
 import { notificationQueue } from '../src/jobs/queues.js'
 import { processOrderEmailJob } from '../src/jobs/orderEmailWorker.js'
 import { ulid } from '../../shared/pos/ids.js'
@@ -227,6 +228,49 @@ test('a kitchen bump a killed worker never moved on: sent again it is a duplicat
   assert.equal((await runEmails(paid.id, 'order_ready')).sent, 0, 'not sent twice')
   const [{ c }] = await sql`SELECT count(*)::int AS c FROM email_log WHERE order_id = ${paid.id} AND template_type = 'order_ready'`
   assert.equal(c, 1, 'one ready email logged')
+  assert.deepEqual(warned, [])
+})
+
+// Review of outstanding 283: the sweep reads its orders once and sends each
+// to the kitchen from that copy, so an order cancelled in between went to the
+// kitchen all the same; and a cancel that commits while the ticket is on its
+// way in finds no ticket to copy itself to. A cancel is played as
+// changeStatus() commits it, then its own kitchen call (afterStatus).
+test('an order cancelled while the catch-up sends it to the kitchen never stays on the kitchen screens', async () => {
+  const cancel = async row => {
+    await sql`UPDATE orders SET status = 'cancelled', cancelled_at = now() WHERE id = ${row.id}`
+    return kitchenOnOnlineOrder({ ...row, status: 'cancelled' })
+  }
+  // Cancelled after the sweep read it: its copy still says accepted.
+  const { order: a, paymentId: pa } = await cardOrder()
+  assert.equal((await commitPaymentResult(ids.a, pa, { status: 'succeeded', raw: {} })).placed.status, 'accepted')
+  const [readA] = await sql`SELECT * FROM orders WHERE id = ${a.id}`
+  assert.equal(await cancel(readA), false, 'no ticket to cancel')
+  assert.equal(await kitchenOnOnlineOrder(readA), false, 'the sweep\'s copy sends nothing')
+  assert.equal((await tickets(a.id)).length, 0, 'never in the kitchen')
+
+  // Cancelled while its ticket waits for the venue's sequencer (held here),
+  // after the order was read as accepted.
+  const { order: b, paymentId: pb } = await cardOrder()
+  await commitPaymentResult(ids.a, pb, { status: 'succeeded', raw: {} })
+  const [readB] = await sql`SELECT * FROM orders WHERE id = ${b.id}`
+  let release, locked
+  const held = new Promise(r => { release = r })
+  const gotLock = new Promise(r => { locked = r })
+  const holder = sql.begin(async t => {
+    await t`SELECT pg_advisory_xact_lock(hashtext(${'pos:' + V}))`
+    locked()
+    await held
+  })
+  await gotLock
+  const sending = kitchenOnOnlineOrder(readB)
+  await waitFor(async () => (await sql`SELECT count(*)::int AS c FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)[0].c > 0,
+    'the ticket waiting for the sequencer')
+  assert.equal(await cancel(readB), false, 'no ticket to cancel yet')
+  release()
+  await holder
+  assert.equal(await sending, true, 'the ticket went in')
+  assert.deepEqual((await tickets(b.id)).map(t => t.status), ['cancelled'], 'and the cancel followed it')
   assert.deepEqual(warned, [])
 })
 

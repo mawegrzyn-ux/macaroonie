@@ -78,9 +78,13 @@ jobs:
             # settings (heap cap, kill_timeout, wait_ready, max_memory_restart)
             # into the app before replacing its workers, so a change to
             # ecosystem.config.cjs reaches the server with this deploy. By name
-            # (or with pm2 restart) the old values stay. pm2 save keeps them
-            # for a reboot. docs/claude/areas/infra.md, outstanding 283.
-            cd $APP && pm2 reload ecosystem.config.cjs && pm2 save
+            # (or with pm2 restart) the old values stay. Every path in that
+            # file is absolute: PM2 starts workers from its daemon's folder
+            # (/ after a reboot), not from here. pm2 save, which keeps the
+            # settings for a reboot, runs only after the health check below,
+            # so a setting that stops the API is never saved.
+            # docs/claude/areas/infra.md, outstanding 283.
+            cd $APP && pm2 reload ecosystem.config.cjs
 
             echo "── nginx: guest /manage ─────────────────"
             # Apex used to send /manage/:token to the admin SPA (Auth0).
@@ -125,10 +129,32 @@ jobs:
             # once; a new worker that fails to start is only noticed here (its
             # old one is stopped listen_timeout later all the same). Wait up
             # to 30 s for an answer, then check once more for the result.
+            # A failure shows the API's own log (why a worker that started
+            # stopped) and PM2's log (why PM2 could not start one: a file it
+            # could not find, a log it could not open).
+            api_failed() {
+              echo "✗ $1"
+              pm2 logs macaroonie-api --lines 30 --nostream || true
+              echo "── pm2.log ──"
+              tail -n 40 "${PM2_HOME:-$HOME/.pm2}/pm2.log" || true
+              exit 1
+            }
             for i in $(seq 1 15); do curl -sf -o /dev/null --max-time 5 http://localhost:3000/api/health && break; sleep 2; done
-            curl -sf --max-time 5 http://localhost:3000/api/health \
-              && echo "✓ API healthy" \
-              || (echo "✗ health check failed"; pm2 logs macaroonie-api --lines 30 --nostream; exit 1)
+            curl -sf -o /dev/null --max-time 5 http://localhost:3000/api/health \
+              || api_failed "health check failed"
+            echo "✓ API healthy"
+            # One worker answering is enough for the check above, so also see
+            # that every worker is online before saving: a worker that cannot
+            # start would otherwise be saved and come back so after a reboot.
+            pm2 jlist | node -e '
+              let s = ""
+              process.stdin.on("data", d => { s += d }).on("end", () => {
+                const line = s.split("\n").reverse().find(l => /^\[(\{|\])/.test(l)) || "[]"
+                const api = JSON.parse(line).filter(p => p.name === "macaroonie-api")
+                for (const p of api) console.log("worker", p.pm_id, p.pm2_env.status, "restarts", p.pm2_env.restart_time)
+                process.exit(api.length && api.every(p => p.pm2_env.status === "online") ? 0 : 1)
+              })' || api_failed "a worker is not online"
+            pm2 save
 
             echo "── the machine (read only, for planning) ─"
             # Cores, memory, disk and the API's processes, so the deploy log

@@ -1783,7 +1783,11 @@ export function Section() {
       </P>
       <P>
         A sale whose start never answered (no <Mono>provider_ref</Mono>: a network error, a 5xx, a worker stopped
-        mid-call) is asked about again by <Mono>refreshPayment()</Mono> (the till&apos;s poll and the minute sweep).
+        mid-call) is asked about again by <Mono>refreshPayment()</Mono> (the till&apos;s poll and the minute sweep),
+        but only once <Mono>STARTING_MS</Mono> (two provider calls of <Mono>TIMEOUT_MS</Mono>, 20 s, plus 10 s:
+        50 s) has passed since the row was made and nothing has checked it yet: until then its own start may still
+        be running in a worker, and the row is left alone (the sweep skips it too). A late answer never overwrites
+        a final status or its words: <Mono>writeResult()</Mono> keeps both.
         Stripe and Dojo start it again with the same idempotency keys (<Mono>macaroonie-pi-</Mono> /{' '}
         <Mono>-ts-</Mono> / <Mono>-proc-</Mono> plus the payment id) and answer with the same sale. A SumUp reader
         checkout takes no key and gives its own reference (<Mono>client_transaction_id</Mono>) only in its answer, so
@@ -1793,8 +1797,9 @@ export function Section() {
         <Mono>{'affiliate: { app_id, key, foreign_transaction_id: <payment id> }'}</Mono>, and the transaction is
         looked up by <Mono>foreign_transaction_id</Mono> (SumUp&apos;s <Mono>client_transaction_id</Mono> is kept
         once found); pending until <Mono>NEVER_STARTED_MS</Mono> (3 minutes), then cancelled. Without them{' '}
-        <Mono>resumeSale()</Mono> fails the payment with &quot;look at the card machine before taking the payment
-        again&quot;.
+        <Mono>resumeSale()</Mono> first cancels whatever is on the reader (SumUp&apos;s terminate, errors
+        ignored), so a checkout that did reach it can&apos;t be paid after the till says failed, then fails the
+        payment with &quot;look at the card machine before taking the payment again&quot;.
       </P>
       <P>
         Devices. The till&apos;s config carries <Mono>card_machine</Mono> ({'{ id, name, provider, test, can_simulate, signature }'}, part of

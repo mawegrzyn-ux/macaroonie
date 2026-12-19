@@ -143,3 +143,50 @@ test('SIGINT closes every WebSocket with 1012 and the process exits by itself, c
   assert.ok(silent.closedAt && silent.closedAt <= exited.at, 'the silent socket was cut, not waited on')
   assert.equal(closeCode(silent.data()), 1012, 'the silent socket was told 1012 too')
 })
+
+// Review of outstanding 283: nginx keeps its connections to the API alive.
+// One that was busy when the stop began got its answer with keep-alive; its
+// next request then got Fastify's 503 (which nginx passes on, never retried),
+// and while nginx left it idle, app.close() waited for the 72 s keep-alive,
+// so the stop ran into its own 8 s limit. The app the server builds, with the
+// stop server.js makes (closeHttp()), on a port of its own, and a slow route.
+test('a stop answers the next request on a connection that was busy, and closes an idle one at once', async () => {
+  const http = await import('node:http')
+  const { buildApp, closeHttp } = await import('../src/app.js')
+  const app = await buildApp()
+  app.get('/zsd-slow', async () => { await sleep(400); return { ok: true } })
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  const at = app.server.address().port
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 2 })
+  const ask = (method, path, body) => new Promise(resolve => {
+    const r = http.request({ host: '127.0.0.1', port: at, path, method, agent, headers: body ? { 'content-type': 'application/json' } : {} }, res => {
+      res.resume()
+      res.on('end', () => resolve({ status: res.statusCode, connection: res.headers.connection, reused: r.reusedSocket }))
+    })
+    r.on('error', e => resolve({ error: e.code }))
+    r.end(body ? JSON.stringify(body) : undefined)
+  })
+  try {
+    // Two connections busy when the stop begins.
+    const busy = [ask('GET', '/zsd-slow'), ask('GET', '/zsd-slow')]
+    await sleep(100)
+    const began = Date.now()
+    let stoppedAt = null
+    closeHttp(app).then(() => { stoppedAt = Date.now() })
+    const answers = await Promise.all(busy)
+    assert.deepEqual(answers.map(a => a.status), [200, 200], 'the running requests finish')
+    // nginx sends its next request on one of them: answered, not 503, and
+    // that connection then closes.
+    const next = await ask('GET', '/api/health')
+    assert.equal(next.reused, true, 'on a connection that was busy')
+    assert.equal(next.status, 200, 'answered, not refused with 503')
+    assert.equal(next.connection, 'close')
+    // The other is left idle by its client: it closes soon, so the stop ends.
+    for (let i = 0; i < 80 && !stoppedAt; i++) await sleep(50)
+    assert.ok(stoppedAt, 'the stop ended within 4 s (it waited for the 72 s keep-alive before)')
+    assert.ok(stoppedAt - began < 3000, 'within ' + (stoppedAt - began) + ' ms')
+  } finally {
+    agent.destroy()
+    await app.close().catch(() => {})
+  }
+})

@@ -113,6 +113,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The designer has no general Undo: Pepper's Undo covers only its own last answer, and Discard goes back to the saved copy.
 
 **422. SumUp: the platform's affiliate key, and a real Solo** *(19 Dec 2026, no migration; the till part of outstanding 283)*
+- Since the review (19 Dec 2026): a sale is looked at again only once its start has had `STARTING_MS` (50 s) to answer, and without the key the reader is cancelled (terminate) before the sale fails. Not tried on a real Solo either: whether terminate stops a checkout the reader is showing, and what a guest who taps at that moment sees.
 - Set `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY` on the server (SumUp's developer dashboard, Affiliate Keys: the key and the app id it was made for). Until then a SumUp sale whose start never answered fails with "look at the card machine before taking the payment again" instead of being found.
 - Built from SumUp's SDK types (0.2.0 and 0.2.6) and the stand-in only, never tried against SumUp: check on a real Solo that a reader checkout with the `affiliate` object is taken, that `GET /v2.1/merchants/:code/transactions?foreign_transaction_id=` finds the transaction it made, and how soon after the card.
 - A sale looked up by the payment id that never reached SumUp waits `NEVER_STARTED_MS` (3 minutes) before it is cancelled; Cancel on the till ends it sooner. A sale started before the key was set and asked about after is never found (it carried no id) and is cancelled the same way.

@@ -156,9 +156,13 @@ const sumup = {
   },
 
   // A sale with no reference from SumUp (its start never answered): it may be
-  // on the machine already, so it is looked for, never started again.
+  // on the machine already, so it is looked for, never started again. With
+  // nothing to look for it by (no affiliate key), the machine's checkout is
+  // stopped first, so one that did reach it can't take money after the sale
+  // is called failed.
   async resumeSale(account, reader, payment) {
     if (affiliate()) return sumup.saleStatus(account, reader, payment)
+    await sumup.cancelSale(account, reader, payment).catch(() => {})
     return { status: 'failed', message: 'SumUp didn\'t confirm the payment started: look at the card machine before taking the payment again' }
   },
 

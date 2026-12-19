@@ -26,6 +26,8 @@
 //       again: found by our own reference, never started a second time.
 //       Without it, startSale is called again and must answer with the same
 //       sale (Stripe and Dojo send the payment id as the idempotency key).
+//       Never asked while the sale's own start may still be running
+//       (cardSvc.js, STARTING_MS).
 //   async cancelSale(account, reader, payment)            best effort: the next saleStatus() says
 //   async answerSignature(account, reader, payment, ok)   (signature)
 //   async refund(account, sale, { amount, refund_id })    -> { status, provider_ref, message? }
@@ -48,7 +50,7 @@ import sumup from './sumup.js'
 import test from './test.js'
 import { CardMachineError } from './http.js'
 
-export { CardMachineError, call, formEncode, providerMessage, last4, brandName } from './http.js'
+export { CardMachineError, call, formEncode, providerMessage, last4, brandName, TIMEOUT_MS } from './http.js'
 
 export const PROVIDERS = { dojo, stripe, sumup, test }
 export const PROVIDER_KEYS = ['dojo', 'stripe', 'sumup']

@@ -11,7 +11,9 @@ export async function startFakeCardProviders({ port = 0 } = {}) {
     pis: {}, refunds: [], idem: {}, n: 0,
   }
   // loseNext: that many checkouts are made but answered with a 500 (the answer lost).
-  const sumup = { readers: {}, checkouts: {}, transactions: {}, refunds: [], n: 0, loseNext: 0 }
+  // holdNext: a promise; the next checkout is made at once but answered only
+  // when it resolves (a start still running while others ask about the sale).
+  const sumup = { readers: {}, checkouts: {}, transactions: {}, refunds: [], n: 0, loseNext: 0, holdNext: null }
   const dojo = { sessions: {}, pis: {}, refunds: [], n: 0 }
 
   const send = (res, status, body) => {
@@ -124,6 +126,12 @@ export async function startFakeCardProviders({ port = 0 } = {}) {
             affiliate: b.affiliate || null, foreign_transaction_id: b.affiliate?.foreign_transaction_id || null,
           }
           if (sumup.loseNext > 0) { sumup.loseNext--; return send(res, 500, { detail: 'Internal error' }) }
+          if (sumup.holdNext) {
+            const hold = sumup.holdNext
+            sumup.holdNext = null
+            hold.then(() => send(res, 201, { data: { checkout_id: cid, client_transaction_id: ctid } }))
+            return
+          }
           return send(res, 201, { data: { checkout_id: cid, client_transaction_id: ctid } })
         }
         if ((m = /^\/v0\.1\/merchants\/MXYZ\/readers\/([^/]+)\/checkout\/([^/]+)$/.exec(p))) {

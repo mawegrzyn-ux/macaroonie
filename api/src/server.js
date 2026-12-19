@@ -1,7 +1,7 @@
 // src/server.js  (replace existing)
 // Adds: WS server attachment after HTTP listen.
 
-import { buildApp }                          from './app.js'
+import { buildApp, closeHttp }               from './app.js'
 import { sql, systemSql, reportSql }         from './config/db.js'
 import { env }                               from './config/env.js'
 import { attachWss, closeWss }               from './config/ws.js'
@@ -37,8 +37,9 @@ let stopAlerts = null
 // worker over max_memory_restart), and on pm2 stop. Sockets are told 1012
 // first, so devices reconnect at once to the other worker and the server's
 // close isn't held open by them (it was, until the kill, before 18 Dec 2026:
-// outstanding 283). Then the server finishes the requests it has and the jobs
-// theirs, side by side, and the pools end. SHUTDOWN_MS bounds the whole stop,
+// outstanding 283). Then the server finishes the requests it has (a kept-alive
+// connection is closed soon after its last answer: closeHttp() in app.js) and
+// the jobs theirs, side by side, and the pools end. SHUTDOWN_MS bounds the whole stop,
 // well inside kill_timeout: whatever still runs then is cut, as a kill would,
 // and the exit code says so (1).
 const SHUTDOWN_MS = 8_000
@@ -57,7 +58,7 @@ const shutdown = async (signal) => {
   const sockets = closeWss()
   await Promise.allSettled([
     sockets,
-    app.close(),
+    closeHttp(app),
     ...workers.map(([, w]) => w.close()),
   ])
   await Promise.allSettled([sql.end({ timeout: 2 }), systemSql.end({ timeout: 2 }), reportSql.end({ timeout: 2 })])

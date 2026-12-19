@@ -356,6 +356,90 @@ test('SumUp: a sale whose answer was lost is found by the payment id, never star
   await ok(owner.patch('/api/pos/devices/' + till.id, { settings: { mode: 'counter', card_reader: dojoReader.id } }))
 })
 
+// Review of outstanding 283: startSale() writes the row before SumUp
+// answers, and that answer can take seconds. A row with no reference and no
+// answer yet looked like one whose answer was lost, so the till's pickup of a
+// busy machine (GET /card/payments/:id) or the minute sweep resumed it, and
+// without the affiliate key failed it while the checkout went on to the
+// machine; the start's own answer then couldn't undo that, and cleared the
+// words. Now a sale whose start may still be running is left alone, and one
+// whose start never answered stops the machine's checkout before it fails.
+test('SumUp: a sale whose start is still running is left alone; one whose start never answered is stopped on the machine', async () => {
+  await ok(owner.patch('/api/pos/devices/' + till.id, { settings: { mode: 'counter', card_reader: sumupReader.id } }))
+  const { sweepPending, STARTING_MS } = await import('../src/services/cardSvc.js')
+  const [{ provider_reader_id: solo }] = await sql`SELECT provider_reader_id FROM pos_card_readers WHERE id = ${sumupReader.id}`
+  const rowOf = async payId => (await sql`SELECT id, status, message, provider_ref, checked_at FROM pos_card_payments WHERE payment_id = ${payId}`)[0]
+
+  // SumUp takes its time over the checkout: the start is still running.
+  let check = await openCheck()
+  let answer
+  fake.sumup.holdNext = new Promise(r => { answer = r })
+  const payId = ulid()
+  const had = new Set(Object.keys(fake.sumup.checkouts))
+  const starting = device(till, 'POST', '/pos-api/card/payments', { check_id: check, payment_id: payId, amount: 1200, staff_id: staffId })
+  let co = null
+  for (let i = 0; i < 100 && !co; i++) {
+    await new Promise(r => setTimeout(r, 50))
+    co = Object.values(fake.sumup.checkouts).find(c => !had.has(c.checkout_id))
+  }
+  assert.ok(co, 'the checkout reached SumUp')
+  const row = await rowOf(payId)
+  assert.deepEqual([row.status, row.provider_ref, row.checked_at], ['pending', null, null], 'written, not answered yet')
+  // Another device finds the machine busy and picks the sale up; the sweep runs.
+  const picked = await device(till, 'GET', '/pos-api/card/payments/' + row.id)
+  assert.equal(picked.status, 200, picked.body)
+  assert.equal(picked.json.status, 'pending', 'left to its start')
+  await sweepPending()
+  assert.equal((await rowOf(payId)).status, 'pending', 'the sweep left it too')
+  assert.equal(co.status, 'pending', 'the checkout is still on the machine')
+  // SumUp answers: the sale goes on, and the guest pays on it.
+  answer()
+  const started = await starting
+  assert.equal(started.json.status, 'pending', started.body)
+  assert.equal((await rowOf(payId)).provider_ref, co.client_transaction_id)
+  fake.sumupFinish(co.checkout_id, 'successful')
+  const paid = await waitFor(till, row.id, 'approved')
+  assert.equal(paid.card_text, 'Visa •••• 0005')
+  const added = await send(till, [ev(till, 'payment.added', { payment: { id: payId, tender: 'card_integrated', amount: 1200, card_payment_id: row.id } }, { check_id: check })])
+  assert.ok(added[0].ok, added[0].error)
+  await send(till, [ev(till, 'check.closed', {}, { check_id: check })])
+
+  // A start that never answered (its process was stopped mid-call), older
+  // than a start can take, whose checkout did reach the machine: with no
+  // affiliate key there is nothing to find it by, so the checkout is stopped
+  // on the machine before the sale fails with words for staff.
+  check = await openCheck()
+  const lostId = ulid()
+  const [lost] = await sql`
+    INSERT INTO pos_card_payments (tenant_id, venue_id, reader_id, account_id, provider, kind, device_id, staff_id, check_id, payment_id, amount, tip, created_at)
+    SELECT tenant_id, venue_id, reader_id, account_id, provider, kind, device_id, staff_id, ${check}, ${lostId}, 1200, 0,
+           now() - make_interval(secs => ${STARTING_MS / 1000 + 5})
+      FROM pos_card_payments WHERE id = ${row.id}
+    RETURNING id`
+  fake.sumup.checkouts.chk_lost = { checkout_id: 'chk_lost', client_transaction_id: 'ctid-lost', status: 'pending', total_amount: { value: 1200 }, reader: solo }
+  const terminates = () => fake.calls.filter(c => c.method === 'POST' && c.path.endsWith('/readers/' + solo + '/terminate')).length
+  const t0 = terminates()
+  const failed = await device(till, 'GET', '/pos-api/card/payments/' + lost.id)
+  assert.equal(failed.json.status, 'failed', failed.body)
+  assert.match(failed.json.message, /look at the card machine/)
+  assert.equal(terminates() - t0, 1, 'the machine was told to stop')
+  assert.equal(fake.sumup.checkouts.chk_lost.status, 'cancelled', 'so it takes no money after the sale failed')
+
+  // A late answer for a sale already final keeps its status and its words.
+  check = await openCheck()
+  fake.sumup.holdNext = new Promise(r => { answer = r })
+  const lateId = ulid()
+  const late = device(till, 'POST', '/pos-api/card/payments', { check_id: check, payment_id: lateId, amount: 1200, staff_id: staffId })
+  let lateRow = null
+  for (let i = 0; i < 100 && !(lateRow && !fake.sumup.holdNext); i++) { await new Promise(r => setTimeout(r, 50)); lateRow = await rowOf(lateId) }
+  await sql`UPDATE pos_card_payments SET status = 'failed', message = 'Zqx kept words', finished_at = now() WHERE id = ${lateRow.id}`
+  answer()
+  assert.equal((await late).json.status, 'failed')
+  const kept = await rowOf(lateId)
+  assert.deepEqual([kept.status, kept.message], ['failed', 'Zqx kept words'])
+  await ok(owner.patch('/api/pos/devices/' + till.id, { settings: { mode: 'counter', card_reader: dojoReader.id } }))
+})
+
 test('a kiosk pays before its order exists; the order then names the payment', async () => {
   const payId = ulid()
   const start = await device(kiosk, 'POST', '/pos-api/card/payments', { payment_id: payId, amount: 1200 })

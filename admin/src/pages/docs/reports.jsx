@@ -337,7 +337,7 @@ export function Section() {
           ['The planner\'s cost estimate is over REPORT_MAX_COST (3,000,000; ten times that for a file)', '422 "narrow the period", before anything runs (EXPLAIN)'],
           ['20 s on screen, 120 s for a file', '422 "took too long"'],
           ['More than 5,000 rows in a list on screen', 'The first 5,000, meta.truncated and the full count; a file holds them all'],
-          ['The same person, definition and choices within a minute', 'The kept result (per process, 200 results); fresh: true reads again'],
+          ['The same person, definition and choices within a minute', 'The kept result (per process: at most 200 results and 60,000 rows in all, CACHE_ROWS; a bigger result, such as a file\'s, is not kept; src/reports/resultCache.js); fresh: true reads again'],
         ]}
       />
       <P>

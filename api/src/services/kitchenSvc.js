@@ -1278,23 +1278,34 @@ const ONLINE_TO_KITCHEN = { ready: 'ready', completed: 'collected', cancelled: '
  * id, and kitchen.order_in refuses one the kitchen has). Returns true when an
  * event went in. Never throws: the kitchen copy is best effort, the order
  * itself is already saved.
+ *
+ * Planned from the order's status as it is now, never the caller's copy: the
+ * sweep's rows were read before its loop reached this one, and a change's
+ * own call can run after a later change. And a change made while a ticket is
+ * on its way in (a cancel between this read and the ticket's commit) finds no
+ * ticket to copy itself to, so once a ticket went in the order is read again
+ * and a status it has moved to since is copied after it (review of
+ * outstanding 283): of the two, whichever commits last sees the other.
  */
-export async function kitchenOnOnlineOrder(order) {
+export async function kitchenOnOnlineOrder(order, { follow = true } = {}) {
   try {
     if (!order?.tenant_id || !order?.venue_id) return false
     const tenantId = order.tenant_id
     const venueId = order.venue_id
     const kid = onlineOrderId(order.id)
     const plan = await withTenant(tenantId, async tx => {
+      const [now] = await tx`SELECT status FROM orders WHERE id = ${order.id} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
+      if (!now) return null
+      const status = now.status
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM kds_stations WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active AND kind = ANY(${KITCHEN_KINDS})`
       if (!n) return null
       const [s] = await tx`SELECT kds_online_orders FROM pos_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
       const [existing] = await tx`SELECT status FROM kds_orders WHERE id = ${kid} AND tenant_id = ${tenantId}`
-      if (['accepted', 'preparing'].includes(order.status)) {
+      if (['accepted', 'preparing'].includes(status)) {
         if (existing || s?.kds_online_orders === false) return null
         return { type: 'kitchen.order_in', payload: { order: await onlineSnapshot(tx, order) } }
       }
-      const to = ONLINE_TO_KITCHEN[order.status]
+      const to = ONLINE_TO_KITCHEN[status]
       if (!existing || !to || existing.status === to || ['collected', 'cancelled', 'merged'].includes(existing.status)) return null
       return { type: 'kitchen.order_status', payload: { order_id: kid, status: to } }
     })
@@ -1302,7 +1313,11 @@ export async function kitchenOnOnlineOrder(order) {
     if (plan.type === 'kitchen.order_in' && !plan.payload.order.items.length) return false
     const r = await submitServerEvent(tenantId, venueId, plan.type, plan.payload)
     if (!r.ok && r.code !== 'duplicate') console.warn('[kitchen] online order', order.id, r.error)
-    return !!(r.ok && !r.duplicate)
+    const went = !!(r.ok && !r.duplicate)
+    // The ticket is in: a cancel, rejection or move made since the read above
+    // reaches it now (once: the ticket is there, so this can't send it again).
+    if (went && follow && plan.type === 'kitchen.order_in') await kitchenOnOnlineOrder(order, { follow: false })
+    return went
   } catch (err) {
     console.warn('[kitchen] online order failed', order?.id, err.message)
     return false
