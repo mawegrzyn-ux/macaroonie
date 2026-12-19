@@ -127,23 +127,39 @@
   }
 
   // For CTOs (/evaluate): the parts are native details, so they open by tap
-  // and keyboard without this. It adds Expand all, Collapse all and Print,
-  // opens the part a link names (/evaluate#s4-15, #step-4-identity) on load
-  // and on hashchange, and opens every part to print, putting them back after.
+  // and keyboard without this. It adds Expand all and Collapse all, each
+  // step's Open all in this step, Print summary (every part closed) and
+  // Print everything (every part open), and opens the part a link names
+  // (/evaluate#s4-15, #step-4-identity) on load and on hashchange. Paper
+  // shows the parts that are open (site.css), so the browser's own Print
+  // prints the page as it is; the two buttons put the parts back after.
   function evaluate() {
     var root = document.querySelector('[data-evaluate]')
     if (!root) return
     var all = root.querySelectorAll('details')
-    function setAll(open) { each(all, function (d) { d.open = open }) }
+    function setAll(list, open) { each(list, function (d) { d.open = open }) }
     each(root.querySelectorAll('[data-eval-all]'), function (btn) {
-      btn.addEventListener('click', function () { setAll(btn.getAttribute('data-eval-all') === 'open') })
+      btn.addEventListener('click', function () { setAll(all, btn.getAttribute('data-eval-all') === 'open') })
     })
-    var print = root.querySelector('[data-eval-print]')
-    if (print) print.addEventListener('click', function () { window.print() })
+    each(root.querySelectorAll('[data-eval-step]'), function (btn) {
+      var parts = btn.closest('.eval-step').querySelectorAll('details')
+      function allOpen() { return Array.prototype.every.call(parts, function (d) { return d.open }) }
+      function label() {
+        var open = allOpen()
+        btn.textContent = open ? 'Close all in this step' : 'Open all in this step'
+        btn.setAttribute('aria-expanded', String(open))
+      }
+      btn.addEventListener('click', function () { setAll(parts, !allOpen()); label() })
+      each(parts, function (d) { d.addEventListener('toggle', label) })
+      label()
+    })
     var before = null
-    window.addEventListener('beforeprint', function () {
-      if (!before) before = Array.prototype.map.call(all, function (d) { return d.open })
-      setAll(true)
+    each(root.querySelectorAll('[data-eval-print]'), function (btn) {
+      btn.addEventListener('click', function () {
+        if (!before) before = Array.prototype.map.call(all, function (d) { return d.open })
+        setAll(all, btn.getAttribute('data-eval-print') === 'all')
+        window.print()
+      })
     })
     window.addEventListener('afterprint', function () {
       if (!before) return

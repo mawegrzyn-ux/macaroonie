@@ -111,14 +111,14 @@ export const PAGES = [
     path: '/terms', view: 'platform/site/terms.eta', foot: 'Terms and conditions', legal: true,
     title: 'Terms and conditions | ' + BASE,
     description: 'The terms for using macaroonie.com and the Macaroonie platform, with the data processing schedule for business customers.',
-    updated: '27 November 2026',
+    updated: '19 December 2026',
     cta: false,
   },
   {
     path: '/privacy', view: 'platform/site/privacy.eta', foot: 'Privacy policy', legal: true,
     title: 'Privacy policy | ' + BASE,
     description: 'How Macaroonie uses personal data: visitors to this site, people who register interest, our customers and their staff, and guests of restaurants that use Macaroonie. Cookies included.',
-    updated: '12 December 2026',
+    updated: '19 December 2026',
     cta: false,
   },
   {

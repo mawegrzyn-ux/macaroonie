@@ -12,10 +12,10 @@
 // for) names the app and the company, shows the two ways to ask with the
 // company's email, links the Privacy policy's sections, is in every footer
 // and the sitemap, and quotes the office's and the loyalty card's own words.
-// The For CTOs page (/evaluate) has the owner's five steps in order, every
-// point, part and Not yet block with its own id, links that land on real
-// pages and anchors, figures that match the code, and none of the statements
-// the fact check struck out.
+// The For CTOs page (/evaluate) has the owner's five steps in order, a
+// summary of their verdicts at the top, every point, part and Not yet block
+// with its own id, links that land on real pages and anchors, figures that
+// match the code, and none of the statements the fact check struck out.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { getApp, closeApp, sql } from './support/app.mjs'
@@ -28,7 +28,10 @@ import { sharedFiles, sharedBase, ENTRIES } from '../src/services/platformSite/s
 import { setDemoRoots, DEMO_PAGES } from '../src/services/platformSite/demoBuilds.js'
 import { EVALUATE } from '../src/services/platformSite/evaluate.js'
 import { MODULE_GROUPS, MODULES, BUILTIN_ROLES } from '../src/config/modules.js'
-import { POS_PERMISSIONS, MANAGER_ACTIONS } from '../../shared/pos/permissions.js'
+import { POS_PERMISSIONS, MANAGER_ACTIONS, PERMISSION_KEYS } from '../../shared/pos/permissions.js'
+import { PIN_ITERATIONS } from '../../shared/pos/pin.js'
+import { ACT_IDLE_SECONDS, ACT_MAX_MINUTES, PIN_TRIES, PIN_LOCK_MINUTES, DEVICE_TRIES } from '../src/middleware/sharedDevice.js'
+import { DEFAULTS as AI_DEFAULTS } from '../src/ai/settings.js'
 import { KIOSK_LANGUAGES } from '../../shared/kiosk.js'
 import { SITE_LANGUAGES } from '../../shared/siteConfig.js'
 import { CUSTOM_OBJECTS, MAX_FIELDS } from '../../shared/customFields.js'
@@ -369,6 +372,35 @@ test('the legal pages say what the code does', async () => {
   assert.ok(section(privacy, 'sharing').includes('feature request board') && section(terms, 'feedback').includes('feature request board'), 'both pages say the board is shared')
   assert.ok(section(terms, 'dps').includes('feature request board'), 'and the security measures make it the exception')
 
+  // The tables outside every customer's data (no tenant_id and no row-level
+  // security) that a customer's rows point to, or that point to them. Each is
+  // named here with why; a new one is a decision, and one that links
+  // customers' data across groups is said in both pages and on For CTOs.
+  //   ai_oauth_clients    the AI apps registered with the MCP connector
+  //                       (their names and return addresses), no customer data
+  //   backlog_items       Macaroonie's own development backlog (platform admins
+  //                       only); a feature request or issue points to its item
+  //   loyalty_identities  the loyalty link: one guest's memberships in
+  //                       different groups, by a hash of their email
+  const crossing = (await sql`
+    WITH t AS (SELECT c.oid, c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = 'public' AND c.relkind = 'r'),
+         tenant AS (SELECT t.oid FROM t WHERE t.relrowsecurity OR EXISTS (
+                      SELECT 1 FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped))
+    SELECT DISTINCT g.relname
+      FROM pg_constraint k
+      JOIN t g ON g.oid IN (k.conrelid, k.confrelid)
+     WHERE k.contype = 'f' AND g.relname <> 'tenants' AND g.oid NOT IN (SELECT oid FROM tenant)
+       AND (CASE WHEN g.oid = k.conrelid THEN k.confrelid ELSE k.conrelid END) IN (SELECT oid FROM tenant)
+     ORDER BY 1`).map(r => r.relname)
+  assert.deepEqual(crossing, ['ai_oauth_clients', 'backlog_items', 'loyalty_identities'], 'the tables outside every customer\'s data that their rows link to')
+  assert.ok(section(privacy, 'guests').includes('id="loyalty-link"') && section(privacy, 'guests').includes('SHA-256 hash'), 'Privacy 6 says what the loyalty link keeps')
+  assert.ok(!section(privacy, 'guests').includes('or combine them across restaurants'), 'Privacy 6 no longer says nothing is combined across restaurants')
+  assert.ok(section(privacy, 'sharing').includes('two exceptions') && section(privacy, 'sharing').includes('loyalty link'), 'Privacy 7 names the loyalty link as an exception')
+  assert.ok(section(privacy, 'security').includes('loyalty link'), 'and Privacy 10')
+  assert.ok(section(terms, 'dps').includes('two exceptions') && section(terms, 'dps').includes('the loyalty link, a record we hold'), 'the security measures name it')
+  assert.ok(section(terms, 'dps').includes('and for the loyalty link in paragraph 6.1(b)'), 'and schedule 3.12 allows it')
+
   // A provider that works for us (Privacy section 7, not under its own terms
   // or agreement) is not a third-party service under its own terms (Terms 10).
   const clause10 = section(terms, 'third-party')
@@ -600,7 +632,10 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
   const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
   assert.ok(header.includes('href="/evaluate"'), 'in the header')
   assert.ok((await get('/sitemap.xml')).body.includes('<loc>https://macaroonie.com/evaluate</loc>'), 'in the sitemap')
-  for (const from of ['/', '/features']) assert.ok((await get(from)).body.includes('href="/evaluate"'), from + ' links the page')
+  // The header on every page links it already, so look for the two links
+  // the pages' own content adds.
+  assert.ok((await get('/')).body.includes('<a class="band-more" href="/evaluate">'), '/ links the page from its How it fits band')
+  assert.ok(unescape((await get('/features')).body).includes('<p class="sub index-more">Evaluating Macaroonie for your group? <a href="/evaluate">Read the guide for CTOs</a>'), '/features links the page under its index')
   assert.ok(html.includes('Checked against the code on ' + page.updated), 'dated')
 
   // The owner's five steps and their checks, in the owner's words and order.
@@ -614,11 +649,22 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
     ['Integration & data flow', 'Scale, reliability & lock-in', 'Tech debt impact'],
     ['Data & access controls', 'Regulatory alignment', 'AI/data boundaries']])
 
-  // Every line has its own id, shown where it belongs: the at-a-glance lines,
-  // then each step with its verdict and key points always shown and its
-  // parts and Not yet block as details elements, closed until opened.
+  // Top down: three at-a-glance lines, then the five steps as the summary,
+  // each tile with its title and verdict. A verdict is one sentence of 15
+  // words at most, and what shows before anything is opened (the intro, the
+  // glance, the verdicts at the top and in each step, the key points) stays
+  // under 600 words.
   const glance = html.slice(html.indexOf('id="at-a-glance"'), html.indexOf('<div class="eval-tools"'))
+  assert.ok(EVALUATE.glance.length <= 3, 'at a glance keeps to the facts that cut across every step')
   for (const g of EVALUATE.glance) assert.ok(glance.includes('<li id="' + g.id + '"><strong>' + g.label + '.</strong> ' + g.text + '</li>'), g.id)
+  const words = t => t.split(/\s+/).filter(Boolean).length
+  for (const s of EVALUATE.steps) {
+    assert.ok(glance.includes('<a href="#' + s.id + '"><span class="eval-nav-n">' + s.n + '</span><span class="eval-nav-text"><span class="eval-nav-title">' + s.title + '</span><span class="eval-nav-verdict">' + s.summary + '</span></span></a>'), s.id + ' and its verdict in the summary')
+    assert.ok(words(s.summary) <= 15 && (s.summary.match(/[.!?](\s|$)/g) || []).length === 1, s.id + ' verdict is one sentence of 15 words at most: ' + s.summary)
+  }
+  const shown = words(EVALUATE.intro) + EVALUATE.glance.reduce((n, g) => n + words(g.text), 0) +
+    EVALUATE.steps.reduce((n, s) => n + 2 * words(s.summary) + s.points.reduce((m, p) => m + words(p.text), 0), 0)
+  assert.ok(shown < 600, 'under 600 words before anything is opened: ' + shown)
   let from = 0
   const ids = EVALUATE.glance.map(g => g.id)
   for (const s of EVALUATE.steps) {
@@ -641,7 +687,7 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
       assert.ok(i > parts, d.id + ' is a closed details element')
       const body = step.slice(i, step.indexOf('</details>', i))
       assert.ok(body.includes('<span class="eval-count">' + d.items.length + '<span class="sr"> items</span></span>'), d.id + ' count')
-      if (d.gaps) assert.ok(body.includes('<span class="badge">Not yet</span><span class="eval-part-name">Not in place yet</span>'), d.id + ' says Not yet')
+      if (d.gaps) assert.ok(body.includes('<summary><span class="eval-part-name">Not in place yet</span>') && !body.includes('class="badge"'), d.id + ' is named Not in place yet, once')
       else assert.ok(body.includes('<span class="eval-part-name">' + d.heading + '</span>'), d.id + ' heading')
       assert.ok(d.items.length > 0, d.id + ' has items')
       for (const item of d.items) assert.ok(body.includes('<li id="' + item.id + '">' + item.text + '</li>'), item.id)
@@ -649,13 +695,14 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
     }
     assert.equal(s.notYet.id, s.id + '-not-yet', s.id + ' Not yet anchor')
     ids.push(s.id, ...s.points.map(p => p.id))
+    assert.ok(step.includes('<button class="btn btn-ghost" type="button" data-eval-step aria-expanded="false">Open all in this step</button>'), s.id + ' opens all its parts at once')
   }
   assert.equal(new Set(ids).size, ids.length, 'every line has its own id')
   const all = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1])
   assert.equal(new Set(all).size, all.length, 'ids are unique on the page')
   for (const m of html.matchAll(/href="#([^"]+)"/g)) assert.ok(all.includes(m[1]), '#' + m[1] + ' has a target')
   assert.ok(!/<details[^>]* open/.test(html), 'parts start closed')
-  for (const words of ['data-eval-all="open"', 'data-eval-all="close"', 'data-eval-print']) assert.ok(html.includes(words), words)
+  for (const tool of ['data-eval-all="open"', 'data-eval-all="close"', 'data-eval-print="summary"', 'data-eval-print="all"']) assert.ok(html.includes(tool), tool)
 
   // The See also links land on pages and anchors that are there.
   const archParts = new Set(ARCH_LAYERS.flatMap(l => l.parts.map(p => p.id)))
@@ -677,26 +724,54 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
   const has = (words, why) => assert.ok(text.includes(words), why + ': ' + words)
   has(MODULE_GROUPS.length + ' module groups', 'module groups')
   has(MODULE_GROUPS.map(g => g.label).join(', ') + '.', 'the groups by name')
-  has('Each of ' + MODULES.length + ' modules', 'modules')
+  has('set on each of ' + MODULES.length + ' modules', 'modules')
   has(MODULES.filter(m => m.use).length + ' of them add a use level', 'modules with a use level')
   has(BUILTIN_ROLES.length + ' built-in roles', 'built-in roles')
   has('The till has ' + POS_PERMISSIONS.length + ' permissions', 'till permissions')
   has('which of ' + MANAGER_ACTIONS.length + ' actions need a manager', 'manager actions')
-  assert.equal(POS_PERMISSIONS.length, 13, 'the page names the 13 till permissions one by one (s2-29)')
-  has('the kiosk has ' + KIOSK_LANGUAGES.length, 'kiosk languages')
+  // s2-29 names the till permissions one by one: a permission added, taken
+  // away or replaced needs its words here and on the page.
+  const TILL_WORDS = {
+    void: 'void', refund: 'refund', comp: 'comp', open_discount: 'typed discount', open_drawer: 'open drawer',
+    reopen: 'reopen', take_over: 'take over', price_override: 'change prices', transfer: 'move items',
+    sold_out: 'mark sold out', reports: 'see reports', close_day: 'close the day', manager: 'approve for others',
+  }
+  assert.deepEqual(Object.keys(TILL_WORDS).sort(), [...PERMISSION_KEYS].sort(), 'every till permission has its words on the page')
+  const tillList = EVALUATE.steps[1].details.flatMap(d => d.items).find(i => i.id === 's2-29').text
+  has(tillList, 's2-29')
+  const named = tillList.slice(tillList.indexOf('one by one: ') + 12, tillList.indexOf('; plus')).replace(' and ', ', ').split(', ')
+  assert.deepEqual([...named].sort(), Object.values(TILL_WORDS).sort(), 's2-29 names exactly the till permissions')
+  has('The kiosk has ' + KIOSK_LANGUAGES.length, 'kiosk languages')
   has('chosen from ' + SITE_LANGUAGES.length, 'website languages')
   has('up to ' + MAX_FIELDS + ' each', 'custom fields')
   assert.equal(Object.keys(CUSTOM_OBJECTS).length, 4, 'custom fields on the four objects the page names (s1-13)')
   has('Two demos and ' + GALLERY.length + ' screenshots', 'screenshots')
   has('a ' + CATCH_UP_MINUTES + '-minute catch-up and up to ' + HISTORY_MONTHS + ' months of history', 'sales from another till')
+  // The security figures, from the constants behind them.
+  has('PBKDF2-SHA256 hashes (' + PIN_ITERATIONS.toLocaleString('en-GB') + ' iterations', 'till PIN hashing')
+  has('ends after ' + ACT_IDLE_SECONDS + ' s idle or ' + ACT_MAX_MINUTES + ' min at most. ' + PIN_TRIES + ' wrong PINs lock that person out for ' +
+    PIN_LOCK_MINUTES + ' min, and ' + DEVICE_TRIES + ' lock the device', 'shared tablets')
+  has('locks after ' + ACT_IDLE_SECONDS / 60 + ' minutes idle', 'shared tablets (s2-30)')
+  has('default ' + AI_DEFAULTS.monthly_token_limit.toLocaleString('en-GB') + ' units', 'the AI allowance')
+  has('a daily share per person (default ' + AI_DEFAULTS.person_daily_pct + '%)', 'the AI share per person')
+  has('(default ' + AI_DEFAULTS.chat_retention_days + ')', 'the chat retention')
+  assert.ok(!AI_DEFAULTS.web_search && !AI_DEFAULTS.guest_chat_enabled, 'web search and the guest website chat are off by default (s5-32)')
 
   // And a few claims, against the code that makes them true.
   const repo = new URL('../../', import.meta.url)
   const read = rel => fs.readFileSync(new URL(rel, repo), 'utf8')
   const ls = rel => fs.readdirSync(new URL(rel, repo))
-  assert.ok(SYSTEMS.simphony && !ls('api/src/services/').some(f => /simphony/i.test(f)), 'Simphony is listed but has no importer: still planned (g-2, s1-2)')
-  assert.match(read('.github/workflows/deploy.yml'), /paths-ignore: \['android-app\/\*\*', 'office-app\/\*\*'\]/, 'a merge deploys unless only the phone apps changed (g-3)')
-  assert.match(read('migrations/176_forced_rls.sql'), /FORCE ROW LEVEL SECURITY/, 'RLS is forced (g-4, s4-15)')
+  // Importers live under services/connectors/ (square.js, loyverse.js) with
+  // a route each (routes/square.js): look through both folders, all the way.
+  const walk = rel => fs.readdirSync(new URL(rel, repo), { withFileTypes: true })
+    .flatMap(e => e.isDirectory() ? walk(rel + e.name + '/') : [rel + e.name])
+  assert.ok(walk('api/src/services/').some(f => /connectors\/square\.js$/.test(f)), 'the walk finds the importers that exist')
+  assert.ok(SYSTEMS.simphony && ![...walk('api/src/services/'), ...walk('api/src/routes/')].some(f => /simphony/i.test(f)), 'Simphony is listed but has no importer or route: still planned (s4-21)')
+  assert.match(read('.github/workflows/deploy.yml'), /paths-ignore: \['android-app\/\*\*', 'office-app\/\*\*'\]/, 'a merge deploys unless only the phone apps changed (s3-3)')
+  assert.match(read('migrations/176_forced_rls.sql'), /FORCE ROW LEVEL SECURITY/, 'RLS is forced (s4-2, s4-15)')
+  assert.match(read('api/src/config/db.js'), /export const systemSql = postgres\(env\.DATABASE_URL, \{\s+max:\s+5,/, 'the system pool has 5 connections (s4-16)')
+  assert.match(read('api/src/app.js'), /register\(rateLimit, \{\s+max:\s+200,\s+timeWindow: '1 minute'/, '200 requests a minute per address (s4-27)')
+  has('a table that links one guest\'s loyalty memberships in different groups', 'the loyalty link (s4-15), as the legal pages say')
   assert.match(read('migrations/218_hub_first.sql'), /hub_first boolean NOT NULL DEFAULT true/, 'hub first is on by default (s2-20)')
   assert.ok(ls('migrations/').filter(f => f.endsWith('.sql')).length > 350, 'over 350 migrations (s3-22, s4-7)')
   const sections = dir => ls(dir).filter(f => f.endsWith('.jsx') && read(dir + f).includes('export const id')).length
@@ -713,8 +788,11 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
     /\b(daily|nightly|hourly) backups?\b/i, /\bbacked up (daily|nightly|every)\b/i, /\bhosted in (the UK|London|Ireland|the EU)\b/i, /\bpen(etration)? tested\b/i]) {
     assert.ok(!claim.test(text), 'no unsupported claim like ' + claim)
   }
-  const view = read('api/src/views/platform/site/evaluate.eta') + read('api/platform-site/site.js')
-  assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(view), 'the page keeps nothing on the device')
+  // Its own script only: site.js holds every page's parts.
+  const script = read('api/platform-site/site.js')
+  const own = script.slice(script.indexOf('  function evaluate() {'), script.indexOf('\n  function ', script.indexOf('  function evaluate() {') + 1))
+  assert.ok(own.includes('data-eval-print') && !own.includes('function zoom'), 'evaluate() is found on its own')
+  assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(read('api/src/views/platform/site/evaluate.eta') + own), 'the page keeps nothing on the device')
 })
 
 test('sitemap and robots', async () => {
