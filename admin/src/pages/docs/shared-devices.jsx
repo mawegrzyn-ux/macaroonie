@@ -125,8 +125,11 @@ export function Section() {
         <Mono>shared_device_other_group</Mono> (<Mono>OTHER_GROUP</Mono>, the group switched on the device) it
         does neither: the device is kept, the call is not sent again (never as the account), and{' '}
         <Mono>TenantGate</Mono>, whose <Mono>GET /me</Mono> gets the same refusal and doesn&apos;t retry it, shows{' '}
-        <Mono>This device is shared for</Mono> the device&apos;s group with Switch back (<Mono>pick()</Mono> of
-        that group) and Sign out. Whenever the person changes
+        <Mono>This device is shared for</Mono> the device&apos;s group with Switch back (<Mono>backToDevice()</Mono>:
+        this login&apos;s organisation marked applied in <Mono>maca_login_org</Mono>, then <Mono>pick()</Mono> of
+        that group, so the login-organisation effect doesn&apos;t switch to the refused group again once{' '}
+        <Mono>/me</Mono> answers) and Sign out (<Mono>signOutToDevice()</Mono>: the device&apos;s group stored as
+        the pick first, so the next sign-in on it starts there; fix round, 18 Dec 2026). Whenever the person changes
         (a switch, Lock, the idle lock, still-here finding the switch ended, the device forgotten),{' '}
         <Mono>lib/sharedDevice.js</Mono>&apos;s <Mono>set()</Mono> calls the layer&apos;s <Mono>onPersonChange</Mono>{' '}
         (handed over with <Mono>setServerCalls()</Mono>), which invalidates every query: the page is read again

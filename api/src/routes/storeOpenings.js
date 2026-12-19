@@ -26,12 +26,13 @@
 //   DELETE /:id                  a draft (not one already created)           venues manage
 //
 // Each area is set up only when the person has Manage on its page's module
-// (OPENING_AREAS.modules; Cash Recon also an owner or admin login), else it is
-// left out and listed as someone else's to do.
+// (OPENING_AREAS.modules; Cash Recon also an owner or admin, hasRole(): on a
+// shared tablet the person switched in too), else it is left out and listed
+// as someone else's to do.
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
+import { requireAuth, requirePermission, permissionLevels, hasRole } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { chatConfigured } from '../ai/apiKey.js'
 import { getAiSettings } from '../ai/settings.js'
@@ -59,7 +60,9 @@ const MODULES = [...new Set(OPENING_AREAS.flatMap(a => a.modules).concat(['scree
 async function access(req) {
   const levels = await permissionLevels(req, MODULES)
   const manages = m => levels[m] === 'manage'
-  const admin = req.isPlatformAdmin || ['owner', 'admin'].includes(req.user?.role)
+  // hasRole(): the account and, on a shared tablet, the office PIN person
+  // switched in (never the account's role alone).
+  const admin = hasRole(req, 'owner', 'admin')
   const areas = OPENING_AREAS.filter(a =>
     (a.any ? a.modules.some(manages) : a.modules.every(manages)) && (!a.admin || admin)).map(a => a.key)
   return { areas, allowed: k => areas.includes(k), allowedModule: manages }

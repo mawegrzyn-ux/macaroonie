@@ -10,7 +10,9 @@
 // A shared device opened in another restaurant than its own (the group
 // switched on it) is refused by the API on every call (409
 // shared_device_other_group, 18 Dec 2026): This device is shared for ...,
-// with Switch back and Sign out. The device stays shared.
+// with Switch back and Sign out. The device stays shared, Switch back
+// keeps it there whatever organisation the login picked, and Sign out leaves
+// the device's restaurant as the pick for the next sign-in.
 
 import { useEffect, useRef, useState } from 'react'
 import { useAuth0 } from '@auth0/auth0-react'
@@ -198,6 +200,20 @@ export default function TenantGate({ children }) {
     logout({ logoutParams: { returnTo: window.location.origin } })
   }
 
+  // This device is shared for another restaurant. Switch back counts this
+  // login's organisation as applied, or the effect above would switch to it
+  // again once /me answers in the device's own restaurant (refused again: a
+  // first tap that seemed to do nothing). Sign out leaves the device's own
+  // restaurant as the pick, so the next sign-in on it starts there.
+  function backToDevice(id) {
+    if (freshLogin) markLogin(freshLogin.key)
+    pick(id)
+  }
+  function signOutToDevice(id) {
+    setSelectedTenant(id)
+    signOut()
+  }
+
   const again = () => renewSignIn(loginWithRedirect, { force: true })
 
   // GET /me itself found the sign-in ended: there is no page to keep yet.
@@ -239,7 +255,11 @@ export default function TenantGate({ children }) {
   if (error?.body?.code === OTHER_GROUP && error.body.group?.id) {
     return withBox(
       <Screen>
-        <OtherGroup refusal={error.body} onBack={() => pick(error.body.group.id)} onSignOut={signOut} />
+        <OtherGroup
+          refusal={error.body}
+          onBack={() => backToDevice(error.body.group.id)}
+          onSignOut={() => signOutToDevice(error.body.group.id)}
+        />
       </Screen>
     )
   }
