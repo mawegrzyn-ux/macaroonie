@@ -87,6 +87,8 @@ export const MANAGER_ACTIONS = [
   { key: 'refund',        permission: 'refund', label: 'Refunds',                       hint: 'Giving money back on a closed check.' },
   // Migration 225 (shared/pos/charges.js, discounts.js).
   { key: 'remove_charge', permission: null,     label: 'Taking an optional charge off', hint: 'Like the service charge. Charges that aren\'t optional always need a manager.' },
+  // Gift vouchers (docs/VOUCHERS.md 6.1, D19): no role permission of its own, off by default.
+  { key: 'sell_voucher',  permission: null,     label: 'Selling gift vouchers',         hint: 'Putting a gift voucher on a check to sell it. Refunding one is Refunds.' },
   // Discounts typed in on the till are the role's Type a discount (migration 246).
 ]
 export const MANAGER_ACTION_KEYS = MANAGER_ACTIONS.map(a => a.key)

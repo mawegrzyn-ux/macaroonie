@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import { as, ok, closeApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
+import { reopenClosedDays } from './support/fixtures/bookings.mjs'
 import { groupFor, sortTasks, GROUPS, closingTime } from '../src/services/opsToday.js'
 import { addDays, weatherText } from '../../shared/localInfo.js'
 
@@ -21,6 +22,9 @@ before(async () => {
   owner = as(A.owner, ids.a)
   V = filled.ids.venue
   V2 = filled.ids.venue2
+  // The fixtures close Christmas, and a closed day has no cash-up (R4): open
+  // again, so the cash-ups hold at any date. The cash-up test closes a day of its own.
+  await reopenClosedDays(owner, V)
   today = (await feed(owner)).date
 })
 after(closeApp)

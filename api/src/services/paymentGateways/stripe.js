@@ -84,6 +84,16 @@ export function stripeEvent(event, account = null) {
   return { ref: obj.id, status, tenant_id: obj.metadata.tenant_id || null, raw: { event: event.id, event_type: event.type, account } }
 }
 
+/**
+ * Stripe's least charge, in the currency's minor units: 30p in pounds, 50
+ * cents in euros, dollars and most others. A card part under it is refused
+ * (amount_too_small), so gift vouchers leave at least this much for the card
+ * (leaveMinimum() in orderVouchers.js).
+ */
+export function cardMinimum(currency) {
+  return String(currency || 'GBP').toUpperCase() === 'GBP' ? 30 : 50
+}
+
 export default {
   key: 'stripe',
   label: 'Card',
@@ -95,17 +105,22 @@ export default {
     return !!tenant?.stripe_ready
   },
 
+  // What the card must charge at least (index.js leastCharge()).
+  minimumPence: cardMinimum,
+
   async start({ order, venue, tenant }) {
     const s = tenant?.stripe
     if (!s?.ready || !s.via) throw httpError(422, 'Card payments aren\'t set up here')
+    // The card pays what gift vouchers don't (orders.voucher_pence, migration 358; index.js onlinePart()).
+    const amount = Math.max(0, (Number(order.total_pence) || 0) - (Number(order.voucher_pence) || 0))
     // The platform's fee only through Connect: Stripe takes no application fee on an account of the group's own.
-    const fee = s.fee_allowed ? Math.max(0, Math.min(Number(order.platform_fee_pence) || 0, order.total_pence - 1)) : 0
+    const fee = s.fee_allowed ? Math.max(0, Math.min(Number(order.platform_fee_pence) || 0, amount - 1)) : 0
     const r = await stripeCall('/v1/payment_intents', {
       method: 'POST',
       ...s.via,
       idempotency: 'mcrn-order-' + order.id + '-' + randomUUID(),
       form: {
-        amount: order.total_pence,
+        amount,
         currency: String(order.currency || 'GBP').toLowerCase(),
         automatic_payment_methods: { enabled: true },
         application_fee_amount: fee > 0 ? fee : undefined,

@@ -606,8 +606,18 @@ test('a spend found on an expired voucher comes out of what expired, so an exten
   assert.deepEqual(lapsedValue([issue, expire, { kind: 'reinstate', amount_pence: 2000, uses: 0 }]), { amount: 3000, uses: 0 })
   assert.deepEqual(lapsedValue([issue, expire, { kind: 'reinstate', amount_pence: 5000, uses: 0 }, { kind: 'adjust', amount_pence: -1000, uses: 0 }]),
     { amount: 0, uses: 0 }, 'put back whole')
-  // Expired again after an extend: only the latest expiry counts.
+  // Expired again after an extend: the extend put the first back, so only the second is left.
   assert.deepEqual(lapsedValue([issue, expire, { kind: 'reinstate', amount_pence: 5000 }, { kind: 'expire', amount_pence: -1500 }]), { amount: 1500, uses: 0 })
+  // £30 lapsed, then a £5 refund given back and expired again at once (creditVoucher()): Extend puts all £35 back.
+  const redeem = { kind: 'redeem', amount_pence: -2000, uses: 0 }
+  assert.deepEqual(lapsedValue([issue, redeem, { kind: 'expire', amount_pence: -3000 }, { kind: 'credit', amount_pence: 500 }, { kind: 'expire', amount_pence: -500 }]),
+    { amount: 3500, uses: 0 })
+  // An item voucher used, its dish taken off after the date (its use back, active), then swept: its one use lapsed.
+  assert.deepEqual(lapsedValue([{ kind: 'issue', amount_pence: 4500, uses: 1 }, { kind: 'redeem', amount_pence: -4500, uses: -1 },
+    { kind: 'credit', amount_pence: 4500, uses: 1 }, { kind: 'expire', amount_pence: -4500, uses: -1 }]), { amount: 4500, uses: 1 })
+  // A spend found later came out of it first: the rest of both expiries stays.
+  assert.deepEqual(lapsedValue([issue, { kind: 'expire', amount_pence: -3000 }, { kind: 'reinstate', amount_pence: 1000 }, { kind: 'expire', amount_pence: -500 }]),
+    { amount: 2500, uses: 0 })
 
   const lapsed = moneyVoucher({ status: 'expired', balance_pence: 0, expires_at: '2027-01-01T00:00:00Z' })
   // £20 taken on an offline till the day before it expired with £50 on it.

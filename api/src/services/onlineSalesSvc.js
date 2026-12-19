@@ -36,6 +36,7 @@ export const TENDERS = {
   card_counter: 'Card at the counter',
   card_phone:   'Card by phone',
   online:       'Paid online',
+  gift_voucher: 'Gift voucher',
   test:         'Test payment (no money moves)',
   unpaid:       'Not marked paid yet',
 }
@@ -54,6 +55,8 @@ export function ownTenderKey(gateway) {
   if (gateway === 'cash') return 'cash'
   if (gateway === 'card_terminal') return 'card_counter'
   if (gateway === 'demo') return 'test'
+  // The gift voucher part of an online order (O1, migration 358): its own tender.
+  if (gateway === 'gift_voucher') return 'gift_voucher'
   const g = getGateway(gateway)
   if (g?.online) return 'online'
   return 'other:' + gateway
