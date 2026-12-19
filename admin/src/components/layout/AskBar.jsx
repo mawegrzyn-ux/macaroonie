@@ -65,6 +65,7 @@ const PLATFORM_SECTION = {
   children: [
     { kind: 'link', id: '_platform_home', label: 'Platform', route: '/platform', icon: 'Shield', children: [] },
     { kind: 'link', id: '_platform_backlog', label: 'Backlog', route: '/backlog', icon: 'KanbanSquare', children: [] },
+    { kind: 'link', id: '_platform_testing', label: 'Testing', route: '/testing', icon: 'FlaskConical', children: [] },
   ],
 }
 
