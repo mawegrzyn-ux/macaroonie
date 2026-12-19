@@ -30,7 +30,9 @@
 // certification, SLA, uptime figure, pen test, insurance, hosting region,
 // backup schedule or customer that the repo doesn't show: facts only the
 // owner knows are questions for the owner (docs/claude/outstanding/shell.md
-// item 432), never statements here. Counts that move with the code are
+// item 432), never statements here, unless the owner has answered one for
+// the page (432 lists the answers; so far the January 2027 date for full
+// production readiness in g-1, a plan, said as one). Counts that move with the code are
 // worked out from it below; counts of tests, pull requests and the
 // simulator's figures are dated. platform-site.test.mjs checks the ids, the
 // links, the counts and the figures it names against the code.
@@ -54,9 +56,9 @@ export const EVALUATE = {
   intro: 'For a CTO deciding whether Macaroonie fits their group, set out in five evaluation steps. Each step has a one-line verdict, key points, the detail and what is not in place yet.',
 
   glance: [
-    { id: 'g-1', label: 'Status', text: 'Pre-production: no customers yet. The first customers will join on a written agreement. No uptime record or case study is published.' },
-    { id: 'g-2', label: 'Hosting', text: 'One AWS Lightsail server runs the API, PostgreSQL and Redis, with no failover and no published SLA.' },
-    { id: 'g-3', label: 'Assurance', text: 'No SOC 2, ISO 27001 or Cyber Essentials certification and no independent penetration test.' },
+    { id: 'g-1', label: 'Status', text: 'Pre-production, no customers yet; planned to be fully production ready in January 2027. No uptime record or case study yet.' },
+    { id: 'g-2', label: 'Hosting', text: 'One AWS Lightsail server runs the API, PostgreSQL and Redis, with no failover and no published SLA yet.' },
+    { id: 'g-3', label: 'Assurance', text: 'No SOC 2, ISO 27001 or Cyber Essentials certification and no independent penetration test yet.' },
   ],
 
   steps: [
