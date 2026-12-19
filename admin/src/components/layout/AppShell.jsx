@@ -9,7 +9,7 @@ import * as LucideIcons from 'lucide-react'
 import {
   LogOut, Menu, X, Search,
   Eye, EyeOff, RefreshCw, Maximize2, Minimize2, Columns, LayoutList, Layers,
-  Shield, ChevronDown, Hand, KanbanSquare, Sparkles,
+  Shield, ChevronDown, Hand, KanbanSquare, Sparkles, FlaskConical,
 } from 'lucide-react'
 import { AskContext, AskOverlay, isAskShortcut } from '@/components/layout/AskBar'
 
@@ -98,6 +98,7 @@ const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 
 const PLATFORM_NAV = [
   { label: 'Platform',  to: '/platform', icon: Shield },
   { label: 'Backlog',   to: '/backlog',  icon: KanbanSquare },
+  { label: 'Testing',   to: '/testing',  icon: FlaskConical },
 ]
 
 function NavItem({ item, open }) {

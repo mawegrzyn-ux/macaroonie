@@ -65,6 +65,7 @@ import { pages as rota } from './rota.js'
 import { pages as screens } from './screens.js'
 import { pages as shell } from './shell.js'
 import { pages as stock } from './stock.js'
+import { pages as testing } from './testing.js'
 import { pages as till } from './till.js'
 import { pages as vouchers } from './vouchers.js'
 import { pages as website } from './website.js'
@@ -72,7 +73,7 @@ import { pages as website } from './website.js'
 /** Each area's pages, by the area's slug (its file's name). */
 export const AREA_PAGES = {
   bookings, cash, core, dashboards, emails, forecast, hs, hub, kiosk, kitchen, 'local-info': localInfo, loyalty,
-  menus, ordering, pepper, purchasing, recipes, reports, rota, screens, shell, stock, till, vouchers, website,
+  menus, ordering, pepper, purchasing, recipes, reports, rota, screens, shell, stock, testing, till, vouchers, website,
 }
 
 export { SECTIONS }

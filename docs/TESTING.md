@@ -380,8 +380,9 @@ rules. Every count below was redone independently, every CI claim was read again
   in the office, and the device trials in the design documents. Each suite opens to its files, and
   each file to its tests.
 - **4,135 automated tests in 428 files** at `main` e8e2b82 (19 Dec 2026): 1,912 unit tests that need
-  no database and 2,223 API tests. Beside them sit 120 other pipeline checks, 14 tools run by hand,
-  7 office test tools (19 actions) and 14 written device trials (appendix A).
+  no database and 2,223 API tests. Beside them sit 126 other pipeline checks, 14 tools run by hand,
+  7 office test tools (20 actions) and 14 written device trials (appendix A, where the lister
+  corrected four figures).
 - **The 1,555** was the shared unit test count on the Pepper slide decks branch (`pepper-pages`),
   quoted in its pull request; `main` had 1,543 (section 1). The page reads its counts from the code at
   a named commit, so a figure like this can no longer drift.
@@ -391,9 +392,9 @@ rules. Every count below was redone independently, every CI claim was read again
 - **The list builds itself.** A lister reads the code at the deployed commit, and a CI check fails
   when a test file sits outside every suite. Results per test come from a small reporter of our own
   on each CI test step, because Node's built-in reporters do not name a passing test's file.
-- **C1, the list on its own, is the first step after wave 0**: no GitHub key, no runner, no workflow
-  change, 2 to 2.5 h. Results per test follow with wave 1 (C2, 1 to 1.5 h more), manual records take
-  1.5 to 2 h (C3), and per-test trends join wave 2 (C4).
+- **C1, the list on its own, is the first step after wave 0**: no GitHub key and no runner; three
+  steps added to CI's areas job, 2 to 2.5 h. Results per test follow with wave 1 (C2, 1 to 1.5 h
+  more), manual records take 1.5 to 2 h (C3), and per-test trends join wave 2 (C4).
 - **On the earlier ask:** the Wipes column names the database each tool empties. None is live; the
   office's Clear bookings, which deleted real bookings, was fixed in wave 0. Two paid checks wipe
   nothing, but they write to whatever database `api/.env` names.
@@ -419,7 +420,7 @@ The Testing page (`/testing`, platform admins only) gains a **Tests** tab at `/t
 header is one line of totals with its commit (the times and results are placeholders):
 
 > At `main` e8e2b82, checked out <time>. Automated tests 4,135 in 428 files (unit 1,912,
-> API 2,223). Other pipeline checks 120. Run by hand 14. Office test tools 7. Device trials 14.
+> API 2,223). Other pipeline checks 126. Run by hand 14. Office test tools 7. Device trials 14.
 > Last on `main`: <passed> passed, <failed> failed, <skipped> skipped, <time> ago.
 
 | View | What it shows |
@@ -545,14 +546,40 @@ At `main` e8e2b82 (7c64685 had 255 API files and 2,200 API tests).
 | Unit tests with no database (shared, till rules, hub, simulator, Office app, Player app) | 6 | 170 | 1,912 |
 | API tests (5 CI parts) | 1 | 258 | 2,223 |
 | **All automated tests** | **7** | **428** | **4,135** |
-| Other checks in the pipeline | 9 | | 120 checks: hub on Windows 48, Remote on Windows 37, simulator nightly 14, Player native build 6, deploy 5, migrations and API start 3, Office app bundle 3, areas 2, Player app bundle 2 |
-| Run by hand by developers and agents | 14 | | Browser checks 59 assertions; simulator scenarios 6 (17 named checks each); fake-clock self-test 4 checks; Pepper evaluation 42 tasks; smart report check 92 requests; forecast notes check 1; report catalogue status 1; character check 1; admin build 1; till build 1; Play Store pictures 7; printer trial 2 tickets; kiosk demo data and fake-clock runners make no count of their own |
-| Test tools in the office | 7 | | 19 actions |
+| Other checks in the pipeline | 9 | | 126 checks (corrected by the lister, below; written as 120): hub on Windows 48, Remote on Windows 37, simulator nightly 23, Player native build 3, deploy 5, migrations and API start 3, Office app bundle 3, areas 2, Player app bundle 2 |
+| Run by hand by developers and agents | 14 | | Browser checks 59 assertions; simulator scenarios 6 (77 named checks: s1-small and s1-busy 9 each, chain-small, friday-small and friday-chain 14 each, friday-chain-load 17; corrected by the lister, written as 17 each); fake-clock self-test 4 checks; Pepper evaluation 42 tasks; smart report check 92 requests; forecast notes check 1; report catalogue status 1; character check 1; admin build 1; till build 1; Play Store pictures 7; printer trial 2 tickets; kiosk demo data and fake-clock runners make no count of their own |
+| Test tools in the office | 7 | | 20 actions (written as 19, with no list): Test data 5, widget test 1, kitchen test bench 9, email test 1, print test 1, notice test 1, key checks 2 |
 | Device trials written in design documents | 5 documents | | 14 (and none written for the two phone apps) |
 
 The unit tests were run at 7c64685, f990100 and e8e2b82: 1,912 passed each time, in 20 to 30 s. The
 API tests were counted from the code and not run, because running them empties their database. The
 lister (C1) replaces these figures with its own at each commit.
+
+**Checked by the lister (C1, 19 Dec 2026).** `node scripts/testing/catalogue.mjs summary --rev e8e2b82
+--registry scripts/testing/suites.json` gives the automated figures above exactly: 4,135 tests in 428
+files, unit 1,912 in 170 files (shared 1,122, till rules 421, hub 46, simulator 267, Office app 41,
+Player app 15), API 2,223 in 258 files, and the 7 loop calls making 93 tests. It also gives 14 tools
+run by hand and 14 device trials in 5 documents. Four figures were wrong, and are corrected in the
+table:
+
+- **Simulator nightly: 23, not 14.** The job runs two scenarios, and each reports its own named
+  checks: `s1-small` 9 (A1 to A7, A10, A11) and `chain-small` 14 (those 9 and C1 to C3, K1, P1). 14 is
+  the number of different check ids across the two; results come per scenario, so the list has 23.
+- **Player native build: 3, not 6.** The job has three steps that check something (the prebuild, the
+  debug build and the merged manifest's services and permissions), and each step gives one result.
+- **Simulator scenarios: 77 named checks, not 17 each.** Only `friday-chain-load` has 17.
+- **Office actions: 20, not 19.** The 19 had no list; the registry names each action, and the table
+  gives them.
+
+At e8e2b82 the lister itself reads 125 pipeline checks, one short of 126: the deploy's step was then
+called "restart api", which the registry, written for today's "reload api", does not find. It says
+so (`Not listed`). Older commits are listed with today's registry and can differ in this way.
+
+At the C1 branch (19 Dec 2026, a09cf93 and after) the list has 4,238 automated tests in 440 files:
+unit 1,950 (shared 1,135, till rules 431, hub 48, simulator 267, Office app 41, Player app 15, and the
+lister's own 13 in `scripts/testing/test/`), API 2,288 in 267 files (52 tests in 7 files merged to
+`main` since e8e2b82, and C1's own 13 in 2 files). Pipeline checks 127 (the areas job's new step,
+"Every test file in a suite"), office actions 21 (wave 0's Clear test bookings).
 
 ---
 
@@ -787,9 +814,10 @@ never run, not seen for 30 days).
   its history, links to its run (`/testing/runs/:id`) and to the GitHub job, and an **Add to backlog**
   button that makes a platform backlog item with the test's name and the run's link.
 
-Tags come from the code: a file that calls `resetAndSeed()` wipes; clock helpers such as
-`sellTwoDays()`, `openDay()` and `reopenClosedDays()` tag a file "near midnight" or "closed days"; a
-conditional skip tags its test.
+Tags come from the code: an API test file that calls `resetAndSeed()` wipes (every file of another
+kind of suite wipes when its suite does, from the registry's `wipes`); `sellTwoDays()` tags a file
+"near midnight", and `openDay()` and `reopenClosedDays()`, which step past or reopen the fixture
+venue's closed days, tag it "closed days"; a conditional skip tags its test.
 
 The standard design rules apply: 48 px rows, nothing hover-only, each status a word as well as a
 colour, `section-head` cards, a scroll container per page and `max-h-[85vh]` panels. At 1015 px a row

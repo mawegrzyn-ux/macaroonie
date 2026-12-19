@@ -1,0 +1,471 @@
+{
+  "about": "The registry of the Tests list (docs/TESTING.md Part 2, appendix C1): every suite, tool and check, read by scripts/testing/catalogue.mjs. A new test inside an existing glob needs no edit here; a new kind of suite, tool or trial does. Kinds: node (node --test files, globs), count (lines matching a pattern in files), steps (named steps of a workflow job), simulator (scenarios and their check ids), tool (one tool run by hand), office (a test tool in the office and its actions), trial (device trials written in a design document). needs: postgres-redis, windows, android-sdk, hardware, paid-model. runs.where: every-pr, some-prs, nightly, deploy, by-hand, office.",
+  "groups": [
+    { "id": "unit", "name": "Unit tests", "about": "Node tests with no database", "counts": "tests" },
+    { "id": "api", "name": "API tests", "about": "The API's own tests, on a database of their own", "counts": "tests" },
+    { "id": "pipeline", "name": "Other pipeline checks", "about": "Checks in the GitHub workflows that are not node tests", "counts": "tests" },
+    { "id": "hand", "name": "Run by hand", "about": "Tools developers and agents run by hand", "counts": "suites" },
+    { "id": "office", "name": "Office test tools", "about": "Test tools in the office, for people at a group", "counts": "suites" },
+    { "id": "trials", "name": "Device trials", "about": "Trials on real devices, written in the design documents", "counts": "tests" }
+  ],
+  "automated": ["unit", "api"],
+  "tags": [
+    { "tag": "near midnight", "calls": ["sellTwoDays"] },
+    { "tag": "closed days", "calls": ["reopenClosedDays", "openDay"] }
+  ],
+  "suites": [
+    {
+      "id": "shared", "name": "Shared rules", "group": "unit", "kind": "node",
+      "globs": ["shared/test/*.test.mjs"],
+      "command": "node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "shared-tests", "step": "node --test", "trigger": "Every pull request and every push to main" },
+      "docs": ".claude/skills/macaroonie-test-db/SKILL.md"
+    },
+    {
+      "id": "till-rules", "name": "Till rules", "group": "unit", "kind": "node",
+      "globs": ["shared/pos/test/*.test.mjs"],
+      "command": "node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "shared-tests", "step": "node --test", "trigger": "Every pull request and every push to main" },
+      "docs": "docs/POS.md"
+    },
+    {
+      "id": "hub", "name": "Venue hub", "group": "unit", "kind": "node",
+      "globs": ["hub/test/*.test.mjs"],
+      "command": "node --test hub/test/*.test.mjs",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "shared-tests", "step": "hub tests", "trigger": "Every pull request and every push to main" },
+      "docs": "docs/claude/areas/hub.md"
+    },
+    {
+      "id": "sim", "name": "Simulator", "group": "unit", "kind": "node",
+      "globs": ["sim/test/*.test.mjs"],
+      "command": "node --test sim/test/*.test.mjs",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "shared-tests", "step": "simulator tests", "trigger": "Every pull request and every push to main" },
+      "docs": "docs/SIMULATOR.md"
+    },
+    {
+      "id": "office-app", "name": "Macaroonie Office app", "group": "unit", "kind": "node",
+      "globs": ["office-app/test/*.test.mjs"],
+      "command": "cd office-app && npm test",
+      "needs": [], "wipes": null,
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/office-app.yml", "job": "bundle", "step": "npm test", "trigger": "Pull requests and pushes to main that change office-app/" },
+      "docs": "docs/claude/areas/shell.md"
+    },
+    {
+      "id": "player-app", "name": "Macaroonie Player app", "group": "unit", "kind": "node",
+      "globs": ["android-app/test/*.test.mjs"],
+      "command": "cd android-app && npm test",
+      "needs": [], "wipes": null,
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/android-app.yml", "job": "bundle", "step": "npm test", "trigger": "Pull requests and pushes that change android-app/" },
+      "docs": "docs/ANDROID_HUB.md"
+    },
+    {
+      "id": "lister", "name": "The Tests list's lister", "group": "unit", "kind": "node",
+      "globs": ["scripts/testing/test/*.test.mjs"],
+      "command": "node --test scripts/testing/test/*.test.mjs",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "areas", "step": "The Tests list's own tests", "trigger": "Every pull request and every push to main" },
+      "docs": "docs/TESTING.md"
+    },
+    {
+      "id": "api", "name": "API tests", "group": "api", "kind": "node",
+      "globs": ["api/test/*.test.mjs"],
+      "parts": { "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"] },
+      "command": "cd api && eval \"$(../scripts/test-env.sh <name>)\" && npm test",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "A database of its own: in CI a Postgres container made for the job (macaroonie_test); by hand macaroonie_test_<name>, made by scripts/test-env.sh. Never live." },
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "api-tests", "step": "Tests", "trigger": "Every pull request and every push to main, in four parts and the cross-tenant sweep" },
+      "docs": ".claude/skills/macaroonie-test-db/SKILL.md"
+    },
+    {
+      "id": "hub-windows", "name": "Venue hub on Windows", "group": "pipeline", "kind": "count",
+      "file": "hub/test/windows/install-test.ps1", "pattern": "^\\s*Check\\s", "nameFrom": "last-string",
+      "command": "the hub-windows workflow (Run workflow on GitHub)",
+      "needs": ["windows"], "wipes": null,
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/hub-windows.yml", "job": "install", "trigger": "Pull requests and pushes to main that change hub/; by hand. Once per shell (Windows PowerShell and PowerShell 7)" },
+      "docs": "docs/claude/areas/hub.md"
+    },
+    {
+      "id": "remote-windows", "name": "Macaroonie Remote on Windows", "group": "pipeline", "kind": "count",
+      "file": "remote/test/windows/install-test.ps1", "pattern": "^\\s*Check\\s", "nameFrom": "last-string",
+      "command": "the remote-windows workflow (Run workflow on GitHub)",
+      "needs": ["windows"], "wipes": null,
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/remote-windows.yml", "job": "install", "trigger": "Pull requests and pushes that change remote/; by hand. Once per shell" },
+      "docs": "docs/claude/areas/till.md"
+    },
+    {
+      "id": "sim-nightly", "name": "Simulator, nightly", "group": "pipeline", "kind": "simulator",
+      "checkFiles": ["sim/lib/reconcile.mjs", "sim/lib/reconcileChain.mjs", "sim/lib/load.mjs"],
+      "command": "the sim workflow (Run workflow on GitHub)",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "A database of its own on the job's Postgres container (local-api.sh --fresh)" },
+      "runs": { "where": "nightly", "workflow": ".github/workflows/sim.yml", "job": "scenarios", "trigger": "Every night at 05:17 UTC on main, and by hand" },
+      "docs": "docs/claude/areas/sim.md"
+    },
+    {
+      "id": "player-native", "name": "Player app native build", "group": "pipeline", "kind": "steps",
+      "command": "the android-app workflow",
+      "needs": ["android-sdk"], "wipes": null,
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/android-app.yml", "job": "native", "trigger": "Pull requests and pushes that change android-app/" },
+      "checks": [
+        { "name": "Expo prebuild for Android", "match": "npx expo prebuild --platform android" },
+        { "name": "The debug APK builds", "match": ":app:assembleDebug" },
+        { "name": "The merged manifest has remote support's services and permissions", "match": "The merged manifest has remote support" }
+      ],
+      "docs": "docs/ANDROID_HUB.md"
+    },
+    {
+      "id": "deploy", "name": "The deploy", "group": "pipeline", "kind": "steps",
+      "command": "push to main (never by hand)",
+      "needs": [], "wipes": null,
+      "runs": { "where": "deploy", "workflow": ".github/workflows/deploy.yml", "job": "deploy", "trigger": "Every push to main that changes more than the two phone apps" },
+      "checks": [
+        { "name": "Migrations run", "match": "database: run pending migrations" },
+        { "name": "The office builds", "match": "admin: install + build" },
+        { "name": "The till app builds", "match": "till app (pos.): install + build" },
+        { "name": "The API reloads with every worker online", "match": "reload api" },
+        { "name": "The health check answers", "match": "health check" }
+      ],
+      "docs": "docs/claude/areas/infra.md"
+    },
+    {
+      "id": "database", "name": "Migrations and API start", "group": "pipeline", "kind": "steps",
+      "command": "part of ci.yml",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "The job's own Postgres container (macaroonie)" },
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "database", "trigger": "Every pull request and every push to main" },
+      "checks": [
+        { "name": "Every migration on an empty database", "match": "name: Migrate an empty database" },
+        { "name": "Migrating again does nothing", "match": "name: Migrate again (nothing to do)" },
+        { "name": "The API starts and answers its health check", "match": "name: Start the API" }
+      ],
+      "docs": "docs/claude/areas/infra.md"
+    },
+    {
+      "id": "office-bundle", "name": "Office app bundle", "group": "pipeline", "kind": "steps",
+      "command": "the office-app workflow",
+      "needs": [], "wipes": null,
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/office-app.yml", "job": "bundle", "trigger": "Pull requests and pushes to main that change office-app/" },
+      "checks": [
+        { "name": "The Expo config reads", "match": "npx expo config --type public" },
+        { "name": "The Android bundle builds", "match": "npx expo export --platform android" },
+        { "name": "The iOS bundle builds", "match": "npx expo export --platform ios" }
+      ],
+      "docs": "docs/claude/areas/shell.md"
+    },
+    {
+      "id": "areas", "name": "Areas", "group": "pipeline", "kind": "steps",
+      "command": "node scripts/check-areas.mjs; node scripts/check-areas.mjs imports; node scripts/testing/catalogue.mjs check",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "areas", "trigger": "Every pull request and every push to main" },
+      "checks": [
+        { "name": "The map: no file claimed by two areas", "match": "name: The map" },
+        { "name": "No new import into another area's private files", "match": "name: Imports across areas" },
+        { "name": "Every test file is in a suite of the Tests list", "match": "name: Every test file in a suite" }
+      ],
+      "docs": "docs/PARALLEL_WORK.md"
+    },
+    {
+      "id": "player-bundle", "name": "Player app bundle", "group": "pipeline", "kind": "steps",
+      "command": "the android-app workflow",
+      "needs": [], "wipes": null,
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/android-app.yml", "job": "bundle", "trigger": "Pull requests and pushes that change android-app/" },
+      "checks": [
+        { "name": "The Expo config reads", "match": "npx expo config --type public" },
+        { "name": "The Android bundle builds", "match": "npx expo export --platform android" }
+      ],
+      "docs": "docs/ANDROID_HUB.md"
+    },
+    {
+      "id": "browser-checks", "name": "Browser checks", "group": "hand", "kind": "count",
+      "globs": [".claude/skills/macaroonie-browser-check/scripts/check-*.mjs"], "pattern": "\\bok\\(", "nameFrom": "line", "rowKind": "check",
+      "command": "bash .claude/skills/macaroonie-browser-check/scripts/start.sh <name>, then a Playwright script",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "macaroonie_test_<HARNESS_DB>, the harness's own" },
+      "runs": { "where": "by-hand", "trigger": "By hand, after a change to a screen" },
+      "docs": ".claude/skills/macaroonie-browser-check/SKILL.md"
+    },
+    {
+      "id": "sim-scenarios", "name": "Simulator scenarios", "group": "hand", "kind": "simulator", "perScenario": true,
+      "globs": ["sim/scenarios/*.json"],
+      "checkFiles": ["sim/lib/reconcile.mjs", "sim/lib/reconcileChain.mjs", "sim/lib/load.mjs"],
+      "command": "node sim/run.mjs --base http://127.0.0.1:3093 --scenario sim/scenarios/<name>.json",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "macaroonie_test_<name> (local-api.sh --fresh drops and makes it again), or a cluster of its own in /tmp" },
+      "runs": { "where": "by-hand", "trigger": "By hand" },
+      "docs": "docs/SIMULATOR.md"
+    },
+    {
+      "id": "fake-clock-selftest", "name": "Fake-clock self-test", "group": "hand", "kind": "count",
+      "file": ".claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh", "pattern": "^# (\\d+\\. .+)$", "rowKind": "check",
+      "command": "bash .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "Clusters of its own in /tmp, removed at the end" },
+      "runs": { "where": "by-hand", "trigger": "By hand, after a change to the fake-clock scripts" },
+      "docs": ".claude/skills/macaroonie-ci-lessons/SKILL.md"
+    },
+    {
+      "id": "fake-clock-runs", "name": "Fake-clock runs", "group": "hand", "kind": "tool",
+      "files": [".claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh", ".claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh"],
+      "item": "API tests at a moment of the clock (one run or the sweep of risky hours)",
+      "command": "bash .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh <name> '<moment>' <test files>",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "macaroonie_test_fc<name>, a cluster of its own in /tmp, removed at the end" },
+      "runs": { "where": "by-hand", "trigger": "By hand, before a push that touches dates or times" },
+      "docs": ".claude/skills/macaroonie-ci-lessons/SKILL.md"
+    },
+    {
+      "id": "pepper-eval", "name": "Pepper evaluation", "group": "hand", "kind": "count",
+      "globs": ["api/eval/tasks/*.mjs"], "pattern": "^\\s*id:\\s*'([^']+)'", "rowKind": "check",
+      "command": "cd api && node eval/run.mjs",
+      "needs": ["postgres-redis", "paid-model"],
+      "wipes": { "database": "A test-env database, emptied before each trial" },
+      "runs": { "where": "by-hand", "trigger": "By hand; a live run calls the real model and waits for the owner" },
+      "docs": "api/eval/README.md"
+    },
+    {
+      "id": "smart-report-check", "name": "Smart report check", "group": "hand", "kind": "count",
+      "file": "api/scripts/report-requests.js", "pattern": "^\\s*\\{ area: '[^']+', request: '((?:[^'\\\\]|\\\\.)*)'", "rowKind": "check",
+      "command": "cd api && node scripts/report-smart-check.js --tenant <slug>",
+      "needs": ["paid-model"],
+      "wipes": null, "writes": "whatever database api/.env names",
+      "runs": { "where": "by-hand", "trigger": "By hand, before each release of the smart builder" },
+      "docs": "docs/REPORTS.md"
+    },
+    {
+      "id": "forecast-notes-check", "name": "Forecast notes check", "group": "hand", "kind": "tool",
+      "file": "api/scripts/forecast-notes-check.js",
+      "command": "cd api && node scripts/forecast-notes-check.js",
+      "needs": ["paid-model"],
+      "wipes": null, "writes": "whatever database api/.env names: a notes row, and it can make Pepper's figures for the week again",
+      "runs": { "where": "by-hand", "trigger": "By hand" },
+      "docs": "docs/FORECAST.md"
+    },
+    {
+      "id": "report-catalogue", "name": "Report catalogue status", "group": "hand", "kind": "tool",
+      "file": "api/scripts/report-catalogue.js",
+      "command": "cd api && node scripts/report-catalogue.js",
+      "needs": [], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand" },
+      "docs": "docs/REPORTS.md"
+    },
+    {
+      "id": "character-check", "name": "Character check (rule 25)", "group": "hand", "kind": "tool",
+      "file": ".claude/skills/macaroonie-ci-lessons/SKILL.md",
+      "item": "No typographic quotes as delimiters and no invisible characters in the changed files",
+      "command": "the grep in CLAUDE.md rule 25 and macaroonie-feature-step",
+      "needs": [], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand, before every push" },
+      "docs": ".claude/skills/macaroonie-ci-lessons/SKILL.md"
+    },
+    {
+      "id": "admin-build", "name": "Office build", "group": "hand", "kind": "tool",
+      "file": "admin/vite.config.js",
+      "item": "The office builds, its main bundle under the 6 MiB precache limit",
+      "command": "cd admin && env -u NODE_ENV npx vite build",
+      "needs": [], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand before shipping a change to the office; the deploy builds it too" },
+      "docs": "docs/claude/areas/infra.md"
+    },
+    {
+      "id": "till-build", "name": "Till build", "group": "hand", "kind": "tool",
+      "file": "pos/vite.config.js",
+      "item": "The till, kitchen screen and kiosk apps build",
+      "command": "cd pos && npx vite build",
+      "needs": [], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand before shipping a change to the device apps; the deploy builds it too" },
+      "docs": "docs/claude/areas/till.md"
+    },
+    {
+      "id": "play-store-pictures", "name": "Play Store pictures", "group": "hand", "kind": "count",
+      "file": "office-app/store-assets/android/make-assets.mjs", "pattern": "\\bfile: '(\\d\\d-[^']+\\.png)'", "rowKind": "check",
+      "command": "node office-app/store-assets/android/make-assets.mjs",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "Its own test-env database" },
+      "runs": { "where": "by-hand", "trigger": "By hand, when the Office app's listing changes" },
+      "docs": "docs/claude/areas/shell.md"
+    },
+    {
+      "id": "printer-trial", "name": "Printer trial", "group": "hand", "kind": "count",
+      "file": "hub/bin/test-print.js", "pattern": "\\['([A-Z][^']+)', (?:kitchen|bill)\\]", "rowKind": "check",
+      "command": "node hub/bin/test-print.js <printer-ip>",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand, at a venue's printer" },
+      "docs": "docs/POS.md"
+    },
+    {
+      "id": "kiosk-demo-data", "name": "Kiosk demo data", "group": "hand", "kind": "tool",
+      "file": "api/test/tools/kiosk-demo-data.mjs",
+      "item": "The kiosk designer demo's data",
+      "command": "node api/test/tools/kiosk-demo-data.mjs",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "Its own test-env database" },
+      "runs": { "where": "by-hand", "trigger": "By hand, when the kiosk demo changes" },
+      "docs": "docs/claude/areas/kiosk.md"
+    },
+    {
+      "id": "test-data", "name": "Test data page", "group": "office", "kind": "office",
+      "file": "admin/src/pages/TestData.jsx",
+      "command": "Office: Test data (module test_data)",
+      "needs": [], "wipes": { "database": "Live, the group's own: Clear removes only the rows its generator marked, never a booking with a card payment" },
+      "who": "People with the Test data module at Manage (owners and admins unless their roles are changed)",
+      "runs": { "where": "office", "trigger": "In the office" },
+      "items": [
+        { "name": "Generate dummy bookings", "match": "title=\"Generate dummy bookings\"" },
+        { "name": "Clear test bookings", "match": "title=\"Clear test bookings\"" },
+        { "name": "Generate past till sales", "match": "title=\"Generate past till sales\"" },
+        { "name": "Clear test till sales", "match": "title=\"Clear test till sales\"" },
+        { "name": "Generate past health and safety logs", "match": "title=\"Generate past health & safety logs\"" },
+        { "name": "Clear generated health and safety logs", "match": "title=\"Clear generated health & safety logs\"" }
+      ],
+      "docs": "admin/src/pages/help/test-data.jsx"
+    },
+    {
+      "id": "widget-test", "name": "Widget test", "group": "office", "kind": "office",
+      "file": "admin/src/pages/WidgetTest.jsx",
+      "command": "Office: Widget test (module widget_test)",
+      "needs": [], "wipes": null, "writes": "the live database: a booking made here is a real booking",
+      "who": "People with the Widget test module (View or more)",
+      "runs": { "where": "office", "trigger": "In the office" },
+      "items": [
+        { "name": "Try the booking widget with a venue, date and covers", "match": "live widget preview running the real booking flow" }
+      ],
+      "docs": "admin/src/pages/help/bookings.jsx"
+    },
+    {
+      "id": "kitchen-bench", "name": "Kitchen test bench", "group": "office", "kind": "office",
+      "file": "pos/src/kitchen/Bench.jsx",
+      "command": "Office: Store tech > Kitchen screens > Test the kitchen",
+      "needs": [], "wipes": null,
+      "who": "People with the Store tech module (View or more)",
+      "runs": { "where": "office", "trigger": "In the office" },
+      "items": [
+        { "name": "Build a test order dish by dish", "match": "data-testid=\"bench-new-order\"" },
+        { "name": "Send a made-up order", "match": "data-testid=\"bench-random\"" },
+        { "name": "Rush: five made-up orders at once", "match": "data-testid=\"bench-rush\"" },
+        { "name": "Bump orders on the screens", "match": "bump them on the" },
+        { "name": "Switch the kitchen flow", "match": "onClick={() => switchFlow(f.id)}" },
+        { "name": "Take a screen offline and back", "match": "onClick={() => setScreenOffline(s.id, !off)}" },
+        { "name": "Fire a course", "match": "bench.fireCourse(o.id, cid)" },
+        { "name": "Void a dish", "match": "aria-label={'Void ' + i.name}" },
+        { "name": "Clear every test order", "match": "confirmLabel=\"Clear every test order?\"" }
+      ],
+      "docs": "admin/src/pages/help/kitchen.jsx"
+    },
+    {
+      "id": "email-test", "name": "Email designer test", "group": "office", "kind": "office",
+      "file": "admin/src/components/emails/EmailDesigner.jsx",
+      "command": "Office: an email's designer, Send test",
+      "needs": [], "wipes": null,
+      "who": "People with the Guest emails module at Manage",
+      "runs": { "where": "office", "trigger": "In the office" },
+      "items": [
+        { "name": "Send a test email to yourself", "match": "Send test" }
+      ],
+      "docs": "admin/src/pages/help/emails.jsx"
+    },
+    {
+      "id": "print-test", "name": "Print designer test print", "group": "office", "kind": "office",
+      "file": "admin/src/pages/PrintDesigner.jsx",
+      "command": "Office: a receipt or ticket design, Test print",
+      "needs": ["hardware"], "wipes": null,
+      "who": "People with the Store tech module at Manage",
+      "runs": { "where": "office", "trigger": "In the office, with a venue's printer" },
+      "items": [
+        { "name": "Print the saved design with the example order", "match": "Print a test" }
+      ],
+      "docs": "admin/src/pages/help/till.jsx"
+    },
+    {
+      "id": "notice-test", "name": "Notices test", "group": "office", "kind": "office",
+      "file": "admin/src/components/notices/NoticeSettings.jsx",
+      "command": "Office: notice settings, Send a test",
+      "needs": [], "wipes": null,
+      "who": "Anyone signed in to a group, to their own devices",
+      "runs": { "where": "office", "trigger": "In the office or the phone app" },
+      "items": [
+        { "name": "Send a test notice to this device", "match": "Send a test" }
+      ],
+      "docs": "admin/src/pages/help/mobile-app.jsx"
+    },
+    {
+      "id": "key-checks", "name": "Model key checks", "group": "office", "kind": "office",
+      "command": "Platform: AI usage, the model keys",
+      "needs": ["paid-model"], "wipes": null,
+      "who": "Platform admins",
+      "runs": { "where": "office", "trigger": "On the Platform page" },
+      "items": [
+        { "name": "Check the Claude key", "file": "admin/src/components/platform/AiKeyCard.jsx", "match": "Check the key now" },
+        { "name": "Check a picture maker's key", "file": "admin/src/components/platform/ImageKeysCard.jsx", "match": "Check the key" }
+      ],
+      "docs": "admin/src/pages/help/ai-assistant.jsx"
+    },
+    {
+      "id": "pos-trials", "name": "Till and hub trials (POS.md, phase 0)", "group": "trials", "kind": "trial",
+      "file": "docs/POS.md",
+      "command": "On a venue's printer and tablets",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand at a venue; trials 2 and 3 are parked" },
+      "items": [
+        { "name": "Trial 1: the hub prints a kitchen ticket and a receipt, cuts and opens the drawer", "match": "**Printing (`hub/`, done first)**" },
+        { "name": "Trial 2: two tablets talk to the hub with the internet down", "match": "**Terminal ↔ hub**" },
+        { "name": "Trial 3: two terminals working alone merge the same way every time", "match": "**Sync rules**" }
+      ],
+      "docs": "docs/POS.md"
+    },
+    {
+      "id": "android-hub-trials", "name": "Android hub on devices (ANDROID_HUB.md, phase 5)", "group": "trials", "kind": "trial",
+      "file": "docs/ANDROID_HUB.md",
+      "command": "On an Android box at a venue (not built)",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand, once the Android hub is built" },
+      "items": [
+        { "name": "A full service day through the hub", "match": "a full service day through the hub" },
+        { "name": "Internet down", "match": "internet down" },
+        { "name": "Power pulled", "match": "power pulled" },
+        { "name": "Router restarted", "match": "router restarted" },
+        { "name": "Wi-Fi dropped", "match": "Wi-Fi dropped" },
+        { "name": "72 hours running", "match": "72 hours running" },
+        { "name": "An update and a rollback", "match": "an update and a rollback" }
+      ],
+      "docs": "docs/ANDROID_HUB.md"
+    },
+    {
+      "id": "ordering-devices", "name": "Online ordering on real phones (ORDERING_APP.md)", "group": "trials", "kind": "trial",
+      "file": "docs/ORDERING_APP.md",
+      "command": "On real phones before launch",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand, before launch" },
+      "items": [
+        { "name": "An Android phone: install, push, Google Pay", "match": "an Android phone (install, push, Google Pay)" },
+        { "name": "An iPhone: Add to Home Screen, push after install, Apple Pay", "match": "an iPhone (Add to Home Screen, push after install, Apple Pay)" }
+      ],
+      "docs": "docs/ORDERING_APP.md"
+    },
+    {
+      "id": "sim-acceptance", "name": "Simulator acceptance (SIMULATOR.md, A8)", "group": "trials", "kind": "trial",
+      "file": "docs/SIMULATOR.md",
+      "command": "node sim/run.mjs --scenario sim/scenarios/s1-small.json --seed 42, three times; then s1-busy.json",
+      "needs": ["postgres-redis"], "wipes": { "database": "macaroonie_test_<name> (local-api.sh --fresh)" },
+      "runs": { "where": "by-hand", "trigger": "By hand, after a change to the simulator or what it drives" },
+      "items": [
+        { "name": "The small scenario with seed 42 exits 0 three times in a row, and so does the busy one", "match": "the small scenario with seed 42 exits 0 three times in a row" }
+      ],
+      "docs": "docs/SIMULATOR.md"
+    },
+    {
+      "id": "report-timings", "name": "Report timings (REPORTS.md)", "group": "trials", "kind": "trial",
+      "file": "docs/REPORTS.md",
+      "command": "Test data > Generate past till sales, then time the reports",
+      "needs": ["postgres-redis"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand" },
+      "items": [
+        { "name": "Timings at a year of trading for ten venues", "match": "timings at a year of trading for ten venues" }
+      ],
+      "docs": "docs/REPORTS.md"
+    }
+  ]
+}

@@ -55,6 +55,8 @@ export const decisions = {
     'Reached only through the row they belong to': ['feature_request_upvotes'],
     'The platform\'s own, the same for every group': [
       'platform_admins', 'platform_interest', 'platform_settings', 'backlog_items', 'schema_migrations', 'changelog_entries',
+      // The Tests list (migration 373): the platform's tests and checks, for the Testing page.
+      'test_cases', 'test_list',
     ],
   },
 }
