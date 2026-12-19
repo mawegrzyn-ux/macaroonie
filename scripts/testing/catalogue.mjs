@@ -674,7 +674,9 @@ const fmt = n => Number(n).toLocaleString('en-GB')
 export function summaryText(doc) {
   const t = doc.totals
   const grp = id => doc.groups.find(x => x.id === id)
-  const auto = doc.automated.map(id => `${grp(id)?.name.toLowerCase() || id} ${fmt(t.groups[id]?.tests || 0)}`).join(', ')
+  // "Unit tests" reads "unit tests" inside the line; "API tests" keeps its capitals.
+  const inLine = name => (/^[A-Z][a-z]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name)
+  const auto = doc.automated.map(id => `${grp(id) ? inLine(grp(id).name) : id} ${fmt(t.groups[id]?.tests || 0)}`).join(', ')
   const lines = [`Tests at ${doc.short}: ${fmt(t.automated.tests)} automated tests in ${fmt(t.automated.files)} files (${auto}).`]
   const others = doc.groups.filter(x => !doc.automated.includes(x.id)).map(x => {
     const unit = x.counts === 'suites' ? fmt(x.suites) : fmt(x.tests)

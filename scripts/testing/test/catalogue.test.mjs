@@ -189,7 +189,7 @@ test('listTests lists a tree: tests, loops, parts, wipes, tags, counts and named
   assert.deepEqual(file('hub/install-test.ps1').tests.map(r => r.name), ['the service is running', 'the installer finished', 'the installer finished (2)'])
   assert.deepEqual(doc.files.find(f => f.suite === 'database').tests.map(r => [r.name, r.line]), [['Migrate', 7]])
   assert.equal(doc.totals.groups.hand.suites, 1)
-  assert.match(summaryText(doc), /^Tests at [0-9a-f]{7}: 8 automated tests in 5 files \(unit tests 3, api tests 5\)\./)
+  assert.match(summaryText(doc), /^Tests at [0-9a-f]{7}: 8 automated tests in 5 files \(unit tests 3, API tests 5\)\./)
 })
 
 test('listTests names what is not listed: a stray test file, a gone path, a gone job, a gone step', t => {

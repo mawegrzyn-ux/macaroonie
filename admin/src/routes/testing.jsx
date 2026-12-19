@@ -4,11 +4,13 @@
 // (AppShell's PLATFORM_NAV), never in a group's menu. Each level of the
 // Tests tab has its own address; the file's path follows its suite.
 
-import React from 'react'
-import { LoadingPage } from './lib/LoadingPage'
+import { lazy, Suspense } from 'react'
 
-const Testing = React.lazy(() => import('@/pages/Testing'))
-const page = <React.Suspense fallback={<LoadingPage />}><Testing /></React.Suspense>
+// Loaded on demand, kept out of the main bundle (rule 24).
+const Testing = lazy(() => import('@/pages/Testing'))
+// Its own stand-in while it loads: routes/lib/ belongs to the reports area.
+const Loading = () => <div className="p-6 text-sm text-muted-foreground">Loading...</div>
+const page = <Suspense fallback={<Loading />}><Testing /></Suspense>
 
 export const routes = [
   { path: 'testing', shell: 'office', element: page },
