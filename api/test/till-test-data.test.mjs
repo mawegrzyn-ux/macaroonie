@@ -24,6 +24,7 @@ import crypto from 'node:crypto'
 import { as, ok, getApp, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
+import { reopenClosedDays } from './support/fixtures/bookings.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { runner, rowsOf, p, measures } from './support/reports.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
@@ -86,6 +87,9 @@ before(async () => {
   await fillTenant(B.owner, ids.b, { mark: 'Yyc', slug: 'yyc' })
   owner = as(A.owner, ids.a)
   V = filled.ids.venue
+  // The fixtures close Christmas, and the generator leaves closed days out:
+  // open again, so the only closed day in a range is the one a test closes.
+  await reopenClosedDays(owner, V)
   run = runner(ids.a)
   const { config } = await loadVenue()
   today = businessDate(new Date(), config.venue?.timezone || 'Europe/London', config.settings?.day_starts_at)

@@ -41,18 +41,48 @@ export async function fill(ctx) {
   }))
 }
 
+// The Today feed reads every area at once, each on a connection of its own. On a
+// database short of connections (the shared test server while other runs go) an
+// area's read fails and its tasks drop out of that read (the feed's errors), and the
+// task routes, which read the feed again, answer 503 (routes/ops.js findTask()).
+// So the feed is read again while the fridge check is off it and an area failed,
+// and a task call is tried again on a 503, a few times a moment apart. Any other
+// refusal fails the step at once.
+const TRIES = 5
+async function again(fn, whole = () => true) {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fn()
+      if (whole(res) || i === TRIES) return res
+    } catch (err) {
+      if (i === TRIES || !/ failed: 503 /.test(err.message)) throw err
+    }
+    await new Promise(r => setTimeout(r, 400 * i))
+  }
+}
+
 export async function fillLate(ctx) {
   const { V, mark, tenantId, ids, step, post, put, get } = ctx
-  // ── The task store (migration 278): a Today task given to the person, and
-  // the feed's record of it for the day (the notices sweep keeps it) ──
-  const feed = await step('today feed', () => get(`/api/ops/today?venue_id=${V}&time=10:00`))
-  const task = feed?.tasks.find(t => t.kind === 'fridge_check') || feed?.tasks[0]
+  // ── The task store (migration 278): the fridge check (hs.mjs: a fridge and a
+  // 09:00 check time, never logged on the real day) given to the person, and the
+  // feed's record of it for the day (the notices sweep keeps it). Always that
+  // task: another one is on the feed or not by what every other area made. Each
+  // call names the feed's day (the venue's, as Home sends it), so all three find
+  // the task on the same day's list ──
+  const task = await step('today feed', async () => {
+    const fridgeOf = f => f.tasks.find(t => t.kind === 'fridge_check')
+    const feed = await again(() => get(`/api/ops/today?venue_id=${V}&time=10:00`), f => fridgeOf(f) || !f.errors?.length)
+    const fridge = fridgeOf(feed)
+    if (!fridge) throw new Error(`no fridge check on the Today feed for ${feed.date}${feed.errors?.length ? ': ' + JSON.stringify(feed.errors) : ''}`)
+    return { ...fridge, date: feed.date }
+  })
   if (task) {
-    const people = await step('task people', () => get(`/api/ops/tasks/people?venue_id=${V}&key=${encodeURIComponent(task.key)}`))
+    const at = `venue_id=${V}&date=${task.date}&key=${encodeURIComponent(task.key)}`
+    const people = await step('task people', () => again(() => get(`/api/ops/tasks/people?${at}`)))
     const me = people?.people.find(p => p.me)
-    if (me) await step('task owner', () => post('/api/ops/tasks', { venue_id: V, key: task.key, action: 'assign', owner_id: me.id }))
+    if (me) await step('task owner', () => again(() => post('/api/ops/tasks', { venue_id: V, date: task.date, key: task.key, action: 'assign', owner_id: me.id })))
     await sql`INSERT INTO ops_task_days (tenant_id, venue_id, day, task_key, area, kind, title, compliance, late_at)
-              VALUES (${tenantId}, ${V}, current_date, ${task.key}, ${task.area}, ${task.kind}, ${task.title}, ${!!task.compliance}, now())
+              VALUES (${tenantId}, ${V}, ${task.date}, ${task.key}, ${task.area}, ${task.kind}, ${task.title}, ${!!task.compliance}, now())
               ON CONFLICT DO NOTHING`
   }
   // ── Push notices (migration 262) ──

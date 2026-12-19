@@ -65,6 +65,18 @@ async function until(fn, what, ms = 4000) {
 const quiet = (ms = 200) => new Promise(r => setTimeout(r, ms))
 const has = (c, pred) => c.got.find(pred)
 
+// The relay writes a session's accept and end without waiting for them
+// (acceptSession and endSession in remoteRelay.js), so the row can lag the
+// message the viewer got by a moment: read it again until it shows.
+async function rowWhen(read, done, ms = 4000) {
+  const end = Date.now() + ms
+  for (;;) {
+    const [row] = await read()
+    if ((row && done(row)) || Date.now() > end) return row
+    await new Promise(r => setTimeout(r, 15))
+  }
+}
+
 let server, wss, port
 const opened = []
 async function startWs() {
@@ -222,7 +234,7 @@ test('a session: asked at the device, allowed, pictures and input relayed, stopp
 
   dev.send({ type: 'session.accept', session_id: start.session.id })
   await until(() => has(view, m => m.state === 'connected'), 'connected')
-  const [s1] = await sql`SELECT accepted_at FROM remote_sessions WHERE id = ${start.session.id}`
+  const s1 = await rowWhen(() => sql`SELECT accepted_at FROM remote_sessions WHERE id = ${start.session.id}`, r => r.accepted_at)
   assert.ok(s1.accepted_at, 'when it was allowed is recorded')
 
   dev.send({ type: 'screen', session_id: start.session.id, w: 1280, h: 720, screens: [{ w: 1920, h: 1080, primary: true }, { w: 1280, h: 1024 }], index: 0 })
@@ -258,7 +270,7 @@ test('a session: asked at the device, allowed, pictures and input relayed, stopp
   const ended = await until(() => has(view, m => m.state === 'ended'), 'ended')
   assert.equal(ended.reason, 'device')
   await view.closed
-  const [s2] = await sql`SELECT ended_at, end_reason FROM remote_sessions WHERE id = ${start.session.id}`
+  const s2 = await rowWhen(() => sql`SELECT ended_at, end_reason FROM remote_sessions WHERE id = ${start.session.id}`, r => r.end_reason)
   assert.equal(s2.end_reason, 'device')
 
   // The record in Store tech.
@@ -286,7 +298,7 @@ test('declined, view only, a device that connects without asking, the viewer lea
   let req = await until(() => has(dev, m => m.type === 'session.request' && m.session_id === s.session.id), 'request')
   dev.send({ type: 'session.decline', session_id: req.session_id })
   assert.equal((await until(() => has(view, m => m.state === 'ended'), 'ended')).reason, 'declined')
-  assert.equal((await sql`SELECT end_reason FROM remote_sessions WHERE id = ${s.session.id}`)[0].end_reason, 'declined')
+  assert.equal((await rowWhen(() => sql`SELECT end_reason FROM remote_sessions WHERE id = ${s.session.id}`, r => r.end_reason)).end_reason, 'declined')
 
   // View only: pictures, no input.
   s = await startSession(owner, agent, { view_only: true })
@@ -306,7 +318,7 @@ test('declined, view only, a device that connects without asking, the viewer lea
   const end1 = await until(() => has(dev, m => m.type === 'session.end' && m.session_id === s.session.id), 'end at device')
   assert.equal(end1.reason, 'viewer')
   await quiet()
-  assert.equal((await sql`SELECT end_reason FROM remote_sessions WHERE id = ${s.session.id}`)[0].end_reason, 'viewer')
+  assert.equal((await rowWhen(() => sql`SELECT end_reason FROM remote_sessions WHERE id = ${s.session.id}`, r => r.end_reason)).end_reason, 'viewer')
 
   // Connect without asking: the device is told not to ask.
   await ok(owner.patch(`/api/pos/remote/agents/${agent.id}`, { consent: 'unattended' }))
@@ -323,7 +335,7 @@ test('declined, view only, a device that connects without asking, the viewer lea
   dev.ws.terminate()
   assert.equal((await until(() => has(view, m => m.state === 'ended'), 'ended')).reason, 'lost')
   await quiet(300)
-  assert.equal((await sql`SELECT end_reason FROM remote_sessions WHERE id = ${s.session.id}`)[0].end_reason, 'lost')
+  assert.equal((await rowWhen(() => sql`SELECT end_reason FROM remote_sessions WHERE id = ${s.session.id}`, r => r.end_reason)).end_reason, 'lost')
   assert.equal((await ok(owner.get(`/api/pos/remote/agents/${agent.id}`))).online, false, 'offline once its link closed')
   assert.equal((await owner.post(`/api/pos/remote/agents/${agent.id}/sessions`, {})).json.code, 'offline')
 

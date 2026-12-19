@@ -39,6 +39,13 @@ then add a line here.
   `kitchen-flows.test.mjs`. Check it with `ANALYZE <table>` just before the read.
   `general.md`, "A test that finds a row again".
 
+- [ ] **A test that reads a row a fire-and-forget write makes waits for it.** The remote access
+  relay records a session's accept and end without awaiting the write (`acceptSession(...).catch()`)
+  and tells the viewer at once, so a test that read `remote_sessions` the moment the viewer heard
+  "connected" failed now and then in CI ("when it was allowed is recorded", 19 Dec 2026). Read the
+  row again until it shows (`rowWhen()` in `remote-access.test.mjs`), or await the write in the app
+  when the reply must mean it is saved.
+
 **Fixtures and the cross-tenant sweep**
 - [ ] **A fixture that changes a shared row puts it back.** Shared rows are the fixtures' menu
   draft, a venue's settings and the tenant's settings. After pushing prices to a menu, restore
@@ -68,6 +75,18 @@ then add a line here.
   `reports-build`'s day-across-the-top check passed its 60-column limit on 11 Dec 2026 and failed
   on every branch. A day across the top, or any day-by-day output of such a subject, gets a period
   filter so its size doesn't depend on the date.
+- [ ] **A test that books a day ahead at a fixture venue takes an open day**: `openDay(n)` from
+  `api/test/support/fixtures/bookings.mjs` (n days ahead, moved past its `CLOSED` days), never
+  `Date.now()` plus n days alone. The fixtures close 25 and 26 Dec 2026 (and until migration 368
+  1 Jan 2027's slots answered 500: get_available_slots() on an exception day with its own day
+  template, outstanding 437), so from 19 Dec 2026 the widget and staff slots, holds and deposits
+  a few days ahead found no slot (`stripe-own-account`, `booking-deposits`), and on 29 Dec the
+  fixtures' own hold day was 1 Jan: every `fillTenant()` failed. Online ordering keeps its own
+  hours and is open those days.
+  A test that needs today and the days around it open (a closed day has no cash-up and no test
+  till sales: `ops-today` failed from 24 Dec to 2 Jan, `cash-recon-weekly` on 25 and 26 Dec,
+  `till-test-data` from 28 Dec to 4 Jan) calls `reopenClosedDays(owner, V)` from the same file
+  in its before().
 - [ ] **Check a clock-dependent test against the awkward hours.** Read it for these cases:
   - "now minus a bit" landing on yesterday;
   - "yesterday" landing in last week, on a Monday;
@@ -98,6 +117,21 @@ then add a line here.
     minute earlier was still on the day before (CI on PR #625 at 00:00 UTC on 17 Dec 2026).
     The helper now waits out the venue's last 10 minutes and first 2 before it sells; pin a
     test's day where it can (`t.date`). `infra.md`, "A test file that puts rows on today".
+- [ ] **A fixture that reads a feed at a pinned moment acts at that same moment.** Every call that
+  finds the item again sends the feed's own `date` (and time, where the route takes one), the item
+  is one its own fixtures made (never "the first on the list": what else is on it depends on every
+  other area's rows), and rows for it go on the feed's day, never `current_date` (the database's
+  UTC day). `shell.mjs` `fillLate()`.
+- [ ] **A failure that comes "at certain hours" on the shared machine may be load, not the clock.**
+  `fillTenant()` failed with "task people" or "task owner" 404 "That task isn't on the list for
+  this day" on 18 Dec 23:05 to 23:21 and 19 Dec 06:12 to 06:55 UTC, and passed at those moments
+  under the fake clock: the shared Postgres had no connection slots left while many runs went at
+  once ("remaining connection slots are reserved" in its log), the Today feed's areas that got
+  none dropped off that read (`errors`), and the task routes' own read didn't have the task.
+  Before sweeping the clock, rerun the file on a cluster of its own at the real moment
+  (`fake-clock-run.sh` with today's date and time does that) and look for refused connections in
+  the Postgres log and other steps failing with plain 500s in the same window. `shell.md`, "A task
+  store route answers 503".
 - [ ] **Reproduce any hour with the fake-clock scripts** (`scripts/` beside this file; root, Postgres
   16 and Redis; `apt-get install -y faketime` if libfaketime is missing):
   - `.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh <name> '2026-11-30 03:30:00' test/<file>.test.mjs`

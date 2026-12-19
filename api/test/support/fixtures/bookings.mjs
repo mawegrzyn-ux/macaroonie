@@ -1,5 +1,6 @@
 // Bookings: tables, the schedule, rules, customers, bookings and a hold.
 // The booking emails' template and settings are the emails area's (emails.mjs).
+import { ok } from '../app.mjs'
 import { MONDAY } from './parts.mjs'
 
 export const order = 20
@@ -9,14 +10,39 @@ export const kinds = {
   sid: ['venue_sittings', 'override_sittings', 'exception_sittings'], eid: ['schedule_exceptions'], oid: ['schedule_date_overrides'],
 }
 
-// A hold must be for a time still ahead (the booking cutoff refuses one in
-// the past): 19:00 UTC three days from now, past the days the schedule
-// below closes.
-function holdTime() {
-  const d = new Date(Date.now() + 3 * 86400000)
-  while (['12-25', '12-26', '01-02'].includes(d.toISOString().slice(5, 10))) d.setUTCDate(d.getUTCDate() + 1)
-  return d.toISOString().slice(0, 10) + 'T19:00:00.000Z'
+// The days (MM-DD) the schedule below can't be booked on: Christmas Day and
+// Boxing Day (the closed exception). The New Year exception is open: 1
+// January 2027, its Friday, has the exception's own 'All day' sitting and
+// caps, and 2 January, its Saturday, has no day template of its own and
+// keeps the weekly one.
+export const CLOSED = ['12-25', '12-26']
+
+/**
+ * The day n days from now (YYYY-MM-DD, UTC), moved on past CLOSED. A test
+ * that books a day ahead at a fixture venue (widget or staff slots, holds,
+ * /book) takes its day from here, so it never lands on a day with no slots.
+ */
+export function openDay(n) {
+  const d = new Date(Date.now() + n * 86400000)
+  while (CLOSED.includes(d.toISOString().slice(5, 10))) d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
 }
+
+/**
+ * Deletes the closed exceptions at a fixture venue (the Christmas closure
+ * below), through the API as `who` (an `as()` client), for a test whose
+ * answer needs today and the days around it open: a closed day has no
+ * cash-up and no test till sales, so around Christmas today, tomorrow or a
+ * day of the last week would have none.
+ */
+export async function reopenClosedDays(who, venueId) {
+  const S = `/api/venues/${venueId}/schedule/exceptions`
+  for (const x of (await ok(who.get(S))).filter(e => e.is_closed)) await ok(who.delete(`${S}/${x.id}`))
+}
+
+// A hold must be for a time still ahead (the booking cutoff refuses one in
+// the past): 19:00 UTC on an open day three days from now.
+const holdTime = () => openDay(3) + 'T19:00:00.000Z'
 
 export async function fill(ctx) {
   const { V, mark, slug, c, step, post, put, get } = ctx

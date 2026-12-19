@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
+import { openDay } from './support/fixtures/bookings.mjs'
 import { startFakeStripe, PLATFORM_KEY } from './support/fake-stripe-connect.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { signPayload } from '../src/services/stripeConnect.js'
@@ -18,7 +19,6 @@ import { env } from '../src/config/env.js'
 
 let ids, owner, fake, W, WB, account
 const WEBHOOK = 'whsec_test_deposits_1'
-const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 
 async function call(method, url, { body, headers = {}, raw } = {}) {
   const app = await getApp()
@@ -40,14 +40,15 @@ const succeeded = (pi, acct = account) => ({
   data: { object: { ...pi, status: 'succeeded' } },
 })
 
-// A free slot n days ahead (for `covers`), its table, and a hold on it.
+// A free slot on the open day n days ahead (for `covers`), its table, and a hold on it.
 let used = 0
 async function freeSlot(venue = W, covers = 2, n = 3) {
-  const s = await call('GET', `/widget-api/venues/${venue}/slots?date=${day(n)}&covers=${covers}`)
+  const date = openDay(n)
+  const s = await call('GET', `/widget-api/venues/${venue}/slots?date=${date}&covers=${covers}`)
   assert.equal(s.status, 200, s.body)
   const free = s.json.filter(x => x.available && x.table_id)
-  assert.ok(free.length > used, 'a free slot on ' + day(n))
-  return { date: day(n), ...free[used++] }
+  assert.ok(free.length > used, 'a free slot on ' + date)
+  return { date, ...free[used++] }
 }
 async function hold(guest = {}, { venue = W, covers = 2, n = 3 } = {}) {
   const slot = await freeSlot(venue, covers, n)
