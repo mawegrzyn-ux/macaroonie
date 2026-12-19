@@ -165,7 +165,9 @@ export function Section() {
         not the caller&apos;s or not active). The list is{' '}
         <Mono>{'venueSlots(tx, venue, date, covers, { staff: true })'}</Mono> from{' '}
         <Mono>routes/slots.js</Mono>: <Mono>get_available_slots(venue, date, covers, p_staff,
-        p_exclude_booking_id)</Mono> (migration 346, <Mono>346_bookings_staff_slots.sql</Mono>) with{' '}
+        p_exclude_booking_id)</Mono> (migration 346, <Mono>346_bookings_staff_slots.sql</Mono>; the current
+        definition is <Mono>368_bookings_slots_exception_days.sql</Mono>, 346&apos;s body with the override&apos;s id
+        read from the uuid <Mono>v_override_id</Mono>, so an alternative schedule&apos;s open day no longer fails) with{' '}
         <Mono>p_staff</Mono> true gives every time of an open day: started times, times outside the
         booking window and blocked (cap 0) times too, a blocked time always as an <Mono>unavailable</Mono>{' '}
         row whatever <Mono>zero_cap_display</Mono> says (so the Timeline&apos;s grey strips show on every

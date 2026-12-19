@@ -62,18 +62,43 @@ function when(order, venue) {
 }
 
 // How the order is paid, as each email said it: the confirmation says paid
-// online or pay when you collect; the ready email only asks an unpaid pay at
-// the counter order to pay; the cancelled email says nothing (refund_line).
+// online or pay when you collect; the ready email only asks an unpaid order
+// to pay; the cancelled email says nothing (refund_line). What is still due
+// is the total less what was paid (a placed order: these emails go only to
+// one), whatever the method: all of it (Pay when you collect), or what the
+// card and gift vouchers didn't pay (O1, migration 358; a voucher put back
+// before the order was placed leaves its part to pay), named.
 function paymentLine(order, kindId) {
+  const voucher = Number(order.voucher_pence) || 0
+  const total = Number(order.total_pence) || 0
+  const left = Math.max(0, total - (Number(order.paid_pence) || 0))
+  const atCounter = left > 0 && left < total ? 'Please pay ' + formatPence(left, order.currency) + ' when you collect.' : 'Please pay when you collect.'
   if (kindId === 'order.confirmation') {
-    return order.payment_status === 'paid'
-      ? 'Paid online.'
-      : order.payment_method === 'pay_at_venue' ? 'Please pay when you collect.' : ''
+    if (order.payment_status === 'paid') {
+      return voucher > 0 && voucher >= total ? 'Paid by gift voucher.'
+        : voucher > 0 ? 'Paid online and by gift voucher.' : 'Paid online.'
+    }
+    return left > 0 ? atCounter : ''
   }
   if (kindId === 'order.ready') {
-    return order.payment_status !== 'paid' && order.payment_method === 'pay_at_venue' ? 'Please pay when you collect.' : ''
+    return order.payment_status !== 'paid' && left > 0 ? atCounter : ''
   }
   return ''
+}
+
+// What was refunded, by where it went (refund_line): money to the guest's
+// account, and what went back on gift vouchers (voucher_refunded_pence, the
+// worker's sum of the order's gift_voucher payments' refunds).
+function refundLine(order) {
+  const all = Number(order.refunded_pence) || 0
+  if (!(all > 0)) return ''
+  const onVouchers = Math.min(all, Math.max(0, Number(order.voucher_refunded_pence) || 0))
+  const toAccount = all - onVouchers
+  const fmt = p => formatPence(p, order.currency)
+  return [
+    toAccount > 0 ? 'We have refunded ' + fmt(toAccount) + '. It can take a few days to reach your account.' : '',
+    onVouchers > 0 ? 'We have put ' + fmt(onVouchers) + ' back on your gift voucher' + (Number(order.voucher_refunds) > 1 ? 's' : '') + '.' : '',
+  ].filter(Boolean).join(' ')
 }
 
 /**
@@ -98,9 +123,7 @@ export function fieldsFor({ kindId, order, venue, ordering, orderLink }) {
     collection_instructions: ordering?.collection_instructions || '',
     confirmation_note: ordering?.confirmation_note || '',
     cancel_reason: order.cancel_reason || '',
-    refund_line: order.refunded_pence > 0
-      ? 'We have refunded ' + formatPence(order.refunded_pence, order.currency) + '. It can take a few days to reach your account.'
-      : '',
+    refund_line: refundLine(order),
     ...venueValues(venue),
   }
 }
@@ -137,6 +160,7 @@ export function detailsFor({ order, items = [], promotions = [] }) {
     ...charges.map(x => ({ label: x.label || x.name, amount: money(x.amount_pence) })),
     ...(order.tip_pence ? [{ label: 'Tip', amount: money(order.tip_pence) }] : []),
     { label: 'Total', amount: money(order.total_pence), kind: 'total' },
+    ...(Number(order.voucher_pence) > 0 ? [{ label: 'Paid by gift voucher', amount: '-' + money(order.voucher_pence) }] : []),
     ...Object.entries(vatByRate).map(([r, v]) => ({ label: 'Includes VAT at ' + Number(r) + '%', amount: money(v), kind: 'small', option: 'show_vat' })),
   ]
   return [{ type: 'lines', lines, totals }]

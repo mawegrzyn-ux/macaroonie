@@ -186,7 +186,7 @@ export default function Orders() {
   )
 }
 
-const METHOD_LABEL = { pay_at_venue: 'Pay at the counter', demo: 'Test payments', cash: 'Cash at the counter', card_terminal: 'Card at the counter' }
+const METHOD_LABEL = { pay_at_venue: 'Pay at the counter', demo: 'Test payments', cash: 'Cash at the counter', card_terminal: 'Card at the counter', gift_voucher: 'Gift vouchers' }
 
 function OrdersReport({ venueId, today }) {
   const api = useApi()

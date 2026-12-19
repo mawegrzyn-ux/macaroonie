@@ -1,7 +1,8 @@
 // The task store (Pepper-first step 5a, migration 278): a Today task's owner,
 // snooze, skip with a reason and done by hand, kept by venue and the feed's
 // key, applied to the feed; each change in the task's history; only on a task
-// the person can see, with Use on its module (or View where it has no Use);
+// the person can see, with Use on its module (or View where it has no Use),
+// and a 503 rather than a 404 while an area of their feed fails to load;
 // the day's skips by site for managers, never by person.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -134,6 +135,30 @@ test('assign: to a team member who can do it; the owner shows on the task', asyn
   assert.deepEqual(after.tasks.find(t => t.key === fridge.key).owner, { id: me.id, name: me.name, me: true })
   await ok(change(owner, { key: fridge.key, action: 'assign', owner_id: null }))
   assert.equal((await feed(owner, '&time=10:00')).tasks.find(t => t.key === fridge.key).owner, undefined)
+})
+
+test('a task whose area failed to load is a 503 to try again, never "not on the list"', async () => {
+  const list = kindOf(await feed(owner, '&time=10:00'), 'checklist')
+  const people = () => owner.get(`/api/ops/tasks/people?venue_id=${V}&key=${encodeURIComponent(list.key)}`)
+  // The checklists' read fails while its table is away, as a read does when the database has no
+  // connection to spare: the area drops out of the feed (errors) and its task with it.
+  await sql`ALTER TABLE checklist_template_items RENAME TO checklist_template_items_away`
+  try {
+    const broken = await feed(owner, '&time=10:00')
+    assert.ok(broken.errors?.some(e => e.area === 'checklists'), 'the area failed to load')
+    assert.ok(!broken.tasks.some(t => t.key === list.key), 'its task is off this read')
+    const r = await change(owner, { key: list.key, action: 'snooze', minutes: 30 })
+    assert.equal(r.status, 503)
+    assert.match(r.json.error, /couldn't be loaded/)
+    assert.equal((await people()).status, 503)
+    assert.equal((await change(owner, { key: 'no-such-task', action: 'snooze', minutes: 30 })).status, 503, 'with part of the list missing, any key may be on it')
+  } finally {
+    await sql`ALTER TABLE checklist_template_items_away RENAME TO checklist_template_items`
+  }
+  assert.equal((await people()).status, 200, 'the whole list again: found')
+  assert.equal((await change(owner, { key: 'no-such-task', action: 'snooze', minutes: 30 })).status, 404, 'and a key not on it is a 404')
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM ops_task_states WHERE tenant_id = ${ids.a} AND task_key = ${list.key} AND snoozed_until IS NOT NULL`
+  assert.equal(n, 0, 'nothing written by the refused change')
 })
 
 test('who may change a task: Use on a module with Use, View on one without; only tasks on their own feed', async () => {

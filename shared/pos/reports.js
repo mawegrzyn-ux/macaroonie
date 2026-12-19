@@ -42,8 +42,10 @@ export const CHECK_BREAKDOWNS_V = 1
  * adds the rows up gets the till's own figures (docs/REPORTS.md 5.4).
  *
  * A discount's kind: discount | comp | promotion | combo (an automatic meal
- * deal) | reward (a loyalty reward). Discounts that came to nothing aren't
- * kept; nor are charges that neither counted nor would have.
+ * deal) | reward (a loyalty reward) | voucher (an item gift voucher taking
+ * its dishes to nothing, docs/VOUCHERS.md 7: R1 keeps it out of the day's
+ * discounts). Discounts that came to nothing aren't kept; nor are charges
+ * that neither counted nor would have.
  */
 export function checkBreakdowns(check, totals = checkTotals(check)) {
   const own = Object.fromEntries((check.discounts || []).map(d => [d.id, d]))
@@ -53,7 +55,7 @@ export function checkBreakdowns(check, totals = checkTotals(check)) {
     const o = d.promotion ? null : own[d.id]
     discounts.push({
       idx: discounts.length,
-      kind: d.promotion ? (d.combo ? 'combo' : 'promotion') : d.comp ? 'comp' : o?.loyalty_redemption_id ? 'reward' : 'discount',
+      kind: d.promotion ? (d.combo ? 'combo' : 'promotion') : d.comp ? 'comp' : o?.loyalty_redemption_id ? 'reward' : o?.voucher_hold_id ? 'voucher' : 'discount',
       name: String(d.name || (d.promotion ? 'Promotion' : d.comp ? 'Comp' : 'Discount')).slice(0, 200),
       scope: d.scope === 'line' ? 'line' : 'check',
       amount: pence(d.amount),

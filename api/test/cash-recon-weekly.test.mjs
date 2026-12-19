@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { as, ok, closeApp, getApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
+import { reopenClosedDays } from './support/fixtures/bookings.mjs'
 import { addDays } from '../../shared/localInfo.js'
 import { makeContext } from '../src/ai/context.js'
 import { audienceTools, parseInput } from '../src/ai/tools/index.js'
@@ -25,6 +26,9 @@ before(async () => {
   other = as(B.owner, ids.b)
   V = filled.ids.venue
   C = `/api/venues/${V}/cash-recon`
+  // The fixtures close Christmas, and a closed day has no cash-up: open
+  // again, so today and the week around it hold at any date.
+  await reopenClosedDays(owner, V)
   today = (await feed()).date
   monday = mondayOf(today)
   lastMonday = addDays(monday, -7)

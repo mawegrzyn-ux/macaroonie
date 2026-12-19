@@ -27,6 +27,7 @@ import { checkTotals, isActiveLine, lineGross } from './pricing.js'
 import { CHECK_NO_MAX, ORDER_NO_MAX, numberText } from './numbers.js'
 import { chargeProblem, chargeMismatch, chargeList, onCheck, switchCharges, CHECK_CHARGES_MAX } from './charges.js'
 import { discountList, presetMismatch } from './discounts.js'
+import { looksLikeCode, normaliseVoucherNo, money, moneyShort } from '../vouchers.js'
 import { allergyProblem, cleanAllergy, mergeAllergy } from './allergy.js'
 import { flowChargeAdd, cleanFlowsOff, isFlowKey, FLOWS_OFF_MAX } from './orderFlows.js'
 import { CHECK_TABLES_MAX, joinedTables, tablesOf, joinedElsewhere, heldElsewhere, withJoined } from './tables.js'
@@ -44,6 +45,9 @@ export const CHECK_EVENTS = [
   'charge.added', 'charge.removed', 'charge.restored',
   'lines.moved', 'check.merged', 'bill.printed',
   'payment.added', 'payment.voided', 'check.closed', 'check.reopened', 'refund.added',
+  // Gift vouchers sold on the check (docs/VOUCHERS.md 6.1): each names the
+  // sale the server reserved (voucher_issues), checked by the sequencer.
+  'voucher.added', 'voucher.removed',
 ]
 export const VENUE_EVENTS = ['drawer.opened', 'day.closed']
 export const EVENT_TYPES = [...CHECK_EVENTS, ...VENUE_EVENTS]
@@ -54,11 +58,48 @@ export const TENDERS = [
   // Taken on a card machine through its provider (migration 193): the
   // payment names its attempt (card_payment_id), checked by the sequencer.
   { key: 'card_integrated', label: 'Card machine' },
-  { key: 'voucher',       label: 'Voucher' },
+  // Someone else's voucher (a third-party scheme), or one of ours taken
+  // while the till is offline with its number or last 4 (voucher_no, D3).
+  { key: 'voucher',       label: 'Other voucher' },
   { key: 'account',       label: 'On account' },
   { key: 'other',         label: 'Other' },
+  // One of our gift vouchers (docs/VOUCHERS.md 6.2): the payment names the
+  // hold the server reserved (voucher_hold_id), checked by the sequencer.
+  // Tracked: the venue's tender list doesn't offer it (VENUE_TENDERS) until
+  // the till's screens can take it (T2).
+  { key: 'gift_voucher',  label: 'Gift voucher', tracked: true },
 ]
 export const TENDER_KEYS = TENDERS.map(t => t.key)
+/** The tenders a venue switches on and labels in Store tech (posSvc.js settingsView()). */
+export const VENUE_TENDERS = TENDERS.filter(t => !t.tracked)
+/** Money (D6): vouchers sold on a check are paid with these, and a refund can't turn voucher value into them (D9). */
+export const MONEY_TENDERS = ['cash', 'card_external', 'card_integrated']
+export const GIFT_VOUCHER = 'gift_voucher'
+
+/**
+ * What an Other voucher payment may say about one of our vouchers (D3): its
+ * number (V and 8 digits) or the last 4 characters of its code, as stored,
+ * or null. A whole code never: it would sit in plain text in the events.
+ */
+export function otherVoucherRef(raw) {
+  const s = String(raw ?? '').trim()
+  if (!s || s.length > 20 || looksLikeCode(s)) return null
+  const no = normaliseVoucherNo(s)
+  if (no) return no
+  const four = s.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1')
+  return /^[0-9A-HJKMNP-TV-Z]{4}$/.test(four) ? four : null
+}
+
+/**
+ * An event's payload as it may be kept when the event is refused
+ * (pos_event_rejections): an Other voucher reference that isn't a number or
+ * a last 4, such as a whole code typed in, is left out (D3).
+ */
+export function withoutVoucherCode(payload) {
+  const x = payload?.payment
+  if (!x || x.voucher_no == null || (typeof x.voucher_no === 'string' && otherVoucherRef(x.voucher_no))) return payload
+  return { ...payload, payment: { ...x, voucher_no: null } }
+}
 
 export const CHECK_MODES = ['table', 'tab', 'counter']
 
@@ -304,6 +345,11 @@ export function eventProblem(e) {
       if (d.loyalty_redemption_id != null && (!isUuid(d.loyalty_redemption_id) || d.comp)) return bad('discount.loyalty_redemption_id')
       // One of the discounts set up in Store tech (shared/pos/discounts.js).
       if (d.preset_id != null && (!isUuid(d.preset_id) || d.comp || d.loyalty_redemption_id != null)) return bad('discount.preset_id')
+      // An item gift voucher (docs/VOUCHERS.md 6.2): the dishes' own price off, the hold reserved for it.
+      if (d.voucher_hold_id != null) {
+        if (!isUuid(d.voucher_hold_id)) return bad('discount.voucher_hold_id')
+        if (d.comp || d.scope !== 'line' || d.type !== 'amount' || d.loyalty_redemption_id != null || d.preset_id != null) return bad('discount.voucher_hold_id')
+      }
       if (d.comp && !(d.reason || '').trim()) return bad('a comp needs a reason')
       return null
     }
@@ -349,6 +395,16 @@ export function eventProblem(e) {
       if (!optText(x.ref, 120) || !optText(x.label, 80)) return bad('payment.ref')
       if ((x.tender === 'card_integrated') !== (x.card_payment_id != null)) return bad('payment.card_payment_id')
       if (x.card_payment_id != null && !isUuid(x.card_payment_id)) return bad('payment.card_payment_id')
+      // A gift voucher: the hold reserved for it, no tip and no change (D5).
+      if ((x.tender === GIFT_VOUCHER) !== (x.voucher_hold_id != null)) return bad('payment.voucher_hold_id')
+      if (x.voucher_hold_id != null && !isUuid(x.voucher_hold_id)) return bad('payment.voucher_hold_id')
+      if (x.tender === GIFT_VOUCHER && ((x.tip || 0) > 0 || x.tendered != null)) return bad('a gift voucher takes no tip and gives no change')
+      // Other voucher: one of ours by its number or last 4, never its code (D3).
+      if (x.voucher_no != null) {
+        if (x.tender !== 'voucher' || typeof x.voucher_no !== 'string') return bad('payment.voucher_no')
+        if (looksLikeCode(x.voucher_no)) return 'A whole voucher code can\'t be taken here: type the voucher number or its last 4 characters'
+        if (!otherVoucherRef(x.voucher_no)) return 'Type the voucher number (V and 8 digits) or the last 4 characters of its code'
+      }
       return null
     }
     case 'payment.voided':
@@ -370,8 +426,34 @@ export function eventProblem(e) {
       if (r.line_ids != null && !(Array.isArray(r.line_ids) && r.line_ids.every(isId))) return bad('refund.line_ids')
       if ((r.tender === 'card_integrated') !== (r.card_refund_id != null)) return bad('refund.card_refund_id')
       if (r.card_refund_id != null && !isUuid(r.card_refund_id)) return bad('refund.card_refund_id')
+      // Back on a gift voucher: the payment it paid (D9).
+      if ((r.tender === GIFT_VOUCHER) !== (r.payment_id != null)) return bad('refund.payment_id')
+      if (r.payment_id != null && !isId(r.payment_id)) return bad('refund.payment_id')
+      // A sale refund: the vouchers sold on the check it gives the money back for.
+      if (r.voucher_ids != null) {
+        if (!(Array.isArray(r.voucher_ids) && r.voucher_ids.length && r.voucher_ids.length <= 20 && r.voucher_ids.every(isUuid))) return bad('refund.voucher_ids')
+        if (new Set(r.voucher_ids).size !== r.voucher_ids.length) return bad('refund.voucher_ids')
+        if (!MONEY_TENDERS.includes(r.tender)) return 'A voucher sale is refunded in cash, card or card machine'
+        if (r.line_ids != null && r.line_ids.length) return bad('refund.line_ids')
+      }
       return isText(r.reason, 200) && r.reason.trim() ? null : bad('refund.reason')
     }
+    case 'voucher.added': {
+      const v = p.voucher || {}
+      if (!isUuid(v.id)) return bad('voucher.id')
+      if (!isUuid(v.voucher_id)) return bad('voucher.voucher_id')
+      if (v.design_id != null && !isUuid(v.design_id)) return bad('voucher.design_id')
+      if (!['money', 'item'].includes(v.kind)) return bad('voucher.kind')
+      if (!['digital', 'card'].includes(v.form)) return bad('voucher.form')
+      if (!isPence(v.amount) || v.amount <= 0) return bad('voucher.amount')
+      if (v.vat_rate != null && !(typeof v.vat_rate === 'number' && v.vat_rate >= 0 && v.vat_rate <= 100)) return bad('voucher.vat_rate')
+      if (!optText(v.name, 120) || !optText(v.for, 80)) return bad('voucher.name')
+      if (v.hint != null && !(typeof v.hint === 'string' && /^[0-9A-Z]{4}$/.test(v.hint))) return bad('voucher.hint')
+      if (v.voucher_no != null && !normaliseVoucherNo(v.voucher_no)) return bad('voucher.voucher_no')
+      return null
+    }
+    case 'voucher.removed':
+      return isUuid(p.id) ? null : bad('id')
     case 'drawer.opened':
       return isText(p.reason || '', 200) ? null : bad('reason')
     case 'day.closed':
@@ -396,6 +478,49 @@ export function checksTouched(e) {
 
 const fail = (error, code = 'refused') => ({ ok: false, error, code })
 const clone = v => (v == null ? v : JSON.parse(JSON.stringify(v)))
+
+// ── Gift vouchers on a check (docs/VOUCHERS.md 6.1 to 6.3) ─────
+// Sold: c.vouchers (voucher.added). Spent: a payment in tender gift_voucher
+// (its voucher_hold_id), or an item voucher's discount (voucher_hold_id) on
+// the dishes it covers. The sequencer checks each against what the server
+// reserved (shared/vouchers.js voucherProblem()); these rules keep the check
+// right around them, on the till, the hub and the cloud alike.
+
+const sum = (list, f = x => x.amount) => list.reduce((s, x) => s + (Number(f(x)) || 0), 0)
+const livePayments = c => (c.payments || []).filter(x => !x.voided)
+/** What cash, card and the card machine paid (D6: vouchers sold are paid with these). */
+export const moneyPaid = c => sum(livePayments(c).filter(x => MONEY_TENDERS.includes(x.tender)))
+/** The item voucher discounts on a check. */
+export const voucherDiscounts = c => (c.discounts || []).filter(d => d.voucher_hold_id)
+/** The gift vouchers sold and kept: locked at a close (activated) and not refunded. */
+const keptVouchers = c => sum((c.vouchers || []).filter(v => v.locked && !v.refunded))
+
+/**
+ * Why this payment can't be taken off the check, or null (T1 review fixes).
+ * A payment something was refunded against (a gift voucher's, D9) stays: the
+ * voucher got that back already, and taking the payment off would give it
+ * back again. A cash or card payment the gift vouchers sold and kept still
+ * need (D6: what the money left pays must cover them) stays too: the guest
+ * would have the voucher and the money back; a voucher sale is refunded
+ * instead. { error, code } or null. The till's void and the card machine's
+ * refund for a void (routes/posApi.js) both ask this.
+ */
+export function voidProblem(c, x) {
+  if (!c || !x) return null
+  if ((c.refunds || []).some(r => r.payment_id === x.id)) {
+    return { error: 'Part of this payment was refunded already: it can\'t be taken off', code: 'refunded' }
+  }
+  const kept = keptVouchers(c)
+  if (MONEY_TENDERS.includes(x.tender) && kept > 0 && moneyPaid(c) - (x.voided ? 0 : x.amount) < kept) {
+    return { error: 'The gift vouchers sold on this check were paid with this: refund the voucher sale instead', code: 'voucher_money' }
+  }
+  return null
+}
+/** Whether a check has gift vouchers sold, paid with or taken off dishes. */
+export const hasVouchers = c => !!c && ((c.vouchers || []).length > 0
+  || livePayments(c).some(x => x.tender === GIFT_VOUCHER) || voucherDiscounts(c).length > 0)
+const TAKE_VOUCHER_OFF = 'This dish has a gift voucher on it: take the gift voucher off first'
+const hintWords = v => (v.hint ? ' ...' + v.hint : '')
 
 function newCheck(e) {
   const p = e.payload || {}
@@ -435,6 +560,8 @@ function newCheck(e) {
     ...(p.flows_off && Object.keys(p.flows_off).length ? { flows_off: cleanFlowsOff(p.flows_off) } : {}),
     payments: [],
     refunds: [],
+    // Gift vouchers sold on it (voucher.added).
+    vouchers: [],
     bills: 0,
     billed: false,
     reopened: 0,
@@ -453,6 +580,7 @@ const OPEN_ONLY = new Set([
   'discount.applied', 'discount.removed', 'promotions.set',
   'charge.added', 'charge.removed', 'charge.restored',
   'lines.moved', 'check.merged', 'payment.added', 'payment.voided', 'check.closed',
+  'voucher.added', 'voucher.removed',
 ])
 
 /**
@@ -682,6 +810,15 @@ export function applyEvent(checks, e, ctx = {}) {
       if (l.status !== 'new' && keys.some(k => !sentOnly.includes(k))) {
         return fail('This item was sent to the kitchen: void it instead of changing it', 'sent')
       }
+      // Under an item gift voucher: its price stays, and no fewer than the units the voucher takes off.
+      const cover = voucherDiscounts(c).find(d => d.line_ids.includes(l.id))
+      if (cover) {
+        if ((p.unit_price != null && p.unit_price !== l.unit_price) || p.price_override || p.combo !== undefined) return fail(TAKE_VOUCHER_OFF, 'voucher')
+        if (p.qty != null && p.qty < l.qty) {
+          const units = sum(cover.line_ids.map(findLine).filter(Boolean), x => (Number(x.unit_price) || 0) * (x.id === l.id ? p.qty : (Number(x.qty) || 0)))
+          if (units < cover.value) return fail(TAKE_VOUCHER_OFF, 'voucher')
+        }
+      }
       if (p.price_override || (p.unit_price != null && p.unit_price !== l.unit_price && !p.modifiers)) {
         const no = need('price_override'); if (no) return no
         l.price_override = true
@@ -711,6 +848,7 @@ export function applyEvent(checks, e, ctx = {}) {
       const l = findLine(p.line_id)
       if (!l) return fail('Item not found on this check', 'missing')
       if (l.status !== 'new') return fail('This item was sent to the kitchen: void it instead', 'sent')
+      if (voucherDiscounts(c).some(d => d.line_ids.includes(l.id))) return fail(TAKE_VOUCHER_OFF, 'voucher')
       // Swapped for the combo that replaced it: nothing is taken off the order.
       const swapped = p.replaced_by && c.lines.some(x => x.id === p.replaced_by && x.status === 'new')
       if (p.by_flow) {
@@ -769,6 +907,7 @@ export function applyEvent(checks, e, ctx = {}) {
       if (!l) return fail('Item not found on this check', 'missing')
       if (l.status === 'voided') return fail('This item was already voided', 'voided')
       if (l.status === 'new') return fail('This item hasn\'t been sent: delete it instead', 'not_sent')
+      if (voucherDiscounts(c).some(d => d.line_ids.includes(l.id))) return fail(TAKE_VOUCHER_OFF, 'voucher')
       const no = need('void') || needManager('void_sent'); if (no) return no
       // A dish an order flow put on that staff may not take off: a manager every time.
       if (l.flow && l.flow.removable === false && !p.cancel) { const m = needManager(MANAGER_ALWAYS); if (m) return m }
@@ -800,7 +939,26 @@ export function applyEvent(checks, e, ctx = {}) {
           if (l.status === 'voided') return fail('This item was voided', 'voided')
         }
       }
-      if (d.loyalty_redemption_id) {
+      const covered = voucherDiscounts(c)
+      if (d.voucher_hold_id) {
+        // An item gift voucher: on dishes nothing else takes off, a check no
+        // comp is on (D10, D22); the sequencer checks the hold, so no
+        // discount permission is needed.
+        if (covered.some(x => x.voucher_hold_id === d.voucher_hold_id)) return fail('This gift voucher is already on the check', 'duplicate')
+        if (c.discounts.some(x => x.scope === 'line' && x.line_ids.some(id => d.line_ids.includes(id)))) {
+          return fail('These dishes have a discount on them: take it off before the gift voucher', 'voucher')
+        }
+        if (c.discounts.some(x => x.scope !== 'line' && x.comp)) return fail('This check is comped: a gift voucher can\'t go on it', 'voucher')
+        const units = sum(d.line_ids.map(findLine), x => (Number(x.unit_price) || 0) * (Number(x.qty) || 0))
+        if (d.value > units) return fail('The gift voucher takes off more than these dishes cost', 'voucher')
+      } else if (d.scope === 'line' && covered.some(x => x.line_ids.some(id => d.line_ids.includes(id)))) {
+        return fail(TAKE_VOUCHER_OFF, 'voucher')
+      } else if (d.comp && covered.length) {
+        return fail('A gift voucher is on this check: take it off before comping', 'voucher')
+      }
+      if (d.voucher_hold_id) {
+        // Checked above.
+      } else if (d.loyalty_redemption_id) {
         // A reward the member spends: the sequencer checks the reservation
         // (shared/loyalty.js loyaltyProblem); no discount permission needed.
         if (!c.loyalty?.member_id) return fail('Add the member to the check first', 'loyalty')
@@ -835,6 +993,7 @@ export function applyEvent(checks, e, ctx = {}) {
         name: (d.name || (d.comp ? 'Comp' : 'Discount')).trim(), reason: (d.reason || '').trim() || null,
         ...(d.loyalty_redemption_id ? { loyalty_redemption_id: d.loyalty_redemption_id } : {}),
         ...(d.preset_id ? { preset_id: d.preset_id } : {}),
+        ...(d.voucher_hold_id ? { voucher_hold_id: d.voucher_hold_id } : {}),
         by: e.staff_id, approved_by: e.approved_by || null, at: e.client_at ?? null, day_id: e.assigned?.day_id ?? null,
       })
       c.billed = false
@@ -927,6 +1086,7 @@ export function applyEvent(checks, e, ctx = {}) {
       const target = checks[p.to_check_id]
       if (!target) return fail('The other check wasn\'t found', 'missing')
       if (target.status !== 'open') return fail('The other check is closed', 'closed')
+      if (hasVouchers(c) || hasVouchers(target)) return fail('Gift vouchers are on one of these checks: they can\'t be moved between checks', 'vouchers')
       const no = need('transfer'); if (no) return no
       const ids = new Set(p.line_ids)
       const moving = c.lines.filter(l => ids.has(l.id))
@@ -964,6 +1124,7 @@ export function applyEvent(checks, e, ctx = {}) {
       if (!target) return fail('The other check wasn\'t found', 'missing')
       if (target.status !== 'open') return fail('The other check is closed', 'closed')
       if (c.payments.some(x => !x.voided)) return fail('This check has payments: move its items instead', 'paid')
+      if (hasVouchers(c) || hasVouchers(target)) return fail('Gift vouchers are on one of these checks: they can\'t be merged', 'vouchers')
       const no = need('transfer'); if (no) return no
       const t = clone(target)
       t.lines.push(...c.lines.map(l => ({ ...l, moved_from: c.id })))
@@ -999,10 +1160,22 @@ export function applyEvent(checks, e, ctx = {}) {
       if (t.balance <= 0) return fail('Nothing left to pay', 'paid')
       if (x.amount > t.balance) return fail('That is more than is left to pay (' + (t.balance / 100).toFixed(2) + ')', 'overpaid')
       if (x.tendered != null && x.tendered < x.amount) return fail('Less cash given than the amount', 'invalid')
+      if (x.voucher_hold_id && livePayments(c).some(y => y.voucher_hold_id === x.voucher_hold_id)) return fail('This gift voucher is already paying on the check', 'duplicate')
+      // Gift vouchers sold are paid in money (D6): another tender pays only what they leave.
+      if (!MONEY_TENDERS.includes(x.tender)) {
+        const owed = Math.max(0, t.vouchers.total - moneyPaid(c))
+        if (owed > 0 && x.amount > t.balance - owed) {
+          return fail(owed >= t.balance
+            ? 'The gift vouchers sold on this check are paid in cash or by card'
+            : 'Only ' + moneyShort(t.balance - owed) + ' can be paid this way: the gift vouchers sold are paid in cash or by card', 'voucher_money')
+        }
+      }
       c.payments.push({
         id: x.id, tender: x.tender, label: x.label || null, amount: x.amount, tip: x.tip || 0,
         tendered: x.tendered ?? null, change: x.tendered != null ? x.tendered - x.amount : 0,
         ref: x.ref || null, seat: x.seat ?? null, card_payment_id: x.card_payment_id || null,
+        ...(x.voucher_hold_id ? { voucher_hold_id: x.voucher_hold_id } : {}),
+        ...(x.voucher_no != null ? { voucher_no: otherVoucherRef(x.voucher_no) } : {}),
         by: e.staff_id, at: e.client_at ?? null, day_id: e.assigned?.day_id ?? null, voided: false,
       })
       break
@@ -1014,6 +1187,8 @@ export function applyEvent(checks, e, ctx = {}) {
       if (x.voided) return fail('This payment was already taken off', 'voided')
       // A card machine payment comes off only once its money is back on the card.
       if (x.tender === 'card_integrated' && !p.card_refund_id) return fail('Refund it to the card first', 'card_refund')
+      // Refunded against, or paying for vouchers sold and kept (D9, D6).
+      const why = voidProblem(c, x); if (why) return fail(why.error, why.code)
       const no = need('void'); if (no) return no
       x.voided = true
       if (p.card_refund_id) x.card_refund_id = p.card_refund_id
@@ -1029,6 +1204,8 @@ export function applyEvent(checks, e, ctx = {}) {
         // first (in the same batch), so nothing is left on it to pay for.
         if (c.lines.some(isActiveLine)) return fail('Take the items off the order first', 'items')
         if (c.payments.some(x => !x.voided)) return fail('Take the payments off first', 'paid')
+        if ((c.vouchers || []).length) return fail('Take the gift vouchers sold off the order first', 'vouchers')
+        if (voucherDiscounts(c).length) return fail('Take the gift voucher off the dishes first', 'vouchers')
         const no = needManager('cancel_order'); if (no) return no
         c.status = 'void'
         c.cancelled = { reason: p.cancel_reason.trim(), value: c.cancelling || 0, by: e.staff_id, approved_by: e.approved_by || null, at: e.client_at ?? null, day_id: e.assigned?.day_id ?? null }
@@ -1040,10 +1217,16 @@ export function applyEvent(checks, e, ctx = {}) {
         break
       }
       const t = checkTotals(c)
-      const empty = !c.lines.some(isActiveLine) && !c.payments.some(x => !x.voided)
+      const sold = c.vouchers || []
+      const empty = !c.lines.some(isActiveLine) && !c.payments.some(x => !x.voided) && !sold.length
       if (!empty && t.balance !== 0) {
         return fail(t.balance > 0 ? 'There is still ' + (t.balance / 100).toFixed(2) + ' to pay' : 'More was paid than the total: take a payment off first', 'balance')
       }
+      if (t.vouchers.total > moneyPaid(c)) {
+        return fail('The gift vouchers sold are paid in cash or by card: ' + moneyShort(t.vouchers.total - moneyPaid(c)) + ' of them is paid another way', 'voucher_money')
+      }
+      // Sold: they stay on the check, also if it is opened again (refund them instead).
+      for (const v of sold) v.locked = true
       c.status = empty && !c.lines.length ? 'void' : 'closed'
       c.closed_at = e.client_at ?? null
       c.closed_by = e.staff_id
@@ -1075,12 +1258,71 @@ export function applyEvent(checks, e, ctx = {}) {
       if (c.refunds.some(y => y.id === r.id)) return fail('This refund is already on the check', 'duplicate')
       const t = checkTotals(c)
       if (r.amount > t.paid - t.refunded) return fail('That is more than was paid', 'invalid')
+      const giftPaid = sum(livePayments(c).filter(x => x.tender === GIFT_VOUCHER))
+      const sold = c.vouchers || []
+      if (r.tender === GIFT_VOUCHER) {
+        // Back on the gift voucher that paid it, at most what it paid less what went back already (D9).
+        const pay = livePayments(c).find(x => x.id === r.payment_id && x.tender === GIFT_VOUCHER)
+        if (!pay) return fail('Refund to a gift voucher that paid this check', 'voucher')
+        const left = pay.amount - sum(c.refunds.filter(x => x.payment_id === pay.id))
+        if (r.amount > left) return fail('That is more than this gift voucher paid (' + moneyShort(Math.max(0, left)) + ' can go back on it)', 'voucher_refund')
+      } else {
+        // A sale refund names the vouchers sold here, for what they were sold for.
+        const named = (r.voucher_ids || []).map(id => sold.find(v => v.voucher_id === id))
+        if (named.some(v => !v)) return fail('A voucher on this refund wasn\'t sold on this check', 'voucher')
+        const again = named.find(v => v.refunded)
+        if (again) return fail('Voucher' + hintWords(again) + ' was refunded already', 'voucher')
+        if (named.length && r.amount !== sum(named)) return fail('The refund must be ' + money(sum(named)) + ', what the vouchers were sold for', 'voucher_refund')
+        // Money back (D9, every tender but a gift voucher): what was paid that
+        // way, less the vouchers sold that stay live, less what went back already.
+        const live = sum(sold.filter(v => !v.refunded && !named.includes(v)))
+        const cap = t.paid - giftPaid - live - sum(c.refunds.filter(x => x.tender !== GIFT_VOUCHER))
+        if (r.amount > cap) {
+          if (cap <= 0) {
+            return fail(live ? 'The gift vouchers sold on this check stay live: refund the vouchers themselves'
+              : 'This was paid by gift voucher: refund it to the voucher', 'voucher_refund')
+          }
+          return fail('At most ' + moneyShort(cap) + ' can go back this way: '
+            + (live ? 'the gift vouchers sold on this check stay live' : 'the rest was paid by gift voucher'), 'voucher_refund')
+        }
+        for (const v of named) v.refunded = r.id
+      }
       c.refunds.push({
         id: r.id, tender: r.tender, amount: r.amount, reason: r.reason.trim(), line_ids: r.line_ids || [],
         card_refund_id: r.card_refund_id || null,
+        ...(r.payment_id ? { payment_id: r.payment_id } : {}),
+        ...(r.voucher_ids?.length ? { voucher_ids: [...r.voucher_ids] } : {}),
         by: e.staff_id, approved_by: e.approved_by || null, at: e.client_at ?? null, day_id: e.assigned?.day_id ?? null,
       })
       c.final = summary(c)
+      break
+    }
+
+    case 'voucher.added': {
+      // A sale the server reserved (POST /pos-api/vouchers/issues); the
+      // sequencer checks it (voucherProblem()). No role permission (D19):
+      // the venue's switch can make it need a manager.
+      const v = p.voucher
+      const list = c.vouchers || []
+      if (list.some(x => x.id === v.id || x.voucher_id === v.voucher_id)) return fail('This voucher is on the check already', 'duplicate')
+      const no = needManager('sell_voucher'); if (no) return no
+      c.vouchers = [...list, {
+        id: v.id, voucher_id: v.voucher_id, design_id: v.design_id ?? null, kind: v.kind, form: v.form, amount: v.amount,
+        vat_rate: v.vat_rate ?? null, name: (v.name || '').trim() || null, for: (v.for || '').trim() || null, hint: v.hint || null,
+        voucher_no: v.voucher_no ? normaliseVoucherNo(v.voucher_no) : null,
+        by: e.staff_id, at: e.client_at ?? null, day_id: e.assigned?.day_id ?? null, locked: false, refunded: null,
+      }]
+      c.billed = false
+      break
+    }
+
+    case 'voucher.removed': {
+      const list = c.vouchers || []
+      const v = list.find(x => x.id === p.id)
+      if (!v) return fail('This voucher isn\'t on the check', 'missing')
+      if (v.locked) return fail('This voucher was sold when the check closed: refund it instead', 'locked')
+      c.vouchers = list.filter(x => x.id !== p.id)
+      c.billed = false
       break
     }
 
@@ -1107,6 +1349,7 @@ export function summary(c) {
   return {
     subtotal: t.subtotal, discount: t.discount, service_charge: t.service_charge, total: t.total,
     vat: t.vat_total, paid: t.paid, tips: t.tips, refunded: t.refunded, items: t.items,
+    vouchers: t.vouchers.total,
   }
 }
 
