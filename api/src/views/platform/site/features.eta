@@ -26,6 +26,7 @@
         </div>
       <% }) %>
     </div>
+    <p class="sub index-more">Evaluating Macaroonie for your group? <a href="/evaluate">Read the guide for CTOs</a>: what is in place and what is not yet, step by step.</p>
   </div>
 </section>
 <%~ include('./_foot', it) %>

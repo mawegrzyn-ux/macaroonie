@@ -1,0 +1,91 @@
+<%
+/* For CTOs (macaroonie.com/evaluate): Macaroonie laid out along the owner's
+   five evaluation steps, top down. The words are in
+   services/platformSite/evaluate.js (it.evaluate); the page record's
+   updated date is the day they were checked against the code. The intro and
+   the at-a-glance lines first, with a link to each step; then each step's
+   verdict and key points, always shown, and its details and what is not in
+   place yet as native details elements, which open by tap and keyboard with
+   no JavaScript. site.js (evaluate()) adds Expand all, Collapse all and
+   Print, opens the part a link names (#s4-15, #step-4-identity) and opens
+   every part to print; site.css prints them open too. Every item has its
+   own id. */
+const ev = it.evaluate
+const chev = '<svg class="eval-chev" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'
+%>
+<%~ include('./_head', it) %>
+<section class="page-hero legal-hero">
+  <div class="wrap narrow">
+    <span class="eyebrow">For CTOs</span>
+    <h1>Evaluating Macaroonie</h1>
+    <p class="lead"><%= ev.intro %></p>
+    <p class="updated">Checked against the code on <%= it.page.updated %></p>
+  </div>
+</section>
+<section class="tight eval" data-evaluate>
+  <div class="wrap narrow">
+    <div class="legal-summary eval-glance">
+      <h2 id="at-a-glance">At a glance</h2>
+      <ul class="eval-glance-list">
+        <% ev.glance.forEach(function (g) { %>
+          <li id="<%= g.id %>"><strong><%= g.label %>.</strong> <%= g.text %></li>
+        <% }) %>
+      </ul>
+      <nav class="eval-nav" aria-label="The five steps">
+        <ol>
+          <% ev.steps.forEach(function (s) { %>
+            <li><a href="#<%= s.id %>"><span class="eval-nav-n"><%= s.n %></span><span><%= s.title %></span></a></li>
+          <% }) %>
+        </ol>
+      </nav>
+    </div>
+
+    <div class="eval-tools" role="group" aria-label="The detail in every step">
+      <button class="btn btn-ghost" type="button" data-eval-all="open">Expand all</button>
+      <button class="btn btn-ghost" type="button" data-eval-all="close">Collapse all</button>
+      <button class="btn btn-ghost" type="button" data-eval-print>Print or save as PDF</button>
+    </div>
+
+    <% ev.steps.forEach(function (s) { %>
+      <% const asks = s.asks.join(', ') %>
+      <section class="eval-step" id="<%= s.id %>" aria-labelledby="<%= s.id %>-title">
+        <p class="eval-n">Step <%= s.n %> of <%= ev.steps.length %></p>
+        <h2 id="<%= s.id %>-title"><%= s.title %></h2>
+        <p class="eval-asks">Your checks: <%= asks %></p>
+        <p class="eval-verdict"><%= s.summary %></p>
+        <h3 class="eval-sub">Key points</h3>
+        <ul class="ticks eval-points">
+          <% s.points.forEach(function (p) { %>
+            <li id="<%= p.id %>"><span><%= p.text %></span></li>
+          <% }) %>
+        </ul>
+        <div class="eval-parts">
+          <% s.details.forEach(function (d) { %>
+            <details class="eval-part" id="<%= d.id %>">
+              <summary><span class="eval-part-name"><%= d.heading %></span><span class="eval-count"><%= d.items.length %><span class="sr"> items</span></span><%~ chev %></summary>
+              <ul class="eval-items">
+                <% d.items.forEach(function (i) { %>
+                  <li id="<%= i.id %>"><%= i.text %></li>
+                <% }) %>
+              </ul>
+            </details>
+          <% }) %>
+          <details class="eval-part eval-gaps" id="<%= s.notYet.id %>">
+            <summary><span class="badge">Not yet</span><span class="eval-part-name">Not in place yet</span><span class="eval-count"><%= s.notYet.items.length %><span class="sr"> items</span></span><%~ chev %></summary>
+            <ul class="eval-items">
+              <% s.notYet.items.forEach(function (i) { %>
+                <li id="<%= i.id %>"><%= i.text %></li>
+              <% }) %>
+            </ul>
+          </details>
+        </div>
+        <p class="eval-links"><span class="eval-links-label">See also</span>
+          <% s.links.forEach(function (l) { %><a href="<%= l.href %>"><%= l.label %></a><% }) %>
+        </p>
+      </section>
+    <% }) %>
+
+    <p class="eval-end">Something a CTO asks that this page doesn't answer? Email <a href="mailto:<%= it.company.email %>"><%= it.company.email %></a>.</p>
+  </div>
+</section>
+<%~ include('./_foot', it) %>

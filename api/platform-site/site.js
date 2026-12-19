@@ -1,7 +1,7 @@
 // The platform site on macaroonie.com (views/platform/, served at /site/site.js).
 // Plain script, no build: the header menu, the feature tiles' drill-downs,
-// the parts on a group's page, the architecture picture, the screenshot
-// viewer and the register-interest form. Each part looks for its own markup
+// the parts on a group's page, the architecture picture, the For CTOs page's
+// parts, the screenshot viewer and the register-interest form. Each part looks for its own markup
 // and does nothing on a page without it.
 (function () {
   'use strict'
@@ -126,6 +126,48 @@
     fromHash()
   }
 
+  // For CTOs (/evaluate): the parts are native details, so they open by tap
+  // and keyboard without this. It adds Expand all, Collapse all and Print,
+  // opens the part a link names (/evaluate#s4-15, #step-4-identity) on load
+  // and on hashchange, and opens every part to print, putting them back after.
+  function evaluate() {
+    var root = document.querySelector('[data-evaluate]')
+    if (!root) return
+    var all = root.querySelectorAll('details')
+    function setAll(open) { each(all, function (d) { d.open = open }) }
+    each(root.querySelectorAll('[data-eval-all]'), function (btn) {
+      btn.addEventListener('click', function () { setAll(btn.getAttribute('data-eval-all') === 'open') })
+    })
+    var print = root.querySelector('[data-eval-print]')
+    if (print) print.addEventListener('click', function () { window.print() })
+    var before = null
+    window.addEventListener('beforeprint', function () {
+      if (!before) before = Array.prototype.map.call(all, function (d) { return d.open })
+      setAll(true)
+    })
+    window.addEventListener('afterprint', function () {
+      if (!before) return
+      each(all, function (d, i) { d.open = before[i] })
+      before = null
+    })
+    // On load the jump is instant (the site scrolls smoothly, which would
+    // glide through the whole page); a link followed on the page glides.
+    // A browser that doesn't know 'instant' throws, and jumps plainly.
+    function fromHash(e) {
+      var id = decodeURIComponent(location.hash.slice(1))
+      var target = id && byId(id)
+      if (!target || !root.contains(target)) return
+      var closed = false
+      for (var d = target; d && d !== root; d = d.parentElement) {
+        if (d.tagName === 'DETAILS' && !d.open) { d.open = true; closed = true }
+      }
+      if (!closed) return
+      try { target.scrollIntoView({ block: 'start', behavior: e ? 'auto' : 'instant' }) } catch (err) { target.scrollIntoView(true) }
+    }
+    window.addEventListener('hashchange', fromHash)
+    fromHash()
+  }
+
   // The screenshots: a dialog with the large picture.
   function zoom() {
     var dialog = byId('lightbox')
@@ -186,7 +228,7 @@
     })
   }
 
-  function start() { menu(); tiles(); parts(); arch(); zoom(); interest() }
+  function start() { menu(); tiles(); parts(); arch(); evaluate(); zoom(); interest() }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
   else start()
 })()

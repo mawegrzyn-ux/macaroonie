@@ -12,6 +12,10 @@
 // for) names the app and the company, shows the two ways to ask with the
 // company's email, links the Privacy policy's sections, is in every footer
 // and the sitemap, and quotes the office's and the loyalty card's own words.
+// The For CTOs page (/evaluate) has the owner's five steps in order, every
+// point, part and Not yet block with its own id, links that land on real
+// pages and anchors, figures that match the code, and none of the statements
+// the fact check struck out.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { getApp, closeApp, sql } from './support/app.mjs'
@@ -22,6 +26,13 @@ import { ARCH_LAYERS } from '../src/services/platformSite/architecture.js'
 import { SHOTS, GALLERY } from '../src/services/platformSite/screenshots.js'
 import { sharedFiles, sharedBase, ENTRIES } from '../src/services/platformSite/sharedModules.js'
 import { setDemoRoots, DEMO_PAGES } from '../src/services/platformSite/demoBuilds.js'
+import { EVALUATE } from '../src/services/platformSite/evaluate.js'
+import { MODULE_GROUPS, MODULES, BUILTIN_ROLES } from '../src/config/modules.js'
+import { POS_PERMISSIONS, MANAGER_ACTIONS } from '../../shared/pos/permissions.js'
+import { KIOSK_LANGUAGES } from '../../shared/kiosk.js'
+import { SITE_LANGUAGES } from '../../shared/siteConfig.js'
+import { CUSTOM_OBJECTS, MAX_FIELDS } from '../../shared/customFields.js'
+import { SYSTEMS, CATCH_UP_MINUTES, HISTORY_MONTHS } from '../../shared/externalSales.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import nodePath from 'node:path'
@@ -578,6 +589,132 @@ test('every page: the footer links the legal pages and gives the company details
   const submit = form.indexOf('id="interest-submit"')
   assert.ok(consent > 0 && link > consent && link < submit, 'the privacy link sits after the consent box, before the button')
   assert.ok(!/<label class="check">(?:(?!<\/label>)[\s\S])*<a /.test(form), 'the link is not inside the tick box label')
+})
+
+test('the For CTOs page: the owner\'s five steps, every part, links to real pages, figures from the code', async () => {
+  const page = PAGES.find(p => p.path === '/evaluate')
+  assert.ok(page && page.nav === 'For CTOs' && !page.soon && page.updated, 'a dated page in the nav')
+  const r = await get('/evaluate')
+  assert.equal(r.statusCode, 200)
+  const html = unescape(r.body)
+  const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
+  assert.ok(header.includes('href="/evaluate"'), 'in the header')
+  assert.ok((await get('/sitemap.xml')).body.includes('<loc>https://macaroonie.com/evaluate</loc>'), 'in the sitemap')
+  for (const from of ['/', '/features']) assert.ok((await get(from)).body.includes('href="/evaluate"'), from + ' links the page')
+  assert.ok(html.includes('Checked against the code on ' + page.updated), 'dated')
+
+  // The owner's five steps and their checks, in the owner's words and order.
+  assert.deepEqual(EVALUATE.steps.map(s => s.title), [
+    'Frame the Problem & Build-vs-Buy Thesis', 'Map Reality & Gather Requirements', 'Shortlist & Run Scripted Evaluations',
+    'Deep Technical & Architecture Audit', 'Security, Privacy & Compliance Review'])
+  assert.deepEqual(EVALUATE.steps.map(s => s.asks), [
+    ['Clarify the why', 'Challenge buy first', 'Set baseline metrics'],
+    ['Shadow actual work', 'Separate tiers before demos', 'Weight the scorecard'],
+    ['Trim early', 'Use a single demo script', 'Check product health'],
+    ['Integration & data flow', 'Scale, reliability & lock-in', 'Tech debt impact'],
+    ['Data & access controls', 'Regulatory alignment', 'AI/data boundaries']])
+
+  // Every line has its own id, shown where it belongs: the at-a-glance lines,
+  // then each step with its verdict and key points always shown and its
+  // parts and Not yet block as details elements, closed until opened.
+  const glance = html.slice(html.indexOf('id="at-a-glance"'), html.indexOf('<div class="eval-tools"'))
+  for (const g of EVALUATE.glance) assert.ok(glance.includes('<li id="' + g.id + '"><strong>' + g.label + '.</strong> ' + g.text + '</li>'), g.id)
+  let from = 0
+  const ids = EVALUATE.glance.map(g => g.id)
+  for (const s of EVALUATE.steps) {
+    const at = html.indexOf('<section class="eval-step" id="' + s.id + '"')
+    assert.ok(at > from, s.id + ' comes after the step before')
+    from = at
+    const step = html.slice(at, html.indexOf('</section>', at))
+    assert.ok(glance.includes('href="#' + s.id + '"'), s.id + ' is linked from the top')
+    assert.ok(step.includes('<h2 id="' + s.id + '-title">' + s.title + '</h2>'), s.id + ' title')
+    assert.ok(step.includes('Your checks: ' + s.asks.join(', ')), s.id + ' checks')
+    assert.ok(step.includes('<p class="eval-verdict">' + s.summary + '</p>'), s.id + ' verdict')
+    const parts = step.indexOf('<div class="eval-parts">')
+    for (const p of s.points) {
+      const i = step.indexOf('<li id="' + p.id + '"><span>' + p.text + '</span></li>')
+      assert.ok(i > 0 && i < parts, p.id + ' is a key point, outside the details')
+    }
+    for (const d of [...s.details, { ...s.notYet, gaps: true }]) {
+      const open = '<details class="eval-part' + (d.gaps ? ' eval-gaps' : '') + '" id="' + d.id + '">'
+      const i = step.indexOf(open)
+      assert.ok(i > parts, d.id + ' is a closed details element')
+      const body = step.slice(i, step.indexOf('</details>', i))
+      assert.ok(body.includes('<span class="eval-count">' + d.items.length + '<span class="sr"> items</span></span>'), d.id + ' count')
+      if (d.gaps) assert.ok(body.includes('<span class="badge">Not yet</span><span class="eval-part-name">Not in place yet</span>'), d.id + ' says Not yet')
+      else assert.ok(body.includes('<span class="eval-part-name">' + d.heading + '</span>'), d.id + ' heading')
+      assert.ok(d.items.length > 0, d.id + ' has items')
+      for (const item of d.items) assert.ok(body.includes('<li id="' + item.id + '">' + item.text + '</li>'), item.id)
+      ids.push(d.id, ...d.items.map(item => item.id))
+    }
+    assert.equal(s.notYet.id, s.id + '-not-yet', s.id + ' Not yet anchor')
+    ids.push(s.id, ...s.points.map(p => p.id))
+  }
+  assert.equal(new Set(ids).size, ids.length, 'every line has its own id')
+  const all = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1])
+  assert.equal(new Set(all).size, all.length, 'ids are unique on the page')
+  for (const m of html.matchAll(/href="#([^"]+)"/g)) assert.ok(all.includes(m[1]), '#' + m[1] + ' has a target')
+  assert.ok(!/<details[^>]* open/.test(html), 'parts start closed')
+  for (const words of ['data-eval-all="open"', 'data-eval-all="close"', 'data-eval-print']) assert.ok(html.includes(words), words)
+
+  // The See also links land on pages and anchors that are there.
+  const archParts = new Set(ARCH_LAYERS.flatMap(l => l.parts.map(p => p.id)))
+  for (const s of EVALUATE.steps) {
+    assert.ok(s.links.length > 0, s.id + ' has links')
+    for (const l of s.links) {
+      const [path, hash] = l.href.split('#')
+      assert.ok(PAGES.some(p => p.path === path && !p.soon) || FEATURE_GROUPS.some(g => '/features/' + g.slug === path), l.href + ' is a site page')
+      const target = await get(path)
+      assert.equal(target.statusCode, 200, l.href)
+      if (!hash) continue
+      if (path === '/architecture') assert.ok(archParts.has(hash) && target.body.includes('id="detail-' + hash + '"'), l.href + ' is a part of the picture')
+      else assert.ok(target.body.includes('id="' + hash + '"'), l.href + ' has its anchor')
+    }
+  }
+
+  // The figures are the code's.
+  const text = html.slice(html.indexOf('<section class="tight eval"'), html.indexOf('<footer'))
+  const has = (words, why) => assert.ok(text.includes(words), why + ': ' + words)
+  has(MODULE_GROUPS.length + ' module groups', 'module groups')
+  has(MODULE_GROUPS.map(g => g.label).join(', ') + '.', 'the groups by name')
+  has('Each of ' + MODULES.length + ' modules', 'modules')
+  has(MODULES.filter(m => m.use).length + ' of them add a use level', 'modules with a use level')
+  has(BUILTIN_ROLES.length + ' built-in roles', 'built-in roles')
+  has('The till has ' + POS_PERMISSIONS.length + ' permissions', 'till permissions')
+  has('which of ' + MANAGER_ACTIONS.length + ' actions need a manager', 'manager actions')
+  assert.equal(POS_PERMISSIONS.length, 13, 'the page names the 13 till permissions one by one (s2-29)')
+  has('the kiosk has ' + KIOSK_LANGUAGES.length, 'kiosk languages')
+  has('chosen from ' + SITE_LANGUAGES.length, 'website languages')
+  has('up to ' + MAX_FIELDS + ' each', 'custom fields')
+  assert.equal(Object.keys(CUSTOM_OBJECTS).length, 4, 'custom fields on the four objects the page names (s1-13)')
+  has('Two demos and ' + GALLERY.length + ' screenshots', 'screenshots')
+  has('a ' + CATCH_UP_MINUTES + '-minute catch-up and up to ' + HISTORY_MONTHS + ' months of history', 'sales from another till')
+
+  // And a few claims, against the code that makes them true.
+  const repo = new URL('../../', import.meta.url)
+  const read = rel => fs.readFileSync(new URL(rel, repo), 'utf8')
+  const ls = rel => fs.readdirSync(new URL(rel, repo))
+  assert.ok(SYSTEMS.simphony && !ls('api/src/services/').some(f => /simphony/i.test(f)), 'Simphony is listed but has no importer: still planned (g-2, s1-2)')
+  assert.match(read('.github/workflows/deploy.yml'), /paths-ignore: \['android-app\/\*\*', 'office-app\/\*\*'\]/, 'a merge deploys unless only the phone apps changed (g-3)')
+  assert.match(read('migrations/176_forced_rls.sql'), /FORCE ROW LEVEL SECURITY/, 'RLS is forced (g-4, s4-15)')
+  assert.match(read('migrations/218_hub_first.sql'), /hub_first boolean NOT NULL DEFAULT true/, 'hub first is on by default (s2-20)')
+  assert.ok(ls('migrations/').filter(f => f.endsWith('.sql')).length > 350, 'over 350 migrations (s3-22, s4-7)')
+  const sections = dir => ls(dir).filter(f => f.endsWith('.jsx') && read(dir + f).includes('export const id')).length
+  assert.ok(sections('admin/src/pages/help/') > 60 && sections('admin/src/pages/docs/') > 60, 'over 60 Help and Docs sections (s3-17)')
+
+  // No statement the fact check struck out, or its overstated first wording,
+  // and nothing the repo can't show.
+  for (const gone of [
+    '252 API test files', '135 shared rule test files', 'office-app/test',
+    'card data never reaches', 'every session recorded', 'no outgoing webhooks', 'every change waits for the person',
+    'Every route refuses a venue id', 'signature checks on Stripe and Square webhooks', '67 operator sections', 'with no schema change',
+  ]) assert.ok(!text.toLowerCase().includes(gone.toLowerCase()), 'struck out: ' + gone)
+  for (const claim of [/\b9\d(\.\d+)?\s?%/, /\bSLA of\b/i, /\b(is|are|we are) (certified|accredited)\b/i, /\b(ISO 27001|SOC 2|Cyber Essentials)(?: Plus)? (certified|compliant|accredited)\b/i,
+    /\b(daily|nightly|hourly) backups?\b/i, /\bbacked up (daily|nightly|every)\b/i, /\bhosted in (the UK|London|Ireland|the EU)\b/i, /\bpen(etration)? tested\b/i]) {
+    assert.ok(!claim.test(text), 'no unsupported claim like ' + claim)
+  }
+  const view = read('api/src/views/platform/site/evaluate.eta') + read('api/platform-site/site.js')
+  assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(view), 'the page keeps nothing on the device')
 })
 
 test('sitemap and robots', async () => {

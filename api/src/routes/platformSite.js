@@ -8,8 +8,8 @@
 //   GET /             the platform page with the register-interest form
 //                     (views/platform/landing.eta)
 //   GET the site's    /features, /features/<group>, /architecture,
-//   other pages       /screenshots, /try, /try/<sandbox>, /terms, /privacy,
-//                     /delete-account: one record each in
+//   other pages       /screenshots, /try, /try/<sandbox>, /evaluate (For
+//                     CTOs), /terms, /privacy, /delete-account: one record each in
 //                     services/platformSite/pages.js, views in
 //                     views/platform/site/
 //   GET /site/<file>  the site's CSS, JS and screenshots (api/platform-site/)
@@ -50,6 +50,7 @@ import { serveDemo, DEMO_PAGES } from '../services/platformSite/demoBuilds.js'
 import { FEATURE_GROUPS } from '../services/platformSite/features.js'
 import { ARCH_LAYERS } from '../services/platformSite/architecture.js'
 import { SHOTS, GALLERY } from '../services/platformSite/screenshots.js'
+import { EVALUATE } from '../services/platformSite/evaluate.js'
 
 const PASS_PREFIXES = [
   '/api/', '/manage', '/reservations', '/widget-api', '/widget/', '/ws',
@@ -121,6 +122,7 @@ async function platformSite(app) {
         rootDomain: env.PUBLIC_ROOT_DOMAIN, origin: siteOrigin(), year: new Date().getFullYear(),
         page, nav: NAV, legal: LEGAL_LINKS, company: COMPANY, tryPages: TRY_PAGES, groups: FEATURE_GROUPS, layers: ARCH_LAYERS,
         shots: SHOTS, gallery: GALLERY, asset: assetUrl, sharedBase, sharedPreloads, demoPages: DEMO_PAGES,
+        evaluate: EVALUATE,
         group: page.group ? FEATURE_GROUPS.find(g => g.slug === page.group) : null,
       })
       return reply

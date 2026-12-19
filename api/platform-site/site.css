@@ -321,6 +321,59 @@ dl.defs dd { margin: 2px 0 0; }
 .legal-doc a.btn { text-decoration: none; }
 .legal-doc a.btn-primary { color: var(--white); }
 
+/* For CTOs (views/platform/site/evaluate.eta): the verdict and key points of
+   each step always shown, the rest in native details (a 56 px summary with
+   its own chevron and a count), Not in place yet marked with a word badge. */
+.eval [id] { scroll-margin-top: 84px; }
+.eval-glance { margin-bottom: 8px; }
+.eval-glance-list { list-style: none; padding: 0; margin: 10px 0 14px; display: grid; gap: 10px; }
+.eval-glance-list li { font-size: 16px; line-height: 1.55; }
+.eval-glance-list strong { color: var(--maroon); }
+.eval-nav ol { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@media (min-width: 640px) { .eval-nav ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.eval-nav a { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px; border: 1px solid var(--pink); border-radius: 12px; background: var(--white); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 15px; line-height: 1.3; touch-action: manipulation; }
+.eval-nav a:hover { border-color: var(--maroon); }
+.eval-nav-n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--maroon); color: var(--white); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+.eval-tools { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0 0; }
+html:not(.js) .eval-tools { display: none; }
+.eval-step { padding-top: 40px; margin-top: 40px; border-top: 1px solid var(--line); }
+.eval-n { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.eval-step h2 { font-size: clamp(26px, 3.2vw, 34px); color: var(--maroon); }
+.eval-asks { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
+.eval-verdict { margin: 16px 0 0; font-size: 18px; line-height: 1.55; padding: 14px 16px; border-left: 4px solid var(--maroon); background: var(--cream); border-radius: 0 12px 12px 0; }
+.eval-sub { margin: 22px 0 0; font-family: Inter, system-ui, sans-serif; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.eval-points { margin-top: 10px; }
+.eval-points li { font-size: 16px; }
+/* A plain dot, not the tick: several key points name a gap. */
+ul.ticks.eval-points li::before { width: 8px; height: 8px; margin: 9px 6px 0; background: var(--maroon); }
+.eval-parts { display: grid; gap: 10px; margin-top: 22px; }
+.eval-part { border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
+.eval-part > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 16px; cursor: pointer; list-style: none; touch-action: manipulation; border-radius: 14px; font-family: Fraunces, Georgia, serif; font-weight: 700; font-size: 18px; line-height: 1.25; }
+.eval-part > summary::-webkit-details-marker { display: none; }
+.eval-part > summary::marker { content: ""; }
+.eval-part > summary:hover { background: var(--pink-soft); }
+.eval-part[open] > summary { border-bottom: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+.eval-part-name { flex: 1; min-width: 0; }
+.eval-count { flex: none; min-width: 28px; padding: 2px 8px; border-radius: 999px; background: var(--pink-soft); color: var(--maroon); font-family: Inter, system-ui, sans-serif; font-size: 13px; font-weight: 600; text-align: center; }
+.eval-chev { width: 22px; height: 22px; flex: none; color: var(--maroon); transition: transform .2s; }
+.eval-part[open] > summary .eval-chev { transform: rotate(180deg); }
+.eval-gaps { border-color: var(--pink); background: #fff7f9; }
+.eval-gaps > summary .badge { margin: 0; flex: none; }
+.eval-items { margin: 0; padding: 12px 18px 14px 36px; display: grid; gap: 8px; }
+.eval-items li { font-size: 16px; line-height: 1.55; padding-left: 2px; }
+.eval-gaps .eval-items li::marker { color: var(--maroon); }
+.eval-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 18px 0 0; }
+.eval-links-label { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.eval-links a { display: inline-flex; align-items: center; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--maroon); text-decoration: none; font-weight: 600; font-size: 15px; touch-action: manipulation; }
+.eval-links a:hover { border-color: var(--maroon); }
+.eval-end { margin: 40px 0 0; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); }
+.eval-end a { color: var(--maroon); font-weight: 600; }
+/* Links to the page from the home page's How it fits band and the features index. */
+.band-link { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.band-more { display: inline-flex; align-items: center; min-height: 48px; color: var(--white); font-weight: 600; text-underline-offset: 3px; touch-action: manipulation; }
+.index-more { margin-top: 28px; }
+.index-more a { color: var(--maroon); font-weight: 600; }
+
 @media print {
   header.top, .skip, .cta-band, .site-foot nav, .legal-toc { display: none !important; }
   .legal { display: block; }
@@ -329,6 +382,14 @@ dl.defs dd { margin: 2px 0 0; }
   .legal-doc { max-width: none; }
   .legal-doc h2, .legal-doc h3 { break-after: avoid; }
   ol.clauses > li, .legal-table tr { break-inside: avoid; }
+  /* For CTOs: every part printed open (site.js opens them on beforeprint;
+     ::details-content shows them where a browser prints without it). */
+  .eval-tools, .eval-nav, .eval-chev { display: none !important; }
+  .eval-part::details-content { content-visibility: visible; display: block; }
+  .eval-part > summary { min-height: 0; border-bottom: 1px solid var(--line); }
+  .eval-step { break-before: auto; }
+  .eval-n, .eval-step h2, .eval-part > summary { break-after: avoid; }
+  .eval-items li, .eval-points li { break-inside: avoid; }
 }
 
 @media (prefers-reduced-motion: reduce) {

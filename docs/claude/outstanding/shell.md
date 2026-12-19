@@ -217,3 +217,47 @@ Found while building, not built:
 - **The last batch on a reload or switch can still be lost**: the pagehide send awaits the Auth0 token before its keepalive fetch, so the page can be gone first. When it is sent it is now filed under the right group. Older than this change.
 - **On a cold open the chips can appear a moment after the window** (they wait for `['me']` and the record): one row of movement inside the window, nothing at rest.
 - **`aria-controls` names `ask-recent` while the box is empty even when no chip is drawn** (as it named `ask-results` before with an empty box).
+
+**432. The For CTOs page (macaroonie.com/evaluate): what the owner must answer, and what to check again (19 Dec 2026, no migration)**
+
+Built: `/evaluate`, the owner's five evaluation steps with every statement checked against the repo (`services/platformSite/evaluate.js`). Facts only the owner knows are not on the page; they are these questions:
+- **The page itself**: is `/evaluate` with the header label For CTOs right, and should it stay in the header (it is the fifth item; it fits at 1015 px)? Should Not in place yet stay closed with its count, or open? The foot band uses the default heading (See it with your own venues): keep it or set `cta`? Cite the outside evaluation guides the steps came from? A static weighted scorecard example for step 2, or an interactive one (which must keep nothing on the visitor's device unless the Privacy policy changes)? The page's last line points to info@macaroonie.com: is that the address for security questionnaires and vulnerability reports?
+- **What may be published**: the page states weaknesses from the repo (the 16 Dec 2026 simulator figures, legal pages awaiting a solicitor, unencrypted venue-network traffic, no Content-Security-Policy and tokens in localStorage, the limit of till PIN hashes). Confirm each, or say which to drop. May it quote the development history (first commit, pull request counts)?
+- **Customers and the market**: confirm every tenant on the live server (for example One Thai Cafe) is a test or demo group, so "no paying customers" holds. The first problems and the group size Macaroonie is aimed at; a pilot or design-partner venue, when the first franchise goes live, and whether a CTO could visit it; onboarding (who imports menus, recipes and price lists, sets up hubs and devices, and how long a venue takes); pricing (per venue, per module group, set-up or hardware fees, the online ordering fee rate).
+- **Team and continuity**: how many people build and support Macaroonie, the continuity plan, source-code escrow or a self-hosted option.
+- **Hardware and payments**: supplied or bring your own, what is recommended and trialled, who supports the hub hardware, which card machine provider goes live first and under whose merchant contract.
+- **Support and change**: channels, hours, response targets per P1 to P4, out-of-hours cover for a Friday-night till outage, who is on call; whether any signed Order already sets availability or support terms; an SLA or uptime commitment, external uptime monitoring and a public status page; a sandbox or staging group for evaluators; change control after the first franchise (deploy windows, notice, versioned releases, deprecation windows); a public changelog or roadmap; whether CI is a required check on main and Dependabot alerts and secret scanning are on; the nightly simulator's pass record and how many production deploys have failed.
+- **Roadmap**: live-account tests of Loyverse, Square and GloriaFood and a Simphony date; accounting, payroll and delivery-marketplace integrations; non-UK venues and other currencies; per-venue staff access; more than one brand in a group; a public REST API or outgoing webhooks; the move off the single machine; the format of the hand-made exit copy and a self-serve export.
+- **Hosting and backups**: the AWS region and zone; `STORAGE_DRIVER` in production and the bucket region; disk and database encryption at rest; the instance size now and at the first customer, and swap; backups (snapshots or pg_dump, how often, kept how long within the Terms' 90 days, off the machine, encrypted, a restore tested, `SECRETS_KEY` kept apart) and the RPO and RTO to commit to.
+- **Identity**: the Auth0 plan and region, the staff sign-in methods, MFA for staff and platform admins, enterprise SSO or SCIM, the sender of Auth0's emails; how many platform admins there are and whether their access to a group is logged anywhere outside the app.
+- **Compliance**: confirm no SOC 2, ISO 27001 or Cyber Essentials is held and no penetration test has been done or booked (the page says so); plans for any of them; the ICO fee registration number; cyber insurance; which Anthropic terms apply to the API account (retention) and whether the page may quote them; transfer safeguards and DPAs per provider; the solicitor's review; an incident response plan with a named contact and a `/.well-known/security.txt`.
+- **The server**: does the live nginx match the repo's scripts (TLS options, any HSTS or CSP on office.)? `setup.sh` writes a fixed Redis password committed to the repo (Redis listens on 127.0.0.1 only): if production uses it, change it before the page is promoted.
+- **Phone apps**: is Macaroonie Office on Google Play and on which track, is an iOS version planned, and will the Player stay a direct APK download or also go through Google Play or an MDM?
+- **Check again when the code moves**: the page is dated by its record's `updated`. Lines tied to open items: the simulator's limits (281, 283), CI and the deploy's builds (287), the legal pages (74, 86), infrastructure (42), the test suite (8), and 433 to 436 below. Dated counts (pull requests a week, changelog files, about 2,150 API and 1,530 shared tests, about 170 report subjects and 122 starters) are not worked out from the code: refresh them with the date. The For CTOs test holds the module, till, language, custom field, screenshot and other-till figures and a few claims to the code.
+
+**433. Platform operations a CTO will ask for that are not in place (19 Dec 2026, from the For CTOs page)**
+- A documented backup schedule, retention, an off-site copy, a tested restore, and an RPO and RTO.
+- An uptime monitor outside the server (alerts today come from the API on the same machine, so an outage of the machine sends none), an error tracker, and a public status page.
+- A vulnerability disclosure policy and `/.well-known/security.txt` (the Terms forbid security testing without written agreement).
+- Dependency and vulnerability scanning in CI.
+- A staging environment, so the apps are not built on the production server and evaluators need not use production.
+- High availability: a standby or replica, more than one API machine, a second region (item 42).
+
+**434. Security and identity gaps the For CTOs page lists (19 Dec 2026)**
+- MFA is not enforced in code, and there is no enterprise SSO (SAML or OIDC with the customer's own identity provider) or SCIM.
+- No general audit log of office edits (roles, permissions, team, menus), and a platform admin's access to a group is not logged where the group can see it.
+- Encryption at rest covers only the sealed fields; other personal data is unsealed, disk and database encryption are not documented, and the master key is on the same server (no KMS).
+- No Content-Security-Policy on the office, the websites or the API; sign-in tokens, refresh tokens included, are kept in localStorage.
+- No automated check that a new tenant table forces row-level security (every one since migration 176 does, by hand).
+- An anonymised guest's email address stays in the email and notification logs.
+
+**435. Data portability and integration gaps the For CTOs page lists (19 Dec 2026)**
+- No self-serve export of a whole group: the copy the Terms promise at exit (19.1) and deleting a group are done by hand. Decide the export's format.
+- No general public REST API (routes are not versioned; only the booking widget publishes an OpenAPI spec) and no event webhooks for bookings, orders and the like. Scheduled reports can already post signed JSON to an address, and data links give keyed GETs.
+
+**436. The legal pages promise more than the code does, found while checking the For CTOs page (19 Dec 2026)**
+- **Terms 5.1(b)** makes the Customer responsible for "the roles, permissions and venues it gives each User", but a role applies to every venue in the group: there is no per-venue access. Change the Terms, or build per-venue access.
+- **Terms 9.2 and Privacy section 11** say a change Pepper offers waits until a person confirms it. In the in-app chat a few tools run without Confirm (they only make drafts or hold a table), and over the MCP connector the person's own AI app calls the tools directly. Say so in both.
+- **Terms schedule 6.1(a) and Privacy section 10** promise HTTPS on every address on the internet, but a group's own domain stays on HTTP until its certificate is issued (and stays there if issuing fails).
+- The image services a group can connect on its own key (OpenAI, Google Gemini, xAI) are not in Privacy section 7 or Terms 9.1: already pepper item 131.
+- Found in Pepper's code, for the pepper area: `audit()` in `api/src/ai/context.js` swallows a failed insert into `ai_actions` with no log, so a lost record of an action is silent, while the page and the legal text describe Pepper's actions as recorded.

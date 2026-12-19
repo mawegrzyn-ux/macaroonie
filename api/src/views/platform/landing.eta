@@ -39,7 +39,7 @@
         <div class="step"><div class="n">2</div><h3>The venue hub</h3><p>A small computer that keeps the venue trading and printing when the internet drops.</p></div>
         <div class="step"><div class="n">3</div><h3>The cloud</h3><p>One system for every venue and business, each one's data walled off from the rest.</p></div>
       </div>
-      <p class="band-link"><a class="btn btn-light" href="/architecture">See how it works</a></p>
+      <p class="band-link"><a class="btn btn-light" href="/architecture">See how it works</a><a class="band-more" href="/evaluate">Evaluating it for your group? The guide for CTOs</a></p>
     </div>
   </section>
 
