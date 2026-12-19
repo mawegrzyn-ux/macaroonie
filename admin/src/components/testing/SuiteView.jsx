@@ -6,13 +6,29 @@
 // wipes and its tags. A file opens its tests. The list's filters still apply.
 // Then the files it lost in the last 30 days, which still open with what
 // they had; a suite taken out of the registry shows only those.
+// Each file shows its last result on main (C2) when runs on main report the
+// suite's results, with how many of its tests failed.
 
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Loader2, Database, Repeat } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { unitOf, plural, fileLink, filterQuery, short, day } from './words'
+import { unitOf, plural, fileLink, filterQuery, short, day, fmt } from './words'
 import { SuiteFacts, BackLink, Tag } from './parts'
+import { ResultBadge } from './runParts'
+
+/** A file's last result on main: its word, and how many failed or did not report. */
+function FileResult({ last, kind }) {
+  if (!last) return <span data-testid="file-result"><ResultBadge status="no_result" /></span>
+  const reported = last.passed + last.failed + last.skipped + last.todo
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5" data-testid="file-result">
+      <ResultBadge status={last.status} />
+      {last.failed > 0 && <span className="text-red-700">{fmt(last.failed)} of {unitOf(kind, reported)} failed</span>}
+      {last.status === 'incomplete' && last.listed != null && <span>{fmt(reported)} of {fmt(last.listed)} reported</span>}
+    </span>
+  )
+}
 
 export default function SuiteView({ suite }) {
   const api = useApi()
@@ -62,7 +78,8 @@ export default function SuiteView({ suite }) {
                   className="flex items-center gap-3 px-5 py-3 min-h-[56px] hover:bg-muted/50 touch-manipulation">
                   <div className="flex-1 min-w-0">
                     <div className="font-mono text-sm break-all">{f.file}</div>
-                    <div className="flex flex-wrap gap-2 mt-1 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-muted-foreground">
+                      {data.has_results && <FileResult last={f.last} kind={s.kind === 'node' ? 'node' : 'count'} />}
                       {f.part && <Tag>{f.part === 'sweep' ? 'CI: the sweep, alone' : 'CI part ' + f.part}</Tag>}
                       {f.wipes && <Tag tone="warn"><Database className="w-3 h-3" /> Wipes its database</Tag>}
                       {f.loops > 0 && <Tag><Repeat className="w-3 h-3" /> {plural(f.loops, 'loop')}</Tag>}

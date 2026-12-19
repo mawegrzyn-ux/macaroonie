@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom'
 import { CircleCheck, CircleX, CircleDashed, CircleSlash, Clock, Loader2, ExternalLink, CircleAlert, Hourglass } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { STATUS } from './runWords'
-import { ago, clock } from './words'
+import { ago, clock, RESULT } from './words'
 
 const TONES = {
   pass: 'border-green-300 bg-green-50 text-green-800',
@@ -40,6 +40,29 @@ export function StatusBadge({ status, stuck = false, size = 'md', testid }) {
       )}
     </span>
   )
+}
+
+const RESULT_ICONS = {
+  passed: CircleCheck, failed: CircleX, skipped: CircleDashed, todo: CircleDashed, not_run: CircleSlash, incomplete: CircleAlert, no_result: CircleDashed,
+}
+
+/** A test's or file's last result as a word in its colour, with its icon. */
+export function ResultBadge({ status, testid }) {
+  const s = RESULT[status] || { word: 'No result', tone: 'off' }
+  const Icon = RESULT_ICONS[status] || CircleDashed
+  return (
+    <span className={cn('inline-flex items-center gap-1 rounded-full border font-medium whitespace-nowrap px-2 py-0.5 text-xs', TONES[s.tone])}
+      data-testid={testid} data-result={status || 'none'}>
+      <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+      {s.word}
+    </span>
+  )
+}
+
+/** A failure's error: its first lines, as plain text. */
+export function ErrorText({ text }) {
+  if (!text) return null
+  return <pre className="mt-1 max-h-48 overflow-auto rounded-md border border-red-200 bg-red-50/60 p-2 text-xs leading-relaxed whitespace-pre-wrap break-words font-mono text-red-900">{text}</pre>
 }
 
 /** A link to a GitHub page, opened in a new tab. */

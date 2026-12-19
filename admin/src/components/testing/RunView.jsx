@@ -4,20 +4,24 @@
 // its branch, commit and pull request, its status as a word, its duration and
 // one-line result, its jobs and their steps, the end of a job's log when asked
 // for (read from GitHub then, shown as plain text), the results its tool wrote
-// (the simulator's scenarios), and links to GitHub. A run from a fork shows
-// only what is counted. Asked again every 15 seconds while it runs.
+// (the simulator's scenarios; CI's test steps with their failing tests, each
+// linked to its file on the Tests tab; the Windows installers' checks), and
+// links to GitHub. A run from a fork shows only what is counted. Asked again
+// every 15 seconds while it runs.
 // GET /api/platform/testing/runs/:id and /runs/:id/log?job=.
 
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, RefreshCw, CircleAlert, ChevronDown, ChevronRight, FileText } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { BackLink } from './parts'
-import { StatusBadge, GitHubLink, WatchNotice } from './runParts'
-import { STATUS, stepStatus, triggerWord, runTitle, duration } from './runWords'
-import { clock, short, plural } from './words'
+import { StatusBadge, GitHubLink, WatchNotice, ResultBadge, ErrorText } from './runParts'
+import { STATUS, stepStatus, triggerWord, runTitle, duration, stepWord, shellWord } from './runWords'
+import { clock, short, plural, fmt, failureLink, FAILED_IN } from './words'
+
+const linkClass = 'inline-flex items-center min-h-[48px] text-sm font-medium text-primary underline-offset-2 hover:underline touch-manipulation break-all'
 
 const UNFINISHED = ['queued', 'waiting', 'running']
 const secondsBetween = (a, b) => (a && b ? Math.max(0, Math.round((new Date(b) - new Date(a)) / 1000)) : null)
@@ -155,6 +159,182 @@ function SimResults({ result }) {
   )
 }
 
+/** A failing test's file: a link to its page on the Tests tab, with the test marked. */
+function FileLink({ suite, file, name, line, runId }) {
+  if (!suite) return <span className="font-mono text-xs break-all">{file}</span>
+  return <Link to={failureLink(suite, file, { name, line, run: runId })} className={cn(linkClass, 'font-mono text-xs')}>{file}</Link>
+}
+
+/** CI's test steps (C2): counts per step, the failing tests with their files, files short of the list, jobs with no results. */
+function TestsResults({ result, runId }) {
+  const [showSkips, setShowSkips] = useState(false)
+  const failures = result.failures || []
+  const skips = result.skips || []
+  const short = result.short || []
+  return (
+    <section className="border rounded-xl overflow-hidden bg-background" data-testid="run-test-results">
+      <div className="px-5 py-3 section-head flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Test results</h2>
+        <span className="text-xs">{plural(result.counts?.tests || 0, 'test')} in {plural(result.counts?.files || 0, 'file')}</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" data-testid="run-test-steps">
+          <thead className="text-xs text-muted-foreground text-left">
+            <tr className="border-b">
+              <th className="px-5 py-2 font-medium">Step</th>
+              <th className="px-3 py-2 font-medium">Passed</th>
+              <th className="px-3 py-2 font-medium">Failed</th>
+              <th className="px-3 py-2 font-medium">Skipped</th>
+              <th className="px-3 py-2 font-medium">Files</th>
+              <th className="px-5 py-2 font-medium">Took</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {(result.steps || []).map(s => (
+              <tr key={s.job + ':' + s.step} className="align-top">
+                <td className="px-5 py-2">
+                  <div className="font-medium">{stepWord(s.step)}</div>
+                  <div className="text-xs text-muted-foreground break-words">{s.job}</div>
+                  {s.error && <div className="text-xs text-red-700">{s.error}</div>}
+                  {s.cut && <div className="text-xs text-muted-foreground">Its line was too long: some failures or skips were left out.</div>}
+                </td>
+                <td className="px-3 py-2 tabular-nums">{fmt(s.counts.passed)}</td>
+                <td className={cn('px-3 py-2 tabular-nums', s.counts.failed || s.counts.files_failed ? 'text-red-700 font-medium' : '')}>
+                  {fmt(s.counts.failed)}{s.counts.files_failed ? ' and ' + plural(s.counts.files_failed, 'file') : ''}
+                </td>
+                <td className="px-3 py-2 tabular-nums">{fmt(s.counts.skipped + s.counts.todo)}</td>
+                <td className="px-3 py-2 tabular-nums">{fmt(s.counts.files)}</td>
+                <td className="px-5 py-2 whitespace-nowrap">{s.ms ? duration(s.ms / 1000) : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {failures.length > 0 && (
+        <div className="border-t" data-testid="run-failures">
+          <h3 className="px-5 pt-3 text-sm font-semibold">Failing tests</h3>
+          <ul className="divide-y">
+            {failures.map((f, i) => (
+              <li key={i} className="px-5 py-3 text-sm" data-testid="run-failure">
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <ResultBadge status={f.k === 'file' ? 'not_run' : 'failed'} />
+                  <span className="flex-1 min-w-[12rem] font-medium break-words">{f.path || f.n}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                  <FileLink suite={f.s} file={f.f} name={f.k === 'file' ? null : f.n} runId={runId} />
+                  {f.at && <span>line {f.at}</span>}
+                  <span>{stepWord(f.step)}</span>
+                </div>
+                {FAILED_IN[f.k] && <p className="text-xs text-red-800">{FAILED_IN[f.k]}.</p>}
+                <ErrorText text={f.e} />
+              </li>
+            ))}
+          </ul>
+          {result.failures_total > failures.length && (
+            <p className="px-5 py-3 border-t text-sm text-muted-foreground">
+              And {plural(result.failures_total - failures.length, 'more failing test')}: the job&apos;s log has them all.
+            </p>
+          )}
+        </div>
+      )}
+
+      {short.length > 0 && (
+        <div className="border-t px-5 py-3 space-y-1" data-testid="run-short">
+          <h3 className="text-sm font-semibold">Results incomplete</h3>
+          <p className="text-xs text-muted-foreground">These files reported fewer tests than they hold: the run stopped before the end of the file (often a test still running when the step forced its exit).</p>
+          <ul className="space-y-1">
+            {short.map((x, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-x-3 text-sm">
+                <FileLink suite={x.s} file={x.f} runId={runId} />
+                <span>{fmt(x.reported)} of {fmt(x.listed)} reported</span>
+              </li>
+            ))}
+            {result.short_total > short.length && <li className="text-sm text-muted-foreground">and {plural(result.short_total - short.length, 'more file')}</li>}
+          </ul>
+        </div>
+      )}
+
+      <MissingJobs missing={result.missing} />
+
+      {skips.length > 0 && (
+        <div className="border-t">
+          <button type="button" onClick={() => setShowSkips(v => !v)} aria-expanded={showSkips} data-testid="run-skips-button"
+            className="w-full min-h-[48px] px-5 flex items-center gap-2 text-left text-sm font-medium touch-manipulation">
+            {showSkips ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronRight className="w-4 h-4" aria-hidden="true" />}
+            Skipped and to do: {fmt(result.skips_total)}
+          </button>
+          {showSkips && (
+            <ul className="px-5 pb-3 space-y-1 text-sm" data-testid="run-skips">
+              {skips.map((x, i) => (
+                <li key={i} className="flex flex-wrap items-center gap-x-3">
+                  <ResultBadge status={x.k === 'todo' ? 'todo' : 'skipped'} />
+                  <span className="break-words">{x.path || x.n}</span>
+                  <FileLink suite={x.s} file={x.f} name={x.n} runId={runId} />
+                  {x.r && <span className="text-xs text-muted-foreground">{x.r}</span>}
+                </li>
+              ))}
+              {result.skips_total > skips.length && <li className="text-muted-foreground">and {plural(result.skips_total - skips.length, 'more')}</li>}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The result jobs that printed no result line, and why. */
+function MissingJobs({ missing }) {
+  if (!missing?.length) return null
+  return (
+    <div className="border-t px-5 py-3" data-testid="run-missing">
+      <h3 className="text-sm font-semibold">No results from</h3>
+      <ul className="text-sm space-y-0.5">
+        {missing.map((m, i) => <li key={i}><span className="font-medium">{m.job}</span>{m.error ? ': ' + m.error : ''}</li>)}
+      </ul>
+    </div>
+  )
+}
+
+/** The Windows installers' checks (C5): each PowerShell's count and its failing checks, linked to the script's line. */
+function ChecksResults({ result, suite, script, runId }) {
+  return (
+    <section className="border rounded-xl overflow-hidden bg-background" data-testid="run-check-results">
+      <div className="px-5 py-3 section-head"><h2 className="text-sm font-semibold">The installer&apos;s checks</h2></div>
+      <ul className="divide-y">
+        {(result.shells || []).map((s, i) => {
+          const failed = s.checks.filter(c => !c.ok)
+          return (
+            <li key={i} className="px-5 py-3 space-y-2" data-testid={'run-shell-' + (s.shell || i)}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <ResultBadge status={failed.length ? 'failed' : s.ended ? 'passed' : 'incomplete'} />
+                <span className="font-medium">{shellWord(s.shell)}</span>
+                <span className="text-sm">{fmt(s.passed)} of {plural(s.passed + s.failed, 'check')} passed</span>
+              </div>
+              {!s.ended && <p className="text-xs text-amber-900">{s.error || 'The script stopped before its end.'}</p>}
+              {failed.length > 0 && (
+                <ul className="space-y-2">
+                  {failed.map((c, j) => (
+                    <li key={j} className="text-sm">
+                      <div className="font-medium break-words">{c.text}</div>
+                      <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                        {c.step && <span>{c.step}</span>}
+                        {(s.script || script) && <FileLink suite={suite} file={s.script || script} line={c.line} runId={runId} />}
+                        {c.line && <span>line {c.line}</span>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      <MissingJobs missing={result.missing} />
+    </section>
+  )
+}
+
 export default function RunView() {
   const api = useApi()
   const { id } = useParams()
@@ -239,6 +419,8 @@ export default function RunView() {
       </section>
 
       {r.result?.kind === 'sim' && <SimResults result={r.result} />}
+      {r.result?.kind === 'tests' && <TestsResults result={r.result} runId={r.id} />}
+      {r.result?.kind === 'checks' && <ChecksResults result={r.result} suite={r.tool_suite} script={r.tool_script} runId={r.id} />}
 
       {!r.fork && (
         <section className="border rounded-xl overflow-hidden bg-background" data-testid="run-jobs">

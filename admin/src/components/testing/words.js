@@ -74,6 +74,37 @@ export function fileLink(suite, file, search = '') {
   return '/testing/tests/' + encodeURIComponent(suite) + '/' + file.split('/').map(encodeURIComponent).join('/') + search
 }
 
+/**
+ * A test's or file's last result (api/src/services/testingResults.js), as a
+ * word in its colour with what it means: never the colour alone.
+ */
+export const RESULT = {
+  passed: { word: 'Passed', tone: 'pass', means: 'Passed' },
+  failed: { word: 'Failed', tone: 'fail', means: 'Failed' },
+  skipped: { word: 'Skipped', tone: 'off', means: 'Skipped: the test was told to skip' },
+  todo: { word: 'To do', tone: 'off', means: 'Marked to do: not counted as a failure' },
+  not_run: { word: 'Did not run', tone: 'fail', means: 'The file failed outside its tests (on loading, or in a hook of the whole file), so its tests did not run' },
+  incomplete: { word: 'Results incomplete', tone: 'wait', means: 'The run reported fewer tests than the file holds: it stopped before the end of the file' },
+  no_result: { word: 'No result', tone: 'off', means: 'The run stopped before this one reported' },
+}
+
+/** What a failure was, when it was not the test itself. */
+export const FAILED_IN = {
+  hook: 'A before or after hook failed',
+  suite: 'Its describe block failed outside its tests',
+  file: 'The file failed outside its tests',
+}
+
+/** The Tests tab's address of a test, from a run's failure: its file's page with the test marked. */
+export function failureLink(suite, file, { name = null, line = null, run = null } = {}) {
+  const q = new URLSearchParams()
+  if (name) q.set('test', name)
+  if (line) q.set('line', String(line))
+  if (run) q.set('run', String(run))
+  const s = q.toString()
+  return fileLink(suite, file) + (s ? '?' + s : '')
+}
+
 /** The filters the list, a suite and a file keep in their address. */
 export const FILTER_KEYS = ['area', 'runs', 'needs', 'wipes']
 export function filterQuery(params) {

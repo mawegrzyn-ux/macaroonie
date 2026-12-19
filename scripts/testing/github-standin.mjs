@@ -24,11 +24,16 @@
 //
 // From the command line, for a browser check (prints the URL and the key):
 //   node scripts/testing/github-standin.mjs serve [--port 3072] [--scenario browser]
+// The browser scenario's CI and Windows logs carry result lines made from
+// real files of this checkout (their tests as the lister reads them), so the
+// Tests tab shows last results on main for files it lists.
 
 import http from 'node:http'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import path from 'node:path'
+import { pathToFileURL, fileURLToPath } from 'node:url'
+import { readTests, countOf } from './catalogue.mjs'
 
 export const REPO = 'mawegrzyn-ux/macaroonie'
 export const STANDIN_KEY = 'github_pat_standin_' + 'Abc123'.repeat(10)
@@ -198,7 +203,68 @@ export async function startGitHubStandin({ key = STANDIN_KEY, expires = '2027-06
 
 // ── A scenario for the browser check: each kind of run the pages show ──
 
-const CI_JOBS = ['Migrations and API start', 'API tests (part 1 of 4)', 'API tests (part 2 of 4)', 'Areas', 'Shared unit tests', 'The deploy\'s builds (office, kiosk designer demo, till apps)']
+const CI_JOBS = ['Migrations and API start', 'API tests (part 1 of 4)', 'API tests (part 2 of 4)', 'Areas (map, imports, what this changes)', 'Shared unit tests', 'The deploy\'s builds (office, kiosk designer demo, till apps)']
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const stamp = (i = 0) => '2026-12-19T05:20:' + String(i % 60).padStart(2, '0') + '.0000000Z '
+
+/**
+ * A CI step's result line (scripts/testing/tests-result.mjs's shape) for
+ * real files of this checkout: [[file, suite, { fail: [names], skip: [names], short: n, error }]].
+ * Each file's tests are the lister's; a file that is gone is left out.
+ */
+export function testsLine(step, files, sha = null) {
+  const counts = { tests: 0, passed: 0, failed: 0, skipped: 0, todo: 0, files: 0, files_failed: 0 }
+  const out = { kind: 'tests', v: 1, step, sha, counts, ms: 0, files: [], failures: [], failures_total: 0, skips: [], skips_total: 0 }
+  for (const [f, suite, o = {}] of files) {
+    let rows
+    try { rows = readTests(fs.readFileSync(path.join(ROOT, f), 'utf8')).tests } catch { continue }
+    const listed = rows.reduce((n, t) => n + countOf(t), 0)
+    const fail = (o.fail || []).filter(n => rows.some(t => t.name === n))
+    const skip = (o.skip || []).filter(n => rows.some(t => t.name === n))
+    const reported = listed - (o.short || 0)
+    const row = { f, s: suite, p: reported - fail.length - skip.length, x: fail.length, k: skip.length, t: 0, l: listed, ms: 40 * reported }
+    out.files.push(row)
+    for (const n of fail) {
+      const t = rows.find(x => x.name === n)
+      out.failures.push({ f, n, k: 'test', at: t.line + 2, e: o.error || 'AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n2 !== 3' })
+    }
+    for (const n of skip) out.skips.push({ f, n, k: 'skipped', r: 'needs a Windows machine' })
+    counts.tests += reported; counts.passed += row.p; counts.failed += row.x; counts.skipped += row.k; counts.files++
+    out.ms += row.ms
+  }
+  out.failures_total = out.failures.length
+  out.skips_total = out.skips.length
+  return 'TESTPLAT-RESULT ' + JSON.stringify(out)
+}
+
+/** A log of a CI test job: some spec lines, then the step's result lines. */
+const testsLog = (job, lines) => [stamp(0) + job + ': ▶ the tests', stamp(1) + 'ℹ tests and suites as Node prints them', ...lines.map((l, i) => stamp(2 + i) + l), stamp(9) + 'Post job cleanup.'].join('\n') + '\n'
+
+/**
+ * A Windows installer test's log: each check's TESTPLAT-CHECK line from the
+ * script's Check calls (its line and text), then the result line, unless the
+ * script stops at `stopAt` (a check's text): then no result line, as when it throws.
+ */
+export function checksLog(script, shell, { fail = [], stopAt = null } = {}) {
+  const src = fs.readFileSync(path.join(ROOT, script), 'utf8').split('\n')
+  const checks = []
+  const lines = []
+  let step = ''
+  src.forEach((l, i) => {
+    const st = /^\s*Step\s+(['"])(.*)\1\s*$/.exec(l)
+    if (st) { step = st[2]; return }
+    if (!/^\s*Check\s/.test(l)) return
+    const strings = [...l.matchAll(/'([^']*)'|"([^"]*)"/g)]
+    const text = (strings.at(-1)?.[1] ?? strings.at(-1)?.[2] ?? 'check').replace(/\$\(.*?\)/g, 'x')
+    if (stopAt && checks.some(c => c.text === stopAt)) return
+    const c = { step, text, ok: !fail.includes(text), line: i + 1 }
+    checks.push(c)
+    lines.push((c.ok ? '  ok   ' : '  FAIL ') + text, 'TESTPLAT-CHECK ' + JSON.stringify(c))
+  })
+  if (!stopAt) lines.push('', 'TESTPLAT-RESULT ' + JSON.stringify({ kind: 'checks', v: 1, script, shell, checks }))
+  else lines.push('Exception: the hub did not answer on :9180')
+  return lines.map((l, i) => stamp(i) + l).join('\n') + '\n'
+}
 
 /** Passed, failed, running and fork runs of the tools, with jobs and a simulator result line. */
 export function browserScenario(s, now = Date.now()) {
@@ -222,6 +288,30 @@ export function browserScenario(s, now = Date.now()) {
   s.addRun('ci.yml', makeRun({ id: 9103, file: 'ci.yml', number: 803, status: 'in_progress', branch: 'testing-w1', event: 'pull_request', pr: 656, title: 'Testing: monitor and report', created: now - 6 * min }))
   s.setJobs(9103, ciJobs(9103, null, true))
   s.addRun('ci.yml', makeRun({ id: 9104, file: 'ci.yml', number: 804, conclusion: 'failure', branch: 'patch-1', event: 'pull_request', fork: true, title: 'A stranger\'s change', created: now - 40 * min }))
+  // The tests' result lines (C2): runs on main set each test's last result.
+  // Run 799 failed on main a day ago; 801 passed; 805, the newest, failed.
+  s.addRun('ci.yml', makeRun({ id: 9099, file: 'ci.yml', number: 799, conclusion: 'failure', title: 'Menus: print designer fonts', created: now - 26 * 60 * min }))
+  s.setJobs(9099, ciJobs(9099, 4))
+  s.addRun('ci.yml', makeRun({ id: 9105, file: 'ci.yml', number: 805, conclusion: 'failure', title: 'Vouchers: card batches by venue', created: now - 50 * min }))
+  s.setJobs(9105, ciJobs(9105, 2))
+  const apiFiles = ['api/test/testing-runs.test.mjs', 'api/test/testing-tests.test.mjs', 'api/test/testing-refresh.test.mjs']
+  const routes = 'api/test/testing-runs-routes.test.mjs'
+  const shared = ['shared/test/allergenCheck.test.mjs', 'shared/test/blockAnchors.test.mjs', 'shared/test/blockChanges.test.mjs']
+  const lister = ['scripts/testing/test/catalogue.test.mjs', 'scripts/testing/test/sim-result.test.mjs']
+  const firstOf = f => { try { return readTests(fs.readFileSync(path.join(ROOT, f), 'utf8')).tests[0]?.name } catch { return null } }
+  const ciLogs = (runId, o = {}) => {
+    s.setLog(runId * 100 + 1, testsLog('API tests (part 1 of 4)', [testsLine('api-1', apiFiles.map(f => [f, 'api']))]))
+    s.setLog(runId * 100 + 2, testsLog('API tests (part 2 of 4)', [testsLine('api-2', [[routes, 'api', o.routes || {}], ['api/test/testing-runs-tools.test.mjs', 'api', o.tools || {}]])]))
+    s.setLog(runId * 100 + 3, testsLog('Areas (map, imports, what this changes)', [testsLine('lister', lister.map(f => [f, 'testing-lister']))]))
+    s.setLog(runId * 100 + 4, testsLog('Shared unit tests', [
+      testsLine('shared', shared.map((f, i) => [f, 'shared', i === 0 ? o.shared || {} : {}])),
+      testsLine('hub', [['hub/test/hub.test.mjs', 'hub']]),
+    ]))
+  }
+  ciLogs(9099, { shared: { fail: [firstOf(shared[0])], error: 'TypeError: Cannot read properties of undefined (reading \'allergens\')\n    at checkDish (shared/allergenCheck.js:41:18)' } })
+  ciLogs(9101, { tools: { skip: [firstOf('api/test/testing-runs-tools.test.mjs')] } })
+  ciLogs(9105, { routes: { fail: [firstOf(routes)], short: 1 } })
+  ciLogs(9102, { routes: { fail: [firstOf(routes), 'removing the key stops the recording and the log reads'] } })
   // Deploys: one passed, one failed.
   s.addRun('deploy.yml', makeRun({ id: 9201, file: 'deploy.yml', number: 310, title: 'Stock: returns to suppliers (purchasing)', created: now - 170 * min }))
   s.setJobs(9201, [makeJob({ id: 920100, runId: 9201, name: 'deploy', started: now - 170 * min, steps: [['Set up job'], ['Deploy via SSH'], ['Complete job']] })])
@@ -240,7 +330,15 @@ export function browserScenario(s, now = Date.now()) {
   s.setLog(930100, '2026-12-19T05:20:00.0000000Z Scenario s1-small\n2026-12-19T05:24:00.0000000Z TESTPLAT-RESULT ' + JSON.stringify(result) + '\n2026-12-19T05:24:01.0000000Z Post job cleanup.\n')
   // Hub on Windows passed; the Office app is waiting for a runner.
   s.addRun('hub-windows.yml', makeRun({ id: 9401, file: 'hub-windows.yml', number: 77, branch: 'main', title: 'Hub: tray icon', created: now - 3 * 24 * 60 * min }))
-  s.setJobs(9401, [makeJob({ id: 940100, runId: 9401, name: 'Install on Windows (powershell)', started: now - 3 * 24 * 60 * min }), makeJob({ id: 940101, runId: 9401, name: 'Install on Windows (pwsh)', started: now - 3 * 24 * 60 * min })])
+  s.setJobs(9401, [makeJob({ id: 940100, runId: 9401, name: 'Windows installer (powershell)', started: now - 3 * 24 * 60 * min }), makeJob({ id: 940101, runId: 9401, name: 'Windows installer (pwsh)', started: now - 3 * 24 * 60 * min })])
+  const hubScript = 'hub/test/windows/install-test.ps1'
+  s.setLog(940100, checksLog(hubScript, 'powershell'))
+  s.setLog(940101, checksLog(hubScript, 'pwsh'))
+  // A pull request's run: one check failed in Windows PowerShell; PowerShell 7 stopped before its end.
+  s.addRun('hub-windows.yml', makeRun({ id: 9402, file: 'hub-windows.yml', number: 78, conclusion: 'failure', branch: 'hub-tray', event: 'pull_request', pr: 658, title: 'Hub: tray icon menu', created: now - 30 * min }))
+  s.setJobs(9402, [makeJob({ id: 940200, runId: 9402, name: 'Windows installer (powershell)', conclusion: 'failure', started: now - 30 * min }), makeJob({ id: 940201, runId: 9402, name: 'Windows installer (pwsh)', conclusion: 'failure', started: now - 30 * min })])
+  s.setLog(940200, checksLog(hubScript, 'powershell', { fail: ['it asked the cloud for a code'] }))
+  s.setLog(940201, checksLog(hubScript, 'pwsh', { stopAt: 'it asked the cloud for a code' }))
   s.addRun('office-app.yml', makeRun({ id: 9501, file: 'office-app.yml', number: 52, status: 'queued', branch: 'office-push', event: 'pull_request', pr: 657, title: 'Office: push sounds', created: now - 2 * min }))
   for (const [runId, jobs] of s.jobs) for (const j of jobs) if (!s.logs.has(j.id)) {
     s.setLog(j.id, Array.from({ length: 40 }, (_, i) => '2026-12-19T05:20:' + String(i).padStart(2, '0') + '.0000000Z ' + j.name + ': line ' + (i + 1) + ' of run ' + runId).join('\n') + '\n')

@@ -77,6 +77,19 @@ export function stepStatus(x) {
   return 'queued'
 }
 
+/** A CI test step's label in its result line (ci.yml's --step) as words. */
+const STEP_WORDS = {
+  shared: 'Shared unit tests', hub: 'Venue hub tests', sim: 'Simulator tests', lister: 'The Tests list\'s own tests', 'api-sweep': 'The cross-tenant sweep',
+}
+export function stepWord(step) {
+  const m = /^api-(\d+)$/.exec(step || '')
+  return m ? 'API tests, part ' + m[1] : STEP_WORDS[step] || step || 'A step'
+}
+
+/** A Windows job's PowerShell as words. */
+const SHELL_WORDS = { powershell: 'Windows PowerShell 5.1', pwsh: 'PowerShell 7' }
+export const shellWord = s => SHELL_WORDS[s] || s || 'PowerShell'
+
 /** A run's name in a list: its title, else the tool and number. */
 export const runTitle = r => (r.fork ? 'A run from a fork' : r.title || ('Run ' + (r.run_number || r.gh_run_id)))
 

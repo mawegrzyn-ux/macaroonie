@@ -10,7 +10,9 @@
 //   /testing/tests/:suite                a suite's files
 //   /testing/tests/:suite/<file path>    a file's tests (?test=<name> marks one)
 //
-// The list is read from the code, never run here: results come with C2.
+// The list is read from the code, never run here. Each test's and file's last
+// result on main comes from CI runs read from GitHub (C2: the header's last
+// run, a suite's files, a file's tests).
 // API: /api/platform/testing/tests (api/src/routes/testing.js).
 
 import { useEffect, useRef } from 'react'
@@ -85,7 +87,7 @@ export default function TestsTab() {
           </button>
         </div>
       )}
-      {whole && <TestsHeader list={whole.list} totals={whole.totals} groups={whole.groups} />}
+      {whole && <TestsHeader list={whole.list} totals={whole.totals} groups={whole.groups} lastMain={whole.last_main} />}
       {whole?.list?.commit ? (
         <TestsFilters areas={whole.filters?.areas || []} show={listView ? 'all' : suite && !path ? 'files' : 'search'} />
       ) : wholeError && !whole ? <TestsFilters show="search" /> : null}
