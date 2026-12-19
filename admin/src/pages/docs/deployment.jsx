@@ -246,10 +246,22 @@ git push origin main
 #      uploads (ensure-nginx-media-upload.sh), 5 minutes for Pepper's
 #      chat (ensure-nginx-ai-timeout.sh), domain sync
 #   8. health check on /api/health: tries every 2 s for up to 30 s,
-#      then every API worker online in pm2 jlist, and only then pm2 save
+#      then every API worker online (pm2 jlist read by
+#      scripts/pm2-all-online.mjs), and only then pm2 save
 #      (so a setting that stops the API is never saved for a reboot);
 #      a failure ends the deploy with the last 30 lines of the API's log
 #      and the end of ~/.pm2/pm2.log`}</Code>
+      <InfoBox type="warn">
+        The deploy's script runs over SSH with <Mono>script_stop</Mono> (appleboy/ssh-action): every
+        line is trimmed and gets an exit-code check after it, unless it ends with a backslash. So no
+        quoted string, <Mono>$( )</Mono>, heredoc or pipe may run on to the next line: the check
+        would land inside it. A script longer than one line goes in a file under{' '}
+        <Mono>scripts/</Mono> (as <Mono>pm2-all-online.mjs</Mono> does).{' '}
+        <Mono>api/test/infra-deploy-script.test.mjs</Mono> reads every workflow that uses the action
+        and fails on such a line, and runs <Mono>bash -n</Mono> on the script as the action sends it.
+        The first deploy of 19 Dec 2026 failed this way after the reload, so <Mono>pm2 save</Mono>{' '}
+        did not run.
+      </InfoBox>
       <H3>Restarts and memory</H3>
       <P>
         The server is one Lightsail machine with 2 vCPU and 3,832 MB of memory, with a 2 GB swap file the deploy
