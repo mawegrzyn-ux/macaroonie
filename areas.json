@@ -506,6 +506,7 @@
     "api/src/services/platformStatus.js",
     "api/test/ai-chat.test.mjs",
     "api/test/areas-and-jobs.test.mjs",
+    "api/test/infra-deploy-script.test.mjs",
     "api/test/own-options.test.mjs",
     "api/test/platform-alerts.test.mjs",
     "api/test/platform-status.test.mjs",
@@ -534,6 +535,7 @@
     "scripts/install-domain-sync.sh",
     "scripts/nginx-apex-landing.sh",
     "scripts/nginx-office-ops.sh",
+    "scripts/pm2-all-online.mjs",
     "scripts/test-env.sh"
    ],
    "public": [
