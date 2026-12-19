@@ -14,6 +14,7 @@ import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
+import { openDay } from './support/fixtures/bookings.mjs'
 import { startFakeStripe, PLATFORM_KEY, PLATFORM_LIVE_KEY } from './support/fake-stripe-connect.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
@@ -25,6 +26,8 @@ import { ulid } from '../../shared/pos/ids.js'
 let ids, filled, owner, pa, fake, W, design, connectAcct, ownA, epA, connectSale, ownSale, order, deposit
 const WEBHOOK = 'whsec_test_own_connect_1'
 const SHOP = '/voucher-api/t/zqx-site'
+// An online order's day (ordering keeps its own hours, open every day). A
+// booking's day is openDay(n): the fixtures' schedule closes some days.
 const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 
 async function call(method, url, { body, headers = {}, raw } = {}) {
@@ -295,11 +298,12 @@ test('an own-mode online order: the group\'s key and no fee; its own webhook set
 
 test('an own-mode deposit and a card machine use the group\'s key', async () => {
   await ok(owner.post(`/api/venues/${W}/deposit-rules`, { requires_deposit: true, deposit_type: 'fixed', deposit_amount: 10, currency: 'GBP', refund_hours_before: 24 }))
-  const s = await call('GET', `/widget-api/venues/${W}/slots?date=${day(4)}&covers=2`)
+  const date = openDay(4)
+  const s = await call('GET', `/widget-api/venues/${W}/slots?date=${date}&covers=2`)
   const slot = s.json.find(x => x.available && x.table_id)
   assert.ok(slot, 'a free slot')
   const h = await call('POST', `/widget-api/venues/${W}/holds`, { body: {
-    starts_at: day(4) + 'T' + slot.slot_time + ':00', covers: 2, table_id: slot.table_id,
+    starts_at: date + 'T' + slot.slot_time + ':00', covers: 2, table_id: slot.table_id,
     guest_name: 'Dee Own', guest_email: 'dee.own@zqx.test',
   } })
   assert.equal(h.status, 201, h.body)
@@ -360,13 +364,14 @@ test('back to Connect: the keys cleared and the endpoint removed; each payment r
 
 // ── Review fixes (1 Dec 2026) ────────────────────────────────────────────────
 
-/** A deposit hold at W `days` ahead, its PaymentIntent made: { hold, pi }. */
+/** A deposit hold at W on the open day `days` ahead, its PaymentIntent made: { hold, pi }. */
 async function depositHold(days, name) {
-  const s = await call('GET', `/widget-api/venues/${W}/slots?date=${day(days)}&covers=2`)
+  const date = openDay(days)
+  const s = await call('GET', `/widget-api/venues/${W}/slots?date=${date}&covers=2`)
   const slot = s.json.find(x => x.available && x.table_id)
   assert.ok(slot, 'a free slot')
   const h = await call('POST', `/widget-api/venues/${W}/holds`, { body: {
-    starts_at: day(days) + 'T' + slot.slot_time + ':00', covers: 2, table_id: slot.table_id,
+    starts_at: date + 'T' + slot.slot_time + ':00', covers: 2, table_id: slot.table_id,
     guest_name: name, guest_email: name.toLowerCase().replace(/ /g, '.') + '@zqx.test',
   } })
   assert.equal(h.status, 201, h.body)

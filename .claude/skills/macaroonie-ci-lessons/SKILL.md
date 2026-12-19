@@ -68,6 +68,17 @@ then add a line here.
   `reports-build`'s day-across-the-top check passed its 60-column limit on 11 Dec 2026 and failed
   on every branch. A day across the top, or any day-by-day output of such a subject, gets a period
   filter so its size doesn't depend on the date.
+- [ ] **A test that books a day ahead at a fixture venue takes an open day**: `openDay(n)` from
+  `api/test/support/fixtures/bookings.mjs` (n days ahead, moved past its `CLOSED` days), never
+  `Date.now()` plus n days alone. The fixtures close 25 and 26 Dec 2026, and 1 Jan 2027's slots
+  can't be read (get_available_slots() on an exception day with its own day template), so from
+  19 Dec 2026 the widget and staff slots, holds and deposits a few days ahead found no slot
+  (`stripe-own-account`, `booking-deposits`), and on 29 Dec the fixtures' own hold day was
+  1 Jan: every `fillTenant()` failed. Online ordering keeps its own hours and is open those days.
+  A test that needs today and the days around it open (a closed day has no cash-up and no test
+  till sales: `ops-today` failed from 24 Dec to 2 Jan, `cash-recon-weekly` on 25 and 26 Dec,
+  `till-test-data` from 28 Dec to 4 Jan) calls `reopenClosedDays(owner, V)` from the same file
+  in its before().
 - [ ] **Check a clock-dependent test against the awkward hours.** Read it for these cases:
   - "now minus a bit" landing on yesterday;
   - "yesterday" landing in last week, on a Monday;
