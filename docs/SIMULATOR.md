@@ -502,6 +502,7 @@ touches in its title.
 - Load on four cores: the runner can be the bottleneck, and a 429 can come from how the simulator assigns
   addresses rather than from the server. Compressing a service multiplies every actor's calls a minute by
   the speed, against a limit (200 a minute per address) that is about real minutes (D-c, 9.3 step 4).
+  (Corrected 19 Dec 2026, infra's follow-up to outstanding 283: only the planned calls, the guests' and staff's steps, are compressed. Calls made on a timer, a device's polls, pulls and heartbeats, run on real time, so a compressed run makes fewer calls in all, not the same calls in less time: 9.17's calibration of `friday-chain.json` made 81,094 calls at `--minutes 20` and 68,723 at `--minutes 10`. A peak per actor still rises with the speed.)
 - What a local run proves: where this stack bends, not whether the live server copes (9.1).
 
 **Open questions.**
@@ -634,7 +635,10 @@ changed.
   and close sit on a Friday. A compressed run (`--minutes 20`) plays the evening's 4.5 hours of guests in 20
   real minutes, so on the server's clock they happen between about 16:40 and 17:00: Friday's trading day,
   not Friday's hours. A run at real speed, with sales in their real half hours, is S5's `--real-time` (4.5
-  hours a run).
+  hours a run). (Corrected 19 Dec 2026, infra's follow-up to outstanding 283: `run.mjs` takes `--minutes`
+  up to 60 and stops with exit 2 past it, so the slowest compressed run plays the 270-minute evening at 4.5
+  times real speed, and a measure at the evening's own pace, the server's memory over a whole service
+  included, waits for `--real-time`; outstanding 283 in `docs/claude/outstanding/sim.md`.)
 
 ### 9.2 Decisions
 
@@ -680,8 +684,9 @@ dependency on the skill folder.
    with words; `local-api.sh` (real clock) still works on a Mac. The simulator calls no PDF route
    (`LD_PRELOAD` passes to the Chromium the PDF service starts).
 6. **No keys, in either launcher** (added in the attack round). `stack.sh` and `local-api.sh` both start
-   the API with `env -i` and a list of their own: `PATH`, `HOME`, `TZ=UTC`, `PORT`, `NODE_APP_INSTANCE`,
-   `LOG_LEVEL`, `NODE_ENV=test`, the lines `scripts/test-env.sh` prints (or the stack's own database, Redis
+   the API with `env -i` and a list of their own: `PATH`, `HOME`, `HOST=127.0.0.1` (this computer only,
+   since 18 Dec 2026: outstanding 268), `TZ=UTC`, `PORT`, `NODE_APP_INSTANCE`, `LOG_LEVEL`,
+   `NODE_ENV=test`, the lines `scripts/test-env.sh` prints (or the stack's own database, Redis
    and queue prefix), `.invalid` Auth0 values, the placeholder Stripe test key `sk_test_ci`,
    `EMAIL_FROM=noreply@sim.invalid`, and with `--at` the faked clock. Nothing else from the caller's shell
    reaches the API, so no mail key (`SENDGRID_API_KEY`: `emailSvc.js` falls back to it), no model key
@@ -701,10 +706,11 @@ dependency on the skill folder.
 Found in S2's review round: **the APIs answer on every interface.** `api/src/server.js` listens on
 `0.0.0.0`, so an API either launcher starts answers on every interface of the machine, with the test
 sign-in on: anyone who can reach the port can sign in as the platform admin. The stack binds Redis and
-Postgres to localhost; the API's address is core's file. Until core adds an optional `HOST` (outstanding
-268: default `0.0.0.0`, so the server is unchanged; the launchers would then set `127.0.0.1` through
-`sim_api_env`), the simulator runs only on a trusted machine and network. The README and the Docs section
-say so.
+Postgres to localhost; the API's address is core's file. Done 18 Dec 2026 (outstanding 268): the API
+listens on `HOST` from its settings (`api/src/config/env.js`, default `0.0.0.0`, so the server is
+unchanged), and `sim_api_env` gives every API either launcher starts `HOST=127.0.0.1`, so it answers on
+this computer only. `api/test/core-listen-host.test.mjs` starts the API both ways and tries this
+computer's other address; the README and the Docs section say so.
 
 The app-level clock per tenant (outstanding 222) stays for deployed runs.
 
@@ -849,7 +855,7 @@ bash sim/scripts/stack.sh stop <name>
   `local-api.sh` starts its one, from `api/`: `node --import ./test/support/register.mjs src/server.js` (the
   test loader swaps in the test sign-in the probe needs; without it the probe gets no `test:` sign-in and
   exits 2), never through `src/preload.js` (it loads `api/.env`). In front of it `env -i` with D-a rule 6's
-  list: `PATH`, `HOME`, `PORT`, `NODE_APP_INSTANCE`, `TZ=UTC`, `NODE_ENV=test`, `LOG_LEVEL=warn`, one
+  list: `PATH`, `HOME`, `HOST=127.0.0.1`, `PORT`, `NODE_APP_INSTANCE`, `TZ=UTC`, `NODE_ENV=test`, `LOG_LEVEL=warn`, one
   `DATABASE_URL`, `REDIS_URL` and `QUEUE_PREFIX`, `TEST_RUN`, `UPLOAD_DIR` and `PRIVATE_DIR` named after the
   stack (as `scripts/test-env.sh` sets them for `local-api.sh`), `.invalid` Auth0 values, `sk_test_ci`,
   `EMAIL_FROM=noreply@sim.invalid`, and with `--at` the faked clock (`LD_PRELOAD`, `FAKETIME` signed as D-a
@@ -916,7 +922,7 @@ bash sim/scripts/stack.sh stop <name>
    limit (200 a minute per address, per process) is about real minutes. So before the run the plan works
    out each actor's peak calls a minute at the run's speed; an actor whose peak passes 150 is given more
    addresses from its venue's spare k (0 to 99), used in turn, and the report says so (`assign`). Under the
-   pool, every address still stays under 150 a minute.
+   pool, every address still stays under 150 a minute. (Corrected 19 Dec 2026, infra's follow-up to outstanding 283: only the planned calls, the guests' and staff's steps, are compressed. Calls made on a timer, a device's polls, pulls and heartbeats, run on real time, so a compressed run makes fewer calls in all, not the same calls in less time: 9.17's calibration of `friday-chain.json` made 81,094 calls at `--minutes 20` and 68,723 at `--minutes 10`. A peak per actor still rises with the speed.)
 5. Pinning, with N processes: venue n's till and host on base n mod N, its kitchen screen on (n + 1) mod
    N, its counter on (n + N - 1) mod N, each guest by its number. With three processes the till, kitchen
    screen and counter are on three different processes; with two, the counter shares the kitchen screen's,
@@ -1571,7 +1577,7 @@ P5). Two were not taken in this round, for the reason given: each changes a file
 | local-api-stop-no-kill, and R7 (the same): `local-api.sh stop` said stopped after 5 s whether or not the API had exited | nit | Taken: it waits 10 s after SIGTERM, then sends SIGKILL and waits up to 5 s more. A process still alive keeps its pid file, and stop says so and exits 1. Tried with an API that ignores SIGTERM: stopped by SIGKILL in 12 s, exit 0, pid file gone |
 | R1: a stack's cluster was found by its name alone, so `stop` from another checkout removed it | should | Taken the second way: `/tmp/sim-stack-<name>-<hash>`, the hash six hex digits of the checkout's real path (the socket path stays short); the upload and private folders carry it too (9.3). Tried from a copy of `sim/scripts` while stack s2f ran: its `status` said no stack (exit 3), its `stop` touched nothing, and s2f still answered |
 | R2: `stop` removed the folders that `uploads` and `private` named in the caller's shell | should | Taken both ways: every state variable is cleared before the state file is read, and the two folders are removed only when their paths end in the stack's own names. Tried: with both set to scratch folders, `stack.sh stop s2rz` (no such stack) exited 0 and both folders stayed |
-| R3: the APIs answer on every interface, with the test sign-in | should | Not taken in code: the listen address is in `api/src/server.js`, core's file. Reported as outstanding 268 (an optional `HOST`, default `0.0.0.0`, that `sim_api_env` would set to `127.0.0.1`). D-a, the README and the Docs section now say to run the simulator only on a trusted machine and network |
+| R3: the APIs answer on every interface, with the test sign-in | should | Not taken in code: the listen address is in `api/src/server.js`, core's file. Reported as outstanding 268 (an optional `HOST`, default `0.0.0.0`, that `sim_api_env` would set to `127.0.0.1`). D-a, the README and the Docs section now say to run the simulator only on a trusted machine and network. Done 18 Dec 2026: `HOST` in core's settings, `HOST=127.0.0.1` in `sim_api_env` |
 | R4, and P5 (the same): the `OUTSTANDING.md` row for sim lists only 220 to 230 | should | Not taken in this round: its commit names only `docs/claude/estimates.md` beside the sim area's own files, and the index is shared. The row waits for S2's pull request, which adds 260 to 268 and names `docs/claude/OUTSTANDING.md` in its title (9.3 Files says so) |
 | R5: `sim_pid_is` matched any `src/server.js` or `redis-server`, so a stale pid file could stop another process | nit | Taken: `sim_api_pid_is` wants `TEST_RUN=<run>` in the process's environment (the name for `local-api.sh`, `stack_<name>` for a stack) and its working folder this checkout's `api/`; `sim_redis_pid_is` wants the stack's state folder as the working folder (Redis starts with `--dir` there). Without `/proc` (a Mac) it falls back to `ps -E`. Tried with a decoy named `node /elsewhere/other-app/src/server.js` under a pid file: stop said not running and left it alone |
 | P1: the README and outstanding 264 said a stack without `--at` works on a Mac | should | Taken: `stack.sh` is Linux only in every mode; on a Mac only `local-api.sh` works (README, outstanding 264, 9.9) |
@@ -1871,7 +1877,7 @@ changed. The round was asked for as 9.16, but 9.16 and 9.17 already hold parts 2
 | safety-o279-office-link: 279 named the office's link among the routes the venue-address figure counts | nit | Taken. The office keeps its own address in the mode, so 279 names pairing and card payments only |
 | people-F1: a load run that bends ended with the same words as a wrong figure | should | Taken. The log always gives the L3 verdict, and when the run was a load run (above x1, waves, `--venue-address` or thresholds) or met a 429 or a 5xx, the failed line says whether the runner kept up and where to read (`loadFailedHint()`): with L3 passed, the server bent under the load asked; with L3 failed, the run measured the runner. README and the Docs page have "Exit 1 under load" |
 | people-F2: "The kitchen did not finish order N" read as Macaroonie's kitchen failing | should | Taken. `kitchenNotFinished()`: the kitchen screen had not finished the order after its cook time on the run's clock and a minute, so the orders desk stopped waiting; a test |
-| people-F3: two of S4's changelog files never reached `scripts/changelog.mjs`, whose name pattern drops a slug with a digit | should | Taken in sim: the three files renamed `2026-12-16-sim-load-measured.md`, `-load-sampler.md` and `-load-calibration.md`, all three now listed. The script is infra's and was not changed: outstanding 286 |
+| people-F3: two of S4's changelog files never reached `scripts/changelog.mjs`, whose name pattern drops a slug with a digit | should | Taken in sim: the three files renamed `2026-12-16-sim-load-measured.md`, `-load-sampler.md` and `-load-calibration.md`, all three now listed. The script is infra's and was not changed: outstanding 286, done 18 Dec 2026 (names with digits are read, and a file it still can't read is named on stderr) |
 | people-F4: nothing said the load scenario's thresholds belong to this computer | should | Taken. README, the Docs page and the changelog: on another computer run it once on unchanged `main` first; if it fails there the computer is slower, and a saved report is judged again with `recheckReport()` against looser thresholds |
 | people-F5: the Docs page's `--venue-address` example exits 1 with no word of warning | should | Taken. Its comment says it exits 1 at `--minutes 3` on the 90-times clock (279) and to read `load.venue_address`, not the API logs |
 | people-F6: the S4 estimates row had no session-timings figures | should | Taken. Each part's figures, and this round's, in the row |

@@ -15,10 +15,15 @@
 //                                           viewer then opens /ws?remote_view=<token> within 2 minutes
 //                                           (409 code 'offline' / 'busy')
 //   POST   /sessions/:id/end                end a session (your own, or any with Manage)
+//
+// On a shared device a session is the person switched in's (an office PIN):
+// started, opened and ended as them, never as the signed-in account, and a
+// platform admin's pass is for the platform admin in person only
+// (platformAdminInPerson(); outstanding 57, 18 Dec 2026).
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
+import { requireAuth, requirePermission, permissionLevel, platformAdminInPerson } from '../middleware/auth.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 import { permissionAtLeast } from '../config/modules.js'
@@ -34,6 +39,13 @@ const canManage = requirePermission('remote_access', 'manage')
 
 const Name = z.string().trim().min(1).max(60)
 const Consent = z.enum(CONSENTS)
+
+/**
+ * Who starts or ends a session: the person switched in on a shared device
+ * (their own sub; a till PIN never gets this far, the change needs an
+ * office PIN), else the signed-in account.
+ */
+const actorSub = req => (req.acting ? req.acting.sub || null : req.user.sub)
 
 async function ownAgent(tx, tenantId, id) {
   if (!isUuid(id)) throw httpError(404, 'Device not found')
@@ -67,8 +79,8 @@ export default async function remoteAccessRoutes(app) {
         removed: agents.filter(a => a.removed_at).map(a => agentView(a)),
         sessions: sessions.map(sessionView),
         setup_url: remoteSetupUrl(),
-        can_use: req.isPlatformAdmin || permissionAtLeast(level, 'use'),
-        can_manage: req.isPlatformAdmin || permissionAtLeast(level, 'manage'),
+        can_use: platformAdminInPerson(req) || permissionAtLeast(level, 'use'),
+        can_manage: platformAdminInPerson(req) || permissionAtLeast(level, 'manage'),
       }
     })
   })
@@ -93,7 +105,7 @@ export default async function remoteAccessRoutes(app) {
       return {
         ...agentView(a, await openSessionOf(tx, a.id)),
         venue_name: v?.name || null,
-        can_use: req.isPlatformAdmin || permissionAtLeast(level, 'use'),
+        can_use: platformAdminInPerson(req) || permissionAtLeast(level, 'use'),
       }
     })
   })
@@ -132,20 +144,24 @@ export default async function remoteAccessRoutes(app) {
 
   app.post('/agents/:id/sessions', { preHandler: canUse, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const body = z.object({ view_only: z.boolean().optional() }).parse(req.body || {})
+    const sub = actorSub(req)
+    if (!sub) throw httpError(403, 'Connecting needs your office PIN on a shared device', { code: 'office_pin_needed' })
     const result = await withTenant(req.tenantId, async tx => {
       const a = await ownAgent(tx, req.tenantId, req.params.id)
       if (a.removed_at || !a.secret_hash) throw httpError(409, 'This device isn\'t linked: link it again with the code it shows', { code: 'unlinked' })
       if (!isOnline(a)) throw httpError(409, a.name + ' isn\'t online: check it is switched on and connected', { code: 'offline' })
       const open = await openSessionOf(tx, a.id)
       if (open) throw httpError(409, (open.started_by_name || 'Someone') + ' is connected to ' + a.name + ' now', { code: 'busy', session_id: open.id })
-      const by = await personName(tx, req.tenantId, req.user)
+      // The person's name as the switch has it (their full name, else email), as personName() gives it.
+      const by = req.acting ? req.acting.name : await personName(tx, req.tenantId, req.user)
       const [s] = await tx`
         INSERT INTO remote_sessions (tenant_id, venue_id, agent_id, started_by, started_by_name, view_only, asked)
-        VALUES (${req.tenantId}, ${a.venue_id}, ${a.id}, ${req.user.sub}, ${by}, ${!!body.view_only}, ${a.consent === 'ask'})
+        VALUES (${req.tenantId}, ${a.venue_id}, ${a.id}, ${sub}, ${by}, ${!!body.view_only}, ${a.consent === 'ask'})
         RETURNING *`
       return { session: { ...s, agent_name: a.name } }
     })
-    const token = await viewerToken({ sessionId: result.session.id, tenantId: req.tenantId, sub: req.user.sub })
+    // The viewer's link opens only for whoever started it (openViewer() matches started_by).
+    const token = await viewerToken({ sessionId: result.session.id, tenantId: req.tenantId, sub })
     reply.code(201)
     return { session: sessionView(result.session), token }
   })
@@ -156,7 +172,9 @@ export default async function remoteAccessRoutes(app) {
     const s = await withTenant(req.tenantId, async tx => {
       const [s] = await tx`SELECT * FROM remote_sessions WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       if (!s) throw httpError(404, 'Session not found')
-      if (s.started_by !== req.user.sub && !req.isPlatformAdmin && !permissionAtLeast(level, 'manage')) {
+      // Your own: the person switched in on a shared device, never the account
+      // signed in on it; the platform admin's pass is theirs in person only.
+      if (s.started_by !== actorSub(req) && !platformAdminInPerson(req) && !permissionAtLeast(level, 'manage')) {
         throw httpError(403, 'Only the person who connected, or someone who manages remote access, can end this session')
       }
       return s

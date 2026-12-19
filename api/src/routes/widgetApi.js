@@ -36,6 +36,7 @@ import {
   depositPublic, depositsOnline, loadDepositRule, depositFor, startDeposit, confirmDeposit, cancelDepositIntent,
 } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
+import { bookingInstant } from '../services/guestBookingSvc.js'
 
 // The moves engine's 409 moves_changed (others' bookings changed as they
 // were being moved) is worded for staff. A guest, and Pepper speaking to
@@ -45,8 +46,13 @@ const inGuestWords = words => err => {
   throw err
 }
 
+// A hold's start: the venue's clock with no zone (the reservations page
+// sends the date, T, the listed slot time and :00), or an instant with Z or
+// an offset (Pepper, the simulator). Read by bookingInstant().
+const STARTS_AT_REFUSED = 'starts_at must be a real date and time: YYYY-MM-DDTHH:MM on the venue\'s clock, or an instant with Z or an offset'
+
 const HoldBody = z.object({
-  starts_at:     z.string(),                // ISO 8601
+  starts_at:     z.string().max(64),
   covers:        z.number().int().min(1).max(50),
   table_id:      z.string().uuid().nullable().optional(),
   combination_id: z.string().uuid().nullable().optional(),
@@ -621,12 +627,9 @@ export default async function widgetApiRoutes(app) {
         throw httpError(422, 'This venue requires a deposit — online payment not available through this channel')
       }
 
-      // Convert venue-local date+time to a UTC timestamp via PostgreSQL so
-      // the server's local timezone is irrelevant.
-      const localStr = body.date + ' ' + body.time + ':00'
-      const [{ ts: startsAt }] = await tx`
-        SELECT (${localStr}::timestamp AT TIME ZONE ${venue.timezone}) AS ts
-      `
+      // The venue's clock, whatever the API process's zone.
+      const startsAt = await bookingInstant(tx, body.date + 'T' + body.time, venue.timezone)
+      if (!startsAt) throw httpError(400, 'That date or time doesn\'t exist: date is YYYY-MM-DD and time HH:MM in venue local time')
       const endsAt    = new Date(startsAt.getTime() + rules.slot_duration_mins * 60_000)
       const windowEnd = new Date(startsAt.getTime() + (rules.slot_duration_mins + (rules.buffer_after_mins ?? 0)) * 60_000)
 
@@ -701,6 +704,9 @@ export default async function widgetApiRoutes(app) {
     const body = HoldBody.parse(req.body)
 
     const holdResult = await withTenant(venue.tenant_id, async tx => {
+      const startsAt = await bookingInstant(tx, body.starts_at, venue.timezone)
+      if (!startsAt) throw httpError(400, STARTS_AT_REFUSED)
+
       const [rules] = await tx`
         SELECT slot_duration_mins, buffer_after_mins, hold_ttl_secs,
                min_covers, max_covers, cutoff_before_mins
@@ -719,7 +725,6 @@ export default async function widgetApiRoutes(app) {
         if (!body.guest_email) throw httpError(422, 'An email address is needed for the deposit receipt')
       }
 
-      const startsAt   = new Date(body.starts_at)
       const endsAt     = new Date(startsAt.getTime() + rules.slot_duration_mins * 60_000)
       const windowEnd  = new Date(startsAt.getTime() + (rules.slot_duration_mins + (rules.buffer_after_mins ?? 0)) * 60_000)
       const expiresAt  = new Date(Date.now() + rules.hold_ttl_secs * 1_000)

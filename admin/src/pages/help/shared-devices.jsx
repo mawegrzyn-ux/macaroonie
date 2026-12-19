@@ -36,6 +36,17 @@ export function Section() {
         PIN on another device first if you want to stop it without signing out. To stop a different device
         from a shared one, someone allowed to stop it says who they are with their office PIN first.
       </P>
+      <H3>Switching group on a shared device</H3>
+      <P>
+        A shared device works only in the group it was marked in. If the account signed in on it belongs to more
+        than one group and someone switches to another group (<strong>Switch restaurant</strong>), the device
+        doesn&apos;t open there: it shows <strong>This device is shared for</strong> its own group, with{' '}
+        <strong>Switch back</strong> and <strong>Sign out</strong>. Nothing can be read or changed in the other
+        group from it, not even as the account signed in, and it stays shared in its own group. To use the device
+        in another group, switch back, stop sharing it there, then switch. <strong>Switch back</strong> works with one
+        tap, even when the other group was picked on the sign-in screen, and <strong>Sign out</strong> leaves the
+        device&apos;s own group as the one the next sign-in on it starts in.
+      </P>
       <H3>Who is this?</H3>
       <P>
         On a shared device, reading is open to anyone. Before any change (a Save, a Pepper card&apos;s Confirm,

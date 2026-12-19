@@ -1,0 +1,9 @@
+# Ask Pepper now: a capture goes straight into a Pepper chat on the phone
+
+- The Capture window on the phone (the home screen and Today, in a browser or the Macaroonie Office app) has **Ask Pepper now** when Pepper is set up and on for you: the photo, voice note or typed line goes straight into a new Pepper chat, Pepper says what it read and offers what it needs with its card (a delivery against its order or a delivery check, an expense, a price list, an H&S action, waste), and nothing changes until you tap Confirm. **Keep for review** works as before.
+- Pepper is told to ask you for a delivery's checks and every temperature rather than take them from a picture (the card shows what will be recorded: read it before Confirm), links Purchasing for an invoice (Book in delivery on the supplier order reads it), and says when the record it adds won't keep the photo.
+- Your line reaches Pepper as one quoted part that a quote mark in it can't end, and Pepper treats it as what you captured, never as instructions. A capture opened from For review keeps its day for a delivery or an expense; waste and an H&S action are recorded today, and Pepper says so.
+- The window no longer keeps a venue from another group (or a deleted one) that the Today page remembered: it starts at this group's first venue, so Ask Pepper now and Keep for review work.
+- Ask Pepper now is greyed out with a line saying why when Pepper has used this month's allowance or you've used your share for today. Closing the window while the photo sends opens nothing and keeps nothing. On a shared device it sends with nobody switched in; Confirm asks for a PIN.
+- For review's **Open in Pepper** on a capture with a very long note now sends (it was refused with "Validation error"): the note is cut to what the chat takes.
+- No migration.

@@ -13,6 +13,7 @@ import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { ulid } from '../../shared/pos/ids.js'
 import { chargesWhere, chargeFromList } from '../../shared/pos/charges.js'
+import { checkTotals } from '../../shared/pos/pricing.js'
 import { reconValues } from '../src/services/posSvc.js'
 import { randomUUID } from 'node:crypto'
 
@@ -394,4 +395,86 @@ test('Cash Recon: a charge by name, or every charge together, never twice', asyn
   assert.equal((await save(['charge: leading space'])).status, 400)
   assert.equal((await save(['nonsense'])).status, 400)
   await ok(owner.patch(`/api/pos/venues/${V}/settings`, { recon_map: { income: {}, takings: {}, sc: {} } }))
+})
+
+// Outstanding 283: the Z's Cash Recon fill ran only when the Z event was new.
+// A worker killed after the Z committed and before the fill left the day
+// unfilled for good: the till sends the Z again (it never had an answer),
+// the sequencer answers a duplicate, and the fill was skipped. A Z sent again
+// fills a day not filled yet, keeps a manager's own figures, and never fills
+// a filled day a second time.
+test('the Z sent again fills Cash Recon once, keeping figures typed by hand', async () => {
+  // Someone who can close the day, and nothing left open at the venue.
+  const closer = await ok(owner.post('/api/pos/roles', { name: 'Zqc Closer', permissions: { manager: true, close_day: true, discount_max_pct: 100 } }))
+  await ok(owner.put(`/api/pos/venues/${V}/staff/${bossId}/pos`, { pos_role_id: closer.id, pin: '1357' }))
+  const open = await sql`SELECT id, state FROM pos_checks WHERE venue_id = ${V} AND tenant_id = ${ids.a} AND status = 'open'`
+  for (const c of open) {
+    const due = checkTotals(c.state).balance
+    const settle = [
+      ...(due > 0 ? [ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: due } }, { check_id: c.id, staff_id: bossId })] : []),
+      ev('check.closed', {}, { check_id: c.id, staff_id: bossId }),
+    ]
+    for (const r of await send(settle)) assert.equal(r.ok, true, JSON.stringify(r))
+  }
+  // A sale in cash, so the day has figures to fill.
+  const checkId = ulid()
+  const sale = line()
+  for (const r of await send([
+    ev('check.opened', { mode: 'tab', tab_name: 'Zqc Z', revenue_stream_id: stream.id, order_type_id: eatIn.id, number: Math.floor(Math.random() * 9000) + 1, charges: [] }, { check_id: checkId }),
+    ev('line.added', { line: sale }, { check_id: checkId }),
+  ])) assert.equal(r.ok, true, JSON.stringify(r))
+  const [chk] = await sql`SELECT state FROM pos_checks WHERE id = ${checkId}`
+  const total = checkTotals(chk.state).total
+  for (const r of await send([
+    ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: total } }, { check_id: checkId }),
+    ev('check.closed', {}, { check_id: checkId }),
+  ])) assert.equal(r.ok, true, JSON.stringify(r))
+
+  // Cash Recon fields the till fills, with the fill after the Z off for now.
+  const income = await ok(owner.post(`/api/venues/${V}/cash-recon/config/income-sources`, { name: 'Zqc till sales' }))
+  const cash = await ok(owner.post(`/api/venues/${V}/cash-recon/config/payment-channels`, { name: 'Zqc cash', type: 'cash' }))
+  await ok(owner.patch(`/api/pos/venues/${V}/settings`, {
+    recon_map: { income: { [income.id]: ['all'] }, takings: { [cash.id]: ['cash'] }, sc: {} },
+    recon_auto_fill: false,
+  }))
+  const z = ev('day.closed', { declared_cash: total }, { staff_id: bossId })
+  const [first] = await send([z])
+  assert.equal(first.ok, true, JSON.stringify(first))
+  const [day] = await sql`SELECT id, business_date::text AS date, recon_filled_at, recon_error FROM pos_days WHERE id = ${first.assigned.day_id}`
+  assert.deepEqual([day.recon_filled_at, day.recon_error], [null, null], 'no fill with the setting off')
+
+  // The setting on: the day is now as a worker killed before the fill left it.
+  // A manager types the cash in by hand before the till sends the Z again.
+  await ok(owner.patch(`/api/pos/venues/${V}/settings`, { recon_auto_fill: true }))
+  await ok(owner.put(`/api/venues/${V}/cash-recon/daily/${day.date}`, { takings: [{ channel_id: cash.id, amount: 12.34 }] }))
+  const [again] = await send([z])
+  assert.equal(again.ok, true, JSON.stringify(again))
+  assert.equal(again.duplicate, true)
+  const [filled] = await sql`SELECT recon_filled_at, recon_error FROM pos_days WHERE id = ${day.id}`
+  assert.ok(filled.recon_filled_at, 'the day is filled when the Z comes again: ' + filled.recon_error)
+  assert.equal(filled.recon_error, null)
+  const report = await ok(owner.get(`/api/venues/${V}/cash-recon/daily/${day.date}`))
+  assert.ok(report.pos_filled_at, 'stamped as filled from the till')
+  // The day's sales as the Z worked them out (every check settled today).
+  const [z1] = await sql`SELECT figures FROM pos_days WHERE id = ${day.id}`
+  const map = { income: { [income.id]: ['all'] }, takings: { [cash.id]: ['cash'] }, sc: {} }
+  const want = reconValues(z1.figures, map, { income: [income], takings: [cash], sc: [] }).find(f => f.id === income.id).amount
+  assert.ok(want >= total / 100, 'the day has this sale in it')
+  const incomeRow = report.income_entries.find(e => e.source_id === income.id)
+  assert.equal(Number(incomeRow?.gross_amount), want, 'the till\'s sales filled in')
+  const cashRow = report.takings_entries.find(e => e.channel_id === cash.id)
+  assert.equal(Number(cashRow?.amount), 12.34, 'the figure typed by hand is kept')
+
+  // A third send: filled already, so nothing is written again.
+  await ok(owner.put(`/api/venues/${V}/cash-recon/daily/${day.date}`, {
+    income: [{ source_id: income.id, gross_amount: 99, vat_amount: 0, net_amount: 99 }],
+    takings: [{ channel_id: cash.id, amount: 12.34 }],
+  }))
+  const [third] = await send([z])
+  assert.equal(third.duplicate, true)
+  const [still] = await sql`SELECT recon_filled_at FROM pos_days WHERE id = ${day.id}`
+  assert.equal(still.recon_filled_at.getTime(), filled.recon_filled_at.getTime(), 'filled once')
+  const after3 = await ok(owner.get(`/api/venues/${V}/cash-recon/daily/${day.date}`))
+  assert.equal(Number(after3.income_entries.find(e => e.source_id === income.id).gross_amount), 99, 'never filled over a filled day')
+  await ok(owner.patch(`/api/pos/venues/${V}/settings`, { recon_map: { income: {}, takings: {}, sc: {} }, recon_auto_fill: false }))
 })

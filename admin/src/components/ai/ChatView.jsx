@@ -39,7 +39,8 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePepperPageContext } from '@/lib/pepperPage'
 import { useAttachments, PendingFiles, MessageFiles, ACCEPT } from './attachments'
-import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { ASSISTANT_NAME, MESSAGE_MAX } from '@shared/assistant.js'
+import { sameOriginPath } from '@shared/links.js'
 import { FORMS, FormOpener, Go } from '@/components/forms/FormSheet'
 import * as LucideIcons from 'lucide-react'
 import { canListen, canSpeak, listen, speak, stopSpeaking, readAloudOn, setReadAloud, yesOrNo } from '@/lib/speech'
@@ -47,7 +48,25 @@ import { useMic, MicButton } from './mic'
 import ActionCard from './ActionCard'
 // Pictures, tables, charts and diagrams (artifacts.jsx): loaded when a chat has one.
 const ArtifactCard = lazy(() => import('./artifacts'))
-const ARTIFACTS = new Set(['picture', 'table', 'chart', 'diagram'])
+const ARTIFACTS = new Set(['picture', 'table', 'chart', 'diagram', 'deck'])
+
+/**
+ * The chat, the message being sent and the turn streaming in, as one keyed
+ * list: a card that came in during the turn has the same key (its
+ * tool_use_id) once the chat is read back at the end, so React keeps it, and
+ * a deck being stepped through or shown full screen stays as it is. A card
+ * already back in the chat (read again during the turn) shows once.
+ */
+function rowsOf(shown, pending, live) {
+  const rows = shown.map((item, i) => ({ item, key: item.id || item.tool_use_id || 's' + i }))
+  const keys = new Set(rows.map(r => r.key))
+  if (pending) rows.push({ pending: true, key: 'pending' })
+  live.forEach((item, i) => {
+    const key = item.key || item.id || item.tool_use_id || 'l' + i
+    if (!keys.has(key)) rows.push({ item, key, live: true })
+  })
+  return rows
+}
 
 function Artifact({ item, linkFor }) {
   return (
@@ -201,7 +220,8 @@ export default function ChatView({ conversationId, onConversationId, className, 
         running: false, items: res.items,
       }))
     }
-    if ((res.conversation_id ?? null) !== (conversationId ?? null)) onConversationId?.(res.conversation_id ?? null)
+    // This view's own chat (a new one getting its id): the page keeps the view mounted.
+    if ((res.conversation_id ?? null) !== (conversationId ?? null)) onConversationId?.(res.conversation_id ?? null, { same: true })
     qc.invalidateQueries({ queryKey: ['ai-conversations'] })
     qc.invalidateQueries({ queryKey: ['ai-status'] })
     // This month's use on the Settings tab (replies, units, web searches).
@@ -430,9 +450,9 @@ export default function ChatView({ conversationId, onConversationId, className, 
             </div>
           </div>
         )}
-        {shown.map((item, i) => <ChatItem key={item.id || item.tool_use_id || i} item={item} decide={decide} busy={working} linkFor={linkFor} onFormSaved={formSaved} />)}
-        {pending && <UserBubble text={pending.text} files={pending.files} local />}
-        {live.map((item, i) => <ChatItem key={item.key || item.id || item.tool_use_id || 'l' + i} item={item} decide={decide} busy linkFor={linkFor} onFormSaved={formSaved} />)}
+        {rowsOf(shown, pending, live).map(row => (row.pending
+          ? <UserBubble key={row.key} text={pending.text} files={pending.files} local />
+          : <ChatItem key={row.key} item={row.item} decide={decide} busy={row.live || working} linkFor={linkFor} onFormSaved={formSaved} />))}
         {working && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite" data-testid="chat-activity">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -524,7 +544,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
               onPaste={onPaste}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
               rows={Math.min(5, Math.max(1, draft.split('\n').length))}
-              maxLength={2000}
+              maxLength={MESSAGE_MAX}
               placeholder={att.files.length ? 'Add a message...' : 'Ask ' + ASSISTANT_NAME + '...'}
               className="flex-1 min-w-0 resize-none rounded-md border bg-background px-3 py-2.5 text-sm min-h-[48px] focus:outline-none focus:ring-2 focus:ring-ring"
             />
@@ -580,7 +600,10 @@ function ChatItem({ item, decide, busy = false, linkFor = null, onFormSaved = nu
  *  and Open. Built by the server from its own result (the tool's display()),
  *  never from the model's words; only links into the app. */
 function NavCard({ pages, linkFor }) {
-  const list = (pages || []).filter(p => /^\/(?!\/)/.test(p?.link || ''))
+  const list = (pages || []).flatMap(p => {
+    const link = appPath(p?.link)
+    return link ? [{ ...p, link }] : []
+  })
   if (!list.length) return null
   return (
     <div className="rounded-lg border bg-background overflow-hidden" data-testid="chat-nav-card">
@@ -833,13 +856,23 @@ function MarkdownTable({ table }) {
 
 const LINK_RE = /(\[[^\]\n]{1,120}\]\([^)\s]{1,300}\))/g
 
+/**
+ * A link Pepper gives as a page of the app (/rota?venue=...), as the path to
+ * open, or null. A leading slash alone isn't enough: /\host is another site
+ * to the browser, and the router leaves the page for it (sameOriginPath()).
+ */
+const appPath = href => (typeof href === 'string' && href.startsWith('/')
+  ? sameOriginPath(href, window.location.origin)
+  : null)
+
 function Inline({ text }) {
   return String(text).split(LINK_RE).flatMap((chunk, i) => {
     const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(chunk)
     if (link) {
       const [, label, href] = link
-      return /^\/(?!\/)/.test(href)
-        ? [<Link key={'l' + i} to={href} className="text-primary underline underline-offset-2 font-medium">{label}</Link>]
+      const path = appPath(href)
+      return path
+        ? [<Link key={'l' + i} to={path} className="text-primary underline underline-offset-2 font-medium">{label}</Link>]
         : [<span key={'l' + i}>{label} ({href})</span>]
     }
     return chunk.split(/(\*\*[^*]+\*\*)/g).map((p, j) => p.startsWith('**') && p.endsWith('**') && p.length > 4

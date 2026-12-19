@@ -201,8 +201,9 @@ export default async function mcpRoutes(app) {
       instructions: staffInstructions({ brand: names?.brand.name || null, ownFields: await ownFieldsFor(req) }),
       // The person's tools: a platform-only one (the platform's Backlog
       // board) isn't there for anyone but a platform admin, so a call by its
-      // name is an unknown tool.
-      tools: staffToolsFor(principal),
+      // name is an unknown tool. Nor is a chatOnly one (make_deck: an AI app
+      // makes its own slides): this one list is behind listing and calling.
+      tools: staffToolsFor(principal).filter(t => !t.chatOnly),
       // Only the tools this person can use (their module levels, the same
       // check each tool makes when it runs), and only the reading ones for a
       // read-only access token (migration 179).

@@ -762,7 +762,9 @@ async function handleToolUse(ctx, conv, block, emit) {
   try {
     const input = parseInput(tool, block.input)
     if (!tool.confirm) {
-      const out = await tool.run(ctx, input)
+      // The call as the model wrote it goes too: what the chat's history
+      // keeps of it (make_deck counts it against the chat's budget).
+      const out = await tool.run(ctx, input, { id: block.id, input: block.input })
       // A tool with a card of its own (open_form): built from its result.
       const item = tool.display?.(out)
       if (item) emit?.({ type: 'card', card: { ...item, tool_use_id: block.id } })
@@ -847,7 +849,9 @@ function streamEvents(ctx, emit, step, searches = new Map()) {
           emit({ type: 'step', text: searchLine(searches.get(b.tool_use_id), b), web: true })
         }
         else if (b.type === 'tool_use') {
-          emit({ type: 'activity', text: findTool(ctx, b.name)?.confirm ? 'Getting a card ready...' : 'Looking it up...' })
+          // A tool's own busy words while the model writes a long call (make_deck).
+          const tool = findTool(ctx, b.name)
+          emit({ type: 'activity', text: tool?.confirm ? 'Getting a card ready...' : tool?.busy || 'Looking it up...' })
         }
       } else if (event.type === 'content_block_stop' && calls.has(event.index)) {
         const call = calls.get(event.index)

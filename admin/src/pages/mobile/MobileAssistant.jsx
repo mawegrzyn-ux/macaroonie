@@ -17,7 +17,7 @@ import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 export default function MobileAssistant() {
   const { data: status } = useAiStatus()
-  const [conversationId, setConversationId] = useRememberedConversation()
+  const [conversationId, setConversationId, chatKey] = useRememberedConversation()
   const [showList, setShowList] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
@@ -61,7 +61,7 @@ export default function MobileAssistant() {
           <ConversationList activeId={conversationId} onPick={id => { setConversationId(id); setShowList(false) }} />
         </div>
       ) : (
-        <ChatView key={conversationId || 'new'} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" linkFor={opsLink} talkMode
+        <ChatView key={chatKey} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" linkFor={opsLink} talkMode
           ask={askHere} onAsked={() => setAsk(null)} />
       )}
     </div>

@@ -1,11 +1,14 @@
 // Pepper: an access token for the connectors, the AI settings, a chat
 // with a message and a card waiting for an answer (written here: chats only
-// come from the model), a form draft (migration 275), a capture (281), a field of
-// the group's own and its value on a supplier (285), and a rule with one run (286).
+// come from the model), a slide deck in that chat (363), a form draft
+// (migration 275), a capture (281), a field of the group's own and its value
+// on a supplier (285), and a rule with one run (286).
 import { sql } from '../app.mjs'
 import { MONDAY } from './parts.mjs'
+import { normaliseDeck } from '../../../../shared/pepperDecks.js'
 
 export const order = 220
+export const kinds = { deckId: ['ai_decks'] }
 
 export async function fill(ctx) {
   const { mark, sub, tenantId, step, post, patch, put, get, V } = ctx
@@ -39,4 +42,16 @@ export async function fill(ctx) {
             VALUES (${tenantId}, 'staff_chat', 'chat', 'claude-sonnet-5-5', 1200, 80, 3400, 0.0032, 1800)`
   await sql`INSERT INTO ai_pending_actions (tenant_id, conversation_id, tool_use_id, tool, input, card, expires_at)
             VALUES (${tenantId}, ${conv.id}, 'toolu_x', 'set_rota', ${sql.json({})}, ${sql.json({ title: mark + ' card', lines: [] })}, now() + interval '30 minutes')`
+  // A slide deck in the chat (migration 363), as make_deck keeps it: its
+  // checked slides, so GET /api/ai/decks/:id draws it.
+  const input = {
+    title: mark + ' Week 50', kind: 'slides',
+    slides: [
+      { layout: 'title', heading: mark + ' Week 50 at a glance' },
+      { layout: 'table', heading: 'Sales by venue', table: { columns: [{ label: 'Venue' }, { label: 'Net', format: 'money' }], rows: [['Soho', 1200], ['Leeds', 950]] } },
+    ],
+  }
+  const deck = normaliseDeck(input, { currency: 'GBP' })
+  await sql`INSERT INTO ai_decks (tenant_id, conversation_id, deck_key, version, title, kind, spec, bytes)
+            VALUES (${tenantId}, ${conv.id}, gen_random_uuid(), 1, ${deck.title}, ${deck.kind}, ${sql.json({ slides: deck.slides })}, ${Buffer.byteLength(JSON.stringify(input))})`
 }

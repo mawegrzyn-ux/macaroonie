@@ -108,6 +108,12 @@ export function Section() {
         Access. Give Use only to people you would trust with the devices&apos; screens: whoever is connected
         sees what is on them.
       </P>
+      <P>
+        On a shared device (Shared devices and PINs), connecting asks <strong>Who is this?</strong> and the
+        session is yours: the record and the device show your name, not the account signed in on the device.
+        Ending someone else&apos;s session there needs Manage for you, even on a device an owner or a platform
+        admin signed in; your own session you can always end.
+      </P>
     </section>
   )
 }

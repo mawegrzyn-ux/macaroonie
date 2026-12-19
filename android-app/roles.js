@@ -15,10 +15,18 @@ export const KIND_OF_SUB = { pos: 'terminal', kitchen: 'kds', kds: 'kds', kiosk:
 export const roleOf = kind => ROLES.find(r => r.kind === kind) || null
 export const urlFor = (kind, root) => `https://${roleOf(kind).sub}.${root}/`
 
-/** The host of an http(s) address, lower case, or null. */
+/**
+ * The host of an http(s) address, lower case, or null. Read the way the
+ * browser reads it: the authority runs to the first / ? # or \, and an
+ * address with a user name in it (https://kiosk.<root>:443@evil.example/,
+ * whose host is evil.example) or a malformed port gives null, so it never
+ * loads in the device's page as one of ours. The port is left out.
+ */
 export function hostOf(url) {
-  const m = /^https?:\/\/([^/?#:]+)/i.exec(String(url || ''))
-  return m ? m[1].toLowerCase() : null
+  const m = /^https?:\/\/([^/?#\\]*)/i.exec(String(url || ''))
+  if (!m || m[1].includes('@')) return null
+  const host = /^([^:]+)(:\d*)?$/.exec(m[1])
+  return host ? host[1].toLowerCase() : null
 }
 export const ours = (host, root) => host === root || (!!host && host.endsWith('.' + root))
 

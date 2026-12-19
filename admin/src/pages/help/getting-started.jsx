@@ -98,6 +98,11 @@ export function Section() {
         usually without typing anything, as Auth0 still knows you.
       </P>
       <P>
+        Signing in only ever brings you back to a page of Macaroonie. A link made to send you on to another website
+        once you have signed in (a trick to make a look-alike page seem to come from Macaroonie) takes you to Home
+        instead.
+      </P>
+      <P>
         On a page that asks before you leave it with changes not saved (the report builder and report page editor, the
         page builder, the gift voucher card designer and settings), Macaroonie doesn&apos;t leave by itself: it shows{' '}
         <strong>Your sign-in needs renewing</strong> over the page, which stays as it is. Those changes can&apos;t be

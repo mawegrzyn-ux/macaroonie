@@ -8,7 +8,9 @@
 // orders: what the order offers is theirs, and the request they send is
 // recorded under them, for them to take back (29 Nov 2026). Whoever is
 // switched in on a tablet a platform admin signed in gets no platform-admin
-// powers, a platform admin by their own PIN included (15 Dec 2026).
+// powers, a platform admin by their own PIN included (15 Dec 2026). A tablet
+// sent with another group's address is refused, never forgotten, and only an
+// owner switched in makes an owner (18 Dec 2026).
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp, sql } from './support/app.mjs'
@@ -469,5 +471,114 @@ test('on a tablet a platform admin signed in, whoever is switched in gets no pla
     await sql`DELETE FROM changelog_entries WHERE title LIKE 'Zqs %'`
     await sql`DELETE FROM backlog_items WHERE title LIKE 'Zqs %'`
     if (made.member) await sql`DELETE FROM users WHERE id = ${made.member.id} AND tenant_id = ${ids.a}`
+  }
+})
+
+test('a tablet shared in one group refuses another group\'s address, and stays shared in its own', async () => {
+  // The owner belongs to group B as well; the tablet is group A's. Switching
+  // group sends B's X-Tenant-Id with the tablet's token (outstanding 57,
+  // 18 Dec 2026): refused with its own code, never "unknown", which the
+  // admin forgets the device on and sends again as the account.
+  const made = {}
+  const report = (who, headers) => who.post('/api/issues', { title: 'Zqo other group', description: 'x', category: 'incident', impact: 'low', urgency: 'low' }, headers)
+  try {
+    // The tablets the earlier tests used are stopped by now: one of its own.
+    const tablet = made.ownerTablet = await ok(owner.post('/api/shared-devices', { venue_id: V, name: 'Office tablet' }), 'owner marks a tablet')
+    ;[made.ownerInB] = await sql`
+      INSERT INTO users (tenant_id, email, role, auth0_user_id)
+      VALUES (${ids.b}, 'a-owner-in-b@test.local', 'owner', ${A.owner}) RETURNING id`
+    const inB = as(A.owner, ids.b)
+    const [{ name: groupA }] = await sql`SELECT name FROM tenants WHERE id = ${ids.a}`
+    const [{ name: venueA }] = await sql`SELECT name FROM venues WHERE id = ${V} AND tenant_id = ${ids.a}`
+    const refused = (res, what, d = tablet) => {
+      assert.equal(res.status, 409, what + ': ' + res.status + ' ' + JSON.stringify(res.json))
+      assert.equal(res.json.code, 'shared_device_other_group', what)
+      assert.deepEqual(res.json.group, { id: ids.a, name: groupA }, what)
+      assert.deepEqual(res.json.device, { id: d.device.id, name: d.device.name, venue_name: venueA }, what)
+      assert.ok(res.json.error.includes(groupA) && res.json.error.includes(venueA), what + ': the words name the group and venue')
+    }
+
+    // A change with nobody switched in, and a read: /me first, so the admin
+    // asks to switch back before any page shows.
+    refused(await report(inB, on(tablet.token)), 'a change')
+    refused(await inB.get('/api/me', undefined, on(tablet.token)), '/me')
+    refused(await inB.get('/api/shared-devices/this', undefined, on(tablet.token)), 'this device')
+    refused(await inB.post('/api/shared-devices/act', { person: operatorKey, pin: '7391' }, on(tablet.token)), 'a switch')
+    // Someone switched in on it in group A is no key to group B either.
+    const sw = await ok(act(owner, operatorKey, '7391', tablet.token), 'operator switched in')
+    refused(await report(inB, on(tablet.token, sw.token)), 'a change by the person switched in')
+    refused(await inB.get('/api/me', undefined, on(tablet.token, sw.token)), '/me with the person')
+    await ok(owner.post('/api/shared-devices/lock', {}, on(tablet.token, sw.token)), 'lock')
+    assert.equal((await sql`SELECT count(*)::int AS n FROM issue_log WHERE title = 'Zqo other group'`)[0].n, 0, 'nothing made in either group')
+
+    // Group A still has the tablet, shared as before (a change asks who this
+    // is); group B works as ever without its token.
+    assert.equal((await ok(owner.get('/api/shared-devices/this', undefined, on(tablet.token)))).device.id, tablet.device.id)
+    assert.equal((await report(owner, on(tablet.token))).json.code, 'person_needed')
+    assert.equal((await ok(inB.get('/api/me'), 'me in B')).current_tenant.id, ids.b)
+
+    // A platform admin's tablet the same: every group is theirs to switch to.
+    made.tablet = await ok(as(PLATFORM, ids.a).post('/api/shared-devices', { venue_id: V, name: 'Platform tablet 2' }), 'platform admin marks a tablet')
+    const paInB = as(PLATFORM, ids.b)
+    refused(await report(paInB, on(made.tablet.token)), 'a platform admin\'s change', made.tablet)
+    refused(await paInB.get('/api/me', undefined, on(made.tablet.token)), 'a platform admin\'s /me', made.tablet)
+    assert.equal((await sql`SELECT count(*)::int AS n FROM issue_log WHERE title = 'Zqo other group'`)[0].n, 0)
+  } finally {
+    for (const t of [made.ownerTablet, made.tablet]) {
+      if (t) await sql`DELETE FROM shared_devices WHERE id = ${t.device.id} AND tenant_id = ${ids.a}`
+    }
+    if (made.ownerInB) await sql`DELETE FROM users WHERE id = ${made.ownerInB.id} AND tenant_id = ${ids.b}`
+    await sql`DELETE FROM issue_log WHERE title = 'Zqo other group'`
+  }
+})
+
+test('only an owner makes an owner, and on a shared tablet that is the person switched in', async () => {
+  // Pinned with the shared tablet fixes (outstanding 57, 18 Dec 2026): the
+  // owner rule in routes/team.js reads hasRole(), which requireRole() is
+  // built on, so the person switched in answers too.
+  const [adminRow] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.admin}`
+  const [operatorRow] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`
+  const admin = as(A.admin, ids.a)
+  const pa = as(PLATFORM, ids.a)
+  const made = {}
+  const roleOf = async id => (await sql`SELECT role::text AS role FROM users WHERE id = ${id}`)[0].role
+  try {
+    await ok(admin.put('/api/shared-devices/my-pin', { pin: '6149' }), 'admin office PIN')
+    await ok(owner.put('/api/shared-devices/my-pin', { pin: '5281' }), 'owner office PIN')
+
+    // An admin switched in on the owner's tablet.
+    made.ownerTablet = await ok(owner.post('/api/shared-devices', { venue_id: V, name: 'Office tablet 2' }), 'owner marks a tablet')
+    let sw = await ok(act(owner, 'user:' + adminRow.id, '6149', made.ownerTablet.token), 'admin switched in')
+    let h = on(made.ownerTablet.token, sw.token)
+    assert.equal((await owner.post('/api/team/invite', { email: 'zqo-owner@test.local', role: 'owner' }, h)).status, 403, 'invite an owner')
+    assert.equal((await owner.patch('/api/team/' + operatorRow.id, { role: 'owner' }, h)).status, 403, 'promote to owner')
+    await ok(owner.post('/api/shared-devices/lock', {}, h), 'lock')
+
+    // ... and on a tablet a platform admin signed in.
+    made.tablet = await ok(pa.post('/api/shared-devices', { venue_id: V, name: 'Platform tablet 3' }), 'platform admin marks a tablet')
+    sw = await ok(act(pa, 'user:' + adminRow.id, '6149', made.tablet.token), 'admin switched in')
+    h = on(made.tablet.token, sw.token)
+    assert.equal((await pa.post('/api/team/invite', { email: 'zqo-owner@test.local', role: 'owner' }, h)).status, 403, 'invite an owner')
+    assert.equal((await pa.patch('/api/team/' + operatorRow.id, { role: 'owner' }, h)).status, 403, 'promote to owner')
+    await ok(pa.post('/api/shared-devices/lock', {}, h), 'lock')
+    assert.equal(await roleOf(operatorRow.id), 'operator', 'nobody made an owner')
+    assert.equal((await sql`SELECT count(*)::int AS n FROM users WHERE email = 'zqo-owner@test.local'`)[0].n, 0, 'nobody invited')
+
+    // An owner switched in on the platform admin's tablet may: the person is an owner.
+    sw = await ok(act(pa, ownerKey, '5281', made.tablet.token), 'owner switched in')
+    h = on(made.tablet.token, sw.token)
+    await ok(pa.patch('/api/team/' + operatorRow.id, { role: 'owner' }, h), 'an owner makes an owner')
+    assert.equal(await roleOf(operatorRow.id), 'owner')
+    await ok(pa.patch('/api/team/' + operatorRow.id, { role: 'operator' }, h), 'and back')
+    await ok(pa.post('/api/shared-devices/lock', {}, h), 'lock')
+  } finally {
+    await sql`UPDATE users SET role = 'operator', custom_role_id = NULL WHERE id = ${operatorRow.id} AND tenant_id = ${ids.a}`
+    for (const t of [made.ownerTablet, made.tablet]) {
+      if (t) await sql`DELETE FROM shared_devices WHERE id = ${t.device.id} AND tenant_id = ${ids.a}`
+    }
+    // Their own PINs off again (the earlier tests run without them).
+    await admin.delete('/api/shared-devices/my-pin')
+    await owner.delete('/api/shared-devices/my-pin')
+    await sql`DELETE FROM users WHERE email = 'zqo-owner@test.local'`
   }
 })
