@@ -128,6 +128,11 @@ const schema = z.object({
   DOJO_RESELLER_ID:      z.string().optional(),
   STRIPE_API_URL:        z.string().url().default('https://api.stripe.com'),
   SUMUP_API_URL:         z.string().url().default('https://api.sumup.com'),
+  // SumUp's affiliate app id and key (SumUp's Affiliate Keys page), the
+  // platform's like Dojo's ids: a reader checkout carries the payment's id
+  // with them, so a sale whose answer was lost is found, never started twice.
+  SUMUP_AFFILIATE_APP_ID: z.string().optional(),
+  SUMUP_AFFILIATE_KEY:    z.string().optional(),
 
   // The report builder (docs/REPORTS.md 7.2): its own connections, and the
   // database's cost estimate above which a report is refused before it runs

@@ -11,6 +11,16 @@
 // transaction (GET /v2.1/merchants/:code/transactions?client_transaction_id=)
 // gives the card and the id refunds need. The key is the merchant's API key
 // (sup_sk_...).
+//
+// A reader checkout takes no idempotency key, and SumUp's own reference
+// (client_transaction_id) comes only in its answer: a sale whose answer was
+// lost (a timeout, a 5xx, a worker stopped mid-call) has none, and starting
+// it again could put a second payment on the machine. With the platform's
+// affiliate key (SUMUP_AFFILIATE_APP_ID and SUMUP_AFFILIATE_KEY, from SumUp's
+// Affiliate Keys page) each checkout carries our payment id as its
+// foreign_transaction_id, and the transaction is found by it: resumeSale
+// asks for it and never starts a second checkout. Without the key it says
+// so and fails, so staff look at the machine before taking the payment again.
 
 import { env } from '../../config/env.js'
 import { call, CardMachineError, providerMessage, brandName, last4 } from './http.js'
@@ -47,10 +57,19 @@ function readerView(r) {
   }
 }
 
+// The platform's affiliate (the app id and key SumUp gives the integrator), or null.
+const affiliate = () => env.SUMUP_AFFILIATE_APP_ID && env.SUMUP_AFFILIATE_KEY
+  ? { app_id: env.SUMUP_AFFILIATE_APP_ID, key: env.SUMUP_AFFILIATE_KEY }
+  : null
+
+// A sale's transaction: by SumUp's reference when the checkout's answer gave
+// it, else by ours (the payment id) when checkouts carry it; null when neither.
 async function transaction(account, payment) {
-  const r = await api(account, '/v2.1/merchants/' + merchant(account) + '/transactions', {
-    query: { client_transaction_id: payment.provider_ref },
-  })
+  const query = payment.provider_ref ? { client_transaction_id: payment.provider_ref }
+    : affiliate() ? { foreign_transaction_id: payment.id }
+      : null
+  if (!query) return null
+  const r = await api(account, '/v2.1/merchants/' + merchant(account) + '/transactions', { query })
   if (r.status === 404) return null
   return must(r, 'the transaction')
 }
@@ -97,6 +116,8 @@ const sumup = {
       body: {
         total_amount: { currency: 'GBP', minor_unit: 2, value: payment.amount + payment.tip },
         description: payment.reference || undefined,
+        // Our reference, to find the sale by if this answer is lost.
+        ...(affiliate() ? { affiliate: { ...affiliate(), foreign_transaction_id: payment.id } } : {}),
       },
     })
     if (!r.ok) {
@@ -126,10 +147,19 @@ const sumup = {
       return { status: 'pending' }
     }
     const status = STATUS[t.simple_status] || STATUS[t.status] || 'pending'
+    // Found by our reference: SumUp's own is kept from now on.
+    const ref = payment.provider_ref ? {} : { provider_ref: t.client_transaction_id || null }
     if (status === 'approved') {
-      return { status, card_brand: brandName(t.card?.type), card_last4: last4(t.card?.last_4_digits), provider_ref2: t.id || null }
+      return { status, ...ref, card_brand: brandName(t.card?.type), card_last4: last4(t.card?.last_4_digits), provider_ref2: t.id || null }
     }
-    return { status, message: status === 'declined' ? reason || 'Declined' : status === 'cancelled' ? 'Cancelled' : undefined }
+    return { status, ...ref, message: status === 'declined' ? reason || 'Declined' : status === 'cancelled' ? 'Cancelled' : undefined }
+  },
+
+  // A sale with no reference from SumUp (its start never answered): it may be
+  // on the machine already, so it is looked for, never started again.
+  async resumeSale(account, reader, payment) {
+    if (affiliate()) return sumup.saleStatus(account, reader, payment)
+    return { status: 'failed', message: 'SumUp didn\'t confirm the payment started: look at the card machine before taking the payment again' }
   },
 
   async cancelSale(account, reader) {

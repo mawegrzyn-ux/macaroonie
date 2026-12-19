@@ -110,20 +110,26 @@ export async function linkAgent(tx, tenantId, venueId, { code, name, consent, ag
 
 // ── A device signing in ─────────────────────────────────────────
 // id -> { agent, at }: short, so a removed device stops within seconds
-// (forgetAgent() clears it at once on this process).
+// (forgetAgent() clears it at once on this process). Only devices that
+// exist are kept: an id nobody has is asked of the database each time, so
+// ids a caller makes up (any well-formed one, before the secret is checked)
+// never grow the cache. It holds at most one entry per linked device.
 const cache = new Map()
 const CACHE_MS = 15_000
 export function forgetAgent(id) { cache.delete(id) }
+/** For the tests: how many devices the cache holds. */
+export const _agentCacheSize = () => cache.size
 
 async function loadAgent(id) {
   const hit = cache.get(id)
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.agent
+  if (hit) cache.delete(id)
   const [a] = await systemSql`
     SELECT a.*, v.name AS venue_name, t.name AS tenant_name, t.is_active AS tenant_active
       FROM remote_agents a JOIN venues v ON v.id = a.venue_id AND v.tenant_id = a.tenant_id
       JOIN tenants t ON t.id = a.tenant_id
      WHERE a.id = ${id}`
-  cache.set(id, { agent: a || null, at: Date.now() })
+  if (a) cache.set(id, { agent: a, at: Date.now() })
   return a || null
 }
 

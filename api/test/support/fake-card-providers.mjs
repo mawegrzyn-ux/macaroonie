@@ -10,7 +10,8 @@ export async function startFakeCardProviders({ port = 0 } = {}) {
     readers: { tmr_1: { id: 'tmr_1', object: 'terminal.reader', label: 'Counter reader', status: 'online', device_type: 'bbpos_wisepos_e', serial_number: 'WPE-1', location: 'tml_1', action: null } },
     pis: {}, refunds: [], idem: {}, n: 0,
   }
-  const sumup = { readers: {}, checkouts: {}, transactions: {}, refunds: [], n: 0 }
+  // loseNext: that many checkouts are made but answered with a 500 (the answer lost).
+  const sumup = { readers: {}, checkouts: {}, transactions: {}, refunds: [], n: 0, loseNext: 0 }
   const dojo = { sessions: {}, pis: {}, refunds: [], n: 0 }
 
   const send = (res, status, body) => {
@@ -115,9 +116,14 @@ export async function startFakeCardProviders({ port = 0 } = {}) {
         if (p === '/v0.1/merchants/MXYZ/readers') return send(res, 200, { items: Object.values(sumup.readers) })
         if ((m = /^\/v0\.1\/merchants\/MXYZ\/readers\/([^/]+)\/checkout$/.exec(p))) {
           const b = json()
+          if (b.affiliate && !(b.affiliate.app_id && b.affiliate.key)) return send(res, 422, { errors: { detail: 'app_id and key are required', type: 'INVALID' } })
           const cid = 'chk_' + (++sumup.n)
           const ctid = 'ctid-' + sumup.n
-          sumup.checkouts[cid] = { checkout_id: cid, client_transaction_id: ctid, status: 'pending', total_amount: b.total_amount, reader: m[1] }
+          sumup.checkouts[cid] = {
+            checkout_id: cid, client_transaction_id: ctid, status: 'pending', total_amount: b.total_amount, reader: m[1],
+            affiliate: b.affiliate || null, foreign_transaction_id: b.affiliate?.foreign_transaction_id || null,
+          }
+          if (sumup.loseNext > 0) { sumup.loseNext--; return send(res, 500, { detail: 'Internal error' }) }
           return send(res, 201, { data: { checkout_id: cid, client_transaction_id: ctid } })
         }
         if ((m = /^\/v0\.1\/merchants\/MXYZ\/readers\/([^/]+)\/checkout\/([^/]+)$/.exec(p))) {
@@ -129,7 +135,12 @@ export async function startFakeCardProviders({ port = 0 } = {}) {
           return send(res, 202)
         }
         if (p === '/v2.1/merchants/MXYZ/transactions') {
-          const t = sumup.transactions[url.searchParams.get('client_transaction_id')]
+          // One of id, transaction_code, foreign_transaction_id or client_transaction_id.
+          const q = url.searchParams
+          const t = q.has('client_transaction_id') ? sumup.transactions[q.get('client_transaction_id')]
+            : q.has('foreign_transaction_id') ? Object.values(sumup.transactions).find(x => x.foreign_transaction_id === q.get('foreign_transaction_id'))
+              : undefined
+          if (!q.has('client_transaction_id') && !q.has('foreign_transaction_id')) return send(res, 400, { detail: 'An identifier is required' })
           return t ? send(res, 200, t) : send(res, 404, { detail: 'Not found' })
         }
         if ((m = /^\/v1\.0\/merchants\/MXYZ\/payments\/([^/]+)\/refunds$/.exec(p))) {
@@ -184,7 +195,10 @@ export async function startFakeCardProviders({ port = 0 } = {}) {
       const c = sumup.checkouts[checkoutId]
       c.status = status
       if (status === 'successful') {
-        sumup.transactions[c.client_transaction_id] = { id: 'tx_' + checkoutId, status: 'SUCCESSFUL', simple_status: 'SUCCESSFUL', amount: c.total_amount.value / 100, card: { type: 'VISA', last_4_digits: '0005' } }
+        sumup.transactions[c.client_transaction_id] = {
+          id: 'tx_' + checkoutId, client_transaction_id: c.client_transaction_id, foreign_transaction_id: c.foreign_transaction_id || undefined,
+          status: 'SUCCESSFUL', simple_status: 'SUCCESSFUL', amount: c.total_amount.value / 100, card: { type: 'VISA', last_4_digits: '0005' },
+        }
       }
     },
     dojoSet(sessionId, status) { dojo.sessions[sessionId].status = status },

@@ -41,6 +41,10 @@ export function Section() {
         device 4004, which makes the device forget its link), sends <Mono>hello</Mono> with its info, and pings every
         25 s. <Mono>GET /remote-api/me</Mono> and <Mono>POST /remote-api/disconnect</Mono> take{' '}
         <Mono>Authorization: Remote id.secret</Mono>. Online = connected and seen within <Mono>ONLINE_SECS</Mono> (90).
+        Both check the device with <Mono>verifyAgent()</Mono> (<Mono>services/remoteSvc.js</Mono>), which keeps a
+        linked device&apos;s row for 15 s per process (<Mono>forgetAgent()</Mono> drops it at once on a change). Only
+        devices that exist are kept: an id nobody has is asked of the database each time, so ids a caller makes up
+        never grow the cache (outstanding 283, 19 Dec 2026).
       </P>
       <H3>Sessions and the relay</H3>
       <P>

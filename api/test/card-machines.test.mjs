@@ -303,6 +303,59 @@ test('cancel on the till; SumUp and Dojo sales; the minute sweep', async () => {
   assert.equal((await sql`SELECT status FROM pos_card_payments WHERE id = ${left.json.id}`)[0].status, 'declined')
 })
 
+// Outstanding 283: a SumUp checkout takes no idempotency key, and SumUp's
+// reference came only in its answer. A sale whose answer was lost (a 5xx, a
+// timeout, a worker stopped mid-call) had none, and the next check started a
+// second checkout. Now the payment id goes with the checkout and the sale is
+// found by it; without the platform's affiliate key it fails and says so.
+test('SumUp: a sale whose answer was lost is found by the payment id, never started twice', async () => {
+  await ok(owner.patch('/api/pos/devices/' + till.id, { settings: { mode: 'counter', card_reader: sumupReader.id } }))
+  const posts = () => fake.calls.filter(c => c.method === 'POST' && /\/readers\/[^/]+\/checkout$/.test(c.path)).length
+  env.SUMUP_AFFILIATE_APP_ID = 'com.example.zqx'
+  env.SUMUP_AFFILIATE_KEY = 'aff-zqx-key'
+  try {
+    let check = await openCheck()
+    fake.sumup.loseNext = 1
+    const n0 = posts()
+    const su = await device(till, 'POST', '/pos-api/card/payments', { check_id: check, payment_id: ulid(), amount: 1200, staff_id: staffId })
+    assert.equal(su.json.status, 'pending', su.body)
+    assert.equal((await sql`SELECT provider_ref FROM pos_card_payments WHERE id = ${su.json.id}`)[0].provider_ref, null, 'no reference came back')
+    const co = Object.values(fake.sumup.checkouts).at(-1)
+    // Asked again before the card: still waiting, nothing started again.
+    await new Promise(r => setTimeout(r, 1300))
+    const waiting = await device(till, 'GET', '/pos-api/card/payments/' + su.json.id)
+    assert.equal(waiting.json.status, 'pending', waiting.body)
+    assert.equal(posts() - n0, 1, 'no second checkout')
+    assert.deepEqual(co.affiliate, { app_id: 'com.example.zqx', key: 'aff-zqx-key', foreign_transaction_id: su.json.id })
+    // The guest pays on the one checkout: found by the payment id.
+    fake.sumupFinish(co.checkout_id, 'successful')
+    const done = await waitFor(till, su.json.id, 'approved')
+    assert.equal(done.card_text, 'Visa •••• 0005')
+    assert.equal(posts() - n0, 1, 'one checkout on the machine')
+    const [row] = await sql`SELECT provider_ref, provider_ref2 FROM pos_card_payments WHERE id = ${su.json.id}`
+    assert.deepEqual([row.provider_ref, row.provider_ref2], [co.client_transaction_id, 'tx_' + co.checkout_id], 'SumUp\'s references kept, for refunds')
+    const paid = await send(till, [ev(till, 'payment.added', { payment: { id: su.json.payment_id, tender: 'card_integrated', amount: 1200, card_payment_id: su.json.id } }, { check_id: check })])
+    assert.ok(paid[0].ok, paid[0].error)
+    await send(till, [ev(till, 'check.closed', {}, { check_id: check })])
+  } finally {
+    delete env.SUMUP_AFFILIATE_APP_ID
+    delete env.SUMUP_AFFILIATE_KEY
+  }
+
+  // Without the affiliate key there is no reference to look for: the sale
+  // fails with words for staff, and the machine never gets a second checkout.
+  const check = await openCheck()
+  fake.sumup.loseNext = 1
+  const n1 = posts()
+  const lost = await device(till, 'POST', '/pos-api/card/payments', { check_id: check, payment_id: ulid(), amount: 1200, staff_id: staffId })
+  assert.equal(lost.json.status, 'pending', lost.body)
+  assert.equal(Object.values(fake.sumup.checkouts).at(-1).affiliate, null)
+  const failed = await waitFor(till, lost.json.id, 'failed')
+  assert.match(failed.message, /look at the card machine/)
+  assert.equal(posts() - n1, 1, 'never started again blind')
+  await ok(owner.patch('/api/pos/devices/' + till.id, { settings: { mode: 'counter', card_reader: dojoReader.id } }))
+})
+
 test('a kiosk pays before its order exists; the order then names the payment', async () => {
   const payId = ulid()
   const start = await device(kiosk, 'POST', '/pos-api/card/payments', { payment_id: payId, amount: 1200 })

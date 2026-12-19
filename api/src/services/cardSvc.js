@@ -200,9 +200,14 @@ export async function refreshPayment(tenantId, id, { force = false } = {}) {
     return writeResult(tenantId, id, { status: 'cancelled', message: 'The card machine timed out' })
   }
   if (!row.provider_ref && row.provider !== 'test') {
-    // Never reached the provider: try to start it again.
+    // Never reached the provider, or its answer was lost: started again with
+    // the same idempotency keys (Stripe, Dojo), or looked for by our own
+    // reference where the provider takes no key (SumUp's resumeSale).
     const m = await machineFor(tenantId, row.reader_id)
-    try { return await writeResult(tenantId, id, await m.adapter.startSale(m.account, m.reader, row)) } catch (e) {
+    const again = m.adapter.resumeSale
+      ? () => m.adapter.resumeSale(m.account, m.reader, row)
+      : () => m.adapter.startSale(m.account, m.reader, row)
+    try { return await writeResult(tenantId, id, await again()) } catch (e) {
       return writeResult(tenantId, id, { status: e.retry ? 'pending' : 'failed', message: e.message })
     }
   }

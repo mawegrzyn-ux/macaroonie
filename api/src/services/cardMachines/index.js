@@ -20,7 +20,12 @@
 //   async listReaders(account)                -> [{ ref, name, model, serial, online }]
 //   async pairReader(account, { code, name, location })   -> { ref, name, model, serial, online }   (canPair)
 //   async startSale(account, reader, payment) -> { provider_ref, provider_ref2?, status, message? }
-//   async saleStatus(account, reader, payment) -> { status, message?, card_brand?, card_last4?, provider_ref2? }
+//   async saleStatus(account, reader, payment) -> { status, message?, card_brand?, card_last4?, provider_ref?, provider_ref2? }
+//   async resumeSale(account, reader, payment) -> as saleStatus   (a provider with no idempotency key)
+//       A sale with no provider_ref (its start never answered) asked about
+//       again: found by our own reference, never started a second time.
+//       Without it, startSale is called again and must answer with the same
+//       sale (Stripe and Dojo send the payment id as the idempotency key).
 //   async cancelSale(account, reader, payment)            best effort: the next saleStatus() says
 //   async answerSignature(account, reader, payment, ok)   (signature)
 //   async refund(account, sale, { amount, refund_id })    -> { status, provider_ref, message? }
