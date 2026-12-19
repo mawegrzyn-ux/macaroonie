@@ -6,6 +6,6 @@
 import testingRoutes from '../routes/testing.js'
 
 export const routes = [
-  // The Testing page's Tests tab, platform admins only (migration 373)
+  // The Testing page: Tools, Runs, Tests and Settings, platform admins only (migrations 373, 374)
   [testingRoutes, { prefix: '/api/platform/testing' }],
 ]

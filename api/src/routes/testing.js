@@ -1,8 +1,9 @@
 // src/routes/testing.js
 //
-// The Testing page's Tests tab (docs/TESTING.md Part 2, step C1), platform
-// admins only. Mounted at /api/platform/testing (api/src/areas/testing.js).
+// The Testing page (docs/TESTING.md), platform admins only. Mounted at
+// /api/platform/testing (api/src/areas/testing.js).
 //
+// The Tests tab (Part 2, step C1):
 //   GET tests                      the list's commit, the totals and the suites by group
 //   GET tests/search?q=            tests and checks by name or file, those gone in the last 30 days too
 //   GET tests/:suite               a suite and its files, and its files gone in the last 30 days
@@ -13,12 +14,29 @@
 // rows.
 // test_cases and test_list (migration 373) are platform tables, written by
 // the test-runs job (services/testingList.js); read in system mode.
+//
+// The Tools, Runs and Settings tabs (Part 1, wave 1; migration 374):
+//   GET    tools                    each tool, its workflow's state, latest run and last 30 days
+//   GET    runs?tool=&status=&branch=&forks=&offset=   runs, newest first
+//   GET    runs/:id                 a run: jobs and steps, result, GitHub links
+//   GET    runs/:id/log?job=        a job's log tail, read from GitHub on demand
+//                                   (never a fork's run)
+//   GET    github-key               whether the read-only key is saved (its last four),
+//                                   its expiry and the poller's state
+//   PUT    github-key               { key } checked with GitHub, then saved sealed
+//   DELETE github-key               removed: nothing more is recorded
+// test_runs and test_github are written by the test-runs job
+// (services/testingRuns.js); the key's routes need the admin in person
+// (platformAdminInPerson: not a connector token, not someone switched in).
 
 import { z } from 'zod'
 import { systemSql } from '../config/db.js'
-import { requireAuth, requirePlatformAdmin } from '../middleware/auth.js'
+import { requireAuth, requirePlatformAdmin, platformAdminInPerson } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { checkedOut, KEEP_GONE_DAYS, RETRY_MS } from '../services/testingList.js'
+import { toolsOverview, listRuns, getRun, runLog, watchStatus, STATUSES } from '../services/testingRuns.js'
+import { githubKeyInfo, checkGithubKey, saveGithubKey, removeGithubKey } from '../services/testingKey.js'
+import { TOOL_DEFS } from '../testing/tools.js'
 
 const RUNS = ['every-pr', 'some-prs', 'nightly', 'deploy', 'by-hand', 'office']
 const NEEDS = ['nothing', 'postgres-redis', 'windows', 'android-sdk', 'hardware', 'paid-model']
@@ -32,6 +50,25 @@ const Filters = z.object({
 const SearchQuery = z.object({ q: z.string().trim().min(2).max(200) })
 const FileQuery = Filters.extend({ path: z.string().min(1).max(500) })
 const SuiteParams = z.object({ suite: z.string().min(1).max(60).regex(/^[a-z0-9-]+$/) })
+
+const RunsQuery = z.object({
+  tool:   z.enum(TOOL_DEFS.map(t => t.id)).optional(),
+  status: z.enum([...STATUSES, 'unfinished', 'stuck']).optional(),
+  branch: z.string().trim().min(1).max(200).optional(),
+  forks:  z.enum(['hide', 'show', 'only']).default('hide'),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+})
+const RunParams = z.object({ id: z.coerce.number().int().positive() })
+const LogQuery = z.object({ job: z.coerce.number().int().positive() })
+const KeyBody = z.object({
+  key: z.string().trim().min(20, 'That doesn\'t look like a whole key.').max(255, 'That\'s too long for a key.')
+    .regex(/^[A-Za-z0-9_]+$/, 'A GitHub key is letters, digits and underscores, with no spaces.'),
+})
+
+/** The key's routes: the admin in person, never a connector token or someone switched in. */
+async function inPerson(req) {
+  if (!platformAdminInPerson(req)) throw httpError(403, 'Only a platform admin signed in in person can change the GitHub key.')
+}
 
 // How many tests a row stands for is the lister's countOf
 // (scripts/testing/catalogue.mjs), kept in test_cases.counts: every count
@@ -209,6 +246,56 @@ export default async function testingRoutes(app) {
       gone: rows.filter(r => r.gone_at).map(r => ({ ...strip(r), gone_at: r.gone_at, gone_commit: r.gone_commit }))
         .sort((a, b) => new Date(b.gone_at) - new Date(a.gone_at)),
     }
+  })
+
+  // ── GET /tools ────────────────────────────────────────────
+  // Each tool (api/src/testing/tools.js) with its workflow's page on GitHub
+  // (where its Run workflow button is), whether GitHub has it switched on,
+  // its latest run and latest finished run on main, and its last 30 days;
+  // and whether runs are being recorded at all (no key: nothing is).
+  app.get('/tools', async () => toolsOverview())
+
+  // ── GET /runs ─────────────────────────────────────────────
+  // Runs newest first, 50 a page, by tool, status (or unfinished, stuck),
+  // branch; runs from forks hidden unless asked for (counted either way).
+  app.get('/runs', async req => listRuns(RunsQuery.parse(req.query)))
+
+  // ── GET /runs/:id ─────────────────────────────────────────
+  app.get('/runs/:id', async req => {
+    const { id } = RunParams.parse(req.params)
+    const run = await getRun(id)
+    if (!run) throw httpError(404, 'No such run')
+    return { run, watch: await watchStatus() }
+  })
+
+  // ── GET /runs/:id/log?job= ────────────────────────────────
+  // The tail of one of the run's jobs' logs, read from GitHub now (plain
+  // text, shown as text). Never for a run from a fork.
+  app.get('/runs/:id/log', async req => {
+    const { id } = RunParams.parse(req.params)
+    const { job } = LogQuery.parse(req.query)
+    const r = await runLog(id, job)
+    if (r.error) throw httpError(r.status, r.error)
+    return r
+  })
+
+  // ── The read-only GitHub key ──────────────────────────────
+  app.get('/github-key', async () => ({ ...(await githubKeyInfo()), watch: await watchStatus() }))
+
+  app.put('/github-key', { preHandler: inPerson }, async req => {
+    const parsed = KeyBody.safeParse(req.body)
+    if (!parsed.success) throw httpError(422, parsed.error.issues[0].message)
+    const check = await checkGithubKey(parsed.data.key)
+    if (!check.ok) throw httpError(422, check.message)
+    await saveGithubKey(parsed.data.key, req.user?.email || null, check.expiresAt || null)
+    req.log.info({ by: req.user?.email }, 'Testing GitHub key saved')
+    return { ...(await githubKeyInfo()), watch: await watchStatus() }
+  })
+
+  app.delete('/github-key', { preHandler: inPerson }, async req => {
+    await removeGithubKey()
+    req.log.info({ by: req.user?.email }, 'Testing GitHub key removed')
+    return { ...(await githubKeyInfo()), watch: await watchStatus() }
   })
 }
 
