@@ -472,27 +472,31 @@ test('the Windows download page and installer', async () => {
   assert.equal(short.headers.location, '/remote-api/setup')
 })
 
+// The support person (Use) switches in with their office PIN on a tablet
+// another account signed in and marked shared at the venue (outstanding 57,
+// 18 Dec 2026).
+async function sharedTablet(who, name) {
+  const tablet = await ok(who.post('/api/shared-devices', { venue_id: V, name }), 'marks ' + name)
+  const [me] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${USER}`
+  const sw = await ok(who.post('/api/shared-devices/act', { person: 'user:' + me.id, pin: '6283' }, { [DEVICE_HEADER]: tablet.token }), 'switched in')
+  return { tablet, h: { [DEVICE_HEADER]: tablet.token, [ACT_HEADER]: sw.token } }
+}
+async function dropTablets(tablets) {
+  for (const t of tablets) {
+    if (t) await sql`DELETE FROM shared_devices WHERE id = ${t.device.id} AND tenant_id = ${ids.a}`
+  }
+}
+
 test('on a shared tablet a session is the person\'s, never the signed-in account\'s', async () => {
-  // A tablet the owner signed in and one a platform admin signed in, both
-  // shared at the venue; the support person (Use) switches in on them with
-  // their office PIN (outstanding 57, 18 Dec 2026).
+  // Started on the owner's tablet: recorded as the person, who opens it and ends it.
   await startWs()
   const { agent, secret } = await linked({ name: 'Shared desk PC', consent: 'unattended' })
   const dev = await online(agent, secret)
-  const pa = as(PLATFORM, ids.a)
   const made = {}
   try {
-    made.ownerTablet = await ok(owner.post('/api/shared-devices', { venue_id: V, name: 'Office tablet' }), 'the owner marks a tablet')
-    made.paTablet = await ok(pa.post('/api/shared-devices', { venue_id: V, name: 'Platform tablet' }), 'a platform admin marks one')
     await ok(user.put('/api/shared-devices/my-pin', { pin: '6283' }), 'support office PIN')
-    const [me] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${USER}`
-    const switchIn = async (who, tablet) => {
-      const sw = await ok(who.post('/api/shared-devices/act', { person: 'user:' + me.id, pin: '6283' }, { [DEVICE_HEADER]: tablet.token }), 'switched in')
-      return { [DEVICE_HEADER]: tablet.token, [ACT_HEADER]: sw.token }
-    }
-
-    // Started on the owner's tablet: recorded as the person, who opens it and ends it.
-    let h = await switchIn(owner, made.ownerTablet)
+    const { tablet, h } = await sharedTablet(owner, 'Office tablet')
+    made.tablet = tablet
     const s = await ok(owner.post(`/api/pos/remote/agents/${agent.id}/sessions`, {}, h), 'start')
     assert.equal(s.session.started_by, USER, 'the person, not the account')
     assert.equal(s.session.started_by_name, 'Sam Support')
@@ -503,26 +507,46 @@ test('on a shared tablet a session is the person\'s, never the signed-in account
     await until(() => has(view, m => m.state === 'connected'), 'the viewer opens for the person')
     await ok(owner.post(`/api/pos/remote/sessions/${s.session.id}/end`, {}, h), 'theirs to end')
     assert.equal((await until(() => has(view, m => m.state === 'ended'), 'ended')).reason, 'viewer')
+  } finally {
+    await dropTablets([made.tablet])
+    await user.delete('/api/shared-devices/my-pin')
+    await sql`UPDATE remote_sessions SET ended_at = now(), end_reason = 'viewer' WHERE agent_id = ${agent.id} AND ended_at IS NULL`
+  }
+})
 
-    // Someone else's session (the owner's own, from their own device) needs
-    // Manage: not the person's because the owner signed the tablet in...
+test('on a shared tablet someone else\'s session needs Manage for the person, whoever signed the tablet in', async () => {
+  // The owner's own session, started from their own device. The support
+  // person (Use) switched in may not end it: not because the owner signed
+  // the tablet in (its sub matched the account's), nor through the platform
+  // admin's pass on a tablet a platform admin signed in.
+  const { agent } = await linked({ name: 'Back desk PC' })
+  const pa = as(PLATFORM, ids.a)
+  const made = {}
+  try {
+    await ok(user.put('/api/shared-devices/my-pin', { pin: '6283' }), 'support office PIN')
     const [other] = await sql`
       INSERT INTO remote_sessions (tenant_id, venue_id, agent_id, started_by, started_by_name)
       VALUES (${ids.a}, ${V}, ${agent.id}, ${A.owner}, 'The owner') RETURNING id`
-    const end = headers => (headers ? owner : pa).post(`/api/pos/remote/sessions/${other.id}/end`, {}, headers)
-    assert.equal((await end(h)).status, 403, 'not on the owner\'s tablet')
-    // ...nor because a platform admin signed one in.
-    h = await switchIn(pa, made.paTablet)
-    const flags = await ok(pa.get(`/api/pos/remote/venues/${V}`, undefined, h))
+    const endIt = (who, headers) => who.post(`/api/pos/remote/sessions/${other.id}/end`, {}, headers)
+    const stillGoing = async () => (await sql`SELECT ended_at FROM remote_sessions WHERE id = ${other.id}`)[0].ended_at === null
+
+    const onOwners = await sharedTablet(owner, 'Office tablet')
+    made.ownerTablet = onOwners.tablet
+    assert.equal((await endIt(owner, onOwners.h)).status, 403, 'not on the owner\'s tablet')
+    assert.ok(await stillGoing(), 'still going')
+
+    const onPa = await sharedTablet(pa, 'Platform tablet')
+    made.paTablet = onPa.tablet
+    const flags = await ok(pa.get(`/api/pos/remote/venues/${V}`, undefined, onPa.h))
     assert.deepEqual([flags.can_use, flags.can_manage], [true, false], 'the person\'s own level, no platform admin pass')
-    assert.equal((await pa.post(`/api/pos/remote/sessions/${other.id}/end`, {}, h)).status, 403, 'not on the platform admin\'s tablet')
-    assert.equal((await sql`SELECT ended_at FROM remote_sessions WHERE id = ${other.id}`)[0].ended_at, null, 'still going')
+    assert.equal((await endIt(pa, onPa.h)).status, 403, 'not on the platform admin\'s tablet')
+    assert.ok(await stillGoing(), 'still going')
+
     // The platform admin in person still may.
-    await ok(end(), 'the platform admin on their own device')
+    await ok(endIt(pa), 'the platform admin on their own device')
+    assert.ok(!(await stillGoing()), 'ended')
   } finally {
-    for (const t of [made.ownerTablet, made.paTablet]) {
-      if (t) await sql`DELETE FROM shared_devices WHERE id = ${t.device.id} AND tenant_id = ${ids.a}`
-    }
+    await dropTablets([made.ownerTablet, made.paTablet])
     await user.delete('/api/shared-devices/my-pin')
     await sql`UPDATE remote_sessions SET ended_at = now(), end_reason = 'viewer' WHERE agent_id = ${agent.id} AND ended_at IS NULL`
   }
