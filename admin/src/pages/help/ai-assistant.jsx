@@ -50,7 +50,8 @@ export function Section() {
         it; press <strong>Cancel</strong> if it's wrong. Each card works once. A card you leave unanswered
         waits on your <strong>For review</strong> page for up to 7 days, so you can approve it later (a table
         held for a guest still runs out on its own time). When something is best done on a page (a full report, setting something
-        up, dragging on the timeline), Pepper gives you a link to that page.
+        up, dragging on the timeline), Pepper gives you a link to that page. Pepper&apos;s links in the chat only
+        ever open pages of Macaroonie: an address of anywhere else shows as words, not as a link.
       </P>
       <P>
         What it can do follows your role: if you can only view the rota, it can tell you who is
@@ -891,6 +892,13 @@ export function Section() {
         Connect tab with your access tokens as "(connected app)": revoke it there to disconnect it, and
         connect again when it expires. If the page says the connection is for another restaurant group,
         switch to it there first.
+      </P>
+      <P>
+        If you press <strong>Cancel</strong> instead, nothing is connected and nothing is shared, and the page
+        stays open to say so. It offers a <strong>Back to</strong> button with the app&apos;s address, to let
+        the app know you cancelled: only use it if you know that address. A connection link that wasn&apos;t
+        made the way AI apps make them shows <strong>This sign-in link doesn&apos;t work</strong> and takes you
+        nowhere: start connecting again from your AI app.
       </P>
       <P>
         <strong>Claude Code, Cursor and other apps that send a header:</strong> on the Pepper page, open{' '}

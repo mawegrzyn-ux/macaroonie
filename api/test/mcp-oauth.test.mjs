@@ -4,7 +4,8 @@
 // dynamic registration, authorize (to the admin's Connect page), Allow as
 // the person, the code swapped once with PKCE for a connector token, and
 // that token on the connector. Also the refusals: unknown apps and redirect
-// addresses, no PKCE, a wrong verifier, a code used twice (revokes the
+// addresses, a request made wrong (a page, never a redirect to the app's
+// address), no PKCE, a wrong verifier, a code used twice (revokes the
 // token), another tenant's people, Cancel, read only, and someone switched
 // in on a shared device (the app would be the signed-in account's).
 import { test, before, after } from 'node:test'
@@ -107,14 +108,9 @@ test('the whole sign-in: authorize, Allow on the Connect page, code for a token,
   const client = (await register()).json
   const { verifier, challenge } = pkce()
 
-  // Bad requests: unknown app or address get a page, the rest go back to the app.
+  // Bad requests get a page (the next test has the rest).
   assert.equal((await authorize('mcpc_nope', challenge)).status, 400)
   assert.equal((await authorize(client.client_id, challenge, { redirect_uri: 'https://claude.ai/other' })).status, 400)
-  const noPkce = await authorize(client.client_id, challenge, { code_challenge_method: 'plain' })
-  assert.equal(noPkce.status, 302)
-  assert.equal(new URL(noPkce.headers.location).searchParams.get('error'), 'invalid_request')
-  const badResource = await authorize(client.client_id, challenge, { resource: ORIGIN + '/mcp/staff/no-such-group' })
-  assert.equal(new URL(badResource.headers.location).searchParams.get('error'), 'invalid_target')
 
   const res = await authorize(client.client_id, challenge)
   assert.equal(res.status, 302)
@@ -168,6 +164,36 @@ test('the whole sign-in: authorize, Allow on the Connect page, code for a token,
   // The code again: refused, and the token it made is taken back.
   assert.equal((await swap({})).json.error, 'invalid_grant')
   assert.equal((await mcp(tok.json.access_token, 'tools/list')).status, 401)
+})
+
+test('a request made wrong on purpose gets a page, never a redirect to the app\'s address', async () => {
+  // Anyone can register an app with any https address, so a problem sent
+  // back to it would make a link to this server a way to any site
+  // (RFC 9700 4.11.2). Made right, the request still goes to the Connect page.
+  const evil = 'https://evil.example/cb'
+  const client = (await register(evil, 'Not Claude')).json
+  const { challenge } = pkce()
+  for (const wrong of [
+    { response_type: 'token' },
+    { code_challenge_method: 'plain' },
+    { code_challenge: '' },
+    { code_challenge: 'too-short' },
+    { resource: ORIGIN + '/mcp/staff/no-such-group' },
+    { resource: 'not an address' },
+  ]) {
+    const res = await authorize(client.client_id, challenge, { redirect_uri: evil, ...wrong })
+    const what = JSON.stringify(wrong)
+    assert.equal(res.status, 400, what)
+    assert.equal(res.headers.location, undefined, what)
+    assert.match(String(res.headers['content-type']), /text\/html/, what)
+    assert.match(res.body, /This sign-in link doesn't work/, what)
+    assert.ok(!res.body.includes('evil.example'), what + ': the page never links to the app')
+  }
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM ai_oauth_grants WHERE client_id = ${client.client_id}`
+  assert.equal(n, 0, 'nothing kept for a refused request')
+  const res = await authorize(client.client_id, challenge, { redirect_uri: evil })
+  assert.equal(res.status, 302)
+  assert.ok(res.headers.location.startsWith(officeOrigin() + '/connect-ai?request='), res.headers.location)
 })
 
 test('read only, Cancel, and an old request', async () => {
