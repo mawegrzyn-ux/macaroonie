@@ -544,7 +544,7 @@ export const orderTools = [
           discounts: pence(f.sales.discounts, cur), service_charge: pence(f.sales.service_charge, cur),
           checks: f.counts.closed || 0, covers: f.covers, average_check: pence(f.sales.average_check, cur),
         },
-        vat_by_rate: f.vat.map(v => v.rate + '%: ' + pence(v.vat, cur) + ' on ' + pence(v.net, cur)),
+        vat_by_rate: f.vat.map(v => (v.item_vouchers ? 'item vouchers sold ' : '') + v.rate + '%: ' + pence(v.vat, cur) + ' on ' + pence(v.net, cur)),
         takings: f.tenders.map(t => t.label + ': ' + pence(t.amount, cur) + (t.tips ? ' + tips ' + pence(t.tips, cur) : '') + (t.refunds ? ', refunds ' + pence(t.refunds, cur) : '')),
         takings_total: pence(f.takings, cur),
         tips: pence(f.tips, cur),

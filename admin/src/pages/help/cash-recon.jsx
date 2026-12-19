@@ -112,6 +112,13 @@ export function Section() {
         on that day, and what the voucher paid goes on a payment channel that doesn't count as
         cash. Vouchers sold online or from the office never reach a day's cash-up.
       </P>
+      <P>
+        From the till, a closed day fills these for you once Store tech → Cash Recon link maps{' '}
+        <strong>Vouchers sold</strong> to the not-sales source and <strong>Gift vouchers taken</strong> to a payment
+        channel with Counts as cash off (Help, Till, Gift vouchers in the X, the Z and Cash Recon). A voucher sale
+        refunded on a later day comes off Vouchers sold that day, not off the food. Don&apos;t map Vouchers sold to a
+        source that counts as sales: the voucher and then the meal it pays for would both be income.
+      </P>
       <H3>Wages</H3>
       <P>
         Open a week's <strong>Wages</strong> card to log staff pay. The Wages page, the Cash

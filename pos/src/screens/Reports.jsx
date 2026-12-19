@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Printer, Lock, RefreshCw, AlertTriangle } from 'lucide-react'
 import { dayFigures } from '@shared/pos/reports.js'
-import { dayReportTicket } from '@shared/pos/tickets.js'
+import { dayReportTicket, voucherDayLines } from '@shared/pos/tickets.js'
 import { useTill, useChecks, dispatch, toast, server, can, pull } from '../lib/store.js'
 import { printTickets } from '../lib/print.js'
 import { Keypad, cx, money, poundsToPence, useApproval } from '../components/ui.jsx'
@@ -135,6 +135,14 @@ function Figures({ f, names }) {
       </div>
       <div className="grid md:grid-cols-2 gap-4">
         <Table title="Takings" rows={f.tenders.map(t => [t.label + ' (' + t.count + ')', money(t.amount + t.tips - t.refunds)])} total={['Total', money(f.takings)]} />
+        {voucherDayLines(f.vouchers).length > 0 && (
+          // As the Z: what gift vouchers came to, and the money taken without them.
+          <Table title="Gift vouchers" rows={[
+            // A line the ticket indents (two spaces) belongs to the one above it.
+            ...voucherDayLines(f.vouchers).map(([label, p]) => [label.startsWith('  ') ? <span className="pl-4">{label.trim()}</span> : label, money(p)]),
+            ...(f.takings_money != null && f.takings_money !== f.takings ? [['Money taken (without gift vouchers)', money(f.takings_money)]] : []),
+          ]} />
+        )}
         <Table title="Revenue streams" rows={(f.revenue_streams || []).map(r => [names.revenue_streams[r.id] || 'Other', money(r.net)])} />
         <Table title="Order types" rows={(f.order_types || []).map(r => [(names.order_types[r.id] || 'Other') + ' (' + r.checks + ')', money(r.net)])} />
         <Table title="Sales" rows={[
@@ -147,7 +155,7 @@ function Figures({ f, names }) {
             money(x.amount),
           ])} />
         )}
-        <Table title="VAT" rows={f.vat.map(v => [v.rate + '% on ' + money(v.net), money(v.vat)])} />
+        <Table title="VAT" rows={f.vat.map(v => [(v.item_vouchers ? 'Item vouchers sold ' : '') + v.rate + '% on ' + money(v.net), money(v.vat)])} />
         <Table title={'Voids (' + f.voids.count + ')'} rows={f.voids.lines.slice(0, 20).map(v => [v.qty + ' x ' + v.name + ' · ' + v.reason, money(v.value)])} />
         <Table title="Discounts and comps" rows={f.discounts.map(d => [d.name + ' x' + d.count, '−' + money(d.amount)])} />
         <Table title={'Refunds (' + f.refunds.count + ')'} rows={f.refunds.lines.map(r => [r.reason, '−' + money(r.amount)])} />
