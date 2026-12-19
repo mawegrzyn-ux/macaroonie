@@ -39,6 +39,13 @@
 // has and routes by it already, so a set-up load failing just then must
 // not take it back (ownSwitchTaken()).
 //
+// Events only the cloud can decide (cloudNeed()): a card machine payment or
+// refund, a loyalty reward, and a gift voucher sold, paid with, taken off
+// dishes or refunded (gift vouchers step H1, docs/VOUCHERS.md 6.5). The hub
+// passes them through (hub/src/venue.js throughCloud()) and never decides
+// them over the view: the sequencer here has no card, loyalty or voucher
+// service, so it would refuse them.
+//
 // Tickets: each pending event keeps the keys of the print jobs the hub made
 // for it (printJobKey()), sent up as hub_jobs, so the cloud marks printed
 // only the tickets the hub printed and queues any other its own decision
@@ -55,6 +62,7 @@ import { checkTotals } from './pricing.js'
 import { tablesOf, joinedTables } from './tables.js'
 import { cardNeed } from './cards.js'
 import { loyaltyNeed } from '../loyalty.js'
+import { voucherNeed } from '../vouchers.js'
 
 // Cloud event ids remembered, so an event a device sends again after the
 // cloud took it isn't decided twice.
@@ -437,11 +445,24 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
   /** One check from the view (as GET /pos-api/checks/:id), or null. */
   const getCheck = id => clone(view().checks.get(id) || null)
 
-  /** Whether this event needs the cloud to decide it (a card machine payment, a loyalty reward). */
-  function needsCloud(event) {
+  /**
+   * What only the cloud can decide in this event, or null: 'card' (a card
+   * machine payment or refund), 'loyalty' (a reward) or 'voucher' (a gift
+   * voucher sold, paid with, taken off dishes or refunded: voucherNeed(), the
+   * sequencer's own test, so the hub passes exactly what the cloud checks
+   * against a reservation). In the sequencer's order: a sale refund by card
+   * machine is 'card'.
+   */
+  function cloudNeed(event) {
     const checks = Object.fromEntries(view().checks)
-    return !!(cardNeed(event, checks) || loyaltyNeed(event, checks))
+    if (cardNeed(event, checks)) return 'card'
+    if (loyaltyNeed(event, checks)) return 'loyalty'
+    if (voucherNeed(event, checks)) return 'voucher'
+    return null
   }
+
+  /** Whether this event needs the cloud to decide it (cloudNeed()). */
+  const needsCloud = event => !!cloudNeed(event)
 
   /** The view's kitchen orders (for the order ready boards). */
   const kitchenOrders = () => clone([...view().kitchen.values()])
@@ -468,7 +489,7 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
 
   return {
     ready, submit, applyCloud, confirm, setContext, toSend, refusalsOut, sync, kitchenSync, dayReport,
-    listChecks, getCheck, needsCloud, kitchenOrders, status, snapshot, source, flowNow, switchNeedsSetup,
+    listChecks, getCheck, needsCloud, cloudNeed, kitchenOrders, status, snapshot, source, flowNow, switchNeedsSetup,
     get rev() { return rev },
     get cloudSeq() { return base.seq },
     /** The kitchen flow in use as the cloud last said (hubSync's flow), or null. */

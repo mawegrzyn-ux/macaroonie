@@ -19,6 +19,10 @@
 //     (kitchen.flow_switched): at once on the hub, up when the line is back;
 //     a switch in the cloud makes the hub load its set-up again at once; the
 //     hub's own switch coming back stays in use while set-up loads fail
+//   - gift vouchers (H1): a sale, a payment, an item voucher on dishes and a
+//     sale refund each go through the cloud; with the internet down or
+//     events waiting to go up they are refused in gift voucher words, never
+//     kept as the hub's own refusal, so the same event goes through later
 // Run: cd hub && npm test
 
 import test from 'node:test'
@@ -68,7 +72,10 @@ async function standInCloud({ ctx = context } = {}) {
   const s = {
     events: [], byId: new Map(), rejections: new Map(), checks: new Map(), checkSeq: new Map(), orders: new Map(), orderSeq: new Map(),
     state: { last_seq: 0, numbers: {}, day: null, flow: null }, down: false, hubFirst: true, uploads: [], calls: [],
-    removed: false, disconnected: false, ctx, contextFails: 0,
+    removed: false, disconnected: false, ctx, contextFails: 0, uploadsFail: false,
+    // Gift voucher reservations (voucherSvc.loadForEvent() in the API): holds
+    // and sales by id, and the vouchers a sale refund names by voucher id.
+    voucherRows: new Map(), voucherUses: [],
   }
   let queue = Promise.resolve()
   const store = {
@@ -89,6 +96,10 @@ async function standInCloud({ ctx = context } = {}) {
     loadKitchenOrders: ids => Object.fromEntries(ids.filter(id => s.orders.has(id)).map(id => [id, structuredClone(s.orders.get(id))])),
     saveKitchenOrders: (changed, e) => { for (const [id, o] of Object.entries(changed)) { s.orders.set(id, structuredClone(o)); s.orderSeq.set(id, e.seq) } },
     saveKitchenLog: () => {},
+    loadVoucher: need => need.kind === 'sale_refund'
+      ? { vouchers: need.voucher_ids.map(id => s.voucherRows.get(id)).filter(Boolean) }
+      : s.voucherRows.get(need.id) || null,
+    useVoucher: (need, e) => { s.voucherUses.push([need.kind, e.id]) },
   }
   const seq = createSequencer(store)
   const devices = [[T1, 'terminal', 'Front till'], [T2, 'terminal', 'Bar till'], [KDS, 'kds', 'Kitchen']]
@@ -137,6 +148,8 @@ async function standInCloud({ ctx = context } = {}) {
         })
       }
       if (url.pathname === '/pos-api/hub/events' && req.method === 'POST') {
+        // Uploads failing while the rest answers (the cloud busy on a busy night).
+        if (s.uploadsFail) return send(503, { error: 'Busy' })
         const body = JSON.parse(text)
         s.uploads.push(body)
         const results = []
@@ -751,6 +764,110 @@ test('the hub\'s own switch, taken by the cloud while the hub\'s set-up won\'t l
     assert.equal((await kitchenFlow()).id, FLOW_WOK, 'a round later too')
   } finally {
     cloud.s.contextFails = 0
+    await hub.stop()
+    cloud.server.close()
+  }
+})
+
+test('gift vouchers at a hub-first venue: each voucher event goes through the cloud; refused in their own words while it can\'t', async () => {
+  const MAX = uuid()
+  const ctx = { ...context, staffById: { ...context.staffById, [MAX]: { id: MAX, name: 'Max', permissions: { refund: true, manager: true } } } }
+  const cloud = await standInCloud({ ctx })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-venue-'))
+  const hub = await hubOn(cloud, dir)
+  const send = async events => (await call(hub.port, 'POST', '/pos-api/events', { body: { events } })).json.results
+  const decidedBy = id => cloud.s.byId.get(id)
+  try {
+    // A check with two dishes, opened at the hub.
+    const c1 = ulid()
+    const dish = line('Pad Thai', 1200)
+    const rolls = line('Spring rolls', 1000)
+    assert.ok((await send([
+      ev(T1, 'check.opened', { mode: 'counter', number: 1, order_no: 100 }, c1), ev(T1, 'line.added', { line: dish }, c1), ev(T1, 'line.added', { line: rolls }, c1),
+    ])).every(r => r.ok))
+
+    // A voucher sold on it: the sale the cloud reserved, decided there.
+    const sold = { id: uuid(), voucher_id: uuid(), kind: 'money', form: 'digital', amount: 2500, name: 'Gift voucher', hint: 'K7Q2' }
+    cloud.s.voucherRows.set(sold.id, { id: sold.id, venue_id: VENUE, check_id: c1, status: 'reserved', event_id: null, voucher_id: sold.voucher_id, kind: 'money', form: 'digital', amount_pence: 2500, vat_rate: null })
+    const sale = ev(T1, 'voucher.added', { voucher: sold }, c1)
+    const [r1] = await send([sale])
+    assert.equal(r1.ok, true, JSON.stringify(r1))
+    assert.ok(decidedBy(sale.id), 'the cloud decided the sale')
+    assert.ok(cloud.s.uploads.some(u => u.events.length === 1 && u.events[0].id === sale.id), 'sent on its own, once what waited had gone')
+    assert.deepEqual(cloud.s.voucherUses.at(-1), ['issue', sale.id])
+    // The hub's copy follows: the voucher is on the check for the other tills.
+    const seen = await call(hub.port, 'GET', '/pos-api/checks/' + c1, { id: T2 })
+    assert.equal(seen.json.vouchers.length, 1)
+
+    // An item voucher on the dish: the hold the cloud reserved.
+    const itemHold = uuid()
+    cloud.s.voucherRows.set(itemHold, { id: itemHold, venue_id: VENUE, check_id: c1, status: 'reserved', used_event_id: null, kind: 'item', line_ids: [dish.id], amount_pence: 1200 })
+    const onDish = ev(T1, 'discount.applied', { discount: { id: ulid(), scope: 'line', type: 'amount', value: 1200, line_ids: [dish.id], name: 'Gift voucher', voucher_hold_id: itemHold } }, c1)
+    const [r2] = await send([onDish])
+    assert.equal(r2.ok, true, JSON.stringify(r2))
+    assert.ok(decidedBy(onDish.id))
+    assert.deepEqual(cloud.s.voucherUses.at(-1), ['hold', onDish.id])
+
+    // A money voucher paying for the spring rolls (the voucher sold is paid in money, D6): the hold for this payment.
+    const payHold = uuid()
+    const payId = ulid()
+    cloud.s.voucherRows.set(payHold, { id: payHold, venue_id: VENUE, check_id: c1, status: 'reserved', used_event_id: null, kind: 'money', payment_id: payId, amount_pence: 1000 })
+    const pay = ev(T1, 'payment.added', { payment: { id: payId, tender: 'gift_voucher', amount: 1000, voucher_hold_id: payHold } }, c1)
+    const [r3] = await send([pay])
+    assert.equal(r3.ok, true, JSON.stringify(r3))
+    assert.ok(decidedBy(pay.id))
+
+    // The rest in money, closed at the hub (no service needed), then the voucher sold is refunded.
+    const rest = [
+      ev(T1, 'payment.added', { payment: { id: ulid(), tender: 'card_external', amount: 2500 } }, c1),
+      ev(T1, 'check.closed', {}, c1),
+    ]
+    assert.ok((await send(rest)).every(r => r.ok))
+    assert.equal(decidedBy(rest[1].id), undefined, 'decided at the hub, not sent through')
+    cloud.s.voucherRows.set(sold.voucher_id, { id: sold.voucher_id, status: 'active', kind: 'money', face_value_pence: 2500, balance_pence: 2500, uses_left: null, sold_check_id: c1, code_hint: 'K7Q2', live_holds: 0, refund_event_id: null })
+    const back = { ...ev(T1, 'refund.added', { refund: { id: ulid(), amount: 2500, reason: 'Not wanted', tender: 'card_external', voucher_ids: [sold.voucher_id] } }, c1), staff_id: MAX }
+    const [r4] = await send([back])
+    assert.equal(r4.ok, true, JSON.stringify(r4))
+    assert.ok(decidedBy(back.id))
+    assert.deepEqual(cloud.s.voucherUses.at(-1), ['sale_refund', back.id])
+    await until(() => hub.venue.status().pending === 0)
+    assert.equal(hub.venue.status().conflicts.length, 0, 'the copy and the cloud agree')
+
+    // The internet down: a voucher can't be checked, and says so (an item
+    // voucher on dishes too, not as a loyalty reward).
+    const c2 = ulid()
+    const dish2 = line('Green curry', 1100)
+    assert.ok((await send([ev(T1, 'check.opened', { mode: 'counter', number: 2, order_no: 101 }, c2), ev(T1, 'line.added', { line: dish2 }, c2)])).every(r => r.ok))
+    await until(() => hub.venue.status().pending === 0)
+    cloud.s.down = true
+    const hold2 = uuid()
+    cloud.s.voucherRows.set(hold2, { id: hold2, venue_id: VENUE, check_id: c2, status: 'reserved', used_event_id: null, kind: 'item', line_ids: [dish2.id], amount_pence: 1100 })
+    const late = ev(T1, 'discount.applied', { discount: { id: ulid(), scope: 'line', type: 'amount', value: 1100, line_ids: [dish2.id], name: 'Gift voucher', voucher_hold_id: hold2 } }, c2)
+    const [down] = await send([late])
+    assert.equal(down.ok, false)
+    assert.equal(down.code, 'voucher')
+    assert.equal(down.error, 'Gift vouchers need the internet')
+    // Events still waiting to go up (the cloud answers, but uploads fail for
+    // a moment): refused the same way, never decided here.
+    cloud.s.down = false
+    cloud.s.uploadsFail = true
+    await until(() => hub.venue.status().cloud_ok !== false)
+    assert.ok((await send([ev(T1, 'line.added', { line: line('Rice', 300) }, c2)]))[0].ok, 'the rice is the hub\'s to decide')
+    const [busy] = await send([late])
+    assert.equal(busy.ok, false)
+    assert.equal(busy.code, 'voucher')
+    assert.equal(busy.error, 'Gift vouchers need the internet')
+    assert.ok(hub.venue.status().to_send > 0)
+    assert.equal(decidedBy(late.id), undefined)
+    // Never kept as the hub's own refusal: sent again once the line is clear, the cloud takes it.
+    cloud.s.uploadsFail = false
+    await until(() => hub.venue.status().to_send === 0 && hub.venue.status().pending === 0)
+    const [later] = await send([late])
+    assert.equal(later.ok, true, JSON.stringify(later))
+    assert.ok(decidedBy(late.id))
+    assert.ok(!cloud.s.rejections.has(late.id), 'no refusal of it sent up as the hub\'s')
+    assert.equal(hub.venue.status().conflicts.length, 0)
+  } finally {
     await hub.stop()
     cloud.server.close()
   }

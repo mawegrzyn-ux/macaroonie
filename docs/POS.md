@@ -1118,15 +1118,21 @@ where each piece lives, 11.4 what isn't covered).
 
 | | Hub (LAN, `http://<hub>:9181`) | Cloud only |
 |---|---|---|
-| Tills, kiosks | events, sync, day report (X / Z), print jobs for printers plugged into them | config, live prices and sold out, pairing, card machine payments, loyalty, receipts by email, kiosk journeys |
+| Tills, kiosks | events, sync, day report (X / Z), print jobs for printers plugged into them | config, live prices and sold out, pairing, card machine payments, loyalty, gift vouchers (a sale, a voucher payment, an item voucher on dishes, a refund of a sale), receipts by email, kiosk journeys |
 | Kitchen screens | events (bumps, flow switches), kitchen sync (with the flow in use) | config |
 | Order ready boards | `/screen-api/orders` | boards, playlists, config |
 | Printing | every ticket for the venue's printers, made from its own decisions | nothing for hub-decided events (they arrive marked printed) |
 
 Events that need the cloud to decide (a card machine payment or refund, a loyalty reward, both
-reserved there) pass through: the hub sends its pending events first, then this one, and answers
-with the cloud's result; offline they are refused ("needs the internet"), as card machines need it
-anyway.
+reserved there; from hub 1.4.0, 19 Dec 2026, a gift voucher's sale, payment, item voucher discount
+and sale refund, held or issued there: `voucherNeed()` in `shared/vouchers.js`) pass through: the
+hub sends its pending events first, then this one, and answers with the cloud's result; offline,
+or while events are still waiting to upload (a busy night on a slow line), they are refused in
+words for their kind ("Card machine payments need the internet", "Loyalty rewards need the
+internet", "Gift vouchers need the internet"), as card machines need it anyway. A refusal is never
+remembered: the same event sent again a moment later goes to the cloud. While vouchers are on for
+the group, a hub older than `HUB_VOUCHERS_FROM` (1.4.0) has hub first off, since it would decide an
+item voucher discount or a sale refund by itself offline.
 
 ### 11.3 Pieces (as built)
 
@@ -1135,8 +1141,8 @@ anyway.
   states, then rebase: pending events replayed at their own times, one that no longer applies goes
   to `conflicts`), `sync(since)` / `kitchenSync(since)` with the hub's own `rev` (replies say
   `source: 'hub:<id>'`), `dayReport()` (opens the trading day itself when the internet is down, an
-  offline Z included), `listChecks()` / `getCheck()`, `needsCloud()` (card machine and loyalty
-  events), `snapshot()` for the disk. `shared/pos/deviceRules.js`: `deviceEvent()`, the rules of
+  offline Z included), `listChecks()` / `getCheck()`, `cloudNeed()` / `needsCloud()` (card
+  machine, loyalty and gift voucher events), `snapshot()` for the disk. `shared/pos/deviceRules.js`: `deviceEvent()`, the rules of
   `POST /pos-api/events` per device (kiosks only their own counter orders, no server-only kitchen
   events), shared by the cloud and the hub. `boardFeed()` in `shared/pos/kitchen.js`: an order ready
   board's numbers, the same in the cloud (`boardFor()`) and on the hub.

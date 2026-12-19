@@ -15,6 +15,8 @@
 //     takes it all in order
 //   - only a hub uses these routes, only for its own location's devices,
 //     with the device rules of POST /events
+//   - gift vouchers on (H1): a hub older than HUB_VOUCHERS_FROM has hub
+//     first off and Store tech says why; with vouchers off it stays on
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -385,4 +387,42 @@ test('devices moving between the hub and the cloud start their cursor again', as
   const h = mirror.sync({ since: mirror.rev, source: 'cloud' })
   assert.equal(h.reset, true)
   assert.equal(h.source, 'hub:' + hub.id)
+})
+
+test('gift vouchers on: a hub too old to pass them to the cloud has hub first off, and Store tech says why; with vouchers off it stays on', async () => {
+  const settingsOf = async () => ok(owner.get('/api/vouchers/settings'))
+  const vouchers = async enabled => ok(owner.put('/api/vouchers/settings', { enabled, settings: (await settingsOf()).settings }))
+  // Knows the kitchen flow in use (1.3.0), not gift vouchers (1.4.0).
+  const old = await linkDevice(owner, V, { kind: 'hub', name: 'Hqf Older hub' })
+  const r = await device(old, 'POST', '/pos-api/hub/status', { app_version: '1.3.0+abcdef12', printers: [] })
+  assert.equal(r.status, 200, r.body)
+  const ctxOf = async d => (await device(d, 'GET', '/pos-api/hub/context')).json
+  const rowOf = async id => (await ok(owner.get(`/api/pos/venues/${V}/setup`))).devices.find(d => d.id === id)
+  const was = (await settingsOf()).enabled
+  try {
+    await vouchers(true)
+    const ctx = await ctxOf(old)
+    assert.equal(ctx.hub_first, false, 'vouchers on: hub first off at an older hub')
+    assert.equal(ctx.update_needed, true)
+    const row = await rowOf(old.id)
+    assert.equal(row.hub_first_from, '1.4.0', 'Store tech says the version hub first waits for')
+    assert.equal(row.hub_first_for, 'vouchers', 'and why')
+    assert.equal((await sql`SELECT update_requested_at FROM pos_devices WHERE id = ${old.id}`)[0].update_requested_at, null, 'never asked to update by the cloud')
+    // A hub that knows them stays on.
+    assert.equal((await ctxOf(hub)).hub_first, true)
+    assert.equal((await rowOf(hub.id)).hub_first_from, null)
+
+    // Vouchers off: the older hub takes events again.
+    await vouchers(false)
+    const off = await ctxOf(old)
+    assert.equal(off.hub_first, true, 'vouchers off: hub first stays on')
+    assert.equal(off.update_needed, undefined)
+    assert.notEqual(off.version, ctx.version, 'the set-up\'s version moves, so the hub reloads it')
+    const offRow = await rowOf(old.id)
+    assert.equal(offRow.hub_first_from, null)
+    assert.equal(offRow.hub_first_for, null)
+  } finally {
+    await vouchers(was)
+    await ok(owner.delete('/api/pos/devices/' + old.id))
+  }
 })
