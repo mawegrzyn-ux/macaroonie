@@ -14,9 +14,32 @@ export function Section() {
       <P>
         The <strong>Test data</strong> page fills a venue with practice records while
         Macaroonie is in testing. Pick the venue at the top. It has six parts: generate
-        dummy bookings, clear bookings, generate past till sales, clear test till sales,
+        dummy bookings, clear test bookings, generate past till sales, clear test till sales,
         generate past health &amp; safety logs, and clear generated health &amp; safety logs.
+        Each clear removes only what its generator made.
       </P>
+      <H3>Generate dummy bookings</H3>
+      <P>
+        Fills a date range with practice bookings named <strong>Test Guest 1</strong>,
+        <strong> Test Guest 2</strong> and so on, at about the <strong>Occupancy target</strong>
+        (the share of tables booked in each sitting) and with the <strong>Booking status</strong>
+        you pick. Days the venue is closed are skipped. Each one is marked as a test booking,
+        so Clear test bookings can find it later. No deposit is taken.
+      </P>
+      <H3>Clear test bookings</H3>
+      <P>
+        Deletes the test bookings the generator made, for the dates you choose or every test
+        booking of the venue. Press <strong>Clear test bookings</strong>: it first says how
+        many it will delete and what it keeps, then asks you to type DELETE.
+      </P>
+      <DataTable
+        head={['Booking', 'What happens']}
+        rows={[
+          ['Made by Generate dummy bookings', 'Deleted for good.'],
+          ['Made by the generator but paid by card', 'Kept and counted: a card payment is never deleted here. Refund or cancel it from the booking if it should go.'],
+          ['Any other booking', 'Kept: guests\' bookings from the widget, bookings staff made, walk-ins and Pepper\'s bookings are never touched, even when they fall in the dates you chose. Test bookings made before 19 Dec 2026 are not marked, so they stay too: delete those one at a time with Delete booking on the booking.'],
+        ]}
+      />
       <H3>Generate past till sales</H3>
       <P>
         Fills past days with till sales, as if the venue's tills and kiosks had taken them,

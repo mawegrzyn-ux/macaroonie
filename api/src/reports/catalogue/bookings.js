@@ -185,7 +185,9 @@ export const subjects = [
     list: ['date', 'starts_at', 'venue.name', 'guest_name', 'covers', 'table.name', 'status', 'reference'],
     sort: [{ by: 'starts_at', dir: 'desc' }],
     // manage_token is the guest's key to their booking: never offered.
-    skip: ['updated_at', 'manage_token'],
+    // is_generated marks bookings made on the Test data page (migration 370),
+    // which reports read like real bookings on purpose, as the till's do.
+    skip: ['updated_at', 'manage_token', 'is_generated'],
   }),
 
   subject({

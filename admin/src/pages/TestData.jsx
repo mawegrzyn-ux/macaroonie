@@ -1,8 +1,9 @@
 // src/pages/TestData.jsx
 //
 // Pre-prod QA tooling: generate dummy bookings across a date range at a
-// target occupancy level, and bulk-clear bookings (by range or all) when
-// a test run needs a clean slate; past till sales (migration 245, the
+// target occupancy level, and clear the ones the generator made (by range
+// or all; real bookings and any with a card payment are kept, migration
+// 370) when a test run needs a clean slate; past till sales (migration 245, the
 // report builder's test data: TillSalesSection asks for a long range a few
 // weeks at a time) and past H&S logs, each with its own Clear. Destructive
 // actions require the typed confirmation "DELETE" on top of the
@@ -51,7 +52,7 @@ export default function TestData() {
             <FlaskConical className="w-4 h-4" /> Test data
           </h1>
           <p className="text-xs text-muted-foreground">
-            Generate dummy bookings, past till sales and past H&amp;S logs for QA, or clear them. Pre-prod only.
+            Generate dummy bookings, past till sales and past H&amp;S logs for QA, or clear what the generators made. Pre-prod only.
           </p>
         </div>
         <select value={venueId} onChange={e => setSelectedVenueId(e.target.value)} data-testid="test-data-venue"
@@ -122,7 +123,7 @@ function SeedSection({ api, venueId }) {
   return (
     <SectionCard
       title="Generate dummy bookings"
-      description="Fills a date range with synthetic bookings ('Test Guest N') targeting the occupancy level below. Skips days the venue is closed."
+      description="Fills a date range with synthetic bookings ('Test Guest N') targeting the occupancy level below. Skips days the venue is closed. Each one is marked as a test booking, so Clear test bookings can remove it."
     >
       <div className="grid grid-cols-2 gap-3">
         <FormRow label="From">
@@ -147,7 +148,8 @@ function SeedSection({ api, venueId }) {
       <button
         onClick={() => seed.mutate()}
         disabled={seed.isPending}
-        className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
+        className="flex items-center justify-center gap-2 w-full min-h-[48px] rounded-lg bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
+        data-testid="bookings-seed"
       >
         {seed.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
         {seed.isPending ? 'Generating…' : 'Generate bookings'}
@@ -157,7 +159,7 @@ function SeedSection({ api, venueId }) {
         <p className="text-xs text-destructive">{seed.error?.message ?? 'Failed to generate bookings'}</p>
       )}
       {seed.isSuccess && (
-        <p className="text-xs text-emerald-700 flex items-center gap-1.5">
+        <p className="text-xs text-emerald-700 flex items-center gap-1.5" data-testid="bookings-seeded">
           <CheckCircle2 className="w-3.5 h-3.5" />
           Created {seed.data.created} bookings across {seed.data.daysOpen} of {seed.data.daysTotal} days
           {seed.data.daysOpen < seed.data.daysTotal && ' (remaining days are closed)'}.
@@ -168,52 +170,55 @@ function SeedSection({ api, venueId }) {
 }
 
 function ClearSection({ api, venueId }) {
+  const qc = useQueryClient()
   const [mode, setMode] = useState('range')
   const [dateFrom, setDateFrom] = useState(todayStr())
   const [dateTo,   setDateTo]   = useState(addDays(todayStr(), 29))
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [typedConfirm, setTypedConfirm] = useState('')
+  const bad = mode === 'range' && (!dateFrom || !dateTo || dateTo < dateFrom)
 
   const preview = useQuery({
     queryKey: ['test-data-clear-preview', venueId, mode, dateFrom, dateTo],
     queryFn:  () => api.post(`/venues/${venueId}/test-data/clear`, {
       mode, date_from: dateFrom, date_to: dateTo, dry_run: true,
     }),
-    enabled: confirmOpen,
+    enabled: confirmOpen && !bad,
+    staleTime: 0, gcTime: 0,
   })
 
   const clear = useMutation({
     mutationFn: () => api.post(`/venues/${venueId}/test-data/clear`, {
       mode, date_from: dateFrom, date_to: dateTo, dry_run: false, confirm: true,
     }),
-    onSuccess: () => { setConfirmOpen(false); setTypedConfirm('') },
+    onSuccess: () => { setConfirmOpen(false); setTypedConfirm(''); qc.invalidateQueries() },
   })
 
   useEffect(() => { setConfirmOpen(false); setTypedConfirm('') }, [mode, dateFrom, dateTo, venueId])
 
   return (
     <SectionCard
-      title="Clear bookings"
-      description="Permanently deletes bookings for this venue. Cannot be undone."
+      title="Clear test bookings"
+      description="Deletes only the bookings made by the generator above. Real bookings are never touched, and a test booking with a card payment is kept."
     >
-      <div className="flex gap-3">
-        <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="radio" checked={mode === 'range'} onChange={() => setMode('range')} />
+      <div className="flex flex-wrap gap-x-6">
+        <label className="flex items-center gap-2 min-h-[48px] text-sm cursor-pointer touch-manipulation">
+          <input type="radio" checked={mode === 'range'} onChange={() => setMode('range')} className="w-4 h-4" data-testid="bookings-clear-range" />
           Date range
         </label>
-        <label className="flex items-center gap-2 text-sm cursor-pointer">
-          <input type="radio" checked={mode === 'all'} onChange={() => setMode('all')} />
-          All bookings
+        <label className="flex items-center gap-2 min-h-[48px] text-sm cursor-pointer touch-manipulation">
+          <input type="radio" checked={mode === 'all'} onChange={() => setMode('all')} className="w-4 h-4" data-testid="bookings-clear-all" />
+          Every test booking of this venue
         </label>
       </div>
 
       {mode === 'range' && (
         <div className="grid grid-cols-2 gap-3">
           <FormRow label="From">
-            <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className={inputCls} />
+            <input type="date" value={dateFrom} max={dateTo} onChange={e => setDateFrom(e.target.value)} className={inputCls} data-testid="bookings-clear-from" />
           </FormRow>
           <FormRow label="To">
-            <input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} className={inputCls} />
+            <input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} className={inputCls} data-testid="bookings-clear-to" />
           </FormRow>
         </div>
       )}
@@ -221,38 +226,45 @@ function ClearSection({ api, venueId }) {
       {!confirmOpen ? (
         <button
           onClick={() => setConfirmOpen(true)}
-          className="flex items-center gap-2 text-sm text-destructive hover:text-destructive/80 touch-manipulation"
+          disabled={bad}
+          className="flex items-center gap-2 min-h-[48px] text-sm text-destructive hover:text-destructive/80 disabled:opacity-50 touch-manipulation"
+          data-testid="bookings-clear-open"
         >
           <Trash2 className="w-4 h-4" />
-          Clear bookings…
+          Clear test bookings…
         </button>
       ) : (
         <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 space-y-3">
           <p className="text-sm font-medium text-destructive">
-            {mode === 'all' ? 'Delete ALL bookings for this venue?' : `Delete bookings from ${dateFrom} to ${dateTo}?`}
+            {mode === 'all' ? 'Delete every test booking of this venue?' : `Delete the test bookings from ${dateFrom} to ${dateTo}?`}
           </p>
-          <p className="text-xs text-muted-foreground">
-            {preview.isLoading
-              ? 'Counting matching bookings…'
-              : `This will permanently delete ${preview.data?.count ?? 0} booking(s), including any linked payment records. Cannot be undone.`}
-          </p>
+          <div className="text-xs text-muted-foreground space-y-1" data-testid="bookings-clear-count">
+            {preview.isLoading || !preview.data
+              ? <p>{preview.isError ? preview.error?.message : 'Counting…'}</p>
+              : <>
+                  <p>This will permanently delete {plural(preview.data.count, 'test booking')}. Cannot be undone.</p>
+                  <KeptLines data={preview.data} future />
+                </>}
+          </div>
 
           <FormRow label='Type "DELETE" to confirm'>
-            <input value={typedConfirm} onChange={e => setTypedConfirm(e.target.value)} className={inputCls} placeholder="DELETE" />
+            <input value={typedConfirm} onChange={e => setTypedConfirm(e.target.value)} className={inputCls} placeholder="DELETE" data-testid="bookings-clear-typed" />
           </FormRow>
 
           <div className="flex gap-2">
             <button
               onClick={() => clear.mutate()}
-              disabled={typedConfirm !== 'DELETE' || clear.isPending || preview.isLoading}
-              className="flex-1 py-2 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
+              disabled={typedConfirm !== 'DELETE' || clear.isPending || !preview.data || preview.data.count === 0}
+              className="flex-1 min-h-[48px] rounded-lg bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation"
+              data-testid="bookings-clear-yes"
             >
-              {clear.isPending ? 'Deleting…' : `Yes, delete ${preview.data?.count ?? ''} booking(s)`}
+              {clear.isPending ? 'Deleting…' : 'Yes, delete ' + plural(preview.data?.count || 0, 'test booking')}
             </button>
             <button
               onClick={() => { setConfirmOpen(false); setTypedConfirm('') }}
               disabled={clear.isPending}
-              className="flex-1 py-2 rounded-lg border text-sm touch-manipulation"
+              className="flex-1 min-h-[48px] rounded-lg border text-sm touch-manipulation"
+              data-testid="bookings-clear-cancel"
             >
               Cancel
             </button>
@@ -265,11 +277,37 @@ function ClearSection({ api, venueId }) {
       )}
 
       {clear.isSuccess && !confirmOpen && (
-        <p className="text-xs text-emerald-700 flex items-center gap-1.5">
-          <CheckCircle2 className="w-3.5 h-3.5" /> Deleted {clear.data.deleted} booking(s).
-        </p>
+        <div className="text-xs space-y-1" data-testid="bookings-cleared">
+          <p className="text-emerald-700 flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Deleted {plural(clear.data.deleted, 'test booking')}.
+          </p>
+          <div className="text-muted-foreground"><KeptLines data={clear.data} /></div>
+        </div>
       )}
     </SectionCard>
+  )
+}
+
+// What Clear test bookings leaves: test bookings with a card payment, and
+// bookings the generator didn't make. future: the dry run's words.
+function KeptLines({ data, future }) {
+  return (
+    <>
+      {data.skipped > 0 && (
+        <p data-testid="bookings-clear-skipped">
+          {future
+            ? plural(data.skipped, 'test booking') + ' with a card payment will be kept: a payment is never deleted here.'
+            : 'Kept ' + plural(data.skipped, 'test booking') + ' with a card payment.'}
+        </p>
+      )}
+      {data.others > 0 && (
+        <p data-testid="bookings-clear-others">
+          {future
+            ? plural(data.others, 'other booking') + ' not made by the generator will be kept.'
+            : 'Kept ' + plural(data.others, 'other booking') + ' not made by the generator.'}
+        </p>
+      )}
+    </>
   )
 }
 
