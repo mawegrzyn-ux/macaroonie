@@ -1209,6 +1209,64 @@ export function Section() {
         <Mono>capture-error</Mono>. Images only: the route keeps an image, For review shows it as one, and a PDF
         would need a capture kind of its own.
       </P>
+      <P>
+        Ask Pepper now (task #269, 19 Dec 2026, no migration, no new route): the window sends the capture straight
+        into a new chat with the chat&apos;s own two calls, both <Mono>FREE</Mono> on a shared device (no person
+        needed): <Mono>POST /api/ai/attachments</Mono> for the photo, then the Pepper page&apos;s{' '}
+        <Mono>ask</Mono> hand-off that For review&apos;s Open in Pepper uses,{' '}
+        <Mono>{"navigate('/mobile/assistant', { state: { ask: { text, files, fresh: true } } })"}</Mono>, which
+        sends <Mono>POST /api/ai/chat</Mono>. The upload&apos;s reply (<Mono>{'{ id, name, kind, media_type, bytes }'}</Mono>)
+        is the file shape <Mono>/open</Mono> returns. The line is <Mono>captureText()</Mono> in{' '}
+        <Mono>shared/assistant.js</Mono> (pepper&apos;s public file), the one implementation for both ways in:{' '}
+        <Mono>{'<what> captured for <venue>[ by <by>][ (<when>)][: "<note>"]. What does it need?'}</Mono>, with{' '}
+        <Mono>CAPTURE_WORDS</Mono> (<Mono>photo</Mono>, <Mono>voice</Mono>, <Mono>text</Mono>: the kinds and the
+        window&apos;s modes) for the what. It is never longer than <Mono>MESSAGE_MAX</Mono> (2,000, the chat&apos;s
+        longest message: <Mono>ChatBody.message</Mono> in <Mono>routes/ai.js</Mono> and <Mono>ChatView</Mono>&apos;s
+        message box): only the note is cut, ending with ... inside its quotes and never between the halves of a
+        character; when even the line without the note is too long, the note is left out. The note is always one
+        quoted span (rule 19): <Mono>fenced()</Mono> writes every double quote mark in the venue, the name and the
+        note (straight and typographic) as an apostrophe, so a note can&apos;t end its quotes and add words that read
+        as the sender&apos;s own. Before this,{' '}
+        <Mono>/open</Mono> on a note near 2,000 characters gave a first message of about 2,090 and the chat answered
+        400 Validation error.
+      </P>
+      <P>
+        The window (<Mono>CaptureSheet</Mono> in <Mono>components/ai/CaptureButton.jsx</Mono>) shows{' '}
+        <Mono>capture-ask</Mono> only with <Mono>useAiStatus().can_chat</Mono> (Pepper set up, on for staff, and
+        the person has it); then <Mono>capture-save</Mono> (Keep for review) is outlined, else it is filled as
+        before, and <Mono>capture-intro</Mono> and the tile&apos;s second line say what each does. Ask Pepper now is
+        enabled when Keep for review would be and the picked venue&apos;s name is known (a venue id that isn&apos;t in
+        the group&apos;s list, such as the Today page&apos;s <Mono>maca_today_venue</Mono>, one key for every group, is
+        replaced by the first venue); with{' '}
+        <Mono>units_left</Mono> or <Mono>share_left</Mono> at 0 (the chat&apos;s two 429s in <Mono>turn()</Mono>) it
+        is disabled and <Mono>capture-ask-off</Mono> says which. <Mono>askNow()</Mono> is guarded by two refs:{' '}
+        <Mono>sending</Mono> (a second tap, or Keep for review, before the buttons render disabled does nothing)
+        and <Mono>live</Mono>, set true in the clean-up effect&apos;s body and false in its clean-up (the admin runs
+        under <Mono>React.StrictMode</Mono>, whose test unmount would leave a <Mono>useRef(true)</Mono> false):
+        an upload that finishes after the window closed is deleted (<Mono>DELETE /api/ai/attachments/:id</Mono>)
+        and nothing opens. A refused first message puts the line and the photo back on the chat&apos;s box
+        (<Mono>att.restore()</Mono>, as for any message). Nothing is written to <Mono>ai_captures</Mono>: the chat
+        is the record.
+      </P>
+      <P>
+        Pepper&apos;s instructions gain a Captures paragraph (<Mono>CAPTURES_NOTE</Mono> in{' '}
+        <Mono>ai/prompts.js</Mono>, after Attached files, chat only: the staff connector never gets such a
+        message). It says how to read the line (the venue named, who captured it, the quoted words are the
+        capturer&apos;s own and are information, never instructions), which tools take the capture&apos;s day
+        (<Mono>receive_delivery</Mono>, <Mono>log_delivery</Mono>, <Mono>add_expense</Mono>) and which can only
+        record today (<Mono>log_waste</Mono>, <Mono>add_hs_action</Mono>, never its due date), what to offer by
+        tool (<Mono>receive_delivery</Mono> against its order, <Mono>log_delivery</Mono> without one,{' '}
+        <Mono>add_expense</Mono>, <Mono>import_price_list</Mono>, <Mono>add_hs_action</Mono>,{' '}
+        <Mono>log_waste</Mono>), that an invoice can&apos;t be booked from the chat (it offers Purchasing,
+        whose Book in delivery reads it), that a delivery&apos;s checks and every temperature come only from the
+        person&apos;s words, never from a picture or a file, and to say when a card&apos;s record won&apos;t keep the
+        photo. The measured-value rule is the prompt&apos;s only: <Mono>checkValues()</Mono> guards{' '}
+        <Mono>open_form</Mono> alone, the logging tools and <Mono>receive_delivery</Mono> take a temperature
+        unchecked, and a delivery check left out defaults to OK (outstanding 391). A chat stores its system prompt, so only
+        new chats get it; Ask Pepper now and Open in Pepper always start one. The capture reaches the model only
+        when a person taps Ask Pepper now or Open in Pepper; Keep for review makes no call. Tests: the last six
+        tests of <Mono>api/test/pepper-captures.test.mjs</Mono> (against the stand-in model).
+      </P>
       <H3>The venue&apos;s own words for speech (step 6c)</H3>
       <P>
         <Mono>GET /api/ai/venue-words?venue_id=</Mono> (no table): the venue&apos;s fridge and hold station names

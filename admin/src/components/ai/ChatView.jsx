@@ -39,7 +39,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePepperPageContext } from '@/lib/pepperPage'
 import { useAttachments, PendingFiles, MessageFiles, ACCEPT } from './attachments'
-import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { ASSISTANT_NAME, MESSAGE_MAX } from '@shared/assistant.js'
 import { sameOriginPath } from '@shared/links.js'
 import { FORMS, FormOpener, Go } from '@/components/forms/FormSheet'
 import * as LucideIcons from 'lucide-react'
@@ -525,7 +525,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
               onPaste={onPaste}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
               rows={Math.min(5, Math.max(1, draft.split('\n').length))}
-              maxLength={2000}
+              maxLength={MESSAGE_MAX}
               placeholder={att.files.length ? 'Add a message...' : 'Ask ' + ASSISTANT_NAME + '...'}
               className="flex-1 min-w-0 resize-none rounded-md border bg-background px-3 py-2.5 text-sm min-h-[48px] focus:outline-none focus:ring-2 focus:ring-ring"
             />
