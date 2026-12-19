@@ -1,29 +1,43 @@
 // src/testing/resultLine.js
 //
-// The result line a tool's job prints at the end of its log (docs/TESTING.md
-// Part 1, section 5; Part 2, C4):
+// The result lines a tool's jobs print in their logs (docs/TESTING.md Part 1,
+// section 5; Part 2, C4 and C5):
 //
 //   TESTPLAT-RESULT {"kind":"sim","v":1,...}
+//   TESTPLAT-CHECK {"step":"1. Install","text":"the service runs","ok":true,"line":80}
 //
-// The test-runs job reads the tail of a finished run's result job
-// (testing/github.js jobLog) and keeps the LAST such line, only from this
-// repository's runs, never a fork's. A line is trusted only as far as its
-// shape: at most MAX_LINE bytes, JSON, of a kind registered below, and
-// normalised to the fields that kind knows (every string cut short, every
-// list capped). Anything else is ignored and the run says why.
+// The test-runs job reads the tail of a finished run's result jobs
+// (testing/github.js jobLog), only from this repository's runs, never a
+// fork's. A line is trusted only as far as its shape: at most MAX_LINE bytes,
+// JSON, of a kind registered below, and normalised to the fields that kind
+// knows (every string cut short, every list capped). Anything else is
+// ignored and the run says why.
 //
-//   findResultLine(text)        the last line's JSON text, or { error }
-//   readResult(text, kind)      { result, line } or { error }
-//   KINDS                       kind -> { shape(obj) -> normalised | null, line(result) -> one line }
+//   findResultLine(text)          the last line's JSON text, or { error }
+//   findResultLines(text)         every line's JSON text, oldest first
+//   readResult(text, kind)        { result, line } from the last line, or { error }
+//   readJobResults(text, kind)    { results: [...] } from one job's log, or { error }
+//   combineResults(kind, entries) one run's { result, line } from its jobs' results, or { error }
+//   KINDS                         kind -> { shape, line, read?, combine? }
 //
-// Wave 1 registers 'sim' (scripts/testing/sim-result.mjs writes it). C2 adds
-// 'tests' (CI's per-test results) here, beside it.
+// The kinds:
+//   sim     the simulator (scripts/testing/sim-result.mjs): the last line of its one job
+//   tests   CI's node test steps (scripts/testing/tests-result.mjs, C2): one line per
+//           step, so every line of a job is read and the last one of each step kept;
+//           a run's jobs are combined into its counts, failures and skips
+//   checks  the Windows installers' checks (hub and Remote install-test.ps1, C5): the
+//           script's last line, or, when it stopped before its end, its TESTPLAT-CHECK
+//           lines; one job per PowerShell
 
 export const MARK = 'TESTPLAT-RESULT'
+export const CHECK_MARK = 'TESTPLAT-CHECK'
 export const MAX_LINE = 64 * 1024
+/** At most this many result lines are read from one job's log. */
+export const MAX_LINES = 20
 
 // GitHub writes each log line after a timestamp: 2026-12-19T05:20:00.1234567Z
 const LINE = /^(?:\d{4}-\d\d-\d\dT[0-9:.]+Z )?TESTPLAT-RESULT (.*?)\s*$/
+const CHECK_LINE = /^(?:\d{4}-\d\d-\d\dT[0-9:.]+Z )?TESTPLAT-CHECK (.*?)\s*$/
 
 /** The JSON text of the last result line in `text`, or { error }. */
 export function findResultLine(text) {
@@ -37,6 +51,20 @@ export function findResultLine(text) {
     return { json: m[1] }
   }
   return { error: 'No result line in the log.' }
+}
+
+/** Every result line's JSON text in `text`, oldest first (the last MAX_LINES), and how many were too long to read. */
+export function findResultLines(text) {
+  const found = []
+  let tooLong = 0
+  for (const raw of String(text || '').split('\n')) {
+    if (!raw.includes(MARK)) continue
+    const m = LINE.exec(raw.replace(/\r$/, ''))
+    if (!m) continue
+    if (Buffer.byteLength(m[1], 'utf8') > MAX_LINE) { tooLong++; continue }
+    found.push(m[1])
+  }
+  return { lines: found.slice(-MAX_LINES), tooLong }
 }
 
 // ── Normalising helpers: nothing passes through as given ─────────────────
@@ -54,6 +82,13 @@ function numbers(obj, maxKeys = 20) {
   }
   return out
 }
+
+const count = v => { const n = int(v); return n != null && n >= 0 ? Math.min(n, 10_000_000) : 0 }
+/** A repository path as a test file's: letters, digits and . _ - /, no .. and no leading /. */
+export const SAFE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9_.\/-]{1,300}$/
+const pathOf = v => (typeof v === 'string' && SAFE_PATH.test(v) ? v : null)
+const STEP = /^[a-z0-9][a-z0-9-]{0,39}$/
+const SUITE = /^[a-z0-9-]{1,60}$/
 
 // ── The simulator (sim.yml, scripts/testing/sim-result.mjs) ──────────────
 function simShape(o) {
@@ -93,19 +128,235 @@ function simLine(r) {
   return (head + (n - failed.length) + ' passed, ' + failed.length + ' failed: ' + why).slice(0, 300)
 }
 
+// ── CI's node test steps (scripts/testing/tests-result.mjs) ─────────────
+const FAILURE_KINDS = ['test', 'hook', 'suite', 'file']
+
+function testsShape(o) {
+  if (!plain(o) || o.kind !== 'tests' || typeof o.step !== 'string' || !STEP.test(o.step)) return null
+  const c = plain(o.counts) ? o.counts : {}
+  const files = []
+  for (const f of list(o.files, 2000)) {
+    const file = plain(f) ? pathOf(f.f) : null
+    if (!file) continue
+    files.push({
+      f: file, s: typeof f.s === 'string' && SUITE.test(f.s) ? f.s : null,
+      p: count(f.p), x: count(f.x), k: count(f.k), t: count(f.t),
+      l: f.l == null ? null : count(f.l), ms: f.ms == null ? null : count(f.ms), e: f.e ? 1 : 0,
+    })
+  }
+  const failures = list(o.failures, 100).filter(f => plain(f) && pathOf(f.f)).map(f => ({
+    f: f.f, n: str(f.n, 300) || '(no name)', path: str(f.path, 400), k: FAILURE_KINDS.includes(f.k) ? f.k : 'test',
+    at: int(f.at) > 0 ? int(f.at) : null, e: f.e == null ? null : String(f.e).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice(0, 2048),
+  }))
+  const skips = list(o.skips, 50).filter(f => plain(f) && pathOf(f.f)).map(f => ({
+    f: f.f, n: str(f.n, 300) || '(no name)', path: str(f.path, 400), k: f.k === 'todo' ? 'todo' : 'skipped', r: str(f.r, 200),
+  }))
+  return {
+    kind: 'tests', v: 1, step: o.step, sha: /^[0-9a-f]{40}$/.test(String(o.sha)) ? o.sha : null,
+    counts: {
+      tests: count(c.tests), passed: count(c.passed), failed: count(c.failed), skipped: count(c.skipped), todo: count(c.todo),
+      files: count(c.files), files_failed: count(c.files_failed),
+    },
+    ms: count(o.ms), files, failures, failures_total: Math.max(count(o.failures_total), failures.length),
+    skips, skips_total: Math.max(count(o.skips_total), skips.length), cut: o.cut === true, error: str(o.error, 300),
+  }
+}
+
+const fmt = n => Number(n || 0).toLocaleString('en-GB')
+
+/** "1,912 passed, 2 failed, 3 skipped" (todo counted with skipped), and the files that failed to load. */
+export function countsLine(c) {
+  const parts = [fmt(c.passed) + ' passed']
+  if (c.failed) parts.push(fmt(c.failed) + ' failed')
+  if (c.skipped + c.todo) parts.push(fmt(c.skipped + c.todo) + ' skipped')
+  if (c.files_failed) parts.push(fmt(c.files_failed) + (c.files_failed === 1 ? ' file failed outside its tests' : ' files failed outside their tests'))
+  return parts.join(', ')
+}
+
+const testsLine = r => (r.error && !r.counts.files ? r.error : countsLine(r.counts))
+
+/** Every line of one job's log, the last of each step (a step re-run in the same log replaces its earlier line). */
+function testsRead(text) {
+  const { lines, tooLong } = findResultLines(text)
+  const byStep = new Map()
+  let bad = 0
+  for (const json of lines) {
+    let obj
+    try { obj = JSON.parse(json) } catch { bad++; continue }
+    if (obj?.kind !== 'tests') continue
+    const r = testsShape(obj)
+    if (!r) { bad++; continue }
+    byStep.set(r.step, r)
+  }
+  if (!byStep.size) {
+    return { error: tooLong ? 'The result line was longer than 64 KB, so it was not read.' : bad ? 'The result line was not the shape expected, so it was not used.' : 'No result line in the log.' }
+  }
+  return { results: [...byStep.values()] }
+}
+
+/**
+ * A run's results from its jobs: [{ job, results, error }] to the counts of
+ * every step, the failures and skips (each with its step), files short of
+ * the list, and the jobs with no line. The per-file rows are written from
+ * the entries themselves (services/testingRuns.js).
+ */
+function testsCombine(entries) {
+  const steps = []
+  const failures = []
+  const skips = []
+  const short = []
+  const missing = []
+  const c = { tests: 0, passed: 0, failed: 0, skipped: 0, todo: 0, files: 0, files_failed: 0 }
+  let failuresTotal = 0
+  let skipsTotal = 0
+  for (const e of entries) {
+    if (!e.results?.length) { missing.push({ job: str(e.job, 200), error: str(e.error, 300) }); continue }
+    for (const r of e.results) {
+      const suites = new Map(r.files.map(f => [f.f, f.s]))
+      steps.push({ step: r.step, job: str(e.job, 200), counts: r.counts, ms: r.ms, error: r.error, cut: r.cut })
+      for (const k of Object.keys(c)) c[k] += r.counts[k] || 0
+      failures.push(...r.failures.map(f => ({ ...f, step: r.step, s: suites.get(f.f) || null })))
+      skips.push(...r.skips.map(f => ({ ...f, step: r.step, s: suites.get(f.f) || null })))
+      failuresTotal += r.failures_total
+      skipsTotal += r.skips_total
+      for (const f of r.files) {
+        const reported = f.p + f.x + f.k + f.t
+        if (!f.e && f.l != null && reported < f.l) short.push({ f: f.f, s: f.s, step: r.step, listed: f.l, reported })
+      }
+    }
+  }
+  if (!steps.length) return { error: missing.map(m => m.job + ': ' + (m.error || 'no result line')).join('; ').slice(0, 300) || 'No result line in the logs.' }
+  return {
+    result: {
+      kind: 'tests', v: 1, counts: c, steps,
+      failures: failures.slice(0, 100), failures_total: Math.max(failuresTotal, failures.length),
+      skips: skips.slice(0, 50), skips_total: Math.max(skipsTotal, skips.length),
+      short: short.slice(0, 50), short_total: short.length, missing,
+    },
+  }
+}
+
+function testsRunLine(r) {
+  let line = countsLine(r.counts)
+  if (r.short_total) line += '; ' + fmt(r.short_total) + (r.short_total === 1 ? ' file\'s results incomplete' : ' files\' results incomplete')
+  if (r.missing?.length) line += '; no results from ' + r.missing.map(m => m.job).join(', ')
+  return line.slice(0, 300)
+}
+
+// ── The Windows installers' checks (hub and Remote install-test.ps1) ─────
+function checkShape(c) {
+  if (!plain(c) || typeof c.text !== 'string') return null
+  return { step: str(c.step, 120), text: str(c.text, 300), ok: c.ok === true, line: int(c.line) > 0 ? int(c.line) : null }
+}
+
+function checksShape(o) {
+  if (!plain(o) || o.kind !== 'checks' || !Array.isArray(o.checks)) return null
+  const checks = o.checks.slice(0, 200).map(checkShape).filter(Boolean)
+  return {
+    kind: 'checks', v: 1, script: pathOf(o.script), shell: str(o.shell, 40),
+    passed: checks.filter(c => c.ok).length, failed: checks.filter(c => !c.ok).length,
+    checks, ended: o.ended !== false, error: str(o.error, 300),
+  }
+}
+
+/** The script's last result line; when it stopped before its end, its TESTPLAT-CHECK lines so far. */
+function checksRead(text) {
+  const last = findResultLine(text)
+  if (!last.error) {
+    let obj
+    try { obj = JSON.parse(last.json) } catch { return { error: 'The result line was not JSON.' } }
+    const r = checksShape(obj)
+    return r ? { results: [r] } : { error: 'The result line was not the shape expected, so it was not used.' }
+  }
+  const checks = []
+  for (const raw of String(text || '').split('\n')) {
+    if (!raw.includes(CHECK_MARK)) continue
+    const m = CHECK_LINE.exec(raw.replace(/\r$/, ''))
+    if (!m || m[1].length > 4096) continue
+    try { const c = checkShape(JSON.parse(m[1])); if (c) checks.push(c) } catch { /* not JSON */ }
+    if (checks.length >= 200) break
+  }
+  if (!checks.length) return last
+  return { results: [checksShape({ kind: 'checks', checks, ended: false, error: 'The script stopped before its last line: these are the checks it printed until then.' })] }
+}
+
+/** The PowerShell a Windows job ran, from its name: "Windows installer (pwsh)" -> "pwsh". */
+export function shellOf(job) {
+  const m = /\(([^()]{1,40})\)\s*$/.exec(String(job || ''))
+  return m ? m[1] : null
+}
+
+function checksCombine(entries) {
+  const shells = []
+  const missing = []
+  for (const e of entries) {
+    if (!e.results?.length) { missing.push({ job: str(e.job, 200), error: str(e.error, 300) }); continue }
+    const r = e.results[e.results.length - 1]
+    shells.push({ job: str(e.job, 200), ...r, shell: r.shell || shellOf(e.job) })
+  }
+  if (!shells.length) return { error: missing.map(m => m.job + ': ' + (m.error || 'no result line')).join('; ').slice(0, 300) || 'No result line in the logs.' }
+  return { result: { kind: 'checks', v: 1, shells, missing } }
+}
+
+function checksLine(r) {
+  const each = r.shells.map(s => {
+    const n = s.passed + s.failed
+    const head = (s.shell || s.job) + ': ' + s.passed + ' of ' + n + ' passed'
+    const failed = s.checks.filter(c => !c.ok).slice(0, 2).map(c => c.text)
+    return head + (failed.length ? ' (' + failed.join('; ') + ')' : '') + (s.ended ? '' : ', stopped before its end')
+  })
+  if (r.missing?.length) each.push('no results from ' + r.missing.map(m => m.job).join(', '))
+  return each.join('; ').slice(0, 300)
+}
+
+// ── The kinds ────────────────────────────────────────────────────────────
+
+/** One result: the last line of a log, read as `kind`. */
+function lastRead(text, kind) {
+  const found = findResultLine(text)
+  if (found.error) return found
+  let obj
+  try { obj = JSON.parse(found.json) } catch { return { error: 'The result line was not JSON.' } }
+  const result = KINDS[kind].shape(obj)
+  if (!result) return { error: 'The result line was not the shape expected, so it was not used.' }
+  return { results: [result] }
+}
+
+/** The last job's last result, as the simulator's one job gives it. */
+function lastCombine(entries) {
+  const e = [...entries].reverse().find(x => x.results?.length)
+  if (!e) return { error: entries.map(x => x.error).find(Boolean) || 'No result line in the log.' }
+  return { result: e.results[e.results.length - 1] }
+}
+
 export const KINDS = {
   sim: { shape: simShape, line: simLine },
+  tests: { shape: testsShape, line: testsLine, read: testsRead, combine: testsCombine, runLine: testsRunLine },
+  checks: { shape: checksShape, line: checksLine, read: checksRead, combine: checksCombine, runLine: checksLine },
 }
 
 /** The last result line of `text` read as `kind`: { result, line } or { error }. */
 export function readResult(text, kind) {
   const k = KINDS[kind]
   if (!k) return { error: 'This tool writes no result line.' }
-  const found = findResultLine(text)
-  if (found.error) return found
-  let obj
-  try { obj = JSON.parse(found.json) } catch { return { error: 'The result line was not JSON.' } }
-  const result = k.shape(obj)
-  if (!result) return { error: 'The result line was not the shape expected, so it was not used.' }
+  const read = lastRead(text, kind)
+  if (read.error) return read
+  const result = read.results[0]
   return { result, line: k.line(result) }
+}
+
+/** One job's results as `kind`: { results: [...] } or { error }. */
+export function readJobResults(text, kind) {
+  const k = KINDS[kind]
+  if (!k) return { error: 'This tool writes no result line.' }
+  return k.read ? k.read(text) : lastRead(text, kind)
+}
+
+/** A run's result from its jobs' entries [{ job, results, error }]: { result, line } or { error }. */
+export function combineResults(kind, entries) {
+  const k = KINDS[kind]
+  if (!k) return { error: 'This tool writes no result line.' }
+  const out = (k.combine || lastCombine)(entries)
+  if (out.error) return out
+  return { result: out.result, line: (k.runLine || k.line)(out.result) }
 }
