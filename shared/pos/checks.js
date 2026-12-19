@@ -993,7 +993,10 @@ export function applyEvent(checks, e, ctx = {}) {
         name: (d.name || (d.comp ? 'Comp' : 'Discount')).trim(), reason: (d.reason || '').trim() || null,
         ...(d.loyalty_redemption_id ? { loyalty_redemption_id: d.loyalty_redemption_id } : {}),
         ...(d.preset_id ? { preset_id: d.preset_id } : {}),
-        ...(d.voucher_hold_id ? { voucher_hold_id: d.voucher_hold_id } : {}),
+        // An item gift voucher: what it was sold for (its face), as the cloud
+        // found it when it took the hold (sequencer.js assigned.voucher_face),
+        // for the day's figures (Item vouchers redeemed, R1).
+        ...(d.voucher_hold_id ? { voucher_hold_id: d.voucher_hold_id, face: Number.isInteger(e.assigned?.voucher_face) ? e.assigned.voucher_face : null } : {}),
         by: e.staff_id, approved_by: e.approved_by || null, at: e.client_at ?? null, day_id: e.assigned?.day_id ?? null,
       })
       c.billed = false

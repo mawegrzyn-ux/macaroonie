@@ -2,12 +2,13 @@
 // (shared/pos/tickets.js): the built-in layouts, each block's options, a
 // location's words and hidden parts, kiosks printing their own receipt
 // design, the designer's column-exact preview, and a kitchen design's
-// print_as (one ticket per order, or slips: kitchenSlips()).
+// print_as (one ticket per order, or slips: kitchenSlips()), and the X and Z
+// report's gift voucher lines (dayReportTicket()).
 // Run: node --test shared/pos/test/
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { kitchenTicket, kitchenSlips, receipt, toText } from '../tickets.js'
+import { kitchenTicket, kitchenSlips, receipt, toText, dayReportTicket, voucherDayLines } from '../tickets.js'
 import { jobsForEvent } from '../printing.js'
 import { previewHtml } from '../ticketHtml.js'
 import {
@@ -219,4 +220,69 @@ test('kitchenSlips: one ticket, a slip per dish line, a slip per portion; each w
   assert.ok(lines(kitchenTicket(v[0], each)).includes('SLIP 1 OF 1'))
   // One ticket per order never has a slip line.
   assert.ok(!lines(kitchenTicket(table, order)).some(l => /^SLIP /.test(l)))
+})
+
+test('X and Z: gift voucher lines (sold, taken, items redeemed), money taken and VAT on item vouchers; none on a day without', () => {
+  const pairs = ops => Object.fromEntries(ops.filter(o => o.t === 'pair').map(o => [o.left, o.right]))
+  const texts = ops => ops.filter(o => o.t === 'text').map(o => o.text)
+  const base = {
+    counts: { closed: 3 }, covers: 0,
+    sales: { gross: 3300, discounts: 0, service_charge: 0, total: 3300, average_check: 1100 },
+    vat: [{ rate: 20, net: 2750, vat: 550, gross: 3300 }],
+    tenders: [{ tender: 'cash', label: 'Cash', count: 2, amount: 8300, tips: 0, refunds: 0 }],
+    takings: 8300, takings_money: 8300, cash_expected: 8300,
+    voids: { count: 0, value: 0 }, refunds: { count: 0, amount: 0 }, discounts: [], open_checks: [],
+  }
+  const none = { sold: { count: 0, amount: 0, by_kind: { money: { count: 0, amount: 0 }, item: { count: 0, gross: 0, net: 0, vat: 0 } } },
+    refunded: { count: 0, amount: 0, by_kind: { money: { count: 0, amount: 0 }, item: { count: 0, gross: 0, net: 0, vat: 0 } } },
+    redeemed: { count: 0, amount: 0, refunds: 0 }, items_redeemed: { count: 0, cover: 0, face: 0 } }
+
+  // A day without vouchers: none of their lines.
+  const plain = dayReportTicket({ ...base, vouchers: none }, { kind: 'Z' })
+  assert.ok(!texts(plain).includes('GIFT VOUCHERS'))
+  const p = pairs(plain)
+  for (const k of Object.keys(p)) assert.doesNotMatch(k, /voucher|Money taken/i, k)
+
+  // Sold 50.00 money and 15.00 item, 20.00 taken by gift voucher (5.00 put back), one dish covered.
+  const f = {
+    ...base,
+    vat: [...base.vat, { rate: 20, net: 1250, vat: 250, gross: 1500, item_vouchers: true }],
+    tenders: [...base.tenders, { tender: 'gift_voucher', label: 'Gift voucher', count: 1, amount: 2000, tips: 0, refunds: 500 }],
+    takings: 9800, takings_money: 8300,
+    vouchers: {
+      ...none,
+      sold: { count: 2, amount: 6500, by_kind: { money: { count: 1, amount: 5000 }, item: { count: 1, gross: 1500, net: 1250, vat: 250 } } },
+      redeemed: { count: 1, amount: 2000, refunds: 500 },
+      items_redeemed: { count: 1, cover: 1200, face: 1500 },
+    },
+  }
+  const ops = dayReportTicket(f, { kind: 'Z' })
+  const z = pairs(ops)
+  assert.ok(texts(ops).includes('GIFT VOUCHERS'))
+  assert.equal(z['Vouchers sold (2)'], '£65.00')
+  assert.equal(z['  Money (1)'], '£50.00')
+  assert.equal(z['  Item (1)'], '£15.00')
+  assert.equal(z['Gift vouchers taken (1)'], '£15.00')
+  assert.equal(z['  less put back on them'], '-£5.00')
+  assert.equal(z['Item vouchers redeemed (1)'], '£12.00')
+  assert.equal(z['  sold for'], '£15.00')
+  assert.equal(z['TOTAL TAKEN'], '£98.00')
+  assert.equal(z['Money taken (without gift vouchers)'], '£83.00')
+  assert.equal(z['VAT on item vouchers sold'], '£2.50')
+  assert.equal(z['  20% on £12.50'], '£2.50')
+  assert.equal(z['20% on £27.50'], '£5.50', 'VAT on sales as before')
+  assert.ok(!('Vouchers sold refunded (0)' in z), 'an empty line is left out')
+  // The same lines, in pence, for Till reports and the till's Reports screen.
+  assert.deepEqual(voucherDayLines(f.vouchers), [
+    ['Vouchers sold (2)', 6500], ['  Money (1)', 5000], ['  Item (1)', 1500],
+    ['Gift vouchers taken (1)', 1500], ['  less put back on them', -500],
+    ['Item vouchers redeemed (1)', 1200], ['  sold for', 1500],
+  ])
+  assert.deepEqual(voucherDayLines(none), [])
+  assert.deepEqual(voucherDayLines(undefined), [], 'a day stored before R1')
+
+  // Only a refund of a voucher sold: that line alone.
+  const r = pairs(dayReportTicket({ ...base, vouchers: { ...none, refunded: { count: 1, amount: 2500, by_kind: { money: { count: 1, amount: 2500 }, item: { count: 0, gross: 0, net: 0, vat: 0 } } } } }, { kind: 'X' }))
+  assert.equal(r['Vouchers sold refunded (1)'], '-£25.00')
+  assert.ok(!Object.keys(r).some(k => /^Vouchers sold \(|Gift vouchers taken|Item vouchers redeemed/.test(k)))
 })
