@@ -47,7 +47,7 @@ export function findResultLine(text) {
     if (!l.includes(MARK)) continue
     const m = LINE.exec(l.replace(/\r$/, ''))
     if (!m) continue
-    if (Buffer.byteLength(m[1], 'utf8') > MAX_LINE) return { error: 'The result line was longer than 64 KB, so it was not read.' }
+    if (Buffer.byteLength(m[1], 'utf8') > MAX_LINE) return { error: 'The result line was longer than 64 KB, so it was not read.', tooLong: true }
     return { json: m[1] }
   }
   return { error: 'No result line in the log.' }
@@ -259,15 +259,8 @@ function checksShape(o) {
   }
 }
 
-/** The script's last result line; when it stopped before its end, its TESTPLAT-CHECK lines so far. */
-function checksRead(text) {
-  const last = findResultLine(text)
-  if (!last.error) {
-    let obj
-    try { obj = JSON.parse(last.json) } catch { return { error: 'The result line was not JSON.' } }
-    const r = checksShape(obj)
-    return r ? { results: [r] } : { error: 'The result line was not the shape expected, so it was not used.' }
-  }
+/** The TESTPLAT-CHECK lines a script printed, in order (200 at most). */
+function checkLines(text) {
   const checks = []
   for (const raw of String(text || '').split('\n')) {
     if (!raw.includes(CHECK_MARK)) continue
@@ -276,7 +269,29 @@ function checksRead(text) {
     try { const c = checkShape(JSON.parse(m[1])); if (c) checks.push(c) } catch { /* not JSON */ }
     if (checks.length >= 200) break
   }
-  if (!checks.length) return last
+  return checks
+}
+
+/**
+ * The script's last result line. When it stopped before its end (no
+ * result line), its TESTPLAT-CHECK lines so far; when its result line can't
+ * be read (cut, or not the shape), its check lines too, as a script that
+ * reached its end.
+ */
+function checksRead(text) {
+  const last = findResultLine(text)
+  if (!last.error) {
+    let obj = null
+    try { obj = JSON.parse(last.json) } catch { /* read the check lines below */ }
+    const r = obj ? checksShape(obj) : null
+    if (r) return { results: [r] }
+    const checks = checkLines(text)
+    if (checks.length) return { results: [checksShape({ kind: 'checks', checks, ended: true, error: 'Its result line could not be read: these are the checks it printed.' })] }
+    return { error: obj ? 'The result line was not the shape expected, so it was not used.' : 'The result line was not JSON.' }
+  }
+  const checks = checkLines(text)
+  if (!checks.length) return { error: last.error }
+  if (last.tooLong) return { results: [checksShape({ kind: 'checks', checks, ended: true, error: 'Its result line was longer than 64 KB: these are the checks it printed.' })] }
   return { results: [checksShape({ kind: 'checks', checks, ended: false, error: 'The script stopped before its last line: these are the checks it printed until then.' })] }
 }
 

@@ -180,4 +180,10 @@ test('the Windows installers\' checks: the script\'s result line, else its TESTP
   const run = combineResults('checks', [{ job: 'Windows installer (powershell)', ...whole }, { job: 'Windows installer (pwsh)', ...stopped }])
   assert.equal(run.line, 'powershell: 1 of 2 passed (it asked the cloud for a code); pwsh: 1 of 2 passed (it asked the cloud for a code), stopped before its end')
   assert.equal(readJobResults(stamp + 'nothing here', 'checks').error, 'No result line in the log.')
+  // A result line that can't be read (cut by the log, say): the check lines, as a script that ended.
+  const cut = readJobResults([...printed, '', 'TESTPLAT-RESULT {"kind":"checks","v":1,"checks":[{"st'].map(l => stamp + l).join('\n'), 'checks')
+  assert.equal(cut.results[0].ended, true)
+  assert.deepEqual([cut.results[0].passed, cut.results[0].failed], [1, 1])
+  assert.match(cut.results[0].error, /could not be read/)
+  assert.equal(readJobResults(stamp + 'TESTPLAT-RESULT {"kind":"checks"', 'checks').error, 'The result line was not JSON.')
 })

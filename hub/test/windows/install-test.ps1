@@ -19,6 +19,9 @@
 #      hub.json goes, a new code shows
 #   8. uninstall: service, task, firewall rules, folder and processes gone
 #
+# Each check prints a TESTPLAT-CHECK line and the script ends with a
+# TESTPLAT-RESULT line, for the test platform (docs/TESTING.md, C5).
+#
 #   powershell -File hub/test/windows/install-test.ps1 -Api http://127.0.0.1:8790
 
 param([string]$Api = 'http://127.0.0.1:8790')
@@ -30,12 +33,30 @@ $ServiceName = 'MacaroonieHub'
 $TaskName = 'Macaroonie hub'
 $script:failed = 0
 
-function Step($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
+$ResultScript = 'hub/test/windows/install-test.ps1'
+# The test platform reads this run's checks from the log (docs/TESTING.md,
+# Appendix C5): each Check also prints a TESTPLAT-CHECK line, and the script
+# ends with one TESTPLAT-RESULT line of every check. When the script stops
+# before its end, the TESTPLAT-CHECK lines printed so far are read instead.
+$script:step = ''
+$script:checks = New-Object System.Collections.Generic.List[object]
+$ResultShell = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell' }
+
+function Step($text) { $script:step = [string]$text; Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
 function Check($ok, $text) {
-  if ($ok) { Write-Host "  ok   $text" -ForegroundColor Green; return }
-  Write-Host "  FAIL $text" -ForegroundColor Red
+  $c = [ordered]@{ step = $script:step; text = [string]$text; ok = [bool]$ok; line = $MyInvocation.ScriptLineNumber }
+  $script:checks.Add($c)
+  if ($ok) { Write-Host "  ok   $text" -ForegroundColor Green }
+  else { Write-Host "  FAIL $text" -ForegroundColor Red }
+  Write-Host ('TESTPLAT-CHECK ' + (ConvertTo-Json -InputObject $c -Compress))
+  if ($ok) { return }
   $script:failed++
   Show-Logs
+}
+function Write-Result {
+  $r = [ordered]@{ kind = 'checks'; v = 1; script = $ResultScript; shell = $ResultShell; checks = $script:checks.ToArray() }
+  Write-Host ''
+  Write-Host ('TESTPLAT-RESULT ' + (ConvertTo-Json -InputObject $r -Compress -Depth 5))
 }
 function Wait-Until([scriptblock]$cond, [int]$seconds) {
   $until = (Get-Date).AddSeconds($seconds)
@@ -183,6 +204,7 @@ Check (-not (Get-NetFirewallRule -DisplayName 'Macaroonie hub for devices' -Erro
 Check (-not (Test-Path $HubHome)) "$HubHome is gone"
 Check (@(Get-CimInstance Win32_Process -Filter "Name = 'node.exe' OR Name = 'hub-service.exe'" | Where-Object { $_.CommandLine -like '*Macaroonie*' }).Count -eq 0) 'no hub process left'
 
+Write-Result
 Write-Host ''
 if ($script:failed) {
   Write-Host "$($script:failed) check(s) failed" -ForegroundColor Red
