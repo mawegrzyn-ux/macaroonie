@@ -31,7 +31,7 @@ import { dayFigures, checkBreakdowns, CHECK_BREAKDOWNS_V } from '../../../shared
 import { normalisePermissions, normaliseApprovals, DEFAULT_POS_ROLES } from '../../../shared/pos/permissions.js'
 import { normaliseDiscount } from '../../../shared/pos/discounts.js'
 import { normaliseCharge } from '../../../shared/pos/charges.js'
-import { VENUE_TENDERS, withoutVoucherCode } from '../../../shared/pos/checks.js'
+import { VENUE_TENDERS, GIFT_VOUCHER, withoutVoucherCode } from '../../../shared/pos/checks.js'
 import { printJobKey } from '../../../shared/pos/printing.js'
 import { joinedTables } from '../../../shared/pos/tables.js'
 import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
@@ -46,7 +46,7 @@ import { printLayouts } from './printDesignSvc.js'
 import { venueTillLayouts } from './tillLayoutSvc.js'
 import { hubRelease } from './hubRelease.js'
 import { deviceLoyalty } from './loyaltySvc.js'
-import { loadForEvent as loadVoucherForEvent, useForEvent as useVoucherForEvent } from './voucherSvc.js'
+import { loadForEvent as loadVoucherForEvent, useForEvent as useVoucherForEvent, tillVoucherConfig } from './voucherSvc.js'
 
 export const DEFAULT_COURSES = [
   { name: 'Drinks', short_name: 'DR', hold_by_default: false },
@@ -389,13 +389,20 @@ export async function tillConfig(tx, tenantId, venueId) {
   const promotions = (await venuePromotions(tx, { id: venueId, tenant_id: tenantId }, venueNow(tz).date, 'pos'))
     .map(p => ({ ...publicPromotion(p, { withCode: true }), max_uses: p.max_uses ?? null }))
 
+  // Gift vouchers here (T2, docs/VOUCHERS.md 6.1): null = off and none sold.
+  const vouchers = await tillVoucherConfig(tx, tenantId, venueId)
+  const view = settingsView(settings)
   const config = {
     venue: { id: venue.id, name: venue.name, timezone: tz },
     // The company's discounts and charges ride with the venue's settings (the
     // check rules read them there); the charges with this venue's matrix, and
     // the order flows that run here (migration 235, shared/pos/orderFlows.js).
+    // The gift voucher tender (D4) follows the venue's own while vouchers are
+    // on or any was sold, named by the Gift vouchers settings (tender_label).
     settings: {
-      ...settingsView(settings), discounts: await loadDiscounts(tx, tenantId), charges: await loadCharges(tx, tenantId, venueId),
+      ...view,
+      tenders: vouchers ? [...view.tenders, { key: GIFT_VOUCHER, label: vouchers.tender_label, enabled: true }] : view.tenders,
+      discounts: await loadDiscounts(tx, tenantId), charges: await loadCharges(tx, tenantId, venueId),
       flows: withLookFor(flows, 'till'),
     },
     // The brand's colours here (services/themeColours.js): the theme an order
@@ -432,6 +439,8 @@ export async function tillConfig(tx, tenantId, venueId) {
     devices: devices.map(d => ({ id: d.id, name: d.name, kind: d.kind, short_code: d.short_code, settings: d.settings || {} })),
     // Loyalty on this venue's tills (migration 211): null = off.
     loyalty: await deviceLoyalty(tx, tenantId, venueId, 'till'),
+    // Gift vouchers (voucherSvc.tillVoucherConfig()): what the Sell sheet lists, and whether selling is on.
+    vouchers,
   }
   config.version = sha256(JSON.stringify(config)).slice(0, 16)
   // Sold out and the prices stamp come after the version (liveFields()).

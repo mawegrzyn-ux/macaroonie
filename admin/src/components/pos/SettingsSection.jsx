@@ -96,7 +96,7 @@ export function ReceiptSettingsSection({ venueId, setup }) {
         Discounts the till offers by name are on{' '}
         <Link to="/pos/discounts" className="font-medium text-foreground underline">Discounts</Link>.
       </p>
-      <Setting group label="Ways to pay" hint="Card payments go to a till's card machine when it has one (Card machines); otherwise staff take them on any machine and the till records them.">
+      <Setting group label="Ways to pay" hint="Card payments go to a till's card machine when it has one (Card machines); otherwise staff take them on any machine and the till records them. Gift voucher isn't set here: tills offer it while gift vouchers are on, with the name set in Gift vouchers > Settings.">
         <div className="rounded-xl border divide-y">
           {form.tenders.map((t, i) => (
             <div key={t.key} className="flex items-center gap-3 px-3 py-1">

@@ -64,6 +64,7 @@ export const SCREEN_LABELS = {
   details: 'Name or number',
   pay: 'How to pay',
   card: 'Card machine',
+  voucher: 'Gift voucher',
   placing: 'Sending the order',
   done: 'Order number',
   failed: 'Order didn\'t go through',
@@ -381,9 +382,9 @@ export function summariseJourney(events, { names = {} } = {}) {
     }
     if (view.screen && view.screen !== 'start') lastScreen = screenOf(view)
     if (view.screen === 'menu' || view.screen === 'allergens') reached.add('menu')
-    if (['basket', 'details', 'pay', 'card', 'placing', 'done', 'failed'].includes(view.screen)) reached.add('basket')
+    if (['basket', 'details', 'pay', 'card', 'voucher', 'placing', 'done', 'failed'].includes(view.screen)) reached.add('basket')
     if (view.screen === 'details') reached.add('details')
-    if (['pay', 'card', 'placing', 'done', 'failed'].includes(view.screen)) reached.add('pay')
+    if (['pay', 'card', 'voucher', 'placing', 'done', 'failed'].includes(view.screen)) reached.add('pay')
     if (view.lang) langs.add(view.lang)
     if (view.reach) reach = true
     if ((view.prefs?.avoid?.length || 0) + (view.prefs?.diet?.length || 0) > 0) allergens = true

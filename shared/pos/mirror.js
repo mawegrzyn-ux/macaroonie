@@ -453,7 +453,7 @@ export function createMirror({ hubId, context = null, snapshot: saved = null } =
       return {
         id: c.id, number: c.number, number_code: c.number_code || null, order_no: c.order_no ?? null, mode: c.mode,
         table_id: c.table_id || null, joined_table_ids: joinedTables(c), tab_name: c.tab_name || null, covers: c.covers || null, server_id: c.server_id || null,
-        status: c.status, opened_at: c.opened_at, closed_at: c.closed_at || null, total: t.total, paid: t.paid, refunded: t.refunded, day_id: c.day_id,
+        status: c.status, opened_at: c.opened_at, closed_at: c.closed_at || null, total: t.total, vouchers_pence: t.vouchers.total, paid: t.paid, refunded: t.refunded, day_id: c.day_id,
       }
     })
   }

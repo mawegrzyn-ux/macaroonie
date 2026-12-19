@@ -9,7 +9,8 @@
 // a guest's order lives here only until it is placed (a reload starts
 // again), and placing it needs a connection: the order number comes from the
 // sequencer. A card payment that went through but couldn't be sent waits in
-// an outbox and is sent again until it arrives. Every picture the menu can
+// an outbox and is sent again until it arrives (so does an order a gift
+// voucher paid, gift vouchers K1). Every picture the menu can
 // show is kept on the device (photos.js); the connection is watched as
 // described under Connection below.
 //
@@ -25,7 +26,7 @@ import { ulid } from '@shared/pos/ids.js'
 import {
   kioskOrder, normaliseDesign, uiText, payMethods, TK, emailHint,
   dishLevels, mergeLevels, itemLevels as sharedItemLevels, guestFit, countFits, cleanPrefs,
-  kioskFlows, kioskPrompts, promptChoices,
+  kioskFlows, kioskPrompts, promptChoices, cardLeft,
 } from '@shared/kiosk.js'
 import { askedAfter } from '@shared/pos/orderFlows.js'
 import { soldOutMap, comboCtx, configItem } from '@shared/pos/offers.js'
@@ -65,7 +66,7 @@ let state = {
   basket: [],              // [{ key, item_id, selection, qty }]
   builder: null,           // { item_id, key (editing a basket entry), selection, qty }
   details: { name: '', tent: '' },
-  method: null,            // 'card' | 'counter'
+  method: null,            // 'card' | 'voucher' (a gift voucher paid it all) | 'counter'
   result: null,            // { order_no, provisional, check, totals, pending }
   error: null,
   reach: false,
@@ -81,6 +82,16 @@ let state = {
   // The guest's loyalty card (migration 211): { member (first name only), checkId (the order's id, fixed
   // once a reward is taken out for it), rewards: [{ redemption_id, reward }] }.
   loyalty: null,
+  // The order's check id, made once per order (orderCheckId()): loyalty
+  // rewards and a gift voucher are held for it before the order is sent.
+  checkId: null,
+  // A gift voucher held for this order (gift vouchers K1, voucherScan()):
+  // { hold_id, payment_id, amount, hint, left_after, total, label }. Never
+  // the code: the guest scans or types it again to use it again.
+  voucher: null,
+  // The guest had a voucher on the order and chose Pay at the counter:
+  // the done screen asks them to show it there.
+  voucherAtCounter: false,
   // Order flows (migration 236): what the guest took off of what flows put
   // on ({ [key]: true }), the prompts asked ({ [flow id]: { n, answer,
   // item_ids } }) and the prompt showing: { ids: [flow id] (it and the ones
@@ -213,7 +224,7 @@ async function bootPreviewFrom(load, { live, replay = false, demo = false }) {
     // The editor's Menu button: back to the menu of the order being built,
     // else a new order with the first order type.
     if (e.data.type === 'kiosk.show' && e.data.screen === 'menu' && state.config) {
-      if (['menu', 'basket', 'details', 'pay', 'card'].includes(state.screen)) go('menu', { builder: null })
+      if (['menu', 'basket', 'details', 'pay', 'card', 'voucher'].includes(state.screen)) go('menu', { builder: null })
       else startOrder(state.config.order_types?.[0]?.id || null)
     }
     // The editor's order done screen for an order type: an example order as a
@@ -457,7 +468,7 @@ export function startOrder(orderTypeId) {
   setState({
     screen: 'menu', orderType: orderTypeId, section: first, basket: [], builder: null, menuIds,
     details: { name: '', tent: '' }, method: null, result: null, error: null, doneHold: false,
-    flowsOff: {}, flowsAsked: {}, prompt: null,
+    flowsOff: {}, flowsAsked: {}, prompt: null, checkId: null, voucher: null, voucherAtCounter: false,
   })
 }
 
@@ -474,8 +485,11 @@ export function restart(why) {
   if (state.loyalty?.rewards?.length && !state.result?.check && !state.preview) {
     for (const x of state.loyalty.rewards) api.post('/pos-api/loyalty/redemptions/' + x.redemption_id + '/release', {}, { timeoutMs: 15000 }).catch(() => {})
   }
+  // A gift voucher held for an order that never went: put back (if this
+  // doesn't reach the server, the hold lapses after 30 minutes).
+  if (state.voucher && !state.result?.check && !state.preview) releaseVoucherHold(state.voucher)
   setState({
-    loyalty: null,
+    loyalty: null, checkId: null, voucher: null, voucherAtCounter: false,
     screen: 'start', orderType: null, basket: [], builder: null, details: { name: '', tent: '' },
     method: null, result: null, error: null, reach: false, prefs: { avoid: [], diet: [] }, lang: state.config?.design?.languages?.source || 'en',
     menuIds: menusOnNowFor(state.config),
@@ -729,7 +743,7 @@ export const countFor = (config, prefs = state.prefs, menuIds = state.menuIds) =
 export const soldOut = (config = state.config) => soldOutMap(config)
 
 export function methods(config = state.config) {
-  return payMethods(config.design, config.device?.settings || {})
+  return payMethods(config.design, config.device?.settings || {}, config.vouchers || null)
 }
 
 // ── The card machine (migration 193) ────────────────────────────
@@ -740,7 +754,8 @@ export function methods(config = state.config) {
 async function cardCall(fn) {
   try { return await fn() } catch (err) { handleError(err); throw err }
 }
-export const cardStart = (paymentId, amount) => cardCall(() => api.post('/pos-api/card/payments', { payment_id: paymentId, amount }, { timeoutMs: 30000 }))
+// With the order's check id and total, so the card may take what a gift voucher held for it leaves (K1).
+export const cardStart = (paymentId, amount, order = {}) => cardCall(() => api.post('/pos-api/card/payments', { payment_id: paymentId, amount, ...order }, { timeoutMs: 30000 }))
 export const cardCheck = id => cardCall(() => api.get('/pos-api/card/payments/' + id, { timeoutMs: 15000 }))
 export const cardCancel = id => cardCall(() => api.post('/pos-api/card/payments/' + id + '/cancel', {}, { timeoutMs: 15000 }))
 export const cardTest = (id, result) => cardCall(() => api.post('/pos-api/card/payments/' + id + '/test', { result }, { timeoutMs: 15000 }))
@@ -767,7 +782,7 @@ async function printReceipt(check) {
     ])
   }
   printTickets([billOps(check, {
-    venue: { name: c.venue?.name }, settings: c.settings, printers: {}, tables: {},
+    venue: { name: c.venue?.name }, timezone: c.venue?.timezone || 'Europe/London', settings: c.settings, printers: {}, tables: {},
     staff: { [state.device.id]: { name: state.device.name } }, courses: {},
     order_types: by((c.all_order_types || []).map(t => ({ id: t.id, name: t.name }))), devices: {},
   }, { layout, receiptLink: link })])
@@ -775,7 +790,8 @@ async function printReceipt(check) {
 
 /**
  * Place the guest's order. method 'card' (payment: { ref, label } from the
- * card reader, already taken) or 'counter'. Goes to 'done', or 'failed' with
+ * card reader, already taken, with any gift voucher held for the order),
+ * 'voucher' (a gift voucher pays it all, voucherPay()) or 'counter'. Goes to 'done', or 'failed' with
  * the basket kept (nothing was sent), or 'done' with pending: true when a
  * card payment went through but the order couldn't be sent yet.
  */
@@ -817,7 +833,7 @@ export async function loyaltyScan(raw) {
   const member = r.data.members[0]
   if (!member) return { ok: false, why: 'not_found' }
   // The scanned code stays in memory for this guest only (to look them up again), never in a visit's record.
-  setState({ loyalty: { member, code: String(raw).trim(), earn: r.data.earn, redeem: r.data.redeem, checkId: state.loyalty?.checkId || ulid(), rewards: state.loyalty?.rewards || [] } })
+  setState({ loyalty: { member, code: String(raw).trim(), earn: r.data.earn, redeem: r.data.redeem, checkId: state.loyalty?.checkId || orderCheckId(), rewards: state.loyalty?.rewards || [] } })
   return { ok: true }
 }
 
@@ -857,10 +873,142 @@ export async function loyaltyForget() {
   for (const x of l.rewards) await loyaltyCall('/pos-api/loyalty/redemptions/' + x.redemption_id + '/release', {})
 }
 
+// ── Gift vouchers (gift vouchers K1, docs/VOUCHERS.md 6.6) ──────
+// On the pay screen's Gift voucher the guest scans a money voucher's QR code
+// (the kiosk's scanner or the camera) or types its code. The server looks it
+// up (a kiosk is told what it would take off this order and what would be
+// left, nothing more) and holds the lesser of what is left on it and the
+// order's total for this order's check id, for 30 minutes. The code isn't
+// kept: only the hold. The order pays with the hold first (payment.added
+// gift_voucher), then by card for the rest. The hold is kept to 24 hours when
+// the card is approved (the server does it) or, when the voucher pays it all,
+// on Pay (voucherPay()), so a paid order waiting in the outbox still goes
+// through. Back, Start again and Pay at the counter put it back.
+
+/** The order's check id, made once per order: loyalty rewards and a gift voucher are held for it. */
+export function orderCheckId() {
+  const id = state.loyalty?.checkId || state.checkId || ulid()
+  if (state.checkId !== id) setState({ checkId: id })
+  return id
+}
+
+async function voucherCall(path, body) {
+  try {
+    const out = await api.post(path, body, { timeoutMs: 15000 })
+    linkOk()
+    return { ok: true, data: out }
+  } catch (err) {
+    handleError(err)
+    return { ok: false, error: err.message || null, status: err.status || null, code: err.code || null }
+  }
+}
+
+const releaseVoucherHold = v => {
+  api.post('/pos-api/vouchers/holds/' + v.hold_id + '/release', {}, { timeoutMs: 15000 }).catch(() => {})
+}
+
+/**
+ * Why a voucher the server looked up can't pay on this kiosk, as a word key
+ * (kioskText.js): printed cards and item vouchers are taken at the counter.
+ */
+export function voucherRefusal(v) {
+  if (v.form === 'card') return 'voucher_card'
+  if (v.kind === 'item') return 'voucher_at_counter'
+  if (v.state === 'used') return 'voucher_used'
+  if (v.state === 'expired') return 'voucher_expired'
+  return 'voucher_cant'
+}
+
+/**
+ * A scanned or typed code, for an order of `total` (pence): looked up, then
+ * held for this order. -> { ok } or { ok: false, why: 'preview' |
+ * 'not_found' | 'tries' | 'error' | a word key from voucherRefusal() }.
+ */
+export async function voucherScan(raw, total) {
+  if (state.preview) return { ok: false, why: 'preview' }
+  const code = String(raw || '').trim()
+  if (!code || !(total > 0)) return { ok: false, why: 'not_found' }
+  const why = r => (r.status === 404 ? 'not_found' : r.status === 429 ? 'tries' : 'error')
+  const look = await voucherCall('/pos-api/vouchers/lookup', { code, order_type_id: state.orderType || null, total })
+  if (!look.ok) return { ok: false, why: why(look) }
+  const v = look.data.voucher
+  if (!v.can_spend || !(v.take_pence > 0)) return { ok: false, why: voucherRefusal(v) }
+  // One voucher an order: a new one takes the place of the one held (put
+  // back first; when that fails the first stays on the order).
+  if (state.voucher && !(await voucherRemove()).ok) return { ok: false, why: 'voucher_remove_failed' }
+  const paymentId = ulid()
+  const hold = await voucherCall('/pos-api/vouchers/holds', { code, check_id: orderCheckId(), payment_id: paymentId, amount: v.take_pence })
+  if (!hold.ok) return { ok: false, why: hold.status === 409 ? 'voucher_cant' : why(hold) }
+  const h = hold.data.hold
+  setState({
+    voucher: {
+      hold_id: h.id, payment_id: paymentId, amount: h.amount, hint: v.code_hint || h.code_hint || null,
+      left_after: v.left_after_pence ?? null, total, label: h.label || null,
+    },
+  })
+  return { ok: true }
+}
+
+/**
+ * Take the gift voucher off this order: put back on the server first, then
+ * off the order. -> { ok } or { ok: false } when it couldn't be put back (no
+ * answer): the voucher stays on the order, as its hold still counts against
+ * the card's amount (cardSvc's check), and the guest can try again. A hold
+ * the server no longer has, or can't put back, is taken off the order.
+ */
+export async function voucherRemove() {
+  const v = state.voucher
+  if (!v) return { ok: true }
+  if (!state.preview) {
+    const r = await voucherCall('/pos-api/vouchers/holds/' + v.hold_id + '/release', {})
+    if (!r.ok && r.status !== 404 && r.status !== 409) return { ok: false }
+  }
+  if (state.voucher?.hold_id === v.hold_id) setState({ voucher: null })
+  return { ok: true }
+}
+
+/**
+ * Pay with the gift voucher alone (it covers the order): its hold is kept to
+ * 24 hours first, then the order is placed. -> { ok: false, why: 'released'
+ * | 'error' } when the hold couldn't be kept (released: scan it again).
+ */
+export async function voucherPay() {
+  const v = state.voucher
+  if (!v) return { ok: false, why: 'released' }
+  if (!state.preview) {
+    const r = await voucherCall('/pos-api/vouchers/holds/' + v.hold_id + '/keep', {})
+    if (!r.ok) {
+      const gone = r.status === 409 || r.status === 404
+      if (gone) setState({ voucher: null })
+      return { ok: false, why: gone ? 'released' : 'error' }
+    }
+  }
+  await placeOrder('voucher')
+  return { ok: true }
+}
+
+/** What is left to pay by card once the gift voucher held for this order is taken off (shared/kiosk.js cardLeft()). */
+export const leftToPay = (total, s = state) => cardLeft(total, s.voucher?.amount)
+
 export async function placeOrder(method, payment = null) {
   const { config, device, basket, details, orderType } = state
   const design = config.design
   const loyalty = loyaltyForOrder(state)
+  // Pay at the counter takes no gift voucher: the till takes it there (K1).
+  if (method === 'counter' && state.voucher) {
+    if (!state.preview) releaseVoucherHold(state.voucher)
+    setState({ voucher: null, voucherAtCounter: true })
+  }
+  const voucher = method !== 'counter' && state.voucher ? state.voucher : null
+  // A card was charged: the order must reach the till, refused or not. A
+  // gift voucher alone charged nothing: refused, the guest is told it wasn't
+  // used (Failed), its hold stays for Try again and Start again puts it back.
+  const paid = method === 'card'
+  // A card approved with a gift voucher on the order: the server kept the
+  // hold on approval; asked again in case that didn't reach it.
+  if (voucher && method === 'card' && !state.preview) {
+    api.post('/pos-api/vouchers/holds/' + voucher.hold_id + '/keep', {}, { timeoutMs: 15000 }).catch(() => {})
+  }
   const key = method === 'counter' ? JSON.stringify([basket, details, orderType, loyalty?.rewards?.map(x => x.redemption_id) || null, state.flowsOff, state.flowsAsked]) : null
   const again = key && attempt?.key === key ? attempt : null
   // The kiosk numbers its own orders (lib/numbers.js): the guest's number is
@@ -868,10 +1016,11 @@ export async function placeOrder(method, payment = null) {
   const nums = again ? again.nums : state.preview ? { number: 7, order_no: 7 } : takeNumbers(device, config, { counter: true, day: tradingDay })
   // With what its order flows put on, the prompts answered and what the guest took off.
   const r = again ? again.r : kioskOrder(config, orderEntries(state), {
-    device, checkId: state.loyalty?.checkId || ulid(), newId: () => ulid(), order_type_id: orderType, loyalty,
+    device, checkId: orderCheckId(), newId: () => ulid(), order_type_id: orderType, loyalty,
     charges: orderCharges(state), asked: state.flowsAsked, flows_off: state.flowsOff,
     name: details.name, tent: details.tent, number: nums.number, order_no: nums.order_no,
     payment: method === 'card' ? payment || { ref: null } : null,
+    voucher: voucher ? { hold_id: voucher.hold_id, payment_id: voucher.payment_id, amount: voucher.amount, label: voucher.label } : null,
     send: method === 'counter' && design.checkout.send_counter,
     receipt: false,
   })
@@ -890,7 +1039,7 @@ export async function placeOrder(method, payment = null) {
     const res = await api.post('/pos-api/events', { events: r.events }, { timeoutMs: 20000 })
     const refused = res.results.filter(x => !x.ok && !x.duplicate)
     if (refused.length) {
-      if (method === 'card') return paidButNotSent(r, nums.order_no, refused[0].error)
+      if (paid) return paidButNotSent(r, nums.order_no, refused[0].error)
       setState({ screen: 'failed', error: refused[0].error })
       return
     }
@@ -904,7 +1053,9 @@ export async function placeOrder(method, payment = null) {
     if (design.checkout.receipt === 'always') printReceipt(check).catch(() => {})
   } catch (err) {
     handleError(err)
-    if (method === 'card') return paidButNotSent(r, nums.order_no, null)
+    // No answer: it may have arrived. Paid by card or by a gift voucher (its
+    // hold kept to 24 hours), it waits in the outbox and is sent again.
+    if (method !== 'counter') return paidButNotSent(r, nums.order_no, null)
     setState({ screen: 'failed', error: null })
   }
 }
@@ -953,7 +1104,7 @@ export async function receiptLink() {
 export async function emailReceipt(email) {
   if (state.preview) {
     await new Promise(res => setTimeout(res, 700))
-    return state.method === 'card'
+    return state.method !== 'counter'
       ? { url: null, sent_to: emailHint(email), example: true }
       : { url: null, sent_to: null, will_send_to: emailHint(email), example: true }
   }

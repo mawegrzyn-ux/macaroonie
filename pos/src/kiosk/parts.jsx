@@ -454,6 +454,27 @@ export function Keyboard({ value, onChange, lang = 'en', max = 40, labels = {} }
   )
 }
 
+const CODE_ROWS = ['1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM']
+
+/**
+ * Keys for a gift voucher's code (K1): digits and capital letters, no
+ * spaces. Kept out of a visit's record (data-jprivate, journey.js).
+ */
+export function CodeKeyboard({ value, onChange, max = 24, labels = {} }) {
+  const type = c => { if (value.length < max) onChange(value + c) }
+  return (
+    <div className="k-keys" data-testid="code-keyboard" data-jprivate="">
+      {CODE_ROWS.map(r => (
+        <div key={r} className="k-keys-row">{[...r].map(c => <button key={c} className="k-key" onClick={() => type(c)}>{c}</button>)}</div>
+      ))}
+      <div className="k-keys-row">
+        <button className="k-key k-key-wide" onClick={() => onChange('')}>{labels.clear || 'Clear'}</button>
+        <button className="k-key" onClick={() => onChange(value.slice(0, -1))} aria-label={labels.delete || 'Delete'}><Delete className="mx-auto" /></button>
+      </div>
+    </div>
+  )
+}
+
 const MAIL_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm']
 const MAIL_ENDS = ['@gmail.com', '@hotmail.com', '@outlook.com', '@icloud.com', '.com', '.co.uk']
 

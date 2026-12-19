@@ -95,6 +95,9 @@
 //                                       activates it; a till's sale stays pending until T1)
 //   lookupVoucher / deviceView          a code looked up by a till or kiosk (a kiosk: spendable facts only)
 //   reserveHold / releaseHold / keepHold / holdView   a spend reserved under the voucher's row lock
+//   deviceVouchers(tx, tenantId, venueId, channel)    (K1) whether a venue's till or kiosk spends money vouchers
+//   kioskHeldPence / keepKioskHolds    (K1) a kiosk's holds for an order: cardSvc's amount check, and kept
+//                                       to 24 hours when its card is approved
 //   reserveIssue / releaseIssue / issueView           a voucher sale reserved on a till check
 //   behindTries / deviceTries          wrong codes checked and counted in one step in Postgres (voucher_tries)
 //   triesLocked / countFailure          the two halves, for callers that take the key's lock themselves
@@ -102,6 +105,7 @@
 //   addressKey(kind, ip) / sweepTries() / TRIES_KEEP_HOURS   (W3 review fixes) a client's address as a
 //                                       keyed hash, and spent tries rows swept by the minute job
 //   loadForEvent / useForEvent          the sequencer's store (T1 calls them from posSvc.js)
+//   tillVoucherConfig(tx, tenantId, venueId)   (T2) the till config's vouchers block: what it sells, the tender's name
 //   sweepVouchers({ tenantId, at })     the minute job's: late holds and sales released, vouchers expired
 //   Office cancel, freeze and a new code release the voucher's reserved holds first; an adjust
 //   does when what is left would no longer cover them.
@@ -136,7 +140,7 @@ import { seal, deriveKey } from './vault.js'
 import { brandColours } from './themeColours.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 import { systemSql, withTenant } from '../config/db.js'
-import { spendProblem, available, heldOn, itemCoverProblem, saleProblem } from '../../../shared/vouchers.js'
+import { spendProblem, available, heldOn, itemCoverProblem, saleProblem, saleDesignProblem } from '../../../shared/vouchers.js'
 
 const toDate = v => (v instanceof Date ? v : new Date(v))
 
@@ -2125,6 +2129,41 @@ export async function deviceVenue(tx, tenantId, venueId) {
   return { ...v, timezone: v.timezone || 'Europe/London', currency: String(v.currency || 'GBP').trim() }
 }
 
+/**
+ * Gift vouchers on a till's config (T2: tillConfig()'s vouchers block,
+ * docs/VOUCHERS.md 6.1 and D4), or null when vouchers are
+ * off and none was ever sold: nothing to sell and nothing to take. Else
+ * { on (selling allowed: vouchers switched on), tender_label (the settings'
+ * name for the gift voucher tender), designs }: the designs on sale at tills
+ * (product.sell.till) for this venue, in the office's order, each
+ * { id, name, kind, product (normaliseProduct(): the amounts, the open
+ * range, what an item voucher covers, where it is spent) }; [] while
+ * vouchers are off. A voucher sold before vouchers were switched off can still be taken
+ * (switching off stops new sales only), so the tender stays while any was
+ * sold. No card faces or pictures: the till lists names and amounts.
+ */
+export async function tillVoucherConfig(tx, tenantId, venueId) {
+  const [row] = await tx`SELECT enabled, settings FROM voucher_settings WHERE tenant_id = ${tenantId}`
+  const on = !!row?.enabled
+  if (!on) {
+    const [sold] = await tx`SELECT 1 AS one FROM vouchers WHERE tenant_id = ${tenantId} AND activated_at IS NOT NULL LIMIT 1`
+    if (!sold) return null
+  }
+  const settings = normaliseVoucherSettings(row?.settings || {})
+  const rows = on ? await tx`
+    SELECT id, name, kind, status, product FROM voucher_designs
+     WHERE tenant_id = ${tenantId} AND status = 'on_sale'
+     ORDER BY sort_order, created_at, id` : []
+  const designs = []
+  for (const r of rows) {
+    // The design part of the sale's own rule (saleProblem(), reserveIssue()):
+    // the sheet never offers a design the sale then refuses.
+    if (saleDesignProblem(r, { channel: 'till', venue_id: venueId })) continue
+    designs.push({ id: r.id, name: r.name, kind: r.kind, product: normaliseProduct(r.product, r.kind) })
+  }
+  return { on, tender_label: settings.tender_label, designs }
+}
+
 /** A voucher's reserved holds (lock: FOR UPDATE, after its voucher row). */
 async function liveHolds(tx, tenantId, voucherId, { lock = false } = {}) {
   return lock
@@ -2169,6 +2208,8 @@ export function deviceView(v, { holds = [], kind, venue, order_type_id = null, t
     const probe = price ?? p.amounts?.[0] ?? p.open?.min ?? null
     sale = {
       design_id: design.id, design_name: design.name, kind: design.kind, value_pence: price,
+      // What an item card buys, so the sell sheet names the card's own dish.
+      item: design.kind === 'item' && p.item ? { label: p.item.label || design.name || null, qty: p.item.qty || 1 } : null,
       amounts: price == null ? p.amounts || [] : [], open: price == null ? p.open || null : null,
       problem: saleProblem(design, { channel: 'till', venue_id: venue.id, currency: venue.currency, form: 'card', amount: probe, card: v }),
     }
@@ -2371,12 +2412,72 @@ export async function keepHold(tx, tenantId, id, { device_id = null } = {}) {
   const h = await devicesHold(tx, tenantId, id, device_id)
   if (h.status === 'released') throw httpError(409, 'This gift voucher was put back: scan it again', { code: 'released' })
   if (h.status === 'used') return h
+  return keepRow(tx, tenantId, h)
+}
+
+/** A reserved hold kept to KEEP_HOURS from when it was reserved (its voucher's row locked first, lockHold()). */
+async function keepRow(tx, tenantId, h) {
   const [out] = await tx`
     UPDATE voucher_holds
        SET expires_at = GREATEST(expires_at, reserved_at + make_interval(hours => ${KEEP_HOURS})),
            kept_at = COALESCE(kept_at, now()), updated_at = now()
      WHERE id = ${h.id} AND tenant_id = ${tenantId}
      RETURNING *`
+  return out
+}
+
+// ── The kiosk (gift vouchers K1, docs/VOUCHERS.md 6.6) ──────────
+
+/**
+ * Whether a till's or kiosk's venue spends gift vouchers (kioskConfig()'s
+ * vouchers block, shared/kiosk.js payMethods()): null while Vouchers is off
+ * for the group; else { spend }, true when a money design that has been on
+ * sale (on sale or retired: its vouchers still work) may be spent on the
+ * channel (till | kiosk) at this venue. A voucher's own rules, copied from
+ * its design when it was sold, still decide at the look-up and the hold
+ * (spendProblem()).
+ */
+export async function deviceVouchers(tx, tenantId, venueId, channel) {
+  const [s] = await tx`SELECT enabled FROM voucher_settings WHERE tenant_id = ${tenantId}`
+  if (!s?.enabled) return null
+  const rows = await tx`
+    SELECT kind, product FROM voucher_designs
+     WHERE tenant_id = ${tenantId} AND kind = 'money' AND status <> 'draft'`
+  const spend = rows.some(r => {
+    const p = normaliseProduct(r.product, r.kind)
+    return !!p.spend?.[channel] && (!Array.isArray(p.venue_ids) || p.venue_ids.includes(venueId))
+  })
+  return { spend }
+}
+
+/** Pence a kiosk holds on gift vouchers for one of its orders (cardSvc's amount check: the card pays the rest). */
+export async function kioskHeldPence(tx, tenantId, { check_id, device_id }) {
+  const [r] = await tx`
+    SELECT COALESCE(SUM(amount_pence), 0)::int AS pence FROM voucher_holds
+     WHERE tenant_id = ${tenantId} AND check_id = ${check_id} AND device_id = ${device_id}
+       AND channel = 'kiosk' AND kind = 'money' AND status = 'reserved'`
+  return r?.pence || 0
+}
+
+/**
+ * A kiosk's card payment for an order was approved (cardSvc.js): the gift
+ * vouchers that kiosk holds for the same order are kept to KEEP_HOURS, as
+ * Pay does for an order a voucher pays in full (keepHold()), so the paid
+ * order isn't refused when it is sent from the kiosk's outbox later. Each
+ * voucher's row is locked before its hold (lockHold()). Returns the rows kept.
+ */
+export async function keepKioskHolds(tx, tenantId, { check_id, device_id }) {
+  if (!check_id || !device_id) return []
+  const ids = await tx`
+    SELECT id FROM voucher_holds
+     WHERE tenant_id = ${tenantId} AND check_id = ${check_id} AND device_id = ${device_id}
+       AND channel = 'kiosk' AND status = 'reserved'
+     ORDER BY id`
+  const out = []
+  for (const { id } of ids) {
+    const h = await lockHold(tx, tenantId, id)
+    if (h?.status === 'reserved') out.push(await keepRow(tx, tenantId, h))
+  }
   return out
 }
 
@@ -2686,17 +2787,38 @@ async function eventBy(tx, tenantId, event) {
 // ── The minute job's part (api/src/jobs/vouchers.js) ────────────────────────
 
 /**
+ * Whether a hold is named where the cloud can see it (the sweep leaves it
+ * then): its online order is there, or its check is there with a payment or
+ * a discount naming it (voided or not: settle deals with those). Read under
+ * the hold's lock, after the sequencer's transaction that names it.
+ */
+async function holdNamed(tx, tenantId, h) {
+  const ref = tx.json([{ voucher_hold_id: h.id }])
+  const [named] = await tx`
+    SELECT 1 FROM pos_checks c
+     WHERE c.tenant_id = ${tenantId} AND c.id = ${h.check_id}
+       AND (c.state->'payments' @> ${ref} OR c.state->'discounts' @> ${ref})
+    UNION ALL SELECT 1 FROM orders o WHERE o.tenant_id = ${tenantId} AND o.id = ${h.order_id}
+    LIMIT 1`
+  return !!named
+}
+
+/**
  * Release what has run out and expire vouchers past their date, in system
  * mode (filtered by the tenant found; tenantId narrows it, the tests' way in)
  * at `at` (now). Each row is acted on in its tenant's transaction under the
  * voucher's row lock and looked at again there, so two runs never do it
  * twice:
  *   - reserved holds past expires_at that no cloud check or order names:
- *     their check (check_id) never reached the cloud, or their order
- *     (order_id) isn't there. A hold on a check the cloud has waits for the
- *     check's close (T1's settle) or its event, judged by status (D28);
+ *     their order (order_id) isn't there, and their check (check_id) never
+ *     reached the cloud or names no payment or discount with the hold
+ *     (holdNamed()). A till that reserved one and lost the reply, or left it
+ *     after a refusal, can't hold the voucher's money on an open check past
+ *     its time (2 hours on a till). A hold the check names waits for the
+ *     check's close (T1's settle), judged by status (D28);
  *   - reserved sales (issues) past expires_at whose check never reached the
- *     cloud, taken off (releaseIssueRow());
+ *     cloud or has no voucher sold with the issue, taken off
+ *     (releaseIssueRow());
  *   - active vouchers past expires_at with no reserved hold: history expire
  *     of what is left (breakage), source expiry. A voucher with a live hold
  *     waits until it is used or released.
@@ -2709,7 +2831,9 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
   const lateHolds = await systemSql`
     SELECT x.id, x.tenant_id FROM voucher_holds x
      WHERE x.status = 'reserved' AND x.expires_at <= ${now} ${only}
-       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id)
+       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id
+                         AND (c.state->'payments' @> jsonb_build_array(jsonb_build_object('voucher_hold_id', x.id::text))
+                           OR c.state->'discounts' @> jsonb_build_array(jsonb_build_object('voucher_hold_id', x.id::text))))
        AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.tenant_id = x.tenant_id AND o.id = x.order_id)
      ORDER BY x.expires_at, x.id
      LIMIT ${limit}`
@@ -2718,11 +2842,7 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
       const done = await withTenant(r.tenant_id, async tx => {
         const h = await lockHold(tx, r.tenant_id, r.id)
         if (!h || h.status !== 'reserved' || new Date(h.expires_at) > now) return false
-        const [named] = await tx`
-          SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${h.check_id}
-          UNION ALL SELECT 1 FROM orders o WHERE o.tenant_id = ${r.tenant_id} AND o.id = ${h.order_id}
-          LIMIT 1`
-        if (named) return false
+        if (await holdNamed(tx, r.tenant_id, h)) return false
         await releaseHoldRow(tx, r.tenant_id, h, 'Not used in time')
         return true
       })
@@ -2734,7 +2854,8 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
   const lateIssues = await systemSql`
     SELECT x.id, x.tenant_id FROM voucher_issues x
      WHERE x.status = 'reserved' AND x.expires_at <= ${now} ${only}
-       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id)
+       AND NOT EXISTS (SELECT 1 FROM pos_checks c WHERE c.tenant_id = x.tenant_id AND c.id = x.check_id
+                         AND c.state->'vouchers' @> jsonb_build_array(jsonb_build_object('id', x.id::text)))
      ORDER BY x.expires_at, x.id
      LIMIT ${limit}`
   for (const r of lateIssues) {
@@ -2742,7 +2863,9 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
       const done = await withTenant(r.tenant_id, async tx => {
         const i = await lockIssue(tx, r.tenant_id, r.id)
         if (!i || i.status !== 'reserved' || new Date(i.expires_at) > now) return false
-        const [named] = await tx`SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${i.check_id}`
+        const [named] = await tx`
+          SELECT 1 FROM pos_checks c WHERE c.tenant_id = ${r.tenant_id} AND c.id = ${i.check_id}
+             AND c.state->'vouchers' @> ${tx.json([{ id: i.id }])}`
         if (named) return false
         await releaseIssueRow(tx, r.tenant_id, i, 'Not on a check in time')
         return true
