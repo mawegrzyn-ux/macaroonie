@@ -994,6 +994,35 @@ export function Section() {
         To have a manager approve every voucher sold, switch on <strong>Selling gift vouchers</strong> in Store tech →
         Receipts and payments → Needs a manager every time.
       </InfoBox>
+      <H3>Gift vouchers in the X, the Z and Cash Recon</H3>
+      <P>
+        A gift voucher is never a sale. The sale is the meal it pays for, on the day it is eaten. So the X and Z
+        (and the day in Till reports) keep vouchers out of the sales and show them in a <strong>Gift vouchers</strong>{' '}
+        part of their own. A line with nothing in it is left out, so a day without vouchers looks as it always has.
+      </P>
+      <DataTable
+        head={['Line', 'What it is']}
+        rows={[
+          ['Vouchers sold (Money, Item)', 'Vouchers sold on orders closed that day, for what they were sold for. A money voucher has no VAT. A dish (item) voucher has its VAT on the day it is sold, shown as VAT on item vouchers sold under the VAT.'],
+          ['Vouchers sold refunded', 'Vouchers sold earlier and refunded that day. The refund is in the takings as any refund is.'],
+          ['Gift vouchers taken', 'What your gift vouchers paid that day, less anything put back on them. It is a way of paying, so it is in the takings, but it is not money: Money taken (without gift vouchers) under the total shows what was.'],
+          ['Item vouchers redeemed', 'Dishes a dish voucher covered: what came off them, and what the vouchers were sold for when that differs. The dishes count as sold, at nothing, with no VAT (that was paid when the voucher was sold), and are not discounts.'],
+        ]}
+      />
+      <P>
+        For Cash Recon, set up two things once (Store tech → Cash Recon link):
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Map <strong>Vouchers sold</strong> to an income source of its own, say Vouchers sold, with <strong>Counts as sales</strong> off (Cash Recon settings, Income Sources). The money taken for them is then expected in the till, so the day balances, but it is Other money in, never income.</li>
+        <li>Map <strong>Gift vouchers taken</strong> to a payment channel that isn&apos;t cash (say Gift vouchers, with Counts as cash off), so the cash expected stays the cash.</li>
+      </ul>
+      <P>
+        Then a £50 voucher sold for cash expects £50 of other money in and counts £50 of cash: balanced. A meal
+        paid by voucher is food income, with the takings on the gift voucher channel: balanced. A dish voucher
+        spent on its dish is nothing in either: balanced. A voucher sale refunded takes it off Vouchers sold, not
+        off the food (<strong>minus refunds</strong> leaves it out). Vouchers sold online or in the office never
+        reach a trading day or Cash Recon.
+      </P>
 
       <H3>Guests, seats and courses</H3>
       <P>
@@ -1118,7 +1147,7 @@ export function Section() {
       <DataTable
         head={['Tab', 'What it shows']}
         rows={[
-          ['Days', 'Each trading day: sales, payments, cash expected and counted, revenue streams, order types, VAT, staff, discounts and comps, charges by name (with how often each was taken off and what that came to), voids, cancelled orders (with their reason and what they were worth), refunds, best sellers, open checks. The open day is shown as it stands now.'],
+          ['Days', 'Each trading day: sales, payments, cash expected and counted, gift vouchers (sold, taken and the dishes they covered, when there were any), revenue streams, order types, VAT, staff, discounts and comps, charges by name (with how often each was taken off and what that came to), voids, cancelled orders (with their reason and what they were worth), refunds, best sellers, open checks. The open day is shown as it stands now.'],
           ['Checks', 'Every check of a day with its items, totals and full history: who did what, when, and who approved it.'],
           ['Refused changes', 'Changes a till made offline that couldn\'t be applied when it caught up. Note what was done and mark them dealt with.'],
           ['Print queue', 'Tickets and other jobs, waiting or printed, with the reason when one didn\'t print.'],

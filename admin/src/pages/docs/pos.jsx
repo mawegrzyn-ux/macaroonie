@@ -1811,7 +1811,7 @@ export function Section() {
           ['voucher.added', '{ voucher: { id (the voucher_issues id), voucher_id, design_id, kind money | item, form digital | card, amount, vat_rate, name, for, hint (last 4), voucher_no } } from POST /pos-api/vouchers/issues. Kept on c.vouchers with by, at, day_id, locked false, refunded null. No role permission; the venue switch sell_voucher (MANAGER_ACTIONS, Selling gift vouchers) can make it need a manager. Never on a kiosk (KIOSK_EVENTS).'],
           ['voucher.removed', '{ id }. Refused once the voucher is locked: check.closed locks every voucher sold, so a reopened check can\'t take one off (code locked): it is refunded instead.'],
           ['payment.added, tender gift_voucher', 'Needs voucher_hold_id (a uuid; refused on any other tender), no tip, no tendered. The same hold twice on a check is refused (duplicate). Kept on the payment.'],
-          ['discount.applied with voucher_hold_id', 'An item voucher: scope line, type amount, not a comp, no loyalty_redemption_id or preset_id. No discount permission. Refused when its dishes carry another line discount or comp, when the check is comped, when its value is more than the dishes\' unit_price x qty, or when the hold is already on (D10, D22). checkBreakdowns() gives it kind voucher (CHECK_BREAKDOWNS_V not raised: R1 does).'],
+          ['discount.applied with voucher_hold_id', 'An item voucher: scope line, type amount, not a comp, no loyalty_redemption_id or preset_id. No discount permission. Refused when its dishes carry another line discount or comp, when the check is comped, when its value is more than the dishes\' unit_price x qty, or when the hold is already on (D10, D22). checkBreakdowns() gives it kind voucher (CHECK_BREAKDOWNS_V 2 since R1, migration 365). The sequencer stamps assigned.voucher_face from the voucher\'s face_value_pence (R1); applyEvent() keeps it as the discount\'s face, for the Z\'s Item vouchers redeemed.'],
           ['Covered dishes', 'While an item voucher\'s discount is on: line.changed may change modifiers, never unit_price, price_override or combo, nor lower qty below the discount\'s value; line.deleted and line.voided are refused; another line discount on them is refused, and a comp anywhere on the check (code voucher).'],
           ['Money for vouchers sold (D6)', 'MONEY_TENDERS cash, card_external, card_integrated. payment.added in any other tender may pay only balance - max(0, vouchers.total - moneyPaid(c)); check.closed refuses vouchers.total > moneyPaid(c) (code voucher_money).'],
           ['Moves, merges, cancel', 'lines.moved and check.merged are refused when either check hasVouchers() (code vouchers); check.closed with cancel_reason is refused while vouchers are sold or a voucher discount is on.'],
@@ -1860,6 +1860,53 @@ export function Section() {
         subject&apos;s Gift vouchers sold, the payments subject&apos;s Gift voucher named, the event labels Gift voucher
         sold and taken off, and a discounts kind Gift voucher (dish). Tests:{' '}
         <Mono>shared/pos/test/tillVouchers.test.mjs</Mono>, <Mono>api/test/till-vouchers.test.mjs</Mono>.
+      </P>
+      <H3>Gift vouchers in the day figures, the X and Z, and Cash Recon (19 Dec 2026, migration 365)</H3>
+      <P>
+        Gift vouchers step R1 (<Mono>docs/VOUCHERS.md</Mono> 7). A gift voucher is never a sale: a money voucher
+        is multi-purpose and carries no VAT; an item voucher is single-purpose and carries its VAT when it is sold,
+        none when it is spent. <Mono>dayFigures()</Mono> (<Mono>shared/pos/reports.js</Mono>) adds:
+      </P>
+      <DataTable
+        head={['Figure', 'What']}
+        rows={[
+          ['vouchers.sold', '{ count, amount, by_kind: { money: { count, amount }, item: { count, gross, net, vat } } }: c.vouchers locked (the check closed with them) whose day_id (else the check\'s) is the day. Item VAT is vatIncluded(amount, vat_rate).'],
+          ['vouchers.refunded', 'The same shape: vouchers named by a refund\'s voucher_ids on the day of the refund. The refund itself is in refunds and the tenders as any other.'],
+          ['vouchers.redeemed', '{ count, amount, refunds }: gift_voucher payments that day, and refunds put back on them (tender gift_voucher).'],
+          ['vouchers.items_redeemed', '{ count, cover, face }: the discounts with voucher_hold_id on the day\'s closed checks; cover is what came off the dishes, face what the vouchers were sold for (the discount\'s face).'],
+          ['sales, revenue_streams', 'gross and discounts leave the item vouchers\' cover out (checkTotals().voucher_cover; each line total\'s voucher), so a covered dish counts its units with net 0 and no VAT. Vouchers sold were never in sales (checkTotals() keeps them in vouchers, not total).'],
+          ['discounts', 'Leaves kind voucher out (t.discounts entries marked voucher by checkTotals()).'],
+          ['vat', 'Sales by rate first, then item vouchers sold by rate, each row marked item_vouchers: true.'],
+          ['tenders, takings', 'Unchanged in meaning: gift_voucher is a tender, and takings is every tender plus tips less refunds.'],
+          ['takings_money', 'takings without the gift_voucher tender: the money taken, as the Z prints it.'],
+        ]}
+      />
+      <P>
+        The X and Z (<Mono>dayReportTicket()</Mono>, <Mono>shared/pos/tickets.js</Mono>) print VAT on item vouchers
+        sold under the VAT, Money taken (without gift vouchers) under TOTAL TAKEN when it differs, and a GIFT
+        VOUCHERS block from <Mono>voucherDayLines(v)</Mono>: [label, pence] pairs for Vouchers sold (Money, Item),
+        Vouchers sold refunded, Gift vouchers taken (less put back on them) and Item vouchers redeemed (sold for),
+        an empty line left out. Till reports (<Mono>PosReports.jsx</Mono>) and the till&apos;s Reports screen show
+        the same lines as a Gift vouchers card. A day stored before R1 has no vouchers: nothing is shown.
+      </P>
+      <P>
+        <strong>Stored breakdowns.</strong> <Mono>CHECK_BREAKDOWNS_V</Mono> is 2: at the API&apos;s start{' '}
+        <Mono>backfillCheckProjections()</Mono> writes every check with <Mono>proj_v</Mono> below it again from{' '}
+        <Mono>checkBreakdowns()</Mono> (a voucher discount stored as kind voucher), finding them by the partial index{' '}
+        <Mono>pos_checks_unprojected</Mono>, which migration 365 made <Mono>WHERE proj_v &lt; 2</Mono> (243 had{' '}
+        <Mono>&lt; 1</Mono>). Raising the version again means moving the index in the same pull request.
+      </P>
+      <P>
+        <strong>Cash Recon.</strong> <Mono>reconValues()</Mono> takes the income term <Mono>vouchers_sold</Mono>{' '}
+        (vouchers.sold.amount less vouchers.refunded.amount, for a counted source that doesn&apos;t count as sales,
+        C1), and <Mono>-refunds</Mono> leaves a voucher sale&apos;s refund to it (refunds.amount less
+        vouchers.refunded.amount), so it is never taken off twice. A takings channel can take{' '}
+        <Mono>gift_voucher</Mono> (the settings route takes any of <Mono>TENDER_KEYS</Mono>); Store tech&apos;s Cash
+        Recon link offers it as Gift vouchers taken beside the venue&apos;s tenders, and{' '}
+        <Mono>reconLinks()</Mono> names the terms Vouchers sold and Gift voucher. Website and office sales never
+        reach a till day. Tests: <Mono>shared/pos/test/voucherFigures.test.mjs</Mono>, the X and Z lines in{' '}
+        <Mono>shared/pos/test/tickets.test.mjs</Mono>, and section 7&apos;s three examples through the till&apos;s
+        events, closed with a Z and filled into Cash Recon, in <Mono>api/test/till-voucher-figures.test.mjs</Mono>.
       </P>
       <H3>Till and kiosk improvements (24 Nov 2026, migrations 295 and 296)</H3>
       <P>
@@ -2033,7 +2080,7 @@ export function Section() {
         server stores <Mono>dayFigures()</Mono> (<Mono>shared/pos/reports.js</Mono>, also the till's X / Z)
         and, with <Mono>recon_auto_fill</Mono>, calls <Mono>fillReconFromDay()</Mono>:{' '}
         <Mono>reconValues()</Mono> maps figures through <Mono>recon_map</Mono> (income: revenue stream ids
-        / all / -refunds; takings: tender keys, amount + tips − refunds; SC: <Mono>service_charge</Mono> = every
+        / all / -refunds / vouchers_sold; takings: tender keys, gift_voucher among them, amount + tips − refunds; SC: <Mono>service_charge</Mono> = every
         charge, <Mono>charge:&lt;name&gt;</Mono> = one charge by name from <Mono>figures.charges</Mono>, never both
         counted, and <Mono>tips</Mono>) and{' '}
         <Mono>fillReconDay()</Mono> (<Mono>services/reconFill.js</Mono>, shared with Loyverse) writes only
