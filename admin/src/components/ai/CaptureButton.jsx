@@ -98,7 +98,13 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
   const fileRef = useRef(null)
   const phoneRef = useRef(null)
   const words = useVenueWords(venue || null)
-  useEffect(() => { if (!venue && venues.length) setVenue(venues[0].id) }, [venues, venue])
+  // A venue not in the list (none yet, or the Today page's remembered one from
+  // another group or a deleted venue: maca_today_venue is one key for every
+  // group) becomes the first venue, or Ask Pepper now would stay off with
+  // nothing saying why and Keep for review would be refused.
+  useEffect(() => {
+    if (venues.length && !venues.some(v => v.id === venue)) setVenue(venues[0].id)
+  }, [venues, venue])
   const preview = useRef(null)
   // One send at a time (a second tap lands before the buttons are disabled),
   // and whether the window is still open after an await. live is set here, not

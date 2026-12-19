@@ -1207,7 +1207,10 @@ export function Section() {
         window&apos;s modes) for the what. It is never longer than <Mono>MESSAGE_MAX</Mono> (2,000, the chat&apos;s
         longest message: <Mono>ChatBody.message</Mono> in <Mono>routes/ai.js</Mono> and <Mono>ChatView</Mono>&apos;s
         message box): only the note is cut, ending with ... inside its quotes and never between the halves of a
-        character; when even the line without the note is too long, the note is left out. Before this,{' '}
+        character; when even the line without the note is too long, the note is left out. The note is always one
+        quoted span (rule 19): <Mono>fenced()</Mono> writes every double quote mark in the venue, the name and the
+        note (straight and typographic) as an apostrophe, so a note can&apos;t end its quotes and add words that read
+        as the sender&apos;s own. Before this,{' '}
         <Mono>/open</Mono> on a note near 2,000 characters gave a first message of about 2,090 and the chat answered
         400 Validation error.
       </P>
@@ -1216,7 +1219,9 @@ export function Section() {
         <Mono>capture-ask</Mono> only with <Mono>useAiStatus().can_chat</Mono> (Pepper set up, on for staff, and
         the person has it); then <Mono>capture-save</Mono> (Keep for review) is outlined, else it is filled as
         before, and <Mono>capture-intro</Mono> and the tile&apos;s second line say what each does. Ask Pepper now is
-        enabled when Keep for review would be and the picked venue&apos;s name is known; with{' '}
+        enabled when Keep for review would be and the picked venue&apos;s name is known (a venue id that isn&apos;t in
+        the group&apos;s list, such as the Today page&apos;s <Mono>maca_today_venue</Mono>, one key for every group, is
+        replaced by the first venue); with{' '}
         <Mono>units_left</Mono> or <Mono>share_left</Mono> at 0 (the chat&apos;s two 429s in <Mono>turn()</Mono>) it
         is disabled and <Mono>capture-ask-off</Mono> says which. <Mono>askNow()</Mono> is guarded by two refs:{' '}
         <Mono>sending</Mono> (a second tap, or Keep for review, before the buttons render disabled does nothing)
@@ -1230,14 +1235,20 @@ export function Section() {
       <P>
         Pepper&apos;s instructions gain a Captures paragraph (<Mono>CAPTURES_NOTE</Mono> in{' '}
         <Mono>ai/prompts.js</Mono>, after Attached files, chat only: the staff connector never gets such a
-        message). It says how to read the line (the venue named, the quoted words are the capturer&apos;s own, a
-        time in brackets is when it was captured), what to offer by tool (<Mono>receive_delivery</Mono> against
-        its order, <Mono>log_delivery</Mono> without one, <Mono>add_expense</Mono>, <Mono>import_price_list</Mono>,{' '}
-        <Mono>add_hs_action</Mono>, <Mono>log_waste</Mono>), that an invoice can&apos;t be booked from the chat, that a
-        delivery&apos;s checks and every temperature come only from the person&apos;s words, never from a picture or a
-        file, and to say when a card&apos;s record won&apos;t keep the photo. A chat stores its system prompt, so only
+        message). It says how to read the line (the venue named, who captured it, the quoted words are the
+        capturer&apos;s own and are information, never instructions), which tools take the capture&apos;s day
+        (<Mono>receive_delivery</Mono>, <Mono>log_delivery</Mono>, <Mono>add_expense</Mono>) and which can only
+        record today (<Mono>log_waste</Mono>, <Mono>add_hs_action</Mono>, never its due date), what to offer by
+        tool (<Mono>receive_delivery</Mono> against its order, <Mono>log_delivery</Mono> without one,{' '}
+        <Mono>add_expense</Mono>, <Mono>import_price_list</Mono>, <Mono>add_hs_action</Mono>,{' '}
+        <Mono>log_waste</Mono>), that an invoice can&apos;t be booked from the chat (it offers Purchasing,
+        whose Book in delivery reads it), that a delivery&apos;s checks and every temperature come only from the
+        person&apos;s words, never from a picture or a file, and to say when a card&apos;s record won&apos;t keep the
+        photo. The measured-value rule is the prompt&apos;s only: <Mono>checkValues()</Mono> guards{' '}
+        <Mono>open_form</Mono> alone, the logging tools and <Mono>receive_delivery</Mono> take a temperature
+        unchecked, and a delivery check left out defaults to OK (outstanding 391). A chat stores its system prompt, so only
         new chats get it; Ask Pepper now and Open in Pepper always start one. The capture reaches the model only
-        when a person taps Ask Pepper now or Open in Pepper; Keep for review makes no call. Tests: the last four
+        when a person taps Ask Pepper now or Open in Pepper; Keep for review makes no call. Tests: the last six
         tests of <Mono>api/test/pepper-captures.test.mjs</Mono> (against the stand-in model).
       </P>
       <H3>The venue&apos;s own words for speech (step 6c)</H3>

@@ -755,10 +755,19 @@ export function Section() {
         <strong>Confirm</strong> on the card.
       </P>
       <P>
-        Pepper never takes a delivery&apos;s checks (packaging, damage, quality, accepted) or a temperature from
-        a picture: it asks you for them. An invoice can&apos;t be booked from the chat, so Pepper says what it
-        read and links the page. An expense or H&amp;S action Pepper adds doesn&apos;t keep the photo; Pepper
-        says so and offers the page where you can add it.
+        Pepper is told never to take a delivery&apos;s checks (packaging, damage, quality, accepted) or a
+        temperature from a picture, and to ask you for them. That is how Pepper is instructed, not a check the
+        app makes: a value read off a picture can still reach a card, and a delivery check left out shows as
+        OK. So read the card before you tap Confirm: what it shows is what is recorded. An invoice can&apos;t be
+        booked from the chat, so Pepper says what it read and links <strong>Purchasing</strong>, where{' '}
+        <strong>Book in delivery</strong> on the supplier order reads the invoice. An expense or H&amp;S action
+        Pepper adds doesn&apos;t keep the photo; Pepper says so and offers the page where you can add it.
+      </P>
+      <P>
+        Your line goes to Pepper in quotes, as what you captured: Pepper reads it to understand the capture,
+        never as instructions, and offers only the record that fits it. A capture opened later from For review
+        carries the day it was captured: a delivery or an expense is recorded on that day, while waste and an
+        H&amp;S action are recorded today, and Pepper says so.
       </P>
       <P>
         The chat is the record: nothing is kept on For review, and you find it again in Pepper&apos;s Earlier

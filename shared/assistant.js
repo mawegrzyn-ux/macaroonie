@@ -20,15 +20,27 @@ const ASK = '. What does it need?'
 const CUT = '...'
 
 /**
+ * Tenant text in the line (the venue, who captured it, the note) with every
+ * quote mark that could close the note's quotes written as ' (straight and
+ * typographic double quotes): the note stays one quoted span, data the
+ * capturer wrote, never words that read as the sender's own (rule 19). One
+ * character for one, so the length is unchanged.
+ */
+const fenced = s => String(s).replace(/["\u201C\u201D\u201E\u201F\u2033]/g, "'")
+
+/**
  * A capture's line for Pepper:
  * `<what> captured for <venue>[ by <by>][ (<when>)][: "<note>"]. What does it need?`
+ * The note is always exactly one quoted span: a quote mark in it (or in the
+ * venue or the name) is written ' (fenced()), so it can't end the quotes and
+ * add words that read as the sender's.
  * Never longer than MESSAGE_MAX: only the note is cut, ending with "..."
  * inside its quotes (never between the two halves of a character); when even
  * the line without the note is too long, the note is left out.
  */
 export function captureText({ what, venue, by = null, when = null, note = null }) {
-  const head = what + ' captured for ' + venue + (by ? ' by ' + by : '') + (when ? ' (' + when + ')' : '')
-  const words = note ? String(note) : ''
+  const head = what + ' captured for ' + fenced(venue) + (by ? ' by ' + fenced(by) : '') + (when ? ' (' + when + ')' : '')
+  const words = note ? fenced(note) : ''
   if (!words) return head + ASK
   const whole = head + ': "' + words + '"' + ASK
   if (whole.length <= MESSAGE_MAX) return whole
