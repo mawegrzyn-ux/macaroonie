@@ -47,7 +47,7 @@ import { useMic, MicButton } from './mic'
 import ActionCard from './ActionCard'
 // Pictures, tables, charts and diagrams (artifacts.jsx): loaded when a chat has one.
 const ArtifactCard = lazy(() => import('./artifacts'))
-const ARTIFACTS = new Set(['picture', 'table', 'chart', 'diagram'])
+const ARTIFACTS = new Set(['picture', 'table', 'chart', 'diagram', 'deck'])
 
 function Artifact({ item, linkFor }) {
   return (
