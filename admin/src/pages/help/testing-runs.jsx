@@ -1,0 +1,151 @@
+// src/pages/help/testing-runs.jsx
+// The Help page's "Testing: tools and runs" section: the Testing page's Tools,
+// Runs and Settings tabs and a run's page, for platform admins (docs/TESTING.md,
+// wave 1). Help.jsx gathers every file in this folder (except parts.jsx) and
+// shows them by order, then id.
+import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
+
+export const id = 'testing-runs'
+export const label = 'Testing: tools and runs (platform admins)'
+export const order = 536
+
+export function Section() {
+  return (
+    <section id="testing-runs" data-help="">
+      <H2>Testing: tools and runs (platform admins)</H2>
+      <P>
+        The <strong>Testing</strong> page follows every tool that tests Macaroonie on GitHub: CI on
+        every pull request, the deploy&apos;s builds, the deploys themselves, the nightly
+        simulator, the venue hub and Remote installers on Windows, and the Android and Office app
+        builds. Each of their runs is read from GitHub and kept for 13 months. Only platform admins
+        see the page. It opens on the <strong>Tools</strong> tab; <strong>Runs</strong>,
+        <strong> Tests</strong> (every test in the code) and <strong>Settings</strong> sit beside
+        it.
+      </P>
+      <InfoBox type="info">
+        Nothing on the page starts a run. A tool&apos;s workflow page on GitHub has its own
+        <strong> Run workflow</strong> button where it has one; CI and the two phone app builds
+        start on their own, from pushes and pull requests.
+      </InfoBox>
+
+      <H3>Before anything shows: the GitHub key</H3>
+      <P>
+        Runs are read with a <strong>read-only</strong> GitHub key that a platform admin saves on
+        the <strong>Settings</strong> tab. Until one is saved every tab says &ldquo;Nothing is
+        being recorded: no GitHub key is saved&rdquo;. To make one on GitHub: Settings, Developer
+        settings, Personal access tokens, <strong>Fine-grained tokens</strong>; Repository access
+        <strong> Only select repositories</strong> with the Macaroonie repository; Permissions,
+        <strong> Actions: Read-only</strong> (GitHub adds Metadata, read-only, by itself); and an
+        expiry date. Paste it and tap <strong>Check and save</strong>. The page reads the
+        repository&apos;s workflows with it first, and refuses a key GitHub turns down, one that
+        cannot read Actions, and one that could change the repository (a classic key with the
+        repo or workflow scope).
+      </P>
+      <P>
+        Once saved, the key is never shown again: only its last four characters, who saved it and
+        when, and the day it expires. It is kept sealed, and never written to a log or a mail.
+        Only a platform admin signed in in person can save or remove it: not Pepper&apos;s
+        connector, and not someone switched in on a shared device. <strong>Remove saved key</strong> asks
+        once more before it goes; the runs already recorded stay, and nothing more is recorded or
+        mailed until a key is saved again.
+      </P>
+
+      <H3>Tools</H3>
+      <P>
+        One card per tool. Its heading says how it last finished on <strong>main</strong>{' '}
+        (Passed or Failed). Below: what the tool is, its <strong>latest run</strong> on any branch
+        (still running, with how many jobs are done and the step it is on), its last 30 days (runs,
+        passed, failed, and runs from forks counted apart), how it starts and whether its workflow
+        has a Run workflow button, and links to <strong>Its runs</strong> and
+        <strong> Its workflow on GitHub</strong>. A workflow switched off on GitHub, by hand or by
+        GitHub after 60 days without activity, says so in an amber box.
+      </P>
+      <P>
+        <strong>The deploy&apos;s builds</strong> is a job of CI: it builds the office, the kiosk
+        designer demo and the till apps exactly as the deploy does, and checks the office&apos;s
+        main bundle is under 6 MiB, so a build that breaks fails the pull request instead of the
+        deploy after the merge.
+      </P>
+
+      <H3>Statuses</H3>
+      <P>Every status is a word beside its colour.</P>
+      <DataTable
+        head={['Status', 'What it means']}
+        rows={[
+          ['Queued', 'Waiting for a GitHub machine, or for an earlier run of the same group to finish'],
+          ['Waiting', 'Waiting for an approval on GitHub'],
+          ['Running', 'Running now'],
+          ['Passed', 'Every job passed'],
+          ['Failed', 'A job failed'],
+          ['Timed out', 'A job ran past its time limit'],
+          ['Could not start', 'GitHub could not start it: the workflow file may be broken'],
+          ['Cancelled', 'Stopped before it finished'],
+          ['Skipped', 'Nothing in it needed to run'],
+          ['Looks stuck', 'Shown beside a run not finished after its tool\u2019s time limit (CI and the builds 40 minutes, the simulator 30, the Android build 75)'],
+        ]}
+      />
+
+      <H3>Runs</H3>
+      <P>
+        Every run, newest first, 50 at a time (<strong>Show older runs</strong> for more). Each row
+        shows its status, its title (the commit message or pull request), the tool, its run number,
+        branch, pull request, how it started and who started it, how long ago and how long it took,
+        and its one-line result: &ldquo;All 6 jobs passed&rdquo;, &ldquo;Failed at Tests in API
+        tests (part 2 of 4)&rdquo;, or the simulator&apos;s &ldquo;2 scenarios: 2 passed&rdquo;.
+        Filter by <strong>Tool</strong>, <strong>Status</strong> (with <strong>Not
+        finished</strong> and <strong>Looks stuck</strong>), <strong>Branch</strong> (type it and
+        tap Show) and <strong>Forks</strong>. The filters are in the page&apos;s address, so a
+        filtered list can be shared.
+      </P>
+      <P>
+        A run from someone else&apos;s copy of the repository (a fork) is <strong>counted
+        only</strong>: its status, commit and times are kept, never its branch, title, who started
+        it, jobs, log or result, and it is never mailed about. Forks are hidden unless you pick
+        <strong> Show runs from forks</strong>; the list says how many there were in the last 30
+        days.
+      </P>
+
+      <H3>A run</H3>
+      <P>
+        Tap a run to open it. It shows its status and what it means, the result or how far it has
+        got, how it started, the branch, the commit and the pull request (links to GitHub), when it
+        started and finished and how long it took. <strong>Jobs and steps</strong> lists each job
+        with its status and time; a failed or running job opens to show its steps, and any job opens
+        with a tap. <strong>Show the end of its log</strong> reads the job&apos;s log from GitHub
+        there and then and shows its last 256 KB as plain text; <strong>On GitHub</strong> opens the
+        whole log there. GitHub keeps logs for 90 days. The simulator&apos;s runs add a table of its
+        scenarios: passed or failed, the checks that passed, mismatches (the first few, with what
+        was expected), the p95 time and the seed. A run still going is read again every 15 seconds.
+      </P>
+
+      <H3>Mail</H3>
+      <P>
+        Every platform admin is mailed when something changes, never for each run. Only runs on
+        <strong> main</strong> count, and only those that finished after the key was saved.
+      </P>
+      <DataTable
+        head={['When', 'How often']}
+        rows={[
+          ['A tool fails on main after passing', 'Once when it flips, and once when it passes again'],
+          ['A deploy fails', 'Every failed deploy, and the next deploy that passes'],
+          ['A run looks stuck', 'Once per run'],
+          ['The key expires within 14 days', 'Once per key'],
+          ['A workflow is switched off on GitHub', 'Once each time it is switched off'],
+        ]}
+      />
+
+      <H3>When something is wrong</H3>
+      <P>
+        If GitHub refuses a read (a key that has expired or was revoked, or GitHub down), the tabs
+        show the error in red and when GitHub was last read. If GitHub&apos;s hourly limit is
+        reached, reading stops until it resets, and the page says when. Settings shows when GitHub
+        was last read, and how many reads are left this hour.
+      </P>
+      <P>
+        Links: <Mono>/testing/tools</Mono>, <Mono>/testing/runs</Mono> (with its filters, for
+        example <Mono>/testing/runs?tool=ci&amp;status=failed</Mono>), a run at
+        <Mono> /testing/runs/123</Mono>, and <Mono>/testing/settings</Mono>.
+      </P>
+    </section>
+  )
+}

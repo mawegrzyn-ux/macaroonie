@@ -13,15 +13,17 @@ export function Section() {
     <section id="testing" data-help="">
       <H2>Testing (platform admins)</H2>
       <P>
-        The <strong>Testing</strong> page lists every test and check Macaroonie has: the
-        automated tests, the other checks the pipeline runs, the tools people run by hand, the
-        test tools in the office and the trials written for real devices. Only platform admins
-        see it. Open it from <strong>Testing</strong> in the sidebar's platform list, or search
-        for it.
+        The <strong>Testing</strong> page&apos;s <strong>Tests</strong> tab lists every test and
+        check Macaroonie has: the automated tests, the other checks the pipeline runs, the tools
+        people run by hand, the test tools in the office and the trials written for real devices.
+        Only platform admins see it. Open <strong>Testing</strong> from the sidebar&apos;s platform
+        list, or search for it, and tap <strong>Tests</strong>; the page opens on its
+        <strong> Tools</strong> tab (see Testing: tools and runs).
       </P>
       <InfoBox type="info">
         The list is read from the code at the commit the server has checked out. Nothing on it
-        has been run: the page says what tests exist, not whether they pass. Results come later.
+        has been run: the tab says what tests exist, not whether each passes. How each tool did on
+        GitHub is on the Tools and Runs tabs; results per test come later.
       </InfoBox>
 
       <H3>The header</H3>

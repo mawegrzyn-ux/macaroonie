@@ -8,7 +8,10 @@ revised after a scope review, a safety review and the owner's answers the same d
 **Status.** Wave 0 (as the owner trimmed it) is built: Clear bookings keeps real bookings
 (migration 370), the test database guard, the browser harness and the Play Store pictures' API on
 127.0.0.1, and the developer scripts' refusal of a deployed checkout (Test platform PR A, 19 Dec
-2026). Nothing else is built. **Not being built**: the temporary copy of live and its rehearsal
+2026). The Tests list (C1, migration 373) and wave 1, monitor and report (the Tools, Runs and
+Settings tabs, every run recorded from GitHub with a read-only key, the mail, CI's builds job and
+the simulator's result line; migration 374), are built (19 Dec 2026). C2 (results per test) adds
+to wave 1's tables and its `tests` result line. **Not being built**: the temporary copy of live and its rehearsal
 (wave 3, section 2), and the key that can start runs with everything that hangs on it (section 4).
 
 Part 1 is the main design. Part 2 is the Tests list, a tab of the same page.

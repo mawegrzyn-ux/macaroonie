@@ -25,3 +25,18 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **459. Tests made in a loop have no names of their own yet** *(C1, 19 Dec 2026; C2)*
 - 7 calls in loops make 93 tests at the C1 commit. The lister reads each array's length (a literal, a `const` declared in the file, a spread, a numeric range, and a `.map()` over one of those) for `for`, `for await`, `.forEach()` and `.map()` loops, nested loops multiplying, and shows the call as one line with its template name; the names themselves come from a run's results (C2's reporter). A loop over an array the lister cannot read counts 1 and says "how many is read from a run" (none today).
+
+**460. CI, the deploy and the two phone app builds have no Run workflow button** *(wave 1, 19 Dec 2026)*
+- The Testing page starts nothing (D4 (b)); its links open each workflow's page on GitHub, where Run workflow shows only for a workflow with `workflow_dispatch`. Today that is the simulator, the hub and Remote on Windows (and `db-baseline.yml`, outstanding 442). `ci.yml`, `android-app.yml` and `office-app.yml` run on their pushes and pull requests only, so a run by hand is a re-run of an old one. Adding `workflow_dispatch` to them is a shared file each, named in the pull request title; never to `deploy.yml` without D5.
+
+**461. A deploy shows which step failed, not which part** *(wave 1, 19 Dec 2026)*
+- The deploy's work on the server is one SSH step, so its run shows "Failed at <the SSH step>" and the log's tail; the parts inside it (migrations, builds, the reload) are not read out. A `TESTPLAT-RESULT` line from the deploy, or the part headers its script prints, read by a `deploy` kind in `api/src/testing/resultLine.js`, would name the part.
+
+**462. Mail goes to every platform admin, with no choice** *(wave 1, 19 Dec 2026)*
+- Each notice (a tool failing or passing again, a deploy, a stuck run, the key's expiry, a switched-off workflow) is mailed to every active row of `platform_admins` with an email. There is no per-person setting and no quiet hours; the Settings tab lists who gets it. Mail with no SMTP set up is logged and dropped, never retried.
+
+**463. Wave 1 has been tried only against the stand-in, never the real GitHub** *(wave 1, 19 Dec 2026)*
+- The client, the key check, paging, ETags, the rate limit and the log redirect were tested against `scripts/testing/github-standin.mjs`, built from GitHub's documentation; no request went to api.github.com. The first real key may show differences (the expiry header's format on a fine-grained key, a secondary rate limit's words, the log storage host). After saving the first key, watch the Settings tab's last-read line and the server log for "test runs poll failed".
+
+**464. A job's log is read from GitHub each time it is opened** *(wave 1, 19 Dec 2026)*
+- `runLog()` asks GitHub for the last 5 MB and shows the last 256 KB; nothing is stored or cached, so opening the same log twice reads it twice (one request against the 5,000 an hour). Only the result line is kept. GitHub keeps logs 90 days by default, so an older run's log answers "gone" while its row stays 13 months.

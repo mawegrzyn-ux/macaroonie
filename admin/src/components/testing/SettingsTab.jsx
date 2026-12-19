@@ -6,7 +6,7 @@
 // GitHub before it is saved and refused when it can change the repository;
 // it is never sent back, only its last four characters. Only a platform admin
 // signed in in person can save or remove it (not a connector token, not
-// someone switched into a group). GET/PUT/DELETE /api/platform/testing/github-key.
+// someone switched in on a shared device). GET/PUT/DELETE /api/platform/testing/github-key.
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
