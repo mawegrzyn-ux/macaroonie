@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from 'react-router-dom'
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { sameOriginPath } from '@shared/links.js'
 
 // Flag touch devices on <html> before first render so the Tailwind
 // `notouch:` variant (tailwind.config.js) can gate styles the same way
@@ -103,10 +104,16 @@ function RequireAuth({ children }) {
   return children
 }
 
-/** After Auth0 sends the person back: to the page they asked for. */
+/**
+ * After Auth0 sends the person back: to the page they asked for, when it is a
+ * page of this site. returnTo is the address the person opened before signing
+ * in, so anyone can choose it with a link: a leading slash is not enough
+ * (//host and /\host are other sites to the browser), sameOriginPath() reads
+ * it the way the browser does and anything else goes Home.
+ */
 function onRedirectCallback(appState) {
-  const to = appState?.returnTo
-  if (to && to !== '/' && to.startsWith('/')) window.location.replace(to)
+  const to = sameOriginPath(appState?.returnTo, window.location.origin) ?? '/'
+  if (to !== '/') window.location.replace(to)
   else window.history.replaceState({}, document.title, window.location.pathname)
 }
 

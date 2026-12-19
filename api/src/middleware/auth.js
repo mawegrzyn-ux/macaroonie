@@ -432,7 +432,23 @@ async function identify(req, reply, payload, token) {
 }
 
 /**
- * Role guard factory. Checks the RBAC hierarchy.
+ * Whether the caller has one of these roles in the group: the signed-in
+ * account (a platform admin has every role) and, with an office PIN person
+ * switched in on a shared device, that person too. requireRole() is this as
+ * a guard; a role rule inside a route (team.js: only an owner invites or
+ * promotes an owner) asks it, never req.user.role alone, which is the
+ * account's (18 Dec 2026).
+ */
+export function hasRole(req, ...roles) {
+  // Platform admins pass all role gates, except as someone else on a
+  // shared device: an office PIN person's own role must pass too.
+  const accountOk = !!req.isPlatformAdmin || roles.includes(req.user?.role)
+  const personOk = req.acting?.kind !== 'office' || roles.includes(req.acting.role)
+  return accountOk && personOk
+}
+
+/**
+ * Role guard factory. Checks the RBAC hierarchy (hasRole()).
  * Platform admins bypass all role checks.
  *
  * @example
@@ -441,11 +457,7 @@ async function identify(req, reply, payload, token) {
  */
 export function requireRole(...roles) {
   return async function (req, reply) {
-    // Platform admins pass all role gates, except as someone else on a
-    // shared device: an office PIN person's own role must pass too.
-    const accountOk = req.isPlatformAdmin || roles.includes(req.user?.role)
-    const personOk = req.acting?.kind !== 'office' || roles.includes(req.acting.role)
-    if (!accountOk || !personOk) {
+    if (!hasRole(req, ...roles)) {
       return reply.code(403).send({ error: 'Insufficient permissions' })
     }
   }
