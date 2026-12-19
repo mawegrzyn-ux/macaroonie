@@ -12,11 +12,14 @@ import { ulid } from '../ids.js'
 import {
   applyEvent, eventProblem, replay, TENDERS, VENUE_TENDERS, MONEY_TENDERS, GIFT_VOUCHER,
   otherVoucherRef, moneyPaid, hasVouchers, voucherDiscounts, summary, withoutVoucherCode, voidProblem,
+  nonMoneyLeft, giftRefundLeft, moneyRefundLeft, soldVoucherText, voucherEventOn,
 } from '../checks.js'
 import { checkTotals, voucherTotals } from '../pricing.js'
 import { checkBreakdowns } from '../reports.js'
 import { createSequencer } from '../sequencer.js'
-import { voucherNo } from '../../vouchers.js'
+import { voucherNo, itemCoverValue, itemCoverProblem } from '../../vouchers.js'
+import { billOps } from '../printing.js'
+import { BUTTON_ACTIONS } from '../tillLayout.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
 const VENUE = uuid()
@@ -43,10 +46,10 @@ function run(events, ctx = {}) {
 }
 const apply = (checks, e, ctx = {}) => applyEvent(checks, e, { staffById, ...ctx })
 
-test('tenders: Other voucher is the old key; a gift voucher is ours and not a venue tender yet', () => {
+test('tenders: Other voucher is the old key; a gift voucher is ours and not a venue tender', () => {
   assert.equal(TENDERS.find(t => t.key === 'voucher').label, 'Other voucher')
   assert.equal(TENDERS.find(t => t.key === GIFT_VOUCHER).label, 'Gift voucher')
-  assert.ok(!VENUE_TENDERS.some(t => t.key === GIFT_VOUCHER), 'Store tech does not offer it until T2')
+  assert.ok(!VENUE_TENDERS.some(t => t.key === GIFT_VOUCHER), 'not set in Store tech: tills offer it while vouchers are on (T2, tillConfig())')
   assert.ok(VENUE_TENDERS.some(t => t.key === 'voucher'))
   assert.deepEqual(MONEY_TENDERS, ['cash', 'card_external', 'card_integrated'])
 })
@@ -174,7 +177,10 @@ test('the sell_voucher switch (D19) and the kiosk', () => {
   const no = apply(kiosk, ev('voucher.added', { voucher: sold() }, { check_id: k, staff_id: KIOSK }))
   assert.equal(no.code, 'kiosk')
   const gift = apply(kiosk, ev('payment.added', { payment: { id: ulid(), tender: GIFT_VOUCHER, amount: 500, voucher_hold_id: uuid() } }, { check_id: k, staff_id: KIOSK }))
-  assert.equal(gift.code, 'kiosk', 'K1 brings vouchers to the kiosk')
+  // K1: a kiosk takes a gift voucher held for its order; this check has
+  // nothing to pay yet, so the payment is refused for that, not for the kiosk.
+  assert.notEqual(gift.code, 'kiosk', 'K1 brings vouchers to the kiosk')
+  assert.equal(gift.code, 'paid')
 })
 
 test('vouchers sold are paid in money (D6), at payment and at close; locked once closed', () => {
@@ -285,12 +291,19 @@ test('an item voucher on its dishes: the rules around it (D10, D22) and its brea
   const other = ev('discount.applied', { discount: { id: ulid(), scope: 'line', type: 'percent', value: 10, line_ids: [a.id], name: 'Staff' } }, { check_id: id, staff_id: CARA })
   let r = apply(checks, other)
   assert.ok(r.ok, r.error)
-  assert.match(apply(r.checks, ev('discount.applied', { discount: vd() }, { check_id: id })).error, /have a discount on them/)
+  assert.match(apply(r.checks, ev('discount.applied', { discount: vd() }, { check_id: id })).error, /has a discount on it/)
 
   // A comp on the check: refused.
   r = apply(checks, ev('discount.applied', { discount: { id: ulid(), scope: 'check', comp: true, reason: 'Birthday', name: 'Comp' } }, { check_id: id, staff_id: CARA }))
   assert.ok(r.ok, r.error)
   assert.match(apply(r.checks, ev('discount.applied', { discount: vd() }, { check_id: id })).error, /comped/)
+
+  // A dish typed in at another price: refused here as the hold refuses it (one rule, voucherLineProblem(); review fix F10).
+  const typedChecks = structuredClone(checks)
+  Object.assign(typedChecks[id].lines.find(l => l.id === a.id), { price_override: true, unit_price: 1300 })
+  const typed = apply(typedChecks, ev('discount.applied', { discount: vd() }, { check_id: id }))
+  assert.equal(typed.code, 'voucher')
+  assert.match(typed.error, /typed price/)
 
   // Anna has no discount permission; the voucher needs none.
   r = apply(checks, ev('discount.applied', { discount: vd() }, { check_id: id }))
@@ -558,4 +571,166 @@ test('the sequencer: each voucher event checked against the server\'s reservatio
   }
   // Other events still go through on the hub.
   assert.ok((await hub.submit(ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: 1200 } }, { check_id: id2 }))).ok)
+})
+
+// ── Step T2: the till's screens ─────────────────────────────────────────────
+
+test('T2: a digital voucher\'s send date rides on voucher.added, for the receipt\'s words', () => {
+  const add = v => eventProblem(ev('voucher.added', { voucher: v }, { check_id: ulid() }))
+  assert.equal(add(sold({ send_on: '2026-12-24' })), null)
+  assert.equal(add(sold({ send_on: null })), null)
+  assert.match(add(sold({ send_on: '24/12/2026' })), /send_on/)
+  assert.match(add(sold({ send_on: 20261224 })), /send_on/)
+  const id = ulid()
+  const v = sold({ for: 'Sam', send_on: '2026-12-24' })
+  const checks = run([ev('check.opened', { mode: 'counter' }, { check_id: id }), ev('voucher.added', { voucher: v }, { check_id: id }),
+    ev('voucher.added', { voucher: sold() }, { check_id: id })])
+  assert.equal(checks[id].vouchers[0].send_on, '2026-12-24')
+  assert.equal(checks[id].vouchers[1].send_on, null)
+})
+
+test('T2: a voucher sold, in words (docs/VOUCHERS.md 6.1)', () => {
+  assert.equal(soldVoucherText({ kind: 'money', form: 'card', hint: '8RWC' }), 'Gift voucher, card ...8RWC')
+  assert.equal(soldVoucherText({ kind: 'money', form: 'card' }), 'Gift voucher, card')
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', for: 'Sam', send_on: '2026-12-12' }), 'Gift voucher for Sam, emailed 12 Dec')
+  assert.equal(soldVoucherText({ kind: 'item', name: 'Afternoon tea', form: 'digital', send_on: '2027-01-03' }), 'Gift voucher: Afternoon tea, emailed 3 Jan')
+  assert.equal(soldVoucherText({ kind: 'item', name: 'Afternoon tea', form: 'card', hint: 'AB12' }), 'Gift voucher: Afternoon tea, card ...AB12')
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital' }), 'Gift voucher, emailed', 'no day known')
+  // Sold today and sent when the check is paid: the day it was sold, on the venue's clock.
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', for: 'Jo', at: '2026-12-19T14:00:00Z' }), 'Gift voucher for Jo, emailed 19 Dec')
+  // Half past midnight in London in June is still the 10th in UTC: the venue's day (review fix F6).
+  const late = { kind: 'money', form: 'digital', at: '2026-06-10T23:30:00Z' }
+  assert.equal(soldVoucherText(late), 'Gift voucher, emailed 11 Jun', 'London by default')
+  assert.equal(soldVoucherText(late, 'Europe/London'), 'Gift voucher, emailed 11 Jun')
+  assert.equal(soldVoucherText(late, 'America/New_York'), 'Gift voucher, emailed 10 Jun')
+  // A day that isn't one is left out, never "45 undefined".
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', send_on: '2026-13-45' }), 'Gift voucher, emailed')
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', send_on: '2026-02-30' }), 'Gift voucher, emailed')
+  assert.equal(soldVoucherText({ kind: 'money', form: 'digital', at: 'not a time' }), 'Gift voucher, emailed')
+})
+
+test('T2: a check waits for a gift voucher event only while what it names is still on the check (D28; review fix F2)', () => {
+  const id = ulid()
+  const v = sold()
+  const pay = { id: ulid(), tender: GIFT_VOUCHER, amount: 1000, voucher_hold_id: uuid() }
+  const added = ev('voucher.added', { voucher: v }, { check_id: id })
+  const paid = ev('payment.added', { payment: pay }, { check_id: id })
+  let checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('line.added', { line: line(3000) }, { check_id: id }),
+    added, paid,
+  ])
+  assert.equal(voucherEventOn(checks[id], added), true)
+  assert.equal(voucherEventOn(checks[id], paid), true)
+  // Staff take the sale off and the payment off: neither waits any more.
+  checks = apply(checks, ev('voucher.removed', { id: v.id }, { check_id: id })).checks
+  checks = apply(checks, ev('payment.voided', { payment_id: pay.id, reason: 'Wrong voucher' }, { check_id: id, staff_id: CARA })).checks
+  assert.equal(voucherEventOn(checks[id], added), false)
+  assert.equal(voucherEventOn(checks[id], paid), false)
+  // An item voucher's discount, then taken off.
+  const a = checks[id].lines[0]
+  const disc = { id: ulid(), scope: 'line', type: 'amount', value: 1000, line_ids: [a.id], name: 'Gift voucher', voucher_hold_id: uuid() }
+  const applied = ev('discount.applied', { discount: disc }, { check_id: id })
+  checks = apply(checks, applied).checks
+  assert.equal(voucherEventOn(checks[id], applied), true)
+  checks = apply(checks, ev('discount.removed', { discount_id: disc.id }, { check_id: id, staff_id: CARA })).checks
+  assert.equal(voucherEventOn(checks[id], applied), false)
+  // Anything else, and a check it can't see, waits.
+  assert.equal(voucherEventOn(checks[id], ev('refund.added', { refund: { id: ulid() } }, { check_id: id })), true)
+  assert.equal(voucherEventOn(null, added), true)
+})
+
+test('T2: what a gift voucher may pay, and what can go back where (D6, D9)', () => {
+  // A meal of 12.00 and a 25.00 voucher sold: 37.00 due, a gift voucher pays the meal only.
+  const id = ulid()
+  const v = sold()
+  let checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('line.added', { line: line(1200) }, { check_id: id }),
+    ev('voucher.added', { voucher: v }, { check_id: id }),
+  ])
+  assert.equal(checkTotals(checks[id]).balance, 3700)
+  assert.equal(nonMoneyLeft(checks[id]), 1200)
+  let r = apply(checks, ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: 1000 } }, { check_id: id }))
+  assert.ok(r.ok, r.error)
+  checks = { ...checks, ...r.checks }
+  assert.equal(nonMoneyLeft(checks[id]), 1200, 'cash pays the voucher first')
+  r = apply(checks, ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: 1500 } }, { check_id: id }))
+  checks = { ...checks, ...r.checks }
+  assert.equal(nonMoneyLeft(checks[id]), 1200, 'the voucher is paid now; the meal is left')
+  const giftPay = ulid()
+  r = apply(checks, ev('payment.added', { payment: { id: giftPay, tender: GIFT_VOUCHER, amount: 1300, voucher_hold_id: uuid() } }, { check_id: id }))
+  assert.equal(r.code, 'overpaid')
+  r = apply(checks, ev('payment.added', { payment: { id: giftPay, tender: GIFT_VOUCHER, amount: 1200, voucher_hold_id: uuid(), label: 'Gift voucher ...8RWC (£5.00 left)' } }, { check_id: id }))
+  assert.ok(r.ok, r.error)
+  checks = { ...checks, ...r.checks }
+  assert.equal(checks[id].payments.at(-1).label, 'Gift voucher ...8RWC (£5.00 left)', 'the hold\'s words label the payment')
+  assert.equal(nonMoneyLeft(checks[id]), 0)
+  r = apply(checks, ev('check.closed', {}, { check_id: id }))
+  assert.ok(r.ok, r.error)
+  checks = { ...checks, ...r.checks }
+  const c = checks[id]
+  assert.equal(giftRefundLeft(c, giftPay), 1200)
+  assert.equal(giftRefundLeft(c, ulid()), 0, 'not one of its payments')
+  assert.equal(moneyRefundLeft(c), 0, 'the money paid the voucher, which stays live')
+  assert.equal(moneyRefundLeft(c, [v.voucher_id]), 2500, 'refunding the voucher sale frees its money')
+  r = apply(checks, ev('refund.added', { refund: { id: ulid(), tender: GIFT_VOUCHER, amount: 200, payment_id: giftPay, reason: 'Cold' } }, { check_id: id, staff_id: CARA }))
+  assert.ok(r.ok, r.error)
+  assert.equal(giftRefundLeft(r.checks[id], giftPay), 1000)
+})
+
+test('T2: the receipt lists the vouchers sold before TOTAL, which is what was due', () => {
+  const id = ulid()
+  const checks = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('line.added', { line: line(1200) }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ for: 'Sam', send_on: '2026-12-12' }) }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ kind: 'item', form: 'card', amount: 1500, vat_rate: 20, name: 'Afternoon tea', hint: 'AB12' }) }, { check_id: id }),
+    ev('payment.added', { payment: { id: ulid(), tender: 'cash', amount: 5200 } }, { check_id: id }),
+  ])
+  const ops = billOps(checks[id], { settings: {}, venue: { name: 'Thai Cafe' } })
+  const pairs = ops.filter(o => o.t === 'pair').map(o => o.left + ' | ' + o.right)
+  const at = name => pairs.findIndex(x => x.startsWith(name))
+  assert.ok(at('Gift voucher for Sam, emailed 12 Dec | ') >= 0, pairs.join('\n'))
+  // Sold late in the evening, sent when paid: the receipt says the venue's day, from the print config's time zone.
+  const late = run([
+    ev('check.opened', { mode: 'counter' }, { check_id: id }),
+    ev('voucher.added', { voucher: sold({ for: 'Jo' }) }, { check_id: id, client_at: '2026-06-10T23:30:00Z' }),
+  ])
+  const words = cfg => billOps(late[id], cfg).filter(o => o.t === 'pair').map(o => o.left).find(x => x.startsWith('Gift voucher for Jo'))
+  assert.equal(words({ settings: {}, venue: { name: 'Thai Cafe' }, timezone: 'Europe/London' }), 'Gift voucher for Jo, emailed 11 Jun')
+  assert.equal(words({ settings: {}, venue: { name: 'Thai Cafe' }, timezone: 'America/New_York' }), 'Gift voucher for Jo, emailed 10 Jun')
+  assert.ok(pairs.some(x => /^Gift voucher: Afternoon tea, card \.\.\.AB12 \| .*15\.00/.test(x)), pairs.join('\n'))
+  assert.ok(at('Gift voucher for Sam') < at('TOTAL'))
+  assert.match(pairs[at('TOTAL')], /52\.00/, 'TOTAL is the meal and the vouchers')
+  // The dish's VAT and the item voucher's VAT, one 20% row: 12.00 + 15.00 gross is 22.50 net, 4.50 VAT.
+  const vat = pairs.filter(x => x.startsWith('VAT'))
+  assert.deepEqual(vat, ['VAT 20% on £22.50 | £4.50'])
+})
+
+test('T2: Sell a gift voucher is a till layout button for the order', () => {
+  const a = BUTTON_ACTIONS.find(x => x.key === 'sell_voucher')
+  assert.ok(a)
+  assert.equal(a.check, true)
+  assert.equal(a.label, 'Sell a gift voucher')
+})
+
+test('T2: an item voucher takes off its dearest dishes\' own price (D22)', () => {
+  const a = { id: 'a', item_id: 'tea', qty: 1, unit_price: 1800 }
+  const b = { id: 'b', item_id: 'tea', qty: 2, unit_price: 2200 }
+  const c = { id: 'c', item_id: 'tea', qty: 1, unit_price: 1500 }
+  const check = { lines: [a, b, c], discounts: [] }
+  const rules = { item: { qty: 2, item_ids: ['tea'], section_ids: [] } }
+  assert.equal(itemCoverValue(rules, check, ['a']), 1800)
+  assert.equal(itemCoverValue(rules, check, ['a', 'b']), 4400, 'the two dearest units: both of line b')
+  assert.equal(itemCoverValue(rules, check, ['a', 'c']), 3300)
+  assert.equal(itemCoverValue(rules, check, []), 0)
+  assert.equal(itemCoverValue(rules, check, ['nope']), 0)
+  assert.equal(itemCoverValue({ item: { qty: 1 } }, check, ['a', 'b']), 2200)
+  // What it gives is what the server's check allows, and no more.
+  for (const ids of [['a'], ['a', 'b'], ['a', 'c']]) {
+    const value = itemCoverValue(rules, check, ids)
+    assert.equal(itemCoverProblem(rules, check, ids, value), null)
+    assert.match(itemCoverProblem(rules, check, ids, value + 1), /at most/)
+  }
 })

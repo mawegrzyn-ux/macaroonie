@@ -301,7 +301,7 @@ function TableTile({ table, list, allTables, style, onTap, compact = false, pick
   const own = (list || []).filter(x => x.table_id === table.id)
   const c = own[0]
   const party = (list || []).find(x => joinedTables(x).length)
-  const total = own.reduce((s, x) => s + checkTotals(x).total, 0)
+  const total = own.reduce((s, x) => s + checkTotals(x).due, 0)
   const covers = own.reduce((s, x) => s + (Number(x.covers) || 0), 0)
   return (
     <button onClick={() => onTap(table)} style={style} data-testid="table-tile" data-table={table.id} data-label={table.label} data-state={state}
@@ -417,7 +417,7 @@ function TableRows({ tables, byTable, config, onTap, checkRow, picked = null, em
         // Joined to a party whose row is at its main table.
         if (list.length && list.every(c => c.table_id !== t.id)) return null
         if (list.length === 1) return <div key={t.id} className={ring(t.id)} data-picked={picked?.includes(t.id) ? '1' : ''}>{checkRow(list[0], () => onTap(t))}</div>
-        const total = list.reduce((s, x) => s + checkTotals(x).total, 0)
+        const total = list.reduce((s, x) => s + checkTotals(x).due, 0)
         const state = tableState(list)
         return (
           <button key={t.id} onClick={() => onTap(t)} data-testid="table-row" data-table={t.id} data-label={t.label} data-state={state} data-picked={picked?.includes(t.id) ? '1' : ''}
@@ -472,7 +472,7 @@ export function CheckRow({ check, config, onClick, active = false, buttonProps =
         </div>
       </div>
       <div className="text-right shrink-0">
-        <div className="font-bold tabular-nums">{money(t.total)}</div>
+        <div className="font-bold tabular-nums">{money(t.due)}</div>
         {t.paid > 0 && <div className="text-xs text-ok font-semibold">{money(t.paid)} paid</div>}
       </div>
     </button>

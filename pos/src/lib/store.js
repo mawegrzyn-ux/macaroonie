@@ -13,7 +13,8 @@
 //   checks     confirmed + outbox applied: what the screens show
 
 import { useSyncExternalStore } from 'react'
-import { applyEvent, eventProblem, CHECK_EVENTS } from '@shared/pos/checks.js'
+import { applyEvent, eventProblem, CHECK_EVENTS, nonMoneyLeft, voucherEventOn } from '@shared/pos/checks.js'
+import { voucherNeed } from '@shared/vouchers.js'
 import { tablesAsked, tableHolders } from '@shared/pos/tables.js'
 import { permissionProblem, managerProblem } from '@shared/pos/permissions.js'
 import { billOps, receiptHere, receiptPrinterOf } from '@shared/pos/printing.js'
@@ -133,6 +134,8 @@ export function printConfig(config = state.config, device = state.device) {
   const by = (rows, f = r => r) => Object.fromEntries((rows || []).map(r => [r.id, f(r)]))
   return {
     venue: { name: config.venue?.name },
+    // The venue's clock, for days in words (a gift voucher's send day).
+    timezone: config.venue?.timezone || 'Europe/London',
     settings: config.settings,
     printers: by(config.printers),
     tables: by(config.tables, t => ({ label: t.label })),
@@ -453,6 +456,10 @@ function makeEvent(type, payload, { check_id = null, approved_by = null, staff_i
  */
 export function dispatchMany(specs) {
   if (!state.staff) return { ok: false, error: 'Sign in first' }
+  // D28: a check doesn't close while a gift voucher event of it waits for the cloud's answer.
+  for (const [type, , opts] of specs) {
+    if (type === 'check.closed' && opts?.check_id && voucherWaiting(opts.check_id).length) return { ok: false, error: VOUCHER_WAITING, code: 'voucher_waiting' }
+  }
   let checks = currentChecks()
   const before = checks
   // The venue's tables, and for each event who holds the tables it asks for
@@ -629,6 +636,105 @@ async function sendCheck(checkId) {
   return !waiting()
 }
 
+// ── Gift vouchers (docs/VOUCHERS.md 6.1 to 6.3, D28) ─────────────────────
+// Looking a code up, reserving a spend (a hold) or a sale (an issue) and
+// putting one back need the cloud (D3: offline, Other voucher with the
+// number or last 4). The check's waiting events go first (as cardStart).
+// The event naming the reservation is dispatched and the till waits for the
+// cloud's answer (cloudAnswer()): refused, the reservation is put back;
+// no answer in 12 s, the check shows Waiting and can't close until it comes.
+
+// Paying with one offline: Other voucher takes ours by its number or last 4
+// (D3). Selling one has no offline way: Other voucher is a payment, not a sale.
+const VOUCHERS_OFFLINE = 'Gift vouchers need a connection: to pay with one now, take it as Other voucher with its number or last 4'
+const SELL_OFFLINE = 'Selling a gift voucher needs a connection: try again when the till is back online'
+/** Why a check can't close yet (D28): a gift voucher event of it the cloud hasn't answered. */
+export const VOUCHER_WAITING = 'Waiting for Macaroonie to confirm the gift voucher: the check can close once it does'
+
+async function voucherApi(path, body, { sale = false } = {}) {
+  const offline = sale ? SELL_OFFLINE : VOUCHERS_OFFLINE
+  if (state.online === false) return { ok: false, offline: true, error: offline }
+  try {
+    return { ok: true, data: await api.post(path, body, { timeoutMs: 15000 }) }
+  } catch (err) {
+    if (err instanceof OfflineError || err?.offline) {
+      handleError(err)
+      return { ok: false, offline: true, error: offline }
+    }
+    return { ok: false, error: err.message || 'Gift vouchers didn\'t answer', code: err.code || null, status: err.status || null }
+  }
+}
+/**
+ * A code scanned or typed: what the till may show (voucherSvc deviceView()),
+ * for this check's order type and what a gift voucher may pay on it. sale:
+ * a printed card looked up to sell (the offline words say so).
+ */
+export const voucherLookup = (code, check = null, { sale = false } = {}) => voucherApi('/pos-api/vouchers/lookup', {
+  code, order_type_id: check?.order_type_id || null, total: check ? nonMoneyLeft(check) : null,
+}, { sale })
+/** Send the check's waiting events first: { ok } or { ok: false, error }. sale: for selling one. */
+export async function voucherReady(checkId, { sale = false } = {}) {
+  if (state.online === false) return { ok: false, offline: true, error: sale ? SELL_OFFLINE : VOUCHERS_OFFLINE }
+  if (!(await sendCheck(checkId))) return { ok: false, error: 'The check hasn\'t reached Macaroonie yet: try again in a moment' }
+  return { ok: true }
+}
+/** Reserve a spend: { code, check_id, payment_id, amount } or { code, check_id, line_ids, amount, check }. */
+export const voucherHold = body => voucherApi('/pos-api/vouchers/holds', { ...body, staff_id: state.staff?.id || null })
+export const voucherHoldRelease = id => voucherApi('/pos-api/vouchers/holds/' + id + '/release', {})
+/** Reserve a sale on the check (digital, or a printed card by its code). */
+export const voucherIssue = body => voucherApi('/pos-api/vouchers/issues', { ...body, staff_id: state.staff?.id || null }, { sale: true })
+export const voucherIssueRelease = id => voucherApi('/pos-api/vouchers/issues/' + id + '/release', {}, { sale: true })
+
+// Events a sheet is waiting on (cloudAnswer()): a refusal of one is the
+// sheet's to deal with (Try again, or put the reservation back).
+const awaited = new Set()
+/**
+ * A gift voucher event refused after nobody waits on it any more (the 12 s
+ * passed, or the sheet closed): its reservation goes back (D28), so the
+ * voucher's money or the card isn't kept on a check it isn't on. A release
+ * of one already used or on the check is refused by the server: no harm.
+ */
+function putBackRefused(e) {
+  if (!e || awaited.has(e.id)) return
+  const need = voucherNeed(e, {})
+  if (need?.kind === 'hold' && need.id) voucherHoldRelease(need.id)
+  else if (need?.kind === 'issue' && need.id) voucherIssueRelease(need.id)
+}
+
+/**
+ * The cloud's answer to an event this till dispatched, waiting up to ms:
+ * { ok: true } accepted, { ok: false, error, code } refused, { waiting: true }
+ * no answer yet (it stays in the outbox, and is sent on).
+ */
+export async function cloudAnswer(eventId, ms = 12000) {
+  const until = Date.now() + ms
+  awaited.add(eventId)
+  try {
+    for (;;) {
+      const refused = state.conflicts.find(c => c.id === eventId)
+      if (refused) return { ok: false, error: refused.error, code: refused.code || null }
+      if (!state.outbox.some(e => e.id === eventId)) return { ok: true }
+      if (Date.now() >= until) return { ok: false, waiting: true }
+      if (!flushing && state.online !== false) scheduleFlush(0)
+      await new Promise(r => setTimeout(r, 250))
+    }
+  } finally {
+    awaited.delete(eventId)
+  }
+}
+
+/**
+ * This check's gift voucher events not yet answered whose voucher, payment or
+ * discount is still on the check (D28: it can't close until they are;
+ * voucherEventOn(): taken off, it no longer waits).
+ */
+export function voucherWaiting(checkId, s = state) {
+  const waiting = s.outbox.filter(e => e.check_id === checkId && voucherNeed(e, {}))
+  if (!waiting.length) return waiting
+  const c = currentChecks(s)[checkId]
+  return waiting.filter(e => voucherEventOn(c, e))
+}
+
 export async function cardStart(check, amount, tip = 0) {
   if (!state.config?.card_machine) return { ok: false, error: 'This till has no card machine' }
   if (state.online === false) return { ok: false, error: 'The card machine needs a connection: take the card on another machine and use Card' }
@@ -695,6 +801,7 @@ export async function flush() {
       const e = batch.find(x => x.id === r.id)
       conflicts.unshift({ id: r.id, type: e?.type, check_id: e?.check_id, error: r.error, code: r.code, at: new Date().toISOString() })
       toast('Not saved: ' + r.error, 'bad', 7000)
+      putBackRefused(e)
     }
     // Through the venue hub the cloud may still be out of reach.
     setState({ confirmed, outbox, conflicts: conflicts.slice(0, 50), ...(viaHub ? {} : { online: true }) })

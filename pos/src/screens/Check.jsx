@@ -17,12 +17,16 @@
 // Leaving a table-service order with items not sent can ask first (the
 // till's Leaving an order: leave()), and with the dish counts on, a dish
 // comes off from its own button (the till's take-one-off: takeOneOff()).
+// Gift vouchers (gift vouchers step T2): a layout's Sell a gift voucher
+// button or More sells one (SellVoucherModal); a gift voucher's QR scanned
+// here is looked up: one that can be spent opens Pay with it, a printed card
+// not sold yet opens the sale.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Send, Printer, CreditCard, MoreHorizontal, Flame, Users, Eye, Flag, Star, Ban } from 'lucide-react'
 import { checkLabel, heldCourses } from '@shared/pos/checks.js'
 import { checkTotals } from '@shared/pos/pricing.js'
-import { useTill, useChecks, dispatch, toast, setPresence, othersOn, serverName, printBill, signOut, currentChecks } from '../lib/store.js'
+import { useTill, useChecks, dispatch, toast, setPresence, othersOn, serverName, printBill, signOut, currentChecks, voucherLookup } from '../lib/store.js'
 import { choiceZones, buttonBorderStyle } from '@shared/pos/tillLayout.js'
 import { discountList, fitsScope } from '@shared/pos/discounts.js'
 import { useTillLayout, lastReceiptCheck } from '../lib/tillLayout.js'
@@ -39,6 +43,7 @@ import MenuPanel from '../components/MenuPanel.jsx'
 import ItemModal from '../components/ItemModal.jsx'
 import LineModal from '../components/LineModal.jsx'
 import PayModal from '../components/PayModal.jsx'
+import { SellVoucherModal, isVoucherScan } from '../components/GiftVouchers.jsx'
 import LoyaltyModal from '../components/LoyaltyModal.jsx'
 import AllergyModal from '../components/AllergyModal.jsx'
 import MenusModal from '../components/MenusModal.jsx'
@@ -89,6 +94,7 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
   const codes = useMemo(() => codeIndex(Object.values(config?.items || {})), [config])
   const scanRef = useRef(null)
   scanRef.current = code => {
+    if (isVoucherScan(code)) return scanVoucher(code)
     const hit = findByCode(codes, code)
     if (!hit) return toast('No item has the code ' + code, 'bad')
     const item = config?.items?.[hit.item_id]
@@ -101,6 +107,25 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
       return toast(r.error, 'bad')
     }
     toast('Added ' + item.name, 'ok')
+  }
+  // A gift voucher's QR (MV1.): looked up on the cloud, then Pay with it, or
+  // the sale of a printed card not sold yet. Scanned while Pay or Sell is
+  // open, the open sheet takes it (its own `at` makes the panel start again).
+  const scanVoucher = async code => {
+    if (!check || check.closed_at) return toast('This check can\'t take a gift voucher now', 'bad')
+    if (!config?.vouchers) return toast('Gift vouchers are switched off', 'bad')
+    const r = await voucherLookup(code, currentChecks()[check.id] || check)
+    if (!r.ok) return toast(r.error, 'bad', 6000)
+    const v = r.data.voucher
+    if (v.status === 'inactive' && v.form === 'card') {
+      if (!config.vouchers.on) return toast('Gift vouchers are switched off: the office switches them on in Gift vouchers, Settings', 'bad', 6000)
+      return setModal({ kind: 'sell_voucher', card: { code, voucher: v, at: Date.now() } })
+    }
+    if (!v.can_spend) return toast(v.problem || 'This gift voucher can\'t be used here', 'bad', 6000)
+    if (!check.lines.length) return toast('Add the order first, then scan the gift voucher', 'bad')
+    const gift = { code, voucher: v, at: Date.now() }
+    if (modal?.kind === 'pay') return setModal({ ...modal, gift })
+    pay({ gift })
   }
   useEffect(() => {
     let buf = ''
@@ -478,12 +503,12 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
           <Send size={20} /><span className="text-xs">Send{unsent ? ' ' + unsent : ''}</span>
         </button>),
     !hidden.has('bill') && (
-      <button key="bill" className="btn h-16 flex-col gap-0" style={lookOf('bill')} disabled={!check.lines.length} onClick={bill} data-testid="check-bill">
+      <button key="bill" className="btn h-16 flex-col gap-0" style={lookOf('bill')} disabled={!check.lines.length && !(check.vouchers || []).length} onClick={bill} data-testid="check-bill">
         <Printer size={20} /><span className="text-xs">Bill</span>
       </button>
     ),
     !hidden.has('pay') && (
-      <button key="pay" className={cx('btn h-16 flex-col gap-0', !colourOf('pay') && 'btn-ok')} style={lookOf('pay')} disabled={t.total <= 0 && !check.lines.length} onClick={() => pay()} data-testid="check-pay">
+      <button key="pay" className={cx('btn h-16 flex-col gap-0', !colourOf('pay') && 'btn-ok')} style={lookOf('pay')} disabled={t.due <= 0 && !check.lines.length} onClick={() => pay()} data-testid="check-pay">
         <CreditCard size={20} /><span className="text-xs">Pay {money(Math.max(0, t.balance))}</span>
       </button>
     ),
@@ -507,7 +532,7 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
   // A till layout's button (shared/pos/tillLayout.js BUTTON_ACTIONS). Dishes
   // come through pick() (LayoutScreen calls it).
   const runButton = async b => {
-    const items = () => (check.lines.length ? true : (toast('Nothing on the order yet', 'bad'), false))
+    const items = () => (check.lines.length || (check.vouchers || []).length ? true : (toast('Nothing on the order yet', 'bad'), false))
     switch (b.action) {
       case 'exact_cash': return items() && pay({ autoExact: 'cash' })
       case 'exact_card': return items() && pay({ autoExact: 'card' })
@@ -555,6 +580,7 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
       }
       case 'offers': return (config.promotions || []).length ? setModal({ kind: 'offers' }) : toast('No offers are on', 'bad')
       case 'loyalty': return config.loyalty ? setModal({ kind: 'loyalty' }) : toast('Loyalty isn\'t switched on', 'bad')
+      case 'sell_voucher': return config.vouchers?.on ? setModal({ kind: 'sell_voucher' }) : toast('Gift vouchers are switched off', 'bad')
       case 'open_item': return setModal({ kind: 'open_item' })
       case 'cancel_order': return check.lines.length ? setModal({ kind: 'cancel' }) : toast('Nothing on the order to cancel', 'bad')
       case 'no_sale': return setModal({ kind: 'nosale' })
@@ -615,6 +641,7 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
       {modal?.kind === 'sc' && <ChargesModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'offers' && <OffersModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'loyalty' && <LoyaltyModal check={check} config={config} onClose={close} />}
+      {modal?.kind === 'sell_voucher' && <SellVoucherModal key={modal.card?.at || 'sell'} check={check} config={config} start={modal.card ? { card: modal.card } : null} onClose={close} />}
       {modal?.kind === 'allergy' && <AllergyModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'move' && <MoveModal check={check} config={config} preselect={modal.lineIds || []} onClose={close} onOpen={onOpen} />}
       {modal?.kind === 'merge' && <MergeModal check={check} config={config} onClose={close} />}
@@ -630,7 +657,7 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
       {modal?.kind === 'nosale' && <NoSale onClose={close} />}
       {modal?.kind === 'sold_out' && <SoldOutModal item={modal.item} config={config} onClose={close} onAdd={pick} />}
       {modal?.kind === 'unsent' && <UnsentModal check={check} config={config} onClose={close} onPay={() => pay({ ...modal.opts, unsentAsked: true })} />}
-      {modal?.kind === 'pay' && <PayModal check={check} sendOnClose={isCounter || unsentAtPay(config) === 'send'} autoExact={modal.autoExact || null} initialTender={modal.tender || null}
+      {modal?.kind === 'pay' && <PayModal check={check} sendOnClose={isCounter || unsentAtPay(config) === 'send'} autoExact={modal.autoExact || null} initialTender={modal.tender || null} gift={modal.gift || null}
         onClose={close} onClosed={() => { close(); onBack() }} />}
       {/* An order flow's prompt, on top of everything; it steps aside while a
           dish it offers has its choices window open. */}

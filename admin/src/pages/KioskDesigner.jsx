@@ -1227,6 +1227,8 @@ function CheckoutPanel({ s, d, set, setup, canManage }) {
           checked={c.pay_card} onChange={v => set('checkout', { pay_card: v })} />
         <Toggle label="Pay at the counter" hint="The order goes to the tills' Counter list with its number; staff take payment there."
           checked={c.pay_counter} onChange={v => set('checkout', { pay_counter: v })} />
+        <Toggle label="Pay with a gift voucher" hint="Guests scan or type a money voucher's code; it pays the order, or a card pays the rest. Shown when Gift vouchers are on and a design lets vouchers be spent on kiosks at this venue. Printed cards are taken at the counter."
+          checked={c.pay_voucher} onChange={v => set('checkout', { pay_voucher: v })} />
         {c.pay_counter && (
           <Toggle label="Start pay-at-counter orders straight away" hint="On: the kitchen gets the order as soon as it's placed. Off: when staff take payment."
             checked={c.send_counter} onChange={v => set('checkout', { send_counter: v })} />
@@ -1919,7 +1921,7 @@ function summaryOf(id, d) {
   if (id === 'menu') return TILE_LABELS[d.layout.tiles] + ', ' + (d.menu.rail === 'none' ? 'section tiles, ' : '') + (d.menu.home ? bannersText(d.menu) + ', ' + d.menu.featured.length + ' tiles' : 'No home page') + (d.menu.hidden_section_ids.length ? ', ' + d.menu.hidden_section_ids.length + ' sections left off' : '')
   if (id === 'choices') return DISPLAY_LABELS[d.options.display] + ', ' + TILE_LABELS[d.layout.option_tiles].toLowerCase() + (d.layout.option_pictures ? '' : ', words only') + (d.layout.option_align === 'center' ? ', centred' : '') + (d.options.wheel_spin_picks ? ', a spin picks' : '') + (d.options.entrance !== 'none' ? ', ' + CHOICE_ENTRANCES.find(x => x.key === d.options.entrance).label.toLowerCase() : '')
     + (d.options.group_looks.length ? ', ' + d.options.group_looks.length + ' option group' + (d.options.group_looks.length === 1 ? '' : 's') + ' their own way' : '')
-  if (id === 'checkout') return [d.checkout.pay_card && 'Card', d.checkout.pay_counter && 'At the counter'].filter(Boolean).join(' and ') || 'No way to pay'
+  if (id === 'checkout') return [d.checkout.pay_card && 'Card', d.checkout.pay_voucher && (d.checkout.pay_card || d.checkout.pay_counter) && 'Gift voucher', d.checkout.pay_counter && 'At the counter'].filter(Boolean).join(', ') || 'No way to pay'
   if (id === 'done') {
     const big = { auto: 'Tent number if typed', number: 'Order number', tent: d.checkout.number_kind === 'table' ? 'Table number' : 'Tent number', name: 'Customer name' }[d.done.main]
     return [big + ' big', d.done.types.length ? d.done.types.length + ' order type' + (d.done.types.length === 1 ? '' : 's') + ' their own way' : null,

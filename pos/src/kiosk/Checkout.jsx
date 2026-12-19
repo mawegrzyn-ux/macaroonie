@@ -1,10 +1,11 @@
 // The kiosk's way from the order to the order number: the basket (change
 // quantities, edit, offers that apply, "Anything else?"), the guest's name
 // and table number when the order type asks for them (Store tech > revenue
-// streams), how to pay, the card reader, sending, and the order number.
+// streams), how to pay (a gift voucher, Voucher.jsx), the card reader,
+// sending, and the order number.
 
 import { useEffect, useMemo, useState } from 'react'
-import { Minus, Plus, Pencil, Trash2, CreditCard, Store, Printer, Check, AlertTriangle, ShoppingBag, Mail, QrCode } from 'lucide-react'
+import { Minus, Plus, Pencil, Trash2, CreditCard, Store, Printer, Check, AlertTriangle, ShoppingBag, Mail, QrCode, Gift } from 'lucide-react'
 import { lineGross, groupModifiers } from '@shared/pos/pricing.js'
 import { countParts } from '@shared/combos.js'
 import { configItem, comboCtx } from '@shared/pos/offers.js'
@@ -14,7 +15,7 @@ import { qrSvg } from '@shared/qr.js'
 import {
   useKiosk, textsFor, go, openBuilder, setQty, addToBasket, setDetails, placeOrder, methods, restart, soldOut, printResultReceipt,
   receiptLink, emailReceipt, getState as getFresh, cardStart, cardCheck, cardCancel, cardTest, setCardWaiting, itemOffNow,
-  beforePaying, setFlowOff,
+  beforePaying, setFlowOff, leftToPay, orderCheckId,
 } from './store.js'
 import { ulid } from '@shared/pos/ids.js'
 import { cx, Photo, PickPhoto, BundlePhoto, Keyboard, NumberPad, EmailKeyboard, Sheet, BackButton, usePortrait } from './parts.jsx'
@@ -311,23 +312,37 @@ export function Pay() {
   const texts = textsFor(s)
   const { ui, money } = texts
   const { totals } = useBasketTotals(s)
+  const m = methods(s.config)
+  const tile = 'k-card flex flex-col items-center gap-[.6em] p-[calc(var(--k-pad)*1.4)] border-0'
   return (
     <div className="absolute inset-0 flex flex-col" data-testid="k-pay">
       <div className="flex-1 min-h-0 k-scroll p-[var(--k-pad)] flex flex-col items-center justify-center gap-[calc(var(--k-pad)*1.4)]">
         <h2 className="k-head text-[2.2em] m-0 text-center">{ui('how_to_pay')}</h2>
-        <div className="k-head text-[2.6em]">{totals ? money(totals.total) : ''}</div>
-        <div className="grid grid-cols-2 gap-[var(--k-pad)] w-full max-w-[900px]">
-          <button className="k-card flex flex-col items-center gap-[.6em] p-[calc(var(--k-pad)*1.4)] border-0" style={{ background: 'var(--k-primary)', color: 'var(--k-primary-text)' }}
-            onClick={() => go('card')} data-testid="k-pay-card">
-            <CreditCard size={72} strokeWidth={1.4} />
-            <span className="k-head text-[1.5em]">{ui('pay_card')}</span>
-            <span>{ui('pay_card_hint')}</span>
-          </button>
-          <button className="k-card flex flex-col items-center gap-[.6em] p-[calc(var(--k-pad)*1.4)] border-0" onClick={() => placeOrder('counter')} data-testid="k-pay-counter">
-            <Store size={72} strokeWidth={1.4} />
-            <span className="k-head text-[1.5em]">{ui('pay_counter')}</span>
-            <span className="k-muted">{ui('pay_counter_hint')}</span>
-          </button>
+        <div className="k-head text-[2.6em]" data-testid="k-pay-total">{totals ? money(totals.total) : ''}</div>
+        <div className={cx('grid gap-[var(--k-pad)] w-full', m.length > 2 ? 'grid-cols-3 max-w-[1200px]' : 'grid-cols-2 max-w-[900px]')}>
+          {m.includes('card') && (
+            <button className={tile} style={{ background: 'var(--k-primary)', color: 'var(--k-primary-text)' }}
+              onClick={() => go('card')} data-testid="k-pay-card">
+              <CreditCard size={72} strokeWidth={1.4} />
+              <span className="k-head text-[1.5em]">{ui('pay_card')}</span>
+              <span>{ui('pay_card_hint')}</span>
+            </button>
+          )}
+          {/* Gift vouchers (K1): a money voucher pays it all, or with a card for the rest (Voucher.jsx). */}
+          {m.includes('voucher') && (
+            <button className={tile} onClick={() => go('voucher')} data-testid="k-pay-voucher">
+              <Gift size={72} strokeWidth={1.4} />
+              <span className="k-head text-[1.5em]">{ui('pay_voucher')}</span>
+              <span className="k-muted">{ui('pay_voucher_hint')}</span>
+            </button>
+          )}
+          {m.includes('counter') && (
+            <button className={tile} onClick={() => placeOrder('counter')} data-testid="k-pay-counter">
+              <Store size={72} strokeWidth={1.4} />
+              <span className="k-head text-[1.5em]">{ui('pay_counter')}</span>
+              <span className="k-muted">{ui('pay_counter_hint')}</span>
+            </button>
+          )}
         </div>
       </div>
       <div className="k-bar shrink-0">
@@ -359,7 +374,7 @@ function CardFrame({ children, onBack }) {
         {children}
       </div>
       <div className="k-bar shrink-0">
-        <BackButton onClick={onBack || (() => go(methods(s.config).length > 1 ? 'pay' : 'basket'))} label={ui('back')} />
+        <BackButton onClick={onBack || (() => go(s.voucher ? 'voucher' : methods(s.config).length > 1 ? 'pay' : 'basket'))} label={ui('back')} />
       </div>
     </div>
   )
@@ -382,12 +397,15 @@ function Declined({ title, onRetry }) {
 }
 
 function AmountDue({ totals, children }) {
-  const { ui, money } = textsFor(useKiosk())
+  const s = useKiosk()
+  const { ui, money } = textsFor(s)
   return (
     <>
       <CreditCard size={110} strokeWidth={1.2} className="text-[var(--k-primary)]" />
       <div className="k-muted font-semibold">{ui('card_amount')}</div>
-      <div className="k-head text-[3em]" data-testid="k-card-amount">{totals ? money(totals.total) : ''}</div>
+      {/* What a gift voucher held for the order leaves (K1). */}
+      <div className="k-head text-[3em]" data-testid="k-card-amount">{totals ? money(leftToPay(totals.total, s)) : ''}</div>
+      {s.voucher && <div className="k-muted font-semibold" data-testid="k-card-voucher">{ui('card_after_voucher', { amount: money(s.voucher.amount) })}</div>}
       {children}
     </>
   )
@@ -429,7 +447,9 @@ function MachineCard() {
   const [round, setRound] = useState(0)          // Try again starts a new payment
   const [pay, setPay] = useState(null)           // the attempt from the server
   const [failed, setFailed] = useJourneyState('card', null)     // 'declined' | 'unavailable'
-  const total = totals?.total || 0
+  // The order's total, and what the card takes: the total less a gift voucher held for the order (K1).
+  const orderTotal = totals?.total || 0
+  const total = leftToPay(orderTotal, s)
 
   // Start a payment for the total, then ask how it goes until it ends.
   useEffect(() => {
@@ -453,7 +473,7 @@ function MachineCard() {
       if (CARD_FINAL.includes(p.status)) { current = null; setFailed('declined'); return }
       timer = setTimeout(() => cardCheck(p.id).then(follow, () => { timer = setTimeout(() => follow(p), 1500) }), 1500)
     }
-    cardStart(paymentId, total).then(follow, err => {
+    cardStart(paymentId, total, { check_id: orderCheckId(), total: orderTotal }).then(follow, err => {
       if (!alive) return
       // The machine is still busy with an earlier payment from this kiosk: cancel that one first.
       if (err?.code === 'busy' && err.data?.payment_id) cardCancel(err.data.payment_id).catch(() => {})
@@ -467,7 +487,7 @@ function MachineCard() {
       // Left the card step (Back, idle, start again): stop the machine waiting.
       if (current && !CARD_FINAL.includes(current.status)) cardCancel(current.id).catch(() => {})
     }
-  }, [round, total])
+  }, [round, total, orderTotal])
 
   if (failed) {
     return (
@@ -556,8 +576,10 @@ export function Done() {
   const again = () => setLeft(d.behaviour.done_secs)
 
   const typed = !!(s.details?.tent || '').trim()
+  // Paid on the kiosk: by card, a gift voucher or both (K1).
+  const paid = s.method === 'card' || s.method === 'voucher'
   const note = r.pending ? ui('paid_pending')
-    : s.method === 'card' ? (typed ? null : info.main === 'name' ? ui('paid_note_name') : ui('paid_note'))
+    : paid ? (typed ? null : info.main === 'name' ? ui('paid_note_name') : ui('paid_note'))
       : d.checkout.counter_note ? t(TK.design(d.id, 'counter_note'), d.checkout.counter_note)
         : d.checkout.send_counter ? ui('counter_note_sent') : ui('counter_note')
   const thanks = d.checkout.thanks ? t(TK.design(d.id, 'thanks'), d.checkout.thanks) : ui('thank_you')
@@ -567,7 +589,7 @@ export function Done() {
   const qr = d.done.receipt_qr && !r.pending
   // An order paid at the counter can ask too: the API keeps the address until
   // the till takes payment, then sends it (its page shows the bill until then).
-  const counter = s.method !== 'card'
+  const counter = !paid
   const email = d.done.receipt_email && !r.pending
   const asked = mail === 'sent' || mail === 'waiting'
   const big = info.value.length > 8 ? 'text-[4.2em]' : info.value.length > 5 ? 'text-[5.5em]' : 'text-[7em]'
@@ -583,6 +605,8 @@ export function Done() {
           <div key={l.key} className={cx('max-w-[760px]', l.key === 'number' ? 'k-head text-[1.6em]' : 'text-[1.2em] font-semibold')} data-testid="k-done-line" data-key={l.key}>{doneLine(l, tentKind, ui)}</div>
         ))}
         {note && <div className="max-w-[760px] text-[1.2em]" data-testid="k-done-note">{note}</div>}
+        {s.voucherAtCounter && !paid && <div className="max-w-[760px] text-[1.2em] font-semibold" data-testid="k-done-voucher-show">{ui('voucher_show')}</div>}
+        <VoucherPaid check={r.check} voucher={s.voucher} texts={texts} />
         {message && <div className="max-w-[760px] text-[1.2em]" data-testid="k-done-message">{message}</div>}
         {qr && <ReceiptQr texts={texts} />}
         <div className="flex gap-[var(--k-gap)] flex-wrap justify-center mt-[var(--k-pad)]">
@@ -613,6 +637,23 @@ export function Done() {
             )
           }} />
       )}
+    </div>
+  )
+}
+
+/** How a gift voucher paid the order (K1): its part, a card's part, and what is left on the voucher. */
+function VoucherPaid({ check, voucher, texts }) {
+  const { ui, money } = texts
+  const pays = (check?.payments || []).filter(p => !p.voided)
+  const gift = pays.filter(p => p.tender === 'gift_voucher')
+  if (!gift.length) return null
+  const cards = pays.filter(p => p.tender === 'card_integrated' || p.tender === 'card_external')
+  const sum = list => list.reduce((n, p) => n + (p.amount || 0), 0)
+  return (
+    <div className="k-card px-[var(--k-pad)] py-[.7em] flex flex-col gap-[.2em] max-w-[760px] text-[1.15em]" data-testid="k-done-voucher">
+      <div className="font-semibold flex items-center gap-[.4em] justify-center"><Gift size={22} /> {ui('done_voucher', { amount: money(sum(gift)) })}</div>
+      {cards.length > 0 && <div className="font-semibold">{ui('done_card', { amount: money(sum(cards)) })}</div>}
+      {voucher?.left_after != null && <div className="k-muted">{ui('done_voucher_left', { amount: money(voucher.left_after) })}</div>}
     </div>
   )
 }
@@ -685,7 +726,8 @@ export function Failed() {
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-[var(--k-pad)] p-[var(--k-pad)] text-center" data-testid="k-failed">
       <AlertTriangle size={90} />
       <h1 className="k-head text-[2.4em] m-0">{ui('failed_title')}</h1>
-      <div className="text-[1.2em] max-w-[700px]">{ui('failed_body')}</div>
+      {/* Paid with a gift voucher alone: nothing was charged and the voucher wasn't used (K1). */}
+      <div className="text-[1.2em] max-w-[700px]" data-testid="k-failed-body">{ui(s.method === 'voucher' ? 'voucher_not_used' : 'failed_body')}</div>
       {s.error && <div className="k-muted max-w-[700px]">{s.error}</div>}
       <div className="flex gap-[var(--k-gap)] flex-wrap justify-center">
         <button className="k-btn k-btn-big" onClick={() => go('basket')}><ShoppingBag /> {ui('your_order')}</button>

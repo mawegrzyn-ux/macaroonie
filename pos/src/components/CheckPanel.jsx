@@ -20,6 +20,10 @@
 // changed shows under its own line, dimmed meanwhile. In a layout zone with a
 // background of its own (clear), the panel lets it show through: the lines
 // stay white, the rest takes the zone's words (zone-muted for notes).
+//
+// Gift vouchers sold on the check show above its Total (gift vouchers step
+// T2, GiftVouchers.jsx SoldVoucherRows): Waiting until the cloud answers, and
+// a tap takes one off (asked twice). The Total is what is due, vouchers too.
 
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Send, Hourglass, Flame, Ban, Gift, Percent, ChefHat, AlertTriangle, Layers, GripVertical, Trash2, Workflow, Lock, SlidersHorizontal } from 'lucide-react'
@@ -32,6 +36,7 @@ import { groupByCourse, groupBySeat, canRegroup, canChangeOptions } from '../lib
 import { lineClash, clashWords } from '../lib/allergyFit.js'
 import { flowNameOf } from '../lib/orderFlows.js'
 import DraftRow, { useDraft } from './DraftLine.jsx'
+import { SoldVoucherRows } from './GiftVouchers.jsx'
 
 const ACTION_W = 104   // the button a swipe shows
 const SWIPE_START = 12 // px sideways before a press counts as a swipe
@@ -362,7 +367,8 @@ export default function CheckPanel({ check, config, onLine, onAction, onEdit = n
         {t.charges.filter(x => x.amount > 0).map(x => (
           <Row key={x.id} label={chargeLabel(x)} value={money(x.amount)} />
         ))}
-        <Row label={<b>Total</b>} value={<b className="text-[1.33em]">{money(t.total)}</b>} />
+        <SoldVoucherRows check={check} clear={clear} />
+        <Row label={<b>Total</b>} value={<b className="text-[1.33em]">{money(t.due)}</b>} />
         {t.paid > 0 && <Row label="Paid" value={money(t.paid)} className={clear ? '' : 'text-ok'} />}
         {t.paid > 0 && <Row label={<b>Left to pay</b>} value={<b>{money(t.balance)}</b>} />}
       </div>
@@ -380,7 +386,7 @@ export default function CheckPanel({ check, config, onLine, onAction, onEdit = n
 }
 
 function Row({ label, value, className }) {
-  return <div className={cx('flex justify-between gap-3 tabular-nums', className)}><span>{label}</span><span>{value}</span></div>
+  return <div className={cx('flex justify-between gap-3 tabular-nums', className)}><span className="min-w-0">{label}</span><span className="shrink-0 whitespace-nowrap">{value}</span></div>
 }
 
 export function unsentCount(check) {

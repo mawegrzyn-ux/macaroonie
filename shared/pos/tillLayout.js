@@ -300,6 +300,8 @@ export const BUTTON_ACTIONS = [
   { key: 'charge', label: 'A charge', check: true, group: 'Order' },
   { key: 'offers', label: 'Offers', check: true, group: 'Order' },
   { key: 'loyalty', label: 'Loyalty', check: true, group: 'Order' },
+  // A gift voucher sold on the check (docs/VOUCHERS.md 6.1): greyed while gift vouchers are off.
+  { key: 'sell_voucher', label: 'Sell a gift voucher', check: true, group: 'Order' },
   { key: 'open_item', label: 'Item not on menu', check: true, group: 'Order' },
   { key: 'cancel_order', label: 'Cancel order', check: true, group: 'Order' },
   { key: 'no_sale', label: 'No sale (open drawer)', check: false, group: 'Till' },
