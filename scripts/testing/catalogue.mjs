@@ -68,7 +68,8 @@ export function openTree(root, rev = null) {
     }
     read.prefetch = list => catFiles(root, commit, list.filter(f => files.has(f) && !cache.has(f)), cache)
   }
-  return { commit, short: commit.slice(0, 7), files, names, read, rev }
+  const date = git(root, ['show', '-s', '--format=%cI', commit]).trim()
+  return { commit, short: commit.slice(0, 7), date, files, names, read, rev }
 }
 
 function catFiles(root, commit, list, cache) {
@@ -532,7 +533,7 @@ function areasOf(root, tree, files) {
 }
 
 /**
- * The whole list at a commit: { commit, short, groups, suites, files, totals, unlisted }.
+ * The whole list at a commit: { commit, short, date, groups, automated, suites, files, totals, unlisted }.
  * `root` is the checkout; `rev` a commit to read instead of the files on disk.
  */
 export function listTests({ root = process.cwd(), rev = null, registry: given = null } = {}) {
@@ -662,7 +663,7 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
     automated: { tests: automated.reduce((n, x) => n + x.tests, 0), files: automated.reduce((n, x) => n + x.files, 0) },
     groups: Object.fromEntries(groups.map(x => [x.id, { suites: x.suites, files: x.files, tests: x.tests }])),
   }
-  return { commit: tree.commit, short: tree.short, groups, automated: registry.automated || [], suites, files, totals, unlisted }
+  return { commit: tree.commit, short: tree.short, date: tree.date, groups, automated: registry.automated || [], suites, files, totals, unlisted }
 }
 
 // ── What people read ────────────────────────────────────────
