@@ -4,7 +4,7 @@
 import { buildApp }                          from './app.js'
 import { sql, systemSql, reportSql }         from './config/db.js'
 import { env }                               from './config/env.js'
-import { attachWss }                         from './config/ws.js'
+import { attachWss, closeWss }               from './config/ws.js'
 import { loadJobs }                          from './jobs/queues.js'
 import { checkVault, sealStoredSecrets }     from './services/vault.js'
 import { startProcessBeat, watchWorker }     from './services/platformStatus.js'
@@ -32,15 +32,36 @@ let stopBeat = null
 let stopAlerts = null
 
 // ── Graceful shutdown ────────────────────────────────────────
+// PM2 stops a worker with SIGINT and kills it kill_timeout later
+// (ecosystem.config.cjs): the old worker of a reload (every deploy, and a
+// worker over max_memory_restart), and on pm2 stop. Sockets are told 1012
+// first, so devices reconnect at once to the other worker and the server's
+// close isn't held open by them (it was, until the kill, before 18 Dec 2026:
+// outstanding 283). Then the server finishes the requests it has and the jobs
+// theirs, side by side, and the pools end. SHUTDOWN_MS bounds the whole stop,
+// well inside kill_timeout: whatever still runs then is cut, as a kill would,
+// and the exit code says so (1).
+const SHUTDOWN_MS = 8_000
+let stopping = false
 const shutdown = async (signal) => {
+  if (stopping) return
+  stopping = true
+  const began = Date.now()
   app.log.info({ signal }, 'Shutting down')
+  setTimeout(() => {
+    app.log.warn({ ms: SHUTDOWN_MS }, 'Shutdown ran out of time: stopping with work unfinished')
+    process.exit(1)
+  }, SHUTDOWN_MS).unref()
   stopBeat?.()
   stopAlerts?.()
-  await app.close()
-  for (const [, w] of workers) await w.close()
-  await sql.end()
-  await systemSql.end()
-  await reportSql.end()
+  const sockets = closeWss()
+  await Promise.allSettled([
+    sockets,
+    app.close(),
+    ...workers.map(([, w]) => w.close()),
+  ])
+  await Promise.allSettled([sql.end({ timeout: 2 }), systemSql.end({ timeout: 2 }), reportSql.end({ timeout: 2 })])
+  app.log.info({ ms: Date.now() - began }, 'Shut down')
   process.exit(0)
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'))
@@ -58,6 +79,10 @@ try {
   // by middleware/auth.js's verifyAccessToken, as the API's requests are)
   attachWss(app.server)
   app.log.info('WebSocket server attached at /ws')
+  // PM2's wait_ready (ecosystem.config.cjs): a reload stops the old worker
+  // only once its new one says this, so there is always one listening. No
+  // IPC channel outside PM2 (dev, tests, the simulator): nothing to tell.
+  process.send?.('ready')
 
   // Menus made before menu publishing get their first release (migration 165).
   const { backfillFirstReleases } = await import('./services/menuReleases.js')

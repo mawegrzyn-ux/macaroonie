@@ -261,6 +261,7 @@
     "api/src/services/vault.js",
     "api/test/core-moves.test.mjs",
     "api/test/core-role-description.test.mjs",
+    "api/test/core-shutdown.test.mjs",
     "api/test/core-signin-domains.test.mjs",
     "api/test/core-signin.test.mjs",
     "api/test/shared-devices.test.mjs",

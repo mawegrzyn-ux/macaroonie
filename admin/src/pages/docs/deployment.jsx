@@ -119,14 +119,15 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
       <H3>Production deploy</H3>
       <P>
         Deployment is automated via <strong>GitHub Actions</strong> on every push. To deploy: run{' '}
-        <Mono>git push</Mono> from the local laptop — the Actions workflow builds and restarts the
-        API and admin portal automatically.
+        <Mono>git push</Mono> from the local laptop — the Actions workflow builds the admin portal
+        and the device apps and reloads the API automatically, one worker at a time, so the API keeps
+        answering through a deploy (Restarts and memory, below).
       </P>
       <InfoBox type="tip">
         Migrations are <strong>applied automatically</strong> by the deploy workflow
         via <Mono>api/scripts/migrate.js</Mono>. The runner tracks applied files in a
         <Mono>schema_migrations</Mono> table and only applies new ones — each in its
-        own transaction. A failing migration aborts the deploy before the API restarts.
+        own transaction. A failing migration aborts the deploy before the API reloads.
       </InfoBox>
       <H3>Migration runner</H3>
       <P>
@@ -236,13 +237,53 @@ git push origin main
 #   3. npm install (api)
 #   4. node scripts/migrate.js   (auto-baselines then applies pending)
 #   5. npm install + build (admin, then the till app in pos/)
-#   6. pm2 restart macaroonie-api
+#   6. cd $APP && pm2 reload ecosystem.config.cjs && pm2 save
+#      (a cluster reload by file name: one worker at a time, the old one
+#      stopped once the new one is ready; the file's settings apply)
 #   7. nginx patches (sudo): /manage and /site/ on the apex, SPA cache headers,
 #      http2 on every https listen (ensure-nginx-http2.sh), big media
 #      uploads (ensure-nginx-media-upload.sh), 5 minutes for Pepper's
 #      chat (ensure-nginx-ai-timeout.sh), domain sync
 #   8. health check on /api/health: tries every 2 s for up to 30 s,
 #      then fails the deploy with the last 30 PM2 log lines`}</Code>
+      <H3>Restarts and memory</H3>
+      <P>
+        The server is one Lightsail machine with 2 vCPU, 3,832 MB of memory and no swap, so PM2&apos;s{' '}
+        <Mono>instances: &apos;max&apos;</Mono> runs the API as 2 workers. Every deploy log ends with{' '}
+        <Mono>nproc</Mono>, <Mono>free -m</Mono>, <Mono>df -h /</Mono>, <Mono>uptime</Mono> and{' '}
+        <Mono>pm2 ls</Mono>, read only, so the log says what the machine is. The settings are in{' '}
+        <Mono>ecosystem.config.cjs</Mono> at the repo root (19 Dec 2026):
+      </P>
+      <DataTable
+        head={['Setting', 'Value', 'Why']}
+        rows={[
+          ['interpreter_args', '--max-old-space-size=320 --import ./api/src/preload.js', 'V8 heap limit 368 MB per worker instead of about 2 GB. Without it a busy worker let old space grow to about 330 MB before its first full collection and passed 512 MB on garbage alone; after a collection its heap is about 137 MB. PM2 hands the flag to the cluster worker as its execArgv (NODE_OPTIONS in env would not reach V8 in time).'],
+          ['max_memory_restart', '640M', 'A backstop: PM2 checks each worker every 30 s and replaces one over it the same way as a deploy (a reload, no gap). A worker uses about 230 to 250 MB at rest.'],
+          ['wait_ready', 'true', 'A new worker counts as started only when it calls process.send(\'ready\') (server.js, once it listens and the socket server is attached).'],
+          ['listen_timeout', '20000', 'How long PM2 waits for that. After it, the old worker is stopped whether or not the new one is ready, so a new worker that fails to start is caught by the health check, not by the reload.'],
+          ['kill_timeout', '12000', 'The old worker gets SIGINT, then SIGKILL 12 s later. Its shutdown() ends inside 8 s.'],
+        ]}
+      />
+      <P>
+        A worker stops (<Mono>shutdown()</Mono> in <Mono>api/src/server.js</Mono>) in this order: every
+        WebSocket is closed with code 1012 (Service restart; <Mono>closeWss()</Mono> in{' '}
+        <Mono>src/config/ws.js</Mono>, which cuts one that doesn&apos;t answer after 1 s and refuses
+        new ones), then the HTTP server finishes the requests it has, the background jobs finish theirs,
+        and the database pools end. The whole stop is bounded at 8 s (exit code 1 if anything still hangs
+        then). The till, kitchen screen, kiosk, menu screen player and the office&apos;s live pages
+        reconnect 1 to 3 s after any close, to the other worker; the venue hub has no socket to the cloud.
+        Before 19 Dec 2026 the deploy ran <Mono>pm2 restart</Mono>: each worker was killed 1.6 s after
+        SIGINT, still waiting on its sockets, and the API refused connections for about 4 s.
+      </P>
+      <InfoBox type="warn">
+        Reload by file name, never by app name. <Mono>pm2 reload ecosystem.config.cjs</Mono> merges the
+        file&apos;s settings into the app before replacing its workers, so a change to the file reaches
+        the server with the deploy that carries it, and <Mono>pm2 save</Mono> keeps it for a reboot.{' '}
+        <Mono>pm2 reload macaroonie-api</Mono> (with or without <Mono>--update-env</Mono>) and{' '}
+        <Mono>pm2 restart</Mono> keep the old values. The first deploy with these settings takes them on
+        its reload; its old workers still run the old stop, so each is killed at 12 s (devices see one
+        drop and reconnect) while the new workers answer, and that reload takes about 40 s.
+      </InfoBox>
       <P>
         <Mono>scripts/ensure-nginx-http2.sh</Mono>: nginx 1.24 warns{' '}
         <Mono>protocol options redefined for 0.0.0.0:443</Mono> when server blocks on one address disagree about{' '}
