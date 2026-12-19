@@ -13,3 +13,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **443. `api/scripts/migrate.js` has no `lock_timeout`** *(dropped from wave 0, 19 Dec 2026; wanted whatever happens to wave 3; core's file)*
 - A migration's `ALTER TABLE` queues behind a long read's locks, and every query on that table then queues behind it, so one slow request during a deploy can stall the whole API (`docs/TESTING.md` section 2.3, "Deploys win"). `migrate.js` gets a `lock_timeout` with retries, so the migration gives way and tries again rather than block every request. `migrate.js` is core's (`docs/claude/areas/core.md`), named in the pull request title.
+
+**456. The Tests tab shows By suite only** *(C1, 19 Dec 2026; the rest of `docs/TESTING.md` Part 2, section 2 and C9)*
+- Not built: the By area view (areas down the side, suites across), By pipeline (each workflow's jobs and steps with their trigger and Run workflow link) and Manual checks (C3), and the last result filter chip, results per test and Add to backlog (C2, with wave 1). The page's filters are area, runs, needs and wipes.
+
+**457. A test file with no tests would not show on the page** *(C1, 19 Dec 2026)*
+- `test_cases` holds rows, not files, so a file in a suite whose tests cannot be read (none today: every listed file has at least one) passes `catalogue.mjs check` and is counted in no suite's files. If one appears, list it as a file row of its own, or make `check` name it.
+
+**458. Rows found by text break when the text is renamed** *(C1, 19 Dec 2026)*
+- Workflow steps, the office's test tool actions and the device trials are found by a `match` text in their file (`scripts/testing/suites.json`). Renaming one fails CI's `areas` job until the registry follows (wanted: the check names the line). Listing an older commit uses today's registry unless `--registry` names another, so a step renamed since (the deploy's "restart api" at e8e2b82) shows as not listed there. Marking the office's actions with their own `data-testid` would make the matches steadier.
+
+**459. Tests made in a loop have no names of their own yet** *(C1, 19 Dec 2026; C2)*
+- 7 calls in loops make 93 tests at the C1 commit. The lister reads each array's length (a `.map()` over a literal, a spread, a numeric range) and shows the call as one line with its template name; the names themselves come from a run's results (C2's reporter). A loop over an array the lister cannot read counts 1 and says "how many is read from a run" (none today).
