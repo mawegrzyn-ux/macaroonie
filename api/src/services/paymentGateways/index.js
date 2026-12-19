@@ -100,6 +100,13 @@ export function onlinePart(order) {
   return Math.max(0, (Number(order.total_pence) || 0) - (Number(order.voucher_pence) || 0))
 }
 
+// The least a gateway can charge online (Stripe's 30p in pounds), or 0: gift
+// vouchers leave at least this for it (orderVouchers.js leaveMinimum()).
+export function leastCharge(key, currency) {
+  const g = key ? GATEWAYS[key] : null
+  return g?.minimumPence ? g.minimumPence(currency) : 0
+}
+
 export function listGateways() {
   return Object.values(GATEWAYS).map(g => ({
     key: g.key, label: g.label, adminLabel: g.adminLabel ?? g.label,

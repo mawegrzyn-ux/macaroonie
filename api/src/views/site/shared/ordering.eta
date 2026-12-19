@@ -476,6 +476,7 @@ async function startOrdering() {
     voucherOpen: false,
     voucherBusy: false,
     voucherError: null,
+    voucherMinimum: null,
     voucherText: '',
     // Order flows: what the guest took off ({ key: true }) and the prompts asked.
     flowsOff: {},
@@ -870,9 +871,10 @@ async function startOrdering() {
       flows_asked: Object.entries(state.flowsAsked).map(([flow_id, a]) => ({ flow_id, answer: a.answer, item_ids: a.item_ids || [], n: a.n })),
     }
   }
-  // What the vouchers' takes were worked out for: the basket and its total.
+  // What the vouchers' takes were worked out for: the basket, its total and
+  // the payment method (a card keeps its least charge, Stripe's 30p).
   function voucherKey() {
-    return JSON.stringify([quote().total_pence, basketBody()])
+    return JSON.stringify([quote().total_pence, basketBody(), state.method || null])
   }
   const MAX_VOUCHERS = 2
   // The takes match the basket as it is now: null while they are being checked again.
@@ -884,9 +886,10 @@ async function startOrdering() {
   // Ask the server what these codes take off the basket (the code just typed last).
   async function askVouchers(codes) {
     const key = voucherKey()
-    const r = await api('/venues/' + venue.id + '/voucher', { method: 'POST', body: { ...basketBody(), codes } })
-    state.vouchers = codes.map((code, i) => ({ code, hint: (r.vouchers[i] || {}).code_hint || '', take: (r.vouchers[i] || {}).take_pence || 0 }))
+    const r = await api('/venues/' + venue.id + '/voucher', { method: 'POST', body: { ...basketBody(), codes, payment_method: state.method || undefined } })
+    state.vouchers = codes.map((code, i) => ({ code, hint: (r.vouchers[i] || {}).code_hint || '', take: (r.vouchers[i] || {}).take_pence || 0, note: (r.vouchers[i] || {}).note || null }))
     state.voucherDue = r.due_pence
+    state.voucherMinimum = r.card_minimum_pence || null
     state.voucherFor = key
   }
   async function applyVoucher(raw) {
@@ -961,8 +964,11 @@ async function startOrdering() {
       h += '<div class="mo-gv"><span class="mo-gv-name">Gift voucher ending ' + esc(v.hint) + '</span>' +
         '<span class="mo-gv-take">' + (takes ? '&minus;' + money(v.take) : '&hellip;') + '</span>' +
         '<button type="button" class="mo-btn mo-btn-ghost" data-voucher-remove="' + i + '" aria-label="Remove gift voucher ending ' + esc(v.hint) + '">Remove</button></div>'
+      // Part of it held for an order waiting for payment (one left at the card step): when it is free.
+      if (takes && v.note) h += '<p class="mo-muted mo-hint" data-voucher-note>' + esc(v.note) + '</p>'
     })
-    if (takes && state.vouchers.some(v => !v.take)) h += '<p class="mo-muted mo-hint">The vouchers before it pay for everything, so nothing is taken from it.</p>'
+    if (takes && state.voucherMinimum) h += '<p class="mo-muted mo-hint" data-voucher-minimum>A card payment must be at least ' + money(state.voucherMinimum) + ', so the gift voucher pays a little less and keeps the rest.</p>'
+    else if (takes && state.vouchers.some(v => !v.take)) h += '<p class="mo-muted mo-hint">The vouchers before it pay for everything, so nothing is taken from it.</p>'
     if (state.voucherOpen && state.vouchers.length < MAX_VOUCHERS && ord.gift_vouchers) {
       h += '<div class="mo-code-row" style="margin-top:6px;"><input data-voucher-input placeholder="Gift voucher code" aria-label="Gift voucher code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" value="' + esc(state.voucherText || '') + '">' +
         '<button type="button" class="mo-btn" data-voucher-apply' + (state.voucherBusy ? ' disabled' : '') + '>' + (state.voucherBusy ? '&hellip;' : 'Apply') + '</button></div>'
@@ -2386,11 +2392,12 @@ async function startStatus() {
       if (o.status !== 'completed') {
         h += '<p class="mo-muted">' + (o.status === 'ready' ? 'Your order is waiting for you.' : 'Ready ' + (o.is_asap ? 'around ' : 'at ') + fmtTime(o.promised_at, tz)) + '</p>'
       }
-      // What is still due at the counter: all of it (Pay when you collect), or
-      // what gift vouchers didn't pay (O1).
+      // What is still due at the counter, whatever the method: all of it (Pay
+      // when you collect), or what the card and gift vouchers didn't pay (O1;
+      // a voucher put back before the order was placed leaves its part).
       const left = (o.total_pence || 0) - (o.paid_pence || 0)
-      if (o.payment_status !== 'paid' && left > 0 && (o.payment_method === 'pay_at_venue' || o.voucher_pence > 0)) {
-        h += '<p>Please pay ' + (o.paid_pence > 0 ? money(left) + ' ' : '') + 'when you collect.</p>'
+      if (o.payment_status !== 'paid' && left > 0) {
+        h += '<p data-still-due>Please pay ' + (o.paid_pence > 0 ? money(left) + ' ' : '') + 'when you collect.</p>'
       }
     }
     h += '<div class="mo-panel" style="margin-top:20px;">'
@@ -2407,7 +2414,10 @@ async function startStatus() {
     if (o.tip_pence) h += '<div class="mo-row"><span>Tip</span><span>' + money(o.tip_pence) + '</span></div>'
     h += '<div class="mo-row mo-total"><span>Total</span><span>' + money(o.total_pence) + '</span></div>'
     if (o.vat_pence) h += '<div class="mo-row mo-muted" style="font-size:.9rem;"><span>Includes VAT</span><span>' + money(o.vat_pence) + '</span></div>'
-    if (o.voucher_pence) h += '<div class="mo-row mo-disc" data-voucher-row><span>Paid by gift voucher</span><span>&minus;' + money(o.voucher_pence) + '</span></div>'
+    // A gift voucher pays once the order is placed: held before that, and let go by an order never paid.
+    if (o.voucher_pence && o.status === 'pending_payment') h += '<div class="mo-row mo-muted" data-voucher-row><span>Gift voucher, held until you pay</span><span>' + money(o.voucher_pence) + '</span></div>'
+    else if (o.voucher_pence && o.status === 'expired') h += '<p class="mo-muted" data-voucher-row>Your gift voucher was not used: it is free to use again.</p>'
+    else if (o.voucher_pence) h += '<div class="mo-row mo-disc" data-voucher-row><span>Paid by gift voucher</span><span>&minus;' + money(o.voucher_pence) + '</span></div>'
     h += '<p class="mo-muted" style="font-size:.9rem;">' + (o.payment_status === 'paid' ? 'Paid' : o.payment_status === 'refunded' ? 'Refunded' : o.payment_status === 'partially_refunded' ? 'Partly refunded' : o.paid_pence > 0 ? 'Part paid' : 'Not paid yet') + '</p>'
     h += '</div><p class="mo-muted" style="font-size:.9rem;">This page updates by itself. We have also emailed you a confirmation.</p>'
     root.innerHTML = h

@@ -17,7 +17,7 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
-import { codeHash } from '../src/services/voucherSvc.js'
+import { codeHash, sweepVouchers } from '../src/services/voucherSvc.js'
 import { settleVoucherCheck, sweepVoucherChecks } from '../src/services/tillVouchers.js'
 import { codeFrom, codeHint, formatCode } from '../../shared/vouchers.js'
 import { seal } from '../src/services/vault.js'
@@ -394,4 +394,137 @@ test('the minute job settles checks whose vouchers changed since; another tenant
   // Nothing left to do: the next run finds no check of this one's.
   await sweepVoucherChecks({ tenantId: ids.a })
   assert.equal((await sweepVoucherChecks({ tenantId: ids.a })).checks, 0)
+})
+
+test('a payment refunded against, or paying for vouchers sold and kept, is not taken off; the voucher is credited once (T1 review fixes F1, F6)', async () => {
+  // F1: a gift voucher payment with a refund to it can't be voided as well.
+  const v = await newVoucher(5000)
+  const checkId = ulid()
+  const payId = ulid()
+  allOk(await tillDoes(checkId, [['check.opened', { mode: 'counter' }], ['line.added', { line: line(3000) }]]))
+  const h = await holdFor(till, v.code, checkId, 2000, { payment_id: payId })
+  assert.equal(h.status, 201, JSON.stringify(h.json))
+  allOk(await tillDoes(checkId, [
+    ['payment.added', { payment: { id: payId, tender: 'gift_voucher', amount: 2000, voucher_hold_id: h.json.hold.id } }],
+    ['payment.added', { payment: { id: ulid(), tender: 'cash', amount: 1000 } }],
+    ['check.closed', {}],
+  ]))
+  const refundId = ulid()
+  allOk(await tillDoes(checkId, [['refund.added', { refund: { id: refundId, tender: 'gift_voucher', payment_id: payId, amount: 500, reason: 'Cold' } }]]))
+  allOk(await tillDoes(checkId, [['check.reopened', { reason: 'Wrong tender' }]]))
+  const voided = await tillDoes(checkId, [['payment.voided', { payment_id: payId, reason: 'Wrong voucher' }]])
+  assert.deepEqual([voided[0].ok, voided[0].code], [false, 'refunded'])
+  await settle(checkId)
+  await settle(checkId)
+  assert.equal((await voucherRow(v.id)).balance_pence, 3500, 'the refund only, never the payment as well')
+  assert.deepEqual((await historyOf(v.id)).filter(x => x.kind === 'credit').map(x => [x.amount_pence, x.source_kind, x.source_id]), [[500, 'refund', refundId]])
+
+  // F6: the money that paid for a voucher sold and kept can't be taken off; other money can.
+  const sale = ulid()
+  const s = await sell(sale, { amount: 2500 })
+  const cashId = ulid()
+  const cardId = ulid()
+  allOk(await tillDoes(sale, [
+    ['check.opened', { mode: 'counter' }],
+    ['line.added', { line: line(500) }],
+    ['voucher.added', addedFor(s)],
+    ['payment.added', { payment: { id: cashId, tender: 'cash', amount: 2500 } }],
+    ['payment.added', { payment: { id: cardId, tender: 'card_external', amount: 500 } }],
+    ['check.closed', {}],
+  ]))
+  await routeSettled(sale)
+  assert.equal((await voucherRow(s.voucher_id)).status, 'active')
+  allOk(await tillDoes(sale, [['check.reopened', { reason: 'Wrong tender' }]]))
+  const off = await tillDoes(sale, [['payment.voided', { payment_id: cashId, reason: 'Wrong tender' }]])
+  assert.deepEqual([off[0].ok, off[0].code], [false, 'voucher_money'])
+  // A card machine payment the till would take off: refused before any money goes back to the card.
+  const cardSale = crypto.randomUUID()
+  const row = await checkRow(sale)
+  const st = { ...row.state, payments: row.state.payments.map(p => (p.id === cashId ? { ...p, tender: 'card_integrated', card_payment_id: cardSale } : p)) }
+  await sql`UPDATE pos_checks SET state = ${sql.json(st)} WHERE id = ${sale}`
+  const back = await call(till, 'POST', '/pos-api/card/refunds', { sale_id: cardSale, check_id: sale, refund_id: ulid(), amount: 2500, staff_id: staffId, purpose: 'void' })
+  assert.deepEqual([back.status, back.json?.code], [409, 'voucher_money'], JSON.stringify(back.json))
+  await sql`UPDATE pos_checks SET state = ${sql.json(row.state)} WHERE id = ${sale}`
+  // The card's £5 is not needed for the voucher: it comes off.
+  allOk(await tillDoes(sale, [['payment.voided', { payment_id: cardId, reason: 'Wrong tender' }]]))
+})
+
+test('the settle decides each sale from the check read again under its voucher\'s lock: a sale going on meanwhile is not released (T1 review fix F2)', async () => {
+  // An open check with no gift voucher on it yet (the settle after its batch passes it by).
+  const checkId = ulid()
+  allOk(await tillDoes(checkId, [['check.opened', { mode: 'counter' }], ['line.added', { line: line(1000) }]]))
+  // A sale reserved for it, and the check closed as the settle first reads it.
+  const s = await sell(checkId)
+  await sql`UPDATE pos_checks SET status = 'closed' WHERE id = ${checkId}`
+  const row = await checkRow(checkId)
+  // A batch that opens the check again and puts the sale on it, holding the voucher's row as the sequencer does.
+  let go
+  const gate = new Promise(r => { go = r })
+  let locked
+  const lockedNow = new Promise(r => { locked = r })
+  const batch = sql.begin(async t => {
+    await t`SELECT id FROM vouchers WHERE id = ${s.voucher_id} FOR UPDATE`
+    await t`UPDATE pos_checks SET status = 'open', state = ${t.json({ ...row.state, vouchers: [{ ...addedFor(s).voucher, locked: false }] })} WHERE id = ${checkId}`
+    await t`UPDATE voucher_issues SET status = 'on_check' WHERE id = ${s.issue_id}`
+    locked()
+    await gate
+  })
+  await lockedNow
+  const settling = settle(checkId)
+  // The settle has read the check (closed, no sale) and now waits on the voucher's row.
+  await new Promise(r => setTimeout(r, 400))
+  go()
+  await batch
+  const out = await settling
+  assert.equal(out.released, 0, 'not released: the check read again shows it on the check')
+  assert.equal((await issueRow(s.issue_id)).status, 'on_check')
+  assert.equal((await voucherRow(s.voucher_id)).status, 'pending')
+})
+
+test('the office can\'t cancel a voucher while its sale is on a check being paid (T1 review fix F3)', async () => {
+  const checkId = ulid()
+  const s = await sell(checkId)
+  allOk(await tillDoes(checkId, [['check.opened', { mode: 'counter' }], ['voucher.added', addedFor(s)]]))
+  assert.equal((await issueRow(s.issue_id)).status, 'on_check')
+  const no = await owner.post(`/api/vouchers/${s.voucher_id}/cancel`, { reason: 'Sold by mistake', confirm: 'CANCEL' })
+  assert.deepEqual([no.status, no.json?.code], [409, 'on_check'], JSON.stringify(no.json))
+  assert.equal((await voucherRow(s.voucher_id)).status, 'pending')
+  // Paid and closed, it is active: the office can cancel it then, and the till's sale refund is the way to give the money back.
+  allOk(await tillDoes(checkId, [['payment.added', { payment: { id: ulid(), tender: 'cash', amount: 2500 } }], ['check.closed', {}]]))
+  await routeSettled(checkId)
+  assert.equal((await voucherRow(s.voucher_id)).status, 'active')
+  await ok(owner.post(`/api/vouchers/${s.voucher_id}/cancel`, { reason: 'Sold by mistake', confirm: 'CANCEL' }))
+  assert.equal((await voucherRow(s.voucher_id)).status, 'cancelled')
+})
+
+test('a till refund to a gift voucher that expired since: credited and lapsed again; Extend gives both lapses back (T1 review fix F4)', async () => {
+  const v = await newVoucher(5000)
+  const checkId = ulid()
+  const payId = ulid()
+  allOk(await tillDoes(checkId, [['check.opened', { mode: 'counter' }], ['line.added', { line: line(2000) }]]))
+  const h = await holdFor(till, v.code, checkId, 2000, { payment_id: payId })
+  allOk(await tillDoes(checkId, [
+    ['payment.added', { payment: { id: payId, tender: 'gift_voucher', amount: 2000, voucher_hold_id: h.json.hold.id } }],
+    ['check.closed', {}],
+  ]))
+  await routeSettled(checkId)
+  assert.equal((await voucherRow(v.id)).balance_pence, 3000)
+  // It expires with £30 on it.
+  await sql`UPDATE vouchers SET expires_at = now() - interval '1 minute' WHERE id = ${v.id}`
+  await sweepVouchers({ tenantId: ids.a })
+  let row = await voucherRow(v.id)
+  assert.deepEqual([row.status, row.balance_pence], ['expired', 0])
+  // £5 of the meal refunded to it: credited and lapsed again at once.
+  const refundId = ulid()
+  allOk(await tillDoes(checkId, [['refund.added', { refund: { id: refundId, tender: 'gift_voucher', payment_id: payId, amount: 500, reason: 'Cold' } }]]))
+  await settle(checkId)
+  row = await voucherRow(v.id)
+  assert.deepEqual([row.status, row.balance_pence], ['expired', 0])
+  const tail = (await historyOf(v.id)).slice(-2)
+  assert.deepEqual(tail.map(x => [x.kind, x.amount_pence, x.source_kind]), [['credit', 500, 'refund'], ['expire', -500, 'expiry']])
+  // Extend: the first lapse and the refund's both come back.
+  const until = new Date(Date.now() + 60 * 86400_000).toISOString().slice(0, 10)
+  await ok(owner.post(`/api/vouchers/${v.id}/extend`, { expires_on: until, reason: 'Goodwill' }))
+  row = await voucherRow(v.id)
+  assert.deepEqual([row.status, row.balance_pence], ['active', 3500])
 })

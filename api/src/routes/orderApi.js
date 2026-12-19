@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { sql, withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { getGateway, checkoutGateways, paymentContext } from '../services/paymentGateways/index.js'
+import { getGateway, checkoutGateways, paymentContext, leastCharge } from '../services/paymentGateways/index.js'
 import {
   loadSettings, loadOrderingMenu, loadPrivacy, publicItem, computeSlots, orderingDates, itemOffAt, basketCombos, basketFlows,
   createOrder, startPayment, applyPaymentResult, loadPublicOrderByToken, publicOrder, localParts,
@@ -109,7 +109,8 @@ const QuoteBody = z.object({
 const VoucherCodes = z.array(z.string().trim().min(1).max(40)).max(MAX_ORDER_VOUCHERS)
 // The box: the basket as the quote takes it, and the codes on the order with
 // the one just typed last.
-const VoucherBody = QuoteBody.extend({ codes: VoucherCodes.min(1) })
+// The payment method picked so far: a card's least charge is left for it (leaveMinimum()).
+const VoucherBody = QuoteBody.extend({ codes: VoucherCodes.min(1), payment_method: z.string().max(40).optional() })
 
 const OrderBody = z.object({
   lines:            z.array(LineBody).min(1).max(100),
@@ -298,7 +299,10 @@ export default async function orderApiRoutes(app) {
     const { venue, settings } = await requireOrderingVenue(req.params.venueId)
     const body = VoucherBody.parse(req.body || {})
     const q = await priceQuote(venue, settings, body)
-    return quoteVouchers(venue, { codes: body.codes, due: q.lines.length ? q.total_pence : 0, ip: req.ip })
+    return quoteVouchers(venue, {
+      codes: body.codes, due: q.lines.length ? q.total_pence : 0, ip: req.ip,
+      minimum: leastCharge(body.payment_method, venue.currency),
+    })
   })
 
   async function priceQuote(venue, settings, body) {

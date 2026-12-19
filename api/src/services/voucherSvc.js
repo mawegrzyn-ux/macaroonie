@@ -813,6 +813,40 @@ export async function addHistory(tx, voucher, row) {
 }
 
 /**
+ * Value given back to a voucher, once by its source (the till's settle,
+ * tillVouchers.js, and an online order's refund, paymentGateways/
+ * giftVoucher.js: the one rule for both, T1/O1 review fixes): history credit
+ * of amount_pence (and uses) with { source_kind, source_id }. A voucher that
+ * has ended meanwhile (expired, cancelled) gets it and loses it again at
+ * once, so its status and balance stay as they were: history expire (or
+ * cancel) of the same, source_id the credit's history id (source_kind
+ * 'expiry' for an expire, none for a cancel: never 'refund', which marks a
+ * cancel by a till refund, refund_event_id). An expired voucher's lapse
+ * then counts both expiries (lapsedValue()), so the office's Extend puts the
+ * whole of it back. In the caller's transaction; the voucher's row is locked
+ * here. Returns the credit's history row, or null when this source gave it
+ * back already (or there is no such voucher).
+ */
+export async function creditVoucher(tx, tenantId, voucherId, { amount_pence, uses = 0, source_kind, source_id, venue_id = null, channel = null, by = null, note = null }) {
+  const [v] = await tx`SELECT * FROM vouchers WHERE id = ${voucherId} AND tenant_id = ${tenantId} FOR UPDATE`
+  if (!v) return null
+  const amount = Math.round(Number(amount_pence) || 0)
+  const n = Math.round(Number(uses) || 0)
+  const { voucher, history } = await addHistory(tx, v, {
+    kind: 'credit', amount_pence: amount, uses: n, source_kind, source_id, venue_id, channel, created_by: by, note,
+  })
+  if (!history) return null
+  const ended = v.status === 'expired' ? 'expire' : v.status === 'cancelled' ? 'cancel' : null
+  if (ended) {
+    await addHistory(tx, voucher, {
+      kind: ended, amount_pence: -amount, uses: -n, source_kind: ended === 'expire' ? 'expiry' : null, source_id: history.id, venue_id, channel,
+      note: 'Given back after it ' + (ended === 'expire' ? 'expired' : 'was cancelled'), status: v.status,
+    })
+  }
+  return history
+}
+
+/**
  * Make a voucher and activate it: the only place a voucher becomes active.
  * A new code (75 bits; the caller shows it once, or the emails carry it),
  * the next number, the design's rules at this moment (rulesAtIssue(): later
@@ -1107,7 +1141,7 @@ async function viewOf(tx, tenantId, id) {
   return voucherDetail(tx, tenantId, id)
 }
 
-/** What the latest expiry took off this voucher and hasn't been put back yet (lapsedValue() of its history). */
+/** What expiry took off this voucher and hasn't been put back yet (lapsedValue() of its history: every expire row, less the reinstates). */
 async function lapsedOn(tx, tenantId, voucherId) {
   const rows = await tx`
     SELECT kind, amount_pence, uses FROM voucher_history
@@ -1211,13 +1245,23 @@ export async function adjustVoucher(tx, tenantId, id, { amount_pence = null, rea
  * goes (history cancel). Its reserved holds are released first (V6), so a
  * till's payment waiting on one is refused; a till sale reserved on a check
  * (a pending voucher's issue) is taken off too, so its voucher.added is
- * refused and nothing activates a cancelled voucher. source (W1): what
- * cancelled it, { source_kind, source_id }: the staff by default, a
- * website sale's refund or a card dispute lost (each once, the history's
- * unique index).
+ * refused and nothing activates a cancelled voucher. One already on a check
+ * (its issue on_check: voucher.added went through) is refused, 409 on_check
+ * (T1 review fixes): the check would still sell it, its close would activate
+ * nothing, and neither a sale refund nor a money refund could then give the
+ * guest's money back; it comes off the check first (voucher.removed, which
+ * releases it), or is cancelled once the check has closed and it is active.
+ * source (W1): what cancelled it, { source_kind, source_id }: the staff by
+ * default, a website sale's refund or a card dispute lost (each once, the
+ * history's unique index).
  */
 export async function cancelVoucher(tx, tenantId, id, { reason, by = null, at = new Date(), source = null }) {
   const v = await lockedForAction(tx, tenantId, id, 'cancel', at)
+  const [onCheck] = await tx`
+    SELECT id FROM voucher_issues WHERE tenant_id = ${tenantId} AND voucher_id = ${v.id} AND status = 'on_check' LIMIT 1`
+  if (onCheck) {
+    throw httpError(409, 'This voucher is on a till check that is being paid: take it off the check there, or cancel it once the check is closed', { code: 'on_check' })
+  }
   await releaseHoldsOn(tx, tenantId, v.id, 'The voucher was cancelled in the office')
   await tx`
     UPDATE voucher_issues SET status = 'released', released_at = now(), release_reason = 'The voucher was cancelled in the office', updated_at = now()
@@ -1910,6 +1954,12 @@ export async function cancelBatch(tx, tenantId, id, { reason, by = null }) {
      ORDER BY voucher_no, id FOR UPDATE`
   const selling = cards.filter(c => c.status === 'pending').map(c => c.id)
   if (selling.length) {
+    // A card already on a till check is refused, as the office's cancel of one voucher is (cancelVoucher(), T1 review fixes).
+    const [onCheck] = await tx`
+      SELECT id FROM voucher_issues WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${selling}::uuid[]) AND status = 'on_check' LIMIT 1`
+    if (onCheck) {
+      throw httpError(409, 'A card of this batch is on a till check that is being paid: take it off the check there, or cancel the batch once the check is closed', { code: 'on_check' })
+    }
     // The card rows are locked; their sales next (the order every path takes: the voucher, then its issue).
     const sales = await tx`
       SELECT * FROM voucher_issues WHERE tenant_id = ${tenantId} AND voucher_id = ANY(${selling}::uuid[]) AND status = 'reserved'
@@ -2275,6 +2325,22 @@ async function releaseHoldsOn(tx, tenantId, voucherId, reason) {
      RETURNING id`
 }
 
+/**
+ * One reserved hold released with the reason, its voucher's row locked first
+ * by the caller (lockHold()); a hold that isn't reserved (used, released) is
+ * left as it is. The one release of a single hold: the device's own
+ * (releaseHold()), the till's settle (tillVouchers.js), an online order's
+ * settle (orderVouchers.js) and the minute job. Returns the row.
+ */
+export async function releaseHoldRow(tx, tenantId, h, reason) {
+  if (!h || h.status !== 'reserved') return h
+  const [out] = await tx`
+    UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()
+     WHERE id = ${h.id} AND tenant_id = ${tenantId} AND status = 'reserved'
+     RETURNING *`
+  return out || h
+}
+
 /** A device's hold, or 404 when it is another device's (or another tenant's). */
 async function devicesHold(tx, tenantId, id, deviceId) {
   const h = await lockHold(tx, tenantId, id)
@@ -2292,11 +2358,7 @@ export async function releaseHold(tx, tenantId, id, { device_id = null, reason =
   const h = await devicesHold(tx, tenantId, id, device_id)
   if (h.status === 'released') return h
   if (h.status === 'used') throw httpError(409, 'This gift voucher is on the check: take its payment or discount off instead', { code: 'used' })
-  const [out] = await tx`
-    UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()
-     WHERE id = ${h.id} AND tenant_id = ${tenantId}
-     RETURNING *`
-  return out
+  return releaseHoldRow(tx, tenantId, h, reason)
 }
 
 /**
@@ -2661,9 +2723,7 @@ export async function sweepVouchers({ tenantId = null, at = null, log = null, li
           UNION ALL SELECT 1 FROM orders o WHERE o.tenant_id = ${r.tenant_id} AND o.id = ${h.order_id}
           LIMIT 1`
         if (named) return false
-        await tx`
-          UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = 'Not used in time', updated_at = now()
-           WHERE id = ${h.id} AND tenant_id = ${r.tenant_id}`
+        await releaseHoldRow(tx, r.tenant_id, h, 'Not used in time')
         return true
       })
       if (done) out.holds++

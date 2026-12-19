@@ -534,9 +534,14 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
             ))}
             {o.tip_pence > 0 && <div className="flex justify-between text-sm"><span>Tip</span><span>{money(o.tip_pence, o.currency)}</span></div>}
             <div className="flex justify-between font-bold"><span>Total</span><span>{money(o.total_pence, o.currency)}</span></div>
-            {o.voucher_pence > 0 && (
+            {/* A gift voucher pays only once the order is placed: before that it is held, and an order never paid lets it go. */}
+            {o.voucher_pence > 0 && (o.status === 'pending_payment' || o.status === 'expired' ? (
+              <div className="flex justify-between text-sm text-muted-foreground" data-testid="order-gift-voucher">
+                <span>{o.status === 'expired' ? 'Gift voucher held, then let go' : 'Gift voucher held until the order is paid'}</span><span>{money(o.voucher_pence, o.currency)}</span>
+              </div>
+            ) : (
               <div className="flex justify-between text-sm text-emerald-700" data-testid="order-gift-voucher"><span>Paid by gift voucher</span><span>-{money(o.voucher_pence, o.currency)}</span></div>
-            )}
+            ))}
             {Object.entries(vatByRate).map(([r, v]) => (
               <div key={r} className="flex justify-between text-xs text-muted-foreground"><span>Includes VAT at {Number(r)}%</span><span>{money(v, o.currency)}</span></div>
             ))}
@@ -548,7 +553,8 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
               <span className="text-muted-foreground">{o.payment_method === 'pay_at_venue' ? 'Pay at the counter' : o.payment_method === 'gift_voucher' ? 'Gift voucher' : o.payment_method}</span>
             </div>
             {o.paid_pence > 0 && <div className="text-xs text-muted-foreground">Paid {money(o.paid_pence, o.currency)}{o.voucher_pence > 0 ? ` (${money(o.voucher_pence, o.currency)} by gift voucher)` : ''}{o.refunded_pence ? ` · refunded ${money(o.refunded_pence, o.currency)}` : ''}</div>}
-            {o.voucher_pence > 0 && o.paid_pence < o.total_pence && o.status !== 'pending_payment' && (
+            {/* Still due on an open order, whatever the method: all of it at the counter, or what the card and gift vouchers didn't pay. */}
+            {open && o.paid_pence < o.total_pence && (
               <div className="text-sm font-medium" data-testid="order-still-due">Take {money(o.total_pence - o.paid_pence, o.currency)} when the guest collects</div>
             )}
             {open && o.paid_pence < o.total_pence && o.status !== 'pending_payment' && (

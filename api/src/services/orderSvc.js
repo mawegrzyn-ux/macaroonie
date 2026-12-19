@@ -16,7 +16,7 @@ import { notificationQueue } from '../jobs/queues.js'
 import { upsertCustomer } from '../routes/customers.js'
 import { loadMenuVersions } from './menuReleases.js'
 import { loadOpeningHours } from './siteDataSvc.js'
-import { getGateway, checkoutGateways, paymentContext, onlinePart, COUNTER_METHODS } from './paymentGateways/index.js'
+import { getGateway, checkoutGateways, paymentContext, onlinePart, leastCharge, COUNTER_METHODS } from './paymentGateways/index.js'
 import {
   checkOrderCodes, planOrderVouchers, holdOrderVouchers, useOrderVouchers, settleOrderVouchers,
   MAX_ORDER_VOUCHERS, HOLD_AFTER_EXPIRY_MINUTES, GIFT_VOUCHER,
@@ -857,8 +857,11 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
     const usedUp = await lockUses(tx, venue.tenant_id, priced.promotions.map(p => p.id))
     if (usedUp) throw CreateError(422, `Sorry, ${usedUp} has just run out: please check your basket`, { code: 'promo_invalid' })
     // Gift vouchers (O1): each voucher row locked, then its holds; each takes
-    // what it has, up to what is still due. Covering it all, no card is needed.
-    const vouchers = codes.length ? await planOrderVouchers(tx, venue, { codes, due: priced.total_pence }) : []
+    // what it has, up to what is still due, leaving a card at least its
+    // least charge (Stripe's 30p). Covering it all, no card is needed.
+    const vouchers = codes.length
+      ? await planOrderVouchers(tx, venue, { codes, due: priced.total_pence, minimum: leastCharge(gateway?.key, venue.currency) })
+      : []
     const voucherPence = vouchers.reduce((n, v) => n + v.take, 0)
     if (voucherPence > 0 && voucherPence >= priced.total_pence) gateway = getGateway(GIFT_VOUCHER)
     else if (!gateway) throw CreateError(422, 'Your gift vouchers don\'t cover the whole order now: choose how to pay the rest', { code: 'voucher_short' })
@@ -960,9 +963,33 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
   })
 
   // The gateway may call an outside service, so it runs after the order
-  // is committed. A failure leaves the order unpaid; the guest can retry.
-  const payment = await startPayment(venue, created.order, created.settings, created.gateway, gatewayCtx)
-  return payment
+  // is committed. A failure gives the order up at once (the guest never got
+  // its link, so nothing could pay it): its gift vouchers' holds are let go,
+  // so placing it again with the same voucher works.
+  try {
+    return await startPayment(venue, created.order, created.settings, created.gateway, gatewayCtx)
+  } catch (err) {
+    await giveUpUnstarted(venue.tenant_id, created.order.id)
+      .catch(e => console.warn('Order not given up after its payment failed to start', created.order.id, e?.message))
+    throw err
+  }
+}
+
+// An order whose payment could not be started (createOrder()): expired now,
+// as expireStaleOrders() would in half an hour, unless something paid it.
+async function giveUpUnstarted(tenantId, orderId) {
+  const reason = 'The payment could not be started'
+  const [o] = await withTenant(tenantId, async tx => {
+    const rows = await tx`
+      UPDATE orders SET status = 'expired', cancelled_at = now(), cancel_reason = ${reason}
+       WHERE id = ${orderId} AND tenant_id = ${tenantId} AND status = 'pending_payment' AND paid_pence = 0
+       RETURNING id, tenant_id, venue_id, status, order_number, payment_status, voucher_pence`
+    if (rows[0]) await addEvent(tx, rows[0], 'status', { from: 'pending_payment', to: 'expired', actor: 'system', detail: { reason } })
+    return rows
+  })
+  if (!o) return
+  if (Number(o.voucher_pence) > 0) await settleOrderVouchers(tenantId, o.id)
+  notify(o, 'updated')
 }
 
 // Start (or restart) the payment for a pending order.

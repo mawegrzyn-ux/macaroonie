@@ -88,6 +88,18 @@ test('ordering: a gift voucher part (O1) in the payment line and the totals', ()
   // Without a voucher, the words are as before.
   assert.equal(f('order.confirmation', { voucher_pence: 0, paid_pence: 0 }), 'Please pay when you collect.')
   assert.equal(f('order.confirmation', { voucher_pence: 0, paid_pence: 2000, payment_status: 'paid', payment_method: 'stripe' }), 'Paid online.')
+  // The card paid its part and the only voucher was put back before the order
+  // was placed (voucher_pence 0): what is still due is named all the same.
+  assert.equal(f('order.confirmation', { payment_method: 'stripe', voucher_pence: 0, paid_pence: 1500 }), 'Please pay \u00a35.00 when you collect.')
+  assert.equal(f('order.ready', { payment_method: 'stripe', voucher_pence: 0, paid_pence: 1500 }), 'Please pay \u00a35.00 when you collect.')
+
+  // A refund says apart what went to the guest's account and what went back on gift vouchers.
+  const r = over => mod.fieldsFor({ kindId: 'order.cancelled', order: { ...order, ...over }, venue, ordering: {}, orderLink: '' }).refund_line
+  assert.equal(r({ refunded_pence: 2000, voucher_refunded_pence: 500, voucher_refunds: 1 }),
+    'We have refunded \u00a315.00. It can take a few days to reach your account. We have put \u00a35.00 back on your gift voucher.')
+  assert.equal(r({ refunded_pence: 500, voucher_refunded_pence: 500, voucher_refunds: 1 }), 'We have put \u00a35.00 back on your gift voucher.')
+  assert.equal(r({ refunded_pence: 2000, voucher_refunded_pence: 2000, voucher_refunds: 2 }), 'We have put \u00a320.00 back on your gift vouchers.')
+  assert.equal(r({ refunded_pence: 1500 }), 'We have refunded \u00a315.00. It can take a few days to reach your account.')
 
   const [block] = mod.detailsFor({ order, items: [] })
   const labels = block.totals.map(t => t.label)

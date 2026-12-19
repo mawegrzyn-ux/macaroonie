@@ -69,6 +69,18 @@ async function newCard(face) {
     RETURNING id`
   return { id: row.id, code: formatCode(code) }
 }
+/**
+ * The box's words for a voucher held by an order waiting for payment: free
+ * again a minute after that order is given up (its hold's expiry less the
+ * 15 minutes past the order's own), on the venue's clock.
+ */
+async function waitingWords(orderId, part = null) {
+  const [h] = await holdsOf(orderId)
+  const [{ timezone }] = await sql`SELECT timezone FROM venues WHERE id = ${V}`
+  const at = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: timezone }).format(new Date(new Date(h.expires_at).getTime() - 14 * 60_000))
+  return (part == null ? 'This gift voucher is held' : '\u00a3' + (part / 100).toFixed(2) + ' of this gift voucher is held') +
+    ' for an order waiting for payment: it is free again at about ' + at
+}
 /** The demo card's result, as the page's Pay or Simulate a failed payment sends it. */
 const confirm = (token, paymentId, outcome = 'succeed') => guest.post(`/order-api/orders/${token}/payments/${paymentId}/confirm`, { outcome })
 
@@ -196,10 +208,10 @@ test('part by voucher, the rest by card: the card is charged the rest, the hold 
   assert.equal(h.status, 'reserved', 'held before the card')
   assert.ok(new Date(h.expires_at) > new Date(Date.now() + 40 * 60_000), 'past the order\'s own 30 minutes')
   assert.equal((await voucherRow(v.id)).balance_pence, 250, 'held, not spent')
-  // While it is held, the box says so.
+  // While it is held, the box says so, and when the order waiting for payment lets it go (P5).
   const held = await box([v.code])
   assert.equal(held.status, 409)
-  assert.equal(held.json.error, 'This voucher is being used on another order')
+  assert.equal(held.json.error, await waitingWords(o.id))
   const card = (await paysOf(o.id)).find(p => p.gateway === 'demo')
   assert.equal(card.amount_pence, total - 250)
   // The voucher payment is not one the guest's page can pay or confirm.
@@ -336,14 +348,35 @@ test('vouchers that no longer cover the order ask for a payment method; one held
   assert.equal(res.status, 201, JSON.stringify(res.json))
   assert.equal(res.json.payment.amount_pence, two - (two - one))
   assert.equal((await orderOf(res.json.token)).voucher_pence, two - one)
-  // Held in full by that order: refused in the vouchers' words.
+  // Held in full by that order, still waiting for payment: refused, saying when it is free again.
   const busy = await place({ voucher_codes: [v.code], payment_method: 'demo' })
   assert.equal(busy.status, 409)
-  assert.equal(busy.json.error, 'This voucher is being used on another order')
+  assert.equal(busy.json.error, await waitingWords((await orderOf(res.json.token)).id))
   // Neither a method nor a voucher.
   const none = await place({})
   assert.equal(none.status, 422)
   assert.equal(none.json.error, 'Choose how to pay')
+})
+
+test('a voucher held in part by an order waiting for payment (one left at the card step): the box takes the rest and says when the held part is free (O1 review fix P5)', async () => {
+  await clearTries()
+  const total = await totalOf(2)
+  const v = await newVoucher(300)
+  const left = await place({ voucher_codes: [v.code], payment_method: 'demo' }, 2)
+  assert.equal(left.status, 201, JSON.stringify(left.json))
+  const o = await orderOf(left.json.token)
+  assert.equal(o.status, 'pending_payment')
+  // £5 more lands on it meanwhile (a refund of another order, say): £3 held, £5 free.
+  await sql`UPDATE vouchers SET balance_pence = 800 WHERE id = ${v.id}`
+  const part = await ok(box([v.code], 2), 'box')
+  assert.equal(part.vouchers[0].take_pence, Math.min(500, total))
+  assert.equal(part.vouchers[0].note, await waitingWords(o.id, 300))
+  // Once that order is given up, the whole voucher is free again and the note goes.
+  await sql`UPDATE orders SET created_at = now() - interval '31 minutes' WHERE id = ${o.id}`
+  await expireStaleOrders()
+  const free = await ok(box([v.code], 2), 'box after')
+  assert.equal(free.vouchers[0].take_pence, Math.min(800, total))
+  assert.equal(free.vouchers[0].note, undefined)
 })
 
 test('wrong codes at the box and at placement count together: ten an hour from one address, then locked out', async () => {

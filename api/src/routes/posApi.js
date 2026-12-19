@@ -103,7 +103,7 @@ import { hubRelease, installScript, hubSetupPage } from '../services/hubRelease.
 import { LINK_MINUTES, newLinkCode, linkCodeHash, linkCodeTaken, linkUrl } from '../services/linkCodes.js'
 import { dayFigures } from '../../../shared/pos/reports.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
-import { withoutVoucherCode } from '../../../shared/pos/checks.js'
+import { withoutVoucherCode, voidProblem } from '../../../shared/pos/checks.js'
 import { deviceEvent } from '../../../shared/pos/deviceRules.js'
 import { printJobKey } from '../../../shared/pos/printing.js'
 import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS, FLOW_SWITCH_OFF } from '../../../shared/pos/kitchen.js'
@@ -846,6 +846,15 @@ export default async function posApiRoutes(app) {
         const problem = permissionProblem(Object.fromEntries(staff.map(s => [s.id, s])),
           { staff_id: b.staff_id, approved_by: b.approved_by || null }, b.purpose)
         if (problem) throw httpError(403, problem)
+        // Taking a card payment off: refused before any money goes back when
+        // the check's own rule would refuse the void (refunded against, or it
+        // pays for gift vouchers sold and kept; T1 review fixes).
+        if (b.purpose === 'void') {
+          const [row] = await tx`SELECT state FROM pos_checks WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND id = ${b.check_id}`
+          const pay = (row?.state?.payments || []).find(x => x.card_payment_id === b.sale_id && !x.voided)
+          const why = pay ? voidProblem(row.state, pay) : null
+          if (why) throw httpError(409, why.error, { code: why.code })
+        }
       })
       return startRefund(d, b)
     })

@@ -492,6 +492,30 @@ const livePayments = c => (c.payments || []).filter(x => !x.voided)
 export const moneyPaid = c => sum(livePayments(c).filter(x => MONEY_TENDERS.includes(x.tender)))
 /** The item voucher discounts on a check. */
 export const voucherDiscounts = c => (c.discounts || []).filter(d => d.voucher_hold_id)
+/** The gift vouchers sold and kept: locked at a close (activated) and not refunded. */
+const keptVouchers = c => sum((c.vouchers || []).filter(v => v.locked && !v.refunded))
+
+/**
+ * Why this payment can't be taken off the check, or null (T1 review fixes).
+ * A payment something was refunded against (a gift voucher's, D9) stays: the
+ * voucher got that back already, and taking the payment off would give it
+ * back again. A cash or card payment the gift vouchers sold and kept still
+ * need (D6: what the money left pays must cover them) stays too: the guest
+ * would have the voucher and the money back; a voucher sale is refunded
+ * instead. { error, code } or null. The till's void and the card machine's
+ * refund for a void (routes/posApi.js) both ask this.
+ */
+export function voidProblem(c, x) {
+  if (!c || !x) return null
+  if ((c.refunds || []).some(r => r.payment_id === x.id)) {
+    return { error: 'Part of this payment was refunded already: it can\'t be taken off', code: 'refunded' }
+  }
+  const kept = keptVouchers(c)
+  if (MONEY_TENDERS.includes(x.tender) && kept > 0 && moneyPaid(c) - (x.voided ? 0 : x.amount) < kept) {
+    return { error: 'The gift vouchers sold on this check were paid with this: refund the voucher sale instead', code: 'voucher_money' }
+  }
+  return null
+}
 /** Whether a check has gift vouchers sold, paid with or taken off dishes. */
 export const hasVouchers = c => !!c && ((c.vouchers || []).length > 0
   || livePayments(c).some(x => x.tender === GIFT_VOUCHER) || voucherDiscounts(c).length > 0)
@@ -1166,6 +1190,8 @@ export function applyEvent(checks, e, ctx = {}) {
       if (x.voided) return fail('This payment was already taken off', 'voided')
       // A card machine payment comes off only once its money is back on the card.
       if (x.tender === 'card_integrated' && !p.card_refund_id) return fail('Refund it to the card first', 'card_refund')
+      // Refunded against, or paying for vouchers sold and kept (D9, D6).
+      const why = voidProblem(c, x); if (why) return fail(why.error, why.code)
       const no = need('void'); if (no) return no
       x.voided = true
       if (p.card_refund_id) x.card_refund_id = p.card_refund_id

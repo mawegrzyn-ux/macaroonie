@@ -36,8 +36,8 @@
 
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { findByCode, reserveHold, behindTries, addressKey, addHistory, WRONG_CODE } from './voucherSvc.js'
-import { spendProblem, available, LOOKUP_LOCKED_WORDS } from '../../../shared/vouchers.js'
+import { findByCode, reserveHold, behindTries, addressKey, addHistory, releaseHoldRow, WRONG_CODE } from './voucherSvc.js'
+import { spendProblem, available, money, LOOKUP_LOCKED_WORDS } from '../../../shared/vouchers.js'
 import { GIFT_VOUCHER } from './paymentGateways/giftVoucher.js'
 
 export { GIFT_VOUCHER }
@@ -64,18 +64,87 @@ const liveHolds = (tx, tenantId, voucherId, { lock = false } = {}) => lock
   ? tx`SELECT * FROM voucher_holds WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId} AND status = 'reserved' ORDER BY id FOR UPDATE`
   : tx`SELECT * FROM voucher_holds WHERE tenant_id = ${tenantId} AND voucher_id = ${voucherId} AND status = 'reserved' ORDER BY id`
 
+/**
+ * The card's part kept at or over its gateway's least charge (`minimum`,
+ * Stripe's 30p in pounds; 0 for Pay when you collect): when the vouchers'
+ * takes would leave the card 1p up to the minimum, the last ones take less
+ * so the card charges the minimum. Nothing changes when the vouchers pay it
+ * all, or when the whole order is under the minimum (no split could work).
+ * Takes in, takes out (the same order).
+ */
+export function leaveMinimum(takes, due, minimum) {
+  const out = takes.slice()
+  const left = due - out.reduce((n, t) => n + t, 0)
+  if (!(minimum > 0) || left <= 0 || left >= minimum || due < minimum) return out
+  let short = minimum - left
+  for (let i = out.length - 1; i >= 0 && short > 0; i--) {
+    const less = Math.min(out[i], short)
+    out[i] -= less
+    short -= less
+  }
+  return out
+}
+
+/**
+ * A voucher's holds for online orders still waiting for payment (reserved,
+ * with an order), and about when they let go: the minute job gives such an
+ * order up when it has waited PENDING_TTL_MINS and releases its holds then,
+ * HOLD_AFTER_EXPIRY_MINUTES before the holds' own expiry (a backstop), and a
+ * minute for the job. { pence, uses, free_at } or null.
+ */
+export function waitingHolds(holds, now = new Date()) {
+  const live = (holds || []).filter(h => h && h.status === 'reserved' && h.order_id && h.expires_at)
+  if (!live.length) return null
+  const last = Math.max(...live.map(h => new Date(h.expires_at).getTime()))
+  return {
+    pence: live.reduce((n, h) => n + (Number(h.amount_pence) || 0), 0),
+    uses: live.reduce((n, h) => n + (Number(h.uses) || 0), 0),
+    free_at: new Date(Math.max(last - (HOLD_AFTER_EXPIRY_MINUTES - 1) * 60_000, now.getTime() + 60_000)),
+  }
+}
+
+const clock = (at, tz) => {
+  try { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz || 'Europe/London' }).format(at) } catch { return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(at) }
+}
+
+/** The box's words for a voucher held by an order waiting for payment: all of it, or `pence` of it. */
+export function waitingWords(wait, tz, { part = false } = {}) {
+  const when = 'it is free again at about ' + clock(wait.free_at, tz)
+  return part
+    ? money(wait.pence) + ' of this gift voucher is held for an order waiting for payment: ' + when
+    : 'This gift voucher is held for an order waiting for payment: ' + when
+}
+
+/**
+ * Why a voucher can't be spent online (spendProblem()), in the box's words:
+ * when only holds of orders waiting for payment stop it (a guest's own
+ * order they left at the card step, say), it says so and when it is free.
+ */
+function onlineProblem(v, venue, holds) {
+  const opts = { channel: 'online', venue_id: venue.id, currency: venue.currency, tz: venue.timezone }
+  const why = spendProblem(v, { ...opts, holds })
+  if (!why) return null
+  const wait = waitingHolds(holds)
+  if (wait && !spendProblem(v, { ...opts, holds: holds.filter(h => !(h.order_id && h.expires_at)) })) return waitingWords(wait, venue.timezone)
+  return why
+}
+
 const triesError = () => httpError(429, LOOKUP_LOCKED_WORDS, { code: 'tries' })
 const wrongError = () => httpError(404, WRONG_CODE, { code: 'voucher_unknown' })
 
 /**
  * What each code would take off an order still owing `due` pence, in the
  * order given (the code just typed last). { vouchers: [{ code_hint,
- * take_pence }], voucher_pence, due_pence }. A take of 0: the order is paid
- * in full by the ones before it. Unknown codes count against the address
+ * take_pence, note? }], voucher_pence, due_pence, card_minimum_pence? }. A
+ * note: part of the voucher is held for an order waiting for payment
+ * (waitingWords()); a voucher held in full gets those words as its 409. A take of
+ * 0: the order is paid in full by the ones before it, or the card's least
+ * charge (`minimum`, leaveMinimum()) took it back; card_minimum_pence is
+ * there only when that minimum lowered a take. Unknown codes count against the address
  * (404, the one answer for unknown and wrong); a voucher that can't be spent
  * here gets spendProblem()'s words (409, not counted: the code is right).
  */
-export async function quoteVouchers(venue, { codes, due, ip }) {
+export async function quoteVouchers(venue, { codes, due, ip, minimum = 0 }) {
   const tenantId = venue.tenant_id
   const out = await withTenant(tenantId, tx => behindTries(tx, tenantId, orderTries(ip), async () => {
     if (!(await vouchersOn(tx, tenantId))) return { off: true }
@@ -88,13 +157,21 @@ export async function quoteVouchers(venue, { codes, due, ip }) {
       if (seen.has(v.id)) return { problem: 'This gift voucher is on your order already', code_hint: v.code_hint }
       seen.add(v.id)
       const holds = await liveHolds(tx, tenantId, v.id)
-      const why = spendProblem(v, { channel: 'online', venue_id: venue.id, currency: venue.currency, holds, tz: venue.timezone })
+      const why = onlineProblem(v, venue, holds)
       if (why) return { problem: why, code_hint: v.code_hint }
       const take = Math.min(available(v, holds), left)
-      vouchers.push({ code_hint: v.code_hint, take_pence: take })
+      // Part of it held for an order waiting for payment: say so, and when it is free.
+      const wait = waitingHolds(holds)
+      const note = wait && take < Math.min(available(v, []), left) ? waitingWords(wait, venue.timezone, { part: true }) : null
+      vouchers.push({ code_hint: v.code_hint, take_pence: take, ...(note ? { note } : {}) })
       left -= take
     }
-    return { vouchers, voucher_pence: vouchers.reduce((s, x) => s + x.take_pence, 0), due_pence: left }
+    const total = Math.max(0, Math.round(Number(due) || 0))
+    const takes = leaveMinimum(vouchers.map(x => x.take_pence), total, minimum)
+    const lowered = takes.some((t, i) => t !== vouchers[i].take_pence)
+    vouchers.forEach((x, i) => { x.take_pence = takes[i] })
+    const pence = takes.reduce((n, t) => n + t, 0)
+    return { vouchers, voucher_pence: pence, due_pence: total - pence, ...(lowered ? { card_minimum_pence: minimum } : {}) }
   }))
   if (out.locked_until) throw triesError()
   if (out.off) throw httpError(422, 'Gift vouchers can\'t be used here', { code: 'vouchers_off' })
@@ -127,9 +204,10 @@ export async function checkOrderCodes(venue, codes, ip) {
  * In createOrder()'s transaction, before the order row is written: each
  * voucher's row locked (then its holds), spendProblem() with channel online
  * and every live hold, and what it takes: the lesser of what is available
- * and what is still due. [{ code, voucher, take }] (takes of 0 left out).
+ * and what is still due, less what the card's least charge needs
+ * (`minimum`, leaveMinimum()). [{ code, voucher, take }] (takes of 0 left out).
  */
-export async function planOrderVouchers(tx, venue, { codes, due }) {
+export async function planOrderVouchers(tx, venue, { codes, due, minimum = 0 }) {
   const tenantId = venue.tenant_id
   let left = Math.max(0, Math.round(Number(due) || 0))
   const seen = new Set()
@@ -141,14 +219,15 @@ export async function planOrderVouchers(tx, venue, { codes, due }) {
     seen.add(found.id)
     const [v] = await tx`SELECT * FROM vouchers WHERE id = ${found.id} AND tenant_id = ${tenantId} FOR UPDATE`
     const holds = await liveHolds(tx, tenantId, v.id, { lock: true })
-    const why = spendProblem(v, { channel: 'online', venue_id: venue.id, currency: venue.currency, holds, tz: venue.timezone })
+    const why = onlineProblem(v, venue, holds)
     if (why) throw httpError(409, why, { code: 'voucher', code_hint: v.code_hint })
     const take = Math.min(available(v, holds), left)
     if (take <= 0) continue
     plan.push({ code: raw, voucher: v, take })
     left -= take
   }
-  return plan
+  const takes = leaveMinimum(plan.map(p => p.take), Math.max(0, Math.round(Number(due) || 0)), minimum)
+  return plan.map((p, i) => ({ ...p, take: takes[i] })).filter(p => p.take > 0)
 }
 
 /**
@@ -254,12 +333,7 @@ export async function settleOrderVouchers(tenantId, orderId) {
         : o.status === 'rejected' ? 'The online order was rejected' : 'The online order was cancelled'
       for (const p of pays) {
         const h = await lockPaymentHold(tx, tenantId, p)
-        if (h && h.status === 'reserved') {
-          await tx`
-            UPDATE voucher_holds SET status = 'released', released_at = now(), release_reason = ${reason}, updated_at = now()
-             WHERE id = ${h.id} AND tenant_id = ${tenantId}`
-          released++
-        }
+        if (h && h.status === 'reserved' && (await releaseHoldRow(tx, tenantId, h, reason)).status === 'released') released++
         if (p.status === 'pending') {
           await tx`UPDATE order_payments SET status = 'cancelled', updated_at = now() WHERE id = ${p.id} AND tenant_id = ${tenantId}`
         }
