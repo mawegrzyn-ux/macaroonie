@@ -66,7 +66,7 @@ jobs:
             # has 3.8 GB and no swap of its own (scripts/ensure-swap.sh does
             # nothing when any swap is on). Never fails the deploy.
             if sudo -n true 2>/dev/null; then
-              sudo bash $APP/scripts/ensure-swap.sh \
+              sudo -n bash $APP/scripts/ensure-swap.sh \
                 || echo "WARN: swap check failed (the server runs without swap)"
             else
               echo "WARN: no passwordless sudo — skipped the swap check"
