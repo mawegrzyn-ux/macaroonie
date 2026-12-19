@@ -79,6 +79,7 @@
     "api/test/bookings-exception-days.test.mjs",
     "api/test/bookings-staff-anywhere.test.mjs",
     "api/test/bookings-staff-limits.test.mjs",
+    "api/test/bookings-times.test.mjs",
     "api/test/customers-delete.test.mjs",
     "shared/bookingEmail.js",
     "shared/test/bookingEmail.test.mjs"
@@ -260,6 +261,7 @@
     "api/src/services/platformHost.js",
     "api/src/services/storageSvc.js",
     "api/src/services/vault.js",
+    "api/test/core-listen-host.test.mjs",
     "api/test/core-moves.test.mjs",
     "api/test/core-role-description.test.mjs",
     "api/test/core-signin-domains.test.mjs",

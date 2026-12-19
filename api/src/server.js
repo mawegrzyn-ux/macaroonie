@@ -48,8 +48,10 @@ process.on('SIGINT',  () => shutdown('SIGINT'))
 
 // ── Start ────────────────────────────────────────────────────
 try {
-  await app.listen({ port: env.PORT, host: '0.0.0.0' })
-  app.log.info(`API listening on :${env.PORT}`)
+  // HOST (config/env.js): every interface unless set; 127.0.0.1 for this
+  // computer only, as the simulator's launchers start their APIs.
+  await app.listen({ port: env.PORT, host: env.HOST })
+  app.log.info(`API listening on ${env.HOST} port ${env.PORT}`)
   stopBeat = startProcessBeat(app.log)
   // Emails platform admins when the platform turns red (one process of the cluster).
   stopAlerts = startPlatformAlerts(app.log)
