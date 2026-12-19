@@ -30,7 +30,7 @@
 import { FONT_OPTIONS, FONT_WEIGHTS, fontStack } from './fonts.js'
 import { STEP_DISPLAYS, comboOf, comboItemIds, stepChoices, pickScale } from './combos.js'
 import { priceItem, posTax, checkTotals } from './pos/pricing.js'
-import { replay } from './pos/checks.js'
+import { replay, GIFT_VOUCHER } from './pos/checks.js'
 import { ulid } from './pos/ids.js'
 import { showsInKitchen } from './catalogue.js'
 import { configItem, dealItem, comboCtx, checkOffers } from './pos/offers.js'
@@ -712,6 +712,9 @@ export function normaliseDesign(raw) {
     checkout: {
       pay_card: c.pay_card !== false,
       pay_counter: c.pay_counter !== false,
+      // Gift vouchers (K1): offered where the kiosk's venue spends money
+      // vouchers too (payMethods(), kioskConfig()'s vouchers block).
+      pay_voucher: c.pay_voucher !== false,
       send_counter: !!c.send_counter,
       counter_note: text(c.counter_note, WORD_MAX.counter_note),
       upsell: c.upsell !== false,
@@ -1204,10 +1207,19 @@ export function screenSize(w, h, screen) {
   return Number(h) >= Number(w) ? { w: s.short, h: s.long } : { w: s.long, h: s.short }
 }
 
-/** Ways a guest can pay on this kiosk: ['card', 'counter'] in that order. */
-export function payMethods(design, kioskSettings = {}) {
+/**
+ * Ways a guest can pay on this kiosk: ['card', 'voucher', 'counter'] in that
+ * order. 'voucher' (gift vouchers K1, docs/VOUCHERS.md 6.6): the design's
+ * pay_voucher is on and the kiosk's venue spends money vouchers (vouchers:
+ * kioskConfig()'s { spend }, null while Vouchers is off). A voucher pays
+ * alone or with a card for the rest, so it is never the only way: offered
+ * only beside a card or the counter.
+ */
+export function payMethods(design, kioskSettings = {}, vouchers = null) {
   const out = []
-  if (design.checkout.pay_card && kioskSettings.card_reader && kioskSettings.card_reader !== 'none') out.push('card')
+  const card = design.checkout.pay_card && kioskSettings.card_reader && kioskSettings.card_reader !== 'none'
+  if (card) out.push('card')
+  if (design.checkout.pay_voucher && vouchers?.spend && (card || design.checkout.pay_counter)) out.push('voucher')
   if (design.checkout.pay_counter) out.push('counter')
   return out
 }
@@ -1387,13 +1399,17 @@ export function kioskLine(config, entry, check, id, ctx = null) {
  *   check.flow_asked one per order flow prompt answered (opts.asked)
  *   promotions.set when automatic combos or promotions apply
  *   check.member_set + discount.applied per reward, with a loyalty card (opts.loyalty)
- *   then for a card payment: payment.added (the whole total: card_integrated
- *   naming its card machine attempt when payment.card_payment_id is given,
- *   migration 193; else card_external, the preview's pretend reader),
- *   lines.sent, check.closed; for pay at the counter: lines.sent only when
- *   the design sends counter orders straight away (send).
+ *   then for a paid order: payment.added gift_voucher for the hold the
+ *   server reserved (opts.voucher, gift vouchers K1), then payment.added for
+ *   the rest by card (card_integrated naming its card machine attempt when
+ *   payment.card_payment_id is given, migration 193; else card_external, the
+ *   preview's pretend reader), lines.sent, check.closed; for pay at the
+ *   counter: lines.sent only when the design sends counter orders straight
+ *   away (send).
  * opts: { device, checkId, newId(), at, order_type_id, name, tent,
  *         number, order_no (the kiosk's own, shared/pos/numbers.js), payment: { id?, card_payment_id?, ref, label } | null, send, receipt,
+ *         voucher: { hold_id, payment_id, amount, label } | null (a gift voucher held for this check: it pays
+ *         first; a card payment pays what is left, and an order without one closes only when the voucher covers it),
  *         loyalty: { member, rewards: [{ redemption_id, reward }] } | null,
  *         charges, asked: { [flow id]: { answer, item_ids } }, flows_off: { [key]: true } (order flows) }
  * Returns { ok, events, check, totals, skipped } or { ok: false, error, index }.
@@ -1456,11 +1472,20 @@ export function kioskOrder(config, basket, opts) {
   }
   const totals = checkTotals(state.check)
   const sendAll = () => events.push(ev('lines.sent', { send_id: newId(), line_ids: state.check.lines.map(l => l.id), held_course_ids: [] }))
-  if (opts.payment) {
-    if (totals.total > 0) {
+  if (opts.payment || opts.voucher) {
+    let due = totals.total
+    const v = opts.voucher
+    if (v && due > 0) {
+      // More than the order comes to is refused by the check's own rule (replay below).
+      events.push(ev('payment.added', { payment: {
+        id: v.payment_id, tender: GIFT_VOUCHER, amount: v.amount, voucher_hold_id: v.hold_id, label: text(v.label, 80),
+      } }))
+      due -= v.amount
+    }
+    if (opts.payment && due > 0) {
       const card = opts.payment.card_payment_id || null
       events.push(ev('payment.added', { payment: {
-        id: opts.payment.id || newId(), tender: card ? 'card_integrated' : 'card_external', amount: totals.total,
+        id: opts.payment.id || newId(), tender: card ? 'card_integrated' : 'card_external', amount: due,
         ref: text(opts.payment.ref, 120), label: text(opts.payment.label, 80),
         ...(card ? { card_payment_id: card } : {}),
       } }))

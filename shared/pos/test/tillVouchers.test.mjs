@@ -174,7 +174,10 @@ test('the sell_voucher switch (D19) and the kiosk', () => {
   const no = apply(kiosk, ev('voucher.added', { voucher: sold() }, { check_id: k, staff_id: KIOSK }))
   assert.equal(no.code, 'kiosk')
   const gift = apply(kiosk, ev('payment.added', { payment: { id: ulid(), tender: GIFT_VOUCHER, amount: 500, voucher_hold_id: uuid() } }, { check_id: k, staff_id: KIOSK }))
-  assert.equal(gift.code, 'kiosk', 'K1 brings vouchers to the kiosk')
+  // K1: a kiosk takes a gift voucher held for its order; this check has
+  // nothing to pay yet, so the payment is refused for that, not for the kiosk.
+  assert.notEqual(gift.code, 'kiosk', 'K1 brings vouchers to the kiosk')
+  assert.equal(gift.code, 'paid')
 })
 
 test('vouchers sold are paid in money (D6), at payment and at close; locked once closed', () => {
