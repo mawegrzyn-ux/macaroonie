@@ -7,8 +7,9 @@
 // Mounted at /api/email-monitoring (api/src/areas/emails.js).
 //
 //   GET  /summary?venue_id=&days=30      — the local log's totals by status for
-//                                          the venue (none: the group), and that
-//                                          venue's SendGrid stats + suppressions
+//                                          the venue (none: the group), and the
+//                                          SendGrid stats + suppressions of the
+//                                          venue's own key (its whole account)
 //   GET  /stats?venue_id=...&days=30     — daily breakdown (delivered/bounced/etc)
 //   GET  /suppressions/:type?venue_id    — bounces / blocks / spam_reports / invalid_emails
 //   DELETE /suppressions/:type/:email?venue_id — remove from suppression
@@ -21,7 +22,8 @@
 // from the designer or the Widget test page) belongs to no venue, so it is
 // counted and listed only when no venue is asked for. Every venue_id is
 // checked as the tenant's (rule 4): another tenant's, or an id that is no
-// venue, is a 404.
+// venue, is a 404. SendGrid is asked only with the venue's own key, never
+// the platform's (loadSendgridKey()).
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -33,7 +35,6 @@ import {
   removeSuppression,
   pingApiKey,
 } from '../services/sendgridSvc.js'
-import { env } from '../config/env.js'
 import { unseal } from '../services/vault.js'
 
 // Guest emails permission: view reads. Clearing a suppression stays owner only.
@@ -87,8 +88,14 @@ async function sendgridVenue(req) {
 }
 
 /**
- * Loads the SendGrid API key for a given venue (or null if the venue
- * uses a different provider / hasn't been configured yet).
+ * The venue's own SendGrid API key (stored sealed, migration 179), or null
+ * when the venue uses another provider or has no key of its own. Never the
+ * platform's SENDGRID_API_KEY, which sending falls back to (emailCredentials()
+ * in emailSvc.js): that account holds every tenant's sends and suppressions,
+ * so monitoring with it would show, and let an owner change, other tenants'
+ * guests' addresses (outstanding 383). Whatever a key opens is that whole
+ * SendGrid account: a key entered at several venues shows the same figures
+ * at each.
  */
 async function loadSendgridKey(tenantId, venueId) {
   const [settings] = await withTenant(tenantId, tx => tx`
@@ -99,9 +106,7 @@ async function loadSendgridKey(tenantId, venueId) {
   `)
   const provider = settings?.email_provider || 'sendgrid'
   if (provider !== 'sendgrid') return { provider, apiKey: null }
-  // venue-specific key, falling back to the platform-wide env var
-  const apiKey = unseal(settings?.provider_api_key) || env.SENDGRID_API_KEY || null   // stored sealed (migration 179)
-  return { provider, apiKey }
+  return { provider, apiKey: unseal(settings?.provider_api_key) || null }
 }
 
 function defaultDateRange(days = 30) {

@@ -89,11 +89,19 @@ export function Section() {
         only and refuses a naive time with 400.
       </P>
       <P>
+        Pepper&apos;s own venue-clock times read through it too: <Mono>zonedInstant(date, time, tz)</Mono> in{' '}
+        <Mono>api/src/ai/tools/util.js</Mono> (the guest&apos;s hold_table, a retimed online order, a menu&apos;s
+        go-live time, closed dates, when a supplier order went) calls <Mono>bookingInstant()</Mono> and throws a
+        422 ToolError for a date or time that doesn&apos;t exist. So the Z instant Pepper sends to the
+        widget&apos;s hold is the venue&apos;s time whatever zone the API process runs in.
+      </P>
+      <P>
         Never pass a naive date-and-time string as a parameter cast <Mono>::timestamp</Mono>: the statement
         is prepared, Postgres names the parameter&apos;s type, and postgres.js serializes a timestamp through{' '}
         <Mono>new Date(x).toISOString()</Mono>, which reads the string in the API process&apos;s zone before
-        Postgres sees it. The widget&apos;s <Mono>/book</Mono>, admin-override and{' '}
-        <Mono>rescheduleBooking()</Mono> did, and were right only while the process ran in UTC.
+        Postgres sees it. The widget&apos;s <Mono>/book</Mono>, admin-override,{' '}
+        <Mono>rescheduleBooking()</Mono> and Pepper&apos;s <Mono>zonedInstant()</Mono> did, and were right
+        only while the process ran in UTC.
       </P>
 
       <H3>Changing a booking from the sheet</H3>

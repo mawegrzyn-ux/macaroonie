@@ -19,15 +19,22 @@
 //   5 and with the API process in New York they still do: a naive string
 //     cast ::timestamp went through postgres.js's `new Date(x)`, in the
 //     process's zone, so they were right only while it ran in UTC
+//   6 Pepper's venue-clock times (zonedInstant() in ai/tools/util.js) read
+//     through bookingInstant(): with the API process in New York or London,
+//     the guest's hold_table holds the venue's 19:00 and says 19:00 (the
+//     same cast held 23:00 London from New York, 18:00 from London)
 // The API runs in this process (app.inject), so its zone is pinned to UTC,
 // the server's, for the test to show the fault on any computer.
 process.env.TZ = 'UTC'
 
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { as, ok, sql, closeApp } from './support/app.mjs'
+import { as, ok, sql, getApp, closeApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
 import * as guestBooking from '../src/services/guestBookingSvc.js'
+import { makeContext } from '../src/ai/context.js'
+import { audienceTools, parseInput } from '../src/ai/tools/index.js'
+import { zonedInstant } from '../src/ai/tools/util.js'
 
 const LONDON = 'Europe/London'
 const YEAR = new Date().getUTCFullYear() + 1
@@ -229,4 +236,34 @@ test('5: with the API process in New York, the one-step booking, the office\'s b
     assert.equal(moved.status, 302, 'the manage page moves it: ' + moved.body.slice(0, 300))
     assert.equal(await startOf(booked.json.booking_id), day + 'T17:30:00.000Z', 'the manage page: 18:30 London')
   } finally { process.env.TZ = 'UTC' }
+})
+
+const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return this } }
+
+/** A guest tool run as the group's website chat (routes/aiApi.js's context), with no model. */
+async function chat(name, input) {
+  const ctx = makeContext({ app: await getApp(), channel: 'guest_chat', tenantId: ids.a, log: quiet })
+  const tool = audienceTools('guest').find(t => t.name === name)
+  assert.ok(tool, name)
+  return tool.run(ctx, parseInput(tool, input))
+}
+
+test('6: Pepper\'s venue-clock times read through bookingInstant(): the guest\'s hold is the venue\'s 19:00 whatever the process\'s zone', async () => {
+  const day = friday(7, 1)
+  for (const zone of ['UTC', 'America/New_York', 'Europe/London']) {
+    process.env.TZ = zone
+    try {
+      assert.equal(iso(await zonedInstant(day, '19:00', LONDON)), day + 'T18:00:00.000Z', 'zonedInstant(), API in ' + zone)
+      assert.equal(iso(await zonedInstant(friday(1), '19:00', LONDON)), friday(1) + 'T19:00:00.000Z', 'winter, API in ' + zone)
+      await assert.rejects(zonedInstant(YEAR + '-02-30', '19:00', LONDON), /doesn't exist/, '30 February, API in ' + zone)
+
+      const held = await chat('hold_table', {
+        venue_id: L, date: day, time: '19:00', party_size: 2, guest_name: 'Zqtz Chat', guest_email: 'chat@zqtz.test',
+      })
+      assert.match(held.when, / at 19:00$/, 'hold_table says 19:00, API in ' + zone)
+      const [h] = await sql`SELECT starts_at FROM booking_holds WHERE id = ${held.hold_id}`
+      assert.equal(iso(h.starts_at), day + 'T18:00:00.000Z', 'hold_table holds 19:00 London, API in ' + zone)
+      await release(held.hold_id)
+    } finally { process.env.TZ = 'UTC' }
+  }
 })

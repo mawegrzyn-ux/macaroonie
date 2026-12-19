@@ -7,11 +7,15 @@
 // row read gives the rows after it, compared in SQL (the row's own
 // created_at, to the microsecond, then its id). Another tenant's venue or
 // email, and a venue id that is no venue, are refused. Today's failed
-// booking emails at a venue read its log and stay booking emails.
+// booking emails at a venue read its log and stay booking emails. SendGrid
+// is asked only with the venue's own key, never the platform's
+// SENDGRID_API_KEY (outstanding 383): a venue with none is not configured,
+// its SendGrid routes answer 400, and nothing leaves for SendGrid.
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
+import { env } from '../src/config/env.js'
 
 const realFetch = globalThis.fetch
 const NO_VENUE = '7d1c2a40-4e5b-4c6d-8e9f-0a1b2c3d4e5f'
@@ -191,4 +195,48 @@ test('Today\'s failed booking emails at a venue are that venue\'s booking emails
   const feed = await ok(owner.get(`/api/ops/today?venue_id=${soho}&date=${date}`))
   const listed = [...feed.tasks, ...(feed.aside || [])].filter(t => t.kind === 'failed_email').map(t => t.key)
   assert.deepEqual(listed, ['email_failed:' + rows['day-soho-booking']], 'Soho\'s failed booking email, not its order email or Leeds\'s')
+})
+
+test('SendGrid is asked only with the venue\'s own key, never the platform\'s, even when it is set', async () => {
+  const platformKey = env.SENDGRID_API_KEY
+  const asked = []
+  const stub = globalThis.fetch
+  env.SENDGRID_API_KEY = 'SG.platform-zqm'
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('sendgrid')) {
+      asked.push(new Headers(opts?.headers).get('authorization'))
+      return new Response('{"errors":[{"message":"stand-in"}]}', { status: 401 })
+    }
+    return realFetch(url, opts)
+  }
+  try {
+    // Leeds has no email settings of its own: it sends through the platform,
+    // but its monitor shows no SendGrid account.
+    const s = await ok(summary(owner, `?venue_id=${leeds}&days=30`))
+    assert.equal(s.provider, 'sendgrid')
+    assert.equal(s.configured, false, 'no key of its own')
+    assert.equal(s.sendgrid, null)
+    assert.equal(s.suppressions, null)
+    assert.equal(s.local.bounced, 1, 'its own log still counted')
+    for (const [what, res] of [
+      ['stats', await owner.get(`/api/email-monitoring/stats?venue_id=${leeds}`)],
+      ['suppressions', await owner.get(`/api/email-monitoring/suppressions/bounces?venue_id=${leeds}`)],
+      ['remove', await owner.delete(`/api/email-monitoring/suppressions/bounces/guest%40elsewhere.test?venue_id=${leeds}`)],
+    ]) {
+      assert.equal(res.status, 400, what + ': ' + res.body.slice(0, 200))
+      assert.match(res.json.error, /No SendGrid API key/, what)
+    }
+    assert.deepEqual(asked, [], 'nothing asked of SendGrid with no key of the venue\'s own')
+
+    // Soho with a key of its own: that key, and only it, is sent.
+    await ok(owner.post(`/api/email-templates/settings/${soho}`, { email_provider: 'sendgrid', provider_api_key: 'SG.soho-own-zqm', from_name: 'Zqm Soho', from_email: 'hello@zqm.example' }))
+    const own = await ok(summary(owner, `?venue_id=${soho}&days=30`))
+    assert.equal(own.provider, 'sendgrid')
+    assert.ok(own.suppressions, 'its own account\'s lists are read')
+    assert.ok(asked.length > 0, 'SendGrid asked with Soho\'s key')
+    assert.deepEqual([...new Set(asked)], ['Bearer SG.soho-own-zqm'], 'only the venue\'s own key, never the platform\'s')
+  } finally {
+    env.SENDGRID_API_KEY = platformKey
+    globalThis.fetch = stub
+  }
 })

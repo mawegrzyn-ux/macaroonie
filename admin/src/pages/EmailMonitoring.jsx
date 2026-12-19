@@ -10,8 +10,10 @@
 // send log and totals are its own emails: a row's venue is its booking's,
 // else its online order's (GET /api/email-monitoring/log). Every venue is
 // the whole group, test emails included, with no SendGrid part: SendGrid
-// is asked with a venue's own key. The log reads a page at a time (Show
-// more asks for the rows before the last one shown).
+// is asked only with a venue's own key, never the platform's, and its
+// figures and lists are that key's whole SendGrid account (a key shared by
+// several venues shows the same at each). The log reads a page at a time
+// (Show more asks for the rows before the last one shown).
 //
 // RBAC: admin/owner can view; only owner can remove suppressions.
 
@@ -148,8 +150,8 @@ export default function EmailMonitoring() {
           {isGroup && (
             <Banner type="info">
               <strong>Every venue</strong>: the whole group&apos;s send log, with test emails and any
-              email that belongs to no venue. SendGrid&apos;s figures and suppressions are each
-              venue&apos;s own: pick a venue to see them.
+              email that belongs to no venue. SendGrid&apos;s figures and suppressions are read
+              with a venue&apos;s own SendGrid key: pick a venue to see them.
             </Banner>
           )}
 
@@ -163,9 +165,10 @@ export default function EmailMonitoring() {
 
           {summary && !isGroup && summary.provider === 'sendgrid' && !summary.configured && (
             <Banner type="warn">
-              No SendGrid API key configured for this venue (or the key is invalid).
-              Add it in <strong>Email Templates → Settings</strong>. Local send log is still
-              shown below.
+              This venue has no SendGrid API key of its own (or the key is invalid), so there
+              are no SendGrid figures or suppressions here. Its emails still go out, through
+              Macaroonie&apos;s own account, which isn&apos;t shown. Add the venue&apos;s key in{' '}
+              <strong>Email Templates → Settings</strong>. The local send log is still shown below.
             </Banner>
           )}
 
@@ -174,15 +177,23 @@ export default function EmailMonitoring() {
               {/* ── What went out ─────────────────────────── */}
               <Section icon={Send} title="What went out">
                 {!isGroup && (
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-                    <Stat label="Requested" value={totals?.requests ?? '—'} sub="SendGrid" />
-                    <Stat label="Delivered" value={totals?.delivered ?? '—'}
-                          sub={deliveryRate ? `${deliveryRate}% rate` : 'SendGrid'}
-                          valueClass="text-emerald-700" />
-                    <Stat label="Opened (unique)" value={totals?.unique_opens ?? '—'}
-                          sub={openRate ? `${openRate}% of delivered` : 'SendGrid'} />
-                    <Stat label="Clicked (unique)" value={totals?.unique_clicks ?? '—'} sub="SendGrid" />
-                  </div>
+                  <>
+                    <p className="text-xs text-muted-foreground mb-2" data-testid="em-sendgrid-scope">
+                      SendGrid account (this venue&apos;s key): Requested, Delivered, Opened, Clicked,
+                      Bounces, Spam reports and the daily breakdown are everything sent with that key.
+                      A key entered at several venues shows the same figures at each, and they include
+                      test emails, which the send log lists only under Every venue.
+                    </p>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+                      <Stat label="Requested" value={totals?.requests ?? '—'} sub="SendGrid account" />
+                      <Stat label="Delivered" value={totals?.delivered ?? '—'}
+                            sub={deliveryRate ? `${deliveryRate}% rate` : 'SendGrid account'}
+                            valueClass="text-emerald-700" />
+                      <Stat label="Opened (unique)" value={totals?.unique_opens ?? '—'}
+                            sub={openRate ? `${openRate}% of delivered` : 'SendGrid account'} />
+                      <Stat label="Clicked (unique)" value={totals?.unique_clicks ?? '—'} sub="SendGrid account" />
+                    </div>
+                  </>
                 )}
 
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -192,9 +203,9 @@ export default function EmailMonitoring() {
                   {!isGroup && (
                     <>
                       <Stat label="Bounces" value={totals?.bounces ?? '—'}
-                            sub={bounceRate ? `${bounceRate}% rate` : 'SendGrid'}
+                            sub={bounceRate ? `${bounceRate}% rate` : 'SendGrid account'}
                             valueClass={(totals?.bounces ?? 0) > 0 ? 'text-amber-700' : ''} />
-                      <Stat label="Spam reports" value={totals?.spam_reports ?? '—'}
+                      <Stat label="Spam reports" value={totals?.spam_reports ?? '—'} sub="SendGrid account"
                             valueClass={(totals?.spam_reports ?? 0) > 0 ? 'text-rose-700' : ''} />
                     </>
                   )}
@@ -204,7 +215,7 @@ export default function EmailMonitoring() {
                 {sg?.series?.length > 0 && (
                   <div className="mt-4 border rounded-xl overflow-hidden bg-background">
                     <div className="px-4 py-2 section-head text-xs font-semibold">
-                      Daily breakdown
+                      Daily breakdown, SendGrid account (this venue&apos;s key)
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs">
@@ -312,7 +323,9 @@ export default function EmailMonitoring() {
               {!isGroup && (
               <Section icon={AlertTriangle} title="What's in (suppressions)">
                 <p className="text-xs text-muted-foreground mb-3">
-                  Addresses SendGrid is currently NOT delivering to. Click an entry to copy the
+                  Addresses the SendGrid account of this venue&apos;s key is currently NOT delivering
+                  to. The lists are the whole account&apos;s: every venue that uses the same key shows
+                  them, and removing an entry lets mail through from each. Click an entry to copy the
                   email; owners can remove individual entries to retry sending.
                 </p>
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
