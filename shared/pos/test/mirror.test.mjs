@@ -271,6 +271,41 @@ test('card machine payments and loyalty rewards need the cloud', async () => {
   assert.equal(r.code, 'card')
 })
 
+test('gift vouchers need the cloud: a sale, a payment, an item voucher on dishes and a sale refund (H1)', async () => {
+  const c = cloud()
+  const m = await hubWith(c)
+  const check = ulid()
+  const l = line('Pad Thai', 1200)
+  await m.submit(ev('check.opened', { mode: 'table', table_id: TABLE5, revenue_stream_id: RC, number: 1 }, { check_id: check }), { now: now() })
+  await m.submit(ev('line.added', { line: l }, { check_id: check }), { now: now() })
+  const sale = ev('voucher.added', { voucher: { id: uuid(), voucher_id: uuid(), kind: 'money', form: 'digital', amount: 2500, name: 'Gift voucher', hint: 'K7Q2' } }, { check_id: check })
+  const pay = ev('payment.added', { payment: { id: ulid(), tender: 'gift_voucher', amount: 1200, voucher_hold_id: uuid() } }, { check_id: check })
+  const dish = ev('discount.applied', { discount: { id: ulid(), scope: 'line', type: 'amount', value: 1200, line_ids: [l.id], name: 'Gift voucher', voucher_hold_id: uuid() } }, { check_id: check })
+  const back = ev('refund.added', { refund: { id: ulid(), amount: 2500, reason: 'Not wanted', tender: 'cash', voucher_ids: [uuid()] } }, { check_id: check, staff_id: CARA })
+  for (const e of [sale, pay, dish, back]) {
+    assert.equal(m.needsCloud(e), true, e.type)
+    assert.equal(m.cloudNeed(e), 'voucher', e.type)
+  }
+  // The sequencer's order: a sale refund by card machine is the card machine's.
+  const byCard = ev('refund.added', { refund: { id: ulid(), amount: 2500, reason: 'x', tender: 'card_integrated', card_refund_id: uuid(), voucher_ids: [uuid()] } }, { check_id: check, staff_id: CARA })
+  assert.equal(m.cloudNeed(byCard), 'card')
+  assert.equal(m.cloudNeed(ev('discount.applied', { discount: { id: ulid(), kind: 'amount', amount: 100, loyalty_redemption_id: uuid() } }, { check_id: check })), 'loyalty')
+  // Other voucher (someone else's, or ours by its number offline), a plain refund and a typed discount stay with the hub.
+  for (const e of [
+    ev('payment.added', { payment: { id: ulid(), tender: 'voucher', amount: 500, voucher_no: 'K7Q2' } }, { check_id: check }),
+    ev('refund.added', { refund: { id: ulid(), amount: 500, reason: 'x', tender: 'cash' } }, { check_id: check, staff_id: CARA }),
+    ev('discount.applied', { discount: { id: ulid(), scope: 'line', type: 'amount', value: 100, line_ids: [l.id], name: 'Sorry' } }, { check_id: check, staff_id: CARA }),
+    ev('voucher.removed', { id: sale.payload.voucher.id }, { check_id: check }),
+  ]) {
+    assert.equal(m.cloudNeed(e), null, e.type + ' ' + JSON.stringify(e.payload))
+    assert.equal(m.needsCloud(e), false)
+  }
+  // Decided by the hub anyway, it is refused (the hub's store has no voucher service).
+  const r = await m.submit(sale, { now: now() })
+  assert.equal(r.code, 'voucher')
+  assert.match(r.error, /Gift vouchers need the internet/)
+})
+
 test('before the cloud has sent its set-up the hub refuses, and decides again with a new one', async () => {
   const m = createMirror({ hubId: HUB })
   await m.ready

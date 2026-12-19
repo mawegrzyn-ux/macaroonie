@@ -227,10 +227,11 @@ export function Section() {
           ['Switch it on or off', 'Store tech → Venue hub: Hub first, then Save. It is on as standard once a hub is linked. Off, every device uses Macaroonie directly and the hub only prints.'],
           ['What devices need', 'Macaroonie Player, the Android app (version 1.3 or later), on each till, kiosk, kitchen screen and menu screen. A device in a web browser can\'t reach the hub (browsers block it from a secure page) and simply keeps using Macaroonie.'],
           ['How to tell it is working', 'The till\'s dot at the top says Live · venue hub, or Venue hub · internet down (still green). The kitchen screen\'s bar says the same. On the till, Settings shows the hub\'s address. In Store tech, the hub\'s row says how many devices use it and whether everything has gone to Macaroonie.'],
-          ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
+          ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, gift vouchers (selling one, paying with one, a dish voucher, and refunding an order that sold one), receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
           ['Switching the kitchen flow', 'Works through the hub with the internet down: a kitchen screen in the app switches at once for the whole kitchen on the venue network, and the hub sends the switch up later (Kitchen screens → Switching the kitchen flow). A switch made in Store tech reaches the hub within a few seconds once it can reach Macaroonie.'],
           ['A change Macaroonie refused', 'Rare: two tills changed the same order at once, one through the hub, one straight to Macaroonie. The hub\'s row in Store tech counts them; the till that made the change lists it under Not saved, as for a till that was offline, and Till reports, Refused changes lists it too (with a kitchen screen\'s switch of the kitchen flow that wasn\'t kept).'],
-          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so. With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
+          ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, and only once the hub has sent everything it holds. On a busy night with the internet slow, the till can say Gift vouchers need the internet (or the card or loyalty words) for a few seconds while the hub still has orders waiting to send. Nothing is lost: try again a moment later. If it keeps saying so, the internet is down: take cash or card, or record a voucher from another company as Other voucher.'],
+          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so, and says why. While gift vouchers are on, a hub older than version 1.4.0 has hub first off, because it can\'t check vouchers with Macaroonie. With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
         ]}
       />
       <InfoBox type="info">
@@ -979,7 +980,9 @@ export function Section() {
       <P>
         Your own gift vouchers (Gift vouchers in the sidebar) work with the till&apos;s orders, through the
         internet only: a till without it, or one working through the venue hub without it, says{' '}
-        <strong>Gift vouchers need the internet</strong> and takes cash or card instead. The till&apos;s buttons to
+        <strong>Gift vouchers need the internet</strong> and takes cash or card instead. Through the hub a voucher
+        can also be refused for a few seconds on a busy night while the hub still has orders waiting to send: try
+        again a moment later (Hub first, Refused for a moment on a busy night). The till&apos;s buttons to
         sell and take them come with the next till update; this is how an order treats them.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">

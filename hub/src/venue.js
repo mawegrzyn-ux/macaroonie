@@ -31,8 +31,11 @@
 // them when the computer is linked elsewhere.
 //
 // Events that need the cloud to decide them (a card machine payment, a
-// loyalty reward: both reserved in the cloud) pass through: the hub sends
-// what waits first, then this one, and answers with the cloud's result.
+// loyalty reward, a gift voucher sold, paid with, taken off dishes or
+// refunded: all reserved in the cloud; mirror.cloudNeed()) pass through: the
+// hub sends what waits first, then this one, and answers with the cloud's
+// result. With the cloud not answering, or events still waiting to go up, it
+// refuses in that kind's words (NEEDS_INTERNET).
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,6 +54,13 @@ const CLAIM_STALE_MS = 2 * 60 * 1000
 // decides it with what it has: the screen gives the hub 2.5 s for a batch
 // (pos/src/lib/transport.js HUB_TIMEOUT_MS) before it asks the cloud instead.
 const SWITCH_SETUP_MS = 1500
+// What the hub says when an event only the cloud decides can't reach it
+// now, by mirror.cloudNeed()'s kind (the sequencer's own words and codes).
+export const NEEDS_INTERNET = {
+  card: { error: 'Card machine payments need the internet', code: 'card' },
+  loyalty: { error: 'Loyalty rewards need the internet', code: 'loyalty' },
+  voucher: { error: 'Gift vouchers need the internet', code: 'voucher' },
+}
 
 /** Write a file so that a crash leaves either the old one or the new one. */
 function writeDurable(file, text) {
@@ -309,8 +319,9 @@ export function startVenue({
       const ruled = deviceEvent(raw, device, lan?.venue_id || raw.venue_id, kiosks)
       if (!ruled.event) { results.push({ id: raw.id, ok: false, error: ruled.error, code: ruled.code }); continue }
       const e = ruled.event
-      if (mirror.needsCloud(e)) {
-        results.push(await throughCloud(e))
+      const need = mirror.cloudNeed(e)
+      if (need) {
+        results.push(await throughCloud(e, need))
         continue
       }
       // A kitchen screen's switch the hub would refuse only for want of a
@@ -339,13 +350,21 @@ export function startVenue({
     return { results, seq: mirror.rev, checks: Object.values(checks), kitchen: Object.values(kitchen), source: mirror.source }
   }
 
-  /** An event the cloud must decide: what waits goes first, then this one, then the copy follows. */
-  async function throughCloud(e) {
-    const why = String(e.type).startsWith('discount.')
-      ? { error: 'Loyalty rewards need the internet', code: 'loyalty' }
-      : { error: 'Card machine payments need the internet', code: 'card' }
+  /**
+   * An event the cloud must decide (need: mirror.cloudNeed(), 'card',
+   * 'loyalty' or 'voucher'): what waits goes first, then this one, then the
+   * copy follows. Refused in the words of its kind while the cloud doesn't
+   * answer or events still wait to go up (a busy night can refuse a gift
+   * voucher for a moment); never remembered, so the same event sent again
+   * once the line is clear goes to the cloud.
+   */
+  async function throughCloud(e, need) {
+    const why = NEEDS_INTERNET[need] || NEEDS_INTERNET.card
     try {
       await round()
+      // A round already under way when this came started before the events
+      // just taken (the same till's, a moment ago): one more sends them.
+      if (mirror.status().to_send) await round()
       if (mirror.status().to_send) return { id: e.id, ok: false, ...why }
       const r = await cloud.hubEvents({ events: [{ ...e, hub_at: new Date().toISOString() }] })
       await follow()
