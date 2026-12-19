@@ -30,7 +30,8 @@
 //                company's details in the text, which platform-site.test.mjs
 //                holds it to. A page with a foot label and no legal flag
 //                (/delete-account) is a plain page linked from the footer.
-//   updated      the "Last updated" date a page with a foot label shows
+//   updated      the "Last updated" date a page with a foot label shows; on
+//                /evaluate, the day its statements were checked against the code
 
 import { FEATURE_GROUPS } from './features.js'
 
@@ -94,6 +95,15 @@ export const PAGES = [
     css: 'try.css',
     open: 'Open the designer',
     cta: 'Like what you see?',
+  },
+  {
+    // For a CTO evaluating Macaroonie: the owner's five evaluation steps, top
+    // down, every statement checked against the repo (evaluate.js).
+    path: '/evaluate', view: 'platform/site/evaluate.eta', nav: 'For CTOs',
+    title: 'Evaluating Macaroonie: a guide for CTOs | ' + BASE,
+    description: 'Macaroonie in the five steps of a software evaluation, from build or buy to security and compliance: what is in place, checked against the code, and what is not yet.',
+    shot: 'access',
+    updated: '19 December 2026',
   },
   {
     // The legal pages: linked from every page's footer, not the header.
