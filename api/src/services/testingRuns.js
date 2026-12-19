@@ -585,7 +585,9 @@ const RUN_FIELDS = () => systemSql`
 
 /** A run as the pages show it, with GitHub's links built from its ids. */
 export function shapeRun(r) {
-  const duration = r.started_at ? Math.max(0, Math.round(((r.finished_at ? new Date(r.finished_at) : new Date()) - new Date(r.started_at)) / 1000)) : null
+  // A queued run has no duration yet, whatever start time GitHub gave it.
+  const duration = r.started_at && r.status !== 'queued'
+    ? Math.max(0, Math.round(((r.finished_at ? new Date(r.finished_at) : new Date()) - new Date(r.started_at)) / 1000)) : null
   return {
     ...r,
     gh_run_id: Number(r.gh_run_id),

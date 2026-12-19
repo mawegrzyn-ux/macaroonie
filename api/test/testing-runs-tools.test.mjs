@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { loadTools, jobNameIn, hasDispatch, REPO_ROOT, REPOSITORY, runHtml } from '../src/testing/tools.js'
 import { tokenExpiry, writeScopes, nextPage, readTail, apiBase, GITHUB_API } from '../src/testing/github.js'
-import { statusOf, jobsLine, progressOf, isFork, onMain } from '../src/services/testingRuns.js'
+import { statusOf, jobsLine, progressOf, isFork, onMain, shapeRun } from '../src/services/testingRuns.js'
 
 test('every tool names a suite and a workflow that are in this checkout', () => {
   const tools = loadTools()
@@ -106,4 +106,19 @@ test('GitHub\'s words as the page\'s, and the one-line result from the jobs', ()
   assert.equal(onMain({ ref: 'main', trigger: 'push' }), true)
   assert.equal(onMain({ ref: 'main', trigger: 'pull_request' }), false)
   assert.equal(onMain({ ref: 'other', trigger: 'push' }), false)
+})
+
+test('a run as the pages show it: links from its ids, no duration while queued', () => {
+  const started = new Date(Date.now() - 125_000).toISOString()
+  const base = { id: 1, tool: 'ci', gh_run_id: '9102', gh_attempt: 2, sha: 'a'.repeat(40), pr_number: 655, fork: false, started_at: started, finished_at: null, stuck_at: null }
+  const running = shapeRun({ ...base, status: 'running' })
+  assert.ok(running.duration_s >= 124 && running.duration_s <= 130, 'a running run counts from its start')
+  assert.equal(running.links.run, runHtml(9102, 2))
+  assert.match(running.links.pr, /\/pull\/655$/)
+  assert.equal(shapeRun({ ...base, status: 'queued' }).duration_s, null, 'GitHub gives a queued job a start time: no duration until it runs')
+  const fork = shapeRun({ ...base, fork: true, status: 'failed', finished_at: new Date().toISOString() })
+  assert.equal(fork.links.commit, null, 'a fork\'s commit is never linked')
+  assert.equal(fork.links.pr, null)
+  assert.equal(shapeRun({ ...base, status: 'running', stuck_at: started }).stuck, true)
+  assert.equal(shapeRun({ ...base, status: 'passed', stuck_at: started }).stuck, false, 'a finished run is not stuck')
 })
