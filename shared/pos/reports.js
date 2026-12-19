@@ -9,8 +9,8 @@
 // closed first); payments, refunds and voids count on the day they happened
 // (each carries day_id), so a refund on yesterday's check counts today.
 
-import { checkTotals, isActiveLine, lineGross } from './pricing.js'
-import { TENDERS } from './checks.js'
+import { checkTotals, isActiveLine, lineGross, voucherVat } from './pricing.js'
+import { TENDERS, GIFT_VOUCHER } from './checks.js'
 import { numberText } from './numbers.js'
 
 /** Venue-local date a moment belongs to, when the trading day starts at `dayStartsAt` ('04:00'). */
@@ -31,8 +31,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const asUuid = v => (typeof v === 'string' && UUID.test(v) ? v : null)
 const pence = v => Math.round(Number(v) || 0)
 
-/** The version of the breakdowns below a stored check carries (pos_checks.proj_v). */
-export const CHECK_BREAKDOWNS_V = 1
+/**
+ * The version of the breakdowns below a stored check carries (pos_checks.proj_v).
+ * Raising it makes backfillCheckProjections() (api/src/services/posSvc.js, at
+ * the API's start) write every older check's breakdowns again from today's
+ * checkBreakdowns(); migration 365 moved the partial index the backfill finds
+ * them by (pos_checks_unprojected, proj_v < 2) with it. 2 (gift vouchers R1):
+ * an item voucher's discount is stored as kind voucher.
+ */
+export const CHECK_BREAKDOWNS_V = 2
 
 /**
  * A check's discounts, charges and VAT by rate as rows to store beside it
@@ -99,12 +106,57 @@ export function checkBreakdowns(check, totals = checkTotals(check)) {
 }
 
 
+const ITEM_VOUCHERS_NONE = () => ({ count: 0, gross: 0, net: 0, vat: 0 })
+const voucherCounts = () => ({ count: 0, amount: 0, by_kind: { money: { count: 0, amount: 0 }, item: ITEM_VOUCHERS_NONE() } })
+/**
+ * One gift voucher sold (check.vouchers) into a voucherCounts(); an item
+ * voucher's VAT by its rate into vat. Its VAT is voucherVat() (pricing.js),
+ * the rule the check and the receipt use.
+ */
+function countVoucher(into, v, vat) {
+  const { amount, rate, vat: tax, net } = voucherVat(v)
+  into.count++; into.amount += amount
+  if (v.kind === 'item') {
+    const k = into.by_kind.item
+    k.count++; k.gross += amount; k.vat += tax; k.net += net
+    if (vat && rate != null) {
+      const row = add(vat, rate, () => ({ rate, net: 0, vat: 0, gross: 0, item_vouchers: true }))
+      row.gross += amount; row.vat += tax; row.net += net
+    }
+  } else {
+    into.by_kind.money.count++; into.by_kind.money.amount += amount
+  }
+}
+
 /**
  * Figures for one trading day.
  *   checks  every check opened that day, plus any older check with a
  *           payment, refund or void that day
  *   dayId   the day
  * Returns plain numbers in pence (see the fields below).
+ *
+ * Gift vouchers (docs/VOUCHERS.md 7, step R1) are never sales:
+ *   vouchers.sold      the vouchers sold on checks that closed with them that
+ *                      day (count, amount; by_kind money { count, amount } and
+ *                      item { count, gross, net, vat }): a money voucher has no
+ *                      VAT (multi-purpose), an item voucher its VAT at sale
+ *                      (single-purpose), also in vat as rows marked item_vouchers
+ *   vouchers.refunded  vouchers sold whose sale was refunded that day (a refund
+ *                      naming voucher_ids), the same shape; the refund itself is
+ *                      in refunds and the tenders as any other
+ *   vouchers.redeemed  gift voucher payments that day (the gift_voucher tender:
+ *                      count, amount) and refunds back onto vouchers (refunds)
+ *   vouchers.items_redeemed  item vouchers spent on dishes of the day's closed
+ *                      checks: count, cover (what came off the dishes: the
+ *                      discount of kind voucher) and face (what they were sold for)
+ *   vouchers.checks    closed checks of the day that only sold vouchers (no
+ *                      active line): not in counts.closed, covers, order_types
+ *                      or staff checks, so Checks and Average check are the
+ *                      food checks (their money is in the tenders as any other)
+ * sales and discounts leave the item vouchers' cover out (a covered dish counts
+ * its units with net 0, and no VAT: that was paid at sale); tenders include
+ * gift_voucher and takings keep their meaning (every tender plus tips, less
+ * refunds); takings_money is takings without the gift_voucher tender.
  */
 export function dayFigures(checks, dayId) {
   const counts = { closed: 0, open: 0, void: 0, merged: 0 }
@@ -126,10 +178,21 @@ export function dayFigures(checks, dayId) {
   const cancelled = { count: 0, lines: [] }
   const openChecks = []
   let tips = 0
+  // Gift vouchers (the doc above); their VAT rows go in vatVouchers, then into vat marked item_vouchers.
+  const vouchers = {
+    sold: voucherCounts(), refunded: voucherCounts(),
+    redeemed: { count: 0, amount: 0, refunds: 0 },
+    items_redeemed: { count: 0, cover: 0, face: 0 },
+    checks: 0,
+  }
+  const vatVouchers = new Map()
 
   for (const c of checks) {
     const inDay = c.day_id === dayId
-    if (inDay) counts[c.status] = (counts[c.status] || 0) + 1
+    // A counter sale of gift vouchers alone: a check, but not a meal (vouchers.checks).
+    const vouchersOnly = c.status === 'closed' && (c.vouchers || []).length > 0 && !(c.lines || []).some(isActiveLine)
+    if (inDay && vouchersOnly) vouchers.checks++
+    else if (inDay) counts[c.status] = (counts[c.status] || 0) + 1
 
     if (c.cancelled && (c.cancelled.day_id ?? c.day_id) === dayId) {
       // What it was worth when cancelled (checks.js); older ones: every line left on it.
@@ -143,11 +206,18 @@ export function dayFigures(checks, dayId) {
       openChecks.push({ id: c.id, number: numberText(c), order_no: c.order_no, table_id: c.table_id, tab_name: c.tab_name, total: t.total, balance: t.balance, server_id: c.server_id })
     }
 
+    // Sold: locked when the check closed with them, on the day they were added.
+    for (const v of c.vouchers || []) {
+      if (v.locked && (v.day_id ?? c.day_id) === dayId) countVoucher(vouchers.sold, v, vatVouchers)
+    }
+
     if (inDay && c.status === 'closed') {
       const t = checkTotals(c)
-      covers += Number(c.covers) || 0
-      sales.gross += t.subtotal
-      sales.discounts += t.discount
+      // What item gift vouchers took off dishes: not sales, not a discount.
+      const cover = t.voucher_cover || 0
+      if (!vouchersOnly) covers += Number(c.covers) || 0
+      sales.gross += t.subtotal - cover
+      sales.discounts += t.discount - cover
       sales.net += t.net
       sales.service_charge += t.service_charge
       sales.total += t.total
@@ -161,7 +231,8 @@ export function dayFigures(checks, dayId) {
         const l = lineById[lt.id]
         const sid = l.revenue_stream_id || c.revenue_stream_id || null
         const rs = add(byStream, sid, () => ({ id: sid, net: 0, vat: 0, gross: 0, discount: 0, items: 0 }))
-        rs.net += lt.net; rs.vat += lt.vat; rs.gross += lt.gross; rs.discount += lt.discount; rs.items += l.qty
+        const lv = lt.voucher || 0
+        rs.net += lt.net; rs.vat += lt.vat; rs.gross += lt.gross - lv; rs.discount += lt.discount - lv; rs.items += l.qty
         const it = add(items, l.item_id || l.name, () => ({ item_id: l.item_id || null, name: l.name, qty: 0, net: 0 }))
         it.qty += l.qty; it.net += lt.net
       }
@@ -171,21 +242,32 @@ export function dayFigures(checks, dayId) {
         if (x.amount) { row.count++; row.amount += x.amount }
         if (x.removed) { row.removed++; row.removed_value += x.would_be }
       }
+      const own = Object.fromEntries((c.discounts || []).map(d => [d.id, d]))
       for (const d of t.discounts) {
         if (d.amount <= 0) continue
+        if (d.voucher) {
+          // An item gift voucher spent: Item vouchers redeemed, never a discount.
+          vouchers.items_redeemed.count++
+          vouchers.items_redeemed.cover += d.amount
+          vouchers.items_redeemed.face += Number(own[d.id]?.face) || 0
+          continue
+        }
         const row = add(discounts, (d.promotion ? 'promo:' : d.comp ? 'comp:' : 'disc:') + d.name, () => ({ name: d.name, comp: !!d.comp, promotion: !!d.promotion, count: 0, amount: 0 }))
         row.count++; row.amount += d.amount
       }
-      const ot = add(byType, c.order_type_id || null, () => ({ id: c.order_type_id || null, checks: 0, net: 0, total: 0 }))
-      ot.checks++; ot.net += t.net; ot.total += t.total
-      const s = add(byStaff, c.server_id, () => ({ id: c.server_id, checks: 0, net: 0, total: 0, tips: 0, covers: 0 }))
-      s.checks++; s.net += t.net; s.total += t.total; s.covers += Number(c.covers) || 0
+      if (!vouchersOnly) {
+        const ot = add(byType, c.order_type_id || null, () => ({ id: c.order_type_id || null, checks: 0, net: 0, total: 0 }))
+        ot.checks++; ot.net += t.net; ot.total += t.total
+        const s = add(byStaff, c.server_id, () => ({ id: c.server_id, checks: 0, net: 0, total: 0, tips: 0, covers: 0 }))
+        s.checks++; s.net += t.net; s.total += t.total; s.covers += Number(c.covers) || 0
+      }
     }
 
     for (const p of c.payments || []) {
       if (p.voided || p.day_id !== dayId) continue
       const row = add(byTender, p.tender, () => ({ tender: p.tender, count: 0, amount: 0, tips: 0, refunds: 0 }))
       row.count++; row.amount += p.amount; row.tips += p.tip || 0
+      if (p.tender === GIFT_VOUCHER) { vouchers.redeemed.count++; vouchers.redeemed.amount += p.amount }
       tips += p.tip || 0
       const s = add(byStaff, p.by, () => ({ id: p.by, checks: 0, net: 0, total: 0, tips: 0, covers: 0 }))
       s.tips += p.tip || 0
@@ -196,6 +278,12 @@ export function dayFigures(checks, dayId) {
       refunds.lines.push({ check_id: c.id, number: numberText(c), tender: r.tender, amount: r.amount, reason: r.reason, by: r.by, approved_by: r.approved_by || null, at: r.at })
       const row = add(byTender, r.tender, () => ({ tender: r.tender, count: 0, amount: 0, tips: 0, refunds: 0 }))
       row.refunds += r.amount
+      if (r.tender === GIFT_VOUCHER) vouchers.redeemed.refunds += r.amount
+      // A sale refund: the vouchers it names, sold on this check, are refunded.
+      for (const id of r.voucher_ids || []) {
+        const v = (c.vouchers || []).find(x => x.voucher_id === id)
+        if (v) countVoucher(vouchers.refunded, v, null)
+      }
     }
     for (const l of c.lines || []) {
       if (isActiveLine(l) || l.voided?.day_id !== dayId) continue
@@ -209,14 +297,20 @@ export function dayFigures(checks, dayId) {
     ...t, label: TENDERS.find(x => x.key === t.tender)?.label || t.tender, net: t.amount - t.refunds,
   }))
   const cash = byTender.get('cash')
+  const takings = tenders.reduce((s, t) => s + t.amount + t.tips - t.refunds, 0)
+  const gift = tenders.find(t => t.tender === GIFT_VOUCHER)
   return {
     counts, covers,
     sales: { ...sales, average_check: counts.closed ? Math.round(sales.total / counts.closed) : 0, per_cover: covers ? Math.round(sales.total / covers) : 0 },
-    vat: [...vat.values()].sort((a, b) => a.rate - b.rate),
+    // VAT by rate on sales, then item vouchers sold by rate (item_vouchers: true).
+    vat: [...[...vat.values()].sort((a, b) => a.rate - b.rate), ...[...vatVouchers.values()].sort((a, b) => a.rate - b.rate)],
     revenue_streams: [...byStream.values()],
     order_types: [...byType.values()],
     tenders,
-    takings: tenders.reduce((s, t) => s + t.amount + t.tips - t.refunds, 0),
+    takings,
+    // Money taken: every tender but gift vouchers (they were paid for when sold).
+    takings_money: takings - (gift ? gift.amount + gift.tips - gift.refunds : 0),
+    vouchers,
     tips,
     refunds,
     voids,

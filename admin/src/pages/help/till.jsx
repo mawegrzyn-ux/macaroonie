@@ -227,10 +227,11 @@ export function Section() {
           ['Switch it on or off', 'Store tech → Venue hub: Hub first, then Save. It is on as standard once a hub is linked. Off, every device uses Macaroonie directly and the hub only prints.'],
           ['What devices need', 'Macaroonie Player, the Android app (version 1.3 or later), on each till, kiosk, kitchen screen and menu screen. A device in a web browser can\'t reach the hub (browsers block it from a secure page) and simply keeps using Macaroonie.'],
           ['How to tell it is working', 'The till\'s dot at the top says Live · venue hub, or Venue hub · internet down (still green). The kitchen screen\'s bar says the same. On the till, Settings shows the hub\'s address. In Store tech, the hub\'s row says how many devices use it and whether everything has gone to Macaroonie.'],
-          ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
+          ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, gift vouchers (selling one, paying with one, a dish voucher, and refunding an order that sold one), receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
           ['Switching the kitchen flow', 'Works through the hub with the internet down: a kitchen screen in the app switches at once for the whole kitchen on the venue network, and the hub sends the switch up later (Kitchen screens → Switching the kitchen flow). A switch made in Store tech reaches the hub within a few seconds once it can reach Macaroonie.'],
           ['A change Macaroonie refused', 'Rare: two tills changed the same order at once, one through the hub, one straight to Macaroonie. The hub\'s row in Store tech counts them; the till that made the change lists it under Not saved, as for a till that was offline, and Till reports, Refused changes lists it too (with a kitchen screen\'s switch of the kitchen flow that wasn\'t kept).'],
-          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so. With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
+          ['Refused for a moment on a busy night', 'A card machine payment, a loyalty reward or a gift voucher goes through the hub to Macaroonie, once the hub has sent that order\'s own changes (other orders never hold it up). If a change to the same order is still on its way, the till says The venue hub is still sending this order: try again in a moment. Nothing is lost: try again a few seconds later. Gift vouchers need the internet (or the card or loyalty words) means the hub couldn\'t reach Macaroonie: take cash or card, or take one of your own vouchers as Other voucher with its number (V and 8 digits) or the last 4 characters of its code and adjust it in Gift vouchers afterwards (Gift vouchers at the till below). Other voucher is also for another company\'s vouchers.'],
+          ['An older hub', 'After an update of Macaroonie a hub on an older version can be told hub first is off until it updates: its row in Store tech says so, and says why. A hub older than version 1.4.0 has hub first off, because it can\'t check gift vouchers with Macaroonie (also with gift vouchers switched off: vouchers already sold still come back to the till). With automatic updates on it updates by itself at its next quiet moment; with them off, press Update now. Devices use Macaroonie meanwhile and the hub keeps printing.'],
         ]}
       />
       <InfoBox type="info">
@@ -980,7 +981,10 @@ export function Section() {
       <P>
         Your own gift vouchers (Gift vouchers in the sidebar) work with the till&apos;s orders, through the
         internet only: a till without it, or one working through the venue hub without it, says{' '}
-        <strong>Gift vouchers need the internet</strong> and takes cash or card instead. The till&apos;s buttons to
+        <strong>Gift vouchers need the internet</strong> and takes cash or card instead. Through the hub a voucher
+        can also be refused for a few seconds while the hub is still sending that order&apos;s own changes
+        (<strong>The venue hub is still sending this order</strong>): try again a moment later (Hub first, Refused
+        for a moment on a busy night). The till&apos;s buttons to
         sell and take them come with the next till update; this is how an order treats them.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -995,6 +999,42 @@ export function Section() {
         To have a manager approve every voucher sold, switch on <strong>Selling gift vouchers</strong> in Store tech →
         Receipts and payments → Needs a manager every time.
       </InfoBox>
+      <H3>Gift vouchers in the X, the Z and Cash Recon</H3>
+      <P>
+        A gift voucher is never a sale. The sale is the meal it pays for, on the day it is eaten. So the X and Z
+        (and the day in Till reports) keep vouchers out of the sales and show them in a <strong>Gift vouchers</strong>{' '}
+        part of their own. A line with nothing in it is left out, so a day without vouchers looks as it always has.
+      </P>
+      <DataTable
+        head={['Line', 'What it is']}
+        rows={[
+          ['Vouchers sold (Money, Item)', 'Vouchers sold on orders closed that day, for what they were sold for. A money voucher has no VAT. A dish (item) voucher has its VAT on the day it is sold, shown as VAT on item vouchers sold under the VAT.'],
+          ['Vouchers sold refunded', 'Vouchers sold earlier and refunded that day. The refund is in the takings as any refund is.'],
+          ['Gift vouchers taken', 'What your gift vouchers paid that day, less anything put back on them. It is a way of paying, so it is in the takings, but it is not money: Money taken (without gift vouchers) under the total shows what was.'],
+          ['Item vouchers redeemed', 'Dishes a dish voucher covered: what came off them, and what the vouchers were sold for when that differs. The dishes count as sold, at nothing, with no VAT (that was paid when the voucher was sold), and are not discounts.'],
+        ]}
+      />
+      <P>
+        An order that only sold gift vouchers, with no dishes on it, is not counted in <strong>Checks</strong>,{' '}
+        <strong>Average check</strong>, guests, order types or a member of staff&apos;s checks: it is not a meal, so
+        it would only pull the average down. Its voucher is in Vouchers sold.
+      </P>
+      <P>
+        For Cash Recon, set up two things once (Store tech → Cash Recon link):
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Map <strong>Money vouchers sold</strong> to an income source of its own, say Vouchers sold, with <strong>Counts as sales</strong> off (Cash Recon settings, Income Sources). The money taken for them is then expected in the till, so the day balances, but it is Other money in: the meal a money voucher pays for is the income, on the day it is eaten.</li>
+        <li>Map <strong>Item vouchers sold</strong> (dish vouchers) to a source that counts as sales: your food source, or one of its own, say Dish vouchers sold, with Counts as sales on. The dish a dish voucher covers is sold at nothing when it is eaten, and its VAT is on the Z of the day the voucher is sold, so the day it is sold is when its money is income.</li>
+        <li>Map <strong>Gift vouchers taken</strong> to a payment channel that isn&apos;t cash (say Gift vouchers, with Counts as cash off), so the cash expected stays the cash.</li>
+      </ul>
+      <P>
+        Then a £50 voucher sold for cash expects £50 of other money in and counts £50 of cash: balanced. A meal
+        paid by voucher is food income, with the takings on the gift voucher channel: balanced. A £20 dish voucher
+        sold for cash is £20 of income and £20 of cash: balanced; spent on its dish later, it is nothing in either:
+        balanced. A voucher sale refunded takes it off what it was sold under (Money or Item vouchers sold), not
+        off the food (<strong>minus refunds</strong> leaves it out). Vouchers sold online or in the office never
+        reach a trading day or Cash Recon.
+      </P>
 
       <H3>Guests, seats and courses</H3>
       <P>
@@ -1122,7 +1162,7 @@ export function Section() {
       <DataTable
         head={['Tab', 'What it shows']}
         rows={[
-          ['Days', 'Each trading day: sales, payments, cash expected and counted, revenue streams, order types, VAT, staff, discounts and comps, charges by name (with how often each was taken off and what that came to), voids, cancelled orders (with their reason and what they were worth), refunds, best sellers, open checks. The open day is shown as it stands now.'],
+          ['Days', 'Each trading day: sales, payments, cash expected and counted, gift vouchers (sold, taken and the dishes they covered, when there were any), revenue streams, order types, VAT, staff, discounts and comps, charges by name (with how often each was taken off and what that came to), voids, cancelled orders (with their reason and what they were worth), refunds, best sellers, open checks. The open day is shown as it stands now.'],
           ['Checks', 'Every check of a day with its items, totals and full history: who did what, when, and who approved it.'],
           ['Refused changes', 'Changes a till made offline that couldn\'t be applied when it caught up. Note what was done and mark them dealt with.'],
           ['Print queue', 'Tickets and other jobs, waiting or printed, with the reason when one didn\'t print.'],

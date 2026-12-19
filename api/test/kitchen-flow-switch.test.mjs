@@ -471,7 +471,11 @@ test('a hub too old to keep the flow in use is told hub first is off; only a per
   const requested = async () => (await sql`SELECT update_requested_at FROM pos_devices WHERE id = ${old.id}`)[0].update_requested_at
   assert.equal(await requested(), null, 'the cloud never presses Update now itself: it would install past automatic updates off and a held back version')
   const hubFirstFrom = async id => (await ok(owner.get(`/api/pos/venues/${V}/setup`))).devices.find(d => d.id === id).hub_first_from
-  assert.equal(await hubFirstFrom(old.id), '1.3.0', 'Store tech says what hub first waits for')
+  // The newest version it needs (gift vouchers' 1.4.0, H1, hub-first.test.mjs),
+  // and why: its version lacks the kitchen flow first.
+  const row = async id => (await ok(owner.get(`/api/pos/venues/${V}/setup`))).devices.find(d => d.id === id)
+  assert.equal(await hubFirstFrom(old.id), '1.4.0', 'Store tech says what hub first waits for')
+  assert.equal((await row(old.id)).hub_first_for, 'flows')
   assert.equal(await hubFirstFrom(hub.id), null)
   // A person's Update now still asks it.
   await ok(owner.post(`/api/pos/devices/${old.id}/update`, {}))

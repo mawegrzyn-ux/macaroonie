@@ -22,6 +22,7 @@ import { TENDERS } from '@shared/pos/checks.js'
 import { numberText } from '@shared/pos/numbers.js'
 import { chargeLabel } from '@shared/pos/charges.js'
 import { allergyText } from '@shared/pos/allergy.js'
+import { voucherDayLines } from '@shared/pos/tickets.js'
 import { PageHeader, VenueSelect, usePosVenue, ErrorNote, Btn, Segmented, money, inputCls } from '@/components/pos/shared'
 import { useLinked } from '@/lib/linked'
 
@@ -116,11 +117,18 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
             ...f.tenders.map(t => [t.label + ' (' + t.count + ')', money(t.amount) + (t.refunds ? ' − ' + money(t.refunds) : '')]),
             f.tips ? ['Tips', money(f.tips)] : null,
             ['Takings', money(f.takings), true],
+            f.takings_money != null && f.takings_money !== f.takings ? ['Money taken (without gift vouchers)', money(f.takings_money)] : null,
             ['Cash expected', money(f.cash_expected)],
             day.declared_cash != null ? ['Cash counted', money(day.declared_cash)] : null,
             diff != null ? ['Difference', (diff > 0 ? '+' : '') + money(diff), true] : null,
           ]} />
         </Card>
+        {voucherDayLines(f.vouchers).length > 0 && (
+          <Card title="Gift vouchers">
+            {/* A line the ticket indents (two spaces) belongs to the one above it. */}
+            <Rows rows={voucherDayLines(f.vouchers).map(([label, p]) => [label.startsWith('  ') ? <span className="pl-4">{label.trim()}</span> : label, money(p)])} />
+          </Card>
+        )}
         <Card title="Revenue streams">
           <Rows rows={f.revenue_streams.length ? f.revenue_streams.map(r => [streamName(r.id), money(r.net)]) : [['None yet', '']]} />
         </Card>
@@ -128,7 +136,7 @@ function DayDetail({ venueId, dayId, onBack, onShowChecks }) {
           <Rows rows={f.order_types.length ? f.order_types.map(r => [typeName(r.id) + ' (' + r.checks + ')', money(r.net)]) : [['None yet', '']]} />
         </Card>
         <Card title="VAT">
-          <Rows rows={f.vat.length ? f.vat.map(v => [v.rate + '% on ' + money(v.net), money(v.vat)]) : [['None yet', '']]} />
+          <Rows rows={f.vat.length ? f.vat.map(v => [(v.item_vouchers ? 'Item vouchers sold ' : '') + v.rate + '% on ' + money(v.net), money(v.vat)]) : [['None yet', '']]} />
         </Card>
         <Card title="Staff">
           <Rows rows={f.staff.length ? f.staff.map(s => [staffName(s.id), money(s.total) + (s.tips ? ' + ' + money(s.tips) + ' tips' : '')]) : [['None yet', '']]} />

@@ -345,11 +345,16 @@ function discountOff(d, base) {
  * points on a voucher, D10). vouchers = { total, vat, list }: vat is the VAT
  * by rate of item vouchers sold (single-purpose, VAT at sale, D2); a money
  * voucher carries none. due = total + vouchers.total is what the guest pays,
- * and balance = due - paid.
+ * and balance = due - paid. An item gift voucher spent is a line discount
+ * (voucher_hold_id): its entry in discounts says voucher: true, each line it
+ * covers says what it took off (lines[].voucher), and voucher_cover adds them
+ * up (dayFigures() leaves them out of sales and discounts, R1).
  */
 export function checkTotals(check) {
   const lines = (check.lines || []).filter(isActiveLine)
-  const rows = lines.map(l => ({ id: l.id, line: l, gross: lineGross(l), discount: 0, promo: 0 }))
+  // voucher: what item gift vouchers took off the line (inside discount), so
+  // the day's figures can leave them out of sales and discounts (R1).
+  const rows = lines.map(l => ({ id: l.id, line: l, gross: lineGross(l), discount: 0, promo: 0, voucher: 0 }))
   const left = r => r.gross - r.discount - r.promo
   const byId = Object.fromEntries(rows.map(r => [r.id, r]))
   const discounts = []
@@ -360,14 +365,15 @@ export function checkTotals(check) {
     const targets = (d.line_ids || []).map(id => byId[id]).filter(Boolean)
     if (!targets.length) continue
     let off = 0
+    const isVoucher = !!d.voucher_hold_id
     if (d.comp || d.type === 'percent') {
-      for (const r of targets) { const x = discountOff(d, left(r)); r.discount += x; off += x }
+      for (const r of targets) { const x = discountOff(d, left(r)); r.discount += x; off += x; if (isVoucher) r.voucher += x }
     } else {
       const amount = discountOff(d, targets.reduce((s, r) => s + left(r), 0))
-      spread(amount, targets.map(left)).forEach((x, i) => { targets[i].discount += x })
+      spread(amount, targets.map(left)).forEach((x, i) => { targets[i].discount += x; if (isVoucher) targets[i].voucher += x })
       off = amount
     }
-    discounts.push({ id: d.id, name: d.name, comp: !!d.comp, scope: 'line', amount: off })
+    discounts.push({ id: d.id, name: d.name, comp: !!d.comp, scope: 'line', amount: off, ...(isVoucher ? { voucher: true } : {}) })
   }
 
   let promotions = 0
@@ -421,7 +427,7 @@ export function checkTotals(check) {
     const v = vatByRate.get(rate) || { rate, gross: 0, vat: 0 }
     v.gross += paid; v.vat += vat
     vatByRate.set(rate, v)
-    return { id: r.id, gross: r.gross, discount: r.discount + r.promo, net: paid, vat_rate: rate, vat }
+    return { id: r.id, gross: r.gross, discount: r.discount + r.promo, net: paid, vat_rate: rate, vat, ...(r.voucher ? { voucher: r.voucher } : {}) }
   })
   for (const x of charges) {
     if (!x.amount || !x.vat_rate) continue
@@ -447,9 +453,25 @@ export function checkTotals(check) {
     vat, vat_total: vat.reduce((s, v) => s + v.vat, 0),
     paid, tips, refunded,
     vouchers, due,
+    // What item gift vouchers took off dishes (inside discount; lines[].voucher each line's part).
+    voucher_cover: rows.reduce((s, r) => s + r.voucher, 0),
     balance: due - paid,
     items: lines.reduce((s, l) => s + (Number(l.qty) || 0), 0),
   }
+}
+
+/**
+ * One gift voucher sold (a check's vouchers[]): { amount, rate, vat, net } in
+ * pence. An item voucher carries its dishes' VAT, inside its price, when it is
+ * sold (single-purpose); a money voucher, or an item one without a rate,
+ * carries none (rate null). The one rule for a voucher's VAT: voucherTotals()
+ * (the check, the receipt) and dayFigures() (the X and Z) both use it.
+ */
+export function voucherVat(v) {
+  const amount = Number(v?.amount) || 0
+  const rate = v?.kind === 'item' && v.vat_rate != null ? Number(v.vat_rate) : null
+  const vat = rate == null ? 0 : vatIncluded(amount, rate)
+  return { amount, rate, vat, net: amount - vat }
 }
 
 /** The gift vouchers sold on a check: what they add to pay, and the VAT of item vouchers by rate. */
@@ -460,11 +482,12 @@ export function voucherTotals(check) {
   }))
   const byRate = new Map()
   for (const v of list) {
-    if (v.kind !== 'item' || v.vat_rate == null) continue
-    const x = byRate.get(v.vat_rate) || { rate: v.vat_rate, gross: 0, vat: 0 }
-    x.gross += v.amount
-    x.vat += vatIncluded(v.amount, v.vat_rate)
-    byRate.set(v.vat_rate, x)
+    const t = voucherVat(v)
+    if (t.rate == null) continue
+    const x = byRate.get(t.rate) || { rate: t.rate, gross: 0, vat: 0 }
+    x.gross += t.amount
+    x.vat += t.vat
+    byRate.set(t.rate, x)
   }
   const vat = [...byRate.values()].sort((a, b) => a.rate - b.rate).map(x => ({ rate: x.rate, net: x.gross - x.vat, vat: x.vat, gross: x.gross }))
   return { total: list.reduce((s, v) => s + v.amount, 0), vat, list }

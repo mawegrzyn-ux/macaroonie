@@ -331,6 +331,48 @@ export function toText(ops, cols = DEFAULT_COLS) {
 }
 
 /**
+ * A day's gift voucher lines (dayFigures() vouchers, docs/VOUCHERS.md 7) as
+ * the X and Z print them, and Till reports and the till's Reports screen show
+ * them: [label, pence] pairs for vouchers sold (money and item), sale
+ * refunds, gift vouchers taken as a payment and item vouchers spent on
+ * dishes. A line with nothing in it is left out: none on a day without.
+ */
+export function voucherDayLines(v) {
+  if (!v) return []
+  const sold = v.sold || {}
+  const refunded = v.refunded || {}
+  const taken = v.redeemed || {}
+  const items = v.items_redeemed || {}
+  const lines = []
+  if (sold.count) {
+    lines.push(['Vouchers sold (' + sold.count + ')', sold.amount])
+    const m = sold.by_kind?.money
+    const i = sold.by_kind?.item
+    if (m?.count) lines.push(['  Money (' + m.count + ')', m.amount])
+    if (i?.count) lines.push(['  Item (' + i.count + ')', i.gross])
+  }
+  if (refunded.count) lines.push(['Vouchers sold refunded (' + refunded.count + ')', -refunded.amount])
+  if (taken.count || taken.refunds) {
+    lines.push(['Gift vouchers taken (' + (taken.count || 0) + ')', (taken.amount || 0) - (taken.refunds || 0)])
+    if (taken.refunds) lines.push(['  less put back on them', -taken.refunds])
+  }
+  if (items.count) {
+    lines.push(['Item vouchers redeemed (' + items.count + ')', items.cover])
+    if (items.face && items.face !== items.cover) lines.push(['  sold for', items.face])
+  }
+  return lines
+}
+
+/** The X and Z's GIFT VOUCHERS block: voucherDayLines() under a heading, nothing when there are none. */
+function voucherLines(ops, v, pair) {
+  const lines = voucherDayLines(v)
+  if (!lines.length) return
+  ops.push({ t: 'rule' })
+  ops.push({ t: 'text', text: 'GIFT VOUCHERS', bold: true })
+  for (const [l, p] of lines) pair(l, money(p))
+}
+
+/**
  * X or Z report (shared/pos/reports.js dayFigures) as a ticket.
  * meta: { venue, kind: 'X' | 'Z', number, date, printedAt, declaredCash, names: { staff, revenue_streams, order_types } }
  */
@@ -355,7 +397,14 @@ export function dayReportTicket(f, meta = {}) {
   pair('Average check', money(f.sales?.average_check))
   ops.push({ t: 'rule' })
   ops.push({ t: 'text', text: 'VAT', bold: true })
-  for (const v of f.vat || []) pair(v.rate + '% on ' + money(v.net), money(v.vat))
+  const vatRows = f.vat || []
+  for (const v of vatRows) if (!v.item_vouchers) pair(v.rate + '% on ' + money(v.net), money(v.vat))
+  // Item gift vouchers carry their VAT when sold (single-purpose, docs/VOUCHERS.md 7).
+  const itemVat = vatRows.filter(v => v.item_vouchers && (v.vat || v.net))
+  if (itemVat.length) {
+    pair('VAT on item vouchers sold', money(itemVat.reduce((s, v) => s + v.vat, 0)))
+    for (const v of itemVat) pair('  ' + v.rate + '% on ' + money(v.net), money(v.vat))
+  }
   if ((f.revenue_streams || []).length) {
     ops.push({ t: 'rule' })
     ops.push({ t: 'text', text: 'REVENUE STREAMS', bold: true })
@@ -374,6 +423,9 @@ export function dayReportTicket(f, meta = {}) {
     if (t.refunds) pair('  less refunds', money(-t.refunds))
   }
   pair('TOTAL TAKEN', money(f.takings), true)
+  // Gift vouchers taken are value paid for when they were sold: the money is the rest.
+  if (f.takings_money != null && f.takings_money !== f.takings) pair('Money taken (without gift vouchers)', money(f.takings_money), true)
+  voucherLines(ops, f.vouchers, pair)
   ops.push({ t: 'rule' })
   pair('Cash expected', money(f.cash_expected), true)
   if (meta.declaredCash != null) {
