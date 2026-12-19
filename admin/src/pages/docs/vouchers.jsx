@@ -372,8 +372,10 @@ export function Section() {
         minus past the balance takes the balance as history adjust and records the rest as history shortfall with{' '}
         <Mono>lost_pence</Mono>; an item voucher only as its whole value taken off), <Mono>dayEnd()</Mono> (an
         extended voucher&apos;s <Mono>expires_at</Mono> is the last second of the chosen day on its venue&apos;s
-        calendar), <Mono>monthWindow()</Mono>. <Mono>lapsedValue(history)</Mono> is what the latest expire row took
-        less the reinstate rows after it. Extend on an expired voucher writes history reinstate of that. A minus
+        calendar), <Mono>monthWindow()</Mono>. <Mono>lapsedValue(history)</Mono> is a running tally in history order: each expire row
+        adds what it took, each reinstate takes off what it gave back (never below 0), so a credit that lands on an
+        expired voucher and its expire again (<Mono>creditVoucher()</Mono>) adds to what lapsed rather than starting
+        again. Extend on an expired voucher writes history reinstate of that. A minus
         adjust on an expired voucher comes out of it first (<Mono>adjustSplit(v, amount, {'{ lapsed }'})</Mono>:
         history reinstate of that much, then the adjust, shortfall only past it), so a spend found later is neither
         lost as well as expired nor given back by a later extend, in either order. A plus adjust is refused on a
@@ -624,8 +626,15 @@ export function Section() {
         <Mono>useForEvent(tx, tenantId, need, event)</Mono> (a hold used once with history redeem, source hold: money
         its amount, an item voucher its face and its use; an issue on_check; a sale refund&apos;s vouchers cancelled,
         source refund, the event&apos;s id). The office&apos;s cancel, freeze and new code release the voucher&apos;s
-        reserved holds first, and cancel takes a reserved sale off; an adjust releases them when a minus would leave
-        less than they hold (<Mono>heldOn()</Mono>; V6 review fixes), since a hold&apos;s redeem through{' '}
+        reserved holds first (<Mono>releaseHoldRow(tx, tenantId, hold, reason)</Mono>, the one release, which the
+        sweep, the till&apos;s settle and the online orders use too), and cancel takes a reserved sale off; a sale already
+        on a check (its issue on_check) is refused, 409 on_check, by <Mono>cancelVoucher()</Mono> and by{' '}
+        <Mono>cancelBatch()</Mono> for any card of the batch, since the check would close with it and activate it.
+        Value back on a voucher (a till payment voided or refunded, an item voucher&apos;s discount off, an online
+        order&apos;s refund) is <Mono>creditVoucher(tx, tenantId, voucherId, opts)</Mono>: it locks the voucher, writes
+        history credit once by its source, and on a voucher that has ended writes the matching expire (source expiry)
+        or cancel (no source) at once, so its status stays and Extend gives back the credit with what lapsed. An
+        adjust releases the voucher&apos;s reserved holds when a minus would leave less than they hold (<Mono>heldOn()</Mono>; V6 review fixes), since a hold&apos;s redeem through{' '}
         <Mono>addHistory()</Mono> can&apos;t go below 0.
       </P>
       <P>

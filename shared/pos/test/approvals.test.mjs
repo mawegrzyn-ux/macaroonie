@@ -51,8 +51,8 @@ function setup(settings, { by = SERVER } = {}) {
 const apply = (checks, e, settings) => applyEvent(checks, e, { staffById, settings })
 
 test('the switches: shape, defaults, who may approve', () => {
-  assert.deepEqual(MANAGER_ACTION_KEYS, ['delete_unsent', 'void_sent', 'cancel_order', 'refund', 'remove_charge'])
-  const off = { delete_unsent: false, void_sent: false, cancel_order: false, refund: false, remove_charge: false }
+  assert.deepEqual(MANAGER_ACTION_KEYS, ['delete_unsent', 'void_sent', 'cancel_order', 'refund', 'remove_charge', 'sell_voucher'])
+  const off = { delete_unsent: false, void_sent: false, cancel_order: false, refund: false, remove_charge: false, sell_voucher: false }
   assert.deepEqual(normaliseApprovals(), off)
   // The old typed discount switch (migration 246: a till role permission now) is dropped like any unknown key.
   assert.deepEqual(normaliseApprovals({ refund: 1, junk: true, custom_discount: true }), { ...off, refund: true })
