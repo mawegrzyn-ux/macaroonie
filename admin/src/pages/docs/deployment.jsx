@@ -251,7 +251,11 @@ git push origin main
 #      and the end of ~/.pm2/pm2.log`}</Code>
       <H3>Restarts and memory</H3>
       <P>
-        The server is one Lightsail machine with 2 vCPU, 3,832 MB of memory and no swap, so PM2&apos;s{' '}
+        The server is one Lightsail machine with 2 vCPU and 3,832 MB of memory, with a 2 GB swap file the deploy
+        makes once (<Mono>scripts/ensure-swap.sh</Mono>, run with sudo before the builds: nothing when any swap is
+        on, else <Mono>/swapfile</Mono> turned on, added to <Mono>/etc/fstab</Mono> and{' '}
+        <Mono>vm.swappiness = 10</Mono>, so it is used only under pressure; never fails the deploy;{' '}
+        <Mono>setup.sh</Mono> runs it on a new server). PM2&apos;s{' '}
         <Mono>instances: &apos;max&apos;</Mono> runs the API as 2 workers. Every deploy log ends with{' '}
         <Mono>nproc</Mono>, <Mono>free -m</Mono>, <Mono>df -h /</Mono>, <Mono>uptime</Mono> and{' '}
         <Mono>pm2 ls</Mono>, read only, so the log says what the machine is. The settings are in{' '}

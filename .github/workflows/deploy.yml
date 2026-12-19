@@ -60,6 +60,18 @@ jobs:
               AUTO_BASELINE_UP_TO=024 node scripts/migrate.js
             )
 
+            echo "── swap ─────────────────────────────────"
+            # 2 GB of swap, made once and kept across reboots, before the
+            # builds below (the deploy's biggest use of memory): the server
+            # has 3.8 GB and no swap of its own (scripts/ensure-swap.sh does
+            # nothing when any swap is on). Never fails the deploy.
+            if sudo -n true 2>/dev/null; then
+              sudo bash $APP/scripts/ensure-swap.sh \
+                || echo "WARN: swap check failed (the server runs without swap)"
+            else
+              echo "WARN: no passwordless sudo — skipped the swap check"
+            fi
+
             echo "── admin: install + build ───────────────"
             cd $APP/admin && npm install --silent && npm run build
             chmod -R 755 $APP/admin/dist
