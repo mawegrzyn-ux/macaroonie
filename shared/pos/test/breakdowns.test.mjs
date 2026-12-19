@@ -133,7 +133,7 @@ test('each row carries who, why and when, and nothing that would break a save', 
   // The totals passed in are the ones used (saveCheck() has them already).
   const t = checkTotals(a)
   assert.deepEqual(checkBreakdowns(a, t), A)
-  assert.equal(CHECK_BREAKDOWNS_V, 1)
+  assert.equal(CHECK_BREAKDOWNS_V, 2)
   // A check with nothing on it.
   assert.deepEqual(checkBreakdowns({ id: 'x', lines: [] }), { discounts: [], charges: [], vat: [], cancelled: null })
 })

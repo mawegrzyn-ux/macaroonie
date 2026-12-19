@@ -22,6 +22,9 @@
 //                   change its version
 //   hubSync()       the cloud's log and state since a seq (GET /pos-api/hub/sync),
 //                   with the kitchen flow in use (29 Nov 2026)
+//   hubFirstWait()  the hub version hub first waits for at a hub too old for
+//                   the set-up (HUB_VOUCHERS_FROM, which is past HUB_FLOWS_FROM),
+//                   for the hub's set-up and Store tech
 
 import { deriveKey } from './vault.js'
 import { sha256, sequencerContext, ensureSettings } from './posSvc.js'
@@ -48,6 +51,15 @@ const BOARD_CLEAR_MINS = 120
 // never asks for the update itself: a request installs past automatic
 // updates off and past a version held back after it kept stopping.
 export const HUB_FLOWS_FROM = '1.3.0'
+// The first hub version that passes gift voucher events to the cloud (gift
+// vouchers step H1, 19 Dec 2026; docs/VOUCHERS.md 6.5): an older hub's
+// rules don't know a voucher's fields, so offline it would decide an item
+// voucher on dishes as a typed discount and a voucher sale's refund as a
+// plain refund. Such a hub is told hub first is off, as HUB_FLOWS_FROM
+// does, whether gift vouchers are on or not: switching them off stops new
+// sales only, and vouchers already sold (refunds of a sale, item vouchers
+// on dishes, payments) still reach the till.
+export const HUB_VOUCHERS_FROM = '1.4.0'
 
 /** Is a hub's reported version (hub/src/version.js VERSION + '+hash' or '-dev') older than `min`? Unknown: no. */
 export function hubOlderThan(version, min) {
@@ -56,6 +68,19 @@ export function hubOlderThan(version, min) {
   if (!v || !m) return false
   for (let i = 1; i <= 3; i++) if (Number(v[i]) !== Number(m[i])) return Number(v[i]) < Number(m[i])
   return false
+}
+
+/**
+ * The version hub first waits for at a hub reporting `version`, or null:
+ * { from, why }. Always the newest it needs (HUB_VOUCHERS_FROM); why is
+ * what the hub's version lacks first: 'flows' (older than HUB_FLOWS_FROM)
+ * or 'vouchers'. Never depends on gift vouchers being on now (see
+ * HUB_VOUCHERS_FROM). The hub's set-up (hubContext()) and Store tech's hub
+ * rows (posSetup.js deviceView()) both ask here.
+ */
+export function hubFirstWait(version) {
+  if (!hubOlderThan(version, HUB_VOUCHERS_FROM)) return null
+  return { from: HUB_VOUCHERS_FROM, why: hubOlderThan(version, HUB_FLOWS_FROM) ? 'flows' : 'vouchers' }
 }
 
 /** A device's or menu screen's key for the venue hub (null when it isn't paired). */
@@ -126,8 +151,9 @@ export async function hubContext(tx, tenantId, venueId, hubId) {
     primaryHub(tx, tenantId, venueId, hubId),
     hubFirstOn(tx, tenantId, venueId),
   ])
-  // A hub too old for this set-up takes no events until it is updated (never asked for here).
-  const tooOld = hubOlderThan(me?.app_version, HUB_FLOWS_FROM)
+  // A hub too old for this set-up (the kitchen flow in use, gift vouchers)
+  // takes no events until it is updated (never asked for here).
+  const tooOld = !!hubFirstWait(me?.app_version)
   const body = {
     venue_id: venueId,
     hub_id: hubId,

@@ -30,6 +30,9 @@
 // settings sends (mailVenue()).
 import { test, before, after } from 'node:test'
 import crypto from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join as joinPath, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
@@ -40,7 +43,7 @@ import { ulid } from '../../shared/pos/ids.js'
 import { tillDiscount, parseCardCode, normaliseReward, cardCode } from '../../shared/loyalty.js'
 import { menuSaveBody } from '../src/routes/menus.js'
 import { checkTotals } from '../../shared/pos/pricing.js'
-import { settleCheck, settleOrder, sweepLoyalty, setAccountsOpen } from '../src/services/loyaltySvc.js'
+import { settleCheck, settleOrder, sweepLoyalty, setAccountsOpen, linkNetworkIdentity } from '../src/services/loyaltySvc.js'
 import { withTenant } from '../src/config/db.js'
 import { env } from '../src/config/env.js'
 import { runner, rowsOf, measures, LEVELS } from './support/reports.mjs'
@@ -77,15 +80,15 @@ async function lastCode(email) {
   return null
 }
 
-/** Join through the web app: code, verify, join (loyalty: the programme tick; left out = the programme's words). */
-async function joinByWeb(email, name, { marketing = false, loyalty } = {}) {
+/** Join through the web app: code, verify, join (loyalty: the programme tick; left out = the programme's words; extra: more body keys). */
+async function joinByWeb(email, name, { marketing = false, loyalty, extra = {} } = {}) {
   assert.equal((await guest(null, 'POST', '/code', { email })).status, 200)
   const code = await lastCode(email)
   assert.ok(code, 'a code was emailed')
   const v = await guest(null, 'POST', '/verify', { email, code })
   assert.equal(v.status, 200, JSON.stringify(v.json))
   assert.ok(v.json.join_ticket, 'not a member yet: a join ticket')
-  const j = await guest(null, 'POST', '/join', { join_ticket: v.json.join_ticket, email, name, agreed: true, marketing, ...(loyalty === undefined ? {} : { loyalty }) })
+  const j = await guest(null, 'POST', '/join', { ...extra, join_ticket: v.json.join_ticket, email, name, agreed: true, marketing, ...(loyalty === undefined ? {} : { loyalty }) })
   assert.equal(j.status, 201, JSON.stringify(j.json))
   return j.json
 }
@@ -905,4 +908,144 @@ test('the sign-in code email on the guest email designer: the programme\'s or th
   } finally {
     await ok(owner.patch('/api/website/tenant-site', { default_widget_venue_id: siteWas?.default_widget_venue_id ?? null }))
   }
+})
+
+// ── Cross-group loyalty switched off (migration 369, outstanding 439) ───────
+// Last in the file: the network row and the groups' network switches are set
+// here by SQL, standing in for a future platform switch, and put back after.
+// The second and third tests are the off-state guards: the network step
+// replaces them as outstanding 439 says (the CHECK's refusals become the
+// guard's, and the writers test allows linkNetworkIdentity() only), never
+// deletes them.
+
+const linkedCount = () => sql`SELECT count(*)::int AS n FROM loyalty_members WHERE identity_id IS NOT NULL`.then(r => r[0].n)
+const networkConsents = () => sql`SELECT count(*)::int AS n FROM loyalty_members WHERE consent ? 'network'`.then(r => r[0].n)
+const groupIn = (tenantId, on) => sql`
+  UPDATE loyalty_programmes SET settings = jsonb_set(settings, '{features,network}', ${on ? sql`'true'::jsonb` : sql`'false'::jsonb`})
+   WHERE tenant_id = ${tenantId} AND scope = 'tenant'`
+const randomHex = () => crypto.randomBytes(32).toString('hex')
+
+test('cross-group loyalty is off: no join or edit links a member or records a network consent, even with the network row on and both groups in', async () => {
+  const [{ t0 }] = await sql`SELECT now() AS t0`
+  const bOwner = as(B.owner, ids.b)
+  const { programme } = await ok(owner.get('/api/loyalty/programme'))
+  try {
+    await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: { ...programme.settings, features: { ...programme.settings.features, web_app: true, network: true } } }))
+    const bPut = await ok(bOwner.put('/api/loyalty/programme', { enabled: true, settings: { features: { points: true, network: true } } }))
+    assert.equal(bPut.settings.features.network, false, 'no group takes part: the Save stores false')
+    // The test stands in for the platform: the network row on, both groups in.
+    await sql`DELETE FROM loyalty_programmes WHERE scope = 'network'`
+    await sql`INSERT INTO loyalty_programmes (tenant_id, scope, enabled, settings) VALUES (NULL, 'network', true, ${sql.json({ name: 'Macaroonie loyalty' })})`
+    await groupIn(ids.a, true)
+    await groupIn(ids.b, true)
+    // Every body also claims the network and a guest's consent to it (the routes don't take them).
+    const extra = { network: true, consent: { network: { text: 'Link my memberships', at: new Date().toISOString(), channel: 'web' } } }
+
+    // The web app: a join in the programme, an account only, its Join, the guest's own edits.
+    const one = await joinByWeb('net.one@zqx.test', 'Net One', { extra })
+    assert.deepEqual([one.member.in_programme, one.member.account_only], [true, false], 'joined the programme')
+    const two = await joinByWeb('net.two@zqx.test', 'Net Two', { loyalty: false, extra })
+    assert.equal(two.member.account_only, true)
+    const twoJoin = await guest(two.session, 'POST', '/me/join-loyalty', { agreed: true, ...extra })
+    assert.equal(twoJoin.status, 200, JSON.stringify(twoJoin.json))
+    assert.ok((await memberRow(two.member.id)).loyalty_joined_at, 'the account joined the programme')
+    const mePatch = await guest(one.session, 'PATCH', '/me', { name: 'Net Uno', marketing: true, ...extra })
+    assert.equal(mePatch.status, 200, JSON.stringify(mePatch.json))
+    assert.deepEqual([(await memberRow(one.member.id)).name, (await memberRow(one.member.id)).marketing_opt_in], ['Net Uno', true])
+
+    // The till and staff: a join each, and staff's Join of an account only.
+    const tillJoin = await device(till, 'POST', '/pos-api/loyalty/members', { name: 'Net Till', email: 'net.till@zqx.test', agreed: true, ...extra })
+    assert.equal(tillJoin.status, 201, JSON.stringify(tillJoin.json))
+    const added = await owner.post('/api/loyalty/members', { name: 'Net Staff', email: 'net.staff@zqx.test', agreed: true, ...extra })
+    assert.equal(added.status, 201, added.body)
+    const three = await joinByWeb('net.three@zqx.test', 'Net Three', { loyalty: false })
+    const staffJoin = await owner.post(`/api/loyalty/members/${three.member.id}/join-loyalty`, { agreed: true, ...extra })
+    assert.equal(staffJoin.status, 200, staffJoin.body)
+    assert.equal(staffJoin.json.in_programme, true)
+
+    // Staff edits: a name, then the email.
+    await ok(owner.patch('/api/loyalty/members/' + added.json.id, { name: 'Net Staffer', ...extra }))
+    await ok(owner.patch('/api/loyalty/members/' + added.json.id, { email: 'net.staff2@zqx.test', ...extra }))
+    const staffRow = await memberRow(added.json.id)
+    assert.deepEqual([staffRow.name, staffRow.email], ['Net Staffer', 'net.staff2@zqx.test'])
+
+    // A closed membership coming back through a join.
+    await ok(owner.patch('/api/loyalty/members/' + tillJoin.json.member.id, { status: 'closed' }))
+    const tillBack = await joinByWeb('net.till@zqx.test', 'Net Till', { extra })
+    assert.equal(tillBack.member.id, tillJoin.json.member.id, 'the same membership')
+
+    // The same guest in the other group: two memberships, nothing between them.
+    const inB = await bOwner.post('/api/loyalty/members', { name: 'Net One', email: 'net.one@zqx.test', agreed: true, ...extra })
+    assert.equal(inB.status, 201, inB.body)
+    const [rowA, rowB] = [await memberRow(one.member.id), await memberRow(inB.json.id)]
+    assert.equal(rowA.email_hash, rowB.email_hash, 'each group\'s own look-up key')
+    assert.deepEqual([rowA.identity_id, rowB.identity_id], [null, null], 'not linked')
+
+    assert.equal(await linkedCount(), 0, 'no member anywhere is linked across groups')
+    assert.equal((await sql`SELECT count(*)::int AS n FROM loyalty_identities WHERE created_at >= ${t0}`)[0].n, 0, 'no identity made')
+    assert.equal(await networkConsents(), 0, 'no consent to the network recorded')
+  } finally {
+    await sql`DELETE FROM loyalty_programmes WHERE scope = 'network'`
+    await groupIn(ids.a, false)
+    await groupIn(ids.b, false)
+    await sql`UPDATE loyalty_programmes SET enabled = false WHERE tenant_id = ${ids.b} AND scope = 'tenant'`
+  }
+})
+
+test('cross-group loyalty is off in the schema: a link is refused in a tenant transaction and in system mode, tenants never see identities, linkNetworkIdentity() links nothing, the sweep deletes unused identities', async () => {
+  try {
+    const [m] = await sql`SELECT id FROM loyalty_members WHERE tenant_id = ${ids.a} AND status = 'active' ORDER BY joined_at LIMIT 1`
+    assert.ok(m, 'a member of A')
+    // An identity, made in system mode (nothing in the app makes one).
+    const [idn] = await sql`INSERT INTO loyalty_identities (email_hmac) VALUES (${randomHex()}) RETURNING id`
+    // The link is refused by the CHECK, whoever writes it.
+    await assert.rejects(
+      withTenant(ids.a, tx => tx`UPDATE loyalty_members SET identity_id = ${idn.id} WHERE tenant_id = ${ids.a} AND id = ${m.id}`),
+      e => e.code === '23514' && /loyalty_members_network_off/.test(e.constraint_name || e.message), 'a tenant transaction can\'t link')
+    await assert.rejects(
+      sql`UPDATE loyalty_members SET identity_id = ${idn.id} WHERE id = ${m.id}`,
+      e => e.code === '23514', 'nor system mode')
+    // Clearing is allowed.
+    await withTenant(ids.a, tx => tx`UPDATE loyalty_members SET identity_id = NULL WHERE tenant_id = ${ids.a} AND id = ${m.id}`)
+    // The seam links nothing.
+    assert.deepEqual(await linkNetworkIdentity(ids.a, m.id), { linked: false, reason: 'off' })
+    assert.equal((await memberRow(m.id)).identity_id, null)
+    // RLS: a tenant transaction sees no identity and can't make one; system mode sees it.
+    assert.equal(await withTenant(ids.a, tx => tx`SELECT count(*)::int AS n FROM loyalty_identities`.then(r => r[0].n)), 0)
+    await assert.rejects(
+      withTenant(ids.a, tx => tx`INSERT INTO loyalty_identities (email_hmac) VALUES (${randomHex()})`),
+      e => e.code === '42501', 'a tenant transaction can\'t write one')
+    assert.equal((await sql`SELECT count(*)::int AS n FROM loyalty_identities WHERE id = ${idn.id}`)[0].n, 1)
+    // The sweep skips an identity a linking transaction holds (its foreign-key
+    // check's key share lock), then deletes it once no member uses it.
+    await sql.begin(async tx => {
+      await tx`SELECT id FROM loyalty_identities WHERE id = ${idn.id} FOR KEY SHARE`
+      await sweepLoyalty()
+      assert.equal((await sql`SELECT count(*)::int AS n FROM loyalty_identities WHERE id = ${idn.id}`)[0].n, 1, 'held by a transaction: kept')
+    })
+    await sweepLoyalty()
+    assert.equal((await sql`SELECT count(*)::int AS n FROM loyalty_identities`)[0].n, 0, 'the sweep deleted it')
+    assert.equal(await linkedCount(), 0)
+  } finally {
+    // Nothing else writes identities: none is left for a later run on this database.
+    await sql`DELETE FROM loyalty_identities`
+  }
+})
+
+test('nothing in the API writes loyalty_identities; only the loyalty service and the reports catalogue name it', () => {
+  const root = fileURLToPath(new URL('../src/', import.meta.url))
+  const files = []
+  const walk = dir => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = joinPath(dir, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (/\.(js|mjs)$/.test(e.name)) files.push(p)
+    }
+  }
+  walk(root)
+  assert.ok(files.length > 100, 'the API\'s source was read')
+  const naming = files.filter(p => readFileSync(p, 'utf8').includes('loyalty_identities')).map(p => relative(root, p).split('\\').join('/')).sort()
+  assert.deepEqual(naming, ['reports/catalogue/loyalty.js', 'services/loyaltySvc.js'])
+  const writers = files.filter(p => /insert\s+into\s+loyalty_identities|update\s+loyalty_identities/i.test(readFileSync(p, 'utf8')))
+  assert.deepEqual(writers, [], 'no INSERT or UPDATE of loyalty_identities')
 })

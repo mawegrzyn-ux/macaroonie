@@ -82,7 +82,9 @@
 // voucher sold (voucher.added), a gift voucher payment, an item voucher's
 // discount and a sale refund name what the server reserved;
 //   loadVoucher(need)              -> what voucherProblem() judges (voucherSvc.loadForEvent(),
-//                                     the voucher's row locked first)
+//                                     the voucher's row locked first); for an item
+//                                     voucher's hold also face_value_pence, which the
+//                                     event keeps as assigned.voucher_face (R1)
 //   useVoucher(need, event)        the hold used, the sale on the check, the
 //                                  refunded vouchers cancelled (in this transaction)
 // Without them the event is refused ('Gift vouchers need the internet').
@@ -217,8 +219,12 @@ export function createSequencer(store) {
         voucher = voucherNeed(stored, before)
         if (voucher) {
           if (!store.loadVoucher) return refuse('Gift vouchers need the internet', 'voucher')
-          const why = voucherProblem(stored, voucher, await store.loadVoucher(voucher))
+          const row = await store.loadVoucher(voucher)
+          const why = voucherProblem(stored, voucher, row)
           if (why) return refuse(why, 'voucher')
+          // An item voucher on dishes: what it was sold for goes on the
+          // discount (the day's Item vouchers redeemed, R1); the till can't know it.
+          if (voucher.discount && Number.isInteger(row?.face_value_pence)) assigned.voucher_face = row.face_value_pence
         }
         // Who holds the tables this event asks for (combined tables, tables.js).
         const asked = store.openChecksOnTables ? tablesAsked(stored, before) : []

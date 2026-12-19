@@ -741,14 +741,20 @@ export async function backfillCheckProjections(log, { batch = 200, max = 1e9 } =
   return done
 }
 
-/** Every check a day's figures need: opened that day, or with money or a void that day. */
+/**
+ * Every check a day's figures need: opened that day, or with money, a void or
+ * a gift voucher sold that day. A voucher counts as sold on the day it was
+ * added (dayFigures()), which on a check opened again after its day's Z can
+ * be a day the check has nothing else on (paid for by a discount, say).
+ */
 export async function loadDayChecks(tx, tenantId, venueId, dayId) {
   const rows = await tx`
     SELECT state FROM pos_checks c
      WHERE c.tenant_id = ${tenantId} AND c.venue_id = ${venueId}
        AND (c.day_id = ${dayId}
             OR EXISTS (SELECT 1 FROM pos_payments p WHERE p.check_id = c.id AND p.tenant_id = ${tenantId} AND p.day_id = ${dayId})
-            OR EXISTS (SELECT 1 FROM pos_check_lines l WHERE l.check_id = c.id AND l.tenant_id = ${tenantId} AND l.void_day_id = ${dayId}))
+            OR EXISTS (SELECT 1 FROM pos_check_lines l WHERE l.check_id = c.id AND l.tenant_id = ${tenantId} AND l.void_day_id = ${dayId})
+            OR (c.vouchers_pence > 0 AND c.state->'vouchers' @> ${tx.json([{ day_id: dayId }])}))
   `
   return rows.map(r => r.state)
 }
@@ -1021,7 +1027,14 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
     // the refunded vouchers, locked for the event (voucher row first), used
     // in its transaction (voucherSvc.js).
     async loadVoucher(need) {
-      return loadVoucherForEvent(tx, tenantId, need)
+      const row = await loadVoucherForEvent(tx, tenantId, need)
+      // An item voucher's hold: what the voucher was sold for, kept on its
+      // discount (assigned.voucher_face) for the day's Item vouchers redeemed (R1).
+      if (row && need.kind === 'hold' && row.kind === 'item') {
+        const [v] = await tx`SELECT face_value_pence FROM vouchers WHERE id = ${row.voucher_id} AND tenant_id = ${tenantId}`
+        return { ...row, face_value_pence: v ? Number(v.face_value_pence) : null }
+      }
+      return row
     },
     async useVoucher(need, e) {
       await useVoucherForEvent(tx, tenantId, need, { ...e, venue_id: e.venue_id || venueId })
@@ -1073,8 +1086,17 @@ function validTime(v) {
 
 /**
  * The Cash Recon fields a day fills (pos_settings.recon_map):
- *   income  { sourceId: [revenue stream ids | 'all' | '-refunds'] }  sales after discounts
+ *   income  { sourceId: [revenue stream ids | 'all' | '-refunds' | 'money_vouchers_sold' | 'item_vouchers_sold'] }
+ *           sales after discounts; -refunds takes off the day's refunds but
+ *           a voucher sale's (the voucher terms have those). The voucher
+ *           terms are gift vouchers sold less those refunded that day, by
+ *           kind (dayFigures() vouchers, docs/VOUCHERS.md 7):
+ *           money_vouchers_sold for a counted, not-sales source (C1: the meal
+ *           it pays for is the income); item_vouchers_sold for a source that
+ *           counts as sales, as the dish it covers is sold at nothing and its
+ *           VAT is on the day it is sold
  *   takings { channelId: [tender keys] }                             money in, tips included, refunds out
+ *           (gift_voucher: gift vouchers taken, for a channel that isn't cash)
  *   sc      { sourceId: ['service_charge' | 'charge:<name>' | 'tips'] }
  *           service_charge = every charge on the day's checks; charge:<name>
  *           one charge by its name (figures.charges, shared/pos/reports.js)
@@ -1087,8 +1109,12 @@ export function reconValues(figures, map, fields) {
     const terms = map.income?.[src.id] || []
     if (!terms.length) continue
     let p = 0
+    const v = figures.vouchers
     for (const rs of figures.revenue_streams) if (terms.includes('all') || terms.includes(rs.id)) p += rs.net
-    if (terms.includes('-refunds')) p -= figures.refunds.amount
+    // A voucher sale refunded is the vouchers' (their own terms), never the food's.
+    if (terms.includes('-refunds')) p -= figures.refunds.amount - (v?.refunded?.amount || 0)
+    if (terms.includes('money_vouchers_sold')) p += (v?.sold?.by_kind?.money?.amount || 0) - (v?.refunded?.by_kind?.money?.amount || 0)
+    if (terms.includes('item_vouchers_sold')) p += (v?.sold?.by_kind?.item?.gross || 0) - (v?.refunded?.by_kind?.item?.gross || 0)
     out.push({ group: 'income', id: src.id, name: src.name, source: src, amount: pounds(p) })
   }
   for (const ch of fields.takings) {

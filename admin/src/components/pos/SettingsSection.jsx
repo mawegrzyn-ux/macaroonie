@@ -182,8 +182,17 @@ export function ReconSection({ venueId, setup }) {
     { value: 'all', label: 'All sales' },
     ...setup.revenue_streams.map(r => ({ value: r.id, label: r.name })),
     { value: '-refunds', label: 'minus refunds' },
+    // Gift vouchers sold, less those refunded, by kind (docs/VOUCHERS.md 7):
+    // money ones for a source that isn't sales, dish ones for one that is.
+    { value: 'money_vouchers_sold', label: 'Money vouchers sold' },
+    { value: 'item_vouchers_sold', label: 'Item vouchers sold' },
   ]
-  const tenderOptions = setup.settings.tenders.map(t => ({ value: t.key, label: t.label }))
+  // The venue's tenders, then a gift voucher taken (tender gift_voucher in
+  // shared/pos/checks.js, tracked: the venue doesn't set it up in its tenders).
+  const tenderOptions = [
+    ...setup.settings.tenders.map(t => ({ value: t.key, label: t.label })),
+    { value: 'gift_voucher', label: 'Gift vouchers taken' },
+  ]
   // Charges by name (Store tech > Charges): one can go to a tip pot's source
   // and another (a packaging fee) nowhere. All charges = every one together.
   const chargeNames = [...new Set([
@@ -202,7 +211,7 @@ export function ReconSection({ venueId, setup }) {
       {f.income.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold mb-1">Income</h3>
-          <p className="text-xs text-muted-foreground mb-2">Sales after discounts, without charges or tips.</p>
+          <p className="text-xs text-muted-foreground mb-2">Sales after discounts, without charges or tips. Vouchers sold goes into a source that doesn't count as sales.</p>
           <div className="divide-y">
             {f.income.map(src => (
               <div key={src.id} className="flex flex-col sm:flex-row sm:items-center gap-2 py-2">
@@ -216,7 +225,7 @@ export function ReconSection({ venueId, setup }) {
       {f.takings.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold mb-1">Takings</h3>
-          <p className="text-xs text-muted-foreground mb-2">Money taken by each way to pay, tips included, refunds taken off.</p>
+          <p className="text-xs text-muted-foreground mb-2">Money taken by each way to pay, tips included, refunds taken off. Gift vouchers taken goes into a channel that isn't cash.</p>
           <div className="divide-y">
             {f.takings.map(ch => (
               <div key={ch.id} className="flex flex-col sm:flex-row sm:items-center gap-2 py-2">
