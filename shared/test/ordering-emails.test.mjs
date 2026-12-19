@@ -67,3 +67,43 @@ test('ordering: the job types\' kinds, fields on the venue\'s clock, the payment
   assert.ok(draw({}).includes('Includes VAT at 20%'), 'VAT shown by default')
   assert.ok(!draw({ show_vat: false }).includes('Includes VAT'), 'and hidden by the option')
 })
+
+test('ordering: a gift voucher part (O1) in the payment line and the totals', () => {
+  const order = {
+    order_number: 8, promised_at: '2026-07-03T17:30:00Z', is_asap: true, guest_name: 'Ann', currency: 'GBP',
+    payment_method: 'pay_at_venue', payment_status: 'unpaid', refunded_pence: 0,
+    subtotal_pence: 2000, tip_pence: 0, total_pence: 2000, voucher_pence: 500, paid_pence: 500,
+  }
+  const venue = { name: 'Soho', timezone: 'Europe/London' }
+  const f = (kindId, over = {}) => mod.fieldsFor({ kindId, order: { ...order, ...over }, venue, ordering: {}, orderLink: '' }).payment_line
+  // Part by voucher, the rest at the counter: the amount left is named.
+  assert.equal(f('order.confirmation'), 'Please pay \u00a315.00 when you collect.')
+  assert.equal(f('order.ready'), 'Please pay \u00a315.00 when you collect.')
+  // Part by voucher and no method chosen (the order's method is the voucher's): still asked to pay the rest.
+  assert.equal(f('order.confirmation', { payment_method: 'gift_voucher' }), 'Please pay \u00a315.00 when you collect.')
+  // Paid: by vouchers alone, or by a card with a voucher.
+  assert.equal(f('order.confirmation', { payment_method: 'gift_voucher', payment_status: 'paid', voucher_pence: 2000, paid_pence: 2000 }), 'Paid by gift voucher.')
+  assert.equal(f('order.confirmation', { payment_method: 'stripe', payment_status: 'paid', paid_pence: 2000 }), 'Paid online and by gift voucher.')
+  assert.equal(f('order.ready', { payment_status: 'paid', paid_pence: 2000 }), '', 'the ready email does not say paid')
+  // Without a voucher, the words are as before.
+  assert.equal(f('order.confirmation', { voucher_pence: 0, paid_pence: 0 }), 'Please pay when you collect.')
+  assert.equal(f('order.confirmation', { voucher_pence: 0, paid_pence: 2000, payment_status: 'paid', payment_method: 'stripe' }), 'Paid online.')
+  // The card paid its part and the only voucher was put back before the order
+  // was placed (voucher_pence 0): what is still due is named all the same.
+  assert.equal(f('order.confirmation', { payment_method: 'stripe', voucher_pence: 0, paid_pence: 1500 }), 'Please pay \u00a35.00 when you collect.')
+  assert.equal(f('order.ready', { payment_method: 'stripe', voucher_pence: 0, paid_pence: 1500 }), 'Please pay \u00a35.00 when you collect.')
+
+  // A refund says apart what went to the guest's account and what went back on gift vouchers.
+  const r = over => mod.fieldsFor({ kindId: 'order.cancelled', order: { ...order, ...over }, venue, ordering: {}, orderLink: '' }).refund_line
+  assert.equal(r({ refunded_pence: 2000, voucher_refunded_pence: 500, voucher_refunds: 1 }),
+    'We have refunded \u00a315.00. It can take a few days to reach your account. We have put \u00a35.00 back on your gift voucher.')
+  assert.equal(r({ refunded_pence: 500, voucher_refunded_pence: 500, voucher_refunds: 1 }), 'We have put \u00a35.00 back on your gift voucher.')
+  assert.equal(r({ refunded_pence: 2000, voucher_refunded_pence: 2000, voucher_refunds: 2 }), 'We have put \u00a320.00 back on your gift vouchers.')
+  assert.equal(r({ refunded_pence: 1500 }), 'We have refunded \u00a315.00. It can take a few days to reach your account.')
+
+  const [block] = mod.detailsFor({ order, items: [] })
+  const labels = block.totals.map(t => t.label)
+  assert.deepEqual(labels, ['Subtotal', 'Total', 'Paid by gift voucher'])
+  assert.equal(block.totals[2].amount, '-\u00a35.00')
+  assert.ok(!mod.detailsFor({ order: { ...order, voucher_pence: 0 } })[0].totals.some(t => t.label === 'Paid by gift voucher'))
+})

@@ -37,6 +37,14 @@ export const queue = new Queue(name, { connection, prefix })
 // rows (wrong codes, look-ups and purchase attempts) with no live lock whose
 // window started over a day ago are deleted, so a guest's mistyped look-up
 // leaves no lasting row.
+// Step T1 (migration 357) adds services/tillVouchers.js sweepVoucherChecks():
+// till checks with gift voucher holds or sales whose settle missed a change
+// (the settle after each batch is fire and forget) are settled again: sales
+// activated at the close, sales and holds taken off, value given back.
+// Step O1 (migration 358) adds services/orderVouchers.js sweepOrderVouchers():
+// online orders a gift voucher paid for whose vouchers weren't settled since
+// their last change (expired, rejected or cancelled: the holds released), as
+// loyalty's sweep does, in case the settle after the change failed.
 
 export function start(log) {
   const worker = new Worker(name, async () => {
@@ -49,11 +57,25 @@ export function start(log) {
       log.warn({ err: err?.message }, 'Gift vouchers not swept')
     }
     try {
+      const { sweepVoucherChecks } = await import('../services/tillVouchers.js')
+      const checks = await sweepVoucherChecks({ log })
+      if (checks.checks || checks.failed) log.info(checks, 'Gift voucher till checks settled')
+    } catch (err) {
+      log.warn({ err: err?.message }, 'Gift voucher till checks not settled')
+    }
+    try {
       const { expireSales } = await import('../services/voucherSales.js')
       const sales = await expireSales({ log })
       if (sales.expired || sales.settled || sales.hashes) log.info(sales, 'Gift voucher website sales swept')
     } catch (err) {
       log.warn({ err: err?.message }, 'Gift voucher website sales not swept')
+    }
+    try {
+      const { sweepOrderVouchers } = await import('../services/orderVouchers.js')
+      const orders = await sweepOrderVouchers({ log })
+      if (orders.released) log.info(orders, 'Online order gift vouchers settled')
+    } catch (err) {
+      log.warn({ err: err?.message }, 'Online order gift vouchers not settled')
     }
     try {
       const { sweepTries } = await import('../services/voucherSvc.js')

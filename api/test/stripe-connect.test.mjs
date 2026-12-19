@@ -206,6 +206,93 @@ test('refunds go back through Stripe on the group\'s account, with the fee', asy
   assert.equal((await as(B.owner, ids.b).post(`/api/orders/${order.id}/refund`, { amount_pence: 100 })).status, 404, 'another tenant')
 })
 
+test('part paid by a gift voucher (O1): Stripe charges the rest, the platform fee on the rest of the food; the webhook twice spends the voucher once; a refund gives the card back first', async () => {
+  const money = (await ok(owner.get('/api/vouchers/designs'))).find(d => d.kind === 'money' && d.status === 'on_sale')
+  const issued = await ok(owner.post('/api/vouchers/issue', { design_id: money.id, amount_pence: 1000, count: 1, paid_by: 'cash' }))
+  const v = issued.vouchers[0]
+  // £1.50 left on it (the office sells from £10).
+  await sql`UPDATE vouchers SET balance_pence = 150 WHERE id = ${v.id}`
+  const date = new Date(Date.now() + 86400_000).toISOString().slice(0, 10)
+  const at = (await call('GET', `/order-api/venues/${W}/slots?date=${date}`)).json.slots.find(s => s.available)?.at
+  const menu = await call('GET', `/order-api/venues/${W}`)
+  const plain = menu.json.menus.flatMap(m => m.sections.flatMap(s => s.items)).find(it => !it.sold_out && it.kind !== 'combo' && it.price_pence > 0)
+  const choices = Object.fromEntries((plain.choices || []).filter(c => c.min > 0).map(c => [c.key, c.options.slice(0, c.min).map(o => o.id)]))
+  const placed = await call('POST', `/order-api/venues/${W}/orders`, { body: {
+    lines: [{ item_id: plain.id, qty: 2, choices }], when: at, data_consent: true, payment_method: 'stripe', voucher_codes: [v.code],
+    customer: { name: 'Pat Voucher', email: 'pat.v@zqx.test', phone: '07700900112' },
+  } })
+  assert.equal(placed.status, 201, placed.body)
+  const [o] = await sql`SELECT * FROM orders WHERE public_token = ${placed.json.token}`
+  assert.equal(o.voucher_pence, 150)
+  assert.equal(o.platform_fee_pence, Math.round((o.subtotal_pence - o.discount_pence - 150) * Number(o.platform_fee_percent) / 100))
+  const pi = fake.lastPi()
+  assert.equal(pi.amount, o.total_pence - 150, 'the card pays what the voucher does not')
+  assert.equal(pi.application_fee_amount, o.platform_fee_pence)
+  assert.equal(placed.json.payment.amount_pence, o.total_pence - 150)
+  fake.succeed(pi.id)
+  const event = { id: 'evt_v1', type: 'payment_intent.succeeded', account, data: { object: fake.st.pis[pi.id] } }
+  assert.equal((await hook(event)).status, 200)
+  assert.equal((await hook({ ...event, id: 'evt_v2' })).status, 200, 'Stripe sends it again')
+  const [paid] = await sql`SELECT status, payment_status, paid_pence, total_pence FROM orders WHERE id = ${o.id}`
+  assert.deepEqual([paid.status, paid.payment_status, paid.paid_pence], ['placed', 'paid', paid.total_pence])
+  const redeems = await sql`SELECT amount_pence FROM voucher_history WHERE voucher_id = ${v.id} AND kind = 'redeem'`
+  assert.deepEqual(redeems.map(r => r.amount_pence), [-150], 'spent once')
+  // Refund part: Stripe gives it, the voucher keeps nothing back yet.
+  await ok(owner.post(`/api/orders/${o.id}/refund`, { amount_pence: 200, reason: 'Late' }))
+  assert.equal(fake.st.refunds.at(-1).amount, 200)
+  assert.equal((await sql`SELECT balance_pence FROM vouchers WHERE id = ${v.id}`)[0].balance_pence, 0)
+  // The rest: the card's rest from Stripe, then the voucher's £1.50 back on it.
+  await ok(owner.post(`/api/orders/${o.id}/refund`, {}))
+  assert.equal(fake.st.refunds.at(-1).amount, o.total_pence - 150 - 200)
+  assert.equal((await sql`SELECT balance_pence FROM vouchers WHERE id = ${v.id}`)[0].balance_pence, 150)
+})
+
+test('gift vouchers leave the card Stripe\'s least charge (30p); a payment that fails to start gives the order up and lets its voucher go (O1 review fix F5)', async () => {
+  const money = (await ok(owner.get('/api/vouchers/designs'))).find(d => d.kind === 'money' && d.status === 'on_sale')
+  const date = new Date(Date.now() + 86400_000).toISOString().slice(0, 10)
+  const at = (await call('GET', `/order-api/venues/${W}/slots?date=${date}`)).json.slots.find(s => s.available)?.at
+  const menu = await call('GET', `/order-api/venues/${W}`)
+  const plain = menu.json.menus.flatMap(m => m.sections.flatMap(s => s.items)).find(it => !it.sold_out && it.kind !== 'combo' && it.price_pence > 0)
+  const choices = Object.fromEntries((plain.choices || []).filter(c => c.min > 0).map(c => [c.key, c.options.slice(0, c.min).map(o => o.id)]))
+  const lines = [{ item_id: plain.id, qty: 2, choices }]
+  const total = (await call('POST', `/order-api/venues/${W}/quote`, { body: { lines } })).json.total_pence
+  assert.ok(total > 100, 'a total to split')
+  const issue = async balance => {
+    const v = (await ok(owner.post('/api/vouchers/issue', { design_id: money.id, amount_pence: 1000, count: 1, paid_by: 'cash' }))).vouchers[0]
+    await sql`UPDATE vouchers SET balance_pence = ${balance} WHERE id = ${v.id}`
+    return v
+  }
+  // The voucher would leave the card 10p: with Card (Stripe) picked it takes 20p less, so the card charges 30p.
+  const v = await issue(total - 10)
+  const box = method => call('POST', `/order-api/venues/${W}/voucher`, { body: { lines, codes: [v.code], payment_method: method } })
+  const counter = await box(undefined)
+  assert.equal(counter.status, 200, counter.body)
+  assert.deepEqual([counter.json.vouchers[0].take_pence, counter.json.due_pence, counter.json.card_minimum_pence ?? null], [total - 10, 10, null], 'no card, no minimum')
+  const card = (await box('stripe')).json
+  assert.deepEqual([card.vouchers[0].take_pence, card.due_pence, card.card_minimum_pence], [total - 30, 30, 30])
+  const guest = n => ({ name: 'Pat Least', email: `least${n}@zqx.test`, phone: '07700900113' })
+  const placed = await call('POST', `/order-api/venues/${W}/orders`, { body: { lines, when: at, data_consent: true, payment_method: 'stripe', voucher_codes: [v.code], customer: guest(1) } })
+  assert.equal(placed.status, 201, placed.body)
+  const [o] = await sql`SELECT * FROM orders WHERE public_token = ${placed.json.token}`
+  assert.equal(o.voucher_pence, total - 30)
+  assert.equal(fake.lastPi().amount, 30, 'Stripe is asked for its least charge, not 10p')
+
+  // Stripe fails to start the card payment: the guest never got the order's link, so it is given up at once
+  // and the voucher's hold let go; placing it again with the same voucher works.
+  const v2 = await issue(500)
+  fake.st.failNextIntent = true
+  const failed = await call('POST', `/order-api/venues/${W}/orders`, { body: { lines, when: at, data_consent: true, payment_method: 'stripe', voucher_codes: [v2.code], customer: guest(2) } })
+  assert.equal(failed.status, 502, failed.body)
+  const [gone] = await sql`SELECT id, status, cancel_reason, voucher_settled_key FROM orders WHERE guest_email = 'least2@zqx.test'`
+  assert.deepEqual([gone.status, gone.cancel_reason], ['expired', 'The payment could not be started'])
+  assert.deepEqual((await sql`SELECT status FROM voucher_holds WHERE voucher_id = ${v2.id}`).map(h => h.status), ['released'])
+  assert.deepEqual((await sql`SELECT status FROM order_payments WHERE order_id = ${gone.id}`).map(p => p.status), ['cancelled'])
+  const again = await call('POST', `/order-api/venues/${W}/orders`, { body: { lines, when: at, data_consent: true, payment_method: 'stripe', voucher_codes: [v2.code], customer: guest(2) } })
+  assert.equal(again.status, 201, again.body)
+  const [o2] = await sql`SELECT voucher_pence FROM orders WHERE public_token = ${again.json.token}`
+  assert.equal(o2.voucher_pence, 500)
+})
+
 test('card machines on the connected Stripe account: no key, a location from the venue\'s address, a sale', async () => {
   const acct = await ok(owner.post('/api/pos/card-accounts', { provider: 'stripe', name: 'Our Stripe', connect: true }))
   assert.equal(acct.connect, true)

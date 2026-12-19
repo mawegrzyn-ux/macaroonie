@@ -12,6 +12,7 @@
 //   GET  /venues/:venueId                           menu, settings, dates, payment methods
 //   GET  /venues/:venueId/slots?date=YYYY-MM-DD     collection times for a day
 //   POST /venues/:venueId/quote                     price a basket (display only)
+//   POST /venues/:venueId/voucher                   the Gift voucher box: what each code would take off this basket (O1, migration 358)
 //   POST /venues/:venueId/orders                    place an order, start its payment (409 words_changed: the privacy words changed)
 //   GET  /orders/:token                             order status for the guest
 //   POST /orders/:token/pay                         restart an unpaid order's payment
@@ -26,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { sql, withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { getGateway, checkoutGateways, paymentContext } from '../services/paymentGateways/index.js'
+import { getGateway, checkoutGateways, paymentContext, leastCharge } from '../services/paymentGateways/index.js'
 import {
   loadSettings, loadOrderingMenu, loadPrivacy, publicItem, computeSlots, orderingDates, itemOffAt, basketCombos, basketFlows,
   createOrder, startPayment, applyPaymentResult, loadPublicOrderByToken, publicOrder, localParts,
@@ -40,6 +41,7 @@ import { sessionMember, onlineRewardPicks, ensureProgramme, deviceLoyalty, tenan
 import { depositWebhook } from '../services/depositSvc.js'
 import { voucherWebhook, voucherDispute } from '../services/voucherSales.js'
 import { stripeEvent } from '../services/paymentGateways/stripe.js'
+import { quoteVouchers, vouchersOn, MAX_ORDER_VOUCHERS } from '../services/orderVouchers.js'
 import { ownWebhookTenant, verifySignature, eventAccepted } from '../services/stripeConnect.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -102,6 +104,14 @@ const QuoteBody = z.object({
   ...FlowFields,
 })
 
+// Gift voucher codes (O1, docs/VOUCHERS.md 6.7): up to two on an order. The
+// page keeps them in memory only, never in localStorage.
+const VoucherCodes = z.array(z.string().trim().min(1).max(40)).max(MAX_ORDER_VOUCHERS)
+// The box: the basket as the quote takes it, and the codes on the order with
+// the one just typed last.
+// The payment method picked so far: a card's least charge is left for it (leaveMinimum()).
+const VoucherBody = QuoteBody.extend({ codes: VoucherCodes.min(1), payment_method: z.string().max(40).optional() })
+
 const OrderBody = z.object({
   lines:            z.array(LineBody).min(1).max(100),
   when:             z.union([z.literal('asap'), z.string().datetime()]),
@@ -121,7 +131,9 @@ const OrderBody = z.object({
   // still orders. When the words changed since, 409 words_changed.
   consent_words:    z.string().trim().max(64).optional(),
   tip_percent:      z.number().int().min(0).max(50).default(0),
-  payment_method:   z.string().min(1).max(40),
+  // Optional when gift vouchers pay for the whole order (O1).
+  payment_method:   z.string().min(1).max(40).optional(),
+  voucher_codes:    VoucherCodes.default([]),
   ...PromoFields,
   ...FlowFields,
 })
@@ -183,7 +195,7 @@ export default async function orderApiRoutes(app) {
   app.get('/venues/:venueId', async (req) => {
     const { venue, settings } = await requireOrderingVenue(req.params.venueId)
     const today = localParts(new Date(), venue.timezone).date
-    const [menu, privacy, promos, allergenNotice, loyalty, site, flows] = await withTenant(venue.tenant_id, async tx => [
+    const [menu, privacy, promos, allergenNotice, loyalty, site, flows, giftVouchers] = await withTenant(venue.tenant_id, async tx => [
       await loadOrderingMenu(tx, venue, settings, { dates: orderingDates(venue, settings), now: new Date() }),
       await loadPrivacy(tx, venue.tenant_id),
       await venuePromotions(tx, venue, today),
@@ -191,6 +203,7 @@ export default async function orderApiRoutes(app) {
       await deviceLoyalty(tx, venue.tenant_id, venue.id, 'online'),
       await tenantSite(tx, venue.tenant_id),
       await onlineFlows(tx, venue, settings),
+      await vouchersOn(tx, venue.tenant_id),
     ])
     const gateways = checkoutGateways(settings, { venue, ...(await paymentContext(venue)) })
     return {
@@ -209,6 +222,8 @@ export default async function orderApiRoutes(app) {
         dates: orderingDates(venue, settings),
         today: localParts(new Date(), venue.timezone).date,
         payment_methods: gateways.map(g => ({ key: g.key, label: g.label, online: !!g.online })),
+        // The checkout's Gift voucher box shows while the group takes gift vouchers (O1).
+        gift_vouchers: giftVouchers,
       },
       menus: menu.menus.map(m => ({ ...m, sections: m.sections.map(s => ({ ...s, items: s.items.map(publicItem) })) })),
       // Combos' dishes (orderable alone or not) and sections' dishes, for
@@ -272,6 +287,25 @@ export default async function orderApiRoutes(app) {
   app.post('/venues/:venueId/quote', async (req) => {
     const { venue, settings } = await requireOrderingVenue(req.params.venueId)
     const body = QuoteBody.parse(req.body)
+    return priceQuote(venue, settings, body)
+  })
+
+  // The checkout's Gift voucher box (O1, docs/VOUCHERS.md 6.7, 13): the
+  // basket priced here as the quote prices it (never a total the page
+  // sends), then what each code would take off it, never a balance (D15).
+  // Wrong codes count against the address with placement's (10 an hour);
+  // the route's own limit is on top.
+  app.post('/venues/:venueId/voucher', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const { venue, settings } = await requireOrderingVenue(req.params.venueId)
+    const body = VoucherBody.parse(req.body || {})
+    const q = await priceQuote(venue, settings, body)
+    return quoteVouchers(venue, {
+      codes: body.codes, due: q.lines.length ? q.total_pence : 0, ip: req.ip,
+      minimum: leastCharge(body.payment_method, venue.currency),
+    })
+  })
+
+  async function priceQuote(venue, settings, body) {
     const at = localParts(new Date(), venue.timezone)
     const [menu, promos, flows] = await withTenant(venue.tenant_id, async tx => [
       await loadOrderingMenu(tx, venue, settings),
@@ -299,7 +333,7 @@ export default async function orderApiRoutes(app) {
       flows: basketFlows(flows, menu, settings, { off: cleanFlowsOff(body.flows_off) }),
     })
     return { ...q, min_order_pence: settings.min_order_pence, loyalty_error: loyaltyError }
-  })
+  }
 
   app.post('/venues/:venueId/orders', async (req, reply) => {
     const venue = await resolveVenue(req.params.venueId)
@@ -310,7 +344,7 @@ export default async function orderApiRoutes(app) {
       const msg = !first ? 'Invalid order' : first.path[0] === 'data_consent' ? first.message : `${first.path.join('.')}: ${first.message}`
       throw httpError(400, msg)
     }
-    const res = await createOrder({ venue, body: parsed.data })
+    const res = await createOrder({ venue, body: parsed.data, ip: req.ip })
     return reply.code(201).send({
       token: res.order.public_token,
       order_number: res.order.order_number,

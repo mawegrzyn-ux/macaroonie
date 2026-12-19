@@ -118,7 +118,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Does']}
         rows={[
-          ['POST /api/ops/tasks', '{ venue_id, key, date?, action, owner_id?, minutes?, until?, reason? }: assign (owner_id, null clears; the person must be active, signed in once and able to do it: workLevel()), snooze (5 to 1440 minutes, or until HH:MM today at the venue, later than now; today only) / unsnooze, skip (reason 1 to 300 characters) / unskip, done / undone. The task is first found on the person\'s own feed for the day (findTask()): 404 when it isn\'t there, 403 without can_change'],
+          ['POST /api/ops/tasks', '{ venue_id, key, date?, action, owner_id?, minutes?, until?, reason? }: assign (owner_id, null clears; the person must be active, signed in once and able to do it: workLevel()), snooze (5 to 1440 minutes, or until HH:MM today at the venue, later than now; today only) / unsnooze, skip (reason 1 to 300 characters) / unskip, done / undone. The task is first found on the person\'s own feed for the day (findTask()): 404 when it isn\'t there, 503 instead when an area of that read failed to load (feed errors: the task may be there; try again), 403 without can_change'],
           ['GET /api/ops/tasks/people', '?venue_id&key&date: active team members who can do the task, for the Assign picker'],
           ['GET /api/ops/tasks/history', '?venue_id&key&date: the task\'s ops_task_log rows, newest first'],
           ['GET /api/ops/skips', '?date (default each venue\'s today): the day\'s skips with reasons by site, only for areas the person manages; never who skipped (decision 8)'],
