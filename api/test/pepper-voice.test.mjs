@@ -73,7 +73,7 @@ test('a spoken yes: refused while the group has it off, then confirms a check', 
 
 test('a spoken yes never confirms anything but a check', async () => {
   const venues = await ok(owner.get('/api/venues'))
-  const card = await cardFor('close_dates', { venue: venues.find(v => v.id === V).name, name: 'Christmas', from: '2026-12-25' })
+  const card = await cardFor('close_dates', { venue: venues.find(v => v.id === V).name, name: 'Christmas', from: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) })
   assert.equal(card.voice_ok, false)
   const res = await owner.post(`/api/ai/actions/${card.id}/confirm`, { via: 'voice' })
   assert.equal(res.status, 422)
