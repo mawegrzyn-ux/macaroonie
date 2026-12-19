@@ -59,7 +59,7 @@ function TestLast({ last }) {
       {(last.status === 'skipped' || last.status === 'todo') && last.error && <p className="text-xs text-muted-foreground mt-1">Why: {last.error}</p>}
       {last.last_fail && last.status !== 'failed' && (
         <p className="text-xs text-muted-foreground mt-1" data-testid="test-last-fail">
-          Last failed on main {day(last.last_fail.at)}: <Link to={runLink(last.last_fail.run_id)} className={cn(linkClass, 'min-h-0 text-xs')}>its run</Link>
+          Last failed on main {day(last.last_fail.at)}: <Link to={runLink(last.last_fail.run_id)} className={cn(linkClass, 'text-xs')}>open that run</Link>
         </p>
       )}
     </>

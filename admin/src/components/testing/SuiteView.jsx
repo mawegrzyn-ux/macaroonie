@@ -25,7 +25,7 @@ function FileResult({ last, kind }) {
     <span className="inline-flex flex-wrap items-center gap-1.5" data-testid="file-result">
       <ResultBadge status={last.status} />
       {last.failed > 0 && <span className="text-red-700">{fmt(last.failed)} of {unitOf(kind, reported)} failed</span>}
-      {last.status === 'incomplete' && last.listed != null && <span>{fmt(reported)} of {fmt(last.listed)} reported</span>}
+      {last.listed != null && reported < last.listed && !last.file_failed && <span>{fmt(reported)} of {fmt(last.listed)} reported</span>}
     </span>
   )
 }

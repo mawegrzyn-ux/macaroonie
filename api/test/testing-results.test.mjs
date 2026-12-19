@@ -209,8 +209,13 @@ test('the Windows checks: each PowerShell\'s checks, a failing one by its line, 
 })
 
 test('a newer run on main that passes: the test passes, with when it last failed', async () => {
+  // The API part: till-days now fails one test and stops short of the other.
+  const api = line('api-1', [
+    { f: 'api/test/till-days.test.mjs', s: 'api', p: 0, x: 1, k: 0, l: 2 },
+    { f: 'api/test/core-pure.test.mjs', s: 'api', p: 1, x: 0, k: 0, l: 1 },
+  ], [{ f: 'api/test/till-days.test.mjs', n: 'a till day closes', k: 'test', at: 1, e: 'Error: the day stayed open' }])
   ciRun(203, {
-    created: Date.now() - 10 * MIN, conclusion: 'success', api: API_LINE,
+    created: Date.now() - 10 * MIN, conclusion: 'success', api,
     shared: line('shared', [{ f: 'shared/test/money.test.mjs', s: 'shared', p: 3, x: 0, k: 0, l: 3 }]),
   })
   await pollRuns()
@@ -224,6 +229,12 @@ test('a newer run on main that passes: the test passes, with when it last failed
   // A file the newer run left out keeps its last result from the run before.
   const other = await ok(pa.get(BASE + '/tests/shared/file?path=' + encodeURIComponent('shared/test/other.test.mjs')))
   assert.deepEqual([other.file.last.run_number, other.tests[0].last.status, other.tests[0].last.error], [201, 'skipped', 'not on this machine'])
+  // A file that failed and also stopped short: the test with no row of its own has no result, not a pass.
+  const till = await ok(pa.get(BASE + '/tests/api/file?path=' + encodeURIComponent('api/test/till-days.test.mjs')))
+  assert.equal(till.file.last.status, 'failed')
+  assert.deepEqual(till.tests.map(t => [t.name, t.last.status]), [['a till day closes', 'failed'], ['a refund after midnight', 'no_result']])
+  const core = await ok(pa.get(BASE + '/tests/api/file?path=' + encodeURIComponent('api/test/core-pure.test.mjs')))
+  assert.deepEqual([core.tests[0].last.status, core.tests[0].last.last_fail], ['passed', null], 'a file that failed outside its tests is no test\'s failure')
 })
 
 test('a re-run starts its results again, and results are kept 30 days while runs stay', async () => {

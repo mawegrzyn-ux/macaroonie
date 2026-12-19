@@ -231,9 +231,15 @@ export async function lastTestResults(file, listed) {
 
 const byNameListed = (listed, r) => listed.some(t => t.name === r.name || (t.kind === 'check' && t.line && t.line === r.line))
 
-/** What a test with no row of its own shows, from its file's state. */
+/**
+ * What a test with no row of its own shows, from its file's state. Passes
+ * are folded into the count, so a test with no row passed only when the
+ * file reported as many tests as it holds; short of that (a failed file
+ * too), which one did not report is not known.
+ */
 function statusOfFile(last) {
   if (last.kind === 'checks') return last.file_failed ? 'no_result' : 'passed'
+  if (last.listed != null && last.passed + last.failed + last.skipped + last.todo < last.listed) return 'no_result'
   const s = fileStatus(last)
   return s === 'incomplete' ? 'no_result' : s === 'skipped' ? 'passed' : s === 'failed' ? 'passed' : s
 }
