@@ -1646,6 +1646,24 @@
     "shared/variance.js"
    ]
   },
+  "testing": {
+   "paths": [
+    "admin/src/components/testing/**",
+    "admin/src/pages/Testing*.jsx",
+    "admin/src/pages/docs/testing*.jsx",
+    "admin/src/pages/help/testing*.jsx",
+    "api/src/jobs/test-runs.js",
+    "api/src/routes/testing*.js",
+    "api/src/services/testing*.js",
+    "api/src/testing/**",
+    "api/test/testing-*.test.mjs",
+    "docs/TESTING.md",
+    "scripts/testing/**"
+   ],
+   "public": [
+    "shared/nav/testing.js"
+   ]
+  },
   "till": {
    "paths": [
     "admin/public/installer-192.png",
