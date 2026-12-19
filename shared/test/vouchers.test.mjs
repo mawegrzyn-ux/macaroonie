@@ -31,7 +31,7 @@ import {
   BATCH_MAX, BATCH_PART, batchParts, partCards, batchProblem,
   holderRole, emailShowsCode, deliverAt, sendDateProblem, resendProblem, EMAIL_KINDS, EMAIL_KIND_WORDS,
   emailProblem, EMAIL_HELD, GIFT_SENT_WORDS,
-  voucherNeed, voucherProblem, saleProblem, GIFT_TENDER,
+  voucherNeed, voucherProblem, saleProblem, saleDesignProblem, itemCovers, voucherLineProblem, GIFT_TENDER,
   purchaseProblem, webRefundProblem, disputeOutcome, PURCHASE_TRIES, PENDING_SALE_MINUTES, SALE_STATUSES, SALE_STATUS_WORDS, NAME_MAX, MESSAGE_MAX,
   GIVEN_UP_SALES, SALE_FILTERS,
   lookupShows, giftWaiting, LOOKUP_TRIES, LOOKUP_WRONG,
@@ -461,6 +461,31 @@ test('an item voucher\'s cover: covered dishes, at most its units, not comped, a
   assert.equal(itemCoverProblem(rules, check, ['a'], 0), 'Take off more than £0.00')
   const compAll = { ...check, discounts: [{ id: 'all', scope: 'check', line_ids: [], comp: true }] }
   assert.equal(itemCoverProblem(rules, compAll, ['a'], 2250), 'That dish is comped: take the comp off first')
+  // Another discount on the dish: the hold refuses it as the check rule does (review fix F10).
+  const staff = { ...check, discounts: [{ id: 'st', scope: 'line', line_ids: ['a'], type: 'percent', value: 10 }] }
+  assert.equal(itemCoverProblem(rules, staff, ['a'], 2250), 'That dish has a discount on it: take it off before the gift voucher')
+  // A check discount that isn't a comp leaves the dish free.
+  assert.equal(itemCoverProblem(rules, { ...check, discounts: [{ id: 'ten', scope: 'check', type: 'percent', value: 10 }] }, ['a'], 2250), null)
+})
+
+test('one rule for the dishes an item voucher may go on: the picker, the hold and the check (review fix F10)', () => {
+  const rules = itemVoucher().rules
+  const l = over => ({ id: 'a', item_id: 'd1', section_id: 'sx', qty: 1, unit_price: 2250, status: 'sent', ...over })
+  assert.equal(itemCovers(rules, l()), true)
+  assert.equal(itemCovers(rules, l({ item_id: 'other', section_id: 's1' })), true, 'a covered section')
+  assert.equal(itemCovers(rules, l({ item_id: 'other', section_id: 'sx' })), false)
+  assert.equal(itemCovers(null, l()), false)
+  assert.equal(voucherLineProblem({ discounts: [] }, l()), null)
+  assert.equal(voucherLineProblem({ discounts: [] }, null), 'That dish isn\'t on the check')
+  assert.equal(voucherLineProblem({ discounts: [] }, l({ status: 'voided' })), 'That dish was voided')
+  assert.equal(voucherLineProblem({ discounts: [{ scope: 'check', comp: true }] }, l()), 'That dish is comped: take the comp off first')
+  assert.equal(voucherLineProblem({ discounts: [{ scope: 'line', line_ids: ['a'], comp: true }] }, l()), 'That dish is comped: take the comp off first')
+  assert.equal(voucherLineProblem({ discounts: [{ scope: 'line', line_ids: ['b'], comp: true }] }, l()), null, 'a comp on another dish')
+  assert.equal(voucherLineProblem({ discounts: [{ scope: 'line', line_ids: ['a'], type: 'amount', value: 100 }] }, l()),
+    'That dish has a discount on it: take it off before the gift voucher')
+  assert.equal(voucherLineProblem({ discounts: [{ scope: 'line', line_ids: ['a'], voucher_hold_id: 'h' }] }, l()),
+    'That dish has a discount on it: take it off before the gift voucher', 'another gift voucher on it')
+  assert.equal(voucherLineProblem({ discounts: [] }, l({ price_override: true })), 'That dish has a typed price: ring it up at the menu price')
 })
 
 test('an item voucher counts each line once: a line id sent twice is refused, never counted again', () => {
@@ -966,6 +991,17 @@ test('saleProblem: the till sells a design on sale there, valid at its venue, fo
   // W1: the website and the office are named places too (they were "here").
   assert.equal(saleProblem(design({}, { sell: { web: false, till: true, office: true } }), { channel: 'web', amount: 5000 }), 'This design isn\'t sold on the website')
   assert.equal(saleProblem(design({}, { sell: { web: true, till: true, office: false } }), { channel: 'office', amount: 5000 }), 'This design isn\'t sold from the office')
+  // The design part alone (the till's Sell sheet lists what passes it, review fix F11): the sale's own first words.
+  for (const [d, ctx] of [
+    [null, {}], [design({ status: 'draft' }), {}], [design({}, { sell: { web: true, till: false, office: true } }), {}],
+    [design({}, { venue_ids: [uuid()] }), { venue_id: VENUE }], [design(), { venue_id: VENUE }],
+  ]) {
+    const no = saleDesignProblem(d, { channel: 'till', ...ctx })
+    if (no) assert.equal(saleProblem(d, { channel: 'till', amount: 5000, ...ctx }), no)
+    else assert.equal(saleProblem(d, { channel: 'till', amount: 5000, ...ctx }), null)
+  }
+  assert.equal(saleDesignProblem(design({}, { venue_ids: [VENUE] }), { channel: 'till', venue_id: VENUE }), null)
+  assert.equal(saleDesignProblem(design({}, { amounts: [], open: null }), { channel: 'till' }), null, 'amounts are the sale\'s part')
 })
 
 // ── Selling on the website (step W1) ────────────────────────────────────────

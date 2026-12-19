@@ -17,6 +17,7 @@ import { unseal } from './vault.js'
 import { stripeFor, platformKeys, keyMode, ownNotReadyError } from './stripeConnect.js'
 import { provider, FINAL, CardMachineError, TIMEOUT_MS } from './cardMachines/index.js'
 import { checkTotals } from '../../../shared/pos/pricing.js'
+import { kioskHeldPence, keepKioskHolds } from './voucherSvc.js'
 
 // How often a waiting device may make us ask the provider again.
 const CHECK_EVERY_MS = 1200
@@ -129,7 +130,20 @@ async function writeResult(tenantId, id, res, { final = false } = {}) {
            updated_at = now()
      WHERE id = ${id} AND tenant_id = ${tenantId}
      RETURNING ${tx.unsafe(ROW)}`)
-  return rows[0]
+  const row = rows[0]
+  // A kiosk's order is paid once its card is approved and may then wait in
+  // the kiosk's outbox: the gift vouchers it holds for the order are kept to
+  // 24 hours, so the order isn't refused when it is sent (gift vouchers K1,
+  // docs/VOUCHERS.md 6.6). A till's check has no kiosk holds. After the
+  // update has committed, and never failing the card's answer.
+  if (row?.status === 'approved' && row.kind === 'sale' && row.check_id && row.device_id) {
+    try {
+      await withTenant(tenantId, tx => keepKioskHolds(tx, tenantId, { check_id: row.check_id, device_id: row.device_id }))
+    } catch (e) {
+      console.error('[card] keeping the kiosk\'s gift vouchers failed:', e.message)
+    }
+  }
+  return row
 }
 
 /** The device's card machine, or a refusal. */
@@ -148,10 +162,12 @@ async function deviceReader(tx, device) {
 /**
  * Start a sale on the device's card machine. Till: check_id (open, at this
  * venue, the amount no more than is left to pay on the server's copy, so
- * send the check's events first). Kiosk: no check yet (its order is sent
- * once paid), the amount is the order's total.
+ * send the check's events first). Kiosk: its order is sent once paid, so
+ * the server has no check yet: the amount is the order's total, or, with
+ * the order's check id and total (gift vouchers K1), no more than the total
+ * less the gift vouchers this kiosk holds for that check.
  */
-export async function startSale(device, { check_id = null, payment_id, amount, tip = 0, staff_id = null, reference = null }) {
+export async function startSale(device, { check_id = null, payment_id, amount, tip = 0, staff_id = null, reference = null, total = null }) {
   const tenantId = device.tenant_id
   const reader = await withTenant(tenantId, async tx => {
     const reader = await deviceReader(tx, device)
@@ -163,7 +179,11 @@ export async function startSale(device, { check_id = null, payment_id, amount, t
       const left = checkTotals(c.state).balance
       if (amount > left) throw httpError(409, 'That is more than is left to pay on the check (£' + (left / 100).toFixed(2) + '): wait for the till to send its changes', { code: 'not_synced' })
     } else if (check_id) {
-      throw httpError(422, 'A kiosk pays before its order exists')
+      if (total == null) throw httpError(422, 'Send the order\'s total with its check id')
+      const left = total - await kioskHeldPence(tx, tenantId, { check_id, device_id: device.id })
+      if (amount > left) {
+        throw httpError(409, 'That is more than is left to pay once the gift voucher is taken off (£' + (Math.max(0, left) / 100).toFixed(2) + ')', { code: 'amount' })
+      }
     }
     // One payment at a time per card machine.
     const busy = await tx`

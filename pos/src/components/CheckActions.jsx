@@ -6,12 +6,14 @@
 // another check (split), merge checks, move table, combine tables
 // (CombineModal.jsx), change server, order type
 // (with the name and tent number it asks for) or revenue stream, items not on
-// the menu, no sale, dishes sold out.
+// the menu, no sale, dishes sold out. Sell a gift voucher opens
+// SellVoucherModal (GiftVouchers.jsx, gift vouchers step T2) while gift
+// vouchers are on.
 
 import { useEffect, useState } from 'react'
 import {
   Users, Table2, UserRound, Building2, Percent, HandCoins, Gift, Split, Merge, Flame, StickyNote, Printer, Link2,
-  Vault, PenLine, Check, Hourglass, Send, XCircle, Ban, RotateCcw, Plus, ShoppingBag, Flag, Star, ShieldCheck, AlertTriangle, BookOpen,
+  Vault, PenLine, Check, Hourglass, Send, XCircle, Ban, RotateCcw, Plus, ShoppingBag, Flag, Star, ShieldCheck, AlertTriangle, BookOpen, Ticket,
 } from 'lucide-react'
 import { ulid } from '@shared/pos/ids.js'
 import { checkTotals } from '@shared/pos/pricing.js'
@@ -72,12 +74,13 @@ export function ActionsMenu({ check, config, menus = null, onPick, onClose }) {
     { key: 'sc', label: 'Charges', icon: HandCoins, hint: chargesHint(check) },
     config.loyalty && { key: 'loyalty', label: config.loyalty.name || 'Loyalty', icon: Star, hint: check.loyalty?.name || 'add a member' },
     (config.promotions || []).length > 0 && { key: 'offers', label: 'Offers', icon: Gift, hint: (check.promotions || []).length ? check.promotions.length + ' on' : '' },
+    config.vouchers?.on && { key: 'sell_voucher', label: 'Sell a gift voucher', icon: Ticket, hint: (check.vouchers || []).length ? check.vouchers.length + ' on this check' : '' },
     { key: 'move', label: 'Split / move items', icon: Split },
     { key: 'merge', label: 'Merge checks', icon: Merge },
     { key: 'open_item', label: 'Item not on menu', icon: PenLine },
     { key: 'bill', label: 'Print bill', icon: Printer },
     { key: 'drawer', label: 'No sale (open drawer)', icon: Vault },
-    !check.lines.length && !(check.payments || []).some(p => !p.voided) && { key: 'void_check', label: 'Close empty check', icon: XCircle },
+    !check.lines.length && !(check.vouchers || []).length && !(check.payments || []).some(p => !p.voided) && { key: 'void_check', label: 'Close empty check', icon: XCircle },
     check.lines.length > 0 && { key: 'cancel', label: 'Cancel order', icon: Ban, hint: 'void it all, with a reason', bad: true },
   ].filter(Boolean)
   // A layout without the till's top bar: the till menu is here too, under

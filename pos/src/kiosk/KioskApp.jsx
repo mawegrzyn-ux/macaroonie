@@ -21,6 +21,7 @@ import Menu from './Menu.jsx'
 import Builder from './Builder.jsx'
 import Allergens from './Allergens.jsx'
 import { Basket, Details, Pay, Card, Placing, Done, Failed } from './Checkout.jsx'
+import { Voucher } from './Voucher.jsx'
 import FlowPrompt from './FlowPrompt.jsx'
 import { cx, Sheet } from './parts.jsx'
 import { useKioskViewport, useKioskBox, screenZoom } from './viewport.js'
@@ -285,7 +286,7 @@ export default function KioskApp({ device = null, previewToken = null, shareToke
     )
   }
   const screen = {
-    start: Start, menu: Menu, basket: Basket, details: Details, pay: Pay, card: Card, placing: Placing, done: Done, failed: Failed, allergens: Allergens,
+    start: Start, menu: Menu, basket: Basket, details: Details, pay: Pay, card: Card, voucher: Voucher, placing: Placing, done: Done, failed: Failed, allergens: Allergens,
   }[s.screen] || Start
   const Screen = screen
   // Dishes' picture style on the root; choices' (.k-opts-<style>) on each set

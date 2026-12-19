@@ -528,3 +528,104 @@ test('a till refund to a gift voucher that expired since: credited and lapsed ag
   row = await voucherRow(v.id)
   assert.deepEqual([row.status, row.balance_pence], ['active', 3500])
 })
+
+test('T2: the till\'s config offers the gift voucher tender and the designs on sale at the till here; off, what was sold can still be taken', async () => {
+  const cfgOf = async d => {
+    const res = await call(d, 'GET', '/pos-api/config')
+    assert.equal(res.status, 200, JSON.stringify(res.json))
+    return res.json
+  }
+  const label = (await ok(owner.get('/api/vouchers/settings'))).settings.tender_label
+  let cfg = await cfgOf(till)
+  assert.equal(cfg.vouchers.on, true)
+  assert.equal(cfg.vouchers.tender_label, label)
+  const tender = cfg.settings.tenders.find(t => t.key === 'gift_voucher')
+  assert.deepEqual(tender, { key: 'gift_voucher', label, enabled: true }, 'named by the vouchers settings')
+  const listed = cfg.vouchers.designs.map(d => d.id)
+  assert.ok(listed.includes(money.id) && listed.includes(item.id), JSON.stringify(listed))
+  const m = cfg.vouchers.designs.find(d => d.id === money.id)
+  assert.deepEqual(Object.keys(m).sort(), ['id', 'kind', 'name', 'product'])
+  assert.ok(Array.isArray(m.product.amounts) && m.product.sell.till)
+
+  // A design not sold at the till, or valid at another venue only, isn't listed; the venue's own still are.
+  const [was] = await sql`SELECT product FROM voucher_designs WHERE id = ${item.id}`
+  const [moneyWas] = await sql`SELECT product FROM voucher_designs WHERE id = ${money.id}`
+  try {
+    await sql`UPDATE voucher_designs SET product = jsonb_set(product, '{sell,till}', 'false') WHERE id = ${item.id}`
+    await sql`UPDATE voucher_designs SET product = jsonb_set(product, '{venue_ids}', jsonb_build_array(${venue2.id}::text)) WHERE id = ${money.id}`
+    cfg = await cfgOf(till)
+    assert.deepEqual(cfg.vouchers.designs.filter(d => d.id === item.id || d.id === money.id), [])
+    const there = await linkDevice(owner, venue2.id, { kind: 'terminal', name: 'Quayside till' })
+    assert.ok((await cfgOf(there)).vouchers.designs.some(d => d.id === money.id), 'valid at Quayside: its till lists it')
+  } finally {
+    await sql`UPDATE voucher_designs SET product = ${sql.json(was.product)} WHERE id = ${item.id}`
+    await sql`UPDATE voucher_designs SET product = ${sql.json(moneyWas.product)} WHERE id = ${money.id}`
+  }
+
+  // Switched off: nothing to sell, but the vouchers sold can still be taken.
+  try {
+    await sql`UPDATE voucher_settings SET enabled = false WHERE tenant_id = ${ids.a}`
+    cfg = await cfgOf(till)
+    assert.equal(cfg.vouchers.on, false)
+    assert.deepEqual(cfg.vouchers.designs, [])
+    assert.ok(cfg.settings.tenders.some(t => t.key === 'gift_voucher'), 'vouchers sold before stay spendable')
+  } finally {
+    await sql`UPDATE voucher_settings SET enabled = true WHERE tenant_id = ${ids.a}`
+  }
+
+  // Tenant B: vouchers never on and none sold: no block and no tender.
+  const theirs = await cfgOf(bTill)
+  assert.equal(theirs.vouchers, null)
+  assert.ok(!theirs.settings.tenders.some(t => t.key === 'gift_voucher'))
+})
+
+test('the minute job releases a late hold or sale on an open cloud check that doesn\'t name it; one the check names waits (T2 review fix F1)', async () => {
+  const checkId = ulid()
+  allOk(await tillDoes(checkId, [['check.opened', { mode: 'counter' }], ['line.added', { line: line(3000) }]]))
+  // A hold whose reply the till lost, or that it left after a refusal: the check is in the cloud, no payment names it.
+  const v = await newVoucher(2000)
+  const lost = await holdFor(till, v.code, checkId, 2000)
+  assert.equal(lost.status, 201, JSON.stringify(lost.json))
+  // One the check names (as a payment the sequencer hasn't marked used yet would): left alone.
+  const v2 = await newVoucher(2000)
+  const named = await holdFor(till, v2.code, checkId, 1000)
+  assert.equal(named.status, 201, JSON.stringify(named.json))
+  await sql`UPDATE pos_checks SET state = jsonb_set(state, '{payments}', COALESCE(state->'payments', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('id', ${ulid()}::text, 'tender', 'gift_voucher', 'amount', 1000, 'voucher_hold_id', ${named.json.hold.id}::text)))
+             WHERE id = ${checkId}`
+  // A sale reserved for the check that never went on it.
+  const s = await sell(checkId)
+  await sql`UPDATE voucher_holds SET expires_at = now() - interval '1 minute' WHERE id IN (${lost.json.hold.id}, ${named.json.hold.id})`
+  await sql`UPDATE voucher_issues SET expires_at = now() - interval '1 minute' WHERE id = ${s.issue_id}`
+  // Before its time nothing goes; tenant B's run leaves A's alone.
+  await sweepVouchers({ tenantId: ids.b })
+  assert.equal((await holdRow(lost.json.hold.id)).status, 'reserved')
+  const out = await sweepVouchers({ tenantId: ids.a })
+  assert.ok(out.holds >= 1 && out.issues >= 1, JSON.stringify(out))
+  const h = await holdRow(lost.json.hold.id)
+  assert.deepEqual([h.status, h.release_reason], ['released', 'Not used in time'])
+  assert.equal((await holdRow(named.json.hold.id)).status, 'reserved', 'the check names it: its close settles it')
+  const i = await issueRow(s.issue_id)
+  assert.deepEqual([i.status, i.release_reason], ['released', 'Not on a check in time'])
+  // The voucher's money is free again: a new hold takes all of it.
+  const again = await holdFor(till, v.code, checkId, 2000)
+  assert.equal(again.status, 201, JSON.stringify(again.json))
+  assert.equal((await call(till, 'POST', `/pos-api/vouchers/holds/${again.json.hold.id}/release`, {})).status, 200)
+})
+
+test('the closed checks list carries vouchers sold, so the till shows what was taken (T2 review fix F7)', async () => {
+  const checkId = ulid()
+  const s = await sell(checkId)
+  allOk(await tillDoes(checkId, [
+    ['check.opened', { mode: 'counter' }],
+    ['line.added', { line: line(1000) }],
+    ['voucher.added', addedFor(s)],
+    ['payment.added', { payment: { id: ulid(), tender: 'cash', amount: 3500 } }],
+    ['check.closed', {}],
+  ]))
+  await routeSettled(checkId)
+  const res = await call(till, 'GET', '/pos-api/checks?status=closed')
+  assert.equal(res.status, 200, JSON.stringify(res.json))
+  const row = res.json.find(c => c.id === checkId)
+  assert.ok(row, 'listed')
+  assert.deepEqual([row.total, row.vouchers_pence, row.paid], [1000, 2500, 3500])
+})
