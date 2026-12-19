@@ -138,7 +138,7 @@ then add a line here.
     runs API test files with node and a Postgres cluster of the run's own under libfaketime,
     both starting at that UTC moment and running on (`now()` and `current_date` too). A plain
     `faketime` around node alone fakes only node: Postgres keeps the real clock, a mix CI
-    never sees.
+    never sees. It refuses a deployed checkout and exits 2 (`scripts/refuse-deployed.sh`).
   - `fake-clock-sweep.sh <name> '<moment>' <part>/<parts>` runs a CI shard the same way.
   - Try a clock-dependent change at Mon 03:30, Mon 04:30, Wed 12:00 and Sun 23:30 (and 00:02
     UTC), and show the failure on the branch before the fix.

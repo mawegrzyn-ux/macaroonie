@@ -92,6 +92,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **178. The test-data page builds times in the server's zone** *(noted 11 Dec 2026, BK2 A)*
 - `routes/testData.js` makes its bookings' starts the way admin-override used to (server-local time); since BK2 A admin-override takes the venue's wall time, so this is the last place that does. Pre-prod tooling only.
 - Added 18 Dec 2026 (item 226): it builds them with `new Date(dateStr + 'T' + opens_at)`, a naive time in the API process's zone; `bookingInstant()` in `guestBookingSvc.js` is the reader for a venue-clock date and time.
+- Added 19 Dec 2026 (Test platform PR A review): Clear test bookings compares its date range in the database session's zone (`b.starts_at >= date_from::date`), while the Timeline shows a booking on the venue's day (`GET /bookings` uses `AT TIME ZONE v.timezone`). So "from X to Y" can take a test booking the Timeline shows on Y+1 and miss one it shows on X. Only marked test bookings are at stake. Fix both together: join `venues v` and compare `b.starts_at >= (date_from::date)::timestamp AT TIME ZONE v.timezone` and `< (date_to::date + 1)::timestamp AT TIME ZONE v.timezone`.
 
 **179. A reminder for a booking made inside the reminder window goes right behind the confirmation** *(noted 11 Dec 2026, BK2 A)*
 - `scheduleReminder()` sends it 5 seconds after booking when the reminder moment has passed, so the guest gets two emails at once. Skipping it then is a choice for the owner.
@@ -156,3 +157,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **438. The widget's one-shot `/book` doesn't check the schedule** *(noted 19 Dec 2026, the holiday-days test fix)*
 - `POST /widget-api/venues/:venueId/book` (`api/src/routes/widgetApi.js`, the AI agents' one-shot booking) checks the booking rules and assigns a table but never asks `get_available_slots()`, so under a fake clock it booked 13:00 on 25 Dec, a closed day. If that isn't meant (for example for a staff-side agent), it should refuse a time that isn't a free slot, as the hold route does.
+
+**444. The test-data seed route's queries don't filter `tenant_id` themselves** *(found 19 Dec 2026 by the Test platform PR A review; on main before it)*
+- In `api/src/routes/testData.js` the seed route reads the venue by id, `booking_rules`, `tables` and every query in `resolveSittingsForDate()` (schedule exceptions, exception templates and sittings, overrides, weekly templates) with no `tenant_id` filter of its own. Nothing leaks today: `withTenant()` with forced RLS and `requireOwnVenue` stop a cross-tenant read. Rule 1 still asks for the filter. Fix: add `AND tenant_id = ${req.tenantId}` to the first three, and pass the tenant into `resolveSittingsForDate()` and filter each of its queries, as the clear route and `hsRange` now do.
+
+**445. The Test data page's Help and Docs sections are claimed by hs** *(found 19 Dec 2026 by the Test platform PR A review; on main before it)*
+- `areas.json` gives `admin/src/pages/help/test-data.jsx` and `admin/src/pages/docs/test-data.jsx` to hs, while the page (`TestData.jsx`), its route (`routes/testData.js`) and the `test_data` module are bookings'. So a bookings change to the page has to name hs in its title. Fix, as a small pull request of its own: move the two section files to bookings, or split each into a bookings section (the bookings tools) and an hs section (the H&S test logs).

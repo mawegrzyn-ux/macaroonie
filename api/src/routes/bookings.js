@@ -758,6 +758,9 @@ export default async function bookingsRoutes(app) {
   // with no customer and no email links by phone. `send_confirmation` with a
   // new email on an open booking still ahead sends the booking confirmation
   // to it (and no modification); `notify` emails the new details (R6).
+  // A new name, email or phone makes a test booking (is_generated, migration
+  // 370) a real guest's, so the mark goes and Clear test bookings
+  // (routes/testData.js) keeps it. Pepper's update_guest_details comes here.
   app.patch('/:id/guest', { preHandler: PERM.manage}, async (req) => {
     const body = z.object({
       guest_name:  z.string().min(1).max(200).optional(),
@@ -793,8 +796,11 @@ export default async function bookingsRoutes(app) {
       } else if ('guest_phone' in set && set.guest_phone !== before.guest_phone && !before.customer_id && !email) {
         customerId = await linkCustomer(tx, req.tenantId, { name: set.guest_name ?? before.guest_name, email: null, phone })
       }
+      const newGuest = ['guest_name', 'guest_email', 'guest_phone']
+        .some(k => k in set && (set[k] ?? null) !== (before[k] ?? null))
       const [row] = await tx`
-        UPDATE bookings SET ${tx(set, ...fields)}, customer_id = ${customerId}, updated_at = now()
+        UPDATE bookings SET ${tx(set, ...fields)}, customer_id = ${customerId},
+               is_generated = ${before.is_generated && !newGuest}, updated_at = now()
          WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}
         RETURNING *
       `

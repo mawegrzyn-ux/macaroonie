@@ -71,7 +71,7 @@ export function Section() {
         rows={[
           ['DATABASE_URL', 'API', 'postgres.js connection string (set by setup.sh)'],
           ['REDIS_URL', 'API', 'BullMQ + hold sweep. Update password to match Redis config.'],
-          ['HOST', 'API', "Optional. The address the API listens on, beside PORT (default 3000). Unset or empty: 0.0.0.0, every interface, as on the server, where nginx reaches the API on 127.0.0.1:3000 and the firewall keeps 3000 closed, so the server's .env needs nothing. 127.0.0.1 (or localhost) answers this computer only: the simulator's launchers start their APIs, which take the test sign-in, that way. Only an IP address or localhost: anything else stops the API at start with HOST named."],
+          ['HOST', 'API', "Optional. The address the API listens on, beside PORT (default 3000). Unset or empty: 0.0.0.0, every interface, as on the server, where nginx reaches the API on 127.0.0.1:3000 and the firewall keeps 3000 closed, so the server's .env needs nothing. 127.0.0.1 (or localhost) answers this computer only: the simulator's launchers, the browser check harness (.claude/skills/macaroonie-browser-check/scripts/start.sh) and the Play Store pictures script (office-app/store-assets/android/make-assets.mjs) start their APIs, which take the test sign-in, that way. Only an IP address or localhost: anything else stops the API at start with HOST named."],
           ['AUTH0_DOMAIN', 'API', "The Auth0 tenant's own domain (obscurekitty.uk.auth0.com), also once a custom domain exists: the key set and the Management API are read there, and tokens issued on it are accepted. A leading https://, a closing slash or capitals are dropped when the API starts."],
           ['AUTH0_CUSTOM_DOMAIN', 'API', 'Optional. An Auth0 custom domain on the same tenant (e.g. auth.macaroonie.com): tokens issued on it are accepted too. Empty is unset. Never put a custom domain in AUTH0_DOMAIN.'],
           ['AUTH0_AUDIENCE', 'API', 'JWT audience identifier (the API Identifier in Auth0, https://api.macaroonie.com)'],
@@ -177,8 +177,15 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         <Mono>npm test</Mono> in <Mono>api/</Mono> runs <Mono>api/test/*.test.mjs</Mono> with
         Node&apos;s test runner, one file at a time, against the real app (<Mono>buildApp()</Mono>,{' '}
         <Mono>app.inject()</Mono>, no network port). They empty the database first, so they
-        refuse to run unless the database name in <Mono>DATABASE_URL</Mono> contains{' '}
-        <Mono>test</Mono>; migrate it first (<Mono>node scripts/migrate.js</Mono>). They need
+        refuse a database whose name in <Mono>DATABASE_URL</Mono> does not start with{' '}
+        <Mono>macaroonie_test</Mono>, and a role that is a superuser (one skips row-level
+        security, so the tenant tests would prove nothing): <Mono>assertTestDatabase()</Mono> in{' '}
+        <Mono>test/support/seed.mjs</Mono>, called by <Mono>resetAndSeed()</Mono> before it
+        changes anything. Migrate it first (<Mono>node scripts/migrate.js</Mono>).{' '}
+        <Mono>scripts/test-env.sh</Mono>, the browser check harness and the fake-clock runner
+        also refuse a checkout deployed on the server (<Mono>scripts/refuse-deployed.sh</Mono>:
+        the checkout is <Mono>/home/ubuntu/app</Mono>, its <Mono>api/.env</Mono> sets{' '}
+        <Mono>NODE_ENV=production</Mono>, or pm2 knows <Mono>macaroonie-api</Mono>). They need
         Redis like the API. <Mono>LOG_LEVEL=info npm test</Mono> shows the API&apos;s log (silent
         otherwise). A run takes about four minutes. Two runs on one computer (or a run beside a dev
         server) each need their own database, Redis and folders:{' '}

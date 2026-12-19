@@ -82,7 +82,8 @@ before(async () => {
   port = await freePort()
   child = spawn(process.execPath, ['--import', './test/support/register.mjs', 'src/server.js'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
-    env: { ...process.env, PORT: String(port) },
+    // 127.0.0.1 only: this API takes the test sign-in (outstanding 384).
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1' },
     // An IPC channel, as PM2's cluster workers have: process.send exists.
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
   })
