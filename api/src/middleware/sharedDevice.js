@@ -19,6 +19,15 @@
 //                        Confirm on a check card); anywhere else 403 code
 //                        'office_pin_needed'. A route marked 'free' is not a
 //                        change (the chat, the switch itself, Lock).
+//                        A device token this group doesn't know is another
+//                        group's when the account belongs to that group too
+//                        (the group switched on the device): every request,
+//                        reads too, is refused, 409 code
+//                        'shared_device_other_group' with the device's group,
+//                        so the admin keeps the device and asks to switch
+//                        back (18 Dec 2026). Any other unknown token is
+//                        'shared_device_unknown' on a change (404), and a
+//                        read passes as the account, as before.
 //   req.acting           { id, kind: 'till' | 'office', name, userId, sub,
 //                        role, staffId, deviceId }: permissionLevel() and
 //                        requireRole() (auth.js) hold an office PIN person to
@@ -36,7 +45,8 @@
 // ACT_MAX_MINUTES after it started.
 
 import { createHash } from 'node:crypto'
-import { withTenant } from '../config/db.js'
+import { withTenant, systemSql } from '../config/db.js'
+import { isMember } from '../services/membershipSvc.js'
 
 export const DEVICE_HEADER = 'x-shared-device'
 export const ACT_HEADER = 'x-acting-person'
@@ -56,6 +66,9 @@ export const DEVICE_TRIES = 15
 /** What a route says about shared devices (config.sharedDevice). */
 export const FREE = 'free'
 export const CHECK = 'check'
+
+/** The refusal for a device token sent with another group's address (the admin keeps the device). */
+export const OTHER_GROUP = 'shared_device_other_group'
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const TOKEN_RE = /^(sd|sp)_[0-9a-f]{64}$/
@@ -78,6 +91,44 @@ export async function findDevice(tenantId, token) {
      LIMIT 1`)
   return d || null
 }
+
+/**
+ * A device token's own group, found by the token alone: system mode, a
+ * lookup by token (CLAUDE.md rule 2), filtered by the row it finds. Only for
+ * a token the request's group doesn't know (findDevice() first).
+ */
+async function deviceByToken(token) {
+  if (!token || !token.startsWith(DEVICE_TOKEN_PREFIX)) return null
+  const [d] = await systemSql`
+    SELECT d.id, d.name, d.tenant_id, v.name AS venue_name, t.name AS tenant_name
+      FROM shared_devices d
+      JOIN venues v ON v.id = d.venue_id AND v.tenant_id = d.tenant_id
+      JOIN tenants t ON t.id = d.tenant_id AND t.is_active = true
+     WHERE d.token_hash = ${hashToken(token)}
+     LIMIT 1`
+  return d || null
+}
+
+/**
+ * The device is another group's, and the signed-in account belongs to that
+ * group too (a platform admin to every group): the group was switched on a
+ * device shared there. Null for a token no group has, or one of a group the
+ * account isn't in: that is unknown to them, and nothing about the group is
+ * said.
+ */
+async function otherGroupsDevice(req, token) {
+  const d = await deviceByToken(token)
+  if (!d || d.tenant_id === req.tenantId) return null
+  const theirs = req.isPlatformAdmin || await isMember(req.user?.sub, req.user?.email, d.tenant_id)
+  return theirs ? d : null
+}
+
+const otherGroup = (reply, d) => reply.code(409).send({
+  error: `This device is shared for ${d.venue_name} in ${d.tenant_name}, so it works there only. Switch back to ${d.tenant_name} to use it.`,
+  code: OTHER_GROUP,
+  device: { id: d.id, name: d.name, venue_name: d.venue_name },
+  group: { id: d.tenant_id, name: d.tenant_name },
+})
 
 /**
  * The person switched in on this device, or null when the token is unknown,
@@ -131,14 +182,19 @@ export async function sharedDeviceGuard(req, reply) {
   if (!deviceToken || !req.tenantId) return
   const isChange = !READS.has(req.method)
   const actToken = headerOf(req, ACT_HEADER)
-  // A plain read on a shared device is the signed-in account's own.
-  if (!isChange && !actToken) return
   const mode = req.routeOptions?.config?.sharedDevice ?? null
   const device = await findDevice(req.tenantId, deviceToken)
   if (!device) {
+    // Another group's device the account belongs to: refused, reads too,
+    // never "unknown", which the admin forgets the device on and sends the
+    // call again as the account (outstanding 57, 18 Dec 2026).
+    const theirs = await otherGroupsDevice(req, deviceToken)
+    if (theirs) return otherGroup(reply, theirs)
     if (!isChange) return
     return reply.code(404).send({ error: 'This device is no longer set up as shared.', code: 'shared_device_unknown' })
   }
+  // A plain read on a shared device is the signed-in account's own.
+  if (!isChange && !actToken) return
   req.sharedDevice = device
   const free = mode === FREE
   const person = actToken ? await findPerson(req.tenantId, device.id, actToken, { touch: isChange && !free }) : null

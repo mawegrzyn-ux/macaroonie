@@ -13,8 +13,8 @@
 //     throws MakerError: status 422 when the maker refused the instructions,
 //     401 for a key it turned down, 504 when it took too long, else 502.
 //   checkMakerKey({ provider, apiKey, model }) -> { ok, message?, warning? }
-//   referencePicture(bytes) -> { buffer, mimetype } | null: a picture to work
-//     from as the makers take it (at most REFERENCE_SIDE on its long side).
+//   referencePicture(bytes, { side }) -> { buffer, mimetype } | null: a picture to work
+//     from as the makers take it (at most `side`, REFERENCE_SIDE unless given, on its long side).
 //
 // AI_IMAGE_BASE_URL (env.js) sends every maker's calls to one address
 // instead: the tests' stand-in maker, or a proxy.
@@ -70,17 +70,18 @@ async function loadSharp() {
 
 /**
  * A picture to work from, as the makers take it: turned upright, at most
- * REFERENCE_SIDE on its long side, a PNG when it has see-through parts (a
- * logo), else a JPEG. Without sharp a PNG, JPEG or WebP goes as it is, up to
+ * `side` (REFERENCE_SIDE unless given: a slide deck's logo asks for 480) on
+ * its long side, a PNG when it has see-through parts (a logo), else a JPEG.
+ * Without sharp a PNG, JPEG or WebP goes as it is, up to
  * MAX_REFERENCE_BYTES. null when it can't be read or is too big.
  */
-export async function referencePicture(bytes) {
+export async function referencePicture(bytes, { side = REFERENCE_SIDE } = {}) {
   if (!Buffer.isBuffer(bytes) || !bytes.length) return null
   const sharp = await loadSharp()
   if (sharp) {
     try {
       const img = sharp(bytes, { limitInputPixels: 40_000_000 }).rotate()
-        .resize({ width: REFERENCE_SIDE, height: REFERENCE_SIDE, fit: 'inside', withoutEnlargement: true })
+        .resize({ width: side, height: side, fit: 'inside', withoutEnlargement: true })
       const { hasAlpha } = await sharp(bytes, { limitInputPixels: 40_000_000 }).metadata()
       const buffer = hasAlpha ? await img.png().toBuffer() : await img.jpeg({ quality: 90 }).toBuffer()
       return buffer.length > MAX_REFERENCE_BYTES ? null : { buffer, mimetype: hasAlpha ? 'image/png' : 'image/jpeg' }

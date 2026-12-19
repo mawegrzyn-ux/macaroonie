@@ -103,6 +103,7 @@ import { hubRelease, installScript, hubSetupPage } from '../services/hubRelease.
 import { LINK_MINUTES, newLinkCode, linkCodeHash, linkCodeTaken, linkUrl } from '../services/linkCodes.js'
 import { dayFigures } from '../../../shared/pos/reports.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
+import { withoutVoucherCode, voidProblem } from '../../../shared/pos/checks.js'
 import { deviceEvent } from '../../../shared/pos/deviceRules.js'
 import { printJobKey } from '../../../shared/pos/printing.js'
 import { KITCHEN_DEVICE_EVENTS, BUMP_KINDS, FLOW_SWITCH_OFF } from '../../../shared/pos/kitchen.js'
@@ -111,12 +112,12 @@ import { kioskConfig, readPreviewToken, previewDevice } from '../services/kioskS
 import { saveVisits, MAX_VISITS } from '../services/kioskJourneySvc.js'
 import { kioskReceipt, sendWaitingReceipts } from '../services/receiptSvc.js'
 import { settleChangedChecks } from '../services/loyaltySvc.js'
+import { settleChangedVoucherChecks } from '../services/tillVouchers.js'
 import { hubFor, hubContext, hubSync, hubTime, HUB_DEVICE_KINDS } from '../services/hubFirstSvc.js'
 import { loyaltyDeviceRoutes } from './loyaltyPos.js'
 import { voucherDeviceRoutes } from './voucherPos.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
-import { kdsConfig, kitchenSync, onlineMoves, switchFlow, readKitchenTestToken, kitchenTestData, readKitchenLiveToken, kitchenLiveData } from '../services/kitchenSvc.js'
-import { changeStatus } from '../services/orderSvc.js'
+import { kdsConfig, kitchenSync, onlineMoves, applyOnlineMoves, switchFlow, readKitchenTestToken, kitchenTestData, readKitchenLiveToken, kitchenLiveData } from '../services/kitchenSvc.js'
 import {
   startSale, refreshPayment, devicePayment, devicePayments, cancelSale, answerSignature, simulateSale, startRefund, paymentView, cardMachineOf,
 } from '../services/cardSvc.js'
@@ -844,6 +845,15 @@ export default async function posApiRoutes(app) {
         const problem = permissionProblem(Object.fromEntries(staff.map(s => [s.id, s])),
           { staff_id: b.staff_id, approved_by: b.approved_by || null }, b.purpose)
         if (problem) throw httpError(403, problem)
+        // Taking a card payment off: refused before any money goes back when
+        // the check's own rule would refuse the void (refunded against, or it
+        // pays for gift vouchers sold and kept; T1 review fixes).
+        if (b.purpose === 'void') {
+          const [row] = await tx`SELECT state FROM pos_checks WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND id = ${b.check_id}`
+          const pay = (row?.state?.payments || []).find(x => x.card_payment_id === b.sale_id && !x.voided)
+          const why = pay ? voidProblem(row.state, pay) : null
+          if (why) throw httpError(409, why.error, { code: why.code })
+        }
       })
       return startRefund(d, b)
     })
@@ -1112,7 +1122,7 @@ export default async function posApiRoutes(app) {
               INSERT INTO pos_event_rejections (id, tenant_id, venue_id, check_id, device_id, staff_id, type, payload, client_at, error, code, hub_id)
               VALUES (${e.id}, ${d.tenant_id}, ${d.venue_id}, ${typeof e.check_id === 'string' ? e.check_id.slice(0, 64) : null}, ${dev.id},
                       ${UUID.safeParse(e.staff_id).success ? e.staff_id : null}, ${String(e.type || 'unknown').slice(0, 60)},
-                      ${tx.json(e.payload && typeof e.payload === 'object' ? e.payload : {})}, ${validTime(e.client_at)}, ${error}, ${code ?? null}, ${d.id})
+                      ${tx.json(e.payload && typeof e.payload === 'object' ? withoutVoucherCode(e.payload) : {})}, ${validTime(e.client_at)}, ${error}, ${code ?? null}, ${d.id})
               ON CONFLICT (id) DO NOTHING`
           }
         })
@@ -1149,6 +1159,7 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
   let accepted = 0
   let printing = false
   let kioskIds = kiosks ? new Set(kiosks.map(k => k.id)) : null
+  const zs = []
   for (const { raw, device: d } of items) {
     // The device rules (shared/pos/deviceRules.js), the same at the venue hub.
     if (d.kind !== 'kiosk' && raw.staff_id && kioskIds === null) {
@@ -1180,7 +1191,7 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
       // A switch of the kitchen flow: kitchen screens pull the flow in use with their orders.
       if (r.flow && !r.duplicate) kinds.add('kitchen')
       results.push({ id: e.id, ok: true, seq: r.seq, duplicate: !!r.duplicate, assigned: r.event?.assigned || null })
-      if (e.type === 'day.closed' && !r.duplicate) afterZ(req, d, r.event.assigned?.day_id)
+      if (e.type === 'day.closed') zs.push({ device: d, dayId: r.event?.assigned?.day_id, again: !!r.duplicate })
     } else {
       results.push({ id: e.id, ok: false, error: r.error, code: r.code, duplicate: !!r.duplicate })
     }
@@ -1204,6 +1215,14 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
   // and stamps worked out again (migration 211; the minute sweep catches
   // anything missed).
   settleChangedChecks(from.tenant_id, from.venue_id, changed, req.log)
+  // Gift vouchers on them (T1, tillVouchers.js): sales activated at the
+  // close, sales and holds taken off, value given back (the minute sweep
+  // catches anything missed).
+  settleChangedVoucherChecks(from.tenant_id, from.venue_id, changed, req.log)
+  // The Z's Cash Recon fill is done before the till has its answer: a worker
+  // stopped before the fill never answered, so the till sends the Z again,
+  // and the Z sent again (a duplicate) fills a day not filled yet.
+  if (zs.length) await Promise.all(zs.map(z => afterZ(req, z.device, z.dayId, z.again)))
   return { results, seq, checks: Object.values(changed), kitchen: Object.values(kitchen) }
 }
 
@@ -1212,55 +1231,31 @@ async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}
  * (the guest's "ready" email goes out), one handed over becomes collected,
  * when the venue wants it (pos_settings.kds_online_ready). A GloriaFood order
  * (migration 178) moves on the Online orders board the same way (our board
- * status only). Never fails the events.
+ * status only). kitchenSvc applyOnlineMoves() does it. A worker killed before
+ * it finishes, or an event sent again (a duplicate has no moves), is caught
+ * up by orderSvc catchUpOnlineOrders() within a minute. Never fails the events.
  */
 function afterKitchen(req, device, results) {
   const moves = onlineMoves(results)
   if (!moves.length) return
   // Who moved the order on: the kitchen screen, or the live view (device.actor).
   const actor = device.actor || 'Kitchen screen ' + device.name
-  ;(async () => {
-    const [s] = await withTenant(device.tenant_id, tx => tx`
-      SELECT kds_online_ready FROM pos_settings WHERE venue_id = ${device.venue_id} AND tenant_id = ${device.tenant_id}`)
-    if (s && s.kds_online_ready === false) return
-    let gfMoved = false
-    for (const m of moves) {
-      try {
-        if (m.source === 'gloriafood') {
-          const from = m.status === 'ready' ? ['accepted', 'preparing'] : ['accepted', 'preparing', 'ready']
-          const [g] = await withTenant(device.tenant_id, tx => tx`
-            UPDATE gloriafood_orders
-               SET board_status = ${m.status}, board_status_by = ${actor},
-                   board_status_at = now(), updated_at = now()
-             WHERE id = ${m.order_id} AND tenant_id = ${device.tenant_id} AND venue_id = ${device.venue_id}
-               AND status = 'accepted' AND received_via <> 'import' AND board_status = ANY(${from}::text[])
-            RETURNING id`)
-          if (g) gfMoved = true
-          continue
-        }
-        const [o] = await withTenant(device.tenant_id, tx => tx`
-          SELECT status FROM orders WHERE id = ${m.order_id} AND tenant_id = ${device.tenant_id} AND venue_id = ${device.venue_id}`)
-        if (!o) continue
-        const from = o.status
-        if (m.status === 'ready' && !['accepted', 'preparing'].includes(from)) continue
-        if (m.status === 'completed' && from !== 'ready') continue
-        await changeStatus(device.tenant_id, m.order_id, m.status, { actor })
-      } catch (err) {
-        req.log.warn({ err, order: m.order_id }, 'kitchen: online order status change failed')
-      }
-    }
-    if (gfMoved) broadcast(device.venue_id, { type: 'order.updated', source: 'gloriafood' })
-  })().catch(err => req.log.warn({ err }, 'kitchen: online order moves failed'))
+  applyOnlineMoves(device.tenant_id, device.venue_id, moves, { actor, log: req.log })
+    .catch(err => req.log.warn({ err }, 'kitchen: online order moves failed'))
 }
 
-/** After a Z report: fill Cash Recon when the venue wants it. Never fails the Z. */
-function afterZ(req, device, dayId) {
-  if (!dayId) return
-  ;(async () => {
+/**
+ * After a Z report: fill Cash Recon when the venue wants it, once (again: the
+ * Z sent again, which keeps the figures a manager typed since). Never fails
+ * the Z: the promise always resolves.
+ */
+function afterZ(req, device, dayId, again = false) {
+  if (!dayId) return null
+  return (async () => {
     const [s] = await withTenant(device.tenant_id, tx => tx`
       SELECT recon_auto_fill FROM pos_settings WHERE venue_id = ${device.venue_id} AND tenant_id = ${device.tenant_id}`)
     if (!s?.recon_auto_fill) return
-    await fillReconFromDay(device.tenant_id, device.venue_id, dayId, 'Till ' + device.name)
+    await fillReconFromDay(device.tenant_id, device.venue_id, dayId, 'Till ' + device.name, { once: true, keepHandEdits: again })
   })().catch(async err => {
     req.log.warn({ err }, 'pos: Cash Recon fill after Z failed')
     await withTenant(device.tenant_id, tx => tx`

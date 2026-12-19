@@ -10,7 +10,7 @@
 //                                    (throws DiagramError: a sentence for the model)
 //   layoutDiagram(diagram)        -> { width, height, nodes: [{ id, x, y, w, h, lines, shape, tone }],
 //                                      edges: [{ from, to, label, points, back }] }
-//   diagramSvg(diagram, { title })  the drawing; title: true writes the title above it (a download)
+//   diagramSvg(diagram, { title, arrowId })  the drawing; title: true writes the title above it (a download); arrowId names its arrowhead marker (default dg-arrow)
 //
 // The layout: arrows that go back up (a loop) are turned round while laying
 // out, each box goes one layer below the lowest box that points to it, an
@@ -38,7 +38,9 @@ const TONE_COLOURS = {
   red:   { fill: '#fdeaea', stroke: '#c43c3c' },
   grey:  { fill: '#f4f4f1', stroke: '#898781' },
 }
-const SIZE = 13             // the words in a box
+/** The size of the words in a box, in the drawing's own units. */
+export const DIAGRAM_TEXT_SIZE = 13
+const SIZE = DIAGRAM_TEXT_SIZE   // the words in a box
 const LINE = 17             // a line of words
 const PAD_X = 14, PAD_Y = 10
 const WRAP = 160            // the widest line in a box
@@ -345,21 +347,24 @@ function wordsSvg(n) {
 }
 
 /** The diagram as an SVG string. */
-export function diagramSvg(diagram, { title = false } = {}) {
+export function diagramSvg(diagram, { title = false, arrowId = 'dg-arrow' } = {}) {
+  // Two diagrams in one document (a slide deck) each need their own marker
+  // id: an arrow points at the first marker with its id in the document.
+  const arrow = /^[a-z][a-z0-9-]*$/i.test(String(arrowId)) ? String(arrowId) : 'dg-arrow'
   const lay = layoutDiagram(diagram)
   const across = diagram.direction === 'right'
   const head = title && diagram.title ? 32 : 0
   const W = Math.max(lay.width, head ? Math.ceil(textWidth(diagram.title, 15)) + MARGIN * 2 : 0)
   const H = lay.height + head
   const label = diagram.title || 'Diagram'
-  let inner = '<defs><marker id="dg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">'
+  let inner = '<defs><marker id="' + arrow + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">'
     + '<path d="M0,0L10,5L0,10z" fill="' + INK_2 + '"/></marker></defs>'
     + '<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#ffffff"/>'
   if (head) inner += '<text x="' + MARGIN + '" y="22" font-size="15" font-weight="600" fill="' + INK + '">' + esc(diagram.title) + '</text>'
   inner += '<g transform="translate(' + Math.round((W - lay.width) / 2) + ',' + head + ')">'
   for (const e of lay.edges) {
     inner += '<path d="' + pathOf(e.points, across) + '" fill="none" stroke="' + INK_2 + '" stroke-width="1.5"'
-      + (e.back ? ' stroke-dasharray="5 4"' : '') + ' marker-end="url(#dg-arrow)"/>'
+      + (e.back ? ' stroke-dasharray="5 4"' : '') + ' marker-end="url(#' + arrow + ')"/>'
   }
   for (const n of lay.nodes) inner += shapeSvg(n) + wordsSvg(n)
   for (const e of lay.edges) {

@@ -13,7 +13,9 @@ export class CardMachineError extends Error {
   }
 }
 
-const TIMEOUT_MS = 20_000
+// The longest one call to a provider may take. cardSvc.js waits two of these
+// (and a margin) before it treats a sale's start as one that never answered.
+export const TIMEOUT_MS = 20_000
 
 /**
  * One HTTP call to a provider. `form` sends application/x-www-form-urlencoded

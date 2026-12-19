@@ -61,3 +61,17 @@ test('a box listed before the boxes above it still sits below them', () => {
   // A box that points to itself doesn't loop the layout.
   assert.equal(layoutDiagram(normaliseDiagram({ nodes: [{ id: 'a', label: 'A' }], edges: [{ from: 'a', to: 'a' }] })).nodes.length >= 1, true)
 })
+
+test('arrowId names the arrowhead marker and every arrow that points at it; the default is unchanged', () => {
+  const d = normaliseDiagram(flow)
+  const plain = diagramSvg(d)
+  assert.match(plain, /<marker id="dg-arrow"/)
+  assert.ok(!/url\(#(?!dg-arrow\))/.test(plain), 'every arrow points at dg-arrow')
+  const own = diagramSvg(d, { arrowId: 'dg-arrow-7' })
+  assert.match(own, /<marker id="dg-arrow-7"/)
+  const refs = [...own.matchAll(/url\(#([^)]+)\)/g)].map(m => m[1])
+  assert.ok(refs.length >= 3)
+  assert.ok(refs.every(r => r === 'dg-arrow-7'), 'each arrow points at its own marker')
+  assert.equal((own.match(/<marker /g) || []).length, 1)
+  assert.match(diagramSvg(d, { arrowId: '"><script>' }), /<marker id="dg-arrow"/, 'an id that is not plain letters falls back')
+})

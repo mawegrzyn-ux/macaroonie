@@ -11,6 +11,10 @@
 //                  reports' chart, with SVG, PNG and CSV downloads  anyone with Pepper
 //   show_diagram   boxes and arrows (a flowchart, a process, an org chart),
 //                  with SVG and PNG downloads                       anyone with Pepper
+//   make_deck      a slide deck or a one-page handout in the group's
+//                  colours and logo, kept as versions with its chat
+//                  (migration 363, src/ai/decks.js, shared/pepperDecks.js);
+//                  Pepper's own chat only (chatOnly)               anyone with Pepper
 //
 // What a card shows is in the result's `_card`: kept with the tool's result
 // for the chat and never sent back to the model (shownResult(), chat.js),
@@ -34,6 +38,11 @@ import {
   TABLE_MAX_COLUMNS, TABLE_MAX_ROWS, CHART_MAX_SERIES, CHART_MAX_POINTS, tableCell, chartTable,
 } from '../../../../shared/chatArtifacts.js'
 import { DiagramError, normaliseDiagram, SHAPES, TONES, DIRECTIONS, MAX_NODES, MAX_EDGES } from '../../../../shared/diagram.js'
+import {
+  DECK_KINDS, DECK_CAPS, DECK_TITLE_MAX, HEADING_MAX, SUB_MAX, SLIDE_NOTE_MAX,
+  FIGURES_MAX, FIGURE_LABEL_MAX, FIGURE_VALUE_MAX, FIGURE_NOTE_MAX,
+} from '../../../../shared/pepperDecks.js'
+import { makeDeck } from '../decks.js'
 
 // The Media library's changes need Manage on one of these (routes/media.js).
 const MEDIA_MODULES = PICTURE_MODULES
@@ -126,14 +135,78 @@ function checked(fn) {
 
 const Words = max => z.string().trim().max(max)
 
+// The table, chart and diagram inputs: show_table, show_chart and
+// show_diagram at their own caps (their schemas as before), a deck's slides
+// at a handout's caps with no title or note of their own (the slide has
+// them). normaliseDeck() holds a slide deck to the smaller slide caps.
+const tableInput = ({ rows, columns, cell, label = 60, titled = true }) => z.object({
+  ...(titled ? { title: Words(120).optional() } : {}),
+  columns: z.array(z.object({ label: Words(label).min(1), format: z.enum(CELL_FORMATS).optional() })).min(1).max(columns),
+  rows:    z.array(z.array(z.union([z.string().max(cell), z.number(), z.boolean(), z.null()])).max(columns)).min(1).max(rows),
+  ...(titled ? { note: Words(300).optional() } : {}),
+})
+
+const chartInput = ({ labels, series, titled = true }) => z.object({
+  kind:     z.enum(CHART_TYPES),
+  ...(titled ? { title: Words(120).optional() } : {}),
+  label:    Words(60).optional(),
+  labels:   z.array(z.union([z.string().max(80), z.number()])).min(1).max(labels),
+  series:   z.array(z.object({
+    label:  Words(60),
+    values: z.array(z.union([z.number(), z.null()])).max(labels),
+    format: z.enum(SERIES_FORMATS).optional(),
+  })).min(1).max(series),
+  stacked:  z.boolean().optional(),
+  sideways: z.boolean().optional(),
+  line:     z.number().int().min(0).max(series - 1).optional(),
+  ...(titled ? { note: Words(300).optional() } : {}),
+})
+
+const diagramInput = ({ nodes, edges, titled = true }) => z.object({
+  ...(titled ? { title: Words(120).optional() } : {}),
+  direction: z.enum(DIRECTIONS).optional(),
+  nodes:     z.array(z.object({
+    id:    Words(60).min(1),
+    label: Words(120),
+    shape: z.enum(SHAPES).optional(),
+    tone:  z.enum(TONES).optional(),
+  })).min(1).max(nodes),
+  edges:     z.array(z.object({ from: Words(60), to: Words(60), label: Words(40).optional() })).max(edges).optional(),
+  ...(titled ? { note: Words(300).optional() } : {}),
+})
+
+// A deck's slides: one object per slide, picked by its layout.
+const S = DECK_CAPS.slides
+const H = DECK_CAPS.handout
+const Heading = Words(HEADING_MAX).min(1)
+const SlideNote = Words(SLIDE_NOTE_MAX).optional()
+const slideInput = z.discriminatedUnion('layout', [
+  z.object({ layout: z.literal('keep'), slide: z.number().int().min(1) }),
+  z.object({ layout: z.literal('title'), heading: Heading, sub: Words(SUB_MAX).optional() }),
+  z.object({ layout: z.literal('points'), heading: Heading, points: z.array(Words(H.point).min(1)).min(1).max(H.points) }),
+  z.object({
+    layout: z.literal('figures'), heading: Heading,
+    figures: z.array(z.object({ label: Words(FIGURE_LABEL_MAX).min(1), value: Words(FIGURE_VALUE_MAX).min(1), note: Words(FIGURE_NOTE_MAX).optional() })).min(1).max(FIGURES_MAX),
+  }),
+  z.object({ layout: z.literal('chart'), heading: Heading, chart: chartInput({ labels: H.labels, series: H.series, titled: false }), note: SlideNote }),
+  z.object({ layout: z.literal('table'), heading: Heading, table: tableInput({ rows: H.rows, columns: H.columns, cell: H.cell, label: H.cell, titled: false }), note: SlideNote }),
+  z.object({ layout: z.literal('diagram'), heading: Heading, diagram: diagramInput({ nodes: H.boxes, edges: H.arrows, titled: false }), note: SlideNote }),
+  z.object({ layout: z.literal('steps'), heading: Heading, steps: z.array(Words(H.step).min(1)).min(1).max(H.steps) }),
+  z.object({ layout: z.literal('checklist'), heading: Heading, items: z.array(Words(H.item).min(1)).min(1).max(H.checklist) }),
+])
+const capsWords = c => c.slides + ' at most; points and steps ' + c.points + (c.steps !== c.points ? ' and ' + c.steps : '') + ', each up to ' + c.point +
+  ' characters; a checklist ' + c.checklist + ' items of ' + c.item + '; a table ' + c.rows + ' rows by ' + c.columns + ' columns, cells up to ' + c.cell +
+  '; a chart ' + c.labels + ' labels and ' + c.series + ' series; a diagram ' + c.boxes + ' boxes and ' + c.arrows + ' arrows'
+
 export { artifactTools as tools }
 export const order = 135
 export const sections = {
-  artifacts: { label: 'Tables, charts and diagrams in the chat', open: true },
+  artifacts: { label: 'Tables, charts, diagrams and slide decks in the chat', open: true },
   pictures: { label: 'Making pictures for the Media library', modules: MEDIA_MODULES },
 }
 export const promptLines = [
   'Tables, charts and diagrams: show_table, show_chart, show_diagram (each in the chat, with a download).',
+  'Slide decks and handouts: make_deck (in ' + ASSISTANT_NAME + '\'s own chat only: a deck for a meeting or a one-page handout, in the group\'s colours and logo).',
   'Pictures: make_picture (a picture from the group\'s image maker, into the Media library).',
 ]
 export const promptNotes = [
@@ -146,6 +219,14 @@ export const promptNotes = [
     'or two with the one figure or point that answers the question, not the whole card again. A chart: bar to ' +
     'compare things, line or area for a trend over days, weeks or months, pie only for the parts of one whole (six ' +
     'at most), combo for an amount with a rate.',
+  'Slide decks and handouts (make_deck): get the figures with your tools first. Put on a slide only figures your ' +
+    'tools gave you in this chat or the person gave you, never made-up or estimated ones, and say what period they ' +
+    'cover. One idea per slide, with a heading that says the point (\'Soho up 12% on last week\', not \'Sales\'). Short ' +
+    'words a phone can show, no paragraphs; a chart or a table rather than a list of numbers. The colours and logo are ' +
+    'the group\'s own and added for you: never describe them. To change a deck, call make_deck again with deck set to ' +
+    'its title and every slide in the new order: { layout: \'keep\', slide: n } for each that stays as it is, the new or ' +
+    'changed ones written out. A sheet to print is kind handout. Afterwards say in a line what it shows and ask if ' +
+    'anything should change; don\'t repeat the slides.',
   'Pictures: when someone asks for a picture, photo, illustration or image to be made, call make_picture with ' +
     'instructions written for the image maker: the subject, the setting, the style (a photo, an illustration, a ' +
     'flat icon), the light, the colours and the mood, and any words that must appear in it in quotes. Keep to what ' +
@@ -167,12 +248,7 @@ export const artifactTools = [
       '(text, number, money, percent: given as shown, 4.7 for 4.7%, or date: YYYY-MM-DD). rows: lists of cells in the ' +
       'columns\' order, ' + TABLE_MAX_ROWS + ' rows and ' + TABLE_MAX_COLUMNS + ' columns at most; figures as numbers. ' +
       'title: what it is. note: a line under it (where the figures come from, what is left out).',
-    input: z.object({
-      title:   Words(120).optional(),
-      columns: z.array(z.object({ label: Words(60).min(1), format: z.enum(CELL_FORMATS).optional() })).min(1).max(TABLE_MAX_COLUMNS),
-      rows:    z.array(z.array(z.union([z.string().max(400), z.number(), z.boolean(), z.null()])).max(TABLE_MAX_COLUMNS)).min(1).max(TABLE_MAX_ROWS),
-      note:    Words(300).optional(),
-    }),
+    input: tableInput({ rows: TABLE_MAX_ROWS, columns: TABLE_MAX_COLUMNS, cell: 400 }),
     readOnly: true,
     async run(ctx, input) {
       const table = checked(() => normaliseTable(input, { currency: null }))
@@ -204,21 +280,7 @@ export const artifactTools = [
       'none) and its format (number, money, percent: given as shown, 4.7 for 4.7%). label: what the labels are (Day, ' +
       'Venue). stacked: bars or areas on top of each other. sideways: bars across (long names). line: for combo, ' +
       'which series (from 0) is the line; the last by default. Money and percentages are drawn on scales of their own.',
-    input: z.object({
-      kind:     z.enum(CHART_TYPES),
-      title:    Words(120).optional(),
-      label:    Words(60).optional(),
-      labels:   z.array(z.union([z.string().max(80), z.number()])).min(1).max(CHART_MAX_POINTS),
-      series:   z.array(z.object({
-        label:  Words(60),
-        values: z.array(z.union([z.number(), z.null()])).max(CHART_MAX_POINTS),
-        format: z.enum(SERIES_FORMATS).optional(),
-      })).min(1).max(CHART_MAX_SERIES),
-      stacked:  z.boolean().optional(),
-      sideways: z.boolean().optional(),
-      line:     z.number().int().min(0).max(CHART_MAX_SERIES - 1).optional(),
-      note:     Words(300).optional(),
-    }),
+    input: chartInput({ labels: CHART_MAX_POINTS, series: CHART_MAX_SERIES }),
     readOnly: true,
     async run(ctx, input) {
       const chart = checked(() => normaliseChart(input, { currency: null }))
@@ -248,18 +310,7 @@ export const artifactTools = [
       'used by the arrows), a label (the words in the box), a shape (box, round: a start or an end, diamond: a ' +
       'question, circle) and a tone (plain, blue, green, amber, red, grey: to pick out a step). edges: up to ' + MAX_EDGES +
       ' arrows, from and to an id, with a short label (Yes, No). direction: down (default) or right.',
-    input: z.object({
-      title:     Words(120).optional(),
-      direction: z.enum(DIRECTIONS).optional(),
-      nodes:     z.array(z.object({
-        id:    Words(60).min(1),
-        label: Words(120),
-        shape: z.enum(SHAPES).optional(),
-        tone:  z.enum(TONES).optional(),
-      })).min(1).max(MAX_NODES),
-      edges:     z.array(z.object({ from: Words(60), to: Words(60), label: Words(40).optional() })).max(MAX_EDGES).optional(),
-      note:      Words(300).optional(),
-    }),
+    input: diagramInput({ nodes: MAX_NODES, edges: MAX_EDGES }),
     readOnly: true,
     async run(ctx, input) {
       const diagram = checked(() => normaliseDiagram(input))
@@ -279,6 +330,49 @@ export const artifactTools = [
     display(out) {
       const d = out?._card?.diagram
       return d?.nodes?.length ? { type: 'diagram', diagram: d } : null
+    },
+  },
+
+  {
+    name: 'make_deck',
+    section: 'artifacts',
+    title: 'Make a slide deck or handout',
+    activity: 'Made a slide deck or handout',
+    busy: 'Writing the slides...',
+    description:
+      'Makes a slide deck (slides for a meeting or presentation) or a one-page handout (a briefing or staff sheet to ' +
+      'print) in the chat, in the group\'s colours and logo, with full screen and Download .html. title: what it is ' +
+      '(each deck in a chat has its own). kind: slides (default) or handout (a change keeps the deck\'s kind unless given). slides: in order, each a layout: title ' +
+      '(heading, sub: a line under it; the logo is added), points, figures (up to ' + FIGURES_MAX + ' big numbers: label, ' +
+      'value as shown, kept short: 12.4k rather than 12,431.50, note), chart, table, diagram (each as show_chart, ' +
+      'show_table and show_diagram take them, with no title or note of their own: the slide\'s heading and note; a ' +
+      'diagram on a slide is about 4 boxes deep going down, or 5 side by side going right, to be read), steps ' +
+      '(numbered) or checklist (tick boxes). ' +
+      'Every heading up to ' + HEADING_MAX + ' characters. Slides: ' + capsWords(S) + '. Handouts (sections): ' +
+      capsWords(H) + '. To change a deck made in this chat: deck, its title, and every slide in the new order, ' +
+      '{ layout: \'keep\', slide: n } for each that stays as it is; the change is a new version.',
+    input: z.object({
+      title:  Words(DECK_TITLE_MAX).min(1),
+      kind:   z.enum(DECK_KINDS).optional(),
+      deck:   Words(DECK_TITLE_MAX).min(1).optional(),
+      slides: z.array(slideInput).min(1).max(S.slides),
+    }),
+    // It changes none of the group's records: the deck is part of the chat,
+    // as a message is. Pepper's own chat only: AI apps make their own slides.
+    readOnly: true,
+    chatOnly: true,
+    async run(ctx, input, call) {
+      // Money in a deck's new tables and charts is the group's currency
+      // (currencyOf() is this file's), looked up only when there is some, as
+      // show_table does; a kept slide keeps its own. call: the model's call
+      // as written, which the chat's history keeps (the budget counts it).
+      const money = (input.slides || []).some(s => s.table?.columns?.some(c => c.format === 'money') || s.chart?.series?.some(x => x.format === 'money'))
+      return makeDeck(ctx, input, { currency: money ? await currencyOf(ctx) : 'GBP', call })
+    },
+    display(out) {
+      const d = out?._card?.deck
+      if (!d || !/^[0-9a-f-]{36}$/i.test(String(d.id || ''))) return null
+      return { type: 'deck', deck: { id: d.id, version: d.version, title: d.title, kind: d.kind, count: d.count } }
     },
   },
 

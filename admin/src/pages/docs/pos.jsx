@@ -1782,6 +1782,26 @@ export function Section() {
         <Mono>DOJO_SOFTWARE_HOUSE_ID</Mono> / <Mono>DOJO_RESELLER_ID</Mono> are the platform&apos;s.
       </P>
       <P>
+        A sale whose start never answered (no <Mono>provider_ref</Mono>: a network error, a 5xx, a worker stopped
+        mid-call) is asked about again by <Mono>refreshPayment()</Mono> (the till&apos;s poll and the minute sweep),
+        but only once <Mono>STARTING_MS</Mono> (two provider calls of <Mono>TIMEOUT_MS</Mono>, 20 s, plus 10 s:
+        50 s) has passed since the row was made and nothing has checked it yet: until then its own start may still
+        be running in a worker, and the row is left alone (the sweep skips it too). A late answer never overwrites
+        a final status or its words: <Mono>writeResult()</Mono> keeps both.
+        Stripe and Dojo start it again with the same idempotency keys (<Mono>macaroonie-pi-</Mono> /{' '}
+        <Mono>-ts-</Mono> / <Mono>-proc-</Mono> plus the payment id) and answer with the same sale. A SumUp reader
+        checkout takes no key and gives its own reference (<Mono>client_transaction_id</Mono>) only in its answer, so
+        the adapter has <Mono>resumeSale()</Mono> instead and never starts a second checkout: with{' '}
+        <Mono>SUMUP_AFFILIATE_APP_ID</Mono> and <Mono>SUMUP_AFFILIATE_KEY</Mono> set (the platform&apos;s, from
+        SumUp&apos;s Affiliate Keys page) every checkout carries{' '}
+        <Mono>{'affiliate: { app_id, key, foreign_transaction_id: <payment id> }'}</Mono>, and the transaction is
+        looked up by <Mono>foreign_transaction_id</Mono> (SumUp&apos;s <Mono>client_transaction_id</Mono> is kept
+        once found); pending until <Mono>NEVER_STARTED_MS</Mono> (3 minutes), then cancelled. Without them{' '}
+        <Mono>resumeSale()</Mono> first cancels whatever is on the reader (SumUp&apos;s terminate, errors
+        ignored), so a checkout that did reach it can&apos;t be paid after the till says failed, then fails the
+        payment with &quot;look at the card machine before taking the payment again&quot;.
+      </P>
+      <P>
         Devices. The till&apos;s config carries <Mono>card_machine</Mono> ({'{ id, name, provider, test, can_simulate, signature }'}, part of
         its version) from <Mono>cardMachineOf()</Mono>; the kiosk&apos;s too (<Mono>kioskConfig()</Mono>; previews
         none, they keep the pretend reader). Till: <Mono>cardStart()</Mono> / <Mono>cardCheck()</Mono> /{' '}
@@ -1796,6 +1816,77 @@ export function Section() {
         added it wherever Cash Recon&apos;s takings mapping had <Mono>card_external</Mono>, and moved kiosks
         that used the old on-screen test reader to a test card machine. Tests:{' '}
         <Mono>shared/pos/test/cards.test.mjs</Mono>, <Mono>api/test/card-machines.test.mjs</Mono>.
+      </P>
+      <H3>Gift vouchers on a check (18 Dec 2026, migration 357)</H3>
+      <P>
+        Gift vouchers step T1 (<Mono>docs/VOUCHERS.md</Mono> 6.1 to 6.4 and 7): the check&apos;s rules, the totals
+        and the cloud&apos;s side. The till&apos;s screens are T2; until then the tender list in Store tech offers no
+        gift voucher (<Mono>VENUE_TENDERS</Mono> leaves out <Mono>tracked</Mono> tenders). Reserving a hold or a
+        sale is V6&apos;s (<Mono>routes/voucherPos.js</Mono>, <Mono>voucher_holds</Mono>, <Mono>voucher_issues</Mono>;
+        the vouchers area&apos;s Docs).
+      </P>
+      <DataTable
+        head={['Event or rule', 'What']}
+        rows={[
+          ['voucher.added', '{ voucher: { id (the voucher_issues id), voucher_id, design_id, kind money | item, form digital | card, amount, vat_rate, name, for, hint (last 4), voucher_no } } from POST /pos-api/vouchers/issues. Kept on c.vouchers with by, at, day_id, locked false, refunded null. No role permission; the venue switch sell_voucher (MANAGER_ACTIONS, Selling gift vouchers) can make it need a manager. Never on a kiosk (KIOSK_EVENTS).'],
+          ['voucher.removed', '{ id }. Refused once the voucher is locked: check.closed locks every voucher sold, so a reopened check can\'t take one off (code locked): it is refunded instead.'],
+          ['payment.added, tender gift_voucher', 'Needs voucher_hold_id (a uuid; refused on any other tender), no tip, no tendered. The same hold twice on a check is refused (duplicate). Kept on the payment.'],
+          ['discount.applied with voucher_hold_id', 'An item voucher: scope line, type amount, not a comp, no loyalty_redemption_id or preset_id. No discount permission. Refused when its dishes carry another line discount or comp, when the check is comped, when its value is more than the dishes\' unit_price x qty, or when the hold is already on (D10, D22). checkBreakdowns() gives it kind voucher (CHECK_BREAKDOWNS_V not raised: R1 does).'],
+          ['Covered dishes', 'While an item voucher\'s discount is on: line.changed may change modifiers, never unit_price, price_override or combo, nor lower qty below the discount\'s value; line.deleted and line.voided are refused; another line discount on them is refused, and a comp anywhere on the check (code voucher).'],
+          ['Money for vouchers sold (D6)', 'MONEY_TENDERS cash, card_external, card_integrated. payment.added in any other tender may pay only balance - max(0, vouchers.total - moneyPaid(c)); check.closed refuses vouchers.total > moneyPaid(c) (code voucher_money).'],
+          ['Moves, merges, cancel', 'lines.moved and check.merged are refused when either check hasVouchers() (code vouchers); check.closed with cancel_reason is refused while vouchers are sold or a voucher discount is on.'],
+          ['payment.voided', 'voidProblem(c, payment) (checks.js, exported): refused (code refunded) when a refund names the payment, so a gift voucher payment is never credited by its refund and its void both; refused (code voucher_money) when it is a money tender and moneyPaid(c) less it would drop below the vouchers sold that are kept (locked or still on, not refunded). POST /pos-api/card/refunds with purpose void asks voidProblem() of the check\'s state first and answers 409 with its code before any money goes back to the card.'],
+          ['refund.added, tender gift_voucher', 'Needs payment_id, a live gift_voucher payment on the check; at most its amount less earlier refunds naming it (code voucher_refund).'],
+          ['refund.added, any other tender (D9)', 'At most paid - gift_voucher paid - vouchers sold still live (not refunded, not named here) - earlier refunds not to a gift voucher. A sale refund names voucher_ids (1 to 20 vouchers.id sold on this check, a money tender, no line_ids) for exactly their amount; each is marked refunded with the refund id.'],
+          ['payment.added, tender voucher (Other voucher, D3)', 'voucher_no only here: otherVoucherRef() keeps a number (V and 8 digits) or a last 4 (O read as 0, I and L as 1), never a whole code (looksLikeCode(): "A whole voucher code can\'t be taken here"). Stored on pos_payments.voucher_no. withoutVoucherCode() blanks anything else in a refused event before pos_event_rejections keeps it (the cloud\'s store and the hub\'s rejections).'],
+          ['Totals', 'checkTotals(): vouchers = voucherTotals(c) { total, vat (item vouchers with a rate, VAT inside), list }, due = total + vouchers.total, balance = due - paid. The check\'s total stays its sales. summary() adds vouchers; pos_checks.vouchers_pence keeps it.'],
+        ]}
+      />
+      <P>
+        The sequencer: after the card and loyalty checks, <Mono>voucherNeed(event, checks)</Mono> (from{' '}
+        <Mono>shared/vouchers.js</Mono>) names a hold (a gift voucher payment or an item voucher&apos;s discount),
+        an issue (<Mono>voucher.added</Mono>) or a sale refund (<Mono>voucher_ids</Mono>); a store without{' '}
+        <Mono>loadVoucher</Mono> (the hub) refuses it, &quot;Gift vouchers need the internet&quot; (code voucher, D28).
+        Otherwise <Mono>voucherProblem()</Mono> judges what <Mono>loadVoucher()</Mono> found (posSvc&apos;s store:
+        voucherSvc <Mono>loadForEvent()</Mono>, FOR UPDATE) by ids, amounts and status, never the clock, so a hold
+        past its time that the minute job hasn&apos;t released is still taken; a sale whose voucher_id isn&apos;t the
+        issue&apos;s is refused. Then the event is applied and <Mono>useVoucher()</Mono> (voucherSvc{' '}
+        <Mono>useForEvent()</Mono>) uses it in the same transaction: a hold used with a history redeem, an issue
+        on the check, a sale refund cancelling its vouchers.
+      </P>
+      <P>
+        What follows from the check as a whole is <Mono>services/tillVouchers.js</Mono>{' '}
+        (<Mono>settleVoucherCheck(tenantId, venueId, checkId)</Mono>), under an advisory lock per check, each
+        voucher in id order under its own row lock, idempotent by the history&apos;s unique index. Each issue or hold
+        is decided from the check read again (<Mono>readCheck()</Mono>) once its voucher&apos;s row is locked
+        (<Mono>lockIssue()</Mono>, <Mono>lockHold()</Mono>): the sequencer holds that lock to its commit while it puts
+        a voucher on a check, so a sale or payment that commits meanwhile is never taken for one taken off; the
+        settled key stays the check as first read, so a change since leaves it out of date for the sweep. A voucher sold on
+        a check that closed (its entry locked) is activated by voucherSvc <Mono>activateIssue()</Mono> (history
+        issue at the venue, expiry from then, a card&apos;s face set to what it sold for, the check&apos;s loyalty member
+        as its buyer account, a digital voucher&apos;s emails: the recipient&apos;s at deliver_at, the buyer&apos;s when
+        there is no recipient email or copy_to_buyer); a sale taken off (<Mono>voucher.removed</Mono>) or never put
+        on a check that closed is released (<Mono>releaseIssueRow()</Mono>); a reserved hold on a check that is no
+        longer open is released (voucherSvc <Mono>releaseHoldRow()</Mono>, the one release, also the sweep&apos;s and
+        the online orders&apos;); value goes back as history credit: a voided gift voucher payment (source payment,{' '}
+        <Mono>void:&lt;payment id&gt;</Mono>, its amount less refunds naming it), a refund to it (source refund, the
+        refund id), an item voucher&apos;s discount taken off or worth nothing on a closed check (its face and one
+        use, source hold, the hold id). Every credit is voucherSvc <Mono>creditVoucher()</Mono>: a voucher that ended
+        meanwhile gets the credit and loses it again (expire, source expiry, or cancel), keeping its status.
+        It writes <Mono>pos_checks.voucher_settled_key</Mono> = status:last_seq.{' '}
+        <Mono>settleChangedVoucherChecks()</Mono> runs it after each batch of events in{' '}
+        <Mono>routes/posApi.js</Mono> (fire and forget); <Mono>sweepVoucherChecks()</Mono> from the vouchers minute
+        job (<Mono>jobs/vouchers.js</Mono>) settles checks with holds or sales from the last 30 days whose key is
+        out of date. A sale activates when its close reaches the cloud.
+      </P>
+      <P>
+        Migration 357: <Mono>pos_checks.vouchers_pence</Mono> and <Mono>voucher_settled_key</Mono>,{' '}
+        <Mono>pos_payments.voucher_no</Mono>, <Mono>pos_check_discounts.kind</Mono> takes voucher, indexes on{' '}
+        <Mono>voucher_holds(reserved_at)</Mono> for checks and <Mono>voucher_issues(reserved_at)</Mono>, and the
+        Voucher tender relabelled Other voucher where a venue kept the old label. Reports: the till checks
+        subject&apos;s Gift vouchers sold, the payments subject&apos;s Gift voucher named, the event labels Gift voucher
+        sold and taken off, and a discounts kind Gift voucher (dish). Tests:{' '}
+        <Mono>shared/pos/test/tillVouchers.test.mjs</Mono>, <Mono>api/test/till-vouchers.test.mjs</Mono>.
       </P>
       <H3>Till and kiosk improvements (24 Nov 2026, migrations 295 and 296)</H3>
       <P>
@@ -1974,6 +2065,17 @@ export function Section() {
         counted, and <Mono>tips</Mono>) and{' '}
         <Mono>fillReconDay()</Mono> (<Mono>services/reconFill.js</Mono>, shared with Loyverse) writes only
         mapped fields and skips a submitted Cash Recon day.
+      </P>
+      <P>
+        The fill after a Z (<Mono>afterZ()</Mono> in <Mono>routes/posApi.js</Mono>) runs once the Z&apos;s own
+        transaction has committed and before <Mono>takeEvents()</Mono> answers, so a worker stopped in between
+        leaves the device with no answer and it sends the Z again. A Z sent again is a duplicate to the sequencer;{' '}
+        <Mono>takeEvents()</Mono> runs the fill for it too, with <Mono>{'{ once: true, keepHandEdits: true }'}</Mono>:{' '}
+        <Mono>fillReconFromDay()</Mono> locks the <Mono>pos_days</Mono> row (<Mono>FOR UPDATE</Mono>) and skips a
+        day the fill already reached (<Mono>recon_filled_at</Mono> or <Mono>recon_error</Mono> set), and keeps the
+        fields a manager changed since (<Mono>changedByHand()</Mono>). The Z&apos;s own fill is <Mono>once</Mono> too;
+        Fill Cash Recon in Till reports (<Mono>POST /api/pos/venues/:venueId/days/:dayId/fill-recon</Mono>) always
+        fills. The cash-autofill job fills from Loyverse and GloriaFood only, never from a Z.
       </P>
       <H3>Admin pages</H3>
       <DataTable

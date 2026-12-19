@@ -103,7 +103,7 @@ import { checkDesign, ownDesign, previewToken, menuChanges, unpricedDishes } fro
 import { normaliseDesign } from '../../../shared/kiosk.js'
 import { DEFAULT_POS_ROLES, PERMISSION_KEYS, normalisePermissions, MANAGER_ACTION_KEYS, normaliseApprovals } from '../../../shared/pos/permissions.js'
 import { hashPin, PIN_PATTERN, weakPin, pinOverlaps } from '../../../shared/pos/pin.js'
-import { TENDER_KEYS } from '../../../shared/pos/checks.js'
+import { TENDER_KEYS, VENUE_TENDERS } from '../../../shared/pos/checks.js'
 import { ensureTaxDefaults, loadOrderTypes, loadStreams } from '../services/taxSvc.js'
 import { DISCOUNT_SCOPES, DISCOUNTS_MAX, DISCOUNT_AMOUNT_MAX } from '../../../shared/pos/discounts.js'
 import {
@@ -148,7 +148,8 @@ const SettingsBody = z.object({
   vat_number:                z.string().max(40).nullable().optional(),
   receipt_name:              z.string().max(80).nullable().optional(),
   receipt_address:           z.array(z.string().max(80)).max(6).optional(),
-  tenders:                   z.array(z.object({ key: z.enum(TENDER_KEYS), label: z.string().min(1).max(30), enabled: z.boolean() })).optional(),
+  // The venue's own tenders: a gift voucher (tracked, T1) isn't set here until the till takes it (T2).
+  tenders:                   z.array(z.object({ key: z.enum(VENUE_TENDERS.map(t => t.key)), label: z.string().min(1).max(30), enabled: z.boolean() })).optional(),
   tips_enabled:              z.boolean().optional(),
   auto_logout_secs:          z.number().int().min(0).max(3600).optional(),
   recon_map:                 z.object({

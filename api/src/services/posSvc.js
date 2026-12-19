@@ -31,7 +31,7 @@ import { dayFigures, checkBreakdowns, CHECK_BREAKDOWNS_V } from '../../../shared
 import { normalisePermissions, normaliseApprovals, DEFAULT_POS_ROLES } from '../../../shared/pos/permissions.js'
 import { normaliseDiscount } from '../../../shared/pos/discounts.js'
 import { normaliseCharge } from '../../../shared/pos/charges.js'
-import { TENDERS } from '../../../shared/pos/checks.js'
+import { VENUE_TENDERS, withoutVoucherCode } from '../../../shared/pos/checks.js'
 import { printJobKey } from '../../../shared/pos/printing.js'
 import { joinedTables } from '../../../shared/pos/tables.js'
 import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
@@ -46,6 +46,7 @@ import { printLayouts } from './printDesignSvc.js'
 import { venueTillLayouts } from './tillLayoutSvc.js'
 import { hubRelease } from './hubRelease.js'
 import { deviceLoyalty } from './loyaltySvc.js'
+import { loadForEvent as loadVoucherForEvent, useForEvent as useVoucherForEvent } from './voucherSvc.js'
 
 export const DEFAULT_COURSES = [
   { name: 'Drinks', short_name: 'DR', hold_by_default: false },
@@ -113,7 +114,8 @@ export async function openPairing(tx, tenantId, deviceId, minutes = 10) {
 
 // ── Settings ─────────────────────────────────────────────────────
 
-const DEFAULT_TENDERS = TENDERS.map(t => ({ key: t.key, label: t.label, enabled: ['cash', 'card_external', 'card_integrated'].includes(t.key) }))
+// The venue's own tenders: the tracked ones (a gift voucher, T1) aren't switched on or labelled here (D4).
+const DEFAULT_TENDERS = VENUE_TENDERS.map(t => ({ key: t.key, label: t.label, enabled: ['cash', 'card_external', 'card_integrated'].includes(t.key) }))
 
 /** The venue's till settings, created with defaults the first time. */
 export async function ensureSettings(tx, tenantId, venueId) {
@@ -163,7 +165,7 @@ export async function loadCharges(tx, tenantId, venueId = null) {
 }
 
 export function settingsView(s) {
-  const tenders = TENDERS.map(t => {
+  const tenders = VENUE_TENDERS.map(t => {
     const saved = (s.tenders || []).find(x => x.key === t.key)
     return { key: t.key, label: saved?.label || t.label, enabled: saved ? !!saved.enabled : ['cash', 'card_external', 'card_integrated'].includes(t.key) }
   })
@@ -582,6 +584,8 @@ export function projectionRows(c, { tenantId, venueId, seq, totals }) {
     subtotal: t.subtotal, discount: t.discount, service_charge: t.service_charge, total: t.total,
     vat: t.vat_total, paid: t.paid, tips: t.tips, refunded: t.refunded,
     state: c, last_seq: seq, loyalty_member_id: c.loyalty?.member_id ?? null,
+    // Gift vouchers sold on it (migration 357): why paid can pass total.
+    vouchers_pence: t.vouchers?.total ?? 0,
     proj_v: CHECK_BREAKDOWNS_V,
     cancelled_at: x?.at ?? null, cancel_reason: x?.reason ?? null, cancel_value: x ? x.value : null,
     cancelled_by: x?.by ?? null, cancel_approved_by: x?.approved_by ?? null, cancel_day_id: x?.day_id ?? null,
@@ -605,10 +609,13 @@ export function projectionRows(c, { tenantId, venueId, seq, totals }) {
     ...(c.payments || []).map(p => ({
       id: p.id, ...own, day_id: p.day_id ?? null, kind: 'payment', tender: p.tender, amount: p.amount, tip: p.tip || 0,
       staff_id: p.by ?? null, voided: !!p.voided, reason: p.void_reason ?? null, at: p.at ?? null, approved_by: null,
+      // An Other voucher naming one of ours (D3): its number or last 4, never a code.
+      voucher_no: p.voucher_no ?? null,
     })),
     ...(c.refunds || []).map(r => ({
       id: r.id, ...own, day_id: r.day_id ?? null, kind: 'refund', tender: r.tender, amount: r.amount, tip: 0,
       staff_id: r.by ?? null, voided: false, reason: r.reason ?? null, at: r.at ?? null, approved_by: asUuid(r.approved_by),
+      voucher_no: null,
     })),
   ]
   return { check, lines, payments, discounts: b.discounts, charges: b.charges, vat: b.vat }
@@ -639,6 +646,7 @@ async function saveCheck(tx, tenantId, venueId, c, seq) {
       subtotal = EXCLUDED.subtotal, discount = EXCLUDED.discount, service_charge = EXCLUDED.service_charge,
       total = EXCLUDED.total, vat = EXCLUDED.vat, paid = EXCLUDED.paid, tips = EXCLUDED.tips, refunded = EXCLUDED.refunded,
       state = EXCLUDED.state, last_seq = EXCLUDED.last_seq, loyalty_member_id = EXCLUDED.loyalty_member_id, updated_at = now(),
+      vouchers_pence = EXCLUDED.vouchers_pence,
       proj_v = EXCLUDED.proj_v, cancelled_at = EXCLUDED.cancelled_at, cancel_reason = EXCLUDED.cancel_reason,
       cancel_value = EXCLUDED.cancel_value, cancelled_by = EXCLUDED.cancelled_by,
       cancel_approved_by = EXCLUDED.cancel_approved_by, cancel_day_id = EXCLUDED.cancel_day_id
@@ -1009,12 +1017,21 @@ export function sequencer(tenantId, venueId, { deviceId = null, hubId = null } =
         UPDATE loyalty_member_rewards SET status = 'used', used_at = now(), updated_at = now()
          WHERE tenant_id = ${tenantId} AND id = (SELECT member_reward_id FROM loyalty_redemptions WHERE id = ${id} AND tenant_id = ${tenantId})`
     },
+    // Gift vouchers (shared/vouchers.js voucherNeed()): the hold, the sale or
+    // the refunded vouchers, locked for the event (voucher row first), used
+    // in its transaction (voucherSvc.js).
+    async loadVoucher(need) {
+      return loadVoucherForEvent(tx, tenantId, need)
+    },
+    async useVoucher(need, e) {
+      await useVoucherForEvent(tx, tenantId, need, { ...e, venue_id: e.venue_id || venueId })
+    },
     async saveRejection(e, error, code) {
       await tx`
         INSERT INTO pos_event_rejections (id, tenant_id, venue_id, check_id, device_id, staff_id, type, payload, client_at, error, code, hub_id)
         VALUES (${String(e.id || crypto.randomUUID())}, ${tenantId}, ${venueId}, ${e.check_id ?? null}, ${e.device_id ?? opts.deviceId},
                 ${/^[0-9a-f-]{36}$/i.test(e.staff_id || '') ? e.staff_id : null}, ${String(e.type || 'unknown')},
-                ${tx.json(e.payload || {})}, ${validTime(e.client_at)}, ${error}, ${code}, ${opts.hubId})
+                ${tx.json(withoutVoucherCode(e.payload) || {})}, ${validTime(e.client_at)}, ${error}, ${code}, ${opts.hubId})
         ON CONFLICT (id) DO NOTHING`
     },
     async saveVenueState(v) {
@@ -1098,13 +1115,22 @@ export function reconValues(figures, map, fields) {
   return out
 }
 
-/** Write a closed day's figures into Cash Recon. Returns { filled, skipped, fields }. */
-export async function fillReconFromDay(tenantId, venueId, dayId, by) {
+/**
+ * Write a closed day's figures into Cash Recon. Returns { filled, skipped, fields }.
+ * once: the fill after a Z (posApi.js afterZ), which a till sending its Z
+ * again repeats: a day the fill already reached (filled, or an error kept)
+ * is skipped ('already'), under a lock on the day, so two at once fill it
+ * once. keepHandEdits: leave the fields a manager changed since (reconFill.js).
+ * The Fill from the till button (neither) always fills.
+ */
+export async function fillReconFromDay(tenantId, venueId, dayId, by, { once = false, keepHandEdits = false } = {}) {
   return withTenant(tenantId, async tx => {
     const [day] = await tx`
-      SELECT id, business_date::text AS business_date, figures, closed_at, is_generated FROM pos_days
-       WHERE id = ${dayId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
+      SELECT id, business_date::text AS business_date, figures, closed_at, is_generated, recon_filled_at, recon_error FROM pos_days
+       WHERE id = ${dayId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}
+       FOR UPDATE`
     if (!day) throw httpError(404, 'Trading day not found')
+    if (once && (day.recon_filled_at || day.recon_error)) return { filled: false, skipped: 'already', date: day.business_date, fields: [] }
     // Test days (the Test data page, migration 245) never reach Cash Recon: Clear couldn't take them back out.
     if (day.is_generated) throw httpError(422, 'This is a test day made on the Test data page: test days don\'t go into Cash Recon', { code: 'test_day' })
     const figures = day.figures || dayFigures(await loadDayChecks(tx, tenantId, venueId, day.id), day.id)
@@ -1114,7 +1140,7 @@ export async function fillReconFromDay(tenantId, venueId, dayId, by) {
       await tx`UPDATE pos_days SET recon_error = 'Nothing is mapped to Cash Recon yet' WHERE id = ${day.id} AND tenant_id = ${tenantId}`
       return { filled: false, skipped: 'not_mapped', fields }
     }
-    const r = await fillReconDay(tx, { tenantId, venueId, date: day.business_date, fields, source: 'pos', by })
+    const r = await fillReconDay(tx, { tenantId, venueId, date: day.business_date, fields, source: 'pos', by, keepHandEdits })
     await tx`
       UPDATE pos_days SET recon_filled_at = ${r.filled ? new Date() : null},
              recon_error = ${r.skipped ? 'The Cash Recon day is already submitted' : null}

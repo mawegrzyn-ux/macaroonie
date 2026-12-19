@@ -26,11 +26,10 @@ import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import { saveUpload, MAX_BYTES } from '../ai/attachments.js'
 import { ToolError } from '../ai/context.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, CAPTURE_WORDS, captureText } from '../../../shared/assistant.js'
 
 export const NOTE_MAX = 2000
 const MAX_UPLOAD = MAX_BYTES.image
-const KIND_WORDS = { photo: 'A photo', voice: 'A voice note', text: 'A note' }
 
 const WordsBody = z.object({
   venue_id: z.string().uuid(),
@@ -90,7 +89,7 @@ export async function waitingCaptures(req) {
      LIMIT 100`)
   return rows.map(c => ({
     kind: 'capture', id: c.id, capture: c.kind, label: 'Capture',
-    title: KIND_WORDS[c.kind] + ' for ' + c.venue_name,
+    title: CAPTURE_WORDS[c.kind] + ' for ' + c.venue_name,
     lines: c.note ? [String(c.note).slice(0, 500)] : [],
     source: 'Captured by ' + (c.person_name || 'someone') + (c.device_name ? ' on ' + c.device_name : '') + ', not read by ' + ASSISTANT_NAME + ' yet',
     venue_id: c.venue_id, at: c.created_at, photo: c.has_photo ? '/ai/captures/' + c.id + '/photo' : null,
@@ -178,9 +177,11 @@ export default async function captureRoutes(app) {
       await tx`
         UPDATE ai_captures SET status = 'opened', handled_at = now(), handled_by = ${whoDid(req)}
          WHERE id = ${c.id} AND tenant_id = ${req.tenantId}`
-      const when = whenText(c.created_at, c.timezone)
-      const text = KIND_WORDS[c.kind] + ' captured for ' + c.venue_name + ' by ' + (c.person_name || 'someone') +
-        ' (' + when + ')' + (c.note ? ': "' + c.note + '"' : '') + '. What does it need?'
+      // The chat's first message, never longer than it takes (captureText() cuts the note).
+      const text = captureText({
+        what: CAPTURE_WORDS[c.kind], venue: c.venue_name, by: c.person_name || 'someone',
+        when: whenText(c.created_at, c.timezone), note: c.note,
+      })
       return { text, files }
     })
   })

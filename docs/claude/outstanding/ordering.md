@@ -47,3 +47,27 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - No email for an accepted order, a changed collection time or a part refund: no kind for them, as before. A new one is a kind in `shared/emails/ordering.js` and a job type in `KIND_OF_JOB` queued by `orderSvc.js`.
 - The order lines' sub-lines and the VAT lines keep the muted colour in dark mode, as the booking rows do (emails item 193's last bullet).
 - The ready and cancelled built-ins have no details block (the old emails had no lines); a venue can add one, and `detailsFor()` fills it for every kind.
+
+**370. Gift vouchers online: a hold put back before the order is placed** *(noted 18 Dec 2026, O1, migration 358)*
+- When the office releases an online hold while the guest is paying the rest by card (or the hold is gone some other way), the order is still placed with that voucher's payment failed, `voucher_pence` lowered and a note on the order to take the amount at collection. The voucher is not reserved again. What is still due is the total less what was paid, whatever the method (review fix P2, 19 Dec 2026): the guest's order page ("Please pay £X when you collect"), the confirmation and ready emails' payment line and the order panel's "Take £X when the guest collects" all name it, also when the order's only voucher failed and `voucher_pence` is 0. Nothing tells the guest before the page or the email does. Re-reserving when the balance is still there, or refusing the card payment first, is later.
+
+**371. Gift vouchers online: refunds always go card first** *(noted 18 Dec 2026, O1)*
+- `refundOrder()` takes payments newest first, so a part refund goes back to the card before the voucher (plan 6.7). There is no choice in the refund box, and the Refund box shows one amount. Pepper's `online_orders` and `refund_online_order` tools don't name the voucher part of an order or say where a refund went; the order panel and the guest page do.
+
+**372. Gift vouchers online: tries per address only** *(noted 18 Dec 2026, O1)*
+- Wrong codes are counted per address (`order-ip:<hmac>`, 10 an hour across the box and placement). Guests behind one address (a shared office network, a mobile carrier's NAT) share the count, and one of them typing wrong codes locks out the others for the hour. The vouchers area's per-code and per-tenant limits (section 13) are not applied to the online box yet.
+
+**373. Gift vouchers online: what the box shows can change before placement** *(noted 18 Dec 2026, O1)*
+- The box's takes are worked out for the basket when it is asked (and again when the basket, tip, promotions or loyalty change); a voucher spent at the till in the meantime is only found at placement (409 with the voucher's words, the code dropped from the page). The order's total moving after the box (a promotion ending at a minute boundary) is handled at placement too: the vouchers take what is then due, and `voucher_short` asks for a payment method if they no longer cover it.
+
+**374. Gift vouchers online: reports and VAT of redemption** *(noted 18 Dec 2026, O1)*
+- Online orders now show Gift voucher as a tender (Transactions) and Paid by gift voucher (`gift_voucher_total` in the online orders report), but the sales figures still count the order's full total as sales, as before. Counting a voucher redemption as not new money (the sale was the voucher's), and the VAT treatment of a money voucher at redemption, are left to the vouchers reporting step (R1 in `docs/VOUCHERS.md`). Cash Recon's online lines don't split the voucher part yet.
+
+**375. Gift vouchers online: the settle sweep's window** *(noted 18 Dec 2026, O1)*
+- `sweepOrderVouchers()` looks at orders with `voucher_pence > 0` from the last 60 days whose `voucher_settled_key` differs from their status, payment status and refunded amount. An order older than that which ended unplaced with a hold still reserved is left to the vouchers area's own hold expiry. A refund changes the key, so a refunded order is visited once more by the sweep (nothing to release, the key is updated).
+
+**420. Money and the cancellation email after a staff change are not caught up (19 Dec 2026, from 283's online orders step)**
+- `changeStatus()` commits a reject or cancel, then refunds a paid order (`refundOrder()`) and queues `order_cancelled`; `applyPaymentResult()` commits a second success, then refunds it (`refundDuplicate()`). A worker killed in between leaves the money with the venue and the guest without the email. Staff can refund by hand from the order, but nothing tells them. A sweep for paid orders cancelled or rejected in the last minutes with `paid_pence - refunded_pence > 0` and no refund row, and for `order_payments` succeeded twice on one order, would catch both; the refund must be safe to run twice (the gateway's idempotency key per payment), which is the gateways' work.
+
+**421. An order email can still go twice, and a failed one isn't sent again (19 Dec 2026, from 283's online orders step)**
+- `processOrderEmailJob()` skips a type `email_log` already has, but a worker killed between the provider's send and the `email_log` row sends it again when its job runs again (BullMQ runs a stalled job once more). Writing a queued row before the send, and sent after, would close it, with a sweep for queued rows older than a few minutes. A failed email keeps its job, so the catch-up sweep doesn't queue it again and nothing retries it (the queue's attempts are 1).

@@ -24,6 +24,7 @@ import { httpError } from '../middleware/error.js'
 import { seedDefaultNav } from '../config/defaultNav.js'
 import { NAV_DESCRIPTIONS, DESCRIPTION_MAX } from '../../../shared/navSearch.js'
 import { ROUTE_CATALOG } from '../../../shared/nav/index.js'
+import { sameOriginPath } from '../../../shared/links.js'
 
 // Every route the admin portal actually has, so the designer can only
 // point nav items at real pages — never an arbitrary URL. `module`, where
@@ -51,13 +52,22 @@ const Description = z.string().trim()
   .nullable().optional()
   .transform(v => (v === undefined ? undefined : (v || null)))
 
+// A link's page: a path of the admin's own (/rota). The designer offers only
+// the route catalogue; a request sending anything else is refused, above all
+// another site's address (https://..., //host or /\host, which the sidebar
+// would follow off the site: sameOriginPath() in shared/links.js).
+const Route = z.string().max(200)
+  .refine(r => r.startsWith('/') && sameOriginPath(r, 'https://office.invalid') !== null,
+    { message: 'A menu link must be a page of the app, such as /rota' })
+  .nullable().optional()
+
 const NavItemBody = z.object({
   parent_id:          z.string().uuid().nullable().optional(),
   kind:               z.enum(['section', 'link']).default('link'),
   label:              z.string().min(1).max(100),
   description:        Description,
   icon:               z.string().max(60).nullable().optional(),
-  route:              z.string().max(200).nullable().optional(),
+  route:              Route,
   module:             z.string().max(60).nullable().optional(),
   hidden_role_ids:    z.array(z.string().uuid()).optional(),
   sort_order:         z.number().int().optional(),
@@ -68,7 +78,7 @@ const NavItemPatch = z.object({
   label:              z.string().min(1).max(100).optional(),
   description:        Description,
   icon:               z.string().max(60).nullable().optional(),
-  route:              z.string().max(200).nullable().optional(),
+  route:              Route,
   module:             z.string().max(60).nullable().optional(),
   hidden_role_ids:    z.array(z.string().uuid()).optional(),
   is_active:          z.boolean().optional(),

@@ -309,11 +309,12 @@ export function Section() {
         connection after the machine approved, Pay offers <strong>Add it to the bill</strong>.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Taking a card machine payment off</strong> (the X beside it, needs the void permission or a manager) first sends the money back to the card, then takes it off the bill.</li>
+        <li><strong>Taking a card machine payment off</strong> (the X beside it, needs the void permission or a manager) first sends the money back to the card, then takes it off the bill. A payment that has already been refunded can&apos;t be taken off, and nor can one the gift vouchers sold on the order were paid with (see Gift vouchers at the till): the till says so before any money goes back.</li>
         <li><strong>Refunds</strong> on a closed check (Closed, Refund) can go back to the card: pick <strong>Card machine</strong> as the way to refund.</li>
         <li>Card machines need the internet. Without it, take the card on the machine by itself and tap <strong>Card</strong> as before.</li>
         <li>The <strong>Card payments</strong> list on the Card machines tab shows every payment and refund with the machine, the till and the card (e.g. Visa •••• 4242). Payments that went through but aren&apos;t on any bill are flagged: add them on the till (Pay offers it) or refund them in the provider&apos;s own app. Till reports staff can see the list too.</li>
         <li>Cash Recon: venues that counted Card into a takings field now count Card machine there too.</li>
+        <li>If the connection to SumUp breaks just as a payment starts, the till never sends the same payment to a SumUp machine twice. It keeps waiting and finds the payment on the machine when the guest pays. If it can&apos;t look (the platform hasn&apos;t set up its SumUp link yet), the payment is stopped on the machine and shows as failed with <strong>look at the card machine before taking the payment again</strong>. Check the machine: if it took the money, don&apos;t take it again. A payment that is only slow to start (SumUp, Stripe or Dojo taking a while to answer) is left to finish for about 50 seconds before the till looks for it.</li>
       </ul>
 
       <H3>Device addresses and disconnecting</H3>
@@ -730,7 +731,7 @@ export function Section() {
         <li><strong>Swipe an item to the left</strong> for its button: <strong>Delete</strong> before it&apos;s sent (a message offers <strong>Undo</strong> for a few seconds), <strong>Void</strong> once the kitchen has it (the void window opens: pick a reason). A long swipe deletes straight away. <strong>Swipe a dish to the right</strong> for <strong>Options</strong> (a dish with choices or a meal deal not sent yet): it opens Change options, and a long swipe opens it straight away.</li>
         <li><strong>Drag an item by its grip</strong> (the dots on its left) to another course: every course shows while you drag, so you can drop it into an empty one too. Only items not sent yet move between courses. Grouped <strong>By seat</strong>, drag an item to another seat (sent items too).</li>
         <li><strong>More</strong>: <strong>Menus</strong> (which menus show, when the stream has more than one; see The menu on the till), guests, move table, <strong>Combine tables</strong> (see Combining tables), name, order type, tent number, <strong>Allergy</strong> (see Allergies on an order), server, revenue stream, discount, charges, offers, split or move items to another check, merge checks, an item not on the menu, print bill, no sale, close an empty check, <strong>Cancel order</strong>. On a till whose layout leaves out the top bar, the till menu is under the order&apos;s actions in More (the till&apos;s pages, Sign out and its details).</li>
-        <li><strong>Pay</strong>: <strong>Exact cash</strong> and <strong>Exact card</strong> take the amount shown in one tap (Exact card goes to the till&apos;s card machine when it has one, otherwise it records a card payment taken on your own machine). Or pick a way to pay: cash (with change), card, card machine (see Card machines), voucher and so on, a tip if switched on, and as many payments as needed to split the bill. When it&apos;s all paid the till closes the check with or without a receipt, as set on the check&apos;s revenue stream (Store tech → Revenue streams, or the till&apos;s own window): <strong>Ask each time</strong> shows the two buttons, <strong>Always print</strong> and <strong>Don&apos;t print</strong> close it straight away. When the check has items not sent to the kitchen, or a course waiting to be fired, Pay says so first: <strong>Send and pay</strong> tells the kitchen to make it all now, <strong>Pay without sending</strong> leaves it (nothing goes to the kitchen after the check is paid). A till set to <strong>Send and fire them as it is paid</strong> does that by itself without asking (see A till&apos;s own settings below).</li>
+        <li><strong>Pay</strong>: <strong>Exact cash</strong> and <strong>Exact card</strong> take the amount shown in one tap (Exact card goes to the till&apos;s card machine when it has one, otherwise it records a card payment taken on your own machine). Or pick a way to pay: cash (with change), card, card machine (see Card machines), Other voucher (see Gift vouchers at the till) and so on, a tip if switched on, and as many payments as needed to split the bill. When it&apos;s all paid the till closes the check with or without a receipt, as set on the check&apos;s revenue stream (Store tech → Revenue streams, or the till&apos;s own window): <strong>Ask each time</strong> shows the two buttons, <strong>Always print</strong> and <strong>Don&apos;t print</strong> close it straight away. When the check has items not sent to the kitchen, or a course waiting to be fired, Pay says so first: <strong>Send and pay</strong> tells the kitchen to make it all now, <strong>Pay without sending</strong> leaves it (nothing goes to the kitchen after the check is paid). A till set to <strong>Send and fire them as it is paid</strong> does that by itself without asking (see A till&apos;s own settings below).</li>
       </ol>
       <P>
         <strong>Counter</strong> (on a counter till) takes an order with a number (from the till&apos;s own range of order
@@ -965,8 +966,8 @@ export function Section() {
         Store tech → Receipts and payments → <strong>Needs a manager every time</strong> makes a manager
         type their PIN for these, whatever the person&apos;s own till role allows: <strong>Taking off items
         not sent yet</strong> (deleting, a swipe, or lowering the quantity), <strong>Voiding items the
-        kitchen has</strong>, <strong>Cancelling a whole order</strong>, <strong>Refunds</strong>{' '}
-        and <strong>Taking an optional charge off</strong> on the till
+        kitchen has</strong>, <strong>Cancelling a whole order</strong>, <strong>Refunds</strong>,{' '}
+        <strong>Taking an optional charge off</strong> and <strong>Selling gift vouchers</strong> on the till
         (discounts from the list follow their own setting; typing a discount in is the till role&apos;s{' '}
         <strong>Type a discount</strong>, see Charges and discounts). The manager needs <strong>Approve for
         others</strong>, and for voids and refunds that permission too. A manager doing it themselves
@@ -974,6 +975,26 @@ export function Section() {
         combo (Make it a combo) never asks: nothing comes off the order. Charges that aren&apos;t optional
         always need a manager to come off.
       </P>
+
+      <H3>Gift vouchers at the till</H3>
+      <P>
+        Your own gift vouchers (Gift vouchers in the sidebar) work with the till&apos;s orders, through the
+        internet only: a till without it, or one working through the venue hub without it, says{' '}
+        <strong>Gift vouchers need the internet</strong> and takes cash or card instead. The till&apos;s buttons to
+        sell and take them come with the next till update; this is how an order treats them.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Selling one</strong> puts the voucher on the order for what it is sold for. It adds to what the guest pays, not to the order&apos;s sales: a voucher is sold when it is spent (a dish voucher is the exception: its VAT is on the sale). It is paid in <strong>cash, card or card machine</strong>, never with another voucher or on account. Until the order is paid and closed it can be taken off; once closed it is sold, and an order opened again keeps it (refund it instead). The voucher works from when the closed order reaches us: an email voucher goes to the person it is for (on the day picked, if one was), and to the buyer when there is no address for them or they asked for a copy.</li>
+        <li><strong>Paying with one</strong>: the voucher pays at most what it holds and what is left to pay; no tip and no change. Taking the payment off puts the money back on the voucher. Once part of it has been refunded (back onto the voucher) it can&apos;t be taken off: that would put the same money back twice.</li>
+        <li><strong>A dish voucher</strong> takes its dish off the order whole. That dish can&apos;t be deleted, voided, re-priced or moved to another order while the voucher is on it, and no other discount or comp goes on it; take the voucher off first, and its use goes back on it.</li>
+        <li><strong>Orders with gift vouchers</strong> can&apos;t be merged with another, have items moved off or on, or be cancelled while a voucher is on them.</li>
+        <li><strong>Refunds</strong>: what was paid with a voucher goes back on that voucher. Cash and card refunds are at most what was paid in cash and card, less any vouchers sold on the order that are still live. A voucher sold on the order can be refunded whole, for what it was sold for, while nothing has been spent from it; it is then cancelled. For the same reason a cash or card payment can&apos;t be taken off (and a card machine payment isn&apos;t sent back) when the order would no longer have enough cash and card for the vouchers sold on it: refund the voucher sale first.</li>
+        <li><strong>Other voucher</strong> (what was called Voucher) is for someone else&apos;s vouchers, or one of yours when the till can&apos;t reach the internet: type its number (V and 8 digits) or the last 4 characters of its code, never the whole code. That doesn&apos;t take anything off your voucher: adjust it in Gift vouchers afterwards.</li>
+      </ul>
+      <InfoBox type="info">
+        To have a manager approve every voucher sold, switch on <strong>Selling gift vouchers</strong> in Store tech →
+        Receipts and payments → Needs a manager every time.
+      </InfoBox>
 
       <H3>Guests, seats and courses</H3>
       <P>
@@ -1092,6 +1113,9 @@ export function Section() {
         day is closed</strong> is on (Store tech → Cash Recon link), the day's sales, takings by way of paying,
         charges and tips are written into that day of Cash Recon; otherwise use{' '}
         <strong>Fill Cash Recon</strong> on the day in Till reports. A submitted Cash Recon day isn't changed.
+        The fill is done before the till hears the day is closed. If the connection drops at that moment,
+        the till sends the Z again and the fill is done then. It fills the day once, and leaves any figure a
+        manager typed in Cash Recon in between as it is.
       </P>
 
       <H3>Till reports</H3>

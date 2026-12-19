@@ -1,4 +1,5 @@
 // src/config/env.js
+import { isIP } from 'node:net'
 import { z } from 'zod'
 
 /**
@@ -11,11 +12,31 @@ export function authHost(value) {
   return String(value ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').trim().toLowerCase()
 }
 
+/**
+ * HOST as .env holds it, made plain once: trimmed, and 0.0.0.0 (every
+ * interface) when unset or empty. An IP address or localhost is kept; anything
+ * else is '', which the settings refuse at start: a machine name (tcsh exports
+ * HOST as one) would bind wherever the name resolves, and an address with a
+ * port or a scheme is a mistake.
+ */
+export function listenHost(value) {
+  const host = String(value ?? '').trim()
+  if (!host) return '0.0.0.0'
+  return host === 'localhost' || isIP(host) ? host : ''
+}
+
 const schema = z.object({
   NODE_ENV:              z.enum(['development', 'production', 'test']).default('development'),
   // Unset: info in production, debug otherwise. The tests run with silent.
   LOG_LEVEL:             z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   PORT:                  z.coerce.number().default(3000),
+  // The address server.js listens on, made plain by listenHost(). Unset: every
+  // interface, as on the server, where nginx reaches the API on 127.0.0.1:3000
+  // and the firewall keeps 3000 closed from outside. 127.0.0.1 (or localhost)
+  // answers this computer only: the simulator's launchers give it to the APIs
+  // they start with the test sign-in (outstanding 268).
+  HOST:                  z.string().optional().transform(listenHost)
+                           .refine(Boolean, 'an IP address (127.0.0.1 for this computer only, 0.0.0.0 for every interface) or localhost'),
 
   // PostgreSQL
   DATABASE_URL:          z.string().url(),
@@ -128,6 +149,11 @@ const schema = z.object({
   DOJO_RESELLER_ID:      z.string().optional(),
   STRIPE_API_URL:        z.string().url().default('https://api.stripe.com'),
   SUMUP_API_URL:         z.string().url().default('https://api.sumup.com'),
+  // SumUp's affiliate app id and key (SumUp's Affiliate Keys page), the
+  // platform's like Dojo's ids: a reader checkout carries the payment's id
+  // with them, so a sale whose answer was lost is found, never started twice.
+  SUMUP_AFFILIATE_APP_ID: z.string().optional(),
+  SUMUP_AFFILIATE_KEY:    z.string().optional(),
 
   // The report builder (docs/REPORTS.md 7.2): its own connections, and the
   // database's cost estimate above which a report is refused before it runs

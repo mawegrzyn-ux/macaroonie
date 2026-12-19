@@ -5,6 +5,7 @@ import { sql, withTenant } from '../../config/db.js'
 import { ToolError, audit } from '../context.js'
 import { loadDefinitions } from '../../services/customFields.js'
 import { checkValues, valueText } from '../../../../shared/customFields.js'
+import { bookingInstant } from '../../services/guestBookingSvc.js'
 
 export const DateStr  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 export const TimeStr  = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:MM (24-hour, restaurant local time)')
@@ -36,10 +37,15 @@ export function whenText(instant, tz) {
   return longDate(p.date) + ' at ' + p.time
 }
 
-/** UTC instant of a venue-local date + time (the database does the zone maths). */
+/** UTC instant of a venue-local date + time (HH:MM), read by bookingInstant()
+ *  (services/guestBookingSvc.js, the one reader of a time on a venue's clock):
+ *  the slot grid's reading, whatever zone the API process runs in. A naive
+ *  string cast ::timestamp was read in the process's zone (outstanding 381).
+ *  A date or time that doesn't exist (30 February) is refused, never rolled. */
 export async function zonedInstant(date, time, tz) {
-  const [{ ts }] = await sql`SELECT (${date + ' ' + time + ':00'}::timestamp AT TIME ZONE ${tz || 'UTC'}) AS ts`
-  return ts
+  const at = await bookingInstant(sql, date + 'T' + time, tz)
+  if (!at) throw new ToolError(date + ' ' + time + ': that date or time doesn\'t exist.', 422)
+  return at
 }
 
 export const reference = id => String(id).slice(0, 8).toUpperCase()

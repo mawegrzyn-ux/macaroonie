@@ -16,7 +16,7 @@
 
 import { subject, text, number, money, percent, yesno, choice, moment, duration, sum, avg, count, countDistinct, ratio, one, many } from './define.js'
 import { TENDERS, SOURCES, OWN_STATUS, OWN_COUNTED, OWN_FULFILMENT, ownTenderKey } from '../../services/onlineSalesSvc.js'
-import { listGateways } from '../../services/paymentGateways/index.js'
+import { listGateways, gatewayLabels } from '../../services/paymentGateways/index.js'
 import { TYPE_LABELS } from '../../../../shared/gloriafood.js'
 
 // Lists from code become SQL only as plain words (letters, digits, _ : and spaces).
@@ -53,8 +53,9 @@ const GF_TENDER = `(CASE upper(regexp_replace(btrim(COALESCE(g.payment, '')), '[
                       WHEN '' THEN 'unknown' ELSE btrim(g.payment) END)`
 
 const TENDER_LABELS = { ...TENDERS, unknown: 'Unknown' }
-// What a guest can pick at checkout, as the Ordering setup page names it.
-const PAY_LABELS = Object.fromEntries(listGateways().map(g => [g.key, g.adminLabel]))
+// What a guest can pick at checkout, as the Ordering setup page names it,
+// and Gift voucher for an order gift vouchers paid in full (O1).
+const PAY_LABELS = gatewayLabels()
 const STATUS_LABELS = { ...OWN_STATUS, missed: 'Missed', pending: 'Pending' }
 const TYPE_ALL = { ...OWN_FULFILMENT, ...TYPE_LABELS }
 
@@ -141,6 +142,7 @@ export const subjects = [
       platform_fee: money('platform_fee_pence', { label: 'Platform fee' }),
       platform_fee_rate: percent('platform_fee_percent', { label: 'Platform fee rate' }),
       paid: money('paid_pence', { label: 'Paid' }),
+      gift_vouchers: money('voucher_pence', { label: 'Paid by gift voucher', about: 'What gift vouchers paid of the order at checkout; the card or the counter paid the rest.' }),
       channel: choice('channel', { web: 'The website', pos: 'A till', table_qr: 'A table\'s QR code' }, { label: 'Ordered through' }),
       chose_to_pay: choice('payment_method', PAY_LABELS, { label: 'Chose to pay by', about: 'What the guest picked at checkout. Paid by says how the order was paid in the end.' }),
       requested_for: moment('requested_for', { label: 'Asked for' }),
@@ -162,6 +164,8 @@ export const subjects = [
         synonyms: ['online tips', 'gratuities online'] }),
       vat_total: sum('vat_pence', { type: 'money', label: 'VAT', where: COUNTED, about: 'The VAT in orders that count as sales.' }),
       platform_fees: sum('platform_fee_pence', { type: 'money', label: 'Platform fees', where: COUNTED, about: 'Macaroonie\'s fee on orders that count as sales.' }),
+      gift_voucher_total: sum('voucher_pence', { type: 'money', label: 'Paid by gift vouchers', where: COUNTED, about: 'What gift vouchers paid of orders that count as sales.',
+        synonyms: ['gift voucher payments online', 'vouchers spent online'] }),
       average_order: ratio('sales', 'orders', { type: 'money', label: 'Average order', about: 'Sales divided by the orders that count as sales.' }),
       refunded_orders: count({ label: 'Orders refunded', where: COUNTED + ' AND {t}.refunded_pence > 0', about: 'Orders that count as sales with any of their money refunded.' }),
       not_counted: count({ label: 'Rejected or cancelled', where: 'NOT (' + COUNTED + ')', about: 'Orders rejected or cancelled (not counted as sales).' }),
@@ -182,7 +186,7 @@ export const subjects = [
       // The guest's link to their order, and what they agreed to when ordering.
       'public_token', 'consent', 'data_consent_at',
       // Charges and flows in full (their total is the Charges field); bookkeeping.
-      'charges', 'flows', 'currency', 'created_at', 'updated_at', 'loyalty_settled_key',
+      'charges', 'flows', 'currency', 'created_at', 'updated_at', 'loyalty_settled_key', 'voucher_settled_key',
     ],
   }),
 

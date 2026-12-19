@@ -259,3 +259,62 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - The Emails page's sent list shows the type as written, `ai_access_code` capitalised ("Ai_access_code"); a readable name there ("Booking change code") is the emails area's (`EmailTemplates.jsx`).
 - The kind has no booking date, time, covers or reference field: the words can't say which booking the code is for. Add fields to `shared/emails/pepper.js` (`fieldsFor()` from the booking) if owners ask; the code itself stays in the details only.
 - The kind is grouped under the assistant's staff name (Pepper) on the Emails page, while the email's built-in words and the guest chat say "an AI assistant"; a group that changes the words should keep the assistant unnamed to guests.
+
+**390. Ask Pepper now: limits** *(noted 19 Dec 2026, task #269, no migration)*
+- **Not tried on a phone or with the live model**: no evaluation task in `api/eval` for a capture asked at once; the browser check ran against the stand-in model only.
+- **The chat is the only record**: nothing is kept on For review, so someone who manages Pepper doesn't see a capture asked at once unless they read that person's chat.
+- **No offline queue**: without a connection the upload fails and the window says so; Keep for review fails the same way.
+- **Closing or leaving while it sends drops the photo**: the upload is deleted and nothing opens; the person takes it again.
+- **A first send that gets no answer from the server** puts the line back on the chat's box but not the photo (`ChatView` discards files after an error with no status, as for any message).
+- To try on a phone with today's Office build: Ask Pepper now from Photo, From phone and a shared picture; Pepper's Attach with two pictures and a PDF; Pepper's Camera with and without the camera permission (the web view's file chooser, read in react-native-webview 14.0.1's Android source, not tried).
+
+**391. What Pepper can't do from a capture yet** *(noted 19 Dec 2026, task #269)*
+- Book a purchase invoice: `purchase_invoices` is written only by the Receive page's `POST /api/ai/invoices/read`; Pepper says what it read and offers Purchasing (`open_page` "purchasing", where Book in delivery on the supplier order reads it; "invoices" alone finds For review).
+- Log waste or an H&S action on the day a capture was taken: `log_waste` (no `wasted_at`, though the route takes one up to `COUNT_BACK_DAYS` back) and `add_hs_action` (`logged_date` always today) record today; the Captures paragraph tells Pepper to say so. Deliveries and expenses take the capture's day.
+- Put the receipt photo on the expense it adds (`POST /:venueId/cash-recon/expenses/:expenseId/receipt` is the page's).
+- Put the photo on an H&S action (`attachment_media_id` is a Media library item).
+- Tick a paper checklist from a photo.
+- Log a temperature read off a picture (a thermometer, a probe display): the owner question of the design, built as recommended (not now): Pepper is told a measured value and a delivery's checks come only from the person's own words (the H&S note "Never make up a temperature", the Captures paragraph). Revisit after a live try.
+- **That rule is the prompt's only, and the card is the one check** (corrected 19 Dec 2026, review SEC-2): `checkValues()` guards `open_form` alone (`ctx.said`). `log_temperature`, `log_hold_check`, `log_cooking_check`, `log_delivery` (`product_temp_c`) and `receive_delivery` (`chilled_temp_c`, `frozen_temp_c`) take a temperature unchecked, and the delivery checks (packaging, damage, quality, temperature, accepted) default to true when left out, so a card can show "Packaging, damage, quality and temperature OK" nobody said; `log_delivery` is a check card a till PIN confirms on a shared device. To enforce it: a said-check on the measured fields of a model-proposed call in `handleToolUse()` (`ai/chat.js`, before `describe()`, so the card's own edits and the connector stay as they are), over the person's messages in the chat rather than this turn only (a reading said one turn before is common, and the capture line's date and time are numbers too), with `pepper-voice` (a card for "log it") and `pepper-eval`'s made-up reading task changed to match; and the delivery checks required, or shown as not checked, instead of defaulting to OK.
+
+**392. Several pictures or a PDF shared to the Office app, straight to Pepper** *(noted 19 Dec 2026, task #269; waits on shell's item 67, a new Office build)*
+- Until then Pepper's own Attach takes several pictures and PDFs, and the app's share keeps the first picture for Capture.
+- When it is built: the page's bridge posts `args || {}` and `makeHandler()` hands `msg.args` on, so a file call takes `{ index }`, never a bare number (0 would arrive as `{}`); one file per bridge reply (a 5 MB picture is 6.7 MB of base64 in one `injectJavaScript`); five 5 MB files are more than a chat takes (`MAX_CONVERSATION_BYTES`, 20 MB); the hub's `shared-no-capture` says "A picture was shared". `office-app/App.js` is hub's in `areas.json` and `admin/src/lib/officeApp.jsx` shell's.
+- Also later: Capture's files mode, `takeShared()` for files, the app's intent filters for PDFs and several files, `expo-file-system` as a direct dependency, `share.file({ index })` (about 60 minutes for the app and 20 for Capture's files mode, plus the owner's build); Keep for review with several files or a PDF (a migration, the route, For review, Open in Pepper); Ask Pepper now also leaving the capture on For review; sharing to the iPhone app.
+
+**395. Slide decks: sharing and finding** *(noted 19 Dec 2026, migration 363, task #270)*
+- Share a deck with a colleague, or by a link that needs signing in.
+- "Your decks" across chats, with search.
+- Keeping a deck longer than its chat (today it goes with the chat: Delete, the clean-up, erasure).
+- Managers seeing their staff's decks.
+- A "newer version further down" line on an older version's card.
+- More decks in one chat: earlier versions' and refused calls' inputs shortened in the replayed history, so the 160 KB budget (`CHAT_DECK_BYTES_MAX`, which counts every make_deck input in the chat's history) can grow.
+
+**396. Slide decks: look and layouts** *(noted 19 Dec 2026, migration 363)*
+- Brand fonts embedded as data: `fontsAsData()` is vouchers' private `voucherPrint.js`, so vouchers must first move it to `shared/` or make it public. Today a deck uses the font names with system fallbacks.
+- A dark look.
+- The group's language in `lang` (always `en` today).
+- Speaker notes.
+- More layouts (a quote, two columns).
+- Swipe between slides on a phone.
+- Chart labels sized for a slide through a size option in `drawChart()` (reports' `shared/reports/chart.js`): today a slide's chart is drawn 560 wide so its 12-unit labels scale less, and on a phone card they are still small.
+- The Office app turning to landscape for full screen (expo-screen-orientation) instead of the slide turned on its side; a browser check on a real iPhone and iPad of the turn line.
+
+**397. Slide decks: pictures** *(noted 19 Dec 2026, migration 363)*
+- Picture slides from the Media library and this chat's attachments, by name: `referencesFor()` takes 3 and isn't exported, so a deck needs its own picker.
+- A `find_pictures` tool.
+- Dish photos by dish name.
+- Built pictures (the logo today) cached instead of resized on every GET.
+
+**398. Slide decks: print and files** *(noted 19 Dec 2026, migration 363)*
+- A Print button: a print frame needs `allow-modals`; check `print()` from a frame on an iPhone.
+- Save as PDF through `htmlToPdf()` (reports, public; one PDF at a time machine-wide).
+- Download and print in the Office app (with 131, 132).
+- A `.pptx` export.
+- Emailing or scheduling a deck.
+
+**399. Slide decks: trust and richer pages** *(noted 19 Dec 2026, migration 363)*
+- A real-model run and an eval task for decks (the tests use a stand-in model only).
+- Decks from the main model, if the everyday model's prove weak.
+- Checking slide figures against the chat's tool results (`factTokens()` in `shared/pepperAssist.js`; left out because worked-out figures would be refused).
+- Model-written HTML, scripts, links (opened by the app after a confirm) and interactive pages, each only with its own design and security review.

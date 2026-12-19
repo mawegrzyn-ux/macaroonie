@@ -9,11 +9,19 @@
 // figures as CSV; a diagram as PNG and SVG. The server built each card from
 // the tool's stored result (api/src/ai/tools/artifacts.js).
 //
-//   <ArtifactCard item={{ type: 'picture' | 'table' | 'chart' | 'diagram', ... }} linkFor />
+// A slide deck or a one-page handout (make_deck, 19 Dec 2026, migration 363):
+// DeckCard fetches the document the server wrote (GET /api/ai/decks/:id) and
+// shows it only ever as a sandboxed srcdoc frame (DeckFrame), with full
+// screen and Download .html.
+//
+//   <ArtifactCard item={{ type: 'picture' | 'table' | 'chart' | 'diagram' | 'deck', ... }} linkFor />
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, Maximize2, X, Image as ImageIcon, ChevronRight, Loader2 } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Download, Maximize2, X, Image as ImageIcon, ChevronLeft, ChevronRight, Loader2, Presentation, RotateCw } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
+import { useApi } from '@/lib/api'
+import { inOfficeApp } from '@/lib/officeApp'
 import { Go } from '@/components/forms/FormSheet'
 import ReportChart, { useBrandColour } from '@/components/reports/ReportChart'
 import { chartModel, drawChart } from '@shared/reports/chart.js'
@@ -25,6 +33,7 @@ export default function ArtifactCard({ item, linkFor = null }) {
   if (item?.type === 'table') return <TableCard table={item.table} />
   if (item?.type === 'chart') return <ChartCard chart={item.chart} />
   if (item?.type === 'diagram') return <DiagramCard diagram={item.diagram} />
+  if (item?.type === 'deck') return <DeckCard deck={item.deck} />
   return null
 }
 
@@ -109,14 +118,14 @@ function Downloads({ list, testid }) {
   )
 }
 
-function Frame({ kind, title, note, cut, onOpen, downloads, children, testid }) {
+function Frame({ kind, title, note, cut, onOpen, openLabel = 'Open full size', downloads, children, testid }) {
   return (
     <figure className="rounded-lg border bg-background overflow-hidden" data-testid={testid}>
       <div className="flex items-center gap-2 px-3 py-2 section-head">
         <span className="text-xs uppercase tracking-wide opacity-80 shrink-0">{kind}</span>
         <span className="text-sm font-semibold min-w-0 flex-1 break-words" data-testid="artifact-title">{title || ''}</span>
         {onOpen && (
-          <button type="button" onClick={onOpen} aria-label="Open full size" data-testid="artifact-open"
+          <button type="button" onClick={onOpen} aria-label={openLabel} data-testid="artifact-open"
             className="w-12 h-12 -my-2 -mr-2 rounded-md inline-flex items-center justify-center hover:bg-black/10 touch-manipulation shrink-0">
             <Maximize2 className="w-4 h-4" />
           </button>
@@ -136,8 +145,17 @@ function Frame({ kind, title, note, cut, onOpen, downloads, children, testid }) 
   )
 }
 
-function FullSize({ title, onClose, children, downloads }) {
+/**
+ * The full size view. `fill` (a slide deck): it covers the whole window with
+ * no 85vh cap, its body is a column the children share, and it asks the
+ * browser for full screen on this view itself where that is allowed (not in
+ * the Office app, whose view already fills the phone). Escape in browser full
+ * screen leaves full screen first (the browser keeps that key); the next one
+ * closes the view.
+ */
+function FullSize({ title, onClose, children, downloads, fill = false }) {
   const closeRef = useRef(null)
+  const rootRef = useRef(null)
   // Escape closes this view only: caught first (capture) and stopped, so the
   // Ask Pepper drawer underneath, which also closes on Escape, stays open.
   useEffect(() => {
@@ -151,6 +169,40 @@ function FullSize({ title, onClose, children, downloads }) {
     closeRef.current?.focus()
     return () => { if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus() }
   }, [])
+  useEffect(() => {
+    if (!fill || inOfficeApp()) return
+    const el = rootRef.current
+    const ask = el?.requestFullscreen || el?.webkitRequestFullscreen
+    try {
+      const asked = ask?.call(el)
+      if (asked && typeof asked.catch === 'function') asked.catch(() => { /* not allowed here: the window-sized view stays */ })
+    } catch { /* the same */ }
+    return () => {
+      const doc = document
+      if ((doc.fullscreenElement || doc.webkitFullscreenElement) !== el) return
+      try {
+        const left = (doc.exitFullscreen || doc.webkitExitFullscreen)?.call(doc)
+        if (left && typeof left.catch === 'function') left.catch(() => {})
+      } catch { /* already out */ }
+    }
+  }, [fill])
+  if (fill) {
+    return (
+      <div ref={rootRef} className="fixed inset-0 z-[80] bg-background flex flex-col" role="dialog" aria-modal="true" aria-label={title || 'Full screen'} data-testid="artifact-full">
+        <div className="flex items-center gap-2 px-4 py-2 section-head shrink-0">
+          <span className="text-sm font-semibold flex-1 min-w-0 break-words">{title || ''}</span>
+          <button type="button" ref={closeRef} onClick={onClose} aria-label="Close" data-testid="artifact-full-close"
+            className="w-12 h-12 -mr-2 rounded-md inline-flex items-center justify-center hover:bg-black/10 touch-manipulation">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 flex flex-col gap-3 p-3 sm:p-4">
+          {children}
+          {downloads}
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-label={title || 'Full size'}
       onClick={e => { if (e.target === e.currentTarget) onClose() }} data-testid="artifact-full">
@@ -326,6 +378,443 @@ function DiagramCard({ diagram }) {
           <div className="overflow-auto [&>svg]:max-w-none [&>svg]:h-auto [&>svg]:mx-auto [&>svg]:block" dangerouslySetInnerHTML={{ __html: svg }} />
         </FullSize>
       )}
+    </>
+  )
+}
+
+// ── A slide deck or a handout (make_deck) ──────────────────
+//
+// The server writes the whole document from fixed layouts (deckHtml() in
+// shared/pepperDecks.js); the model never writes HTML. Here it is only ever
+// the srcdoc of a sandboxed frame, never put in this page and never opened as
+// an address of its own:
+// - sandbox exactly allow-scripts for a slide deck (its one script is the
+//   hash-pinned runtime that shows one slide at a time), empty for a handout.
+//   Never allow-same-origin: main.jsx keeps the sign-in tokens in localStorage.
+// - The frame is drawn only once its HTML is in hand, with srcDoc and sandbox
+//   on the element before React puts it in the page, so its first load is the
+//   deck. A second load is the deck going somewhere else: the frame is
+//   removed and the card says it was stopped. It is keyed by the deck's id and
+//   never moved (a moved frame loads again).
+// - A slide deck's frame takes no tap and no focus (pointer-events-none,
+//   tabIndex -1): keys pressed in a frame never reach this window, so the
+//   slide bar, the arrow keys and Escape stay the app's. A handout's frame
+//   keeps pointer events so it scrolls; Close is the way out after a tap in it.
+// - Messages: the frame tells its slide with { type: 'pepper-deck:at', slide,
+//   count }, taken only from that frame's own window with whole numbers in
+//   range; the bar sends { type: 'pepper-deck:go', slide }.
+// Download .html fetches the file version (no script) and saves it as an
+// octet-stream Blob, so the browser saves it and never opens it here.
+
+const AT = 'pepper-deck:at'
+const GO = 'pepper-deck:go'
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function deckStem(deck) {
+  return fileStem(deck.title, 'deck') + (deck.version > 1 ? '-v' + deck.version : '')
+}
+
+function deckLine(deck, count) {
+  const version = 'version ' + (Number(deck.version) || 1)
+  return deck.kind === 'handout'
+    ? 'Handout \u00B7 ' + version
+    : 'Slide deck \u00B7 ' + count + (count === 1 ? ' slide' : ' slides') + ' \u00B7 ' + version
+}
+
+const deckWord = deck => (deck?.kind === 'handout' ? 'handout' : 'deck')
+
+/**
+ * What went wrong, in a sentence that ends with a full stop: gone (404), the
+ * API's own sentence (a refusal under 500), else the connection (fetch's own
+ * words, an HTML error page from the proxy, a 5xx).
+ */
+function deckProblem(err, deck, doing = 'loaded') {
+  const word = deckWord(deck)
+  if (err?.status === 404) return 'This ' + word + ' is no longer kept.'
+  const said = typeof err?.body?.error === 'string' ? err.body.error.trim() : ''
+  if (said && err.status < 500) return /[.!?]$/.test(said) ? said : said + '.'
+  return 'The ' + word + ' couldn\'t be ' + doing + '. Check the connection and try again.'
+}
+
+/** The element's width, measured before the first paint and on every resize. */
+function useWidth(ref) {
+  const [width, setWidth] = useState(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    setWidth(el.getBoundingClientRect().width)
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+  return width
+}
+
+/** The nearest box that scrolls (the chat's list), else the window. */
+function scrollBox(el) {
+  for (let p = el?.parentElement; p && p !== document.body; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY
+    if (y === 'auto' || y === 'scroll') return p
+  }
+  return null
+}
+
+/** True once the element comes within 600 px of what shows: a long chat doesn't fetch every deck. */
+function useNear(ref) {
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || near) return
+    if (typeof IntersectionObserver === 'undefined') { setNear(true); return }
+    const io = new IntersectionObserver(seen => { if (seen.some(e => e.isIntersecting)) setNear(true) },
+      { root: scrollBox(el), rootMargin: '600px 0px 600px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [ref, near])
+  return near
+}
+
+/** Tells a deck's frame to show a slide (the runtime checks it came from here). */
+function goTo(frame, slide) {
+  frame?.contentWindow?.postMessage({ type: GO, slide }, '*')
+}
+
+/**
+ * Moves one deck frame: move(slide) and step(by). A move asked for before the
+ * frame has answered the last one counts from the slide asked for (a key held
+ * down, quick taps), not from the one still showing.
+ */
+function useMover(frameRef, at, count, ready) {
+  const s = useRef({ at, count, ready, asked: null })
+  s.current.at = at
+  s.current.count = count
+  s.current.ready = ready
+  useEffect(() => { if (s.current.asked === at) s.current.asked = null }, [at])
+  const move = useCallback(to => {
+    const now = s.current
+    if (!now.ready) return
+    const slide = Math.min(now.count, Math.max(1, to))
+    if (slide === (now.asked ?? now.at)) return
+    now.asked = slide
+    goTo(frameRef.current, slide)
+  }, [frameRef])
+  const step = useCallback(by => move((s.current.asked ?? s.current.at) + by), [move])
+  return useMemo(() => ({ move, step }), [move, step])
+}
+
+/**
+ * One sandboxed frame for the deck's HTML. frameRef gets the element (to send
+ * it go messages); onAt(slide) hears where it is; onStopped() is called on a
+ * second load.
+ */
+function DeckFrame({ deck, html, slides, count, frameRef, onAt, onStopped, className }) {
+  const ref = useRef(null)
+  const loads = useRef(0)
+  const said = useRef({ onAt, onStopped })
+  said.current = { onAt, onStopped }
+  const setRef = useCallback(el => {
+    ref.current = el
+    if (frameRef) frameRef.current = el
+  }, [frameRef])
+  // Listening from the commit on, before the frame's document can run.
+  useLayoutEffect(() => {
+    const take = e => {
+      const win = ref.current?.contentWindow
+      if (!win || e.source !== win) return
+      const d = e.data
+      if (!d || typeof d !== 'object' || d.type !== AT) return
+      if (!Number.isInteger(d.slide) || !Number.isInteger(d.count) || d.slide < 1 || d.slide > count) return
+      said.current.onAt?.(d.slide)
+    }
+    window.addEventListener('message', take)
+    return () => window.removeEventListener('message', take)
+  }, [count])
+  return (
+    <iframe key={deck.id} ref={setRef} title={deck.title || 'Slide deck'}
+      sandbox={slides ? 'allow-scripts' : ''} srcDoc={html} allow="" referrerPolicy="no-referrer"
+      tabIndex={slides ? -1 : undefined}
+      onLoad={() => { loads.current += 1; if (loads.current > 1) said.current.onStopped?.() }}
+      data-testid="deck-frame"
+      className={cn('block w-full h-full border-0 bg-white', slides && 'pointer-events-none', className)} />
+  )
+}
+
+/** Previous, where it is, Next: icons only when the bar is narrow (the words stay as labels). */
+function SlideBar({ at, count, ready, onStep, compact }) {
+  const btn = cn(BTN, 'min-w-[48px] justify-center disabled:opacity-40')
+  return (
+    <div className="flex items-center gap-2" data-testid="deck-bar">
+      <button type="button" className={btn} aria-label="Previous slide" data-testid="deck-prev"
+        disabled={!ready || at <= 1} onClick={() => onStep(-1)}>
+        <ChevronLeft className="w-4 h-4" />{!compact && 'Previous'}
+      </button>
+      <span className="flex-1 text-center text-sm tabular-nums" aria-live="polite" data-testid="deck-at">{at} of {count}</span>
+      <button type="button" className={btn} aria-label="Next slide" data-testid="deck-next"
+        disabled={!ready || at >= count} onClick={() => onStep(1)}>
+        {!compact && 'Next'}<ChevronRight className="w-4 h-4" />
+      </button>
+    </div>
+  )
+}
+
+/**
+ * Download .html: the file version, fetched on press and saved as an
+ * octet-stream Blob, never opened here. The Office app's web view has no
+ * download handler (outstanding 131), so there it says where to download
+ * instead; `quiet` leaves that note out (full screen, the card has it).
+ */
+function DeckDownload({ deck, quiet = false }) {
+  const api = useApi()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(null)
+  if (inOfficeApp()) {
+    if (quiet) return null
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="deck-office-note">
+        To download this {deck.kind === 'handout' ? 'handout' : 'deck'}, open Macaroonie in your browser.
+      </p>
+    )
+  }
+  const run = async () => {
+    setBusy(true); setFailed(null)
+    try {
+      const res = await api.get('/ai/decks/' + deck.id + '?as=file')
+      if (typeof res?.html !== 'string' || !res.html) throw new Error('empty')
+      save(new Blob([res.html], { type: 'application/octet-stream' }), deckStem(deck) + '.html')
+    } catch (err) {
+      setFailed(deckProblem(err, deck, 'downloaded'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className={BTN} disabled={busy} onClick={run} data-testid="deck-download">
+        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Download .html
+      </button>
+      {failed && <span role="status" className="text-sm text-destructive" data-testid="deck-download-failed">{failed}</span>}
+    </div>
+  )
+}
+
+/** What shows in the frame's place while there is no frame. */
+function DeckBox({ slides, children, testid }) {
+  return (
+    <div data-testid={testid}
+      className={cn('w-full rounded-md border bg-muted/40 flex flex-col items-center justify-center gap-2 p-4 text-sm text-muted-foreground text-center', slides ? 'aspect-video' : 'h-[420px]')}>
+      {children}
+    </div>
+  )
+}
+
+function DeckCard({ deck }) {
+  const api = useApi()
+  const box = useRef(null)
+  const cardFrame = useRef(null)
+  const fullFrame = useRef(null)
+  const near = useNear(box)
+  const width = useWidth(box)
+  const ok = UUID.test(String(deck?.id || ''))
+  const slides = deck?.kind !== 'handout'
+  const count = Math.max(1, Math.floor(Number(deck?.count)) || 1)
+  // The frames keep the first document they got, whatever comes after: a
+  // new srcdoc would load the frame again, which the guard takes for the
+  // deck going somewhere else. Once it is in hand the query is off, so a
+  // bare invalidateQueries() (a form saved, a person changed on a shared
+  // tablet) doesn't fetch it again; a new version is a new card anyway.
+  const [html, setHtml] = useState(null)
+  const { data, error, isError, refetch, isFetching } = useQuery({
+    queryKey: ['ai-deck', deck?.id],
+    queryFn: () => api.get('/ai/decks/' + deck.id + '?as=view'),
+    enabled: ok && near && !html,
+    staleTime: Infinity,
+    retry: (n, err) => err?.status !== 404 && n < 1,
+  })
+  const got = typeof data?.html === 'string' && data.html ? data.html : null
+  if (got && !html) setHtml(got)
+  const [at, setAt] = useState(1)
+  const [ready, setReady] = useState(false)
+  const [full, setFull] = useState(false)
+  const [fullAt, setFullAt] = useState(1)
+  const [fullReady, setFullReady] = useState(false)
+  const [stopped, setStopped] = useState(false)
+  const mover = useMover(cardFrame, at, count, ready)
+  // Where each frame is, for the hand-over between the card and full screen.
+  const where = useRef({ card: 1, full: null })
+  const onCardAt = useCallback(slide => { where.current.card = slide; setAt(slide); setReady(true) }, [])
+  const onFullAt = useCallback(slide => {
+    // Full screen opens where the card was: its first answer is answered with a go.
+    if (where.current.full == null) {
+      where.current.full = slide
+      if (slide !== where.current.card) { goTo(fullFrame.current, where.current.card); return }
+    }
+    where.current.full = slide
+    setFullAt(slide)
+    setFullReady(true)
+  }, [])
+  const open = useCallback(() => {
+    where.current.full = null
+    setFullAt(where.current.card)
+    setFullReady(false)
+    setFull(true)
+  }, [])
+  const close = useCallback(() => {
+    setFull(false)
+    // The card follows where full screen was left.
+    const left = where.current.full
+    if (left != null && left !== where.current.card) goTo(cardFrame.current, left)
+  }, [])
+  const stop = useCallback(() => { setStopped(true); setFull(false) }, [])
+  if (!ok) return null
+  // Under 480 px of card width (the card's padding is 24) the bar's words go.
+  const compact = width != null && width + 24 < 480
+  const live = !!html && !stopped
+  const word = deckWord(deck)
+  const body = stopped
+    ? <DeckBox slides={slides} testid="deck-stopped">This {word} tried to open something else, so it was stopped.</DeckBox>
+    : html
+      ? (
+        <div className={cn('w-full rounded-md border overflow-hidden', slides ? 'aspect-video' : 'h-[420px]')}>
+          <DeckFrame deck={deck} html={html} slides={slides} count={count} frameRef={cardFrame} onAt={onCardAt} onStopped={stop} />
+        </div>
+      )
+      : isError
+        ? (
+          <DeckBox slides={slides} testid={error?.status === 404 ? 'deck-gone' : 'deck-error'}>
+            <p>{deckProblem(error, deck)}</p>
+            {error?.status !== 404 && (
+              <button type="button" className={BTN} onClick={() => refetch()} disabled={isFetching} data-testid="deck-retry">
+                {isFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCw className="w-4 h-4" />} Try again
+              </button>
+            )}
+          </DeckBox>
+        )
+        : <DeckBox slides={slides} testid="deck-loading"><Loader2 className="w-5 h-5 animate-spin" /> Getting the {word} ready...</DeckBox>
+  return (
+    <>
+      <Frame kind={<Presentation className="w-4 h-4" aria-hidden="true" />} title={deck.title} testid="deck-card"
+        onOpen={live ? open : null} openLabel="Open full screen"
+        downloads={live ? <DeckDownload deck={deck} /> : null}>
+        <div ref={box} className="space-y-3">
+          <p className="text-xs text-muted-foreground" data-testid="deck-line">{deckLine(deck, count)}</p>
+          {body}
+          {live && slides && <SlideBar at={at} count={count} ready={ready} compact={compact} onStep={mover.step} />}
+        </div>
+      </Frame>
+      {full && live && (
+        <FullSize fill title={deck.title} onClose={close}>
+          <DeckFull deck={deck} html={html} slides={slides} count={count} at={fullAt} ready={fullReady}
+            frameRef={fullFrame} onAt={onFullAt} onStopped={stop} />
+        </FullSize>
+      )}
+    </>
+  )
+}
+
+/**
+ * The line under a slide held upright, only where turning the screen gives a
+ * bigger slide: a touch screen whose view turns with it and can go full
+ * screen. Not in the Office app (it stays upright: DeckFull turns the slide
+ * there) nor in a browser without full screen (an iPhone's: its bars take
+ * the height when sideways). Else null.
+ */
+function turnWords() {
+  if (typeof window === 'undefined' || inOfficeApp()) return null
+  if (!window.matchMedia?.('(pointer: coarse)').matches) return null
+  if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) return null
+  const short = Math.min(window.screen?.width || 0, window.screen?.height || 0)
+  return 'Turn your ' + (short > 0 && short < 600 ? 'phone' : 'tablet') + ' sideways for a bigger slide.'
+}
+
+// The room a line above or under the slide takes.
+const LINE = 40
+
+/**
+ * Full screen: the slide as large as fits (a handout fills the space and
+ * scrolls), the slide bar and Download in one row under it, and the keys on
+ * this window (the frame never has the focus): arrows, Page Up / Page Down,
+ * Home and End, stopped here so the page under the view never acts on them
+ * (a designer nudging its selected block). Space is left to the focused
+ * button; Escape is FullSize's. Upright, the slide sits at the top with a
+ * line about turning the screen where that helps; in the Office app, which
+ * stays upright, the slide is turned on its side to fill the height when
+ * that is much bigger. The frame sits in one box whatever the shape, so it
+ * never moves (a moved frame loads again).
+ */
+function DeckFull({ deck, html, slides, count, at, ready, frameRef, onAt, onStopped }) {
+  const stage = useRef(null)
+  const [room, setRoom] = useState(null)
+  useLayoutEffect(() => {
+    const el = stage.current
+    if (!el) return
+    const read = () => setRoom({ w: el.clientWidth, h: el.clientHeight })
+    read()
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', read)
+      return () => window.removeEventListener('resize', read)
+    }
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const mover = useMover(frameRef, at, count, ready)
+  useEffect(() => {
+    const by = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }
+    const key = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return
+      if (!Object.hasOwn(by, e.key) && e.key !== 'Home' && e.key !== 'End') return
+      e.stopImmediatePropagation()
+      if (!slides || e.defaultPrevented) return
+      e.preventDefault()
+      if (Object.hasOwn(by, e.key)) mover.step(by[e.key])
+      else mover.move(e.key === 'Home' ? 1 : Infinity)
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [slides, mover])
+  const portrait = !!room && room.h > room.w
+  const turn = slides && portrait ? turnWords() : null
+  // 16:9 as large as the space allows, less a line's room when there is one.
+  const flat = room ? Math.max(0, Math.floor(Math.min(room.w, (room.h - (turn ? LINE : 0)) * 16 / 9))) : 0
+  const onSide = room ? Math.max(0, Math.floor(Math.min(room.h - LINE, room.w * 16 / 9))) : 0
+  const turned = slides && portrait && inOfficeApp() && onSide > flat * 1.25
+  const w = turned ? onSide : flat
+  const h = Math.floor(w * 9 / 16)
+  const place = !room ? null
+    : turned ? { top: LINE + (room.h - LINE) / 2, transform: 'translate(-50%, -50%) rotate(90deg)' }
+      : portrait ? { top: 0, transform: 'translateX(-50%)' }
+        : { top: '50%', transform: 'translate(-50%, -50%)' }
+  return (
+    <>
+      <div ref={stage} className="flex-1 min-h-0 relative overflow-hidden" data-testid="deck-stage">
+        {slides
+          ? room && (
+            <div className="absolute rounded-md border overflow-hidden" data-testid="deck-slot" data-turned={turned ? 'yes' : 'no'}
+              style={{ width: w, height: h, left: '50%', ...place }}>
+              <DeckFrame deck={deck} html={html} slides count={count} frameRef={frameRef} onAt={onAt} onStopped={onStopped} />
+            </div>
+          )
+          : (
+            <div className="absolute inset-0 rounded-md border overflow-hidden">
+              <DeckFrame deck={deck} html={html} slides={false} count={count} frameRef={frameRef} onAt={onAt} onStopped={onStopped} />
+            </div>
+          )}
+        {turn && !turned && (
+          <p className="absolute inset-x-0 text-sm text-muted-foreground text-center" style={{ top: h + 12 }} data-testid="deck-turn">{turn}</p>
+        )}
+        {turned && (
+          <p className="absolute inset-x-0 top-0 text-sm text-muted-foreground text-center" data-testid="deck-turned">The slide is on its side to fill the screen: turn your phone to read it.</p>
+        )}
+      </div>
+      <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {slides && (
+          <div className="flex-[1_1_16rem] min-w-0">
+            <SlideBar at={at} count={count} ready={ready} compact={!!room && room.w < 480} onStep={mover.step} />
+          </div>
+        )}
+        <DeckDownload deck={deck} quiet />
+      </div>
     </>
   )
 }

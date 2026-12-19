@@ -431,7 +431,7 @@ export function Section() {
           ['screens_status / reload_screen', 'screens view / manage', 'GET /api/screens/screens, POST .../:id/reload', ''],
           ['email_log', 'email_templates view', 'GET /api/email-templates/log?limit=200', 'search by guest name or email; only_failed'],
           ['report_issue / list_issues / request_feature', 'issue_log manage / view, feature_requests manage', 'POST, GET /api/issues, POST /api/feature-requests', 'list_issues keeps only this tenant\'s rows (the route lists every tenant only for a platform admin asking with ?scope=all)'],
-          ['open_page', 'the page\'s own module, view', 'DEFAULT_NAV_TREE pruned to the pages the person can view (pagesTree(), page-list names from ROUTE_CATALOG), searched with the menu search\'s searchNavTree() (shared/navSearch.js); pageLink() (shared/nav/links.js)', 'Since 22 Nov 2026 one matcher: the menu search\'s ranking, then pickPages(): a page whose whole name or address was asked for; else the pages whose search words hold the phrase word for word when it has a filler word ("cash up", "page designer"); else the best with any page within one place (label 4 - keywords 3) of it as choices (at most 6). Its own synonyms (ALSO) are now the pages\' keywords. Optional venue (by name, venueFor()), date, week (any day; its Monday), tab: the link carries only what the page accepts (opens_at says where; note says what it left out). staff_chat gets [Label](/route?venue=..) that ChatView renders as an in-app Link (only paths starting with one /), MCP gets the full address on officeOrigin(); several matches return choices, each link built for its own page. Since 23 Nov 2026 the person\'s own menu too: navTreeFor(staffReq(ctx)) through pagesTree(..., { own: true }) is searched beside the standard tree and bestByRoute() keeps each page once (the own menu winning a tie); page is the name in their menu, standard_name the page-list name when it differs, and a page they can view that their menu leaves out (hidden from their role, never added) is still offered with in_menu: false. A group with no nav_items has the standard menu'],
+          ['open_page', 'the page\'s own module, view', 'DEFAULT_NAV_TREE pruned to the pages the person can view (pagesTree(), page-list names from ROUTE_CATALOG), searched with the menu search\'s searchNavTree() (shared/navSearch.js); pageLink() (shared/nav/links.js)', 'Since 22 Nov 2026 one matcher: the menu search\'s ranking, then pickPages(): a page whose whole name or address was asked for; else the pages whose search words hold the phrase word for word when it has a filler word ("cash up", "page designer"); else the best with any page within one place (label 4 - keywords 3) of it as choices (at most 6). Its own synonyms (ALSO) are now the pages\' keywords. Optional venue (by name, venueFor()), date, week (any day; its Monday), tab: the link carries only what the page accepts (opens_at says where; note says what it left out). staff_chat gets [Label](/route?venue=..) that ChatView renders as an in-app Link (only a path of the office itself: appPath(), sameOriginPath() in shared/links.js since 18 Dec 2026, as a leading slash alone let /\\host through to another site; anything else shows as words, and the nav card drops it), MCP gets the full address on officeOrigin(); several matches return choices, each link built for its own page. Since 23 Nov 2026 the person\'s own menu too: navTreeFor(staffReq(ctx)) through pagesTree(..., { own: true }) is searched beside the standard tree and bestByRoute() keeps each page once (the own menu winning a tie); page is the name in their menu, standard_name the page-list name when it differs, and a page they can view that their menu leaves out (hidden from their role, never added) is still offered with in_menu: false. A group with no nav_items has the standard menu'],
           ['how_do_i', 'none (anyone with Pepper; OPEN_TOOLS)', 'searchHelp() in ai/helpIndex.js', 'Up to three Help passages, each with [Help: heading](/help#anchor) in the chat or the full address over MCP; nothing found = answers [] and a note to say so'],
           ['what_can_i_do', 'none (open area); each change judged by its tool\'s own modules and level', 'findObjects() in shared/registry/index.js, objectActions() in ai/registry.js, staffPermissionLevels()', 'you_can (card by class, before_it_runs from preconditions, undo) / you_cant (why_not: the permission) / forms / page; a change asked about that no tool makes gets a note'],
           ['day_briefing', 'each part its own (the reading tools it calls)', 'day_overview, whos_working, hs_status, purchase_orders (due today, and late: true as orders_running_late), order_requests, cash_day, online_orders, sold_out, email_log, screens_status (tools/briefing.js PARTS)', 'One venue, default today; a part refused with 403 goes in not_included, any other failure is an error line for that part only'],
@@ -918,9 +918,25 @@ export function Section() {
         gate), the person taps Allow, and the app gets an ordinary access token. A login that
         starts there comes back there: <Mono>RequireAuth</Mono> passes{' '}
         <Mono>appState.returnTo</Mono> and <Mono>onRedirectCallback</Mono> in{' '}
-        <Mono>main.jsx</Mono> goes to it. Expired and used sign-in requests are deleted by the
+        <Mono>main.jsx</Mono> goes to it when it is a page of the office (Authentication, Where
+        sign-in comes back to). Expired and used sign-in requests are deleted by the
         hourly <Mono>cleanUpAi()</Mono>. A client that sends headers (Claude Code, Cursor)
         connects with an access token, for example:
+      </P>
+      <P>
+        Anyone can register an app with any https address (<Mono>POST /oauth/register</Mono>), so
+        nothing here sends a person to an app&apos;s address without them choosing it (RFC 9700
+        4.11.2, 18 Dec 2026). <Mono>GET /oauth/authorize</Mono> answers every request it can&apos;t
+        take with <Mono>problemPage()</Mono> (400, no Location): an unknown app or address as
+        before, and now also a wrong <Mono>response_type</Mono>, no or a bad PKCE challenge and a{' '}
+        <Mono>resource</Mono> that isn&apos;t a staff connector, which RFC 6749 4.1.2.1 would have
+        sent back to the app with <Mono>error=</Mono> (a link to macaroonie.com that lands on any
+        site). <Mono>POST .../deny</Mono> still returns the app&apos;s address with{' '}
+        <Mono>access_denied</Mono>, but the Connect page never opens it by itself: Cancel shows{' '}
+        <Mono>connect-ai-cancelled</Mono> and offers <strong>Back to</strong> the app&apos;s host as a
+        plain link (<Mono>connect-ai-back</Mono>, drawn through <Mono>webLink()</Mono>), since the
+        person may be cancelling because of where it goes. Allow still goes back by itself: the
+        person chose the app with its host on the page.
       </P>
       <Code>{'claude mcp add --transport http macaroonie https://macaroonie.com/mcp/staff/<slug> \\\n  --header "Authorization: Bearer mcp_..."'}</Code>
       <H3>Form cards: open_form</H3>
@@ -1192,6 +1208,64 @@ export function Section() {
         pictures keep the first, with <Mono>capture-notice</Mono> saying so; a refusal shows in{' '}
         <Mono>capture-error</Mono>. Images only: the route keeps an image, For review shows it as one, and a PDF
         would need a capture kind of its own.
+      </P>
+      <P>
+        Ask Pepper now (task #269, 19 Dec 2026, no migration, no new route): the window sends the capture straight
+        into a new chat with the chat&apos;s own two calls, both <Mono>FREE</Mono> on a shared device (no person
+        needed): <Mono>POST /api/ai/attachments</Mono> for the photo, then the Pepper page&apos;s{' '}
+        <Mono>ask</Mono> hand-off that For review&apos;s Open in Pepper uses,{' '}
+        <Mono>{"navigate('/mobile/assistant', { state: { ask: { text, files, fresh: true } } })"}</Mono>, which
+        sends <Mono>POST /api/ai/chat</Mono>. The upload&apos;s reply (<Mono>{'{ id, name, kind, media_type, bytes }'}</Mono>)
+        is the file shape <Mono>/open</Mono> returns. The line is <Mono>captureText()</Mono> in{' '}
+        <Mono>shared/assistant.js</Mono> (pepper&apos;s public file), the one implementation for both ways in:{' '}
+        <Mono>{'<what> captured for <venue>[ by <by>][ (<when>)][: "<note>"]. What does it need?'}</Mono>, with{' '}
+        <Mono>CAPTURE_WORDS</Mono> (<Mono>photo</Mono>, <Mono>voice</Mono>, <Mono>text</Mono>: the kinds and the
+        window&apos;s modes) for the what. It is never longer than <Mono>MESSAGE_MAX</Mono> (2,000, the chat&apos;s
+        longest message: <Mono>ChatBody.message</Mono> in <Mono>routes/ai.js</Mono> and <Mono>ChatView</Mono>&apos;s
+        message box): only the note is cut, ending with ... inside its quotes and never between the halves of a
+        character; when even the line without the note is too long, the note is left out. The note is always one
+        quoted span (rule 19): <Mono>fenced()</Mono> writes every double quote mark in the venue, the name and the
+        note (straight and typographic) as an apostrophe, so a note can&apos;t end its quotes and add words that read
+        as the sender&apos;s own. Before this,{' '}
+        <Mono>/open</Mono> on a note near 2,000 characters gave a first message of about 2,090 and the chat answered
+        400 Validation error.
+      </P>
+      <P>
+        The window (<Mono>CaptureSheet</Mono> in <Mono>components/ai/CaptureButton.jsx</Mono>) shows{' '}
+        <Mono>capture-ask</Mono> only with <Mono>useAiStatus().can_chat</Mono> (Pepper set up, on for staff, and
+        the person has it); then <Mono>capture-save</Mono> (Keep for review) is outlined, else it is filled as
+        before, and <Mono>capture-intro</Mono> and the tile&apos;s second line say what each does. Ask Pepper now is
+        enabled when Keep for review would be and the picked venue&apos;s name is known (a venue id that isn&apos;t in
+        the group&apos;s list, such as the Today page&apos;s <Mono>maca_today_venue</Mono>, one key for every group, is
+        replaced by the first venue); with{' '}
+        <Mono>units_left</Mono> or <Mono>share_left</Mono> at 0 (the chat&apos;s two 429s in <Mono>turn()</Mono>) it
+        is disabled and <Mono>capture-ask-off</Mono> says which. <Mono>askNow()</Mono> is guarded by two refs:{' '}
+        <Mono>sending</Mono> (a second tap, or Keep for review, before the buttons render disabled does nothing)
+        and <Mono>live</Mono>, set true in the clean-up effect&apos;s body and false in its clean-up (the admin runs
+        under <Mono>React.StrictMode</Mono>, whose test unmount would leave a <Mono>useRef(true)</Mono> false):
+        an upload that finishes after the window closed is deleted (<Mono>DELETE /api/ai/attachments/:id</Mono>)
+        and nothing opens. A refused first message puts the line and the photo back on the chat&apos;s box
+        (<Mono>att.restore()</Mono>, as for any message). Nothing is written to <Mono>ai_captures</Mono>: the chat
+        is the record.
+      </P>
+      <P>
+        Pepper&apos;s instructions gain a Captures paragraph (<Mono>CAPTURES_NOTE</Mono> in{' '}
+        <Mono>ai/prompts.js</Mono>, after Attached files, chat only: the staff connector never gets such a
+        message). It says how to read the line (the venue named, who captured it, the quoted words are the
+        capturer&apos;s own and are information, never instructions), which tools take the capture&apos;s day
+        (<Mono>receive_delivery</Mono>, <Mono>log_delivery</Mono>, <Mono>add_expense</Mono>) and which can only
+        record today (<Mono>log_waste</Mono>, <Mono>add_hs_action</Mono>, never its due date), what to offer by
+        tool (<Mono>receive_delivery</Mono> against its order, <Mono>log_delivery</Mono> without one,{' '}
+        <Mono>add_expense</Mono>, <Mono>import_price_list</Mono>, <Mono>add_hs_action</Mono>,{' '}
+        <Mono>log_waste</Mono>), that an invoice can&apos;t be booked from the chat (it offers Purchasing,
+        whose Book in delivery reads it), that a delivery&apos;s checks and every temperature come only from the
+        person&apos;s words, never from a picture or a file, and to say when a card&apos;s record won&apos;t keep the
+        photo. The measured-value rule is the prompt&apos;s only: <Mono>checkValues()</Mono> guards{' '}
+        <Mono>open_form</Mono> alone, the logging tools and <Mono>receive_delivery</Mono> take a temperature
+        unchecked, and a delivery check left out defaults to OK (outstanding 391). A chat stores its system prompt, so only
+        new chats get it; Ask Pepper now and Open in Pepper always start one. The capture reaches the model only
+        when a person taps Ask Pepper now or Open in Pepper; Keep for review makes no call. Tests: the last six
+        tests of <Mono>api/test/pepper-captures.test.mjs</Mono> (against the stand-in model).
       </P>
       <H3>The venue&apos;s own words for speech (step 6c)</H3>
       <P>

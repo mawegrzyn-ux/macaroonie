@@ -102,6 +102,49 @@ export async function venueLocalParts(startsAt, timezone) {
   return row
 }
 
+// A booking time as a client sends it: the date, T or a space, the time
+// (seconds and a fraction of one optional), then Z, an offset or nothing.
+const BOOKING_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i
+
+/**
+ * The instant of a booking time a guest, a device or staff sent (outstanding
+ * 226): the one reader for it. With Z or an offset it is that instant, kept
+ * as sent. Without one it is the venue's clock (`tz`), read the way the slot
+ * grid reads it (get_available_slots(): Postgres's `timestamp AT TIME ZONE`,
+ * which also settles the hour a clock change repeats or skips), so a naive
+ * 19:00 is the venue's 19:00 slot whatever zone the API process runs in.
+ * null when it isn't a real date and time (30 February, 24:00, a date with
+ * no time, any other text): the caller refuses it in its own words.
+ *
+ * The naive time goes to Postgres as numbers (make_timestamp()), never as a
+ * string cast `::timestamp`: postgres.js serializes a parameter Postgres
+ * types as a timestamp through `new Date(x)`, which reads a naive string in
+ * the process's zone. `tx` is the caller's transaction (no table is read).
+ */
+export async function bookingInstant(tx, text, tz) {
+  const m = typeof text === 'string' ? BOOKING_TIME.exec(text.trim()) : null
+  if (!m) return null
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(n => Number(n ?? 0))
+  const ms = Number(((m[7] ?? '') + '000').slice(0, 3))
+  // Date.UTC rolls 30 February into March and 24:00 into the next day: a real
+  // date and time comes back as it went in.
+  const wall = new Date(Date.UTC(y, mo - 1, d, h, mi, s, ms))
+  if (wall.getUTCFullYear() !== y || wall.getUTCMonth() !== mo - 1 || wall.getUTCDate() !== d
+      || wall.getUTCHours() !== h || wall.getUTCMinutes() !== mi || wall.getUTCSeconds() !== s) return null
+  const zone = m[8]
+  if (zone) {
+    if (zone.toUpperCase() === 'Z') return wall
+    const [, sign, oh, om = '0'] = /^([+-])(\d{2}):?(\d{2})?$/.exec(zone)
+    if (Number(oh) > 23 || Number(om) > 59) return null
+    return new Date(wall.getTime() - (sign === '-' ? -1 : 1) * (Number(oh) * 60 + Number(om)) * 60_000)
+  }
+  const [{ ts }] = await tx`
+    SELECT (make_timestamp(${y}::int, ${mo}::int, ${d}::int, ${h}::int, ${mi}::int, ${s + ms / 1000}::float8)
+              AT TIME ZONE ${tz || 'UTC'}) AS ts
+  `
+  return ts
+}
+
 function overlaps(aStart, aEnd, bStart, bEnd) {
   return aStart < bEnd && aEnd > bStart
 }
@@ -144,10 +187,8 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
     const covers  = newCovers ?? booking.covers
     const limits  = []
 
-    const localStr = newDate + ' ' + newTime + ':00'
-    const [{ ts: startsAt }] = await tx`
-      SELECT (${localStr}::timestamp AT TIME ZONE ${timezone}) AS ts
-    `
+    const startsAt = await bookingInstant(tx, newDate + 'T' + newTime, timezone)
+    if (!startsAt) throw httpError(422, 'That date or time doesn\'t exist')
     const endsAt = new Date(startsAt.getTime() + durationMs)
 
     const [rules] = await tx`

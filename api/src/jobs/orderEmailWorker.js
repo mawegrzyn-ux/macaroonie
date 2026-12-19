@@ -16,7 +16,10 @@
 //      fieldsFor(), the lines from detailsFor(), the design the venue uses
 //      (its own, the group's, else the built-in), the look and the brand
 //      (buildGuestEmail(), services/guestEmails.js). An order with no guest
-//      email is skipped, with no email_log row.
+//      email is skipped, with no email_log row; so is an email of this type
+//      email_log already has for the order (not failed): each type goes once
+//      per order, also when the job runs again (a worker killed mid-job, the
+//      catch-up sweep in services/orderSvc.js catchUpOnlineOrders()).
 //   2. After the transaction: draws and compiles it (renderGuestEmail(), soft:
 //      a markup slip is logged, the email still goes), sends the HTML with its
 //      plain-text part through the venue's provider (its settings, else the
@@ -38,7 +41,12 @@ export async function processOrderEmailJob({ data, log }) {
   const ctx = await withTenant(tenantId, async tx => {
     const [order] = await tx`SELECT * FROM orders WHERE id = ${orderId} AND tenant_id = ${tenantId}`
     if (!order?.guest_email) return null
-    const [items, promotions, [venue], [settings], [ordering], [site]] = await Promise.all([
+    const [sent] = await tx`
+      SELECT 1 FROM email_log
+       WHERE order_id = ${orderId} AND tenant_id = ${tenantId} AND template_type = ${type} AND status <> 'failed'
+       LIMIT 1`
+    if (sent) return { sent: true }
+    const [items, promotions, [venue], [settings], [ordering], [site], [back]] = await Promise.all([
       tx`SELECT * FROM order_items WHERE order_id = ${orderId} AND tenant_id = ${tenantId} ORDER BY sort_order`,
       tx`SELECT name, code, discount_pence FROM order_promotions WHERE order_id = ${orderId} AND tenant_id = ${tenantId} ORDER BY created_at, name`,
       tx`
@@ -49,15 +57,20 @@ export async function processOrderEmailJob({ data, log }) {
       tx`SELECT * FROM venue_email_settings WHERE venue_id = ${order.venue_id} AND tenant_id = ${tenantId}`,
       tx`SELECT collection_instructions, confirmation_note FROM ordering_settings WHERE venue_id = ${order.venue_id} AND tenant_id = ${tenantId}`,
       tx`SELECT subdomain_slug, custom_domain, custom_domain_verified FROM tenant_site WHERE tenant_id = ${tenantId} LIMIT 1`,
+      // What a refund put back on gift vouchers (the refund line says it apart from the money).
+      tx`
+        SELECT COALESCE(SUM(refunded_pence), 0)::int AS pence, COUNT(*) FILTER (WHERE refunded_pence > 0)::int AS n
+          FROM order_payments WHERE order_id = ${orderId} AND tenant_id = ${tenantId} AND gateway = 'gift_voucher'`,
     ])
     const fields = fieldsFor({
-      kindId, order, venue, ordering,
+      kindId, order: { ...order, voucher_refunded_pence: back?.pence || 0, voucher_refunds: back?.n || 0 }, venue, ordering,
       orderLink: `${guestManageOrigin(site)}/order/status/${order.public_token}`,
     })
     const email = await buildGuestEmail(tx, { tenantId, venueId: order.venue_id, kindId, fields, details: detailsFor({ order, items, promotions }) })
     return { order, venue, settings, email }
   })
   if (!ctx) return { status: 'skipped' }
+  if (ctx.sent) return { status: 'already_sent' }
 
   // 2. Draw and compile (MJML loads on the first one in a process), then send and log.
   const { order, venue, settings, email } = ctx

@@ -21,14 +21,21 @@ import { chatExportName, cleanTitle, TITLE_MAX } from '@shared/chatExport.js'
 const KEY = 'maca_ai_conversation'
 
 export function useRememberedConversation() {
-  const [id, setId] = useState(() => {
-    try { return localStorage.getItem(KEY) || null } catch { return null }
+  // view: the key for the page's ChatView. It changes when another chat is
+  // opened or a new one started, never when the open chat's own first turn
+  // gives it its id (ChatView passes { same: true }): a remount there would
+  // throw away what the person is using, such as a deck shown full screen.
+  const [chat, setChat] = useState(() => {
+    let id = null
+    try { id = localStorage.getItem(KEY) || null } catch { /* no storage */ }
+    return { id, view: 0 }
   })
-  function set(next) {
-    setId(next)
+  function set(next, how) {
+    const id = next ?? null
+    setChat(c => ({ id, view: how?.same || id === c.id ? c.view : c.view + 1 }))
     try { next ? localStorage.setItem(KEY, next) : localStorage.removeItem(KEY) } catch {}
   }
-  return [id, set]
+  return [chat.id, set, 'chat-' + chat.view]
 }
 
 /** Recent conversations: open one, name it (an explicit Save), export it as a
@@ -144,7 +151,7 @@ export function ConversationList({ activeId, onPick, className }) {
 }
 
 export default function AssistantDrawer({ open, onClose, ask = null, onAsked = null }) {
-  const [conversationId, setConversationId] = useRememberedConversation()
+  const [conversationId, setConversationId, chatKey] = useRememberedConversation()
   const [showHistory, setShowHistory] = useState(false)
   // Words from the ask bar carry on the remembered chat: shown as soon as
   // they arrive (the list of earlier chats closes), sent once by ChatView.
@@ -190,7 +197,7 @@ export default function AssistantDrawer({ open, onClose, ask = null, onAsked = n
             <ConversationList activeId={conversationId} onPick={id => { setConversationId(id); setShowHistory(false) }} />
           </div>
         ) : (
-          <ChatView key={conversationId || 'new'} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" pageAware
+          <ChatView key={chatKey} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" pageAware
             ask={askHere} onAsked={onAsked} />
         )}
       </aside>

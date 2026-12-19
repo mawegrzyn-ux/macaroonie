@@ -16,7 +16,11 @@ import { notificationQueue } from '../jobs/queues.js'
 import { upsertCustomer } from '../routes/customers.js'
 import { loadMenuVersions } from './menuReleases.js'
 import { loadOpeningHours } from './siteDataSvc.js'
-import { getGateway, checkoutGateways, paymentContext, COUNTER_METHODS } from './paymentGateways/index.js'
+import { getGateway, checkoutGateways, paymentContext, onlinePart, leastCharge, COUNTER_METHODS } from './paymentGateways/index.js'
+import {
+  checkOrderCodes, planOrderVouchers, holdOrderVouchers, useOrderVouchers, settleOrderVouchers,
+  MAX_ORDER_VOUCHERS, HOLD_AFTER_EXPIRY_MINUTES, GIFT_VOUCHER,
+} from './orderVouchers.js'
 import { itemChoices, variantRules, fromPrice, priceVaries, isPriced, priceBasket } from '../../../shared/orderPricing.js'
 import { normaliseCombo, stepChoices, dealSwapIds } from '../../../shared/combos.js'
 import { menuOnAt, menuOnDate, scheduleLabel, isScheduled } from '../../../shared/menuSchedule.js'
@@ -548,6 +552,8 @@ export function publicOrder(order, items, venue, promotions = []) {
     promotions: shapePromos(promotions),
     charges: shapeCharges(order.charges), charges_pence: int(order.charges_pence) || 0,
     total_pence: order.total_pence, vat_pence: order.vat_pence,
+    // What gift vouchers pay (O1, migration 358) and what is paid so far: the rest is due at collection.
+    voucher_pence: int(order.voucher_pence) || 0, paid_pence: int(order.paid_pence) || 0,
     payment_method: order.payment_method,
     payment_status: order.payment_status,
     refunded_pence: order.refunded_pence,
@@ -610,14 +616,26 @@ function settleLoyalty(order) {
   import('./loyaltySvc.js').then(m => m.settleOrder(order.tenant_id, order.id)).catch(() => {})
 }
 
+/**
+ * The one job id of an order's email of a type (order_confirmation,
+ * order_ready, order_cancelled: each goes at most once per order). BullMQ
+ * keeps one job per id, so adding it again (the catch-up sweep, a step run
+ * twice) is a no-op while the first is kept; the worker also skips an email
+ * email_log already has (jobs/orderEmailWorker.js).
+ */
+export const orderEmailJobId = (orderId, type) => 'order_email-' + type + '-' + orderId
+
+// Fire and forget in a request (rule 17: Redis may be down); the sweep awaits it.
 function queueEmail(order, type) {
-  if (!order.guest_email) return
-  notificationQueue.add('order_email', { orderId: order.id, tenantId: order.tenant_id, type })
-    .catch(() => {})
+  if (!order.guest_email) return Promise.resolve(false)
+  return notificationQueue.add('order_email', { orderId: order.id, tenantId: order.tenant_id, type }, { jobId: orderEmailJobId(order.id, type) })
+    .then(() => true, () => false)
 }
 
 // An order just became 'placed' (paid, or pay at venue): tell the kitchen
-// and the guest.
+// and the guest. Each step runs after the commit, so a worker killed in
+// between leaves it undone: catchUpOnlineOrders() (the online-catch-up job)
+// does it again a minute later, and every step is safe to run twice.
 function afterPlaced(order) {
   notify(order, 'created')
   queueEmail(order, 'order_confirmation')
@@ -655,6 +673,37 @@ async function placeOrder(tx, order, settings, actor) {
   if (settings.auto_accept) await addEvent(tx, o, 'status', { from: 'placed', to: 'accepted', actor: 'system', detail: { auto: true } })
   return o
 }
+
+// An order whose payment is settled for now is placed: its gift vouchers
+// used first (O1, services/orderVouchers.js), in the same transaction, then
+// paid when what is paid covers the total (else the rest is due at
+// collection: unpaid, as Pay when you collect). A voucher put back in the
+// office meanwhile can't be used: the order is still placed, with a note.
+async function placeWithVouchers(tx, order, settings, actor, { unpaid = order.payment_status } = {}) {
+  let o = order
+  if (Number(o.voucher_pence) > 0) {
+    const { used, failed } = await useOrderVouchers(tx, o)
+    const lost = failed.reduce((n, f) => n + f.amount_pence, 0)
+    const [u] = await tx`
+      UPDATE orders SET paid_pence = paid_pence + ${used}, voucher_pence = voucher_pence - ${lost}
+       WHERE id = ${o.id} RETURNING ${ORDER_COLS}
+    `
+    o = u
+    if (used) await addEvent(tx, o, 'payment', { detail: { gateway: GIFT_VOUCHER, amount_pence: used, status: 'succeeded' }, actor })
+    for (const f of failed) {
+      await addEvent(tx, o, 'note', {
+        detail: { message: 'Gift voucher ' + (f.code_hint ? '...' + f.code_hint + ' ' : '') + 'was put back before the order was placed: take ' + pounds(f.amount_pence) + ' when the guest collects', payment_id: f.payment_id },
+        actor: 'system',
+      })
+    }
+  }
+  const [p] = await tx`
+    UPDATE orders SET payment_status = CASE WHEN paid_pence > 0 AND paid_pence >= total_pence THEN 'paid' ELSE ${unpaid} END
+     WHERE id = ${o.id} RETURNING ${ORDER_COLS}
+  `
+  return placeOrder(tx, p, settings, actor)
+}
+const pounds = p => '\u00a3' + ((Number(p) || 0) / 100).toFixed(2)
 
 const CreateError = (status, message, extra) => Object.assign(httpError(status, message), extra || {})
 
@@ -712,7 +761,12 @@ export async function loadPrivacy(tx, tenantId) {
 // words_changed with them ({ privacy }) and nothing is stored, so the guest
 // reads and ticks again. An order without it (a page from before) records
 // the words worked out now.
-export async function createOrder({ venue, body, gatewayCtx = {} }) {
+export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
+  // Gift voucher codes (O1, docs/VOUCHERS.md 6.7): up to two, wrong ones
+  // counted against the address in a transaction of their own first (D14).
+  const codes = [...new Set((body.voucher_codes || []).map(c => String(c).trim()).filter(Boolean))]
+  if (codes.length > MAX_ORDER_VOUCHERS) throw CreateError(422, 'Use up to ' + MAX_ORDER_VOUCHERS + ' gift vouchers on one order', { code: 'voucher' })
+  if (codes.length) await checkOrderCodes(venue, codes, ip)
   // The group's payment accounts (Stripe, migration 215) for the gateways.
   gatewayCtx = { ...(await paymentContext(venue)), ...gatewayCtx }
   const tz = venue.timezone
@@ -734,8 +788,12 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
       throw httpError(409, WORDS_CHANGED_WORDS, { code: 'words_changed', privacy })
     }
 
-    const gateway = checkoutGateways(settings, { venue, ...gatewayCtx }).find(g => g.key === body.payment_method)
-    if (!gateway) throw CreateError(422, 'That payment method is not available')
+    // No payment method is needed when gift vouchers pay for everything (checked once the order is priced).
+    let gateway = null
+    if (body.payment_method) {
+      gateway = checkoutGateways(settings, { venue, ...gatewayCtx }).find(g => g.key === body.payment_method)
+      if (!gateway) throw CreateError(422, 'That payment method is not available')
+    } else if (!codes.length) throw CreateError(422, 'Choose how to pay')
 
     // Collection time
     let promisedAt
@@ -810,6 +868,15 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
     }
     const usedUp = await lockUses(tx, venue.tenant_id, priced.promotions.map(p => p.id))
     if (usedUp) throw CreateError(422, `Sorry, ${usedUp} has just run out: please check your basket`, { code: 'promo_invalid' })
+    // Gift vouchers (O1): each voucher row locked, then its holds; each takes
+    // what it has, up to what is still due, leaving a card at least its
+    // least charge (Stripe's 30p). Covering it all, no card is needed.
+    const vouchers = codes.length
+      ? await planOrderVouchers(tx, venue, { codes, due: priced.total_pence, minimum: leastCharge(gateway?.key, venue.currency) })
+      : []
+    const voucherPence = vouchers.reduce((n, v) => n + v.take, 0)
+    if (voucherPence > 0 && voucherPence >= priced.total_pence) gateway = getGateway(GIFT_VOUCHER)
+    else if (!gateway) throw CreateError(422, 'Your gift vouchers don\'t cover the whole order now: choose how to pay the rest', { code: 'voucher_short' })
 
     const [{ next }] = await tx`
       SELECT COALESCE(MAX(order_number), 0) + 1 AS next FROM orders
@@ -819,8 +886,9 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
     // No platform fee for a group on its own Stripe account (migration 332):
     // Stripe takes an application fee only through Connect, so it is recorded as 0.
     const feePercent = gatewayCtx.tenant?.stripe?.fee_allowed === false ? 0 : (Number(feePct) || 0)
-    // The platform fee is on what the guest pays for the dishes (after promotions, before tips).
-    const feePence = Math.round((priced.subtotal_pence - priced.discount_pence) * feePercent / 100)
+    // The platform fee is on what the guest pays for the dishes (after promotions, before tips),
+    // less what gift vouchers pay: a voucher pays for the food first (D16).
+    const feePence = Math.round(Math.max(0, priced.subtotal_pence - priced.discount_pence - voucherPence) * feePercent / 100)
     const customerId = body.customer.email
       ? await upsertCustomer(tx, venue.tenant_id, { name: body.customer.name, email: body.customer.email, phone: body.customer.phone })
       : null
@@ -847,7 +915,7 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
                           guest_name, guest_email, guest_phone, notes, allergy_note, marketing_opt_in,
                           data_consent_at, consent,
                           currency, subtotal_pence, discount_pence, tip_pence, total_pence, vat_pence,
-                          platform_fee_percent, platform_fee_pence,
+                          platform_fee_percent, platform_fee_pence, voucher_pence,
                           payment_method, payment_status, order_type_id, revenue_stream_id,
                           charges, charges_pence, flows)
       VALUES (${venue.tenant_id}, ${venue.id}, 'web', 'collection', ${serviceDate}, ${Number(next)},
@@ -856,7 +924,7 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
               ${body.notes || null}, ${body.allergy_note || null}, ${!!body.marketing_opt_in},
               ${consentAt}, ${tx.json(consent)},
               ${venue.currency || 'GBP'}, ${priced.subtotal_pence}, ${priced.discount_pence}, ${priced.tip_pence}, ${priced.total_pence}, ${priced.vat_pence},
-              ${feePercent}, ${feePence},
+              ${feePercent}, ${feePence}, ${voucherPence},
               ${gateway.key}, 'unpaid', ${settings.order_type_ids?.collection || null}, ${settings.revenue_stream_id || null},
               ${tx.json(priced.charges || [])}, ${priced.charges_pence || 0},
               ${flows ? tx.json({
@@ -896,14 +964,44 @@ export async function createOrder({ venue, body, gatewayCtx = {} }) {
                   WHERE id = ${r.redemption.id} AND tenant_id = ${venue.tenant_id}`
       }
     }
+    // The vouchers' holds last the order's own expiry and a little more (docs/VOUCHERS.md 4).
+    if (vouchers.length) {
+      await holdOrderVouchers(tx, venue, order, vouchers, {
+        expires_at: new Date(now.getTime() + (PENDING_TTL_MINS + HOLD_AFTER_EXPIRY_MINUTES) * 60_000),
+      })
+    }
     await addEvent(tx, order, 'status', { to: 'pending_payment', actor: 'guest', detail: { channel: 'web' } })
     return { order, settings, gateway }
   })
 
   // The gateway may call an outside service, so it runs after the order
-  // is committed. A failure leaves the order unpaid; the guest can retry.
-  const payment = await startPayment(venue, created.order, created.settings, created.gateway, gatewayCtx)
-  return payment
+  // is committed. A failure gives the order up at once (the guest never got
+  // its link, so nothing could pay it): its gift vouchers' holds are let go,
+  // so placing it again with the same voucher works.
+  try {
+    return await startPayment(venue, created.order, created.settings, created.gateway, gatewayCtx)
+  } catch (err) {
+    await giveUpUnstarted(venue.tenant_id, created.order.id)
+      .catch(e => console.warn('Order not given up after its payment failed to start', created.order.id, e?.message))
+    throw err
+  }
+}
+
+// An order whose payment could not be started (createOrder()): expired now,
+// as expireStaleOrders() would in half an hour, unless something paid it.
+async function giveUpUnstarted(tenantId, orderId) {
+  const reason = 'The payment could not be started'
+  const [o] = await withTenant(tenantId, async tx => {
+    const rows = await tx`
+      UPDATE orders SET status = 'expired', cancelled_at = now(), cancel_reason = ${reason}
+       WHERE id = ${orderId} AND tenant_id = ${tenantId} AND status = 'pending_payment' AND paid_pence = 0
+       RETURNING id, tenant_id, venue_id, status, order_number, payment_status, voucher_pence`
+    if (rows[0]) await addEvent(tx, rows[0], 'status', { from: 'pending_payment', to: 'expired', actor: 'system', detail: { reason } })
+    return rows
+  })
+  if (!o) return
+  if (Number(o.voucher_pence) > 0) await settleOrderVouchers(tenantId, o.id)
+  notify(o, 'updated')
 }
 
 // Start (or restart) the payment for a pending order.
@@ -924,22 +1022,25 @@ export async function startPayment(venue, order, settings, gateway, gatewayCtx =
     let o = await loadOrderRow(tx, order.id)
     let client = null
     if (result.status === 'none') {
-      o = await placeOrder(tx, o, settings, 'guest')
+      // Pay when you collect, or gift vouchers pay it all: the vouchers are used now.
+      o = await placeWithVouchers(tx, o, settings, 'guest')
     } else {
       const status = result.status === 'succeeded' ? 'succeeded' : 'pending'
+      // The gateway charges what gift vouchers don't pay (onlinePart()).
+      const amount = result.amount_pence ?? onlinePart(o)
       const [p] = await tx`
         INSERT INTO order_payments (order_id, tenant_id, gateway, gateway_ref, amount_pence, status, raw)
         VALUES (${o.id}, ${o.tenant_id}, ${gateway.key}, ${result.ref ?? null},
-                ${result.amount_pence ?? o.total_pence}, ${status}, ${tx.json(result.raw ?? {})})
+                ${amount}, ${status}, ${tx.json(result.raw ?? {})})
         RETURNING id
       `
       if (status === 'succeeded') {
         const [paid] = await tx`
-          UPDATE orders SET payment_status = 'paid', paid_pence = paid_pence + ${result.amount_pence ?? o.total_pence}
+          UPDATE orders SET paid_pence = paid_pence + ${amount}
            WHERE id = ${o.id} RETURNING ${ORDER_COLS}
         `
         await addEvent(tx, paid, 'payment', { detail: { gateway: gateway.key, payment_id: p.id, status }, actor: 'guest' })
-        o = await placeOrder(tx, paid, settings, 'guest')
+        o = await placeWithVouchers(tx, paid, settings, 'guest', { unpaid: 'unpaid' })
       } else {
         const [pending] = await tx`UPDATE orders SET payment_status = 'pending' WHERE id = ${o.id} RETURNING ${ORDER_COLS}`
         o = pending
@@ -955,8 +1056,27 @@ export async function startPayment(venue, order, settings, gateway, gatewayCtx =
 
 // A gateway reports a payment's outcome (from the browser via
 // confirmFromClient, or from a webhook). Idempotent: a payment that has
-// already succeeded is left alone.
-export async function applyPaymentResult(tenantId, paymentId, { status, raw = {} }) {
+// already succeeded is left alone, and so is a repeat of its webhook: the
+// steps after the commit (afterPlaced()) aren't run again here. A worker
+// killed between the commit and those steps is caught up by the minute
+// sweep (catchUpOnlineOrders()), not by the repeat: the repeat only comes
+// when the first answer never reached the sender, and these steps can be
+// cut after it has (the browser's confirm, then a webhook answered at once).
+export async function applyPaymentResult(tenantId, paymentId, result) {
+  const { res, placed, updated, duplicate } = await commitPaymentResult(tenantId, paymentId, result)
+  if (placed) afterPlaced(placed)
+  else if (updated) notify(updated, 'updated')
+  if (duplicate) await refundDuplicate(tenantId, duplicate)
+  return res
+}
+
+/**
+ * applyPaymentResult()'s transaction alone: the payment and the order as
+ * they are committed, and what the steps after the commit need ({ res,
+ * placed, updated, duplicate }). Only applyPaymentResult() calls it; the
+ * tests call it to leave an order as a worker killed after the commit does.
+ */
+export async function commitPaymentResult(tenantId, paymentId, { status, raw = {} }) {
   let placed = null
   let updated = null
   let duplicate = null
@@ -980,15 +1100,18 @@ export async function applyPaymentResult(tenantId, paymentId, { status, raw = {}
       return { order: o, payment: pay }
     }
     if (next === 'succeeded') {
+      // Placing it now: paid once the order's gift vouchers are used too
+      // (placeWithVouchers(), same transaction); otherwise paid, as before.
+      const placing = o.status === 'pending_payment'
       const [paid] = await tx`
-        UPDATE orders SET payment_status = 'paid', paid_pence = paid_pence + ${pay.amount_pence}
+        UPDATE orders SET paid_pence = paid_pence + ${pay.amount_pence}, payment_status = ${placing ? o.payment_status : 'paid'}
          WHERE id = ${o.id} RETURNING ${ORDER_COLS}
       `
       o = paid
       await addEvent(tx, o, 'payment', { detail: { gateway: pay.gateway, payment_id: pay.id, status: next }, actor: 'guest' })
-      if (o.status === 'pending_payment') {
+      if (placing) {
         const settings = await loadSettings(tx, o.venue_id)
-        o = await placeOrder(tx, o, settings, 'guest')
+        o = await placeWithVouchers(tx, o, settings, 'guest', { unpaid: 'unpaid' })
         placed = o
       } else if (o.status === 'expired' || o.status === 'cancelled') {
         // Paid after the order was given up on: keep the record so staff
@@ -1003,10 +1126,7 @@ export async function applyPaymentResult(tenantId, paymentId, { status, raw = {}
     }
     return { order: o, payment: pay }
   })
-  if (placed) afterPlaced(placed)
-  else if (updated) notify(updated, 'updated')
-  if (duplicate) await refundDuplicate(tenantId, duplicate)
-  return res
+  return { res, placed, updated, duplicate }
 }
 
 async function refundDuplicate(tenantId, { payment, order }) {
@@ -1073,6 +1193,10 @@ export async function changeStatus(tenantId, orderId, to, { actor, reason = null
       refund = { error: err.message }
     }
   }
+  // Its gift vouchers (O1): held ones released (used ones came back with the refund above).
+  if ((to === 'rejected' || to === 'cancelled') && Number(res.voucher_pence) > 0) {
+    await settleOrderVouchers(tenantId, orderId).catch(err => console.warn('Online order gift vouchers not settled', orderId, err?.message))
+  }
   const order = refund?.order || res
   afterStatus(order, from)
   return { order, refund }
@@ -1133,7 +1257,7 @@ export async function refundOrder(tenantId, orderId, { amountPence = null, reaso
     const payments = await tx`
       SELECT * FROM order_payments
        WHERE order_id = ${o.id} AND status IN ('succeeded', 'partially_refunded')
-       ORDER BY created_at DESC
+       ORDER BY created_at DESC, id DESC
     `
     return { order: o, want, payments }
   })
@@ -1191,13 +1315,14 @@ export async function expireStaleOrders(log) {
        SET status = 'expired', cancelled_at = now(), cancel_reason = 'Payment not completed'
      WHERE status = 'pending_payment'
        AND created_at < now() - make_interval(mins => ${PENDING_TTL_MINS})
-     RETURNING id, tenant_id, venue_id, status, order_number, payment_status
+     RETURNING id, tenant_id, venue_id, status, order_number, payment_status, voucher_pence
   `
   for (const o of rows) {
     try {
       await withTenant(o.tenant_id, async tx => {
         await addEvent(tx, o, 'status', { from: 'pending_payment', to: 'expired', actor: 'system' })
-        const pending = await tx`SELECT * FROM order_payments WHERE order_id = ${o.id} AND status = 'pending'`
+        // Gift voucher payments are settled below, with their holds.
+        const pending = await tx`SELECT * FROM order_payments WHERE order_id = ${o.id} AND status = 'pending' AND gateway <> ${GIFT_VOUCHER}`
         for (const p of pending) {
           const g = getGateway(p.gateway)
           try { await g?.cancel?.({ payment: p }) } catch (err) { log?.warn?.({ err, payment: p.id }, 'Could not cancel payment') }
@@ -1207,9 +1332,113 @@ export async function expireStaleOrders(log) {
     } catch (err) {
       log?.warn?.({ err, order: o.id }, 'Order expiry follow-up failed')
     }
+    // Its gift vouchers' holds released (O1); the vouchers job tries again if this fails.
+    if (Number(o.voucher_pence) > 0) {
+      await settleOrderVouchers(o.tenant_id, o.id).catch(err => log?.warn?.({ err, order: o.id }, 'Online order gift vouchers not settled'))
+    }
     notify(o, 'updated')
   }
   return rows.length
+}
+
+// ── Catch-up sweep (the online-catch-up job) ──────────────────
+// The steps after an online order's commit (afterPlaced(), afterStatus(), a
+// kitchen screen's bump in routes/posApi.js afterKitchen()) run once the
+// answer may already have gone, so a worker killed in between (a memory
+// restart, a deploy) leaves them undone and nothing sends the request again.
+// Every minute this does the ones that matter again, for orders whose step
+// is between CATCH_UP_GRACE_SECS (the live step has had its chance) and
+// CATCH_UP_MINS old: an accepted order with no kitchen ticket goes to the
+// kitchen, an order the kitchen finished moves to ready (and collected), and
+// a confirmation or ready email that email_log doesn't have is queued (its
+// one job id, so never twice). The broadcast needs nothing: the Online orders
+// board polls. Loyalty has its own sweep (sweepLoyalty()).
+export const CATCH_UP_GRACE_SECS = 30
+export const CATCH_UP_MINS = 15
+// Who moved an order on, in its history, when the sweep did it.
+export const CATCH_UP_ACTOR = 'Kitchen screen (caught up)'
+
+/**
+ * What the sweep does for one order (a row of catchUpOnlineOrders()'s
+ * query): { kitchen: send it to the kitchen, moves: [{ source, order_id,
+ * status }] for applyOnlineMoves(), emails: [type] }. Pure.
+ */
+export function catchUpSteps(r) {
+  const preparing = ['accepted', 'preparing'].includes(r.status)
+  const kitchen = preparing && r.has_kitchen && r.kitchen_takes && !r.kitchen_status && !!r.accepted_due
+  const moves = []
+  if (r.kitchen_moves && r.kitchen_status === 'ready' && preparing && r.kitchen_ready_due) {
+    moves.push({ source: 'online', order_id: r.id, status: 'ready' })
+  }
+  if (r.kitchen_moves && r.kitchen_status === 'collected' && r.kitchen_collected_due && (preparing || r.status === 'ready')) {
+    if (preparing) moves.push({ source: 'online', order_id: r.id, status: 'ready' })
+    moves.push({ source: 'online', order_id: r.id, status: 'completed' })
+  }
+  const emails = []
+  if (r.guest_email && r.placed_due && !r.confirmation_logged) emails.push('order_confirmation')
+  if (r.guest_email && r.status === 'ready' && r.ready_due && !r.ready_logged) emails.push('order_ready')
+  return { kitchen, moves, emails }
+}
+
+/**
+ * The online-catch-up job's sweep, across tenants (system mode to find the
+ * orders, each order's steps as its tenant). Online orders still in the
+ * kitchen's hands (placed to ready) placed within the kitchen's day
+ * (STALE_HOURS); each step only within its own window. Every step is safe to
+ * run twice. Returns { kitchen, moved, emails }; never throws.
+ */
+export async function catchUpOnlineOrders({ log = console } = {}) {
+  const out = { kitchen: 0, moved: 0, emails: 0 }
+  try {
+    const k = await import('./kitchenSvc.js')
+    const { STALE_HOURS } = await import('../../../shared/pos/kitchen.js')
+    const due = col => systemSql`(${col} < now() - make_interval(secs => ${CATCH_UP_GRACE_SECS})
+                            AND ${col} > now() - make_interval(mins => ${CATCH_UP_MINS}))`
+    const sent = type => systemSql`EXISTS (SELECT 1 FROM email_log e WHERE e.order_id = o.id AND e.tenant_id = o.tenant_id
+                                      AND e.template_type = ${type} AND e.status <> 'failed')`
+    const rows = await systemSql`
+     SELECT * FROM (
+      SELECT o.*, o.service_date::text AS service_date,
+             k.status AS kitchen_status,
+             EXISTS (SELECT 1 FROM kds_stations s
+                      WHERE s.tenant_id = o.tenant_id AND s.venue_id = o.venue_id AND s.is_active
+                        AND s.kind = ANY(${k.KITCHEN_KINDS}::text[])) AS has_kitchen,
+             COALESCE(ps.kds_online_orders, true) AS kitchen_takes,
+             COALESCE(ps.kds_online_ready, true) AS kitchen_moves,
+             COALESCE(${due(systemSql`o.placed_at`)}, false) AS placed_due,
+             COALESCE(${due(systemSql`o.accepted_at`)}, false) AS accepted_due,
+             COALESCE(${due(systemSql`o.ready_at`)}, false) AS ready_due,
+             COALESCE(${due(systemSql`k.ready_at`)}, false) AS kitchen_ready_due,
+             COALESCE(${due(systemSql`k.collected_at`)}, false) AS kitchen_collected_due,
+             ${sent('order_confirmation')} AS confirmation_logged,
+             ${sent('order_ready')} AS ready_logged
+        FROM orders o
+        LEFT JOIN kds_orders k ON k.id = 'web-' || o.id::text AND k.tenant_id = o.tenant_id
+        LEFT JOIN pos_settings ps ON ps.venue_id = o.venue_id AND ps.tenant_id = o.tenant_id
+       WHERE o.status IN ('placed', 'accepted', 'preparing', 'ready')
+         AND o.placed_at > now() - make_interval(hours => ${STALE_HOURS})
+     ) x
+     WHERE placed_due OR accepted_due OR ready_due OR kitchen_ready_due OR kitchen_collected_due`
+    for (const r of rows) {
+      const steps = catchUpSteps(r)
+      try {
+        if (steps.kitchen && await k.kitchenOnOnlineOrder(r)) out.kitchen++
+        if (steps.moves.length) {
+          out.moved += await k.applyOnlineMoves(r.tenant_id, r.venue_id, steps.moves, { actor: CATCH_UP_ACTOR, log })
+        }
+        for (const type of steps.emails) {
+          // One already queued (waiting, or failed and kept) is left to its job.
+          if (await notificationQueue.getJob(orderEmailJobId(r.id, type))) continue
+          if (await queueEmail(r, type)) out.emails++
+        }
+      } catch (err) {
+        log.warn?.({ err, order: r.id }, 'Online order catch-up failed')
+      }
+    }
+  } catch (err) {
+    log.warn?.({ err }, 'Online order catch-up sweep failed')
+  }
+  return out
 }
 
 // ── Loading for the admin and the guest ───────────────────────
@@ -1239,7 +1468,7 @@ export async function loadPublicOrderByToken(token) {
     const items = await loadItems(tx, meta.id)
     const promotions = await loadOrderPromotions(tx, meta.id)
     const [pending] = await tx`
-      SELECT id, gateway FROM order_payments WHERE order_id = ${meta.id} AND status IN ('pending', 'failed')
+      SELECT id, gateway FROM order_payments WHERE order_id = ${meta.id} AND status IN ('pending', 'failed') AND gateway <> ${GIFT_VOUCHER}
        ORDER BY created_at DESC LIMIT 1
     `
     return { order: o, items, promotions, venue: { name: meta.venue_name, timezone: meta.timezone }, pendingPayment: pending || null }

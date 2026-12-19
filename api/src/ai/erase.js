@@ -7,8 +7,8 @@
 // staff or website, that mentions one of the guest's identifiers (their
 // full name, email or phone as written: case ignored, whole words) has them
 // replaced with [removed] in its messages, title and cards, its thinking
-// blocks and attached files removed, its unanswered cards cancelled, and is
-// closed (closed_reason 'erased'). A chat's history is replayed to the model
+// blocks, attached files and slide decks (migration 363) removed, its
+// unanswered cards cancelled, and is closed (closed_reason 'erased'). A chat's history is replayed to the model
 // exactly as stored, so one that has been edited can be read but not carried
 // on. The audit (ai_actions) has the identifiers replaced in its input and
 // result, and so has a picture's instructions (ai_images, migration 336). A
@@ -16,7 +16,7 @@
 //
 // cleanUpAi(log): the hourly clean-up (jobs/ai-cleanup.js). Chats idle longer
 // than the tenant's chat_retention_days are deleted with their messages,
-// cards and files; the audit's input and result are cleared after a year,
+// cards, files and slide decks (by cascade); the audit's input and result are cleared after a year,
 // and so are a picture's instructions and who asked for it;
 // unsent uploads go after a day, used or expired guest codes after a day,
 // per-person usage after 400 days.
@@ -128,6 +128,9 @@ export async function eraseFromAi(tx, tenantId, values) {
       `
     }
     await tx`DELETE FROM ai_attachments WHERE conversation_id = ${id} AND tenant_id = ${tenantId}`
+    // Its slide decks (migration 363): their words came from make_deck's
+    // inputs in this chat, found above; the decks go whole.
+    await tx`DELETE FROM ai_decks WHERE conversation_id = ${id} AND tenant_id = ${tenantId}`
     await tx`
       UPDATE ai_conversations
          SET title = ${c?.title ? scrub(c.title, re) : null},

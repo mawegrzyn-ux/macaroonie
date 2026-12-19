@@ -20,11 +20,13 @@ export default {
   isAvailable() { return true },
 
   async start({ order }) {
+    // What gift vouchers don't pay (orders.voucher_pence, migration 358).
+    const amount = Math.max(0, (Number(order.total_pence) || 0) - (Number(order.voucher_pence) || 0))
     return {
       status: 'pending',
       ref: 'demo_' + randomUUID(),
-      amount_pence: order.total_pence,
-      client: { type: 'demo', amount_pence: order.total_pence, currency: order.currency },
+      amount_pence: amount,
+      client: { type: 'demo', amount_pence: amount, currency: order.currency },
     }
   },
 
