@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
+import { openDay } from './support/fixtures/bookings.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { sql as appSql } from '../src/config/db.js'
 import { env } from '../src/config/env.js'
@@ -41,6 +42,8 @@ async function pub(method, url, { body, headers = {} } = {}) {
   return { status: res.statusCode, headers: res.headers, body: res.body, json }
 }
 
+// An online order's day (ordering keeps its own hours, open every day). A
+// booking's day is openDay(n): the fixtures' schedule closes some days.
 const day = n => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 const host = sub => sub + '.' + env.PUBLIC_ROOT_DOMAIN
 
@@ -75,9 +78,10 @@ test('RLS holds for the app\'s own role: the bare pool sees no tenant rows', t =
 test('booking widget: venue, slots, a booking, then the guest\'s manage page', async () => {
   const v = await pub('GET', `/widget-api/venues/${V}`)
   assert.equal(v.status, 200, v.body)
-  const slots = await pub('GET', `/api/venues/${V}/slots?date=${day(3)}&covers=2`)
+  const date = openDay(3)
+  const slots = await pub('GET', `/api/venues/${V}/slots?date=${date}&covers=2`)
   assert.equal(slots.status, 200, slots.body)
-  const book = await pub('POST', `/widget-api/venues/${V}/book`, { body: { date: day(3), time: '13:00', covers: 2, guest_name: 'Wid Get', guest_email: 'widget@zqx.test' } })
+  const book = await pub('POST', `/widget-api/venues/${V}/book`, { body: { date, time: '13:00', covers: 2, guest_name: 'Wid Get', guest_email: 'widget@zqx.test' } })
   assert.ok(book.status < 300, book.body)
   const [b] = await sql`SELECT manage_token FROM bookings WHERE tenant_id = ${ids.a} AND guest_email = 'widget@zqx.test'`
   assert.ok(b, 'booking made')

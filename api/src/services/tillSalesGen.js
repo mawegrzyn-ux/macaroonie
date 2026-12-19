@@ -613,7 +613,8 @@ export function generateDay({ config: given, date, dayId, staff, count, seed = '
             id: ulid(clamp(tp)), tender, amount,
             ...(tip > 0 ? { tip } : {}),
             ...(tender === 'cash' && rng() < 0.7 ? { tendered: Math.ceil(amount / note) * note } : {}),
-            ...(tender === 'voucher' ? { label: 'Gift voucher' } : tender === 'other' ? { label: 'Bank transfer' } : {}),
+            // Other voucher (D4): test sales never make or spend real gift vouchers.
+            ...(tender === 'voucher' ? { label: 'Other voucher' } : tender === 'other' ? { label: 'Bank transfer' } : {}),
           }
           run('payment.added', { payment }, clamp(tp), payer)
           tp += between(20, 90, rng) * 1000

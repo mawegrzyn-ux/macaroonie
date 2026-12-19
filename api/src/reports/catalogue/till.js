@@ -77,6 +77,8 @@ export const EVENT_LABELS = {
   'check.closed': 'Order closed',
   'check.reopened': 'Order reopened',
   'refund.added': 'Refund given',
+  'voucher.added': 'Gift voucher sold',
+  'voucher.removed': 'Gift voucher taken off',
   'drawer.opened': 'Drawer opened (no sale)',
   'day.closed': 'Trading day closed',
 }
@@ -295,6 +297,8 @@ export const subjects = [
       paid: money('paid'),
       tips: money('tips', { synonyms: ['gratuity', 'tip on the bill'], instructions: 'A check\'s tips as paid with it. For tips over a period use the Tips figure of Till payments, which leaves voided payments out.' }),
       refunded: money('refunded'),
+      // Gift vouchers sold on the check (migration 357): not sales, so not in its total.
+      vouchers: money('vouchers_pence', { label: 'Gift vouchers sold', about: 'Gift vouchers sold on the check, paid on top of its total. They aren\'t sales: the meal a voucher pays for is.' }),
     },
     measures: {
       checks: count({ label: 'Checks', where: CLOSED, about: 'Closed checks.' }),
@@ -338,7 +342,8 @@ export const subjects = [
     // state is the check as the till keeps it; the columns beside it are what reports read.
     // is_generated marks test sales made on the Test data page (migration 245),
     // which reports read like real sales on purpose (the till reports do too).
-    skip: ['loyalty_member_id', 'state', 'last_seq', 'proj_v', 'updated_at', 'loyalty_settled_key', 'is_generated'],
+    // voucher_settled_key: what the gift voucher settle last saw (tillVouchers.js).
+    skip: ['loyalty_member_id', 'state', 'last_seq', 'proj_v', 'updated_at', 'loyalty_settled_key', 'voucher_settled_key', 'is_generated'],
   }),
 
   subject({
@@ -498,6 +503,8 @@ export const subjects = [
       voided: yesno('voided', { label: 'Taken off' }),
       reason: text('reason'),
       at: moment('at', { label: 'Time' }),
+      // An Other voucher payment naming one of our gift vouchers (D3): its number or last 4 characters.
+      voucher_no: text('voucher_no', { label: 'Gift voucher named', about: 'On an Other voucher payment: the number (V and 8 digits) or the last 4 characters of one of our gift vouchers, taken while the till was offline.' }),
     },
     measures: {
       payments: count({ label: 'Payments', where: TAKEN, about: 'Payments taken; voided payments are left out, refunds are counted apart.' }),
@@ -541,7 +548,7 @@ export const subjects = [
     date: DAY,
     fields: {
       name: text('name', { label: 'Discount' }),
-      kind: choice('kind', { discount: 'Discount', comp: 'Comp', promotion: 'Promotion', combo: 'Meal deal', reward: 'Loyalty reward' }),
+      kind: choice('kind', { discount: 'Discount', comp: 'Comp', promotion: 'Promotion', combo: 'Meal deal', reward: 'Loyalty reward', voucher: 'Gift voucher (dish)' }),
       scope: choice('scope', { check: 'The whole check', line: 'Some dishes' }, { label: 'Taken off' }),
       amount: money('amount'),
       reason: text('reason'),

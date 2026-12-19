@@ -78,6 +78,14 @@
 //   loadLoyaltyRedemption(id)      -> the redemption (loyalty_redemptions row) | null
 //   useLoyaltyRedemption(id, event) the redemption is now on a check (used once)
 // Without them the event is refused the same way.
+// Gift vouchers (shared/vouchers.js voucherNeed(), docs/VOUCHERS.md 6.4): a
+// voucher sold (voucher.added), a gift voucher payment, an item voucher's
+// discount and a sale refund name what the server reserved;
+//   loadVoucher(need)              -> what voucherProblem() judges (voucherSvc.loadForEvent(),
+//                                     the voucher's row locked first)
+//   useVoucher(need, event)        the hold used, the sale on the check, the
+//                                  refunded vouchers cancelled (in this transaction)
+// Without them the event is refused ('Gift vouchers need the internet').
 
 import { applyEvent, checksTouched, eventProblem, CHECK_EVENTS } from './checks.js'
 import { permissionProblem } from './permissions.js'
@@ -85,6 +93,7 @@ import { jobsForEvent } from './printing.js'
 import { businessDate } from './reports.js'
 import { cardNeed, cardProblem } from './cards.js'
 import { loyaltyNeed, loyaltyProblem } from '../loyalty.js'
+import { voucherNeed, voucherProblem } from '../vouchers.js'
 import {
   KITCHEN_EVENTS, applyKitchenEvent, kitchenEventProblem, kitchenOrdersTouched,
   kitchenForCheckEvent, kitchenOrdersForCheckEvent, PACE_MINUTES,
@@ -167,6 +176,7 @@ export function createSequencer(store) {
       let kitchenJobs = null
       let card = null
       let reward = null
+      let voucher = null
       let flowState = null
       let flowOut = null
       if (event.type === 'kitchen.print_due') {
@@ -204,6 +214,12 @@ export function createSequencer(store) {
           const why = loyaltyProblem(stored, reward, await store.loadLoyaltyRedemption(reward.id))
           if (why) return refuse(why, 'loyalty')
         }
+        voucher = voucherNeed(stored, before)
+        if (voucher) {
+          if (!store.loadVoucher) return refuse('Gift vouchers need the internet', 'voucher')
+          const why = voucherProblem(stored, voucher, await store.loadVoucher(voucher))
+          if (why) return refuse(why, 'voucher')
+        }
         // Who holds the tables this event asks for (combined tables, tables.js).
         const asked = store.openChecksOnTables ? tablesAsked(stored, before) : []
         const holders = asked.length ? tableHolders(await store.openChecksOnTables(asked), asked, stored.check_id) : null
@@ -236,6 +252,7 @@ export function createSequencer(store) {
       if (Object.keys(changed).length) await store.saveChecks(changed, stored)
       if (card) await store.useCardPayment(card.id, stored)
       if (reward) await store.useLoyaltyRedemption(reward.id, stored)
+      if (voucher) await store.useVoucher(voucher, stored)
       if (Object.keys(kitchen).length) await store.saveKitchenOrders(kitchen, stored)
       if (kitchenLog.length) await store.saveKitchenLog(kitchenLog, stored, kitchen)
       if (kcfg?.balance && Object.keys(kcfg.balance.picks).length) await store.saveBalanceTurns(kcfg.balance.picks)
