@@ -421,9 +421,19 @@ function deckLine(deck, count) {
     : 'Slide deck \u00B7 ' + count + (count === 1 ? ' slide' : ' slides') + ' \u00B7 ' + version
 }
 
-function deckProblem(err) {
-  if (err?.status === 404) return 'This deck is no longer kept.'
-  return err?.message || 'The deck couldn\'t be loaded.'
+const deckWord = deck => (deck?.kind === 'handout' ? 'handout' : 'deck')
+
+/**
+ * What went wrong, in a sentence that ends with a full stop: gone (404), the
+ * API's own sentence (a refusal under 500), else the connection (fetch's own
+ * words, an HTML error page from the proxy, a 5xx).
+ */
+function deckProblem(err, deck, doing = 'loaded') {
+  const word = deckWord(deck)
+  if (err?.status === 404) return 'This ' + word + ' is no longer kept.'
+  const said = typeof err?.body?.error === 'string' ? err.body.error.trim() : ''
+  if (said && err.status < 500) return /[.!?]$/.test(said) ? said : said + '.'
+  return 'The ' + word + ' couldn\'t be ' + doing + '. Check the connection and try again.'
 }
 
 /** The element's width, measured before the first paint and on every resize. */
@@ -570,10 +580,10 @@ function DeckDownload({ deck, quiet = false }) {
     setBusy(true); setFailed(null)
     try {
       const res = await api.get('/ai/decks/' + deck.id + '?as=file')
-      if (typeof res?.html !== 'string' || !res.html) throw new Error('The file came back empty.')
+      if (typeof res?.html !== 'string' || !res.html) throw new Error('empty')
       save(new Blob([res.html], { type: 'application/octet-stream' }), deckStem(deck) + '.html')
     } catch (err) {
-      setFailed(err?.status === 404 ? deckProblem(err) : deckProblem(err) + ' Try again.')
+      setFailed(deckProblem(err, deck, 'downloaded'))
     } finally {
       setBusy(false)
     }
@@ -608,14 +618,21 @@ function DeckCard({ deck }) {
   const ok = UUID.test(String(deck?.id || ''))
   const slides = deck?.kind !== 'handout'
   const count = Math.max(1, Math.floor(Number(deck?.count)) || 1)
+  // The frames keep the first document they got, whatever comes after: a
+  // new srcdoc would load the frame again, which the guard takes for the
+  // deck going somewhere else. Once it is in hand the query is off, so a
+  // bare invalidateQueries() (a form saved, a person changed on a shared
+  // tablet) doesn't fetch it again; a new version is a new card anyway.
+  const [html, setHtml] = useState(null)
   const { data, error, isError, refetch, isFetching } = useQuery({
     queryKey: ['ai-deck', deck?.id],
     queryFn: () => api.get('/ai/decks/' + deck.id + '?as=view'),
-    enabled: ok && near,
+    enabled: ok && near && !html,
     staleTime: Infinity,
     retry: (n, err) => err?.status !== 404 && n < 1,
   })
-  const html = typeof data?.html === 'string' && data.html ? data.html : null
+  const got = typeof data?.html === 'string' && data.html ? data.html : null
+  if (got && !html) setHtml(got)
   const [at, setAt] = useState(1)
   const [ready, setReady] = useState(false)
   const [full, setFull] = useState(false)
@@ -653,8 +670,9 @@ function DeckCard({ deck }) {
   // Under 480 px of card width (the card's padding is 24) the bar's words go.
   const compact = width != null && width + 24 < 480
   const live = !!html && !stopped
+  const word = deckWord(deck)
   const body = stopped
-    ? <DeckBox slides={slides} testid="deck-stopped">This deck tried to open something else, so it was stopped.</DeckBox>
+    ? <DeckBox slides={slides} testid="deck-stopped">This {word} tried to open something else, so it was stopped.</DeckBox>
     : html
       ? (
         <div className={cn('w-full rounded-md border overflow-hidden', slides ? 'aspect-video' : 'h-[420px]')}>
@@ -664,7 +682,7 @@ function DeckCard({ deck }) {
       : isError
         ? (
           <DeckBox slides={slides} testid={error?.status === 404 ? 'deck-gone' : 'deck-error'}>
-            <p>{deckProblem(error)}</p>
+            <p>{deckProblem(error, deck)}</p>
             {error?.status !== 404 && (
               <button type="button" className={BTN} onClick={() => refetch()} disabled={isFetching} data-testid="deck-retry">
                 {isFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <RotateCw className="w-4 h-4" />} Try again
@@ -672,7 +690,7 @@ function DeckCard({ deck }) {
             )}
           </DeckBox>
         )
-        : <DeckBox slides={slides} testid="deck-loading"><Loader2 className="w-5 h-5 animate-spin" /> Getting the deck ready...</DeckBox>
+        : <DeckBox slides={slides} testid="deck-loading"><Loader2 className="w-5 h-5 animate-spin" /> Getting the {word} ready...</DeckBox>
   return (
     <>
       <Frame kind={<Presentation className="w-4 h-4" aria-hidden="true" />} title={deck.title} testid="deck-card"
@@ -695,11 +713,34 @@ function DeckCard({ deck }) {
 }
 
 /**
+ * The line under a slide held upright, only where turning the screen gives a
+ * bigger slide: a touch screen whose view turns with it and can go full
+ * screen. Not in the Office app (it stays upright: DeckFull turns the slide
+ * there) nor in a browser without full screen (an iPhone's: its bars take
+ * the height when sideways). Else null.
+ */
+function turnWords() {
+  if (typeof window === 'undefined' || inOfficeApp()) return null
+  if (!window.matchMedia?.('(pointer: coarse)').matches) return null
+  if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) return null
+  const short = Math.min(window.screen?.width || 0, window.screen?.height || 0)
+  return 'Turn your ' + (short > 0 && short < 600 ? 'phone' : 'tablet') + ' sideways for a bigger slide.'
+}
+
+// The room a line above or under the slide takes.
+const LINE = 40
+
+/**
  * Full screen: the slide as large as fits (a handout fills the space and
  * scrolls), the slide bar and Download in one row under it, and the keys on
  * this window (the frame never has the focus): arrows, Page Up / Page Down,
- * Home and End. Space is left to the focused button; Escape is FullSize's.
- * In portrait the slide sits at the top with a word about turning the phone.
+ * Home and End, stopped here so the page under the view never acts on them
+ * (a designer nudging its selected block). Space is left to the focused
+ * button; Escape is FullSize's. Upright, the slide sits at the top with a
+ * line about turning the screen where that helps; in the Office app, which
+ * stays upright, the slide is turned on its side to fill the height when
+ * that is much bigger. The frame sits in one box whatever the shape, so it
+ * never moves (a moved frame loads again).
  */
 function DeckFull({ deck, html, slides, count, at, ready, frameRef, onAt, onStopped }) {
   const stage = useRef(null)
@@ -719,39 +760,51 @@ function DeckFull({ deck, html, slides, count, at, ready, frameRef, onAt, onStop
   }, [])
   const mover = useMover(frameRef, at, count, ready)
   useEffect(() => {
-    if (!slides) return
     const by = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }
     const key = e => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
-      if (Object.hasOwn(by, e.key)) mover.step(by[e.key])
-      else if (e.key === 'Home') mover.move(1)
-      else if (e.key === 'End') mover.move(Infinity)
-      else return
+      if (e.altKey || e.ctrlKey || e.metaKey) return
+      if (!Object.hasOwn(by, e.key) && e.key !== 'Home' && e.key !== 'End') return
+      e.stopImmediatePropagation()
+      if (!slides || e.defaultPrevented) return
       e.preventDefault()
+      if (Object.hasOwn(by, e.key)) mover.step(by[e.key])
+      else mover.move(e.key === 'Home' ? 1 : Infinity)
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
   }, [slides, mover])
   const portrait = !!room && room.h > room.w
-  // 16:9 as large as the space allows (the word under it in portrait takes about 2.5rem).
-  const tall = room ? room.h - (portrait ? 40 : 0) : 0
-  const w = room ? Math.max(0, Math.floor(Math.min(room.w, tall * 16 / 9))) : 0
+  const turn = slides && portrait ? turnWords() : null
+  // 16:9 as large as the space allows, less a line's room when there is one.
+  const flat = room ? Math.max(0, Math.floor(Math.min(room.w, (room.h - (turn ? LINE : 0)) * 16 / 9))) : 0
+  const onSide = room ? Math.max(0, Math.floor(Math.min(room.h - LINE, room.w * 16 / 9))) : 0
+  const turned = slides && portrait && inOfficeApp() && onSide > flat * 1.25
+  const w = turned ? onSide : flat
+  const h = Math.floor(w * 9 / 16)
+  const place = !room ? null
+    : turned ? { top: LINE + (room.h - LINE) / 2, transform: 'translate(-50%, -50%) rotate(90deg)' }
+      : portrait ? { top: 0, transform: 'translateX(-50%)' }
+        : { top: '50%', transform: 'translate(-50%, -50%)' }
   return (
     <>
-      <div ref={stage} className={cn('flex-1 min-h-0 flex flex-col items-center', slides && !portrait && 'justify-center')} data-testid="deck-stage">
+      <div ref={stage} className="flex-1 min-h-0 relative overflow-hidden" data-testid="deck-stage">
         {slides
           ? room && (
-            <div className="rounded-md border overflow-hidden shrink-0" style={{ width: w, height: Math.floor(w * 9 / 16) }}>
+            <div className="absolute rounded-md border overflow-hidden" data-testid="deck-slot" data-turned={turned ? 'yes' : 'no'}
+              style={{ width: w, height: h, left: '50%', ...place }}>
               <DeckFrame deck={deck} html={html} slides count={count} frameRef={frameRef} onAt={onAt} onStopped={onStopped} />
             </div>
           )
           : (
-            <div className="rounded-md border overflow-hidden w-full h-full">
+            <div className="absolute inset-0 rounded-md border overflow-hidden">
               <DeckFrame deck={deck} html={html} slides={false} count={count} frameRef={frameRef} onAt={onAt} onStopped={onStopped} />
             </div>
           )}
-        {slides && portrait && (
-          <p className="mt-3 text-sm text-muted-foreground text-center" data-testid="deck-turn">Turn your phone sideways for a bigger slide.</p>
+        {turn && !turned && (
+          <p className="absolute inset-x-0 text-sm text-muted-foreground text-center" style={{ top: h + 12 }} data-testid="deck-turn">{turn}</p>
+        )}
+        {turned && (
+          <p className="absolute inset-x-0 top-0 text-sm text-muted-foreground text-center" data-testid="deck-turned">The slide is on its side to fill the screen: turn your phone to read it.</p>
         )}
       </div>
       <div className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-2">

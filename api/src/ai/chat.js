@@ -762,7 +762,9 @@ async function handleToolUse(ctx, conv, block, emit) {
   try {
     const input = parseInput(tool, block.input)
     if (!tool.confirm) {
-      const out = await tool.run(ctx, input)
+      // The call as the model wrote it goes too: what the chat's history
+      // keeps of it (make_deck counts it against the chat's budget).
+      const out = await tool.run(ctx, input, { id: block.id, input: block.input })
       // A tool with a card of its own (open_form): built from its result.
       const item = tool.display?.(out)
       if (item) emit?.({ type: 'card', card: { ...item, tool_use_id: block.id } })

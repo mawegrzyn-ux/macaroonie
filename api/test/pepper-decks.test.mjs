@@ -223,7 +223,10 @@ test('versions: kept slides stay as they were, each version serves its own; the 
     table: { columns: Array.from({ length: 6 }, (_, c) => ({ label: 'Column ' + (c + 1) })), rows: Array.from({ length: 20 }, () => Array(6).fill(cell)) },
   })) }
   assert.ok(Buffer.byteLength(JSON.stringify(big)) > 32 * 1024)
-  await refused(big, /^This deck is too big \(\d+ KB, 32 KB at most\): use fewer slides or shorter words\.$/)
+  const TOO_BIG = /^This deck is too big \(\d+ KB, 32 KB at most\): use fewer slides or shorter words\.$/
+  await refused(big, TOO_BIG)
+  // Checked before the caps: a call that can never be kept isn't put right for them first.
+  await refused({ ...big, kind: undefined, title: 'Everything again' }, TOO_BIG, null)
 
   // Versions 3 to 10 written straight in: the 11th is refused.
   for (let v = 3; v <= 10; v++) {
@@ -235,16 +238,62 @@ test('versions: kept slides stay as they were, each version serves its own; the 
   const known = await sql`SELECT count(*)::int AS n FROM ai_decks WHERE tenant_id = ${ids.a} AND conversation_id = ${weekChat}`
   assert.equal(known[0].n, 11, 'nothing more kept: 10 versions and the handout')
 
-  // A chat's decks add up to 160 KB of input at most.
+  // A chat's make_deck inputs, as its history replays them, add up to 160 KB
+  // at most: refused calls count as much as kept ones.
   const first = await deckTurn({ title: 'Opening', slides: [{ layout: 'title', heading: 'Opening' }] })
   assert.equal(first.error, null, first.said)
   const chat = first.r.conversation_id
-  const [{ used }] = await sql`SELECT SUM(bytes)::int AS used FROM ai_decks WHERE conversation_id = ${chat}`
-  await sql`INSERT INTO ai_decks (tenant_id, conversation_id, deck_key, version, title, kind, spec, bytes)
-            VALUES (${ids.a}, ${chat}, gen_random_uuid(), 1, 'Filler', 'slides', ${sql.json({ slides: [] })}, ${160 * 1024 - used - 20})`
+  for (let i = 1; i <= 2; i++) await refused({ ...big, title: 'Everything ' + i }, TOO_BIG, chat)
+  // Kept as written: keys the tool doesn't take and spaces it trims count too.
+  const padded = { title: '  Padded  ', slides: [{ layout: 'title', heading: 'Padded', extra: 'y'.repeat(2000) }] }
+  const kept = await deckTurn(padded, { conversation_id: chat })
+  assert.equal(kept.error, null, kept.said)
+  const [p] = await sql`SELECT bytes FROM ai_decks WHERE id = ${kept.card.deck.id}`
+  assert.equal(p.bytes, Buffer.byteLength(JSON.stringify(padded)), 'the call as written')
+  const [{ decks }] = await sql`SELECT SUM(bytes)::int AS decks FROM ai_decks WHERE conversation_id = ${chat}`
+  assert.ok(decks < 4 * 1024, 'the kept decks alone are small: ' + decks)
+  // 2 refused calls of 63 KB and the kept ones: a third puts the history over 160 KB.
+  const FULL = 'This chat is full of slides: start a new chat for another deck (the decks here stay).'
+  await refused({ ...big, title: 'Everything 3' }, FULL, chat)
   await refused({ title: 'Second', slides: [{ layout: 'title', heading: 'Second deck' }] },
     'This chat is full of slides: start a new chat for another deck (the decks here stay).', chat)
-  await refused({ title: 'Third', deck: 'Nothing like it', slides: [{ layout: 'title', heading: 'x' }] }, /Nothing like it/, chat)
+  await refused({ title: 'Third', deck: 'Padded', slides: [{ layout: 'keep', slide: 1 }] },
+    'This chat is full of slides: start a new chat for another deck (the decks here stay).', chat)
+  // A call cut off at the model's limit is replayed too, so it counts as well.
+  const cut = await deckTurn({ title: 'Cut', slides: [{ layout: 'title', heading: 'Cut' }] })
+  assert.equal(cut.error, null, cut.said)
+  claude.script.length = 0
+  claude.script.push(
+    () => ({ stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu_cut', name: 'make_deck', input: { ...big, title: 'Cut off' } }] }),
+    () => ({ stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu_cut2', name: 'make_deck', input: { ...big, title: 'Cut off again' } }] }),
+    () => ({ stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu_cut3', name: 'make_deck', input: { ...big, title: 'Cut off once more' } }] }),
+    () => ({ stop_reason: 'end_turn', content: text('Too long, sorry.') }),
+  )
+  await ok(owner.post('/api/ai/chat', { message: 'All of it', conversation_id: cut.r.conversation_id }))
+  await refused({ title: 'After', slides: [{ layout: 'title', heading: 'After' }] },
+    'This chat is full of slides: start a new chat for another deck (the decks here stay).', cut.r.conversation_id)
+})
+
+test('a change keeps the deck\'s kind; the deck it makes, kept slides filled in, is 32 KB at most', async () => {
+  const cell = 'x'.repeat(40)
+  const v1 = await deckTurn({ title: 'Rota sheet', kind: 'handout', slides: [{
+    layout: 'table', heading: 'Who works when',
+    table: { columns: Array.from({ length: 6 }, (_, c) => ({ label: 'Column ' + (c + 1) })), rows: Array.from({ length: 20 }, () => Array(6).fill(cell)) },
+  }] })
+  assert.equal(v1.error, null, v1.said)
+  assert.equal(v1.card.deck.kind, 'handout')
+  const chat = v1.r.conversation_id
+  // No kind on the change: still a handout (a 20-row table is over a slide's caps).
+  const v2 = await deckTurn({ title: 'Rota sheet', deck: 'Rota sheet', slides: [{ layout: 'keep', slide: 1 }, { layout: 'points', heading: 'Notes', points: ['Swap shifts with the manager'] }] }, { conversation_id: chat })
+  assert.equal(v2.error, null, v2.said)
+  assert.deepEqual({ ...v2.card.deck, id: undefined }, { id: undefined, version: 2, title: 'Rota sheet', kind: 'handout', count: 2 })
+  // Twelve copies of the big table: a short call, a deck twice the size.
+  const copies = { title: 'Rota sheet', deck: 'Rota sheet', slides: Array.from({ length: 12 }, () => ({ layout: 'keep', slide: 1 })) }
+  assert.ok(Buffer.byteLength(JSON.stringify(copies)) < 1024)
+  const t = await deckTurn(copies, { conversation_id: chat })
+  assert.match(t.error || '', /^This deck is too big \(\d+ KB, 32 KB at most\): use fewer slides or shorter words\.$/, t.said)
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM ai_decks WHERE conversation_id = ${chat}`
+  assert.equal(n, 2, 'nothing kept')
 })
 
 test('the logo: the Media library file made 480 px at most, as data; without it the brand name alone', async () => {

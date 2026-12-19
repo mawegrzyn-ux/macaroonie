@@ -38,7 +38,9 @@ const TONE_COLOURS = {
   red:   { fill: '#fdeaea', stroke: '#c43c3c' },
   grey:  { fill: '#f4f4f1', stroke: '#898781' },
 }
-const SIZE = 13             // the words in a box
+/** The size of the words in a box, in the drawing's own units. */
+export const DIAGRAM_TEXT_SIZE = 13
+const SIZE = DIAGRAM_TEXT_SIZE   // the words in a box
 const LINE = 17             // a line of words
 const PAD_X = 14, PAD_Y = 10
 const WRAP = 160            // the widest line in a box

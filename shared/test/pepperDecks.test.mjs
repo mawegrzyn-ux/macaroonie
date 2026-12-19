@@ -6,6 +6,7 @@ import { ArtifactError } from '../chatArtifacts.js'
 import { DiagramError } from '../diagram.js'
 import {
   normaliseDeck, deckHtml, density, slideLines, DeckError, DECK_CAPS, DECK_RUNTIME, deckPolicy,
+  figureSize, diagramText, DIAGRAM_TEXT_MIN,
 } from '../pepperDecks.js'
 
 const hash = s => createHash('sha256').update(s, 'utf8').digest('base64')
@@ -97,9 +98,14 @@ test('keep copies a slide from the latest version, checked again against this ve
   assert.equal(v2.slides[2].table.currency, 'EUR', 'a kept table keeps its money')
   refused(() => normaliseDeck({ title: 'T', slides: [{ layout: 'keep', slide: 10 }] }, { previous: v1 }), /^This deck has 9 slides: there is no slide 10\.$/)
   refused(() => normaliseDeck({ title: 'T', slides: [{ layout: 'keep', slide: 0 }] }, { previous: v1 }), /there is no slide 0/)
-  // A handout's big table can't be kept on a slide.
+  // A change that leaves kind out keeps the deck's own: a handout stays a handout.
   const big = normaliseDeck({ title: 'H', kind: 'handout', slides: [{ layout: 'table', heading: 'H', table: { columns: ['A'], rows: Array.from({ length: 12 }, () => ['a']) } }] })
-  refused(() => normaliseDeck({ title: 'H', slides: [{ layout: 'keep', slide: 1 }] }, { previous: big }), /^Slide 1: a table slide shows at most 6 rows/)
+  const same = normaliseDeck({ title: 'H', slides: [{ layout: 'keep', slide: 1 }, { layout: 'steps', heading: 'Then', steps: list(8, 20) }] }, { previous: big })
+  assert.equal(same.kind, 'handout')
+  assert.deepEqual(same.slides[0], big.slides[0])
+  assert.equal(normaliseDeck({ title: 'T', slides: [{ layout: 'keep', slide: 1 }] }, { previous: v1 }).kind, 'slides')
+  // Turned into slides on purpose, a handout's big table can't be kept on a slide.
+  refused(() => normaliseDeck({ title: 'H', kind: 'slides', slides: [{ layout: 'keep', slide: 1 }] }, { previous: big }), /^Slide 1: a table slide shows at most 6 rows/)
   refused(() => normaliseDeck({ title: 'H', kind: 'handout', slides: [{ layout: 'keep', slide: 2 }] }, { previous: big }), /^This handout has 1 section: there is no section 2\.$/)
   assert.deepEqual(slideLines(v2), ['1. ' + v1.slides[0].heading + ' (title)', '2. New (points)', '3. Table (table)'])
 })
@@ -182,8 +188,82 @@ test('the policy comes first and pins the one script and the one style by their 
   // A file prints one slide per page; a handout on A4.
   assert.match(style(deckHtml(deck, { as: 'file', hash })), /@page\{size:338\.67mm 190\.5mm;margin:0\}/)
   assert.match(style(deckHtml({ ...deck, kind: 'handout' }, { as: 'file', hash })), /@page\{size:A4;margin:14mm\}/)
-  // Type from the slide's width: the vw line first, for browsers without container units.
-  assert.match(style(view), /font-size:calc\(100vw \/ 32 \* var\(--s\)\);font-size:calc\(100cqw \/ 32 \* var\(--s\)\)/)
+  // Type from the slide's width: the vw line first, for browsers without
+  // container units, with no var() in the cqw line (one would make a browser
+  // that doesn't know cqw drop the vw line too).
+  for (const d of ['0.7', '0.85', '1']) {
+    assert.ok(style(view).includes('>.in{font-size:calc(100vw / 32 * ' + d + ');font-size:calc(100cqw / 32 * ' + d + ')}'), d)
+  }
+  assert.ok(!/cqw[^;}]*var\(|var\([^;}]*cqw/.test(style(view)), 'no var() beside cqw')
+})
+
+test('printing keeps the colours; long words wrap; a slide\'s chart is drawn to fit the slide', () => {
+  const deck = normaliseDeck(everyLayout(), { currency: 'GBP' })
+  const style = html => html.match(/<style>([\s\S]*?)<\/style>/)[1]
+  for (const html of [deckHtml(deck, { as: 'file', hash }), deckHtml({ ...deck, kind: 'handout' }, { as: 'file', hash })]) {
+    // Backgrounds (the title slide, bullets, step circles, figure tiles) print without "Background graphics".
+    assert.ok(style(html).includes('*,*::before,*::after{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'))
+    // A subtitle, a note or a handout's line under its title: every p wraps a long word.
+    assert.ok(style(html).includes('p{margin:0;overflow-wrap:anywhere}'))
+  }
+  const chartOf = html => html.match(/<section[^>]*l-chart[^>]*>[\s\S]*?<svg[^>]*\swidth="(\d+)"/)?.[1]
+  assert.equal(chartOf(deckHtml(deck, { as: 'view', hash })), '560')
+  assert.equal(chartOf(deckHtml({ ...deck, kind: 'handout' }, { as: 'view', hash })), '960')
+})
+
+test('figures: a value never breaks; each block\'s values are sized so the longest fits its tile', () => {
+  const figs = values => values.map((v, i) => ({ label: 'Figure ' + i, value: v }))
+  const deck = normaliseDeck({ title: 'T', slides: [
+    { layout: 'figures', heading: 'Three', figures: figs(['\u00A31,204,500', '\u00A3980', '12%']) },
+    { layout: 'figures', heading: 'Four', figures: figs(['\u00A312,345.67', '\u00A39,876.54', '+12.5%', '3,412']) },
+    { layout: 'figures', heading: 'One', figures: figs(['\u00A31,234,567.89']) },
+  ] })
+  const html = deckHtml(deck, { as: 'view', hash })
+  const style = html.match(/<style>([\s\S]*?)<\/style>/)[1]
+  assert.match(style, /\.fig \.value\{[^}]*white-space:nowrap;overflow-wrap:normal\}/)
+  assert.ok(!/\.fig \.value\{[^}]*anywhere/.test(style), 'never broken anywhere')
+  assert.match(style, /\.fig\{[^}]*container-type:inline-size\}/)
+  for (const [n, slide] of deck.slides.entries()) {
+    assert.ok(html.includes('class="figures n-' + slide.figures.length + ' fv-' + (n + 1) + '"'), 'slide ' + (n + 1) + "'s own class")
+    const { base, fit, fallback } = figureSize(slide.figures, { s: density(slide) })
+    assert.ok(style.includes('.fv-' + (n + 1) + ' .value{font-size:' + fallback + 'em;font-size:min(' + base + 'em,calc(100cqw / ' + fit + '))}'), 'slide ' + (n + 1))
+    // The fallback size fits the longest value in a tile: (32 / s - 3 - gaps) / n less the tile's padding.
+    const k = slide.figures.length
+    const inner = (32 / density(slide) - 3 - 0.8 * (k - 1)) / k - 1.6
+    assert.ok(fallback * fit <= inner + 1e-9, 'slide ' + (n + 1) + ': ' + fallback + ' x ' + fit + ' within ' + inner)
+    assert.ok(fallback <= base)
+  }
+  // Short values keep the full size; longer ones come down, never past the tile.
+  assert.equal(figureSize(figs(['\u00A31,204'])).fallback, 2.1)
+  assert.ok(figureSize(figs(['\u00A31,204,500', '1', '2'])).fallback < 1.45)
+  assert.ok(figureSize(figs(['WWWWWWWWWWWWWWWW', '1', '2', '3'])).fit > figureSize(figs(['1111111111111111', '1', '2', '3'])).fit)
+  // A handout's tiles wrap to more rows on a narrow screen; its values fit the narrowest tile (11rem).
+  const handout = deckHtml({ ...deck, kind: 'handout' }, { as: 'view', hash })
+  assert.ok(handout.includes('.part .figures{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}'))
+  const h = figureSize(deck.slides[1].figures, { kind: 'handout' })
+  assert.ok(h.fallback * h.fit <= 9.4)
+})
+
+test('a diagram on a slide is drawn big enough to read, or refused with what fits', () => {
+  const chain = (n, direction, label = i => 'Step ' + (i + 1)) => ({
+    direction, nodes: Array.from({ length: n }, (_, i) => ({ id: 'n' + i, label: label(i) })),
+    edges: Array.from({ length: n - 1 }, (_, i) => ({ from: 'n' + i, to: 'n' + (i + 1) })),
+  })
+  const slide = diagram => ({ title: 'T', slides: [{ layout: 'diagram', heading: 'Closing up', diagram }] })
+  // Four short boxes going down, five going right: kept.
+  for (const d of [chain(4, 'down'), chain(5, 'right', i => 'Take the order ' + i)]) {
+    const deck = normaliseDeck(slide(d))
+    assert.ok(diagramText(deck.slides[0].diagram) >= DIAGRAM_TEXT_MIN)
+  }
+  // Five deep going down, or a long row going right: too small to read on a slide.
+  for (const d of [chain(5, 'down'), chain(6, 'right', i => 'Turn off the fryers and wipe them down ' + i), chain(12, 'right')]) {
+    refused(() => normaliseDeck(slide(d)), /^Slide 1: this diagram is too big to read on a slide\. Going down, a slide shows about 4 boxes deep; going right, about 5 side by side \(fewer with long labels\)\. Use direction right, fewer boxes or shorter labels, or make a handout\.$/)
+  }
+  // A handout's section has room for it.
+  assert.equal(normaliseDeck({ ...slide(chain(5, 'down')), kind: 'handout' }).slides[0].diagram.nodes.length, 5)
+  // Kept from a handout into slides, it is checked again.
+  const v1 = normaliseDeck({ ...slide(chain(5, 'down')), kind: 'handout' })
+  refused(() => normaliseDeck({ title: 'T', kind: 'slides', slides: [{ layout: 'keep', slide: 1 }] }, { previous: v1 }), /too big to read on a slide/)
 })
 
 test('the runtime: one slide at a time, messages only from the app, no key or pointer handler', () => {

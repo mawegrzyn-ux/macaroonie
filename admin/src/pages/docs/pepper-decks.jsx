@@ -25,11 +25,13 @@ export function Section() {
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['shared/pepperDecks.js', 'Pure. normaliseDeck(input, { previous, currency }) -> { title, kind, slides } or a DeckError (a sentence for the model); slideLines() (what the model is told the deck holds); density() (the type size a slide needs, 0.7 to 1); deckHtml(deck, { look, brand, logo, as, hash }); deckPolicy(); DECK_RUNTIME; the caps (DECK_CAPS.slides and .handout) and sizes (DECK_BYTES_MAX 32 KB, CHAT_DECK_BYTES_MAX 160 KB, DECK_VERSIONS_MAX 10).'],
-          ['api/src/ai/decks.js', 'makeDeck(ctx, input, { currency }): the version, the duplicate title, the sizes and the insert, in one withTenant; DeckError, ArtifactError and DiagramError become a 422 ToolError. loadOwnDeck(req, id): the row only when its chat is the caller\'s own staff chat, else 404 deck_gone. deckDocument(tenantId, row, as): the theme (kitFromBrand()), the business names and the logo, then deckHtml().'],
-          ['make_deck (ai/tools/artifacts.js)', 'section artifacts, readOnly, chatOnly, busy "Writing the slides...", activity "Made a slide deck or handout". Input { title, kind?, deck?, slides } with slides a discriminatedUnion on layout. run() looks up the group\'s currency only when a new table or chart has money. display() puts { type: \'deck\', deck: { id, version, title, kind, count } } in the chat when the id is a uuid.'],
+          ['shared/pepperDecks.js', 'Pure. normaliseDeck(input, { previous, currency }) -> { title, kind, slides } or a DeckError (a sentence for the model; kind defaults to the previous version\'s on a change); slideLines() (what the model is told the deck holds); density() (the type size a slide needs, 0.7 to 1); figureSize() (a figures block\'s value size from its longest value); diagramText() (a diagram\'s word size on a slide, refused under DIAGRAM_TEXT_MIN); deckHtml(deck, { look, brand, logo, as, hash }); deckPolicy(); DECK_RUNTIME; the caps (DECK_CAPS.slides and .handout) and sizes (DECK_BYTES_MAX 32 KB, CHAT_DECK_BYTES_MAX 160 KB, DECK_VERSIONS_MAX 10).'],
+          ['api/src/ai/decks.js', 'makeDeck(ctx, input, { currency, call }): the chat\'s budget, the call\'s size, the version, the deck\'s size, the duplicate title and the insert, in one withTenant; DeckError, ArtifactError and DiagramError become a 422 ToolError. loadOwnDeck(req, id): the row only when its chat is the caller\'s own staff chat, else 404 deck_gone. deckDocument(tenantId, row, as): the theme (kitFromBrand()), the business names and the logo, then deckHtml().'],
+          ['make_deck (ai/tools/artifacts.js)', 'section artifacts, readOnly, chatOnly, busy "Writing the slides...", activity "Made a slide deck or handout". Input { title, kind?, deck?, slides } with slides a discriminatedUnion on layout. run(ctx, input, call) looks up the group\'s currency only when a new table or chart has money; call is the model\'s call as written ({ id, input }), which handleToolUse() passes every tool as a third argument. display() puts { type: \'deck\', deck: { id, version, title, kind, count } } in the chat when the id is a uuid.'],
           ['GET /api/ai/decks/:deckId?as=view|file', 'routes/aiDecks.js: requireAuth (the file\'s preHandler hook), then requirePermission(\'ai_assistant\', \'view\'). Answers JSON { id, version, title, kind, count, html } with cache-control no-store, x-content-type-options nosniff and content-security-policy "sandbox; default-src \'none\'". as defaults to view; another value is 400; a deck that isn\'t the caller\'s, is gone or isn\'t a uuid is 404 { code: \'deck_gone\' }; no token 401; Pepper at none 403.'],
-          ['ai_decks', 'One row per version: deck_key (the same for every version of a deck), version 1 to 10, title, kind (slides or handout), spec ({ slides }: the checked slides; a kept slide copied in), bytes (the call\'s input as written, in UTF-8). conversation_id cascades from ai_conversations. RLS forced.'],
+          ['ai_decks', 'One row per version: deck_key (the same for every version of a deck), version 1 to 10, title, kind (slides or handout), spec ({ slides }: the checked slides; a kept slide copied in), bytes (the call\'s input as the model wrote it, in UTF-8). conversation_id cascades from ai_conversations. RLS forced.'],
+          ['admin: components/ai/artifacts.jsx', 'DeckCard fetches ?as=view once the card is near the screen, keeps the first html it gets in state and then turns its query off, so a bare invalidateQueries() (a form saved, a person changed on a shared tablet) never gives the frame a new srcdoc: a second load is taken for the deck going somewhere else, and the card says it was stopped. DeckFrame (sandboxed, keyed by the deck id, never moved), SlideBar, DeckDownload, and DeckFull: its keys are caught in the capture phase and stopped, so the page behind (a designer nudging its selected block) never gets them; upright, the turn line shows only on a touch screen that can go full screen, outside the Office app; in the Office app (upright only) a phone\'s slide is turned on its side when that is 25% bigger. Error words: gone, the API\'s own sentence under 500, else the connection, with handout for a handout.'],
+          ['admin: components/ai/ChatView.jsx', 'rowsOf(): the chat, the message being sent and the turn streaming in as one keyed list, so a card streamed during the turn (keyed by its tool_use_id) keeps its React identity when the chat is read back at the end: a deck being stepped through or shown full screen stays as it is. The pages key ChatView by chatKey from useRememberedConversation() (AssistantDrawer.jsx), which changes only when another chat is picked or started, so a new chat\'s first turn does not remount it.'],
           ['services/imageMakers.js', 'referencePicture(bytes, { side }) takes an optional side (default 1536, unchanged for the picture makers); a deck\'s logo is made 480 px at most.'],
         ]}
       />
@@ -52,7 +54,8 @@ export function Section() {
           ['Checklist', '6 items of 60', '15 items of 90'],
           ['Table', '6 rows by 4 columns, cells 24', '20 by 6, cells 40'],
           ['Chart', '12 labels, 4 series', '31 labels, 6 series'],
-          ['Diagram', '12 boxes, 16 arrows', '24 boxes, 32 arrows'],
+          ['Diagram', '12 boxes, 16 arrows, and its words at least 0.34 of the slide\'s type (about 4 deep down, 5 across)', '24 boxes, 32 arrows'],
+          ['Figures', '1 to 4, values 16 characters, never wrapped', 'the same'],
         ]}
       />
 
@@ -60,10 +63,15 @@ export function Section() {
       <P>
         Setting <Mono>deck</Mono> to the title of a deck made in this chat (<Mono>pickByName()</Mono> over the
         latest version of each) makes the next version; kept slides are deep copies, checked again against the
-        current kind&apos;s caps, and keep their own currency. Every make_deck input is replayed with the chat on each
-        later request, so the sizes are of the input: 32 KB a call (<Mono>Buffer.byteLength(JSON.stringify(input))</Mono>),
-        160 KB for all the decks of a chat (the sum of <Mono>bytes</Mono>), 10 versions a deck. Each refusal has its
-        own words for the model (&quot;This chat is full of slides: start a new chat for another deck (the decks here
+        current kind&apos;s caps, and keep their own currency; a change without <Mono>kind</Mono> keeps the deck&apos;s.
+        Every make_deck call&apos;s input is replayed with the chat on each later request (the model&apos;s message is
+        kept before its tools run), refused and cut-off calls as well as kept ones. So the chat&apos;s budget is
+        the sum of every make_deck <Mono>tool_use</Mono> input in its <Mono>ai_messages</Mono>, this call&apos;s
+        included, at most 160 KB; it is checked first, then the call as written (32 KB,{' '}
+        <Mono>Buffer.byteLength(JSON.stringify(call.input))</Mono>, before the schema trims it), both before{' '}
+        <Mono>normaliseDeck()</Mono>. After it, the deck itself, its kept slides filled in, is 32 KB at most too
+        (a change made of keeps can be far bigger than its call). 10 versions a deck. Each refusal has its own
+        words for the model (&quot;This chat is full of slides: start a new chat for another deck (the decks here
         stay).&quot;).
       </P>
 
@@ -78,7 +86,12 @@ export function Section() {
         <Mono>script-src &apos;none&apos;</Mono>. No <Mono>href</Mono> is ever written; the only <Mono>src</Mono> is
         the logo as <Mono>data:image/png</Mono> or <Mono>data:image/jpeg</Mono>. Each diagram gets its own marker id
         (<Mono>diagramSvg(d, {'{ arrowId }'})</Mono>). Slides use container query units with a <Mono>vw</Mono> line
-        before them for older Safari.
+        before them for older Safari (a plain line each, never with <Mono>var()</Mono>: a declaration with{' '}
+        <Mono>var()</Mono> is valid when parsed, so an older browser would drop the line before it). A figures block
+        gets its own value size (<Mono>.fv-n</Mono>, from <Mono>figureSize()</Mono>) and its values never wrap.
+        Charts on a slide are drawn 560 wide (960 on a handout) so their labels read at the slide&apos;s size.
+        Every element prints its colours (<Mono>print-color-adjust: exact</Mono>), and every paragraph breaks a long
+        word.
       </P>
       <Code>{'postMessage from the frame: { type: \'pepper-deck:at\', slide, count }\npostMessage to the frame:   { type: \'pepper-deck:go\', slide }'}</Code>
 

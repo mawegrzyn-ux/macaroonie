@@ -12,6 +12,8 @@
 //   normaliseDeck(input, { previous, currency }) -> { title, kind, slides }
 //   slideLines(deck)                              -> ['1. Heading (layout)', ...]
 //   density(slide, kind)                          -> 0.7 to 1, the slide's type scale
+//   diagramText(diagram)                          -> its words' size on a slide, against the slide's text
+//   figureSize(figures, { kind, s })              -> { base, fit, fallback }: how big the values are
 //   deckHtml(deck, { look, brand, logo, as, hash }) -> the document
 //   DECK_RUNTIME                                  -> the one script (a slide deck in view mode)
 //
@@ -22,7 +24,7 @@
 // DiagramError is passed on with the slide's number in front.
 
 import { ArtifactError, normaliseTable, normaliseChart, chartResult, tableCell } from './chatArtifacts.js'
-import { DiagramError, normaliseDiagram, diagramSvg } from './diagram.js'
+import { DiagramError, normaliseDiagram, diagramSvg, layoutDiagram, DIAGRAM_TEXT_SIZE } from './diagram.js'
 import { chartModel, drawChart } from './reports/chart.js'
 import { FONT_OPTIONS, fontStack } from './fonts.js'
 
@@ -51,7 +53,9 @@ export const DECK_CAPS = {
   },
 }
 
-/** A deck's input as written, in UTF-8 bytes, at most; and a chat's decks together. */
+/** A make_deck call's input as written, in UTF-8 bytes, at most, and the deck it
+ *  makes with its kept slides filled in; and every make_deck input in a chat's
+ *  history together, refused and cut-off calls too (decks.js counts them). */
 export const DECK_BYTES_MAX = 32 * 1024
 export const CHAT_DECK_BYTES_MAX = 160 * 1024
 /** Versions kept of one deck. */
@@ -141,6 +145,18 @@ function chartOf(raw, { where, kind, caps, currency }) {
   return chart
 }
 
+// A slide's picture box at full size (--s 1), in the slide's own text size
+// (em): 32 across less the padding, and about 10 deep under a heading.
+const ART_EM = { w: 28.2, h: 10 }
+/** The smallest a diagram's words may be drawn on a slide, against the slide's own text. */
+export const DIAGRAM_TEXT_MIN = 0.34
+
+/** How big a diagram's words come out on a slide, against the slide's own text (1). */
+export function diagramText(diagram) {
+  const { width, height } = layoutDiagram(diagram)
+  return DIAGRAM_TEXT_SIZE * Math.min(ART_EM.w / Math.max(1, width), ART_EM.h / Math.max(1, height))
+}
+
 function diagramOf(raw, { where, kind, caps }) {
   const w = capWords(kind)
   const nodes = Array.isArray(raw?.nodes) ? raw.nodes : []
@@ -151,6 +167,12 @@ function diagramOf(raw, { where, kind, caps }) {
   const diagram = passOn(where, () => normaliseDiagram({ ...raw, title: null, note: null }))
   delete diagram.title
   delete diagram.note
+  // A diagram is drawn to fit its slide: too many boxes deep (or side by
+  // side) and its words come out too small to read even in full screen.
+  if (kind === 'slides' && diagramText(diagram) < DIAGRAM_TEXT_MIN) {
+    throw new DeckError(where + ': this diagram is too big to read on a slide. Going down, a slide shows about 4 boxes deep; '
+      + 'going right, about 5 side by side (fewer with long labels). Use direction right, fewer boxes or shorter labels, or make a handout.')
+  }
   return diagram
 }
 
@@ -203,10 +225,12 @@ function slideOf(raw, { n, kind, currency }) {
  * The deck to keep, from what the model sent: { title, kind, slides }.
  * `previous` is the latest version ({ kind, slides }) when this call changes
  * a deck: { layout: 'keep', slide: n } copies its slide n, checked again
- * against this version's caps. Money in tables and charts is `currency`.
+ * against this version's caps, and a kind left out is the deck's own. Money
+ * in tables and charts is `currency`.
  */
 export function normaliseDeck(input, { previous = null, currency = 'GBP' } = {}) {
-  const kind = DECK_KINDS.includes(input?.kind) ? input.kind : 'slides'
+  // A change that leaves kind out keeps the deck's own (a handout stays a handout).
+  const kind = DECK_KINDS.includes(input?.kind) ? input.kind : DECK_KINDS.includes(previous?.kind) ? previous.kind : 'slides'
   const title = squash(input?.title, DECK_TITLE_MAX)
   if (!title) throw new DeckError('A deck needs a title.')
   const raw = Array.isArray(input?.slides) ? input.slides : []
@@ -279,6 +303,40 @@ export function density(slide) {
   return Math.max(0.7, Math.min(1, Math.floor(ratio * 20) / 20))
 }
 
+// About how wide a figure's value is, in em of its own size, in a bold
+// heading font (a wide one's figures are about 0.68em), with a little over.
+function valueEm(text) {
+  let w = 0
+  for (const ch of String(text ?? '')) {
+    if (/[0-9]/.test(ch)) w += 0.68
+    else if (ch === ' ' || /[.,:;'!|]/.test(ch)) w += 0.3
+    else if (/[-\/()\u00B0]/.test(ch)) w += 0.42
+    else if (/[MWmw%@]/.test(ch)) w += 0.98
+    else if (/[A-Z]/.test(ch)) w += 0.76
+    else if (/[a-z]/.test(ch)) w += 0.6
+    else w += 0.72
+  }
+  return Math.max(1, Math.ceil(w * 1.04 * 10) / 10)
+}
+
+/**
+ * How big a figures slide's values are, so the longest stays on one line in
+ * its tile (a value is never broken: 1,204,50 over 0 is a wrong figure).
+ * base: the size in em when there is room (2.1 for one or two figures, 1.45
+ * for three or four); fit: the longest value's width in em of its own size,
+ * so 100cqw / fit fills a tile's width; fallback: the size worked out here
+ * for a browser without container units, from the tile's width on a slide
+ * at density s (32 / s em across), or a handout's narrowest tile (11rem).
+ */
+export function figureSize(figures, { kind = 'slides', s = 1 } = {}) {
+  const n = Math.max(1, Math.min(FIGURES_MAX, figures?.length || 1))
+  const base = n <= 2 ? 2.1 : 1.45
+  const fit = Math.max(...(figures || []).map(f => valueEm(f?.value)), 1)
+  const inner = kind === 'handout' ? 11 - 1.6 : (32 / s - 3 - 0.8 * (n - 1)) / n - 1.6
+  const fallback = Math.max(0.3, Math.min(base, Math.floor((inner / fit) * 20) / 20))
+  return { base, fit, fallback }
+}
+
 // ── The document ───────────────────────────────────────────
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }
@@ -311,7 +369,9 @@ const SYSTEM = 'system-ui, -apple-system, \'Segoe UI\', Roboto, Helvetica, Arial
 const font = name => (FONT_OPTIONS.includes(name) ? fontStack(name).replace(/, (serif|sans-serif|cursive)$/, ', ' + SYSTEM) : SYSTEM)
 
 // The style holds only this fixed CSS, checked colours, FONT_OPTIONS names and numbers.
-function styleOf({ look, kind, as }) {
+const DENSITIES = [70, 75, 80, 85, 90, 95, 100]
+
+function styleOf({ look, kind, as, extra = [] }) {
   const c = look?.colors || {}
   const vars = ':root{'
     + '--bg:' + colour(c.background, LOOK_DEFAULT.background) + ';'
@@ -325,12 +385,15 @@ function styleOf({ look, kind, as }) {
     + '--heading-font:' + font(look?.fonts?.heading) + ';'
     + '--body-font:' + font(look?.fonts?.body) + '}'
   const base = [
-    '*,*::before,*::after{box-sizing:border-box}',
+    // Backgrounds print too (the title slide's colour, bullets, step circles,
+    // figure tiles): a browser leaves them out by default.
+    '*,*::before,*::after{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}',
     '[hidden]{display:none!important}',
     'html{-webkit-text-size-adjust:100%;text-size-adjust:100%}',
     'body{margin:0;background:var(--bg);color:var(--text);font-family:var(--body-font);line-height:1.3}',
     'h1,h2{font-family:var(--heading-font);margin:0;line-height:1.15;overflow-wrap:anywhere}',
-    'p{margin:0}',
+    // A long word (an address, a code) wraps rather than running off the slide.
+    'p{margin:0;overflow-wrap:anywhere}',
     'ul,ol{margin:0;padding:0;list-style:none}',
     'svg{max-width:100%;height:auto;display:block;print-color-adjust:exact;-webkit-print-color-adjust:exact}',
     '.art{background:#ffffff;border-radius:var(--radius);padding:0.4em;min-height:0;display:flex;align-items:center;justify-content:center}',
@@ -342,9 +405,10 @@ function styleOf({ look, kind, as }) {
     '.steps li::before{content:counter(step);position:absolute;left:0;top:0;min-width:1.35em;height:1.35em;border-radius:50%;background:var(--primary);color:var(--primary-text);font-size:0.8em;line-height:1.35em;text-align:center;font-weight:700}',
     '.checklist .box{position:absolute;left:0;top:0.15em;width:0.95em;height:0.95em;border:0.1em solid var(--text);border-radius:0.15em}',
     '.figures{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:0.8em;align-content:center}',
-    '.fig{background:var(--accent);border-radius:var(--radius);padding:0.7em 0.8em;min-width:0}',
-    '.fig .value{font-family:var(--heading-font);font-size:2.1em;font-weight:700;color:var(--text);line-height:1.1;overflow-wrap:anywhere}',
-    '.n-3 .value,.n-4 .value{font-size:1.45em}',
+    // A tile is a container: its values' size (each figures block's own
+    // fv- rule) fits the longest on one line. A value never breaks.
+    '.fig{background:var(--accent);border-radius:var(--radius);padding:0.7em 0.8em;min-width:0;container-type:inline-size}',
+    '.fig .value{font-family:var(--heading-font);font-weight:700;color:var(--text);line-height:1.1;white-space:nowrap;overflow-wrap:normal}',
     '.fig .label{font-weight:600;margin-top:0.2em;overflow-wrap:anywhere}',
     '.fig .fnote{color:var(--muted);font-size:0.8em;margin-top:0.2em;overflow-wrap:anywhere}',
     'table{border-collapse:collapse;width:100%;font-size:0.85em}',
@@ -358,9 +422,12 @@ function styleOf({ look, kind, as }) {
   const slides = [
     '.slide{container-type:inline-size;aspect-ratio:16/9;width:100%;overflow:hidden;position:relative;background:var(--bg)}',
     '.d-70{--s:0.7}.d-75{--s:0.75}.d-80{--s:0.8}.d-85{--s:0.85}.d-90{--s:0.9}.d-95{--s:0.95}.d-100{--s:1}',
-    // Type from the slide's own width: vw for browsers without container
-    // units (the slide fills its frame, or the file's window, so they agree).
-    '.slide>.in{font-size:calc(100vw / 32 * var(--s));font-size:calc(100cqw / 32 * var(--s));height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:0.5em;padding:1.1em 1.5em 0.6em;overflow:hidden}',
+    // Type from the slide's own width: a vw line for browsers without
+    // container units (the slide fills its frame, or the file's window, so
+    // they agree). Each density's numbers are written out: a line with var()
+    // in it is kept even where cqw isn't known, and the vw line is lost.
+    ...DENSITIES.map(d => '.d-' + d + '>.in{font-size:calc(100vw / 32 * ' + d / 100 + ');font-size:calc(100cqw / 32 * ' + d / 100 + ')}'),
+    '.slide>.in{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:0.5em;padding:1.1em 1.5em 0.6em;overflow:hidden}',
     '.slide h2{font-size:1.45em;padding-bottom:0.2em;border-bottom:0.1em solid var(--primary)}',
     '.slide .body{min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:0.4em}',
     '.slide .art{flex:1 1 auto}',
@@ -395,12 +462,14 @@ function styleOf({ look, kind, as }) {
     '.part .sub{font-size:1.1rem;color:var(--muted)}',
     '.part .logo{margin-bottom:0.8rem}',
     '.part .art svg{max-height:36rem;width:auto}',
+    // A handout's figures wrap onto more rows on a narrow screen.
+    '.part .figures{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}',
     '.handout footer{color:var(--muted);font-size:0.8rem;border-top:0.06rem solid var(--border);padding-top:0.5rem}',
     '@media print{.handout{max-width:none;padding:0}}',
     '@page{size:A4;margin:14mm}',
   ]
   const n4 = '.n-1{--n:1}.n-2{--n:2}.n-3{--n:3}.n-4{--n:4}'
-  return [vars, ...base, n4, ...(kind === 'slides' ? [...slides, ...(as === 'view' ? view : file)] : handout)].join('\n')
+  return [vars, ...base, n4, ...(kind === 'slides' ? [...slides, ...(as === 'view' ? view : file)] : handout), ...extra].join('\n')
 }
 
 const LOGO_MIME = new Set(['image/png', 'image/jpeg'])
@@ -418,23 +487,25 @@ function tableHtml(t) {
     + '</tbody></table>'
 }
 
-function chartHtml(chart, primary) {
+// A slide's chart is drawn 560 wide: the slide's box is wide and short, so a
+// wider drawing is scaled down further and its labels come out smaller.
+function chartHtml(chart, primary, width) {
   const model = chartModel(chartResult(chart))
   if (!model.ok) return '<p class="why">' + esc(model.why || 'There is nothing to draw.') + '</p>'
-  return '<div class="art">' + drawChart(model, { width: 960, brand: primary, legend: 'inside' }).svg + '</div>'
+  return '<div class="art">' + drawChart(model, { width, brand: primary, legend: 'inside' }).svg + '</div>'
 }
 
-function bodyOf(slide, { n, primary }) {
+function bodyOf(slide, { n, primary, slides }) {
   const noteHtml = slide.note ? '<p class="note">' + esc(slide.note) + '</p>' : ''
   switch (slide.layout) {
     case 'points':    return '<ul class="points">' + slide.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>'
     case 'steps':     return '<ol class="steps">' + slide.steps.map(p => '<li>' + esc(p) + '</li>').join('') + '</ol>'
     case 'checklist': return '<ul class="checklist">' + slide.items.map(p => '<li><span class="box" aria-hidden="true"></span>' + esc(p) + '</li>').join('') + '</ul>'
     case 'figures':
-      return '<div class="figures n-' + slide.figures.length + '">' + slide.figures.map(f => '<div class="fig"><p class="value">' + esc(f.value) + '</p><p class="label">'
+      return '<div class="figures n-' + slide.figures.length + ' fv-' + n + '">' + slide.figures.map(f => '<div class="fig"><p class="value">' + esc(f.value) + '</p><p class="label">'
         + esc(f.label) + '</p>' + (f.note ? '<p class="fnote">' + esc(f.note) + '</p>' : '') + '</div>').join('') + '</div>'
     case 'table':     return tableHtml(slide.table) + noteHtml
-    case 'chart':     return chartHtml(slide.chart, primary) + noteHtml
+    case 'chart':     return chartHtml(slide.chart, primary, slides ? 560 : 960) + noteHtml
     // Each diagram its own arrowhead: a second one pointing at the first's
     // marker, inside a hidden slide, would lose its heads.
     case 'diagram':   return '<div class="art">' + diagramSvg(slide.diagram, { arrowId: 'dg-arrow-' + n }) + '</div>' + noteHtml
@@ -450,7 +521,7 @@ function slideHtml(slide, { n, count, brand, logo, primary, hidden }) {
     return open + '<div class="body">' + logoTag(logo) + '<h1>' + esc(slide.heading) + '</h1>'
       + (slide.sub ? '<p class="sub">' + esc(slide.sub) + '</p>' : '') + '</div>' + foot + '</div></section>'
   }
-  return open + '<h2>' + esc(slide.heading) + '</h2><div class="body">' + bodyOf(slide, { n, primary }) + '</div>' + foot + '</div></section>'
+  return open + '<h2>' + esc(slide.heading) + '</h2><div class="body">' + bodyOf(slide, { n, primary, slides: true }) + '</div>' + foot + '</div></section>'
 }
 
 function partHtml(slide, { n, count, logo, primary }) {
@@ -459,7 +530,7 @@ function partHtml(slide, { n, count, logo, primary }) {
   if (slide.layout === 'title') {
     return open + logoTag(logo) + '<h1>' + esc(slide.heading) + '</h1>' + (slide.sub ? '<p class="sub">' + esc(slide.sub) + '</p>' : '') + '</section>'
   }
-  return open + '<h2>' + esc(slide.heading) + '</h2>' + bodyOf(slide, { n, primary }) + '</section>'
+  return open + '<h2>' + esc(slide.heading) + '</h2>' + bodyOf(slide, { n, primary, slides: false }) + '</section>'
 }
 
 /** The Content-Security-Policy the document carries in its first <meta>. */
@@ -490,7 +561,13 @@ export function deckHtml(deck, { look = null, brand = '', logo = null, as = 'vie
   const count = slides.length
   const primary = colour(look?.colors?.primary, LOOK_DEFAULT.primary)
   const name = words(brand)
-  const style = styleOf({ look, kind, as: mode })
+  // Each figures block's values, sized to fit (figureSize()): numbers only.
+  const extra = slides.flatMap((s, i) => {
+    if (s?.layout !== 'figures') return []
+    const { base, fit, fallback } = figureSize(s.figures, { kind, s: density(s) })
+    return ['.fv-' + (i + 1) + ' .value{font-size:' + fallback + 'em;font-size:min(' + base + 'em,calc(100cqw / ' + fit + '))}']
+  })
+  const style = styleOf({ look, kind, as: mode, extra })
   const runs = kind === 'slides' && mode === 'view'
   const policy = deckPolicy({ script: runs ? hash(DECK_RUNTIME) : null, style: hash(style) })
   let body

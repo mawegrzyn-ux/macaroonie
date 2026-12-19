@@ -266,7 +266,7 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - Keeping a deck longer than its chat (today it goes with the chat: Delete, the clean-up, erasure).
 - Managers seeing their staff's decks.
 - A "newer version further down" line on an older version's card.
-- More decks in one chat: earlier versions' inputs shortened in the replayed history, so the 160 KB budget (`CHAT_DECK_BYTES_MAX`) can grow.
+- More decks in one chat: earlier versions' and refused calls' inputs shortened in the replayed history, so the 160 KB budget (`CHAT_DECK_BYTES_MAX`, which counts every make_deck input in the chat's history) can grow.
 
 **396. Slide decks: look and layouts** *(noted 19 Dec 2026, migration 363)*
 - Brand fonts embedded as data: `fontsAsData()` is vouchers' private `voucherPrint.js`, so vouchers must first move it to `shared/` or make it public. Today a deck uses the font names with system fallbacks.
@@ -275,6 +275,8 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - Speaker notes.
 - More layouts (a quote, two columns).
 - Swipe between slides on a phone.
+- Chart labels sized for a slide through a size option in `drawChart()` (reports' `shared/reports/chart.js`): today a slide's chart is drawn 560 wide so its 12-unit labels scale less, and on a phone card they are still small.
+- The Office app turning to landscape for full screen (expo-screen-orientation) instead of the slide turned on its side; a browser check on a real iPhone and iPad of the turn line.
 
 **397. Slide decks: pictures** *(noted 19 Dec 2026, migration 363)*
 - Picture slides from the Media library and this chat's attachments, by name: `referencesFor()` takes 3 and isn't exported, so a deck needs its own picker.

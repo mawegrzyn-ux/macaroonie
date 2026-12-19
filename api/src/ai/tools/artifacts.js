@@ -342,10 +342,12 @@ export const artifactTools = [
     description:
       'Makes a slide deck (slides for a meeting or presentation) or a one-page handout (a briefing or staff sheet to ' +
       'print) in the chat, in the group\'s colours and logo, with full screen and Download .html. title: what it is ' +
-      '(each deck in a chat has its own). kind: slides (default) or handout. slides: in order, each a layout: title ' +
+      '(each deck in a chat has its own). kind: slides (default) or handout (a change keeps the deck\'s kind unless given). slides: in order, each a layout: title ' +
       '(heading, sub: a line under it; the logo is added), points, figures (up to ' + FIGURES_MAX + ' big numbers: label, ' +
-      'value as shown, note), chart, table, diagram (each as show_chart, show_table and show_diagram take them, with ' +
-      'no title or note of their own: the slide\'s heading and note), steps (numbered) or checklist (tick boxes). ' +
+      'value as shown, kept short: 12.4k rather than 12,431.50, note), chart, table, diagram (each as show_chart, ' +
+      'show_table and show_diagram take them, with no title or note of their own: the slide\'s heading and note; a ' +
+      'diagram on a slide is about 4 boxes deep going down, or 5 side by side going right, to be read), steps ' +
+      '(numbered) or checklist (tick boxes). ' +
       'Every heading up to ' + HEADING_MAX + ' characters. Slides: ' + capsWords(S) + '. Handouts (sections): ' +
       capsWords(H) + '. To change a deck made in this chat: deck, its title, and every slide in the new order, ' +
       '{ layout: \'keep\', slide: n } for each that stays as it is; the change is a new version.',
@@ -359,12 +361,13 @@ export const artifactTools = [
     // as a message is. Pepper's own chat only: AI apps make their own slides.
     readOnly: true,
     chatOnly: true,
-    async run(ctx, input) {
+    async run(ctx, input, call) {
       // Money in a deck's new tables and charts is the group's currency
       // (currencyOf() is this file's), looked up only when there is some, as
-      // show_table does; a kept slide keeps its own.
+      // show_table does; a kept slide keeps its own. call: the model's call
+      // as written, which the chat's history keeps (the budget counts it).
       const money = (input.slides || []).some(s => s.table?.columns?.some(c => c.format === 'money') || s.chart?.series?.some(x => x.format === 'money'))
-      return makeDeck(ctx, input, { currency: money ? await currencyOf(ctx) : 'GBP' })
+      return makeDeck(ctx, input, { currency: money ? await currencyOf(ctx) : 'GBP', call })
     },
     display(out) {
       const d = out?._card?.deck

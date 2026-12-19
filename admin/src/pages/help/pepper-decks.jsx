@@ -33,9 +33,16 @@ export function Section() {
       <P>
         A slide can be a title, a few points, up to four big figures, a chart, a table, a
         diagram, numbered steps or a checklist. A deck has up to 16 slides, and each slide is
-        kept short enough to read on a phone: at most 5 points, or a table of 6 rows and 4
-        columns. When there is more to say, Pepper splits it over two slides or makes a handout,
-        which takes longer lists and tables on one page.
+        kept short: at most 5 points, or a table of 6 rows and 4 columns. When there is more to
+        say, Pepper splits it over two slides or makes a handout, which takes longer lists and
+        tables on one page.
+      </P>
+      <P>
+        A big figure always stays on one line, so Pepper keeps them short
+        (<Mono>12.4k</Mono> rather than <Mono>12,431.50</Mono>) and the type gets smaller for a
+        long one. A diagram on a slide is kept to what can be read: about 4 boxes going down,
+        or 5 side by side going across; a bigger one goes on a handout. Charts and diagrams are
+        easiest to read full screen or on a computer or tablet: on a phone the slide is small.
       </P>
 
       <H3>The deck in the chat</H3>
@@ -61,10 +68,21 @@ export function Section() {
         <strong>Open full screen</strong> fills the screen with the slide as large as it fits,
         the title and <strong>Close</strong> at the top, and the slide buttons and Download
         under it. On a computer the arrow keys, Page Up and Page Down move between slides,
-        Home goes to the first and End to the last. Escape closes it; where the browser went
-        full screen, the first Escape leaves the browser&apos;s full screen and the second closes
-        the deck. On a phone held upright the slide sits at the top: turn the phone sideways
-        for a bigger slide. When you close it, the card stays at the slide you got to.
+        Home goes to the first and End to the last; while the deck is full screen these keys
+        move the slides only, never anything on the page behind it. Escape closes it; where
+        the browser went full screen, the first Escape leaves the browser&apos;s full screen and
+        the second closes the deck. When you close it, the card stays at the slide you got to,
+        and it stays open while Pepper finishes writing its reply.
+      </P>
+      <P>
+        On a phone or tablet held upright the slide sits at the top. Where turning the screen
+        gives a bigger slide, a line under it says{' '}
+        <strong>Turn your phone sideways for a bigger slide.</strong> (or tablet). An
+        iPhone&apos;s browser keeps its bars when sideways, so it doesn&apos;t say that there. The
+        Macaroonie Office app stays upright, so on a phone it turns the slide on its side to
+        fill the screen and says{' '}
+        <strong>The slide is on its side to fill the screen: turn your phone to read it.</strong>{' '}
+        The buttons under it work as usual.
       </P>
 
       <H3>Changing a deck: versions</H3>
@@ -83,13 +101,15 @@ export function Section() {
         example <Mono>week-50-sales-and-what-to-push.html</Mono> (<Mono>-v2</Mono> on the end
         for version 2). Any browser opens it, with the slides one under another. To print it,
         open the file and print from the browser: each slide prints on its own page, and a
-        handout prints on A4. The file runs nothing and fetches nothing from the internet, so
-        you can email it or put it on a shared drive.
+        handout prints on A4, with your colours even when the browser&apos;s background graphics
+        setting is off. The file runs nothing and fetches nothing from the internet, so you can
+        email it or put it on a shared drive. If the download fails, the card says{' '}
+        <strong>The deck couldn&apos;t be downloaded. Check the connection and try again.</strong>
       </P>
       <InfoBox type="info">
         In the Macaroonie Office app on a phone the card says{' '}
         <strong>To download this deck, open Macaroonie in your browser.</strong> The app
-        can&apos;t save files yet. Full screen works there.
+        can&apos;t save files yet. Full screen works there, with the slide on its side (above).
       </InfoBox>
 
       <H3>Your colours, logo and fonts on the slides</H3>
@@ -109,11 +129,16 @@ export function Section() {
         which is set by <strong>Keep chats for</strong> on the Pepper page&apos;s Settings tab (90
         days to start), and it goes when the chat is deleted. Open the chat again from{' '}
         <strong>Earlier chats</strong> to find it. A card whose chat has gone says{' '}
-        <strong>This deck is no longer kept.</strong>
+        <strong>This deck is no longer kept.</strong> (a handout&apos;s card says handout). A card
+        that can&apos;t load says{' '}
+        <strong>The deck couldn&apos;t be loaded. Check the connection and try again.</strong>{' '}
+        with a <strong>Try again</strong> button.
       </P>
       <P>
-        One chat holds a few decks and their versions. When it is full, Pepper says so: start a
-        new chat for the next deck (the decks in the full chat stay).
+        One chat holds a few decks and their versions. Every deck Pepper writes counts, also
+        ones it had to write again (a slide too long, say), since the chat carries them all.
+        When it is full, Pepper says so: start a new chat for the next deck (the decks in the
+        full chat stay).
       </P>
 
       <H3>Why a deck is shown in a closed frame</H3>
@@ -123,7 +148,8 @@ export function Section() {
         rest of the app or the internet, and has no links. If a deck ever tried to open
         something else, the card replaces it with{' '}
         <strong>This deck tried to open something else, so it was stopped.</strong> Ask Pepper
-        to make it again, and tell us if it happens.
+        to make it again, and tell us if it happens. A card keeps the deck it first showed until
+        the chat is opened again, so a change to your colours or logo can&apos;t set this off.
       </P>
     </section>
   )

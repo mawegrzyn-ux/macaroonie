@@ -6,14 +6,16 @@
 // deckDocument(). The checking and the HTML are shared/pepperDecks.js; this
 // file keeps the versions, the sizes and the group's look.
 //
-//   makeDeck(ctx, input, { currency })  -> the tool's result: { shown, slides, _card: { deck } }
+//   makeDeck(ctx, input, { currency, call }) -> the tool's result: { shown, slides, _card: { deck } }
 //   loadOwnDeck(req, deckId)            -> the row, when it is in the caller's own staff chat; else 404 deck_gone
 //   deckDocument(tenantId, row, as)     -> the HTML ('view' for the chat's frame, 'file' for the download)
 //
 // A change is a new version (10 at most); { layout: 'keep', slide: n }
-// copies slide n of the latest. Every make_deck input is replayed with the
-// chat on each later request, so a chat's decks add up to 160 KB of input at
-// most (bytes: the call's input as written, in UTF-8).
+// copies slide n of the latest. Every make_deck call's input is replayed
+// with the chat on each later request, refused and cut-off calls too, so
+// the chat's make_deck inputs, as its history holds them, add up to 160 KB
+// at most; past that every call is refused. A call's input as written is
+// 32 KB at most, and so is the deck it makes with its kept slides filled in.
 
 import { createHash, randomUUID } from 'node:crypto'
 import { withTenant } from '../config/db.js'
@@ -43,6 +45,8 @@ export const isDeckId = v => UUID.test(String(v ?? ''))
 const LOGO_SIDE = 480
 const LOGO_BYTES_MAX = 256 * 1024
 const KB = n => Math.ceil(n / 1024)
+const sizeOf = value => Buffer.byteLength(JSON.stringify(value ?? {}), 'utf8')
+const tooBig = n => new ToolError('This deck is too big (' + KB(n) + ' KB, ' + KB(DECK_BYTES_MAX) + ' KB at most): use fewer slides or shorter words.', 422)
 
 const kindWords = kind => (kind === 'handout' ? 'handout' : 'slide deck')
 const countWords = (kind, n) => n + (kind === 'handout' ? (n === 1 ? ' section' : ' sections') : (n === 1 ? ' slide' : ' slides'))
@@ -50,19 +54,36 @@ const countWords = (kind, n) => n + (kind === 'handout' ? (n === 1 ? ' section' 
 /**
  * Makes a deck, or the next version of one made earlier in this chat (input.deck,
  * its title). Only in Pepper's own chat. Refusals are 422 ToolErrors with
- * words for the model.
+ * words for the model. call: the model's call as it wrote it ({ id, input },
+ * before the tool's schema trimmed it), which is what the history keeps.
  */
-export async function makeDeck(ctx, input, { currency = 'GBP' } = {}) {
+export async function makeDeck(ctx, input, { currency = 'GBP', call = null } = {}) {
   if (ctx?.channel !== 'staff_chat' || !ctx.conversationId) {
     throw new ToolError('Decks can only be made in ' + ASSISTANT_NAME + '\'s own chat.', 422)
   }
   // The call's input as written: what the chat's history carries from now on.
-  const bytes = Buffer.byteLength(JSON.stringify(input ?? {}), 'utf8')
+  const bytes = sizeOf(call?.input ?? input)
   const row = await withTenant(ctx.tenantId, async tx => {
     const [chat] = await tx`
       SELECT id FROM ai_conversations
        WHERE id = ${ctx.conversationId} AND tenant_id = ${ctx.tenantId} AND channel = 'staff_chat'`
     if (!chat) throw new ToolError('Decks can only be made in ' + ASSISTANT_NAME + '\'s own chat.', 422)
+    // Every make_deck input the chat's history replays, this call's too
+    // (the model's message is kept before its tools run): accepted, refused
+    // or cut off alike. Checked first, so a call that can never be kept is
+    // never also put right for the caps.
+    const calls = await tx`
+      SELECT b->>'id' AS id, b->'input' AS input
+        FROM ai_messages m,
+             jsonb_array_elements(CASE WHEN jsonb_typeof(m.content) = 'array' THEN m.content ELSE '[]'::jsonb END) b
+       WHERE m.conversation_id = ${ctx.conversationId} AND m.tenant_id = ${ctx.tenantId}
+         AND m.role = 'assistant' AND b->>'type' = 'tool_use' AND b->>'name' = 'make_deck'`
+    let used = calls.reduce((sum, c) => sum + sizeOf(c.input), 0)
+    if (!call?.id || !calls.some(c => c.id === call.id)) used += bytes
+    if (used > CHAT_DECK_BYTES_MAX) {
+      throw new ToolError('This chat is full of slides: start a new chat for another deck (the decks here stay).', 422)
+    }
+    if (bytes > DECK_BYTES_MAX) throw tooBig(bytes)
     // The latest version of each deck in this chat.
     const decks = await tx`
       SELECT DISTINCT ON (deck_key) id, deck_key, version, title, kind, spec
@@ -79,6 +100,10 @@ export async function makeDeck(ctx, input, { currency = 'GBP' } = {}) {
       if (err instanceof DeckError || err instanceof ArtifactError || err instanceof DiagramError) throw new ToolError(err.message, 422)
       throw err
     }
+    // The deck itself, its kept slides filled in: what is stored, drawn and
+    // downloaded. A change made mostly of keeps can be far bigger than its call.
+    const made = sizeOf({ kind: deck.kind, title: deck.title, slides: deck.slides })
+    if (made > DECK_BYTES_MAX) throw tooBig(made)
     const same = decks.find(d => d.title.trim().toLowerCase() === deck.title.toLowerCase() && d.deck_key !== changing?.deck_key)
     if (same) {
       throw new ToolError('A deck called "' + same.title + '" is already in this chat: to change it, set deck to its title; for a new one, give it another title.', 422)
@@ -86,21 +111,12 @@ export async function makeDeck(ctx, input, { currency = 'GBP' } = {}) {
     if (changing && changing.version >= DECK_VERSIONS_MAX) {
       throw new ToolError('This deck has ' + DECK_VERSIONS_MAX + ' versions, the most kept. Make a new deck with a new title, writing out its slides.', 422)
     }
-    if (bytes > DECK_BYTES_MAX) {
-      throw new ToolError('This deck is too big (' + KB(bytes) + ' KB, ' + KB(DECK_BYTES_MAX) + ' KB at most): use fewer slides or shorter words.', 422)
-    }
-    const [{ used }] = await tx`
-      SELECT COALESCE(SUM(bytes), 0)::int AS used FROM ai_decks
-       WHERE tenant_id = ${ctx.tenantId} AND conversation_id = ${ctx.conversationId}`
-    if (used + bytes > CHAT_DECK_BYTES_MAX) {
-      throw new ToolError('This chat is full of slides: start a new chat for another deck (the decks here stay).', 422)
-    }
-    const [made] = await tx`
+    const [kept] = await tx`
       INSERT INTO ai_decks (tenant_id, conversation_id, deck_key, version, title, kind, spec, bytes)
       VALUES (${ctx.tenantId}, ${ctx.conversationId}, ${changing ? changing.deck_key : randomUUID()},
               ${changing ? changing.version + 1 : 1}, ${deck.title}, ${deck.kind}, ${tx.json({ slides: deck.slides })}, ${bytes})
       RETURNING id, version, title, kind`
-    return { ...made, deck }
+    return { ...kept, deck }
   })
   const count = row.deck.slides.length
   return {

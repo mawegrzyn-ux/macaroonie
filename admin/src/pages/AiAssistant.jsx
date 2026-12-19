@@ -77,7 +77,7 @@ function Card({ title, children, className }) {
 // ── Chat ────────────────────────────────────────────────
 
 function ChatTab({ status }) {
-  const [conversationId, setConversationId] = useRememberedConversation()
+  const [conversationId, setConversationId, chatKey] = useRememberedConversation()
   const [showList, setShowList] = useState(false)
 
   if (status && !status.can_chat) {
@@ -123,7 +123,7 @@ function ChatTab({ status }) {
           </button>
         </div>
         <div className="flex-1 min-h-0 max-w-3xl w-full mx-auto flex flex-col">
-          <ChatView key={conversationId || 'new'} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" />
+          <ChatView key={chatKey} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" />
         </div>
       </div>
     </div>
