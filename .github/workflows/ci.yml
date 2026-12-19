@@ -182,6 +182,18 @@ jobs:
         run: node scripts/check-areas.mjs
       - name: Imports across areas
         run: node scripts/check-areas.mjs imports
+      # The Tests list (docs/TESTING.md, C1): fails when a test file is in no
+      # suite of scripts/testing/suites.json, a path the registry names is
+      # gone, or a workflow job or step it names is not in its file.
+      - name: Every test file in a suite
+        run: node scripts/testing/catalogue.mjs check
+      - name: The Tests list's own tests
+        run: node --test scripts/testing/test/*.test.mjs
+      - name: The count of tests in the summary
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: node scripts/testing/catalogue.mjs pr "$BASE" >> "$GITHUB_STEP_SUMMARY"
       - name: Comment the areas on the pull request
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
