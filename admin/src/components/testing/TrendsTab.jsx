@@ -2,8 +2,9 @@
 //
 // The Testing page's Trends tab (docs/TESTING.md Part 1, wave 2): over the
 // last 7, 30 or 90 days, each tool's pass rate, runs and time; CI's parts
-// with the slowest; the simulator's response time (p95) per scenario; and a
-// place for C4's flaky tests. GET /api/platform/testing/trends
+// with the slowest; the simulator's response time (p95) per scenario; and
+// C4's flaky tests and the tests that fail at a risky hour on the fake
+// clock, each linking to the test's own view. GET /api/platform/testing/trends
 // (api/src/services/testingTrends.js, which the weekly mail reads too).
 //
 // The charts follow the dataviz rules: every figure is also text in the
@@ -13,21 +14,18 @@
 // a line in the background; text stays in the text colours. The window is
 // in the address (?days=), so a link keeps it.
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { Loader2, RefreshCw, Check, CircleAlert } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { WatchNotice } from './runParts'
-import { duration, runsLink } from './runWords'
-import { fmt, plural } from './words'
+import { duration, runsLink, runLink } from './runWords'
+import { fmt, plural, testLink } from './words'
+import { C, Slots } from './charts'
 
 const WINDOWS = [7, 30, 90]
-// Validated together (dataviz validate_palette.js, light): blue for passed
-// and for bars, the status red for failed; the meter's track is a lighter
-// step of the same blue; the background line is grey.
-const C = { pass: '#257de0', fail: '#dc3c3d', track: '#cce3fd', line: '#9a9a9a', grid: '#e7e7e7' }
 const TZ = 'Europe/London'
 
 const dayWords = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ })
@@ -44,46 +42,6 @@ function windowDays(w) {
     if (out[out.length - 1] !== d) out.push(d)
   }
   return out
-}
-
-/**
- * A small chart with a slot per value: the pointer (or a finger) over a
- * slot, or the arrow keys once it has focus, show that slot's words in a
- * tooltip. The chart is an image named by `label`; the words are in its row.
- */
-function Slots({ n, width, height, label, describe, children, testid }) {
-  const [at, setAt] = useState(null)
-  const ref = useRef(null)
-  const pick = e => {
-    const r = ref.current?.getBoundingClientRect()
-    if (!r || !n) return
-    setAt(Math.min(n - 1, Math.max(0, Math.floor((e.clientX - r.left) / (r.width / n)))))
-  }
-  const key = e => {
-    if (e.key === 'ArrowRight') setAt(i => (i == null ? n - 1 : Math.min(n - 1, i + 1)))
-    else if (e.key === 'ArrowLeft') setAt(i => (i == null ? n - 1 : Math.max(0, i - 1)))
-    else if (e.key === 'Escape') setAt(null)
-    else return
-    e.preventDefault()
-  }
-  const x = at == null ? 0 : (at + 0.5) * (width / n)
-  const shift = x < 70 ? '0' : x > width - 70 ? '-100%' : '-50%'
-  return (
-    <div className="relative inline-block align-middle">
-      <svg ref={ref} width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} tabIndex={0} data-testid={testid}
-        onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setAt(null)}
-        onFocus={() => setAt(n - 1)} onBlur={() => setAt(null)} onKeyDown={key}
-        className="block rounded touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-        {children(at)}
-      </svg>
-      {at != null && (
-        <div role="tooltip" className="absolute bottom-full mb-1.5 z-10 pointer-events-none whitespace-nowrap rounded-md border bg-background px-2 py-1 text-xs shadow-md"
-          style={{ left: x, transform: `translateX(${shift})` }}>
-          {describe(at)}
-        </div>
-      )}
-    </div>
-  )
 }
 
 /** A tool's runs each day of the window: passed in blue, failed in red on top. */
@@ -157,6 +115,7 @@ function Card({ title, aside, children, testid }) {
 }
 
 const TH = 'py-2 pr-3 text-left text-xs font-medium text-muted-foreground align-bottom'
+const linkClass = 'inline-flex items-center min-h-[48px] min-w-[48px] text-sm font-medium text-primary underline-offset-2 hover:underline touch-manipulation'
 const TD = 'py-2 pr-3 align-middle tabular-nums'
 
 function ToolsCard({ data }) {
@@ -334,14 +293,119 @@ function SimCard({ sim }) {
   )
 }
 
-/** C4's place: the tests that both passed and failed on one commit. */
-function FlakyCard({ flaky }) {
+/** A test in a Trends list: its name linking to its own view, and its file. */
+function TestCell({ t }) {
+  const name = t.kind === 'check' && t.line ? t.name + ' (line ' + t.line + ')' : t.name
   return (
-    <Card title="Flaky tests" testid="trends-flaky">
-      {!flaky.built
-        ? <p className="text-sm text-muted-foreground">Not counted yet. Tests that both pass and fail on the same commit will be listed here once each test&apos;s results are kept.</p>
-        : !flaky.tests.length ? <p className="text-sm text-muted-foreground">None in these days.</p>
-          : <ul className="text-sm list-disc pl-5">{flaky.tests.map(t => <li key={t.name}>{t.name}</li>)}</ul>}
+    <th scope="row" className="py-2 pr-3 text-left font-normal align-top">
+      {t.suite
+        ? <Link to={testLink(t.suite, t.file, t)} className="font-medium hover:underline underline-offset-2 inline-flex items-center min-h-[48px] touch-manipulation break-words" data-testid="trend-test-link">{name}</Link>
+        : <span className="font-medium break-words inline-flex items-center min-h-[48px]">{name}</span>}
+      <span className="block font-mono text-xs text-muted-foreground break-all -mt-2">{t.file}</span>
+    </th>
+  )
+}
+
+const ruleWords = t => [
+  t.same_commit ? 'Failed and passed on the same commit' + (t.same_commit > 1 ? ' (' + plural(t.same_commit, 'commit') + ')' : '') : null,
+  t.flips ? 'Failed on main, then passed on the next run with its file unchanged' + (t.flips > 1 ? ' (' + plural(t.flips, 'time') + ')' : '') : null,
+].filter(Boolean)
+
+/**
+ * The flaky tests (C4): each test that failed and passed with nothing
+ * changed, by the trends service's one rule (flakyTests(), which the weekly
+ * mail reads too), the most often first, with the runs of its latest pair.
+ */
+function FlakyCard({ flaky, days }) {
+  const clamped = days > flaky.kept_days
+  return (
+    <Card title="Flaky tests" testid="trends-flaky"
+      aside={<span className="text-xs" data-testid="trends-flaky-total">{flaky.total ? plural(flaky.total, 'test') : 'None'}</span>}>
+      <p className="text-xs text-muted-foreground mb-3">
+        A test is flaky when it failed and passed with nothing changed: on the same commit (a re-run, or another run of it), or on main when it failed and the next run on main passed with its file holding the same tests.
+        A fix to the test&apos;s body or to the code it tests, with no test added or taken out, looks the same: each row names both runs so you can tell.
+        {clamped ? ' Results per test are kept ' + flaky.kept_days + ' days, so only the last ' + flaky.kept_days + ' are counted.' : ''}
+      </p>
+      {!flaky.tests.length ? <p className="text-sm text-muted-foreground" data-testid="trends-flaky-none">No test both failed and passed with nothing changed in these days.</p> : (
+        <>
+          <table className="w-full text-sm" data-testid="trends-flaky-table">
+            <thead>
+              <tr className="border-b">
+                <th scope="col" className={TH}>Test</th>
+                <th scope="col" className={TH}>How</th>
+                <th scope="col" className={cn(TH, 'text-right')}>Failing runs</th>
+                <th scope="col" className={TH}>Latest</th>
+              </tr>
+            </thead>
+            <tbody>
+              {flaky.tests.map(t => (
+                <tr key={t.file + ':' + t.name} className="border-b last:border-0" data-testid="trend-flaky-row">
+                  <TestCell t={t} />
+                  <td className="py-2 pr-3 align-top">
+                    <ul className="space-y-1 pt-3">{ruleWords(t).map(w => <li key={w}>{w}</li>)}</ul>
+                  </td>
+                  <td className={cn(TD, 'text-right align-top pt-5')}>{fmt(t.failed)}</td>
+                  <td className="py-2 align-top">
+                    {t.last && (
+                      <span className="flex flex-col">
+                        <span className="text-xs text-muted-foreground pt-1">{t.last.rule === 'same_commit' ? 'On commit ' + String(t.last.failed.sha || '').slice(0, 7) : 'On main'}</span>
+                        <span className="flex flex-wrap gap-x-3">
+                          <Link to={runLink(t.last.failed.run_id)} className={linkClass}>Failed in run {t.last.failed.run_number}{t.last.failed.attempt > 1 ? ', attempt ' + t.last.failed.attempt : ''}</Link>
+                          <Link to={runLink(t.last.passed.run_id)} className={linkClass}>Passed in run {t.last.passed.run_number}{t.last.passed.attempt > 1 ? ', attempt ' + t.last.passed.attempt : ''}</Link>
+                        </span>
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {flaky.total > flaky.tests.length && <p className="text-xs text-muted-foreground mt-2">Showing the first {fmt(flaky.tests.length)} of {fmt(flaky.total)}.</p>}
+        </>
+      )}
+    </Card>
+  )
+}
+
+/**
+ * The tests that failed at one of the fake clock's risky moments on main in
+ * these days, the most nights first, with the moments named (clockTests()).
+ */
+function ClockCard({ clock }) {
+  return (
+    <Card title="Tests that fail at a risky hour" testid="trends-clock"
+      aside={<span className="text-xs" data-testid="trends-clock-nights">{clock.nights ? plural(clock.nights, 'fake-clock run') + ' on main' : 'No fake-clock run'}</span>}>
+      <p className="text-xs text-muted-foreground mb-3">
+        Every night the fake clock runs the API tests at risky moments (just after midnight, before the trading day starts, a Monday, the clocks going forward).
+        A moment names its first 20 failing tests; the run&apos;s page says how many more failed.
+      </p>
+      {!clock.nights ? <p className="text-sm text-muted-foreground">No fake-clock run on main in these days.</p>
+        : !clock.tests.length ? <p className="text-sm text-muted-foreground" data-testid="trends-clock-none">No test failed at a risky moment in these days.</p> : (
+          <table className="w-full text-sm" data-testid="trends-clock-table">
+            <thead>
+              <tr className="border-b">
+                <th scope="col" className={TH}>Test</th>
+                <th scope="col" className={TH}>Failed at</th>
+                <th scope="col" className={cn(TH, 'text-right')}>Nights</th>
+                <th scope="col" className={TH}>Last</th>
+              </tr>
+            </thead>
+            <tbody>
+              {clock.tests.map(t => (
+                <tr key={t.file + ':' + t.name} className="border-b last:border-0" data-testid="trend-clock-row">
+                  <TestCell t={{ ...t, kind: 'test' }} />
+                  <td className="py-2 pr-3 align-top">
+                    <ul className="space-y-1 pt-3">{t.moments.map(m => <li key={m.id}>{m.label}{clock.nights > 1 ? ', ' + plural(m.nights, 'night') : ''}</li>)}</ul>
+                  </td>
+                  <td className={cn(TD, 'text-right align-top pt-5 whitespace-nowrap')}>{fmt(t.nights)} of {fmt(clock.nights)}</td>
+                  <td className="py-2 align-top">
+                    {t.last && <Link to={runLink(t.last.run_id)} className={linkClass}>Run {t.last.run_number}</Link>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
     </Card>
   )
 }
@@ -396,7 +460,8 @@ export default function TrendsTab() {
             <ToolsCard data={data} />
             <CiCard ci={data.ci} />
             <SimCard sim={data.sim} />
-            <FlakyCard flaky={data.flaky} />
+            <FlakyCard flaky={data.flaky} days={days} />
+            <ClockCard clock={data.clock} />
           </div>
         )}
     </div>

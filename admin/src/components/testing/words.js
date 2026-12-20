@@ -88,6 +88,32 @@ export const RESULT = {
   no_result: { word: 'No result', tone: 'off', means: 'Not known: the run stopped before this one reported, or the step\'s result line left some of this file\'s failures or skips out' },
 }
 
+/**
+ * A test's result in one run of its history (the strip, C4), as a word with
+ * what it means; TestHistory.jsx draws each as its own shape as well as its
+ * colour. not_listed is a run from before the test was in its file.
+ */
+export const CELL = {
+  passed: { word: 'Passed', means: 'Passed' },
+  failed: { word: 'Failed', means: 'Failed' },
+  skipped: { word: 'Skipped', means: 'Skipped: the test was told to skip' },
+  todo: { word: 'To do', means: 'Marked to do' },
+  not_run: { word: 'Did not run', means: 'Did not run: the file failed before its tests' },
+  no_result: { word: 'Not known', means: 'Not known: the run did not say (it stopped first, or its line named only the first 100 failures)' },
+  not_listed: { word: 'Not in the file yet', means: 'Not in the file yet: the run was before the test was written' },
+}
+
+/**
+ * A test's own view: its file's page with the test picked (?test=, or
+ * ?line= for a Windows check), the filters kept.
+ */
+export function testLink(suite, file, { name, kind = 'test', line = null }, params = null) {
+  const q = new URLSearchParams(params ? filterQuery(params).slice(1) : '')
+  if (kind === 'check' && line) q.set('line', String(line))
+  else q.set('test', name)
+  return fileLink(suite, file) + '?' + q.toString()
+}
+
 /** What a failure was, when it was not the test itself. */
 export const FAILED_IN = {
   hook: 'A before or after hook failed',
