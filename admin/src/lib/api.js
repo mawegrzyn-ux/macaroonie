@@ -244,6 +244,24 @@ export function useApi() {
     })
   }, [getToken])
 
+  // sendForm: sends a FormData the page built (fields and several files)
+  // with any method, for a save that carries its files with its record:
+  //   api.sendForm('PATCH', '/platform/testing/manual/runs/7', fd)
+  // Returns the parsed JSON response.
+  const sendForm = useCallback(async (method, path, fd) => {
+    const token = await getToken()
+    return sharedRetry(async () => {
+      const res = await fetch(`${BASE}${path}`, {
+        method,
+        headers: authHeaders(token),   // do NOT set Content-Type; fetch handles the boundary
+        body: fd,
+      })
+      const data = res.status !== 204 ? await res.json().catch(() => null) : null
+      if (!res.ok) throw new ApiError(res.status, data)
+      return data
+    })
+  }, [getToken])
+
   // blob: fetches a file the API serves behind auth (an image to show, a PDF
   // to open), as a Blob.
   const blob = useCallback(async (path) => {
@@ -320,6 +338,7 @@ export function useApi() {
     delete:   (path, body)  => call('DELETE', path, body),
     download,
     upload,
+    sendForm,
     blob,
     postBlob,
     postDownload,

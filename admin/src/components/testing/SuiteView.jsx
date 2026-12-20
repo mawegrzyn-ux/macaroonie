@@ -7,7 +7,8 @@
 // Then the files it lost in the last 30 days, which still open with what
 // they had; a suite taken out of the registry shows only those.
 // Each file shows its last result on main (C2) when runs on main report the
-// suite's results, with how many of its tests failed.
+// suite's results, with how many of its tests failed. A manual check links
+// to its own view under Manual checks (C3).
 
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -58,7 +59,15 @@ export default function SuiteView({ suite }) {
         <p className="text-sm border rounded-xl bg-background px-5 py-4" data-testid="suite-removed">
           <strong className="font-mono">{s.id}</strong> is no longer in the Tests list&apos;s registry. Its tests are kept as gone for 30 days.
         </p>
-      ) : <SuiteFacts suite={s} />}
+      ) : (
+        <SuiteFacts suite={s}>
+          {s.kind === 'manual' && (
+            <><dt className="text-muted-foreground">Done by hand</dt>
+            <dd><Link to={'/testing/manual/' + encodeURIComponent(s.id)} className="font-medium text-primary underline-offset-2 hover:underline touch-manipulation inline-flex items-center min-h-[48px]" data-testid="suite-manual-link">
+              Its steps, runs and evidence, under Manual checks</Link></dd></>
+          )}
+        </SuiteFacts>
+      )}
 
       {!byArea.length && !s.removed && (
         <p className="text-sm text-muted-foreground text-center py-10 border rounded-xl bg-background">

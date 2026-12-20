@@ -32,7 +32,7 @@ const UNITS = {
   simulator: ['check', 'checks'],
   tool: ['tool', 'tools'],
   office: ['action', 'actions'],
-  trial: ['trial', 'trials'],
+  manual: ['check', 'checks'],
 }
 
 export const fmt = n => Number(n || 0).toLocaleString('en-GB')

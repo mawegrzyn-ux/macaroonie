@@ -2,7 +2,7 @@
 //
 // The Tests tab by suite (docs/TESTING.md Part 2, section 2): one card per
 // group (unit tests, API tests, other pipeline checks, run by hand, office
-// test tools, device trials), each suite a row with where it runs, what it
+// test tools, manual checks), each suite a row with where it runs, what it
 // needs, whether it wipes, and its files and tests. A row opens the suite.
 
 import { Link, useSearchParams } from 'react-router-dom'
@@ -57,7 +57,7 @@ export default function SuiteList({ groups, filtered }) {
 }
 
 function groupCount(g) {
-  if (g.counts === 'suites') return plural(g.suites.length, 'tool')
-  const unit = g.id === 'pipeline' ? 'check' : g.id === 'trials' ? 'trial' : 'test'
+  if (g.counts === 'suites') return plural(g.suites.length, g.id === 'manual' ? 'check' : 'tool')
+  const unit = g.id === 'pipeline' ? 'check' : 'test'
   return plural(g.tests, unit) + ' in ' + plural(g.files, 'file')
 }
