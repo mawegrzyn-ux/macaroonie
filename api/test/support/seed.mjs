@@ -38,7 +38,7 @@ export async function resetAndSeed() {
   await assertTestDatabase()
   await sql.begin(async tx => {
     await tx`SET LOCAL client_min_messages = warning`
-    await tx`TRUNCATE tenants, platform_admins, platform_secrets, platform_settings, platform_interest, backlog_items, changelog_entries, test_cases, test_list, test_runs, test_github CASCADE`
+    await tx`TRUNCATE tenants, platform_admins, platform_secrets, platform_settings, platform_interest, backlog_items, changelog_entries, test_cases, test_list, test_runs, test_github, test_manual_runs, test_manual_due CASCADE`
   })
   await sql`INSERT INTO platform_admins (auth0_user_id, email, is_active) VALUES (${PLATFORM}, 'platform@test.local', true)`
   const pa = as(PLATFORM, null)

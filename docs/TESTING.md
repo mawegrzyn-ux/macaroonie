@@ -20,7 +20,12 @@ night card on Platform's Services tab. C4, per test over time, is built (20 Dec 
 migration 375): each test's last 30 results on main as a strip on its file's page and in its own
 view (`?test=`), with its last pass and last failure, the fake clock's moments per test, and the
 flaky tests and the tests that fail at a risky hour in Trends and the weekly mail (one reader,
-`resultsIn()`; flaky by `flakyTests()`; the notes under section 4 say how it differs). **Not being built**: the temporary copy of live and its rehearsal
+`resultsIn()`; flaky by `flakyTests()`; the notes under section 4 say how it differs). C3, manual
+checks, is built (20 Dec 2026, migration 376): 13 checks of kind `manual` in the registry (the five
+trials folded in), the Manual checks tab with Record a run, up to 10 private evidence files a run
+checked by their content, corrections and deletes, runs kept 13 months, and each check's changes
+since its last run counted from the server's git history (the notes under C6 say how it differs).
+**Not being built**: the temporary copy of live and its rehearsal
 (wave 3, section 2), and the key that can start runs with everything that hangs on it (section 4).
 
 Part 1 is the main design. Part 2 is the Tests list, a tab of the same page.
@@ -512,7 +517,7 @@ Four small parts (appendix C has the detail):
 |---|---|---|---|
 | **C1. The list** | The registry, the lister with its own tests, the CI coverage check and count line, `test_cases` and its refresh, the routes, the Tests tab, Help and Docs (the area itself was made in wave 0) | First after wave 0. No key, no runner | **2 to 2.5 h** |
 | **C2. Results per test** | The reporter and result line on each CI test step, the Windows `TESTPLAT-CHECK` lines, `test_file_results` and `test_failures`, results on the page | With wave 1 | **1 to 1.5 h** on top of wave 1, plus 20 to 30 min proving it on real runs, one with a failing test |
-| **C3. Manual checks** | The manual entries, `test_manual_runs`, the Record panel, private evidence, changes since the last run | After wave 2. No key: due-counting reads the server's git history | **1.5 to 2 h** |
+| **C3. Manual checks** | The manual entries, `test_manual_runs`, the Record panel, private evidence, changes since the last run | After wave 2. No key: due-counting reads the server's git history | **1.5 to 2 h** (built 20 Dec 2026) |
 | **C4. Per test over time** | The 30-result strip and flaky tests in Trends; the fake-clock moments from `fake-clock.yml`'s nightly run | With wave 2 | **45 min to 1 h** (built 20 Dec 2026) |
 
 Each step is useful on its own: after C1 every test is listed at the deployed commit, after C2 each
@@ -791,6 +796,28 @@ trading; the simulator acceptance (seed 42, three times); a browser check of a c
 screenshots as evidence; a live Pepper evaluation, the smart report check and the forecast notes
 check, with their JSON as evidence. The Android hub's 7 device trials are listed as "not built".
 
+> **As built (C3, 20 Dec 2026, migration 376).** The registry's group `manual` replaced `trials`:
+> 13 checks of kind `manual`, each with a status (ready, parked, to-write, not-built), what it
+> proves, its steps, the areas or paths that make it due (or `notCounted`, for a browser check of
+> any change), the evidence it needs and the tool it runs; the lister checks each
+> (`manualProblems()`), so a wrong entry fails CI. The Android hub's 7 trials are one check with 7
+> steps. "Ordering on 8 real devices" is read as `ORDERING_APP.md` section 8, which names two
+> phones (outstanding 494). Evidence is PNG, JPG, GIF, WebP, PDF, JSON or plain text, each read by
+> its content (a web page or an SVG is refused whatever its name), kept through
+> `privateStore.js` under `PRIVATE_DIR/testing/manual/<run id>/<uuid>.<ext>`. The count lives in
+> `test_manual_due`, counted by the test-runs job only (never by a save, which answers "Not
+> counted yet") when the listed commit or the check's last run moves, or a failed count is 10
+> minutes old, under the list's lease; a tick with nothing moved is three reads and no write. A
+> run that tested an app or hub version, or a commit the history lacks, is counted from its date;
+> a commit tested on a pull request's branch counts its own merge only for what the branch changed
+> after it; a file moved out of an area, and a migration named for one, count for it; a shallow
+> checkout says "At least" only when the walk reached its cut. A correction carries the version
+> of the run it was made on and is refused (409 changed) when someone corrected it since.
+> Recording, correcting, deleting and opening evidence need a platform admin in person. One save carries at most 29 MB
+> of files because nginx takes 30 MB a request (outstanding 490). Agent sessions recording runs
+> (T6's later part) is outstanding 489. Code: `api/src/services/testingManual.js`,
+> `admin/src/components/testing/ManualTab.jsx`.
+
 ### C7. Storage and routes
 
 Platform tables in Part 1's migration: no `tenant_id`, read in system mode behind
@@ -815,7 +842,9 @@ page asks (`api/src/services/testingResults.js`), not stored on `test_cases`. As
 The routes, under `/api/platform/testing`, all behind `requirePlatformAdmin`: `GET tests` (the header
 totals and the suites), `GET tests/:suite` (its files), `GET tests/:suite/file?path=` (a file's tests),
 `GET tests/search?q=`, and `GET manual`, `POST manual/:check/runs` and `PATCH manual/runs/:id`, with
-the evidence files.
+the evidence files (as built, C3: also `DELETE manual/runs/:id` and
+`GET manual/runs/:id/evidence/:file`, the four that write or serve evidence for a platform admin in
+person).
 
 ### C8. What is reused
 

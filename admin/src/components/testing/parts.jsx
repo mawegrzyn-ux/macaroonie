@@ -7,7 +7,7 @@
 import { Link } from 'react-router-dom'
 import { ChevronLeft, Database } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { RUNS, NEEDS } from './words'
+import { runsWords, NEEDS } from './words'
 
 export function BackLink({ to, children }) {
   return (
@@ -27,7 +27,7 @@ export function Tag({ tone, children }) {
 }
 
 export function SuiteFacts({ suite: s, children }) {
-  const runs = s.runs || {}
+  const runs = runsWords(s.runs)
   return (
     <section className="border rounded-xl overflow-hidden bg-background" data-testid="suite-facts">
       <div className="px-5 py-3 section-head">
@@ -37,9 +37,9 @@ export function SuiteFacts({ suite: s, children }) {
         {s.about && <><dt className="text-muted-foreground">What it is</dt><dd>{s.about}</dd></>}
         <dt className="text-muted-foreground">Where it runs</dt>
         <dd>
-          {RUNS[runs.where] || 'Not set'}
-          {runs.trigger && runs.trigger !== RUNS[runs.where] && <span className="text-muted-foreground">: {runs.trigger}</span>}
-          {runs.workflow && <div className="font-mono text-xs break-all mt-0.5">{runs.workflow}{runs.job ? ', job ' + runs.job : ''}{runs.step ? ', step ' + runs.step : ''}</div>}
+          {runs.word}
+          {runs.rest && <span className="text-muted-foreground">{runs.rest}</span>}
+          {s.runs?.workflow && <div className="font-mono text-xs break-all mt-0.5">{s.runs.workflow}{s.runs.job ? ', job ' + s.runs.job : ''}{s.runs.step ? ', step ' + s.runs.step : ''}</div>}
         </dd>
         {s.command && <><dt className="text-muted-foreground">Command</dt><dd className="font-mono text-xs break-all">{s.command}</dd></>}
         <dt className="text-muted-foreground">Needs</dt>

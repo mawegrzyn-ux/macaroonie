@@ -98,15 +98,10 @@ export async function refreshTestList({ root = REPO, log = null, list = listAt }
 
   // The lease: one process makes the list; the others see it held and wait
   // for the next cycle. A lease past its time (a process that died) is free.
-  const me = os.hostname() + ':' + process.pid + ':' + Math.random().toString(36).slice(2, 8)
-  const until = new Date(Date.now() + LEASE_MS)
-  const took = await systemSql`
-    INSERT INTO test_list (id, lease_until, lease_by) VALUES (1, ${until}, ${me})
-    ON CONFLICT (id) DO UPDATE SET lease_until = EXCLUDED.lease_until, lease_by = EXCLUDED.lease_by
-    WHERE test_list.lease_until IS NULL OR test_list.lease_until < now()
-    RETURNING commit_sha`
-  if (!took.length) return { skipped: 'another process is making it' }
-  if (took[0].commit_sha === commit) { await release(me); return { skipped: 'listed' } }
+  const took = await takeListLease()
+  if (!took) return { skipped: 'another process is making it' }
+  const { me } = took
+  if (took.commit === commit) { await releaseListLease(me); return { skipped: 'listed' } }
 
   try {
     const doc = await list(root, commit)
@@ -167,6 +162,24 @@ async function write(doc, rows, commit, branch) {
   })
 }
 
-async function release(me) {
+/**
+ * Take the list's lease for LEASE_MS: { me, commit } (the commit listed
+ * now), or null while another process holds it. Also taken by the manual
+ * checks' count of changes (services/testingManual.js), which runs beside
+ * the lister when the commit moves.
+ */
+export async function takeListLease() {
+  const me = os.hostname() + ':' + process.pid + ':' + Math.random().toString(36).slice(2, 8)
+  const until = new Date(Date.now() + LEASE_MS)
+  const took = await systemSql`
+    INSERT INTO test_list (id, lease_until, lease_by) VALUES (1, ${until}, ${me})
+    ON CONFLICT (id) DO UPDATE SET lease_until = EXCLUDED.lease_until, lease_by = EXCLUDED.lease_by
+    WHERE test_list.lease_until IS NULL OR test_list.lease_until < now()
+    RETURNING commit_sha`
+  return took.length ? { me, commit: took[0].commit_sha } : null
+}
+
+/** Let go of the lease, when it is still ours. */
+export async function releaseListLease(me) {
   await systemSql`UPDATE test_list SET lease_until = NULL, lease_by = NULL WHERE id = 1 AND lease_by = ${me}`
 }

@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { readTests, scan, partsOf, globRe, workflowJobs, numbered, listTests, prLine, summaryText, stepIn, testsUnder } from '../catalogue.mjs'
+import { readTests, scan, partsOf, globRe, workflowJobs, numbered, listTests, prLine, summaryText, stepIn, testsUnder, namedPaths, MANUAL_STATUS } from '../catalogue.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const LISTER = path.join(REPO, 'scripts/testing/catalogue.mjs')
@@ -383,4 +383,99 @@ test('after', () => {})
   assert.deepEqual(testsUnder(src, 7).map(t => t.name), ['o1'])
   assert.deepEqual(testsUnder(src, 2), [], 'a line with no describe on it')
   assert.deepEqual(testsUnder('describe.todo(\'cut\', () => {\n  it(\'c1\', () => {})\n', 1).map(t => t.name), ['c1'], 'a file cut short still reads what is there')
+})
+
+// ── Manual checks (C3) ──────────────────────────────────────
+
+const MANUAL = {
+  id: 'printer', name: 'Printer trial', group: 'manual', kind: 'manual', status: 'ready',
+  file: 'docs/POS.md', match: '**Printing**', tool: 'report-tool',
+  needs: ['hardware'], runs: { where: 'by-hand', trigger: 'By hand' },
+  areas: ['hub', 'till'], paths: ['office/**'],
+  proves: 'The hub prints a ticket (`docs/POS.md`).',
+  steps: ['Run `node hub/print.js <ip>`.', 'From its folder: `cd hub && node print.js --status`.', 'Its tests: `cd hub && node --test test/*.test.mjs`.'],
+  evidence: 'A photo of the ticket.',
+  docs: 'docs/POS.md',
+}
+const MANUAL_FILES = {
+  'docs/POS.md': '# The till\n\n## Trials\n\n1. **Printing**: the hub prints.\n',
+  'hub/print.js': '// print\n',
+  'hub/test/print.test.mjs': "test('prints', () => {})\n",
+  'office/app.js': '// the app\n',
+  'areas.json': { templates: [], shared: [], areas: { hub: { paths: ['hub/**'] }, till: { paths: ['pos/**'] } } },
+}
+const withManual = (...checks) => {
+  const reg = structuredClone(REGISTRY)
+  reg.groups.push({ id: 'manual', name: 'Manual checks', counts: 'suites' })
+  reg.suites.push({ id: 'hub', name: 'Hub', group: 'unit', kind: 'node', globs: ['hub/test/*.test.mjs'] }, ...checks)
+  return { ...BASE, ...MANUAL_FILES, 'scripts/testing/suites.json': reg }
+}
+
+test('a manual check is one row of its kind at its match, and its suite carries its steps, proof, areas and evidence', t => {
+  const dir = tree(t, withManual(MANUAL))
+  const doc = listTests({ root: dir })
+  assert.deepEqual(doc.unlisted, [])
+  const f = doc.files.find(x => x.suite === 'printer')
+  assert.equal(f.file, 'docs/POS.md')
+  assert.deepEqual(f.tests.map(r => [r.name, r.line, r.kind, r.counts]), [['Printer trial', 5, 'manual', 1]])
+  const s = doc.suites.find(x => x.id === 'printer')
+  assert.equal(s.kind, 'manual')
+  assert.equal(s.status, 'ready')
+  assert.equal(s.tool, 'report-tool')
+  assert.deepEqual(s.areas, ['hub', 'till'])
+  assert.deepEqual(s.paths, ['office/**'])
+  assert.equal(s.steps.length, 3)
+  assert.match(s.proves, /prints a ticket/)
+  assert.equal(s.evidence, 'A photo of the ticket.')
+  assert.equal(s.notCounted, null)
+  assert.deepEqual(doc.totals.groups.manual, { suites: 1, files: 1, tests: 1 })
+  assert.equal(doc.totals.automated.tests, 8 + 1, 'a manual check is never an automated test (the hub suite adds one)')
+})
+
+test('check names what a manual check is missing or names wrongly', t => {
+  const bad = {
+    ...MANUAL, id: 'bad', name: 'Bad', status: 'soon', proves: '', evidence: ' ', tool: 'no-such-tool', match: '**Gone**',
+    areas: ['hub', 'moon'], paths: ['nowhere/**'],
+    steps: ['Run `node hub/gone.js`.', 'Then `cd hub && node lib/missing.js` and read `docs/GONE.md`.'],
+  }
+  const noSteps = { ...MANUAL, id: 'nosteps', name: 'No steps', status: 'parked', steps: [] }
+  const toWrite = { ...MANUAL, id: 'towrite', name: 'To write', status: 'to-write', steps: [] }
+  const uncounted = { ...MANUAL, id: 'uncounted', name: 'Uncounted', areas: [], paths: [] }
+  const said = { ...MANUAL, id: 'said', name: 'Said', areas: [], paths: [], notCounted: 'Done per change.' }
+  const runsManual = { ...MANUAL, id: 'runsmanual', name: 'Runs manual', tool: 'printer' }
+  // A folder with no glob: the count matches a path whole, so it would never count a change in it.
+  const folder = { ...MANUAL, id: 'folder', name: 'Folder', paths: ['office', 'office/', 'office/app.js'] }
+  const dir = tree(t, withManual(MANUAL, bad, noSteps, toWrite, uncounted, said, runsManual, folder))
+  const { unlisted } = listTests({ root: dir })
+  const of = id => unlisted.filter(u => u.startsWith(id + ': ')).map(u => u.slice(id.length + 2))
+  assert.deepEqual(of('printer'), [], 'a path from cd <dir> and a glob are found')
+  assert.deepEqual(of('bad').sort(), [
+    '"**Gone**" is no longer in docs/POS.md',
+    'it names the area moon, which is not in areas.json',
+    'it runs no-such-tool, which is no suite of the registry',
+    'it says nothing of the evidence it expects',
+    'it says nothing of what it proves',
+    `its path nowhere/** matches nothing in the code`,
+    `its status must be one of ${MANUAL_STATUS.join(', ')}`,
+    'its words name docs/GONE.md, which is not in the code',
+    'its words name hub/gone.js, which is not in the code',
+    'its words name lib/missing.js, which is not in the code',
+  ])
+  assert.deepEqual(of('nosteps'), ['it is parked but has no steps'])
+  assert.deepEqual(of('towrite'), [], 'steps still to be written may be empty')
+  assert.deepEqual(of('uncounted'), ['it names no areas or paths, and no notCounted to say why its changes are not counted'])
+  assert.deepEqual(of('said'), [])
+  assert.deepEqual(of('runsmanual'), ['it runs printer, which is no suite of the registry'], 'a manual check runs a tool, never another manual check')
+  assert.deepEqual(of('folder'), ['its path office is a folder: write it as office/**', 'its path office/ is a folder: write it as office/**'],
+    'a file named whole is fine')
+})
+
+test('namedPaths reads the paths in backticks, from a cd folder too, and leaves other words', () => {
+  assert.deepEqual(namedPaths('Run `node hub/bin/test-print.js <ip> --cols 48`, then `cd sim && node run.mjs --scenario scenarios/s1.json`.'), [
+    { path: 'hub/bin/test-print.js', base: null },
+    { path: 'scenarios/s1.json', base: 'sim' },
+  ])
+  assert.deepEqual(namedPaths('`eval "$(scripts/test-env.sh eval)"`'), [{ path: 'scripts/test-env.sh', base: null }])
+  assert.deepEqual(namedPaths('`http://127.0.0.1:3093` and `--out <file.json>` and `pos.` and no ticks: api/x.js'), [])
+  assert.deepEqual(namedPaths(null), [])
 })
