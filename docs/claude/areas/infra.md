@@ -28,6 +28,25 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 - `scripts/ensure-swap.sh` — swap on the server (19 Dec 2026, outstanding 283). Run by every deploy with sudo (`.github/workflows/deploy.yml`, after the migrations and before the admin and till builds, the deploy's biggest use of memory) and by `setup.sh` (section 8). Leaves swap that isn't its file alone (`swapon --show`); when `/swapfile` is already on it skips straight to the fstab line and swappiness (an earlier run cut off after `swapon` left them out); otherwise makes `/swapfile` (`SWAP_SIZE_MB`, default 2048; `fallocate`, else `dd`) only when its disk has the file and 2 GB to spare, `chmod 600`, `mkswap`, `swapon`, adds it to `/etc/fstab` once (with a newline before it when the file's last line has none) and writes `vm.swappiness = 10` to `/etc/sysctl.d/99-macaroonie-swap.conf`. A right-size `/swapfile` left by an earlier try is turned on as it is. One run at a time (`flock` on `/run/ensure-swap.lock`; a second deploy skips). The free-disk check counts an old `/swapfile` it is about to replace as free, and gives up with a WARN when `df` gives no number. Never fails the deploy (every failure is a WARN and exit 0; the deploy calls it with `sudo -n`). Env for tests: `SWAPFILE`, `SWAP_SIZE_MB`, `FSTAB`, `SYSCTL_FILE`, `SWAP_LOCK`, `NO_INSTALL=1`.
 - `scripts/refuse-deployed.sh` — sourced (not run) by `scripts/test-env.sh`, the browser harness's `start.sh` and the fake-clock runner (`.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh`) before they make or empty anything (19 Dec 2026, Test platform PR A). `refuse_deployed <root> <what>` exits 2 with a message when the checkout is a deployed one, by any of three signs: the folder, or the folder with its links resolved, is `/home/ubuntu/app` or inside it; `api/.env` sets `NODE_ENV` to `production` (with or without `export`, quotes or spaces); or PM2 runs or has saved a process named `macaroonie-api`. They are the simulator's signs (`sim_refuse_deployed` in `sim/scripts/common.sh`, which keeps its own copy because `sim/` is a closed folder): change the two together. The harness and the fake-clock runner look for the file in the checkout they run against and in their own, and refuse for both.
 
+## Running locally (moved from CLAUDE.md, 20 Dec 2026)
+
+Prerequisites: Postgres 16, Redis 7, Node 22.
+
+```bash
+# API
+cd api
+cp .env.example .env                               # fill in values
+npm install
+set -a; source .env; set +a; node scripts/migrate.js   # every migration, in order
+npm run dev                                        # :3000, with --watch
+
+# Admin portal (separate terminal)
+cd admin
+cp .env.example .env                               # fill in VITE_ values
+npm install
+npm run dev                                        # :5173, proxies /api to :3000
+```
+
 ## Mistakes to avoid
 
 > Append-only: never delete an entry, only correct one that turns out to be wrong. New entries go at the end.

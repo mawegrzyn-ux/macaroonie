@@ -30,6 +30,7 @@
   "docs/claude/handoff.md",
   "scripts/session-timings.mjs",
   ".claude/skills/**",
+  ".claude/hooks/**",
   "api/src/forms/files.js"
  ],
  "areas": {

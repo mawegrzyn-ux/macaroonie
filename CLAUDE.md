@@ -170,40 +170,11 @@ App-wide defaults — assume these on every new screen unless documented otherwi
 
 ## Repo structure
 
-| Path | What it is |
-|---|---|
-| `api/` | Node.js API (Fastify): `src/routes`, `src/services`, `src/ai` (Pepper), `src/reports`, `src/views` (Eta templates), `test/`, `scripts/migrate.js` |
-| `admin/` | React admin portal (Vite): the office, the phone app (`/mobile`, ops.), the installer app |
-| `migrations/` | PostgreSQL migrations, applied in order by `api/scripts/migrate.js` |
-| `shared/` | Plain ESM used by `api/`, `admin/`, `pos/`, `screen/` and `hub/`: the one implementation of each shared rule (prices, tax, combos, kiosk, loyalty, purchasing maths, `reports/`, `pos/` for the till's rules) |
-| `pos/` | The till, kitchen screen and self-order kiosk apps (React PWA, own package.json), served by the API on pos. / kitchen. / kiosk. |
-| `screen/` | The menu screens' player (plain files, no build), served on screens. |
-| `hub/` | The venue hub (Node, no dependencies) for a mini PC: printing and hub-first trading on the venue network |
-| `android-app/` | Macaroonie Player, the Android shell app (Expo) around the till, kitchen screen, kiosk and menu screen web apps |
-| `remote/` | Macaroonie Remote, the Windows program for remote access (C#, compiled on the PC by its installer) |
-| `office-app/` | Macaroonie Office, the staff phone app (Expo) around the phone pages: native sign-in, push, speech, scanner |
-| `sim/` | The restaurant simulator (plain Node, no dependencies): runs a venue against a local API as a black box and reconciles; imports only public or unclaimed `shared/` files |
-| `docs/` | Design documents, and `docs/claude/` (these notes) |
-| `scripts/` | Server scripts the deploy runs (nginx, the domain sync) |
-| `setup.sh`, `deploy.sh` | One-shot server setup; a fallback deploy script that isn't part of the normal flow |
-
-The full listing, file by file for `shared/` and `docs/`, is in `docs/claude/areas/core.md`.
-
----
-
-## Tech stack
-
-| Layer | Choice | Why |
-|---|---|---|
-| API | Fastify 4, Node.js 22, ESM | Performance, native schema validation |
-| DB client | postgres.js (raw SQL) | Matches migrations exactly, no ORM magic |
-| Auth | Auth0 (JWT + JWKS) | Offloads auth entirely, fits multitenancy via Orgs |
-| Payments | Stripe Connect | Each restaurant is a Connect account, platform takes fee |
-| Queue | BullMQ + Redis | Email jobs, hold sweep fallback |
-| Validation | Zod | Both API and admin portal |
-| Admin UI | React 18, Vite, TanStack Query, @dnd-kit | |
-| Realtime | Native WebSocket (ws package) | Timeline live updates |
-| Deployment | Lightsail Ubuntu 24.04, Nginx, PM2 | Single instance |
+`api/` (Fastify API), `admin/` (React admin portal, the phone app, the installer app), `migrations/`,
+`shared/` (the one implementation of each shared rule), `pos/` (till, kitchen screen, kiosk),
+`screen/` (menu screen player), `hub/` (venue hub), `android-app/`, `office-app/`, `remote/`,
+`sim/` (the simulator), `docs/`, `scripts/`. The full listing, and the tech stack, are in
+`docs/claude/areas/core.md`.
 
 ---
 
@@ -223,57 +194,29 @@ The full listing, file by file for `shared/` and `docs/`, is in `docs/claude/are
 
 ---
 
-## Multitenancy — the most important thing to understand
+## Multitenancy: the most important thing to understand
 
-Every tenant table in the DB has:
-- A `tenant_id uuid` column
-- Row-level security (RLS) enabled **and forced** (migration 176: the app's role owns the tables, and an owner isn't held to RLS unless it is forced)
-- One policy: `USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.bypass_rls', true) = 'on')`
+Every tenant table has a `tenant_id uuid` column, row-level security enabled **and forced**
+(migration 176: the app's role owns the tables, and an owner isn't held to RLS unless it is forced),
+and one policy:
+`USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.bypass_rls', true) = 'on')`
 
-**Every DB query that touches tenant data MUST go through `withTenant()`:**
-
-```js
-// src/config/db.js
-import { withTenant } from '../config/db.js'
-
-// CORRECT — sets RLS context before every query
-const rows = await withTenant(req.tenantId, tx =>
-  tx`SELECT * FROM venues WHERE id = ${venueId}`
-)
-
-// WRONG — RLS will block all rows (returns empty, not an error)
-const rows = await sql`SELECT * FROM venues WHERE id = ${venueId}`
-```
-
-`withTenant()` wraps a transaction with `set_config('app.tenant_id', id, true)` (ends with the transaction).
-`systemSql` / `withSystem()` (a second, small pool whose connections start with `app.bypass_rls = 'on'`) are **system mode**, only for work that crosses tenants on purpose: finding the tenant from a token, slug, device or id; background jobs and sweeps; the platform pages. `withTx()` is gone. A query on the bare `sql` pool sees no tenant rows. Every query still filters `tenant_id` itself (RLS is the backstop; system mode has none). Superusers skip RLS even when forced: production's `macaroonie_user` isn't one, and tests must not run as one.
-
-**Connection pooling**: postgres.js pools straight to Postgres. `withTenant()` is safe with any pooling; `systemSql` relies on a connection startup parameter, so behind a transaction-mode pooler `withSystem()` would have to `set_config('app.bypass_rls', 'on', true)` per transaction instead.
+Tenant data is read and written inside `withTenant(req.tenantId, tx => ...)`, which sets
+`app.tenant_id` for its transaction. A query on the bare `sql` pool sees no tenant rows, silently.
+System mode (`systemSql`, `withSystem()`, connections that start with `app.bypass_rls = 'on'`) is
+only for work that crosses tenants on purpose. Every query still filters `tenant_id` itself (RLS is
+the backstop; system mode has none). Superusers skip RLS even when forced: production's
+`macaroonie_user` isn't one, and tests must not run as one. The code example and pooling notes are
+in `docs/claude/areas/core.md` (Background).
 
 ---
 
-## Auth flow
+## Sign-in
 
-**Login is identity-only — tenant selection happens on our side, not via a second Auth0 org login.**
-This superseded the original org-scoped-login design; the description below is what's actually
-live. See the "Tenant selection" Completed item and Docs.jsx's Authentication section for the
-full client-side mechanics (`TenantGate`, `TenantSwitcherModal`, `X-Tenant-Id`).
-
-1. User logs in via Auth0 with no `organization` param (`RequireAuth` in `main.jsx`) — except an
-   invitation link, which forwards its `invitation`/`organization` query params as-is.
-2. API middleware (`src/middleware/auth.js`) validates the JWT via JWKS and checks `platform_admins`.
-3. The active tenant is resolved **per request** from the `X-Tenant-Id` header (sent by every
-   admin-portal call via `useApi()`), falling back to the JWT's `org_id` claim only when no header
-   is sent. A header naming a tenant the caller isn't a member of is ignored (logged), never 401'd.
-4. `req.tenantId` and `req.user.role` are attached to every request.
-5. Every route handler passes `req.tenantId` to `withTenant()`.
-
-Roles: `owner` > `admin` > `operator` > `viewer`
-Use `requireRole('admin', 'owner')` for destructive/config operations.
-
-**Auth0 Dashboard setting this depends on:** Applications → Macaroonie Admin → Login Experience →
-**Types of Users = "Business Users"**. This is what actually makes the app invitation-only — see
-the Common-mistakes entry below before ever touching this setting.
+Login is identity-only. The tenant is resolved per request from the `X-Tenant-Id` header (sent by
+`useApi()`), and `req.tenantId` and `req.user.role` are set on every request. Roles:
+`owner` > `admin` > `operator` > `viewer`. The flow, and the Auth0 "Types of Users = Business
+Users" setting it depends on, are in `docs/claude/areas/core.md` (Background, Sign-in flow).
 
 ---
 
@@ -335,6 +278,10 @@ The detail and the reasons are in the area files. These are the ones that bite i
 30. A branch per task from the latest `main`; merge `main` in before opening the pull request. A change to a shared file (`shared/` rules another area owns, `api/src/config/`, `api/src/app.js`, `admin/src/main.jsx`, `CLAUDE.md`, `areas.json`) is named in the pull request's title, and a change another area needs goes first as its own small pull request.
 31. An import into another area's private files fails CI (`node scripts/check-areas.mjs imports`): call a file the area lists as `public` in `areas.json`, or move the code to `shared/`. A new file in a folder no area claims is listed by `node scripts/check-areas.mjs`: add it to its area. A gathered list (`tools/index.js`, `catalogue/index.js`, `starters/index.js`, `jobs/queues.js`, `app.js`) is never imported back from the files it gathers; a new area file is added to the folder's `files.js` where there is one. Never gather a folder with a top-level await in a module others import: two of them deadlock silently.
 
+**Fix rounds**
+
+32. One fix round is the aim and two the limit for one piece of work, counting review rounds and CI rounds together. If a check or a finding still fails after the second, stop: no third round. Record what is left in `docs/claude/outstanding/<area>.md` and tell the owner what failed, what the two rounds tried, and the options. A third round only on the owner's say-so.
+
 ## Environment variables
 
 Both `.env.example` files document every var. The API refuses to start when a required one is missing (Zod validation in `api/src/config/env.js`). The list with notes is in `docs/claude/areas/core.md`. Docs hold names and where a value lives, never the value.
@@ -343,34 +290,14 @@ Both `.env.example` files document every var. The API refuses to start when a re
 
 ## Deployment
 
-**Deployment is automatic on push to `main`.** A GitHub Actions workflow (`.github/workflows/deploy.yml`) builds and deploys. **Never suggest running `deploy.sh` manually**: it exists on the server as a fallback only.
-
-- Migrations run automatically (`api/scripts/migrate.js`, tracked in `schema_migrations`, each file in a transaction). A failed migration aborts the deploy before the API restarts.
-- Pull requests are checked by `.github/workflows/ci.yml`: every migration on an empty Postgres 16 (no pg_cron), twice, the API started against it, the shared unit tests and the API tests. It deploys nothing.
-- The server is one Lightsail Ubuntu machine: nginx, PM2 (cluster), Postgres, Redis. OS user `ubuntu`, app at `/home/ubuntu/app`. Detail in `docs/claude/areas/infra.md`.
+**Deployment is automatic on push to `main`** (`.github/workflows/deploy.yml`), migrations included; a failed migration aborts the deploy before the API restarts. **Never suggest running `deploy.sh` manually**: it is a server fallback only. Pull requests are checked by `.github/workflows/ci.yml` and deploy nothing. The server is one Lightsail Ubuntu machine (nginx, PM2 cluster, Postgres, Redis); detail in `docs/claude/areas/infra.md`.
 
 ---
 
 ## Running locally and tests
 
-Prerequisites: Postgres 16, Redis 7, Node 22.
+Prerequisites: Postgres 16, Redis 7, Node 22. The commands to run the API and the admin locally are in `docs/claude/areas/infra.md` (Running locally).
 
-```bash
-# API
-cd api
-cp .env.example .env                               # fill in values
-npm install
-set -a; source .env; set +a; node scripts/migrate.js   # every migration, in order
-npm run dev                                        # :3000, with --watch
-
-# Admin portal (separate terminal)
-cd admin
-cp .env.example .env                               # fill in VITE_ values
-npm install
-npm run dev                                        # :5173, proxies /api to :3000
-```
-
-Tests:
 - `npm test` in `api/` (rule 27; CI runs it as the `api-tests` job).
 - `node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs` from the repo root.
 - `node --test hub/test/*.test.mjs` for the venue hub, `npm test` in `android-app/` and `office-app/` for the two phone apps' rules.

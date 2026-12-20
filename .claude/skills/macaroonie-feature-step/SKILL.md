@@ -150,5 +150,10 @@ per step. Website S3 parts 2 and 3 were the first group (`docs/claude/estimates.
 - **Stop when only nits are left.** When a round finds no test failure and nothing important,
   fix the nits that are quick and record the rest as outstanding items, rather than start
   another round.
+- **Stop after the second fix round** (CLAUDE.md rule 32). Review rounds and CI rounds count
+  together. If a test or an important finding still fails after two, do not start a third: record
+  what is left in `docs/claude/outstanding/<area>.md`, and tell the owner what failed, what the two
+  rounds tried and the options (ship with the item recorded, change the rule, or a third round).
+  Only the owner starts a third round.
 - **One pull request for the group** (macaroonie-pr-merge). Its body lists what the pass ran and
   the findings fixed in each round.
