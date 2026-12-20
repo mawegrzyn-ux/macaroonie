@@ -69,9 +69,11 @@ test-results/
 backups/
 releases/
 # Claude Code's local files; the project skills (.claude/skills) and the shared
-# settings with the deny rules (.claude/settings.json) are kept.
+# settings with the deny rules and the guard hook (.claude/settings.json,
+# .claude/hooks) are kept.
 .claude/*
 !.claude/skills/
+!.claude/hooks/
 !.claude/settings.json
 
 # Redis snapshots from local runs

@@ -73,6 +73,9 @@ A run takes about 12 to 16 minutes.
 4. Never skip or quarantine a test, push an empty commit, or close and reopen the PR to start
    CI again.
 5. Add the lesson to macaroonie-ci-lessons and the area file.
+6. Stop after the second fix round (CLAUDE.md rule 32; review rounds before the pull request
+   count). If CI still fails, push nothing more and do not merge: record what is left in the
+   area's outstanding file and tell the owner what failed, what was tried and the options.
 
 ## 4. Merge
 
