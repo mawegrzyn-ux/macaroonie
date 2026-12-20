@@ -68,9 +68,11 @@ test-results/
 *.key
 backups/
 releases/
-# Claude Code's local files; the project skills are kept (.claude/skills).
+# Claude Code's local files; the project skills (.claude/skills) and the shared
+# settings with the deny rules (.claude/settings.json) are kept.
 .claude/*
 !.claude/skills/
+!.claude/settings.json
 
 # Redis snapshots from local runs
 dump.rdb

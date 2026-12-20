@@ -96,3 +96,17 @@ rebase: the repo's history keeps the step commits.
    `git log origin/main..<name>`.
 6. Tell the user: the PR number, merged, what deploys, and anything left for them (a setting,
    a key, a store upload).
+7. When the wave the owner asked for is merged (every pull request of it, not each one):
+   - Update `docs/claude/handoff.md` under its four headings: the owner's standing
+     instructions, what is held and why, the questions waiting on them, and what is in flight
+     (nothing, once the wave is merged).
+   - Commit it on a small branch of its own from the merged `main` (the estimate figures of
+     step 5.3 can go with it), then open, wait on and merge its pull request as above; its
+     title names `docs/claude/handoff.md`, a shared file. A session in a new cloud container
+     starts from a fresh clone, so it sees the handoff only once it is on `main`. Left
+     uncommitted in this checkout, it survives `/clear` here but not a new session.
+   - Set the finished tasks to `deleted` with TaskUpdate, so the task list holds only open
+     work. Every reminder repeats the whole list.
+   - Once the handoff is merged, tell the owner the session can be restarted from it. A fresh
+     session per wave keeps the context small and cheaper to re-read: the best-practices
+     guide's `/clear` between tasks.
