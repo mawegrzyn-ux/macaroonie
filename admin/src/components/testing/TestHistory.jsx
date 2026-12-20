@@ -4,8 +4,9 @@
 // (FileView.jsx): each row's last results on main as a small strip with
 // its words, and the test's own view, opened by ?test= (or ?line= for a
 // Windows check), with the strip to pick a run from, its last pass and last
-// failure with the failure's first 2 KB, and the moments it failed at in
-// the latest fake-clock run on main.
+// failure with the failure's first 2 KB, and its result at each moment of
+// the latest fake-clock run on main (the nightly one, or one started by
+// hand with Run workflow).
 //
 // Every status is worked out by the API (lastTestResults() and
 // clockMoments() in api/src/services/testingResults.js); this file only
@@ -77,7 +78,7 @@ export function StripLegend({ statuses }) {
 export function RowHistory({ test, runs, to, open }) {
   const strip = test.history?.strip || []
   if (!strip.length) return null
-  const w = 5
+  const w = 8
   const h = 14
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3" data-testid="row-history">
@@ -92,43 +93,99 @@ export function RowHistory({ test, runs, to, open }) {
   )
 }
 
-/** The moments a test failed at in the latest fake-clock run on main, each a word. */
+/** Which fake-clock run the moments come from, in words. */
+const clockRunWords = run => run.trigger === 'workflow_dispatch' ? 'started by hand' : 'the nightly one'
+const NO_CLOCK_RUN = 'No fake-clock run on main has been read yet: the latest one (the nightly one, or one started by hand with Run workflow) shows here.'
+
+/** What a test's result at a moment means, beyond its word. */
+const MOMENT_MEANS = {
+  not_run: 'The file failed outside its tests at this moment (on loading), so none of its tests ran there.',
+  no_result: 'The moment did not name all its failures and skips, or a part of it stopped before its result line: whether this test passed there is not known.',
+  not_listed: 'The run was made before this test was in its file.',
+  skipped: 'The test was told to skip at this moment.',
+  todo: 'The test is marked to do: not counted as a failure.',
+}
+
+/** A result at a moment as a word in its colour: the run's badge, or Not known and Not in the file yet. */
+function MomentBadge({ status }) {
+  if (status === 'no_result' || status === 'not_listed') {
+    return <span className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium border-slate-300 bg-slate-50 text-slate-700">{CELL[status].word}</span>
+  }
+  return <ResultBadge status={status} />
+}
+
+/**
+ * The test at each moment of the latest fake-clock run on main (the nightly
+ * one, or one started by hand with Run workflow), each a word with what it
+ * means and the error of a failure or of the file.
+ */
 function Moments({ clock, moments }) {
   if (!clock) return null
   if (!clock.run) {
     return (
       <div data-testid="test-moments">
         <h4 className="text-sm font-semibold">At the fake clock&apos;s moments</h4>
-        <p className="text-sm text-muted-foreground">No nightly fake-clock run on main has been read yet.</p>
+        <p className="text-sm text-muted-foreground">{NO_CLOCK_RUN}</p>
       </div>
     )
   }
-  const failed = new Map((moments?.failed || []).map(m => [m.id, m]))
-  const unknown = new Set(moments?.unknown || [])
+  const at = new Map((moments || []).map(m => [m.id, m]))
   return (
     <div data-testid="test-moments">
       <h4 className="text-sm font-semibold">At the fake clock&apos;s moments</h4>
       <p className="text-xs text-muted-foreground">
-        The latest <Link to={runLink(clock.run.id)} className={cn(inlineLink, 'text-xs')}>fake-clock run {clock.run.run_number}</Link> on main, {when(clock.run.at)}.
-        Each moment runs the API tests with the clock moved there.
+        The latest <Link to={runLink(clock.run.id)} className={cn(inlineLink, 'text-xs')}>fake-clock run {clock.run.run_number}</Link> on main ({clockRunWords(clock.run)}), {when(clock.run.at)}.
+        Each moment runs the API tests with the clock set there.
       </p>
       <ul className="divide-y border rounded-lg bg-background">
         {clock.moments.map(m => {
-          const f = failed.get(m.id)
-          const status = f ? 'failed' : unknown.has(m.id) ? 'no_result' : 'passed'
+          const r = at.get(m.id) || { status: 'no_result', error: null }
           return (
-            <li key={m.id} className="px-3 py-2 text-sm" data-testid={'test-moment-' + m.id} data-result={status}>
+            <li key={m.id} className="px-3 py-2 text-sm" data-testid={'test-moment-' + m.id} data-result={r.status}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium">{m.label}</span>
-                {status === 'no_result'
-                  ? <span className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium border-slate-300 bg-slate-50 text-slate-700">Not known</span>
-                  : <ResultBadge status={status} />}
+                <MomentBadge status={r.status} />
               </div>
-              {status === 'no_result' && <p className="text-xs text-muted-foreground mt-0.5">The moment did not name all its failures, or a part of it stopped before its result line: whether this test passed there is not known.</p>}
-              {f && <ErrorText text={f.error} />}
+              {MOMENT_MEANS[r.status] && <p className="text-xs text-muted-foreground mt-0.5">{MOMENT_MEANS[r.status]}</p>}
+              {(r.status === 'skipped' || r.status === 'todo') && r.error && <p className="text-xs mt-0.5 break-words">Reason: {r.error}</p>}
+              {(r.status === 'failed' || r.status === 'not_run') && <ErrorText text={r.error} />}
             </li>
           )
         })}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * On a file's page: the moments of the latest fake-clock run on main the
+ * file failed at outside its tests, and the failures there that match no
+ * listed name (tests made in a loop), each with its error.
+ */
+export function ClockFile({ clock }) {
+  if (!clock?.run) return null
+  const errors = clock.file_errors || []
+  const others = clock.others || []
+  if (!errors.length && !others.length) return null
+  const label = id => clock.moments.find(m => m.id === id)?.label || id
+  return (
+    <div className="space-y-2" data-testid="file-clock">
+      <p className="text-xs text-muted-foreground">
+        The latest <Link to={runLink(clock.run.id)} className={cn(inlineLink, 'text-xs')}>fake-clock run {clock.run.run_number}</Link> on main ({clockRunWords(clock.run)}), {when(clock.run.at)}.
+      </p>
+      <ul className="space-y-2">
+        {errors.map(e => (
+          <li key={'f:' + e.moment} data-testid="file-clock-error">
+            <span className="font-medium">{label(e.moment)}:</span> the file failed outside its tests, so its tests did not run there.
+            <ErrorText text={e.error} />
+          </li>
+        ))}
+        {others.map((o, i) => (
+          <li key={'o:' + i} data-testid="file-clock-other">
+            <span className="font-medium">{label(o.moment)}:</span> <span className="break-words">{o.name}</span> failed (a test made in a loop).
+            <ErrorText text={o.error} />
+          </li>
+        ))}
       </ul>
     </div>
   )
@@ -143,7 +200,7 @@ function LastOne({ label, one, keptDays, testid, children }) {
         {one ? (
           <>
             <span>{day(one.at)}, </span>
-            <Link to={runLink(one.run_id)} className={linkClass}>CI run {one.run_number}</Link>
+            <Link to={runLink(one.run_id)} className={linkClass}>Run {one.run_number}</Link>
             {children}
           </>
         ) : <span>Not in the last {keptDays} days</span>}
@@ -252,10 +309,20 @@ export function TestHistory({ test, file }) {
   )
 }
 
-/** The moments a row's test failed at last night, as a tag on its row. */
+/**
+ * The moments a row's test failed or did not run at in the latest
+ * fake-clock run on main, as tags on its row.
+ */
 export function MomentsTag({ clock, moments }) {
-  if (!clock?.run || !moments?.failed?.length) return null
+  if (!clock?.run || !Array.isArray(moments)) return null
   const label = id => clock.moments.find(m => m.id === id)?.label || id
-  return <Tag tone="warn">Failed at {moments.failed.map(m => label(m.id)).join(', ')} on the fake clock</Tag>
+  const failed = moments.filter(m => m.status === 'failed')
+  const notRun = moments.filter(m => m.status === 'not_run')
+  if (!failed.length && !notRun.length) return null
+  return (
+    <div className="flex flex-wrap gap-2 mt-1">
+      {failed.length > 0 && <Tag tone="warn">Failed at {failed.map(m => label(m.id)).join(', ')} on the fake clock</Tag>}
+      {notRun.length > 0 && <Tag tone="warn">Did not run at {notRun.map(m => label(m.id)).join(', ')} on the fake clock</Tag>}
+    </div>
+  )
 }
-

@@ -8,8 +8,11 @@
 - **History** on a test opens its own view in its row, with a link that can be shared: the strip
   to pick a run from (a tap or the arrow keys) with a link to that run, how many runs it passed and
   failed in the 30 days, its last pass and last failure with the error's first 2 KB, and for an API
-  test how it did at each of the fake clock's moments in the latest nightly run. A row whose test
-  failed at a moment says so ("Failed at 03:30 on the fake clock").
+  test how it did at each of the fake clock's moments in the latest fake-clock run on main (the
+  nightly one, or one started by hand with Run workflow): passed, failed, skipped, did not run
+  (its file failed on loading there), not known or not in the file yet. A row whose test failed at
+  a moment says so ("Failed at 03:30 on the fake clock"), and the file's facts name the moments it
+  failed at outside its tests.
 - Trends lists the **flaky tests**: each test that failed and passed with nothing changed, on the
   same commit (a re-run, or another run of it) or on main when the next run passed with its file
   holding the same tests, with how often, the runs of the latest pair and a link to the test. The

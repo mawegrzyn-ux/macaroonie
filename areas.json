@@ -1660,7 +1660,9 @@
     "api/src/testing/**",
     "api/test/testing-*.test.mjs",
     "docs/TESTING.md",
-    "scripts/testing/**"
+    "scripts/testing/**",
+    "shared/test/testingLinks.test.mjs",
+    "shared/testing/**"
    ],
    "public": [
     "admin/src/components/testing/TestsLastNightCard.jsx",

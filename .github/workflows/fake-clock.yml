@@ -2,7 +2,7 @@ name: Fake clock (risky hours)
 
 # The API tests at the hours tests that read the clock break (docs/TESTING.md
 # Part 1, wave 2; outstanding 8 in docs/claude/outstanding/infra.md): each
-# night on main every API test file but the cross-tenant sweep runs at four
+# night on main every API test file but the cross-tenant sweep runs at five
 # moments of the clock, in four parts each, with node and a Postgres cluster
 # of the job's own both started at that moment under libfaketime
 # (.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh, the same
@@ -53,8 +53,10 @@ jobs:
       fail-fast: false
       matrix:
         # Fixed moments, so one night compares with the next. UTC, as the
-        # scripts take them; all in winter, when UTC is London's time, so a
-        # venue's day and its trading day (from 04:00) line up with them:
+        # scripts take them; the first three in winter, when UTC is London's
+        # time, so a venue's day and its trading day (from 04:00) line up
+        # with them, one as summer time starts, and one in summer, when
+        # London is an hour ahead:
         #   midnight      Fri 1 Jan 2027, just after midnight: "now minus a
         #                 bit" is yesterday, last month and last year
         #   early         Thu 14 Jan 2027 03:30, before the trading day starts
@@ -65,6 +67,9 @@ jobs:
         #                 went forward at 01:00 UTC (the last Sunday of March;
         #                 a 23-hour day). October's change back (31 Oct 2027,
         #                 01:00 UTC) is not a moment yet: outstanding.
+        #   bst-evening   Sun 27 Jun 2027 23:30 UTC, which is Mon 28 Jun
+        #                 00:30 in London (BST): London's day and week have
+        #                 turned while UTC's are still Sunday's
         # A moment's id, its time and its label are the result line's
         # (scripts/testing/tests-result.mjs --moment-...), and each id is a
         # check of the registry's fake-clock-nightly suite (match "id: <id>,").
@@ -73,6 +78,7 @@ jobs:
           - { id: early, at: '2027-01-14 03:30:00', label: '03:30' }
           - { id: monday, at: '2027-01-11 00:05:00', label: 'Monday 00:05' }
           - { id: clock-change, at: '2027-03-28 01:05:00', label: 'clock change' }
+          - { id: bst-evening, at: '2027-06-27 23:30:00', label: 'summer 23:30' }
         part: [1, 2, 3, 4]
 
     services:

@@ -300,7 +300,7 @@ test('the fake-clock sweep: matrix jobs combined per moment into one run result 
   }
   const run = combineResults('clock', entries)
   assert.equal(run.error, undefined)
-  assert.equal(run.line, '2 moments: 1 passed, 03:30 had 2 failing')
+  assert.equal(run.line, '2 moments: 1 passed, 03:30 had 2 failing tests')
   const [mid, early] = run.result.moments
   assert.deepEqual([mid.id, mid.status, mid.parts_read, mid.counts.passed], ['midnight', 'passed', [1, 2], 20])
   assert.deepEqual([early.id, early.status, early.counts.failed, early.failures_total], ['early', 'failed', 2, 2])

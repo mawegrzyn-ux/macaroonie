@@ -244,8 +244,10 @@ export default async function testingRoutes(app) {
   // last 30 days, with the commit that took them out. Each test's last
   // result on main (`last`, with its last pass and failure), its history
   // (`history.strip`, one status per run of `file.history.runs`, oldest
-  // first) and its fake-clock moments (`moments`, of `file.clock`, null
-  // for a file the fake-clock sweep does not run).
+  // first) and its fake-clock moments (`moments`, one { id, status, error }
+  // per moment of `file.clock`, null for a file the fake-clock sweep does
+  // not run). `file.clock.file_errors` names the moments the file failed at
+  // outside its tests.
   app.get('/tests/:suite/file', async req => {
     const { suite } = SuiteParams.parse(req.params)
     const { path } = FileQuery.parse(req.query)
@@ -270,7 +272,7 @@ export default async function testingRoutes(app) {
         tests: listed.reduce((n, r) => n + r.counts, 0),
         last: results.last,
         history: results.history,
-        clock: clock && { run: clock.run, moments: clock.moments, others: clock.others },
+        clock: clock && { run: clock.run, moments: clock.moments, others: clock.others, file_errors: clock.file_errors },
       },
       tests: listed.map(r => {
         const got = results.tests.get(r.name)

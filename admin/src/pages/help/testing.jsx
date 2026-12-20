@@ -185,10 +185,12 @@ export function Section() {
       </P>
       <P>
         For an API test, the view also says how it did at each of the fake clock&apos;s moments in
-        the latest nightly run on main: <strong>Passed</strong>, <strong>Failed</strong> with its
-        error, or <strong>Not known</strong> when that moment did not name all its failures. A row
-        whose test failed at a moment says, for example, <strong>Failed at 03:30 on the fake
-        clock</strong>. The Trends tab lists the flaky tests and the tests that fail at a risky
+        the latest fake-clock run on main (the nightly one, or one started by hand with Run
+        workflow): <strong>Passed</strong>, <strong>Failed</strong> with its error,{' '}
+        <strong>Skipped</strong>, <strong>Did not run</strong> when its file failed on loading
+        there, <strong>Not known</strong> when that moment did not name all its failures and
+        skips, or <strong>Not in the file yet</strong>. A row whose test failed at a moment says,
+        for example, <strong>Failed at 03:30 on the fake clock</strong>. The Trends tab lists the flaky tests and the tests that fail at a risky
         hour, each linked to this view (Help: Testing: trends and the weekly mail).
       </P>
 

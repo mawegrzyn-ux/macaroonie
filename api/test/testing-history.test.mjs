@@ -20,7 +20,7 @@ const { resetAndSeed, A, B, PLATFORM } = await import('./support/seed.mjs')
 const { refreshTestList } = await import('../src/services/testingList.js')
 const { STRIP, KEEP_DAYS, resultsIn, momentKnown } = await import('../src/services/testingResults.js')
 const { testingTrends, flakyTests } = await import('../src/services/testingTrends.js')
-const { weeklyReport } = await import('../src/services/testingWeekly.js')
+const { weeklyReport, linkText } = await import('../src/services/testingWeekly.js')
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BASE = '/api/platform/testing'
@@ -267,27 +267,43 @@ test('Trends and the weekly mail show the flaky tests with their counts and link
     'flappy (shared/test/flaky.test.mjs): failed and passed on the same commit.',
   ])
   assert.ok(sec.links[0].href.endsWith('/testing/tests/shared/shared/test/flaky.test.mjs?test=flipper'))
+  assert.deepEqual(sec.links.map(l => l.text), ['flipper', 'flappy'])
   assert.ok(report.html.includes('flappy (shared/test/flaky.test.mjs): failed and passed on the same commit.'))
+  // Each flaky test's link on its own line, its words cut at a word when long.
+  assert.match(report.html, /<p[^>]*><a [^>]*>flipper<\/a><\/p>/)
+  const long = 'a product\'s allergens are unknown until checked, and a bad list is refused by name and reason in one go'
+  assert.equal(linkText(long), 'a product\'s allergens are unknown until checked, and a bad list is refused by\u2026')
+  assert.ok(linkText(long).length <= 80)
+  assert.equal(linkText('short name'), 'short name')
 })
 
-/** A fake-clock run's result: moments with their failing tests (as resultLine.js combines them). */
+/**
+ * A fake-clock run's result, as resultLine.js combines it: moments with
+ * their failing tests ([file, name, line, error, kind]), and in `extra` the
+ * skips and the files that did not simply pass.
+ */
 function clockResult(moments) {
   return {
     kind: 'clock', v: 1, counts: { tests: 30, passed: 28, failed: 2, skipped: 0, todo: 0, files: 3 }, missing: [],
     moments: moments.map(([id, label, failures, extra = {}]) => ({
       id, label, at: '2027-01-01 00:05:00', parts: 4, parts_read: [1, 2, 3, 4], counts: { tests: 10, passed: 10 - failures.length, failed: failures.length },
-      failures: failures.map(([f, n, d, e]) => ({ f, n, d, e, k: 'test', s: f.startsWith('api/') ? 'api' : 'shared', part: 1 })),
-      failures_total: failures.length, short_total: 0, missing: [], errors: [], job_failed: false, status: failures.length ? 'failed' : 'passed', ...extra,
+      failures: failures.map(([f, n, d, e, k = 'test']) => ({ f, n, d, e, k, s: f.startsWith('api/') ? 'api' : 'shared', part: 1 })),
+      failures_total: failures.length, skips: [], skips_total: 0, files: [], files_total: 0,
+      short_total: 0, missing: [], errors: [], job_failed: false, status: failures.length ? 'failed' : 'passed', ...extra,
     })),
   }
 }
 
-test('the fake clock: the moments a test failed at in the latest run on main, and the tests that fail at a risky hour', async () => {
+const atEach = (data, name) => testOf(data, name).moments.map(m => [m.id, m.status, m.error])
+
+test('the fake clock: a test\'s result at each moment of the latest run on main, and the tests that fail at a risky hour', async () => {
   const now = Date.now()
   // Before any run is read, a file the sweep runs says so: no run, no moments.
   const none = await fileView(CLOCK_FILE, 'api')
-  assert.deepEqual(none.file.clock, { run: null, moments: [], others: [] })
+  assert.deepEqual(none.file.clock, { run: null, moments: [], others: [], file_errors: [] })
   assert.equal(testOf(none, 'wobbly').moments, null)
+  // The file's tests were in it long before the runs, but for 'new one', written after them.
+  await sql`UPDATE test_cases SET first_seen = ${new Date(now - 60 * DAY)} WHERE file = ${CLOCK_FILE} AND name <> 'new one'`
   // An older night: steady failed at midnight.
   await run({ tool: 'fake-clock', trigger: 'schedule', status: 'failed', created: new Date(now - 3 * DAY), number: 41, result: clockResult([
     ['midnight', '00:05 on 1 January', [[CLOCK_FILE, 'steady', 1, 'Error: the year turned']]],
@@ -295,16 +311,26 @@ test('the fake clock: the moments a test failed at in the latest run on main, an
   ]) })
   // A pull request's self-test and a fork's: never read.
   await run({ tool: 'fake-clock', trigger: 'pull_request', ref: 'feature', created: new Date(now - DAY), number: 43, result: clockResult([['early', '03:30', [[CLOCK_FILE, 'new one', 3, 'Error: a PR']]]]) })
-  // Last night: wobbly failed at 03:30; Monday's failures were cut to 20 (so not known); midnight passed.
-  const last = await run({ tool: 'fake-clock', trigger: 'schedule', status: 'failed', created: new Date(now - 2 * DAY), number: 42, result: clockResult([
+  // Last night (started by hand): midnight passed; wobbly failed at 03:30 with a test made in a loop;
+  // Monday's failures were cut to 20 (so not known); at the clock change the file failed on loading,
+  // so none of its tests ran; in summer steady was skipped.
+  const fileAt = (extra) => ({ f: CLOCK_FILE, s: 'api', p: 0, x: 0, k: 0, t: 0, l: 3, part: 1, ...extra })
+  const last = await run({ tool: 'fake-clock', trigger: 'workflow_dispatch', status: 'failed', created: new Date(now - 2 * DAY), number: 42, result: clockResult([
     ['midnight', '00:05 on 1 January', []],
-    ['early', '03:30', [[CLOCK_FILE, 'wobbly', 2, 'Error: at 03:30 the day is yesterday']]],
+    ['early', '03:30', [[CLOCK_FILE, 'wobbly', 2, 'Error: at 03:30 the day is yesterday'], [CLOCK_FILE, 'made in a loop 3', 9, 'Error: the third']]],
     ['monday', 'Monday 00:05', [['api/test/other.test.mjs', 'elsewhere', 1, 'Error']], { failures_total: 25 }],
+    ['clock-change', 'clock change', [[CLOCK_FILE, CLOCK_FILE, 1, 'SyntaxError: on import', 'file']],
+      { counts: { tests: 7, passed: 7, failed: 0, files_failed: 1 }, files: [fileAt({ e: 1 })], files_total: 1 }],
+    ['bst-evening', 'summer 23:30', [], {
+      skips: [{ f: CLOCK_FILE, n: 'steady', k: 'skipped', r: 'not in summer', d: 1, m: 1, part: 1 }], skips_total: 1,
+      files: [fileAt({ p: 2, k: 1 })], files_total: 1 }],
   ]) })
-  assert.equal(momentKnown({ failures: [], failures_total: 0, counts: { tests: 3 } }), true)
-  assert.equal(momentKnown({ failures: [], failures_total: 2, counts: { tests: 3 } }), false, 'failures cut')
-  assert.equal(momentKnown({ failures: [], failures_total: 0, parts: 4, parts_read: [1, 2], counts: { tests: 3 } }), false, 'a part missing')
-  assert.equal(momentKnown({ failures: [], failures_total: 0, short_total: 1, counts: { tests: 3 } }), false, 'a file short of its tests')
+  assert.equal(momentKnown({ failures: [], failures_total: 0, files: [], counts: { tests: 3 } }), true)
+  assert.equal(momentKnown({ failures: [], failures_total: 2, files: [], counts: { tests: 3 } }), false, 'failures cut')
+  assert.equal(momentKnown({ failures: [], failures_total: 0, files: [], parts: 4, parts_read: [1, 2], counts: { tests: 3 } }), false, 'a part missing')
+  assert.equal(momentKnown({ failures: [], failures_total: 0, files: [], short_total: 1, counts: { tests: 3 } }), false, 'a file short of its tests')
+  assert.equal(momentKnown({ failures: [], failures_total: 0, files: [], files_total: 60, counts: { tests: 3 } }), false, 'the files that did not simply pass cut')
+  assert.equal(momentKnown({ failures: [], failures_total: 0, counts: { tests: 3 } }), false, 'no list of the files that did not simply pass')
 
   // The sweep runs the API test files but the cross-tenant sweep: no moments for the others.
   assert.equal((await fileView(STRIP_FILE)).file.clock, null, 'a shared file is not run at the moments')
@@ -312,16 +338,33 @@ test('the fake clock: the moments a test failed at in the latest run on main, an
   assert.equal((await fileView(SWEEP_FILE, 'api')).file.clock, null, 'nor the cross-tenant sweep')
 
   const data = await fileView(CLOCK_FILE, 'api')
-  assert.deepEqual([data.file.clock.run.id, data.file.clock.run.run_number], [Number(last.id), 42])
-  assert.deepEqual(data.file.clock.moments.map(m => [m.id, m.known]), [['midnight', true], ['early', true], ['monday', false]])
-  assert.deepEqual(testOf(data, 'wobbly').moments, { failed: [{ id: 'early', error: 'Error: at 03:30 the day is yesterday' }], unknown: ['monday'] })
-  assert.deepEqual(testOf(data, 'steady').moments, { failed: [], unknown: ['monday'] }, 'the older night is not the latest')
+  assert.deepEqual([data.file.clock.run.id, data.file.clock.run.run_number, data.file.clock.run.trigger], [Number(last.id), 42, 'workflow_dispatch'])
+  assert.deepEqual(data.file.clock.moments.map(m => [m.id, m.known]),
+    [['midnight', true], ['early', true], ['monday', false], ['clock-change', true], ['bst-evening', true]])
+  // Each test at each moment, by resultsIn() as on main.
+  assert.deepEqual(atEach(data, 'wobbly'), [
+    ['midnight', 'passed', null],
+    ['early', 'failed', 'Error: at 03:30 the day is yesterday'],
+    ['monday', 'no_result', null],
+    ['clock-change', 'not_run', 'SyntaxError: on import'],
+    ['bst-evening', 'passed', null],
+  ])
+  assert.deepEqual(atEach(data, 'steady'), [
+    ['midnight', 'passed', null], ['early', 'passed', null], ['monday', 'no_result', null],
+    ['clock-change', 'not_run', 'SyntaxError: on import'], ['bst-evening', 'skipped', 'not in summer'],
+  ], 'the older night is not the latest; a skip is not a pass, nor a file that failed on loading')
+  // A test written after the run was not in the file yet: never passed, at any moment.
+  assert.deepEqual(atEach(data, 'new one').map(m => m[1]), ['not_listed', 'not_listed', 'not_listed', 'not_listed', 'not_listed'])
+  // The file's own failure and the loop's, by moment.
+  assert.deepEqual(data.file.clock.file_errors, [{ moment: 'clock-change', error: 'SyntaxError: on import' }])
+  assert.deepEqual(data.file.clock.others, [{ moment: 'early', name: 'made in a loop 3', error: 'Error: the third' }])
 
   // Trends: each test that failed at a risky hour, its moments named, the most nights first.
   const t = await testingTrends({ days: 7 })
   assert.equal(t.clock.nights, 2)
   assert.deepEqual(t.clock.tests.map(x => [x.name, x.nights, x.moments.map(m => [m.label, m.nights])]), [
     ['wobbly', 2, [['03:30', 2]]],
+    ['made in a loop 3', 1, [['03:30', 1]]],
     ['elsewhere', 1, [['Monday 00:05', 1]]],
     ['steady', 1, [['00:05 on 1 January', 1]]],
   ])

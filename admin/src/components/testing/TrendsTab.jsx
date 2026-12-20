@@ -8,13 +8,14 @@
 // (api/src/services/testingTrends.js, which the weekly mail reads too).
 //
 // The charts follow the dataviz rules: every figure is also text in the
-// table it sits in (the table is the chart's text twin), a tooltip only adds
-// to it, and it shows on keyboard focus as on hover. Colours: one blue for
+// table it sits in, each day strip and line with its words under it (the
+// chart's text twin), a tooltip only adds to it, and it shows on keyboard
+// focus and on a tap as on hover. A day with a failure is marked under the
+// line as well as red; CI's bars are drawn beside their values only. Colours: one blue for
 // runs that passed and bars, the status red for runs that failed, grey for
 // a line in the background; text stays in the text colours. The window is
 // in the address (?days=), so a link keeps it.
 
-import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { Loader2, RefreshCw, Check, CircleAlert } from 'lucide-react'
@@ -33,29 +34,51 @@ const whenWords = iso => new Date(iso).toLocaleString('en-GB', { day: 'numeric',
 const ms = v => (v == null ? '-' : Number(v).toLocaleString('en-GB', { maximumFractionDigits: 1 }) + ' ms')
 const pct = v => (v == null ? null : (Math.round(v * 10) / 10).toLocaleString('en-GB') + '%')
 
-/** The UK days of the window, oldest first: one slot each in a strip. */
-function windowDays(w) {
-  const to = new Date(w.to).getTime()
+const ukDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: TZ })
+
+/**
+ * The UK days of the window, oldest first: one slot each in a strip. Every
+ * London date from the window's start to its last moment, stepped at noon
+ * UTC so a clock change neither skips nor repeats a day.
+ */
+export function windowDays(w) {
+  const first = ukDay(w.from)
+  const last = ukDay(new Date(w.to).getTime() - 1)
   const out = []
-  for (let i = w.days - 1; i >= 0; i--) {
-    const d = new Date(to - i * 86_400_000 - 1).toLocaleDateString('en-CA', { timeZone: TZ })
-    if (out[out.length - 1] !== d) out.push(d)
+  for (let t = Date.parse(first + 'T12:00:00Z'); out.length < 400; t += 86_400_000) {
+    const d = new Date(t).toISOString().slice(0, 10)
+    out.push(d)
+    if (d >= last) break
   }
   return out
 }
 
-/** A tool's runs each day of the window: passed in blue, failed in red on top. */
+/** Days in words, the first few and how many more: "Mon 14 Dec, Wed 16 Dec and 3 more". */
+function daysWords(list, max = 4) {
+  const shown = list.slice(0, max).map(dayWords)
+  const more = list.length - shown.length
+  return more > 0 ? shown.join(', ') + ' and ' + fmt(more) + ' more' : shown.length > 1 ? shown.slice(0, -1).join(', ') + ' and ' + shown[shown.length - 1] : shown[0] || ''
+}
+
+/**
+ * A tool's runs each day of the window: passed in blue, failed in red on
+ * top, and a day with a failure also marked under the line (a shape, not
+ * the colour alone). Its words are under it.
+ */
 function DayStrip({ tool, days }) {
   const by = new Map(tool.days.map(d => [d.day, d]))
   const width = 120
-  const height = 24
+  const bars = 22
+  const height = bars + 6
   const slot = width / days.length
   const top = Math.max(1, ...tool.days.map(d => d.passed + d.failed))
   const failedDays = tool.days.filter(d => d.failed).length
   const label = tool.days.length
     ? tool.name + ', runs each day: ' + plural(tool.days.length, 'day') + ' with a run, ' + plural(failedDays, 'day') + ' with a failure'
     : tool.name + ': no run that passed or failed in these days'
+  const failed = days.filter(d => by.get(d)?.failed)
   return (
+    <div className="flex flex-col gap-1">
     <Slots n={days.length} width={width} height={height} label={label} testid={'trend-days-' + tool.id}
       describe={i => {
         const d = by.get(days[i])
@@ -63,24 +86,29 @@ function DayStrip({ tool, days }) {
       }}>
       {at => (
         <g>
-          <line x1="0" x2={width} y1={height - 0.5} y2={height - 0.5} stroke={C.grid} strokeWidth="1" />
+          <line x1="0" x2={width} y1={bars + 0.5} y2={bars + 0.5} stroke={C.line} strokeWidth="1" />
           {days.map((day, i) => {
             const d = by.get(day)
             if (!d) return null
             const w = Math.max(1, slot - (slot > 3 ? 1 : 0))
-            const hp = d.passed ? Math.max(2, (d.passed / top) * (height - 2)) : 0
-            const hf = d.failed ? Math.max(2, (d.failed / top) * (height - 2)) : 0
+            const hp = d.passed ? Math.max(2, (d.passed / top) * (bars - 2)) : 0
+            const hf = d.failed ? Math.max(2, (d.failed / top) * (bars - 2)) : 0
             const gap = hp && hf ? 1 : 0
             return (
               <g key={day} opacity={at == null || at === i ? 1 : 0.55}>
-                {hp > 0 && <rect x={i * slot} y={height - hp} width={w} height={hp} fill={C.pass} />}
-                {hf > 0 && <rect x={i * slot} y={height - hp - gap - hf} width={w} height={hf} fill={C.fail} />}
+                {hp > 0 && <rect x={i * slot} y={bars - hp} width={w} height={hp} fill={C.pass} />}
+                {hf > 0 && <rect x={i * slot} y={bars - hp - gap - hf} width={w} height={hf} fill={C.fail} />}
+                {hf > 0 && <rect x={i * slot} y={bars + 2} width={Math.max(2, w)} height={height - bars - 2} fill={C.fail} />}
               </g>
             )
           })}
         </g>
       )}
     </Slots>
+    <span className="text-xs text-muted-foreground max-w-[12rem]" data-testid={'trend-days-words-' + tool.id}>
+      {!tool.days.length ? 'No run' : plural(tool.days.length, 'day') + ' with a run; ' + (failed.length ? 'a failure on ' + daysWords(failed) : 'no failure')}
+    </span>
+    </div>
   )
 }
 
@@ -97,7 +125,12 @@ function Legend() {
   return (
     <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: C.pass }} aria-hidden="true" />Passed</span>
-      <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: C.fail }} aria-hidden="true" />Failed</span>
+      <span className="inline-flex items-center gap-1.5">
+        <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
+          <rect x="0" y="0" width="10" height="9" fill={C.fail} /><line x1="0" x2="10" y1="10.5" y2="10.5" stroke={C.line} strokeWidth="1" /><rect x="0" y="12" width="10" height="4" fill={C.fail} />
+        </svg>
+        Failed, also marked under the line
+      </span>
     </span>
   )
 }
@@ -141,7 +174,7 @@ function ToolsCard({ data }) {
           {data.tools.map(t => (
             <tr key={t.id} className="border-b last:border-0" data-testid={'trend-tool-' + t.id}>
               <th scope="row" className="py-2 pr-3 text-left font-normal align-middle">
-                <Link to={runsLink({ tool: t.id })} className="font-medium hover:underline underline-offset-2 inline-flex items-center min-h-[48px] min-w-[48px] touch-manipulation">{t.name}</Link>
+                <Link to={runsLink({ tool: t.id })} className="font-medium text-primary hover:underline underline-offset-2 inline-flex items-center min-h-[48px] min-w-[48px] touch-manipulation">{t.name}</Link>
                 {t.scheduled && <span className="block text-xs text-muted-foreground -mt-2">Every night</span>}
               </th>
               <td className={cn(TD, 'text-right')} data-testid={'trend-runs-' + t.id}>{fmt(t.runs)}</td>
@@ -177,7 +210,6 @@ function ToolsCard({ data }) {
 /** CI's parts, slowest first: a bar for the median with its value at the tip. */
 function CiCard({ ci }) {
   const top = Math.max(1, ...ci.parts.map(p => p.median_s || 0))
-  const [hover, setHover] = useState(null)
   return (
     <Card title="CI's parts, slowest first" testid="trends-ci">
       {!ci.parts.length ? <p className="text-sm text-muted-foreground">No CI job finished in these days.</p> : (
@@ -202,18 +234,10 @@ function CiCard({ ci }) {
                     {i === 0 && <span className="ml-2 inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium" data-testid="trend-ci-slowest">Slowest</span>}
                   </th>
                   <td className="py-2 pr-3 align-middle">
-                    <div className="relative flex items-center min-h-[32px] rounded outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      tabIndex={0} aria-label={p.name + ': median ' + duration(p.median_s) + ', 90th percentile ' + duration(p.p90_s) + ', ' + plural(p.runs, 'run')}
-                      onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}>
+                    <div className="flex items-center min-h-[32px]">
                       <span className="block h-4 rounded-r" aria-hidden="true"
-                        style={{ width: `calc((100% - 6.5rem) * ${(p.median_s || 0) / top})`, minWidth: 2, background: C.pass, opacity: hover == null || hover === i ? 1 : 0.6 }} />
+                        style={{ width: `calc((100% - 6.5rem) * ${(p.median_s || 0) / top})`, minWidth: 2, background: C.pass }} />
                       <span className="ml-2 whitespace-nowrap tabular-nums">{duration(p.median_s)}</span>
-                      {hover === i && (
-                        <span role="tooltip" className="absolute bottom-full left-0 mb-1 z-10 pointer-events-none whitespace-nowrap rounded-md border bg-background px-2 py-1 text-xs shadow-md">
-                          <strong className="font-semibold">{duration(p.median_s)}</strong> <span className="text-muted-foreground">median;</span>{' '}
-                          <strong className="font-semibold">{duration(p.p90_s)}</strong> <span className="text-muted-foreground">90th percentile, over {plural(p.runs, 'run')}</span>
-                        </span>
-                      )}
                     </div>
                   </td>
                   <td className={TD}>{duration(p.p90_s)}</td>
@@ -228,7 +252,7 @@ function CiCard({ ci }) {
   )
 }
 
-/** A scenario's p95 at each run: a grey line, the latest in blue. */
+/** A scenario's p95 at each run: a grey line, the latest in blue, with its words under it. */
 function Sparkline({ s }) {
   const width = 120
   const height = 28
@@ -239,7 +263,9 @@ function Sparkline({ s }) {
   const xOf = i => (n === 1 ? width / 2 : 4 + (i * (width - 8)) / (n - 1))
   const yOf = v => (hi === lo ? height / 2 : height - 5 - ((v - lo) / (hi - lo)) * (height - 10))
   const d = vals.map((v, i) => (i ? 'L' : 'M') + xOf(i).toFixed(1) + ' ' + yOf(v).toFixed(1)).join(' ')
+  const failedRuns = s.series.filter(x => !x.ok).length
   return (
+    <div className="flex flex-col gap-1">
     <Slots n={n} width={width} height={height} testid={'trend-sim-line-' + s.name}
       label={s.name + ': p95 at each of ' + plural(n, 'run') + ', from ' + ms(s.series[0].p95_ms) + ' to ' + ms(s.latest_ms)}
       describe={i => <span><strong className="font-semibold">{ms(s.series[i].p95_ms)}</strong> <span className="text-muted-foreground">{whenWords(s.series[i].at)}{s.series[i].ok ? '' : ', the scenario failed'}</span></span>}>
@@ -252,6 +278,11 @@ function Sparkline({ s }) {
         </g>
       )}
     </Slots>
+    <span className="text-xs text-muted-foreground max-w-[12rem]" data-testid={'trend-sim-words-' + s.name}>
+      {n > 1 ? 'First ' + ms(vals[0]) + ', lowest ' + ms(lo) + ', latest ' + ms(vals[n - 1]) : 'One run: ' + ms(vals[0])}
+      {failedRuns ? '; the scenario failed in ' + plural(failedRuns, 'run') : ''}
+    </span>
+    </div>
   )
 }
 
@@ -268,9 +299,9 @@ function SimCard({ sim }) {
               <tr className="border-b">
                 <th scope="col" className={TH}>Scenario</th>
                 <th scope="col" className={cn(TH, 'text-right')}>Runs</th>
-                <th scope="col" className={cn(TH, 'text-right')}>Latest</th>
-                <th scope="col" className={cn(TH, 'text-right')}>Median</th>
-                <th scope="col" className={cn(TH, 'text-right')}>Highest</th>
+                <th scope="col" className={cn(TH, 'text-right')}>Latest p95</th>
+                <th scope="col" className={cn(TH, 'text-right')}>Median p95</th>
+                <th scope="col" className={cn(TH, 'text-right')}>Highest p95</th>
                 <th scope="col" className={TH}>Each run</th>
               </tr>
             </thead>
@@ -299,7 +330,7 @@ function TestCell({ t }) {
   return (
     <th scope="row" className="py-2 pr-3 text-left font-normal align-top">
       {t.suite
-        ? <Link to={testLink(t.suite, t.file, t)} className="font-medium hover:underline underline-offset-2 inline-flex items-center min-h-[48px] touch-manipulation break-words" data-testid="trend-test-link">{name}</Link>
+        ? <Link to={testLink(t.suite, t.file, t)} className="font-medium text-primary hover:underline underline-offset-2 inline-flex items-center min-h-[48px] touch-manipulation break-words" data-testid="trend-test-link">{name}</Link>
         : <span className="font-medium break-words inline-flex items-center min-h-[48px]">{name}</span>}
       <span className="block font-mono text-xs text-muted-foreground break-all -mt-2">{t.file}</span>
     </th>
@@ -376,7 +407,7 @@ function ClockCard({ clock }) {
     <Card title="Tests that fail at a risky hour" testid="trends-clock"
       aside={<span className="text-xs" data-testid="trends-clock-nights">{clock.nights ? plural(clock.nights, 'fake-clock run') + ' on main' : 'No fake-clock run'}</span>}>
       <p className="text-xs text-muted-foreground mb-3">
-        Every night the fake clock runs the API tests at risky moments (just after midnight, before the trading day starts, a Monday, the clocks going forward).
+        Every night, and whenever it is started by hand with Run workflow, the fake clock runs the API tests with the clock set to risky moments (just after midnight, before the trading day starts, a Monday, the clocks going forward, a summer night when London is an hour ahead of UTC). Only its runs on main are counted.
         A moment names its first 20 failing tests; the run&apos;s page says how many more failed.
       </p>
       {!clock.nights ? <p className="text-sm text-muted-foreground">No fake-clock run on main in these days.</p>

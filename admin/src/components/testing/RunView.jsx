@@ -344,6 +344,19 @@ function ChecksResults({ result, suite, script, runId }) {
   )
 }
 
+/**
+ * Where a moment set the clock, from its "YYYY-MM-DD HH:MM:SS" in UTC:
+ * "Clock set to 14 Jan 2027, 03:30 UTC", with London's time when it differs.
+ */
+export function clockSetWords(at) {
+  const t = new Date(String(at).replace(' ', 'T') + 'Z')
+  if (Number.isNaN(t.getTime())) return 'Clock set to ' + at + ' UTC'
+  const o = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+  const utc = t.toLocaleString('en-GB', { ...o, timeZone: 'UTC' })
+  const uk = t.toLocaleString('en-GB', { ...o, timeZone: 'Europe/London' })
+  return 'Clock set to ' + utc + ' UTC' + (uk === utc ? '' : ' (' + uk + ' in London)')
+}
+
 /** A moment's status as the badge's words: failed, passed, or incomplete (a part printed no line). */
 const MOMENT_STATUS = { passed: 'passed', failed: 'failed', incomplete: 'incomplete' }
 
@@ -368,7 +381,7 @@ function ClockResults({ result, runId }) {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <ResultBadge status={MOMENT_STATUS[m.status] || 'no_result'} />
                 <span className="font-medium">{m.label}</span>
-                {m.at && <span className="text-xs text-muted-foreground font-mono">{m.at} UTC</span>}
+                {m.at && <span className="text-xs text-muted-foreground">{clockSetWords(m.at)}</span>}
               </div>
               <p className="text-sm">
                 {fmt(m.counts?.passed)} passed{failing ? ', ' + fmt(m.counts.failed) + ' failed' : ''}

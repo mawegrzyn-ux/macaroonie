@@ -281,6 +281,7 @@ export const CLOCK_MOMENTS = [
   { id: 'early', at: '2027-01-14 03:30:00', label: '03:30' },
   { id: 'monday', at: '2027-01-11 00:05:00', label: 'Monday 00:05' },
   { id: 'clock-change', at: '2027-03-28 01:05:00', label: 'clock change' },
+  { id: 'bst-evening', at: '2027-06-27 23:30:00', label: 'summer 23:30' },
 ]
 export const CLOCK_PARTS = 4
 /** Real API test files, one per part. */

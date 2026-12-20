@@ -125,10 +125,17 @@ export function statusOf(ghStatus, conclusion) {
 /** A run from a fork: its head repository is not this one (or unknown). */
 export const isFork = r => String(r?.head_repository?.full_name || '').toLowerCase() !== REPOSITORY.toLowerCase()
 
+/**
+ * The statuses a run failed by: the one list outcomeOf(), the Tools tab, the
+ * trends and the weekly mail count failures by (cancelled and skipped runs
+ * neither pass nor fail).
+ */
+export const FAILED_STATUSES = ['failed', 'timed_out', 'could_not_start']
+
 /** A run's outcome for the mail on a change: 'passed', 'failed' or null (it changes nothing). */
 export function outcomeOf(status) {
   if (status === 'passed') return 'passed'
-  if (status === 'failed' || status === 'timed_out' || status === 'could_not_start') return 'failed'
+  if (FAILED_STATUSES.includes(status)) return 'failed'
   return null
 }
 
@@ -804,8 +811,69 @@ export async function watchStatus() {
   }
 }
 
+/**
+ * Each tool's figures over a window: the one count of runs the Tools tab's
+ * last 30 days and the trends (testingTrends.js) share. Only this
+ * repository's runs (a fork's are counted apart), only finished ones, by
+ * when they were made (from <= created_at < to): runs, passed, failed
+ * (FAILED_STATUSES), the same on main (pushes and schedules, never pull
+ * requests), and the median and p90 seconds of the runs that passed or
+ * failed, from their start to their finish. A Map tool -> row; a tool with
+ * no run has none.
+ */
+export async function toolFigures({ from, to }) {
+  const rows = await systemSql`
+    WITH r AS (
+      SELECT tool, status,
+        (ref = 'main' AND trigger NOT IN ('pull_request', 'pull_request_target')) AS main,
+        CASE WHEN status IN ('passed', 'failed') AND started_at IS NOT NULL AND finished_at >= started_at
+          THEN extract(epoch FROM finished_at - started_at) END AS secs
+      FROM test_runs
+      WHERE NOT fork AND finished_at IS NOT NULL AND created_at >= ${from} AND created_at < ${to}
+    )
+    SELECT tool,
+      count(*)::int AS runs,
+      count(*) FILTER (WHERE status = 'passed')::int AS passed,
+      count(*) FILTER (WHERE status = ANY(${FAILED_STATUSES}))::int AS failed,
+      count(*) FILTER (WHERE main)::int AS main_runs,
+      count(*) FILTER (WHERE main AND status = 'passed')::int AS main_passed,
+      count(*) FILTER (WHERE main AND status = ANY(${FAILED_STATUSES}))::int AS main_failed,
+      count(secs)::int AS timed,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY secs) AS median_s,
+      percentile_cont(0.9) WITHIN GROUP (ORDER BY secs) AS p90_s
+    FROM r GROUP BY tool`
+  return new Map(rows.map(r => [r.tool, r]))
+}
+
+/** How many days the Tools tab's figures cover (the trends' default window). */
+export const TOOLS_DAYS = 30
+
+/**
+ * Each tool's state on main as the mail on a change keeps it
+ * (test_github.tool_states, moved on with each run's claim in
+ * changeNotices()): [{ tool, state ('passed' or 'failed'), run }] in the
+ * tools' order, run being the row that set it (null once pruned). The
+ * weekly mail's "Failing on main now" reads it, so the two mails never
+ * disagree.
+ */
+export async function statesOnMain() {
+  const g = await githubState()
+  const states = g?.tool_states || {}
+  const out = []
+  for (const t of tools()) {
+    const st = states[t.id]
+    if (!st?.state) continue
+    const [run] = await systemSql`
+      SELECT id, tool, status, result_line, result, created_at FROM test_runs
+      WHERE tool = ${t.id} AND gh_run_id = ${st.run} AND NOT fork
+      ORDER BY id DESC LIMIT 1`
+    out.push({ tool: t.id, state: st.state, run: run || null })
+  }
+  return out
+}
+
 /** The Tools tab: each tool, its workflow's state, its latest run, its state on main and its last 30 days. */
-export async function toolsOverview() {
+export async function toolsOverview({ now = new Date() } = {}) {
   const g = await githubState()
   const latest = await systemSql`
     SELECT DISTINCT ON (tool) ${RUN_FIELDS()} FROM test_runs WHERE NOT fork ORDER BY tool, created_at DESC, id DESC`
@@ -813,14 +881,14 @@ export async function toolsOverview() {
     SELECT DISTINCT ON (tool) ${RUN_FIELDS()} FROM test_runs
     WHERE NOT fork AND ref = 'main' AND trigger NOT IN ('pull_request', 'pull_request_target') AND finished_at IS NOT NULL
     ORDER BY tool, created_at DESC, id DESC`
-  const counts = await systemSql`
-    SELECT tool, count(*)::int AS runs,
-      count(*) FILTER (WHERE status = 'passed')::int AS passed,
-      count(*) FILTER (WHERE status IN ('failed', 'timed_out', 'could_not_start'))::int AS failed,
-      count(*) FILTER (WHERE fork)::int AS forks
-    FROM test_runs WHERE created_at > now() - interval '30 days' GROUP BY tool`
+  const to = new Date(now)
+  const from = new Date(to.getTime() - TOOLS_DAYS * 86_400_000)
+  const C = await toolFigures({ from, to })
+  const forks = await systemSql`
+    SELECT tool, count(*)::int AS forks FROM test_runs
+    WHERE fork AND created_at >= ${from} AND created_at < ${to} GROUP BY tool`
   const by = (rows) => new Map(rows.map(r => [r.tool, r]))
-  const L = by(latest); const M = by(latestMain); const C = by(counts)
+  const L = by(latest); const M = by(latestMain); const F = by(forks)
   return {
     watch: await watchStatus(),
     tools: tools().map(t => {
@@ -831,7 +899,7 @@ export async function toolsOverview() {
         workflow_state: wf?.state || null,
         latest: L.get(t.id) ? shapeRun(L.get(t.id)) : null,
         latest_main: M.get(t.id) ? shapeRun(M.get(t.id)) : null,
-        last_30_days: (({ tool, ...c }) => c)(C.get(t.id) || { runs: 0, passed: 0, failed: 0, forks: 0 }),
+        last_30_days: { runs: C.get(t.id)?.runs || 0, passed: C.get(t.id)?.passed || 0, failed: C.get(t.id)?.failed || 0, forks: F.get(t.id)?.forks || 0 },
       }
     }),
   }

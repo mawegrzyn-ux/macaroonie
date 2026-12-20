@@ -25,8 +25,9 @@
 //                                          and each test's history (C4): its last
 //                                          STRIP results on main, oldest first, its
 //                                          last pass and last fail in KEEP_DAYS
-//   clockMoments(file, listed)             the moments each test failed at in the
-//                                          latest fake-clock run on main (C4)
+//   clockMoments(file, listed)             each test's result at each moment of the
+//                                          latest fake-clock run on main (C4), by
+//                                          resultsIn() as on main
 //   suiteHasResults(suite)                 whether runs on main report results for a suite
 //
 // One rule tells a test's result in one run, resultsIn(), for the last
@@ -431,12 +432,20 @@ export async function lastTestResults(file, listed) {
 
 // ── The fake clock's moments per test (C4) ──────────────────────────────
 
+/**
+ * The fake clock's runs on main, nightly or started by hand, with their
+ * result read, as SQL on test_runs: the one choice latestClockRun() and
+ * testingTrends.js clockTests() share.
+ */
+export const clockRunsOnMain = () => systemSql`
+  tool = 'fake-clock' AND NOT fork AND ref = 'main' AND trigger IN ('schedule', 'workflow_dispatch')
+  AND finished_at IS NOT NULL AND result ->> 'kind' = 'clock' AND jsonb_typeof(result -> 'moments') = 'array'`
+
 /** The latest fake-clock run on main (nightly or started by hand) with its result read. */
 export async function latestClockRun() {
   const [run] = await systemSql`
-    SELECT id, run_number, created_at, trigger, result FROM test_runs
-    WHERE tool = 'fake-clock' AND NOT fork AND ref = 'main' AND trigger IN ('schedule', 'workflow_dispatch')
-      AND finished_at IS NOT NULL AND result ->> 'kind' = 'clock' AND jsonb_typeof(result -> 'moments') = 'array'
+    SELECT id, run_number, sha, created_at, trigger, result FROM test_runs
+    WHERE ${clockRunsOnMain()}
     ORDER BY created_at DESC, id DESC
     LIMIT 1`
   return run || null
@@ -450,11 +459,12 @@ export async function latestClockRun() {
 export const clockRunsFile = file => /^api\/test\/[^/]+\.test\.mjs$/.test(file) && file !== 'api/test/tenant-sweep.test.mjs'
 
 /**
- * Whether a moment's failing tests are all named, so a test not among them
- * did not fail there: every part printed its line, none lost its reporter,
- * some tests ran, no file reported fewer tests than it holds (which ones
- * did not run is not known), and its failures were not cut to the 20 a
- * moment keeps.
+ * Whether a moment can tell a pass: a test with no row of its own there
+ * passed only when every part printed its line, none lost its reporter,
+ * some tests ran, no file reported fewer tests than it holds (which ones did
+ * not run is not known), its failures were not cut to the 20 a moment keeps,
+ * and it lists every file that did not simply pass (a file that failed
+ * outside its tests, or had a skipped test) with nothing cut from that list.
  */
 export function momentKnown(m) {
   const named = Array.isArray(m.failures) ? m.failures.length : 0
@@ -462,46 +472,78 @@ export function momentKnown(m) {
   if ((m.short_total || 0) > 0) return false
   if (m.missing?.length || m.errors?.length) return false
   if (m.parts && (m.parts_read || []).length < m.parts) return false
+  if (!Array.isArray(m.files) || (m.files_total || 0) > m.files.length) return false
   return (m.counts?.tests || 0) > 0
 }
 
-/** A moment's failures as the rows resultsIn() and matchRows() take. */
-export const clockRows = (m, file) => (m.failures || []).filter(f => f.f === file)
-  .map(f => ({ name: String(f.n || ''), path: f.path || null, status: 'failed', kind: f.k || 'test', line: f.at ?? null, decl_line: f.d ?? null, error: f.e || null }))
+/** A moment's failing, skipped and to do tests of one file, as the rows resultsIn() and matchRows() take. */
+export const clockRows = (m, file) => [
+  ...(Array.isArray(m.failures) ? m.failures : []).filter(f => f && f.f === file)
+    .map(f => ({ name: String(f.n || ''), path: f.path || null, status: 'failed', kind: f.k || 'test', line: f.at ?? null, decl_line: f.d ?? null, error: f.e || null })),
+  ...(Array.isArray(m.skips) ? m.skips : []).filter(f => f && f.f === file)
+    .map(f => ({ name: String(f.n || ''), path: f.path || null, status: f.k === 'todo' ? 'todo' : 'skipped', kind: 'test', line: null, decl_line: f.d ?? null, error: f.r || null, made: Number(f.m) || 1 })),
+]
+
+/**
+ * One file's result at a moment, as resultsIn() takes a file's run (`fr`):
+ * its counts when the moment lists it among the files that did not simply
+ * pass (rows complete only when its failures and skips are all named),
+ * else a file that ran every test it holds.
+ */
+export function clockFileRun(m, file, rows) {
+  const f = (Array.isArray(m.files) ? m.files : []).find(x => x && x.f === file)
+  if (!f) return { kind: 'tests', passed: 0, failed: 0, skipped: 0, todo: 0, listed: null, file_failed: false, rows_complete: true }
+  const failed = rows.filter(r => r.status === 'failed' && r.kind !== 'file').length
+  const skipped = rows.filter(r => r.status !== 'failed').reduce((n, r) => n + r.made, 0)
+  return {
+    kind: 'tests', passed: f.p || 0, failed: f.x || 0, skipped: f.k || 0, todo: f.t || 0, listed: f.l ?? null, file_failed: !!f.e,
+    rows_complete: !f.c && failed >= (f.x || 0) && skipped >= (f.k || 0) + (f.t || 0),
+  }
+}
 
 /**
  * The latest fake-clock run on main, read for one file: its moments, and
- * for each listed test the moments it failed at and those where it can't
- * be told: { run, moments: [{ id, label, at, status, known }], tests: Map
- * name -> { failed: [{ id, error }], unknown: [id] }, others: [{ moment,
- * name, error }] } (failures that match no listed name, from a loop);
- * run null and no moments when no such run has been read; null when the
- * sweep does not run the file.
+ * each listed test's result at each moment, by resultsIn() as on main:
+ * { run, moments: [{ id, label, at, status, known }], tests: Map name ->
+ * [{ id, status, error }] (one per moment, in order), others: [{ moment,
+ * name, error }] (failures that match no listed name, from a loop),
+ * file_errors: [{ moment, error }] (the file failed outside its tests) }.
+ * A status is passed, failed, skipped, todo, not_run (the file failed
+ * before its tests there), no_result (the moment can't tell: see
+ * momentKnown()) or not_listed (the run was made before the test was in
+ * its file, as the strip's beforeListed()). Run null and no moments when no
+ * such run has been read; null when the sweep does not run the file.
  */
 export async function clockMoments(file, listed) {
   if (!clockRunsFile(file)) return null
   const run = await latestClockRun()
-  if (!run) return { run: null, moments: [], tests: new Map(), others: [] }
+  if (!run) return { run: null, moments: [], tests: new Map(), others: [], file_errors: [] }
   const moments = run.result.moments.filter(m => m && typeof m === 'object')
-  const tests = new Map(listed.map(t => [t.name, { failed: [], unknown: [] }]))
+  const when = { at: run.created_at, sha: run.sha || null }
+  const tests = new Map(listed.map(t => [t.name, []]))
   const others = []
+  const fileErrors = []
   for (const m of moments) {
     const id = m.id || m.label
-    const rows = clockRows(m, file)
-    const { own, used } = matchRows(rows, listed)
     const known = momentKnown(m)
+    const rows = clockRows(m, file)
+    const res = resultsIn(clockFileRun(m, file, rows), rows, listed)
     for (const t of listed) {
-      const row = own.get(t.name)
-      if (row) tests.get(t.name).failed.push({ id, error: row.error })
-      else if (t.kind === 'loop' && rows.some(r => !used.has(r) && !byNameListed(listed, r))) tests.get(t.name).failed.push({ id, error: null })
-      else if (!known) tests.get(t.name).unknown.push(id)
+      const { status: got, row } = res.tests.get(t.name)
+      let status = got
+      if (!row && status !== 'failed' && beforeListed(t, when)) status = 'not_listed'
+      else if (!known && status === 'passed') status = 'no_result'
+      const error = status === 'not_run' ? res.fileFail?.error || null : status === 'not_listed' ? null : row?.error || null
+      tests.get(t.name).push({ id, status, error })
     }
-    for (const r of rows) if (!used.has(r) && !byNameListed(listed, r)) others.push({ moment: id, name: r.name, error: r.error })
+    for (const r of res.others) others.push({ moment: id, name: r.name, error: r.error })
+    if (res.fileFail) fileErrors.push({ moment: id, error: res.fileFail.error })
   }
   return {
     run: { id: Number(run.id), run_number: run.run_number, at: run.created_at, trigger: run.trigger },
     moments: moments.map(m => ({ id: m.id || m.label, label: m.label, at: m.at || null, status: m.status, known: momentKnown(m) })),
     tests,
     others,
+    file_errors: fileErrors,
   }
 }

@@ -28,7 +28,7 @@ function Line({ tool, keySaved }) {
             <>
               <StatusBadge status={r.status} stuck={r.stuck} size="sm" testid={'last-night-status-' + tool.id} />
               <span className="text-xs text-muted-foreground" title={new Date(r.created_at).toLocaleString('en-GB')}>{clock(r.created_at)} ({ago(r.created_at)})</span>
-              <span className="flex-1 min-w-[12rem] text-sm truncate" data-testid={'last-night-line-' + tool.id}>
+              <span className="flex-1 min-w-[12rem] text-sm break-words" data-testid={'last-night-line-' + tool.id}>
                 {unfinished ? (r.progress?.step ? 'Now: ' + r.progress.step : 'Not finished yet') : (r.result_line || 'No result line')}
               </span>
               <Link to={runLink(r.id)} state={{ back: '/platform?tab=services', label: 'Platform' }} data-testid={'last-night-open-' + tool.id}
@@ -64,7 +64,7 @@ export default function TestsLastNightCard() {
                 </ul>
                 {!data.key_saved && (
                   <p className="pb-2 text-xs text-muted-foreground">
-                    Nothing is recorded until a read-only GitHub key is saved on <Link to="/testing/settings" className="underline underline-offset-2">Testing, Settings</Link>.
+                    Nothing is recorded until a read-only GitHub key is saved on <Link to="/testing/settings" className="inline-flex items-center min-h-[48px] font-medium text-primary underline underline-offset-2 touch-manipulation">Testing, Settings</Link>.
                   </p>
                 )}
               </>

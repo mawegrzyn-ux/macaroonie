@@ -47,8 +47,22 @@ beforeEach(async () => {
   mails.length = 0
   await removeGithubKey()
   await sql`DELETE FROM test_runs`
-  await sql`UPDATE test_github SET weekly_week = NULL, weekly_claimed_at = NULL, weekly_claimed_by = NULL, weekly_sent_at = NULL, weekly_sent_to = NULL, weekly_error = NULL`
+  await sql`UPDATE test_github SET weekly_week = NULL, weekly_claimed_at = NULL, weekly_claimed_by = NULL, weekly_sent_at = NULL, weekly_sent_to = NULL, weekly_error = NULL, tool_states = '{}'`
 })
+
+/**
+ * test_github.tool_states as changeNotices() leaves it once it has read
+ * these runs: each tool's latest run on main that passed or failed.
+ */
+async function statesFromRuns() {
+  const rows = await sql`
+    SELECT DISTINCT ON (tool) tool, gh_run_id, status, created_at FROM test_runs
+    WHERE NOT fork AND ref = 'main' AND trigger NOT IN ('pull_request', 'pull_request_target') AND finished_at IS NOT NULL
+      AND status IN ('passed', 'failed', 'timed_out', 'could_not_start')
+    ORDER BY tool, created_at DESC, id DESC`
+  const states = Object.fromEntries(rows.map(r => [r.tool, { state: r.status === 'passed' ? 'passed' : 'failed', run: Number(r.gh_run_id), created_at: r.created_at }]))
+  await sql`UPDATE test_github SET tool_states = ${sql.json(states)} WHERE id = 1`
+}
 
 const watch = () => saveGithubKey(STANDIN_KEY, 'platform@test.local', null)
 
@@ -190,7 +204,7 @@ test('the weekly mail: never with no key or no run, once across ticks and two pr
   await run({ tool: 'sim', trigger: 'workflow_dispatch', created: inWeek(60), secs: 1100, result: simResult([['chain-small', 95]]), line: '1 scenario: 1 passed' })
   await run({ tool: 'sim', trigger: 'schedule', created: inWeek(77), secs: 1250, result: simResult([['chain-small', 99]]), line: '1 scenario: 1 passed' })
   const clockId = await run({
-    tool: 'fake-clock', trigger: 'schedule', created: inWeek(98), secs: 2400, status: 'failed', line: '4 moments: 3 passed, 03:30 had 1 failing',
+    tool: 'fake-clock', trigger: 'schedule', created: inWeek(98), secs: 2400, status: 'failed', line: '5 moments: 4 passed, 03:30 had 1 failing test',
     result: {
       kind: 'clock', v: 1, counts: { tests: 10, passed: 9, failed: 1, skipped: 0, todo: 0, files: 2 }, missing: [],
       moments: [{ id: 'early', label: '03:30', at: '2027-01-14 03:30:00', parts: 4, parts_read: 4, counts: {}, failures: [{ f: 'api/test/rota-week.test.mjs', n: 'a week starts on Monday', path: 'rota > a week starts on Monday', part: 2 }], failures_total: 1, short_total: false, missing: [], errors: [], job_failed: false, status: 'failed' }],
@@ -198,6 +212,8 @@ test('the weekly mail: never with no key or no run, once across ticks and two pr
   })
   await run({ created: inWeek(10), secs: 500, jobs: [job('API tests (part 3 of 4)', 372, { at: inWeek(10) }), job('Migrations and API start', 80, { at: inWeek(10) })] })
   await run({ created: inWeek(40), secs: 520, jobs: [job('API tests (part 3 of 4)', 400, { at: inWeek(40) }), job('Migrations and API start', 85, { at: inWeek(40) })] })
+  // What is failing on main is each tool's state as the mail on a change keeps it.
+  await statesFromRuns()
 
   // Not before Monday 07:00.
   assert.deepEqual(await sendWeeklyReport({ now: new Date('2026-12-21T06:59:00Z') }), { skipped: 'not-due' })
@@ -220,7 +236,7 @@ test('the weekly mail: never with no key or no run, once across ticks and two pr
   // Its words.
   const m = mails[0]
   assert.equal(m.to, 'platform@test.local')
-  assert.equal(m.subject, 'Testing, week of 14 Dec 2026: 1 failing on main')
+  assert.equal(m.subject, 'Testing, week of 14 Dec 2026: 1 tool failing on main')
   const text = m.html.replace(/<[^>]+>/g, '\n').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
   for (const words of [
     'The test platform\'s week: 14 Dec 2026 to 20 Dec 2026.',
@@ -229,7 +245,7 @@ test('the weekly mail: never with no key or no run, once across ticks and two pr
     'Simulator: 3 runs by the nightly schedule (2 passed, 1 failed); 1 run started by hand (1 passed, 0 failed).',
     'Fake clock: 1 run by the nightly schedule (0 passed, 1 failed).',
     'Failing on main now',
-    'Fake clock: 4 moments: 3 passed, 03:30 had 1 failing (run of 18 Dec 2026).',
+    'Fake clock: 5 moments: 4 passed, 03:30 had 1 failing test (run of 18 Dec 2026).',
     'Failed at 03:30: rota > a week starts on Monday (api/test/rota-week.test.mjs)',
     'Slowest part of CI',
     'API tests (part 3 of 4): 6 min 26 s in the middle run, 6 min 37 s at the 90th percentile, over 2 runs.',
@@ -244,10 +260,11 @@ test('the weekly mail: never with no key or no run, once across ticks and two pr
 
   // The next week is its own claim.
   await run({ created: new Date('2026-12-23T10:00:00Z'), secs: 450 })
+  await statesFromRuns()
   const next = await sendWeeklyReport({ now: new Date('2026-12-28T07:05:00Z') })
   assert.deepEqual(next, { sent: admins, week: '2026-12-21' })
   assert.equal(mails.length, 2 * admins)
-  assert.equal(mails.at(-1).subject, 'Testing, week of 21 Dec 2026: 1 failing on main')
+  assert.equal(mails.at(-1).subject, 'Testing, week of 21 Dec 2026: 1 tool failing on main')
 })
 
 test('the weekly report of a quiet week says so', async () => {
@@ -258,6 +275,11 @@ test('the weekly report of a quiet week says so', async () => {
   assert.deepEqual(lines['Nightly runs'], ['Simulator: no run this week.', 'Fake clock: no run this week.'])
   assert.deepEqual(lines['Failing on main now'], ['Nothing has run on main yet.'])
   assert.deepEqual(lines['Slowest part of CI'], ['No CI run finished this week.'])
+  // Once a tool's latest run on main passed, it says so.
+  await run({ tool: 'ci', created: new Date('2026-12-10T10:00:00Z'), secs: 300 })
+  await statesFromRuns()
+  const after = await weeklyReport({ from: '2026-12-14T00:00:00Z', to: '2026-12-21T00:00:00Z' })
+  assert.deepEqual(after.sections.find(s => s.title === 'Failing on main now').lines, ['Nothing: every tool\'s latest run on main passed.'])
 })
 
 test('tests last night: each nightly tool\'s run the schedule started in the last 30 hours', async () => {

@@ -208,14 +208,26 @@ export function Section() {
 
       <H3>The fake clock&apos;s moments per test</H3>
       <P>
-        <Mono>clockMoments(file, listed)</Mono> reads the latest fake-clock run on main
-        (<Mono>latestClockRun()</Mono>: schedule or workflow_dispatch, result kind clock) and,
-        for each moment of its result, each listed test&apos;s result there by
-        <Mono> resultsIn()</Mono> over the moment&apos;s failures for the file
-        (<Mono>clockRows()</Mono>). A moment is <Mono>known</Mono> (<Mono>momentKnown()</Mono>)
-        only when every part printed its line with no errors, some tests ran, no file reported
-        short (<Mono>short_total</Mono>), and its failures were not cut to the 20 a moment keeps;
-        otherwise a test not named there is <Mono>unknown</Mono>, never passed. It returns
+        <Mono>clockMoments(file, listed)</Mono> reads the latest fake-clock run on main, the
+        nightly one or one started by hand (<Mono>latestClockRun()</Mono>, on
+        <Mono> clockRunsOnMain()</Mono>, the WHERE <Mono>clockTests()</Mono> shares: schedule or
+        workflow_dispatch, result kind clock) and, for each moment of its result, each listed
+        test&apos;s result there by <Mono>resultsIn()</Mono>, the rule the strip uses: the rows are
+        the moment&apos;s failures, skips and to dos for the file (<Mono>clockRows()</Mono>) and the
+        file&apos;s run is its entry in the moment&apos;s <Mono>files</Mono>, or a file that ran
+        every test it holds when it is not there (<Mono>clockFileRun()</Mono>). So a test is
+        <Mono> failed</Mono>, <Mono>skipped</Mono> or <Mono>todo</Mono> by its row,
+        <Mono> not_run</Mono> when the file failed outside its tests before any reported (with the
+        file&apos;s error), <Mono>no_result</Mono> when the file&apos;s rows are incomplete, and
+        <Mono> not_listed</Mono> when the run is from before the test was in its file
+        (<Mono>beforeListed()</Mono>, by the run&apos;s <Mono>created_at</Mono> and
+        <Mono> sha</Mono>). A pass also needs the moment <Mono>known</Mono>
+        (<Mono>momentKnown()</Mono>): every part printed its line with no errors, some tests ran,
+        no file reported short (<Mono>short_total</Mono>), its failures were not cut to the 20 a
+        moment keeps, and it lists every file that did not simply pass with none cut; otherwise
+        it is <Mono>no_result</Mono>, never passed. <Mono>file_errors</Mono> names the moments the
+        file failed outside its tests, and <Mono>others</Mono> the failures that match no listed
+        name (a loop). It returns
         <Mono> null</Mono> when the sweep does not run the file (<Mono>clockRunsFile()</Mono>:
         every <Mono>api/test/*.test.mjs</Mono> but <Mono>tenant-sweep.test.mjs</Mono>, as
         <Mono> fake-clock-run.sh --shard</Mono> picks them), and <Mono>run: null</Mono> with no
@@ -228,7 +240,7 @@ export function Section() {
         rows={[
           ['GET tests', 'last_main: the newest CI run on main with results (id, run number, status, sha, result_line, created_at) and its counts from its rows'],
           ['GET tests/:suite', 'each file\u2019s last (run, counts, listed, status) and has_results (whether runs on main report the suite at all)'],
-          ['GET tests/:suite/file?path=', 'file.last (with the file\u2019s error), file.history and file.clock ({ run, moments, others } or null), each test\u2019s last (status, error, path, kind, last_fail, last_pass), history and moments ({ failed: [{ id, error }], unknown: [id] } or null), other_results and has_results'],
+          ['GET tests/:suite/file?path=', 'file.last (with the file\u2019s error), file.history and file.clock ({ run: { id, run_number, at, trigger }, moments: [{ id, label, at, status, known }], others: [{ moment, name, error }], file_errors: [{ moment, error }] } or null), each test\u2019s last (status, error, path, kind, last_fail, last_pass), history and moments ([{ id, status, error }], one per moment in order, or null), other_results and has_results'],
           ['GET runs/:id', 'tool_suite and tool_script, so the run page links a failure to its file; result holds steps, failures, skips, short and missing (tests) or shells (checks)'],
         ]}
       />
@@ -249,8 +261,10 @@ export function Section() {
       </P>
       <P>
         C4: <Mono>TestHistory.jsx</Mono> draws each row&apos;s strip (<Mono>RowHistory</Mono>,
-        each result a shape as well as a colour, with the words beside it), the legend, the moments
-        tag and the test&apos;s own view: <Mono>FileView</Mono> opens it in the test&apos;s row
+        each result a shape as well as a colour, with the words beside it, 8 px a result so a
+        did-not-run box stays hollow), the legend, the moments tags (failed at, did not run at),
+        <Mono>ClockFile</Mono> (the file&apos;s facts: the moments it failed at outside its tests
+        and a loop&apos;s failures there) and the test&apos;s own view: <Mono>FileView</Mono> opens it in the test&apos;s row
         for <Mono>?test=</Mono> or <Mono>?line=</Mono>, so it has no route of its own. The view
         has the strip at full size in <Mono>Slots</Mono> (<Mono>charts.jsx</Mono>, shared with
         the Trends tab: a tooltip on hover and focus, <Mono>onChoose</Mono> on a tap or the arrow
@@ -271,8 +285,10 @@ export function Section() {
         left out, a re-run (both attempts kept), the 30 days and a tenant refused.
         <Mono> api/test/testing-history.test.mjs</Mono> (C4): the strip from seeded rows (every
         status, not_listed, the 30 kept), a re-run&apos;s current attempt, <Mono>resultsIn()</Mono>,
-        the flaky rules, and the fake clock&apos;s moments (known, not known, short, a file the
-        sweep does not run). For the browser check, <Mono>scripts/testing/github-standin.mjs</Mono>&apos;s
+        the flaky rules, and the fake clock&apos;s moments (each status: passed, failed, a file
+        that failed on loading, a skip, not known, not in the file yet; known, short, the files
+        list cut, a file the sweep does not run; the file&apos;s errors and a loop&apos;s
+        failure). For the browser check, <Mono>scripts/testing/github-standin.mjs</Mono>&apos;s
         browser scenario writes result lines from the real files (<Mono>testsLine()</Mono>,
         <Mono> checksLog()</Mono>).
       </P>

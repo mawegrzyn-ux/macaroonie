@@ -19,8 +19,9 @@
 //   weeklyReport({ from, to })       the mail's subject, HTML and lines
 //
 // What it says: the week's runs; the nightly tools' runs (the simulator, the
-// fake clock) by how they started; what is failing on main now, with up to
-// five failing tests each; CI's slowest part; the week's flaky tests (C4,
+// fake clock) by how they started; what is failing on main now (each tool's
+// state on main as the mail on a change keeps it), with up to five failing
+// tests each; CI's slowest part; the week's flaky tests (C4,
 // testingTrends.js flakyTests(), the Trends tab's rule), up to ten with a
 // link to each; and a link to the Trends tab.
 
@@ -28,14 +29,14 @@ import os from 'node:os'
 import { systemSql } from '../config/db.js'
 import { officeOrigin } from './platformHost.js'
 import { testingTrends } from './testingTrends.js'
-import { mailAdmins, esc, failingLines, mailDay } from './testingRuns.js'
+import { mailAdmins, esc, failingLines, mailDay, statesOnMain } from './testingRuns.js'
 import { githubState } from './testingKey.js'
-import { tools, toolById } from '../testing/tools.js'
+import { toolById } from '../testing/tools.js'
+import { testLink } from '../../../shared/testing/links.js'
 
 export const TZ = 'Europe/London'
 export const SEND_HOUR = 7
 const ME = os.hostname() + ':' + process.pid
-const FAILED = ['failed', 'timed_out', 'could_not_start']
 
 /** How a run started, in the mail's words. */
 const STARTED = {
@@ -88,10 +89,13 @@ function flakyLine(t) {
   return t.name + ' (' + t.file + '): ' + why + '.'
 }
 
-/** The Tests tab's address of a test: its file's page with the test open. */
-export function testLink(t) {
-  const q = t.kind === 'check' && t.line ? 'line=' + t.line : 'test=' + encodeURIComponent(t.name)
-  return '/testing/tests/' + encodeURIComponent(t.suite) + '/' + t.file.split('/').map(encodeURIComponent).join('/') + '?' + q
+/** A link's words: up to `max` characters, cut at a word with an ellipsis. */
+export function linkText(text, max = 80) {
+  const t = String(text || '').trim()
+  if (t.length <= max) return t
+  const cut = t.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return (space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, '') + '\u2026'
 }
 
 /** Each tool's runs by how they started: "7 by the nightly schedule (6 passed, 1 failed)". */
@@ -123,24 +127,19 @@ export async function weeklyReport({ from, to }) {
       + (t.triggers.length ? t.triggers.map(triggerLine).join('; ') + '.' : 'no run this week.')),
   })
 
-  // What is failing on main now: each tool whose latest finished run on main
-  // that passed or failed, failed.
-  const latest = await systemSql`
-    SELECT DISTINCT ON (tool) id, tool, status, result_line, result, created_at FROM test_runs
-    WHERE NOT fork AND ref = 'main' AND trigger NOT IN ('pull_request', 'pull_request_target')
-      AND finished_at IS NOT NULL AND status IN ('passed', 'failed', 'timed_out', 'could_not_start')
-    ORDER BY tool, created_at DESC, id DESC`
-  const order = new Map(tools().map((t, i) => [t.id, i]))
-  const failing = latest.filter(r => FAILED.includes(r.status) && order.has(r.tool)).sort((a, b) => order.get(a.tool) - order.get(b.tool))
+  // What is failing on main now: each tool's state on main as the mail on a
+  // change keeps it (testingRuns.js statesOnMain()), so the two mails agree.
+  const states = await statesOnMain()
+  const failing = states.filter(st => st.state === 'failed')
   sections.push({
     title: 'Failing on main now',
     lines: failing.length
-      ? failing.flatMap(r => [
-        toolById(r.tool).name + ': ' + (r.result_line || 'failed') + ' (run of ' + mailDay(r.created_at) + ').',
-        ...failingLines(r.result).map(l => '  ' + l),
+      ? failing.flatMap(st => [
+        toolById(st.tool).name + ': ' + (st.run?.result_line || 'failed') + (st.run ? ' (run of ' + mailDay(st.run.created_at) + ').' : '.'),
+        ...failingLines(st.run?.result).map(l => '  ' + l),
       ])
-      : [latest.length ? 'Nothing: every tool\'s latest run on main passed.' : 'Nothing has run on main yet.'],
-    links: failing.map(r => ({ text: toolById(r.tool).name + '\'s run', href: officeOrigin() + '/testing/runs/' + r.id })),
+      : [states.length ? 'Nothing: every tool\'s latest run on main passed.' : 'Nothing has run on main yet.'],
+    links: failing.filter(st => st.run).map(st => ({ text: toolById(st.tool).name + '\'s run', href: officeOrigin() + '/testing/runs/' + st.run.id })),
   })
 
   const s = trends.ci.slowest
@@ -160,11 +159,13 @@ export async function weeklyReport({ from, to }) {
         ...(trends.flaky.total > flaky.length ? [(trends.flaky.total - flaky.length) + ' more on the Trends tab.'] : []),
       ]
       : ['None this week: no test both failed and passed with nothing changed.'],
-    links: flaky.filter(t => t.suite).map(t => ({ text: t.name.slice(0, 80), href: officeOrigin() + testLink(t) })),
+    // Each flaky test's link on its own line, under the lines that explain them.
+    links: flaky.filter(t => t.suite).map(t => ({ text: linkText(t.name), href: officeOrigin() + testLink(t.suite, t.file, t) })),
+    linksapart: true,
   })
 
   const failingCount = failing.length
-  const subject = 'Testing, week of ' + mailDay(from) + (failingCount ? ': ' + failingCount + ' failing on main' : '')
+  const subject = 'Testing, week of ' + mailDay(from) + (failingCount ? ': ' + plural(failingCount, 'tool') + ' failing on main' : '')
   const trendsLink = { text: 'Open the Trends tab', href: officeOrigin() + '/testing/trends' }
   return { subject, heading, sections, link: trendsLink, html: reportHtml(heading, sections, trendsLink), runs: all.runs }
 }
@@ -177,7 +178,9 @@ function reportHtml(heading, sections, link) {
       + sec.lines.map(l => /^ {2}/.test(l)
         ? '<p style="margin:0 0 0 16px;color:#374151">' + esc(l.trim()) + '</p>'
         : '<p style="margin:0">' + esc(l) + '</p>').join('')
-      + (sec.links?.length ? '<p style="margin:4px 0 0">' + sec.links.map(l => '<a href="' + esc(l.href) + '">' + esc(l.text) + '</a>').join(' &middot; ') + '</p>' : ''))
+      + (!sec.links?.length ? ''
+        : sec.linksapart ? sec.links.map(l => '<p style="margin:4px 0 0"><a href="' + esc(l.href) + '">' + esc(l.text) + '</a></p>').join('')
+          : '<p style="margin:4px 0 0">' + sec.links.map(l => '<a href="' + esc(l.href) + '">' + esc(l.text) + '</a>').join(' &middot; ') + '</p>'))
       .join('')
     + '<p style="margin-top:16px"><a href="' + esc(link.href) + '">' + esc(link.text) + '</a></p>'
     + '<p style="color:#6b7280;font-size:13px">Sent by the Testing page to platform admins every Monday morning, for the week before.</p></div>'

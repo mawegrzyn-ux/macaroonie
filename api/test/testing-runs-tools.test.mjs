@@ -10,6 +10,7 @@ import path from 'node:path'
 import { loadTools, jobNameIn, hasDispatch, hasSchedule, REPO_ROOT, REPOSITORY, runHtml } from '../src/testing/tools.js'
 import { tokenExpiry, writeScopes, nextPage, pageRepositoryId, readTail, apiBase, GITHUB_API } from '../src/testing/github.js'
 import { statusOf, jobsLine, progressOf, isFork, onMain, shapeRun } from '../src/services/testingRuns.js'
+import { CLOCK_MOMENTS } from '../../scripts/testing/github-standin.mjs'
 
 test('every tool names a suite and a workflow that are in this checkout', () => {
   const tools = loadTools()
@@ -61,8 +62,17 @@ test('the fake-clock workflow: read-only, no secrets, inputs never in a shell, i
   for (const p of paths) assert.ok(fs.existsSync(path.join(REPO_ROOT, p)), p)
   // Each moment is a UTC moment the scripts take; job timeouts within the tool's 60 minutes.
   const moments = [...wf.matchAll(/- \{ id: ([a-z-]+), at: '([^']+)', label: '([^']+)' \}/g)].map(m => [m[1], m[2], m[3]])
-  assert.deepEqual(moments.map(m => m[0]), ['midnight', 'early', 'monday', 'clock-change'])
+  assert.deepEqual(moments.map(m => m[0]), ['midnight', 'early', 'monday', 'clock-change', 'bst-evening'])
   for (const [, at] of moments) assert.match(at, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/)
+  // The stand-in's moments and the registry's checks are the matrix's.
+  assert.deepEqual(CLOCK_MOMENTS.map(m => [m.id, m.at, m.label]), moments)
+  const suites = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'scripts/testing/suites.json'), 'utf8'))
+  const nightly = (suites.suites || suites).find(x => x.id === 'fake-clock-nightly')
+  assert.deepEqual(nightly.checks.map(c => c.match), moments.map(m => 'id: ' + m[0] + ','))
+  // The summer moment is a Sunday in UTC and already Monday in London.
+  const bst = new Date(moments.find(m => m[0] === 'bst-evening')[1].replace(' ', 'T') + 'Z')
+  assert.equal(bst.getUTCDay(), 0)
+  assert.equal(bst.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'Europe/London' }), 'Monday')
   for (const m of wf.matchAll(/timeout-minutes: (\d+)/g)) assert.ok(Number(m[1]) <= 60)
 })
 

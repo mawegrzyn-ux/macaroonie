@@ -247,11 +247,11 @@ test('the fake clock: its matrix jobs read into one result per moment; a moment 
   const first = await row('fake-clock', 701)
   assert.equal(first.status, 'passed')
   assert.equal(first.result.kind, 'clock')
-  assert.equal(first.result_line, '4 moments: 4 passed')
+  assert.equal(first.result_line, '5 moments: 5 passed')
   assert.deepEqual(first.result.moments.map(m => [m.id, m.parts_read.length, m.status]),
-    [['midnight', 4, 'passed'], ['monday', 4, 'passed'], ['early', 4, 'passed'], ['clock-change', 4, 'passed']])
+    [['midnight', 4, 'passed'], ['monday', 4, 'passed'], ['early', 4, 'passed'], ['clock-change', 4, 'passed'], ['bst-evening', 4, 'passed']])
   assert.equal(mails.length, 0)
-  assert.equal(asked(/\/actions\/jobs\/\d+\/logs$/).length, 16, 'every matrix job\'s log, once')
+  assert.equal(asked(/\/actions\/jobs\/\d+\/logs$/).length, 20, 'every matrix job\'s log, once')
 
   // Tonight 03:30 fails two tests in part 2, and the clock change's part 3 broke before its tests.
   gh.addRun('fake-clock.yml', makeRun({ id: 702, file: 'fake-clock.yml', event: 'schedule', conclusion: 'failure', title: 'Fake clock', created: Date.now() - 60 * MIN, updated: Date.now() }))
@@ -260,14 +260,14 @@ test('the fake clock: its matrix jobs read into one result per moment; a moment 
   const r = await row('fake-clock', 702)
   assert.equal(r.status, 'failed')
   assert.equal(r.error, null)
-  assert.equal(r.result_line, '4 moments: 2 passed, 03:30 had 2 failing, clock change failed outside its tests')
+  assert.equal(r.result_line, '5 moments: 3 passed, 03:30 had 2 failing tests, clock change failed outside its tests')
   const early = r.result.moments.find(m => m.id === 'early')
   assert.deepEqual([early.status, early.counts.failed, early.failures.map(f => f.part)], ['failed', 2, [2, 2]])
   assert.equal(early.failures[0].f, 'api/test/testing-tests.test.mjs')
   assert.equal(r.result.moments.find(m => m.id === 'clock-change').job_failed, true)
   // Mailed once as a change on main, naming the failing tests by moment.
   assert.deepEqual(mails.map(m => m.subject), ['Failing on main: Fake clock'])
-  assert.match(mails[0].html, /4 moments: 2 passed, 03:30 had 2 failing/)
+  assert.match(mails[0].html, /5 moments: 3 passed, 03:30 had 2 failing tests/)
   assert.match(mails[0].html, /Failed at 03:30: [^<]+ \(api\/test\/testing-tests\.test\.mjs\)/)
   // Its moments are not written per file: CI's results on main stay CI's (C4 adds the moments per test).
   assert.equal((await sql`SELECT count(*)::int AS n FROM test_file_results WHERE run_id = ${r.id}`)[0].n, 0)

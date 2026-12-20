@@ -61,7 +61,7 @@ export const TOOL_DEFS = [
   },
   {
     id: 'fake-clock', name: 'Fake clock', suite: 'fake-clock-nightly', timeoutMin: 60, mail: 'change', result: 'clock',
-    about: 'Every night on main: the API tests with the clock moved to the hours where tests that read it break (just after midnight, 03:30 before the trading day starts, a Monday at 00:05, the UK clock change), four parts per moment. A test that fails only at one of those hours shows here, never on a pull request.',
+    about: 'Every night on main: the API tests with the clock moved to the hours where tests that read it break (just after midnight, 03:30 before the trading day starts, a Monday at 00:05, the UK clock change, and 23:30 UTC on a summer Sunday, when London is already on Monday), four parts per moment. A test that fails only at one of those hours shows here, never on a pull request.',
   },
   {
     id: 'hub-windows', name: 'Venue hub on Windows', suite: 'hub-windows', timeoutMin: 40, mail: 'change', result: 'checks',

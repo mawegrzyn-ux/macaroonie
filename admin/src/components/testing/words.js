@@ -4,6 +4,8 @@
 // and the small formatters its parts share. One place, so the list, a suite
 // and a file name things the same way.
 
+import { fileLink, testLink as testAddress } from '@shared/testing/links.js'
+
 export const RUNS = {
   'every-pr': 'Every pull request',
   'some-prs': 'Pull requests on some paths',
@@ -66,13 +68,9 @@ export function clock(when) {
   return d.toDateString() === new Date().toDateString() ? time : day(when) + ', ' + time
 }
 
-/** The address of a suite, a file (its path after the suite), with the filters kept. */
-export function suiteLink(suite, search = '') {
-  return '/testing/tests/' + encodeURIComponent(suite) + search
-}
-export function fileLink(suite, file, search = '') {
-  return '/testing/tests/' + encodeURIComponent(suite) + '/' + file.split('/').map(encodeURIComponent).join('/') + search
-}
+// The address of a suite, a file (its path after the suite) and a test's
+// own view: one copy, shared with the weekly mail's links.
+export { suiteLink, fileLink } from '@shared/testing/links.js'
 
 /**
  * A test's or file's last result (api/src/services/testingResults.js), as a
@@ -105,13 +103,10 @@ export const CELL = {
 
 /**
  * A test's own view: its file's page with the test picked (?test=, or
- * ?line= for a Windows check), the filters kept.
+ * ?line= for a Windows check), the filters kept (shared/testing/links.js).
  */
-export function testLink(suite, file, { name, kind = 'test', line = null }, params = null) {
-  const q = new URLSearchParams(params ? filterQuery(params).slice(1) : '')
-  if (kind === 'check' && line) q.set('line', String(line))
-  else q.set('test', name)
-  return fileLink(suite, file) + '?' + q.toString()
+export function testLink(suite, file, t, params = null) {
+  return testAddress(suite, file, t, params ? [...new URLSearchParams(filterQuery(params).slice(1))] : [])
 }
 
 /** What a failure was, when it was not the test itself. */

@@ -212,7 +212,7 @@ simulator's live-server guard; no agent session on it while a copy exists.
 | **The deploy's builds** (office, kiosk designer demo, `pos/`, the 6 MiB check), a new `ci.yml` job | GitHub | 1 | As CI. Every deploy from 14 to 16 Dec failed here (outstanding 287) |
 | **Deploys** (`deploy.yml`) | GitHub | 1 | Read only, never started from the page. Mail when one fails and when the next passes |
 | Simulator (`sim.yml`, nightly, about 5.5 min) | GitHub | 1 | Checks, mismatches and timings per scenario |
-| Fake-clock "risky hours" sweep (new `fake-clock.yml` on its own nightly cron: after midnight, 03:30, Monday 00:05, the clock change) | GitHub | 2 | Pass and fail per moment. Tests that name days break at these hours (outstanding 8) |
+| Fake-clock "risky hours" sweep (new `fake-clock.yml` on its own nightly cron: after midnight, 03:30, Monday 00:05, the clock change, and since the review a summer Sunday 23:30 UTC, Monday in London) | GitHub | 2 | Pass and fail per moment. Tests that name days break at these hours (outstanding 8) |
 | Venue hub and Remote on Windows | GitHub | 1 | Result |
 | Android and Office app builds | GitHub | 1 | Latest result |
 | ~~Migration rehearsal~~ | The live server | 3, not being built | |

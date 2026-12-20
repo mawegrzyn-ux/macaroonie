@@ -32,18 +32,20 @@
 //              on main (C4, clockTests() below), with the moments named
 //
 // Every run here is this repository's (never a fork's) and finished; a run
-// counts in the window by when it was made (created_at). Medians and p90s
+// counts in the window by when it was made (created_at). Each tool's runs,
+// passes and failures are testingRuns.js toolFigures(), which the Tools
+// tab's last 30 days count too, and a failure is FAILED_STATUSES there. Medians and p90s
 // are interpolated between the two nearest values (Postgres's
 // percentile_cont, and percentile() here for the simulator's), so a figure
 // can fall between two runs' own.
 
 import { systemSql } from '../config/db.js'
 import { tools } from '../testing/tools.js'
-import { readFileRuns, resultsIn, KEEP_DAYS } from './testingResults.js'
+import { readFileRuns, resultsIn, clockRunsOnMain, KEEP_DAYS } from './testingResults.js'
+import { toolFigures, FAILED_STATUSES as FAILED } from './testingRuns.js'
 
 export const WINDOWS = [7, 30, 90]
 export const DEFAULT_DAYS = 30
-const FAILED = ['failed', 'timed_out', 'could_not_start']
 const TZ = 'Europe/London'
 const ISO_SECOND = '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$'
 
@@ -72,26 +74,8 @@ export async function testingTrends(opts = {}) {
   const window = trendsWindow(opts)
   const { from, to } = window
 
-  const byTool = await systemSql`
-    WITH r AS (
-      SELECT tool, status,
-        (ref = 'main' AND trigger NOT IN ('pull_request', 'pull_request_target')) AS main,
-        CASE WHEN status IN ('passed', 'failed') AND started_at IS NOT NULL AND finished_at >= started_at
-          THEN extract(epoch FROM finished_at - started_at) END AS secs
-      FROM test_runs
-      WHERE NOT fork AND finished_at IS NOT NULL AND created_at >= ${from} AND created_at < ${to}
-    )
-    SELECT tool,
-      count(*)::int AS runs,
-      count(*) FILTER (WHERE status = 'passed')::int AS passed,
-      count(*) FILTER (WHERE status = ANY(${FAILED}))::int AS failed,
-      count(*) FILTER (WHERE main)::int AS main_runs,
-      count(*) FILTER (WHERE main AND status = 'passed')::int AS main_passed,
-      count(*) FILTER (WHERE main AND status = ANY(${FAILED}))::int AS main_failed,
-      count(secs)::int AS timed,
-      percentile_cont(0.5) WITHIN GROUP (ORDER BY secs) AS median_s,
-      percentile_cont(0.9) WITHIN GROUP (ORDER BY secs) AS p90_s
-    FROM r GROUP BY tool`
+  // Each tool's runs, pass rates and durations: the Tools tab's own count (testingRuns.js).
+  const T = await toolFigures({ from, to })
 
   const triggers = await systemSql`
     SELECT tool, coalesce(trigger, '') AS trigger, count(*)::int AS runs,
@@ -134,7 +118,6 @@ export async function testingTrends(opts = {}) {
       AND jsonb_typeof(s -> 'p95_ms') = 'number' AND s ->> 'name' IS NOT NULL
     ORDER BY r.created_at, r.id`
 
-  const T = new Map(byTool.map(r => [r.tool, r]))
   const D = new Map()
   for (const d of days) D.set(d.tool, [...(D.get(d.tool) || []), { day: d.day, passed: d.passed, failed: d.failed }])
   const G = new Map()
@@ -297,9 +280,7 @@ export async function flakyTests(window, now = new Date()) {
 export async function clockTests(window) {
   const runs = await systemSql`
     SELECT id, run_number, created_at, result FROM test_runs
-    WHERE tool = 'fake-clock' AND NOT fork AND ref = 'main' AND trigger IN ('schedule', 'workflow_dispatch')
-      AND finished_at IS NOT NULL AND result ->> 'kind' = 'clock' AND jsonb_typeof(result -> 'moments') = 'array'
-      AND created_at >= ${window.from} AND created_at < ${window.to}
+    WHERE ${clockRunsOnMain()} AND created_at >= ${window.from} AND created_at < ${window.to}
     ORDER BY created_at, id`
   const found = new Map()
   for (const run of runs) {

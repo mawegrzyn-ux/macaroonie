@@ -14,9 +14,9 @@ import { useRef, useState } from 'react'
 export const C = { pass: '#257de0', fail: '#dc3c3d', track: '#cce3fd', line: '#9a9a9a', grid: '#e7e7e7' }
 
 /**
- * A small chart with a slot per value: the pointer (or a finger) over a
- * slot, or the arrow keys once it has focus, show that slot's words in a
- * tooltip. The chart is an image named by `label`; the words are in its row.
+ * A small chart with a slot per value: the pointer over a slot, a tap on
+ * one (its tooltip stays until the chart loses focus), or the arrow keys
+ * once it has focus, show that slot's words in a tooltip. The chart is an image named by `label`; the words are in its row.
  * `onChoose` hears the slot a tap, a click or an arrow key picks, so a view
  * can keep it (a test's history opens that run), and `current` is the slot
  * it keeps: the keys start from it.
@@ -24,6 +24,9 @@ export const C = { pass: '#257de0', fail: '#dc3c3d', track: '#cce3fd', line: '#9
 export function Slots({ n, width, height, label, describe, children, testid, onChoose, current = null }) {
   const [at, setAt] = useState(null)
   const ref = useRef(null)
+  // The slot a tap picked: on touch the focus comes after the finger has
+  // left, so it shows that slot rather than the kept one.
+  const tapped = useRef(null)
   const slotOf = e => {
     const r = ref.current?.getBoundingClientRect()
     if (!r || !n) return null
@@ -32,9 +35,13 @@ export function Slots({ n, width, height, label, describe, children, testid, onC
   const pick = e => setAt(slotOf(e))
   const choose = e => {
     const i = slotOf(e)
+    tapped.current = i
     setAt(i)
     if (i != null) onChoose?.(i)
   }
+  // A mouse leaving hides the tooltip; a finger lifting keeps it until the
+  // chart loses focus or another slot is tapped.
+  const leave = e => { if (e.pointerType === 'mouse') setAt(null) }
   const key = e => {
     let next
     const from = at ?? current
@@ -51,8 +58,8 @@ export function Slots({ n, width, height, label, describe, children, testid, onC
   return (
     <div className="relative inline-block align-middle">
       <svg ref={ref} width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} tabIndex={0} data-testid={testid}
-        onPointerMove={pick} onPointerDown={choose} onPointerLeave={() => setAt(null)}
-        onFocus={() => setAt(a => a ?? current ?? n - 1)} onBlur={() => setAt(null)} onKeyDown={key}
+        onPointerMove={pick} onPointerDown={choose} onPointerLeave={leave}
+        onFocus={() => setAt(a => a ?? tapped.current ?? current ?? n - 1)} onBlur={() => { tapped.current = null; setAt(null) }} onKeyDown={key}
         className="block rounded touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         {children(at)}
       </svg>

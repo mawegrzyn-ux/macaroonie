@@ -19,8 +19,10 @@
 // results on main as a small strip with its words, and a History link opens
 // the test's own view in its row (?test=, or ?line= for a check): the strip
 // to pick a run from, its last pass and last failure with the error, and
-// the moments it failed at in the latest fake-clock run on main. A row
-// opened from a search is marked Found, from a run's page From the run.
+// its result at each moment of the latest fake-clock run on main. The
+// file's facts name the moments the file failed at outside its tests and
+// the loop's failures there. A row opened from a search is marked Found,
+// from a run's page From the run.
 
 import { useEffect, useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -32,7 +34,7 @@ import { unitOf, plural, short, day, ago, fmt, suiteLink, filterQuery, testLink,
 import { runLink } from './runWords'
 import { BackLink, Tag } from './parts'
 import { ResultBadge, ErrorText } from './runParts'
-import { RowHistory, TestHistory, StripLegend, MomentsTag } from './TestHistory'
+import { RowHistory, TestHistory, StripLegend, MomentsTag, ClockFile } from './TestHistory'
 
 const linkClass = 'inline-flex items-center min-h-[48px] font-medium text-primary underline-offset-2 hover:underline touch-manipulation'
 
@@ -47,7 +49,7 @@ function FileLast({ last, kind }) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <ResultBadge status={last.status} />
         <span>{parts.join(', ')}{last.listed != null && reported < last.listed ? ' (' + fmt(reported) + ' of ' + unitOf(kind, last.listed) + ' reported)' : ''}</span>
-        <Link to={runLink(last.run_id)} className={linkClass}>CI run {last.run_number}</Link>
+        <Link to={runLink(last.run_id)} className={linkClass}>Run {last.run_number}</Link>
         <span className="text-muted-foreground">{ago(last.at)}</span>
       </div>
       {RESULT[last.status] && last.status !== 'passed' && last.status !== 'failed' && <p className="text-xs text-muted-foreground">{RESULT[last.status].means}.</p>}
@@ -122,6 +124,10 @@ export default function FileView({ suite, path }) {
           {(f.last || data.has_results) && (
             <><dt className="text-muted-foreground">Last on main</dt>
             <dd>{f.last ? <FileLast last={f.last} kind={kind === 'node' ? 'node' : 'count'} /> : <span data-testid="file-last">No result on main in the last 30 days.</span>}</dd></>
+          )}
+          {f.clock?.run && (f.clock.file_errors?.length > 0 || f.clock.others?.length > 0) && (
+            <><dt className="text-muted-foreground">On the fake clock</dt>
+            <dd><ClockFile clock={f.clock} /></dd></>
           )}
         </dl>
       </section>

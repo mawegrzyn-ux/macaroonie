@@ -187,7 +187,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Returns']}
         rows={[
-          ['GET tools', 'Each tool: name, about, workflow and job, how it starts, dispatch, its GitHub page, the workflow\u2019s state, its latest run, its latest finished run on main, its last 30 days (runs, passed, failed, forks); and watch (key saved, polled_at, poll_error, backoff_until, rate left, watching_since).'],
+          ['GET tools', 'Each tool: name, about, workflow and job, how it starts, dispatch, its GitHub page, the workflow\u2019s state, its latest run, its latest finished run on main, its last 30 days (runs, passed, failed: toolFigures(), the trends\u2019 one count, finished non-fork runs made in the 30 days; forks, counted apart); and watch (key saved, polled_at, poll_error, backoff_until, rate left, watching_since).'],
           ['GET runs', 'Newest first, 50 a page (next is the next offset): tool, status (or unfinished, stuck), branch, forks (hide, show, only; hidden by default), offset. With forks_30_days and watch.'],
           ['GET runs/:id', 'A run with its jobs and steps, result, links (run, commit, pull request; none for a fork), duration_s (none while queued), stuck; and watch.'],
           ['GET runs/:id/log?job=', 'The job\u2019s log tail (256 KB, ANSI codes taken out) read from GitHub now: 403 for a fork\u2019s run, 409 while the job is unfinished (GitHub has no log until then), for a skipped job and with no key, 503 while backed off, 502 when GitHub fails or has no log (\u201ckept 90 days\u201d only for a job finished over 85 days ago).'],

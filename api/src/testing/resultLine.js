@@ -39,9 +39,10 @@
 //           one part of the API tests at one moment of the clock, and prints a `tests`
 //           line (tests-result.mjs --moment-...) that also carries its `moment`
 //           { id, at, label, part, parts }; a run's jobs are combined per moment
-//           (passed, failed, incomplete, and the failing tests), never into the
-//           per-test results on main (services/testingResults.js keeps CI's only;
-//           the moments per test are C4's, docs/TESTING.md Part 2, C4)
+//           (passed, failed, incomplete, the failing tests, the skipped ones and
+//           the files that did not simply pass), never into the per-test results
+//           on main (services/testingResults.js keeps CI's only; the moments per
+//           test are C4's, docs/TESTING.md Part 2, C4, read by clockMoments())
 
 export const MARK = 'TESTPLAT-RESULT'
 export const CHECK_MARK = 'TESTPLAT-CHECK'
@@ -394,6 +395,10 @@ function checksLine(r) {
 const CLOCK_JOB = /^Risky hours \((.+), part (\d+) of (\d+)\)$/
 /** Failing tests kept per moment. */
 const CLOCK_FAILURES = 20
+/** Skipped and to do tests kept per moment. */
+const CLOCK_SKIPS = 50
+/** Files kept per moment that did not simply pass (see clockCombine). */
+const CLOCK_FILES = 50
 
 /** A test step's line that carries its moment; anything else is not the sweep's. */
 function clockShape(o) {
@@ -411,12 +416,18 @@ function clockPartLine(r) {
 /**
  * A sweep run's jobs [{ job, conclusion, results, error }] by moment: each
  * moment's parts read, counts summed, failing tests (CLOCK_FAILURES at most,
- * each with its part and suite), each part's error (the reporter wrote
- * nothing), the parts with no line, and its status: failed when a
- * test failed or one of its jobs failed or ran out of time (a migration that
- * fails at that hour fails the job before any test), incomplete when a part
- * printed no line, else passed. A job with no line is put to its moment by
- * its name (CLOCK_JOB).
+ * each with its part and suite), skipped and to do tests (CLOCK_SKIPS at
+ * most), the files that did not simply pass (CLOCK_FILES at most, each with
+ * its counts: a file that failed outside its tests, one with a skipped or to
+ * do test, or one whose line left rows out), each part's error (the
+ * reporter wrote nothing), the parts with no line, and its status: failed
+ * when a test failed or one of its jobs failed or ran out of time (a
+ * migration that fails at that hour fails the job before any test),
+ * incomplete when a part printed no line, else passed. A job with no line is
+ * put to its moment by its name (CLOCK_JOB). A file not among `files` ran
+ * every test it holds with no skip, so a test of it with no failure passed
+ * there (testingResults.js clockMoments(), when momentKnown()); `files_total`
+ * and `skips_total` say when some were cut.
  */
 function clockCombine(entries) {
   const moments = new Map()
@@ -427,7 +438,8 @@ function clockCombine(entries) {
     if (!moments.has(key)) {
       moments.set(key, {
         id: seed.id || null, label: seed.label, at: seed.at || null, parts: seed.parts || null,
-        parts_read: [], counts: zero(), failures: [], failures_total: 0, short_total: 0, missing: [], errors: [], job_failed: false,
+        parts_read: [], counts: zero(), failures: [], failures_total: 0, skips: [], skips_total: 0, files: [], short_total: 0,
+        missing: [], errors: [], job_failed: false,
       })
     }
     const m = moments.get(key)
@@ -444,9 +456,14 @@ function clockCombine(entries) {
       for (const k of Object.keys(total)) { m.counts[k] += r.counts[k] || 0; total[k] += r.counts[k] || 0 }
       const suites = new Map(r.files.map(f => [f.f, f.s]))
       m.failures.push(...r.failures.map(f => ({ ...f, part: r.moment.part, step: r.step, s: suites.get(f.f) || null })))
+      m.skips.push(...r.skips.map(f => ({ f: f.f, n: f.n, path: f.path, k: f.k, r: f.r, d: f.d, m: f.m, part: r.moment.part })))
       if (r.error) m.errors.push({ part: r.moment.part, error: r.error })
       m.failures_total += r.failures_total
-      for (const f of r.files) if (!f.e && f.l != null && f.p + f.x + f.k + f.t < f.l) m.short_total++
+      m.skips_total += r.skips_total
+      for (const f of r.files) {
+        if (!f.e && f.l != null && f.p + f.x + f.k + f.t < f.l) m.short_total++
+        if (f.e || f.k + f.t > 0 || f.c) m.files.push({ f: f.f, s: f.s, p: f.p, x: f.x, k: f.k, t: f.t, l: f.l, e: f.e, c: f.c, part: r.moment.part })
+      }
       if (jobFailed(e)) m.job_failed = true
     }
   }
@@ -468,20 +485,27 @@ function clockCombine(entries) {
     return {
       ...m, parts_read: m.parts_read.sort((a, b) => a - b), status,
       failures: m.failures.slice(0, CLOCK_FAILURES), failures_total: Math.max(m.failures_total, m.failures.length),
+      skips: m.skips.slice(0, CLOCK_SKIPS), skips_total: Math.max(m.skips_total, m.skips.length),
+      files: m.files.slice(0, CLOCK_FILES), files_total: m.files.length,
     }
   }).sort((a, b) => String(a.at || '9').localeCompare(String(b.at || '9')) || a.label.localeCompare(b.label))
   return { result: { kind: 'clock', v: 1, counts: total, moments: list, missing } }
 }
 
-/** "4 moments: 3 passed, 03:30 had 2 failing". */
+/** "5 moments: 4 passed, 03:30 had 2 failing tests". */
 function clockRunLine(r) {
   const ms = r.moments || []
   const passed = ms.filter(m => m.status === 'passed').length
   const parts = [ms.length + (ms.length === 1 ? ' moment: ' : ' moments: ') + passed + ' passed']
   for (const m of ms) {
     if (m.status === 'failed') {
-      const n = m.counts.failed + m.counts.files_failed
-      parts.push(n ? m.label + ' had ' + fmt(n) + ' failing' : m.label + ' failed outside its tests')
+      const tests = m.counts.failed
+      const files = m.counts.files_failed
+      const had = [
+        tests ? fmt(tests) + (tests === 1 ? ' failing test' : ' failing tests') : null,
+        files ? fmt(files) + (files === 1 ? ' file failing outside its tests' : ' files failing outside their tests') : null,
+      ].filter(Boolean)
+      parts.push(had.length ? m.label + ' had ' + had.join(' and ') : m.label + ' failed outside its tests')
     } else if (m.status === 'incomplete') parts.push(m.label + ' incomplete')
   }
   return parts.join(', ').slice(0, 300)
