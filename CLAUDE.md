@@ -99,7 +99,7 @@ When a new session begins:
 
 **1. Orient:**
 - This file is loaded automatically.
-- Read docs/claude/handoff.md: the owner's standing instructions, what is held and what waits on them, left by the last session.
+- Read docs/claude/handoff.md: the owner's standing instructions, what is held and what waits on them, left by the last session (committed to `main` after each merged wave, pr-merge skill step 7).
 - If the conversation has a compacted summary, verify its claims against the actual codebase before referencing past items as "pending".
 
 **2. Verify codebase state:**
