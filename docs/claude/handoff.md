@@ -8,11 +8,10 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 20 Dec 2026 at about 07:55Z, after the Claude Code setup (#657, 9073d8c) was merged,
-with the test platform's C3 (#655) and the six areas' clock tests (#656) before it. `fake-clock.yml`
-on `main` after #656 (run 50596346304) passed all 20 jobs that run on `main`. The next session
-starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
-without them.
+Last written: 20 Dec 2026 at about 13:25Z, after the Claude Code setup part 2 (#659, 1967af6:
+the guard hook, the CLAUDE.md trim, the stop rule) was merged; CI green on the first round. The
+next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is
+to be started without them.
 
 ## Standing instructions
 
@@ -25,7 +24,8 @@ what order, what is not to be touched.
   protocol says: the owner commits in GitHub Desktop.
 - **Keep testing consolidated**: a group of related steps is built back to back and tested once as
   a group (`macaroonie-feature-step`).
-- **No fix spirals, no scope growth.** One review round and one fix round for a step; do what was
+- **No fix spirals, no scope growth.** CLAUDE.md rule 32: one fix round the aim, two the limit,
+  then stop and ask the owner. One review round for a step; do what was
   asked and record the rest in `docs/claude/outstanding/`, not in the build. Ask before widening.
 - **Never** try the live server, macaroonie.com or onethai.com from a session, call the real
   model from a test or check, or let an agent call GitHub's API (the lead uses `gh api` REST).
@@ -38,6 +38,13 @@ what order, what is not to be touched.
 - **Deny rules** (`.claude/settings.json`, since #657) block git stash, a forced or mirror push, an
   amending commit, running `deploy.sh` and reading the real `.env` files, in every permission mode.
   A denied call is the rule working: do the rest and tell the owner, never route around it.
+- **The guard hook** (`.claude/hooks/guard.mjs`, since #659) refuses bad migration names, numbers
+  and edits, added BOM or no-break spaces, model ids in commit or PR text, and `rm` with a
+  variable. A refusal is the rule working; a false positive is fixed in the hook and its test
+  (`scripts/testing/test/guard-hook.test.mjs`), never routed around. Three were found and fixed
+  while building it; more may turn up.
+- **The owner works in cloud sessions.** They cannot commit from this container in GitHub
+  Desktop: when work is done, ask whether to push a branch or open a pull request.
 
 ## Held and why
 
@@ -49,12 +56,12 @@ Work built or planned but held back, and what releases it.
   the owner says start.
 - **The Cognito switch** (`docs/claude/outstanding/core.md` item 195 and the plan): the owner holds
   the decision while the Auth0 sign-in fixes run.
-- **The rest of the Claude Code best-practice review** (20 Dec 2026), not approved yet: a guard hook
-  and a CI rules job (migration naming and edits, a BOM or no-break space in added text, model ids
-  in commits, `rm` with a variable; Windows-safe), a CLAUDE.md trim with `/doctor prompt-audit`, a
-  stop rule after a second fix round, splitting the area files over 120 KB, and browser checks on
-  production-like origins (uploads cross-origin). Also found there: `admin/src/pages/Schedule.jsx`
-  calls `confirm()` (design rule 4).
+- **The rest of the Claude Code best-practice review** (20 Dec 2026), not approved yet: a CI rules
+  job (migration naming and edits, a BOM or no-break space in added text, model ids in commits;
+  the guard hook covers them in sessions only), splitting the area files over 120 KB, and browser
+  checks on production-like origins (uploads cross-origin). Also found there:
+  `admin/src/pages/Schedule.jsx` calls `confirm()` (design rule 4). The guard hook, the CLAUDE.md
+  trim and the stop rule are done (#659).
 
 ## Questions waiting
 
@@ -73,9 +80,6 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
   (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
-- **`.claude/settings.local.json` is untracked** (#657): pulling that merge removes the owner's
-  local copy, so copy it aside first if it holds anything wanted, and copy it back after (git now
-  ignores it).
 
 ## In flight
 
@@ -83,4 +87,4 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 "Nothing in flight" once the wave is merged.
 
 Nothing in flight: no open worktree, branch or pull request, and no background run. The estimate
-rows are complete to the Claude Code setup (#657); this file's own pull request has no row.
+rows are complete to the Claude Code setup part 2 (#659); this file's own pull request has no row.
