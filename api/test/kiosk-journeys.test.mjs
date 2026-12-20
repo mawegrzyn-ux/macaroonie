@@ -11,6 +11,7 @@ import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/au
 import { readPreviewToken } from '../src/services/kioskSvc.js'
 import { cleanUpJourneys } from '../src/services/kioskJourneySvc.js'
 import { ulid } from '../../shared/pos/ids.js'
+import { todayIn } from '../../shared/reports/period.js'
 
 let ids, owner, venue, stream, design, design2, kiosk, till, venueB, kioskB, designB
 
@@ -30,13 +31,20 @@ async function device(d, method, url, body) {
   return { status: res.statusCode, json }
 }
 
-const today = () => new Date().toISOString().slice(0, 10)
+// The venue's calendar day (Europe/London): the report and the visits list
+// read days in the venue's zone, and in summer the UTC date is the day
+// before London's from 23:00 to midnight UTC.
+const today = () => todayIn('Europe/London')
 const DISH = '11111111-1111-4111-8111-111111111111'
 const START = { screen: 'start', section: null, orderType: null, lang: 'en', reach: false, prefs: { avoid: [], diet: [] }, basket: [], builder: null, details: { name: 0, tent: 0 }, value: 0, result: null }
 
-// Ten minutes ago, but never before midnight UTC: the report reads today, and a run just after midnight
-// would put the visit on yesterday.
-const recently = () => new Date(Math.max(Date.now() - 600_000, Date.parse(today() + 'T00:00:00.500Z')))
+// Ten minutes ago, unless that is still the venue's day before: the report
+// reads today, and a run just after midnight at the venue would put the
+// visit on yesterday, so it starts now instead.
+const recently = () => {
+  const t = new Date(Date.now() - 600_000)
+  return todayIn('Europe/London', t) === today() ? t : new Date()
+}
 
 function visit({ started = recently(), ordered = true, extra = {} } = {}) {
   const basket = [{ key: 'A', item_id: DISH, qty: 2, selection: {} }]
