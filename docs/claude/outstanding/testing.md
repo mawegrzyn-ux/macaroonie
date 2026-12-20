@@ -61,3 +61,18 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **471. A fine-grained key given more than it needs is accepted** *(wave 1, 20 Dec 2026)*
 - `checkGithubKey()` refuses a classic key with a scope that can write (`x-oauth-scopes`), but a fine-grained key sends no scopes and GitHub has no call that lists a fine-grained key's own permissions, so a key given Contents or Actions write as well as Actions: Read-only is saved. The client only ever reads, and Help's steps say to leave every other permission at No access. A check would have to try a write and see it refused, which the read-only design rules out.
+
+**472. The fake clock has run here only as its steps, never on GitHub** *(wave 2, 20 Dec 2026)*
+- `fake-clock.yml` could not be run here: its YAML parses, the self-test passed (9 of 9), and one moment (03:30) ran on three API test files with the step's own commands, its line read back as kind `clock`. The matrix of 16 jobs, libfaketime from apt on GitHub's runner, a whole API suite in four parts under each moment within 45 minutes, and the first nightly run are unproven. After the merge, start it once with Run workflow on main and read its run on the Runs tab; a moment that fails every night is a real clock fault for its area, not the tool's.
+
+**473. The October clock change is not a moment** *(wave 2, 20 Dec 2026)*
+- The four moments are just after midnight UTC on 1 January, 03:30 before the trading day, Monday 00:05 and just after the UK clocks go forward in March. When they go back in October the UK hour from 01:00 happens twice (00:00 to 01:00 UTC in summer time, then 01:00 to 02:00 UTC); a fifth moment in the second pass (such as `2027-10-31 01:05:00` UTC) would need a fifth row in `fake-clock.yml`'s matrix, the stand-in's `CLOCK_MOMENTS` and the registry's `fake-clock-nightly` suite, and 4 more jobs a night.
+
+**474. A Monday mail that is missed is not sent later** *(wave 2, 20 Dec 2026)*
+- The weekly mail is due from 07:00 to the end of Monday, UK time. If the API or its jobs are down all that time, or the process that claimed the week stops before mailing, the week's mail is never sent: the claim is taken before the mail so it is never sent twice (`test_github.weekly_error` keeps a failure's words). There is no resend, no setting for who gets it or when (outstanding 462 applies), and its flaky tests say "not counted yet" until C4.
+
+**475. CI's part times are GitHub's job times, unproven against a busy queue** *(wave 2, 20 Dec 2026)*
+- A part's median is from each CI job's `started_at` to its `completed_at`. GitHub gives a queued job a `started_at` (the area notes), so if that time is not moved on when a runner takes the job, a part's figure includes its wait for a runner. The stand-in's jobs have no wait. After the merge, compare a real CI run's job times on GitHub with the Trends tab's; if they include the wait, read the first step's `started_at` instead.
+
+**476. Tests last night shows the night before last when last night's did not start** *(wave 2, 20 Dec 2026)*
+- The card shows each nightly tool's latest scheduled run in the last 30 hours (`LAST_NIGHT_HOURS`), because GitHub starts scheduled runs late on busy nights. Before about 08:00, a night with no run can therefore show the night before's run (its date and how long ago are on the line). Separately, the Trends tab counts the pull request runs of `fake-clock.yml` (only its self-test, with no result line) in the Fake clock tool's runs and pass rate, though never in its On main figures.

@@ -1,0 +1,114 @@
+// src/pages/help/testing-trends.jsx
+// The Help page's "Testing: trends, the weekly mail and the fake clock"
+// section: the Testing page's Trends tab, the Monday mail, the fake clock
+// tool and the Tests last night card on Platform's Services tab, for
+// platform admins (docs/TESTING.md, wave 2). Help.jsx gathers every file in
+// this folder (except parts.jsx) and shows them by order, then id.
+import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
+
+export const id = 'testing-trends'
+export const label = 'Testing: trends and the weekly mail (platform admins)'
+export const order = 537
+
+export function Section() {
+  return (
+    <section id="testing-trends" data-help="">
+      <H2>Testing: trends and the weekly mail (platform admins)</H2>
+      <P>
+        The Testing page&apos;s <strong>Trends</strong> tab shows how the test tools have done over
+        the last 7, 30 or 90 days: how often each passed, how long they took, which part of CI is
+        the slowest, and how fast the simulator&apos;s venue answered. The same figures go to every
+        platform admin by mail each Monday morning. Only platform admins see either. Nothing here
+        starts a run: the figures come from the runs the page has already recorded from GitHub.
+      </P>
+
+      <H3>Trends</H3>
+      <P>
+        Pick <strong>Last 7 days</strong>, <strong>Last 30 days</strong> (where it opens) or
+        <strong> Last 90 days</strong> at the top; the choice is kept in the page&apos;s address,
+        so a link opens on the same window. Beside it is how many runs finished in the window, and
+        how many of them passed and failed. Every figure is written out as text; the bars and lines
+        only add a picture of it. Tap or hover over a day or a point (or move to it with the arrow
+        keys) to see its figures.
+      </P>
+      <DataTable
+        head={['Card', 'What it shows']}
+        rows={[
+          ['Pass rate and time, by tool', 'One row per tool: its runs, its pass rate (runs that passed out of the runs that passed or failed), the same on main only, how long a run takes (the median: half the runs took less; and the 90th percentile: nine in ten took less), and a strip with a mark for each day it ran, blue for passed and red for failed. Tap a tool to see its runs. The nightly tools say Every night.'],
+          ['CI\u2019s parts, slowest first', 'Each job of CI with its median time as a bar, its 90th percentile and how many runs it is counted from. The top one, marked Slowest, is the one to split or speed up first.'],
+          ['Simulator: response time by scenario', 'For each scenario the simulator runs every night: its runs, its latest p95 (95 requests in 100 were answered faster than this), its median and its highest, and a line of each night\u2019s value with the latest marked.'],
+          ['Flaky tests', 'Not counted yet. Tests that both pass and fail on the same version of the code will be listed here once each test\u2019s results are kept.'],
+        ]}
+      />
+      <P>
+        Cancelled and skipped runs are counted as runs but not in the pass rate, and runs from
+        someone else&apos;s copy of the repository (forks) are left out. <strong>On main</strong>{' '}
+        means pushes to main and the nightly runs, never pull requests. A tool with no run in the
+        window says <strong>No result</strong>.
+      </P>
+
+      <H3>The weekly mail</H3>
+      <P>
+        Every Monday from 07:00 UK time, every platform admin is mailed about the week that has
+        just ended (Monday to Sunday, UK time). It is sent once, however many times the server
+        restarts. It is not sent while no GitHub key is saved, nor for a week in which no run was
+        recorded.
+      </P>
+      <DataTable
+        head={['Part', 'What it says']}
+        rows={[
+          ['The week', 'How many runs finished, and how many passed and failed'],
+          ['Nightly runs', 'The simulator\u2019s and the fake clock\u2019s runs that week, by how they started (the nightly schedule, by hand, on a push), with how many passed and failed'],
+          ['Failing on main now', 'Each tool whose latest run on main failed, with its result and up to five failing tests, and a link to the run'],
+          ['Slowest part of CI', 'The part of CI with the longest median time that week'],
+          ['Flaky tests', 'Not counted yet'],
+        ]}
+      />
+      <P>
+        The subject is &ldquo;Testing, week of 14 Dec 2026&rdquo;, with &ldquo;: 2 failing on
+        main&rdquo; added when something is failing. The mail ends with a link to the Trends tab.
+      </P>
+      <InfoBox type="info">
+        If the server is down for the whole of Monday, that week&apos;s mail is not sent later.
+        The Trends tab always has the same figures.
+      </InfoBox>
+
+      <H3>The fake clock</H3>
+      <P>
+        Some tests pass during the day and fail at night, because they read the clock. The
+        <strong> Fake clock</strong> tool runs every night at about 02:23 (UTC) on main, and can be
+        started by hand from its workflow page on GitHub. It runs the API tests four times, each
+        time with the clock set to one of the hours where such tests break:
+      </P>
+      <DataTable
+        head={['Moment', 'Why that hour']}
+        rows={[
+          ['After midnight', 'Just after midnight on 1 January: a new day, month and year at once'],
+          ['03:30', 'Before the trading day starts, when the day a sale belongs to is still yesterday'],
+          ['Monday 00:05', 'A new week'],
+          ['Clock change', 'Just after the UK clocks go forward in March'],
+        ]}
+      />
+      <P>
+        Each moment runs in four parts. Its run says how many moments passed, for example
+        &ldquo;4 moments: 3 passed, 03:30 had 1 failing&rdquo;, and the run&apos;s page lists each
+        moment with its failing tests and the part they were in. It is mailed like any other tool:
+        once when it starts failing on main, and once when it passes again. A pull request that
+        changes the fake clock&apos;s own set-up runs only a short self-test of it.
+      </P>
+
+      <H3>Tests last night on the Platform page</H3>
+      <P>
+        Platform&apos;s <strong>Services</strong> tab has a <strong>Tests last night</strong> card:
+        the nightly tools (the simulator and the fake clock) with how their latest nightly run in
+        the last 30 hours went, and a link to it. A tool with no nightly run in that time says
+        <strong> No run last night</strong>; with no GitHub key saved, the card says so.
+        <strong> Open Testing</strong> goes to the Testing page.
+      </P>
+      <P>
+        Links: <Mono>/testing/trends</Mono>, with the window, for example
+        <Mono> /testing/trends?days=7</Mono>.
+      </P>
+    </section>
+  )
+}
