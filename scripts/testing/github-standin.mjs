@@ -400,8 +400,53 @@ export function browserScenario(s, now = Date.now()) {
   s.setLog(940200, checksLog(hubScript, 'powershell', { fail: ['it asked the cloud for a code'] }))
   s.setLog(940201, checksLog(hubScript, 'pwsh', { stopAt: 'it asked the cloud for a code' }))
   s.addRun('office-app.yml', makeRun({ id: 9501, file: 'office-app.yml', number: 52, status: 'queued', branch: 'office-push', event: 'pull_request', pr: 657, title: 'Office: push sounds', created: now - 2 * min }))
+  trendsScenario(s, now, result)
   for (const [runId, jobs] of s.jobs) for (const j of jobs) if (!s.logs.has(j.id)) {
     s.setLog(j.id, Array.from({ length: 40 }, (_, i) => '2026-12-19T05:20:' + String(i).padStart(2, '0') + '.0000000Z ' + j.name + ': line ' + (i + 1) + ' of run ' + runId).join('\n') + '\n')
+  }
+}
+
+/**
+ * Wave 2's runs for the Trends tab and the Platform page's "Tests last
+ * night": six more nights of the simulator (its p95 moving, one night
+ * failing), the fake clock two nights (the one before passed, last night
+ * 03:30 failing in part 2), and CI on main over the last two weeks, each of
+ * its parts taking its own time. Runs older than CI's 9099, so the Tests
+ * tab's last results on main stay 9105's.
+ */
+function trendsScenario(s, now, simResult) {
+  const min = 60_000
+  const h = 60 * min
+  s.addWorkflow('fake-clock.yml', 'Fake clock (risky hours)')
+  const chain = [88.0, 95.2, 131.5, 90.3, 86.9, 93.8]
+  const small = [84.0, 86.5, 97.0, 85.2, 83.1, 88.7]
+  for (let k = 1; k <= 6; k++) {
+    const id = 9301 + k
+    const created = now - (14 + 24 * k) * h
+    const failed = k === 3
+    s.addRun('sim.yml', makeRun({ id, file: 'sim.yml', number: 41 - k, event: 'schedule', title: 'Simulator', conclusion: failed ? 'failure' : 'success', created, updated: created + (21 + k) * min }))
+    s.setJobs(id, [makeJob({ id: id * 100, runId: id, name: 'Simulator scenarios (s1-small, chain-small)', conclusion: failed ? 'failure' : 'success', started: created + 10_000, completed: created + (21 + k) * min, steps: [['Set up job'], ['Scenario s1-small'], ['Scenario chain-small'], ['Result line for the Testing page'], ['Complete job']] })])
+    const r = JSON.parse(JSON.stringify(simResult))
+    r.scenarios[0].p95_ms = chain[k - 1]
+    r.scenarios[1].p95_ms = small[k - 1]
+    if (failed) { r.scenarios[0].ok = false; r.scenarios[0].exit_code = 1 }
+    s.setLog(id * 100, stamp(0) + 'Scenario s1-small\n' + stamp(1) + 'TESTPLAT-RESULT ' + JSON.stringify(r) + '\n')
+  }
+  // The fake clock: the night before last passed; last night 03:30 failed in part 2.
+  const before = now - 41 * h
+  s.addRun('fake-clock.yml', makeRun({ id: 9600, file: 'fake-clock.yml', number: 1, event: 'schedule', title: 'Fake clock (risky hours)', created: before, updated: before + 38 * min }))
+  setClockRun(s, 9600, { started: before + 10_000 })
+  const last = now - 17 * h
+  s.addRun('fake-clock.yml', makeRun({ id: 9601, file: 'fake-clock.yml', number: 2, event: 'schedule', conclusion: 'failure', title: 'Fake clock (risky hours)', created: last, updated: last + 36 * min }))
+  setClockRun(s, 9601, { started: last + 10_000, fail: { early: { part: 2, tests: 1 } } })
+  // CI on main, a run every other day: each part its own time, the second API part the slowest.
+  const secs = [[95, 105, 88, 110, 99, 92], [410, 455, 398, 470, 425, 440], [520, 560, 505, 610, 540, 575], [40, 46, 38, 52, 44, 41], [130, 142, 126, 150, 138, 133], [300, 318, 296, 340, 305, 322]]
+  for (let k = 0; k < 6; k++) {
+    const id = 9090 - k
+    const created = now - (2 + 2 * k) * 24 * h - 3 * h
+    const fail = k === 2 ? 2 : null
+    s.addRun('ci.yml', makeRun({ id, file: 'ci.yml', number: 798 - k, conclusion: fail != null ? 'failure' : 'success', title: 'An earlier change ' + (k + 1), created, updated: created + 11 * min }))
+    s.setJobs(id, CI_JOBS.map((n, i) => makeJob({ id: id * 100 + i, runId: id, name: n, conclusion: fail === i ? 'failure' : 'success', started: created + 10_000, completed: created + 10_000 + secs[i][k] * 1000, steps: [['Set up job'], ['Run'], ['Complete job']] })))
   }
 }
 

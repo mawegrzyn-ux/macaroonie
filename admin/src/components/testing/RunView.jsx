@@ -410,9 +410,13 @@ function ClockResults({ result, runId }) {
   )
 }
 
-/** Where Back goes: the place the run was opened from (a path under /testing/), else every run. */
+/**
+ * Where Back goes: the place the run was opened from (a path under
+ * /testing/, or the Platform page's tab, for its "Tests last night"), else
+ * every run.
+ */
 function backOf(state) {
-  const to = typeof state?.back === 'string' && /^\/testing\/[^/]/.test(state.back) ? state.back : null
+  const to = typeof state?.back === 'string' && (/^\/testing\/[^/]/.test(state.back) || /^\/platform\?tab=[a-z]+$/.test(state.back)) ? state.back : null
   if (!to) return { to: '/testing/runs', label: 'All runs' }
   return { to, label: typeof state.label === 'string' && state.label ? 'Back to ' + state.label : 'All runs' }
 }

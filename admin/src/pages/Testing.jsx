@@ -1,6 +1,6 @@
 // src/pages/Testing.jsx
 //
-// The Testing page, platform admins only (docs/TESTING.md Part 2). Four tabs,
+// The Testing page, platform admins only (docs/TESTING.md Part 2). Five tabs,
 // each with its own address:
 //
 //   /testing, /testing/tools      Tools: each tool that tests Macaroonie on
@@ -9,6 +9,8 @@
 //                                 the filters in the query
 //   /testing/runs/:id             one run: jobs, steps, log tail, results
 //   /testing/tests...             Tests: every test and check in the code (C1)
+//   /testing/trends?days=         Trends: pass rates, time, CI's slowest part and
+//                                 the simulator's p95 over 7, 30 or 90 days (wave 2)
 //   /testing/settings             Settings: the read-only GitHub key, what is mailed
 //
 // Runs are read from GitHub by the test-runs job (api/src/jobs/test-runs.js)
@@ -24,12 +26,14 @@ import ToolsTab from '@/components/testing/ToolsTab'
 import RunsTab from '@/components/testing/RunsTab'
 import RunView from '@/components/testing/RunView'
 import TestsTab from '@/components/testing/TestsTab'
+import TrendsTab from '@/components/testing/TrendsTab'
 import SettingsTab from '@/components/testing/SettingsTab'
 
 const TABS = [
   { id: 'tools', label: 'Tools', to: '/testing/tools' },
   { id: 'runs', label: 'Runs', to: '/testing/runs' },
   { id: 'tests', label: 'Tests', to: '/testing/tests' },
+  { id: 'trends', label: 'Trends', to: '/testing/trends' },
   { id: 'settings', label: 'Settings', to: '/testing/settings' },
 ]
 
@@ -79,6 +83,7 @@ export default function Testing() {
           {tab === 'tools' ? <ToolsTab />
             : tab === 'runs' ? (run ? <RunView /> : <RunsTab />)
             : tab === 'settings' ? <SettingsTab />
+            : tab === 'trends' ? <TrendsTab />
             : <TestsTab />}
         </div>
       </div>

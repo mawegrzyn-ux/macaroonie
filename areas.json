@@ -1663,6 +1663,7 @@
     "scripts/testing/**"
    ],
    "public": [
+    "admin/src/components/testing/TestsLastNightCard.jsx",
     "shared/nav/testing.js"
    ]
   },

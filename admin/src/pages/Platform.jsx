@@ -6,7 +6,7 @@
 // own Stripe account (migration 332, StripeModeSection).
 // Only accessible to platform admins (gated in API + hidden in nav).
 
-import { useState } from 'react'
+import { useState, lazy, Suspense } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Building2, Plus, Loader2, X, Check, Users, MapPin,
@@ -21,6 +21,9 @@ import AndroidAppCard from '@/components/platform/AndroidAppCard'
 import StripeKeysCard from '@/components/platform/StripeKeysCard'
 import WeatherKeyCard from '@/components/platform/WeatherKeyCard'
 import PlatformStatusCard from '@/components/platform/PlatformStatusCard'
+// The testing area's card (public in areas.json): each nightly tool's run of
+// last night. Loaded with the tab, kept out of the main bundle (rule 24).
+const TestsLastNightCard = lazy(() => import('@/components/testing/TestsLastNightCard'))
 
 const PLAN_COLOURS = {
   starter:    'bg-gray-100 text-gray-600',
@@ -33,9 +36,10 @@ export default function Platform() {
   const qc  = useQueryClient()
   const [creating, setCreating] = useState(false)
   const [editing,  setEditing]  = useState(null)
-  const [tab,      setTab]      = useState(() => {   // 'tenants' | 'interest' | 'ai' | 'payments' | 'wallet' | 'android'
+  const [tab,      setTab]      = useState(() => {   // 'tenants' | 'interest' | 'ai' | 'payments' | 'wallet' | 'android' | 'services'
+    // ?tab=services is where a run opened from "Tests last night" comes back to.
     const t = new URLSearchParams(window.location.search).get('tab')
-    return ['interest', 'ai', 'payments', 'wallet', 'android'].includes(t) ? t : 'tenants'
+    return ['interest', 'ai', 'payments', 'wallet', 'android', 'services'].includes(t) ? t : 'tenants'
   })
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 120_000 })
@@ -101,7 +105,7 @@ export default function Platform() {
           {tab === 'wallet' && <WalletCard />}
           {tab === 'payments' && <StripeKeysCard />}
           {tab === 'android' && <AndroidAppCard />}
-          {tab === 'services' && <><PlatformStatusCard /><WeatherKeyCard /></>}
+          {tab === 'services' && <><PlatformStatusCard /><Suspense fallback={null}><TestsLastNightCard /></Suspense><WeatherKeyCard /></>}
 
           {tab === 'tenants' && <>
           {/* Stats overview */}
