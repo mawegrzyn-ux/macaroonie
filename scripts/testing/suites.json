@@ -1,12 +1,12 @@
 {
-  "about": "The registry of the Tests list (docs/TESTING.md Part 2, appendix C1): every suite, tool and check, read by scripts/testing/catalogue.mjs. A new test inside an existing glob needs no edit here; a new kind of suite, tool or trial does. Kinds: node (node --test files, globs), count (lines matching a pattern in files), steps (named steps of a workflow job), simulator (scenarios and their check ids), tool (one tool run by hand), office (a test tool in the office and its actions), trial (device trials written in a design document). needs: postgres-redis, windows, android-sdk, hardware, paid-model. runs.where: every-pr, some-prs, nightly, deploy, by-hand, office.",
+  "about": "The registry of the Tests list (docs/TESTING.md Part 2, appendix C1): every suite, tool and check, read by scripts/testing/catalogue.mjs. A new test inside an existing glob needs no edit here; a new kind of suite, tool or trial does. Kinds: node (node --test files, globs), count (lines matching a pattern in files), steps (named steps of a workflow job), simulator (scenarios and their check ids), tool (one tool run by hand), office (a test tool in the office and its actions), manual (a check a person does by hand and records on the Testing page: its status, what it proves, its steps, the areas and paths whose changes make it due, and the evidence it expects; tool names the registry suite it runs, if any). needs: postgres-redis, windows, android-sdk, hardware, paid-model. runs.where: every-pr, some-prs, nightly, deploy, by-hand, office.",
   "groups": [
     { "id": "unit", "name": "Unit tests", "about": "Node tests with no database", "counts": "tests" },
     { "id": "api", "name": "API tests", "about": "The API's own tests, on a database of their own", "counts": "tests" },
     { "id": "pipeline", "name": "Other pipeline checks", "about": "Checks in the GitHub workflows that are not node tests", "counts": "tests" },
     { "id": "hand", "name": "Run by hand", "about": "Tools developers and agents run by hand", "counts": "suites" },
     { "id": "office", "name": "Office test tools", "about": "Test tools in the office, for people at a group", "counts": "suites" },
-    { "id": "trials", "name": "Device trials", "about": "Trials on real devices, written in the design documents", "counts": "tests" }
+    { "id": "manual", "name": "Manual checks", "about": "Checks a person does by hand and records on the Testing page, with evidence", "counts": "suites" }
   ],
   "automated": ["unit", "api"],
   "tags": [
@@ -431,68 +431,219 @@
       "docs": "admin/src/pages/help/ai-assistant.jsx"
     },
     {
-      "id": "pos-trials", "name": "Till and hub trials (POS.md, phase 0)", "group": "trials", "kind": "trial",
-      "file": "docs/POS.md",
-      "command": "On a venue's printer and tablets",
+      "id": "hub-printer-trial", "name": "Hub printer trial (POS.md, Trial 1)", "group": "manual", "kind": "manual", "status": "ready",
+      "file": "hub/bin/test-print.js", "tool": "printer-trial",
+      "command": "node hub/bin/test-print.js <printer-ip> --drawer",
       "needs": ["hardware"], "wipes": null,
-      "runs": { "where": "by-hand", "trigger": "By hand at a venue; trials 2 and 3 are parked" },
-      "items": [
-        { "name": "Trial 1: the hub prints a kitchen ticket and a receipt, cuts and opens the drawer", "match": "**Printing (`hub/`, done first)**" },
-        { "name": "Trial 2: two tablets talk to the hub with the internet down", "match": "**Terminal ↔ hub**" },
-        { "name": "Trial 3: two terminals working alone merge the same way every time", "match": "**Sync rules**" }
+      "runs": { "where": "by-hand", "trigger": "By hand at a venue's printer, after changes to the hub or the till's printing" },
+      "areas": ["hub", "till"],
+      "proves": "The hub prints a kitchen ticket and a receipt on the venue's Epson, cuts after each, and opens the cash drawer: Trial 1 of the till's phase 0 trials (`docs/POS.md`).",
+      "steps": [
+        "Find the printer's IP address: on most Epson network printers (TM-m30, TM-T88) hold the small status button on the back for a few seconds and it prints a sheet with it. Give the printer a fixed IP (a DHCP reservation on the router) if it has none.",
+        "On a computer on the same network with Node.js 22 LTS, open a terminal in this repository's folder.",
+        "Ask the printer how it is: `node hub/bin/test-print.js <printer-ip> --status`. It answers online, with paper.",
+        "Print: `node hub/bin/test-print.js <printer-ip> --drawer`, with `--cols 48` for a TM-m30 (80 mm paper; the default 42 suits a TM-T88). It prints the kitchen ticket and the receipt and opens the cash drawer plugged into the printer.",
+        "Check the paper: pound signs print correctly; the table number is large; HOLD and ALLERGY show as white-on-black bars; prices line up on the right; the paper cuts after each ticket.",
+        "If nothing prints: check the printer is on and its address, that the computer is on the same network (ping the printer), and that its raw port 9100 is on (Epson's web settings page, at the printer's address in a browser)."
       ],
+      "evidence": "A photo of the kitchen ticket and of the receipt. The printer's model goes in Where.",
+      "docs": "hub/README.md"
+    },
+    {
+      "id": "hub-offline-trial", "name": "Tablets and hub with the internet down (POS.md, Trial 2)", "group": "manual", "kind": "manual", "status": "parked",
+      "file": "docs/POS.md", "match": "**Terminal ↔ hub**",
+      "command": "On two tablets and the hub at a venue",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand at a venue; parked with the hub on 11 Oct 2026 (POS.md section 8)" },
+      "areas": ["hub", "till"],
+      "proves": "Two till tablets reach the hub over the venue's own network and keep seeing each other's changes with the internet down; and the venue's Chrome versions show the Local Network Access prompt.",
+      "steps": [
+        "Install the venue CA on two tablets.",
+        "Open the test page on the till's address on both: it talks wss to the hub by the hub's IP address.",
+        "Note the Local Network Access prompt each tablet's Chrome shows.",
+        "Pull the router's internet cable out. Make a change on one tablet and see it on the other, both ways.",
+        "Plug the cable back in."
+      ],
+      "evidence": "Photos or screenshots of both tablets with the internet down, and the Chrome version of each in the notes.",
       "docs": "docs/POS.md"
     },
     {
-      "id": "android-hub-trials", "name": "Android hub on devices (ANDROID_HUB.md, phase 5)", "group": "trials", "kind": "trial",
-      "file": "docs/ANDROID_HUB.md",
+      "id": "terminal-sync-trial", "name": "Two terminals working alone (POS.md, Trial 3)", "group": "manual", "kind": "manual", "status": "parked",
+      "file": "docs/POS.md", "match": "**Sync rules**",
+      "command": "Two terminals working alone, then reconnecting",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand; parked with the hub on 11 Oct 2026 (POS.md section 8)" },
+      "areas": ["till", "hub"],
+      "proves": "Two terminals that worked alone merge their changes the same way every time they reconnect, and any conflicts are listed.",
+      "steps": [
+        "Take two terminals off the network and make changes on each.",
+        "Reconnect them and read the merged checks and the conflicts listed.",
+        "Do it again from the same start: the merge is the same every time."
+      ],
+      "evidence": "Screenshots of the merged checks and the conflicts list on each terminal.",
+      "docs": "docs/POS.md"
+    },
+    {
+      "id": "android-hub-trials", "name": "Android hub on devices (ANDROID_HUB.md, phase 5)", "group": "manual", "kind": "manual", "status": "not-built",
+      "file": "docs/ANDROID_HUB.md", "match": "a full service day through the hub",
       "command": "On an Android box at a venue (not built)",
       "needs": ["hardware"], "wipes": null,
       "runs": { "where": "by-hand", "trigger": "By hand, once the Android hub is built" },
-      "items": [
-        { "name": "A full service day through the hub", "match": "a full service day through the hub" },
-        { "name": "Internet down", "match": "internet down" },
-        { "name": "Power pulled", "match": "power pulled" },
-        { "name": "Router restarted", "match": "router restarted" },
-        { "name": "Wi-Fi dropped", "match": "Wi-Fi dropped" },
-        { "name": "72 hours running", "match": "72 hours running" },
-        { "name": "An update and a rollback", "match": "an update and a rollback" }
+      "areas": ["hub"],
+      "proves": "The hub on an Android box keeps a venue trading through a day and the failures a venue meets. The Android hub is not built: these are the seven device trials its phase 5 lists.",
+      "steps": [
+        "A full service day through the hub.",
+        "Internet down.",
+        "Power pulled.",
+        "Router restarted.",
+        "Wi-Fi dropped.",
+        "72 hours running.",
+        "An update and a rollback."
       ],
+      "evidence": "Notes for each trial, with photos of the box and its log.",
       "docs": "docs/ANDROID_HUB.md"
     },
     {
-      "id": "ordering-devices", "name": "Online ordering on real phones (ORDERING_APP.md)", "group": "trials", "kind": "trial",
-      "file": "docs/ORDERING_APP.md",
-      "command": "On real phones before launch",
+      "id": "ordering-devices", "name": "Online ordering on real phones (ORDERING_APP.md, section 8)", "group": "manual", "kind": "manual", "status": "not-built",
+      "file": "docs/ORDERING_APP.md", "match": "Real devices before launch",
+      "command": "On real phones before launch (the ordering app is a proposal, not built)",
       "needs": ["hardware"], "wipes": null,
-      "runs": { "where": "by-hand", "trigger": "By hand, before launch" },
-      "items": [
-        { "name": "An Android phone: install, push, Google Pay", "match": "an Android phone (install, push, Google Pay)" },
-        { "name": "An iPhone: Add to Home Screen, push after install, Apple Pay", "match": "an iPhone (Add to Home Screen, push after install, Apple Pay)" }
+      "runs": { "where": "by-hand", "trigger": "By hand, before the ordering app's launch" },
+      "areas": ["ordering"],
+      "proves": "The guests' ordering app installs, gets its push messages and takes the phone's own wallet on a real Android phone and a real iPhone. The ordering app is not built yet.",
+      "steps": [
+        "An Android phone: install, push, Google Pay.",
+        "An iPhone: Add to Home Screen, push after install, Apple Pay."
       ],
+      "evidence": "Screenshots from each phone: installed, a push message, a payment.",
       "docs": "docs/ORDERING_APP.md"
     },
     {
-      "id": "sim-acceptance", "name": "Simulator acceptance (SIMULATOR.md, A8)", "group": "trials", "kind": "trial",
-      "file": "docs/SIMULATOR.md",
-      "command": "node sim/run.mjs --scenario sim/scenarios/s1-small.json --seed 42, three times; then s1-busy.json",
-      "needs": ["postgres-redis"], "wipes": { "database": "macaroonie_test_<name> (local-api.sh --fresh)" },
-      "runs": { "where": "by-hand", "trigger": "By hand, after a change to the simulator or what it drives" },
-      "items": [
-        { "name": "The small scenario with seed 42 exits 0 three times in a row, and so does the busy one", "match": "the small scenario with seed 42 exits 0 three times in a row" }
+      "id": "report-timings", "name": "Report timings at a year of trading (REPORTS.md, 19.1)", "group": "manual", "kind": "manual", "status": "ready",
+      "file": "docs/REPORTS.md", "match": "### 19.1 Load: a year at ten venues",
+      "command": "Test data > Generate past till sales, then time the reports",
+      "needs": ["postgres-redis"], "wipes": null, "writes": "a year of test till sales in the database it runs on: never the live one",
+      "runs": { "where": "by-hand", "trigger": "By hand, after changes to the report engine or the till's tables" },
+      "areas": ["reports"],
+      "proves": "Reports stay inside their limits at a year of trading for ten venues: every starter report under a second for its own period, none refused by the cost guard or the 20 s limit (the figures of `docs/REPORTS.md` section 19.1).",
+      "steps": [
+        "On a database of your own (never the live one), set up one group with ten venues, each with a menu, one till serving tables, staff and roles.",
+        "On the Test data page, Generate past till sales for each venue for the last 365 days, in requests of 31 days at most.",
+        "Run every starter report for its own period, then for the last 365 days, and note the time each takes.",
+        "Make a CSV and an Excel file of a year for the checks, dish lines and payments lists, and note each time.",
+        "Compare with the table in section 19.1 and note any report the cost guard or the 20 s limit refused."
       ],
+      "evidence": "The timings as a text or JSON file. The machine they ran on goes in Where.",
+      "docs": "docs/REPORTS.md"
+    },
+    {
+      "id": "sim-acceptance", "name": "Simulator acceptance (SIMULATOR.md, A8)", "group": "manual", "kind": "manual", "status": "ready",
+      "file": "docs/SIMULATOR.md", "match": "the small scenario with seed 42 exits 0 three times in a row",
+      "tool": "sim-scenarios",
+      "command": "cd sim && node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/s1-small.json --seed 42, three times; then s1-busy.json",
+      "needs": ["postgres-redis"], "wipes": { "database": "macaroonie_test_<name> (local-api.sh --fresh)" },
+      "runs": { "where": "by-hand", "trigger": "By hand, after changes to the simulator or what it drives" },
+      "areas": ["sim", "bookings", "till", "kitchen", "menus"],
+      "proves": "The simulator runs a venue's evening against a local API and finds Macaroonie's own figures match its record, the same way every time: acceptance check A8 of `docs/SIMULATOR.md`.",
+      "steps": [
+        "Start a local API of its own: `cd sim && bash scripts/local-api.sh start sim1 3093`.",
+        "Run the small scenario with seed 42 three times in a row: `cd sim && node run.mjs --base http://127.0.0.1:3093 --scenario scenarios/s1-small.json --seed 42 --minutes 5`. Each run exits 0.",
+        "Run the busy one the same way (`sim/scenarios/s1-busy.json`). It exits 0.",
+        "Give it a live address and another computer's address in --base: each exits 2 with no request.",
+        "Run its tests: `cd sim && node --test test/*.test.mjs`. `sim/test/reconcile.test.mjs` shows each kind of fault gives exit 1.",
+        "Stop the local API: `cd sim && bash scripts/local-api.sh stop sim1`."
+      ],
+      "evidence": "Each run's JSON report (its --out file) and the tests' printed output as a text file.",
       "docs": "docs/SIMULATOR.md"
     },
     {
-      "id": "report-timings", "name": "Report timings (REPORTS.md)", "group": "trials", "kind": "trial",
-      "file": "docs/REPORTS.md",
-      "command": "Test data > Generate past till sales, then time the reports",
-      "needs": ["postgres-redis"], "wipes": null,
-      "runs": { "where": "by-hand", "trigger": "By hand" },
-      "items": [
-        { "name": "Timings at a year of trading for ten venues", "match": "timings at a year of trading for ten venues" }
+      "id": "office-app-phone", "name": "Macaroonie Office app on a real phone", "group": "manual", "kind": "manual", "status": "to-write",
+      "file": "office-app/App.js",
+      "command": "On a real Android phone with a build of the app",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand, after changes to the app's own code (a new build)" },
+      "areas": ["shell"], "paths": ["office-app/**"],
+      "proves": "The staff phone app does on a real phone what a web page can't do well inside an app: native sign-in, push, speech, the scanner, the camera and sharing to the app (the bridge in `office-app/README.md`).",
+      "steps": [],
+      "evidence": "Screenshots from the phone. The phone's model and Android version go in Where.",
+      "docs": "office-app/README.md"
+    },
+    {
+      "id": "player-app-phone", "name": "Macaroonie Player app on a real device", "group": "manual", "kind": "manual", "status": "to-write",
+      "file": "android-app/App.js",
+      "command": "On a real Android device with a build of the app",
+      "needs": ["hardware"], "wipes": null,
+      "runs": { "where": "by-hand", "trigger": "By hand, after changes to the app's own code (a new build)" },
+      "areas": [], "paths": ["android-app/**"],
+      "proves": "The Android app for tills, kitchen screens, kiosks and menu screens opens the device's web app full screen on a real device (`android-app/README.md`).",
+      "steps": [],
+      "evidence": "Photos of the device showing its web app. The device's model and Android version go in Where.",
+      "docs": "android-app/README.md"
+    },
+    {
+      "id": "browser-check-run", "name": "A browser check of a change", "group": "manual", "kind": "manual", "status": "ready",
+      "file": ".claude/skills/macaroonie-browser-check/SKILL.md",
+      "tool": "browser-checks",
+      "command": "bash .claude/skills/macaroonie-browser-check/scripts/start.sh <name>, then a Playwright script",
+      "needs": ["postgres-redis"], "wipes": { "database": "macaroonie_test_<HARNESS_DB>, the harness's own" },
+      "runs": { "where": "by-hand", "trigger": "By hand, after a change to a screen" },
+      "areas": [], "notCounted": "A browser check is done for each change to a screen, not on a schedule.",
+      "proves": "A changed screen works in a real browser at 1280 and 1015 px (390 for the phone pages), with touch, as the change says it should.",
+      "steps": [
+        "Start the harness on a database of its own: `bash .claude/skills/macaroonie-browser-check/scripts/start.sh <name>` (the skill names the ports and the sign-in).",
+        "Drive the changed screens with a Playwright script at 1280 and 1015 px (390 for a phone page), with touch, and take screenshots at scale 1.",
+        "Look at every screenshot: the change, its empty, loading and error states, nothing cut off and no sideways scroll.",
+        "Stop the harness with its `.claude/skills/macaroonie-browser-check/scripts/stop.sh`."
       ],
+      "evidence": "The screenshots (PNG). The commit or branch checked goes in What was tested.",
+      "docs": ".claude/skills/macaroonie-browser-check/SKILL.md"
+    },
+    {
+      "id": "pepper-eval-live", "name": "Pepper evaluation, live", "group": "manual", "kind": "manual", "status": "ready",
+      "file": "api/eval/run.mjs", "tool": "pepper-eval",
+      "command": "cd api && npm run eval -- --live",
+      "needs": ["postgres-redis", "paid-model"], "wipes": { "database": "A test-env database, emptied before each trial" },
+      "runs": { "where": "by-hand", "trigger": "By hand; it calls the real model, so it costs money and waits for the owner" },
+      "areas": ["pepper"],
+      "proves": "Pepper does the evaluation set's tasks with the real model: each graded by the database afterwards, never by what Pepper says (`api/eval/README.md`).",
+      "steps": [
+        "Make a test environment of your own: `eval \"$(scripts/test-env.sh eval)\"`.",
+        "With a real model key in ANTHROPIC_API_KEY (it costs money), run `cd api && npm run eval -- --live`.",
+        "Read the result it prints and the JSON file it writes under the eval folder's results."
+      ],
+      "evidence": "The run's JSON result file.",
+      "docs": "api/eval/README.md"
+    },
+    {
+      "id": "smart-report-run", "name": "Smart report check, live", "group": "manual", "kind": "manual", "status": "ready",
+      "file": "api/scripts/report-smart-check.js", "tool": "smart-report-check",
+      "command": "cd api && node scripts/report-smart-check.js --tenant <slug> --out <file.json>",
+      "needs": ["paid-model"], "wipes": null, "writes": "whatever database api/.env names",
+      "runs": { "where": "by-hand", "trigger": "By hand, before each release of the smart builder" },
+      "areas": ["reports"],
+      "proves": "The smart report builder answers each request of `api/scripts/report-requests.js` with the real model, with what a right answer must contain.",
+      "steps": [
+        "Pick a group with Pepper switched on and a year of sales (Test data > Generate past till sales gives a test group one).",
+        "Load the API's environment (`cd api && set -a; source .env; set +a`), then run `cd api && node scripts/report-smart-check.js --tenant <slug> --out <file.json>`. Every request is a real model call and costs money.",
+        "Read the look notes and the misses; open a missed request on the new report page to see the whole answer. It exits 1 when an answer misses something."
+      ],
+      "evidence": "The --out JSON file.",
       "docs": "docs/REPORTS.md"
+    },
+    {
+      "id": "forecast-notes-run", "name": "Forecast notes check, live", "group": "manual", "kind": "manual", "status": "ready",
+      "file": "api/scripts/forecast-notes-check.js", "tool": "forecast-notes-check",
+      "command": "cd api && node scripts/forecast-notes-check.js --tenant <slug> --venue <name> [--week YYYY-MM-DD]",
+      "needs": ["paid-model"], "wipes": null, "writes": "whatever database api/.env names: a notes row, and it can make Pepper's figures for the week again",
+      "runs": { "where": "by-hand", "trigger": "By hand, before relying on Pepper's forecast notes" },
+      "areas": ["forecast"],
+      "proves": "Pepper's weekly notes on a venue's week come back from the real model with no adjustment kept that names the weather or the bookings (`docs/FORECAST.md` 5.9).",
+      "steps": [
+        "Load the API's environment (`cd api && set -a; source .env; set +a`), then run `cd api && node scripts/forecast-notes-check.js --tenant <slug> --venue <name>` (add --week for another week). It is a real model call and keeps a notes row.",
+        "Read the summary, the day notes, the flags and the adjustments kept and left out. It exits 1 when the call fails or a kept adjustment names the weather or the bookings."
+      ],
+      "evidence": "What it printed, saved as a text file (it prints text, not JSON).",
+      "docs": "docs/FORECAST.md"
     }
   ]
 }

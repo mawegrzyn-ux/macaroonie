@@ -8,8 +8,10 @@
 // its area (through check-areas.mjs which, the map CI enforces), its CI part
 // (Node's shard rule) and its tags; the Windows checks, the pipeline's steps,
 // the simulator's checks, the tools run by hand, the office's test tools and
-// the device trials. It runs nothing: Node has no list-only mode, and loading
-// an API test file runs its before(), which empties the database.
+// the manual checks (C3: one row each, with their steps, what they prove and
+// the areas whose changes make them due). It runs nothing: Node has no
+// list-only mode, and loading an API test file runs its before(), which
+// empties the database.
 //
 //   node scripts/testing/catalogue.mjs [json] [--rev <rev>]  the list as one JSON document
 //   node scripts/testing/catalogue.mjs summary [--rev <rev>]  the counts, for a pull request's text
@@ -18,7 +20,8 @@
 //                                                             is gone, a workflow job or step the registry
 //                                                             names is not in its file, a match text is
 //                                                             gone, nothing is read where rows were
-//                                                             expected, or a row's name comes twice
+//                                                             expected, a row's name comes twice, or a
+//                                                             manual check is incomplete (manualProblems)
 //   node scripts/testing/catalogue.mjs pr <base>              one line for a pull request's job
 //                                                             summary: the counts and what it adds
 //   --registry <file>                                         list with this registry in place of the
@@ -615,6 +618,79 @@ export function partsOf(files, total = 4, alone = []) {
 }
 
 /** Each file's area, from check-areas.mjs which (the commit's own map when it has one). */
+// ── Manual checks (C3) ──────────────────────────────────────
+
+export const MANUAL_STATUS = ['ready', 'parked', 'to-write', 'not-built']
+
+/** What a manual check carries in the list besides a suite's own fields (test_list.suites). */
+function manualFields(s) {
+  return {
+    status: s.status ?? null, file: s.file ?? null, tool: s.tool ?? null, proves: s.proves ?? null,
+    steps: Array.isArray(s.steps) ? s.steps : [], areas: Array.isArray(s.areas) ? s.areas : [],
+    paths: Array.isArray(s.paths) ? s.paths : [], notCounted: s.notCounted ?? null, evidence: s.evidence ?? null,
+  }
+}
+
+/**
+ * The paths a text names in backticks: each word with a slash that reads as
+ * a path in the code (a file, a folder, or a glob). A span that starts
+ * `cd <dir> &&` names its paths from that folder too.
+ */
+export function namedPaths(text) {
+  const out = []
+  for (const m of String(text ?? '').matchAll(/`([^`]+)`/g)) {
+    const cd = /^\s*cd\s+([A-Za-z0-9_.\/-]+)\s*&&/.exec(m[1])
+    for (let word of m[1].split(/\s+/)) {
+      word = word.replace(/^["'$(]+/, '').replace(/["');,.:]+$/, '')
+      if (!/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.*-]*)+$/.test(word) || word.startsWith('-')) continue
+      out.push({ path: word, base: cd ? cd[1].replace(/\/+$/, '') : null })
+    }
+  }
+  return out
+}
+
+/** A path, folder or glob some file in the tree is, or is under. */
+function inTree(tree, p) {
+  const clean = p.replace(/\/+$/, '')
+  if (clean.includes('*')) { const re = globRe(clean); return tree.names.some(f => re.test(f)) }
+  return tree.files.has(clean) || tree.names.some(f => f.startsWith(clean + '/'))
+}
+
+/**
+ * What is wrong with a manual check, in words (empty when nothing): its
+ * status, what it proves, its steps (a check that is ready or parked has
+ * them; one whose steps are still to be written, or that is not built, may
+ * have none), the evidence it expects, the registry suite it runs, the areas
+ * and paths whose changes make it due (or why none are counted), and every
+ * path its words name in backticks.
+ */
+export function manualProblems(s, tree, registry, areas) {
+  const out = []
+  if (!MANUAL_STATUS.includes(s.status)) out.push(`its status must be one of ${MANUAL_STATUS.join(', ')}`)
+  if (typeof s.proves !== 'string' || !s.proves.trim()) out.push('it says nothing of what it proves')
+  if (typeof s.evidence !== 'string' || !s.evidence.trim()) out.push('it says nothing of the evidence it expects')
+  if (!s.file) out.push('it names no file')
+  const steps = s.steps ?? []
+  if (!Array.isArray(steps) || steps.some(x => typeof x !== 'string' || !x.trim())) out.push('its steps must be a list of sentences')
+  else if (!steps.length && (s.status === 'ready' || s.status === 'parked')) out.push(`it is ${s.status} but has no steps`)
+  if (s.tool && !(registry.suites || []).some(x => x.id === s.tool && x.kind !== 'manual')) out.push(`it runs ${s.tool}, which is no suite of the registry`)
+  const named = s.areas ?? []
+  if (!Array.isArray(named)) out.push('its areas must be a list')
+  else for (const a of named) if (!areas.has(a)) out.push(`it names the area ${a}, which is not in areas.json`)
+  const globs = s.paths ?? []
+  if (!Array.isArray(globs)) out.push('its paths must be a list')
+  else for (const g of globs) if (!inTree(tree, g)) out.push(`its path ${g} matches nothing in the code`)
+  if (!(named.length || globs.length) && !(typeof s.notCounted === 'string' && s.notCounted.trim())) {
+    out.push('it names no areas or paths, and no notCounted to say why its changes are not counted')
+  }
+  for (const text of [s.proves, s.evidence, ...(Array.isArray(steps) ? steps : [])]) {
+    for (const { path: p, base } of namedPaths(text)) {
+      if (!inTree(tree, p) && !(base && inTree(tree, base + '/' + p))) out.push(`its words name ${p}, which is not in the code`)
+    }
+  }
+  return out
+}
+
 function areasOf(root, tree, files) {
   if (!files.length) return new Map()
   let dir = root, tmp = null
@@ -654,6 +730,14 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
   const claimed = new Set()
   const tagRules = registry.tags || []
   const nodeFiles = []
+  // The areas a manual check may name: the commit's own areas.json.
+  let areaNames = null
+  const knownAreas = () => {
+    if (!areaNames) {
+      try { areaNames = new Set(Object.keys(JSON.parse(tree.read('areas.json') || '{}').areas || {})) } catch { areaNames = new Set() }
+    }
+    return areaNames
+  }
 
   for (const s of registry.suites) {
     const out = { id: s.id, name: s.name, group: s.group, kind: s.kind, command: s.command || null, needs: s.needs || [],
@@ -741,7 +825,21 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
       const list = s.files || [s.file]
       const present = list.filter(f => need(f))
       if (present.length) add(present[0], [{ name: s.item || s.name, line: null, kind: 'tool' }])
-    } else if (s.kind === 'office' || s.kind === 'trial') {
+    } else if (s.kind === 'manual') {
+      // One row per manual check, on its file (at its match when it has one).
+      for (const p of manualProblems(s, tree, registry, knownAreas())) unlisted.push(`${s.id}: ${p}`)
+      Object.assign(out, manualFields(s))
+      if (need(s.file)) {
+        let line = null
+        if (s.match) {
+          const text = tree.read(s.file) ?? ''
+          const at = text.indexOf(s.match)
+          if (at < 0) unlisted.push(`${s.id}: "${s.match}" is no longer in ${s.file}`)
+          else line = lineAt(text, at)
+        }
+        add(s.file, [{ name: s.name, line, kind: 'manual' }])
+      }
+    } else if (s.kind === 'office') {
       const byFile = new Map()
       for (const it of s.items) {
         const f = it.file || s.file
@@ -750,7 +848,7 @@ export function listTests({ root = process.cwd(), rev = null, registry: given = 
         const at = text.indexOf(it.match)
         if (at < 0) { unlisted.push(`${s.id}: "${it.match}" is no longer in ${f}`); continue }
         if (!byFile.has(f)) byFile.set(f, [])
-        byFile.get(f).push({ name: it.name, line: lineAt(text, at), kind: s.kind === 'office' ? 'action' : 'trial' })
+        byFile.get(f).push({ name: it.name, line: lineAt(text, at), kind: 'action' })
       }
       for (const [f, rows] of byFile) add(f, rows)
     } else {
