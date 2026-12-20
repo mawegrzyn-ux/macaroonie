@@ -43,7 +43,13 @@ async function bump(n, station) {
   assert.equal(r.json.results[0].ok, true, r.json.results[0].error)
 }
 
-const today = () => new Date().toISOString().slice(0, 10)
+// The venue's calendar day (Europe/London): the kitchen report reads its
+// days in the venue's zone, and in summer the UTC date is London's day
+// before from 23:00 to midnight UTC.
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+// The period asked for: from the day read before orders 701 and 702 are
+// made to the day read when asking, so a midnight between still holds them.
+let period
 
 before(async () => {
   ids = await resetAndSeed()
@@ -99,13 +105,15 @@ test('a venue\'s flow keeps its timers; ones that don\'t end on a tap are refuse
 })
 
 test('the kitchen report works the timers out from the period\'s kitchen orders', async () => {
+  const madeOn = today()
   const seqr = sequencer(ids.a, V)
   assert.ok((await seqr.submit(orderIn(701))).ok)
   assert.ok((await seqr.submit(orderIn(702))).ok)
   await bump(701, wok)
   await bump(701, pass)
   await bump(702, wok)
-  const report = await ok(owner.get(`/api/pos/venues/${V}/kitchen-report?from=${today()}&to=${today()}`))
+  period = `from=${madeOn}&to=${today()}`
+  const report = await ok(owner.get(`/api/pos/venues/${V}/kitchen-report?${period}`))
   assert.equal(report.timers_capped, false)
   const ticket = report.timers.find(t => t.id === 'ticket')
   assert.equal(ticket.name, 'Ticket time')
@@ -142,7 +150,7 @@ test('copies and shared flows carry timers; a box the venue lacks is listed as m
   const tapless = await owner.put(`/api/pos/kds-flows/${shared.id}`, { boxes, links: shared.links, layout: {}, timers: [{ from: 'start', to: shared.boxes.find(b => b.kind === 'board').id, target_mins: 4 }] })
   assert.equal(tapless.status, 422)
 
-  const report = await ok(owner.get(`/api/pos/venues/${V}/kitchen-report?from=${today()}&to=${today()}`))
+  const report = await ok(owner.get(`/api/pos/venues/${V}/kitchen-report?${period}`))
   const mine = report.timers.filter(t => t.flow_id === shared.id)
   assert.equal(mine.length, 3)
   assert.equal(mine.find(t => t.id === 'ghost').missing, true)

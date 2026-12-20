@@ -75,5 +75,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-- `fake-clock.yml` started by hand on `main` after #656, to confirm all 20 jobs pass with the clock
-  tests fixed: read its run on the Testing page (Runs) or in Actions. Otherwise nothing in flight.
+- `fake-clock.yml` run 50596346304, started by hand on `main` (0734fe8) after #656, to confirm all
+  20 jobs pass with the clock tests fixed: read its run on the Testing page (Runs) or in Actions.
+- The Claude Code setup row in `docs/claude/estimates.md` has no Merge and Total yet: fill them in
+  the next pull request (its pull request is the one that brought this file).
+- Otherwise nothing in flight: no open worktree, branch or pull request.

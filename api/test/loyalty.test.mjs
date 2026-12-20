@@ -516,7 +516,12 @@ test('Members joined by week: a bar\'s rows show when each joined the programme,
   const dee = await joinByWeb('dee.drill@zqx.test', 'Dee Drill', { loyalty: false })
   await sql`UPDATE loyalty_members SET joined_at = joined_at - interval '30 days' WHERE id = ${dee.member.id}`
   await ok(owner.post(`/api/loyalty/members/${dee.member.id}/join-loyalty`, { agreed: true }))
-  const [deeRow] = await sql`SELECT id, member_no, joined_at, loyalty_joined_at FROM loyalty_members WHERE id = ${dee.member.id}`
+  // The report sends a moment as the group's wall time with no offset (every
+  // venue here is in London), so Dee's join is read on that clock to compare.
+  const [deeRow] = await sql`
+    SELECT id, member_no, joined_at, loyalty_joined_at,
+           to_char(loyalty_joined_at AT TIME ZONE 'Europe/London', 'YYYY-MM-DD"T"HH24:MI:SS') AS joined_programme_wall
+      FROM loyalty_members WHERE id = ${dee.member.id}`
   assert.ok(deeRow.loyalty_joined_at - deeRow.joined_at > 20 * 86400_000, 'the account is older than the membership')
   const starter = STARTERS.find(s => s.key === 'loyalty_members_joined')
   const run = runner(ids.a)
@@ -533,8 +538,10 @@ test('Members joined by week: a bar\'s rows show when each joined the programme,
   assert.ok(found, 'Dee counts in the week they joined the programme')
   const first = Object.keys(found)[0]
   assert.equal(first, 'joined_programme_at')
-  // A moment comes to the second.
-  assert.ok(Math.abs(new Date(found[first]) - deeRow.loyalty_joined_at) < 1000, 'the programme\'s join, not the account\'s: ' + found[first])
+  // A moment comes to the second, as the venue's wall time: never read it
+  // with new Date(), which takes it as the computer's zone (UTC on CI) and
+  // is an hour out all summer.
+  assert.equal(found[first], deeRow.joined_programme_wall, 'the programme\'s join, not the account\'s, on the group\'s clock')
 })
 
 test('the till spends a reward: reserved, used once, put back when its discount comes off', async () => {

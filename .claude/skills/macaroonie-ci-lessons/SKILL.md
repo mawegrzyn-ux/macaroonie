@@ -117,6 +117,12 @@ then add a line here.
     minute earlier was still on the day before (CI on PR #625 at 00:00 UTC on 17 Dec 2026).
     The helper now waits out the venue's last 10 minutes and first 2 before it sells; pin a
     test's day where it can (`t.date`). `infra.md`, "A test file that puts rows on today".
+  - British Summer Time (late March to late October, all day) and the days after a holiday:
+    a venue time built as a UTC hour (`new Date(day + 'T06:00:00Z')`: `zonedInstant()`), the
+    venue's day taken from the UTC date (London's day before from 23:00 UTC: `todayIn(tz)`), a
+    report's moment, the venue's wall time with no offset, read with `new Date()` (compare it as
+    text), and a count or a picked day of ordinary days that holidays shrink (5 to 15 January:
+    `holidaysOn()`). `cash.md`, `kitchen.md`, `kiosk.md`, `loyalty.md`, `forecast.md`.
 - [ ] **A fixture that reads a feed at a pinned moment acts at that same moment.** Every call that
   finds the item again sends the feed's own `date` (and time, where the route takes one), the item
   is one its own fixtures made (never "the first on the list": what else is on it depends on every
