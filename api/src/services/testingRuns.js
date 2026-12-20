@@ -833,6 +833,34 @@ export async function toolsOverview() {
   }
 }
 
+// How far back "last night" looks: a nightly run made in the last 30 hours.
+// GitHub may start a scheduled run an hour or more late, and the page may be
+// open just before tonight's starts.
+export const LAST_NIGHT_HOURS = 30
+
+/**
+ * The Platform page's "Tests last night": each tool that runs on a schedule
+ * (tools.js scheduled: the simulator, the fake clock), its latest run that
+ * the schedule started in the last 30 hours, never a fork's. With no key
+ * nothing is recorded, so key_saved says so rather than "no run".
+ */
+export async function lastNight({ now = new Date() } = {}) {
+  const [key] = await systemSql`SELECT 1 FROM platform_secrets WHERE name = 'github_read_key'`
+  const scheduled = tools().filter(t => t.scheduled)
+  const since = new Date(now.getTime() - LAST_NIGHT_HOURS * 3_600_000)
+  const rows = key && scheduled.length ? await systemSql`
+    SELECT DISTINCT ON (tool) ${RUN_FIELDS()} FROM test_runs
+    WHERE NOT fork AND trigger = 'schedule' AND tool = ANY(${scheduled.map(t => t.id)})
+      AND created_at > ${since} AND created_at <= ${now}
+    ORDER BY tool, created_at DESC, id DESC` : []
+  const R = new Map(rows.map(r => [r.tool, r]))
+  return {
+    key_saved: !!key,
+    since: since.toISOString(),
+    tools: scheduled.map(t => ({ id: t.id, name: t.name, run: R.get(t.id) ? shapeRun(R.get(t.id)) : null })),
+  }
+}
+
 /** The Runs tab: newest first, with filters, a page at a time. */
 export async function listRuns({ tool = null, status = null, branch = null, forks = 'hide', offset = 0, limit = 50 } = {}) {
   const w = [systemSql`true`]

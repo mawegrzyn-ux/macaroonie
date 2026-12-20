@@ -31,13 +31,21 @@
 // test_runs and test_github are written by the test-runs job
 // (services/testingRuns.js); the key's routes need the admin in person
 // (platformAdminInPerson: not a connector token, not someone switched in).
+//
+// The Trends tab and the Platform page (Part 1, wave 2):
+//   GET    trends?days=7|30|90      pass rates, durations, CI's parts and the
+//                                   simulator's p95 over the window (default 30;
+//                                   services/testingTrends.js, as the weekly mail)
+//   GET    last-night               each nightly tool's run of last night, for
+//                                   the Platform page's Services tab
 
 import { z } from 'zod'
 import { systemSql } from '../config/db.js'
 import { requireAuth, requirePlatformAdmin, platformAdminInPerson } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { checkedOut, KEEP_GONE_DAYS, RETRY_MS } from '../services/testingList.js'
-import { toolsOverview, listRuns, getRun, runLog, watchStatus, STATUSES } from '../services/testingRuns.js'
+import { toolsOverview, listRuns, getRun, runLog, watchStatus, lastNight, STATUSES } from '../services/testingRuns.js'
+import { testingTrends, WINDOWS, DEFAULT_DAYS } from '../services/testingTrends.js'
 import { githubKeyInfo, checkGithubKey, saveGithubKey, removeGithubKey } from '../services/testingKey.js'
 import { lastMainRun, lastFileResults, lastTestResults, suiteHasResults } from '../services/testingResults.js'
 import { TOOL_DEFS } from '../testing/tools.js'
@@ -63,6 +71,9 @@ const RunsQuery = z.object({
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 })
 const RunParams = z.object({ id: z.coerce.number().int().positive() })
+const TrendsQuery = z.object({
+  days: z.enum(WINDOWS.map(String)).default(String(DEFAULT_DAYS)).transform(Number),
+})
 const LogQuery = z.object({ job: z.coerce.number().int().positive() })
 const KeyBody = z.object({
   key: z.string().trim().min(20, 'That doesn\'t look like a whole key.').max(255, 'That\'s too long for a key.')
@@ -290,6 +301,20 @@ export default async function testingRoutes(app) {
     if (r.error) throw httpError(r.status, r.error)
     return r
   })
+
+  // ── GET /trends?days= ─────────────────────────────────────
+  // Over the last 7, 30 or 90 days: each tool's pass rate, runs and
+  // durations, CI's parts with the slowest, and the simulator's p95 per
+  // scenario; flaky tests are C4's (an empty list until then).
+  app.get('/trends', async req => {
+    const { days } = TrendsQuery.parse(req.query)
+    return { ...(await testingTrends({ days })), watch: await watchStatus() }
+  })
+
+  // ── GET /last-night ───────────────────────────────────────
+  // The Platform page's Services tab: each tool that runs every night, its
+  // run the schedule started in the last 30 hours (or none).
+  app.get('/last-night', async () => lastNight())
 
   // ── The read-only GitHub key ──────────────────────────────
   app.get('/github-key', async () => ({ ...(await githubKeyInfo()), watch: await watchStatus() }))
