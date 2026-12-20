@@ -15,7 +15,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A migration's `ALTER TABLE` queues behind a long read's locks, and every query on that table then queues behind it, so one slow request during a deploy can stall the whole API (`docs/TESTING.md` section 2.3, "Deploys win"). `migrate.js` gets a `lock_timeout` with retries, so the migration gives way and tries again rather than block every request. `migrate.js` is core's (`docs/claude/areas/core.md`), named in the pull request title.
 
 **456. The Tests tab shows By suite only** *(C1, 19 Dec 2026; the rest of `docs/TESTING.md` Part 2, section 2 and C9)*
-- Not built: the By area view (areas down the side, suites across), By pipeline (each workflow's jobs and steps with their trigger and Run workflow link) and Manual checks (C3), and the last result filter chip and Add to backlog (outstanding 470). Results per test are built (C2). The page's filters are area, runs, needs and wipes.
+- Not built: the By area view (areas down the side, suites across), By pipeline (each workflow's jobs and steps with their trigger and Run workflow link), ~~and Manual checks (C3)~~ (done 20 Dec 2026: the Manual checks tab, C3), and the last result filter chip and Add to backlog (outstanding 470). Results per test are built (C2). The page's filters are area, runs, needs and wipes.
 
 **457. A test file with no tests would not show on the page** *(C1, 19 Dec 2026)*
 - `test_cases` holds rows, not files, so a file in a suite whose tests cannot be read (none today: every listed file has at least one) passes `catalogue.mjs check` and is counted in no suite's files. If one appears, list it as a file row of its own, or make `check` name it.
@@ -112,3 +112,24 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **488. A clock result read before the review shows every pass as not known** *(C4 review, 20 Dec 2026)*
 - Since the review a moment keeps its skipped tests and the files that did not simply pass (`skips`, `files`, at most 50 each), and `momentKnown()` requires `files`. A fake-clock run read before that (none on the server yet: the tool has not run on GitHub, 472) has no `files`, so a test's view shows its passes at those moments as Not known until the next night's run is read. A moment with more than 50 files that did not simply pass is not known for the same reason.
+
+**489. Agent sessions cannot record a manual run yet** *(the owner's T6 (a), 19 Dec 2026: later; C3, 20 Dec 2026)*
+- T6 (a) has platform admins record runs on the page, and agent sessions later "through a marked block in a pull request's text, once browser checks are recorded often". Not built: a block in a pull request's body (the check's id, the result, what was tested, the screenshots' links) read when the test-runs job sees the pull request merged, written as a run by the session's person. It would need the merged pull request's body, which the read-only key can read, and a rule for whose name the run carries. Until then an agent's browser check is recorded by a platform admin, with its screenshots.
+
+**490. One save carries at most 30 MB through nginx** *(C3, 20 Dec 2026; infra's files)*
+- nginx takes `client_max_body_size 30M` on `/api/` (`setup.sh`, `scripts/nginx-office-ops.sh`, `scripts/nginx-custom-domain.sh`), so a run's ten files of 10 MB cannot go in one save. The panel keeps a save's files under 29 MB (`SEND_LIMIT` in `manualWords.js`), words nginx's own 413, and the rest are added with Correct. A location of its own for `/api/platform/testing/manual/` with a larger limit, as `scripts/ensure-nginx-media-upload.sh` gives the media library (160M, request buffering off), would let one save carry them all. Infra's files, named in that pull request's title.
+
+**491. A phone's HEIC photo is refused** *(C3, 20 Dec 2026)*
+- Evidence is PNG, JPG, GIF, WebP, PDF, JSON or plain text, each read by its content. An iPhone's camera saves HEIC by default; the panel says to save it as a JPG first, and Take a photo on most browsers hands over a JPG already. Accepting HEIC would mean reading its `ftyp` box and showing it (no browser but Safari draws it), or turning it into a JPG on the server (`sharp` with a HEIF build), never serving it as it came.
+
+**492. The Office and Player app checks have no steps yet** *(C3, 20 Dec 2026; the design's "steps still to be written")*
+- `office-app-phone` and `player-app-phone` in `scripts/testing/suites.json` are `to-write`: what each proves and the evidence it needs are written, and they are counted on `office-app/**` and `android-app/**`. Their steps (install the build from the Android app's workflow artifact, sign in, the pages to open, what to look for) are to be written by someone who has run them on a real phone, and the status set to `ready`.
+
+**493. The two till and hub trials stay parked though hub first is built** *(C3, 20 Dec 2026; a question for the owner)*
+- `hub-offline-trial` (POS.md Trial 2) and `terminal-sync-trial` (Trial 3) are `parked`, as `docs/POS.md` has them, but hub first trading (migration 218) has shipped since. Whether either should be `ready` now, and whether their steps still describe the system as built, is the owner's call; the registry entry changes by pull request.
+
+**494. "Ordering on 8 real devices" reads as ORDERING_APP.md section 8** *(C3, 20 Dec 2026; a question for the owner)*
+- `docs/TESTING.md` C6 lists "ordering on 8 real devices before launch". `docs/ORDERING_APP.md` section 8 names two phones (an iPhone and an Android phone), so the check `ordering-devices` has those two, `not-built` until the ordering app is. If eight devices were meant, its steps grow.
+
+**495. Changes since a run are "at least" on a shallow checkout** *(C3, 20 Dec 2026)*
+- The count reads the server checkout's own history. When the checkout is shallow (`git rev-parse --is-shallow-repository`), commits before its cut are not there, so the count says "At least N" and a run whose commit is past the cut is counted from its date. If the deploy keeps the server's checkout shallow, a deeper fetch (or `--unshallow` once) gives exact counts; the server's state was not looked at from here.

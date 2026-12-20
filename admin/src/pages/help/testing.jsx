@@ -16,7 +16,7 @@ export function Section() {
       <P>
         The <strong>Testing</strong> page&apos;s <strong>Tests</strong> tab lists every test and
         check Macaroonie has: the automated tests, the other checks the pipeline runs, the tools
-        people run by hand, the test tools in the office and the trials written for real devices.
+        people run by hand, the test tools in the office and the manual checks done by hand.
         Only platform admins see it. Open <strong>Testing</strong> from the sidebar&apos;s platform
         list, or search for it, and tap <strong>Tests</strong>; the page opens on its
         <strong> Tools</strong> tab (see Testing: tools and runs).
@@ -93,7 +93,7 @@ export function Section() {
           ['Other pipeline checks', 'Checks in the GitHub workflows that are not node tests: the Windows installers, the nightly simulator, the builds, the deploy', 'Checks'],
           ['Run by hand', 'Tools developers and agents run: browser checks, simulator scenarios, the fake clock, Pepper\u2019s evaluation and others', 'Tools'],
           ['Office test tools', 'Test tools in the office for people at a group: Test data, the widget test, the kitchen test bench and others, each with its actions', 'Tools'],
-          ['Device trials', 'Trials on real devices written in the design documents', 'Trials'],
+          ['Manual checks', 'Checks a person does by hand and records with evidence: the printer trial, the phone apps on a real phone, the simulator\u2019s acceptance, a browser check of a change and others (Help: Testing: manual checks)', 'Checks'],
         ]}
       />
       <P>
@@ -232,9 +232,9 @@ export function Section() {
 
       <H3>Not on the page yet</H3>
       <P>
-        Running anything from the page, recording a check done by hand, a filter by last result
-        and adding a failing test to the backlog come in later steps. The views
-        by area, by pipeline and of manual checks are not built yet.
+        Running anything from the page, a filter by last result and adding a failing test to the
+        backlog come in later steps. The views by area and by pipeline are not built yet. Checks
+        done by hand are recorded on the Manual checks tab (Help: Testing: manual checks).
       </P>
     </section>
   )

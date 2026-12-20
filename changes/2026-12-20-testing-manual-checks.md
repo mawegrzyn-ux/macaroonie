@@ -1,0 +1,20 @@
+# Testing: manual checks, recorded with their evidence
+
+- The Testing page has a **Manual checks** tab for platform admins: every check a person does by
+  hand (the hub printer trial, the two parked till and hub trials, the Android hub's trials, ordering
+  on real phones, report timings, the simulator's acceptance runs, the Office and Player apps on a
+  real phone, a browser check of a change, and the live Pepper, smart report and forecast notes
+  checks), each with its status, its last result as a word, when and by whom, and what it tested.
+- A check shows what it proves, where it is written up, the tool and command it runs, the evidence
+  it needs and its steps, and how many merges on main touched its areas since its last run, with
+  their titles, commits and days ("3 changes since last run"). The count comes from the
+  server's own copy of the code; no GitHub key is needed.
+- **Record a run**: the result (passed, failed, partly passed, could not run), what was tested (the
+  commit the server runs is filled in, or an app or hub version), where, notes, and up to 10 photos,
+  screenshots, PDFs, JSON or text files of 10 MB each, with Take a photo on a tablet or phone. Each
+  file is checked by what it holds: a web page or an SVG is refused whatever it is named.
+- **Correct** and **Delete** a run: your own straight away, another platform admin's after a
+  confirm. Evidence is kept privately and opened only by platform admins signed in in person. Runs
+  are kept 13 months.
+- The Tests tab counts the manual checks as their own group, and each links to its page.
+- Migration 376 (manual check runs and their changes since the last run).
