@@ -325,9 +325,10 @@ test('the bias step reads Pepper\'s own figures at each day\'s start in a new ru
     // Every past day from week 1 has a till check and a run of Pepper's
     // made before it started. The ordinary ones count: not week 1's Tuesday
     // (still open), not its Wednesday (marked) and never a holiday or
-    // special day (holidaysOn()). From about 5 to 15 January the four weeks
-    // hold the nine from Christmas Eve to New Year's Day, n is under 20 and
-    // the measured part below is skipped.
+    // special day (holidaysOn()). When the four weeks hold enough of those
+    // (late December to about 21 January, Easter, the weeks around a bank
+    // holiday, and some Tuesdays when week 1's Tuesday and Wednesday fall
+    // out), n is under 20 and the measured part below is skipped.
     let ordinary = 0
     for (let d = W1; d < today; d = addDays(d, 1)) {
       if (d !== addDays(W1, 1) && d !== addDays(W1, 2) && !holidaysOn(d).length) ordinary++
