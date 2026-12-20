@@ -237,13 +237,15 @@ test('a newer run on main that passes: the test passes, with when it last failed
   assert.deepEqual([core.tests[0].last.status, core.tests[0].last.last_fail], ['passed', null], 'a file that failed outside its tests is no test\'s failure')
 })
 
-test('a re-run starts its results again, and results are kept 30 days while runs stay', async () => {
+test('a re-run starts its results again, keeping the earlier attempt\'s, and results are kept 30 days while runs stay', async () => {
   const [pr] = await sql`SELECT id FROM test_runs WHERE tool = 'ci' AND gh_run_id = 202`
-  assert.ok((await sql`SELECT count(*)::int AS n FROM test_file_results WHERE run_id = ${pr.id}`)[0].n > 0)
+  const before = (await sql`SELECT count(*)::int AS n FROM test_file_results WHERE run_id = ${pr.id}`)[0].n
+  assert.ok(before > 0)
   gh.addRun('ci.yml', makeRun({ id: 202, attempt: 2, status: 'in_progress', branch: 'feature-x', event: 'pull_request', pr: 77 }))
   await pollRuns()
-  assert.equal((await sql`SELECT count(*)::int AS n FROM test_file_results WHERE run_id = ${pr.id}`)[0].n, 0, 'the earlier attempt\'s rows went')
-  assert.equal((await sql`SELECT count(*)::int AS n FROM test_failures WHERE run_id = ${pr.id}`)[0].n, 0)
+  // C4: the earlier attempt's rows stay under attempt 1 (flaky tests compare them); the new one has none yet.
+  assert.deepEqual((await sql`SELECT attempt, count(*)::int AS n FROM test_file_results WHERE run_id = ${pr.id} GROUP BY 1`).map(r => [r.attempt, r.n]), [[1, before]])
+  assert.deepEqual((await sql`SELECT DISTINCT attempt FROM test_failures WHERE run_id = ${pr.id}`).map(r => r.attempt), [1])
 
   const [old] = await sql`SELECT id FROM test_runs WHERE tool = 'ci' AND gh_run_id = 201`
   await sql`UPDATE test_file_results SET created_at = now() - make_interval(days => ${KEEP_DAYS + 1}) WHERE run_id = ${old.id}`

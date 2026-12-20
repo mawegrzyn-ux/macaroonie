@@ -139,10 +139,11 @@ test('the trends: pass rates, durations, CI\'s slowest part and the simulator\'s
   ])
   assert.deepEqual(t.sim.scenarios[1].series.map(x => x.ok), [true, false])
 
-  // A tool with no run, and C4's seam.
+  // A tool with no run; no failing test, so no flaky test (C4: testing-history.test.mjs) and none at a risky hour.
   const clock = t.tools.find(x => x.id === 'fake-clock')
   assert.deepEqual({ runs: clock.runs, pass_rate: clock.pass_rate, duration: clock.duration, days: clock.days }, { runs: 0, pass_rate: null, duration: { median_s: null, p90_s: null, runs: 0 }, days: [] })
-  assert.deepEqual(t.flaky, { built: false, tests: [] })
+  assert.deepEqual([t.flaky.built, t.flaky.total, t.flaky.tests], [true, 0, []])
+  assert.deepEqual(t.clock, { nights: 0, tests: [] })
 
   // A shorter window: seven days hold all six; three hold d(1), d(2) and
   // d(3), made exactly at the window's start (its start is in, its end out).
@@ -233,7 +234,7 @@ test('the weekly mail: never with no key or no run, once across ticks and two pr
     'Slowest part of CI',
     'API tests (part 3 of 4): 6 min 26 s in the middle run, 6 min 37 s at the 90th percentile, over 2 runs.',
     'Flaky tests',
-    'Not counted yet: tests that both pass and fail on one commit come with the results per test.',
+    'None this week: no test both failed and passed with nothing changed.',
     'Open the Trends tab',
   ]) assert.ok(text.includes(words), 'the mail says: ' + words + '\n---\n' + text)
   assert.ok(m.html.includes('/testing/runs/' + clockId + '"'), 'a link to the failing run')
@@ -292,7 +293,7 @@ test('the trends route: a window of 7, 30 or 90 days, nothing else', async () =>
   assert.equal(def.window.days, 30)
   assert.equal(def.tools.find(t => t.id === 'ci').runs, 2)
   assert.equal(def.watch.key_saved, false)
-  assert.deepEqual(def.flaky, { built: false, tests: [] })
+  assert.deepEqual([def.flaky.built, def.flaky.tests], [true, []])
   const seven = await ok(pa.get(BASE + '/trends?days=7'))
   assert.equal(seven.window.days, 7)
   assert.deepEqual(seven.tools.find(t => t.id === 'ci').main, { runs: 1, passed: 1, failed: 0, pass_rate: 100 })

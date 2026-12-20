@@ -12,7 +12,10 @@
 // The list and filters take area, runs (where it runs), needs and wipes.
 // From C2 each answer carries the last results on main: the header the
 // latest CI run's counts, a suite each file's, a file each test's with its
-// error and its last failure (services/testingResults.js).
+// error and its last failure (services/testingResults.js). From C4 a file
+// also gives each test's history: its last 30 results on main (the strip),
+// its last pass and last failure in the 30 days results are kept, and the
+// moments it failed at in the latest fake-clock run on main.
 // A suite taken out of the registry still opens for 30 days, from its gone
 // rows.
 // test_cases and test_list (migration 373) are platform tables, written by
@@ -47,7 +50,7 @@ import { checkedOut, KEEP_GONE_DAYS, RETRY_MS } from '../services/testingList.js
 import { toolsOverview, listRuns, getRun, runLog, watchStatus, lastNight, STATUSES } from '../services/testingRuns.js'
 import { testingTrends, WINDOWS, DEFAULT_DAYS } from '../services/testingTrends.js'
 import { githubKeyInfo, checkGithubKey, saveGithubKey, removeGithubKey } from '../services/testingKey.js'
-import { lastMainRun, lastFileResults, lastTestResults, suiteHasResults } from '../services/testingResults.js'
+import { lastMainRun, lastFileResults, lastTestResults, clockMoments, suiteHasResults } from '../services/testingResults.js'
 import { TOOL_DEFS } from '../testing/tools.js'
 
 const RUNS = ['every-pr', 'some-prs', 'nightly', 'deploy', 'by-hand', 'office']
@@ -238,7 +241,11 @@ export default async function testingRoutes(app) {
   // ── GET /tests/:suite/file?path= ──────────────────────────
   // A file's tests in the order they are written, each with its line; a loop
   // is one row with the number it makes. Then the ones gone from it in the
-  // last 30 days, with the commit that took them out.
+  // last 30 days, with the commit that took them out. Each test's last
+  // result on main (`last`, with its last pass and failure), its history
+  // (`history.strip`, one status per run of `file.history.runs`, oldest
+  // first) and its fake-clock moments (`moments`, of `file.clock`, null
+  // for a file the fake-clock sweep does not run).
   app.get('/tests/:suite/file', async req => {
     const { suite } = SuiteParams.parse(req.params)
     const { path } = FileQuery.parse(req.query)
@@ -254,6 +261,7 @@ export default async function testingRoutes(app) {
     const first = listed[0] || rows[0]
     const strip = ({ area, part, wipes, gone_at, gone_commit, ...r }) => r
     const results = await lastTestResults(path, listed)
+    const clock = await clockMoments(path, listed)
     return {
       list: header(l),
       suite: s,
@@ -261,8 +269,14 @@ export default async function testingRoutes(app) {
         path, area: first.area, part: first.part, wipes: listed.some(r => r.wipes), tags: commonTags(listed.map(r => r.tags)),
         tests: listed.reduce((n, r) => n + r.counts, 0),
         last: results.last,
+        history: results.history,
+        clock: clock && { run: clock.run, moments: clock.moments, others: clock.others },
       },
-      tests: listed.map(r => ({ ...strip(r), last: results.tests.get(r.name) || null })),
+      tests: listed.map(r => {
+        const got = results.tests.get(r.name)
+        const { history, ...last } = got || {}
+        return { ...strip(r), last: got ? last : null, history: history || null, moments: (clock?.run && clock.tests.get(r.name)) || null }
+      }),
       // Failures in the file's last run that match no listed name: tests made in a loop.
       other_results: results.others,
       has_results: !!results.last || await suiteHasResults(suite),

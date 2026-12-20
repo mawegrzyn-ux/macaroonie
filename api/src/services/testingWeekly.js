@@ -20,8 +20,9 @@
 //
 // What it says: the week's runs; the nightly tools' runs (the simulator, the
 // fake clock) by how they started; what is failing on main now, with up to
-// five failing tests each; CI's slowest part; the flaky tests (C4's, not
-// counted yet); and a link to the Trends tab.
+// five failing tests each; CI's slowest part; the week's flaky tests (C4,
+// testingTrends.js flakyTests(), the Trends tab's rule), up to ten with a
+// link to each; and a link to the Trends tab.
 
 import os from 'node:os'
 import { systemSql } from '../config/db.js'
@@ -73,6 +74,24 @@ export async function weekDue(now = new Date()) {
         AND local < date_trunc('week', local) + interval '1 day') AS due
     FROM l`
   return { week: w.week, from: new Date(w.from_at).toISOString(), to: new Date(w.to_at).toISOString(), due: w.due }
+}
+
+/** How many flaky tests the mail names; the rest are counted. */
+const FLAKY_IN_MAIL = 10
+
+/** A flaky test in the mail: its name, file and why it counts. */
+function flakyLine(t) {
+  const why = [
+    t.same_commit ? 'failed and passed on the same commit' + (t.same_commit > 1 ? ' (' + t.same_commit + ' commits)' : '') : null,
+    t.flips ? 'failed on main, then passed on the next run with its file unchanged' + (t.flips > 1 ? ' (' + plural(t.flips, 'time') + ')' : '') : null,
+  ].filter(Boolean).join('; ')
+  return t.name + ' (' + t.file + '): ' + why + '.'
+}
+
+/** The Tests tab's address of a test: its file's page with the test open. */
+export function testLink(t) {
+  const q = t.kind === 'check' && t.line ? 'line=' + t.line : 'test=' + encodeURIComponent(t.name)
+  return '/testing/tests/' + encodeURIComponent(t.suite) + '/' + t.file.split('/').map(encodeURIComponent).join('/') + '?' + q
 }
 
 /** Each tool's runs by how they started: "7 by the nightly schedule (6 passed, 1 failed)". */
@@ -132,11 +151,16 @@ export async function weeklyReport({ from, to }) {
       : 'No CI run finished this week.'],
   })
 
+  const flaky = trends.flaky.tests.slice(0, FLAKY_IN_MAIL)
   sections.push({
     title: 'Flaky tests',
-    lines: trends.flaky.built
-      ? (trends.flaky.tests.length ? trends.flaky.tests.map(t => t.name) : ['None this week.'])
-      : ['Not counted yet: tests that both pass and fail on one commit come with the results per test.'],
+    lines: flaky.length
+      ? [
+        ...flaky.map(flakyLine),
+        ...(trends.flaky.total > flaky.length ? [(trends.flaky.total - flaky.length) + ' more on the Trends tab.'] : []),
+      ]
+      : ['None this week: no test both failed and passed with nothing changed.'],
+    links: flaky.filter(t => t.suite).map(t => ({ text: t.name.slice(0, 80), href: officeOrigin() + testLink(t) })),
   })
 
   const failingCount = failing.length

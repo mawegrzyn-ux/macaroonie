@@ -60,7 +60,7 @@ import { heldKey, githubState } from './testingKey.js'
 import { github, GitHubError } from '../testing/github.js'
 import { tools, toolById, jobsNamed, runHtml, jobHtml, commitHtml, prHtml, REPOSITORY } from '../testing/tools.js'
 import { readJobResults, combineResults } from '../testing/resultLine.js'
-import { writeResults, dropResults, pruneResults } from './testingResults.js'
+import { writeResults, pruneResults } from './testingResults.js'
 
 export const LEASE_MS = 3 * 60_000
 export const KEEP_MONTHS = 13
@@ -230,7 +230,9 @@ async function writeRun(f) {
   }
   if (f.gh_attempt < old.gh_attempt) return { id: old.id, changed: false }   // an older attempt's answer
   if (f.gh_attempt > old.gh_attempt) {
-    await dropResults(old.id)
+    // The earlier attempt's results per test stay, under their attempt
+    // (migration 375): the readers take the run's current attempt, and
+    // flaky tests compare the two (testingTrends.js).
     await systemSql`
       UPDATE test_runs SET
         gh_attempt = ${f.gh_attempt}, actor = ${f.actor}, status = ${f.status}, waiting_reason = ${f.waiting_reason},
@@ -349,11 +351,13 @@ async function follow(gh, row, seen, guard) {
     } else readAt = new Date()
   }
   const written = await withSystem(async tx => {
-    // Written only for the attempt this read was of (a new attempt starts again).
+    // Written only for the attempt this read was of (a new attempt starts again,
+    // with rows of its own: the earlier attempt's are kept for flaky tests).
     const [locked] = await tx`SELECT gh_attempt FROM test_runs WHERE id = ${current.id} FOR UPDATE`
     if (!locked || Number(locked.gh_attempt) !== Number(current.gh_attempt)) return false
-    // The fake clock's results are not written per file yet: its moments per
-    // test are C4's (docs/TESTING.md appendix C9); the run's result holds them.
+    // The fake clock's results are not written per file: its moments per test
+    // (C4) are read from the run's result (testingResults.js clockMoments(),
+    // testingTrends.js), never mixed with CI's results on main.
     if (entries && result && !again && (tool.result === 'tests' || tool.result === 'checks')) {
       await writeResults(tx, current, tool, tool.result, entries, onMain(current))
     }
