@@ -9,11 +9,15 @@ import { as, ok, closeApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { sweepAutoFill, autoFillDates } from '../src/services/reconRetrieve.js'
 import { changedByHand } from '../src/services/reconFill.js'
+import { zonedInstant } from '../../shared/localInfo.js'
 
 let ids, owner, operator, viewer, other, V, C, income, channel
 const quiet = { info() {}, warn() {}, error() {}, debug() {} }
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
 const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+// A time on the venue's clock: the scheduled fill compares its time with the
+// venue's (Europe/London), never UTC, which is an hour behind all summer.
+const venueAt = (d, hhmm) => zonedInstant(d, hhmm, 'Europe/London')
 let orderNo = 990000
 
 async function order(date, pence) {
@@ -82,11 +86,15 @@ test('Retrieve fills every linked system and remembers what it wrote', async () 
 })
 
 test('Retrieve over several days leaves out days with no sales and days still to come', async () => {
-  const res = await ok(operator.post(`${C}/retrieve`, { dates: [addDays(today, -6), addDays(today, -5), addDays(today, 1)] }))
+  // Two days ahead, not tomorrow: today was read when the file loaded, and
+  // the route checks against London's date when asked, so a midnight passing
+  // since would make tomorrow today (no sales, not "not yet").
+  const ahead = addDays(today, 2)
+  const res = await ok(operator.post(`${C}/retrieve`, { dates: [addDays(today, -6), addDays(today, -5), ahead] }))
   const s = res.sources[0]
   assert.deepEqual(s.filled, [])
   assert.deepEqual(s.skipped.map(x => x.reason).sort(), ['no_sales', 'no_sales', 'not_yet'])
-  assert.equal(await ok(owner.get(`${C}/daily/${addDays(today, 1)}`)), null, 'no report made for tomorrow')
+  assert.equal(await ok(owner.get(`${C}/daily/${ahead}`)), null, 'no report made for a day to come')
 })
 
 test('the settings: skip the preview, the scheduled fill and its time; owner / admin only', async () => {
@@ -120,9 +128,9 @@ test('the scheduled fill: the day just ended and two before, hand figures kept, 
   assert.ok(before)
 
   // Before the time: nothing runs.
-  const early = new Date(today + 'T04:00:00Z')
+  const early = venueAt(today, '04:00')
   assert.equal(await sweepAutoFill(quiet, { at: early }), 0)
-  const at = new Date(today + 'T06:00:00Z')
+  const at = venueAt(today, '06:00')
   assert.equal(await sweepAutoFill(quiet, { at }), 1, 'runs once its time has come')
   assert.equal(await sweepAutoFill(quiet, { at }), 0, 'once a day')
 
@@ -143,7 +151,7 @@ test('the scheduled fill: the day just ended and two before, hand figures kept, 
   // A new time runs again today once it has come.
   await ok(owner.patch(`${C}/settings`, { auto_fill_at: '07:00' }))
   assert.equal(await sweepAutoFill(quiet, { at }), 0, 'not before 07:00')
-  assert.equal(await sweepAutoFill(quiet, { at: new Date(today + 'T07:05:00Z') }), 1)
+  assert.equal(await sweepAutoFill(quiet, { at: venueAt(today, '07:05') }), 1)
   await ok(owner.patch(`${C}/settings`, { auto_fill: false }))
-  assert.equal(await sweepAutoFill(quiet, { at: new Date(today + 'T23:00:00Z') }), 0, 'off')
+  assert.equal(await sweepAutoFill(quiet, { at: venueAt(today, '23:00') }), 0, 'off')
 })

@@ -28,6 +28,7 @@ import { venueTradingDay } from '../src/services/stockSvc.js'
 import { tradingDay } from '../src/services/loyverseSvc.js'
 import { proposeWeek, pepperAsOf, sweepSalesForecast, nightlyWeeks } from '../src/services/salesForecastSvc.js'
 import { addDays, mondayOf } from '../../shared/reports/period.js'
+import { holidaysOn } from '../../shared/salesForecast.js'
 
 const TZ = 'Europe/London'
 let ids, owner, operator, viewer, bOwner, V, bVenue, today, thisWeek, nextWeek
@@ -169,8 +170,10 @@ test('a run is kept whole; pepperAsOf() reads the latest run made by a moment', 
   const first = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: thisWeek, now: t1, byName: 'Fp one' }))
   // The second run reads a day marked unusual: a recent day of today's
   // weekday that the first run's screen kept, so the mark alone takes it out
-  // of today's recent usual (R).
-  const marked = [7, 14, 21].map(ago).find(d => !first.run.inputs.screened.includes(d))
+  // of today's recent usual (R). Never a holiday or special day: those are
+  // never in R, so marking one (Father's Day a week before a Sunday, Good
+  // Friday a week before a Friday) changes nothing.
+  const marked = [7, 14, 21].map(ago).find(d => !first.run.inputs.screened.includes(d) && !holidaysOn(d).length)
   await ok(owner.put(`${base(V)}/days/${marked}/mark`, { kind: 'unusual', reason: 'Fp private hire' }))
   const second = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: V, weekStart: thisWeek, now: t2, byName: 'Fp two' }))
   assert.ok(first.run && second.run)

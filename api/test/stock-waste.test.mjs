@@ -492,7 +492,13 @@ test('Pepper: waste_summary by reason and item, values only with Costing view', 
 
 test('the report subject Waste: logged entries and till voids by item, test sales left out; the starter', async () => {
   const run = spec => ok(owner.post('/api/reports/preview', { spec }))
-  const period = { params: [{ key: 'period', type: 'period', default: { relative: 'this_year' } }], filters: [{ field: 'date', op: 'in_period', param: 'period' }] }
+  // Waste sits on the venue's trading day, which starts at 04:00, while a
+  // named period such as This year is the calendar's at the venue: between
+  // midnight and 04:00 on 1 January this year is already the new one and
+  // every row is on 31 December. The period is dates around the trading
+  // today the API gives, so the test holds at any hour.
+  const { today: tradingToday } = await ok(owner.get(`/api/stock/venues/${soho}/waste/pickers`))
+  const period = { params: [{ key: 'period', type: 'period', default: { from: addDays(tradingToday, -60), to: addDays(tradingToday, 14) } }], filters: [{ field: 'date', op: 'in_period', param: 'period' }] }
   const rows = await run({ kind: 'list', subject: 'stock.waste', rows: ['source', 'name', 'item_name', 'qty', 'reason', 'kind', 'value'], ...period })
   const voids = rows.rows.filter(r => /till/i.test(r.cells[0]) && r.cells[1] === 'Chicken burger')
   assert.deepEqual(voids.map(r => [r.cells[2], r.cells[3]]).sort(), [['Chicken thighs', 300], ['Onions', 125]], 'the void marked wasted once, broken into items; no test sales')
@@ -508,8 +514,7 @@ test('the report subject Waste: logged entries and till voids by item, test sale
   // The starter's This week is the calendar week at the venue, while waste sits on its trading day
   // (which starts at 04:00), so between midnight and 04:00 on a Monday today's entries are last
   // week's. Run it on the week of the venue's trading day, so the test holds at any hour.
-  const { today: tradingDay } = await ok(owner.get(`/api/stock/venues/${soho}/waste/pickers`))
-  const week = mondayOf(tradingDay)
+  const week = mondayOf(tradingToday)
   const st = await ok(owner.post('/api/reports/starter:stock_waste_by_reason_week/run', { params: { period: { from: week, to: addDays(week, 6) } } }))
   assert.ok(st.rows.length >= 1, 'this week\'s waste by reason')
   // Without Costing view the value is refused or left out.

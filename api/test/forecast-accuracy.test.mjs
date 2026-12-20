@@ -43,7 +43,7 @@ import { venueTradingDay } from '../src/services/stockSvc.js'
 import { tradingDay } from '../src/services/loyverseSvc.js'
 import { readAccuracy, dayStart, proposeWeek } from '../src/services/salesForecastSvc.js'
 import { addDays, mondayOf } from '../../shared/reports/period.js'
-import { accuracy, accuracyWords } from '../../shared/salesForecast.js'
+import { accuracy, accuracyWords, holidaysOn } from '../../shared/salesForecast.js'
 
 const TZ = 'Europe/London'
 const WEEKS = 4
@@ -317,24 +317,40 @@ test('the week opened at a day\'s start shows Pepper\'s run of then', async () =
 test('the bias step reads Pepper\'s own figures at each day\'s start in a new run', { timeout: 120_000 }, async () => {
   const made = await withTenant(ids.a, tx => proposeWeek(tx, ids.a, { venue: W, weekStart: mondayOf(today), now, byName: 'Fa' }))
   assert.ok(made.run, made.reason || 'a run')
-  const bias = made.run.inputs.bias
-  assert.ok(bias, 'the run keeps what the bias step measured')
-  assert.ok(bias.n >= 15, `Pepper's past days read: ${bias.n}`)
-  assert.equal(bias.measured, bias.n >= 20)
-  if (bias.measured) {
-    assert.ok(bias.ratio < 1, 'Pepper has been high here')
-    if (made.run.quality !== 'rough') {
-      // A day still to come: a past day of the week is cut at itself, so
-      // its bias is measured over the days before it.
-      const d = Object.keys(made.run.days).find(x => x >= today && made.run.days[x].figure > 0)
-      assert.ok(d, JSON.stringify(Object.values(made.run.days).map(x => [x.figure, x.steps.map(st => st.key)])))
-      const steps = made.run.days[d].steps
-      assert.equal(steps[steps.length - 1].key, 'bias')
-      assert.ok(steps[steps.length - 1].pence < 0, 'taken down')
-      assert.equal(made.run.days[d].before_bias, made.run.days[d].figure - steps[steps.length - 1].pence)
+  // The run is this venue's newest: removed whatever happens here, or the
+  // later tests read it as the latest run (its screened days, its figures).
+  try {
+    const bias = made.run.inputs.bias
+    assert.ok(bias, 'the run keeps what the bias step measured')
+    // Every past day from week 1 has a till check and a run of Pepper's
+    // made before it started. The ordinary ones count: not week 1's Tuesday
+    // (still open), not its Wednesday (marked) and never a holiday or
+    // special day (holidaysOn()). When the four weeks hold enough of those
+    // (late December to about 21 January, Easter, the weeks around a bank
+    // holiday, and some Tuesdays when week 1's Tuesday and Wednesday fall
+    // out), n is under 20 and the measured part below is skipped.
+    let ordinary = 0
+    for (let d = W1; d < today; d = addDays(d, 1)) {
+      if (d !== addDays(W1, 1) && d !== addDays(W1, 2) && !holidaysOn(d).length) ordinary++
     }
+    assert.equal(bias.n, ordinary, `Pepper's past days read: ${bias.n}`)
+    assert.equal(bias.measured, bias.n >= 20)
+    if (bias.measured) {
+      assert.ok(bias.ratio < 1, 'Pepper has been high here')
+      if (made.run.quality !== 'rough') {
+        // A day still to come: a past day of the week is cut at itself, so
+        // its bias is measured over the days before it.
+        const d = Object.keys(made.run.days).find(x => x >= today && made.run.days[x].figure > 0)
+        assert.ok(d, JSON.stringify(Object.values(made.run.days).map(x => [x.figure, x.steps.map(st => st.key)])))
+        const steps = made.run.days[d].steps
+        assert.equal(steps[steps.length - 1].key, 'bias')
+        assert.ok(steps[steps.length - 1].pence < 0, 'taken down')
+        assert.equal(made.run.days[d].before_bias, made.run.days[d].figure - steps[steps.length - 1].pence)
+      }
+    }
+  } finally {
+    await sql`DELETE FROM sales_forecast_proposals WHERE id = ${made.run.id}`
   }
-  await sql`DELETE FROM sales_forecast_proposals WHERE id = ${made.run.id}`
 })
 
 test('who may: View, Use and Manage read it; a role that sees online orders only; refused for others', async () => {
@@ -412,16 +428,20 @@ test('the calendar\'s past days agree with the tab: the manager\'s, Pepper\'s at
   assert.ok(tue.pepper_pence > 0)
   assert.equal(tue.vs, undefined)
 
-  // A day the latest run screened as possibly unusual, unmarked.
+  // A day the latest run screened as possibly unusual, unmarked. Planted on
+  // the venue's newest run by made_at, the one both readers take.
   const thu = addDays(W3, 3)
-  await sql`UPDATE sales_forecast_proposals SET inputs = ${sql.json({ screened: [thu] })} WHERE id = ${runs.r4.id}`
+  const [latest] = await sql`
+    SELECT id, inputs FROM sales_forecast_proposals WHERE venue_id = ${W}
+    ORDER BY made_at DESC, id DESC LIMIT 1`
+  await sql`UPDATE sales_forecast_proposals SET inputs = ${sql.json({ ...latest.inputs, screened: [thu] })} WHERE id = ${latest.id}`
   try {
     const again = await calendar(W3, addDays(W3, 6))
     assert.equal(again.days[thu].venues[W].left_out, 'possibly_unusual')
     assert.equal(again.days[thu].venues[W].vs, undefined)
     assert.equal((await read()).possibly_unusual.map(x => x.day).join(), thu, 'the tab leaves out the same day')
   } finally {
-    await sql`UPDATE sales_forecast_proposals SET inputs = ${sql.json({ screened: [] })} WHERE id = ${runs.r4.id}`
+    await sql`UPDATE sales_forecast_proposals SET inputs = ${sql.json(latest.inputs)} WHERE id = ${latest.id}`
   }
 })
 
