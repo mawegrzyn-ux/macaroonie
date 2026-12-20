@@ -80,7 +80,12 @@ export function makeJob({ id, runId, name, status = 'completed', conclusion = 's
   }
 }
 
-export async function startGitHubStandin({ key = STANDIN_KEY, expires = '2027-06-30 12:00:00 UTC', scopes = null, port = 0, storagePort = 0, host = '127.0.0.1' } = {}) {
+/** GitHub's expiry header for a key that lasts `days` from now ('YYYY-MM-DD HH:MM:SS UTC'). */
+export const expiresIn = (days = 90) => new Date(Date.now() + days * 86_400_000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+
+// The key's expiry moves with the clock: a fixed date passes, and from about two weeks
+// before it the job mails a warning and the tests that don't expect one fail.
+export async function startGitHubStandin({ key = STANDIN_KEY, expires = expiresIn(90), scopes = null, port = 0, storagePort = 0, host = '127.0.0.1' } = {}) {
   const s = {
     key, expires, scopes,
     workflows: [],

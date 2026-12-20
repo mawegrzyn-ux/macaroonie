@@ -76,7 +76,7 @@ function TestLast({ last, open = false }) {
   )
 }
 
-const KIND_WORDS = { check: 'Check', tool: 'Tool', action: 'Action', trial: 'Trial' }
+const KIND_WORDS = { check: 'Check', tool: 'Tool', action: 'Action', manual: 'Manual check' }
 
 export default function FileView({ suite, path }) {
   const api = useApi()

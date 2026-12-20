@@ -41,6 +41,30 @@
 //                                   services/testingTrends.js, as the weekly mail)
 //   GET    last-night               each nightly tool's run of last night, for
 //                                   the Platform page's Services tab
+//
+// Manual checks (Part 2, step C3; migration 376; services/testingManual.js):
+//   GET    manual                   every manual check of the registry: steps,
+//                                   proof, areas, its last runs and its changes
+//                                   since the last run
+//   POST   manual/:check/runs       record a run: multipart, the `record` field
+//                                   (JSON: result, tested_kind, tested, place,
+//                                   notes) first, then up to 10 `evidence` files
+//                                   of 10 MB (pictures, PDF, JSON, plain text,
+//                                   checked by content and name); or JSON alone
+//   PATCH  manual/runs/:id          correct a run with the whole record, the
+//                                   `version` the page loaded (409 changed when
+//                                   it moved on) and `keep` (the ids of the
+//                                   files it keeps), new files beside it;
+//                                   another admin's run needs `confirm` (409
+//                                   confirm_needed without it)
+//   DELETE manual/runs/:id          { confirm } as for a correction
+//   GET    manual/runs/:id/evidence/:file   one evidence file, as an attachment
+//                                   (pictures inline), never HTML or SVG
+// Recording, correcting, deleting and opening evidence need the admin in
+// person (not a connector token, not someone switched in). Evidence lives in
+// PRIVATE_DIR/testing/manual/<run id>/ (services/privateStore.js). A save
+// answers with its check's changes as stored: the test-runs job counts them
+// again within a minute, never the request.
 
 import { z } from 'zod'
 import { systemSql } from '../config/db.js'
@@ -52,6 +76,11 @@ import { testingTrends, WINDOWS, DEFAULT_DAYS } from '../services/testingTrends.
 import { githubKeyInfo, checkGithubKey, saveGithubKey, removeGithubKey } from '../services/testingKey.js'
 import { lastMainRun, lastFileResults, lastTestResults, clockMoments, suiteHasResults } from '../services/testingResults.js'
 import { TOOL_DEFS } from '../testing/tools.js'
+import {
+  manualOverview, manualCheck, manualDueOf, readRunForm, evidenceOf, runOf, reserveRunId, insertRun, getManualRun, mayChange,
+  sameVersion, correctRun, deleteRun, dropRunFiles, dropFiles, RESULTS, TESTED_KINDS, MAX_FILES, IMAGE_TYPES,
+} from '../services/testingManual.js'
+import { readStream, sizeOf } from '../services/privateStore.js'
 
 const RUNS = ['every-pr', 'some-prs', 'nightly', 'deploy', 'by-hand', 'office']
 const NEEDS = ['nothing', 'postgres-redis', 'windows', 'android-sdk', 'hardware', 'paid-model']
@@ -82,6 +111,80 @@ const KeyBody = z.object({
   key: z.string().trim().min(20, 'That doesn\'t look like a whole key.').max(255, 'That\'s too long for a key.')
     .regex(/^[A-Za-z0-9_]+$/, 'A GitHub key is letters, digits and underscores, with no spaces.'),
 })
+
+// A manual run's record: all of it on every save (rule 13).
+const commitRule = (r, ctx) => {
+  if (r.tested_kind === 'commit' && !/^[0-9a-f]{7,40}$/i.test(r.tested)) {
+    ctx.addIssue({ code: 'custom', path: ['tested'], message: 'A commit is 7 to 40 letters and digits, 0 to 9 and a to f.' })
+  }
+}
+const recordFields = {
+  result: z.enum(RESULTS, { errorMap: () => ({ message: 'Pick a result: passed, failed, partly or could not run.' }) }),
+  tested_kind: z.enum(TESTED_KINDS, { errorMap: () => ({ message: 'Say whether a commit, an app version or a hub version was tested.' }) }),
+  tested: z.string({ required_error: 'Say what was tested.' }).trim().min(1, 'Say what was tested: a commit, an app version or a hub version.')
+    .max(100, 'What was tested is at most 100 characters.'),
+  place: z.string().trim().max(200, 'Where is at most 200 characters.').nullable().transform(v => v || null),
+  notes: z.string().trim().max(5000, 'Notes are at most 5,000 characters.').nullable().transform(v => v || null),
+}
+const RunRecord = z.object(recordFields).strict().superRefine(commitRule)
+const Correction = z.object({
+  ...recordFields,
+  // The run's version as the page loaded it (runOf()): a correction on an older one is refused.
+  version: z.string({ required_error: 'Say which version of the run the correction was made on.' }).max(40),
+  keep: z.array(z.string().uuid(), { required_error: 'Say which files the run keeps.' }).max(MAX_FILES),
+  confirm: z.boolean().default(false),
+}).strict().superRefine((r, ctx) => {
+  commitRule(r, ctx)
+  if (new Set(r.keep).size !== r.keep.length) ctx.addIssue({ code: 'custom', path: ['keep'], message: 'A file is named twice in the files to keep.' })
+})
+const DeleteBody = z.object({ confirm: z.boolean().default(false) })
+const CheckParams = z.object({ check: z.string().min(1).max(60).regex(/^[a-z0-9][a-z0-9-]*$/) })
+const ManualRunParams = z.object({ id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER) })
+const EvidenceParams = ManualRunParams.extend({ file: z.string().uuid() })
+
+/** A body checked against a schema: its first problem in words (422). */
+function parsed(schema, body) {
+  const r = schema.safeParse(body ?? {})
+  if (!r.success) {
+    const issue = r.error.issues[0]
+    throw httpError(422, issue.code === 'unrecognized_keys' ? 'The record has fields it shouldn\'t: ' + issue.keys.join(', ') + '.' : issue.message)
+  }
+  const out = r.data
+  if (out.tested_kind === 'commit') out.tested = out.tested.toLowerCase()
+  return out
+}
+
+/** A run's id from the address; anything else is no run (404). */
+function runIdOf(params) {
+  const r = ManualRunParams.safeParse(params)
+  if (!r.success) throw httpError(404, 'No such run.')
+  return r.data.id
+}
+
+/** Recording, correcting and deleting runs, and their evidence: the admin in person. */
+async function manualInPerson(req) {
+  if (!platformAdminInPerson(req)) throw httpError(403, 'Only a platform admin signed in in person can record manual runs or open their evidence.')
+}
+
+/**
+ * The check's changes since its last run, as stored, for a save's answer:
+ * pending after a new run until the job counts it. The save is done by now,
+ * so nothing here can fail it: a failure to read answers null.
+ */
+async function dueAfterSave(checkId, log) {
+  try {
+    return await manualDueOf(checkId)
+  } catch (err) {
+    log.warn({ err: err?.message, check: checkId }, 'Manual check: changes not read after a save')
+    return null
+  }
+}
+
+/** A file name for a header: plain ASCII in filename=, the whole name in filename*. */
+function disposition(kind, name) {
+  const ascii = String(name).replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
+  return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
+}
 
 /** The key's routes: the admin in person, never a connector token or someone switched in. */
 async function inPerson(req) {
@@ -331,6 +434,92 @@ export default async function testingRoutes(app) {
   // The Platform page's Services tab: each tool that runs every night, its
   // run the schedule started in the last 30 hours (or none).
   app.get('/last-night', async () => lastNight())
+
+  // ── Manual checks (C3) ────────────────────────────────────
+  // Every manual check with its last runs and changes since; the commit the
+  // server has checked out now, which the Record panel offers as what was tested.
+  app.get('/manual', async req => ({ ...(await manualOverview(req.user?.sub ?? null)), checked_out: checkedOut().commit }))
+
+  // Record a run. The check must be listed (404 before any file is read). An
+  // id is taken first so the files go straight into the run's own folder;
+  // when the save is refused the folder goes with it.
+  app.post('/manual/:check/runs', { preHandler: manualInPerson }, async (req, reply) => {
+    const p = CheckParams.safeParse(req.params)
+    if (!p.success || !(await manualCheck(p.data.check))) throw httpError(404, 'No such manual check in the list.')
+    const checkId = p.data.check
+    const id = await reserveRunId()
+    let row
+    try {
+      let record = req.body
+      let added = []
+      if (req.isMultipart()) ({ record, added } = await readRunForm(req, id, async raw => { parsed(RunRecord, raw); return 0 }))
+      row = await insertRun(id, checkId, parsed(RunRecord, record), added, req.user)
+    } catch (err) {
+      await dropRunFiles(id).catch(() => {})
+      throw err
+    }
+    req.log.info({ run: id, check: checkId, by: req.user?.email, files: row.evidence.length }, 'Manual run recorded')
+    return reply.code(201).send({ run: runOf(row, req.user.sub), due: await dueAfterSave(checkId, req.log) })
+  })
+
+  // Correct a run: the whole record on the version the page loaded, and the
+  // files it keeps, new files with it. The person who recorded it, or
+  // another admin with confirm. Checked before any file is read, and again
+  // holding the row (correctRun()).
+  app.patch('/manual/runs/:id', { preHandler: manualInPerson }, async req => {
+    const id = runIdOf(req.params)
+    let record = null
+    const allow = async raw => {
+      record = parsed(Correction, raw)
+      const was = await getManualRun(id)
+      if (!was) throw httpError(404, 'No such run.')
+      sameVersion(was, record.version, req.user)
+      mayChange(was, req.user, record.confirm)
+      const have = new Set((was.evidence || []).map(f => f.id))
+      if (record.keep.some(k => !have.has(k))) throw httpError(422, "A file to keep is not one of this run's.")
+      return record.keep.length
+    }
+    let added = []
+    if (req.isMultipart()) ({ added } = await readRunForm(req, id, allow))
+    else await allow(req.body)
+    let row
+    try {
+      row = await correctRun(id, record, added, req.user)
+    } catch (err) {
+      await dropFiles(id, added)
+      throw err
+    }
+    req.log.info({ run: id, check: row.check_id, by: req.user?.email, files: row.evidence.length }, 'Manual run corrected')
+    return { run: runOf(row, req.user.sub), due: await dueAfterSave(row.check_id, req.log) }
+  })
+
+  app.delete('/manual/runs/:id', { preHandler: manualInPerson }, async req => {
+    const id = runIdOf(req.params)
+    const { confirm } = parsed(DeleteBody, req.body)
+    const checkId = await deleteRun(id, req.user, confirm)
+    req.log.info({ run: id, check: checkId, by: req.user?.email }, 'Manual run deleted')
+    return { deleted: id, due: await dueAfterSave(checkId, req.log) }
+  })
+
+  // One evidence file: platform admins in person only. Pictures inline (the
+  // panel shows them), the rest as attachments; its own type, never sniffed,
+  // never run (a sandbox with nothing allowed), never kept by a cache.
+  app.get('/manual/runs/:id/evidence/:file', { preHandler: manualInPerson }, async (req, reply) => {
+    const p = EvidenceParams.safeParse(req.params)
+    if (!p.success) throw httpError(404, 'No such evidence file.')
+    const found = await evidenceOf(p.data.id, p.data.file)
+    const size = found && await sizeOf(found.key)
+    if (size == null) throw httpError(404, 'No such evidence file.')
+    const inline = IMAGE_TYPES.has(found.item.type)
+    reply
+      .header('content-type', found.item.type)
+      .header('content-length', size)
+      .header('content-disposition', disposition(inline ? 'inline' : 'attachment', found.item.name))
+      .header('cache-control', 'private, no-store')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'; sandbox")
+    return reply.send(readStream(found.key))
+  })
 
   // ── The read-only GitHub key ──────────────────────────────
   app.get('/github-key', async () => ({ ...(await githubKeyInfo()), watch: await watchStatus() }))

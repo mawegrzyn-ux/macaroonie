@@ -60,6 +60,8 @@ export const decisions = {
       // The Testing page's runs from GitHub and the poller's own row, and each
       // run's results per file and its failing and skipped tests (migration 374).
       'test_runs', 'test_github', 'test_file_results', 'test_failures',
+      // Manual checks' recorded runs and each check's changes since its last run (migration 376).
+      'test_manual_runs', 'test_manual_due',
     ],
   },
 }

@@ -563,6 +563,8 @@ test('the delete-account page and the emailed-request steps cover every table th
     ai_actions: 'the details of each action it took',
     ai_images: 'the instructions for the pictures you asked it to make',
     ai_usage_people: 'counts of your AI use',
+    // The platform's own: a manual test run a platform admin recorded (migration 376).
+    test_manual_runs: 'the test runs you recorded on the Testing page',
     reports: 'the reports, schedules and data links you made',
     report_schedules: 'the reports, schedules and data links you made',
     report_data_links: 'the reports, schedules and data links you made',

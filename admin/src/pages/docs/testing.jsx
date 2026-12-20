@@ -49,8 +49,9 @@ export function Section() {
       <H3>The registry: scripts/testing/suites.json</H3>
       <P>
         Every suite, tool and check, in six groups (<Mono>unit</Mono>, <Mono>api</Mono>,
-        <Mono> pipeline</Mono>, <Mono>hand</Mono>, <Mono>office</Mono>, <Mono>trials</Mono>). A
-        new test inside an existing glob needs no edit; a new kind of suite, tool or trial does.
+        <Mono> pipeline</Mono>, <Mono>hand</Mono>, <Mono>office</Mono>, <Mono>manual</Mono>). A
+        new test inside an existing glob needs no edit; a new kind of suite, tool or manual check
+        does.
         <Mono> automated</Mono> names the groups the headline count adds up (node tests only, T8);
         <Mono> tags</Mono> maps a helper call to a tag (<Mono>sellTwoDays</Mono> gives
         &ldquo;near midnight&rdquo;; <Mono>reopenClosedDays</Mono> and <Mono>openDay</Mono>, which
@@ -66,7 +67,7 @@ export function Section() {
           ['simulator', 'A scenario, with the named checks it reports (made: the CHECKS arrays, with RUN_CHECKS for a chain and LOAD_CHECKS for a load run); perScenario lists each file under sim/scenarios, once even when the run names it twice', 'globs, checkFiles'],
           ['tool', 'One tool run by hand', 'file'],
           ['office', 'An action of a test tool in the office, found by its match text in the page', 'file, items'],
-          ['trial', 'A trial on real devices written in a design document', 'file, items'],
+          ['manual', 'A check a person does by hand (C3, the section Manual checks): one row, on its file (at its match when it has one); the list keeps its status, proves, steps, areas, paths, notCounted, evidence and tool for the Manual checks tab', 'file, match'],
         ]}
       />
       <P>
@@ -181,7 +182,8 @@ export function Section() {
       <H3>The page</H3>
       <P>
         <Mono>admin/src/pages/Testing.jsx</Mono>, loaded lazily from
-        <Mono> admin/src/routes/testing.jsx</Mono>, is four tabs: Tools (<Mono>/testing</Mono>{' '}
+        <Mono> admin/src/routes/testing.jsx</Mono>, began as four tabs (Trends and Manual checks
+        came later, in their own sections): Tools (<Mono>/testing</Mono>{' '}
         and <Mono>/testing/tools</Mono>), Runs, Tests and Settings (the first, second and last
         in the section Test runs from GitHub). The Tests tab (<Mono>TestsTab.jsx</Mono>) is at
         <Mono> /testing/tests</Mono>, <Mono>/testing/tests/:suite</Mono> and

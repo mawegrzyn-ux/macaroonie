@@ -93,7 +93,7 @@ test('the key is checked with GitHub, refused when wrong or able to write, and s
   assert.equal(saved.status, 200)
   assert.equal(saved.json.saved.hint, STANDIN_KEY.slice(-4))
   assert.match(saved.json.saved.updated_by, /test-platform-admin/, 'who saved it')
-  assert.equal(new Date(saved.json.expires_at).toISOString(), '2027-06-30T12:00:00.000Z', 'the expiry GitHub reported')
+  assert.equal(new Date(saved.json.expires_at).toISOString(), new Date(gh.expires.replace(' UTC', 'Z').replace(' ', 'T')).toISOString(), 'the expiry GitHub reported')
   assert.ok(saved.json.watching_since)
   assert.ok(!saved.body.includes(STANDIN_KEY), 'never sent back')
   const [stored] = await sql`SELECT value FROM platform_secrets WHERE name = 'github_read_key'`

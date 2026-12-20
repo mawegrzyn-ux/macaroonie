@@ -1,6 +1,6 @@
 // src/pages/Testing.jsx
 //
-// The Testing page, platform admins only (docs/TESTING.md Part 2). Five tabs,
+// The Testing page, platform admins only (docs/TESTING.md Part 2). Six tabs,
 // each with its own address:
 //
 //   /testing, /testing/tools      Tools: each tool that tests Macaroonie on
@@ -9,6 +9,9 @@
 //                                 the filters in the query
 //   /testing/runs/:id             one run: jobs, steps, log tail, results
 //   /testing/tests...             Tests: every test and check in the code (C1)
+//   /testing/manual, /testing/manual/:check
+//                                 Manual checks: the checks done by hand, their
+//                                 runs and evidence, Record a run (C3)
 //   /testing/trends?days=         Trends: pass rates, time, CI's slowest part and
 //                                 the simulator's p95 over 7, 30 or 90 days (wave 2)
 //   /testing/settings             Settings: the read-only GitHub key, what is mailed
@@ -27,12 +30,14 @@ import RunsTab from '@/components/testing/RunsTab'
 import RunView from '@/components/testing/RunView'
 import TestsTab from '@/components/testing/TestsTab'
 import TrendsTab from '@/components/testing/TrendsTab'
+import ManualTab from '@/components/testing/ManualTab'
 import SettingsTab from '@/components/testing/SettingsTab'
 
 const TABS = [
   { id: 'tools', label: 'Tools', to: '/testing/tools' },
   { id: 'runs', label: 'Runs', to: '/testing/runs' },
   { id: 'tests', label: 'Tests', to: '/testing/tests' },
+  { id: 'manual', label: 'Manual checks', to: '/testing/manual' },
   { id: 'trends', label: 'Trends', to: '/testing/trends' },
   { id: 'settings', label: 'Settings', to: '/testing/settings' },
 ]
@@ -65,7 +70,7 @@ export default function Testing() {
       <div className="flex items-center justify-between px-6 max-lg:notouch:pl-14 h-14 border-b shrink-0 bg-background">
         <div className="min-w-0">
           <h1 className="font-semibold">Testing</h1>
-          <p className="text-xs text-muted-foreground truncate">The tools that test Macaroonie on GitHub, their runs, and every test and check in the code</p>
+          <p className="text-xs text-muted-foreground truncate">The tools that test Macaroonie on GitHub, their runs, every test and check in the code, and the checks done by hand</p>
         </div>
       </div>
       <div className="flex gap-1 px-6 max-lg:notouch:pl-14 border-b shrink-0 bg-background overflow-x-auto" role="tablist" data-testid="testing-tabs">
@@ -84,6 +89,7 @@ export default function Testing() {
             : tab === 'runs' ? (run ? <RunView /> : <RunsTab />)
             : tab === 'settings' ? <SettingsTab />
             : tab === 'trends' ? <TrendsTab />
+            : tab === 'manual' ? <ManualTab />
             : <TestsTab />}
         </div>
       </div>
