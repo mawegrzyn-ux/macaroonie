@@ -4,18 +4,22 @@
 // the check's Runs card; the same panel corrects a run. Four large result
 // buttons; what was tested (a commit, filled in with the one the server runs
 // now, or an app or hub version); where; notes; evidence (Take a photo, Add
-// files: each with its name, its size and Remove); an explicit Save. A
-// correction sends the whole record with the files it keeps and any new
-// ones (rule 13); changing a run someone else recorded asks first, inline.
+// files: each with its name, its size and Remove; a camera's "image.jpg" is
+// named for the check); an explicit Save. A correction sends the whole
+// record with the run's version as loaded, the files it keeps and any new
+// ones (rule 13); changing a run someone else recorded asks first, inline. A
+// correction refused because the run changed meanwhile (409 changed) hands
+// its words to the row, which opens the panel again on the run as it is now.
+// What a file may be comes from the API's limits.
 // API: POST /api/platform/testing/manual/:check/runs,
 // PATCH /api/platform/testing/manual/runs/:id (routes/testing.js).
 
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleX, CircleAlert, CircleSlash, Camera, Paperclip, X, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { MANUAL_RESULT, RESULT_ORDER, TESTED_KIND, sizeWords, ACCEPT, filesProblem, refusalWords } from './manualWords'
+import { MANUAL_RESULT, RESULT_ORDER, TESTED_KIND, sizeWords, filesProblem, refusalWords, photoName } from './manualWords'
 
 const PICKED = {
   passed: 'border-green-600 bg-green-50 text-green-900 ring-2 ring-green-600',
@@ -28,11 +32,14 @@ const field = 'w-full rounded-md border bg-background px-3 min-h-[48px] text-sm 
 
 /**
  * check: the manual check; run: the run to correct, or null to record one;
- * checkedOut: the commit the server runs now; limits: the API's.
+ * checkedOut: the commit the server runs now; limits: the API's. first: a
+ * problem to show as it opens (why it opened again); onChanged(words): the
+ * run changed meanwhile, so the row opens the panel again on it as it is now.
  */
-export default function ManualRecord({ check, run = null, checkedOut, limits, onDone, onCancel }) {
+export default function ManualRecord({ check, run = null, checkedOut, limits, first = null, onDone, onCancel, onChanged }) {
   const api = useApi()
   const qc = useQueryClient()
+  const uid = useId()
   const photoRef = useRef(null)
   const filesRef = useRef(null)
   const [result, setResult] = useState(run?.result ?? null)
@@ -42,14 +49,14 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
   const [notes, setNotes] = useState(run?.notes ?? '')
   const [keep, setKeep] = useState(() => (run?.evidence || []).map(f => f.id))
   const [added, setAdded] = useState([])
-  const [problem, setProblem] = useState(null)
+  const [problem, setProblem] = useState(first)
   // A correction of someone else's run: the first Save asks, the second sends with confirm.
   const [asking, setAsking] = useState(null)
 
   const save = useMutation({
     mutationFn: async ({ confirm }) => {
       const record = { result, tested_kind: testedKind, tested: tested.trim(), place: place.trim() || null, notes: notes.trim() || null }
-      const body = run ? { ...record, keep, confirm } : record
+      const body = run ? { ...record, version: run.version, keep, confirm } : record
       const path = run ? '/platform/testing/manual/runs/' + run.id : '/platform/testing/manual/' + encodeURIComponent(check.id) + '/runs'
       if (!added.length) return run ? api.patch(path, body) : api.post(path, body)
       const fd = new FormData()
@@ -62,8 +69,12 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
       onDone?.(data)
     },
     onError: err => {
-      if (err?.body?.code === 'confirm_needed') setAsking(err.body.error)
-      else setProblem(refusalWords(err))
+      if (err?.body?.code === 'confirm_needed') return setAsking(err.body.error)
+      // Whatever went wrong, the runs are read again: a save whose answer was
+      // lost shows up below, and a run changed meanwhile comes back as it is now.
+      qc.invalidateQueries({ queryKey: ['testing-manual'] })
+      setProblem(refusalWords(err))
+      if (err?.body?.code === 'changed') onChanged?.(err.body.error)
     },
   })
 
@@ -71,7 +82,17 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
     const files = [...(list || [])]
     if (!files.length) return
     setProblem(null)
-    setAdded(a => [...a, ...files])
+    setAdded(a => {
+      // A camera's "image.jpg" each time: named for the check and numbered past the photos already there.
+      const taken = new RegExp('^' + check.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' photo (\\d+)\\.')
+      let n = Math.max(0, ...[...(run?.evidence || []), ...a].map(f => Number(taken.exec(f.name)?.[1] || 0)))
+      return [...a, ...files.map(f => {
+        const name = photoName(f.name, check.id, n + 1)
+        if (!name) return f
+        n += 1
+        return new File([f], name, { type: f.type, lastModified: f.lastModified })
+      })]
+    })
   }
   function chooseKind(k) {
     setTestedKind(k)
@@ -138,14 +159,14 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
         </fieldset>
 
         <div className="space-y-1">
-          <label className="text-sm font-medium" htmlFor={'manual-place-' + check.id}>Where</label>
-          <input id={'manual-place-' + check.id} value={place} onChange={e => setPlace(e.target.value)} maxLength={200}
+          <label className="text-sm font-medium" htmlFor={uid + '-place'}>Where</label>
+          <input id={uid + '-place'} value={place} onChange={e => setPlace(e.target.value)} maxLength={200}
             placeholder="The venue, the device or the computer it was done on" className={field} data-testid="manual-place" />
         </div>
 
         <div className="space-y-1">
-          <label className="text-sm font-medium" htmlFor={'manual-notes-' + check.id}>Notes</label>
-          <textarea id={'manual-notes-' + check.id} value={notes} onChange={e => setNotes(e.target.value)} maxLength={5000} rows={4}
+          <label className="text-sm font-medium" htmlFor={uid + '-notes'}>Notes</label>
+          <textarea id={uid + '-notes'} value={notes} onChange={e => setNotes(e.target.value)} maxLength={5000} rows={4}
             placeholder="What you saw, what went wrong, what to do next" className={cn(field, 'py-2')} data-testid="manual-notes" />
         </div>
 
@@ -153,7 +174,7 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
           <legend className="text-sm font-medium">Evidence</legend>
           {check.evidence && <p className="text-xs text-muted-foreground">This check asks for: {check.evidence}</p>}
           <p className="text-xs text-muted-foreground">
-            Photos and screenshots (PNG, JPG, GIF, WebP), PDFs, JSON files or plain text: up to {limits?.files ?? 10} files a run,
+            Each file is {limits?.kinds || 'a picture, a PDF, JSON or plain text'}: up to {limits?.files ?? 10} files a run,
             {' '}{sizeWords(limits?.bytes ?? 10 * 1024 * 1024)} each. Kept privately for {limits?.keep_months ?? 13} months; only platform admins can open them.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -167,7 +188,7 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
             </button>
             <input ref={photoRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden="true"
               data-testid="manual-photo-input" onChange={e => { pick(e.target.files); e.target.value = '' }} />
-            <input ref={filesRef} type="file" accept={ACCEPT} multiple className="sr-only" tabIndex={-1} aria-hidden="true"
+            <input ref={filesRef} type="file" accept={limits?.accept} multiple className="sr-only" tabIndex={-1} aria-hidden="true"
               data-testid="manual-files-input" onChange={e => { pick(e.target.files); e.target.value = '' }} />
           </div>
           {count + dropped.length > 0 && (
@@ -177,8 +198,8 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
                   <span className="flex-1 min-w-0 break-all">{f.name}</span>
                   <span className="text-xs text-muted-foreground shrink-0">{sizeWords(f.size)}, saved</span>
                   <button type="button" onClick={() => setKeep(k => k.filter(x => x !== f.id))} aria-label={'Remove ' + f.name}
-                    className="min-h-[48px] min-w-[48px] inline-flex items-center justify-center text-destructive touch-manipulation">
-                    <X className="w-4 h-4" />
+                    className="min-h-[48px] px-3 inline-flex items-center justify-center gap-1 text-sm font-medium text-destructive touch-manipulation">
+                    <X className="w-4 h-4" aria-hidden="true" /> Remove
                   </button>
                 </li>
               ))}
@@ -187,8 +208,8 @@ export default function ManualRecord({ check, run = null, checkedOut, limits, on
                   <span className="flex-1 min-w-0 break-all">{f.name}</span>
                   <span className="text-xs text-muted-foreground shrink-0">{sizeWords(f.size)}, new</span>
                   <button type="button" onClick={() => setAdded(a => a.filter((_, j) => j !== i))} aria-label={'Remove ' + f.name}
-                    className="min-h-[48px] min-w-[48px] inline-flex items-center justify-center text-destructive touch-manipulation">
-                    <X className="w-4 h-4" />
+                    className="min-h-[48px] px-3 inline-flex items-center justify-center gap-1 text-sm font-medium text-destructive touch-manipulation">
+                    <X className="w-4 h-4" aria-hidden="true" /> Remove
                   </button>
                 </li>
               ))}

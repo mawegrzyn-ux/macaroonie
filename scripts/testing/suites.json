@@ -209,7 +209,7 @@
     {
       "id": "browser-checks", "name": "Browser checks", "group": "hand", "kind": "count",
       "globs": [".claude/skills/macaroonie-browser-check/scripts/check-*.mjs"], "pattern": "\\bok\\(", "nameFrom": "line", "rowKind": "check",
-      "command": "bash .claude/skills/macaroonie-browser-check/scripts/start.sh <name>, then a Playwright script",
+      "command": "HARNESS_DIR=<scratchpad>/h1 HARNESS_DB=<name> bash .claude/skills/macaroonie-browser-check/scripts/start.sh [seed.mjs], then a Playwright script",
       "needs": ["postgres-redis"],
       "wipes": { "database": "macaroonie_test_<HARNESS_DB>, the harness's own" },
       "runs": { "where": "by-hand", "trigger": "By hand, after a change to a screen" },
@@ -474,13 +474,14 @@
       "needs": ["hardware"], "wipes": null,
       "runs": { "where": "by-hand", "trigger": "By hand; parked with the hub on 11 Oct 2026 (POS.md section 8)" },
       "areas": ["till", "hub"],
-      "proves": "Two terminals that worked alone merge their changes the same way every time they reconnect, and any conflicts are listed.",
+      "proves": "Two terminals that worked alone merge their changes the same way every time they reconnect, and any conflicts are listed. `docs/POS.md` plans the merge rules as a test in Node; the two terminals here are a hand check beside it.",
       "steps": [
-        "Take two terminals off the network and make changes on each.",
+        "Run the merge rules' Node test once it is written (`docs/POS.md` Phase 0, trial 3) and keep what it prints.",
+        "Then, by hand: take two terminals off the network and make changes on each.",
         "Reconnect them and read the merged checks and the conflicts listed.",
         "Do it again from the same start: the merge is the same every time."
       ],
-      "evidence": "Screenshots of the merged checks and the conflicts list on each terminal.",
+      "evidence": "The Node test's printed output as a text file, once it exists; and screenshots of the merged checks and the conflicts list on each terminal.",
       "docs": "docs/POS.md"
     },
     {
@@ -524,7 +525,7 @@
       "command": "Test data > Generate past till sales, then time the reports",
       "needs": ["postgres-redis"], "wipes": null, "writes": "a year of test till sales in the database it runs on: never the live one",
       "runs": { "where": "by-hand", "trigger": "By hand, after changes to the report engine or the till's tables" },
-      "areas": ["reports"],
+      "areas": ["reports"], "paths": ["migrations/*_till_*.sql"],
       "proves": "Reports stay inside their limits at a year of trading for ten venues: every starter report under a second for its own period, none refused by the cost guard or the 20 s limit (the figures of `docs/REPORTS.md` section 19.1).",
       "steps": [
         "On a database of your own (never the live one), set up one group with ten venues, each with a menu, one till serving tables, staff and roles.",
@@ -584,18 +585,18 @@
       "id": "browser-check-run", "name": "A browser check of a change", "group": "manual", "kind": "manual", "status": "ready",
       "file": ".claude/skills/macaroonie-browser-check/SKILL.md",
       "tool": "browser-checks",
-      "command": "bash .claude/skills/macaroonie-browser-check/scripts/start.sh <name>, then a Playwright script",
+      "command": "HARNESS_DIR=<scratchpad>/h1 HARNESS_DB=<name> bash .claude/skills/macaroonie-browser-check/scripts/start.sh [seed.mjs], then a Playwright script",
       "needs": ["postgres-redis"], "wipes": { "database": "macaroonie_test_<HARNESS_DB>, the harness's own" },
       "runs": { "where": "by-hand", "trigger": "By hand, after a change to a screen" },
       "areas": [], "notCounted": "A browser check is done for each change to a screen, not on a schedule.",
       "proves": "A changed screen works in a real browser at 1280 and 1015 px (390 for the phone pages), with touch, as the change says it should.",
       "steps": [
-        "Start the harness on a database of its own: `bash .claude/skills/macaroonie-browser-check/scripts/start.sh <name>` (the skill names the ports and the sign-in).",
+        "Start the harness on a database of its own: `HARNESS_DIR=<scratchpad>/h1 HARNESS_DB=<name> bash .claude/skills/macaroonie-browser-check/scripts/start.sh`, with a seed file after it when the change needs its own data (the skill names the ports, the seed and the sign-in).",
         "Drive the changed screens with a Playwright script at 1280 and 1015 px (390 for a phone page), with touch, and take screenshots at scale 1.",
         "Look at every screenshot: the change, its empty, loading and error states, nothing cut off and no sideways scroll.",
-        "Stop the harness with its `.claude/skills/macaroonie-browser-check/scripts/stop.sh`."
+        "Stop the harness with the same folder: `HARNESS_DIR=<scratchpad>/h1 bash .claude/skills/macaroonie-browser-check/scripts/stop.sh`."
       ],
-      "evidence": "The screenshots (PNG). The commit or branch checked goes in What was tested.",
+      "evidence": "The screenshots (PNG). The branch's head commit goes in What was tested, and the branch's name in Notes.",
       "docs": ".claude/skills/macaroonie-browser-check/SKILL.md"
     },
     {

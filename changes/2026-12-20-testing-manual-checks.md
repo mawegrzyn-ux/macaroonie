@@ -13,8 +13,18 @@
   commit the server runs is filled in, or an app or hub version), where, notes, and up to 10 photos,
   screenshots, PDFs, JSON or text files of 10 MB each, with Take a photo on a tablet or phone. Each
   file is checked by what it holds: a web page or an SVG is refused whatever it is named.
-- **Correct** and **Delete** a run: your own straight away, another platform admin's after a
-  confirm. Evidence is kept privately and opened only by platform admins signed in in person. Runs
-  are kept 13 months.
+- **Correct** your own run at once; **Delete** always asks first; another platform admin's run
+  asks you to confirm, naming who recorded it. A correction made on a page loaded before someone
+  else's correction is not saved: the panel opens again on the run as it is now, with who changed
+  it and when. Evidence is kept privately and opened only by platform admins signed in in person.
+  Runs are kept 13 months.
+- A camera photo arrives named for its check (`hub-printer-trial photo 1.jpg`), text saved as
+  UTF-16 on Windows is kept, a lost connection says to check the runs before saving again, and a
+  failed refresh keeps the page and any open panel, with Try again.
+- Changes since the last run are counted within a minute of a save or a deploy, by the server's job,
+  never by the save; a run tested on a pull request's branch head doesn't count its own merge; a
+  file moved out of an area, and a migration named for one, count for it; a failed count is tried
+  again after 10 minutes.
 - The Tests tab counts the manual checks as their own group, and each links to its page.
-- Migration 376 (manual check runs and their changes since the last run).
+- Migration 376 (manual check runs and their changes since the last run; it also lets the server
+  list the commit that brought the manual checks again, in case it was tried before the migration).

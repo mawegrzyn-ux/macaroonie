@@ -443,7 +443,9 @@ test('check names what a manual check is missing or names wrongly', t => {
   const uncounted = { ...MANUAL, id: 'uncounted', name: 'Uncounted', areas: [], paths: [] }
   const said = { ...MANUAL, id: 'said', name: 'Said', areas: [], paths: [], notCounted: 'Done per change.' }
   const runsManual = { ...MANUAL, id: 'runsmanual', name: 'Runs manual', tool: 'printer' }
-  const dir = tree(t, withManual(MANUAL, bad, noSteps, toWrite, uncounted, said, runsManual))
+  // A folder with no glob: the count matches a path whole, so it would never count a change in it.
+  const folder = { ...MANUAL, id: 'folder', name: 'Folder', paths: ['office', 'office/', 'office/app.js'] }
+  const dir = tree(t, withManual(MANUAL, bad, noSteps, toWrite, uncounted, said, runsManual, folder))
   const { unlisted } = listTests({ root: dir })
   const of = id => unlisted.filter(u => u.startsWith(id + ': ')).map(u => u.slice(id.length + 2))
   assert.deepEqual(of('printer'), [], 'a path from cd <dir> and a glob are found')
@@ -464,6 +466,8 @@ test('check names what a manual check is missing or names wrongly', t => {
   assert.deepEqual(of('uncounted'), ['it names no areas or paths, and no notCounted to say why its changes are not counted'])
   assert.deepEqual(of('said'), [])
   assert.deepEqual(of('runsmanual'), ['it runs printer, which is no suite of the registry'], 'a manual check runs a tool, never another manual check')
+  assert.deepEqual(of('folder'), ['its path office is a folder: write it as office/**', 'its path office/ is a folder: write it as office/**'],
+    'a file named whole is fine')
 })
 
 test('namedPaths reads the paths in backticks, from a cd folder too, and leaves other words', () => {

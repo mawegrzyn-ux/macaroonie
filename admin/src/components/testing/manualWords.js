@@ -3,6 +3,8 @@
 // The Manual checks view's words: a run's result, a check's status, what was
 // tested, and the panel's own first look at a file before it is sent (the
 // API checks every file again by its content: api/src/services/testingManual.js).
+// What a file may be (its endings, the picker's types, the words) comes from
+// the API's limits (GET manual), never a list of the panel's own.
 
 import { fmt } from './words'
 
@@ -44,10 +46,6 @@ export function sizeWords(n) {
   return one(n / 1024 / 1024) + ' MB'
 }
 
-// What a file may be: its name's ending. The API reads each file's content too.
-const ENDINGS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'json', 'txt', 'log', 'text']
-export const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,application/pdf,application/json,text/plain,' + ENDINGS.map(e => '.' + e).join(',')
-export const IMAGE_ENDINGS = ['png', 'jpg', 'jpeg', 'gif', 'webp']
 const endingOf = name => (/\.([A-Za-z0-9]{1,8})$/.exec(name || '')?.[1] || '').toLowerCase()
 export const isImage = type => /^image\/(png|jpeg|gif|webp)$/.test(type || '')
 
@@ -57,15 +55,20 @@ export const SEND_LIMIT = 29 * 1024 * 1024
 
 /**
  * The panel's first look at the files it would send with what the run keeps:
- * the words of the first problem, or null. The API checks again, by content.
+ * the words of the first problem, or null. The endings and words are the
+ * API's (limits); the API checks again, by content.
  */
 export function filesProblem(added, keptCount, limits) {
   const max = limits?.files ?? 10
   const bytes = limits?.bytes ?? 10 * 1024 * 1024
+  const endings = limits?.endings || []
   if (added.length + keptCount > max) return `Up to ${max} files a run: this one would have ${added.length + keptCount}. Remove some first.`
   for (const f of added) {
     const end = endingOf(f.name)
-    if (!ENDINGS.includes(end)) return `"${f.name}" can't be kept: evidence is a photo or screenshot (PNG, JPG, GIF, WebP), a PDF, a JSON file or plain text (.txt, .log). A phone's HEIC photo can be saved as a JPG first.`
+    if (!endings.includes(end)) {
+      return `"${f.name}" can't be kept: evidence is ${limits?.kinds || 'a picture, a PDF, JSON or plain text'}.`
+        + (/^hei[cf]$/.test(end) ? ' A phone\'s HEIC photo can be saved as a JPG first.' : '')
+    }
     if (f.size === 0) return `"${f.name}" is empty.`
     if (f.size > bytes) return `"${f.name}" is ${sizeWords(f.size)}: each file is at most ${sizeWords(bytes)}. A screenshot of the part that matters, or a lower camera size, is smaller.`
   }
@@ -74,10 +77,33 @@ export function filesProblem(added, keptCount, limits) {
   return null
 }
 
-/** An API refusal in words, also when the server's front door answered (a 413 without our words). */
-export function refusalWords(err) {
+// When no answer came, or the server's front door answered for it: what may have happened, by what was being done.
+const LOST = {
+  save: 'The save did not reach the server, or its answer was lost on the way back. Check the runs below before trying again: it may already be saved.',
+  delete: 'The delete did not reach the server, or its answer was lost on the way back. Check the runs below: it may already be done.',
+  open: 'The file could not be fetched: the connection dropped or the server did not answer. Try again in a moment.',
+}
+
+/**
+ * An API refusal in words, also when the server's front door answered (a
+ * 413, or a 502 or 504 without our words) or no answer came at all (the
+ * connection dropped: fetch's TypeError, "Failed to fetch" or "Load
+ * failed"). doing: 'save', 'delete' or 'open'.
+ */
+export function refusalWords(err, doing = 'save') {
   if (err?.body?.error) return err.body.error
   if (err?.status === 413) return 'The files are too big to send in one save. Save with some of them, then add the rest with Correct.'
-  if (err?.status === 403) return 'Only a platform admin signed in in person can record manual runs.'
-  return err?.message || 'The save did not go through. Try again.'
+  if (err?.status === 403) return 'Only a platform admin signed in in person can record manual runs or open their evidence.'
+  if (err?.name === 'TypeError' || err?.status >= 500) return LOST[doing] || LOST.save
+  return err?.message || 'That did not go through. Try again.'
+}
+
+/**
+ * A photo taken with Take a photo on an iPhone or iPad always arrives as
+ * "image.jpg" (some phones give a bare number): named "<check> photo N"
+ * instead, so the run's photos can be told apart. n counts from 1.
+ */
+export function photoName(name, checkId, n) {
+  const m = /^(?:image|photo|\d{6,})\.(jpe?g|png|heic|heif|webp)$/i.exec(String(name || ''))
+  return m ? `${checkId} photo ${n}.${m[1].toLowerCase()}` : null
 }

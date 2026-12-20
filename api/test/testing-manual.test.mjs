@@ -3,7 +3,9 @@
 // listed, a run recorded with evidence files made here (a small PNG drawn in
 // code, a tiny JSON file), the refusals (too many files, too big, the wrong
 // type, a web page or an SVG renamed .png, an unknown check), who may record,
-// correct, delete and open evidence, and the files on disk. The list is made
+// correct, delete and open evidence, a correction made on an older version of
+// the run, and the files on disk. A save never counts the changes: it answers
+// with them as stored, and the job's refresh counts them. The list is made
 // from this checkout's own registry on disk; its changes since the last run
 // are counted on this checkout's git history (only the head is asked about
 // here: CI's checkout has one commit; services' counting is tested on a small
@@ -18,7 +20,7 @@ import { as, ok, getApp, closeApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
 import { refreshTestList, checkedOut } from '../src/services/testingList.js'
-import { refreshManualDue } from '../src/services/testingManual.js'
+import { refreshManualDue, ENDINGS, ACCEPT, EVIDENCE_WORDS } from '../src/services/testingManual.js'
 import { listTests } from '../../scripts/testing/catalogue.mjs'
 import { env } from '../src/config/env.js'
 
@@ -131,7 +133,11 @@ test('GET manual lists the registry\'s manual checks: steps, proof, areas, evide
   assert.deepEqual(r.checks.find(c => c.id === 'office-app-phone').steps, [])
   assert.equal(r.checks.find(c => c.id === 'android-hub-trials').status, 'not-built')
   assert.equal(r.checks.find(c => c.id === 'android-hub-trials').steps.length, 7)
-  assert.deepEqual(r.limits, { files: 10, bytes: 10 * 1024 * 1024, keep_months: 13, runs_shown: 20 })
+  assert.deepEqual(r.limits, { files: 10, bytes: 10 * 1024 * 1024, keep_months: 13, runs_shown: 20, endings: ENDINGS, accept: ACCEPT, kinds: EVIDENCE_WORDS })
+  // The panel's first look at a file reads what evidence may be from here, never a list of its own.
+  for (const e of ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'json', 'txt', 'log']) assert.ok(r.limits.endings.includes(e), e)
+  assert.match(r.limits.accept, /image\/png/)
+  assert.match(r.limits.accept, /\.log/)
 
   // The job's count: never run, and a check that counts no areas says why.
   await refreshManualDue({ root: REPO })
@@ -168,24 +174,33 @@ test('a platform admin records a run with two small evidence files; they are kep
   assert.deepEqual(files, [pictureId + '.png', jsonId + '.json'].sort())
   assert.equal(fs.statSync(path.join(folderOf(run.id), pictureId + '.png')).mode & 0o777, 0o600)
   assert.deepEqual(fs.readFileSync(path.join(folderOf(run.id), pictureId + '.png')), PICTURE)
-  // Its changes since: the head itself was tested, so none.
-  assert.equal(res.json.due.state, 'counted')
-  assert.equal(res.json.due.changes, 0)
-  assert.equal(res.json.due.headline, 'No changes since last run')
+  // The save never counts: its answer is the count as stored, which was made
+  // for no run, so it is not shown until the job counts again.
+  assert.equal(res.json.due.state, 'pending')
+  assert.equal(res.json.due.stale, true)
+  assert.equal(res.json.due.changes, null)
 
   const list = await ok(admin().get(BASE + '/manual'))
   const printer = list.checks.find(c => c.id === CHECK)
   assert.equal(printer.last.id, run.id)
   assert.equal(printer.runs_total, 1)
-  assert.equal(printer.due.stale, false)
+  assert.equal(printer.due.state, 'pending')
+  assert.equal(printer.due.stale, true)
+  // The job's refresh counts it: the head itself was tested, so none.
+  await refreshManualDue({ root: REPO })
+  const counted = (await ok(admin().get(BASE + '/manual'))).checks.find(c => c.id === CHECK).due
+  assert.deepEqual([counted.state, counted.changes, counted.headline, counted.stale], ['counted', 0, 'No changes since last run', false])
 })
 
 test('a run can be recorded with no files, as JSON; the record is checked in words', async () => {
   const r = await admin().post(BASE + '/manual/report-timings/runs', record({ tested_kind: 'app', tested: '1.4.0', place: null, notes: null, result: 'partly' }))
   assert.equal(r.status, 201, JSON.stringify(r.json))
   assert.deepEqual(r.json.run.evidence, [])
-  assert.equal(r.json.due.by_date, true)
-  assert.match(r.json.due.note, /an app version/)
+  assert.equal(r.json.due.state, 'pending')
+  await refreshManualDue({ root: REPO })
+  const due = (await ok(admin().get(BASE + '/manual'))).checks.find(c => c.id === 'report-timings').due
+  assert.equal(due.by_date, true)
+  assert.match(due.note, /an app version/)
   const refused = async (body, words) => {
     const x = await admin().post(BASE + '/manual/report-timings/runs', body)
     assert.equal(x.status, 422, JSON.stringify(x.json))
@@ -255,15 +270,23 @@ test('refusals: an 11th file, a file over 10 MB, a type evidence can\'t be, a we
   await refused([recordField({ result: 'great' }), { filename: 'x.png', data: PICTURE }], 422, /Pick a result/)
   await refused([recordField()], 404, /No such manual check/, BASE + '/manual/no-such-check/runs')
   await refused([recordField()], 404, /No such manual check/, BASE + '/manual/' + encodeURIComponent('../../etc') + '/runs')
-  // A plain .txt and a .log of text are fine, as is a PDF; text that is JSON named .txt stays text.
+  // A plain .txt and a .log of text are fine, as is a PDF; text that is JSON
+  // named .txt stays text. Text saved as UTF-16 (Windows' "Unicode", with its
+  // byte order mark) is kept as UTF-8, so it opens as it was written.
+  const UTF16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Printer log: caf\u00e9 ticket ok\r\n', 'utf16le')])
   const fine = await sendForm('POST', BASE + `/manual/${CHECK}/runs`, PLATFORM, [
     recordField({ result: 'failed' }),
     { filename: 'output.txt', data: Buffer.from('ok 1 - printed\n'), type: 'text/plain' },
     { filename: 'run.log', data: RESULT_JSON, type: 'text/plain' },
     { filename: 'ticket.pdf', data: PDF, type: 'application/pdf' },
+    { filename: 'windows.txt', data: UTF16, type: 'text/plain' },
   ])
   assert.equal(fine.status, 201, JSON.stringify(fine.json))
-  assert.deepEqual(fine.json.run.evidence.map(f => f.type), ['text/plain; charset=utf-8', 'text/plain; charset=utf-8', 'application/pdf'])
+  assert.deepEqual(fine.json.run.evidence.map(f => f.type), ['text/plain; charset=utf-8', 'text/plain; charset=utf-8', 'application/pdf', 'text/plain; charset=utf-8'])
+  const utf8 = Buffer.from('Printer log: caf\u00e9 ticket ok\r\n', 'utf8')
+  assert.equal(fine.json.run.evidence[3].size, utf8.length)
+  const asText = await admin().get(BASE + `/manual/runs/${fine.json.run.id}/evidence/${fine.json.run.evidence[3].id}`)
+  assert.equal(asText.body, utf8.toString('utf8'))
   // Nothing refused left a row or a folder behind.
   assert.equal(await runsOnDisk(), before + 1)
   assert.deepEqual(folders(), [...foldersBefore, String(fine.json.run.id)].sort())
@@ -297,27 +320,53 @@ test('a tenant\'s owner, another tenant\'s owner and a signed-out caller are ref
 })
 
 test('a correction: by the person who recorded it; by another admin only with confirm; the whole record each time', async () => {
+  // The page loaded the run: its version goes back with the correction.
+  const loaded = (await ok(admin().get(BASE + '/manual'))).checks.find(c => c.id === CHECK).runs.find(x => x.id === run.id)
+  assert.equal(loaded.version, run.version)
+  assert.equal(loaded.version, new Date(run.recorded_at).toISOString())
+  // The version is asked for, and a file named twice is refused, before anything changes.
+  const noVersion = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...record(), keep: [pictureId] })
+  assert.equal(noVersion.status, 422)
+  assert.match(noVersion.json.error, /Say which version of the run/)
+  const twice = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...record(), version: loaded.version, keep: [pictureId, pictureId] })
+  assert.equal(twice.status, 422)
+  assert.match(twice.json.error, /named twice/)
   // The recorder drops the JSON and changes the result: the file goes from disk.
-  const mine = await ok(admin().patch(BASE + `/manual/runs/${run.id}`, { ...record({ result: 'partly', notes: 'Cut was late.' }), keep: [pictureId] }))
+  const mine = await ok(admin().patch(BASE + `/manual/runs/${run.id}`, { ...record({ result: 'partly', notes: 'Cut was late.' }), version: loaded.version, keep: [pictureId] }))
   assert.equal(mine.run.result, 'partly')
   assert.equal(mine.run.notes, 'Cut was late.')
   assert.deepEqual(mine.run.evidence.map(f => f.id), [pictureId])
   assert.equal(mine.run.corrected_by, 'test-platform-admin@test.local')
+  assert.notEqual(mine.run.version, loaded.version, 'a correction makes a new version')
   assert.ok(!fs.existsSync(path.join(folderOf(run.id), jsonId + '.json')), 'the dropped file is removed')
   // The whole record: a field left out is refused.
   const { place, ...noPlace } = record()
-  const partial = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...noPlace, keep: [pictureId] })
+  const partial = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...noPlace, version: mine.run.version, keep: [pictureId] })
   assert.equal(partial.status, 422)
-  const noKeep = await admin().patch(BASE + `/manual/runs/${run.id}`, record())
+  const noKeep = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...record(), version: mine.run.version })
   assert.equal(noKeep.status, 422)
   assert.match(noKeep.json.error, /Say which files the run keeps/)
-  const strange = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...record(), keep: [jsonId] })
+  const strange = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...record(), version: mine.run.version, keep: [jsonId] })
   assert.equal(strange.status, 422)
   assert.match(strange.json.error, /not one of this run's/)
 
+  // A correction made on the version the page loaded before the one above
+  // would undo it (and drop a file it no longer names): refused, nothing changes.
+  const stale = await admin().patch(BASE + `/manual/runs/${run.id}`, { ...record({ result: 'passed', place: 'Somewhere else' }), version: loaded.version, keep: [pictureId] })
+  assert.equal(stale.status, 409)
+  assert.equal(stale.json.code, 'changed')
+  assert.match(stale.json.error, /^You corrected this run at \d\d:\d\d, after this page loaded it/)
+  const [kept] = await sql`SELECT result, place FROM test_manual_runs WHERE id = ${run.id}`
+  assert.deepEqual([kept.result, kept.place], ['partly', 'Test bench, TM-m30'])
+  assert.ok(fs.existsSync(path.join(folderOf(run.id), pictureId + '.png')))
+
   // Another platform admin: refused without confirm, nothing changed.
   const other = as(OTHER_ADMIN, null)
-  const refused = await other.patch(BASE + `/manual/runs/${run.id}`, { ...record({ result: 'failed' }), keep: [pictureId] })
+  const otherStale = await other.patch(BASE + `/manual/runs/${run.id}`, { ...record({ result: 'failed' }), version: loaded.version, keep: [pictureId], confirm: true })
+  assert.equal(otherStale.status, 409)
+  assert.equal(otherStale.json.code, 'changed')
+  assert.match(otherStale.json.error, /^test-platform-admin@test\.local corrected this run at/)
+  const refused = await other.patch(BASE + `/manual/runs/${run.id}`, { ...record({ result: 'failed' }), version: mine.run.version, keep: [pictureId] })
   assert.equal(refused.status, 409)
   assert.equal(refused.json.code, 'confirm_needed')
   assert.match(refused.json.error, /test-platform-admin@test\.local recorded this run/)
@@ -328,7 +377,7 @@ test('a correction: by the person who recorded it; by another admin only with co
 
   // With confirm, and a new file added in the same call (multipart).
   const confirmed = await sendForm('PATCH', BASE + `/manual/runs/${run.id}`, OTHER_ADMIN, [
-    { name: 'record', value: JSON.stringify({ ...record({ result: 'failed' }), keep: [pictureId], confirm: true }) },
+    { name: 'record', value: JSON.stringify({ ...record({ result: 'failed' }), version: mine.run.version, keep: [pictureId], confirm: true }) },
     { filename: 'second look.png', data: png(3, 3, [0, 200, 0]), type: 'image/png' },
   ])
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json))
@@ -339,7 +388,7 @@ test('a correction: by the person who recorded it; by another admin only with co
   assert.equal(fs.readdirSync(folderOf(run.id)).length, 2)
   // A file refused in a correction leaves the run as it was.
   const bad = await sendForm('PATCH', BASE + `/manual/runs/${run.id}`, PLATFORM, [
-    { name: 'record', value: JSON.stringify({ ...record(), keep: [pictureId] }) },
+    { name: 'record', value: JSON.stringify({ ...record(), version: confirmed.json.run.version, keep: [pictureId] }) },
     { filename: 'ok.png', data: png(2, 2, [1, 2, 3]), type: 'image/png' },
     { filename: 'page.png', data: Buffer.from('<html></html>'), type: 'image/png' },
   ])
@@ -355,7 +404,7 @@ test('a correction keeps a run to 10 files', async () => {
   assert.equal(full.status, 201, JSON.stringify(full.json))
   assert.equal(full.json.run.evidence.length, 10)
   const more = await sendForm('PATCH', BASE + `/manual/runs/${full.json.run.id}`, PLATFORM, [
-    { name: 'record', value: JSON.stringify({ ...record(), keep: full.json.run.evidence.map(f => f.id) }) },
+    { name: 'record', value: JSON.stringify({ ...record(), version: full.json.run.version, keep: full.json.run.evidence.map(f => f.id) }) },
     { filename: 'eleventh.png', data: PICTURE, type: 'image/png' },
   ])
   assert.equal(more.status, 413)

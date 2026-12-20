@@ -805,10 +805,15 @@ check, with their JSON as evidence. The Android hub's 7 device trials are listed
 > phones (outstanding 494). Evidence is PNG, JPG, GIF, WebP, PDF, JSON or plain text, each read by
 > its content (a web page or an SVG is refused whatever its name), kept through
 > `privateStore.js` under `PRIVATE_DIR/testing/manual/<run id>/<uuid>.<ext>`. The count lives in
-> `test_manual_due`, counted again only when the listed commit or the check's last run moves,
-> under the list's lease; a run that tested an app or hub version, or a commit the history lacks,
-> is counted from its date, and a shallow checkout says "At least". Recording, correcting,
-> deleting and opening evidence need a platform admin in person. One save carries at most 29 MB
+> `test_manual_due`, counted by the test-runs job only (never by a save, which answers "Not
+> counted yet") when the listed commit or the check's last run moves, or a failed count is 10
+> minutes old, under the list's lease; a tick with nothing moved is three reads and no write. A
+> run that tested an app or hub version, or a commit the history lacks, is counted from its date;
+> a commit tested on a pull request's branch counts its own merge only for what the branch changed
+> after it; a file moved out of an area, and a migration named for one, count for it; a shallow
+> checkout says "At least" only when the walk reached its cut. A correction carries the version
+> of the run it was made on and is refused (409 changed) when someone corrected it since.
+> Recording, correcting, deleting and opening evidence need a platform admin in person. One save carries at most 29 MB
 > of files because nginx takes 30 MB a request (outstanding 490). Agent sessions recording runs
 > (T6's later part) is outstanding 489. Code: `api/src/services/testingManual.js`,
 > `admin/src/components/testing/ManualTab.jsx`.

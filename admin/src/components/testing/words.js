@@ -15,6 +15,22 @@ export const RUNS = {
   office: 'In the office',
 }
 
+/**
+ * Where a suite or check runs, in two parts: the word for its kind of run
+ * and the rest of its trigger. A trigger that starts with that word ("By
+ * hand, after a change to a screen") is shown once, never "By hand: By
+ * hand, ...". Returns { word, rest }, rest '' when the trigger adds nothing.
+ */
+export function runsWords(runs) {
+  const word = RUNS[runs?.where] || runs?.where || 'Not set'
+  const trigger = String(runs?.trigger || '').trim()
+  if (!trigger || trigger === word) return { word, rest: '' }
+  if (trigger.toLowerCase().startsWith(word.toLowerCase()) && /^($|[\s,;:])/.test(trigger.slice(word.length))) {
+    return { word, rest: trigger.slice(word.length) }
+  }
+  return { word, rest: ': ' + trigger }
+}
+
 export const NEEDS = {
   nothing: 'Nothing',
   'postgres-redis': 'Postgres and Redis',

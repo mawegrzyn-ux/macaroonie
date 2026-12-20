@@ -16,6 +16,12 @@ DELETE FROM test_cases WHERE kind = 'trial';
 ALTER TABLE test_cases DROP CONSTRAINT IF EXISTS test_cases_kind_check;
 ALTER TABLE test_cases ADD CONSTRAINT test_cases_kind_check
   CHECK (kind IN ('test', 'loop', 'check', 'tool', 'action', 'manual'));
+-- The deploy puts the new lister on disk before this file runs: a test-runs
+-- tick in between lists the new commit with rows of kind 'manual', the old
+-- check refuses them, and the commit is not tried again for 10 minutes
+-- (testingList.js RETRY_MS). Forget that failure, so the first tick after
+-- this migration lists the commit again.
+UPDATE test_list SET tried_sha = NULL, tried_at = NULL, error = NULL WHERE id = 1;
 
 -- One recorded run of a manual check. Evidence files are kept in private
 -- storage under PRIVATE_DIR/testing/manual/<id>/ (services/privateStore.js),

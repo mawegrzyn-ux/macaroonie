@@ -36,10 +36,12 @@ export const queue = new Queue(name, { connection, prefix })
 //   sendWeeklyReport()). Never with no key or no run that week.
 // - the manual checks (C3; migration 376; services/testingManual.js): each
 //   check's changes since its last run, counted from the checkout's git
-//   history only when the listed commit or the check's last run moved, under
-//   the list's lease (refreshManualDue(); a tick with nothing moved is two
-//   queries); and once a day, claimed on test_list, runs over 13 months old
-//   with their evidence removed (sweepManualRuns()).
+//   history only when the listed commit or the check's last run moved (or a
+//   failed count is 10 minutes old), under the list's lease
+//   (refreshManualDue(): a tick with nothing moved is three reads, no write;
+//   a save never counts); and once a day, claimed on test_list, runs over 13
+//   months old with their evidence removed (sweepManualRuns(): one read a
+//   tick once the day is claimed).
 
 export function start(log) {
   const worker = new Worker(name, async () => {

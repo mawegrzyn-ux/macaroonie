@@ -2,9 +2,13 @@
 // (services/testingManual.js): counted on a small git repository made in the
 // system's temp folder, with merges on main that touch a check's areas and
 // merges that don't; a check never run, a commit the history doesn't have,
-// an app version, a listed commit it doesn't have, a shallow clone, no git
-// history and no git at all; then the job's refresh against that repository,
-// and the sweep of runs over 13 months old, claimed once across two ticks.
+// an app version, a listed commit it doesn't have, a shallow clone (exact
+// when the walk stays above the cut, at least when it reaches it), no git
+// history and no git at all; then the job's refresh against that repository
+// (no write when nothing moved, a failed count tried again after 10
+// minutes), the sweep of runs over 13 months old, claimed once across two
+// ticks and a read a tick after; then a run tested on a pull request's
+// branch head, a file moved out of an area and a migration named for one.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -15,7 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { closeApp, sql } from './support/app.mjs'
 import { resetAndSeed } from './support/seed.mjs'
 import { refreshTestList } from '../src/services/testingList.js'
-import { changesSince, refreshManualDue, sweepManualRuns, manualOverview, dueOf } from '../src/services/testingManual.js'
+import { changesSince, refreshManualDue, sweepManualRuns, manualOverview, dueOf, failureWords, RECOUNT_MS } from '../src/services/testingManual.js'
 import { putBuffer, newRecordKey } from '../src/services/privateStore.js'
 import { env } from '../src/config/env.js'
 
@@ -122,6 +126,10 @@ test('merges on main since the run\'s commit that touch the check\'s areas are c
   assert.equal(dueOf({ ...later, head_sha: 'h', basis: 'b' }, 'h', 'b').headline, '1 change since last run')
   assert.equal(dueOf({ ...none, head_sha: 'h', basis: 'b' }, 'h', 'b').headline, 'No changes since last run')
   assert.equal(dueOf({ ...none, head_sha: 'h', basis: 'b' }, 'other', 'b').stale, true)
+  // A count made for another last run is never shown: it waits for the job.
+  assert.deepEqual([dueOf({ ...both, head_sha: 'h', basis: 'b' }, 'h', 'another').state, dueOf({ ...both, head_sha: 'h', basis: 'b' }, 'h', 'another').changes], ['pending', null])
+  // None found on a history cut short says so.
+  assert.equal(dueOf({ ...none, at_least: true, head_sha: 'h', basis: 'b' }, 'h', 'b').headline, 'No changes found since last run (the history is cut short)')
 })
 
 test('never run, no areas, an unknown commit or an app version (by date), an unknown listed commit', async () => {
@@ -152,13 +160,26 @@ test('never run, no areas, an unknown commit or an app version (by date), an unk
 
 test('a shallow history counts what it has and says there may be more; no history and no git say so', async () => {
   // The clone has the last three commits: the run's commit isn't there, so by date, at least.
+  const cutAt = fs.readFileSync(path.join(shallow, '.git', 'shallow'), 'utf8').split('\n').filter(Boolean)
+  assert.ok(cutAt.includes(m3), 'the clone is cut at the till merge')
   const cut = await changesSince({ root: shallow, head: d5, run: run(c0, '2026-01-01T12:00:00Z'), check: { areas: ['hub', 'till'] } })
   assert.equal(cut.state, 'counted')
   assert.equal(cut.at_least, true)
   assert.equal(cut.by_date, true)
-  assert.ok(cut.changes >= 1 && cut.changes <= 3)
-  assert.match(cut.note, /cut short \(a shallow clone\), so there may be more/)
-  assert.match(dueOf({ ...cut, head_sha: 'h', basis: 'b' }, 'h', 'b').headline, /^At least \d changes? since last run$/)
+  // The hub commit straight on main; the till merge the clone is cut at is left
+  // out (git shows a cut commit as adding the whole tree, so it would touch every area).
+  assert.deepEqual(cut.merges.map(m => m.sha), [d5])
+  assert.match(cut.note, /cut short \(a shallow clone\) before the run, so there may be more/)
+  assert.match(dueOf({ ...cut, head_sha: 'h', basis: 'b' }, 'h', 'b').headline, /^At least 1 change since last run$/)
+  const tillOnly = await changesSince({ root: shallow, head: d5, run: run(c0, '2026-01-01T12:00:00Z'), check: { areas: ['till'] } })
+  assert.deepEqual([tillOnly.changes, tillOnly.at_least], [0, true])
+  assert.equal(dueOf({ ...tillOnly, head_sha: 'h', basis: 'b' }, 'h', 'b').headline, 'No changes found since last run (the history is cut short)')
+  // A run on a commit the clone has, or a date after the cut: the walk stays above the cut, so the count is exact.
+  const onIt = await changesSince({ root: shallow, head: d5, run: run(m4, '2026-05-02T00:00:00Z'), check: { areas: ['hub', 'till'] } })
+  assert.deepEqual([onIt.changes, onIt.at_least, onIt.by_date, onIt.note], [1, false, false, null])
+  const lateApp = await changesSince({ root: shallow, head: d5, run: run('1.5.0', '2026-05-15T09:00:00Z', 'app'), check: { areas: ['hub', 'office'] } })
+  assert.deepEqual([lateApp.changes, lateApp.at_least, lateApp.by_date], [1, false, true])
+  assert.doesNotMatch(lateApp.note, /cut short/)
 
   const noHistory = await changesSince({ root: plain, head: d5, run: run(c0, '2026-01-01T12:00:00Z'), check: { areas: ['hub'] } })
   assert.equal(noHistory.state, 'no_git')
@@ -180,7 +201,12 @@ test('the job counts each check once per listed commit and last run, under the l
   assert.equal((await refreshTestList({ root: dir })).listed, d5)
   const first = await refreshManualDue({ root: dir })
   assert.deepEqual(first, { counted: 3 })
+  // Nothing moved: three reads and no write, not even the lease.
+  const versions = async () => (await sql`
+    SELECT (SELECT xmin::text FROM test_list WHERE id = 1) AS list, (SELECT string_agg(xmin::text, ',' ORDER BY check_id) FROM test_manual_due) AS due`)[0]
+  const was = await versions()
   assert.deepEqual(await refreshManualDue({ root: dir }), { skipped: 'up to date' })
+  assert.deepEqual(await versions(), was, 'no row was written')
   let o = await manualOverview('someone')
   const due = id => o.checks.find(c => c.id === id).due
   assert.deepEqual([due('hub-check').state, due('office-check').state, due('docs-check').state], ['never', 'never', 'no_areas'])
@@ -202,17 +228,20 @@ test('the job counts each check once per listed commit and last run, under the l
   const [lease] = await sql`SELECT lease_by FROM test_list WHERE id = 1`
   assert.equal(lease.lease_by, null, 'the lease is given back')
 
-  // A save counts its own check at once (no lease needed).
+  // A save never counts: its count for the run before is not shown, and the job's next tick counts it.
   await sql`INSERT INTO test_manual_runs (check_id, result, tested_kind, tested, recorded_by_sub)
             VALUES ('office-check', 'failed', 'commit', ${m3}, 'someone')`
-  assert.deepEqual(await refreshManualDue({ root: dir, only: 'office-check' }), { counted: 1 })
+  o = await manualOverview('someone')
+  assert.deepEqual([due('office-check').state, due('office-check').headline], ['pending', 'Not counted yet'])
+  assert.deepEqual(await refreshManualDue({ root: dir }), { counted: 1 })
   o = await manualOverview('someone')
   assert.equal(due('office-check').headline, '1 change since last run')
 
   // A check taken out of the registry: its count goes; its runs still show.
   await sql`UPDATE test_list SET suites = (SELECT jsonb_agg(s) FROM jsonb_array_elements(suites) s WHERE s->>'id' <> 'office-check') WHERE id = 1`
-  await refreshManualDue({ root: dir })
+  assert.deepEqual(await refreshManualDue({ root: dir }), { counted: 0, removed: 1 })
   assert.equal((await sql`SELECT count(*)::int AS n FROM test_manual_due WHERE check_id = 'office-check'`)[0].n, 0)
+  assert.deepEqual(await refreshManualDue({ root: dir }), { skipped: 'up to date' }, 'nothing left to remove')
   o = await manualOverview('someone')
   const removed = o.checks.find(c => c.id === 'office-check')
   assert.equal(removed.removed, true)
@@ -230,6 +259,25 @@ test('the job counts each check once per listed commit and last run, under the l
   o = await manualOverview('someone')
   assert.equal(due('hub-check').state, 'error')
   assert.equal(due('hub-check').headline, 'Not counted')
+  // The line that says why, not Node's first line of the stack.
+  assert.match(due('hub-check').note, /^Error: Cannot find module .*check-areas\.mjs/)
+  assert.equal(due('hub-check').stale, false)
+  // Tried again once it is RECOUNT_MS old, not on every tick before.
+  assert.deepEqual(await refreshManualDue({ root: dir }), { skipped: 'up to date' })
+  const later = Date.now() + RECOUNT_MS + 1000
+  const [failed] = await sql`SELECT * FROM test_manual_due WHERE check_id = 'hub-check'`
+  assert.equal(dueOf(failed, m4, failed.basis, later).stale, true, 'the page shows it waiting to be counted again')
+  assert.deepEqual(await refreshManualDue({ root: dir, now: later }), { counted: 1 })
+  o = await manualOverview('someone')
+  assert.deepEqual([due('hub-check').state, due('hub-check').headline], ['counted', '1 change since last run'])
+})
+
+test('a failed count in one line: git\'s fatal line, a script\'s error line, a time-out, no program', () => {
+  assert.equal(failureWords({ stderr: 'fatal: bad object deadbeef\n', message: 'Command failed: git log' }), 'fatal: bad object deadbeef')
+  assert.equal(failureWords({ stderr: 'node:internal/x:1\n  throw err;\n  ^\n\nSyntaxError: Unexpected token\n    at foo (x.js:1)\n\nNode.js v22.0.0\n', message: 'Command failed' }), 'SyntaxError: Unexpected token')
+  assert.match(failureWords({ killed: true, signal: 'SIGTERM' }), /^Stopped after 60 s/)
+  assert.equal(failureWords({ code: 'ENOENT', message: 'spawn git ENOENT' }), 'Git or Node is not there to run on the server.')
+  assert.equal(failureWords(new Error('first line\nsecond')), 'first line')
 })
 
 test('runs over 13 months old and their files are removed once a day, claimed once across two ticks; stray folders too', async () => {
@@ -259,10 +307,66 @@ test('runs over 13 months old and their files are removed once a day, claimed on
   assert.deepEqual((await sql`SELECT id FROM test_manual_runs ORDER BY id`).map(r => Number(r.id)), [young])
   assert.deepEqual(fs.readdirSync(manualRoot()).sort(), [String(young), '999002'].sort())
   assert.ok(!fs.existsSync(path.join(manualRoot(), String(old))))
+  // Once the day is claimed, a tick is one read: no write.
+  const [before] = await sql`SELECT xmin::text AS v FROM test_list WHERE id = 1`
   assert.deepEqual(await sweepManualRuns({ now }), { skipped: 'swept today' })
+  assert.equal((await sql`SELECT xmin::text AS v FROM test_list WHERE id = 1`)[0].v, before.v)
   // The next day: the other run has passed 13 months now, and the folder made a moment ago is a day old.
   const next = await sweepManualRuns({ now: new Date('2027-03-11T04:00:00Z') })
   assert.deepEqual(next, { removed: 1, folders: 1 })
   assert.deepEqual(fs.readdirSync(manualRoot()), [])
   assert.equal((await sql`SELECT count(*)::int AS n FROM test_manual_runs`)[0].n, 0)
+})
+
+test('a run tested on a pull request\'s branch head: its own merge counts only for what the branch changed after it', async () => {
+  // A branch whose head was tested (the browser check run on the branch), then merged with --no-ff.
+  git(dir, null, 'checkout', '-q', 'main')
+  git(dir, '2026-07-01T10:00:00Z', 'checkout', '-q', '-b', 'feature')
+  write({ 'hub/a.js': '// the hub, on a branch\n' })
+  git(dir, '2026-07-01T10:00:00Z', 'commit', '-q', '-am', 'Hub: branch work')
+  const f1 = head()
+  git(dir, '2026-07-02T10:00:00Z', 'checkout', '-q', 'main')
+  git(dir, '2026-07-02T10:00:00Z', 'merge', '-q', '--no-ff', '-m', 'Hub: branch work (#6)', 'feature')
+  const m6 = head()
+  const tested = await changesSince({ root: dir, head: m6, run: run(f1, '2026-07-01T11:00:00Z'), check: { areas: ['hub'] } })
+  assert.deepEqual([tested.state, tested.changes, tested.since_sha, tested.at_least], ['counted', 0, f1, false])
+
+  // Tested part way: a later branch commit to the hub counts, through its merge; one to the till before the test doesn't.
+  git(dir, '2026-07-03T10:00:00Z', 'checkout', '-q', '-b', 'second')
+  write({ 'pos/b.js': '// the till, on a branch\n' })
+  git(dir, '2026-07-03T10:00:00Z', 'commit', '-q', '-am', 'Till: branch work')
+  const g1 = head()
+  write({ 'hub/a.js': '// the hub, after the test\n' })
+  git(dir, '2026-07-04T10:00:00Z', 'commit', '-q', '-am', 'Hub: after the test')
+  git(dir, '2026-07-05T10:00:00Z', 'checkout', '-q', 'main')
+  git(dir, '2026-07-05T10:00:00Z', 'merge', '-q', '--no-ff', '-m', 'Till and hub (#7)', 'second')
+  const m7 = head()
+  const hub = await changesSince({ root: dir, head: m7, run: run(g1, '2026-07-03T11:00:00Z'), check: { areas: ['hub'] } })
+  assert.deepEqual([hub.changes, hub.merges.map(m => m.sha)], [1, [m7]])
+  const till = await changesSince({ root: dir, head: m7, run: run(g1, '2026-07-03T11:00:00Z'), check: { areas: ['till'] } })
+  assert.equal(till.changes, 0)
+  // From the first branch's head, the second merge changed both.
+  const both = await changesSince({ root: dir, head: m7, run: run(f1, '2026-07-01T11:00:00Z'), check: { areas: ['hub', 'till'] } })
+  assert.deepEqual(both.merges.map(m => m.sha), [m7])
+})
+
+test('a file moved out of an area counts for the area it left; a migration counts for the area in its name', async () => {
+  const start = head()
+  git(dir, '2026-08-01T10:00:00Z', 'mv', 'hub/a.js', 'shared/x.js')
+  git(dir, '2026-08-01T10:00:00Z', 'commit', '-q', '-m', 'Move the hub file to shared')
+  const moved = head()
+  const hub = await changesSince({ root: dir, head: moved, run: run(start, '2026-07-06T00:00:00Z'), check: { areas: ['hub'] } })
+  assert.deepEqual(hub.merges.map(m => m.sha), [moved], 'the old path is in the hub')
+
+  write({ 'migrations/400_hub_printer_queue.sql': '-- made up\n', 'migrations/401_till-x_other.sql': '-- made up\n' })
+  git(dir, '2026-08-02T10:00:00Z', 'add', '-A')
+  git(dir, '2026-08-02T10:00:00Z', 'commit', '-q', '-m', 'Hub: printer queue table')
+  const mig = head()
+  const after = await changesSince({ root: dir, head: mig, run: run(moved, '2026-08-01T11:00:00Z'), check: { areas: ['hub'] } })
+  assert.deepEqual(after.merges.map(m => m.sha), [mig])
+  const money = await changesSince({ root: dir, head: mig, run: run(moved, '2026-08-01T11:00:00Z'), check: { areas: ['money'] } })
+  assert.equal(money.changes, 0)
+  // A check's own path glob for migrations still works beside it.
+  const byPath = await changesSince({ root: dir, head: mig, run: run(moved, '2026-08-01T11:00:00Z'), check: { paths: ['migrations/*_till-x_*.sql'] } })
+  assert.equal(byPath.changes, 1)
 })

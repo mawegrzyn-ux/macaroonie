@@ -17,11 +17,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Loader2, CircleCheck, CircleX, CircleAlert, CircleSlash, CircleDashed, GitMerge, Image as ImageIcon, FileText, Pencil, Trash2, Plus } from 'lucide-react'
+import { ChevronRight, Loader2, CircleCheck, CircleX, CircleAlert, CircleSlash, CircleDashed, GitMerge, Image as ImageIcon, FileText, Pencil, Trash2, Plus, RotateCw } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { BackLink, Tag } from './parts'
-import { plural, short, day, clock, ago, RUNS, NEEDS } from './words'
+import { plural, short, day, clock, ago, runsWords, NEEDS } from './words'
 import { MANUAL_RESULT, CHECK_STATUS, testedWords, sizeWords, isImage, refusalWords } from './manualWords'
 import ManualRecord from './ManualRecord'
 
@@ -54,9 +54,9 @@ export function ManualResult({ result, testid }) {
   )
 }
 
-/** The changes since the last run, as a word in its colour. */
+/** The changes since the last run, as a word in its colour (none found on a history cut short is grey, not green). */
 function DueBadge({ due, testid }) {
-  const tone = due.state === 'counted' ? (due.changes ? 'wait' : 'pass') : due.state === 'never' ? 'wait' : 'off'
+  const tone = due.state === 'counted' ? (due.changes ? 'wait' : due.at_least ? 'off' : 'pass') : due.state === 'never' ? 'wait' : 'off'
   return (
     <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs', TONES[tone])} data-testid={testid} data-state={due.state}>
       <GitMerge className="w-3.5 h-3.5" aria-hidden="true" /> {due.headline}
@@ -64,11 +64,19 @@ function DueBadge({ due, testid }) {
   )
 }
 
+/** The check's id from the address; a cut-off or typed link that is not valid escapes stays as it is. */
+function checkIdOf(pathname) {
+  const seg = pathname.replace(/\/+$/, '').split('/')[3] || ''
+  try { return decodeURIComponent(seg) || null } catch { return seg || null }
+}
+
+const retryClass = 'min-h-[48px] px-4 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-2 touch-manipulation hover:bg-muted/40'
+
 export default function ManualTab() {
   const api = useApi()
   const { pathname } = useLocation()
-  const id = decodeURIComponent(pathname.replace(/\/+$/, '').split('/')[3] || '') || null
-  const { data, isLoading, error } = useQuery({
+  const id = checkIdOf(pathname)
+  const { data, isLoading, error, refetch, isFetching, dataUpdatedAt } = useQuery({
     queryKey: ['testing-manual'],
     queryFn: () => api.get('/platform/testing/manual'),
     // The job counts the changes within a minute of a new commit or run.
@@ -77,14 +85,32 @@ export default function ManualTab() {
   if (isLoading) {
     return <p className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Loading the manual checks</p>
   }
-  if (error || !data) {
-    return <p className="text-sm text-red-700 py-6" role="alert">The manual checks could not be loaded: {error?.message || 'no answer from the server'}. Try again in a moment.</p>
+  // Nothing loaded yet: the whole tab says so. Once loaded, a failed re-read
+  // keeps the page (and any open panel, with what was typed) and says so above it.
+  if (!data) {
+    return (
+      <div className="py-6 space-y-3" role="alert" data-testid="manual-load-error">
+        <p className="text-sm text-red-700">The manual checks could not be loaded: {error?.message || 'no answer from the server'}.</p>
+        <button type="button" onClick={() => refetch()} disabled={isFetching} className={retryClass} data-testid="manual-retry">
+          <RotateCw className={cn('w-4 h-4', isFetching && 'animate-spin')} aria-hidden="true" /> Try again
+        </button>
+      </div>
+    )
   }
+  const stale = error && (
+    <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-sm" role="status" data-testid="manual-refresh-failed">
+      <span className="flex-1 min-w-[12rem]">Could not refresh the list: showing what was loaded at {new Date(dataUpdatedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.</span>
+      <button type="button" onClick={() => refetch()} disabled={isFetching} className={retryClass} data-testid="manual-retry">
+        <RotateCw className={cn('w-4 h-4', isFetching && 'animate-spin')} aria-hidden="true" /> Try again
+      </button>
+    </div>
+  )
   if (id) {
     const check = data.checks.find(c => c.id === id)
     if (!check) {
       return (
         <div className="space-y-4">
+          {stale}
           <BackLink to="/testing/manual">All manual checks</BackLink>
           <p className="text-sm border rounded-xl bg-background px-5 py-4" data-testid="manual-missing">
             There is no manual check <span className="font-mono">{id}</span> in the list, and no runs of one are kept.
@@ -92,9 +118,9 @@ export default function ManualTab() {
         </div>
       )
     }
-    return <CheckView check={check} data={data} />
+    return <div className="space-y-4">{stale}<CheckView check={check} data={data} /></div>
   }
-  return <CheckList data={data} />
+  return <div className="space-y-4">{stale}<CheckList data={data} /></div>
 }
 
 function CheckList({ data }) {
@@ -135,7 +161,7 @@ function CheckList({ data }) {
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <ManualResult result={c.last?.result} testid="manual-row-result" />
-                      {c.last && <span>{ago(c.last.recorded_at)} by {c.last.recorded_by || 'a platform admin'}</span>}
+                      {c.last && <span>{ago(c.last.recorded_at)} by {c.last.recorded_by || 'a platform admin'}: {testedWords(c.last)}</span>}
                       {!c.removed && c.due.state !== 'never' && <DueBadge due={c.due} testid="manual-row-due" />}
                     </div>
                   </div>
@@ -176,7 +202,7 @@ function CheckView({ check: c, data }) {
           {c.command && <><dt className="text-muted-foreground">Command</dt><dd className="font-mono text-xs break-all">{c.command}</dd></>}
           {c.tool && <><dt className="text-muted-foreground">Tool</dt><dd><Link className={cn(linkClass, '-my-3.5')} to={'/testing/tests/' + encodeURIComponent(c.tool)}>{c.tool}</Link>, in the Tests tab</dd></>}
           {c.needs.length > 0 && <><dt className="text-muted-foreground">Needs</dt><dd>{c.needs.map(n => NEEDS[n] || n).join(', ')}</dd></>}
-          {c.runs_where?.where && <><dt className="text-muted-foreground">When</dt><dd>{RUNS[c.runs_where.where] || c.runs_where.where}{c.runs_where.trigger ? ': ' + c.runs_where.trigger : ''}</dd></>}
+          {c.runs_where?.where && <><dt className="text-muted-foreground">When</dt><dd>{runsWords(c.runs_where).word}{runsWords(c.runs_where).rest}</dd></>}
           {c.docs && <><dt className="text-muted-foreground">Written up in</dt><dd className="font-mono text-xs break-all">{c.docs}</dd></>}
         </dl>
       </section>
@@ -268,19 +294,24 @@ function RunRow({ run: r, check, data, onNotice }) {
   const api = useApi()
   const qc = useQueryClient()
   const [correcting, setCorrecting] = useState(false)
+  // Why the panel opened again: the run changed meanwhile, and shows now as it is.
+  const [changed, setChanged] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [problem, setProblem] = useState(null)
   const remove = useMutation({
     mutationFn: () => api.delete('/platform/testing/manual/runs/' + r.id, { confirm: true }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['testing-manual'] }); onNotice('Run deleted, with its files.') },
-    onError: err => setProblem(refusalWords(err)),
+    onError: err => { qc.invalidateQueries({ queryKey: ['testing-manual'] }); setProblem(refusalWords(err, 'delete')) },
   })
   if (correcting) {
+    // Keyed by the run's version: when the list comes back with the run as it
+    // is now, the panel opens again on that, with why.
     return (
       <li className="p-3">
-        <ManualRecord check={check} run={r} checkedOut={data.checked_out || data.list.commit} limits={data.limits}
-          onCancel={() => setCorrecting(false)}
-          onDone={() => { setCorrecting(false); onNotice('Correction saved.') }} />
+        <ManualRecord key={r.version} check={check} run={r} checkedOut={data.checked_out || data.list.commit} limits={data.limits}
+          first={changed} onChanged={setChanged}
+          onCancel={() => { setCorrecting(false); setChanged(null) }}
+          onDone={() => { setCorrecting(false); setChanged(null); onNotice('Correction saved.') }} />
       </li>
     )
   }
@@ -341,7 +372,7 @@ function EvidenceFile({ runId, file: f }) {
   useEffect(() => {
     if (!open || url) return
     let gone = false
-    api.blob(path).then(b => { if (!gone) setUrl(URL.createObjectURL(b)) }).catch(err => setProblem(refusalWords(err)))
+    api.blob(path).then(b => { if (!gone) setUrl(URL.createObjectURL(b)) }).catch(err => setProblem(refusalWords(err, 'open')))
     return () => { gone = true }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
@@ -349,7 +380,7 @@ function EvidenceFile({ runId, file: f }) {
   return (
     <li data-testid="manual-evidence-file">
       <button type="button" data-testid="manual-evidence-open"
-        onClick={() => { setProblem(null); if (image) setOpen(o => !o); else api.download(path, f.name).catch(err => setProblem(refusalWords(err))) }}
+        onClick={() => { setProblem(null); if (image) setOpen(o => !o); else api.download(path, f.name).catch(err => setProblem(refusalWords(err, 'open'))) }}
         className="min-h-[48px] inline-flex items-center gap-2 text-left text-primary font-medium underline-offset-2 hover:underline touch-manipulation">
         {image ? <ImageIcon className="w-4 h-4 shrink-0" aria-hidden="true" /> : <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />}
         <span className="break-all">{f.name}</span>

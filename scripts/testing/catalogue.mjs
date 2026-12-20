@@ -617,7 +617,6 @@ export function partsOf(files, total = 4, alone = []) {
   return out
 }
 
-/** Each file's area, from check-areas.mjs which (the commit's own map when it has one). */
 // ── Manual checks (C3) ──────────────────────────────────────
 
 export const MANUAL_STATUS = ['ready', 'parked', 'to-write', 'not-built']
@@ -679,7 +678,14 @@ export function manualProblems(s, tree, registry, areas) {
   else for (const a of named) if (!areas.has(a)) out.push(`it names the area ${a}, which is not in areas.json`)
   const globs = s.paths ?? []
   if (!Array.isArray(globs)) out.push('its paths must be a list')
-  else for (const g of globs) if (!inTree(tree, g)) out.push(`its path ${g} matches nothing in the code`)
+  else {
+    for (const g of globs) {
+      const clean = String(g).replace(/\/+$/, '')
+      // The count matches each path whole (globRe): a folder with no glob would match no file in it.
+      if (!clean.includes('*') && !tree.files.has(clean) && tree.names.some(f => f.startsWith(clean + '/'))) out.push(`its path ${g} is a folder: write it as ${clean}/**`)
+      else if (!inTree(tree, g)) out.push(`its path ${g} matches nothing in the code`)
+    }
+  }
   if (!(named.length || globs.length) && !(typeof s.notCounted === 'string' && s.notCounted.trim())) {
     out.push('it names no areas or paths, and no notCounted to say why its changes are not counted')
   }
@@ -691,6 +697,7 @@ export function manualProblems(s, tree, registry, areas) {
   return out
 }
 
+/** Each file's area, from check-areas.mjs which (the commit's own map when it has one). */
 function areasOf(root, tree, files) {
   if (!files.length) return new Map()
   let dir = root, tmp = null
