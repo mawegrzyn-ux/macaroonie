@@ -3,8 +3,9 @@
 // testing area, docs/TESTING.md Part 1, wave 2): services/testingTrends.js and
 // its route, the Trends tab, the weekly mail and its claim (migration 375),
 // the Platform page's Tests last night card and its route, and the fake
-// clock's workflow and result line. Docs.jsx gathers every file in this
-// folder (except parts.jsx) and shows them by order, then id.
+// clock's workflow and result line; C4's flaky tests and tests that fail
+// at a risky hour. Docs.jsx gathers every file in this folder (except
+// parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, Code, DataTable, InfoBox } from './parts.jsx'
 
 export const id = 'testing-trends'
@@ -21,7 +22,12 @@ const SHAPE = `GET /api/platform/testing/trends?days=30
   ci: { parts: [{ name, runs, median_s, p90_s }], slowest },
   sim: { scenarios: [{ name, runs, latest_ms, median_ms, max_ms,
                        series: [{ at, p95_ms, ok }] }] },
-  flaky: { built: false, tests: [] },
+  flaky: { built: true, from, to, kept_days: 30, total,
+           tests: [{ file, suite, name, kind, line, same_commit, flips, failed,
+                     last: { rule, error, failed: { run_id, run_number, attempt, at, sha, on_main },
+                             passed: { ... } } }] },
+  clock: { nights, tests: [{ file, suite, name, line, nights, last: { run_id, run_number, at },
+                             moments: [{ id, label, at, nights }] }] },
   watch }`
 
 const CLAIM = `UPDATE test_github SET weekly_week = <last week's Monday>, weekly_claimed_at = now(), ...
@@ -61,9 +67,36 @@ export function Section() {
           ['Days', 'Passed and failed per UK day (created_at in Europe/London), for the strip'],
           ['CI\u2019s parts', 'Each job of a CI run (test_runs.jobs) that completed with success or failure, from its own started_at and completed_at (read only when both are ISO seconds): median and p90 per job name; slowest is the longest median'],
           ['Simulator', 'The p95_ms of each scenario in each run\u2019s result line (kind sim): latest, median (percentile(), interpolated as percentile_cont is) and highest, and the series with each run\u2019s time and whether that scenario passed'],
-          ['Flaky', '{ built: false, tests: [] }: C4 fills it from the results per test (docs/TESTING.md Part 2)'],
+          ['Flaky', 'flakyTests(): the one rule, below. The window starts no earlier than KEEP_DAYS (30) ago, as the results per test are kept that long; kept_days says so'],
+          ['Clock', 'clockTests(): every failing test named in the moments of the fake clock\u2019s finished runs on main (schedule or workflow_dispatch, kind clock) in the window, with the moments and the nights it failed at, the most nights first'],
         ]}
       />
+
+      <H3>Flaky tests: flakyTests()</H3>
+      <P>
+        One rule, read by the Trends tab and the weekly mail. It starts from the files and commits
+        with a failing test (<Mono>test_failures</Mono>, status failed, not kind file, not a
+        fork) in the window, reads every run of those files in the window and every run of those
+        commits with <Mono>readFileRuns()</Mono> (<Mono>testingResults.js</Mono>), and decides
+        each failed row&apos;s result in other runs with <Mono>resultsIn()</Mono>, the Tests
+        tab&apos;s rule: a pass is a test with no row in a file that reported in full; a file cut
+        short, a line that left rows out or a file that failed first is never a pass.
+      </P>
+      <DataTable
+        head={['Rule', 'Counts when', 'Its limit']}
+        rows={[
+          ['same_commit', 'The test failed in one run or attempt and passed in another of the same sha (any branch, attempts of a re-run included: each attempt keeps its rows since migration 375)', 'A pull request run tests the merge of its head with the base at that moment, so two runs of one head sha can differ when main moved'],
+          ['flip', 'The test failed in a run on main (its current attempt) and passed in the next run on main that reported its file, at another sha, with an equal non-null listed (the lister\u2019s test count at each commit)', 'No diff is read: a fix to the test\u2019s body or to the code it tests, adding or removing no test in the file, counts as a flip. Each row names both runs and the latest pair so a person can tell'],
+        ]}
+      />
+      <P>
+        A test that stays failing is never flaky. Each test gets <Mono>same_commit</Mono> (the
+        commits that showed it), <Mono>flips</Mono>, <Mono>failed</Mono> (its failing runs and
+        attempts) and <Mono>last</Mono> (the latest pair, with the rule and the error); the most
+        counts first, at most <Mono>FLAKY_LIMIT</Mono> (100), with <Mono>total</Mono>. Both runs
+        of a pair must be in the window. A loop test&apos;s name is its run name, and its link
+        opens its file at <Mono>?test=</Mono> with that name.
+      </P>
 
       <H3>Routes</H3>
       <P>
@@ -114,7 +147,9 @@ export function Section() {
         than send it twice; a Monday the server is down all day is not caught up.
         <Mono> weeklyReport({'{ from, to }'})</Mono> builds the subject, the sections (The week,
         Nightly runs, Failing on main now with <Mono>failingLines()</Mono> and a link to each run,
-        Slowest part of CI, Flaky tests) and the HTML, every text escaped, and
+        Slowest part of CI, Flaky tests: up to <Mono>FLAKY_IN_MAIL</Mono> (10) by
+        <Mono> flakyLine()</Mono>, each linked by <Mono>testLink()</Mono> to the test&apos;s view,
+        and how many more) and the HTML, every text escaped, and
         <Mono> mailAdmins()</Mono> (<Mono>testingRuns.js</Mono>) sends it to every active platform
         admin with the platform&apos;s own mail credentials.
       </P>
@@ -152,7 +187,9 @@ export function Section() {
         links, the next week), <Mono>lastNight()</Mono>, the routes&apos; windows and refusals
         (a tenant owner 403, signed out 401). The fake clock&apos;s line in
         <Mono> testing-runs.test.mjs</Mono>, <Mono>testing-runs-tools.test.mjs</Mono> and
-        <Mono> scripts/testing/test/tests-result.test.mjs</Mono>. The stand-in&apos;s browser
+        <Mono> scripts/testing/test/tests-result.test.mjs</Mono>. The flaky rule (both rules, a
+        re-run&apos;s attempts, a test that stays failing, a file that changed between the runs)
+        and <Mono>clockTests()</Mono> in <Mono>api/test/testing-history.test.mjs</Mono>. The stand-in&apos;s browser
         scenario (<Mono>scripts/testing/github-standin.mjs</Mono>) adds a month of CI runs with
         their jobs, six nights of the simulator and two of the fake clock, for the browser check.
       </P>

@@ -16,9 +16,11 @@ test (CI's reporter and result lines, the Windows check lines, `test_file_result
 from appendix C4 and C7 where the notes under them say so). Wave 2, reduced, is built (20 Dec
 2026, migration 375): `fake-clock.yml` every night with its result per moment, the Trends tab and
 `GET trends` from one reader (`testingTrends.js`), the Monday mail claimed once, and a Tests last
-night card on Platform's Services tab. C4 (the 30-result strip, flaky tests in Trends, the fake-clock
-moments per test) is next: Trends returns `flaky: { built: false, tests: [] }` and shows its card
-for it. **Not being built**: the temporary copy of live and its rehearsal
+night card on Platform's Services tab. C4, per test over time, is built (20 Dec 2026, added to
+migration 375): each test's last 30 results on main as a strip on its file's page and in its own
+view (`?test=`), with its last pass and last failure, the fake clock's moments per test, and the
+flaky tests and the tests that fail at a risky hour in Trends and the weekly mail (one reader,
+`resultsIn()`; flaky by `flakyTests()`; the notes under section 4 say how it differs). **Not being built**: the temporary copy of live and its rehearsal
 (wave 3, section 2), and the key that can start runs with everything that hangs on it (section 4).
 
 Part 1 is the main design. Part 2 is the Tests list, a tab of the same page.
@@ -511,10 +513,19 @@ Four small parts (appendix C has the detail):
 | **C1. The list** | The registry, the lister with its own tests, the CI coverage check and count line, `test_cases` and its refresh, the routes, the Tests tab, Help and Docs (the area itself was made in wave 0) | First after wave 0. No key, no runner | **2 to 2.5 h** |
 | **C2. Results per test** | The reporter and result line on each CI test step, the Windows `TESTPLAT-CHECK` lines, `test_file_results` and `test_failures`, results on the page | With wave 1 | **1 to 1.5 h** on top of wave 1, plus 20 to 30 min proving it on real runs, one with a failing test |
 | **C3. Manual checks** | The manual entries, `test_manual_runs`, the Record panel, private evidence, changes since the last run | After wave 2. No key: due-counting reads the server's git history | **1.5 to 2 h** |
-| **C4. Per test over time** | The 30-result strip and flaky tests in Trends; the fake-clock moments from `fake-clock.yml`'s nightly run | With wave 2 | **45 min to 1 h** |
+| **C4. Per test over time** | The 30-result strip and flaky tests in Trends; the fake-clock moments from `fake-clock.yml`'s nightly run | With wave 2 | **45 min to 1 h** (built 20 Dec 2026) |
 
 Each step is useful on its own: after C1 every test is listed at the deployed commit, after C2 each
 has its last result on `main`, and after C3 the checks done by hand have a history.
+
+As built (C4): the strip is worked out when a file's page asks, from the results kept 30 days, not
+stored. A test's own view is its file's page with the test picked (`?test=`, `?line=` for a check),
+opened in its row. Flaky has two rules, in `flakyTests()` (`api/src/services/testingTrends.js`):
+failed and passed on one commit (a re-run's attempts, which now keep their own rows, or another run
+of the same sha), or a flip on main: failed, then passed in the next run on main that reported the
+file, at another commit whose file holds as many tests. No diff is read (GitHub is never asked), so
+a fix that adds or removes no test looks like a flip; each row names both runs. Outstanding 477 to
+486 hold the limits.
 
 ---
 
@@ -797,8 +808,9 @@ A renamed test is a new test. The old name shows "gone since <commit>" for 30 da
 
 As built (C2): `test_file_results` and `test_failures` are in migration 374 and kept 30 days; a
 test's last status on `main`, its last failure and the file's last result are worked out when the
-page asks (`api/src/services/testingResults.js`), not stored on `test_cases`. The 30-result strip,
-the last pass and fails in 30 days are not built (outstanding 470).
+page asks (`api/src/services/testingResults.js`), not stored on `test_cases`. As built (C4): the
+30-result strip, the last pass and the passes and fails in 30 days are worked out the same way
+(`lastTestResults()`); the filter by last result and Add to backlog are not built (outstanding 470).
 
 The routes, under `/api/platform/testing`, all behind `requirePlatformAdmin`: `GET tests` (the header
 totals and the suites), `GET tests/:suite` (its files), `GET tests/:suite/file?path=` (a file's tests),

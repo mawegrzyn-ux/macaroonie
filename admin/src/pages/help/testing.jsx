@@ -156,6 +156,42 @@ export function Section() {
         since. After 30 days they drop off the list.
       </P>
 
+      <H3>Each test over time</H3>
+      <P>
+        Each test&apos;s row has a strip of its last 30 results on main, oldest on the left, with
+        the results written beside it (&ldquo;28 passed, 2 failed&rdquo;). Results are kept 30
+        days, so the strip only goes back that far, and the page says so. Each result has its own
+        shape as well as its colour:
+      </P>
+      <DataTable
+        head={['Result', 'Shape', 'What it means']}
+        rows={[
+          ['Passed', 'A blue bar', 'It passed in that run'],
+          ['Failed', 'A tall red bar', 'It failed in that run'],
+          ['Skipped or to do', 'A low grey bar', 'It was told to skip, or is marked to do'],
+          ['Did not run', 'A hollow red box', 'The file failed before its tests reported, so it did not run'],
+          ['Not known', 'A dashed grey box', 'The run did not say: it stopped before the file reported, or its result line named only the first 100 failures. Never counted as passed'],
+          ['Not in the file yet', 'A grey dash', 'The run was before the test was written'],
+        ]}
+      />
+      <P>
+        Tap <strong>History</strong> on a row to open the test&apos;s own view in its row (the
+        link can be shared). It has the strip at full size: tap a result, or move along the strip
+        with the arrow keys, to see that run&apos;s result with <strong>Open run</strong>; the
+        newest is picked first, and <strong>Each of the 30 runs as a list</strong> has them all as
+        links. Below are how many of the runs in the 30 days it passed and failed,
+        <strong> Last passed</strong> and <strong>Last failed</strong> with their runs, and the
+        last failure&apos;s error (its first 2 KB; the run&apos;s log has the rest).
+      </P>
+      <P>
+        For an API test, the view also says how it did at each of the fake clock&apos;s moments in
+        the latest nightly run on main: <strong>Passed</strong>, <strong>Failed</strong> with its
+        error, or <strong>Not known</strong> when that moment did not name all its failures. A row
+        whose test failed at a moment says, for example, <strong>Failed at 03:30 on the fake
+        clock</strong>. The Trends tab lists the flaky tests and the tests that fail at a risky
+        hour, each linked to this view (Help: Testing: trends and the weekly mail).
+      </P>
+
       <H3>Search and filters</H3>
       <P>
         Type at least two letters of a test&apos;s name or file and press <strong>Search</strong>.
@@ -181,8 +217,9 @@ export function Section() {
       <H3>Links</H3>
       <P>
         Every level has its own address, so a link can be shared: <Mono>/testing/tests</Mono> for
-        the list (with its filters), <Mono>/testing/tests/api</Mono> for a suite, and
-        <Mono> /testing/tests/api/api/test/core-moves.test.mjs</Mono> for a file.
+        the list (with its filters), <Mono>/testing/tests/api</Mono> for a suite,
+        <Mono> /testing/tests/api/api/test/core-moves.test.mjs</Mono> for a file, and the same
+        with <Mono>?test=</Mono> and a test&apos;s name for that test&apos;s own view.
       </P>
 
       <P>
@@ -193,8 +230,8 @@ export function Section() {
 
       <H3>Not on the page yet</H3>
       <P>
-        Running anything from the page, recording a check done by hand, a filter by last result,
-        trends over time and adding a failing test to the backlog come in later steps. The views
+        Running anything from the page, recording a check done by hand, a filter by last result
+        and adding a failing test to the backlog come in later steps. The views
         by area, by pipeline and of manual checks are not built yet.
       </P>
     </section>

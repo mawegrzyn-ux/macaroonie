@@ -2,7 +2,8 @@
 // The Help page's "Testing: trends, the weekly mail and the fake clock"
 // section: the Testing page's Trends tab, the Monday mail, the fake clock
 // tool and the Tests last night card on Platform's Services tab, for
-// platform admins (docs/TESTING.md, wave 2). Help.jsx gathers every file in
+// platform admins (docs/TESTING.md, wave 2), with the flaky tests and the
+// tests that fail at a risky hour (C4). Help.jsx gathers every file in
 // this folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
 
@@ -37,7 +38,8 @@ export function Section() {
           ['Pass rate and time, by tool', 'One row per tool: its runs, its pass rate (runs that passed out of the runs that passed or failed), the same on main only, how long a run takes (the median: half the runs took less; and the 90th percentile: nine in ten took less), and a strip with a mark for each day it ran, blue for passed and red for failed. Tap a tool to see its runs. The nightly tools say Every night.'],
           ['CI\u2019s parts, slowest first', 'Each job of CI with its median time as a bar, its 90th percentile and how many runs it is counted from. The top one, marked Slowest, is the one to split or speed up first.'],
           ['Simulator: response time by scenario', 'For each scenario the simulator runs every night: its runs, its latest p95 (95 requests in 100 were answered faster than this), its median and its highest, and a line of each night\u2019s value with the latest marked.'],
-          ['Flaky tests', 'Not counted yet. Tests that both pass and fail on the same version of the code will be listed here once each test\u2019s results are kept.'],
+          ['Flaky tests', 'Each test that failed and passed with nothing changed (see Flaky tests below), the most often first: how it counts, how many runs it failed in, and the runs of its latest failure and pass. Tap a test to open it on its file\u2019s page.'],
+          ['Tests that fail at a risky hour', 'Each test that failed at one of the fake clock\u2019s moments on main (see The fake clock below), the most nights first: the moments it failed at with how many nights, how many of the window\u2019s fake-clock runs it failed in, and its latest one.'],
         ]}
       />
       <P>
@@ -45,6 +47,25 @@ export function Section() {
         someone else&apos;s copy of the repository (forks) are left out. <strong>On main</strong>{' '}
         means pushes to main and the nightly runs, never pull requests. A tool with no run in the
         window says <strong>No result</strong>.
+      </P>
+
+      <H3>Flaky tests</H3>
+      <P>
+        A flaky test is one that failed and then passed when nothing had changed. The tab counts
+        two kinds, from each test&apos;s own results:
+      </P>
+      <DataTable
+        head={['How', 'What counts']}
+        rows={[
+          ['Failed and passed on the same commit', 'The test failed in one run or attempt and passed in another of the very same commit: a re-run of a failed run on GitHub, or another run of the same commit. Each attempt of a run keeps its own results. A pull request\u2019s run tests its commit merged with main as main was then, so two of its runs can differ when main moved between them.'],
+          ['Failed on main, then passed with its file unchanged', 'The test failed in a run on main, and the next run on main that ran its file passed it, at a later commit where the file held the same tests. The page does not read what changed in the commit, so a fix to the test or to the code it tests, with no test added or taken out, counts too: the row names both runs, so you can open them and tell.'],
+        ]}
+      />
+      <P>
+        Each test&apos;s results are kept 30 days, so in <strong>Last 90 days</strong> the card
+        counts only the last 30 and says so. A test that keeps failing is not flaky: it shows as
+        failing on the Tests tab. Runs from forks are left out. At most 100 tests are listed, with
+        how many there were in all.
       </P>
 
       <H3>The weekly mail</H3>
@@ -61,7 +82,7 @@ export function Section() {
           ['Nightly runs', 'The simulator\u2019s and the fake clock\u2019s runs that week, by how they started (the nightly schedule, by hand, on a push), with how many passed and failed'],
           ['Failing on main now', 'Each tool whose latest run on main failed, with its result and up to five failing tests, and a link to the run'],
           ['Slowest part of CI', 'The part of CI with the longest median time that week'],
-          ['Flaky tests', 'Not counted yet'],
+          ['Flaky tests', 'The week\u2019s flaky tests by the same rule as the Trends tab, up to ten with how each counts and a link to the test; or that there were none'],
         ]}
       />
       <P>
@@ -95,6 +116,15 @@ export function Section() {
         moment with its failing tests and the part they were in. It is mailed like any other tool:
         once when it starts failing on main, and once when it passes again. A pull request that
         changes the fake clock&apos;s own set-up runs only a short self-test of it.
+      </P>
+      <P>
+        A test&apos;s own view on the Tests tab says how it did at each moment in the latest
+        nightly run on main, and its row says <strong>Failed at 03:30 on the fake clock</strong>{' '}
+        when it failed at one. On Trends, <strong>Tests that fail at a risky hour</strong> lists
+        the tests that failed at a moment in the window. A moment names its first 20 failing tests:
+        when more failed, or a part stopped before it reported, the test view says the moment is
+        <strong> Not known</strong> for the tests it did not name. Only the API tests run on the
+        fake clock (all but the cross-tenant sweep), so other tests show no moments.
       </P>
 
       <H3>Tests last night on the Platform page</H3>
