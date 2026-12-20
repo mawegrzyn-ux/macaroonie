@@ -17,6 +17,11 @@
 # Environment (optional):
 #   FAKE_CLOCK_REPO   the checkout to test (default: the repo this script is in; a
 #                     worktree needs api/node_modules linked from the main checkout)
+#   FAKE_CLOCK_JSONL  a file for the Testing page's reporter
+#                     (scripts/testing/jsonl-reporter.mjs, one JSON line per test with
+#                     its file), stacked beside the usual output, which reads as it
+#                     did; scripts/testing/tests-result.mjs turns it into the run's
+#                     TESTPLAT-RESULT line (.github/workflows/fake-clock.yml)
 #
 # Needs: root (the cluster runs as the postgres user), Postgres 16's binaries, Redis
 # running, and libfaketime (apt-get install -y faketime). The cluster is in
@@ -67,6 +72,20 @@ PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
 LIB=$(ls /usr/lib/*/faketime/libfaketime.so.1 2>/dev/null | head -1 || true)
 [ -n "$LIB" ] || { echo "libfaketime is missing: apt-get install -y faketime" >&2; exit 2; }
 redis-cli ping >/dev/null 2>&1 || { echo "Redis is not running: redis-server --daemonize yes" >&2; exit 2; }
+# The Testing page's reporter beside the usual one (FAKE_CLOCK_JSONL): this script's own
+# checkout's (a stub checkout has none), naming files from the checkout tested.
+stack=()
+if [ -n "${FAKE_CLOCK_JSONL:-}" ]; then
+  reporter=""
+  for r in "$own" "$REPO"; do
+    if [ -f "$r/scripts/testing/jsonl-reporter.mjs" ]; then reporter="$r/scripts/testing/jsonl-reporter.mjs"; break; fi
+  done
+  [ -n "$reporter" ] || { echo "no scripts/testing/jsonl-reporter.mjs for FAKE_CLOCK_JSONL" >&2; exit 2; }
+  case "$FAKE_CLOCK_JSONL" in /*) ;; *) FAKE_CLOCK_JSONL="$PWD/$FAKE_CLOCK_JSONL" ;; esac
+  : > "$FAKE_CLOCK_JSONL" || { echo "cannot write $FAKE_CLOCK_JSONL" >&2; exit 2; }
+  stack=(--test-reporter-destination=stdout --test-reporter="$reporter" --test-reporter-destination="$FAKE_CLOCK_JSONL")
+  export TESTPLAT_ROOT="$REPO"
+fi
 start=$(date -u -d "$at" +%s) || { echo "bad moment: $at" >&2; exit 2; }
 offset=$(( start - $(date -u +%s) ))
 fake="${offset}s"; [ "$offset" -ge 0 ] && fake="+${offset}s"
@@ -126,14 +145,16 @@ echo "db clock: $(psql "$DATABASE_URL" -qAt -c "SELECT to_char(now() AT TIME ZON
 if [ -n "$shard" ]; then
   mapfile -t files < <(ls test/*.test.mjs | grep -v '^test/tenant-sweep.test.mjs$')
   FAKETIME="$fake" LD_PRELOAD=$LIB FAKETIME_DONT_FAKE_MONOTONIC=1 node --import ./test/support/register.mjs --test --test-force-exit \
-    --test-concurrency=1 --test-reporter=spec --test-shard="$shard" "${files[@]}" >"$log" 2>&1 || true
+    --test-concurrency=1 --test-reporter=spec "${stack[@]}" --test-shard="$shard" "${files[@]}" >"$log" 2>&1 || true
   # The spec reporter's totals start with U+2139 (information source), written as its escape.
   LC_ALL=C.UTF-8 grep -P '^\x{2139} (pass|fail) \d+$' "$log" || tail -5 "$log"
   echo "log: $log"
   LC_ALL=C.UTF-8 grep -qP '^\x{2139} fail 0$' "$log"
 else
+  # TAP, Node's own choice when its output is a file; named when another reporter is stacked.
+  tap=(); [ ${#stack[@]} -gt 0 ] && tap=(--test-reporter=tap)
   FAKETIME="$fake" LD_PRELOAD=$LIB FAKETIME_DONT_FAKE_MONOTONIC=1 node --import ./test/support/register.mjs --test --test-force-exit \
-    --test-concurrency=1 "${files[@]}" >"$log" 2>&1 || true
+    --test-concurrency=1 "${tap[@]}" "${stack[@]}" "${files[@]}" >"$log" 2>&1 || true
   grep -E '^# (pass|fail)|^not ok' "$log" || tail -5 "$log"
   echo "log: $log"
   grep -q '^# fail 0$' "$log"

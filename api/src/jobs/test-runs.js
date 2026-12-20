@@ -30,16 +30,24 @@ export const queue = new Queue(name, { connection, prefix })
 //   under the lease in test_github, and the mail on a change is sent once
 //   (services/testingRuns.js pollRuns()). With no key it does nothing. A
 //   rate limit waits until GitHub's reset.
+// - the weekly mail (wave 2, D6; migration 375): on Monday from 07:00 UK
+//   time, the week before to platform admins, claimed once on test_github
+//   whichever process ticks first (services/testingWeekly.js
+//   sendWeeklyReport()). Never with no key or no run that week.
 
 export function start(log) {
   const worker = new Worker(name, async () => {
     const { refreshTestList } = await import('../services/testingList.js')
     const { pollRuns } = await import('../services/testingRuns.js')
+    const { sendWeeklyReport } = await import('../services/testingWeekly.js')
     const listed = await refreshTestList({ log })
     // The runs are polled whatever the list did, and the other way round.
     const polled = await pollRuns({ log }).catch(err => ({ error: String(err?.message || err) }))
+    // After the poll, so a Monday's mail has the night's last runs.
+    const weekly = await sendWeeklyReport({ log }).catch(err => ({ error: String(err?.message || err) }))
     if (listed.error) throw new Error('Tests list not made: ' + listed.error.slice(0, 300))
     if (polled.error) log.warn({ error: polled.error.slice(0, 300) }, 'Test runs not read from GitHub')
+    if (weekly.error) log.warn({ error: weekly.error.slice(0, 300) }, 'Testing weekly mail not sent')
   }, { connection, prefix })
 
   worker.on('failed', (job, err) => {

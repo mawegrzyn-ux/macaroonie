@@ -81,8 +81,9 @@ export function Section() {
       <P>
         One card per tool. Its heading says how it last finished on <strong>main</strong>{' '}
         (Passed or Failed). Below: what the tool is, its <strong>latest run</strong> on any branch
-        (still running, with how many jobs are done and the step it is on), its last 30 days (runs,
-        passed, failed, and runs from forks counted apart), how it starts and whether its workflow
+        (still running, with how many jobs are done and the step it is on), its last 30 days (the runs
+        that finished, passed and failed, counted as the Trends tab counts them, and runs from forks
+        apart), how it starts and whether its workflow
         has a Run workflow button, and links to <strong>Its runs</strong> and
         <strong> Its workflow on GitHub</strong>. A workflow switched off on GitHub, by hand or by
         GitHub after 60 days without activity, says so in an amber box.

@@ -1,0 +1,161 @@
+name: Fake clock (risky hours)
+
+# The API tests at the hours tests that read the clock break (docs/TESTING.md
+# Part 1, wave 2; outstanding 8 in docs/claude/outstanding/infra.md): each
+# night on main every API test file but the cross-tenant sweep runs at five
+# moments of the clock, in four parts each, with node and a Postgres cluster
+# of the job's own both started at that moment under libfaketime
+# (.claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh, the same
+# script a person runs by hand). Not on pull requests: a test that fails only
+# at one of these hours is a finding for the Testing page and its mail, never
+# a reason to block someone's change. A pull request that changes this file
+# or the fake-clock scripts runs the scripts' own self-test only
+# (fake-clock-selftest.sh, seconds), so the runner's set-up is proved before
+# the merge; the sweep itself runs only after it.
+#
+# Reading a red run: the Testing page's run shows each moment's failing tests;
+# the job of that moment and part has the spec output. Rerun one by hand with
+# fake-clock-run.sh at the moment shown (the skill macaroonie-ci-lessons).
+
+on:
+  schedule:
+    # 02:23 UTC: off the hour (runs on the hour start late), and away from
+    # the simulator's 05:17 (sim.yml), so the two nights never queue for the
+    # same machines. The real time does not matter to the tests: their clock
+    # is the moment's.
+    - cron: '23 2 * * *'
+  # Run workflow on GitHub: every moment, on the branch chosen; it takes no input.
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/fake-clock.yml
+      - .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-run.sh
+      - .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh
+      - .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fake-clock-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Risky hours (${{ matrix.moment.label }}, part ${{ matrix.part }} of 4)
+    if: github.event_name != 'pull_request'
+    # 24.04 pinned: it carries Postgres 16's binaries, which the scripts use.
+    runs-on: ubuntu-24.04
+    # Within the Testing page's 60 minutes for the run (api/src/testing/tools.js):
+    # the jobs run side by side.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Fixed moments, so one night compares with the next. UTC, as the
+        # scripts take them; the first three in winter, when UTC is London's
+        # time, so a venue's day and its trading day (from 04:00) line up
+        # with them, one as summer time starts, and one in summer, when
+        # London is an hour ahead:
+        #   midnight      Fri 1 Jan 2027, just after midnight: "now minus a
+        #                 bit" is yesterday, last month and last year
+        #   early         Thu 14 Jan 2027 03:30, before the trading day starts
+        #                 at 04:00: the trading day is still Wednesday
+        #   monday        Mon 11 Jan 2027 00:05: the calendar's new week while
+        #                 the trading day is still Sunday's
+        #   clock-change  Sun 28 Mar 2027 01:05, just after the UK's clocks
+        #                 went forward at 01:00 UTC (the last Sunday of March;
+        #                 a 23-hour day). October's change back (31 Oct 2027,
+        #                 01:00 UTC) is not a moment yet: outstanding.
+        #   bst-evening   Sun 27 Jun 2027 23:30 UTC, which is Mon 28 Jun
+        #                 00:30 in London (BST): London's day and week have
+        #                 turned while UTC's are still Sunday's
+        # A moment's id, its time and its label are the result line's
+        # (scripts/testing/tests-result.mjs --moment-...), and each id is a
+        # check of the registry's fake-clock-nightly suite (match "id: <id>,").
+        moment:
+          - { id: midnight, at: '2027-01-01 00:02:00', label: 'after midnight' }
+          - { id: early, at: '2027-01-14 03:30:00', label: '03:30' }
+          - { id: monday, at: '2027-01-11 00:05:00', label: 'Monday 00:05' }
+          - { id: clock-change, at: '2027-03-28 01:05:00', label: 'clock change' }
+          - { id: bst-evening, at: '2027-06-27 23:30:00', label: 'summer 23:30' }
+        part: [1, 2, 3, 4]
+
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm install --no-audit --no-fund
+
+      # The scripts start a Postgres cluster as the postgres user (so as root),
+      # fake its clock and node's with libfaketime, and ask Redis whether it
+      # answers (redis-cli; the service above is the Redis).
+      - name: What the fake-clock scripts need
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends faketime redis-tools
+          ls -d /usr/lib/postgresql/16/bin || sudo apt-get install -y -q --no-install-recommends postgresql-16
+          ls /usr/lib/*/faketime/libfaketime.so.1
+          redis-cli ping
+
+      # The spec output goes to the script's log, printed after; beside it the
+      # Testing page's reporter writes one line per test
+      # (scripts/testing/jsonl-reporter.mjs, FAKE_CLOCK_JSONL), and the step
+      # ends with one TESTPLAT-RESULT line for this moment and part
+      # (scripts/testing/tests-result.mjs). The tests' own exit code is the
+      # step's: 1 a test failed, 2 the run could not be set up.
+      - name: Tests at the moment
+        env:
+          MOMENT_ID: ${{ matrix.moment.id }}
+          MOMENT_AT: ${{ matrix.moment.at }}
+          MOMENT_LABEL: ${{ matrix.moment.label }}
+          PART: ${{ matrix.part }}
+        run: |
+          code=0
+          sudo env "PATH=$PATH" TMPDIR="$RUNNER_TEMP" FAKE_CLOCK_JSONL="$RUNNER_TEMP/clock.jsonl" \
+            bash .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-sweep.sh "part$PART" "$MOMENT_AT" "$PART/4" || code=$?
+          cat "$RUNNER_TEMP/fakeclock-part$PART.log" 2>/dev/null || true
+          node scripts/testing/tests-result.mjs --step "clock-$MOMENT_ID-$PART" --moment-id "$MOMENT_ID" \
+            --moment-at "$MOMENT_AT" --moment-label "$MOMENT_LABEL" --part "$PART/4" "$RUNNER_TEMP/clock.jsonl"
+          exit $code
+
+  selftest:
+    name: The fake-clock scripts' self-test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: What the fake-clock scripts need
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends faketime redis-tools
+          ls -d /usr/lib/postgresql/16/bin || sudo apt-get install -y -q --no-install-recommends postgresql-16
+          ls /usr/lib/*/faketime/libfaketime.so.1
+          redis-cli ping
+
+      # A stub checkout (one test that reads the clock, no migrations): a run
+      # and a shard at the moment, other runs' clusters left alone, a
+      # root-only TMPDIR, a missing prerequisite said, and the Testing page's
+      # reporter beside the usual output.
+      - name: Self-test
+        run: sudo env "PATH=$PATH" bash .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh

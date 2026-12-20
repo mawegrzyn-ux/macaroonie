@@ -3,8 +3,9 @@
 // docs/TESTING.md Part 2, step C2): the reporter and the result line on each
 // CI test step, the Windows installers' check lines, test_file_results and
 // test_failures, how the job writes them and how the Tests tab and a run's
-// page read them. Docs.jsx gathers every file in this folder (except
-// parts.jsx) and shows them by order, then id.
+// page read them; C4's history per test (the strip, last pass and failure,
+// the fake clock's moments). Docs.jsx gathers every file in this folder
+// (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, Code, DataTable, InfoBox } from './parts.jsx'
 
 export const id = 'testing-results'
@@ -126,17 +127,20 @@ export function Section() {
         one-line result is its counts (<Mono>countsLine()</Mono>), the files incomplete and the
         jobs with no results. When the job follows a finished run (<Mono>follow()</Mono> in
         <Mono> services/testingRuns.js</Mono>) it writes the rows with
-        <Mono> writeResults()</Mono> in the same transaction as the run; a new attempt drops the
-        old rows first (<Mono>dropResults()</Mono>), and the cleanup deletes rows older than 30
-        days (<Mono>pruneResults()</Mono>). A fork&apos;s run is never read.
+        <Mono> writeResults()</Mono> in the same transaction as the run, under the run&apos;s
+        <Mono> gh_attempt</Mono>; a re-run&apos;s new attempt writes its own rows beside the
+        earlier attempt&apos;s (since migration 375, so flaky tests can compare them), every reader
+        but the flaky rule takes the run&apos;s current attempt (<Mono>x.attempt =
+        r.gh_attempt</Mono>), and the cleanup deletes rows older than 30 days
+        (<Mono>pruneResults()</Mono>, <Mono>KEEP_DAYS</Mono>). A fork&apos;s run is never read.
       </P>
 
-      <H3>Tables (migration 374)</H3>
+      <H3>Tables (migrations 374 and 375)</H3>
       <DataTable
         head={['Table', 'What it holds']}
         rows={[
-          ['test_file_results', 'One row per run, step and file (UNIQUE (run_id, step, file)): tool, kind (tests or checks), step (api-2, shared; for checks the PowerShell), suite, file, passed, failed, skipped, todo, listed (the lister\u2019s count at the run\u2019s commit), file_failed (failed outside its tests, or a script that stopped), last_line (a stopped script: the line of the last check it printed), rows_complete (false when the line left some of its failures or skips out), duration_ms, on_main and created_at (the run\u2019s). Kept 30 days.'],
-          ['test_failures', 'Each run\u2019s failing tests and checks, and its skipped and todo tests: step, file, name (as the lister lists it; the file\u2019s path for kind file; a check\u2019s text), path (describe > name), status (failed, skipped, todo), kind (test, hook, suite, file, check), line (where it failed), decl_line (where the test is written), error (2 KB at most, a skip\u2019s reason, or a check\u2019s step), on_main, created_at. Kept 30 days.'],
+          ['test_file_results', 'One row per run, attempt, step and file (the unique index test_file_results_attempt_key on (run_id, attempt, step, file), migration 375): attempt (the run\u2019s gh_attempt the rows came from), tool, kind (tests or checks), step (api-2, shared; for checks the PowerShell), suite, file, passed, failed, skipped, todo, listed (the lister\u2019s count at the run\u2019s commit), file_failed (failed outside its tests, or a script that stopped), last_line (a stopped script: the line of the last check it printed), rows_complete (false when the line left some of its failures or skips out), duration_ms, on_main and created_at (the run\u2019s). Kept 30 days.'],
+          ['test_failures', 'Each run\u2019s failing tests and checks, and its skipped and todo tests, per attempt (attempt, migration 375): step, file, name (as the lister lists it; the file\u2019s path for kind file; a check\u2019s text), path (describe > name), status (failed, skipped, todo), kind (test, hook, suite, file, check), line (where it failed), decl_line (where the test is written), error (2 KB at most, a skip\u2019s reason, or a check\u2019s step), on_main, created_at. Kept 30 days.'],
         ]}
       />
       <P>
@@ -149,7 +153,7 @@ export function Section() {
       <H3>A test&apos;s last result</H3>
       <P>
         Only runs on main that are not pull requests count (<Mono>on_main</Mono>). A file&apos;s
-        last result is its rows in the newest such run that reported it, summed over the
+        last result is its rows in the newest such run that reported it (its current attempt), summed over the
         run&apos;s steps (a script runs once per PowerShell), as <Mono>fileStatus()</Mono> words it:
       </P>
       <DataTable
@@ -171,6 +175,64 @@ export function Section() {
         main within 30 days (<Mono>last_fail</Mono>: the run and when), so a test that passes now
         says when it last failed.
       </P>
+      <P>
+        One run&apos;s result for each listed test is <Mono>resultsIn(fr, rows, listed)</Mono>:
+        <Mono> fr</Mono> the file&apos;s summed row of that run, <Mono>rows</Mono> its failing,
+        skipped and todo rows, matched by <Mono>matchRows()</Mono>. The last result, each run of
+        the strip, the last pass and the flaky rule all call it, so a test never reads as passed
+        in one place and not known in another.
+      </P>
+
+      <H3>Each test over time (C4)</H3>
+      <P>
+        <Mono>lastTestResults(file, listed)</Mono> reads every run on main that reported the file
+        in <Mono>KEEP_DAYS</Mono> (<Mono>readFileRuns()</Mono>, each run&apos;s current attempt)
+        and works out, for each listed test, its status in each of them with
+        <Mono> resultsIn()</Mono>. Nothing is stored: the strip is worked out on each read.
+      </P>
+      <DataTable
+        head={['Field', 'What it is']}
+        rows={[
+          ['file.history', '{ runs: [{ id, number, at, sha }], kept_days, strip, counted }: the last STRIP (30) runs on main that reported the file, oldest first, and how many there were in KEEP_DAYS'],
+          ['test.history', '{ strip, counted, passed, failed }: its status in each of those runs (passed, failed, skipped, todo, not_run, no_result, not_listed), and over every run in KEEP_DAYS how many had a result for it, passed and failed'],
+          ['test.last.last_pass, last_fail', 'The newest run of each in KEEP_DAYS (run_id, run_number, at; a failure with its kind and its error, 2 KB at most as kept)'],
+          ['not_listed', 'A run made before the lister first saw the test (test_cases.first_seen) at another commit than first_commit: the test was not in the file yet, so the run says nothing about it (never passed)'],
+          ['file.clock, test.moments', 'clockMoments(): below; null for a file the fake clock does not run'],
+        ]}
+      />
+      <P>
+        The not_listed guard reads when the lister first saw the test, not when it was written:
+        runs made before a test&apos;s first list, or a commit the server never listed (two quick
+        pushes, only the later deployed), can show the earlier runs as not in the file yet.
+      </P>
+
+      <H3>The fake clock&apos;s moments per test</H3>
+      <P>
+        <Mono>clockMoments(file, listed)</Mono> reads the latest fake-clock run on main, the
+        nightly one or one started by hand (<Mono>latestClockRun()</Mono>, on
+        <Mono> clockRunsOnMain()</Mono>, the WHERE <Mono>clockTests()</Mono> shares: schedule or
+        workflow_dispatch, result kind clock) and, for each moment of its result, each listed
+        test&apos;s result there by <Mono>resultsIn()</Mono>, the rule the strip uses: the rows are
+        the moment&apos;s failures, skips and to dos for the file (<Mono>clockRows()</Mono>) and the
+        file&apos;s run is its entry in the moment&apos;s <Mono>files</Mono>, or a file that ran
+        every test it holds when it is not there (<Mono>clockFileRun()</Mono>). So a test is
+        <Mono> failed</Mono>, <Mono>skipped</Mono> or <Mono>todo</Mono> by its row,
+        <Mono> not_run</Mono> when the file failed outside its tests before any reported (with the
+        file&apos;s error), <Mono>no_result</Mono> when the file&apos;s rows are incomplete, and
+        <Mono> not_listed</Mono> when the run is from before the test was in its file
+        (<Mono>beforeListed()</Mono>, by the run&apos;s <Mono>created_at</Mono> and
+        <Mono> sha</Mono>). A pass also needs the moment <Mono>known</Mono>
+        (<Mono>momentKnown()</Mono>): every part printed its line with no errors, some tests ran,
+        no file reported short (<Mono>short_total</Mono>), its failures were not cut to the 20 a
+        moment keeps, and it lists every file that did not simply pass with none cut; otherwise
+        it is <Mono>no_result</Mono>, never passed. <Mono>file_errors</Mono> names the moments the
+        file failed outside its tests, and <Mono>others</Mono> the failures that match no listed
+        name (a loop). It returns
+        <Mono> null</Mono> when the sweep does not run the file (<Mono>clockRunsFile()</Mono>:
+        every <Mono>api/test/*.test.mjs</Mono> but <Mono>tenant-sweep.test.mjs</Mono>, as
+        <Mono> fake-clock-run.sh --shard</Mono> picks them), and <Mono>run: null</Mono> with no
+        moments when no run has been read yet.
+      </P>
 
       <H3>Routes: /api/platform/testing</H3>
       <DataTable
@@ -178,7 +240,7 @@ export function Section() {
         rows={[
           ['GET tests', 'last_main: the newest CI run on main with results (id, run number, status, sha, result_line, created_at) and its counts from its rows'],
           ['GET tests/:suite', 'each file\u2019s last (run, counts, listed, status) and has_results (whether runs on main report the suite at all)'],
-          ['GET tests/:suite/file?path=', 'file.last (with the file\u2019s error), each test\u2019s last (status, error, path, kind, last_fail), other_results and has_results'],
+          ['GET tests/:suite/file?path=', 'file.last (with the file\u2019s error), file.history and file.clock ({ run: { id, run_number, at, trigger }, moments: [{ id, label, at, status, known }], others: [{ moment, name, error }], file_errors: [{ moment, error }] } or null), each test\u2019s last (status, error, path, kind, last_fail, last_pass), history and moments ([{ id, status, error }], one per moment in order, or null), other_results and has_results'],
           ['GET runs/:id', 'tool_suite and tool_script, so the run page links a failure to its file; result holds steps, failures, skips, short and missing (tests) or shells (checks)'],
         ]}
       />
@@ -193,8 +255,21 @@ export function Section() {
         the test From the run and links back. <Mono>RunView</Mono>&apos;s Test results (steps,
         failing tests linked by <Mono>failureLink()</Mono>, results incomplete, no results from,
         skipped) and The installer&apos;s checks. Words in <Mono>words.js</Mono>
-        (<Mono>RESULT</Mono>, <Mono>FAILED_IN</Mono>) and <Mono>runWords.js</Mono>
+        (<Mono>RESULT</Mono>, <Mono>FAILED_IN</Mono>, <Mono>CELL</Mono>, and
+        <Mono> testLink()</Mono> for a test&apos;s own view) and <Mono>runWords.js</Mono>
         (<Mono>stepWord()</Mono>, <Mono>shellWord()</Mono>).
+      </P>
+      <P>
+        C4: <Mono>TestHistory.jsx</Mono> draws each row&apos;s strip (<Mono>RowHistory</Mono>,
+        each result a shape as well as a colour, with the words beside it, 8 px a result so a
+        did-not-run box stays hollow), the legend, the moments tags (failed at, did not run at),
+        <Mono>ClockFile</Mono> (the file&apos;s facts: the moments it failed at outside its tests
+        and a loop&apos;s failures there) and the test&apos;s own view: <Mono>FileView</Mono> opens it in the test&apos;s row
+        for <Mono>?test=</Mono> or <Mono>?line=</Mono>, so it has no route of its own. The view
+        has the strip at full size in <Mono>Slots</Mono> (<Mono>charts.jsx</Mono>, shared with
+        the Trends tab: a tooltip on hover and focus, <Mono>onChoose</Mono> on a tap or the arrow
+        keys, <Mono>current</Mono> for where the keys start), the picked run, the counts, the last
+        pass and failure, the moments and the runs as a list.
       </P>
 
       <H3>Tests</H3>
@@ -207,7 +282,13 @@ export function Section() {
         checks reader. <Mono>api/test/testing-results.test.mjs</Mono> has the job write both tables
         from stand-in runs&apos; logs, then reads the Tests tab, a run&apos;s page, the Windows
         checks with a stopped script, a newer passing run, a repeated name, a teardown, rows
-        left out, a re-run, the 30 days and a tenant refused. For the browser check, <Mono>scripts/testing/github-standin.mjs</Mono>&apos;s
+        left out, a re-run (both attempts kept), the 30 days and a tenant refused.
+        <Mono> api/test/testing-history.test.mjs</Mono> (C4): the strip from seeded rows (every
+        status, not_listed, the 30 kept), a re-run&apos;s current attempt, <Mono>resultsIn()</Mono>,
+        the flaky rules, and the fake clock&apos;s moments (each status: passed, failed, a file
+        that failed on loading, a skip, not known, not in the file yet; known, short, the files
+        list cut, a file the sweep does not run; the file&apos;s errors and a loop&apos;s
+        failure). For the browser check, <Mono>scripts/testing/github-standin.mjs</Mono>&apos;s
         browser scenario writes result lines from the real files (<Mono>testsLine()</Mono>,
         <Mono> checksLog()</Mono>).
       </P>

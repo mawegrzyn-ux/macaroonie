@@ -66,8 +66,8 @@ function ToolCard({ tool: t }) {
         <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">Last 30 days</dt>
           <dd data-testid={'tool-30-' + t.id}>
-            {c.runs ? plural(c.runs, 'run') + ': ' + c.passed + ' passed, ' + c.failed + ' failed' : 'No runs'}
-            {c.forks ? <span className="text-muted-foreground">{' '}({plural(c.forks, 'run')} from forks, counted only)</span> : null}
+            {c.runs ? plural(c.runs, 'run') + ' finished: ' + c.passed + ' passed, ' + c.failed + ' failed' : 'No run finished'}
+            {c.forks ? <span className="text-muted-foreground">{' '}(and {plural(c.forks, 'run')} from forks, left out as on the Trends tab)</span> : null}
           </dd>
           <dt className="text-muted-foreground">How it starts</dt>
           <dd>

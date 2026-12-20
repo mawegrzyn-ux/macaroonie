@@ -60,7 +60,7 @@ import { heldKey, githubState } from './testingKey.js'
 import { github, GitHubError } from '../testing/github.js'
 import { tools, toolById, jobsNamed, runHtml, jobHtml, commitHtml, prHtml, REPOSITORY } from '../testing/tools.js'
 import { readJobResults, combineResults } from '../testing/resultLine.js'
-import { writeResults, dropResults, pruneResults } from './testingResults.js'
+import { writeResults, pruneResults } from './testingResults.js'
 
 export const LEASE_MS = 3 * 60_000
 export const KEEP_MONTHS = 13
@@ -125,10 +125,17 @@ export function statusOf(ghStatus, conclusion) {
 /** A run from a fork: its head repository is not this one (or unknown). */
 export const isFork = r => String(r?.head_repository?.full_name || '').toLowerCase() !== REPOSITORY.toLowerCase()
 
+/**
+ * The statuses a run failed by: the one list outcomeOf(), the Tools tab, the
+ * trends and the weekly mail count failures by (cancelled and skipped runs
+ * neither pass nor fail).
+ */
+export const FAILED_STATUSES = ['failed', 'timed_out', 'could_not_start']
+
 /** A run's outcome for the mail on a change: 'passed', 'failed' or null (it changes nothing). */
 export function outcomeOf(status) {
   if (status === 'passed') return 'passed'
-  if (status === 'failed' || status === 'timed_out' || status === 'could_not_start') return 'failed'
+  if (FAILED_STATUSES.includes(status)) return 'failed'
   return null
 }
 
@@ -230,7 +237,9 @@ async function writeRun(f) {
   }
   if (f.gh_attempt < old.gh_attempt) return { id: old.id, changed: false }   // an older attempt's answer
   if (f.gh_attempt > old.gh_attempt) {
-    await dropResults(old.id)
+    // The earlier attempt's results per test stay, under their attempt
+    // (migration 375): the readers take the run's current attempt, and
+    // flaky tests compare the two (testingTrends.js).
     await systemSql`
       UPDATE test_runs SET
         gh_attempt = ${f.gh_attempt}, actor = ${f.actor}, status = ${f.status}, waiting_reason = ${f.waiting_reason},
@@ -319,12 +328,12 @@ async function follow(gh, row, seen, guard) {
         await guard()
         try {
           const log = await gh.jobLog(job.id)
-          entries.push({ job: job.name, ...readJobResults(log.text, tool.result) })
+          entries.push({ job: job.name, conclusion: job.conclusion, ...readJobResults(log.text, tool.result) })
         } catch (err) {
           if (err instanceof GitHubError && (err.kind === 'rate' || err.kind === 'key')) throw err
           const why = err instanceof GitHubError ? err.message : 'an unexpected error.'
           if (!again && passingLogError(err, job, current.finished_at)) again = job.name + ': ' + why
-          entries.push({ job: job.name, error: 'Couldn\'t read the result from the log: ' + why })
+          entries.push({ job: job.name, conclusion: job.conclusion, error: 'Couldn\'t read the result from the log: ' + why })
         }
       }
       // A passing failure: tried again on the next cycles, READ_TRIES at most.
@@ -349,9 +358,13 @@ async function follow(gh, row, seen, guard) {
     } else readAt = new Date()
   }
   const written = await withSystem(async tx => {
-    // Written only for the attempt this read was of (a new attempt starts again).
+    // Written only for the attempt this read was of (a new attempt starts again,
+    // with rows of its own: the earlier attempt's are kept for flaky tests).
     const [locked] = await tx`SELECT gh_attempt FROM test_runs WHERE id = ${current.id} FOR UPDATE`
     if (!locked || Number(locked.gh_attempt) !== Number(current.gh_attempt)) return false
+    // The fake clock's results are not written per file: its moments per test
+    // (C4) are read from the run's result (testingResults.js clockMoments(),
+    // testingTrends.js), never mixed with CI's results on main.
     if (entries && result && !again && (tool.result === 'tests' || tool.result === 'checks')) {
       await writeResults(tx, current, tool, tool.result, entries, onMain(current))
     }
@@ -373,18 +386,20 @@ async function follow(gh, row, seen, guard) {
 
 // ── Mail ────────────────────────────────────────────────────────────────
 
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+/** Text for a mail's HTML, escaped. */
+export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
 /** A mail's body: a heading, plain lines and links (every text escaped). */
-export function noticeHtml({ heading, lines = [], links = [] }) {
+export function noticeHtml({ heading, lines = [], links = [], footer = 'Sent by the Testing page to platform admins, once for this change.' }) {
   return '<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#111827">'
     + '<p><strong>' + esc(heading) + '</strong></p>'
     + lines.filter(Boolean).map(l => '<p>' + esc(l) + '</p>').join('')
     + (links.length ? '<p>' + links.map(l => '<a href="' + esc(l.href) + '">' + esc(l.text) + '</a>').join(' &middot; ') + '</p>' : '')
-    + '<p style="color:#6b7280;font-size:13px">Sent by the Testing page to platform admins, once for this change.</p></div>'
+    + '<p style="color:#6b7280;font-size:13px">' + esc(footer) + '</p></div>'
 }
 
-async function mailAdmins(subject, html, log) {
+/** Mails each active platform admin (the platform's mail settings); the number sent. */
+export async function mailAdmins(subject, html, log) {
   const rows = await systemSql`SELECT email FROM platform_admins WHERE is_active ORDER BY created_at`
   const to = rows.map(r => r.email).filter(Boolean)
   if (!to.length) return 0
@@ -408,8 +423,11 @@ function runLines(run) {
 export function failingLines(result) {
   const failing = result?.kind === 'tests' ? (result.failures || []).map(f => 'Failed: ' + (f.path || f.n) + ' (' + f.f + ')')
     : result?.kind === 'checks' ? (result.shells || []).flatMap(sh => sh.checks.filter(c => !c.ok).map(c => 'Failed in ' + (sh.shell || sh.job) + ': ' + c.text))
+    : result?.kind === 'clock' ? (result.moments || []).flatMap(m => (m.failures || []).map(f => 'Failed at ' + m.label + ': ' + (f.path || f.n) + ' (' + f.f + ')'))
     : []
-  const total = result?.kind === 'tests' ? Math.max(result.failures_total || 0, failing.length) : failing.length
+  const total = result?.kind === 'tests' ? Math.max(result.failures_total || 0, failing.length)
+    : result?.kind === 'clock' ? Math.max((result.moments || []).reduce((n, m) => n + (m.failures_total || 0), 0), failing.length)
+    : failing.length
   return [...failing.slice(0, 5), total > 5 ? 'and ' + (total - 5) + ' more on the run\'s page.' : null].filter(Boolean)
 }
 const runLinks = run => [
@@ -793,8 +811,69 @@ export async function watchStatus() {
   }
 }
 
+/**
+ * Each tool's figures over a window: the one count of runs the Tools tab's
+ * last 30 days and the trends (testingTrends.js) share. Only this
+ * repository's runs (a fork's are counted apart), only finished ones, by
+ * when they were made (from <= created_at < to): runs, passed, failed
+ * (FAILED_STATUSES), the same on main (pushes and schedules, never pull
+ * requests), and the median and p90 seconds of the runs that passed or
+ * failed, from their start to their finish. A Map tool -> row; a tool with
+ * no run has none.
+ */
+export async function toolFigures({ from, to }) {
+  const rows = await systemSql`
+    WITH r AS (
+      SELECT tool, status,
+        (ref = 'main' AND trigger NOT IN ('pull_request', 'pull_request_target')) AS main,
+        CASE WHEN status IN ('passed', 'failed') AND started_at IS NOT NULL AND finished_at >= started_at
+          THEN extract(epoch FROM finished_at - started_at) END AS secs
+      FROM test_runs
+      WHERE NOT fork AND finished_at IS NOT NULL AND created_at >= ${from} AND created_at < ${to}
+    )
+    SELECT tool,
+      count(*)::int AS runs,
+      count(*) FILTER (WHERE status = 'passed')::int AS passed,
+      count(*) FILTER (WHERE status = ANY(${FAILED_STATUSES}))::int AS failed,
+      count(*) FILTER (WHERE main)::int AS main_runs,
+      count(*) FILTER (WHERE main AND status = 'passed')::int AS main_passed,
+      count(*) FILTER (WHERE main AND status = ANY(${FAILED_STATUSES}))::int AS main_failed,
+      count(secs)::int AS timed,
+      percentile_cont(0.5) WITHIN GROUP (ORDER BY secs) AS median_s,
+      percentile_cont(0.9) WITHIN GROUP (ORDER BY secs) AS p90_s
+    FROM r GROUP BY tool`
+  return new Map(rows.map(r => [r.tool, r]))
+}
+
+/** How many days the Tools tab's figures cover (the trends' default window). */
+export const TOOLS_DAYS = 30
+
+/**
+ * Each tool's state on main as the mail on a change keeps it
+ * (test_github.tool_states, moved on with each run's claim in
+ * changeNotices()): [{ tool, state ('passed' or 'failed'), run }] in the
+ * tools' order, run being the row that set it (null once pruned). The
+ * weekly mail's "Failing on main now" reads it, so the two mails never
+ * disagree.
+ */
+export async function statesOnMain() {
+  const g = await githubState()
+  const states = g?.tool_states || {}
+  const out = []
+  for (const t of tools()) {
+    const st = states[t.id]
+    if (!st?.state) continue
+    const [run] = await systemSql`
+      SELECT id, tool, status, result_line, result, created_at FROM test_runs
+      WHERE tool = ${t.id} AND gh_run_id = ${st.run} AND NOT fork
+      ORDER BY id DESC LIMIT 1`
+    out.push({ tool: t.id, state: st.state, run: run || null })
+  }
+  return out
+}
+
 /** The Tools tab: each tool, its workflow's state, its latest run, its state on main and its last 30 days. */
-export async function toolsOverview() {
+export async function toolsOverview({ now = new Date() } = {}) {
   const g = await githubState()
   const latest = await systemSql`
     SELECT DISTINCT ON (tool) ${RUN_FIELDS()} FROM test_runs WHERE NOT fork ORDER BY tool, created_at DESC, id DESC`
@@ -802,27 +881,55 @@ export async function toolsOverview() {
     SELECT DISTINCT ON (tool) ${RUN_FIELDS()} FROM test_runs
     WHERE NOT fork AND ref = 'main' AND trigger NOT IN ('pull_request', 'pull_request_target') AND finished_at IS NOT NULL
     ORDER BY tool, created_at DESC, id DESC`
-  const counts = await systemSql`
-    SELECT tool, count(*)::int AS runs,
-      count(*) FILTER (WHERE status = 'passed')::int AS passed,
-      count(*) FILTER (WHERE status IN ('failed', 'timed_out', 'could_not_start'))::int AS failed,
-      count(*) FILTER (WHERE fork)::int AS forks
-    FROM test_runs WHERE created_at > now() - interval '30 days' GROUP BY tool`
+  const to = new Date(now)
+  const from = new Date(to.getTime() - TOOLS_DAYS * 86_400_000)
+  const C = await toolFigures({ from, to })
+  const forks = await systemSql`
+    SELECT tool, count(*)::int AS forks FROM test_runs
+    WHERE fork AND created_at >= ${from} AND created_at < ${to} GROUP BY tool`
   const by = (rows) => new Map(rows.map(r => [r.tool, r]))
-  const L = by(latest); const M = by(latestMain); const C = by(counts)
+  const L = by(latest); const M = by(latestMain); const F = by(forks)
   return {
     watch: await watchStatus(),
     tools: tools().map(t => {
       const wf = g.workflows?.[t.workflow]
       return {
-        id: t.id, name: t.name, about: t.about, workflow: t.workflow, job: t.jobName, trigger: t.trigger, dispatch: t.dispatch,
+        id: t.id, name: t.name, about: t.about, workflow: t.workflow, job: t.jobName, trigger: t.trigger, dispatch: t.dispatch, scheduled: t.scheduled,
         timeout_min: t.timeoutMin, html: t.html, result: t.result,
         workflow_state: wf?.state || null,
         latest: L.get(t.id) ? shapeRun(L.get(t.id)) : null,
         latest_main: M.get(t.id) ? shapeRun(M.get(t.id)) : null,
-        last_30_days: (({ tool, ...c }) => c)(C.get(t.id) || { runs: 0, passed: 0, failed: 0, forks: 0 }),
+        last_30_days: { runs: C.get(t.id)?.runs || 0, passed: C.get(t.id)?.passed || 0, failed: C.get(t.id)?.failed || 0, forks: F.get(t.id)?.forks || 0 },
       }
     }),
+  }
+}
+
+// How far back "last night" looks: a nightly run made in the last 30 hours.
+// GitHub may start a scheduled run an hour or more late, and the page may be
+// open just before tonight's starts.
+export const LAST_NIGHT_HOURS = 30
+
+/**
+ * The Platform page's "Tests last night": each tool that runs on a schedule
+ * (tools.js scheduled: the simulator, the fake clock), its latest run that
+ * the schedule started in the last 30 hours, never a fork's. With no key
+ * nothing is recorded, so key_saved says so rather than "no run".
+ */
+export async function lastNight({ now = new Date() } = {}) {
+  const [key] = await systemSql`SELECT 1 FROM platform_secrets WHERE name = 'github_read_key'`
+  const scheduled = tools().filter(t => t.scheduled)
+  const since = new Date(now.getTime() - LAST_NIGHT_HOURS * 3_600_000)
+  const rows = key && scheduled.length ? await systemSql`
+    SELECT DISTINCT ON (tool) ${RUN_FIELDS()} FROM test_runs
+    WHERE NOT fork AND trigger = 'schedule' AND tool = ANY(${scheduled.map(t => t.id)})
+      AND created_at > ${since} AND created_at <= ${now}
+    ORDER BY tool, created_at DESC, id DESC` : []
+  const R = new Map(rows.map(r => [r.tool, r]))
+  return {
+    key_saved: !!key,
+    since: since.toISOString(),
+    tools: scheduled.map(t => ({ id: t.id, name: t.name, run: R.get(t.id) ? shapeRun(R.get(t.id)) : null })),
   }
 }
 

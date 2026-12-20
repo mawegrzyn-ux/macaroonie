@@ -106,6 +106,21 @@
       "docs": "docs/claude/areas/sim.md"
     },
     {
+      "id": "fake-clock-nightly", "name": "API tests at risky hours, nightly", "group": "pipeline", "kind": "steps",
+      "command": "the fake-clock workflow (Run workflow on GitHub)",
+      "needs": ["postgres-redis"],
+      "wipes": { "database": "A Postgres cluster of each job's own on GitHub's machine, its clock at the moment" },
+      "runs": { "where": "nightly", "workflow": ".github/workflows/fake-clock.yml", "job": "sweep", "step": "Tests at the moment", "trigger": "Every night at 02:23 UTC on main, and by hand: every API test file but the sweep, at five moments, in four parts each" },
+      "checks": [
+        { "name": "The API tests just after midnight UTC (1 Jan: yesterday is last month and last year)", "match": "id: midnight," },
+        { "name": "The API tests at 03:30, before the trading day starts at 04:00", "match": "id: early," },
+        { "name": "The API tests at 00:05 on a Monday (a new week, the trading day still Sunday's)", "match": "id: monday," },
+        { "name": "The API tests just after the UK's clocks go forward (last Sunday of March, 01:00 UTC)", "match": "id: clock-change," },
+        { "name": "The API tests at 23:30 UTC on a summer Sunday (00:30 on Monday in London, an hour ahead)", "match": "id: bst-evening," }
+      ],
+      "docs": "docs/TESTING.md"
+    },
+    {
       "id": "player-native", "name": "Player app native build", "group": "pipeline", "kind": "steps",
       "command": "the android-app workflow",
       "needs": ["android-sdk"], "wipes": null,
@@ -216,7 +231,7 @@
       "command": "bash .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh",
       "needs": ["postgres-redis"],
       "wipes": { "database": "Clusters of its own in /tmp, removed at the end" },
-      "runs": { "where": "by-hand", "trigger": "By hand, after a change to the fake-clock scripts" },
+      "runs": { "where": "some-prs", "workflow": ".github/workflows/fake-clock.yml", "job": "selftest", "step": "Self-test", "trigger": "Pull requests that change the fake-clock scripts or their workflow; by hand after such a change" },
       "docs": ".claude/skills/macaroonie-ci-lessons/SKILL.md"
     },
     {

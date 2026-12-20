@@ -7,7 +7,10 @@
 #      with this run's (ck1 beside ck12);
 #   3. a run works with TMPDIR a folder only root can open (a session scratchpad), from there;
 #   4. a missing prerequisite is said, with exit 2 (libfaketime, then Postgres' binaries, hidden
-#      behind an empty folder in a mount namespace of the check's own).
+#      behind an empty folder in a mount namespace of the check's own);
+#   5. with FAKE_CLOCK_JSONL, the Testing page's reporter writes each test's line with its file
+#      beside the usual output, which still reads as it did (a run and a shard, as
+#      .github/workflows/fake-clock.yml asks).
 #
 #   .claude/skills/macaroonie-ci-lessons/scripts/fake-clock-selftest.sh [<name>]
 #
@@ -126,6 +129,22 @@ if command -v unshare >/dev/null && unshare -m true 2>/dev/null; then
   report "$ok" "no Postgres binaries: said, exit 2" "exit $rc: $out"
 else
   echo "# skipped 4: unshare -m is not available here"
+fi
+
+# 5. The Testing page's reporter beside the usual output (FAKE_CLOCK_JSONL).
+if [ -f "$here/../../../../scripts/testing/jsonl-reporter.mjs" ]; then
+  jsonl="$work/clock.jsonl"
+  out=$(cd "$work" && TMPDIR=/tmp FAKE_CLOCK_JSONL="$jsonl" "$script" "${name}c" "$at" test/clock.test.mjs 2>&1); rc=$?
+  ok=0; [ "$rc" = 0 ] && grep -q '^# pass 1$' <<<"$out" && grep -q '"t":"pass","file":"api/test/clock.test.mjs"' "$jsonl" 2>/dev/null && ok=1
+  report "$ok" "a run writes the reporter's lines with each test's file, its own output as before" "exit $rc: $out
+$(cat "$jsonl" 2>/dev/null)"
+  rm -f "$jsonl"
+  out=$(cd "$work" && TMPDIR=/tmp FAKE_CLOCK_JSONL="$jsonl" "$script" "${name}c" "$at" --shard 1/1 2>&1); rc=$?
+  ok=0; [ "$rc" = 0 ] && LC_ALL=C.UTF-8 grep -qP '^\x{2139} pass 1$' <<<"$out" && grep -q '"file":"api/test/clock.test.mjs"' "$jsonl" 2>/dev/null && ok=1
+  report "$ok" "a shard writes them too, the spec reporter's totals shown" "exit $rc: $out
+$(cat "$jsonl" 2>/dev/null)"
+else
+  echo "# skipped 5: no scripts/testing/jsonl-reporter.mjs beside this script's checkout"
 fi
 
 echo "# $checks checks, $failed failed"

@@ -4,6 +4,8 @@
 // and the small formatters its parts share. One place, so the list, a suite
 // and a file name things the same way.
 
+import { fileLink, testLink as testAddress } from '@shared/testing/links.js'
+
 export const RUNS = {
   'every-pr': 'Every pull request',
   'some-prs': 'Pull requests on some paths',
@@ -66,13 +68,9 @@ export function clock(when) {
   return d.toDateString() === new Date().toDateString() ? time : day(when) + ', ' + time
 }
 
-/** The address of a suite, a file (its path after the suite), with the filters kept. */
-export function suiteLink(suite, search = '') {
-  return '/testing/tests/' + encodeURIComponent(suite) + search
-}
-export function fileLink(suite, file, search = '') {
-  return '/testing/tests/' + encodeURIComponent(suite) + '/' + file.split('/').map(encodeURIComponent).join('/') + search
-}
+// The address of a suite, a file (its path after the suite) and a test's
+// own view: one copy, shared with the weekly mail's links.
+export { suiteLink, fileLink } from '@shared/testing/links.js'
 
 /**
  * A test's or file's last result (api/src/services/testingResults.js), as a
@@ -86,6 +84,29 @@ export const RESULT = {
   not_run: { word: 'Did not run', tone: 'fail', means: 'The file failed outside its tests before any of them reported (on loading), so its tests did not run' },
   incomplete: { word: 'Results incomplete', tone: 'wait', means: 'The run reported fewer tests than the file holds: it stopped before the end of the file' },
   no_result: { word: 'No result', tone: 'off', means: 'Not known: the run stopped before this one reported, or the step\'s result line left some of this file\'s failures or skips out' },
+}
+
+/**
+ * A test's result in one run of its history (the strip, C4), as a word with
+ * what it means; TestHistory.jsx draws each as its own shape as well as its
+ * colour. not_listed is a run from before the test was in its file.
+ */
+export const CELL = {
+  passed: { word: 'Passed', means: 'Passed' },
+  failed: { word: 'Failed', means: 'Failed' },
+  skipped: { word: 'Skipped', means: 'Skipped: the test was told to skip' },
+  todo: { word: 'To do', means: 'Marked to do' },
+  not_run: { word: 'Did not run', means: 'Did not run: the file failed before its tests' },
+  no_result: { word: 'Not known', means: 'Not known: the run did not say (it stopped first, or its line named only the first 100 failures)' },
+  not_listed: { word: 'Not in the file yet', means: 'Not in the file yet: the run was before the test was written' },
+}
+
+/**
+ * A test's own view: its file's page with the test picked (?test=, or
+ * ?line= for a Windows check), the filters kept (shared/testing/links.js).
+ */
+export function testLink(suite, file, t, params = null) {
+  return testAddress(suite, file, t, params ? [...new URLSearchParams(filterQuery(params).slice(1))] : [])
 }
 
 /** What a failure was, when it was not the test itself. */

@@ -19,6 +19,7 @@ export const routes = [
   { path: 'testing/runs', shell: 'office', element: page },
   { path: 'testing/runs/:id', shell: 'office', element: page },
   { path: 'testing/settings', shell: 'office', element: page },
+  { path: 'testing/trends', shell: 'office', element: page },
   { path: 'testing/tests', shell: 'office', element: page },
   { path: 'testing/tests/:suite', shell: 'office', element: page },
   { path: 'testing/tests/:suite/*', shell: 'office', element: page },

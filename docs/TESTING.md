@@ -13,7 +13,14 @@ Settings tabs, every run recorded from GitHub with a read-only key, the mail, CI
 the simulator's result line; migration 374), are built (19 Dec 2026), and with it C2, results per
 test (CI's reporter and result lines, the Windows check lines, `test_file_results` and
 `test_failures`, each test's last result on main and a run's failing tests; how it was built differs
-from appendix C4 and C7 where the notes under them say so). **Not being built**: the temporary copy of live and its rehearsal
+from appendix C4 and C7 where the notes under them say so). Wave 2, reduced, is built (20 Dec
+2026, migration 375): `fake-clock.yml` every night with its result per moment, the Trends tab and
+`GET trends` from one reader (`testingTrends.js`), the Monday mail claimed once, and a Tests last
+night card on Platform's Services tab. C4, per test over time, is built (20 Dec 2026, added to
+migration 375): each test's last 30 results on main as a strip on its file's page and in its own
+view (`?test=`), with its last pass and last failure, the fake clock's moments per test, and the
+flaky tests and the tests that fail at a risky hour in Trends and the weekly mail (one reader,
+`resultsIn()`; flaky by `flakyTests()`; the notes under section 4 say how it differs). **Not being built**: the temporary copy of live and its rehearsal
 (wave 3, section 2), and the key that can start runs with everything that hangs on it (section 4).
 
 Part 1 is the main design. Part 2 is the Tests list, a tab of the same page.
@@ -205,7 +212,7 @@ simulator's live-server guard; no agent session on it while a copy exists.
 | **The deploy's builds** (office, kiosk designer demo, `pos/`, the 6 MiB check), a new `ci.yml` job | GitHub | 1 | As CI. Every deploy from 14 to 16 Dec failed here (outstanding 287) |
 | **Deploys** (`deploy.yml`) | GitHub | 1 | Read only, never started from the page. Mail when one fails and when the next passes |
 | Simulator (`sim.yml`, nightly, about 5.5 min) | GitHub | 1 | Checks, mismatches and timings per scenario |
-| Fake-clock "risky hours" sweep (new `fake-clock.yml` on its own nightly cron: after midnight, 03:30, Monday 00:05, the clock change) | GitHub | 2 | Pass and fail per moment. Tests that name days break at these hours (outstanding 8) |
+| Fake-clock "risky hours" sweep (new `fake-clock.yml` on its own nightly cron: after midnight, 03:30, Monday 00:05, the clock change, and since the review a summer Sunday 23:30 UTC, Monday in London) | GitHub | 2 | Pass and fail per moment. Tests that name days break at these hours (outstanding 8) |
 | Venue hub and Remote on Windows | GitHub | 1 | Result |
 | Android and Office app builds | GitHub | 1 | Latest result |
 | ~~Migration rehearsal~~ | The live server | 3, not being built | |
@@ -327,7 +334,7 @@ changes are proved only after they merge, so those waves count a run on `main`.
 |---|---|---|
 | **0. Safety first, trimmed** (built 19 Dec 2026, PR A) | Clear bookings removes only the bookings its seed marked, never one with a Stripe payment. The developer scripts and the browser harness refuse a deployed checkout, and the harness and the Play Store pictures' API listen on `127.0.0.1` (outstanding 384); `assertTestDatabase()` wants a `macaroonie_test` name and a role that is not a superuser. The area and this document. Dropped to outstanding: the write key's prerequisites (442) and `migrate.js`'s `lock_timeout` (443) | **1 to 1.5 h** |
 | **1. Monitor and report** | `test_runs`, the read-only key, the GitHub client, the registry. Every run of the listed workflows and of `deploy.yml` recorded, polled and read; fork runs guarded; mail on a change. Result lines in `ci.yml` and `sim.yml`; the deploy's builds job. Tools, Runs and run pages, each tool linking to GitHub's own Run workflow button. Help, Docs | **2.5 to 3 h**, with 20 to 30 min proving the result lines on real runs. Owner: the key, 5 min |
-| **2. Reduced** | `fake-clock.yml` on its own cron; Trends; the weekly email; the Services line | **1 to 1.5 h** |
+| **2. Reduced** (built 20 Dec 2026, migration 375) | `fake-clock.yml` on its own cron; Trends; the weekly email; the Services line (a Tests last night card) | **1 to 1.5 h** |
 | ~~3. Rehearsal on a copy of live~~ | Not being built (D2) | |
 
 Each wave stands alone: after 1 every run and deploy is in one place and failures are mailed; after
@@ -506,10 +513,19 @@ Four small parts (appendix C has the detail):
 | **C1. The list** | The registry, the lister with its own tests, the CI coverage check and count line, `test_cases` and its refresh, the routes, the Tests tab, Help and Docs (the area itself was made in wave 0) | First after wave 0. No key, no runner | **2 to 2.5 h** |
 | **C2. Results per test** | The reporter and result line on each CI test step, the Windows `TESTPLAT-CHECK` lines, `test_file_results` and `test_failures`, results on the page | With wave 1 | **1 to 1.5 h** on top of wave 1, plus 20 to 30 min proving it on real runs, one with a failing test |
 | **C3. Manual checks** | The manual entries, `test_manual_runs`, the Record panel, private evidence, changes since the last run | After wave 2. No key: due-counting reads the server's git history | **1.5 to 2 h** |
-| **C4. Per test over time** | The 30-result strip and flaky tests in Trends; the fake-clock moments from `fake-clock.yml`'s nightly run | With wave 2 | **45 min to 1 h** |
+| **C4. Per test over time** | The 30-result strip and flaky tests in Trends; the fake-clock moments from `fake-clock.yml`'s nightly run | With wave 2 | **45 min to 1 h** (built 20 Dec 2026) |
 
 Each step is useful on its own: after C1 every test is listed at the deployed commit, after C2 each
 has its last result on `main`, and after C3 the checks done by hand have a history.
+
+As built (C4): the strip is worked out when a file's page asks, from the results kept 30 days, not
+stored. A test's own view is its file's page with the test picked (`?test=`, `?line=` for a check),
+opened in its row. Flaky has two rules, in `flakyTests()` (`api/src/services/testingTrends.js`):
+failed and passed on one commit (a re-run's attempts, which now keep their own rows, or another run
+of the same sha), or a flip on main: failed, then passed in the next run on main that reported the
+file, at another commit whose file holds as many tests. No diff is read (GitHub is never asked), so
+a fix that adds or removes no test looks like a flip; each row names both runs. Outstanding 477 to
+486 hold the limits.
 
 ---
 
@@ -792,8 +808,9 @@ A renamed test is a new test. The old name shows "gone since <commit>" for 30 da
 
 As built (C2): `test_file_results` and `test_failures` are in migration 374 and kept 30 days; a
 test's last status on `main`, its last failure and the file's last result are worked out when the
-page asks (`api/src/services/testingResults.js`), not stored on `test_cases`. The 30-result strip,
-the last pass and fails in 30 days are not built (outstanding 470).
+page asks (`api/src/services/testingResults.js`), not stored on `test_cases`. As built (C4): the
+30-result strip, the last pass and the passes and fails in 30 days are worked out the same way
+(`lastTestResults()`); the filter by last result and Add to backlog are not built (outstanding 470).
 
 The routes, under `/api/platform/testing`, all behind `requirePlatformAdmin`: `GET tests` (the header
 totals and the suites), `GET tests/:suite` (its files), `GET tests/:suite/file?path=` (a file's tests),

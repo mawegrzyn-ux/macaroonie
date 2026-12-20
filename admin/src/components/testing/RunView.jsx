@@ -5,8 +5,9 @@
 // one-line result, its jobs and their steps, the end of a job's log when asked
 // for (read from GitHub then, shown as plain text), the results its tool wrote
 // (the simulator's scenarios; CI's test steps with their failing tests, each
-// linked to its file on the Tests tab; the Windows installers' checks), and
-// links to GitHub. A run from a fork shows only what is counted. Asked again
+// linked to its file on the Tests tab; the Windows installers' checks; the
+// fake clock's moments with their failing tests), and links to GitHub. A run
+// from a fork shows only what is counted. Asked again
 // every 15 seconds while it runs. A job's log is offered once the job has
 // finished (GitHub has none before, nor for a skipped job). Back goes where
 // the run was opened from (the Runs tab with its filters, or the Tools tab),
@@ -343,9 +344,92 @@ function ChecksResults({ result, suite, script, runId }) {
   )
 }
 
-/** Where Back goes: the place the run was opened from (a path under /testing/), else every run. */
+/**
+ * Where a moment set the clock, from its "YYYY-MM-DD HH:MM:SS" in UTC:
+ * "Clock set to 14 Jan 2027, 03:30 UTC", with London's time when it differs.
+ */
+export function clockSetWords(at) {
+  const t = new Date(String(at).replace(' ', 'T') + 'Z')
+  if (Number.isNaN(t.getTime())) return 'Clock set to ' + at + ' UTC'
+  const o = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }
+  const utc = t.toLocaleString('en-GB', { ...o, timeZone: 'UTC' })
+  const uk = t.toLocaleString('en-GB', { ...o, timeZone: 'Europe/London' })
+  return 'Clock set to ' + utc + ' UTC' + (uk === utc ? '' : ' (' + uk + ' in London)')
+}
+
+/** A moment's status as the badge's words: failed, passed, or incomplete (a part printed no line). */
+const MOMENT_STATUS = { passed: 'passed', failed: 'failed', incomplete: 'incomplete' }
+
+/**
+ * The fake clock's sweep (wave 2): each moment of the clock with its parts,
+ * counts and failing tests (each with its part, linked to its file on the
+ * Tests tab), and the parts that printed nothing.
+ */
+function ClockResults({ result, runId }) {
+  const moments = result.moments || []
+  return (
+    <section className="border rounded-xl overflow-hidden bg-background" data-testid="run-clock-results">
+      <div className="px-5 py-3 section-head flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">The API tests at each moment of the clock</h2>
+        <span className="text-xs">{plural(moments.length, 'moment')}</span>
+      </div>
+      <ul className="divide-y">
+        {moments.map(m => {
+          const failing = (m.counts?.failed || 0) + (m.counts?.files_failed || 0)
+          return (
+            <li key={m.id || m.label} className="px-5 py-3 space-y-2" data-testid={'run-moment-' + (m.id || m.label)}>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <ResultBadge status={MOMENT_STATUS[m.status] || 'no_result'} />
+                <span className="font-medium">{m.label}</span>
+                {m.at && <span className="text-xs text-muted-foreground">{clockSetWords(m.at)}</span>}
+              </div>
+              <p className="text-sm">
+                {fmt(m.counts?.passed)} passed{failing ? ', ' + fmt(m.counts.failed) + ' failed' : ''}
+                {m.counts?.files_failed ? ', ' + plural(m.counts.files_failed, 'file') + ' failed outside its tests' : ''}
+                {m.parts ? ' (' + m.parts_read.length + ' of ' + plural(m.parts, 'part') + ' reported)' : ''}
+              </p>
+              {m.status === 'failed' && !failing && (
+                <p className="text-xs text-red-800">A job of this moment failed before its tests reported (often its database not starting at that hour): its job&apos;s log says why.</p>
+              )}
+              {(m.errors || []).map((e, i) => <p key={i} className="text-xs text-red-800">Part {e.part}: {e.error}</p>)}
+              {m.failures?.length > 0 && (
+                <ul className="space-y-2">
+                  {m.failures.map((f, i) => (
+                    <li key={i} className="text-sm" data-testid="run-failure">
+                      <div className="font-medium break-words">{f.path || f.n}</div>
+                      <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                        <FileLink suite={f.s} file={f.f} name={f.k === 'file' ? null : f.n} runId={runId} />
+                        {f.at && <span>line {f.at}</span>}
+                        {f.part && <span>part {f.part}</span>}
+                      </div>
+                      {FAILED_IN[f.k] && <p className="text-xs text-red-800">{FAILED_IN[f.k]}.</p>}
+                      <ErrorText text={f.e} />
+                    </li>
+                  ))}
+                  {m.failures_total > m.failures.length && (
+                    <li className="text-sm text-muted-foreground">And {plural(m.failures_total - m.failures.length, 'more failing test')}: the jobs&apos; logs have them all.</li>
+                  )}
+                </ul>
+              )}
+              {m.missing?.length > 0 && (
+                <p className="text-xs text-amber-900">No result from {m.missing.map(x => x.part ? 'part ' + x.part : x.job).join(', ')}.</p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      <MissingJobs missing={(result.missing || []).filter(x => !x.part)} />
+    </section>
+  )
+}
+
+/**
+ * Where Back goes: the place the run was opened from (a path under
+ * /testing/, or the Platform page's tab, for its "Tests last night"), else
+ * every run.
+ */
 function backOf(state) {
-  const to = typeof state?.back === 'string' && /^\/testing\/[^/]/.test(state.back) ? state.back : null
+  const to = typeof state?.back === 'string' && (/^\/testing\/[^/]/.test(state.back) || /^\/platform\?tab=[a-z]+$/.test(state.back)) ? state.back : null
   if (!to) return { to: '/testing/runs', label: 'All runs' }
   return { to, label: typeof state.label === 'string' && state.label ? 'Back to ' + state.label : 'All runs' }
 }
@@ -437,6 +521,7 @@ export default function RunView() {
       {r.result?.kind === 'sim' && <SimResults result={r.result} />}
       {r.result?.kind === 'tests' && <TestsResults result={r.result} runId={r.id} />}
       {r.result?.kind === 'checks' && <ChecksResults result={r.result} suite={r.tool_suite} script={r.tool_script} runId={r.id} />}
+      {r.result?.kind === 'clock' && <ClockResults result={r.result} runId={r.id} />}
 
       {!r.fork && (
         <section className="border rounded-xl overflow-hidden bg-background" data-testid="run-jobs">

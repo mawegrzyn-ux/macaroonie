@@ -47,7 +47,7 @@ test('every route is for platform admins: a group\'s owner and someone signed ou
 test('with no key the pages say so and nothing is recorded', async () => {
   const tools = await ok(pa.get(BASE + '/tools'))
   assert.equal(tools.watch.key_saved, false)
-  assert.equal(tools.tools.length, 8)
+  assert.equal(tools.tools.length, 9)
   const ci = tools.tools.find(t => t.id === 'ci')
   assert.equal(ci.html, 'https://github.com/mawegrzyn-ux/macaroonie/actions/workflows/ci.yml')
   assert.equal(ci.latest, null)
@@ -176,7 +176,11 @@ test('runs: the list with its filters, a run with its jobs, and a job\'s log tai
   const ci = tools.tools.find(t => t.id === 'ci')
   assert.equal(ci.latest.gh_run_id, 802)
   assert.equal(ci.latest_main.gh_run_id, 801)
-  assert.deepEqual(ci.last_30_days, { runs: 3, passed: 1, failed: 2, forks: 1 })
+  // Counted as the Trends tab counts its 30 days (toolFigures()): finished runs, a fork's apart.
+  assert.deepEqual(ci.last_30_days, { runs: 2, passed: 1, failed: 1, forks: 1 })
+  const trends = await ok(pa.get(BASE + '/trends?days=30'))
+  const t = trends.tools.find(x => x.id === 'ci')
+  assert.deepEqual([t.runs, t.passed, t.failed], [ci.last_30_days.runs, ci.last_30_days.passed, ci.last_30_days.failed])
   assert.equal(tools.tools.find(t => t.id === 'remote-windows').workflow_state, 'disabled_manually')
   assert.equal(tools.tools.find(t => t.id === 'sim').latest.status, 'running')
   assert.equal(tools.watch.key_saved, true)
