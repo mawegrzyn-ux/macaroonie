@@ -34,13 +34,25 @@ export const queue = new Queue(name, { connection, prefix })
 //   time, the week before to platform admins, claimed once on test_github
 //   whichever process ticks first (services/testingWeekly.js
 //   sendWeeklyReport()). Never with no key or no run that week.
+// - the manual checks (C3; migration 376; services/testingManual.js): each
+//   check's changes since its last run, counted from the checkout's git
+//   history only when the listed commit or the check's last run moved (or a
+//   failed count is 10 minutes old), under the list's lease
+//   (refreshManualDue(): a tick with nothing moved is three reads, no write;
+//   a save never counts); and once a day, claimed on test_list, runs over 13
+//   months old with their evidence removed (sweepManualRuns(): one read a
+//   tick once the day is claimed).
 
 export function start(log) {
   const worker = new Worker(name, async () => {
     const { refreshTestList } = await import('../services/testingList.js')
     const { pollRuns } = await import('../services/testingRuns.js')
     const { sendWeeklyReport } = await import('../services/testingWeekly.js')
+    const { refreshManualDue, sweepManualRuns } = await import('../services/testingManual.js')
     const listed = await refreshTestList({ log })
+    // After the list, so a new commit's checks are counted on it.
+    const due = await refreshManualDue({ log }).catch(err => ({ error: String(err?.message || err) }))
+    const swept = await sweepManualRuns({ log }).catch(err => ({ error: String(err?.message || err) }))
     // The runs are polled whatever the list did, and the other way round.
     const polled = await pollRuns({ log }).catch(err => ({ error: String(err?.message || err) }))
     // After the poll, so a Monday's mail has the night's last runs.
@@ -48,6 +60,8 @@ export function start(log) {
     if (listed.error) throw new Error('Tests list not made: ' + listed.error.slice(0, 300))
     if (polled.error) log.warn({ error: polled.error.slice(0, 300) }, 'Test runs not read from GitHub')
     if (weekly.error) log.warn({ error: weekly.error.slice(0, 300) }, 'Testing weekly mail not sent')
+    if (due.error) log.warn({ error: due.error.slice(0, 300) }, 'Manual checks: changes not counted')
+    if (swept.error) log.warn({ error: swept.error.slice(0, 300) }, 'Manual check runs not swept')
   }, { connection, prefix })
 
   worker.on('failed', (job, err) => {

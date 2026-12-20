@@ -4,6 +4,7 @@
 // (AppShell's PLATFORM_NAV), never in a group's menu. Each tab has its own
 // address (/testing alone is Tools), a run has its page under Runs, and each
 // level of the Tests tab has its own; the file's path follows its suite.
+// Each manual check has its own address under Manual checks.
 
 import { lazy, Suspense } from 'react'
 
@@ -23,4 +24,6 @@ export const routes = [
   { path: 'testing/tests', shell: 'office', element: page },
   { path: 'testing/tests/:suite', shell: 'office', element: page },
   { path: 'testing/tests/:suite/*', shell: 'office', element: page },
+  { path: 'testing/manual', shell: 'office', element: page },
+  { path: 'testing/manual/:check', shell: 'office', element: page },
 ]

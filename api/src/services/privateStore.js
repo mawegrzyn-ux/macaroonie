@@ -11,7 +11,11 @@
 //
 // A key is <area>/<YYYY-MM-DD>/<uuid>.<ext>: made here by newKey(), never
 // from anything someone typed, and checked against KEY before a path is
-// built from it, so no key can reach outside the folder.
+// built from it, so no key can reach outside the folder. A record's files
+// (the evidence of a manual test run, docs/TESTING.md C6) sit in a folder of
+// their own, <area>/<kind>/<id>/<uuid>.<ext> (testing/manual/<run id>/...),
+// made by newRecordKey() from a row's numeric id and checked against
+// RECORD_KEY the same way, so the row's files go with it in one removal.
 //
 //   newKey(area, ext)            a new key for a file of that area and kind
 //   putBuffer(key, data)         write a whole file (never over another)
@@ -21,6 +25,11 @@
 //   remove(key)                  delete one (no error when it isn't there)
 //   removeDaysBefore(area, ymd)  an area's day folders before a day: files a
 //                                crash left behind, which no row points at
+//   newRecordKey(area, kind, id, ext)   a new key in a record's folder
+//   recordKey(area, kind, id, uuid, ext) the key of a record's file (null when
+//                                it is not one: a stored name changed by hand)
+//   removeRecord(area, kind, id) a record's folder and every file in it
+//   recordFolders(area, kind)    the records with a folder: [{ id, modified }]
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -29,14 +38,17 @@ import path from 'node:path'
 import { env } from '../config/env.js'
 
 const KEY = /^([a-z][a-z0-9-]{0,30})\/(\d{4}-\d{2}-\d{2})\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(csv|xlsx|pdf|json)$/
+const RECORD_KEY = /^([a-z][a-z0-9-]{0,30})\/([a-z][a-z0-9-]{0,30})\/([1-9][0-9]{0,15})\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg|gif|webp|pdf|json|txt)$/
 const AREA = /^[a-z][a-z0-9-]{0,30}$/
 const YMD = /^\d{4}-\d{2}-\d{2}$/
+const ID = /^[1-9][0-9]{0,15}$/
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const root = () => path.resolve(env.PRIVATE_DIR)
 
 /** The file's place on disk; throws for anything that isn't a key made by newKey(). */
 function pathOf(key) {
-  if (typeof key !== 'string' || !KEY.test(key)) throw new Error('Not a private file key')
+  if (typeof key !== 'string' || !(KEY.test(key) || RECORD_KEY.test(key))) throw new Error('Not a private file key')
   const base = root()
   const full = path.resolve(base, key)
   if (!full.startsWith(base + path.sep)) throw new Error('Not a private file key')
@@ -100,4 +112,48 @@ export async function removeDaysBefore(area, ymd) {
     removed++
   }
   return removed
+}
+
+/** A record's folder on disk; throws unless the area, kind and id are a record's. */
+function recordDir(area, kind, id) {
+  if (!AREA.test(area) || !AREA.test(kind) || !ID.test(String(id))) throw new Error('Not a record of private files')
+  const base = root()
+  const full = path.resolve(base, area, kind, String(id))
+  if (!full.startsWith(base + path.sep)) throw new Error('Not a record of private files')
+  return full
+}
+
+export function newRecordKey(area, kind, id, ext) {
+  const key = area + '/' + kind + '/' + String(id) + '/' + crypto.randomUUID() + '.' + ext
+  pathOf(key)
+  return key
+}
+
+export function recordKey(area, kind, id, uuid, ext) {
+  if (typeof uuid !== 'string' || !UUID.test(uuid)) return null
+  const key = area + '/' + kind + '/' + String(id) + '/' + uuid + '.' + ext
+  return RECORD_KEY.test(key) ? key : null
+}
+
+export async function removeRecord(area, kind, id) {
+  await fsp.rm(recordDir(area, kind, id), { recursive: true, force: true })
+}
+
+export async function recordFolders(area, kind) {
+  if (!AREA.test(area) || !AREA.test(kind)) throw new Error('Not a kind of record')
+  const dir = path.join(root(), area, kind)
+  let names
+  try {
+    names = await fsp.readdir(dir)
+  } catch (e) {
+    if (e.code === 'ENOENT') return []
+    throw e
+  }
+  const out = []
+  for (const name of names) {
+    if (!ID.test(name)) continue
+    const st = await fsp.stat(path.join(dir, name)).catch(() => null)
+    if (st?.isDirectory()) out.push({ id: Number(name), modified: st.mtime })
+  }
+  return out
 }
