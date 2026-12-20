@@ -7,9 +7,14 @@
 // and only while a read-only GitHub key is saved (services/testingKey.js).
 // Platform tables: system mode, no tenant in them.
 //
-// Each cycle:
+// Each cycle holds the lease only while it renews it: before each GitHub
+// read and each mail, hold() moves lease_until on, and stops the cycle
+// (LeaseLost) when another process has the lease or the key was saved or
+// removed since the cycle began (test_github.key_gen). Following stops after
+// FOLLOW_BUDGET_MS, well inside the lease. Its final write is made only
+// while it still holds the lease for the same key.
 //   1. the workflows' states (every WORKFLOWS_EVERY_MS): a tool's workflow
-//      switched off on GitHub is mailed once;
+//      switched off on GitHub is mailed once (claimed in test_github.workflows);
 //   2. each workflow's latest runs (page 1 with its ETag; older pages only to
 //      catch up after a gap), written to test_runs. A run from a fork (its
 //      head repository is not this one) is counted only: its status and
@@ -21,13 +26,20 @@
 //      tail of its result jobs' logs (testing/resultLine.js): CI's test steps
 //      and the Windows checks also write each file's counts and the failing
 //      and skipped tests (services/testingResults.js, C2). CI's runs also
-//      give the deploy's builds their rows (the job `builds` of ci.yml);
-//   4. stuck runs (past their tool's timeout), mailed once;
-//   5. the mail on a change, once per run (notified_at): a tool's state on
-//      main flips (fails after passing, passes again), a deploy fails or
-//      passes after failing. Runs that finished before the key was saved are
-//      recorded without mail;
-//   6. the key's expiry within KEY_WARN_DAYS, mailed once; runs older than
+//      give the deploy's builds their rows (the job `builds` of ci.yml). A
+//      result that can't be read yet for a passing reason (a log GitHub has
+//      not stored yet, a network error, a 5xx) is tried again on the next
+//      cycles, READ_TRIES at most (read_tries), before the run is closed with
+//      its error; a run GitHub no longer has is closed (cancelled when it
+//      was unfinished);
+//   4. stuck runs (past their tool's timeout, on any branch), mailed once,
+//      and not on a cycle whose GitHub read failed;
+//   5. the mail on a change, once per run (notified_at, claimed with the
+//      tool's state in test_github.tool_states in one transaction): a tool's
+//      state on main flips (fails after passing, passes again), a deploy
+//      fails or passes after failing. Runs that finished before the key was
+//      saved are recorded without mail;
+//   6. the key's expiry within KEY_WARN_DAYS, mailed once for that key; runs older than
 //      KEEP_MONTHS deleted, results per file and test older than 30 days.
 // A rate limit stops the cycle and the job waits until GitHub's reset
 // (backoff_until). Nothing here logs or mails the key.
@@ -44,7 +56,7 @@ import { systemSql, withSystem } from '../config/db.js'
 import { env } from '../config/env.js'
 import { sendEmail, emailCredentials } from './emailSvc.js'
 import { officeOrigin } from './platformHost.js'
-import { githubKey, githubState } from './testingKey.js'
+import { heldKey, githubState } from './testingKey.js'
 import { github, GitHubError } from '../testing/github.js'
 import { tools, toolById, jobsNamed, runHtml, jobHtml, commitHtml, prHtml, REPOSITORY } from '../testing/tools.js'
 import { readJobResults, combineResults } from '../testing/resultLine.js'
@@ -57,6 +69,12 @@ export const FOLLOW_MAX = 15
 export const PER_PAGE = 20
 export const CATCH_UP_PAGES = 5
 export const WORKFLOWS_EVERY_MS = 5 * 60_000
+/** Following stops after this long in a cycle, well inside LEASE_MS (each step renews the lease). */
+export const FOLLOW_BUDGET_MS = 90_000
+/** Tries at reading a finished run's result that failed for a passing reason, before it is closed with its error. */
+export const READ_TRIES = 20
+/** A job's log GitHub answers 404 for this soon after the run finished may not be stored yet. */
+const LOG_SETTLE_MS = 30 * 60_000
 /** A log tail shown on a run's page: the last this many bytes. */
 export const SHOW_LOG_BYTES = 256 * 1024
 
@@ -69,6 +87,22 @@ const int = v => (Number.isSafeInteger(Number(v)) && v !== null && v !== '' ? Nu
 const date = v => { const d = v ? new Date(v) : null; return d && !Number.isNaN(d.getTime()) ? d : null }
 const firstLine = s => (s == null ? null : String(s).split('\n')[0].trim())
 const SHA = /^[0-9a-f]{40}$/
+
+/** The cycle no longer holds the lease for its key: it stops and writes nothing more. */
+export class LeaseLost extends Error {
+  constructor() { super('The test runs lease was taken by another process, or the key changed.'); this.name = 'LeaseLost' }
+}
+
+/** A log read that may work on a later cycle: GitHub unreachable or failing, or a log not stored yet. */
+function passingLogError(err, job, finishedAt) {
+  if (!(err instanceof GitHubError)) return true
+  if (err.kind === 'network') return true
+  if (err.kind === 'answer' && err.status >= 500) return true
+  if (err.kind === 'not_found') {
+    return (job.steps || []).length > 0 && !!finishedAt && Date.now() - new Date(finishedAt) < LOG_SETTLE_MS
+  }
+  return false
+}
 
 /** GitHub's status and conclusion as ours: { status, waiting_reason }. */
 export function statusOf(ghStatus, conclusion) {
@@ -202,7 +236,7 @@ async function writeRun(f) {
         gh_attempt = ${f.gh_attempt}, actor = ${f.actor}, status = ${f.status}, waiting_reason = ${f.waiting_reason},
         gh_status = ${f.gh_status}, gh_conclusion = ${f.gh_conclusion}, started_at = ${f.started_at}, finished_at = ${f.finished_at},
         jobs = '[]', jobs_read_at = NULL, jobs_final = fork, progress = NULL,
-        result = NULL, result_line = NULL, result_read_at = NULL, error = NULL,
+        result = NULL, result_line = NULL, result_read_at = NULL, error = NULL, read_tries = 0,
         stuck_at = NULL, stuck_notified_at = NULL,
         notified_at = CASE WHEN fork THEN notified_at ELSE NULL END, notice = NULL,
         updated_at = now()
@@ -250,7 +284,7 @@ async function writeBuildsRow(ci, job) {
 }
 
 /** Follows one of this repository's runs: the run, its jobs, and when finished its result. */
-async function follow(gh, row, seen) {
+async function follow(gh, row, seen, guard) {
   const tool = toolById(row.tool)
   if (!tool || row.fork) {
     // A tool taken out of the code, or a fork: nothing to follow.
@@ -260,11 +294,13 @@ async function follow(gh, row, seen) {
   let current = row
   // A run still going that this cycle's list didn't show: ask for it.
   if (!seen.has(row.tool + ':' + row.gh_run_id) && UNFINISHED.includes(row.status)) {
+    await guard()
     const r = await gh.run(row.gh_run_id)
     if (isFork(r)) return                       // never read a fork's jobs, whatever the row says
     await writeRun(fieldsOf(tool, r))
     ;[current] = await systemSql`SELECT * FROM test_runs WHERE id = ${row.id}`
   }
+  await guard()
   const jobs = compactJobs(current.gh_run_id, await gh.jobs(current.gh_run_id, current.gh_attempt))
   const finished = !UNFINISHED.includes(current.status)
   let result = current.result
@@ -272,6 +308,7 @@ async function follow(gh, row, seen) {
   let error = null
   let readAt = current.result_read_at
   let entries = null
+  let again = null       // why the result is tried again on a later cycle
   if (finished && !readAt) {
     resultLine = jobsLine(current.status, jobs)
     if (tool.result) {
@@ -279,15 +316,20 @@ async function follow(gh, row, seen) {
       const reading = tool.resultJobs.flatMap(n => jobsNamed(jobs, n)).filter(j => j.conclusion && j.conclusion !== 'skipped')
       entries = []
       for (const job of reading) {
+        await guard()
         try {
           const log = await gh.jobLog(job.id)
           entries.push({ job: job.name, ...readJobResults(log.text, tool.result) })
         } catch (err) {
-          if (err instanceof GitHubError && err.kind === 'rate') throw err
-          entries.push({ job: job.name, error: 'Couldn\'t read the result from the log: ' + (err instanceof GitHubError ? err.message : 'an unexpected error.') })
+          if (err instanceof GitHubError && (err.kind === 'rate' || err.kind === 'key')) throw err
+          const why = err instanceof GitHubError ? err.message : 'an unexpected error.'
+          if (!again && passingLogError(err, job, current.finished_at)) again = job.name + ': ' + why
+          entries.push({ job: job.name, error: 'Couldn\'t read the result from the log: ' + why })
         }
       }
-      if (entries.length) {
+      // A passing failure: tried again on the next cycles, READ_TRIES at most.
+      if (again && (current.read_tries || 0) + 1 >= READ_TRIES) again = null
+      if (entries.length && !again) {
         const read = combineResults(tool.result, entries)
         if (read.error) error = cut(read.error, 300)
         else {
@@ -301,20 +343,28 @@ async function follow(gh, row, seen) {
         }
       }
     }
-    readAt = new Date()
+    if (again) {
+      result = null
+      error = cut('The result couldn\'t be read yet, tried ' + ((current.read_tries || 0) + 1) + ' of ' + READ_TRIES + ' times (' + again + ')', 300)
+    } else readAt = new Date()
   }
-  await withSystem(async tx => {
-    if (entries && result && (tool.result === 'tests' || tool.result === 'checks')) {
+  const written = await withSystem(async tx => {
+    // Written only for the attempt this read was of (a new attempt starts again).
+    const [locked] = await tx`SELECT gh_attempt FROM test_runs WHERE id = ${current.id} FOR UPDATE`
+    if (!locked || Number(locked.gh_attempt) !== Number(current.gh_attempt)) return false
+    if (entries && result && !again && (tool.result === 'tests' || tool.result === 'checks')) {
       await writeResults(tx, current, tool, tool.result, entries, onMain(current))
     }
     await tx`
       UPDATE test_runs SET
         jobs = ${tx.json(jobs)}, progress = ${tx.json(progressOf(jobs))}, jobs_read_at = now(),
-        jobs_final = ${finished}, result = ${result ? tx.json(result) : null}, result_line = ${resultLine},
-        result_read_at = ${readAt}, error = ${error}, updated_at = now()
+        jobs_final = ${finished && !again}, result = ${result ? tx.json(result) : null}, result_line = ${resultLine},
+        result_read_at = ${readAt}, error = ${error},
+        read_tries = read_tries + ${again ? 1 : 0}, updated_at = now()
       WHERE id = ${current.id}`
+    return true
   })
-  if (tool.id === 'ci') {
+  if (written && tool.id === 'ci') {
     const builds = toolById('builds')
     const job = builds && jobNamed(jobs, builds.jobName)
     if (job) await writeBuildsRow({ ...current }, job)
@@ -370,13 +420,17 @@ const runLinks = run => [
 const NOTICES = {
   failing: run => ({ subject: 'Failing on main: ' + toolById(run.tool).name, heading: toolById(run.tool).name + ' failed on main after passing.' }),
   passing_again: run => ({ subject: 'Passing again on main: ' + toolById(run.tool).name, heading: toolById(run.tool).name + ' passed on main again.' }),
-  deploy_failed: () => ({ subject: 'A deploy failed', heading: 'A deploy failed. The server kept the version it had before the failing step.' }),
+  deploy_failed: () => ({ subject: 'A deploy failed', heading: 'A deploy failed. The server may be part-way through it (new code on disk, migrations run, or the API reloaded): open the run to see the step it stopped at, and check the live site.' }),
   deploy_passed: () => ({ subject: 'Deploys pass again', heading: 'A deploy passed after the last one failed.' }),
 }
 
-/** The mail on a change: each finished run of this repository, once, oldest first. */
-async function changeNotices(state, log) {
-  const states = { ...(state.tool_states || {}) }
+/**
+ * The mail on a change: each finished run of this repository, once, oldest
+ * first. A run is claimed and its tool's state on main moved on in one
+ * transaction (test_github.tool_states, locked while it is read), so a cycle
+ * that stops after a claim leaves the state that claim decided.
+ */
+async function changeNotices(state, log, guard) {
   // GitHub's times are whole seconds: a run that finished in the second the key was saved counts as watched.
   const watching = state.watching_since ? new Date(Math.floor(new Date(state.watching_since).getTime() / 1000) * 1000) : null
   const runs = await systemSql`
@@ -386,55 +440,75 @@ async function changeNotices(state, log) {
     LIMIT 200`
   let mailed = 0
   for (const run of runs) {
-    const tool = toolById(run.tool)
-    const outcome = outcomeOf(run.status)
-    let notice = null
-    if (tool?.mail && outcome && onMain(run)) {
-      const prev = states[run.tool] || null
-      const older = prev && new Date(run.created_at) < new Date(prev.created_at)
-      const told = watching && new Date(run.finished_at) >= watching
-      if (tool.mail === 'deploy') {
-        if (told && outcome === 'failed') notice = 'deploy_failed'
-        else if (told && !older && outcome === 'passed' && prev?.state === 'failed') notice = 'deploy_passed'
-      } else if (told && !older && prev && prev.state !== outcome) {
-        notice = outcome === 'failed' ? 'failing' : 'passing_again'
+    await guard()
+    const notice = await withSystem(async tx => {
+      const [g] = await tx`SELECT tool_states FROM test_github WHERE id = 1 FOR UPDATE`
+      const states = g?.tool_states || {}
+      const tool = toolById(run.tool)
+      const outcome = outcomeOf(run.status)
+      let notice = null
+      let moved = null
+      if (tool?.mail && outcome && onMain(run)) {
+        const prev = states[run.tool] || null
+        const older = prev && new Date(run.created_at) < new Date(prev.created_at)
+        const told = watching && new Date(run.finished_at) >= watching
+        if (tool.mail === 'deploy') {
+          if (told && outcome === 'failed') notice = 'deploy_failed'
+          else if (told && !older && outcome === 'passed' && prev?.state === 'failed') notice = 'deploy_passed'
+        } else if (told && !older && prev && prev.state !== outcome) {
+          notice = outcome === 'failed' ? 'failing' : 'passing_again'
+        }
+        if (!older) moved = { state: outcome, run: Number(run.gh_run_id), created_at: run.created_at }
       }
-      if (!older) states[run.tool] = { state: outcome, run: Number(run.gh_run_id), created_at: run.created_at }
-    }
-    const [claimed] = await systemSql`
-      UPDATE test_runs SET notified_at = now(), notice = ${notice}
-      WHERE id = ${run.id} AND notified_at IS NULL
-      RETURNING id`
-    if (claimed && notice) {
+      const [claimed] = await tx`
+        UPDATE test_runs SET notified_at = now(), notice = ${notice}
+        WHERE id = ${run.id} AND notified_at IS NULL
+        RETURNING id`
+      if (!claimed) return null
+      if (moved) {
+        await tx`
+          UPDATE test_github SET tool_states = jsonb_set(tool_states, ARRAY[${run.tool}::text], ${tx.json(moved)})
+          WHERE id = 1`
+      }
+      return notice
+    })
+    if (notice) {
       const n = NOTICES[notice](run)
       await mailAdmins(n.subject, noticeHtml({ heading: n.heading, lines: runLines(run), links: runLinks(run) }), log)
       mailed++
     }
   }
-  return { states, mailed }
+  return mailed
 }
 
-/** Runs past their tool's timeout: marked, and mailed once each. */
-async function stuckNotices(state, log, now) {
+/**
+ * Runs past their tool's timeout, on any branch (never a fork's): marked, and
+ * mailed once each. Only runs still followed (not jobs_final), and nothing on
+ * a cycle whose GitHub read failed: a run it could not read is not stuck.
+ */
+async function stuckNotices(state, log, now, guard) {
   let mailed = 0
   for (const tool of tools()) {
     await systemSql`
       UPDATE test_runs SET stuck_at = now()
-      WHERE tool = ${tool.id} AND NOT fork AND stuck_at IS NULL AND status IN ('queued', 'waiting', 'running')
+      WHERE tool = ${tool.id} AND NOT fork AND NOT jobs_final AND stuck_at IS NULL AND status IN ('queued', 'waiting', 'running')
         AND COALESCE(started_at, created_at) < ${new Date(now.getTime() - tool.timeoutMin * 60_000)}`
   }
   if (!state.watching_since) return 0
+  await guard()
   const stuck = await systemSql`
     UPDATE test_runs SET stuck_notified_at = now()
-    WHERE stuck_at IS NOT NULL AND stuck_notified_at IS NULL AND NOT fork AND status IN ('queued', 'waiting', 'running')
+    WHERE stuck_at IS NOT NULL AND stuck_notified_at IS NULL AND NOT fork AND NOT jobs_final AND status IN ('queued', 'waiting', 'running')
     RETURNING *`
   for (const run of stuck) {
-    const tool = toolById(run.tool)
+    const name = toolById(run.tool)?.name || run.tool
+    const limit = toolById(run.tool)?.timeoutMin
     const mins = Math.round((now - new Date(run.started_at || run.created_at)) / 60_000)
-    await mailAdmins('A ' + (tool?.name || run.tool) + ' run looks stuck',
+    await mailAdmins('Looks stuck: ' + name + (run.run_number ? ', run ' + run.run_number : ''),
       noticeHtml({
-        heading: (tool?.name || run.tool) + ' run ' + (run.run_number ? '#' + run.run_number + ' ' : '') + 'has not finished after ' + mins + ' minutes (its limit is ' + (tool?.timeoutMin ?? '?') + ').',
-        lines: [...runLines(run), run.progress?.step ? 'Last seen at: ' + run.progress.step : null, 'GitHub cancels a job at its own timeout; a run waiting for a runner can wait longer. Cancel it on GitHub if it is not moving.'],
+        heading: name + (run.run_number ? ' run ' + run.run_number : ' run') + ' has not finished after ' + mins + ' minutes'
+          + (limit ? ' (its limit is ' + limit + ' minutes).' : '.'),
+        lines: [...runLines(run), run.progress?.step ? 'Last seen at: ' + run.progress.step : null, 'GitHub cancels a job at its own timeout; a run waiting for a GitHub machine can wait longer. Cancel it on GitHub if it is not moving.'],
         links: runLinks(run),
       }), log)
     mailed++
@@ -442,8 +516,12 @@ async function stuckNotices(state, log, now) {
   return mailed
 }
 
-/** A tool's workflow switched off on GitHub: mailed once per change of state. */
-async function workflowNotices(state, workflows, log) {
+/**
+ * A tool's workflow switched off on GitHub: mailed once per change of state,
+ * claimed in test_github.workflows (its notified_state) before the mail, so
+ * a cycle that stops after it never mails it again.
+ */
+async function workflowNotices(state, workflows, log, guard, gen) {
   const next = { ...workflows }
   let mailed = 0
   const byFile = new Map()
@@ -451,10 +529,16 @@ async function workflowNotices(state, workflows, log) {
   for (const [file, names] of byFile) {
     const wf = next[file]
     if (!wf) continue
-    if (wf.state === 'active') { if (wf.notified_state) next[file] = { ...wf, notified_state: null }; continue }
-    if (wf.notified_state === wf.state) continue
-    next[file] = { ...wf, notified_state: wf.state }
-    if (!state.watching_since) continue
+    const want = wf.state === 'active' ? null : wf.state
+    if ((wf.notified_state ?? null) === want) continue
+    await guard()
+    const [claimed] = await systemSql`
+      UPDATE test_github SET workflows = jsonb_set(workflows, ARRAY[${file}::text],
+        COALESCE(workflows -> ${file}::text, '{}'::jsonb) || ${systemSql.json({ id: wf.id ?? null, state: wf.state ?? null, notified_state: want })})
+      WHERE id = 1 AND key_gen = ${gen} AND (workflows -> ${file}::text ->> 'notified_state') IS DISTINCT FROM ${want}::text
+      RETURNING id`
+    next[file] = { ...wf, notified_state: want }
+    if (!claimed || !want || !state.watching_since) continue
     const why = wf.state === 'disabled_inactivity' ? 'GitHub switched it off after 60 days without activity on the repository.' : 'Someone switched it off on GitHub.'
     await mailAdmins('A test workflow is switched off on GitHub',
       noticeHtml({
@@ -467,18 +551,26 @@ async function workflowNotices(state, workflows, log) {
   return { workflows: next, mailed }
 }
 
-async function keyNotice(state, log, now) {
-  if (!state.key_expires_at || state.key_expiry_notified_at) return 0
+/** A day as the mail writes it: '30 Jun 2027' (UK time). */
+export const mailDay = d => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' })
+
+/** The key's expiry within KEY_WARN_DAYS: mailed once for the key this cycle read with (gen), while it is still saved. */
+async function keyNotice(state, log, now, guard, gen) {
+  if (!state.key_expires_at || state.key_expiry_notified_at || Number(state.key_gen) !== gen) return 0
   const at = new Date(state.key_expires_at)
   if (at - now > KEY_WARN_DAYS * 86_400_000) return 0
+  await guard()
   const [claimed] = await systemSql`
-    UPDATE test_github SET key_expiry_notified_at = now() WHERE id = 1 AND key_expiry_notified_at IS NULL RETURNING id`
+    UPDATE test_github SET key_expiry_notified_at = now()
+    WHERE id = 1 AND key_expiry_notified_at IS NULL AND key_gen = ${gen}
+      AND EXISTS (SELECT 1 FROM platform_secrets WHERE name = 'github_read_key')
+    RETURNING id`
   if (!claimed) return 0
-  const day = at.toISOString().slice(0, 10)
+  const day = mailDay(at)
   await mailAdmins('The Testing page\'s GitHub key expires on ' + day,
     noticeHtml({
       heading: 'The read-only GitHub key saved on the Testing page expires on ' + day + '.',
-      lines: ['Make a new fine-grained key (Actions: Read-only on the repository) and save it on Testing, Settings. Until then runs stop being recorded when it expires.'],
+      lines: ['Make a new fine-grained key (Actions: Read-only on ' + REPOSITORY + ') and save it on Testing, Settings. If no new key is saved by then, runs stop being recorded on that day.'],
       links: [{ text: 'Testing, Settings', href: officeOrigin() + '/testing/settings' }],
     }), log)
   return 1
@@ -486,33 +578,49 @@ async function keyNotice(state, log, now) {
 
 // ── The cycle ───────────────────────────────────────────────────────────
 
-async function takeLease() {
+/** The lease for one key's generation: taken when free, run out, or this process's. */
+async function takeLease(gen) {
   await githubState()
   const [row] = await systemSql`
     UPDATE test_github SET lease_until = now() + make_interval(secs => ${LEASE_MS / 1000}), lease_by = ${ME}
-    WHERE id = 1 AND (lease_until IS NULL OR lease_until < now() OR lease_by = ${ME})
+    WHERE id = 1 AND key_gen = ${gen} AND (lease_until IS NULL OR lease_until < now() OR lease_by = ${ME})
     RETURNING *`
   return row || null
+}
+
+/** Renews the lease while it is still this process's and the key still the cycle's; LeaseLost otherwise. */
+async function hold(gen) {
+  const [row] = await systemSql`
+    UPDATE test_github SET lease_until = now() + make_interval(secs => ${LEASE_MS / 1000})
+    WHERE id = 1 AND lease_by = ${ME} AND lease_until > now() AND key_gen = ${gen}
+    RETURNING id`
+  if (!row) throw new LeaseLost()
 }
 const dropLease = () => systemSql`UPDATE test_github SET lease_until = NULL WHERE id = 1 AND lease_by = ${ME}`
 
 /** One cycle of the test-runs job. */
 export async function pollRuns({ log = null, now = new Date() } = {}) {
-  const key = await githubKey()
+  let { key, gen } = await heldKey()
   if (!key) return { skipped: 'no-key' }
   const pre = await githubState()
+  // The key was saved or removed since this process read it: read it again.
+  if (Number(pre.key_gen) !== gen) ({ key, gen } = await heldKey({ fresh: true }))
+  if (!key) return { skipped: 'no-key' }
   if (pre.backoff_until && new Date(pre.backoff_until) > now) return { skipped: 'rate-limit' }
-  const state = await takeLease()
+  const state = await takeLease(gen)
   if (!state) return { skipped: 'lease' }
+  const guard = () => hold(gen)
   const gh = github(key)
   const etags = { ...(state.etags || {}) }
   let workflows = { ...(state.workflows || {}) }
   const out = { runs: 0, followed: 0, mailed: 0 }
   let failure = null
   let backoff = null
+  let lost = false
   try {
     // 1. The workflows' states.
     if (!workflows._read_at || now - new Date(workflows._read_at) >= WORKFLOWS_EVERY_MS) {
+      await guard()
       const r = await gh.workflows({ etag: etags.workflows })
       if (!r.notModified) {
         for (const wf of r.workflows) {
@@ -534,6 +642,7 @@ export async function pollRuns({ log = null, now = new Date() } = {}) {
       const etagKey = 'runs:' + name
       const known = new Set((await systemSql`
         SELECT gh_run_id FROM test_runs WHERE tool = ${tool.id} ORDER BY created_at DESC LIMIT 500`).map(x => Number(x.gh_run_id)))
+      await guard()
       const r = await gh.runs(name, {
         perPage: PER_PAGE,
         etag: known.size ? etags[etagKey] : null,
@@ -558,22 +667,49 @@ export async function pollRuns({ log = null, now = new Date() } = {}) {
       WHERE NOT jobs_final AND NOT fork AND tool <> 'builds'
       ORDER BY (status IN ('queued', 'waiting', 'running')) DESC, jobs_read_at NULLS FIRST, created_at DESC
       LIMIT ${FOLLOW_MAX}`
+    const began = Date.now()
     for (const row of open) {
+      if (Date.now() - began > FOLLOW_BUDGET_MS) break     // the rest on the next cycle
       try {
-        await follow(gh, row, seen)
+        await follow(gh, row, seen, guard)
         out.followed++
       } catch (err) {
+        if (err instanceof LeaseLost) throw err
         if (err instanceof GitHubError && (err.kind === 'rate' || err.kind === 'key')) throw err
         // One run that can't be read (gone, a bad answer) doesn't stop the rest.
+        // A run GitHub no longer has is closed (an unfinished one as
+        // cancelled); a finished one that keeps failing is closed with its
+        // error after READ_TRIES cycles.
+        const gone = err instanceof GitHubError && err.kind === 'not_found'
+        const going = UNFINISHED.includes(row.status)
+        const close = gone || (!going && (row.read_tries || 0) + 1 >= READ_TRIES)
+        const cancel = gone && going
+        const message = cancel ? 'GitHub no longer has this run (it was deleted, or the key can\'t see it), so it is closed as cancelled.'
+          : err instanceof GitHubError ? err.message : 'An unexpected error reading it.'
         await systemSql`
-          UPDATE test_runs SET error = ${cut(err instanceof GitHubError ? err.message : 'An unexpected error reading it.', 300)},
-            jobs_read_at = now(), jobs_final = ${err instanceof GitHubError && err.kind === 'not_found'}, updated_at = now()
-          WHERE id = ${row.id}`
+          UPDATE test_runs SET error = ${cut(message, 300)},
+            jobs_read_at = now(), jobs_final = ${close},
+            read_tries = read_tries + ${!going && !gone ? 1 : 0},
+            status = CASE WHEN ${cancel} AND status IN ('queued', 'waiting', 'running') THEN 'cancelled' ELSE status END,
+            waiting_reason = CASE WHEN ${cancel} AND status IN ('queued', 'waiting', 'running') THEN NULL ELSE waiting_reason END,
+            finished_at = CASE WHEN ${cancel} AND status IN ('queued', 'waiting', 'running') THEN now() ELSE finished_at END,
+            updated_at = now()
+          WHERE id = ${row.id} AND gh_attempt = ${row.gh_attempt}`
+        // The deploy's builds row is written only from its CI run, so it closes with it.
+        if (close && row.tool === 'ci') await systemSql`
+          UPDATE test_runs SET jobs_final = true, jobs_read_at = now(),
+            error = CASE WHEN ${gone} AND status IN ('queued', 'waiting', 'running') THEN ${cut(message, 300)} ELSE error END,
+            status = CASE WHEN ${gone} AND status IN ('queued', 'waiting', 'running') THEN 'cancelled' ELSE status END,
+            waiting_reason = CASE WHEN ${gone} AND status IN ('queued', 'waiting', 'running') THEN NULL ELSE waiting_reason END,
+            finished_at = CASE WHEN ${gone} AND status IN ('queued', 'waiting', 'running') THEN now() ELSE finished_at END,
+            updated_at = now()
+          WHERE tool = 'builds' AND gh_run_id = ${row.gh_run_id} AND gh_attempt = ${row.gh_attempt} AND NOT jobs_final`
         if (!(err instanceof GitHubError)) log?.warn?.({ err: err?.message, run: row.gh_run_id }, 'test run not followed')
       }
     }
   } catch (err) {
-    if (err instanceof GitHubError) {
+    if (err instanceof LeaseLost) lost = true
+    else if (err instanceof GitHubError) {
       failure = err.message
       if (err.kind === 'rate') backoff = err.resetAt
     } else {
@@ -582,31 +718,38 @@ export async function pollRuns({ log = null, now = new Date() } = {}) {
     }
   }
 
+  if (lost) return { ...out, skipped: 'lease-lost' }
   try {
-    // 4 to 6. Notices, from what is recorded (also after a failed read).
-    // The key's expiry as GitHub reported it on this cycle's answers.
-    if (gh.meta.expiresAt) await systemSql`UPDATE test_github SET key_expires_at = ${gh.meta.expiresAt} WHERE id = 1`
+    // 4 to 6. Notices, from what is recorded (also after a failed read, but
+    // no stuck runs then). The key's expiry as GitHub reported it on this
+    // cycle's answers, for this cycle's key only.
+    await guard()
+    if (gh.meta.expiresAt) await systemSql`UPDATE test_github SET key_expires_at = ${gh.meta.expiresAt} WHERE id = 1 AND key_gen = ${gen}`
     const st = await githubState()
-    out.mailed += await stuckNotices(st, log, now)
-    const change = await changeNotices(st, log)
-    out.mailed += change.mailed
-    const wf = await workflowNotices(st, workflows, log)
+    if (!failure) out.mailed += await stuckNotices(st, log, now, guard)
+    out.mailed += await changeNotices(st, log, guard)
+    const wf = await workflowNotices(st, workflows, log, guard, gen)
     workflows = wf.workflows
     out.mailed += wf.mailed
-    out.mailed += await keyNotice(st, log, now)
+    out.mailed += await keyNotice(st, log, now, guard, gen)
     await systemSql`DELETE FROM test_runs WHERE created_at < now() - make_interval(months => ${KEEP_MONTHS})`
     await pruneResults()
+    // Only while this process still holds the lease for this key.
     await systemSql`
       UPDATE test_github SET
         polled_at = now(), key_checked_at = now(),
         poll_error = ${failure}, poll_error_at = ${failure ? new Date() : null},
         backoff_until = ${backoff},
         rate_remaining = ${gh.meta.rateRemaining},
-        etags = ${systemSql.json(etags)}, workflows = ${systemSql.json(workflows)}, tool_states = ${systemSql.json(change.states)}
-      WHERE id = 1`
+        etags = ${systemSql.json(etags)}, workflows = ${systemSql.json(workflows)}
+      WHERE id = 1 AND lease_by = ${ME} AND key_gen = ${gen}`
+  } catch (err) {
+    if (!(err instanceof LeaseLost)) throw err
+    lost = true
   } finally {
     await dropLease()
   }
+  if (lost) return { ...out, skipped: 'lease-lost' }
   return failure ? { ...out, error: failure } : out
 }
 
@@ -737,7 +880,9 @@ export async function runLog(id, jobId) {
   if (row.fork) return { status: 403, error: 'A run from a fork is counted only: its log is never read here.' }
   const job = (row.jobs || []).find(j => Number(j.id) === Number(jobId))
   if (!job) return { status: 404, error: 'That job isn\'t one of this run\'s.' }
-  const key = await githubKey()
+  if (job.status !== 'completed') return { status: 409, error: 'GitHub has no log for this job until it finishes.' }
+  if (job.conclusion === 'skipped') return { status: 409, error: 'This job was skipped, so it has no log.' }
+  const { key } = await heldKey()
   if (!key) return { status: 409, error: 'No GitHub key is saved, so logs can\'t be read. Save one on the Settings tab.' }
   const g = await githubState()
   if (g.backoff_until && new Date(g.backoff_until) > new Date()) {
@@ -749,6 +894,9 @@ export async function runLog(id, jobId) {
   } catch (err) {
     if (!(err instanceof GitHubError)) throw err
     if (err.kind === 'rate' && err.resetAt) await systemSql`UPDATE test_github SET backoff_until = ${err.resetAt} WHERE id = 1`
-    return { status: 502, error: err.kind === 'not_found' ? 'GitHub no longer has this log (logs are kept 90 days).' : err.message }
+    if (err.kind !== 'not_found') return { status: 502, error: err.message }
+    // GitHub keeps logs 90 days: past that, it has deleted it; before, it never had one.
+    const old = job.completed_at && Date.now() - new Date(job.completed_at) > 85 * 86_400_000
+    return { status: 502, error: old ? 'GitHub no longer has this log (logs are kept 90 days).' : 'GitHub has no log for this job.' }
   }
 }

@@ -4,7 +4,11 @@
 // run recorded and followed to the end, progress, stuck, a fork's run
 // counted only, the log redirect followed without the key, the 5 MB tail, a
 // bad result line, the mail on a change sent once, the workflow switched off,
-// the key's expiry, the rate limit and the 13 months kept.
+// the key's expiry, the rate limit and the 13 months kept; then the review
+// round: a result tried again while its log is not stored yet, a run GitHub
+// no longer has, no stuck runs on a failed read, a stuck pull request run,
+// GitHub's /repositories/<id>/ next links, the lease renewed and lost, a key
+// saved during a cycle, and the state claimed with each run.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { startGitHubStandin, makeRun, makeJob, STANDIN_KEY } from '../../scripts/testing/github-standin.mjs'
@@ -14,13 +18,17 @@ process.env.GITHUB_API_URL = gh.url
 process.env.SENDGRID_API_KEY ||= 'SG.testing-runs'
 const { closeApp, sql } = await import('./support/app.mjs')
 const { resetAndSeed } = await import('./support/seed.mjs')
-const { pollRuns, KEEP_MONTHS } = await import('../src/services/testingRuns.js')
+const { pollRuns, KEEP_MONTHS, READ_TRIES, mailDay } = await import('../src/services/testingRuns.js')
 const { saveGithubKey, removeGithubKey } = await import('../src/services/testingKey.js')
 
 const MIN = 60_000
 const BUILDS = 'The deploy\'s builds (office, kiosk designer demo, till apps)'
 const realFetch = globalThis.fetch
 const mails = []
+// A test's way to act in the middle of a cycle: before a request reaches the
+// stand-in (it may throw, as a network error), and after a mail is sent.
+let onGitHub = null
+let onMail = null
 
 before(async () => {
   await resetAndSeed()
@@ -28,8 +36,10 @@ before(async () => {
     if (String(url).startsWith('https://api.sendgrid.com/')) {
       const body = JSON.parse(opts.body)
       mails.push({ to: body.personalizations?.[0]?.to?.[0]?.email, subject: body.subject, html: body.content?.find(c => c.type === 'text/html')?.value || '' })
+      if (onMail) await onMail(mails.at(-1))
       return new Response(null, { status: 202, headers: { 'x-message-id': 'sg-' + mails.length } })
     }
+    if (onGitHub && String(url).startsWith(gh.url)) await onGitHub(String(url))
     return realFetch(url, opts)
   }
 })
@@ -43,9 +53,11 @@ after(async () => {
 beforeEach(async () => {
   gh.reset()
   mails.length = 0
+  onGitHub = null
+  onMail = null
   await removeGithubKey()
   await sql`DELETE FROM test_runs`
-  await sql`UPDATE test_github SET tool_states = '{}', workflows = '{}', etags = '{}', lease_until = NULL, backoff_until = NULL, key_expires_at = NULL, key_expiry_notified_at = NULL`
+  await sql`UPDATE test_github SET tool_states = '{}', workflows = '{}', etags = '{}', lease_until = NULL, backoff_until = NULL, key_expires_at = NULL, key_expiry_notified_at = NULL, polled_at = NULL`
 })
 
 const ALL = [['ci.yml', 'CI'], ['deploy.yml', 'Deploy'], ['sim.yml', 'Simulator'], ['hub-windows.yml', 'Hub'], ['remote-windows.yml', 'Remote'], ['android-app.yml', 'Android'], ['office-app.yml', 'Office']]
@@ -54,8 +66,9 @@ const watch = () => saveGithubKey(STANDIN_KEY, 'platform@test.local', null)
 const row = async (tool, id) => (await sql`SELECT * FROM test_runs WHERE tool = ${tool} AND gh_run_id = ${id}`)[0]
 const asked = re => gh.requests.filter(r => re.test(r.path))
 
-/** A CI run's jobs: database and API tests, and the deploy's builds. */
-function ciJobs(runId, { status = 'completed', fail = null } = {}) {
+/** A CI run's jobs: database and API tests, and the deploy's builds (each finished job with its log on GitHub). */
+function ciJobs(runId, { status = 'completed', fail = null, logs = true } = {}) {
+  if (logs) for (const n of [1, 2, 3]) gh.setLog(runId * 10 + n, 'Job output with no result line\n')
   return [
     makeJob({ id: runId * 10 + 1, runId, name: 'Migrations and API start', started: Date.now() - MIN, completed: Date.now(), steps: [['Set up job'], ['Migrate an empty database']] }),
     makeJob({
@@ -151,14 +164,16 @@ test('a run past its tool\'s timeout is marked stuck and mailed once', async () 
   await pollRuns()
   assert.ok((await row('ci', 103)).stuck_at, 'CI is stuck after 40 minutes')
   assert.equal((await row('sim', 203)).stuck_at, null, 'the simulator has 30')
-  const stuckMails = mails.filter(m => /looks stuck/.test(m.subject))
-  assert.ok(stuckMails.some(m => m.subject === 'A CI run looks stuck'))
-  assert.equal(stuckMails.filter(m => m.subject === 'A CI run looks stuck').length, 1, 'one platform admin, one mail')
+  const stuckMails = mails.filter(m => /^Looks stuck/.test(m.subject))
+  assert.ok(stuckMails.some(m => m.subject === 'Looks stuck: CI, run 103'))
+  assert.equal(stuckMails.filter(m => m.subject === 'Looks stuck: CI, run 103').length, 1, 'one platform admin, one mail')
   assert.equal(stuckMails[0].to, 'platform@test.local')
   assert.match(stuckMails[0].html, /testing\/runs\/\d+/)
+  assert.match(stuckMails[0].html, /CI run 103 has not finished after 4\d minutes \(its limit is 40 minutes\)\./)
+  assert.match(stuckMails[0].html, /a GitHub machine/)
   const before = mails.length
   await pollRuns()
-  assert.equal(mails.filter(m => /looks stuck/.test(m.subject)).length, stuckMails.length, 'not mailed again')
+  assert.equal(mails.filter(m => /^Looks stuck/.test(m.subject)).length, stuckMails.length, 'not mailed again')
   assert.equal(mails.length, before)
 })
 
@@ -290,6 +305,7 @@ test('the mail on a change goes once: failing after passing, passing again, depl
   gh.setJobs(501, [makeJob({ id: 5011, runId: 501, name: 'deploy', conclusion: 'failure', steps: [['Deploy via SSH', 'completed', 'failure']] })])
   await pollRuns()
   assert.equal(mails.at(-1).subject, 'A deploy failed')
+  assert.match(mails.at(-1).html, /may be part-way through it/, 'a failed deploy is not said to have kept the old version')
   gh.addRun('deploy.yml', makeRun({ id: 502, file: 'deploy.yml', created: Date.now() - 5 * MIN, updated: Date.now() }))
   gh.setJobs(502, [makeJob({ id: 5021, runId: 502, name: 'deploy' })])
   await pollRuns()
@@ -307,7 +323,11 @@ test('a workflow switched off on GitHub, and the key about to expire, are mailed
   gh.expires = new Date(Date.now() + 10 * 86_400_000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
   await watch()
   await pollRuns()
-  assert.deepEqual(mails.map(m => m.subject).sort(), ['A test workflow is switched off on GitHub', 'The Testing page\'s GitHub key expires on ' + gh.expires.slice(0, 10)].sort())
+  const day = mailDay(gh.expires.replace(' UTC', 'Z').replace(' ', 'T'))
+  assert.match(day, /^\d{1,2} [A-Z][a-z]{2} \d{4}$/, 'a day as people write it: 30 Dec 2026')
+  assert.deepEqual(mails.map(m => m.subject).sort(), ['A test workflow is switched off on GitHub', 'The Testing page\'s GitHub key expires on ' + day].sort())
+  assert.match(mails.find(m => /expires/.test(m.subject)).html, /Actions: Read-only on mawegrzyn-ux\/macaroonie/)
+  assert.match(mails.find(m => /expires/.test(m.subject)).html, /If no new key is saved by then, runs stop being recorded on that day\./)
   assert.match(mails.find(m => /switched off/.test(m.subject)).html, /remote-windows\.yml \(Remote on Windows\)/)
   const [g] = await sql`SELECT key_expires_at, workflows FROM test_github`
   assert.equal(new Date(g.key_expires_at).toISOString().slice(0, 10), gh.expires.slice(0, 10))
@@ -350,4 +370,193 @@ test('runs are kept 13 months, and a lease held elsewhere skips the cycle', asyn
   await pollRuns()
   assert.equal(await row('ci', 701), undefined)
   assert.ok(await row('ci', 702))
+})
+
+// ── The review round ─────────────────────────────────────────────────────
+
+const takeLease = () => sql`UPDATE test_github SET lease_by = 'another-process', lease_until = now() + interval '1 minute'`
+
+test('a finished run\'s result is tried again while GitHub has not stored its log, and closed after READ_TRIES', async () => {
+  workflows()
+  await watch()
+  // Finished five minutes ago, its log not there yet: tried again, not closed, not mailed.
+  gh.addRun('sim.yml', makeRun({ id: 310, file: 'sim.yml', event: 'schedule' }))
+  gh.setJobs(310, [makeJob({ id: 3100, runId: 310, name: 'Simulator scenarios (s1-small, chain-small)', steps: [['Scenario s1-small']] })])
+  gh.addRun('sim.yml', makeRun({ id: 311, file: 'sim.yml', event: 'schedule' }))
+  gh.setJobs(311, [makeJob({ id: 3110, runId: 311, name: 'Simulator scenarios (s1-small, chain-small)', steps: [['Scenario s1-small']] })])
+  // Finished well over half an hour ago: a missing log is gone, not late.
+  gh.addRun('sim.yml', makeRun({ id: 312, file: 'sim.yml', event: 'schedule', created: Date.now() - 120 * MIN, updated: Date.now() - 100 * MIN }))
+  gh.setJobs(312, [makeJob({ id: 3120, runId: 312, name: 'Simulator scenarios (s1-small, chain-small)', steps: [['Scenario s1-small']] })])
+  await pollRuns()
+  const waiting = await row('sim', 310)
+  assert.equal(waiting.jobs_final, false)
+  assert.equal(waiting.result_read_at, null)
+  assert.equal(waiting.read_tries, 1)
+  assert.match(waiting.error, new RegExp('couldn\'t be read yet, tried 1 of ' + READ_TRIES))
+  const old = await row('sim', 312)
+  assert.equal(old.jobs_final, true, 'an old run with no log is closed at once')
+  assert.match(old.error, /no such thing/)
+
+  // The log arrives: read on the next cycle.
+  gh.setLog(3100, simResultLine(true) + '\n')
+  await sql`UPDATE test_runs SET read_tries = ${READ_TRIES - 1} WHERE gh_run_id = 311`
+  await pollRuns()
+  const read = await row('sim', 310)
+  assert.equal(read.jobs_final, true)
+  assert.equal(read.error, null)
+  assert.equal(read.result_line, '2 scenarios: 2 passed')
+  const given = await row('sim', 311)
+  assert.equal(given.jobs_final, true, 'closed after READ_TRIES tries')
+  assert.ok(given.result_read_at)
+  assert.match(given.error, /no such thing/)
+})
+
+test('a run GitHub no longer has is closed as cancelled; a finished one that keeps failing closes after READ_TRIES', async () => {
+  workflows()
+  await watch()
+  gh.addRun('ci.yml', makeRun({ id: 320, status: 'in_progress', created: Date.now() - 10 * MIN }))
+  gh.setJobs(320, ciJobs(320, { status: 'in_progress' }))
+  gh.addRun('ci.yml', makeRun({ id: 321 }))
+  gh.setJobs(321, ciJobs(321))
+  onGitHub = url => { if (/\/runs\/321\/.*jobs/.test(url)) throw new Error('connection reset') }
+  await pollRuns()
+  assert.equal((await row('ci', 320)).status, 'running')
+  const failing = await row('ci', 321)
+  assert.equal(failing.jobs_final, false)
+  assert.equal(failing.read_tries, 1)
+  assert.match(failing.error, /Couldn't reach GitHub/)
+
+  // Deleted on GitHub: not in the list, and its own address answers 404.
+  gh.runs.set('ci.yml', gh.runs.get('ci.yml').filter(r => r.id !== 320))
+  await sql`UPDATE test_runs SET read_tries = ${READ_TRIES - 1} WHERE gh_run_id = 321`
+  await pollRuns()
+  const gone = await row('ci', 320)
+  assert.equal(gone.status, 'cancelled')
+  assert.equal(gone.jobs_final, true)
+  assert.ok(gone.finished_at)
+  assert.match(gone.error, /GitHub no longer has this run/)
+  const builds = await row('builds', 320)
+  assert.equal(builds.status, 'cancelled', 'the deploy\'s builds row closes with its CI run')
+  assert.equal(builds.jobs_final, true)
+  assert.equal((await row('ci', 321)).jobs_final, true, 'closed after READ_TRIES failed reads')
+  // Neither is followed, marked stuck or mailed as stuck afterwards.
+  await sql`UPDATE test_runs SET created_at = now() - interval '2 hours', started_at = now() - interval '2 hours' WHERE gh_run_id = 320`
+  onGitHub = null
+  await pollRuns()
+  assert.equal((await row('ci', 320)).stuck_at, null)
+  assert.deepEqual(mails.filter(m => /^Looks stuck/.test(m.subject)).map(m => m.subject), [])
+})
+
+test('a run is not marked stuck on a cycle whose GitHub read failed; a pull request\'s stuck run is mailed', async () => {
+  workflows()
+  await watch()
+  await sql`
+    INSERT INTO test_runs (tool, workflow, gh_run_id, status, ref, trigger, created_at, started_at, jobs_final)
+    VALUES ('ci', '.github/workflows/ci.yml', 331, 'running', 'main', 'push', now() - interval '50 minutes', now() - interval '50 minutes', false)`
+  gh.key = 'a-key-github-no-longer-takes'
+  const failed = await pollRuns()
+  assert.match(failed.error, /refused the key/)
+  assert.equal((await row('ci', 331)).stuck_at, null, 'not stuck: it could not be read')
+  assert.equal(mails.length, 0)
+
+  gh.key = STANDIN_KEY
+  await sql`DELETE FROM test_runs WHERE gh_run_id = 331`
+  gh.addRun('ci.yml', makeRun({ id: 330, number: 330, status: 'in_progress', branch: 'feature-z', event: 'pull_request', pr: 88, created: Date.now() - 45 * MIN, started: Date.now() - 44 * MIN }))
+  gh.setJobs(330, ciJobs(330, { status: 'in_progress' }))
+  await pollRuns()
+  assert.ok((await row('ci', 330)).stuck_at)
+  assert.deepEqual(mails.map(m => m.subject).filter(x => /^Looks stuck/.test(x)), ['Looks stuck: CI, run 330'], 'on any branch, pull requests too')
+  assert.match(mails[0].html, /Branch feature-z/)
+})
+
+test('GitHub\'s next links under /repositories/<id>/ are followed for this repository only', async () => {
+  workflows()
+  await watch()
+  gh.addRun('ci.yml', makeRun({ id: 900, created: Date.now() - 300 * MIN }))
+  gh.setJobs(900, ciJobs(900))
+  await pollRuns()
+  // A gap: 45 new runs, three pages of 20 back to the one already recorded.
+  for (let i = 1; i <= 45; i++) gh.addRun('ci.yml', makeRun({ id: 900 + i, created: Date.now() - (200 - i) * MIN, updated: Date.now() - (199 - i) * MIN }))
+  await pollRuns()
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM test_runs WHERE tool = 'ci'`
+  assert.equal(n, 46, 'every page was read')
+  assert.ok(asked(/^\/repositories\/1234567\/actions\/workflows\/ci\.yml\/runs\?/).length >= 2, 'the canonical next links were followed')
+  assert.equal(asked(/^\/repos\/mawegrzyn-ux\/macaroonie$/).length, 0, 'the id came from the runs themselves')
+  assert.ok(gh.requests.every(q => q.auth === 'Bearer ' + STANDIN_KEY))
+})
+
+test('the lease is renewed on each step and a cycle that loses it writes nothing more', async () => {
+  workflows()
+  await watch()
+  gh.addRun('ci.yml', makeRun({ id: 340, status: 'in_progress' }))
+  gh.setJobs(340, ciJobs(340, { status: 'in_progress' }))
+  onGitHub = async url => { if (/\/runs\/340\/.*jobs/.test(url)) await takeLease() }
+  const out = await pollRuns()
+  assert.equal(out.skipped, 'lease-lost')
+  const [g] = await sql`SELECT lease_by, polled_at, etags FROM test_github`
+  assert.equal(g.lease_by, 'another-process', 'the other process keeps it')
+  assert.equal(g.polled_at, null, 'the cycle\'s own write was not made')
+  assert.deepEqual(g.etags, {})
+})
+
+test('a key saved during a cycle: the old cycle stops and writes neither its expiry nor its state', async () => {
+  workflows()
+  await watch()
+  gh.expires = new Date(Date.now() + 5 * 86_400_000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+  gh.addRun('ci.yml', makeRun({ id: 345, status: 'in_progress' }))
+  gh.setJobs(345, ciJobs(345, { status: 'in_progress' }))
+  onGitHub = async url => { if (/\/runs\/345\/.*jobs/.test(url)) { onGitHub = null; await saveGithubKey(STANDIN_KEY, 'someone-else@test.local', null) } }
+  const out = await pollRuns()
+  assert.equal(out.skipped, 'lease-lost')
+  const [g] = await sql`SELECT key_expires_at, key_expiry_notified_at, polled_at FROM test_github`
+  assert.equal(g.key_expires_at, null, 'the old key\'s expiry is not written over the new key')
+  assert.equal(g.polled_at, null)
+  assert.equal(mails.length, 0, 'no expiry mail for a key that was replaced')
+  // The next cycle reads with the new key and tells its expiry once.
+  await pollRuns()
+  assert.deepEqual(mails.map(m => m.subject), ['The Testing page\'s GitHub key expires on ' + mailDay(gh.expires.replace(' UTC', 'Z').replace(' ', 'T'))])
+})
+
+test('a change is claimed with its tool\'s state, so a cycle that stops after the mail never mails it again', async () => {
+  workflows()
+  gh.addRun('ci.yml', makeRun({ id: 350, conclusion: 'failure', created: Date.now() - 200 * MIN, updated: Date.now() - 190 * MIN }))
+  gh.setJobs(350, ciJobs(350, { fail: 'api' }))
+  await watch()
+  await pollRuns()
+  gh.addRun('ci.yml', makeRun({ id: 351, created: Date.now() - 20 * MIN, updated: Date.now() }))
+  gh.setJobs(351, ciJobs(351))
+  onMail = takeLease
+  await pollRuns()
+  assert.deepEqual(mails.map(m => m.subject), ['Passing again on main: CI'])
+  const [g] = await sql`SELECT tool_states, lease_by FROM test_github`
+  assert.equal(g.lease_by, 'another-process')
+  assert.equal(g.tool_states.ci.state, 'passed', 'written with the claim, not at the cycle\'s end')
+  assert.equal(g.tool_states.ci.run, 351)
+  onMail = null
+  await sql`UPDATE test_github SET lease_until = NULL`
+  await pollRuns()
+  assert.equal(mails.length, 1)
+})
+
+test('a workflow switched off is claimed before its mail, so a cycle that stops after it never mails it again', async () => {
+  workflows({ 'hub-windows.yml': 'disabled_inactivity' })
+  await watch()
+  onMail = takeLease
+  await pollRuns()
+  assert.deepEqual(mails.map(m => m.subject), ['A test workflow is switched off on GitHub'])
+  const [g] = await sql`SELECT workflows FROM test_github`
+  assert.equal(g.workflows['.github/workflows/hub-windows.yml'].notified_state, 'disabled_inactivity')
+  onMail = null
+  await sql`UPDATE test_github SET lease_until = NULL`
+  await pollRuns()
+  assert.equal(mails.length, 1, 'not mailed again')
+  // Switched back on, then off again: mailed again, once.
+  gh.addWorkflow('hub-windows.yml', 'Hub', 'active')
+  await sql`UPDATE test_github SET workflows = workflows - '_read_at'`
+  await pollRuns()
+  assert.equal((await sql`SELECT workflows FROM test_github`)[0].workflows['.github/workflows/hub-windows.yml'].notified_state, null)
+  gh.addWorkflow('hub-windows.yml', 'Hub', 'disabled_manually')
+  await sql`UPDATE test_github SET workflows = workflows - '_read_at'`
+  await pollRuns()
+  assert.equal(mails.length, 2)
 })

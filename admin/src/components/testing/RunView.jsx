@@ -7,11 +7,14 @@
 // (the simulator's scenarios; CI's test steps with their failing tests, each
 // linked to its file on the Tests tab; the Windows installers' checks), and
 // links to GitHub. A run from a fork shows only what is counted. Asked again
-// every 15 seconds while it runs.
+// every 15 seconds while it runs. A job's log is offered once the job has
+// finished (GitHub has none before, nor for a skipped job). Back goes where
+// the run was opened from (the Runs tab with its filters, or the Tools tab),
+// handed over in the link's state.
 // GET /api/platform/testing/runs/:id and /runs/:id/log?job=.
 
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, RefreshCw, CircleAlert, ChevronDown, ChevronRight, FileText } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -61,6 +64,8 @@ function JobLog({ runId, job }) {
 
 function Job({ runId, job, canLog }) {
   const st = stepStatus(job)
+  const finished = job.status === 'completed'
+  const hasLog = finished && job.conclusion !== 'skipped'
   const [open, setOpen] = useState(st === 'failed' || st === 'timed_out' || st === 'running')
   const [log, setLog] = useState(false)
   const took = secondsBetween(job.started_at, job.completed_at)
@@ -74,11 +79,14 @@ function Job({ runId, job, canLog }) {
           <span className="text-sm font-medium min-w-0 break-words">{job.name}</span>
           {took != null && <span className="text-xs text-muted-foreground whitespace-nowrap">{duration(took)}</span>}
         </button>
-        {canLog && (
+        {canLog && hasLog && (
           <button type="button" onClick={() => setLog(l => !l)} aria-pressed={log} data-testid={'job-log-button-' + job.id}
             className="min-h-[48px] px-3 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-1.5 touch-manipulation">
             <FileText className="w-4 h-4" aria-hidden="true" /> {log ? 'Hide the log' : 'Show the end of its log'}
           </button>
+        )}
+        {canLog && !finished && (
+          <span className="text-xs text-muted-foreground" data-testid={'job-log-later-' + job.id}>The log can be read once the job has finished.</span>
         )}
         <GitHubLink href={job.html}>On GitHub</GitHubLink>
       </div>
@@ -98,7 +106,7 @@ function Job({ runId, job, canLog }) {
               )
             })}
           </ol>
-        ) : <p className="ml-6 text-sm text-muted-foreground">No steps yet.</p>
+        ) : <p className="ml-6 text-sm text-muted-foreground" data-testid={'job-no-steps-' + job.id}>{finished ? 'GitHub recorded no steps for this job.' : 'No steps yet.'}</p>
       )}
       {log && <JobLog runId={runId} job={job} />}
     </li>
@@ -335,9 +343,17 @@ function ChecksResults({ result, suite, script, runId }) {
   )
 }
 
+/** Where Back goes: the place the run was opened from (a path under /testing/), else every run. */
+function backOf(state) {
+  const to = typeof state?.back === 'string' && /^\/testing\/[^/]/.test(state.back) ? state.back : null
+  if (!to) return { to: '/testing/runs', label: 'All runs' }
+  return { to, label: typeof state.label === 'string' && state.label ? 'Back to ' + state.label : 'All runs' }
+}
+
 export default function RunView() {
   const api = useApi()
   const { id } = useParams()
+  const back = backOf(useLocation().state)
   const { data, error, isLoading, refetch, isFetching } = useQuery({
     queryKey: ['testing-run', id],
     queryFn: () => api.get('/platform/testing/runs/' + encodeURIComponent(id)),
@@ -348,7 +364,7 @@ export default function RunView() {
   if (error && !data) {
     return (
       <div className="space-y-3">
-        <BackLink to="/testing/runs">All runs</BackLink>
+        <BackLink to={back.to}>{back.label}</BackLink>
         <div className="border rounded-xl bg-background px-5 py-4 flex flex-wrap items-center gap-3" role="alert">
           <p className="flex-1 min-w-0 text-sm text-red-700">This run could not be loaded: {error.message}</p>
           <button type="button" onClick={() => refetch()} disabled={isFetching}
@@ -365,7 +381,7 @@ export default function RunView() {
   const canLog = !r.fork && !!data.watch?.key_saved
   return (
     <div className="space-y-4" data-testid="run-view">
-      <BackLink to="/testing/runs">All runs</BackLink>
+      <BackLink to={back.to}>{back.label}</BackLink>
       <WatchNotice watch={data.watch} compact />
 
       <section className="border rounded-xl overflow-hidden bg-background" data-testid="run-facts">
@@ -388,7 +404,7 @@ export default function RunView() {
             </div>
           )}
           <dl className="grid grid-cols-1 sm:grid-cols-[10rem_1fr] gap-x-4 gap-y-2 text-sm">
-            <Fact label="Status">{STATUS[r.status]?.means || r.status}{r.waiting_reason ? '. ' + r.waiting_reason : ''}</Fact>
+            <Fact label="Status"><span data-testid="run-status-means">{r.waiting_reason || STATUS[r.status]?.means || r.status}</span></Fact>
             {(r.result_line || r.error || unfinished) && (
               <Fact label={unfinished ? 'Progress' : 'Result'}>
                 <span data-testid="run-result-line">

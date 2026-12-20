@@ -58,7 +58,11 @@ export function Section() {
         <Mono> testing/tools.js</Mono>) and <Mono>https://api.github.com</Mono> are fixed in code;
         <Mono> GITHUB_API_URL</Mono> replaces the host only under <Mono>NODE_ENV=test</Mono>.
         <Mono> github(key)</Mono> gives <Mono>workflows()</Mono>, <Mono>runs(file)</Mono> (pages
-        through the Link header, only next pages under this repository on the same host),
+        through the Link header, only next pages under this repository on the same host:
+        <Mono> /repos/REPOSITORY/</Mono>, or GitHub&apos;s own <Mono>/repositories/&lt;id&gt;/</Mono>
+        once that id is known to be this repository&apos;s, from a run&apos;s{' '}
+        <Mono>repository</Mono> or one read of <Mono>/repos/REPOSITORY</Mono>; see{' '}
+        <Mono>nextPage()</Mono> and <Mono>pageRepositoryId()</Mono>),
         <Mono> run(id)</Mono>, <Mono>jobs(runId, attempt)</Mono>, <Mono>jobLog(jobId)</Mono> and
         <Mono> check()</Mono>, with <Mono>meta</Mono> (rate left, the key&apos;s expiry). A 304
         to an ETag costs no rate. A 429, or a 403 with no rate left, a retry-after or a rate
@@ -99,23 +103,34 @@ export function Section() {
         <Mono>api/src/jobs/test-runs.js</Mono> (label &ldquo;Test runs and the Tests
         list&rdquo;, every 30 seconds) runs <Mono>refreshTestList()</Mono> (C1) and then
         <Mono> pollRuns()</Mono> (<Mono>services/testingRuns.js</Mono>). With no key it does
-        nothing. One cycle, under a three-minute lease in <Mono>test_github</Mono> (rule 16):
+        nothing. One cycle, under a three-minute lease in <Mono>test_github</Mono> (rule 16),
+        taken for the key&apos;s generation (<Mono>key_gen</Mono>, raised by every save and
+        removal of the key, read with it by <Mono>heldKey()</Mono>). Before each read of GitHub
+        and before the notices, <Mono>hold()</Mono> renews the lease and throws{' '}
+        <Mono>LeaseLost</Mono> when it is another process&apos;s, has run out or the key changed:
+        the cycle then stops and writes nothing more. Its last write is conditioned on the lease
+        and the generation too:
       </P>
       <DataTable
         head={['Step', 'What it does']}
         rows={[
           ['1. Workflows', 'Every 5 minutes, the repository\u2019s workflows and their state (active, disabled_manually, disabled_inactivity), with an ETag'],
           ['2. Runs', 'Each workflow\u2019s newest 20 runs with an ETag; older pages (up to 5) only while a page holds none already recorded. One row per (tool, run); a new attempt starts the row again (jobs, result, notices), an older attempt is ignored. A run whose head repository is not this one is a fork: status, commit and times only, never followed or mailed'],
-          ['3. Follow', 'Up to 15 of this repository\u2019s runs: unfinished first. The run again when the list didn\u2019t carry it, its jobs and steps (kept short) and progress; once finished, the one-line result from the jobs, the tool\u2019s result line from its result job\u2019s log, and for CI the builds row from its builds job'],
-          ['4. Stuck', 'A run unfinished past its tool\u2019s time is marked stuck_at and mailed once (stuck_notified_at)'],
-          ['5. Changes', 'Runs on main (not pull_request or pull_request_target), passed or failed (timed out and could not start count as failed), newest per tool: a flip of the tool\u2019s state in test_github.tool_states mails once, claimed with UPDATE ... WHERE notified_at IS NULL. A run superseded by a newer one, or finished before watching_since, is silent but still sets the state'],
-          ['6. Key and age', 'The key\u2019s expiry within 14 days mailed once per key; runs older than 13 months deleted'],
+          ['3. Follow', 'Up to 15 of this repository\u2019s runs, within 90 seconds (FOLLOW_BUDGET_MS): unfinished first. The run again when the list didn\u2019t carry it, its jobs and steps (kept short) and progress; once finished, the one-line result from the jobs, the tool\u2019s result line from its result job\u2019s log, and for CI the builds row from its builds job. The last write locks the row and is skipped when its attempt changed meanwhile'],
+          ['4. Stuck', 'A run unfinished past its tool\u2019s time, on any branch, is marked stuck_at and mailed once (stuck_notified_at), subject \u201cLooks stuck: <tool>, run <n>\u201d. Not on a cycle whose GitHub read failed, and never a closed row (jobs_final)'],
+          ['5. Changes', 'Runs on main (not pull_request or pull_request_target), passed or failed (timed out and could not start count as failed), newest per tool: a flip of the tool\u2019s state mails once. In one transaction per run, test_github is locked (FOR UPDATE), the run claimed (UPDATE ... WHERE notified_at IS NULL) and its tool\u2019s state written into tool_states; the mail goes after. A run superseded by a newer one, or finished before watching_since, is silent but still sets the state'],
+          ['6. Workflows, key and age', 'A workflow switched off is claimed in test_github.workflows (notified_state, for this key_gen) before its mail; switched back on clears it. The key\u2019s expiry within 14 days mailed once per key, its day in en-GB words (mailDay()), only while the key the cycle read is still saved; runs older than 13 months deleted'],
         ]}
       />
       <P>
         A rate limit stops the cycle until GitHub&apos;s reset (<Mono>backoff_until</Mono>); any
         other failed read is kept in <Mono>poll_error</Mono> and the next cycle tries again. One
-        run that can&apos;t be read is marked with its error and the rest go on. Mail goes to every
+        run that can&apos;t be read is marked with its error and the rest go on: a run GitHub
+        answers 404 for is closed (an unfinished one as <Mono>cancelled</Mono>, with its builds
+        row); a finished run whose result log GitHub hasn&apos;t stored yet (a 404 within 30
+        minutes of its end, a 5xx or a network error) is tried again on the next cycles,
+        counted in <Mono>test_runs.read_tries</Mono>, and closed with its error after{' '}
+        <Mono>READ_TRIES</Mono> (20). A new attempt starts the count again. Mail goes to every
         active <Mono>platform_admins</Mono> email through <Mono>sendEmail()</Mono> with the
         platform&apos;s own credentials, every text escaped.
       </P>
@@ -139,8 +154,8 @@ export function Section() {
       <DataTable
         head={['Table', 'What it holds']}
         rows={[
-          ['test_runs', 'One row per tool and GitHub run (UNIQUE (tool, gh_run_id)): attempt, run number, fork, trigger, actor, branch, sha, pull request, title, status and waiting_reason, GitHub\u2019s own status and conclusion, progress, jobs (with steps) and whether they are final, created, started and finished times, stuck_at and stuck_notified_at, result (jsonb) and result_line, error, notified_at and notice. Kept 13 months.'],
-          ['test_github', 'One row (id 1): watching_since, the key\u2019s expiry and when it was mailed, the lease, polled_at, poll_error, backoff_until, rate_remaining, the ETags, the workflows with the state last mailed, and tool_states (each tool\u2019s state on main and the run that set it).'],
+          ['test_runs', 'One row per tool and GitHub run (UNIQUE (tool, gh_run_id)): attempt, run number, fork, trigger, actor, branch, sha, pull request, title, status and waiting_reason, GitHub\u2019s own status and conclusion, progress, jobs (with steps) and whether they are final, created, started and finished times, stuck_at and stuck_notified_at, result (jsonb) and result_line, error, read_tries (failed reads of a finished run\u2019s result), notified_at and notice. Kept 13 months.'],
+          ['test_github', 'One row (id 1): watching_since, the key\u2019s expiry and when it was mailed, key_gen (the key\u2019s generation), the lease, polled_at, poll_error, backoff_until, rate_remaining, the ETags, the workflows with the state last mailed, and tool_states (each tool\u2019s state on main and the run that set it).'],
         ]}
       />
       <P>
@@ -172,7 +187,7 @@ export function Section() {
           ['GET tools', 'Each tool: name, about, workflow and job, how it starts, dispatch, its GitHub page, the workflow\u2019s state, its latest run, its latest finished run on main, its last 30 days (runs, passed, failed, forks); and watch (key saved, polled_at, poll_error, backoff_until, rate left, watching_since).'],
           ['GET runs', 'Newest first, 50 a page (next is the next offset): tool, status (or unfinished, stuck), branch, forks (hide, show, only; hidden by default), offset. With forks_30_days and watch.'],
           ['GET runs/:id', 'A run with its jobs and steps, result, links (run, commit, pull request; none for a fork), duration_s (none while queued), stuck; and watch.'],
-          ['GET runs/:id/log?job=', 'The job\u2019s log tail (256 KB, ANSI codes taken out) read from GitHub now: 403 for a fork\u2019s run, 409 with no key, 503 while backed off, 502 when GitHub fails or no longer has it.'],
+          ['GET runs/:id/log?job=', 'The job\u2019s log tail (256 KB, ANSI codes taken out) read from GitHub now: 403 for a fork\u2019s run, 409 while the job is unfinished (GitHub has no log until then), for a skipped job and with no key, 503 while backed off, 502 when GitHub fails or has no log (\u201ckept 90 days\u201d only for a job finished over 85 days ago).'],
           ['GET github-key', 'saved (hint, by, at) or null, expires_at, checked_at, watching_since, watch.'],
           ['PUT github-key', '{ key }: checked with GitHub, then saved sealed. In person only.'],
           ['DELETE github-key', 'Removes it. In person only.'],
@@ -185,11 +200,16 @@ export function Section() {
         address: <Mono>/testing</Mono> and <Mono>/testing/tools</Mono> (<Mono>ToolsTab</Mono>),
         <Mono> /testing/runs</Mono> (<Mono>RunsTab</Mono>, filters in the query, a page at a
         time), <Mono>/testing/runs/:id</Mono> (<Mono>RunView</Mono>, asked again every 15 s while
-        unfinished, the log on demand in a <Mono>pre</Mono> as text), <Mono>/testing/tests...</Mono>
+        unfinished, the log on demand in a <Mono>pre</Mono> as text, offered only for a finished,
+        not skipped job; its back link goes to the list it was opened from, the Runs tab with its
+        filters or the Tools tab, passed in the link&apos;s state and kept only when it is a{' '}
+        <Mono>/testing/</Mono> address), <Mono>/testing/tests...</Mono>
         {' '}(<Mono>TestsTab</Mono>, C1&apos;s) and <Mono>/testing/settings</Mono>
         {' '}(<Mono>SettingsTab</Mono>). <Mono>runWords.js</Mono> has every status&apos;s word and
         colour (never the colour alone) and <Mono>runParts.jsx</Mono> the badge, the GitHub link
-        and <Mono>WatchNotice</Mono>, which says why nothing is recorded.
+        and <Mono>WatchNotice</Mono>, which says why nothing is recorded. The Settings tab shows
+        an error with Try again when whether a key is saved can&apos;t be loaded, and the
+        key&apos;s expiry in calendar days.
       </P>
 
       <H3>CI: the deploy&apos;s builds</H3>
@@ -209,8 +229,11 @@ export function Section() {
         pages, ETags and rate limits, and its storage server refuses any request that carries
         Authorization and honours a suffix Range. <Mono>api/test/testing-runs.test.mjs</Mono>{' '}
         (the job: following, re-runs, stuck, forks, the 5 MB tail, result lines, every mail once,
-        the rate limit, retention and the lease), <Mono>testing-runs-routes.test.mjs</Mono>{' '}
-        (refusals, the key&apos;s checks and its in-person rule, filters, the log) and
+        the rate limit, retention, the lease lost mid-cycle, a key saved mid-cycle, tries while a
+        log isn&apos;t stored, a deleted run, GitHub&apos;s <Mono>/repositories/</Mono> next
+        links), <Mono>testing-runs-routes.test.mjs</Mono>{' '}
+        (refusals, the key&apos;s checks and its in-person rule, filters, the log and when there
+        is none) and
         <Mono> testing-runs-tools.test.mjs</Mono> (the tools from this checkout, the client&apos;s
         parts, the words); <Mono>scripts/testing/test/sim-result.test.mjs</Mono> for the result
         script.

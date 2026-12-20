@@ -32,14 +32,28 @@ export function Section() {
       <P>
         Runs are read with a <strong>read-only</strong> GitHub key that a platform admin saves on
         the <strong>Settings</strong> tab. Until one is saved every tab says &ldquo;Nothing is
-        being recorded: no GitHub key is saved&rdquo;. To make one on GitHub: Settings, Developer
-        settings, Personal access tokens, <strong>Fine-grained tokens</strong>; Repository access
-        <strong> Only select repositories</strong> with the Macaroonie repository; Permissions,
-        <strong> Actions: Read-only</strong> (GitHub adds Metadata, read-only, by itself); and an
-        expiry date. Paste it and tap <strong>Check and save</strong>. The page reads the
-        repository&apos;s workflows with it first, and refuses a key GitHub turns down, one that
-        cannot read Actions, and one that could change the repository (a classic key with the
-        repo or workflow scope).
+        being recorded: no GitHub key is saved&rdquo;. The repository is
+        <Mono> mawegrzyn-ux/macaroonie</Mono>. To make the key:
+      </P>
+      <DataTable
+        head={['Step', 'What to do']}
+        rows={[
+          ['1', 'On github.com, signed in as the account that owns mawegrzyn-ux/macaroonie, tap your picture at the top right, then Settings. This is your account\u2019s Settings, not the Settings tab of the repository.'],
+          ['2', 'Developer settings (at the bottom of the list), Personal access tokens, Fine-grained tokens, Generate new token.'],
+          ['3', 'Give it a name (for example \u201cMacaroonie Testing page\u201d) and an expiry date. Platform admins are mailed 14 days before it expires.'],
+          ['4', 'Resource owner: mawegrzyn-ux.'],
+          ['5', 'Repository access: Only select repositories, then pick mawegrzyn-ux/macaroonie.'],
+          ['6', 'Repository permissions: Actions, Read-only. GitHub adds Metadata, read-only, by itself. Leave every other permission at No access.'],
+          ['7', 'Generate token, and copy it straight away: GitHub shows it only once.'],
+          ['8', 'On Testing, Settings, paste it into Add a key and tap Check and save.'],
+        ]}
+      />
+      <P>
+        The page reads the repository&apos;s workflows with the key first, and refuses a key
+        GitHub turns down, one that cannot read Actions, and one that could change the repository
+        (a classic key with the repo or workflow scope). If the Settings tab cannot load whether a
+        key is saved, it says so in red with <strong>Try again</strong>, instead of saying there
+        is none.
       </P>
       <P>
         Once saved, the key is never shown again: only its last four characters, who saved it and
@@ -116,7 +130,11 @@ export function Section() {
         with its status and time; a failed or running job opens to show its steps, and any job opens
         with a tap. <strong>Show the end of its log</strong> reads the job&apos;s log from GitHub
         there and then and shows its last 256 KB as plain text; <strong>On GitHub</strong> opens the
-        whole log there. GitHub keeps logs for 90 days. The simulator&apos;s runs add a table of its
+        whole log there. A job still queued or running has no log yet (the button shows once it
+        has finished), and a skipped job has none. GitHub keeps logs for 90 days. A job with no
+        steps says &ldquo;No steps yet&rdquo; while it waits, and &ldquo;GitHub recorded no steps
+        for this job&rdquo; once it has finished. Back from a run goes to where you came from: the
+        Runs tab with its filters, or the Tools tab. The simulator&apos;s runs add a table of its
         scenarios: passed or failed, the checks that passed, mismatches (the first few, with what
         was expected), the p95 time and the seed. A run still going is read again every 15 seconds.
       </P>
@@ -156,15 +174,19 @@ export function Section() {
 
       <H3>Mail</H3>
       <P>
-        Every platform admin is mailed when something changes, never for each run. Only runs on
-        <strong> main</strong> count, and only those that finished after the key was saved.
+        Every platform admin is mailed when something changes, never for each run. A tool&apos;s or
+        a deploy&apos;s change counts only runs on <strong>main</strong> (not pull requests) that
+        finished after the key was saved. A run that looks stuck is mailed on any branch, pull
+        requests too, with the subject &ldquo;Looks stuck&rdquo;, the tool and its run number.
+        Runs from forks are never mailed about. A failed deploy&apos;s mail says the server may be
+        part-way through it: open the run to see the step it stopped at, and check the live site.
       </P>
       <DataTable
         head={['When', 'How often']}
         rows={[
           ['A tool fails on main after passing', 'Once when it flips, and once when it passes again'],
           ['A deploy fails', 'Every failed deploy, and the next deploy that passes'],
-          ['A run looks stuck', 'Once per run'],
+          ['A run looks stuck', 'Once per run, on any branch'],
           ['The key expires within 14 days', 'Once per key'],
           ['A workflow is switched off on GitHub', 'Once each time it is switched off'],
         ]}
@@ -173,9 +195,13 @@ export function Section() {
       <H3>When something is wrong</H3>
       <P>
         If GitHub refuses a read (a key that has expired or was revoked, or GitHub down), the tabs
-        show the error in red and when GitHub was last read. If GitHub&apos;s hourly limit is
-        reached, reading stops until it resets, and the page says when. Settings shows when GitHub
-        was last read, and how many reads are left this hour.
+        show the error in red and when GitHub was last read; runs are not marked stuck while
+        GitHub cannot be read. If GitHub&apos;s hourly limit is reached, reading stops until it
+        resets, and the page says when. Settings shows when GitHub was last read, and how many
+        reads are left this hour. A finished run whose result cannot be read yet (GitHub has not
+        stored the log, or did not answer) says so and is tried again on the next reads, about ten
+        minutes in all, before it shows why. A run GitHub no longer has (deleted there) is shown
+        as Cancelled.
       </P>
       <P>
         Links: <Mono>/testing/tools</Mono>, <Mono>/testing/runs</Mono> (with its filters, for

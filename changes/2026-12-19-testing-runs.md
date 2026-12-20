@@ -10,13 +10,19 @@
   stuck for a run past its tool's time.
 - A run's page gives its branch, commit, pull request, who started it and when, its jobs with
   their steps and times, where it failed, the simulator's checks and mismatches per scenario,
-  and a job's log on demand (the last part of it). Every page links to the run on GitHub.
+  and a job's log on demand (the last part of it) once the job has finished. Every page links
+  to the run on GitHub, and Back returns to the list it was opened from, with its filters.
 - **Settings** takes a read-only GitHub key, saved and removed by a platform admin in person.
   It is checked with GitHub first, sealed, and only its last four characters are shown, with
-  its expiry. With no key nothing is read, and the page says so.
+  its expiry in days. The tab says how to make the key on GitHub, and says so when it can't
+  load whether one is saved, with Try again. With no key nothing is read, and the page says so.
 - Platform admins get one email when a tool fails after passing or passes again, a deploy fails
-  or the next one passes, a run looks stuck, the key expires within 14 days, or a workflow is
-  switched off on GitHub.
+  or the next one passes, a run on any branch looks stuck ("Looks stuck: CI, run 812"), the key
+  expires within 14 days, or a workflow is switched off on GitHub. Each is sent once, also when
+  two servers poll at the same time or one stops part-way.
+- A run deleted on GitHub shows as Cancelled. A finished run whose log GitHub has not stored
+  yet is read again on the next checks, for about ten minutes, before it says why there is no
+  result.
 - Pull requests: CI has a new job, the deploy's builds (the office, the kiosk designer demo and
   the till apps, with the office's 6 MiB check), so a build that breaks fails before the merge,
   not in the deploy. The simulator's nightly run writes one result line the page reads.

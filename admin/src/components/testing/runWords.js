@@ -7,8 +7,8 @@
 
 /** Each status: its word, its colour (tone) and what it means. */
 export const STATUS = {
-  queued: { word: 'Queued', tone: 'wait', means: 'Waiting for a GitHub machine' },
-  waiting: { word: 'Waiting', tone: 'wait', means: 'Waiting for an approval or an earlier run' },
+  queued: { word: 'Queued', tone: 'wait', means: 'Waiting for a GitHub machine, or for an earlier run of the same group to finish' },
+  waiting: { word: 'Waiting', tone: 'wait', means: 'Waiting for an approval on GitHub' },
   running: { word: 'Running', tone: 'run', means: 'Running now' },
   passed: { word: 'Passed', tone: 'pass', means: 'Every job passed' },
   failed: { word: 'Failed', tone: 'fail', means: 'A job failed' },

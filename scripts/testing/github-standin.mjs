@@ -8,6 +8,9 @@
 //            /repos/mawegrzyn-ux/macaroonie/actions/: workflows, a workflow's
 //            runs (pages with Link, ETag and 304), a run, its jobs (an
 //            attempt's too), and a job's log, answered with a 302 to storage.
+//            Next links are written as GitHub writes them, under
+//            /repositories/<REPO_ID>/, and served there too; /repos/<REPO>
+//            answers the repository with its id.
 //            Every request needs Authorization: Bearer <key>. Each answer
 //            carries the key's expiry, the rate limit left and, when set, the
 //            classic key's scopes. `limitNext` answers that many requests
@@ -36,8 +39,10 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { readTests, countOf } from './catalogue.mjs'
 
 export const REPO = 'mawegrzyn-ux/macaroonie'
+export const REPO_ID = 1234567
 export const STANDIN_KEY = 'github_pat_standin_' + 'Abc123'.repeat(10)
 const BASE = '/repos/' + REPO + '/actions'
+const CANONICAL = '/repositories/' + REPO_ID
 
 const iso = d => new Date(d).toISOString().replace(/\.\d{3}Z$/, 'Z')
 
@@ -58,7 +63,7 @@ export function makeRun({
     updated_at: iso(updated ?? (status === 'completed' ? created + 300_000 : Date.now())),
     pull_requests: pr && !fork ? [{ number: pr }] : [],
     head_repository: { full_name: repoName },
-    repository: { full_name: REPO },
+    repository: { id: REPO_ID, full_name: REPO },
     html_url: 'https://github.com/' + REPO + '/actions/runs/' + id,
   }
 }
@@ -161,7 +166,9 @@ export async function startGitHubStandin({ key = STANDIN_KEY, expires = '2027-06
       const body = { total_count: all.length, [field]: all.slice((page - 1) * per, page * per) }
       const extra = {}
       if (page * per < all.length) {
+        // GitHub writes next links under the repository's numeric id.
         const next = new URL(req.url, 'http://' + req.headers.host)
+        next.pathname = next.pathname.replace('/repos/' + REPO + '/', CANONICAL + '/')
         next.searchParams.set('page', String(page + 1))
         extra.link = '<' + next.href + '>; rel="next"'
       }
@@ -169,8 +176,9 @@ export async function startGitHubStandin({ key = STANDIN_KEY, expires = '2027-06
       if (req.headers['if-none-match'] === etag) return send(304, undefined, { etag, ...extra })
       return send(200, body, { etag, ...extra })
     }
-    const p = url.pathname
+    const p = url.pathname.startsWith(CANONICAL + '/') ? '/repos/' + REPO + url.pathname.slice(CANONICAL.length) : url.pathname
     let m
+    if (p === '/repos/' + REPO) return send(200, { id: REPO_ID, full_name: REPO })
     if (p === BASE + '/workflows') return paged('workflows', s.workflows)
     if ((m = /^\/workflows\/([A-Za-z0-9_.-]+)\/runs$/.exec(p.slice(BASE.length))) && p.startsWith(BASE)) return paged('workflow_runs', s.runs.get(m[1]) || [])
     if ((m = new RegExp('^' + BASE + '/runs/(\\d+)$').exec(p))) {

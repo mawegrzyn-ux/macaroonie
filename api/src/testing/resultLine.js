@@ -35,9 +35,23 @@ export const MAX_LINE = 64 * 1024
 /** At most this many result lines are read from one job's log. */
 export const MAX_LINES = 20
 
-// GitHub writes each log line after a timestamp: 2026-12-19T05:20:00.1234567Z
-const LINE = /^(?:\d{4}-\d\d-\d\dT[0-9:.]+Z )?TESTPLAT-RESULT (.*?)\s*$/
-const CHECK_LINE = /^(?:\d{4}-\d\d-\d\dT[0-9:.]+Z )?TESTPLAT-CHECK (.*?)\s*$/
+// GitHub writes each log line after a timestamp: 2026-12-19T05:20:00.1234567Z.
+// Only a line's head is matched by a pattern (its first 80 characters): what
+// follows the mark is cut off by position and trimmed, so a long line costs
+// one pass, never a pattern's backtracking.
+const HEAD = /^(?:\d{4}-\d\d-\d\dT[0-9:.]+Z )?TESTPLAT-RESULT /
+const CHECK_HEAD = /^(?:\d{4}-\d\d-\d\dT[0-9:.]+Z )?TESTPLAT-CHECK /
+
+/** What follows a mark's head on a raw log line: { json }, { tooLong } past `max` bytes, or null when it isn't one. */
+function afterMark(raw, head, max = MAX_LINE) {
+  const h = head.exec(raw.slice(0, 80))
+  if (!h) return null
+  const rest = raw.slice(h[0].length)
+  // More characters than bytes allowed (each is at least a byte): too long, without trimming it.
+  if (rest.length > max * 2) return { tooLong: true }
+  const json = rest.trimEnd()
+  return Buffer.byteLength(json, 'utf8') > max ? { tooLong: true } : { json }
+}
 
 /** The JSON text of the last result line in `text`, or { error }. */
 export function findResultLine(text) {
@@ -45,10 +59,10 @@ export function findResultLine(text) {
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i]
     if (!l.includes(MARK)) continue
-    const m = LINE.exec(l.replace(/\r$/, ''))
+    const m = afterMark(l, HEAD)
     if (!m) continue
-    if (Buffer.byteLength(m[1], 'utf8') > MAX_LINE) return { error: 'The result line was longer than 64 KB, so it was not read.', tooLong: true }
-    return { json: m[1] }
+    if (m.tooLong) return { error: 'The result line was longer than 64 KB, so it was not read.', tooLong: true }
+    return { json: m.json }
   }
   return { error: 'No result line in the log.' }
 }
@@ -59,10 +73,10 @@ export function findResultLines(text) {
   let tooLong = 0
   for (const raw of String(text || '').split('\n')) {
     if (!raw.includes(MARK)) continue
-    const m = LINE.exec(raw.replace(/\r$/, ''))
+    const m = afterMark(raw, HEAD)
     if (!m) continue
-    if (Buffer.byteLength(m[1], 'utf8') > MAX_LINE) { tooLong++; continue }
-    found.push(m[1])
+    if (m.tooLong) { tooLong++; continue }
+    found.push(m.json)
   }
   return { lines: found.slice(-MAX_LINES), tooLong }
 }
@@ -84,6 +98,8 @@ function numbers(obj, maxKeys = 20) {
 }
 
 const count = v => { const n = int(v); return n != null && n >= 0 ? Math.min(n, 10_000_000) : 0 }
+/** A line number: 1 to a million (what fits the table's int and is a real file's), else null. */
+const lineNo = v => { const n = int(v); return n != null && n > 0 && n <= 1_000_000 ? n : null }
 /** A repository path as a test file's: letters, digits and . _ - /, no .. and no leading /. */
 export const SAFE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9_.\/-]{1,300}$/
 const pathOf = v => (typeof v === 'string' && SAFE_PATH.test(v) ? v : null)
@@ -141,16 +157,27 @@ function testsShape(o) {
     files.push({
       f: file, s: typeof f.s === 'string' && SUITE.test(f.s) ? f.s : null,
       p: count(f.p), x: count(f.x), k: count(f.k), t: count(f.t),
-      l: f.l == null ? null : count(f.l), ms: f.ms == null ? null : count(f.ms), e: f.e ? 1 : 0,
+      l: f.l == null ? null : count(f.l), ms: f.ms == null ? null : count(f.ms), e: f.e ? 1 : 0, c: f.c ? 1 : 0,
     })
   }
   const failures = list(o.failures, 100).filter(f => plain(f) && pathOf(f.f)).map(f => ({
     f: f.f, n: str(f.n, 300) || '(no name)', path: str(f.path, 400), k: FAILURE_KINDS.includes(f.k) ? f.k : 'test',
-    at: int(f.at) > 0 ? int(f.at) : null, e: f.e == null ? null : String(f.e).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice(0, 2048),
+    at: lineNo(f.at), d: lineNo(f.d), e: f.e == null ? null : String(f.e).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').slice(0, 2048),
   }))
   const skips = list(o.skips, 50).filter(f => plain(f) && pathOf(f.f)).map(f => ({
     f: f.f, n: str(f.n, 300) || '(no name)', path: str(f.path, 400), k: f.k === 'todo' ? 'todo' : 'skipped', r: str(f.r, 200),
+    d: lineNo(f.d), m: Math.max(1, Math.min(count(f.m), 100_000)),
   }))
+  // A file's rows are whole only when the line kept all its failures and
+  // skips: the producer says when it left some out (c), and a file with fewer
+  // rows than its counts is short whatever it says.
+  const rowsOf = new Map()
+  for (const f of failures) if (f.k !== 'file') { const n = rowsOf.get(f.f) || { x: 0, k: 0 }; n.x++; rowsOf.set(f.f, n) }
+  for (const f of skips) { const n = rowsOf.get(f.f) || { x: 0, k: 0 }; n.k += f.m; rowsOf.set(f.f, n) }
+  for (const f of files) {
+    const n = rowsOf.get(f.f) || { x: 0, k: 0 }
+    if (n.x < f.x || n.k < f.k + f.t) f.c = 1
+  }
   return {
     kind: 'tests', v: 1, step: o.step, sha: /^[0-9a-f]{40}$/.test(String(o.sha)) ? o.sha : null,
     counts: {
@@ -246,7 +273,7 @@ function testsRunLine(r) {
 // ── The Windows installers' checks (hub and Remote install-test.ps1) ─────
 function checkShape(c) {
   if (!plain(c) || typeof c.text !== 'string') return null
-  return { step: str(c.step, 120), text: str(c.text, 300), ok: c.ok === true, line: int(c.line) > 0 ? int(c.line) : null }
+  return { step: str(c.step, 120), text: str(c.text, 300), ok: c.ok === true, line: lineNo(c.line) }
 }
 
 function checksShape(o) {
@@ -264,9 +291,9 @@ function checkLines(text) {
   const checks = []
   for (const raw of String(text || '').split('\n')) {
     if (!raw.includes(CHECK_MARK)) continue
-    const m = CHECK_LINE.exec(raw.replace(/\r$/, ''))
-    if (!m || m[1].length > 4096) continue
-    try { const c = checkShape(JSON.parse(m[1])); if (c) checks.push(c) } catch { /* not JSON */ }
+    const m = afterMark(raw, CHECK_HEAD, 4096)
+    if (!m || m.tooLong) continue
+    try { const c = checkShape(JSON.parse(m.json)); if (c) checks.push(c) } catch { /* not JSON */ }
     if (checks.length >= 200) break
   }
   return checks

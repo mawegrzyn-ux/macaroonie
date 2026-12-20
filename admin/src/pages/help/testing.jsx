@@ -61,13 +61,16 @@ export function Section() {
           ['Failed', 'It failed there; its error shows under it'],
           ['Skipped', 'The test was told to skip; the reason shows when it gave one'],
           ['To do', 'Marked to do: not counted as a failure'],
-          ['Did not run', 'The file failed outside its tests (on loading, or in a hook of the whole file), so its tests did not run'],
+          ['Did not run', 'The file failed outside its tests before any of them reported (on loading), so its tests did not run. A file that fails in its teardown (an after hook of the whole file) once its tests reported shows Failed with that error, and its tests keep their own results'],
           ['Results incomplete', 'The run reported fewer tests than the file holds: it stopped before the end of the file'],
-          ['No result', 'No run on main in the last 30 days ran it, or the run stopped before it reported'],
+          ['No result', 'No run on main in the last 30 days ran it, the run stopped before it reported, or the step\u2019s result line left some of the file\u2019s failures or skips out (it keeps 100 failures and 50 skips)'],
         ]}
       />
       <P>
-        Results are kept for 30 days; the runs themselves stay 13 months on the Runs tab.
+        Two tests of the same name in a file each keep their own result: a result is matched by
+        the line the test is written on first, then by its name. The tests inside a skipped
+        describe block show Skipped. Results are kept for 30 days; the runs themselves stay 13
+        months on the Runs tab.
       </P>
 
       <H3>Why a count can be behind</H3>

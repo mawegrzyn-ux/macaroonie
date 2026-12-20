@@ -254,6 +254,50 @@ test('a re-run starts its results again, and results are kept 30 days while runs
   assert.equal((await sql`SELECT count(*)::int AS n FROM test_runs WHERE id = ${old.id}`)[0].n, 1, 'the run itself is kept 13 months')
 })
 
+test('a repeated name by its line, a teardown after passing tests, and a file whose line left rows out', async () => {
+  const more = {
+    'shared/test/dupes.test.mjs': "test('same', () => {})\ntest('same', () => {})\ntest('later', () => {})\n",
+    'shared/test/teardown.test.mjs': "test('one', () => {})\ntest('two', () => {})\n",
+    'shared/test/many.test.mjs': "test('first', () => {})\ntest('second', () => {})\n",
+  }
+  for (const [f, text] of Object.entries(more)) fs.writeFileSync(path.join(dir, f), text)
+  git('add', '-A')
+  git('commit', '-q', '-m', 'more tests')
+  await refreshTestList({ root: dir })
+  ciRun(204, {
+    created: Date.now() - 5 * MIN, conclusion: 'failure', api: line('api-1', []),
+    shared: line('shared', [
+      { f: 'shared/test/dupes.test.mjs', s: 'shared', p: 2, x: 1, k: 0, l: 3 },
+      { f: 'shared/test/teardown.test.mjs', s: 'shared', p: 2, x: 0, k: 0, l: 2, e: 1 },
+      { f: 'shared/test/many.test.mjs', s: 'shared', p: 1, x: 1, k: 0, l: 2, c: 1 },
+    ], [
+      { f: 'shared/test/dupes.test.mjs', n: 'same', k: 'test', at: 2, d: 2, e: 'Error: the second one' },
+      { f: 'shared/test/teardown.test.mjs', n: 'shared/test/teardown.test.mjs', k: 'file', at: 4, e: 'Error: teardown broke' },
+    ]),
+  })
+  await pollRuns()
+  const [run] = await sql`SELECT id FROM test_runs WHERE tool = 'ci' AND gh_run_id = 204`
+  const rows = await sql`SELECT file, rows_complete FROM test_file_results WHERE run_id = ${run.id} ORDER BY file`
+  assert.deepEqual(rows.map(r => [r.file, r.rows_complete]), [['shared/test/dupes.test.mjs', true], ['shared/test/many.test.mjs', false], ['shared/test/teardown.test.mjs', true]])
+  assert.deepEqual((await sql`SELECT decl_line FROM test_failures WHERE run_id = ${run.id} AND kind = 'test'`).map(r => r.decl_line), [2])
+
+  const file = p => ok(pa.get(BASE + '/tests/shared/file?path=' + encodeURIComponent(p)))
+  const dupes = await file('shared/test/dupes.test.mjs')
+  assert.deepEqual(dupes.tests.map(t => [t.name, t.line, t.last.status, t.last.error]), [
+    ['same', 1, 'passed', null], ['same (2)', 2, 'failed', 'Error: the second one'], ['later', 3, 'passed', null],
+  ], 'the failure is the second "same", written on line 2')
+  assert.deepEqual(dupes.other_results, [])
+  // A teardown that failed after both tests passed: the file failed, its tests passed.
+  const teardown = await file('shared/test/teardown.test.mjs')
+  assert.equal(teardown.file.last.status, 'failed')
+  assert.equal(teardown.file.last.error, 'Error: teardown broke')
+  assert.deepEqual(teardown.tests.map(t => t.last.status), ['passed', 'passed'])
+  // A failure the line left out: which test failed is not known, so neither passed.
+  const many = await file('shared/test/many.test.mjs')
+  assert.equal(many.file.last.status, 'failed')
+  assert.deepEqual(many.tests.map(t => t.last.status), ['no_result', 'no_result'])
+})
+
 test('a group\'s owner is refused the results: the list, a suite, a file and a run', async () => {
   const [run] = await sql`SELECT id FROM test_runs WHERE tool = 'ci' AND gh_run_id = 203`
   for (const url of ['/tests', '/tests/shared', '/tests/shared/file?path=' + encodeURIComponent('shared/test/money.test.mjs'), '/runs/' + run.id]) {

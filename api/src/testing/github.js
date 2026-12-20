@@ -20,7 +20,10 @@
 // ETags: a list read with an etag answers { notModified: true } on 304,
 // which GitHub does not count against the limit.
 // Pages: Link rel="next" is followed only on the same host and only under
-// this repository, so the key is never sent anywhere else.
+// this repository, so the key is never sent anywhere else. GitHub writes its
+// next links in the canonical /repositories/<numeric id>/ form: that id is
+// taken from a run's own answer (its repository, when it is this one), or
+// read once from /repos/<this repository>, and only that id is followed.
 // Logs: GitHub answers a job's log with a redirect to a storage host. The
 // redirect is followed by hand without the Authorization header, asking for
 // the last LOG_TAIL_BYTES only (Range), and the body is read keeping no more
@@ -90,16 +93,36 @@ function rateReset(res, at = Date.now()) {
   return new Date(at + 60_000)   // a secondary limit with no time given: a minute, as GitHub advises
 }
 
-/** The next page's address from a Link header, only on `origin` and under this repository. */
-export function nextPage(link, origin) {
+/** The next link of a Link header on `origin`, as a URL, or null. */
+function nextUrl(link, origin) {
   const m = /<([^>]+)>\s*;\s*rel="next"/.exec(String(link || ''))
   if (!m) return null
   let url
   try { url = new URL(m[1]) } catch { return null }
-  if (url.origin !== origin) return null
-  if (!url.pathname.startsWith('/repos/' + REPOSITORY + '/')) return null
-  return url.href
+  return url.origin === origin ? url : null
 }
+
+/** The numeric repository id a next link names (/repositories/<id>/...), or null. */
+export function pageRepositoryId(link, origin) {
+  const m = /^\/repositories\/(\d{1,15})\//.exec(nextUrl(link, origin)?.pathname || '')
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * The next page's address from a Link header, only on `origin` and only under
+ * this repository: /repos/<this repository>/, or /repositories/<its id>/ when
+ * its numeric id is known (`repositoryId`).
+ */
+export function nextPage(link, origin, repositoryId = null) {
+  const url = nextUrl(link, origin)
+  if (!url) return null
+  if (url.pathname.startsWith('/repos/' + REPOSITORY + '/')) return url.href
+  if (repositoryId && url.pathname.startsWith('/repositories/' + repositoryId + '/')) return url.href
+  return null
+}
+
+/** This repository's numeric id from an answer's repository object, when it is this one. */
+const ownId = repo => (repo && String(repo.full_name || '').toLowerCase() === REPOSITORY.toLowerCase() && Number.isSafeInteger(repo.id) && repo.id > 0 ? repo.id : null)
 
 /**
  * Reads a response body keeping its last `keep` bytes, reading `limit` at
@@ -199,6 +222,20 @@ export function github(key, { base = apiBase() } = {}) {
     return { body, etag: res.headers.get('etag'), link: res.headers.get('link') }
   }
 
+  // This repository's numeric id, for GitHub's /repositories/<id>/ next links.
+  let repositoryId = null
+  const learn = repo => { repositoryId ||= ownId(repo) }
+
+  /** The next page to read, or null: a /repositories/<id>/ link is followed only for this repository's id. */
+  async function next(link) {
+    const href = nextPage(link, origin, repositoryId)
+    if (href) return href
+    const asked = pageRepositoryId(link, origin)
+    if (asked == null || repositoryId) return null
+    learn((await get(repo)).body)
+    return nextPage(link, origin, repositoryId)
+  }
+
   /** Every page of a list, up to maxPages: the items under `field`. */
   async function all(path, field, { maxPages = 5, stop = null } = {}) {
     const items = []
@@ -208,7 +245,7 @@ export function github(key, { base = apiBase() } = {}) {
       const got = Array.isArray(r.body?.[field]) ? r.body[field] : []
       items.push(...got)
       if (stop && stop(got)) break
-      url = nextPage(r.link, origin)
+      url = await next(r.link)
     }
     return items
   }
@@ -230,18 +267,22 @@ export function github(key, { base = apiBase() } = {}) {
       const first = await get(path, { etag })
       if (first.notModified) return first
       const runs = Array.isArray(first.body?.workflow_runs) ? [...first.body.workflow_runs] : []
-      let url = nextPage(first.link, origin)
+      for (const r of runs) learn(r?.repository)
       let page = 1
-      while (url && page < maxPages && more && more(runs)) {
+      let url = more && page < maxPages && more(runs) ? await next(first.link) : null
+      while (url) {
         const r = await get(url)
-        runs.push(...(Array.isArray(r.body?.workflow_runs) ? r.body.workflow_runs : []))
-        url = nextPage(r.link, origin)
+        const got = Array.isArray(r.body?.workflow_runs) ? r.body.workflow_runs : []
+        runs.push(...got)
         page++
+        url = page < maxPages && more(runs) ? await next(r.link) : null
       }
       return { runs, etag: first.etag }
     },
     async run(runId) {
-      return (await get(repo + '/actions/runs/' + id(runId))).body
+      const body = (await get(repo + '/actions/runs/' + id(runId))).body
+      learn(body?.repository)
+      return body
     },
     /** A run's jobs (the attempt's, or the latest), every page. */
     async jobs(runId, attempt = null) {

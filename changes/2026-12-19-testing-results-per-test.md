@@ -7,8 +7,12 @@
   passes now last failed. Tests made in a loop that failed or were skipped are listed by their
   own names.
 - Every result is a word as well as a colour: Passed, Failed, Skipped, To do, Did not run (the
-  file failed outside its tests), Results incomplete (the run reported fewer tests than the
-  file holds) and No result (a test the run did not report, never shown as Passed).
+  file failed on loading, before any test reported), Results incomplete (the run reported fewer
+  tests than the file holds) and No result (a test the run did not report, or whose failure the
+  run's line left out, never shown as Passed).
+- Two tests with the same name in a file are told apart by their line. A test file whose
+  clean-up fails after its tests passed shows Failed with its tests Passed. The tests inside a
+  skipped describe block show Skipped.
 - A CI run's page lists its test steps with how many passed, failed and were skipped, then its
   failing tests (up to 100) with their file, line, step and error. A test that failed in a
   hook, in its describe block or outside its tests says so. Each links to its file on the Tests

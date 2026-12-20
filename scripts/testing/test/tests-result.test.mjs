@@ -49,10 +49,23 @@ describe('needs a database', () => {
 `,
 }
 
+// A teardown that fails after its file's tests passed, a repeated name, and a skipped describe.
+const MORE = {
+  'fx/d.test.mjs': `import { test, after, describe, it } from 'node:test'
+test('same', () => {})
+test('same', () => { throw new Error('the second') })
+after(() => { throw new Error('teardown broke') })
+describe.skip('later', () => {
+  it('l1', () => {})
+  it('l2', () => {})
+})
+`,
+}
+
 /** Runs the fixtures as a CI step does: spec to stdout, the reporter to a file. */
-function runFixtures() {
+function runFixtures(fixtures = FIXTURES) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'testplat-'))
-  for (const [f, src] of Object.entries(FIXTURES)) {
+  for (const [f, src] of Object.entries(fixtures)) {
     fs.mkdirSync(path.join(dir, path.dirname(f)), { recursive: true })
     fs.writeFileSync(path.join(dir, f), src)
   }
@@ -62,7 +75,7 @@ function runFixtures() {
   const r = spawnSync(process.execPath, ['--test', '--test-concurrency=1',
     '--test-reporter=spec', '--test-reporter-destination=stdout',
     '--test-reporter=' + REPORTER, '--test-reporter-destination=' + out,
-    ...Object.keys(FIXTURES)], { cwd: dir, env, encoding: 'utf8' })
+    ...Object.keys(fixtures)], { cwd: dir, env, encoding: 'utf8' })
   return { dir, out, status: r.status, stdout: r.stdout }
 }
 
@@ -123,6 +136,27 @@ test('the step result: pass, fail, skip, todo, a loop, nested describe, subtests
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('a teardown after passing tests fails the file only; a repeated name keeps its line; a skipped describe counts its tests', () => {
+  const { dir, out } = runFixtures(MORE)
+  try {
+    const events = readLines(fs.readFileSync(out, 'utf8'))
+    const teardown = events.find(e => e.fileLevel)
+    assert.equal(teardown.t, 'fail', 'Node names the teardown\'s failure after the file\'s whole path')
+    const r = testsResult(events, { step: 'shared', root: dir })
+    const d = r.files[0]
+    assert.deepEqual([d.f, d.p, d.x, d.k, d.e, d.l, d.c], ['fx/d.test.mjs', 1, 1, 2, 1, 4, undefined])
+    assert.deepEqual(r.failures.map(f => [f.n, f.k, f.at, f.d ?? null]), [['same', 'test', 3, 3], ['fx/d.test.mjs', 'file', 4, null]])
+    assert.match(r.failures[1].e, /teardown broke/)
+    assert.deepEqual(r.skips.map(x => [x.n, x.path, x.k, x.d]), [['l1', 'later > l1', 'skipped', 6], ['l2', 'later > l2', 'skipped', 7]], 'Node reports the describe alone: its tests are the lister\'s inside it')
+    assert.deepEqual(r.counts, { tests: 4, passed: 1, failed: 1, skipped: 2, todo: 0, files: 1, files_failed: 1 })
+    // Read back as the Testing page does: the same rows, nothing marked incomplete.
+    const back = readJobResults(stamp + resultLine(r), 'tests').results[0]
+    assert.equal(back.files[0].c, 0)
+    assert.deepEqual(back.failures.map(f => [f.n, f.d ?? null]), [['same', 3], ['fx/d.test.mjs', null]])
+    assert.deepEqual(back.skips.map(x => [x.n, x.d, x.m]), [['l1', 6, 1], ['l2', 7, 1]], 'a row stands for one test unless it says more')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('the result line is printed by the script after the step, and says so when the reporter wrote nothing', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'testplat-'))
   try {
@@ -149,6 +183,14 @@ test('the line stays under 64 KB: errors shortened, then skips and failures drop
   assert.equal(back.failures_total, 1500)
   assert.ok(back.failures.length >= 10)
   assert.ok(back.failures.every(f => f.e.length <= 200))
+  // A file whose failure rows were dropped says its rows are incomplete.
+  const sent = JSON.parse(line.slice('TESTPLAT-RESULT '.length))
+  const kept = new Set(sent.failures.map(f => f.f))
+  const keptSkip = new Set(sent.skips.map(x => x.f))
+  const dropped = new Set([...failures.filter(f => !kept.has(f.f)), ...skips.filter(x => !keptSkip.has(x.f))].map(x => x.f))
+  assert.ok(dropped.size > 0)
+  assert.ok(sent.files.every(f => !!f.c === dropped.has(f.f)), 'marked exactly when one of its rows was dropped')
+  assert.ok(back.files.filter(f => !kept.has(f.f)).every(f => f.c === 1), 'the reader marks every file short of its rows')
   assert.equal(firstLines('a\n\n\nb\nc', 3), 'a\n\nb', 'a run of blank lines folds to one')
 })
 

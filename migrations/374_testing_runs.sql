@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS test_runs (
   error            text,                   -- what could not be read for this run (never log text)
   notified_at      timestamptz,            -- its change was decided (and mailed when notice is set), once
   notice           text,
+  read_tries       int NOT NULL DEFAULT 0, -- tries at reading its finished result that failed for a passing reason
+                                           -- (a log not uploaded yet, a network error); it stops at READ_TRIES
   UNIQUE (tool, gh_run_id)
 );
 
@@ -77,7 +79,10 @@ CREATE TABLE IF NOT EXISTS test_github (
   rate_remaining         int,
   etags                  jsonb NOT NULL DEFAULT '{}',
   workflows              jsonb NOT NULL DEFAULT '{}',
-  tool_states            jsonb NOT NULL DEFAULT '{}'
+  tool_states            jsonb NOT NULL DEFAULT '{}',
+  -- One more each time the key is saved or removed: a poll writes the key's
+  -- expiry, its notice and its state only while this is still its key's.
+  key_gen                int NOT NULL DEFAULT 0
 );
 
 INSERT INTO test_github (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
@@ -106,6 +111,8 @@ CREATE TABLE IF NOT EXISTS test_file_results (
   listed       int,                    -- what the lister read in the file at the run's commit; null when it can't say
   file_failed  boolean NOT NULL DEFAULT false, -- failed outside its tests (on import), or a script stopped before its end
   last_line    int,                    -- a script that stopped: the line of the last check it printed (the ones above it ran)
+  rows_complete boolean NOT NULL DEFAULT true, -- false when the step's line left out some of this file's failures
+                                           -- or skips (it keeps 100 and 50): a test with no row has no result then
   duration_ms  int,
   on_main      boolean NOT NULL,
   created_at   timestamptz NOT NULL,   -- the run's
@@ -120,7 +127,9 @@ CREATE INDEX IF NOT EXISTS test_file_results_time ON test_file_results (created_
 -- when its file's count is whole). name is the test's own name as the
 -- lister lists it (the describe() it sits in goes in path), the file's path
 -- for a file that failed outside its tests (kind 'file'), or a check's text.
--- line is where the error was thrown, or the check's line in its script.
+-- line is where the error was thrown, or the check's line in its script;
+-- decl_line where the test is written (Node's own line for it), which tells
+-- two tests of the same name in a file apart.
 CREATE TABLE IF NOT EXISTS test_failures (
   id           bigserial PRIMARY KEY,
   run_id       bigint NOT NULL REFERENCES test_runs(id) ON DELETE CASCADE,
@@ -131,6 +140,7 @@ CREATE TABLE IF NOT EXISTS test_failures (
   status       text NOT NULL CHECK (status IN ('failed', 'skipped', 'todo')),
   kind         text NOT NULL CHECK (kind IN ('test', 'hook', 'suite', 'file', 'check')),
   line         int,
+  decl_line    int,
   error        text,                   -- the first lines of the error (2 KB at most), a skip's reason, or a check's step
   on_main      boolean NOT NULL,
   created_at   timestamptz NOT NULL

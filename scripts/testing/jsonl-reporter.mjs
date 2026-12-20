@@ -15,15 +15,17 @@
 //
 //   { "t": "pass"|"fail", "file": "api/test/x.test.mjs", "name", "line",
 //     "nesting", "type": "test"|"suite", "ms", "skip"?, "todo"?,
-//     "failure"?, "error"?, "at"?, "stderr"? }
+//     "failure"?, "error"?, "at"?, "fileLevel"?, "stderr"? }
 //
 // `file` is the path from the repository's root, which Node's own reporters
 // don't give for a passing test. `failure` is Node's failureType
 // (testCodeFailure, hookFailed, subtestsFailed...), `error` the first 2 KB of
 // the error and `at` the line in the test file the error was thrown from. A
-// file that fails before or outside its tests (on import, say) comes as one
-// failing "test" named after the file; its `stderr` is the last 2 KB the
-// file wrote there, where its real error is. scripts/testing/tests-result.mjs
+// file that fails before or outside its tests (on import, or in a top-level
+// after() hook once its tests passed) comes as one failing "test" named
+// after the file (Node gives the path as it was given, or absolute):
+// `fileLevel` says so, and its `stderr` is the last 2 KB the file wrote
+// there, where an import's real error is. scripts/testing/tests-result.mjs
 // reads the lines back and prints the step's TESTPLAT-RESULT line.
 //
 // The root is two folders up from this file, or TESTPLAT_ROOT when set (its
@@ -99,10 +101,11 @@ export default async function* jsonlReporter(source) {
       out.error = errorText(d.error)
       const at = errorLine(d.error, data.file)
       if (at) out.at = at
-      // A failure named after the file itself: it failed outside its tests.
-      if (out.nesting === 0 && file && (data.name === path.basename(file) || fromRoot(data.name) === file) && stderr.has(file)) {
-        out.stderr = stderr.get(file)
-      }
+    }
+    // An event named after the file itself: the file, not a test of it.
+    if (out.nesting === 0 && file && (data.name === path.basename(file) || fromRoot(data.name) === file)) {
+      out.fileLevel = true
+      if (type === 'test:fail' && stderr.has(file)) out.stderr = stderr.get(file)
     }
     yield JSON.stringify(out) + '\n'
   }

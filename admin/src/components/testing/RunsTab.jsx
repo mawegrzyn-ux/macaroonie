@@ -32,16 +32,16 @@ function Select({ label, value, onChange, testid, children }) {
   )
 }
 
-function RunRow({ run, toolName }) {
+function RunRow({ run, toolName, back }) {
   const unfinished = ['queued', 'waiting', 'running'].includes(run.status)
   const line = unfinished
     ? (run.waiting_reason || (run.progress?.jobs_total ? run.progress.jobs_done + ' of ' + plural(run.progress.jobs_total, 'job') + ' done' + (run.progress.step ? '. Now: ' + run.progress.step : '') : null))
     : run.result_line || run.error
   return (
     <li>
-      <Link to={runLink(run.id)} data-testid={'run-row-' + run.id}
+      <Link to={runLink(run.id)} state={{ back }} data-testid={'run-row-' + run.id}
         className="flex items-start gap-3 px-5 py-3 min-h-[48px] hover:bg-muted/40 touch-manipulation">
-        <span className="w-28 shrink-0 pt-0.5"><StatusBadge status={run.status} stuck={run.stuck} size="sm" /></span>
+        <span className="w-32 shrink-0 pt-0.5"><StatusBadge status={run.status} stuck={run.stuck} size="sm" /></span>
         <span className="flex-1 min-w-0">
           <span className="block text-sm font-medium truncate">{runTitle(run)}</span>
           <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
@@ -158,7 +158,7 @@ export default function RunsTab() {
           </p>
         ) : (
           <ul className="divide-y" data-testid="runs-list">
-            {runs.map(r => <RunRow key={r.id} run={r} toolName={names.get(r.tool) || r.tool} />)}
+            {runs.map(r => <RunRow key={r.id} run={r} toolName={names.get(r.tool) || r.tool} back={'/testing/runs' + (params.toString() ? '?' + params.toString() : '')} />)}
           </ul>
         )}
         {list.hasNextPage && (

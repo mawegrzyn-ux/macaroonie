@@ -24,8 +24,8 @@ const LINE = `TESTPLAT-RESULT {"kind":"tests","v":1,"step":"api-1","sha":"1a2b3c
   "ms":301234,
   "files":[{"f":"api/test/bookings.test.mjs","s":"api","p":40,"x":1,"k":0,"t":0,"l":41,"ms":5120}, ...],
   "failures":[{"f":"api/test/bookings.test.mjs","n":"a walk-in takes the table",
-    "path":"walk-ins > a walk-in takes the table","k":"test","at":212,"e":"AssertionError: ..."}],
-  "skips":[{"f":"...","n":"...","k":"skipped","r":"no printer here"}],
+    "path":"walk-ins > a walk-in takes the table","k":"test","at":212,"d":208,"e":"AssertionError: ..."}],
+  "skips":[{"f":"...","n":"...","k":"skipped","r":"no printer here","d":40}],
   "failures_total":1,"skips_total":2}`
 
 const CHECK = `TESTPLAT-CHECK {"step":"Install","text":"the service is running","ok":true,"line":118}
@@ -54,9 +54,10 @@ export function Section() {
         JSON line per <Mono>test:pass</Mono> and <Mono>test:fail</Mono> as it ends: the file from
         the repository&apos;s root, name, line, nesting, test or suite, duration, skip or todo
         with its reason, and for a failure Node&apos;s failureType, the first 2 KB of the error and
-        the line it was thrown from. A failure named after the file itself (it failed on import, or
-        outside its tests) also carries the last 2 KB the file wrote to stderr, where the real
-        error is. The reporter flags must come before the file list: after it Node ignores them
+        the line it was thrown from. An event of the file itself is flagged{' '}
+        <Mono>fileLevel</Mono>: Node names it with the file&apos;s path, its whole path for a
+        top-level <Mono>after()</Mono> that failed. A failure on import also carries the last 2 KB
+        the file wrote to stderr, where the real error is. The reporter flags must come before the file list: after it Node ignores them
         silently.
       </P>
 
@@ -68,12 +69,18 @@ export function Section() {
         <Mono> describe()</Mono>): a describe is not a test, subtests fold into their test, a todo
         is never a failure. A describe&apos;s or the file&apos;s hook that failed makes its tests
         kind <Mono>hook</Mono> with the hook&apos;s error; a file that failed outside its tests is
-        one failure of kind <Mono>file</Mono>. Each file&apos;s counts sit beside
+        one failure of kind <Mono>file</Mono> (its tests that passed stay counted: a teardown that
+        failed after them fails the file, not them). A skipped or todo describe is reported by
+        Node alone: its tests are the lister&apos;s inside it (<Mono>testsUnder()</Mono>), each a
+        skip row. A failure or skip carries <Mono>d</Mono>, the line its test is written on, so
+        two tests of the same name are told apart; a row that stands for a loop&apos;s tests carries
+        <Mono> m</Mono>, how many. Each file&apos;s counts sit beside
         <Mono> l</Mono>, how many tests the lister reads in it at this commit
         (<Mono>readTests()</Mono> and <Mono>countOf()</Mono> from
         <Mono> scripts/testing/catalogue.mjs</Mono>), and its registry suite. Up to 100 failures
         and 50 skips; the line is kept under 64 KB (errors shortened first, then entries dropped
-        from the end, counted in the totals). It always exits 0: the step keeps the tests&apos; own
+        from the end, counted in the totals). A file whose failure or skip rows were left out is
+        marked <Mono>c</Mono>: its rows are incomplete. It always exits 0: the step keeps the tests&apos; own
         exit code.
       </P>
       <Code>{LINE}</Code>
@@ -112,7 +119,10 @@ export function Section() {
         <Mono>resultLine.js</Mono>&apos;s kinds <Mono>tests</Mono> and <Mono>checks</Mono>{' '}
         shape-check each line (strings cut, lists capped, paths checked) and combine a run&apos;s
         jobs: the counts of every step, the failures and skips each with its step and suite, files
-        short of the list, and the jobs with no line (<Mono>missing</Mono>, with why). The run&apos;s
+        short of the list, and the jobs with no line (<Mono>missing</Mono>, with why). Only the
+        first 80 characters of a log line are matched by a pattern; the rest is cut off by position
+        and trimmed, so a long line never costs a pattern&apos;s backtracking. The reader marks a
+        file <Mono>c</Mono> too when its rows number fewer than its counts. The run&apos;s
         one-line result is its counts (<Mono>countsLine()</Mono>), the files incomplete and the
         jobs with no results. When the job follows a finished run (<Mono>follow()</Mono> in
         <Mono> services/testingRuns.js</Mono>) it writes the rows with
@@ -125,8 +135,8 @@ export function Section() {
       <DataTable
         head={['Table', 'What it holds']}
         rows={[
-          ['test_file_results', 'One row per run, step and file (UNIQUE (run_id, step, file)): tool, kind (tests or checks), step (api-2, shared; for checks the PowerShell), suite, file, passed, failed, skipped, todo, listed (the lister\u2019s count at the run\u2019s commit), file_failed (failed outside its tests, or a script that stopped), last_line (a stopped script: the line of the last check it printed), duration_ms, on_main and created_at (the run\u2019s). Kept 30 days.'],
-          ['test_failures', 'Each run\u2019s failing tests and checks, and its skipped and todo tests: step, file, name (as the lister lists it; the file\u2019s path for kind file; a check\u2019s text), path (describe > name), status (failed, skipped, todo), kind (test, hook, suite, file, check), line, error (2 KB at most, a skip\u2019s reason, or a check\u2019s step), on_main, created_at. Kept 30 days.'],
+          ['test_file_results', 'One row per run, step and file (UNIQUE (run_id, step, file)): tool, kind (tests or checks), step (api-2, shared; for checks the PowerShell), suite, file, passed, failed, skipped, todo, listed (the lister\u2019s count at the run\u2019s commit), file_failed (failed outside its tests, or a script that stopped), last_line (a stopped script: the line of the last check it printed), rows_complete (false when the line left some of its failures or skips out), duration_ms, on_main and created_at (the run\u2019s). Kept 30 days.'],
+          ['test_failures', 'Each run\u2019s failing tests and checks, and its skipped and todo tests: step, file, name (as the lister lists it; the file\u2019s path for kind file; a check\u2019s text), path (describe > name), status (failed, skipped, todo), kind (test, hook, suite, file, check), line (where it failed), decl_line (where the test is written), error (2 KB at most, a skip\u2019s reason, or a check\u2019s step), on_main, created_at. Kept 30 days.'],
         ]}
       />
       <P>
@@ -145,16 +155,18 @@ export function Section() {
       <DataTable
         head={['File', 'A test with no row of its own']}
         rows={[
-          ['failed: a test failed', 'passed, or no_result when the file reported fewer than listed'],
-          ['not_run: it failed outside its tests', 'not_run, with the file\u2019s error'],
+          ['failed: a test failed, or the file failed outside its tests after some reported', 'passed, or no_result when the file reported fewer than listed or its rows are incomplete'],
+          ['not_run: it failed outside its tests before any reported', 'not_run, with the file\u2019s error'],
           ['incomplete: fewer reported than listed', 'no_result (which ones ran is not known)'],
           ['passed (or every test skipped)', 'passed'],
           ['checks: the script stopped', 'passed up to last_line, no_result after it'],
         ]}
       />
       <P>
-        A listed test is matched to its row by name (a check by its line, since check texts can
-        repeat); a failed or skipped row that matches no listed name is a test made in a loop and
+        A listed test is matched to its row by the line it is written on and its name first
+        (<Mono>sameTest()</Mono>: the lister lists the second &ldquo;X&rdquo; of a file as
+        &ldquo;X (2)&rdquo;), then by its name; a check by its line, since check texts can
+        repeat. A failed or skipped row that matches no listed name is a test made in a loop and
         is returned apart (<Mono>other_results</Mono>). Each test also carries its last failure on
         main within 30 days (<Mono>last_fail</Mono>: the run and when), so a test that passes now
         says when it last failed.
@@ -189,12 +201,13 @@ export function Section() {
       <P>
         <Mono>scripts/testing/test/tests-result.test.mjs</Mono> runs fixtures through the reporter
         beside spec (pass, fail, skip, todo, a loop, nested describe and subtests, a describe&apos;s
-        failing before hook, a file that throws at load) and checks the exit code, the spec output
+        failing before hook, a file that throws at load, a teardown that fails after passing
+        tests, a repeated name, a skipped describe) and checks the exit code, the spec output
         and the result line; also the line&apos;s 64 KB cap, a missing reporter file, and the
         checks reader. <Mono>api/test/testing-results.test.mjs</Mono> has the job write both tables
         from stand-in runs&apos; logs, then reads the Tests tab, a run&apos;s page, the Windows
-        checks with a stopped script, a newer passing run, a re-run, the 30 days and a tenant
-        refused. For the browser check, <Mono>scripts/testing/github-standin.mjs</Mono>&apos;s
+        checks with a stopped script, a newer passing run, a repeated name, a teardown, rows
+        left out, a re-run, the 30 days and a tenant refused. For the browser check, <Mono>scripts/testing/github-standin.mjs</Mono>&apos;s
         browser scenario writes result lines from the real files (<Mono>testsLine()</Mono>,
         <Mono> checksLog()</Mono>).
       </P>

@@ -20,12 +20,17 @@
 //   lastTestResults(file)                  a file's last result on main with each test's
 //   suiteHasResults(suite)                 whether runs on main report results for a suite
 //
-// A test's result on main: failed, skipped or todo when its name is among
-// that run's rows for the file; "not run" when the file failed outside its
-// tests; "no result" when the file's count was short of the list (the run
-// stopped before it, often --test-force-exit); otherwise passed. A Windows
-// script that stopped before its end: its checks up to the last line it
-// printed passed (or failed, by their own rows), the ones after "no result".
+// A test's result on main: failed, skipped or todo when it has a row of that
+// run for the file (matched by the line it is written on and its name first,
+// so two tests of the same name keep their own results, then by name); "not
+// run" when the file failed outside its tests before reporting any; "no
+// result" when the file's count was short of the list (the run stopped
+// before it, often --test-force-exit) or the step's line left out some of
+// the file's rows (rows_complete); otherwise passed. A file that failed in a
+// teardown after its tests reported is failed, and its tests keep their own
+// results. A Windows script that stopped before its end: its checks up to
+// the last line it printed passed (or failed, by their own rows), the ones
+// after "no result".
 
 import { systemSql } from '../config/db.js'
 import { shellOf } from '../testing/resultLine.js'
@@ -45,19 +50,19 @@ export function rowsOf(run, tool, kind, entries, onMain) {
           files.push({
             run_id: run.id, tool: tool.id, kind, step: r.step, suite: f.s, file: f.f,
             passed: f.p, failed: f.x, skipped: f.k, todo: f.t, listed: f.l, file_failed: !!f.e, last_line: null, duration_ms: f.ms,
-            on_main: onMain, created_at: at,
+            rows_complete: !f.c, on_main: onMain, created_at: at,
           })
         }
         for (const f of r.failures) {
           tests.push({
             run_id: run.id, step: r.step, file: f.f, name: cut(f.n, 500), path: cut(f.path, 500), status: 'failed', kind: f.k,
-            line: f.at, error: cut(f.e, 2048), on_main: onMain, created_at: at,
+            line: f.at, decl_line: f.d ?? null, error: cut(f.e, 2048), on_main: onMain, created_at: at,
           })
         }
         for (const f of r.skips) {
           tests.push({
             run_id: run.id, step: r.step, file: f.f, name: cut(f.n, 500), path: cut(f.path, 500), status: f.k === 'todo' ? 'todo' : 'skipped', kind: 'test',
-            line: null, error: cut(f.r, 2048), on_main: onMain, created_at: at,
+            line: null, decl_line: f.d ?? null, error: cut(f.r, 2048), on_main: onMain, created_at: at,
           })
         }
       } else if (kind === 'checks') {
@@ -66,7 +71,7 @@ export function rowsOf(run, tool, kind, entries, onMain) {
         const step = cut(r.shell || shellOf(e.job) || e.job, 40) || 'checks'
         files.push({
           run_id: run.id, tool: tool.id, kind, step, suite: tool.suite, file: script,
-          passed: r.passed, failed: r.failed, skipped: 0, todo: 0, listed: null, file_failed: !r.ended, duration_ms: null,
+          passed: r.passed, failed: r.failed, skipped: 0, todo: 0, listed: null, file_failed: !r.ended, duration_ms: null, rows_complete: true,
           // A script that stopped: its checks run in order, so the ones above its last printed line ran.
           last_line: r.ended ? null : Math.max(0, ...r.checks.map(c => c.line || 0)) || null,
           on_main: onMain, created_at: at,
@@ -74,7 +79,7 @@ export function rowsOf(run, tool, kind, entries, onMain) {
         for (const c of r.checks.filter(x => !x.ok)) {
           tests.push({
             run_id: run.id, step, file: script, name: cut(c.text, 500), path: null, status: 'failed', kind: 'check',
-            line: c.line, error: cut(c.step, 2048), on_main: onMain, created_at: at,
+            line: c.line, decl_line: null, error: cut(c.step, 2048), on_main: onMain, created_at: at,
           })
         }
       }
@@ -83,8 +88,8 @@ export function rowsOf(run, tool, kind, entries, onMain) {
   return { files, tests }
 }
 
-const FILE_COLS = ['run_id', 'tool', 'kind', 'step', 'suite', 'file', 'passed', 'failed', 'skipped', 'todo', 'listed', 'file_failed', 'last_line', 'duration_ms', 'on_main', 'created_at']
-const TEST_COLS = ['run_id', 'step', 'file', 'name', 'path', 'status', 'kind', 'line', 'error', 'on_main', 'created_at']
+const FILE_COLS = ['run_id', 'tool', 'kind', 'step', 'suite', 'file', 'passed', 'failed', 'skipped', 'todo', 'listed', 'file_failed', 'last_line', 'rows_complete', 'duration_ms', 'on_main', 'created_at']
+const TEST_COLS = ['run_id', 'step', 'file', 'name', 'path', 'status', 'kind', 'line', 'decl_line', 'error', 'on_main', 'created_at']
 
 /** Writes one run's rows in `tx` (the run's own update goes in the same transaction). */
 export async function writeResults(tx, run, tool, kind, entries, onMain) {
@@ -113,12 +118,16 @@ export async function pruneResults() {
 
 // ── Reading, for the Tests tab ──────────────────────────────────────────
 
-/** A file's state from its counts: failed, not_run, incomplete, skipped or passed. */
+/**
+ * A file's state from its counts: failed, not_run, incomplete, skipped or
+ * passed. A test file that failed outside its tests is not run when it
+ * reported none (it failed on import), and failed when it did (a teardown).
+ */
 export function fileStatus(r) {
   if (!r) return null
-  if (r.file_failed) return r.kind === 'checks' ? (r.failed ? 'failed' : 'incomplete') : 'not_run'
-  if (r.failed) return 'failed'
   const reported = r.passed + r.failed + r.skipped + r.todo
+  if (r.file_failed) return r.kind === 'checks' ? (r.failed ? 'failed' : 'incomplete') : reported ? 'failed' : 'not_run'
+  if (r.failed) return 'failed'
   if (r.listed != null && reported < r.listed) return 'incomplete'
   if (!r.passed && reported) return 'skipped'
   return 'passed'
@@ -158,12 +167,13 @@ export async function suiteHasResults(suite) {
 export async function lastFileResults(files) {
   if (!files.length) return new Map()
   const rows = await systemSql`
-    SELECT f.file, l.run_id, l.created_at, l.kind, l.passed, l.failed, l.skipped, l.todo, l.listed, l.file_failed, l.stopped_at, r.run_number
+    SELECT f.file, l.run_id, l.created_at, l.kind, l.passed, l.failed, l.skipped, l.todo, l.listed, l.file_failed, l.stopped_at, l.rows_complete, r.run_number
     FROM unnest(${files}::text[]) AS f(file)
     JOIN LATERAL (
       SELECT x.run_id, x.created_at, min(x.kind) AS kind,
              sum(x.passed)::int AS passed, sum(x.failed)::int AS failed, sum(x.skipped)::int AS skipped, sum(x.todo)::int AS todo,
              CASE WHEN bool_and(x.listed IS NOT NULL) THEN max(x.listed) END AS listed, bool_or(x.file_failed) AS file_failed,
+             bool_and(x.rows_complete) AS rows_complete,
              min(x.last_line) FILTER (WHERE x.file_failed) AS stopped_at
       FROM test_file_results x
       WHERE x.file = f.file AND x.on_main
@@ -173,55 +183,76 @@ export async function lastFileResults(files) {
     JOIN test_runs r ON r.id = l.run_id`
   // A script's checks run once per PowerShell: its count is per shell, so the list is the larger one.
   return new Map(rows.map(r => {
-    const one = { run_id: Number(r.run_id), run_number: r.run_number, at: r.created_at, kind: r.kind, passed: r.passed, failed: r.failed, skipped: r.skipped, todo: r.todo, listed: r.listed, file_failed: r.file_failed, stopped_at: r.stopped_at }
+    const one = { run_id: Number(r.run_id), run_number: r.run_number, at: r.created_at, kind: r.kind, passed: r.passed, failed: r.failed, skipped: r.skipped, todo: r.todo, listed: r.listed, file_failed: r.file_failed, stopped_at: r.stopped_at, rows_complete: r.rows_complete }
     return [r.file, { ...one, status: fileStatus(one) }]
   }))
 }
 
 /**
- * A file's last result on main, and each of its listed tests' (by name, or a
- * check by its line), with the error of a failure; the failures that match
- * no listed name (tests made in a loop) come apart; and each test's last
- * failure on main within KEEP_DAYS.
+ * Whether a listed test's name is a row's: the same, or the row's name with
+ * the lister's place after it (the second "X" of a file is listed "X (2)").
+ */
+export const sameTest = (listedName, rowName) => listedName === rowName
+  || (listedName.startsWith(rowName + ' (') && /^ \(\d+\)$/.test(listedName.slice(rowName.length)))
+
+/**
+ * A file's last result on main, and each of its listed tests' (a test by the
+ * line it is written on and its name, then by its name; a check by its
+ * line), with the error of a failure; the failures that match no listed name
+ * (tests made in a loop) come apart; and each test's last failure on main
+ * within KEEP_DAYS.
  */
 export async function lastTestResults(file, listed) {
   const last = (await lastFileResults([file])).get(file) || null
   if (!last) return { last: null, tests: new Map(), others: [] }
   const rows = await systemSql`
-    SELECT name, path, status, kind, line, error, step FROM test_failures
+    SELECT name, path, status, kind, line, decl_line, error, step FROM test_failures
     WHERE run_id = ${last.run_id} AND file = ${file}
     ORDER BY id`
   const lastFails = await systemSql`
-    SELECT DISTINCT ON (name) name, kind, line, run_id, created_at FROM test_failures
+    SELECT DISTINCT ON (name, decl_line) name, kind, line, decl_line, run_id, created_at FROM test_failures
     WHERE file = ${file} AND on_main AND status = 'failed'
-    ORDER BY name, created_at DESC`
-  const byName = new Map()
+    ORDER BY name, decl_line, created_at DESC`
   const byLine = new Map()
-  for (const r of rows) {
-    if (!byName.has(r.name)) byName.set(r.name, [])
-    byName.get(r.name).push(r)
-    if (r.kind === 'check' && r.line) byLine.set(r.line, r)
-  }
-  const failedAt = new Map(lastFails.map(f => [f.name, { run_id: Number(f.run_id), at: f.created_at, line: f.line }]))
+  for (const r of rows) if (r.kind === 'check' && r.line) byLine.set(r.line, r)
   const failLine = new Map(lastFails.filter(f => f.kind === 'check' && f.line).map(f => [f.line, { run_id: Number(f.run_id), at: f.created_at }]))
   const used = new Set()
+  const testRow = r => r.kind !== 'check' && r.kind !== 'file'
+  // A test's own row: first one written on its line with its name, then one with its name.
+  const own = new Map()
+  for (const t of listed) {
+    if (t.kind !== 'test' || !t.line) continue
+    const r = rows.find(x => !used.has(x) && testRow(x) && x.decl_line === t.line && sameTest(t.name, x.name))
+    if (r) { own.set(t.name, r); used.add(r) }
+  }
+  for (const t of listed) {
+    if (own.has(t.name)) continue
+    const r = t.kind === 'check' ? (t.line && byLine.get(t.line)) || rows.find(x => !used.has(x) && x.kind === 'check' && x.name === t.name) || null
+      : rows.find(x => !used.has(x) && testRow(x) && x.name === t.name)
+        || (t.kind === 'test' ? rows.find(x => !used.has(x) && testRow(x) && sameTest(t.name, x.name)) : null) || null
+    if (r) { own.set(t.name, r); used.add(r) }
+  }
+  const lastFailOf = t => {
+    if (t.kind === 'check' && t.line && failLine.get(t.line)) return failLine.get(t.line)
+    const f = (t.kind === 'test' && t.line && lastFails.find(x => x.decl_line === t.line && sameTest(t.name, x.name)))
+      || lastFails.filter(x => x.name === t.name).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]
+    return f ? { run_id: Number(f.run_id), at: f.created_at, line: f.line } : null
+  }
   const fileFail = rows.find(r => r.kind === 'file')
   const tests = new Map()
   for (const t of listed) {
-    const own = (t.kind === 'check' && t.line && byLine.get(t.line)) || byName.get(t.name)?.[0] || null
-    if (own) used.add(own)
+    const mine = own.get(t.name) || null
     let status
-    if (own) status = own.status
-    else if (last.file_failed && last.kind === 'tests') status = 'not_run'
-    else if (t.kind === 'loop') status = rows.some(r => r.status === 'failed' && !byNameListed(listed, r)) ? 'failed' : statusOfFile(last)
+    if (mine) status = mine.status
+    else if (t.kind === 'loop') status = rows.some(r => r.status === 'failed' && !used.has(r) && !byNameListed(listed, r)) ? 'failed' : statusOfFile(last)
     else if (last.kind === 'checks' && last.file_failed) status = last.stopped_at && t.line && t.line <= last.stopped_at ? 'passed' : 'no_result'
     else status = statusOfFile(last)
     tests.set(t.name, {
       status,
-      error: own?.error || (status === 'not_run' ? fileFail?.error || null : null),
-      path: own?.path || null,
-      kind: own?.kind || null,
-      last_fail: (t.kind === 'check' && t.line && failLine.get(t.line)) || failedAt.get(t.name) || null,
+      error: mine?.error || (status === 'not_run' ? fileFail?.error || null : null),
+      path: mine?.path || null,
+      kind: mine?.kind || null,
+      last_fail: lastFailOf(t),
     })
   }
   const others = rows.filter(r => !used.has(r) && r.kind !== 'file' && !byNameListed(listed, r))
@@ -229,17 +260,20 @@ export async function lastTestResults(file, listed) {
   return { last: { ...last, error: fileFail?.error || null }, tests, others }
 }
 
-const byNameListed = (listed, r) => listed.some(t => t.name === r.name || (t.kind === 'check' && t.line && t.line === r.line))
+const byNameListed = (listed, r) => listed.some(t => sameTest(t.name, r.name) || (t.kind === 'check' && t.line && t.line === r.line))
 
 /**
  * What a test with no row of its own shows, from its file's state. Passes
  * are folded into the count, so a test with no row passed only when the
- * file reported as many tests as it holds; short of that (a failed file
- * too), which one did not report is not known.
+ * file reported as many tests as it holds and the line kept all its rows;
+ * short of that, which one did not report is not known. A file that failed
+ * outside its tests before reporting any: not run.
  */
 function statusOfFile(last) {
   if (last.kind === 'checks') return last.file_failed ? 'no_result' : 'passed'
-  if (last.listed != null && last.passed + last.failed + last.skipped + last.todo < last.listed) return 'no_result'
-  const s = fileStatus(last)
-  return s === 'incomplete' ? 'no_result' : s === 'skipped' ? 'passed' : s === 'failed' ? 'passed' : s
+  const reported = last.passed + last.failed + last.skipped + last.todo
+  if (last.file_failed && !reported) return 'not_run'
+  if (last.rows_complete === false) return 'no_result'
+  if (last.listed != null && reported < last.listed) return 'no_result'
+  return 'passed'
 }

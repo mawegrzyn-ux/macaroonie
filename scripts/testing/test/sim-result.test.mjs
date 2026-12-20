@@ -9,7 +9,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { simResult, resultLine, readReports, scenarioOf, MAX_BYTES } from '../sim-result.mjs'
-import { readResult, findResultLine } from '../../../api/src/testing/resultLine.js'
+import { readResult, findResultLine, findResultLines } from '../../../api/src/testing/resultLine.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const recorded = JSON.parse(fs.readFileSync(path.join(ROOT, 'sim/test/support/recorded-friday-small.json'), 'utf8'))
@@ -110,4 +110,17 @@ test('the reader keeps the last line, refuses a long or strange one, and ignores
   assert.deepEqual(r.scenarios[0].timings, { ok_ms: 12.3 })
   assert.equal('html' in r.scenarios[0], false)
   assert.equal('extra' in r, false)
+})
+
+test('a long line of spaces after the mark is read in one pass, not by backtracking', () => {
+  const spaces = ' '.repeat(120_000)
+  const good = resultLine(simResult([{ name: 's1-small', report: recorded }]))
+  const began = performance.now()
+  const bad = '2026-12-19T05:20:00.1234567Z TESTPLAT-RESULT ' + spaces + 'x\n'
+  const many = findResultLines(bad.repeat(20) + 'TESTPLAT-CHECK ' + spaces + '{}\n')
+  assert.deepEqual([many.lines.length, many.tooLong], [0, 20])
+  const r = readResult(bad + 'TESTPLAT-CHECK ' + spaces + '{}\n' + good + ' '.repeat(50_000) + '\n', 'sim')
+  assert.equal(r.line, '1 scenario: 1 passed', 'trailing spaces are trimmed off the last line')
+  assert.match(findResultLine('TESTPLAT-RESULT ' + spaces + spaces + 'x').error, /64 KB/)
+  assert.ok(performance.now() - began < 1_000, 'read in well under a second')
 })

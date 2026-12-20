@@ -18,7 +18,7 @@ function LatestRun({ run }) {
   if (!run) return <p className="text-sm text-muted-foreground">No run recorded yet.</p>
   const unfinished = ['queued', 'waiting', 'running'].includes(run.status)
   return (
-    <Link to={runLink(run.id)} data-testid="tool-latest"
+    <Link to={runLink(run.id)} state={{ back: '/testing/tools', label: 'Tools' }} data-testid="tool-latest"
       className="flex items-start gap-3 min-h-[48px] -mx-2 px-2 py-2 rounded-md hover:bg-muted/50 touch-manipulation">
       <StatusBadge status={run.status} stuck={run.stuck} size="sm" />
       <span className="flex-1 min-w-0 text-sm">

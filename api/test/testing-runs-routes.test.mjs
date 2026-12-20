@@ -147,6 +147,21 @@ test('runs: the list with its filters, a run with its jobs, and a job\'s log tai
   assert.equal(gh.storage[0].auth, null, 'the key stays with the API host')
   assert.equal(gh.refused.length, 0)
   assert.equal((await pa.get(BASE + '/runs/' + passed.id + '/log?job=8021')).status, 404, 'a job of another run')
+  // GitHub has a job's log only once the job has finished, and none for a skipped job.
+  const going = all.runs.find(r => r.gh_run_id === 804)
+  const early = await pa.get(BASE + '/runs/' + going.id + '/log?job=8041')
+  assert.equal(early.status, 409)
+  assert.match(early.json.error, /until it finishes/)
+  assert.equal(gh.requests.filter(r => /jobs\/8041\/logs/.test(r.path)).length, 0, 'not asked of GitHub')
+  const skipped = { id: 8019, name: 'Hub', status: 'completed', conclusion: 'skipped', steps: [] }
+  const old = { id: 8018, name: 'Old', status: 'completed', conclusion: 'success', completed_at: new Date(Date.now() - 100 * 86_400_000).toISOString(), steps: [] }
+  await sql`UPDATE test_runs SET jobs = jobs || ${sql.json([skipped, old])} WHERE id = ${passed.id}`
+  const none = await pa.get(BASE + '/runs/' + passed.id + '/log?job=8019')
+  assert.equal(none.status, 409)
+  assert.match(none.json.error, /skipped, so it has no log/)
+  // A finished job's log GitHub doesn't have: kept 90 days only when it is that old.
+  assert.equal((await pa.get(BASE + '/runs/' + failed.id + '/log?job=8021')).json.error, 'GitHub has no log for this job.')
+  assert.match((await pa.get(BASE + '/runs/' + passed.id + '/log?job=8018')).json.error, /kept 90 days/)
 
   const fork = (await ok(pa.get(BASE + '/runs?forks=only'))).runs[0]
   const forkPage = await ok(pa.get(BASE + '/runs/' + fork.id))

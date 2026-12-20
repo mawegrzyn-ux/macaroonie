@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadTools, jobNameIn, hasDispatch, REPO_ROOT, REPOSITORY, runHtml } from '../src/testing/tools.js'
-import { tokenExpiry, writeScopes, nextPage, readTail, apiBase, GITHUB_API } from '../src/testing/github.js'
+import { tokenExpiry, writeScopes, nextPage, pageRepositoryId, readTail, apiBase, GITHUB_API } from '../src/testing/github.js'
 import { statusOf, jobsLine, progressOf, isFork, onMain, shapeRun } from '../src/services/testingRuns.js'
 
 test('every tool names a suite and a workflow that are in this checkout', () => {
@@ -70,6 +70,17 @@ test('the client: its base, the key\'s expiry, write scopes, next pages and a lo
   assert.equal(nextPage('<https://evil.example/repos/' + REPOSITORY + '/actions/runs?page=2>; rel="next"', o), null, 'never another host')
   assert.equal(nextPage('<https://api.github.com/repos/someone/else/actions/runs?page=2>; rel="next"', o), null, 'never another repository')
   assert.equal(nextPage('<https://api.github.com/x>; rel="last"', o), null)
+  // GitHub's own next links name the repository by its numeric id: followed
+  // only once that id is known to be this repository's, and only that id.
+  const canon = '<https://api.github.com/repositories/1234567/actions/runs?page=2>; rel="next"'
+  assert.equal(nextPage(canon, o), null, 'an id not known yet is not followed')
+  assert.equal(nextPage(canon, o, 1234567), 'https://api.github.com/repositories/1234567/actions/runs?page=2')
+  assert.equal(nextPage(canon, o, 123456), null, 'never another repository\'s id')
+  assert.equal(nextPage('<https://api.github.com/repositories/12345678/actions/runs?page=2>; rel="next"', o, 1234567), null)
+  assert.equal(nextPage('<https://evil.example/repositories/1234567/actions/runs?page=2>; rel="next"', o, 1234567), null)
+  assert.equal(pageRepositoryId(canon, o), 1234567)
+  assert.equal(pageRepositoryId('<https://evil.example/repositories/1234567/x>; rel="next"', o), null)
+  assert.equal(pageRepositoryId('<https://api.github.com/repos/' + REPOSITORY + '/actions/runs?page=2>; rel="next"', o), null)
 
   const big = 'first line\n' + 'z'.repeat(2_000) + '\nkept line one\nkept line two\n'
   const t = await readTail(new Response(big), 40)

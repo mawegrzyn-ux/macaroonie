@@ -8,6 +8,9 @@
 // characters, who saved it and when, and the expiry GitHub reports.
 //
 //   githubKey()               the saved key, or null (each process keeps it KEY_TTL_MS)
+//   heldKey({ fresh })        { key, gen }: the key with its generation (test_github.key_gen,
+//                             one more on each save and removal), so a poll that started
+//                             with an older key writes nothing for the new one
 //   githubKeyInfo()           { saved: { hint, updated_by, updated_at } | null,
 //                               expires_at, checked_at, watching_since }
 //   checkGithubKey(key)       { ok, expiresAt?, message? }: it reads this repository's
@@ -22,14 +25,21 @@ import { github, GitHubError } from '../testing/github.js'
 export const SECRET = 'github_read_key'
 const KEY_TTL_MS = 15_000
 
-let cached = null   // { key, at }
+let cached = null   // { key, gen, at }
 const forget = () => { cached = null }
 
+/** The key and its generation, read together (each process keeps them KEY_TTL_MS unless `fresh`). */
+export async function heldKey({ fresh = false } = {}) {
+  if (!fresh && cached && Date.now() - cached.at < KEY_TTL_MS) return { key: cached.key, gen: cached.gen }
+  const [row] = await systemSql`
+    SELECT (SELECT value FROM platform_secrets WHERE name = ${SECRET}) AS value,
+           (SELECT key_gen FROM test_github WHERE id = 1) AS gen`
+  cached = { key: row?.value ? unseal(row.value) : null, gen: Number(row?.gen ?? 0), at: Date.now() }
+  return { key: cached.key, gen: cached.gen }
+}
+
 export async function githubKey() {
-  if (cached && Date.now() - cached.at < KEY_TTL_MS) return cached.key
-  const [row] = await systemSql`SELECT value FROM platform_secrets WHERE name = ${SECRET}`
-  cached = { key: row ? unseal(row.value) : null, at: Date.now() }
-  return cached.key
+  return (await heldKey()).key
 }
 
 /** The one test_github row (the test seed empties it, so it is made when missing). */
@@ -82,11 +92,12 @@ export async function saveGithubKey(key, updatedBy, expiresAt = null) {
         value = EXCLUDED.value, hint = EXCLUDED.hint, updated_by = EXCLUDED.updated_by, updated_at = now()`
     await githubState(tx)
     // A new key: runs that finished before now are recorded without mail, its
-    // expiry is told afresh, and the back-off and ETags of the old key go.
+    // expiry is told afresh, and the back-off and ETags of the old key go. A
+    // poll still holding the old key stops at its next step (key_gen).
     await tx`
       UPDATE test_github SET
         watching_since = now(), key_expires_at = ${expiresAt}, key_checked_at = now(), key_expiry_notified_at = NULL,
-        backoff_until = NULL, poll_error = NULL, poll_error_at = NULL, etags = '{}'
+        backoff_until = NULL, poll_error = NULL, poll_error_at = NULL, etags = '{}', key_gen = key_gen + 1
       WHERE id = 1`
   })
   forget()
@@ -99,7 +110,7 @@ export async function removeGithubKey() {
     await tx`
       UPDATE test_github SET
         watching_since = NULL, key_expires_at = NULL, key_checked_at = NULL, key_expiry_notified_at = NULL,
-        backoff_until = NULL, poll_error = NULL, poll_error_at = NULL, etags = '{}'
+        backoff_until = NULL, poll_error = NULL, poll_error_at = NULL, etags = '{}', key_gen = key_gen + 1
       WHERE id = 1`
   })
   forget()

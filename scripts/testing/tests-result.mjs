@@ -26,21 +26,27 @@
 // What counts as a test is what the lister lists: each test() or it() call,
 // at the top or inside describe(). A describe() is not a test; t.test()
 // subtests are folded into their test (one failing makes it fail, and its
-// error is shown). A todo is never a failure, as in Node's own count. A file
-// that fails outside its tests (on import, or a top-level hook's teardown)
-// comes as a failure of kind 'file' with the error it wrote to stderr.
+// error is shown). A todo is never a failure, as in Node's own count. A
+// skipped describe() is reported by Node alone, without its tests: the
+// lister's tests inside it (catalogue.mjs testsUnder) are counted skipped,
+// one skip each (m when one row stands for a loop's many). A file that fails
+// outside its tests (on import, or in a top-level hook such as an after()
+// teardown, the reporter's fileLevel) comes as a failure of kind 'file' with
+// its error; the tests it reported before keep their own results.
 //
 // Its shape (short keys, as the files list is long):
 //   step, sha, counts { tests, passed, failed, skipped, todo, files, files_failed }, ms,
-//   files    [{ f: file, s: suite|null, p, x: failed, k: skipped, t: todo, l: listed|null, ms, e?: 1 (failed outside its tests) }]
-//   failures [{ f, n: name, path?: 'describe > name', k: 'test'|'hook'|'suite'|'file', at?: line, e: error }]
-//   skips    [{ f, n, k: 'skipped'|'todo', r?: reason }]
+//   files    [{ f: file, s: suite|null, p, x: failed, k: skipped, t: todo, l: listed|null, ms,
+//               e?: 1 (failed outside its tests), c?: 1 (some of its failures or skips left out of the line) }]
+//   failures [{ f, n: name, path?: 'describe > name', k: 'test'|'hook'|'suite'|'file', at?: line thrown at,
+//               d?: line the test is written on (Node's), e: error }]
+//   skips    [{ f, n, k: 'skipped'|'todo', r?: reason, d?: line, m?: how many tests the row stands for }]
 //   failures_total, skips_total, cut?: true
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { globRe, readTests, countOf, REGISTRY } from './catalogue.mjs'
+import { globRe, readTests, testsUnder, countOf, REGISTRY } from './catalogue.mjs'
 
 export const MARK = 'TESTPLAT-RESULT'
 export const MAX_BYTES = 64 * 1024
@@ -95,10 +101,15 @@ function treeOf(events) {
   return stack
 }
 
-const isFileItself = (e, file) => (e.nesting || 0) === 0 && (e.name === path.basename(file) || e.name === file || file.endsWith('/' + e.name))
+/** An event of the file itself, not a test of it: the reporter says so, or its name is the file's (as given, or absolute). */
+const isFileItself = (e, file) => (e.nesting || 0) === 0 && (e.fileLevel === true || e.name === path.basename(file) || e.name === file
+  || file.endsWith('/' + e.name) || String(e.name || '').endsWith('/' + file))
 
-/** One file's counts, failures and skips from its events. */
-export function fileResult(file, events) {
+/** A line number as the line keeps it: 1 to a million, else left out. */
+const lineNo = v => (Number.isInteger(v) && v > 0 && v <= 1_000_000 ? v : undefined)
+
+/** One file's counts, failures and skips from its events; `src` is the file's text (for a skipped describe's tests). */
+export function fileResult(file, events, src = null) {
   const r = { passed: 0, failed: 0, skipped: 0, todo: 0, ms: 0, fileFailed: false, failures: [], skips: [] }
   const firstFailing = node => {
     for (const c of node.children || []) {
@@ -110,25 +121,37 @@ export function fileResult(file, events) {
   // with no error of their own): each is a hook failure with the hook's error,
   // and the describe is not listed again.
   const visit = (node, parents, hook = null) => {
+    if (node.type === 'suite' && (node.skip || node.todo) && !(node.children || []).length) {
+      // Node reports a skipped describe alone: its tests are the lister's inside it.
+      const k = node.todo ? 'todo' : 'skipped'
+      const why = typeof (node.todo || node.skip) === 'string' ? String(node.todo || node.skip).slice(0, 100) : undefined
+      for (const t of src != null && node.line ? testsUnder(src, node.line) : []) {
+        const n = countOf(t)
+        if (k === 'todo') r.todo += n; else r.skipped += n
+        r.skips.push({ f: file, n: t.name, path: [...parents, node.name, t.name].join(' > '), k, r: why, d: lineNo(t.line), m: n > 1 ? n : undefined })
+      }
+      return
+    }
     if (node.type === 'suite') {
       const own = node.t === 'fail' && node.failure === 'hookFailed' ? node : null
       const handedOn = own && (node.children || []).some(c => c.failure === 'cancelledByParent')
       if (node.t === 'fail' && node.failure !== 'subtestsFailed' && !node.todo && !handedOn) {
-        r.failures.push({ f: file, n: node.name, path: parents.length ? [...parents, node.name].join(' > ') : undefined, k: node.failure === 'hookFailed' ? 'hook' : 'suite', at: node.at || undefined, e: firstLines(node.error) })
+        r.failures.push({ f: file, n: node.name, path: parents.length ? [...parents, node.name].join(' > ') : undefined, k: node.failure === 'hookFailed' ? 'hook' : 'suite', at: lineNo(node.at), d: lineNo(node.line), e: firstLines(node.error) })
       }
       for (const c of node.children || []) visit(c, [...parents, node.name], own || hook)
       return
     }
-    if (!parents.length && isFileItself(node, file) && node.t === 'fail') {
+    if (!parents.length && isFileItself(node, file)) {
+      if (node.t !== 'fail') return
       r.fileFailed = true
       const own = stderrError(node.stderr, file)
-      r.failures.push({ f: file, n: file, k: 'file', at: own.at || undefined, e: own.error || firstLines(node.error) })
+      r.failures.push({ f: file, n: file, k: 'file', at: lineNo(own.at || node.at), e: own.error || firstLines(node.error) })
       return
     }
     r.ms += node.ms || 0
     const where = parents.length ? [...parents, node.name].join(' > ') : undefined
-    if (node.todo) { r.todo++; r.skips.push({ f: file, n: node.name, path: where, k: 'todo', r: typeof node.todo === 'string' ? node.todo.slice(0, 100) : undefined }); return }
-    if (node.skip) { r.skipped++; r.skips.push({ f: file, n: node.name, path: where, k: 'skipped', r: typeof node.skip === 'string' ? node.skip.slice(0, 100) : undefined }); return }
+    if (node.todo) { r.todo++; r.skips.push({ f: file, n: node.name, path: where, k: 'todo', r: typeof node.todo === 'string' ? node.todo.slice(0, 100) : undefined, d: lineNo(node.line) }); return }
+    if (node.skip) { r.skipped++; r.skips.push({ f: file, n: node.name, path: where, k: 'skipped', r: typeof node.skip === 'string' ? node.skip.slice(0, 100) : undefined, d: lineNo(node.line) }); return }
     if (node.t === 'pass') { r.passed++; return }
     r.failed++
     let e = firstLines(node.error)
@@ -139,7 +162,7 @@ export function fileResult(file, events) {
     }
     let k = node.failure === 'hookFailed' ? 'hook' : 'test'
     if (node.failure === 'cancelledByParent' && hook) { k = 'hook'; e = firstLines(hook.error); at = hook.at }
-    r.failures.push({ f: file, n: node.name, path: where, k, at: at || undefined, e })
+    r.failures.push({ f: file, n: node.name, path: where, k, at: lineNo(at), d: lineNo(node.line), e })
   }
   // What is left on the stack deeper than the top came without its parent
   // (the run stopped first): counted as if under a describe().
@@ -155,14 +178,21 @@ function suitesOf(root) {
   } catch { return [] }
 }
 
-/** How many tests the lister reads in a file at this commit; null when it can't say (a loop of unknown length, no file). */
-export function listedIn(root, file) {
+/** A test file's text at this commit, or null. */
+const sourceOf = (root, file) => { try { return fs.readFileSync(path.join(root, file), 'utf8') } catch { return null } }
+
+/** How many tests the lister reads in a file's text; null when it can't say (a loop of unknown length, no file). */
+export function listedOf(src) {
+  if (src == null) return null
   try {
-    const { tests } = readTests(fs.readFileSync(path.join(root, file), 'utf8'))
+    const { tests } = readTests(src)
     if (tests.some(t => t.loop && t.made == null)) return null
     return tests.reduce((n, t) => n + countOf(t), 0)
   } catch { return null }
 }
+
+/** How many tests the lister reads in a file at this commit (listedOf on its text). */
+export const listedIn = (root, file) => listedOf(sourceOf(root, file))
 
 /** The step's result from the reporter's lines. */
 export function testsResult(lines, { step, sha = null, root = ROOT } = {}) {
@@ -179,9 +209,10 @@ export function testsResult(lines, { step, sha = null, root = ROOT } = {}) {
   const counts = { tests: 0, passed: 0, failed: 0, skipped: 0, todo: 0, files: 0, files_failed: 0 }
   let ms = 0
   for (const file of [...byFile.keys()].sort()) {
-    const r = fileResult(file, byFile.get(file))
+    const src = sourceOf(root, file)
+    const r = fileResult(file, byFile.get(file), src)
     const suite = suites.find(s => s.res.some(re => re.test(file)))?.id || null
-    const row = { f: file, s: suite, p: r.passed, x: r.failed, k: r.skipped, t: r.todo, l: listedIn(root, file), ms: Math.round(r.ms) }
+    const row = { f: file, s: suite, p: r.passed, x: r.failed, k: r.skipped, t: r.todo, l: listedOf(src), ms: Math.round(r.ms) }
     if (r.fileFailed) row.e = 1
     files.push(row)
     failures.push(...r.failures)
@@ -192,6 +223,9 @@ export function testsResult(lines, { step, sha = null, root = ROOT } = {}) {
   }
   counts.files = files.length
   counts.tests = counts.passed + counts.failed + counts.skipped + counts.todo
+  // A file some of whose failures or skips are left out: its tests with no row have no result.
+  const partial = new Set([...failures.slice(MAX_FAILURES), ...skips.slice(MAX_SKIPS)].map(x => x.f))
+  for (const row of files) if (partial.has(row.f)) row.c = 1
   const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null))
   return {
     kind: 'tests', v: 1, step, sha: /^[0-9a-f]{40}$/.test(String(sha)) ? sha : null,
@@ -208,8 +242,10 @@ export function resultLine(result) {
   const shorten = n => { for (const f of r.failures) if (f.e && f.e.length > n) f.e = f.e.slice(0, n - 1) + '\u2026' }
   if (size() > LIMIT) { shorten(200); r.cut = true }
   if (size() > LIMIT) shorten(80)
-  while (size() > LIMIT && r.skips.length) r.skips.pop()
-  while (size() > LIMIT && r.failures.length > 10) r.failures.pop()
+  // A dropped failure or skip marks its file's rows incomplete (c).
+  const mark = x => { const f = x && r.files.find(y => y.f === x.f); if (f) f.c = 1 }
+  while (size() > LIMIT && r.skips.length) mark(r.skips.pop())
+  while (size() > LIMIT && r.failures.length > 10) mark(r.failures.pop())
   if (size() > LIMIT) for (const f of r.files) delete f.ms
   while (size() > LIMIT && r.files.length) r.files.pop()
   return MARK + ' ' + JSON.stringify(r)

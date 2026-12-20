@@ -83,9 +83,9 @@ export const RESULT = {
   failed: { word: 'Failed', tone: 'fail', means: 'Failed' },
   skipped: { word: 'Skipped', tone: 'off', means: 'Skipped: the test was told to skip' },
   todo: { word: 'To do', tone: 'off', means: 'Marked to do: not counted as a failure' },
-  not_run: { word: 'Did not run', tone: 'fail', means: 'The file failed outside its tests (on loading, or in a hook of the whole file), so its tests did not run' },
+  not_run: { word: 'Did not run', tone: 'fail', means: 'The file failed outside its tests before any of them reported (on loading), so its tests did not run' },
   incomplete: { word: 'Results incomplete', tone: 'wait', means: 'The run reported fewer tests than the file holds: it stopped before the end of the file' },
-  no_result: { word: 'No result', tone: 'off', means: 'The run stopped before this one reported' },
+  no_result: { word: 'No result', tone: 'off', means: 'Not known: the run stopped before this one reported, or the step\'s result line left some of this file\'s failures or skips out' },
 }
 
 /** What a failure was, when it was not the test itself. */

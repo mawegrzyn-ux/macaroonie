@@ -17,16 +17,22 @@ import { WatchNotice } from './runParts'
 import { ago, clock, day } from './words'
 
 const WARN_DAYS = 14
+/** The repository the key reads (api/src/testing/tools.js REPOSITORY). */
+const REPOSITORY = 'mawegrzyn-ux/macaroonie'
 
 /** "5 minutes ago", or "on 3 Dec 2026, 14:20" for an older time. */
 const when = t => { const a = ago(t); return /ago$|^just now$/.test(a) ? a : 'on ' + a }
+
+/** Midnight at the start of a time's day, here. */
+const startOf = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d }
 
 function Expiry({ at }) {
   if (!at) {
     return <span>GitHub did not say when it expires. A key with no expiry is never warned about: give the next one an expiry date.</span>
   }
-  const days = Math.floor((new Date(at) - Date.now()) / 86_400_000)
-  if (days < 0) return <span className="text-red-700 font-medium">It expired on {day(at)}. Save a new key: nothing is recorded until then.</span>
+  if (new Date(at) < Date.now()) return <span className="text-red-700 font-medium">It expired on {day(at)}. Save a new key: nothing is recorded until then.</span>
+  // Calendar days from today to the day it expires (rounded: a clock change makes a day 23 or 25 hours).
+  const days = Math.round((startOf(at) - startOf(Date.now())) / 86_400_000)
   const soon = days <= WARN_DAYS
   return (
     <span className={cn(soon && 'text-amber-800 font-medium')}>
@@ -36,7 +42,7 @@ function Expiry({ at }) {
   )
 }
 
-function KeyCard({ info, isLoading }) {
+function KeyCard({ info, isLoading, error, onRetry }) {
   const api = useApi()
   const qc = useQueryClient()
   const [draft, setDraft] = useState('')
@@ -65,7 +71,16 @@ function KeyCard({ info, isLoading }) {
         <KeyRound className="w-4 h-4" aria-hidden="true" /> GitHub key (read-only)
       </div>
       <div className="p-5 space-y-4">
-        {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /> : saved ? (
+        {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /> : error && !info ? (
+          <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 flex flex-wrap items-center gap-2" role="alert" data-testid="github-key-error">
+            <CircleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="flex-1 min-w-[200px]">Whether a key is saved could not be loaded: {error.message || 'the server did not answer'}.</span>
+            <button type="button" onClick={onRetry} data-testid="github-key-retry"
+              className="min-h-[48px] px-4 rounded-md border border-red-300 bg-background text-sm font-medium touch-manipulation">
+              Try again
+            </button>
+          </div>
+        ) : saved ? (
           <div className="text-sm space-y-1" data-testid="github-key-saved">
             <p>
               <span className="font-medium">A key is saved</span>, ending <span className="font-mono">{saved.hint}</span>.
@@ -86,17 +101,21 @@ function KeyCard({ info, isLoading }) {
           <div className="flex flex-wrap gap-2">
             <input id="github-key-input" type="password" autoComplete="new-password" spellCheck={false} maxLength={255}
               value={draft} onChange={e => setDraft(e.target.value)} data-testid="github-key-input"
-              className="flex-1 min-w-[220px] rounded-md border bg-background px-3 min-h-[48px] text-sm font-mono" />
+              className="flex-1 min-w-[220px] rounded-md border bg-background px-3 min-h-[48px] text-sm font-mono touch-manipulation" />
             <button type="submit" disabled={!draft.trim() || save.isPending} data-testid="github-key-save"
               className="min-h-[48px] px-5 rounded-md bg-primary text-primary-foreground text-sm font-medium disabled:opacity-40 touch-manipulation">
               {save.isPending ? <span className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Checking</span> : 'Check and save'}
             </button>
           </div>
           <div className="text-xs text-muted-foreground space-y-1">
-            <p>
-              Make it on GitHub under Settings, Developer settings, Personal access tokens, Fine-grained tokens: Repository access
-              {' '}<span className="font-mono">Only select repositories</span>, this one; Permissions, Actions:
-              {' '}<span className="font-mono">Read-only</span> (GitHub adds Metadata, read-only). Give it an expiry date.
+            <p data-testid="github-key-how">
+              Make it on github.com, signed in as the account that owns <span className="font-mono">{REPOSITORY}</span>: your
+              picture at the top right, Settings (your account's, not the repository's), Developer settings, Personal access
+              tokens, Fine-grained tokens, Generate new token. Give it an expiry date; Resource owner
+              {' '}<span className="font-mono">{REPOSITORY.split('/')[0]}</span>; Repository access
+              {' '}<span className="font-mono">Only select repositories</span>, <span className="font-mono">{REPOSITORY}</span>;
+              Repository permissions, Actions: <span className="font-mono">Read-only</span> (GitHub adds Metadata, read-only).
+              Copy it when GitHub shows it: it is shown once. Help, under Testing: tools and runs, has each step.
             </p>
             <p>
               We check it with one small read before saving. A key that can change the repository (a classic key with the repo or
@@ -162,7 +181,7 @@ function RecordingCard({ info }) {
 const MAILS = [
   ['A tool fails on main after passing', 'once, when it flips; and once when it passes again'],
   ['A deploy fails', 'every failed deploy, and the next deploy that passes'],
-  ['A run looks stuck', 'once, when it has not finished after its tool\'s time limit (CI 40 minutes, the simulator 30)'],
+  ['A run looks stuck', 'once, when it has not finished after its tool\'s time limit (CI 40 minutes, the simulator 30), on any branch'],
   ['The key expires within 14 days', 'once for each key'],
   ['A workflow is switched off on GitHub', 'once each time one is switched off'],
 ]
@@ -174,9 +193,10 @@ function MailCard() {
         <Mail className="w-4 h-4" aria-hidden="true" /> What is mailed
       </div>
       <div className="p-5 space-y-3 text-sm">
-        <p className="text-muted-foreground">
-          Every platform admin is mailed when something changes, never for each run. Only runs on main count (not pull requests),
-          and only runs that finished after the key was saved. Runs from forks are never mailed about.
+        <p className="text-muted-foreground" data-testid="github-mail-rule">
+          Every platform admin is mailed when something changes, never for each run. A tool's or a deploy's change counts only
+          runs on main (not pull requests) that finished after the key was saved. A run that looks stuck is mailed on any
+          branch, pull requests too. Runs from forks are never mailed about.
         </p>
         <dl className="grid grid-cols-1 sm:grid-cols-[18rem_1fr] gap-x-4 gap-y-2">
           {MAILS.map(([what, when]) => <div key={what} className="contents"><dt className="font-medium">{what}</dt><dd className="text-muted-foreground">{when}</dd></div>)}
@@ -188,14 +208,14 @@ function MailCard() {
 
 export default function SettingsTab() {
   const api = useApi()
-  const { data: info, isLoading } = useQuery({
+  const { data: info, isLoading, error, refetch } = useQuery({
     queryKey: ['testing-github-key'],
     queryFn: () => api.get('/platform/testing/github-key'),
     refetchInterval: 60_000,
   })
   return (
     <div className="space-y-4" data-testid="testing-settings">
-      <KeyCard info={info} isLoading={isLoading} />
+      <KeyCard info={info} isLoading={isLoading} error={error} onRetry={() => refetch()} />
       <RecordingCard info={info} />
       <MailCard />
     </div>
