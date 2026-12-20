@@ -86,11 +86,15 @@ test('Retrieve fills every linked system and remembers what it wrote', async () 
 })
 
 test('Retrieve over several days leaves out days with no sales and days still to come', async () => {
-  const res = await ok(operator.post(`${C}/retrieve`, { dates: [addDays(today, -6), addDays(today, -5), addDays(today, 1)] }))
+  // Two days ahead, not tomorrow: today was read when the file loaded, and
+  // the route checks against London's date when asked, so a midnight passing
+  // since would make tomorrow today (no sales, not "not yet").
+  const ahead = addDays(today, 2)
+  const res = await ok(operator.post(`${C}/retrieve`, { dates: [addDays(today, -6), addDays(today, -5), ahead] }))
   const s = res.sources[0]
   assert.deepEqual(s.filled, [])
   assert.deepEqual(s.skipped.map(x => x.reason).sort(), ['no_sales', 'no_sales', 'not_yet'])
-  assert.equal(await ok(owner.get(`${C}/daily/${addDays(today, 1)}`)), null, 'no report made for tomorrow')
+  assert.equal(await ok(owner.get(`${C}/daily/${ahead}`)), null, 'no report made for a day to come')
 })
 
 test('the settings: skip the preview, the scheduled fill and its time; owner / admin only', async () => {

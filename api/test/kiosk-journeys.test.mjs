@@ -85,9 +85,13 @@ test.before(async () => {
 })
 test.after(closeApp)
 
-let ordered, timedOut
+let ordered, timedOut, madeOn
 
 test('a kiosk sends its visits: stored once each, with its own pairing, summed up', async () => {
+  // The venue's day before the visits are made: the report and the visits
+  // list ask from it to the day they run, so London's midnight passing
+  // between this test and theirs still finds the visits.
+  madeOn = today()
   ordered = visit()
   timedOut = visit({ ordered: false, extra: { stream_id: null } })
   const r = await device(kiosk, 'POST', '/pos-api/kiosk/journeys', { sessions: [ordered, timedOut] })
@@ -188,8 +192,8 @@ test('what a kiosk sends is checked: bad visits refused (and forgotten), events 
 })
 
 test('the report: figures for the days, filters, and who may see it', async () => {
-  const day = today()
-  const r = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${day}&to=${day}`))
+  const period = `from=${madeOn}&to=${today()}`
+  const r = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?${period}`))
   assert.equal(r.overview.sessions, 2)
   assert.equal(r.overview.ordered, 1)
   assert.equal(r.overview.conversion, 0.5)
@@ -202,24 +206,24 @@ test('the report: figures for the days, filters, and who may see it', async () =
   assert.deepEqual(r.designs.map(d => d.name).sort(), ['Bright', 'Calm'])
   assert.equal(r.overview.by_device[0].device_id, kiosk.device_id)
   // Filters.
-  const byDevice = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${day}&to=${day}&device_id=${till.device_id}`))
+  const byDevice = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?${period}&device_id=${till.device_id}`))
   assert.equal(byDevice.overview.sessions, 0)
-  const byDesign = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${day}&to=${day}&design_id=${design.id}`))
+  const byDesign = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?${period}&design_id=${design.id}`))
   assert.equal(byDesign.overview.sessions, 2)
   const before = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=2026-01-01&to=2026-01-02`))
   assert.equal(before.overview.sessions, 0)
   assert.equal((await owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=2026-01-01&to=2026-06-30`)).status, 422)
-  assert.equal((await owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${day}&to=2026-01-01`)).status, 422)
+  assert.equal((await owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${madeOn}&to=2026-01-01`)).status, 422)
   assert.equal((await owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}`)).status, 400)
   // Till reports view: an operator may, a viewer may not; another tenant's venue is not found.
-  assert.equal((await as(A.operator, ids.a).get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${day}&to=${day}`)).status, 200)
-  assert.equal((await as(A.viewer, ids.a).get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${day}&to=${day}`)).status, 403)
-  assert.equal((await as(B.owner, ids.b).get(`/api/pos/kiosk-analytics/venues/${venue.id}?from=${day}&to=${day}`)).status, 404)
+  assert.equal((await as(A.operator, ids.a).get(`/api/pos/kiosk-analytics/venues/${venue.id}?${period}`)).status, 200)
+  assert.equal((await as(A.viewer, ids.a).get(`/api/pos/kiosk-analytics/venues/${venue.id}?${period}`)).status, 403)
+  assert.equal((await as(B.owner, ids.b).get(`/api/pos/kiosk-analytics/venues/${venue.id}?${period}`)).status, 404)
 })
 
 test('the visits, newest first, by outcome', async () => {
-  const day = today()
-  const all = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?from=${day}&to=${day}`))
+  const period = `from=${madeOn}&to=${today()}`
+  const all = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?${period}`))
   assert.equal(all.total, 2)
   assert.equal(all.sessions.length, 2)
   assert.ok(new Date(all.sessions[0].started_at) >= new Date(all.sessions[1].started_at))
@@ -227,12 +231,12 @@ test('the visits, newest first, by outcome', async () => {
   assert.equal(all.sessions[0].device_name, 'Kiosk 1')
   assert.equal(all.sessions[0].design_name, 'Bright')
   assert.equal(all.sessions[0].has_events, true)
-  const only = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?from=${day}&to=${day}&outcome=timed_out`))
+  const only = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?${period}&outcome=timed_out`))
   assert.deepEqual(only.sessions.map(s => s.id), [timedOut.id])
-  const paged = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?from=${day}&to=${day}&limit=1&offset=1`))
+  const paged = await ok(owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?${period}&limit=1&offset=1`))
   assert.equal(paged.sessions.length, 1)
   assert.equal(paged.total, 2)
-  assert.equal((await owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?from=${day}&to=${day}&outcome=bored`)).status, 400)
+  assert.equal((await owner.get(`/api/pos/kiosk-analytics/venues/${venue.id}/sessions?${period}&outcome=bored`)).status, 400)
 })
 
 test('one visit: its events and a playback link on the kiosk mock-up', async () => {
