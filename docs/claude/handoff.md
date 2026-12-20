@@ -8,8 +8,11 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 20 Dec 2026, after the test platform's C3 (#655), the six areas' clock tests (#656)
-and this Claude Code setup were merged.
+Last written: 20 Dec 2026 at about 07:55Z, after the Claude Code setup (#657, 9073d8c) was merged,
+with the test platform's C3 (#655) and the six areas' clock tests (#656) before it. `fake-clock.yml`
+on `main` after #656 (run 50596346304) passed all 20 jobs that run on `main`. The next session
+starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
+without them.
 
 ## Standing instructions
 
@@ -29,9 +32,12 @@ what order, what is not to be touched.
 - **The test platform's decisions** are under Decisions at the top of `docs/TESTING.md`: D1 the test suites, D2
   no copy of live (a separate test box later; wave 3 is out), D3 none, D4 a read-only GitHub key
   only (no route on the Testing page starts a run).
-- **How the owner runs sessions**: max effort, ultracode on for substantive work, and now a fresh
-  session per merged wave from this file. The owner turns effort and ultracode on; a session does
-  not assume them.
+- **How the owner runs sessions**: a high effort level (max, lately xhigh), ultracode on for
+  substantive work, and a fresh session per merged wave from this file. The owner sets the effort
+  level and turns ultracode on; a session does not assume them.
+- **Deny rules** (`.claude/settings.json`, since #657) block git stash, a forced or mirror push, an
+  amending commit, running `deploy.sh` and reading the real `.env` files, in every permission mode.
+  A denied call is the rule working: do the rest and tell the owner, never route around it.
 
 ## Held and why
 
@@ -67,16 +73,14 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
   (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
-- **`.claude/settings.local.json` is untracked** (this setup): pulling it removes the owner's local
-  copy, so copy it aside first if it holds anything wanted.
+- **`.claude/settings.local.json` is untracked** (#657): pulling that merge removes the owner's
+  local copy, so copy it aside first if it holds anything wanted, and copy it back after (git now
+  ignores it).
 
 ## In flight
 
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-- `fake-clock.yml` run 50596346304, started by hand on `main` (0734fe8) after #656, to confirm all
-  20 jobs pass with the clock tests fixed: read its run on the Testing page (Runs) or in Actions.
-- The Claude Code setup row in `docs/claude/estimates.md` has no Merge and Total yet: fill them in
-  the next pull request (its pull request is the one that brought this file).
-- Otherwise nothing in flight: no open worktree, branch or pull request.
+Nothing in flight: no open worktree, branch or pull request, and no background run. The estimate
+rows are complete to the Claude Code setup (#657); this file's own pull request has no row.
