@@ -21,7 +21,7 @@
   expires within 14 days, or a workflow is switched off on GitHub. Each is sent once, also when
   two servers poll at the same time or one stops part-way.
 - A run deleted on GitHub shows as Cancelled. A finished run whose log GitHub has not stored
-  yet is read again on the next checks, for about ten minutes, before it says why there is no
+  yet is read again on the next checks, for about twenty minutes, before it says why there is no
   result.
 - Pull requests: CI has a new job, the deploy's builds (the office, the kiosk designer demo and
   the till apps, with the office's 6 MiB check), so a build that breaks fails before the merge,
