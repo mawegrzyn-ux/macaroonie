@@ -83,6 +83,9 @@ test('a model id in a commit message or pull request text is refused, the attrib
   const ok = 'git commit -m "$(cat <<\'EOF\'\nStock: returns (purchasing)\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_1\nEOF\n)"'
   assert.equal(bash(ok), null)
   assert.equal(bash('grep -rn claude-opus-5-5 docs/claude/estimates.md'), null)
+  assert.equal(bash('gh api repos/o/r/pulls -F body=@/tmp/claude-0/s/1/body.md'), null)
+  assert.match(bash('git commit -m "made by claude-3-5-sonnet"'), /model id/)
+  assert.match(bash('git commit -m "made by claude-3-opus"'), /model id/)
 })
 
 test('a commit message read from a file is checked too', () => {

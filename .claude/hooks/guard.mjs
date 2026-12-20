@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const MODEL_ID = /\bclaude-(?:opus|sonnet|haiku|fable|instant|\d)[a-z0-9.-]*\b/i
+const MODEL_ID = /\bclaude-(?:opus|sonnet|haiku|fable|instant|\d+[-.](?:\d|opus|sonnet|haiku))[a-z0-9.-]*\b/i
 const MIGRATION_NAME = /^(\d{3})_([a-z0-9-]+)_[a-z0-9_-]+\.sql$/
 const INVISIBLE = /[\uFEFF\u00A0]/g
 
