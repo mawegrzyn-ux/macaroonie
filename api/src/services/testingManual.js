@@ -563,10 +563,18 @@ async function firstParent(root, head, from, cache) {
     cache.logs.set(key, out.split('\x1e').slice(1).map(rec => {
       const [about, files = ''] = rec.split('\x1d')
       const [sha, date, subject, body] = about.split('\x1f')
-      return { sha, date, subject: subjectOf(subject, body), files: files.split('\n').filter(Boolean) }
+      // %cI is the committer's own offset, and git 2.43 writes UTC as +00:00 where newer
+      // gits write Z: one form, UTC, whichever git the server has.
+      return { sha, date: utcOf(date), subject: subjectOf(subject, body), files: files.split('\n').filter(Boolean) }
     }))
   }
   return cache.logs.get(key)
+}
+
+/** A git date as UTC to the second ('2026-02-01T10:00:00Z'); null when git gave none. */
+const utcOf = d => {
+  const t = Date.parse(d)
+  return Number.isNaN(t) ? null : new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
 /** Each file's areas, by the checkout's own `check-areas.mjs which` (the map CI enforces). */

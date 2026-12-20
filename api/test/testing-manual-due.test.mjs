@@ -105,7 +105,7 @@ test('merges on main since the run\'s commit that touch the check\'s areas are c
   assert.equal(hub.state, 'counted')
   assert.equal(hub.changes, 2, 'the hub merge and the commit straight on main')
   assert.deepEqual(hub.merges.map(m => [m.sha, m.subject]), [[d5, 'Hub: straight on main'], [m1, 'Hub: printer fix (#1)']])
-  assert.equal(hub.merges[1].date, '2026-02-01T10:00:00+00:00')
+  assert.equal(hub.merges[1].date, '2026-02-01T10:00:00Z', 'UTC in one form, whatever git writes')
   assert.equal(hub.since_sha, c0)
   assert.deepEqual([hub.by_date, hub.at_least, hub.note], [false, false, null])
 
