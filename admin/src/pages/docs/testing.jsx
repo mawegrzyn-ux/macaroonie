@@ -138,7 +138,7 @@ export function Section() {
       <H3>The job: test-runs</H3>
       <P>
         <Mono>api/src/jobs/test-runs.js</Mono> (label &ldquo;Test runs and the Tests
-        list&rdquo;, every 30 seconds) calls <Mono>refreshTestList()</Mono> in
+        list&rdquo;, every minute) calls <Mono>refreshTestList()</Mono> in
         <Mono> api/src/services/testingList.js</Mono>, then <Mono>pollRuns()</Mono> for the
         runs from GitHub (the section Test runs from GitHub). Either one failing leaves the other
         running. <Mono>refreshTestList()</Mono>{' '}

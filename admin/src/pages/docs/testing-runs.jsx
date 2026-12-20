@@ -41,7 +41,10 @@ export function Section() {
         or 404), and one whose <Mono>x-oauth-scopes</Mono> hold any scope other than
         <Mono> read:</Mono> ones and <Mono>user:email</Mono> (a classic key with
         <Mono> repo</Mono> or <Mono>workflow</Mono>, say: <Mono>READ_SCOPES</Mono> in
-        <Mono> api/src/testing/github.js</Mono>). With no such header nothing is refused on scopes.
+        <Mono> api/src/testing/github.js</Mono>). With no such header nothing is refused on scopes: a fine-grained key sends none, and
+        GitHub gives no way to read a fine-grained key&apos;s own permissions, so one given more than
+        Actions: Read-only is accepted (Help&apos;s steps say to leave the rest at No access;
+        outstanding 471).
         <Mono> saveGithubKey()</Mono> records the expiry from the
         <Mono> github-authentication-token-expiration</Mono> header and sets
         <Mono> watching_since</Mono> (mail counts only runs finished after it), clearing back-off,
@@ -101,7 +104,7 @@ export function Section() {
       <H3>The job: test-runs</H3>
       <P>
         <Mono>api/src/jobs/test-runs.js</Mono> (label &ldquo;Test runs and the Tests
-        list&rdquo;, every 30 seconds) runs <Mono>refreshTestList()</Mono> (C1) and then
+        list&rdquo;, every minute) runs <Mono>refreshTestList()</Mono> (C1) and then
         <Mono> pollRuns()</Mono> (<Mono>services/testingRuns.js</Mono>). With no key it does
         nothing. One cycle, under a three-minute lease in <Mono>test_github</Mono> (rule 16),
         taken for the key&apos;s generation (<Mono>key_gen</Mono>, raised by every save and

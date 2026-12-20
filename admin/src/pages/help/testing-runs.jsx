@@ -28,6 +28,19 @@ export function Section() {
         start on their own, from pushes and pull requests.
       </InfoBox>
 
+      <H3>Words on this page</H3>
+      <DataTable
+        head={['Word', 'What it means']}
+        rows={[
+          ['Tool', 'A set of automatic checks GitHub runs for Macaroonie, such as CI or the simulator.'],
+          ['CI', 'The checks every change must pass before it is merged.'],
+          ['Run', 'One go of a tool on one version of the code. A run is made of jobs, and each job of steps.'],
+          ['Main', 'The version of the code that goes live. Mail is sent about runs on main.'],
+          ['Pull request', 'A change waiting to be merged into main. CI runs on each one.'],
+          ['Workflow', 'A tool\u2019s set-up file on GitHub, which says when it runs and what it does.'],
+        ]}
+      />
+
       <H3>Before anything shows: the GitHub key</H3>
       <P>
         Runs are read with a <strong>read-only</strong> GitHub key that a platform admin saves on

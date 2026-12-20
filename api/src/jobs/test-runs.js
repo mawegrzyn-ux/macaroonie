@@ -10,14 +10,15 @@ import { connection, prefix } from './connection.js'
 
 export const name  = 'test-runs'
 export const label = 'Test runs and the Tests list'
-// How often it repeats (ms): every 30 seconds.
-export const every = 30_000
+// How often it repeats (ms): every minute, the shortest beat a job may have
+// (test/areas-and-jobs.test.mjs, services/platformStatus.js).
+export const every = 60_000
 // Its place on the Status (lowest first).
 export const order = 95
 export const queue = new Queue(name, { connection, prefix })
 
 // ── The Tests list and the test runs ──────────────────────────
-// Every 30 seconds (docs/TESTING.md):
+// Every minute (docs/TESTING.md):
 // - the Tests list (Part 2, C1; migration 373): reads the commit the server
 //   has checked out from .git, as the Status reads the deployed one. When it
 //   is new, the lister (scripts/testing/catalogue.mjs) runs once as a child
@@ -44,12 +45,6 @@ export function start(log) {
   worker.on('failed', (job, err) => {
     log.error({ jobId: job?.id, err }, 'Test runs and Tests list failed')
   })
-
-  // Until wave 1 it repeated every minute: a repeat kept in Redis with another
-  // beat is removed, so the job runs on one beat only.
-  queue.getRepeatableJobs()
-    .then(list => Promise.all(list.filter(j => Number(j.every) !== every).map(j => queue.removeRepeatableByKey(j.key))))
-    .catch(() => {})
 
   queue.add('list', {}, {
     repeat: { every },

@@ -112,7 +112,7 @@ export function WatchNotice({ watch, compact = false }) {
   if (compact) return null
   return (
     <p className="text-xs text-muted-foreground" data-testid="watch-ok">
-      {watch.polled_at ? 'Read from GitHub ' + ago(watch.polled_at) + ', every 30 seconds.' : 'Waiting for the first read from GitHub (every 30 seconds).'}
+      {watch.polled_at ? 'Read from GitHub ' + ago(watch.polled_at) + ', every minute.' : 'Waiting for the first read from GitHub (every minute).'}
       {watch.watching_since ? ' Mail about changes counts runs from ' + clock(watch.watching_since) + '.' : ''}
     </p>
   )

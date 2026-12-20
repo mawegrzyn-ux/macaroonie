@@ -310,7 +310,7 @@ is ever wanted:
 - **Pages:** `/testing` (a "Testing" line in `PLATFORM_NAV`, `admin/src/components/layout/AppShell.jsx`)
   with Tools, Runs, Tests, Trends and Settings; `/testing/runs/:id`; `/testing/tests/...`. Standard
   design rules. Help and Docs sections (`help/testing*.jsx`, `docs/testing*.jsx`).
-- **Job:** `api/src/jobs/test-runs.js` every 30 seconds; it shows on Platform status by itself. The
+- **Job:** `api/src/jobs/test-runs.js` every minute (no job may repeat more often); it shows on Platform status by itself. The
   GitHub client is plain `fetch`, replaced in the tests by a stand-in server.
 - **The area, `testing`** (made by Test platform PR A, 19 Dec 2026): its notes, `areas.json` entry and
   CLAUDE.md row. Shared files named in pull request titles: `.github/workflows/*`, `areas.json`,
