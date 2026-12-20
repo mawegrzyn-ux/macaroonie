@@ -6,6 +6,9 @@ name: Venue hub on Windows
 # restarts, stopping, the scheduled task fallback, moving a linked hub,
 # uninstalling. Once with Windows PowerShell 5.1 (what setup.cmd and a plain
 # "PowerShell as administrator" run) and once with PowerShell 7.
+# Each check prints a TESTPLAT-CHECK line and the test ends with a
+# TESTPLAT-RESULT line of every check, which the Testing page reads from this
+# job's log (docs/TESTING.md, Appendix C5).
 
 on:
   pull_request:

@@ -6,16 +6,65 @@
 // loop is one line ("3 tests made in a loop"): their names come from a run,
 // which is wave 1's. Then the tests gone from the file in the last 30 days.
 // ?test=<name> marks the one a search found, with the word Found; &from=<words>
-// adds a way back to that search's results.
+// adds a way back to that search's results. From a run's page (C2), ?test= or
+// ?line= (a Windows check) marks the failing one, and &run=<id> adds a way back.
+//
+// The file's and each test's last result on main (C2): passed, failed with its
+// error, skipped, "did not run" when the file failed outside its tests, "no
+// result" when the run stopped before it; a test that passes now shows when
+// it last failed on main in the last 30 days. Failures that match no listed
+// name (tests made in a loop) are listed apart.
 
 import { useEffect, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, Repeat, Database } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { unitOf, plural, short, day, suiteLink, filterQuery } from './words'
+import { unitOf, plural, short, day, ago, fmt, suiteLink, filterQuery, RESULT, FAILED_IN } from './words'
+import { runLink } from './runWords'
 import { BackLink, Tag } from './parts'
+import { ResultBadge, ErrorText } from './runParts'
+
+const linkClass = 'inline-flex items-center min-h-[48px] font-medium text-primary underline-offset-2 hover:underline touch-manipulation'
+
+/** The file's last result on main: its word, its counts, the run, and why it did not run. */
+function FileLast({ last, kind }) {
+  const reported = last.passed + last.failed + last.skipped + last.todo
+  const parts = [fmt(last.passed) + ' passed']
+  if (last.failed) parts.push(fmt(last.failed) + ' failed')
+  if (last.skipped + last.todo) parts.push(fmt(last.skipped + last.todo) + ' skipped')
+  return (
+    <div data-testid="file-last">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <ResultBadge status={last.status} />
+        <span>{parts.join(', ')}{last.listed != null && reported < last.listed ? ' (' + fmt(reported) + ' of ' + unitOf(kind, last.listed) + ' reported)' : ''}</span>
+        <Link to={runLink(last.run_id)} className={linkClass}>CI run {last.run_number}</Link>
+        <span className="text-muted-foreground">{ago(last.at)}</span>
+      </div>
+      {RESULT[last.status] && last.status !== 'passed' && last.status !== 'failed' && <p className="text-xs text-muted-foreground">{RESULT[last.status].means}.</p>}
+      <ErrorText text={last.error} />
+    </div>
+  )
+}
+
+/** A test's last result on main: its error when it failed, and when it last failed. */
+function TestLast({ last }) {
+  if (!last) return null
+  return (
+    <>
+      {last.kind && FAILED_IN[last.kind] && last.status === 'failed' && <p className="text-xs text-red-800 mt-1">{FAILED_IN[last.kind]}.</p>}
+      {last.path && <p className="text-xs text-muted-foreground mt-1 break-words">In: {last.path}</p>}
+      {(last.status === 'failed' || last.status === 'not_run') && <ErrorText text={last.error} />}
+      {(last.status === 'skipped' || last.status === 'todo') && last.error && <p className="text-xs text-muted-foreground mt-1">Why: {last.error}</p>}
+      {last.last_fail && last.status !== 'failed' && (
+        <p className="text-xs text-muted-foreground mt-1" data-testid="test-last-fail">
+          Last failed on main {day(last.last_fail.at)}: <Link to={runLink(last.last_fail.run_id)} className={cn(linkClass, 'text-xs')}>open that run</Link>
+        </p>
+      )}
+    </>
+  )
+}
 
 const KIND_WORDS = { check: 'Check', tool: 'Tool', action: 'Action', trial: 'Trial' }
 
@@ -24,16 +73,19 @@ export default function FileView({ suite, path }) {
   const [params] = useSearchParams()
   const keep = filterQuery(params)
   const found = params.get('test')
+  const markLine = Number(params.get('line')) || null
+  const fromRun = params.get('run')
   const from = (params.get('from') || '').trim()
   const foundRef = useRef(null)
   const { data, isLoading, error } = useQuery({
     queryKey: ['testing-file', suite, path],
     queryFn: () => api.get('/platform/testing/tests/' + encodeURIComponent(suite) + '/file?path=' + encodeURIComponent(path)),
   })
-  useEffect(() => { foundRef.current?.scrollIntoView({ block: 'center' }) }, [data, found])
+  useEffect(() => { foundRef.current?.scrollIntoView({ block: 'center' }) }, [data, found, markLine])
 
   const back = (
     <div className="flex flex-wrap gap-x-6">
+      {fromRun && <BackLink to={runLink(fromRun)}>Back to the run</BackLink>}
       {from && <BackLink to={'/testing/tests?q=' + encodeURIComponent(from)}>Back to results for &ldquo;{from}&rdquo;</BackLink>}
       <BackLink to={suiteLink(suite, keep)}>{data?.suite?.name || 'The suite'}</BackLink>
     </div>
@@ -59,6 +111,10 @@ export default function FileView({ suite, path }) {
             ? <span className="inline-flex items-start gap-1"><Database className="w-4 h-4 mt-0.5 shrink-0 text-amber-700" /> {kind === 'node' ? 'Its database: the file calls resetAndSeed, which empties it' : data.suite.wipes?.database || 'A database'}</span>
             : 'Nothing'}</dd>
           {f.tags?.length > 0 && <><dt className="text-muted-foreground">Tags</dt><dd className="flex flex-wrap gap-2">{f.tags.map(t => <Tag key={t}>{t}</Tag>)}</dd></>}
+          {(f.last || data.has_results) && (
+            <><dt className="text-muted-foreground">Last on main</dt>
+            <dd>{f.last ? <FileLast last={f.last} kind={kind === 'node' ? 'node' : 'count'} /> : <span data-testid="file-last">No result on main in the last 30 days.</span>}</dd></>
+          )}
         </dl>
       </section>
 
@@ -70,13 +126,13 @@ export default function FileView({ suite, path }) {
           </div>
           <ul className="divide-y">
             {data.tests.map(t => {
-              const here = found && t.name === found
+              const here = (found && t.name === found) || (markLine && t.line === markLine)
               return (
-                <li key={t.name} ref={here ? foundRef : null} data-testid="test-row" aria-current={here ? 'true' : undefined}
-                  className={cn('px-5 py-3 min-h-[48px] flex items-start gap-3 text-sm', here && 'bg-amber-50 ring-1 ring-inset ring-amber-300')}>
+                <li key={t.name + ':' + t.line} ref={here ? foundRef : null} data-testid="test-row" aria-current={here ? 'true' : undefined}
+                  className={cn('px-5 py-3 min-h-[48px] flex flex-wrap items-start gap-x-3 gap-y-1 text-sm', here && 'bg-amber-50 ring-1 ring-inset ring-amber-300')}>
                   <span className="w-14 shrink-0 text-xs text-muted-foreground tabular-nums pt-0.5">{t.line ? 'line ' + t.line : ''}</span>
-                  <div className="flex-1 min-w-0">
-                    {here && <div className="mb-1"><Tag tone="warn">Found</Tag></div>}
+                  <div className="flex-1 min-w-[12rem]">
+                    {here && <div className="mb-1"><Tag tone="warn">{fromRun ? 'From the run' : 'Found'}</Tag></div>}
                     {t.kind === 'loop' ? (
                       <>
                         <div className="font-medium inline-flex items-center gap-1.5" data-testid="loop-row">
@@ -95,7 +151,35 @@ export default function FileView({ suite, path }) {
                     {(t.tags || []).filter(x => !f.tags?.includes(x)).length > 0 && (
                       <div className="flex flex-wrap gap-2 mt-1">{t.tags.filter(x => !f.tags?.includes(x)).map(x => <Tag key={x} tone={x === 'may skip' ? 'warn' : undefined}>{x}</Tag>)}</div>
                     )}
+                    <TestLast last={t.last} />
                   </div>
+                  {t.last && <span className="shrink-0" data-testid="test-result"><ResultBadge status={t.last.status} /></span>}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
+      {data.other_results?.length > 0 && (
+        <section className="border rounded-xl overflow-hidden bg-background" data-testid="file-other-results">
+          <div className="px-5 py-3 section-head flex items-baseline justify-between gap-3">
+            <h2 className="text-sm font-semibold">Tests made in a loop, from the last run on main</h2>
+            <span className="text-xs">{plural(data.other_results.length, 'test')}</span>
+          </div>
+          <p className="px-5 pt-3 text-xs text-muted-foreground">Their names come from the run, so they are not among the lines above. Only the ones that failed or were skipped are kept.</p>
+          <ul className="divide-y">
+            {data.other_results.map((t, i) => {
+              const here = found && t.name === found
+              return (
+                <li key={i} ref={here ? foundRef : null} aria-current={here ? 'true' : undefined}
+                  className={cn('px-5 py-3 min-h-[48px] text-sm flex flex-wrap items-start gap-x-3 gap-y-1', here && 'bg-amber-50 ring-1 ring-inset ring-amber-300')}>
+                  <div className="flex-1 min-w-[12rem]">
+                    {here && <div className="mb-1"><Tag tone="warn">{fromRun ? 'From the run' : 'Found'}</Tag></div>}
+                    <div className="break-words">{t.name}</div>
+                    <TestLast last={t} />
+                  </div>
+                  <ResultBadge status={t.status} />
                 </li>
               )
             })}

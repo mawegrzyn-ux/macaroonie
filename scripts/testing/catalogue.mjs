@@ -474,6 +474,25 @@ export function readTests(src) {
   return { tests, wipes: calls.has('resetAndSeed'), calls }
 }
 
+/**
+ * The tests readTests() reads inside the describe() (or suite()) called on
+ * `line`: a skipped describe's tests, which Node never reports one by one.
+ * [] when no describe starts on that line.
+ */
+export function testsUnder(src, line) {
+  const toks = scan(src)
+  for (let k = 0; k < toks.length; k++) {
+    const tk = toks[k]
+    if (tk.line !== line || tk.t !== 'name' || !/^(describe|suite)$/.test(tk.v) || toks[k - 1]?.v === '.') continue
+    let open = k + 1
+    if (toks[open]?.v === '.' && /^(skip|todo|only)$/.test(toks[open + 1]?.v || '')) open += 2
+    if (toks[open]?.v !== '(') continue
+    const last = toks[closer(toks, open)].line
+    return readTests(src).tests.filter(t => t.line >= line && t.line <= last)
+  }
+  return []
+}
+
 // ── The other kinds ─────────────────────────────────────────
 
 const lineAt = (text, idx) => text.slice(0, idx).split('\n').length

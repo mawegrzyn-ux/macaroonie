@@ -137,8 +137,11 @@ export function Section() {
 
       <H3>The job: test-runs</H3>
       <P>
-        <Mono>api/src/jobs/test-runs.js</Mono> (label &ldquo;Tests list&rdquo;, every minute)
-        calls <Mono>refreshTestList()</Mono> in <Mono>api/src/services/testingList.js</Mono>. It
+        <Mono>api/src/jobs/test-runs.js</Mono> (label &ldquo;Test runs and the Tests
+        list&rdquo;, every minute) calls <Mono>refreshTestList()</Mono> in
+        <Mono> api/src/services/testingList.js</Mono>, then <Mono>pollRuns()</Mono> for the
+        runs from GitHub (the section Test runs from GitHub). Either one failing leaves the other
+        running. <Mono>refreshTestList()</Mono>{' '}
         reads the checkout&apos;s commit from <Mono>.git</Mono> each cycle, as
         <Mono> platformStatus.js</Mono> does (a worktree&apos;s <Mono>gitdir</Mono> file and
         packed refs included), and does nothing when <Mono>test_list</Mono> already has it. For a
@@ -178,7 +181,9 @@ export function Section() {
       <H3>The page</H3>
       <P>
         <Mono>admin/src/pages/Testing.jsx</Mono>, loaded lazily from
-        <Mono> admin/src/routes/testing.jsx</Mono> at <Mono>/testing</Mono>,
+        <Mono> admin/src/routes/testing.jsx</Mono>, is four tabs: Tools (<Mono>/testing</Mono>{' '}
+        and <Mono>/testing/tools</Mono>), Runs, Tests and Settings (the first, second and last
+        in the section Test runs from GitHub). The Tests tab (<Mono>TestsTab.jsx</Mono>) is at
         <Mono> /testing/tests</Mono>, <Mono>/testing/tests/:suite</Mono> and
         <Mono> /testing/tests/:suite/*</Mono> (the file&apos;s path). Its parts are in
         <Mono> admin/src/components/testing/</Mono>: the header, the filters (kept in the query

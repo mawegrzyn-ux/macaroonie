@@ -139,6 +139,12 @@ const schema = z.object({
   OPEN_METEO_URL:         z.string().url().default('https://api.open-meteo.com'),
   OPEN_METEO_GEOCODE_URL: z.string().url().default('https://geocoding-api.open-meteo.com'),
 
+  // The Testing page's GitHub client (migration 374, api/src/testing/
+  // github.js): a stand-in server's address for the API tests and the
+  // browser check. Read only under NODE_ENV=test: in production the client
+  // always calls https://api.github.com, whatever this says.
+  GITHUB_API_URL:         z.string().url().optional(),
+
   // Card machines on the till and kiosks (migration 193,
   // services/cardMachines/). The URLs are only changed to test against
   // stand-in servers; keys are per tenant, saved in Store tech. Dojo gives

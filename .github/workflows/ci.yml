@@ -149,8 +149,15 @@ jobs:
         run: node scripts/migrate.js
 
       # The spec reporter lists every failing test with its error at the end.
+      # Beside it, the Testing page's reporter writes one line per test with
+      # its file (scripts/testing/jsonl-reporter.mjs), and the step ends with
+      # one TESTPLAT-RESULT line of its counts and failures
+      # (scripts/testing/tests-result.mjs, docs/TESTING.md Part 2, C4). The
+      # tests' own exit code is the step's.
       - name: Tests
         working-directory: api
+        env:
+          PART: ${{ matrix.part }}
         run: |
           if [ "${{ matrix.part }}" = sweep ]; then
             files=test/tenant-sweep.test.mjs
@@ -159,8 +166,13 @@ jobs:
             files=$(ls test/*.test.mjs | grep -v '^test/tenant-sweep.test.mjs$')
             shard="--test-shard=${{ matrix.part }}/4"
           fi
+          code=0
           node --import ./test/support/register.mjs --test --test-force-exit \
-            --test-concurrency=1 --test-reporter=spec $shard $files
+            --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=../scripts/testing/jsonl-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/tests-api.jsonl" \
+            $shard $files || code=$?
+          node ../scripts/testing/tests-result.mjs --step "api-$PART" "$RUNNER_TEMP/tests-api.jsonl"
+          exit $code
 
   # The area map (docs/PARALLEL_WORK.md 4.1 to 4.3): fails on a new import
   # from one area into another's private files, and comments on a pull
@@ -200,13 +212,24 @@ jobs:
       - name: Every test file in a suite
         run: node scripts/testing/catalogue.mjs check
       - name: The Tests list's own tests
-        run: node --test scripts/testing/test/*.test.mjs
+        run: |
+          code=0
+          node --test --test-reporter=tap --test-reporter-destination=stdout \
+            --test-reporter=./scripts/testing/jsonl-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/tests-lister.jsonl" \
+            scripts/testing/test/*.test.mjs || code=$?
+          node scripts/testing/tests-result.mjs --step lister "$RUNNER_TEMP/tests-lister.jsonl"
+          exit $code
       - name: The count of tests in the summary
         if: github.event_name == 'pull_request'
         env:
           BASE: origin/${{ github.base_ref }}
         run: node scripts/testing/catalogue.mjs pr "$BASE" >> "$GITHUB_STEP_SUMMARY"
 
+  # Each test step runs Node's tests with its usual TAP output and, beside
+  # it, the Testing page's reporter (scripts/testing/jsonl-reporter.mjs), then
+  # ends with one TESTPLAT-RESULT line (scripts/testing/tests-result.mjs,
+  # docs/TESTING.md Part 2, C4). The reporter flags go before the files (after
+  # them Node ignores them); the tests' own exit code is the step's.
   shared-tests:
     name: Shared unit tests
     runs-on: ubuntu-latest
@@ -216,12 +239,67 @@ jobs:
         with:
           node-version: 22
       - name: node --test
-        run: node --test shared/test/*.test.mjs shared/pos/test/*.test.mjs
+        run: |
+          code=0
+          node --test --test-reporter=tap --test-reporter-destination=stdout \
+            --test-reporter=./scripts/testing/jsonl-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/tests-shared.jsonl" \
+            shared/test/*.test.mjs shared/pos/test/*.test.mjs || code=$?
+          node scripts/testing/tests-result.mjs --step shared "$RUNNER_TEMP/tests-shared.jsonl"
+          exit $code
       # The venue hub: printing, USB printers, its page, updates and the launcher.
       - name: hub tests
-        run: node --test hub/test/*.test.mjs
+        run: |
+          code=0
+          node --test --test-reporter=tap --test-reporter-destination=stdout \
+            --test-reporter=./scripts/testing/jsonl-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/tests-hub.jsonl" \
+            hub/test/*.test.mjs || code=$?
+          node scripts/testing/tests-result.mjs --step hub "$RUNNER_TEMP/tests-hub.jsonl"
+          exit $code
       # The restaurant simulator's unit tests: no services (they make no
       # requests, and they don't vary). Its scenario runs are sim.yml,
       # nightly on main and by hand.
       - name: simulator tests
-        run: node --test sim/test/*.test.mjs
+        run: |
+          code=0
+          node --test --test-reporter=tap --test-reporter-destination=stdout \
+            --test-reporter=./scripts/testing/jsonl-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/tests-sim.jsonl" \
+            sim/test/*.test.mjs || code=$?
+          node scripts/testing/tests-result.mjs --step sim "$RUNNER_TEMP/tests-sim.jsonl"
+          exit $code
+
+  # The deploy's builds (docs/TESTING.md Part 1, section 3; infra outstanding
+  # 287): exactly what .github/workflows/deploy.yml builds on the server
+  # before it reloads the API, so a build that breaks fails here, on the pull
+  # request, and not in the deploy after the merge (every deploy from 14 to 16
+  # Dec 2026 failed at the kiosk designer demo's build). In admin/, npm run
+  # build is the office and then the kiosk designer demo (vite.demo.config.js);
+  # the office's build fails when a file is over the service worker's 6 MiB
+  # precache limit (admin/vite.config.js), and the step after it says the main
+  # bundle's size. Then pos/ (the till, kitchen screen and kiosk apps). No
+  # secrets, no services and nothing deployed. The Testing page shows this job
+  # as its own tool (api/src/testing/tools.js, the registry's deploy-builds).
+  builds:
+    name: The deploy's builds (office, kiosk designer demo, till apps)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The office and the kiosk designer demo
+        working-directory: admin
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: The office's main bundle under 6 MiB
+        working-directory: admin
+        run: node ../scripts/testing/bundle-size.mjs dist/assets 6291456
+
+      - name: The till, kitchen screen and kiosk apps
+        working-directory: pos
+        run: |
+          npm install --no-audit --no-fund
+          npm run build

@@ -15,7 +15,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A migration's `ALTER TABLE` queues behind a long read's locks, and every query on that table then queues behind it, so one slow request during a deploy can stall the whole API (`docs/TESTING.md` section 2.3, "Deploys win"). `migrate.js` gets a `lock_timeout` with retries, so the migration gives way and tries again rather than block every request. `migrate.js` is core's (`docs/claude/areas/core.md`), named in the pull request title.
 
 **456. The Tests tab shows By suite only** *(C1, 19 Dec 2026; the rest of `docs/TESTING.md` Part 2, section 2 and C9)*
-- Not built: the By area view (areas down the side, suites across), By pipeline (each workflow's jobs and steps with their trigger and Run workflow link) and Manual checks (C3), and the last result filter chip, results per test and Add to backlog (C2, with wave 1). The page's filters are area, runs, needs and wipes.
+- Not built: the By area view (areas down the side, suites across), By pipeline (each workflow's jobs and steps with their trigger and Run workflow link) and Manual checks (C3), and the last result filter chip and Add to backlog (outstanding 470). Results per test are built (C2). The page's filters are area, runs, needs and wipes.
 
 **457. A test file with no tests would not show on the page** *(C1, 19 Dec 2026)*
 - `test_cases` holds rows, not files, so a file in a suite whose tests cannot be read (none today: every listed file has at least one) passes `catalogue.mjs check` and is counted in no suite's files. If one appears, list it as a file row of its own, or make `check` name it.
@@ -24,4 +24,40 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Workflow steps, the office's test tool actions and the device trials are found by a `match` text in their file (`scripts/testing/suites.json`). Renaming one fails CI's `areas` job, quoting the text it looked for, until the registry follows (wanted: the check names the line). Listing an older commit reads that commit's own registry; a commit from before the registry is listed with today's through `--registry scripts/testing/suites.json`, and then a step renamed since (the deploy's "restart api" at e8e2b82) shows as not listed there. Marking the office's actions with their own `data-testid` would make the matches steadier.
 
 **459. Tests made in a loop have no names of their own yet** *(C1, 19 Dec 2026; C2)*
-- 7 calls in loops make 93 tests at the C1 commit. The lister reads each array's length (a literal, a `const` declared in the file, a spread, a numeric range, and a `.map()` over one of those) for `for`, `for await`, `.forEach()` and `.map()` loops, nested loops multiplying, and shows the call as one line with its template name; the names themselves come from a run's results (C2's reporter). A loop over an array the lister cannot read counts 1 and says "how many is read from a run" (none today).
+- 7 calls in loops make 93 tests at the C1 commit. The lister reads each array's length (a literal, a `const` declared in the file, a spread, a numeric range, and a `.map()` over one of those) for `for`, `for await`, `.forEach()` and `.map()` loops, nested loops multiplying, and shows the call as one line with its template name; the names themselves come from a run's results (C2's reporter): since C2 a loop's failed and skipped tests show by their own names on the file's page, its passed ones only as the file's count (outstanding 468). A loop over an array the lister cannot read counts 1 and says "how many is read from a run" (none today).
+
+**460. CI, the deploy and the two phone app builds have no Run workflow button** *(wave 1, 19 Dec 2026)*
+- The Testing page starts nothing (D4 (b)); its links open each workflow's page on GitHub, where Run workflow shows only for a workflow with `workflow_dispatch`. Today that is the simulator, the hub and Remote on Windows (and `db-baseline.yml`, outstanding 442). `ci.yml`, `android-app.yml` and `office-app.yml` run on their pushes and pull requests only, so a run by hand is a re-run of an old one. Adding `workflow_dispatch` to them is a shared file each, named in the pull request title; never to `deploy.yml` without D5.
+
+**461. A deploy shows which step failed, not which part** *(wave 1, 19 Dec 2026)*
+- The deploy's work on the server is one SSH step, so its run shows "Failed at <the SSH step>" and the log's tail; the parts inside it (migrations, builds, the reload) are not read out. A `TESTPLAT-RESULT` line from the deploy, or the part headers its script prints, read by a `deploy` kind in `api/src/testing/resultLine.js`, would name the part.
+
+**462. Mail goes to every platform admin, with no choice** *(wave 1, 19 Dec 2026)*
+- Each notice (a tool failing or passing again, a deploy, a stuck run, the key's expiry, a switched-off workflow) is mailed to every active row of `platform_admins` with an email. There is no per-person setting and no quiet hours; the Settings tab lists who gets it. Mail with no SMTP set up is logged and dropped, never retried.
+
+**463. Wave 1 has been tried only against the stand-in, never the real GitHub** *(wave 1, 19 Dec 2026)*
+- The client, the key check, paging, ETags, the rate limit and the log redirect were tested against `scripts/testing/github-standin.mjs`, built from GitHub's documentation; no request went to api.github.com. The first real key may show differences (the expiry header's format on a fine-grained key, a secondary rate limit's words, the log storage host). After saving the first key, watch the Settings tab's last-read line and the server log for "test runs poll failed".
+
+**464. A job's log is read from GitHub each time it is opened** *(wave 1, 19 Dec 2026)*
+- `runLog()` asks GitHub for the last 5 MB and shows the last 256 KB; nothing is stored or cached, so opening the same log twice reads it twice (one request against the 5,000 an hour). Only the result line is kept. GitHub keeps logs 90 days by default, so an older run's log answers "gone" while its row stays 13 months.
+
+**465. The two phone app builds' tests report no results per test** *(C2, 19 Dec 2026)*
+- `office-app.yml` and `android-app.yml` run `npm test`, which puts any flag after the file list, where Node ignores reporter flags silently (`docs/TESTING.md` appendix B). Their steps would call `node --test` directly with the reporter stacked and `tests-result.mjs` after, as CI's steps do, and the tools `office-app` and `android-app` would get `result: 'tests'` in `api/src/testing/tools.js`. Each workflow is a shared file named in the pull request title.
+
+**466. The reporter's full lines are not kept** *(C2, 19 Dec 2026)*
+- The design keeps each step's JSON lines 14 days as a GitHub artifact (`actions/upload-artifact@v4`, `docs/TESTING.md` C4); C2 does not upload them, so only the result line (100 failures, 50 skips, under 64 KB) is read. Passing tests' names and times are therefore not kept, and a step with more than 100 failures shows the first 100 with "and N more". Adding the upload is one step per test step, `if: always()`, with no new permission.
+
+**467. A file that reports nothing is not named** *(C2, 19 Dec 2026)*
+- `tests-result.mjs` knows a file from its reporter lines. `--test-force-exit` can drop a file's events (appendix B), and a file whose every event is lost is in no step's line: its tests keep the result of the last run on main that reported them, or show No result, and the run's page does not list it under Results incomplete. Comparing the step's files with the shard's list (Node's own order) would name it. The follow-up the design names, closing each API file's handles in `after()` so the flag can go, removes the cause.
+
+**468. Tests made in a loop share one row** *(C2, 19 Dec 2026)*
+- A loop is one listed row; its failed or skipped tests match no listed name and show by their own names under "Tests made in a loop, from the last run on main". The loop row's own result is Failed when any unlisted failure is in the file, so a file with two loops shows both failed when one did, and a loop's passing tests are never named (only failures and skips are rows, T3). Joining a result to its loop by the call's line would tell loops apart: since the review round each failure and skip row carries it (`test_failures.decl_line`), so this is a matter of reading it.
+
+**469. Not yet proven on real runs** *(C2, 19 Dec 2026)*
+- Every step's command was run here exactly as written (with a deliberately failing scratch test), and the job read stand-in logs built from the real files, but no CI run has printed the lines on GitHub yet, and the PowerShell lines in both `install-test.ps1` files could not be run (no PowerShell here). The design's 20 to 30 minutes of proving on real runs, one with a failing test, remain: after the merge, check the first CI run on main and a Windows run on the Runs tab, and a pull request with a failing test.
+
+**470. The Tests tab's results stop at the last run** *(C2, 19 Dec 2026; C9 of the design)*
+- Not built: a filter chip by last result, the 30-result strip and fails in 30 days per test, the last pass, Add to backlog on a failing test, and a weekly summary. Each test's result is worked out when the page asks (`lastTestResults()`), not stored on `test_cases` as the design's C7 had it, so it is never stale but is read per file; a list of every failing test across files would want the stored columns or an index on `test_failures (status, created_at)`.
+
+**471. A fine-grained key given more than it needs is accepted** *(wave 1, 20 Dec 2026)*
+- `checkGithubKey()` refuses a classic key with a scope that can write (`x-oauth-scopes`), but a fine-grained key sends no scopes and GitHub has no call that lists a fine-grained key's own permissions, so a key given Contents or Actions write as well as Actions: Read-only is saved. The client only ever reads, and Help's steps say to leave every other permission at No access. A check would have to try a write and see it refused, which the read-only design rules out.

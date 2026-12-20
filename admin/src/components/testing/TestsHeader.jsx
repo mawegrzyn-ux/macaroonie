@@ -5,13 +5,17 @@
 // running), when it was made, and the totals. It says when the server has
 // checked out a newer commit than the list, when the lister failed on a
 // commit and when the job tries it again, and what the lister could not
-// place (the CI check fails on the same).
+// place (the CI check fails on the same). Then the last CI run on main
+// that reported results (C2): its status, its counts and a link to it.
 
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { GitCommit, AlertTriangle, Loader2, ChevronDown, ChevronUp } from 'lucide-react'
 import { fmt, ago, short, day, clock } from './words'
+import { StatusBadge } from './runParts'
+import { runLink } from './runWords'
 
-export default function TestsHeader({ list, totals, groups }) {
+export default function TestsHeader({ list, totals, groups, lastMain }) {
   const [showUnlisted, setShowUnlisted] = useState(false)
   if (!list) return null
   // The lister failed on what the server has checked out: nothing is being
@@ -39,6 +43,7 @@ export default function TestsHeader({ list, totals, groups }) {
               {' '}Read from the code at that commit: nothing here has been run. A merge shows here once its deploy has run.
             </p>
             {totals && <p data-testid="tests-totals">{totalsLine(totals, groups)}</p>}
+            <LastOnMain run={lastMain} />
           </>
         ) : failedHere ? null : (
           <p className="text-muted-foreground">
@@ -77,6 +82,29 @@ export default function TestsHeader({ list, totals, groups }) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** The last CI run on main with results: each test's and file's last result below comes from runs on main. */
+function LastOnMain({ run }) {
+  if (!run) {
+    return (
+      <p className="text-muted-foreground" data-testid="tests-last-main">
+        No results from main yet: each test&apos;s last result shows here once a CI run on main has been read (with a GitHub key saved on the Settings tab).
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="tests-last-main">
+      <span>Last results on main:</span>
+      <StatusBadge status={run.status} size="sm" />
+      <Link to={runLink(run.id)} className="inline-flex items-center min-h-[48px] font-medium text-primary underline-offset-2 hover:underline touch-manipulation">
+        CI run {run.run_number || run.gh_run_id}
+      </Link>
+      <span className="min-w-0">
+        {ago(run.created_at)}{run.sha ? <>, at <span className="font-mono">{short(run.sha)}</span></> : null}: {run.result_line || fmt(run.passed) + ' passed'}.
+      </span>
     </div>
   )
 }

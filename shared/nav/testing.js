@@ -8,7 +8,7 @@ export const pages = [
   {
     path: '/testing', searchOnly: true,
     catalogOrder: 960,
-    keywords: 'testing tests suites checks ci pipeline unit api test files coverage list',
-    description: 'For platform admins: every test and check in the code, by suite, file and line.',
+    keywords: 'testing tests suites checks ci pipeline unit api test files coverage list runs run deploys deploy github actions workflows simulator builds failing passing',
+    description: 'For platform admins: the tools that test Macaroonie on GitHub and their runs, and every test and check in the code.',
   },
 ]

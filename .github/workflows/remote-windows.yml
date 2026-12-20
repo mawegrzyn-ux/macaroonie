@@ -6,6 +6,9 @@ name: Macaroonie Remote on Windows
 # agent as SYSTEM in the session at the screen, pictures of the screen, the
 # mouse and keys, the question window, restarts, uninstalling. Once with
 # Windows PowerShell 5.1 (what setup.cmd runs) and once with PowerShell 7.
+# Each check prints a TESTPLAT-CHECK line and the test ends with a
+# TESTPLAT-RESULT line of every check, which the Testing page reads from this
+# job's log (docs/TESTING.md, Appendix C5).
 
 on:
   pull_request:

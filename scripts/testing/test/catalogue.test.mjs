@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { readTests, scan, partsOf, globRe, workflowJobs, numbered, listTests, prLine, summaryText, stepIn } from '../catalogue.mjs'
+import { readTests, scan, partsOf, globRe, workflowJobs, numbered, listTests, prLine, summaryText, stepIn, testsUnder } from '../catalogue.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const LISTER = path.join(REPO, 'scripts/testing/catalogue.mjs')
@@ -366,4 +366,21 @@ test('check names a simulator whose checks cannot be read, a gone docs path and 
   has('report-tool: the registry names docs/GONE.md, which is not in the code')
   has('database: the registry names step "Migrate again", which is not a step of job database')
   assert.ok(!unlisted.some(u => u.startsWith('shared:')), 'a step found by its run')
+})
+
+test('testsUnder: the tests a describe written on a line holds, for a skipped describe Node reports alone', () => {
+  const src = `import { describe, it, test } from 'node:test'
+test('before', () => {})
+describe.skip('later', () => {
+  it('l1', () => {})
+  describe('inner', () => { it('l2', () => {}) })
+})
+describe('open', () => { it('o1', () => {}) })
+test('after', () => {})
+`
+  assert.deepEqual(testsUnder(src, 3).map(t => [t.name, t.line]), [['l1', 4], ['l2', 5]])
+  assert.deepEqual(testsUnder(src, 5).map(t => t.name), ['l2'])
+  assert.deepEqual(testsUnder(src, 7).map(t => t.name), ['o1'])
+  assert.deepEqual(testsUnder(src, 2), [], 'a line with no describe on it')
+  assert.deepEqual(testsUnder('describe.todo(\'cut\', () => {\n  it(\'c1\', () => {})\n', 1).map(t => t.name), ['c1'], 'a file cut short still reads what is there')
 })
