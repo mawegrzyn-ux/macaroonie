@@ -18,7 +18,14 @@
 //   readResult(text, kind)        { result, line } from the last line, or { error }
 //   readJobResults(text, kind)    { results: [...] } from one job's log, or { error }
 //   combineResults(kind, entries) one run's { result, line } from its jobs' results, or { error }
-//   KINDS                         kind -> { shape, line, read?, combine? }
+//   KINDS                         kind -> { shape, line, read?, combine?, runLine? }
+//
+// Each kind's `line` words ONE result as its reader gives it (what
+// readResult() hands it: one simulator run, one test step, one PowerShell's
+// checks, one moment's part); `runLine` words a run's combined result (what
+// combine() makes), and is the same as `line` for a kind with nothing to
+// combine. Mixing them up threw: readResult(text, 'checks') once passed one
+// shell's checks to the combined line, which reads `shells`.
 //
 // The kinds:
 //   sim     the simulator (scripts/testing/sim-result.mjs): the last line of its one job
@@ -28,6 +35,13 @@
 //   checks  the Windows installers' checks (hub and Remote install-test.ps1, C5): the
 //           script's last line, or, when it stopped before its end, its TESTPLAT-CHECK
 //           lines; one job per PowerShell
+//   clock   the fake-clock sweep (.github/workflows/fake-clock.yml, wave 2): each job is
+//           one part of the API tests at one moment of the clock, and prints a `tests`
+//           line (tests-result.mjs --moment-...) that also carries its `moment`
+//           { id, at, label, part, parts }; a run's jobs are combined per moment
+//           (passed, failed, incomplete, and the failing tests), never into the
+//           per-test results on main (services/testingResults.js keeps CI's only;
+//           the moments per test are C4's, docs/TESTING.md Part 2, C4)
 
 export const MARK = 'TESTPLAT-RESULT'
 export const CHECK_MARK = 'TESTPLAT-CHECK'
@@ -105,6 +119,21 @@ export const SAFE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9_.\/-]{1,30
 const pathOf = v => (typeof v === 'string' && SAFE_PATH.test(v) ? v : null)
 const STEP = /^[a-z0-9][a-z0-9-]{0,39}$/
 const SUITE = /^[a-z0-9-]{1,60}$/
+/** A fake-clock moment as the scripts take it: UTC, 'YYYY-MM-DD HH:MM:SS'. */
+export const MOMENT_AT = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/
+const MOMENT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/
+
+/** A line's fake-clock moment, or null: { id, at, label, part, parts }. */
+function momentOf(m) {
+  if (!plain(m) || typeof m.id !== 'string' || !MOMENT_ID.test(m.id) || typeof m.at !== 'string' || !MOMENT_AT.test(m.at)) return null
+  const part = int(m.part)
+  const parts = int(m.parts)
+  const ok = n => n != null && n >= 1 && n <= 100
+  return {
+    id: m.id, at: m.at, label: str(m.label, 40) || m.id,
+    part: ok(part) ? part : null, parts: ok(parts) && (!ok(part) || part <= parts) ? parts : null,
+  }
+}
 
 // ── The simulator (sim.yml, scripts/testing/sim-result.mjs) ──────────────
 function simShape(o) {
@@ -180,6 +209,7 @@ function testsShape(o) {
   }
   return {
     kind: 'tests', v: 1, step: o.step, sha: /^[0-9a-f]{40}$/.test(String(o.sha)) ? o.sha : null,
+    moment: momentOf(o.moment),
     counts: {
       tests: count(c.tests), passed: count(c.passed), failed: count(c.failed), skipped: count(c.skipped), todo: count(c.todo),
       files: count(c.files), files_failed: count(c.files_failed),
@@ -202,8 +232,12 @@ export function countsLine(c) {
 
 const testsLine = r => (r.error && !r.counts.files ? r.error : countsLine(r.counts))
 
-/** Every line of one job's log, the last of each step (a step re-run in the same log replaces its earlier line). */
-function testsRead(text) {
+/**
+ * Every line of one job's log, the last of each step (a step re-run in the
+ * same log replaces its earlier line), read with `shape` (testsShape, or
+ * clockShape for the fake-clock sweep's lines, which carry their moment).
+ */
+function stepsRead(text, shape = testsShape) {
   const { lines, tooLong } = findResultLines(text)
   const byStep = new Map()
   let bad = 0
@@ -211,7 +245,7 @@ function testsRead(text) {
     let obj
     try { obj = JSON.parse(json) } catch { bad++; continue }
     if (obj?.kind !== 'tests') continue
-    const r = testsShape(obj)
+    const r = shape(obj)
     if (!r) { bad++; continue }
     byStep.set(r.step, r)
   }
@@ -340,15 +374,117 @@ function checksCombine(entries) {
   return { result: { kind: 'checks', v: 1, shells, missing } }
 }
 
+/** One PowerShell's checks (what readResult gives for 'checks'): "pwsh: 12 of 14 passed (the failing ones)". */
+function shellLine(s) {
+  const n = s.passed + s.failed
+  const head = (s.shell || s.job || 'The script') + ': ' + s.passed + ' of ' + n + ' passed'
+  const failed = s.checks.filter(c => !c.ok).slice(0, 2).map(c => c.text)
+  return (head + (failed.length ? ' (' + failed.join('; ') + ')' : '') + (s.ended ? '' : ', stopped before its end')).slice(0, 300)
+}
+
+/** A run's checks, every PowerShell (what checksCombine makes). */
 function checksLine(r) {
-  const each = r.shells.map(s => {
-    const n = s.passed + s.failed
-    const head = (s.shell || s.job) + ': ' + s.passed + ' of ' + n + ' passed'
-    const failed = s.checks.filter(c => !c.ok).slice(0, 2).map(c => c.text)
-    return head + (failed.length ? ' (' + failed.join('; ') + ')' : '') + (s.ended ? '' : ', stopped before its end')
-  })
+  const each = (r.shells || []).map(shellLine)
   if (r.missing?.length) each.push('no results from ' + r.missing.map(m => m.job).join(', '))
   return each.join('; ').slice(0, 300)
+}
+
+// ── The fake-clock sweep (fake-clock.yml: a part of the API tests at a moment) ──
+/** The sweep's job name in fake-clock.yml: "Risky hours (<label>, part <n> of <parts>)". */
+const CLOCK_JOB = /^Risky hours \((.+), part (\d+) of (\d+)\)$/
+/** Failing tests kept per moment. */
+const CLOCK_FAILURES = 20
+
+/** A test step's line that carries its moment; anything else is not the sweep's. */
+function clockShape(o) {
+  const r = testsShape(o)
+  return r && r.moment ? r : null
+}
+
+/** One part at one moment (what readResult gives for 'clock'): "03:30, part 2 of 4: 900 passed, 2 failed". */
+function clockPartLine(r) {
+  const m = r.moment
+  const where = m.label + (m.part && m.parts ? ', part ' + m.part + ' of ' + m.parts : '')
+  return (where + ': ' + testsLine(r)).slice(0, 300)
+}
+
+/**
+ * A sweep run's jobs [{ job, conclusion, results, error }] by moment: each
+ * moment's parts read, counts summed, failing tests (CLOCK_FAILURES at most,
+ * each with its part and suite), each part's error (the reporter wrote
+ * nothing), the parts with no line, and its status: failed when a
+ * test failed or one of its jobs failed or ran out of time (a migration that
+ * fails at that hour fails the job before any test), incomplete when a part
+ * printed no line, else passed. A job with no line is put to its moment by
+ * its name (CLOCK_JOB).
+ */
+function clockCombine(entries) {
+  const moments = new Map()
+  const missing = []
+  const zero = () => ({ tests: 0, passed: 0, failed: 0, skipped: 0, todo: 0, files: 0, files_failed: 0 })
+  const total = zero()
+  const momentFor = (key, seed) => {
+    if (!moments.has(key)) {
+      moments.set(key, {
+        id: seed.id || null, label: seed.label, at: seed.at || null, parts: seed.parts || null,
+        parts_read: [], counts: zero(), failures: [], failures_total: 0, short_total: 0, missing: [], errors: [], job_failed: false,
+      })
+    }
+    const m = moments.get(key)
+    if (seed.parts && (!m.parts || seed.parts > m.parts)) m.parts = seed.parts
+    return m
+  }
+  const byLabel = label => [...moments.entries()].find(([, m]) => m.label === label)?.[0]
+  const jobFailed = e => e.conclusion === 'failure' || e.conclusion === 'timed_out'
+  // Lines first, so a job with none finds its moment by the label the lines gave.
+  for (const e of entries) {
+    for (const r of e.results || []) {
+      const m = momentFor('id:' + r.moment.id, r.moment)
+      if (r.moment.part && !m.parts_read.includes(r.moment.part)) m.parts_read.push(r.moment.part)
+      for (const k of Object.keys(total)) { m.counts[k] += r.counts[k] || 0; total[k] += r.counts[k] || 0 }
+      const suites = new Map(r.files.map(f => [f.f, f.s]))
+      m.failures.push(...r.failures.map(f => ({ ...f, part: r.moment.part, step: r.step, s: suites.get(f.f) || null })))
+      if (r.error) m.errors.push({ part: r.moment.part, error: r.error })
+      m.failures_total += r.failures_total
+      for (const f of r.files) if (!f.e && f.l != null && f.p + f.x + f.k + f.t < f.l) m.short_total++
+      if (jobFailed(e)) m.job_failed = true
+    }
+  }
+  for (const e of entries) {
+    if (e.results?.length) continue
+    const named = CLOCK_JOB.exec(String(e.job || ''))
+    const miss = { job: str(e.job, 200), error: str(e.error, 300), part: named ? int(named[2]) : null }
+    missing.push(miss)
+    if (!named) continue
+    const m = momentFor(byLabel(named[1]) || 'label:' + named[1], { label: str(named[1], 40), parts: int(named[3]) })
+    m.missing.push(miss)
+    if (jobFailed(e)) m.job_failed = true
+  }
+  if (!moments.size) return { error: missing.map(m => m.job + ': ' + (m.error || 'no result line')).join('; ').slice(0, 300) || 'No result line in the logs.' }
+  const list = [...moments.values()].map(m => {
+    const failing = m.counts.failed + m.counts.files_failed
+    const status = failing || m.job_failed ? 'failed'
+      : m.missing.length || (m.parts && m.parts_read.length < m.parts) ? 'incomplete' : 'passed'
+    return {
+      ...m, parts_read: m.parts_read.sort((a, b) => a - b), status,
+      failures: m.failures.slice(0, CLOCK_FAILURES), failures_total: Math.max(m.failures_total, m.failures.length),
+    }
+  }).sort((a, b) => String(a.at || '9').localeCompare(String(b.at || '9')) || a.label.localeCompare(b.label))
+  return { result: { kind: 'clock', v: 1, counts: total, moments: list, missing } }
+}
+
+/** "4 moments: 3 passed, 03:30 had 2 failing". */
+function clockRunLine(r) {
+  const ms = r.moments || []
+  const passed = ms.filter(m => m.status === 'passed').length
+  const parts = [ms.length + (ms.length === 1 ? ' moment: ' : ' moments: ') + passed + ' passed']
+  for (const m of ms) {
+    if (m.status === 'failed') {
+      const n = m.counts.failed + m.counts.files_failed
+      parts.push(n ? m.label + ' had ' + fmt(n) + ' failing' : m.label + ' failed outside its tests')
+    } else if (m.status === 'incomplete') parts.push(m.label + ' incomplete')
+  }
+  return parts.join(', ').slice(0, 300)
 }
 
 // ── The kinds ────────────────────────────────────────────────────────────
@@ -373,8 +509,9 @@ function lastCombine(entries) {
 
 export const KINDS = {
   sim: { shape: simShape, line: simLine },
-  tests: { shape: testsShape, line: testsLine, read: testsRead, combine: testsCombine, runLine: testsRunLine },
-  checks: { shape: checksShape, line: checksLine, read: checksRead, combine: checksCombine, runLine: checksLine },
+  tests: { shape: testsShape, line: testsLine, read: text => stepsRead(text, testsShape), combine: testsCombine, runLine: testsRunLine },
+  checks: { shape: checksShape, line: shellLine, read: checksRead, combine: checksCombine, runLine: checksLine },
+  clock: { shape: clockShape, line: clockPartLine, read: text => stepsRead(text, clockShape), combine: clockCombine, runLine: clockRunLine },
 }
 
 /** The last result line of `text` read as `kind`: { result, line } or { error }. */

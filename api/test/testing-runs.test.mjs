@@ -11,7 +11,7 @@
 // saved during a cycle, and the state claimed with each run.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { startGitHubStandin, makeRun, makeJob, STANDIN_KEY } from '../../scripts/testing/github-standin.mjs'
+import { startGitHubStandin, makeRun, makeJob, STANDIN_KEY, setClockRun } from '../../scripts/testing/github-standin.mjs'
 
 const gh = await startGitHubStandin()
 process.env.GITHUB_API_URL = gh.url
@@ -60,7 +60,7 @@ beforeEach(async () => {
   await sql`UPDATE test_github SET tool_states = '{}', workflows = '{}', etags = '{}', lease_until = NULL, backoff_until = NULL, key_expires_at = NULL, key_expiry_notified_at = NULL, polled_at = NULL`
 })
 
-const ALL = [['ci.yml', 'CI'], ['deploy.yml', 'Deploy'], ['sim.yml', 'Simulator'], ['hub-windows.yml', 'Hub'], ['remote-windows.yml', 'Remote'], ['android-app.yml', 'Android'], ['office-app.yml', 'Office']]
+const ALL = [['ci.yml', 'CI'], ['deploy.yml', 'Deploy'], ['sim.yml', 'Simulator'], ['fake-clock.yml', 'Fake clock'], ['hub-windows.yml', 'Hub'], ['remote-windows.yml', 'Remote'], ['android-app.yml', 'Android'], ['office-app.yml', 'Office']]
 function workflows(off = {}) { for (const [f, n] of ALL) gh.addWorkflow(f, n, off[f] || 'active') }
 const watch = () => saveGithubKey(STANDIN_KEY, 'platform@test.local', null)
 const row = async (tool, id) => (await sql`SELECT * FROM test_runs WHERE tool = ${tool} AND gh_run_id = ${id}`)[0]
@@ -235,6 +235,56 @@ test('the simulator\'s result is read from its log\'s last 5 MB, following the r
   assert.equal(gh.storage[0].auth, null)
   assert.equal(gh.storage[0].range, 'bytes=-5242880')
   assert.ok(asked(/\/actions\/jobs\/3010\/logs$/).length === 1)
+})
+
+test('the fake clock: its matrix jobs read into one result per moment; a moment that fails is mailed with its tests', async () => {
+  workflows()
+  // Last night passed, before the key was saved: recorded, its state passed, no mail.
+  gh.addRun('fake-clock.yml', makeRun({ id: 701, file: 'fake-clock.yml', event: 'schedule', title: 'Fake clock', created: Date.now() - 26 * 60 * MIN, updated: Date.now() - 25 * 60 * MIN }))
+  setClockRun(gh, 701)
+  await watch()
+  await pollRuns()
+  const first = await row('fake-clock', 701)
+  assert.equal(first.status, 'passed')
+  assert.equal(first.result.kind, 'clock')
+  assert.equal(first.result_line, '4 moments: 4 passed')
+  assert.deepEqual(first.result.moments.map(m => [m.id, m.parts_read.length, m.status]),
+    [['midnight', 4, 'passed'], ['monday', 4, 'passed'], ['early', 4, 'passed'], ['clock-change', 4, 'passed']])
+  assert.equal(mails.length, 0)
+  assert.equal(asked(/\/actions\/jobs\/\d+\/logs$/).length, 16, 'every matrix job\'s log, once')
+
+  // Tonight 03:30 fails two tests in part 2, and the clock change's part 3 broke before its tests.
+  gh.addRun('fake-clock.yml', makeRun({ id: 702, file: 'fake-clock.yml', event: 'schedule', conclusion: 'failure', title: 'Fake clock', created: Date.now() - 60 * MIN, updated: Date.now() }))
+  setClockRun(gh, 702, { fail: { early: { part: 2, tests: 2 } }, broken: [['clock-change', 3]] })
+  await pollRuns()
+  const r = await row('fake-clock', 702)
+  assert.equal(r.status, 'failed')
+  assert.equal(r.error, null)
+  assert.equal(r.result_line, '4 moments: 2 passed, 03:30 had 2 failing, clock change failed outside its tests')
+  const early = r.result.moments.find(m => m.id === 'early')
+  assert.deepEqual([early.status, early.counts.failed, early.failures.map(f => f.part)], ['failed', 2, [2, 2]])
+  assert.equal(early.failures[0].f, 'api/test/testing-tests.test.mjs')
+  assert.equal(r.result.moments.find(m => m.id === 'clock-change').job_failed, true)
+  // Mailed once as a change on main, naming the failing tests by moment.
+  assert.deepEqual(mails.map(m => m.subject), ['Failing on main: Fake clock'])
+  assert.match(mails[0].html, /4 moments: 2 passed, 03:30 had 2 failing/)
+  assert.match(mails[0].html, /Failed at 03:30: [^<]+ \(api\/test\/testing-tests\.test\.mjs\)/)
+  // Its moments are not written per file: CI's results on main stay CI's (C4 adds the moments per test).
+  assert.equal((await sql`SELECT count(*)::int AS n FROM test_file_results WHERE run_id = ${r.id}`)[0].n, 0)
+
+  // A pull request that changes the scripts runs the self-test only: the sweep's jobs are skipped and read for nothing.
+  gh.addRun('fake-clock.yml', makeRun({ id: 703, file: 'fake-clock.yml', event: 'pull_request', branch: 'clock-scripts', pr: 90, title: 'Fake clock: a faster self-test', created: Date.now() - 10 * MIN, updated: Date.now() }))
+  gh.setJobs(703, [
+    makeJob({ id: 70300, runId: 703, name: 'Risky hours (${{ matrix.moment.label }}, part ${{ matrix.part }} of 4)', conclusion: 'skipped' }),
+    makeJob({ id: 70301, runId: 703, name: 'The fake-clock scripts\' self-test', steps: [['Self-test']] }),
+  ])
+  const logs = asked(/\/logs$/).length
+  await pollRuns()
+  const pr = await row('fake-clock', 703)
+  assert.equal(pr.status, 'passed')
+  assert.equal(pr.result, null)
+  assert.equal(pr.result_line, 'All 2 jobs passed')
+  assert.equal(asked(/\/logs$/).length, logs, 'no log read for a run with no sweep')
 })
 
 test('a log served whole is cut to its last 5 MB: a result line before that is not read', async () => {

@@ -220,9 +220,10 @@ const stamp = (i = 0) => '2026-12-19T05:20:' + String(i % 60).padStart(2, '0') +
  * real files of this checkout: [[file, suite, { fail: [names], skip: [names], short: n, error }]].
  * Each file's tests are the lister's; a file that is gone is left out.
  */
-export function testsLine(step, files, sha = null) {
+export function testsLine(step, files, sha = null, moment = null) {
   const counts = { tests: 0, passed: 0, failed: 0, skipped: 0, todo: 0, files: 0, files_failed: 0 }
   const out = { kind: 'tests', v: 1, step, sha, counts, ms: 0, files: [], failures: [], failures_total: 0, skips: [], skips_total: 0 }
+  if (moment) out.moment = moment
   for (const [f, suite, o = {}] of files) {
     let rows
     try { rows = readTests(fs.readFileSync(path.join(ROOT, f), 'utf8')).tests } catch { continue }
@@ -272,6 +273,57 @@ export function checksLog(script, shell, { fail = [], stopAt = null } = {}) {
   if (!stopAt) lines.push('', 'TESTPLAT-RESULT ' + JSON.stringify({ kind: 'checks', v: 1, script, shell, checks }))
   else lines.push('Exception: the hub did not answer on :9180')
   return lines.map((l, i) => stamp(i) + l).join('\n') + '\n'
+}
+
+/** The fake-clock sweep's moments, as the matrix of .github/workflows/fake-clock.yml names them. */
+export const CLOCK_MOMENTS = [
+  { id: 'midnight', at: '2027-01-01 00:02:00', label: 'after midnight' },
+  { id: 'early', at: '2027-01-14 03:30:00', label: '03:30' },
+  { id: 'monday', at: '2027-01-11 00:05:00', label: 'Monday 00:05' },
+  { id: 'clock-change', at: '2027-03-28 01:05:00', label: 'clock change' },
+]
+export const CLOCK_PARTS = 4
+/** Real API test files, one per part. */
+const CLOCK_FILES = ['api/test/testing-runs.test.mjs', 'api/test/testing-tests.test.mjs', 'api/test/testing-refresh.test.mjs', 'api/test/testing-runs-routes.test.mjs']
+export const clockJobName = (m, part) => 'Risky hours (' + m.label + ', part ' + part + ' of ' + CLOCK_PARTS + ')'
+
+/**
+ * A fake-clock sweep's jobs and logs for run `runId`: every moment and part,
+ * each job's log ending with its step's line for its moment. fail: { [moment
+ * id]: { part, tests: n } } fails the first n tests of that part's file;
+ * broken: [[moment id, part]] fails the job before its tests (no tests, the
+ * reporter's error); cancelled: [[moment id, part]] leaves no line.
+ */
+export function setClockRun(s, runId, { started = Date.now() - 50 * 60_000, fail = {}, broken = [], cancelled = [] } = {}) {
+  const jobs = []
+  const has = (list, m, part) => list.some(([id, p]) => id === m.id && p === part)
+  let id = runId * 100
+  for (const m of CLOCK_MOMENTS) {
+    for (let part = 1; part <= CLOCK_PARTS; part++) {
+      const jobId = id++
+      const f = fail[m.id]?.part === part ? fail[m.id] : null
+      const off = has(cancelled, m, part)
+      const bad = has(broken, m, part)
+      const conclusion = off ? 'cancelled' : f || bad ? 'failure' : 'success'
+      jobs.push(makeJob({
+        id: jobId, runId, name: clockJobName(m, part), conclusion, started: started + part * 1000, completed: started + (24 + 2 * part) * 60_000,
+        steps: [['Set up job'], ['Run actions/checkout@v4'], ['What the fake-clock scripts need'], ['Tests at the moment', 'completed', conclusion], ['Complete job']],
+      }))
+      const moment = { ...m, part, parts: CLOCK_PARTS }
+      if (off) { s.setLog(jobId, stamp(0) + 'The operation was canceled.\n'); continue }
+      if (bad) {
+        s.setLog(jobId, testsLog(clockJobName(m, part), ['migrate failed: /tmp/fakeclock-part' + part + '.log',
+          'TESTPLAT-RESULT ' + JSON.stringify({ kind: 'tests', v: 1, step: 'clock-' + m.id + '-' + part, moment, counts: { tests: 0, passed: 0, failed: 0, skipped: 0, todo: 0, files: 0, files_failed: 0 }, files: [], failures: [], skips: [], error: 'The reporter wrote nothing: the tests did not start, or stopped before the first one ended.' })]))
+        continue
+      }
+      const file = CLOCK_FILES[(part - 1) % CLOCK_FILES.length]
+      let names = []
+      if (f) { try { names = readTests(fs.readFileSync(path.join(ROOT, file), 'utf8')).tests.slice(0, f.tests || 1).map(t => t.name) } catch { names = [] } }
+      s.setLog(jobId, testsLog(clockJobName(m, part), [testsLine('clock-' + m.id + '-' + part, [[file, 'api', { fail: names, error: 'AssertionError [ERR_ASSERTION]: the trading day at ' + m.at + ' was not the one expected' }]], null, moment)]))
+    }
+  }
+  s.setJobs(runId, jobs)
+  return jobs
 }
 
 /** Passed, failed, running and fork runs of the tools, with jobs and a simulator result line. */

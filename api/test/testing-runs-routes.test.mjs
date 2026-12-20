@@ -47,7 +47,7 @@ test('every route is for platform admins: a group\'s owner and someone signed ou
 test('with no key the pages say so and nothing is recorded', async () => {
   const tools = await ok(pa.get(BASE + '/tools'))
   assert.equal(tools.watch.key_saved, false)
-  assert.equal(tools.tools.length, 8)
+  assert.equal(tools.tools.length, 9)
   const ci = tools.tools.find(t => t.id === 'ci')
   assert.equal(ci.html, 'https://github.com/mawegrzyn-ux/macaroonie/actions/workflows/ci.yml')
   assert.equal(ci.latest, null)

@@ -15,6 +15,11 @@
 //              GitHub by the job's name in the workflow file
 //   dispatch   whether the workflow has a Run workflow button
 //              (workflow_dispatch in its on: block)
+//   scheduled  whether the workflow runs on a schedule of its own (schedule:
+//              in its on: block): the nightly tools, which the Services
+//              tab's "Tests last night" line and the weekly mail report
+//              (services/testingTrends.js). The schedule is the workflow's
+//              own cron (D4 (b)): nothing here starts a run.
 //   result     the kind of TESTPLAT-RESULT line its result jobs print
 //              (testing/resultLine.js); read from the suite's job's log, or
 //              from resultJobs (job ids) when given, every matrix job of each
@@ -55,6 +60,10 @@ export const TOOL_DEFS = [
     about: 'The restaurant simulator\'s small scenarios against a local API on GitHub\'s machine, every night on main: checks, mismatches and timings per scenario.',
   },
   {
+    id: 'fake-clock', name: 'Fake clock', suite: 'fake-clock-nightly', timeoutMin: 60, mail: 'change', result: 'clock',
+    about: 'Every night on main: the API tests with the clock moved to the hours where tests that read it break (just after midnight, 03:30 before the trading day starts, a Monday at 00:05, the UK clock change), four parts per moment. A test that fails only at one of those hours shows here, never on a pull request.',
+  },
+  {
     id: 'hub-windows', name: 'Venue hub on Windows', suite: 'hub-windows', timeoutMin: 40, mail: 'change', result: 'checks',
     about: 'The hub\'s Windows installer run for real, once in each PowerShell, when the hub changes.',
   },
@@ -92,6 +101,12 @@ export function hasDispatch(workflowText) {
   return !!on && /^\s+workflow_dispatch:/m.test(on[1])
 }
 
+/** Whether a workflow file runs on a schedule of its own (schedule: in its on: block). */
+export function hasSchedule(workflowText) {
+  const on = /^on:\s*\n([\s\S]*?)(?=^\S)/m.exec(workflowText + '\nend:')
+  return !!on && /^\s+schedule:/m.test(on[1])
+}
+
 /**
  * The tools with their workflows read from the registry and the workflow
  * files of `root`. Throws when a suite or workflow a tool names is missing
@@ -123,6 +138,7 @@ export function loadTools(root = REPO_ROOT) {
       suite: def.suite, workflow, file, jobName, resultJobs, script: s.file || null,
       trigger: s.runs.trigger || null,
       dispatch: hasDispatch(text),
+      scheduled: hasSchedule(text),
       html: GITHUB_SITE + '/' + REPOSITORY + '/actions/workflows/' + file,
     }
   })

@@ -10,8 +10,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { readLines, testsResult, resultLine, firstLines, MAX_BYTES } from '../tests-result.mjs'
-import { readJobResults, combineResults, shellOf, countsLine } from '../../../api/src/testing/resultLine.js'
+import { readLines, testsResult, resultLine, firstLines, MAX_BYTES, readArgs, momentFrom } from '../tests-result.mjs'
+import { readJobResults, readResult, combineResults, shellOf, countsLine, KINDS } from '../../../api/src/testing/resultLine.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const REPORTER = path.join(HERE, '../jsonl-reporter.mjs')
@@ -228,4 +228,105 @@ test('the Windows installers\' checks: the script\'s result line, else its TESTP
   assert.deepEqual([cut.results[0].passed, cut.results[0].failed], [1, 1])
   assert.match(cut.results[0].error, /could not be read/)
   assert.equal(readJobResults(stamp + 'TESTPLAT-RESULT {"kind":"checks"', 'checks').error, 'The result line was not JSON.')
+})
+
+test('readResult words one result of every kind: one PowerShell\'s checks no longer throw', () => {
+  const checks = [{ step: 'Install', text: 'the installer finished', ok: true, line: 9 }, { step: 'Install', text: 'it asked the cloud for a code', ok: false, line: 17 }]
+  const line = 'TESTPLAT-RESULT ' + JSON.stringify({ kind: 'checks', v: 1, script: 'hub/test/windows/install-test.ps1', shell: 'pwsh', checks })
+  const one = readResult(stamp + line, 'checks')
+  assert.equal(one.error, undefined)
+  assert.equal(one.line, 'pwsh: 1 of 2 passed (it asked the cloud for a code)')
+  // Each kind's line takes what its reader gives, and the run's line what its combine makes.
+  for (const [kind, k] of Object.entries(KINDS)) {
+    assert.equal(typeof k.line, 'function', kind)
+    if (k.combine) assert.equal(typeof k.runLine, 'function', kind + ' has a run line for its combined result')
+  }
+  const tests = 'TESTPLAT-RESULT ' + JSON.stringify({ kind: 'tests', v: 1, step: 'api-1', counts: { tests: 3, passed: 2, failed: 1, skipped: 0, todo: 0, files: 1, files_failed: 0 }, files: [], failures: [], skips: [] })
+  assert.equal(readResult(stamp + tests, 'tests').line, '2 passed, 1 failed')
+})
+
+test('the fake-clock flags: all four or none, each in its pattern; the line carries the moment', () => {
+  const ok = ['--step', 'clock-early-2', '--moment-id', 'early', '--moment-at', '2027-01-14 03:30:00', '--moment-label', '03:30', '--part', '2/4', 'out.jsonl']
+  const { flags, file } = readArgs(ok)
+  assert.equal(file, 'out.jsonl')
+  assert.equal(flags.step, 'clock-early-2')
+  assert.deepEqual(momentFrom(flags), { id: 'early', at: '2027-01-14 03:30:00', label: '03:30', part: 2, parts: 4 })
+  assert.equal(momentFrom(readArgs(['--step', 'api-1', 'x']).flags), null, 'CI\'s steps name no moment')
+  assert.throws(() => momentFrom({ 'moment-id': 'early' }), /needs all of/)
+  assert.throws(() => momentFrom({ ...flags, 'moment-at': '2027-01-14T03:30:00Z' }), /--moment-at/)
+  assert.throws(() => momentFrom({ ...flags, 'moment-at': '2027-02-31 25:00:00' }), /--moment-at/)
+  assert.throws(() => momentFrom({ ...flags, 'moment-label': '$(rm -rf /)' }), /--moment-label/)
+  assert.throws(() => momentFrom({ ...flags, part: '5/4' }), /--part/)
+  assert.throws(() => momentFrom({ ...flags, 'moment-id': 'Early' }), /--moment-id/)
+
+  const { dir, out } = runFixtures()
+  try {
+    const r = spawnSync(process.execPath, [RESULT, ...ok.slice(0, -1), out], { encoding: 'utf8' })
+    assert.equal(r.status, 0)
+    const read = readJobResults(r.stdout, 'clock')
+    assert.equal(read.error, undefined)
+    assert.deepEqual(read.results[0].moment, { id: 'early', at: '2027-01-14 03:30:00', label: '03:30', part: 2, parts: 4 })
+    assert.equal(read.results[0].counts.failed, 6)
+    assert.equal(readResult(r.stdout, 'clock').line, '03:30, part 2 of 4: 4 passed, 6 failed, 3 skipped, 1 file failed outside its tests')
+    // A bad flag still prints a line, with the error, and never changes the step's exit code.
+    const bad = spawnSync(process.execPath, [RESULT, ...ok.slice(0, -3), '--part', '9/4', out], { encoding: 'utf8' })
+    assert.equal(bad.status, 0)
+    assert.match(bad.stdout, /TESTPLAT-RESULT .*"error":"--part: <part>\/<parts>/)
+    // CI's own lines (no moment) are not the sweep's.
+    const ci = spawnSync(process.execPath, [RESULT, '--step', 'api-2', out], { encoding: 'utf8' })
+    assert.match(readJobResults(ci.stdout, 'clock').error, /not the shape expected/)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+/** A sweep job's line: one part at one moment. */
+function clockLine(id, at, label, part, { passed = 10, failed = [], filesFailed = 0, error = null } = {}) {
+  return 'TESTPLAT-RESULT ' + JSON.stringify({
+    kind: 'tests', v: 1, step: 'clock-' + id + '-' + part, moment: { id, at, label, part, parts: 2 },
+    counts: { tests: passed + failed.length, passed, failed: failed.length, skipped: 0, todo: 0, files: 2, files_failed: filesFailed },
+    files: [{ f: 'api/test/a.test.mjs', s: 'api', p: passed, x: failed.length, k: 0, t: 0, l: passed + failed.length }],
+    failures: failed.map(n => ({ f: 'api/test/a.test.mjs', n, k: 'test', at: 12, e: 'AssertionError: the day moved' })),
+    failures_total: failed.length, skips: [], ...(error ? { error } : {}),
+  })
+}
+const job = (label, part) => 'Risky hours (' + label + ', part ' + part + ' of 2)'
+
+test('the fake-clock sweep: matrix jobs combined per moment into one run result and line', () => {
+  const M = [['midnight', '2027-01-01 00:02:00', 'after midnight'], ['early', '2027-01-14 03:30:00', '03:30']]
+  const entries = []
+  for (const [id, at, label] of M) for (const part of [1, 2]) {
+    const failed = id === 'early' && part === 2 ? ['the trading day is yesterday\'s', 'a week starts on Monday'] : []
+    const read = readJobResults(stamp + 'spec output\n' + stamp + clockLine(id, at, label, part, { failed }), 'clock')
+    entries.push({ job: job(label, part), conclusion: failed.length ? 'failure' : 'success', ...read })
+  }
+  const run = combineResults('clock', entries)
+  assert.equal(run.error, undefined)
+  assert.equal(run.line, '2 moments: 1 passed, 03:30 had 2 failing')
+  const [mid, early] = run.result.moments
+  assert.deepEqual([mid.id, mid.status, mid.parts_read, mid.counts.passed], ['midnight', 'passed', [1, 2], 20])
+  assert.deepEqual([early.id, early.status, early.counts.failed, early.failures_total], ['early', 'failed', 2, 2])
+  assert.deepEqual(early.failures.map(f => [f.n, f.part, f.step]), [['the trading day is yesterday\'s', 2, 'clock-early-2'], ['a week starts on Monday', 2, 'clock-early-2']])
+  assert.deepEqual(run.result.counts, { tests: 42, passed: 40, failed: 2, skipped: 0, todo: 0, files: 8, files_failed: 0 })
+})
+
+test('the fake-clock sweep: a moment whose job failed before its tests, and a part that printed nothing', () => {
+  const at = '2027-03-28 01:05:00'
+  const entries = [
+    { job: job('clock change', 1), conclusion: 'success', ...readJobResults(stamp + clockLine('clock-change', at, 'clock change', 1), 'clock') },
+    // The cluster did not start at that hour: the step failed, its line has no tests and says why.
+    { job: job('clock change', 2), conclusion: 'failure', ...readJobResults(stamp + clockLine('clock-change', at, 'clock change', 2, { passed: 0, error: 'The reporter wrote nothing: the tests did not start.' }), 'clock') },
+    { job: job('Monday 00:05', 1), conclusion: 'success', ...readJobResults(stamp + clockLine('monday', '2027-01-11 00:05:00', 'Monday 00:05', 1), 'clock') },
+    // Its other part was cancelled before printing anything.
+    { job: job('Monday 00:05', 2), conclusion: 'cancelled', error: 'No result line in the log.' },
+  ]
+  const run = combineResults('clock', entries)
+  assert.equal(run.line, '2 moments: 0 passed, Monday 00:05 incomplete, clock change failed outside its tests')
+  const byId = Object.fromEntries(run.result.moments.map(m => [m.id, m]))
+  assert.equal(byId['clock-change'].status, 'failed')
+  assert.equal(byId['clock-change'].job_failed, true)
+  assert.equal(byId.monday.status, 'incomplete')
+  assert.deepEqual(byId.monday.missing.map(m => [m.part, m.job]), [[2, job('Monday 00:05', 2)]])
+  assert.deepEqual(run.result.moments.map(m => m.id), ['monday', 'clock-change'], 'in the order of their moments')
+  // No line at all from any job: the run says so.
+  assert.match(combineResults('clock', [{ job: job('03:30', 1), conclusion: 'failure', error: 'No result line in the log.' }]).line, /^1 moment: 0 passed, 03:30 failed outside its tests$/)
+  assert.match(combineResults('clock', [{ job: 'Something else', error: 'No result line in the log.' }]).error, /Something else: No result line/)
 })

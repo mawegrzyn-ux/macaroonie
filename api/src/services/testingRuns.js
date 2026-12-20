@@ -319,12 +319,12 @@ async function follow(gh, row, seen, guard) {
         await guard()
         try {
           const log = await gh.jobLog(job.id)
-          entries.push({ job: job.name, ...readJobResults(log.text, tool.result) })
+          entries.push({ job: job.name, conclusion: job.conclusion, ...readJobResults(log.text, tool.result) })
         } catch (err) {
           if (err instanceof GitHubError && (err.kind === 'rate' || err.kind === 'key')) throw err
           const why = err instanceof GitHubError ? err.message : 'an unexpected error.'
           if (!again && passingLogError(err, job, current.finished_at)) again = job.name + ': ' + why
-          entries.push({ job: job.name, error: 'Couldn\'t read the result from the log: ' + why })
+          entries.push({ job: job.name, conclusion: job.conclusion, error: 'Couldn\'t read the result from the log: ' + why })
         }
       }
       // A passing failure: tried again on the next cycles, READ_TRIES at most.
@@ -352,6 +352,8 @@ async function follow(gh, row, seen, guard) {
     // Written only for the attempt this read was of (a new attempt starts again).
     const [locked] = await tx`SELECT gh_attempt FROM test_runs WHERE id = ${current.id} FOR UPDATE`
     if (!locked || Number(locked.gh_attempt) !== Number(current.gh_attempt)) return false
+    // The fake clock's results are not written per file yet: its moments per
+    // test are C4's (docs/TESTING.md appendix C9); the run's result holds them.
     if (entries && result && !again && (tool.result === 'tests' || tool.result === 'checks')) {
       await writeResults(tx, current, tool, tool.result, entries, onMain(current))
     }
@@ -373,18 +375,20 @@ async function follow(gh, row, seen, guard) {
 
 // ── Mail ────────────────────────────────────────────────────────────────
 
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+/** Text for a mail's HTML, escaped. */
+export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 
 /** A mail's body: a heading, plain lines and links (every text escaped). */
-export function noticeHtml({ heading, lines = [], links = [] }) {
+export function noticeHtml({ heading, lines = [], links = [], footer = 'Sent by the Testing page to platform admins, once for this change.' }) {
   return '<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#111827">'
     + '<p><strong>' + esc(heading) + '</strong></p>'
     + lines.filter(Boolean).map(l => '<p>' + esc(l) + '</p>').join('')
     + (links.length ? '<p>' + links.map(l => '<a href="' + esc(l.href) + '">' + esc(l.text) + '</a>').join(' &middot; ') + '</p>' : '')
-    + '<p style="color:#6b7280;font-size:13px">Sent by the Testing page to platform admins, once for this change.</p></div>'
+    + '<p style="color:#6b7280;font-size:13px">' + esc(footer) + '</p></div>'
 }
 
-async function mailAdmins(subject, html, log) {
+/** Mails each active platform admin (the platform's mail settings); the number sent. */
+export async function mailAdmins(subject, html, log) {
   const rows = await systemSql`SELECT email FROM platform_admins WHERE is_active ORDER BY created_at`
   const to = rows.map(r => r.email).filter(Boolean)
   if (!to.length) return 0
@@ -408,8 +412,11 @@ function runLines(run) {
 export function failingLines(result) {
   const failing = result?.kind === 'tests' ? (result.failures || []).map(f => 'Failed: ' + (f.path || f.n) + ' (' + f.f + ')')
     : result?.kind === 'checks' ? (result.shells || []).flatMap(sh => sh.checks.filter(c => !c.ok).map(c => 'Failed in ' + (sh.shell || sh.job) + ': ' + c.text))
+    : result?.kind === 'clock' ? (result.moments || []).flatMap(m => (m.failures || []).map(f => 'Failed at ' + m.label + ': ' + (f.path || f.n) + ' (' + f.f + ')'))
     : []
-  const total = result?.kind === 'tests' ? Math.max(result.failures_total || 0, failing.length) : failing.length
+  const total = result?.kind === 'tests' ? Math.max(result.failures_total || 0, failing.length)
+    : result?.kind === 'clock' ? Math.max((result.moments || []).reduce((n, m) => n + (m.failures_total || 0), 0), failing.length)
+    : failing.length
   return [...failing.slice(0, 5), total > 5 ? 'and ' + (total - 5) + ' more on the run\'s page.' : null].filter(Boolean)
 }
 const runLinks = run => [
@@ -815,7 +822,7 @@ export async function toolsOverview() {
     tools: tools().map(t => {
       const wf = g.workflows?.[t.workflow]
       return {
-        id: t.id, name: t.name, about: t.about, workflow: t.workflow, job: t.jobName, trigger: t.trigger, dispatch: t.dispatch,
+        id: t.id, name: t.name, about: t.about, workflow: t.workflow, job: t.jobName, trigger: t.trigger, dispatch: t.dispatch, scheduled: t.scheduled,
         timeout_min: t.timeoutMin, html: t.html, result: t.result,
         workflow_state: wf?.state || null,
         latest: L.get(t.id) ? shapeRun(L.get(t.id)) : null,

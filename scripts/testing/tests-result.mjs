@@ -34,8 +34,16 @@
 // teardown, the reporter's fileLevel) comes as a failure of kind 'file' with
 // its error; the tests it reported before keep their own results.
 //
+// The fake-clock sweep (.github/workflows/fake-clock.yml, wave 2) runs the
+// API tests at a moment of the clock, a part at a time, and names the moment
+// in the line, so the Testing page can tell the moments apart (resultLine.js,
+// kind 'clock'):
+//
+//   node scripts/testing/tests-result.mjs --step clock-early-2 --moment-id early \
+//     --moment-at '2027-01-01 03:30:00' --moment-label '03:30' --part 2/4 "$RUNNER_TEMP/clock.jsonl"
+//
 // Its shape (short keys, as the files list is long):
-//   step, sha, counts { tests, passed, failed, skipped, todo, files, files_failed }, ms,
+//   step, sha, moment? { id, at, label, part, parts }, counts { tests, passed, failed, skipped, todo, files, files_failed }, ms,
 //   files    [{ f: file, s: suite|null, p, x: failed, k: skipped, t: todo, l: listed|null, ms,
 //               e?: 1 (failed outside its tests), c?: 1 (some of its failures or skips left out of the line) }]
 //   failures [{ f, n: name, path?: 'describe > name', k: 'test'|'hook'|'suite'|'file', at?: line thrown at,
@@ -251,21 +259,56 @@ export function resultLine(result) {
   return MARK + ' ' + JSON.stringify(r)
 }
 
+const FLAGS = ['--step', '--moment-id', '--moment-at', '--moment-label', '--part']
+
+/** The flags and the one file: { flags: { step, 'moment-id', ... }, file }. */
+export function readArgs(argv) {
+  const flags = {}
+  const rest = []
+  for (let i = 0; i < argv.length; i++) {
+    if (FLAGS.includes(argv[i])) { flags[argv[i].slice(2)] = argv[i + 1] ?? null; i++ } else rest.push(argv[i])
+  }
+  return { flags, file: rest[0] }
+}
+
+/**
+ * The fake-clock moment the flags name, or null when none is given; throws
+ * when one is given but not all, or not in its pattern (the matrix's values
+ * in fake-clock.yml: an id, the UTC moment the scripts take, a short label,
+ * the part of parts).
+ */
+export function momentFrom(flags) {
+  const given = ['moment-id', 'moment-at', 'moment-label', 'part'].filter(k => flags[k] != null)
+  if (!given.length) return null
+  if (given.length < 4) throw new Error('A moment needs all of --moment-id, --moment-at, --moment-label and --part')
+  const id = String(flags['moment-id'])
+  const at = String(flags['moment-at'])
+  const label = String(flags['moment-label'])
+  const part = /^(\d{1,2})\/(\d{1,2})$/.exec(String(flags.part))
+  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) throw new Error('--moment-id: lowercase letters, digits and hyphens')
+  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(at) || Number.isNaN(Date.parse(at.replace(' ', 'T') + 'Z'))) throw new Error('--moment-at: a UTC moment, YYYY-MM-DD HH:MM:SS')
+  if (!/^[A-Za-z0-9 ,:.'()-]{1,40}$/.test(label)) throw new Error('--moment-label: up to 40 letters, digits, spaces and , : . \' ( ) -')
+  if (!part || Number(part[1]) < 1 || Number(part[1]) > Number(part[2])) throw new Error('--part: <part>/<parts>, such as 2/4')
+  return { id, at, label, part: Number(part[1]), parts: Number(part[2]) }
+}
+
 function main(argv) {
-  const at = argv.indexOf('--step')
-  const step = at >= 0 ? argv[at + 1] : null
-  const file = argv.filter((a, i) => i !== at && i !== at + 1)[0]
+  const { flags, file } = readArgs(argv)
+  const step = flags.step ?? null
   let line
+  let moment = null
   try {
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(String(step))) throw new Error('--step <label> is needed: lowercase letters, digits and hyphens')
+    moment = momentFrom(flags)
     let text = ''
     try { text = fs.readFileSync(file, 'utf8') } catch { /* no file: the tests never started */ }
     const lines = readLines(text)
     const result = testsResult(lines, { step, sha: process.env.GITHUB_SHA })
+    if (moment) result.moment = moment
     if (!lines.length) result.error = 'The reporter wrote nothing: the tests did not start, or stopped before the first one ended.'
     line = resultLine(result)
   } catch (err) {
-    line = MARK + ' ' + JSON.stringify({ kind: 'tests', v: 1, step: /^[a-z0-9-]{1,40}$/.test(String(step)) ? step : 'unknown', error: String(err?.message || err).slice(0, 300) })
+    line = MARK + ' ' + JSON.stringify({ kind: 'tests', v: 1, step: /^[a-z0-9-]{1,40}$/.test(String(step)) ? step : 'unknown', ...(moment ? { moment } : {}), error: String(err?.message || err).slice(0, 300) })
   }
   process.stdout.write('\n' + line + '\n')
 }
