@@ -96,3 +96,11 @@ rebase: the repo's history keeps the step commits.
    `git log origin/main..<name>`.
 6. Tell the user: the PR number, merged, what deploys, and anything left for them (a setting,
    a key, a store upload).
+7. When the wave the owner asked for is merged (every pull request of it, not each one):
+   - Update `docs/claude/handoff.md`: the owner's standing instructions, what is held and why,
+     the questions waiting on them, and that nothing is in flight.
+   - Set the finished tasks to `deleted` with TaskUpdate, so the task list holds only open
+     work. Every reminder repeats the whole list.
+   - Tell the owner the session can be restarted from the handoff. A fresh session per wave
+     keeps the context small and cheaper to re-read: the best-practices guide's `/clear`
+     between tasks.
