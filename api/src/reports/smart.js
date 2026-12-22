@@ -121,7 +121,7 @@ const SYNONYMS = {
   guest: ['cover', 'customer'], cover: ['guest'], customer: ['guest'], diner: ['guest', 'cover'], people: ['guest', 'cover'],
   reservation: ['booking'], book: ['booking'], booked: ['booking'], noshow: ['show'],
   tip: ['gratuity'], gratuity: ['tip'],
-  comp: ['discount'], voucher: ['discount'], offer: ['promotion', 'discount'], promo: ['promotion'],
+  comp: ['discount'], offer: ['promotion', 'discount'], promo: ['promotion'],
   cancellation: ['cancel', 'cancelled'], cancel: ['cancelled'], cancelled: ['cancel'],
   tender: ['payment'], card: ['payment', 'tender'], cash: ['payment', 'tender'], paid: ['payment'],
   tax: ['vat'],

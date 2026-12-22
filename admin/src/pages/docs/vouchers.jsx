@@ -1009,6 +1009,61 @@ export function Section() {
         (sent once, by the API&apos;s log) and <Mono>shared/test/vouchers.test.mjs</Mono>.
       </P>
 
+      <H3>Reports, Today and Pepper (steps P1 and P2)</H3>
+      <P>
+        No migration. Report subjects in <Mono>api/src/reports/catalogue/vouchers.js</Mono> (module{' '}
+        <Mono>vouchers</Mono>, area Gift vouchers): <Mono>vouchers.vouchers</Mono> (<Mono>vouchers</Mono> where{' '}
+        <Mono>activated_at</Mono> is set; venue the selling venue, Sold at is Head office when there is none; opens{' '}
+        <Mono>/vouchers?voucher=:id</Mono>), <Mono>vouchers.history</Mono> (<Mono>voucher_history</Mono>&apos;s value kinds
+        and <Mono>shortfall</Mono>; measures sold, redeemed (net of credit, as the summary), given back, expired, put back,
+        adjusted, cancelled, lost, change), <Mono>vouchers.sales</Mono> (<Mono>voucher_sales</Mono>, no venue: its{' '}
+        <Mono>venue_id</Mono> is whose Stripe account), <Mono>vouchers.designs</Mono> and <Mono>vouchers.balances</Mono>,
+        a work. No code, token, email, name of a person or message is read. The vouchers subject&apos;s Value left now is
+        today&apos;s balances; what was owed at a date is the liability. Starters:{' '}
+        <Mono>api/src/reports/starters/vouchers.js</Mono> (seven, keys <Mono>vouchers_*</Mono>). The smart builder no
+        longer maps voucher to discount (<Mono>SYNONYMS</Mono> in <Mono>reports/smart.js</Mono>).
+      </P>
+      <P>
+        The liability work <Mono>voucher_balances</Mono> (<Mono>api/src/reports/work/vouchers.js</Mono>): for each range
+        of the run, the end of its last day in the home venue&apos;s time zone (now when that day isn&apos;t over; none for a
+        range not started), one row per voucher with value left then from <Mono>balancesAt(tx, tenantId, at,
+        &#123; venueIds &#125;)</Mono> in <Mono>voucherSvc.js</Mono>, the rows <Mono>liabilityAt()</Mono> adds up (the one
+        balance function; a past day&apos;s rows are the movements before the next day starts). It reads the run&apos;s{' '}
+        <Mono>periods</Mono>, never the <Mono>ranges</Mono> widened beside a weekly subject. Venues picked narrow it to
+        the vouchers they sold.
+      </P>
+      <P>
+        Today: <Mono>GET /api/vouchers/today?venue_id=</Mono> (View; 404 for a venue not the tenant&apos;s) returns{' '}
+        <Mono>todayMatters()</Mono>: <Mono>expiring</Mono> (active or on hold, value left, within{' '}
+        <Mono>EXPIRING_DAYS</Mono> 7; the venue&apos;s, plus Head office&apos;s at the home venue),{' '}
+        <Mono>failed_emails</Mono> (home venue: given up in <Mono>FAILED_EMAIL_DAYS</Mono> 30, no email sent since, voucher
+        still active or on hold), <Mono>disputed</Mono> (home venue: frozen, its latest hold from a dispute) and{' '}
+        <Mono>payments</Mono> (the venue&apos;s unsettled Other voucher payments of 60 days whose{' '}
+        <Mono>voucher_no</Mono> is one voucher&apos;s number or exactly one voucher&apos;s last 4). The source{' '}
+        <Mono>vouchers</Mono> in <Mono>services/opsToday.js</Mono> (module vouchers) makes the kinds{' '}
+        <Mono>vouchers_expiring</Mono>, <Mono>voucher_emails_failed</Mono>, <Mono>voucher_dispute</Mono> and{' '}
+        <Mono>voucher_payment_to_settle</Mono> (all but the emails in <Mono>MANAGE_KINDS</Mono>; the dispute and the
+        payment carry <Mono>act: false</Mono> unless the reply&apos;s <Mono>can_settle</Mono>, owner or admin with
+        Manage, as the adjust and the hold need; the feed then sends <Mono>can_act</Mono> false);{' '}
+        <Mono>TASK_AREAS</Mono> in <Mono>shared/todayTasks.js</Mono>, Home&apos;s <Mono>AREA_NAMES</Mono> and{' '}
+        <Mono>KIND_ICON</Mono>. The Vouchers tab opens on the 7-day expiring filter with <Mono>?expiring=7</Mono>. The
+        payments come from <Mono>otherVoucherPayments(tx, tenantId, &#123; venueId, at, named &#125;)</Mono>, the adjust
+        picker&apos;s own reader, and the expiring rule is <Mono>expiringWithin(tx, at, days)</Mono>, shared with{' '}
+        <Mono>summary()</Mono> and <Mono>searchVouchers()</Mono>.
+      </P>
+      <P>
+        Pepper: <Mono>api/src/ai/tools/vouchers.js</Mono>, section <Mono>vouchers</Mono>: <Mono>find_voucher</Mono> and{' '}
+        <Mono>voucher_summary</Mono> (read), <Mono>resend_voucher</Mono> (consequential, Use), <Mono>extend_voucher</Mono>{' '}
+        (consequential, Manage) and <Mono>cancel_voucher</Mono> (destructive, the card&apos;s word{' '}
+        <Mono>CANCEL</Mono>; the route needs owner or admin). Each goes through the office routes with{' '}
+        <Mono>callApi()</Mono>; a voucher is named by its number and the card pins its id (a pinned id whose number
+        differs is refused, 409). Anything <Mono>looksLikeCode()</Mono> in any field, the reason included, is refused
+        before any look-up, so no code reaches <Mono>ai_actions</Mono> or the chat. A search by name keeps only
+        vouchers carrying that name. <Mono>cancel_voucher</Mono> checks owner or admin (<Mono>GET /api/me</Mono> and the
+        person switched in) before its card. <Mono>ACTION_LABELS</Mono>, <Mono>changeDetail()</Mono> and the
+        registry&apos;s <Mono>vouchers.vouchers</Mono> actions name them. Tests: <Mono>vouchers-reports.test.mjs</Mono>.
+      </P>
+
       <H3>Business names on gift vouchers</H3>
       <P>
         No migration: What buyers agree to is <Mono>settings.consent_text</Mono> of <Mono>voucher_settings</Mono>{' '}

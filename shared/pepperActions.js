@@ -86,6 +86,8 @@ export const ACTION_LABELS = {
   create_location: 'Created a new location',
   add_local_event: 'Added a local event', run_local_capture: 'Ran a local info capture',
   delete_local_info: 'Deleted local info entries',
+  // Gift vouchers step P2.
+  resend_voucher: 'Sent a gift voucher again', extend_voucher: 'Extended a gift voucher', cancel_voucher: 'Cancelled a gift voucher',
   build_report: 'Saved a report', change_report: 'Changed a report', copy_report: 'Copied a report',
   delete_report: 'Deleted a report', share_report: 'Shared a report', export_report: 'Kept a report file',
   schedule_report: 'Scheduled a report', change_schedule: 'Changed a report schedule',

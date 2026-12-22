@@ -97,13 +97,14 @@
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission, requireAnyPermission, requireRole } from '../middleware/auth.js'
+import { requireAuth, requirePermission, requireAnyPermission, requireRole, hasRole, permissionLevels } from '../middleware/auth.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import {
   ensureSettings, saveSettings, siteAddress, loadDesigns, loadDesign, saveDesign, orderDesigns, copyDesign, deleteDesign,
   catalog, accountsState, brand,
-  officeIssue, searchVouchers, voucherDetail, voucherHistory, summary, loadSales, loadSale, otherVoucherPayments,
+  officeIssue, searchVouchers, voucherDetail, voucherHistory, summary, loadSales, loadSale, otherVoucherPayments, todayMatters,
   extendVoucher, adjustVoucher, cancelVoucher, freezeVoucher, unfreezeVoucher, reissueCode, changeRecipient, forgetOnVoucher,
   makeBatch, loadBatches, loadBatch, cancelBatch, recordBatchDownload,
   emailsOf, resendVoucher,
@@ -200,6 +201,7 @@ const CancelBody = z.object({ reason: Reason, confirm: z.literal(CANCEL_WORD) })
 const ReasonBody = z.object({ reason: Reason }).strict()
 const ForgetBody = z.object({ role: z.enum(FORGET_ROLES), confirm: z.literal(FORGET_WORD) }).strict()
 const RecipientBody = Person
+const TodayQuery = z.object({ venue_id: Id }).strict()
 const PaymentsQuery = z.object({ days: z.coerce.number().int().min(1).max(366).default(60) }).strict()
 // W1 review fixes: a page at a time, given-up sales only when asked for (voucherSvc loadSales()).
 const SalesQuery = z.object({
@@ -355,6 +357,16 @@ export default async function voucherRoutes(app) {
     if (!p.success) throw httpError(404, 'Sale not found')
     const { reason } = RefundBody.parse(req.body || {})
     return refundSale(req.tenantId, p.data, { reason, by: whoDid(req) })
+  })
+
+  // P2: what Today shows about vouchers at a venue (services/opsToday.js's vouchers source).
+  app.get('/today', { preHandler: PERM.view }, async req => {
+    const { venue_id } = TodayQuery.parse(req.query || {})
+    const out = await withTenant(req.tenantId, tx => todayMatters(tx, req.tenantId, venue_id))
+    if (!out) throw httpError(404, 'Venue not found')
+    // Settling a payment (an adjust) and a dispute's hold are Manage plus owner or admin (OWNER_ADMIN).
+    const levels = await permissionLevels(req, ['vouchers'])
+    return { ...out, can_settle: hasRole(req, 'owner', 'admin') && permissionAtLeast(levels.vouchers, 'manage') }
   })
 
   app.get('/other-payments', { preHandler: PERM.view }, async req => {
