@@ -9,6 +9,7 @@ import { Plus, ChevronDown, ChevronUp, Trash2, Save, Copy, Pencil } from 'lucide
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { ConfirmDelete } from '@/components/staff/shared'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
 
 // ── Slot caps editor ──────────────────────────────────────────
@@ -667,13 +668,12 @@ function ExceptionCard({ exc, venueId }) {
               {expanded ? 'Done' : 'Configure'}
             </button>
           )}
-          <button
-            onClick={() => { if (confirm(`Delete "${exc.name}"?`)) deleteMutation.mutate() }}
+          <ConfirmDelete
+            onConfirm={() => deleteMutation.mutate()}
             disabled={deleteMutation.isPending}
-            className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+            label={`Delete ${exc.name}`}
+            message={`Delete "${exc.name}"? Its dates go back to the usual schedule.`}
+          />
         </div>
       </div>
 

@@ -50,6 +50,12 @@ export function Section() {
         Days within the exception period that have no exception day template fall back to your normal
         weekly schedule automatically — you only need to configure the days that differ.
       </InfoBox>
+      <H3>Deleting an exception</H3>
+      <P>
+        Tap the bin on its card. The card asks once more, in place: tap <strong>Yes, delete</strong> to
+        remove it, or <strong>Cancel</strong> to keep it. Its dates go back to your normal weekly schedule
+        straight away. Bookings already taken for those dates stay as they are.
+      </P>
       <InfoBox type="warn">
         Exceptions are resolved at slot-generation time. Changes take effect for all future slot requests
         immediately — no rebuild required.
