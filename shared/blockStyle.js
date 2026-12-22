@@ -41,7 +41,7 @@
 
 import { cleanHex, contrast, mix, inkOn, luminance } from './themeKit.js'
 import { typedLink } from './links.js'
-import { FONT_WEIGHTS } from './fonts.js'
+import { isFontName } from './fonts.js'
 import { blockFont, THEME_FONT_VARS } from './headingBlock.js'
 
 export const COLOUR_ROLES = ['primary', 'accent', 'background', 'surface', 'text', 'muted', 'border']
@@ -200,10 +200,11 @@ function normaliseColours(raw) {
 }
 
 // A font choice: a theme font's key ('@heading', '@body', '@script') or a
-// font on the list (shared/fonts.js); anything else is the theme's.
+// font's name (isFontName(): one on the Google list or one of the group's
+// own, shared/brandFonts.js); anything else is the theme's.
 function fontValue(v) {
   const f = String(v || '').trim()
-  return Object.hasOwn(THEME_FONT_VARS, f) || Object.hasOwn(FONT_WEIGHTS, f) ? f : null
+  return Object.hasOwn(THEME_FONT_VARS, f) || isFontName(f) ? f : null
 }
 
 function normaliseType(raw) {

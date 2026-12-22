@@ -6,12 +6,16 @@
 // an ancestor's overflow:hidden (e.g. SectionCard's rounded-rectangle wrap).
 //
 // All fonts in `fonts` are loaded once via a single Google Fonts <link>;
-// subsequent FontPicker instances share it.
+// subsequent FontPicker instances share it. The group's own fonts (brand
+// fonts, shared/brandFonts.js) come first, under Your fonts, drawn through
+// the @font-face rules useBrandFonts() puts on the page; ownFonts={false}
+// leaves them out (a list that can't draw them).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown } from 'lucide-react'
 import { googleFontsUrl } from '@shared/fonts.js'
+import { useBrandFonts } from './useBrandFonts'
 
 let _fontsLinkInjected = false
 
@@ -30,8 +34,14 @@ function ensureFontsLoaded(fonts) {
   document.head.appendChild(link)
 }
 
-export function FontPicker({ value, onChange, fonts, placeholder = 'Pick a font' }) {
+export function FontPicker({ value, onChange, fonts, placeholder = 'Pick a font', ownFonts = true }) {
   const [open, setOpen] = useState(false)
+  const { families } = useBrandFonts()
+  const own = ownFonts ? families.filter(f => !fonts.includes(f)) : []
+  const groups = [
+    ...(own.length ? [{ label: 'Your fonts', fonts: own }] : []),
+    { label: own.length ? 'Fonts' : null, fonts },
+  ]
   const triggerRef = useRef(null)
   const popRef     = useRef(null)
   const [coords, setCoords] = useState({ left: 0, top: 0, width: 0 })
@@ -102,9 +112,15 @@ export function FontPicker({ value, onChange, fonts, placeholder = 'Pick a font'
             overflowY: 'auto',
           }}
         >
-          {fonts.map(font => (
+          {groups.map(g => [
+            g.label && (
+              <div key={'h-' + g.label} style={{ padding: '8px 14px 4px', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#6b7280' }}>
+                {g.label}
+              </div>
+            ),
+            ...g.fonts.map(font => (
             <button
-              key={font}
+              key={g.label + ':' + font}
               type="button"
               onClick={() => { onChange(font); setOpen(false) }}
               style={{
@@ -124,7 +140,8 @@ export function FontPicker({ value, onChange, fonts, placeholder = 'Pick a font'
               </span>
               {value === font && <Check size={14} style={{ color: '#630812' }} />}
             </button>
-          ))}
+            )),
+          ])}
         </div>,
         document.body
       )}

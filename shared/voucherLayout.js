@@ -91,7 +91,7 @@
 //   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
 //   backCell(sheet, cell)  cropMarks(paper)   the backs behind the fronts, and marks in line with every cut
 
-import { FONT_WEIGHTS, fontStack, googleFontsUrl } from './fonts.js'
+import { fontStack, googleFontsUrl, isFontName, isGoogleFont } from './fonts.js'
 import { qrSvg } from './qr.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, clampToGrid, cardSheet, mm, styleToString } from './printGrid.js'
 import {
@@ -223,7 +223,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * __proto__, and one of them in the Google Fonts address makes the whole
  * stylesheet fail.
  */
-export const isCardFont = name => typeof name === 'string' && Object.hasOwn(FONT_WEIGHTS, name)
+export const isCardFont = isGoogleFont
+
+/**
+ * A font a card may name: one isCardFont() takes (loaded from Google) or a
+ * group's own (brand fonts, 22 Dec 2026: any font's name, isFontName(); its
+ * file goes into the print as data, voucherPrint.js ownFontsAsData(), and
+ * onto the guest's pages by @font-face).
+ */
+export const isCardFontName = name => isCardFont(name) || isFontName(name)
 
 export function esc(s) {
   return String(s == null ? '' : s)
@@ -303,8 +311,8 @@ function settingsOf(l) {
     cols: GRID_COLS.includes(Number(l.cols)) ? Number(l.cols) : 12,
     row_mm: ROW_MM.includes(Number(l.row_mm)) ? Number(l.row_mm) : 2,
     bleed_mm: BLEED_MM.includes(Number(l.bleed_mm)) ? Number(l.bleed_mm) : 3,
-    font_body: isCardFont(l.font_body) ? l.font_body : DEFAULT_FONTS.body,
-    font_heading: isCardFont(l.font_heading) ? l.font_heading : DEFAULT_FONTS.heading,
+    font_body: isCardFontName(l.font_body) ? l.font_body : DEFAULT_FONTS.body,
+    font_heading: isCardFontName(l.font_heading) ? l.font_heading : DEFAULT_FONTS.heading,
     ink_color: hexOr(l.ink_color, DEFAULT_COLOURS.ink),
     accent_color: hexOr(l.accent_color, DEFAULT_COLOURS.accent),
   }
@@ -323,7 +331,7 @@ function normaliseOpts(type, raw) {
   if (TEXTUAL.has(type) || type === 'logo' || type === 'image') {
     if (ALIGNS.includes(o.align)) out.align = o.align
   }
-  if (TEXTUAL.has(type) && isCardFont(o.font)) out.font = o.font
+  if (TEXTUAL.has(type) && isCardFontName(o.font)) out.font = o.font
   if (SIZED.has(type)) {
     const pt = Number(o.size_pt)
     if (o.size_pt != null && o.size_pt !== '' && Number.isFinite(pt)) out.size_pt = Math.round(Math.min(SIZE_PT_MAX, Math.max(SIZE_PT_MIN, pt)) * 2) / 2
@@ -424,7 +432,7 @@ export function layoutProblems(raw) {
   if (l.row_mm != null && !ROW_MM.includes(Number(l.row_mm))) out.push('Grid rows are 2, 2.5, 5 or 10 mm')
   if (l.bleed_mm != null && !BLEED_MM.includes(Number(l.bleed_mm))) out.push('Bleed is none or 3 mm')
   for (const k of ['font_body', 'font_heading']) {
-    if (l[k] != null && !isCardFont(l[k])) out.push('Unknown font: ' + String(l[k]).slice(0, 40))
+    if (l[k] != null && !isCardFontName(l[k])) out.push('Unknown font: ' + String(l[k]).slice(0, 40))
   }
   for (const k of ['ink_color', 'accent_color']) {
     if (l[k] != null && !isHex(l[k])) out.push('A colour must be a colour code like #630812')
@@ -474,7 +482,7 @@ function optsProblems(type, o, name) {
   if (!isObj(o)) return [name + ': its settings can\'t be read']
   const out = []
   if (o.align != null && !ALIGNS.includes(o.align)) out.push(name + ': align left, centre or right')
-  if (o.font != null && !isCardFont(o.font)) out.push(name + ': unknown font ' + String(o.font).slice(0, 40))
+  if (o.font != null && !isCardFontName(o.font)) out.push(name + ': unknown font ' + String(o.font).slice(0, 40))
   // Whole or half points, as the normaliser keeps them (never rounded quietly).
   if (o.size_pt != null && !(typeof o.size_pt === 'number' && Number.isInteger(o.size_pt * 2) && o.size_pt >= SIZE_PT_MIN && o.size_pt <= SIZE_PT_MAX)) out.push(name + ': text size is ' + SIZE_PT_MIN + ' to ' + SIZE_PT_MAX + ' pt, in half points')
   if (o.weight != null && !WEIGHTS.includes(o.weight)) out.push(name + ': text is plain or bold')
@@ -1036,7 +1044,7 @@ export function blockStyle(b, layout) {
   const s = { left: mm(box.left), top: mm(box.top), width: mm(box.width), height: mm(box.height) }
   if (TEXTUAL.has(b.type)) {
     s['font-size'] = (o.size_pt ?? look.pt ?? 9) + 'pt'
-    s['font-family'] = isCardFont(o.font) ? fontStack(o.font) : look.mono ? MONO : look.heading ? 'var(--vl-heading)' : 'var(--vl-body)'
+    s['font-family'] = isCardFontName(o.font) ? fontStack(o.font) : look.mono ? MONO : look.heading ? 'var(--vl-heading)' : 'var(--vl-body)'
     s['font-weight'] = (o.weight || (look.bold ? 'bold' : 'normal')) === 'bold' ? '700' : '400'
     s.color = isHex(o.color) ? o.color : look.accent ? 'var(--vl-accent)' : 'var(--vl-ink)'
     s['text-align'] = ALIGNS.includes(o.align) ? o.align : 'left'

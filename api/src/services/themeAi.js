@@ -187,9 +187,16 @@ export async function suggestThemes({ tenantId, person, target, prompt = '', ima
   const text = (res.content || []).filter(b => b.type === 'text').map(b => b.text).join('')
   const out = jsonIn(text)
   if (!out || !Array.isArray(out.themes)) throw httpError(502, ASSISTANT_NAME + '\'s answer couldn\'t be read. Try again.')
+  // The model names fonts from the lists only (THEMES_SCHEMA): normaliseKit()
+  // takes any font's name (a group's own, brand fonts), so a name off the
+  // lists is left out here and the kit's default takes its place.
+  const listed = v => (FONT_OPTIONS.includes(v) ? v : undefined)
   const kits = out.themes.slice(0, count).map(t => normaliseKit({
     name: t?.name, about: t?.about, colors: t?.colors,
-    fonts: { heading: t?.heading_font, body: t?.body_font, script: t?.script_font, display: t?.display_font },
+    fonts: {
+      heading: listed(t?.heading_font), body: listed(t?.body_font), script: listed(t?.script_font),
+      display: DISPLAY_FONTS.includes(t?.display_font) || FONT_OPTIONS.includes(t?.display_font) ? t.display_font : '',
+    },
     shape: t?.shape, heading_case: t?.heading_case,
   }, { source: 'ai' }))
   if (!kits.length) throw httpError(502, ASSISTANT_NAME + ' didn\'t come back with a theme. Try again.')

@@ -54,7 +54,7 @@ import {
   TEXT_SIZES_PT, SIZE_PT_MIN, SIZE_PT_MAX, standardSizePt, blockSizePt, cardAmounts, CARD_AMOUNT_WORDS, SAMPLE_PENCE,
   QR_CLEAR, QR_MIN_CONTRAST, qrLight, qrDark, qrContrast, contrastRatio, fitTexts, blockFit, standardLayouts, isStandardLayout,
   OPACITY_MIN, OPACITY_MAX, TRANSPARENCY_STEPS, PICTURE_TYPES, pictureOpacity, transparencyOf, opacityFor, backgroundHtml,
-  pictureBox, pictureEdge, pictureCrop, pictureBehind, isJpgUrl, edgeReadSize,
+  pictureBox, pictureEdge, pictureCrop, pictureBehind, isJpgUrl, edgeReadSize, isCardFont, isCardFontName,
 } from '../voucherLayout.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, mm, clampToGrid } from '../printGrid.js'
 import { parseVoucherCode, normaliseCode, codeFrom, formatCode, expiryFor, deliverAt, dayText, MESSAGE_MAX, NAME_MAX } from '../vouchers.js'
@@ -103,11 +103,11 @@ test('an empty layout, or one with no front, is the standard card for its kind',
 test('normalise: defaults for what it doesn\'t know, blocks moved inside the card, settings kept per type', () => {
   const l = normaliseVoucherLayout({
     size: 'A5', orientation: 'sideways', margin_mm: 99, cols: 7, row_mm: 3, bleed_mm: 5,
-    font_body: 'Comic Sans', font_heading: 'Lora', ink_color: 'red', accent_color: '#ABCDEF',
+    font_body: 'Comic Sans;}', font_heading: 'Lora', ink_color: 'red', accent_color: '#ABCDEF',
     front: {
       background: { color: '#FFEEDD', picture: { media_id: PIC, url: '/uploads/a.png', extra: 1 }, fit: 'stretch' },
       blocks: [
-        { id: 'a', type: 'text', x: 20, y: 40, w: 30, h: 2, opts: { text: 'Hi', font: 'Nope', size_pt: 200, color: '#FF0000', align: 'middle', weight: 'bold', picture: { media_id: PIC } } },
+        { id: 'a', type: 'text', x: 20, y: 40, w: 30, h: 2, opts: { text: 'Hi', font: 'No;pe', size_pt: 200, color: '#FF0000', align: 'middle', weight: 'bold', picture: { media_id: PIC } } },
         { id: 'a', type: 'qr', x: 1.4, y: -3, w: 0, h: 'x', opts: { color: '#000000', text: 'dropped' } },
         { id: '', type: 'barcode', x: 0, y: 0, w: 1, h: 1 },
         'junk',
@@ -199,14 +199,14 @@ test('a save refuses what the card doesn\'t have, in words', () => {
     [card(face(), { row_mm: 3 }), /2, 2.5, 5 or 10 mm/],
     [card(face(), { bleed_mm: 2 }), /Bleed is none or 3 mm/],
     [card(face(), { margin_mm: 25 }), /margin is 0 to 20/],
-    [card(face(), { font_heading: 'Comic Sans' }), /Unknown font: Comic Sans/],
+    [card(face(), { font_heading: 'Comic Sans;}' }), /Unknown font: Comic Sans;}/],
     [card(face(), { ink_color: 'black' }), /colour code/],
     [card(face([], { color: 'red' })), /Front: the background colour/],
     [card(face([], { picture: { url: '/uploads/a.png' } })), /background picture must come from your Media library/],
     [card(face([], { picture: { media_id: 'not-a-uuid', url: '/uploads/a.png' } })), /Media library/],
     [card(face([], { fit: 'stretch' })), /fills the card or fits inside it/],
     [one({ picture: { media_id: 'x' } }, 'image'), /Picture block: the picture must come from your Media library/],
-    [one({ font: 'Papyrus' }), /unknown font Papyrus/],
+    [one({ font: 'Pap"yrus' }), /unknown font Pap"yrus/],
     [one({ size_pt: 200 }), /5 to 96 pt/],
     [one({ size_pt: 9.3 }), /in half points/],
     [one({ size_pt: '9' }), /in half points/],
@@ -450,6 +450,13 @@ test('the card\'s styles stand without Tailwind and print their colours', () => 
   assert.match(VOUCHER_LAYOUT_CSS, /-webkit-print-color-adjust: exact; print-color-adjust: exact/)
   assert.match(VOUCHER_LAYOUT_CSS, /\.vl-face \.vl-img \{[^}]*max-width: none/)
   assert.match(VOUCHER_LAYOUT_CSS, /\.vl-face \*, \.vl-face \*::before, \.vl-face \*::after \{ box-sizing: border-box; margin: 0; padding: 0/)
+})
+
+test('a group\'s own font (brand fonts) is a card font: kept, drawn, never asked of Google', () => {
+  const l = normaliseVoucherLayout({ font_body: 'Acme Sans', front: { blocks: [] } })
+  assert.equal(l.font_body, 'Acme Sans')
+  assert.ok(isCardFontName('Acme Sans'))
+  assert.equal(isCardFont('Acme Sans'), false, 'only Google\'s are fetched from Google')
 })
 
 test('a font is one of the card\'s own fonts, never a name every object has (constructor, toString, __proto__)', () => {

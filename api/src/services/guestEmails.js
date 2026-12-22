@@ -54,6 +54,8 @@ import { kindOf } from '../../../shared/emails/index.js'
 import { absoluteUrl } from '../../../shared/emailRichText.js'
 import { mergeLocationConfig } from '../../../shared/siteConfig.js'
 import { copyrightLine, companyLine } from '../../../shared/businessNames.js'
+import { loadBrandFonts } from './brandFontsSvc.js'
+import { themeFonts } from '../../../shared/fonts.js'
 
 /** Compiled HTML over this many bytes gets a warning: Gmail clips an email at 102 KB (H14). */
 export const CLIP_WARN_BYTES = 90 * 1024
@@ -119,15 +121,16 @@ export async function compileEmail(mjml, { strict = false } = {}) {
 
 /** The brand an email is drawn with, for a location (venueId) or the group (null). */
 export async function emailContext(tx, tenantId, venueId = null) {
-  const [names, colours, [site], [venueSite], privacyPath] = await Promise.all([
+  const [names, colours, [site], [venueSite], privacyPath, ownFonts] = await Promise.all([
     loadBusinessNames(tx, tenantId, { venueId }),
     brandColours(tx, tenantId, venueId),
-    tx`SELECT logo_url, subdomain_slug, custom_domain, custom_domain_verified
+    tx`SELECT logo_url, subdomain_slug, custom_domain, custom_domain_verified, theme, font_family
          FROM tenant_site WHERE tenant_id = ${tenantId}`,
     venueId
-      ? tx`SELECT use_brand_override, logo_url FROM website_config WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
+      ? tx`SELECT use_brand_override, logo_url, theme, font_family FROM website_config WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
       : [],
     privacyPagePath(tx, tenantId),
+    loadBrandFonts(tx, tenantId),
   ])
   const origin = guestManageOrigin(site)
   const merged = mergeLocationConfig(site || {}, venueSite || null)
@@ -136,11 +139,21 @@ export async function emailContext(tx, tenantId, venueId = null) {
   const legal = names
     ? [copyrightLine(null, values), companyLine({ ...(names.details || {}), legal_name: names.legal?.name })].filter(Boolean)
     : []
+  // The brand's heading and body fonts (Brand & theme), for a look that
+  // asks for them (LOOK_FONTS 'brand', emailFonts()): a group's own with its
+  // files at absolute addresses, as an email client fetches them.
+  const tf = themeFonts(merged?.theme?.typography, merged?.font_family)
+  const fonts = {
+    heading: tf.heading, body: tf.body,
+    faces: ownFonts.filter(f => f.family === tf.heading || f.family === tf.body)
+      .map(f => ({ ...f, url: absoluteUrl(f.url, origin) })).filter(f => f.url),
+  }
   return {
     name: names?.brand?.name || '',
     legal_name: names?.legal?.name || '',
     logo_url: absoluteUrl(merged?.logo_url, origin) || null,
     colours,
+    fonts,
     legal,
     origin,
     privacy_link: absoluteUrl(privacyPath, origin) || null,

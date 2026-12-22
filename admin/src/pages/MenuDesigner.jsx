@@ -72,7 +72,7 @@ import {
 import {
   PX_PER_MM, colAtMm, rowAtMm, crossesFold, blockBox, clampToGrid, gridAreas, toReactStyle,
 } from '@shared/printGrid.js'
-import { FONT_OPTIONS } from '@shared/fonts.js'
+import { FONT_OPTIONS, isFontName } from '@shared/fonts.js'
 import { usingLine } from '@shared/businessNames.js'
 import { printFromKit } from '@shared/themeKit.js'
 import { ThemeMakerButton } from '@/components/themes/ThemeMaker'
@@ -83,6 +83,7 @@ import { useAiStatus } from '@/components/ai/ChatView'
 import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { SAVE_LINE, wroteWords } from '@shared/menuAssist.js'
+import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
 
 const DESIGNER_CSS = `
 .md-block { outline: 1px dashed rgba(99, 8, 18, 0.28); outline-offset: -1px; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -194,6 +195,8 @@ function useMedia(query) {
 
 export default function MenuDesigner() {
   const { id } = useParams()
+  // The group's own fonts (brand fonts): their @font-face rules on the page, for the canvas and the font lists.
+  useBrandFonts()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   // Back goes where the designer was opened from: the menu (its Design
@@ -1733,10 +1736,12 @@ function PageSetupModal({ layout, siteFonts, canManage, onClose, onApply }) {
     ink_color: layout.ink_color || null, accent_color: layout.accent_color || null, muted_color: layout.muted_color || null,
   })
   const set = (k, v) => setF(s => ({ ...s, [k]: v }))
-  // The website's Brand & theme fonts, when it has any we can load.
+  // The website's Brand & theme fonts, when the print can draw them: a font
+  // on the list or one of the group's own (brand fonts, their @font-face on
+  // the print page).
   const site = {
-    heading: FONT_OPTIONS.includes(siteFonts?.heading) ? siteFonts.heading : null,
-    body: FONT_OPTIONS.includes(siteFonts?.body) ? siteFonts.body : null,
+    heading: isFontName(siteFonts?.heading) ? siteFonts.heading : null,
+    body: isFontName(siteFonts?.body) ? siteFonts.body : null,
   }
   const next = normalizeLayout({ ...layout, ...f })
   const g = layoutGeometry(next)

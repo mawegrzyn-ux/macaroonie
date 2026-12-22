@@ -37,7 +37,13 @@ function resolveRoleHex(v) {
   if (_ROLE_DEFAULTS[v]) return _ROLE_DEFAULTS[v].replace(/^#/, '')
   return null
 }
-const _fontName = v => it.siteBlocks.themeFontName(v, _theme.typography, c.font_family)
+/* A font's name for the frame's address only when the frame can draw it: one
+   on the Google list or one of the group's own (it.brandFamilies, brand fonts). */
+const _ownFontNames = Array.isArray(it.brandFamilies) ? it.brandFamilies : []
+const _fontName = v => {
+  const n = it.siteBlocks.themeFontName(v, _theme.typography, c.font_family)
+  return n && (it.siteBlocks.isGoogleFont(n) || _ownFontNames.includes(n)) ? n : null
+}
 function _pushParam(arr, key, val) {
   if (val === undefined || val === null) return
   if (typeof val === 'string' && val === '') return

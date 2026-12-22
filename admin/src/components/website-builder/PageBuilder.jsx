@@ -39,6 +39,11 @@ import { SiteNamesContext, useWebsiteNames } from './siteNames'
 import { useReportUnsaved } from './leaveGuard'
 import { uploadSiteImage } from './shared'
 import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
+// Build with Pepper (docs/WEBSITE_BUILDER.md, Pepper in the page editor): Pepper's
+// changes come in as one step of the page's history, unsaved.
+import { usePageAssist, PageAssistPanel, pictureInto } from './PageAssist'
 
 // The site's own rule for a page's config (siteDataSvc.js uses it too).
 import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
@@ -138,6 +143,10 @@ export function PageBuilder({
   onJumpTo,
   showTemplates   = true,
   currentLabel    = 'This page',
+  // A new page made with a brief for Pepper (PagesSection's Create & build):
+  // asked once the builder is open, then onInitialAsk() clears it.
+  initialAsk      = null,
+  onInitialAsk,
 }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -259,6 +268,9 @@ export function PageBuilder({
   }), [initial, initialShowHeader, initialShowFooter])
   const [hist, setHist] = useState(() => startHistory(savedState))
   const [baseline, setBaseline] = useState(savedState)
+  // Counts the times the page is replaced from outside (another record, Load
+  // the saved page): Pepper's answer to an ask made before is dropped.
+  const [loadSeq, setLoadSeq] = useState(0)
   // The record as changed elsewhere (another tab or person) while this page
   // has unsaved changes: the person picks theirs or the record's.
   const [elsewhere, setElsewhere] = useState(null)
@@ -350,6 +362,7 @@ export function PageBuilder({
       setHist(startHistory(savedState))
       setBaseline(savedState)
       setElsewhere(null)
+      setLoadSeq(n => n + 1)
     } else {
       setElsewhere(savedState)
     }
@@ -381,6 +394,8 @@ export function PageBuilder({
     function onKey(e) {
       if (draggingRef.current) return
       if (typingIn(e.target)) return
+      // While Pepper works the page is read only: a change would drop its answer.
+      if (keys.current.writing && String(e.key).toLowerCase() !== 'escape') return
       if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="alertdialog"]')) return
       const k = String(e.key).toLowerCase()
       const mod = e.ctrlKey || e.metaKey
@@ -421,6 +436,45 @@ export function PageBuilder({
 
   const selectedBlock = selectedId ? findBlock(blocks, selectedId)?.block || null : null
   const blockCount    = flattenBlocks(blocks).length
+
+  // Build with Pepper: Website Manage and Pepper's chat for this person (the API's
+  // guards: website manage, Pepper view, Pepper on). The page is read only
+  // while Pepper works; its answer is one step of the history.
+  const { canManage: canManageSite } = usePermission('website')
+  const { data: aiStatus } = useAiStatus()
+  const canAsk = canManageSite && !!aiStatus?.can_chat
+  const [askOpen, setAskOpen] = useState(false)
+  const assist = usePageAssist({
+    blocks,
+    setBlocks,
+    loadKey: saveEndpoint + '|' + loadSeq,
+    assistUrl: blocksField === 'blocks' && config?.id ? `/ai/website/pages/${config.id}/assist` : '/ai/website/assist',
+    venueId: blocksField === 'page_blocks' ? (config?.venue_id || null) : null,
+    hidden: availability.hidden,
+  })
+  const pepperWriting = !!assist.pepper.writing
+  keys.current.writing = pepperWriting
+  function putPicture(item, url, alt) {
+    setBlocks(arr => patchBlock(arr, item.block, b => pictureInto(b, item.field, url, alt)))
+  }
+  // A new page with a brief: asked once, when the builder opens. Asked from a
+  // timer the effect's cleanup clears: a mount whose effects run twice
+  // (React's strict mode) would otherwise ask between the two runs of the
+  // ask's own reset (usePepperProposal), which drops the answer.
+  const askedFirst = useRef(false)
+  const hasConfig = !!config
+  useEffect(() => {
+    if (!initialAsk || askedFirst.current || !canAsk || !hasConfig) return
+    const t = setTimeout(() => {
+      if (askedFirst.current) return
+      askedFirst.current = true
+      onInitialAsk?.()
+      assist.ask('page', { brief: initialAsk })
+    }, 0)
+    return () => clearTimeout(t)
+  // Once: the brief is asked when the builder and Pepper's status are in.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAsk, canAsk, hasConfig])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -465,6 +519,8 @@ export function PageBuilder({
 
   // Saves the page as it is (and a template's look, on Home). What was sent
   // becomes the baseline, so the record coming back changes nothing here.
+  const assistClose = useRef(null)
+  assistClose.current = assist.close
   const save = useMutation({
     mutationFn: (state) => {
       saving.current = state
@@ -477,6 +533,8 @@ export function PageBuilder({
     },
     onSuccess: (_row, state) => {
       setBaseline({ ...state, style: null })
+      // What Pepper wrote is saved now: its strip (and Undo) closes.
+      assistClose.current?.()
       setElsewhere(e => (e && samePage(e, state) ? null : e))
       if (state.style) {
         // That look is saved now; another template's look in the history
@@ -875,7 +933,7 @@ export function PageBuilder({
           </p>
           <p className="text-xs text-muted-foreground">
             {blockCount === 0
-              ? (dirty ? 'No blocks · unsaved changes' : 'Empty — start from a template or add a block.')
+              ? (dirty ? 'No blocks · unsaved changes' : 'Empty — start from a template or add a block' + (canAsk ? ', or build it with ' + ASSISTANT_NAME + '.' : '.'))
               : `${blockCount} block${blockCount !== 1 ? 's' : ''}` + (dirty ? ' · unsaved changes' : ' · saved')}
             {liveUrl && (
               <> · <a href={liveUrl} target="_blank" rel="noopener"
@@ -887,12 +945,12 @@ export function PageBuilder({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center border rounded-md overflow-hidden" role="group" aria-label="Undo and redo">
-            <button type="button" onClick={() => stepHistory(undo)} disabled={!canUndo(hist)}
+            <button type="button" onClick={() => stepHistory(undo)} disabled={!canUndo(hist) || pepperWriting}
               aria-label="Undo" title="Undo (Ctrl+Z)" data-testid="builder-undo"
               className="inline-flex items-center justify-center w-12 h-12 touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
               <Undo2 className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => stepHistory(redo)} disabled={!canRedo(hist)}
+            <button type="button" onClick={() => stepHistory(redo)} disabled={!canRedo(hist) || pepperWriting}
               aria-label="Redo" title="Redo (Ctrl+Shift+Z)" data-testid="builder-redo"
               className="inline-flex items-center justify-center w-12 h-12 border-l touch-manipulation text-foreground hover:bg-accent disabled:opacity-40 disabled:hover:bg-transparent">
               <Redo2 className="w-4 h-4" />
@@ -919,14 +977,23 @@ export function PageBuilder({
               outlineOpen ? 'bg-primary/10 text-primary border-primary/40' : 'hover:bg-accent')}>
             <ListTree className="w-3.5 h-3.5" /> <span className="hidden 2xl:inline">Outline</span>
           </button>
+          {canAsk && (
+            <button type="button" onClick={() => setAskOpen(o => !o)} aria-expanded={askOpen} data-testid="page-pepper-open"
+              title={ASSISTANT_NAME + ' adds, changes or styles blocks for you'}
+              className={cn('inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation',
+                askOpen ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent')}>
+              {pepperWriting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              Build with {ASSISTANT_NAME}
+            </button>
+          )}
           {showTemplates && (
-            <button type="button" onClick={() => setTemplatesOpen(true)}
-              className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
+            <button type="button" onClick={() => setTemplatesOpen(true)} disabled={pepperWriting}
+              className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation disabled:opacity-50">
               <Sparkles className="w-3.5 h-3.5" /> Templates
             </button>
           )}
           {dirty && (
-            <button type="button" onClick={() => setPage(() => baseline, { restore: true })}
+            <button type="button" onClick={() => { setPage(() => baseline, { restore: true }); assist.close() }} disabled={pepperWriting}
               title="Back to the last save (Undo brings your changes back)"
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-2 py-2 min-h-[48px] touch-manipulation">
               <RefreshCw className="w-3.5 h-3.5" /> Back to saved
@@ -938,7 +1005,7 @@ export function PageBuilder({
             {fullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{fullScreen ? 'Exit full screen' : 'Full screen'}</span>
           </button>
-          <button type="button" onClick={() => save.mutate(hist.present)} disabled={!dirty || save.isPending}
+          <button type="button" onClick={() => save.mutate(hist.present)} disabled={!dirty || save.isPending || pepperWriting}
             className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-md px-3 py-2 text-sm font-medium min-h-[48px] touch-manipulation disabled:opacity-50">
             {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             Save
@@ -954,7 +1021,7 @@ export function PageBuilder({
             This page was saved somewhere else (another tab, or someone else) while you were editing it.
             Load the saved page, or keep your changes: saving them then replaces the other version.
           </span>
-          <button type="button" onClick={() => { setPage(() => elsewhere, { restore: true }); setBaseline(elsewhere); setElsewhere(null) }}
+          <button type="button" onClick={() => { setPage(() => elsewhere, { restore: true }); setBaseline(elsewhere); setElsewhere(null); setLoadSeq(n => n + 1) }}
             className="min-h-[48px] px-3 rounded-md border border-amber-400 bg-background font-medium touch-manipulation">
             Load the saved page
           </button>
@@ -971,19 +1038,34 @@ export function PageBuilder({
       )}
       </div>
 
+      {canAsk && (
+        <div className={fullScreen ? 'shrink-0' : ''}>
+          <PageAssistPanel assist={assist} blocks={blocks} open={askOpen} onClose={() => setAskOpen(false)}
+            selected={selectedBlock} onPicture={putPicture} emptyPage={blocks.length === 0} />
+        </div>
+      )}
+
       {/* Header/footer mode — shared default, custom for this page, or off.
           See setHeaderMode/setFooterMode above. */}
       <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border rounded-lg bg-background px-4 py-2.5 ${fullScreen ? 'shrink-0' : ''}`}>
-        <ChromeModePicker label="Header" mode={headerMode} onChange={setHeaderMode} />
-        <ChromeModePicker label="Footer" mode={footerMode} onChange={setFooterMode} />
+        <ChromeModePicker label="Header" mode={headerMode} onChange={setHeaderMode} disabled={pepperWriting} />
+        <ChromeModePicker label="Footer" mode={footerMode} onChange={setFooterMode} disabled={pepperWriting} />
       </div>
 
       {/* Canvas + Inspector */}
       <div className={fullScreen ? 'flex gap-3 flex-1 min-h-0' : 'flex gap-3 items-start'}>
         {/* isolate: the blocks' own layers (toolbars, handles, the Hidden and
             Locked marks) stay under the builder's sticky toolbar. */}
-        <div className={`flex-1 min-w-0 border rounded-lg isolate ${fullScreen ? 'bg-background overflow-y-auto' : 'bg-muted/30'}`}>
+        <div className={`relative flex-1 min-w-0 border rounded-lg isolate ${fullScreen ? 'bg-background overflow-y-auto' : 'bg-muted/30'}`}
+          aria-busy={pepperWriting || undefined}>
+          {pepperWriting && (
+            // Read only while Pepper works: a change made now would drop its answer.
+            // Above the blocks' own toolbars, handles and inserters (z 20 to 25).
+            <div className="absolute inset-0 z-[40] bg-background/40 cursor-wait" data-testid="page-pepper-busy" />
+          )}
           <div
+            // inert while Pepper works: no tap, key or Tab reaches the blocks.
+            inert={pepperWriting ? '' : undefined}
             onClick={() => { setSelectedId(null); setInspectorOpen(false) }}
             onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="page-canvas"
             className={cn(previewMode === 'mobile' ? 'px-4 py-6 flex justify-center' : 'px-12 py-6',
@@ -1042,8 +1124,12 @@ export function PageBuilder({
         {/* The outline and the block's settings share one column on the
             right, the outline on top, so the canvas keeps its width (step E3). */}
         {(outlineOpen || (inspectorOpen && selectedBlock)) && (
-        <div data-testid="builder-side" className={cn('flex flex-col gap-3 w-[340px] shrink-0 min-h-0',
-          fullScreen ? 'h-full' : 'max-h-[calc(100vh-180px)] sticky top-0')}>
+        <div data-testid="builder-side" aria-busy={pepperWriting || undefined} inert={pepperWriting ? '' : undefined} className={cn('flex flex-col gap-3 w-[340px] shrink-0 min-h-0',
+          fullScreen ? 'h-full relative' : 'max-h-[calc(100vh-180px)] sticky top-0')}>
+        {pepperWriting && (
+          // Read only while Pepper works, as the canvas is.
+          <div className="absolute inset-0 z-30 bg-background/40 cursor-wait rounded-lg" data-testid="page-pepper-busy-side" />
+        )}
         {outlineOpen && (
           <Outline blocks={blocks} selectedId={selectedId} lockedIds={locked} canLock={canLock}
             onSelect={selectAndShow} onToggleHidden={toggleHidden} onToggleLock={toggleLock}
@@ -1091,8 +1177,8 @@ export function PageBuilder({
         <div data-testid="block-deleted"
           className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
           <span>{deleted.label} block deleted</span>
-          <button type="button" onClick={() => { stepHistory(undo); setDeleted(null) }}
-            className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation">
+          <button type="button" onClick={() => { stepHistory(undo); setDeleted(null) }} disabled={pepperWriting}
+            className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation disabled:opacity-50">
             Undo
           </button>
           <button type="button" onClick={() => setDeleted(null)} aria-label="Close this note"
@@ -1200,15 +1286,15 @@ const CHROME_MODES = [
   { value: 'off',     label: 'Off' },
 ]
 
-function ChromeModePicker({ label, mode, onChange }) {
+function ChromeModePicker({ label, mode, onChange, disabled = false }) {
   return (
     <div className="flex items-center gap-2">
       <span className="text-xs font-medium text-muted-foreground w-12 shrink-0">{label}</span>
       <div className="inline-flex items-center border rounded-md overflow-hidden">
         {CHROME_MODES.map((m, i) => (
-          <button key={m.value} type="button" onClick={() => onChange(m.value)}
+          <button key={m.value} type="button" onClick={() => onChange(m.value)} disabled={disabled}
             aria-pressed={mode === m.value}
-            className={`text-xs px-3 min-h-[48px] touch-manipulation ${i > 0 ? 'border-l' : ''} ${
+            className={`text-xs px-3 min-h-[48px] touch-manipulation disabled:opacity-50 ${i > 0 ? 'border-l' : ''} ${
               mode === m.value ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-accent'}`}>
             {m.label}
           </button>

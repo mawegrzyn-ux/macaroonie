@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw, Wifi, WifiOff, X, Accessibility } from 'lucide-react'
 import { kioskFontsUrl, kioskFontStack, kioskTextVars, partColours } from '@shared/kiosk.js'
+import { fontFaceCss } from '@shared/brandFonts.js'
 import { useKiosk, bootKiosk, bootPreview, bootShare, bootReplay, bootDemo, textsFor, restart, loadConfig, setReach, getState, disconnect, moveKiosk } from './store.js'
 import { whenSafeToReload, idleFor } from '../lib/appUpdate.js'
 import { belongsHere } from '../lib/appHost.js'
@@ -30,6 +31,25 @@ import { pullTimes, pullText } from '@shared/pos/pullTimes.js'
 import './kiosk.css'
 
 const IDLE_FREE = new Set(['start', 'done', 'placing'])
+
+/**
+ * The group's own fonts the design names (brand fonts: config.fonts,
+ * kioskSvc.js): their @font-face rules in one style element. The files come
+ * from this kiosk's own address (/uploads), kept by its service worker.
+ */
+function useOwnFonts(fonts) {
+  const css = useMemo(() => fontFaceCss(fonts || []), [fonts])
+  useEffect(() => {
+    let el = document.getElementById('k-own-fonts')
+    if (!css) { el?.remove(); return }
+    if (!el) {
+      el = document.createElement('style')
+      el.id = 'k-own-fonts'
+      document.head.appendChild(el)
+    }
+    if (el.textContent !== css) el.textContent = css
+  }, [css])
+}
 
 function useDesignStyle(design) {
   const style = useMemo(() => {
@@ -254,6 +274,7 @@ export default function KioskApp({ device = null, previewToken = null, shareToke
   const texts = textsFor(s)
   const design = s.config?.design
   const style = useDesignStyle(design)
+  useOwnFonts(s.config?.fonts)
   // A screen of another size shows the kiosk zoomed to the design's; one of
   // another shape shows it at the design's shape with bars (viewport.js).
   useKioskViewport(design?.screen)

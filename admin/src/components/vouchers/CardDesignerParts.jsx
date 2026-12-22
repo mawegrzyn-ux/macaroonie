@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { ColourPicker } from '@/components/ColourPicker'
 import { FONT_OPTIONS } from '@shared/fonts.js'
+import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
 import { PX_PER_MM, blockBox, pageSizeMm } from '@shared/printGrid.js'
 import {
   BLOCK_LABELS, PLACEHOLDERS, LINE_STYLES, GRID_COLS, ROW_MM, SIZES, DEFAULT_FONTS, DEFAULT_COLOURS, DEFAULT_PREFIX,
@@ -427,7 +428,7 @@ export function BlockInspector({ block, layout, face, fit, logoUrl = null, onFit
                 <p className="text-[11px] text-muted-foreground mb-0.5">Font</p>
                 <Select value={o.font || ''} onChange={v => onOpts({ font: v || undefined })} label="Font" testId="vd-font">
                   <option value="">The card&apos;s fonts (Page setup)</option>
-                  {FONT_OPTIONS.map(f => <option key={f} value={f}>{f}</option>)}
+                  <FontOptions />
                 </Select>
               </div>
             )}
@@ -750,13 +751,13 @@ export function PageSetupModal({ layout, brand, onClose, onApply }) {
             <div>
               <p className="text-[11px] text-muted-foreground mb-0.5">Headings and the value</p>
               <Select value={f.font_heading} onChange={v => set('font_heading', v)} label="Heading font" testId="vd-setup-heading">
-                {FONT_OPTIONS.map(x => <option key={x} value={x}>{x}</option>)}
+                <FontOptions />
               </Select>
             </div>
             <div>
               <p className="text-[11px] text-muted-foreground mb-0.5">Text</p>
               <Select value={f.font_body} onChange={v => set('font_body', v)} label="Text font" testId="vd-setup-body">
-                {FONT_OPTIONS.map(x => <option key={x} value={x}>{x}</option>)}
+                <FontOptions />
               </Select>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -856,5 +857,19 @@ export function SampleAmounts({ amounts, value, onChange, kind = 'money', shows 
         </button>
       ))}
     </div>
+  )
+}
+
+// The fonts a card may use: the group's own first (brand fonts, Brand &
+// theme; put in a print as data, voucherPrint.js), then the list's.
+function FontOptions() {
+  const { families } = useBrandFonts()
+  const list = FONT_OPTIONS.map(x => <option key={x} value={x}>{x}</option>)
+  if (!families.length) return list
+  return (
+    <>
+      <optgroup label="Your fonts">{families.map(x => <option key={'own:' + x} value={x}>{x}</option>)}</optgroup>
+      <optgroup label="Fonts">{list}</optgroup>
+    </>
   )
 }

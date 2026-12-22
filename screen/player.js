@@ -44,6 +44,7 @@ import {
   orderChanges, keepOrderChanges, ORDER_CHANGE_KEEP_MS, TECH_EVERY_MS, TECH_STALE_MS,
 } from '/lib/screenLayout.js'
 import { nextTileChange } from '/lib/techBoard.js'
+import { fontFaceCss } from '/lib/brandFonts.js'
 import { qrSvg } from '/lib/qr.js'
 
 const APP_VERSION = '1.5.0'
@@ -491,6 +492,21 @@ function fontsFor(designs) {
   }
 }
 
+// The group's own fonts the boards name (brand fonts: config.fonts,
+// screenSvc.js): their @font-face rules in one style element. The files come
+// from /uploads on this player's own address, which sw.js keeps.
+function ownFontsFor(fonts) {
+  const css = fontFaceCss(fonts || [])
+  let el = document.getElementById('own-fonts')
+  if (!css) { el?.remove(); return }
+  if (!el) {
+    el = document.createElement('style')
+    el.id = 'own-fonts'
+    document.head.appendChild(el)
+  }
+  if (el.textContent !== css) el.textContent = css
+}
+
 // Every video this screen's boards play: sw.js keeps them on the device
 // (and lets go of videos no board uses any more). Not in live mode.
 function cacheVideos() {
@@ -597,6 +613,7 @@ function applyConfig() {
   if (tech && techVenue !== (config.venue?.id || null)) { tech = null; techVenue = null }
   if (config.needs_tech && !tech) fetchTech()
   fontsFor(Object.values(config.designs || {}))
+  ownFontsFor(config.fonts)
   cacheVideos()
   schedule({ fresh: true })
   // The screen's own settings (turned, fit, its place on a wall) may have

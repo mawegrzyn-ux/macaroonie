@@ -560,7 +560,7 @@ GET /robots.txt`}</Code>
       <DataTable
         head={['Piece', 'What it does']}
         rows={[
-          ['normaliseKit(raw)', 'The only way a kit is made: unknown fonts replaced (website list, display faces DISPLAY_FONTS), and contrast fixed by readableOn() (moves lightness, keeps the hue): text 4.5 on page and surface, muted 3, primary_text / accent_text 4.5, primary 3 against the page.'],
+          ['normaliseKit(raw)', 'The only way a kit is made: a font that isn\'t a font name (isFontName()) replaced, so a list font or one of the group\'s own stays (only list fonts go into the Google address, kitFontsUrl()), and contrast fixed by readableOn() (moves lightness, keeps the hue): text 4.5 on page and surface, muted 3, primary_text / accent_text 4.5, primary 3 against the page.'],
           ['extractPalette(rgba)', 'A picture\'s main colours from canvas pixels: median cut to 16 boxes, colours closer than 26 merged, see-through pixels (alpha < 128) ignored; [{ hex, share, h, s, l }].'],
           ['kitsFromPalette(palette)', 'Light, dark and bold kits from the palette alone (no AI): used when Pepper isn\'t available and shown at once while it works.'],
           ['websiteThemeFromKit / kioskBrandFromKit / boardFromKit / printFromKit', 'A kit into each designer\'s own settings, keeping everything a kit doesn\'t cover (background picture, spacing, logo...). Website: the primary carries white button text (head.eta .btn) and stands out 3:1 from the page when any shade can (websitePrimary()). Board: a light kit gets a deep background with words at 7:1. Print: inks readable on the paper (PRINT_PAPER) at 7 / 4.5.'],
