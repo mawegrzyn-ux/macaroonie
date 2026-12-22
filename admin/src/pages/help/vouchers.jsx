@@ -749,8 +749,10 @@ export function Section() {
         Pepper can find a voucher by its number (V and 8 digits), by the last 4 characters of its code with the
         buyer&apos;s or recipient&apos;s name, by a name or by a whole email; give you the totals; send a voucher&apos;s
         email again (Use); extend one (Manage); and cancel one (owner or admin, with a typed word on the card). Pepper
-        never takes a voucher&apos;s code: if you type one in, it asks for the number instead. Issuing vouchers stays on
-        the Gift vouchers page, where the codes are shown once.
+        never takes a voucher&apos;s code: if you type one in, it asks for the number instead. That includes a code in
+        the reason you give for extending or cancelling, also one with a character wrong, missing or extra; a reason
+        with numbers and dates in it, like &ldquo;Extended by 30 days&rdquo; or &ldquo;Lost in post 2026&rdquo;, is
+        fine. Issuing vouchers stays on the Gift vouchers page, where the codes are shown once.
       </P>
 
       <H3>Who can do what with gift vouchers</H3>

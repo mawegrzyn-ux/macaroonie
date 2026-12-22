@@ -43,6 +43,7 @@
 //   lapsedValue(history)                       what expiry took and isn't put back yet (every expire row)
 //   extendProblem(v, expiresOn, { at, tz })    dayEnd(date, tz)  localDay(at, tz)  monthWindow(at, tz)  dayWords(v, tz)
 //   looksLikeCode(raw)  searchText(raw)        the office's search never sends a code, whole or mistyped
+//   codeInText(raw)                            a code, whole or near, anywhere in free text (a reason): Pepper's tools
 // Print files and printed card batches (step V4, migration 328):
 //   actionProblem(v, 'print')                  one voucher printed: sold and not cancelled
 //   BATCH_MAX  BATCH_PART  batchParts(count)  partCards(count, part)   1 to 1000 cards, files of 100
@@ -242,6 +243,83 @@ export function looksLikeCode(raw) {
   if (compact.length < 8 || !/^[A-Za-z0-9]+$/.test(compact)) return false
   if (/\d/.test(compact) && /[A-Za-z]/.test(compact)) return true
   return /^[A-Za-z]+$/.test(compact) && compact.length >= 14 && compact.length <= 18 && !/\s/.test(s)
+}
+
+// A run of letters and digits joined by spaces, or by one dash, dot, slash or
+// underscore ("K7QD-2M9X", "K7QD.2M9X", "Lost in post 2026"); anything else
+// (a comma, @, two dots) ends it.
+const SEP = /[ \t]*[-./_][ \t]*|[ \t]+/
+const RUN = /[A-Za-z0-9]+(?:(?:[ \t]*[-./_][ \t]*|[ \t]+)[A-Za-z0-9]+)*/g
+const IN_ALPHABET = new RegExp('^[' + CODE_ALPHABET + ']+$')
+const confusedIn = t => IN_ALPHABET.test(t.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1'))
+// A group as a code could have it: the alphabet's own characters, or, once it
+// holds a digit, O, I and L too (a 0 or 1 typed as a letter). Most words have
+// an I, L, O or U, which a code never shows.
+const codeGroup = t => IN_ALPHABET.test(t.toUpperCase()) || (/\d/.test(t) && confusedIn(t))
+const sameCase = s => { const letters = s.replace(/[^A-Za-z]/g, ''); return letters === letters.toUpperCase() || letters === letters.toLowerCase() }
+
+/**
+ * Whether free text (a reason, a note, anything Pepper or a form passes as
+ * words) holds a voucher code, whole or near (a character wrong, missing or
+ * extra), anywhere in it. looksLikeCode() is for a field that holds one value;
+ * this finds code-shaped runs inside a sentence, so "Extended by 30 days" or
+ * "Lost in post 2026" pass and "It says PENC-GFRP-GMTN-VZNQ" doesn't. A
+ * code-shaped run is:
+ *   - the QR's MV1. text, anywhere;
+ *   - one word of 14 or more letters and digits mixed, of the alphabet (O, I
+ *     and L read as 0 and 1): a code, near, or run into other characters; or
+ *     one word of 14 to 18 of the alphabet's letters alone (no I, L, O or U,
+ *     which most words have);
+ *   - 2 to 6 groups joined by spaces, dashes, dots, slashes or underscores,
+ *     14 to 18 characters in all, every group but one a multiple of 4 long (a
+ *     code of 16 in fours, a dash left out, one character missing or extra),
+ *     all in one case, that is a valid code (normaliseCode(): O typed for 0, I
+ *     or L for 1; in lower case with no digit, of the alphabet's letters
+ *     only), or whose groups are each of the alphabet (codeGroup()) and are
+ *     in capitals (as a code is shown), or in lower case 3 or more
+ *     groups of 3 to 5 with one mixing letters and digits (as one is typed;
+ *     "changes preserve" and "that went past 512" are words).
+ * What it lets through, each well under 1 in 100 of the codes typed that way
+ * (outstanding/vouchers.md): a near code typed in lower case in groups with no
+ * group mixing letters and digits (about 1 in 300), or with a dash left out;
+ * a code in mixed case.
+ * Never a loyalty ML1. card or a phone number (digits only).
+ */
+export function codeInText(raw) {
+  const s = String(raw ?? '')
+  if (!s.trim()) return false
+  if (/(?:^|[^A-Za-z0-9])MV1\./i.test(s)) return true
+  for (const run of s.match(RUN) || []) {
+    const groups = run.split(SEP)
+    for (let i = 0; i < groups.length; i++) {
+      let joined = ''
+      for (let j = i; j < groups.length && j - i < 6; j++) {
+        joined += groups[j]
+        if (joined.length > 18 && j > i) break
+        if (joined.length < 14 || !/[A-Za-z]/.test(joined)) continue
+        const digit = /\d/.test(joined)
+        if (j === i) {
+          if (digit ? confusedIn(joined) : joined.length <= 18 && IN_ALPHABET.test(joined.toUpperCase())) return true
+          continue
+        }
+        const span = groups.slice(i, j + 1)
+        if (span.filter(g => g.length % 4).length > 1 || !sameCase(joined)) continue
+        const capitals = joined === joined.toUpperCase()
+        const ofAlphabet = span.every(codeGroup)
+        // A whole code in fours, O typed for 0 or I for 1 in a group with no
+        // other digit (four lower-case words with an I, L or O pass the check 1
+        // time in 32, so in lower case with no digit only the alphabet's letters).
+        if ((capitals || digit || ofAlphabet) && normaliseCode(joined)) return true
+        if (!ofAlphabet) continue
+        // Capitals, as a code is shown; in lower case, as one is typed in fours,
+        // a group mixing letters and digits ("changes preserve" and "that went
+        // past 512" are words).
+        if (capitals) return true
+        if (span.length >= 3 && span.every(g => g.length >= 3 && g.length <= 5) && span.some(g => /\d/.test(g) && /[a-z]/i.test(g))) return true
+      }
+    }
+  }
+  return false
 }
 
 /**
