@@ -8,11 +8,14 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 22 Dec 2026 at about 20:50Z, after the CI rules check and the schedule exception
-delete (#663, 575948a, no migration) were merged. That followed #664 (Pepper in the page builder
+Last written: 22 Dec 2026 at about 21:05Z, after the CI rules check and the schedule exception
+delete (#663, 575948a, no migration) and then the voucher code check (#666, 1d9200d, no
+migration) were merged. That followed #664 (Pepper in the page builder
 and brand fonts, migration 377) and its handoff #665. #663 had one review round with skeptics and
-one fix round. Its first CI run had one failure by chance in a voucher test (see In flight); the
-rerun was green. Main was then merged in, and all 10 checks were green. The next session starts
+one fix round. Its first CI run had one failure by chance in a voucher test (the rerun was
+green), which #666 then fixed in a session of its own: a code inside a reason is now found by
+`codeInText()` (`shared/vouchers.js`), ordinary reasons pass, and the test pins its code;
+outstanding 502 holds what it left. Main was then merged in, and all 10 checks were green. The next session starts
 from this file: ask the owner what to work on (SOS step 4); nothing below is to be started without them.
 
 ## Standing instructions
@@ -113,20 +116,7 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-- **The voucher code check fix**, in its own session (session_01N2DW319TLTwMoMyTR2Rk9S, "Voucher
-  code check fix").
-  - Where it is: pull request #666 from branch `claude/voucher-code-check`, opened by that session
-    and open when this file was written. It and this file's pull request both add to
-    `docs/claude/estimates.md`, so whichever merges second merges main in first.
-  - The fault: `looksLikeCode()` (`shared/vouchers.js`) tests a whole reason as one code. So Pepper
-    refuses ordinary reasons with a number in them ("Extended by 30 days"), and lets through a code
-    with no digit, about 1 code in 400.
-  - Why it matters now: that made `api/test/vouchers-reports.test.mjs:290` fail by chance on #663's
-    first run. Until the fix merges, a failure there is that chance, not the pull request: read the
-    log, then rerun once.
-  - The fix: `codeInText()`, with its outstanding item 502.
-
-Nothing else is in flight once this file's pull request is merged: no other pull request or
-background run. The estimate rows are complete to the CI rules check and the schedule exception
-delete (#663); this file's own pull request has no row. The session branch `ccr-8a02ce1e-6lipav`
+Nothing in flight once this file's pull request is merged: no other pull request or background
+run. The estimate rows are complete to the voucher code check (#666) and the CI rules check and
+schedule exception delete (#663); this file's own pull request has no row. The session branch `ccr-8a02ce1e-6lipav`
 holds only merged work.
