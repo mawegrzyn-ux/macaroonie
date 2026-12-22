@@ -36,7 +36,7 @@
 // from the live menu every time. A block whose section or dish has been
 // deleted renders nothing (renderBlockInner returns null).
 
-import { FONT_WEIGHTS, fontStack, googleFontsUrl } from './fonts.js'
+import { fontStack, googleFontsUrl, isFontName } from './fonts.js'
 import { allergenKey, isRemovable } from './menuTags.js'
 import { comboMenuPrice } from './orderPricing.js'
 import {
@@ -104,7 +104,8 @@ function safeUrl(u) {
 // prices, and the handwritten script (taglines, script text).
 export const DEFAULT_FONTS = { body: 'Inter', heading: 'Fraunces', script: 'Caveat' }
 
-function knownFont(v, dflt) { return FONT_WEIGHTS[v] ? v : dflt }
+// A font's name (the list's or a group's own, brand fonts: isFontName()), else the default.
+function knownFont(v, dflt) { return isFontName(v) ? v : dflt }
 
 function hexOr(v) { return typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null }
 
@@ -114,12 +115,13 @@ function rgba(hex, a) {
   return 'rgba(' + (n >> 16) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ', ' + a + ')'
 }
 
-// Every font a layout uses, for its Google Fonts stylesheet.
+// Every font a layout uses: the list's for its Google Fonts stylesheet
+// (googleFontsUrl() takes only those), a group's own for its @font-face.
 export function layoutFonts(layout) {
   const l = normalizeLayout(layout)
   const out = new Set([l.font_body, l.font_heading, l.font_script])
   for (const b of [...l.master, ...l.pages.flatMap(p => p.blocks || [])]) {
-    if (b.opts && FONT_WEIGHTS[b.opts.font]) out.add(b.opts.font)
+    if (b.opts && isFontName(b.opts.font)) out.add(b.opts.font)
   }
   return [...out]
 }
@@ -210,7 +212,7 @@ export function blockStyle(block, layout) {
     '--bfs': String(num(o.font_scale, 50, 300, 100) / 100),
   }
   // A block's own font replaces all three roles inside it.
-  if (FONT_WEIGHTS[o.font]) {
+  if (isFontName(o.font)) {
     const stack = fontStack(o.font)
     s['--ml-body'] = stack; s['--ml-heading'] = stack; s['--ml-script'] = stack
   }

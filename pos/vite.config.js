@@ -72,6 +72,13 @@ export default defineConfig({
             handler: 'CacheFirst',
             options: { cacheName: 'kiosk-fonts', expiration: { maxEntries: 40, maxAgeSeconds: 365 * 24 * 3600 } },
           },
+          // The group's own fonts (brand fonts, under /uploads/): a file's
+          // address changes when it is uploaded again, so once kept it stays.
+          {
+            urlPattern: ({ request, url }) => request.destination === 'font' && url.origin === self.location.origin,
+            handler: 'CacheFirst',
+            options: { cacheName: 'kiosk-own-fonts', expiration: { maxEntries: 40, maxAgeSeconds: 365 * 24 * 3600 } },
+          },
         ],
       },
       devOptions: { enabled: false },

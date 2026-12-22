@@ -304,3 +304,40 @@ keep last 10 please"). What was decided:
   staging side by side.
 - **dataBlocks.jsx belongs to the loyalty area today:** B0 first, or every step touching data blocks
   crosses areas.
+
+## Pepper in the page editor (22 Dec 2026)
+
+The owner asked (22 Dec 2026): "I need Pepper tools to help build a page. Is it possible for Pepper to
+actually do it visually in the page editor: add blocks, style blocks, content, etc.?" The design shown
+that day was agreed ("Go with both"), with the owner's answers to its questions:
+
+1. Pepper may make pictures, but only after a confirm, beside uploading one or picking one from the
+   Media library.
+2. Pepper builds new pages too.
+3. Pepper's chat doesn't change pages for now: it points to the page editor, with a link.
+
+How it works:
+
+- **Where:** a Build with Pepper button in the page builder's toolbar opens a strip under it: the ask (the
+  whole page, or the block picked), the quick words, then what Pepper did with Undo, its own short
+  words and its notes. A new page made with a brief (Pages, New page, Build it with Pepper) asks once
+  the builder opens.
+- **What Pepper may do:** add a block (any type the builder offers here, except the header, footer,
+  online ordering, a promo, a Guestplan widget, order options and typed dishes), move it (also into a
+  Columns or Tabs block), take it out, write its fields (words, rich text, choices, buttons, FAQ items,
+  a menu by its ref, a picture) and set its look (the Design tab's settings, by name).
+- **The answer is a proposal:** the API sends the page back, the builder puts it in its draft as one
+  step of its history. Save keeps it (design rule 5), Undo or Ctrl+Z takes it out. The canvas is read
+  only while Pepper works.
+- **Code decides, never the model** (`shared/pageAssist.js`): locked blocks, the block picked, the facts
+  and claims checks of the designers' assists, links only to the site's own pages, anchors and pop-ups
+  or addresses already known, pictures only from the Media library by ref or as a suggestion, style
+  through `normaliseDesign()`, fonts only known ones.
+- **Pictures:** a picture Pepper wants that the library doesn't have is a suggestion under the strip,
+  with Make it with Pepper (the description shown to change, made only on Make the picture, into the
+  Media library), Upload and Pick from the library.
+- **Cost:** each ask is one model call counted as `website_designer`; a made picture counts as the
+  image maker's.
+
+Not built (outstanding, website): Pepper doing this from the chat; the gallery's pictures and the
+inline menu's sections and dishes by name; the header and footer.

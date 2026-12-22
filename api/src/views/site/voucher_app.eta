@@ -19,6 +19,7 @@ const _shop = it.view === 'shop'
   <meta name="theme-color" content="<%= it.colors.primary %>" />
   <title><%= it.title %></title>
   <% if (it.fontsUrl) { %><link rel="stylesheet" href="<%= it.fontsUrl %>" /><% } %>
+  <% if (it.ownFontCss) { %><style><%~ it.ownFontCss %></style><% } %>
   <style>
     :root {
       --mvch-primary: <%= it.colors.primary %>;

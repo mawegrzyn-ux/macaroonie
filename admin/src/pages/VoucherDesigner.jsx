@@ -80,6 +80,7 @@ import {
   sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue, cardAmounts,
   fitTexts, blockFit,
 } from '@shared/voucherLayout.js'
+import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
 
 const DESIGNER_CSS = `
 .vd-block { outline: 1px dashed rgba(37, 99, 235, 0.35); outline-offset: -1px; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -121,6 +122,8 @@ const PLACEHOLDER = {
 
 export default function VoucherDesigner() {
   const { id } = useParams()
+  // The group's own fonts (brand fonts): their @font-face rules on the page, for the canvas and the font lists.
+  useBrandFonts()
   const navigate = useNavigate()
   const api = useApi()
   const qc = useQueryClient()

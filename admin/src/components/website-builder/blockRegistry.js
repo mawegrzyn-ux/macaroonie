@@ -50,9 +50,8 @@ import { LoyaltyCardEditor } from './editors/LoyaltyCardEditor'
 import { VoucherShopEditor, VoucherBalanceEditor } from './editors/VoucherShopEditor'
 import { AiChatEditor } from './editors/AiChatEditor'
 import { HeadingEditor } from './editors/HeadingEditor'
-import { HEADING_DEFAULTS } from '@shared/headingBlock.js'
-import { CTA_DEFAULTS } from '@shared/ctaBlock.js'
-import { DEFAULT_GRADIENT } from '@shared/blockStyle.js'
+// Each type's starting data is shared/blockDefaults.js, the API's too (Pepper's page assist).
+import { BLOCK_DEFAULTS, HERO_DESIGN, newBlockOf } from '@shared/blockDefaults.js'
 import {
   HeaderBlockEditor, FooterBlockEditor,
   StoryWithStampEditor, DishListEditor, ReviewsBandEditor,
@@ -96,10 +95,6 @@ export const CAPPED_WIDTH_BLOCKS = new Set([
 export const PIN_TO_TOP    = new Set(['header'])
 export const PIN_TO_BOTTOM = new Set(['footer'])
 
-// A new hero's background: the theme's primary to accent gradient (the
-// Design tab, shared/blockStyle.js), white words on it.
-const HERO_DESIGN = { bg: { ...DEFAULT_GRADIENT } }
-
 export const BLOCKS = [
   // ── Site shell — header / footer ─────────────────────────
   {
@@ -108,22 +103,7 @@ export const BLOCKS = [
     description: 'Sticky site header — logo, nav links, booking CTA. Lives at the top of every page.',
     icon:        PanelTop,
     category:    'shell',
-    defaultData: {
-      brand_subtitle: '',     // override tagline (the name is the website name, read live)
-      show_logo: true,
-      sticky:    true,
-      links: [
-        { label: 'Menu', url: '/menu' },
-      ],
-      cta: { show: true, text: 'Book a Table', url: '#reservations' },
-      // Mobile-only visibility flags (≤ mobile_breakpoint px)
-      mobile_show_logo:     true,
-      mobile_show_brand:    true,
-      mobile_show_subtitle: false,
-      mobile_show_links:    false,
-      mobile_show_cta:      true,
-      mobile_breakpoint:    768,
-    },
+    defaultData: BLOCK_DEFAULTS.header,
     editor: HeaderBlockEditor,
   },
   {
@@ -132,14 +112,7 @@ export const BLOCKS = [
     description: 'Site footer — brand block, custom columns, legal links, copyright.',
     icon:        PanelBottom,
     category:    'shell',
-    defaultData: {
-      bg_colour:        '',
-      show_brand_block: true,
-      show_legal_links: true,
-      show_powered_by:  true,
-      columns:          [],
-      copyright_text:   '',
-    },
+    defaultData: BLOCK_DEFAULTS.footer,
     editor: FooterBlockEditor,
   },
 
@@ -150,17 +123,7 @@ export const BLOCKS = [
     description: 'Scrolling band of phrases — dish names, taglines. In the theme\'s accent font unless you pick another. Colours and font sizes track the theme.',
     icon:        Megaphone,
     category:    'content',
-    defaultData: {
-      items:        ['Fresh every day', 'Made to order', 'Book a table', 'Order online'],
-      design:       { scheme: 'brand' },  // the Design tab (shared/blockStyle.js)
-      text_colour:  '',         // theme role name; '' = auto-contrast against bg
-      font_family:  '',         // '' = the theme's accent font (Brand & theme)
-      font_scale:   'lg',       // 'sm'|'base'|'lg'|'xl'|'2xl'|'3xl' — multiplier of theme base
-      font_weight:  500,
-      font_style:   'normal',
-      speed:        'medium',
-      show_separators: true,
-    },
+    defaultData: BLOCK_DEFAULTS.scrolling_text,
     editor: ScrollingTextEditor,
   },
   {
@@ -169,16 +132,7 @@ export const BLOCKS = [
     description: 'Two-column story section with optional dashed-pill "X years" stamp.',
     icon:        BookText,
     category:    'content',
-    defaultData: {
-      heading:      'Our story',
-      body_html:    '<p>We cook the food we love to eat, fresh in our own kitchen, and we are glad you found us.</p>',
-      stamp_show:   false,
-      stamp_number: '',
-      stamp_label:  'years',
-      image_url:    null,
-      image_side:   'right',     // left | right | none
-      container:    'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.story_with_stamp,
     editor: StoryWithStampEditor,
   },
   {
@@ -187,19 +141,7 @@ export const BLOCKS = [
     description: 'Multi-column dish menu with name, native script, heat dots, price, and description.',
     icon:        ChefHat,
     category:    'content',
-    defaultData: {
-      heading:    'A Taste of the Menu',
-      subheading: '',
-      columns: [
-        {
-          title: 'The Classics',
-          dishes: [
-            { name: 'House special', thai: '', heat: '', price: '', desc: 'Ask us what the kitchen is cooking today.' },
-          ],
-        },
-      ],
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.dish_list,
     editor: DishListEditor,
   },
   {
@@ -208,27 +150,7 @@ export const BLOCKS = [
     description: 'Embeds a structured menu (sections + dishes + variants + dietary tags) on the page. Pick which menu, sections, or specific dishes to render.',
     icon:        MenuIcon,
     category:    'data',
-    defaultData: {
-      heading:    'Our menu',
-      menu_id:    null,
-      // Optional filters — empty array = no filter (show all). When non-empty,
-      // only listed sections/items render. Stored as id arrays so re-ordering
-      // or renaming on the menu side doesn't break the block.
-      section_ids: [],
-      item_ids:    [],
-      hide_prices: false,
-      // Layout controls
-      columns:     null,       // null = use menu.print_columns; 1-4 overrides
-      direction:   'columns',  // 'columns' = CSS multi-col (snake), 'rows' = grid (left→right wrap)
-      show_section_headers: true,
-      // Subheader (menu tagline rendered in script font)
-      show_subheader: true,
-      subheader_text: '',      // blank = use menu.tagline
-      show_allergen_notice: true,   // the allergen notice under the menu (migration 147)
-      show_dish_photos:    true,    // false = no photo beside each dish
-      show_section_images: true,    // false = no picture beside each category heading
-      container:   'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.menu_inline,
     editor:      MenuInlineEditor,
     pullsFromConfig: false,
   },
@@ -238,40 +160,7 @@ export const BLOCKS = [
     description: 'Takeaway / delivery card grid — eyebrow, heading with script accent, intro text, and 1-N cards (tag, optional badge, title, description, button).',
     icon:        ShoppingBag,
     category:    'content',
-    defaultData: {
-      eyebrow_text:  'Takeaway & Delivery',
-      heading:       'Eating in tonight?',
-      accent_text:   'We have got you.',
-      body_text:     'Order direct for the best price, or use a delivery partner if that is easier.',
-      design:        { scheme: 'dark' },  // the Design tab (shared/blockStyle.js)
-      cards: [
-        {
-          tag:         'Direct Collection',
-          badge:       '15% OFF',
-          title:       'Order with us',
-          description: 'Best prices, no middleman, ready when you walk in.',
-          cta_text:    'Order now',
-          cta_url:     '/order',
-        },
-        {
-          tag:         'Delivery',
-          badge:       '',
-          title:       'Deliveroo',
-          description: 'To your door, usually within the hour.',
-          cta_text:    'Open Deliveroo',
-          cta_url:     'https://deliveroo.co.uk/',
-        },
-        {
-          tag:         'Delivery',
-          badge:       '',
-          title:       'Just Eat',
-          description: 'Same menu, different driver.',
-          cta_text:    'Open Just Eat',
-          cta_url:     'https://just-eat.co.uk/',
-        },
-      ],
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.order_options,
     editor: OrderOptionsEditor,
   },
   {
@@ -280,15 +169,7 @@ export const BLOCKS = [
     description: 'A coloured strip with 1–4 customer testimonials and stars.',
     icon:        Quote,
     category:    'content',
-    defaultData: {
-      heading:  '',
-      design:   { scheme: 'brand' },   // the Design tab (shared/blockStyle.js)
-      source:   'static',          // static | db
-      items: [
-        { stars: 5, text: 'A short, warm review goes here.', attr: 'Customer name, location' },
-      ],
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.reviews_band,
     editor: ReviewsBandEditor,
   },
 
@@ -298,31 +179,7 @@ export const BLOCKS = [
     description: 'Composable hero — eyebrow, centered logo with optional flourishes, rich heading (with inline script accents), subheading, multiple CTAs.',
     icon:        Sparkles,
     category:    'hero',
-    defaultData: {
-      // Background: the Design tab (picture, gradient, colour or scheme)
-      design: HERO_DESIGN,
-      // Pre-header
-      eyebrow_text: '',           // small uppercase line above the logo
-      show_dotted_divider: false, // dotted-line + dot ornament under the eyebrow
-      // Centered logo (optional)
-      logo_url: null,
-      logo_size: 'medium',        // small | medium | large
-      // Decorative flourishes flanking the logo (URLs or null)
-      flourish_left_url:  null,
-      flourish_right_url: null,
-      // Heading — html allows inline <em>script accent</em> styling
-      heading: 'Welcome',
-      heading_html: '',           // when set, takes precedence over heading
-      subheading: '',
-      // Call-to-actions — array of { text, link, style }
-      ctas: [
-        { text: 'Book a table', link: '#reservations', style: 'primary' },
-      ],
-      // Layout
-      height: 'medium',           // small | medium | large | full
-      align: 'center',            // left | center
-      container: 'boxed',         // boxed | wide | full
-    },
+    defaultData: BLOCK_DEFAULTS.hero,
     editor: HeroEditor,
   },
   {
@@ -331,7 +188,7 @@ export const BLOCKS = [
     description: 'A section title: H1 to H4, optional small line above and line below, font, colour and decoration.',
     icon:        Heading,
     category:    'content',
-    defaultData: { ...HEADING_DEFAULTS },
+    defaultData: BLOCK_DEFAULTS.heading,
     editor:      HeadingEditor,
   },
   {
@@ -340,12 +197,7 @@ export const BLOCKS = [
     description: 'A block of formatted text — headings, lists, links, inline images.',
     icon:        Type,
     category:    'content',
-    defaultData: {
-      html: '<p>Add your content here…</p>',
-      max_width: 'normal',        // narrow | normal | wide
-      align: 'left',              // left | center
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.text,
     editor: TextEditor,
   },
   {
@@ -354,12 +206,7 @@ export const BLOCKS = [
     description: 'A single image with optional caption.',
     icon:        ImageIcon,
     category:    'content',
-    defaultData: {
-      url: null, alt: '', caption: '',
-      max_width: 'normal',        // narrow | normal | wide | full
-      align: 'center',            // left | center | right
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.image,
     editor: ImageBlockEditor,
   },
   {
@@ -370,7 +217,7 @@ export const BLOCKS = [
     category:    'content',
     // Every setting and what it does: shared/ctaBlock.js.
     // A new strip is a band in the brand colour (the Design tab's Brand scheme).
-    defaultData: { ...CTA_DEFAULTS, design: { scheme: 'brand' }, ctas: CTA_DEFAULTS.ctas.map(b => ({ ...b })) },
+    defaultData: BLOCK_DEFAULTS.cta_strip,
     editor: CtaStripEditor,
   },
   {
@@ -379,27 +226,7 @@ export const BLOCKS = [
     description: 'Image gallery sourced from your Media library. Pick a category or hand-pick specific images, and give any picture words and a button.',
     icon:        Layout,
     category:    'data',
-    defaultData: {
-      heading:     'Gallery',
-      container:   'boxed',
-      // Source mode + selection
-      source:      'category',  // 'category' | 'items'
-      category_id: null,        // null = all images for the tenant (when source='category')
-      item_ids:    [],          // explicit list (when source='items')
-      // Layout
-      layout:      'grid',      // 'grid' | 'masonry' | 'horizontal'
-      columns:     3,           // 2 | 3 | 4 (grid + masonry only)
-      gap:         'normal',    // 'tight' | 'normal' | 'wide'
-      aspect:      'square',    // 'square' | '4:3' | '16:9' | 'natural'
-      max_items:   null,        // optional cap (null = no limit)
-      // Display
-      show_captions: false,
-      lightbox:      true,
-      // Words and a button over each picture (shared/galleryBlock.js)
-      overlays:      {},        // { [media item id]: { text, link, icon, label } }
-      overlay_style: 'shade',   // 'shade' | 'dark' | 'light' | 'brand'
-      overlay_size:  'md',      // 'sm' | 'md' | 'lg'
-    },
+    defaultData: BLOCK_DEFAULTS.gallery,
     editor:      GalleryEditor,
     pullsFromConfig: false,
   },
@@ -409,7 +236,7 @@ export const BLOCKS = [
     description: 'Weekly schedule. Pulled from manual entries or venue schedule.',
     icon:        Clock,
     category:    'data',
-    defaultData: { heading: 'Opening hours', container: 'boxed' },
+    defaultData: BLOCK_DEFAULTS.opening_hours,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
@@ -419,12 +246,7 @@ export const BLOCKS = [
     description: 'Address + map. Pulled from your contact details.',
     icon:        MapPin,
     category:    'data',
-    defaultData: {
-      heading: 'Find us', container: 'boxed',
-      hide_address: false, hide_phone: false, hide_email: false,
-      show_directions_button: false, directions_button_text: 'Get directions',
-      directions_html: '',
-    },
+    defaultData: BLOCK_DEFAULTS.find_us,
     editor:      FindUsEditor,
     pullsFromConfig: true,
   },
@@ -434,7 +256,7 @@ export const BLOCKS = [
     description: 'Phone, email, social links.',
     icon:        Phone,
     category:    'data',
-    defaultData: { heading: 'Get in touch', container: 'boxed' },
+    defaultData: BLOCK_DEFAULTS.contact,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
@@ -444,45 +266,7 @@ export const BLOCKS = [
     description: 'Embeds the live reservations widget for the chosen venue. Per-block overrides for header text, button colour, font, radii, and the "larger party" message.',
     icon:        Calendar,
     category:    'data',
-    defaultData: {
-      heading:   'Reserve a table',
-      container: 'boxed',
-      // Anchor / HTML id — lets you link to this block from anywhere
-      // with <a href="#your-anchor">. Defaults to `reservations` when blank.
-      anchor_id: '',
-      // Per-block widget chrome overrides — leave blank/null to inherit
-      // tenant-level defaults from /website/reservations-widget. Colours are theme
-      // role names ('primary'|'accent'|...|'border') — empty = inherit.
-      venue_id:        null,
-      header_show:     null,  // null = inherit; true/false = force
-      header_text:     '',
-      subheader_text:  '',
-      button_bg:       '',
-      button_fg:       '',
-      button_radius_px: null,
-      card_radius_px:   null,
-      border_colour:   '',
-      font_family:     '',
-      font_size_px:    null,
-      // Per-element typography (independent of body font)
-      font_calendar_family:  '',
-      font_calendar_size_px: null,
-      font_slots_family:     '',
-      font_slots_size_px:    null,
-      // Calendar day colours (theme role names)
-      cal_open_bg:        '',
-      cal_open_fg:        '',
-      cal_open_border:    '',
-      cal_closed_bg:      '',
-      cal_closed_fg:      '',
-      cal_closed_border:  '',
-      large_party_text:  '',
-      debug_enabled:     null,
-      // Confirmation page overrides
-      confirmation_heading:  '',
-      confirmation_body_html: '',
-      confirmation_ctas:     [],
-    },
+    defaultData: BLOCK_DEFAULTS.reservations_widget,
     editor:      ReservationsWidgetEditor,
     pullsFromConfig: true,
   },
@@ -492,17 +276,7 @@ export const BLOCKS = [
     description: 'The online ordering menu, basket and checkout. Already on your built-in Order online page (/order); add it to another page to take orders there too. One per page.',
     icon:        ShoppingBag,
     category:    'data',
-    defaultData: {
-      heading:    '',
-      hide_title: false,
-      venue_id:   null,   // null = automatic (see blocks/online_ordering.eta)
-      title_text: '', subtitle_text: '', hide_subtitle: false,
-      basket_mode: 'side',       // 'side' | 'modal' (pop-up only)
-      basket_sticky: true, basket_bg: '', basket_text: '', show_vat: true, show_promo_box: true,
-      sticky_nav: true, sticky_offset: 0,
-      show_search: false, search_style: 'bar', highlight_favourites: false, favourite_label: '', favourite_bg: '', favourite_text: '',
-      item_notes: true,
-    },
+    defaultData: BLOCK_DEFAULTS.online_ordering,
     editor:      OnlineOrderingEditor,
   },
   {
@@ -511,11 +285,7 @@ export const BLOCKS = [
     description: 'Advertises one online-ordering promotion with a button to the ordering page that has the offer ready. Hides itself when the promotion is off, ended or used up.',
     icon:        BadgePercent,
     category:    'data',
-    defaultData: {
-      promo_id: null, heading: '', text: '', show_code: true, show_terms: true,
-      button_text: '', button_link: '', style: 'banner', bg: 'primary', fg: '',
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.promo_cta,
     editor:      PromoCtaEditor,
   },
   {
@@ -524,10 +294,7 @@ export const BLOCKS = [
     description: 'Promotes your loyalty programme (how points and stamps are earned, a few rewards) with a button to join or sign in at /loyalty. Shows nothing while loyalty or its web app is off.',
     icon:        Star,
     category:    'data',
-    defaultData: {
-      heading: '', text: '', show_rewards: true, button_text: '', style: 'banner', bg: 'primary', fg: '',
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.loyalty_cta,
     editor:      LoyaltyCtaEditor,
   },
   {
@@ -536,11 +303,7 @@ export const BLOCKS = [
     description: 'The guest\'s own loyalty card: join or sign in with an emailed code, then their QR card, points, stamp cards, rewards and history. On the built-in Loyalty page (/loyalty); it can go on any page. Shows nothing while loyalty or its web app is off.',
     icon:        QrCode,
     category:    'data',
-    defaultData: {
-      heading: '', intro: '', show_how: true, show_stamps: true, show_rewards: true, show_wallet: true,
-      show_history: true, show_settings: true, container: 'narrow', accent: 'primary', panel: 'surface',
-      card_bg: '', card_text: '',
-    },
+    defaultData: BLOCK_DEFAULTS.loyalty_card,
     editor:      LoyaltyCardEditor,
   },
   {
@@ -549,7 +312,7 @@ export const BLOCKS = [
     description: 'Sells your gift vouchers: the guest picks a design and an amount, for themselves or for someone else, sees the card as it will look, and pays by card. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
     icon:        Ticket,
     category:    'data',
-    defaultData: { heading: '', intro: '', show_face: true, container: 'boxed', accent: 'primary', panel: 'surface' },
+    defaultData: BLOCK_DEFAULTS.voucher_shop,
     editor:      VoucherShopEditor,
   },
   {
@@ -560,7 +323,7 @@ export const BLOCKS = [
     description: 'Guests check what is left on a gift voucher with its code and the email it was sent to, or sign in to their account to see their vouchers and show their codes. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
     icon:        Search,
     category:    'data',
-    defaultData: { heading: '', intro: '', show_account: true, container: 'narrow', accent: 'primary', panel: 'surface' },
+    defaultData: BLOCK_DEFAULTS.voucher_balance,
     editor:      VoucherBalanceEditor,
   },
   {
@@ -569,10 +332,7 @@ export const BLOCKS = [
     description: 'A chat that answers guests and books, changes or cancels tables. Only shows while Chat on your website is switched on (Pepper page, Settings).',
     icon:        MessageCircle,
     category:    'data',
-    defaultData: {
-      mode: 'inline', heading: 'Chat with us', intro: 'Ask a question, book a table or change a booking.',
-      button_text: '', accent: 'primary', container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.ai_chat,
     editor:      AiChatEditor,
   },
   {
@@ -581,12 +341,7 @@ export const BLOCKS = [
     description: 'Embeds a Guestplan reservations widget via their official loader script and access key. Third-party — look and feel is controlled by Guestplan, not this theme.',
     icon:        ExternalLink,
     category:    'data',
-    defaultData: {
-      heading:       '',
-      container:     'boxed',
-      access_key:    '',
-      custom_css:    '',
-    },
+    defaultData: BLOCK_DEFAULTS.guestplan_widget,
     editor:      GuestplanWidgetEditor,
   },
   {
@@ -595,7 +350,7 @@ export const BLOCKS = [
     description: 'Lists the location\'s uploaded PDF menus. Only offered while PDF menus are switched on.',
     icon:        BookOpen,
     category:    'data',
-    defaultData: { heading: 'Our menu', container: 'boxed' },
+    defaultData: BLOCK_DEFAULTS.menu_pdfs,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
@@ -605,7 +360,7 @@ export const BLOCKS = [
     description: 'Allergen info, either as a PDF download or a structured table.',
     icon:        AlertTriangle,
     category:    'data',
-    defaultData: { heading: 'Allergen information', container: 'boxed' },
+    defaultData: BLOCK_DEFAULTS.allergens,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
@@ -615,11 +370,7 @@ export const BLOCKS = [
     description: 'Q & A list — for parking, dietary, accessibility, etc.',
     icon:        FileText,
     category:    'content',
-    defaultData: {
-      heading: 'Frequently asked',
-      items:   [{ q: 'Do you take walk-ins?', a: 'Yes — subject to availability.' }],
-      container: 'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.faq,
     editor: FaqEditor,
   },
   {
@@ -628,7 +379,7 @@ export const BLOCKS = [
     description: 'A visual break — line, space, or shape.',
     icon:        Minus,
     category:    'layout',
-    defaultData: { style: 'line', size: 'medium', color: 'auto' },
+    defaultData: BLOCK_DEFAULTS.divider,
     editor:      DividerEditor,
   },
   {
@@ -638,16 +389,7 @@ export const BLOCKS = [
     icon:        Columns,
     category:    'layout',
     isContainer: true,
-    defaultData: {
-      columns: [
-        { id: null, blocks: [] },
-        { id: null, blocks: [] },
-      ],
-      gap:        'normal',  // tight | normal | wide
-      align:      'top',     // top | center | bottom
-      stackOn:    'mobile',  // mobile | tablet | never
-      container:  'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.columns,
     editor: ColumnsEditor,
   },
   {
@@ -657,17 +399,7 @@ export const BLOCKS = [
     icon:        Folders,
     category:    'layout',
     isContainer: true,
-    defaultData: {
-      tabs: [
-        { id: null, label: 'Tab 1', anchor: '', blocks: [] },
-        { id: null, label: 'Tab 2', anchor: '', blocks: [] },
-      ],
-      style:         'underline', // underline | pills | boxed
-      align:         'center',    // left | center | stretch
-      active_colour: '',          // theme role; '' = primary
-      mobile:        'tabs',      // tabs | accordion
-      container:     'boxed',
-    },
+    defaultData: BLOCK_DEFAULTS.tabs,
     editor: TabsEditor,
   },
 ]
@@ -707,20 +439,8 @@ export function collectAnchors(blocks) {
 }
 
 export function newBlock(key) {
-  const def = BLOCK_BY_KEY[key]
-  if (!def) throw new Error(`Unknown block type: ${key}`)
-  const data = structuredClone(def.defaultData)
-  if (!('anchor_id' in data)) data.anchor_id = ''
-  // Container blocks need their child slots (columns / tabs) to get fresh ids too.
-  const f = SLOT_FIELD[key]
-  if (def.isContainer && f && Array.isArray(data[f])) {
-    data[f] = data[f].map(c => ({ ...c, id: crypto.randomUUID() }))
-  }
-  return {
-    id:   crypto.randomUUID(),
-    type: key,
-    data,
-  }
+  if (!BLOCK_BY_KEY[key]) throw new Error(`Unknown block type: ${key}`)
+  return newBlockOf(key, () => crypto.randomUUID())
 }
 
 export const BLOCK_CATEGORIES = [

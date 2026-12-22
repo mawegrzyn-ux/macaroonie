@@ -36,6 +36,13 @@ export { emptyDoc }
 
 export const DESIGN_VERSION = 1
 export const FONT_STACK = 'Arial, Helvetica, sans-serif'
+/**
+ * The look's fonts (brand fonts, 22 Dec 2026): 'standard' draws every guest
+ * email in FONT_STACK; 'brand' in the heading and body fonts of Brand &
+ * theme (a Google font or the group's own), FONT_STACK behind them for the
+ * email apps that load no fonts (emailMjml.js emailFonts()).
+ */
+export const LOOK_FONTS = Object.freeze(['standard', 'brand'])
 
 export const BLOCK_TYPES = Object.freeze(['columns', 'heading', 'text', 'image', 'button', 'divider', 'spacer', 'details', 'logo', 'footer'])
 /** What a column takes: never a section, the details or the footer. */
@@ -206,6 +213,7 @@ export function defaultLook({ venue = true } = {}) {
       id: 'lf1', type: 'footer',
       data: { doc: richText(venue ? '{venue_name} - {venue_address}' : '{brand}'), legal: true, privacy_link: true, align: 'center' },
     }],
+    fonts: 'standard',
   }
 }
 
@@ -292,7 +300,7 @@ export function normaliseDesign(raw) {
   return { v: DESIGN_VERSION, blocks: cleanList(raw.blocks, 'design', { ids: new Set(), count: 0, max: LIMITS.blocks, details: 0 }) }
 }
 
-/** A look as stored: { v: 1, header, footer }. Anything but v 1 gives the built-in look. */
+/** A look as stored: { v: 1, header, footer, fonts }. Anything but v 1 gives the built-in look. */
 export function normaliseLook(raw) {
   if (!isObj(raw) || raw.v !== DESIGN_VERSION) return defaultLook()
   const ids = new Set()
@@ -300,6 +308,7 @@ export function normaliseLook(raw) {
     v: DESIGN_VERSION,
     header: cleanList(raw.header, 'look', { ids, count: 0, max: LIMITS.lookBlocks, details: 1 }),
     footer: cleanList(raw.footer, 'look', { ids, count: 0, max: LIMITS.lookBlocks, details: 1 }),
+    fonts: LOOK_FONTS.includes(raw.fonts) ? raw.fonts : 'standard',
   }
 }
 

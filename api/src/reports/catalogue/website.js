@@ -47,7 +47,8 @@ export const order = 130
  * them): settings (how something is set up) and out ({ reason: [tables] }).
  */
 export const decisions = {
-  settings: ['tenant_site', 'tenant_business_details', 'website_config', 'website_opening_hours', 'website_menu_documents', 'website_allergen_info', 'website_gallery_images'],
+  // brand_fonts (migration 377): the group's own font files, set up on Brand & theme.
+  settings: ['tenant_site', 'tenant_business_details', 'website_config', 'website_opening_hours', 'website_menu_documents', 'website_allergen_info', 'website_gallery_images', 'brand_fonts'],
   out: {
     // website_preview_links (S3 part 3, migration 341): a link anyone can open, kept as its fingerprint.
     'Secrets and keys': ['staging_access', 'website_preview_links'],

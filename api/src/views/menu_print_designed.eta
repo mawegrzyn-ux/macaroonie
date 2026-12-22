@@ -10,7 +10,11 @@ const m = it.menu
   <title><%= m.name %> — <%= m.tenant_name || '' %></title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="<%= it.fontsUrl %>" rel="stylesheet">
+  <% if (it.fontsUrl) { %><link href="<%= it.fontsUrl %>" rel="stylesheet"><% } %>
+  <% if (it.fontCss) { %>
+  <% /* The group's own fonts (shared/brandFonts.js fontFaceCss(): safe names and addresses only). */ %>
+  <style><%~ it.fontCss %></style>
+  <% } %>
   <style>
     html, body { margin: 0; padding: 0; background: #f0ece5; }
     .print-bar {

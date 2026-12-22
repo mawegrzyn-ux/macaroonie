@@ -143,13 +143,15 @@ import { designContrasts, designFonts, blockCssClass, OWN_FONT_BLOCKS } from '..
 test('D2: colours of parts, type and box keep known values only', () => {
   assert.deepEqual(normaliseDesign({
     colours: { heading: 'nope', text: 'red;x', button: { fg: '#FFF' }, card: '' },
-    type: { heading: { weight: 450, case: 'lower', size: 'huge', font: 'Comic Sans' }, text: { size: 'constructor' } },
+    type: { heading: { weight: 450, case: 'lower', size: 'huge', font: 'Comic Sans"; } body {' }, text: { size: 'constructor', font: 'constructor' } },
     box: { border: { width: 3 }, radius: 'x', width: 'full', shadow: 'toString', min_height: 'screen' },
   }), { colours: { button: { fg: '#ffffff' } }, box: { min_height: 'screen' } })
   assert.deepEqual(normaliseDesign({ box: { border: { width: 4, colour: 'nope' } } }).box, { border: { width: 4, colour: 'border' } })
   assert.equal(normaliseDesign({ box: { border: { width: 0, colour: 'text' } } }).box, undefined, 'no border width is no border')
   assert.deepEqual(normaliseDesign({ type: { heading: { font: '@script', weight: '700' }, text: { font: 'Lora' } } }).type,
     { heading: { font: '@script', weight: 700 }, text: { font: 'Lora' } })
+  // A group's own font (shared/brandFonts.js) is a font's name like Google's.
+  assert.deepEqual(normaliseDesign({ type: { heading: { font: 'Acme Sans' } } }).type, { heading: { font: 'Acme Sans' } })
 })
 
 test('D2: the wrapper names what is set in data-set and writes the variables the page-wide rules read', () => {

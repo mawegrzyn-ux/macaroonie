@@ -22,7 +22,7 @@
 //   spacing      sm | md | lg            space above and below
 //   container, boxed_step                shared with every sectional block
 
-import { FONT_WEIGHTS, fontStack } from './fonts.js'
+import { fontStack, isFontName, isGoogleFont } from './fonts.js'
 
 export const HEADING_DEFAULTS = {
   heading: 'Section heading',
@@ -85,13 +85,15 @@ export const THEME_FONT_VARS = {
 /**
  * A block's font choice -> { family, google }: '' is `themeVar` (the
  * theme's font for that part), '@heading', '@body' or '@script' (Accent) one
- * of the theme's fonts, a font from shared/fonts.js that font (google: the
- * name to load). Any other name falls back to `themeVar`. Used by the
- * Heading block, the CTA strip, the hero and Scrolling text.
+ * of the theme's fonts, a font's name that font (google: the name to load
+ * from Google, null for one of the group's own, whose @font-face the page
+ * carries, shared/brandFonts.js). Any other value falls back to
+ * `themeVar`. Used by the Heading block, the CTA strip, the hero and
+ * Scrolling text.
  */
 export function blockFont(v, themeVar) {
   const f = String(v || '').trim()
-  if (f && Object.hasOwn(FONT_WEIGHTS, f)) return { family: fontStack(f), google: f }
+  if (isFontName(f)) return { family: fontStack(f), google: isGoogleFont(f) ? f : null }
   if (Object.hasOwn(THEME_FONT_VARS, f)) return { family: THEME_FONT_VARS[f], google: null }
   return { family: themeVar, google: null }
 }

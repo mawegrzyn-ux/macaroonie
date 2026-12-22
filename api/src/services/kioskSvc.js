@@ -39,6 +39,7 @@ import { printLayouts } from './printDesignSvc.js'
 import { cardMachineOf } from './cardSvc.js'
 import { deviceLoyalty } from './loyaltySvc.js'
 import { deviceVouchers } from './voucherSvc.js'
+import { loadBrandFonts } from './brandFontsSvc.js'
 
 // The device id a preview runs as (never a real device).
 export const PREVIEW_DEVICE_ID = '00000000-0000-4000-8000-00000000000a'
@@ -164,6 +165,9 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
     // Vouchers is off, else { spend } (payMethods() offers Gift voucher when
     // the design's pay_voucher is on too). Previews show it but take no hold.
     vouchers: await deviceVouchers(tx, tenantId, venueId, 'kiosk'),
+    // The group's own fonts the design names (brand fonts, migration 377):
+    // the kiosk writes their @font-face rules (KioskApp.jsx, shared/brandFonts.js).
+    fonts: (await loadBrandFonts(tx, tenantId)).filter(f => f.family === finalDesign.brand?.font_heading || f.family === finalDesign.brand?.font_body),
   }
   config.version = sha256(JSON.stringify(config)).slice(0, 16)
   // Sold out and the prices stamp come after the version (liveFields() in posSvc.js).

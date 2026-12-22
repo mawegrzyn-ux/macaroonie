@@ -176,9 +176,11 @@ function _buildGfUrl(fonts) {
 const _gfUrl = _buildGfUrl([_ff, _calFf, _slotFf])
 
 const _sysStack = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-/* A font name reaches the style block only when it is one from the list:
-   a name typed into the widget's address could otherwise end the style. */
-const _knownFont = function (f) { return f && Object.prototype.hasOwnProperty.call(_FONT_WEIGHTS, f) ? f : '' }
+/* A font name reaches the style block only when it is one from the list
+   or one of the group's own fonts (it.brandFamilies, brand fonts): a name
+   typed into the widget's address could otherwise end the style. */
+const _ownFonts = Array.isArray(it.brandFamilies) ? it.brandFamilies : []
+const _knownFont = function (f) { return f && (Object.prototype.hasOwnProperty.call(_FONT_WEIGHTS, f) || _ownFonts.indexOf(f) >= 0) ? f : '' }
 const _ffCss     = _knownFont(_ff)     ? ('"' + _ff     + '", ' + _sysStack) : _sysStack
 const _calFfCss  = _knownFont(_calFf)  ? ('"' + _calFf  + '", ' + _sysStack) : _sysStack
 const _slotFfCss = _knownFont(_slotFf) ? ('"' + _slotFf + '", ' + _sysStack) : _sysStack
@@ -195,6 +197,10 @@ const _accentEffective = _btnBg || it.accent
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="<%= _gfUrl %>" />
+  <% } %>
+  <% if (it.brandFontCss) { %>
+    <% /* The group's own fonts (shared/brandFonts.js fontFaceCss(): safe names and addresses only). */ %>
+    <style><%~ it.brandFontCss %></style>
   <% } %>
   <style>
     :root {

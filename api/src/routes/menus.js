@@ -31,10 +31,14 @@ import {
 } from '../services/menuReleases.js'
 import {
   BLOCK_TYPES, MAX_PAGES, MAX_BLOCKS, MENU_LAYOUT_CSS,
-  normalizeLayout, layoutGeometry, buildContext, renderPageHtml, layoutFontsUrl,
+  normalizeLayout, layoutGeometry, buildContext, renderPageHtml, layoutFontsUrl, layoutFonts,
 } from '../../../shared/menuLayout.js'
 import { endsInGrid } from '../../../shared/printGrid.js'
-import { FONT_OPTIONS } from '../../../shared/fonts.js'
+import { isFontName } from '../../../shared/fonts.js'
+import { fontFaceCss } from '../../../shared/brandFonts.js'
+import { brandFontsOf } from '../services/brandFontsSvc.js'
+// A font's name: one on the list or a group's own (brand fonts, shared/brandFonts.js).
+const FontName = z.string().max(60).refine(isFontName, { message: 'Not a font\'s name' })
 import { ALLERGEN_LEVELS, allergenKey, menuTags, noticeOf } from '../../../shared/menuTags.js'
 import { cleanTax } from '../../../shared/tax.js'
 import { menuSaveBody } from '../../../shared/menuSave.js'
@@ -255,7 +259,7 @@ const LayoutBlock = z.object({
     style:            z.enum(['heading', 'subheading', 'body', 'script', 'small', 'thin', 'thick', 'dotted', 'double']).optional(),
     url:              z.string().max(2000).optional(),
     fit:              z.enum(['contain', 'cover']).optional(),
-    font:             z.enum(FONT_OPTIONS).optional(),
+    font:             FontName.optional(),
     callout_ids:      z.array(z.string().uuid()).max(50).optional(),
   }).default({}),
 })
@@ -272,9 +276,9 @@ export const LayoutBody = z.object({
   fold:        z.enum(['none', 'vertical', 'horizontal']).default('none'),
   fold_gap_mm: z.number().min(0).max(40).default(10),
   fold_line:   z.boolean().default(false),
-  font_body:    z.enum(FONT_OPTIONS).default('Inter'),
-  font_heading: z.enum(FONT_OPTIONS).default('Fraunces'),
-  font_script:  z.enum(FONT_OPTIONS).default('Caveat'),
+  font_body:    FontName.default('Inter'),
+  font_heading: FontName.default('Fraunces'),
+  font_script:  FontName.default('Caveat'),
   // Ink colours from the theme maker (shared/themeKit.js); null = standard.
   ink_color:    z.string().regex(/^#[0-9a-f]{6}$/i).nullable().default(null),
   accent_color: z.string().regex(/^#[0-9a-f]{6}$/i).nullable().default(null),
@@ -1179,6 +1183,8 @@ export default async function menusRoutes(app) {
         menu,
         css: MENU_LAYOUT_CSS,
         fontsUrl: layoutFontsUrl(layout),
+        // The group's own fonts the layout names (brand fonts, migration 377).
+        fontCss: fontFaceCss(await brandFontsOf(meta.tenant_id), { names: layoutFonts(layout) }),
         pagesHtml: layout.pages.map((_, i) => renderPageHtml(layout, ctx, i)),
         pageW: g.pageW,
         pageH: g.pageH,

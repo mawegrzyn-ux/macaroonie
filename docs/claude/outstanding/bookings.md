@@ -164,7 +164,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **445. The Test data page's Help and Docs sections are claimed by hs** *(found 19 Dec 2026 by the Test platform PR A review; on main before it)*
 - `areas.json` gives `admin/src/pages/help/test-data.jsx` and `admin/src/pages/docs/test-data.jsx` to hs, while the page (`TestData.jsx`), its route (`routes/testData.js`) and the `test_data` module are bookings'. So a bookings change to the page has to name hs in its title. Fix, as a small pull request of its own: move the two section files to bookings, or split each into a bookings section (the bookings tools) and an hs section (the H&S test logs).
 
-**498. Schedule.jsx invalidates with TanStack v4's call (22 Dec 2026, found with the exception delete fix, not built)**
+**501. Schedule.jsx invalidates with TanStack v4's call (22 Dec 2026, found with the exception delete fix, not built)**
 - `admin/src/pages/Schedule.jsx` calls `qc.invalidateQueries(['schedule', venueId])` and `qc.invalidateQueries(['exceptions', venueId])` (ten places). In v5 the first argument is a filters object, so an array is read as filters with no `queryKey` and every query in the cache is marked stale and refetched, not only the schedule's. It works, at the cost of extra requests after each save. Fix: `qc.invalidateQueries({ queryKey: ['schedule', venueId] })` and the same for `exceptions`, then check the page's saves still refresh it.
 
 **499. A schedule exception's card shows its dates as "01T00:00:00.000Z/03/2027" (22 Dec 2026, found by the browser check of the exception delete fix, not built)**

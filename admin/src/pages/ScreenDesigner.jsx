@@ -62,6 +62,7 @@ import { useAiStatus } from '@/components/ai/ChatView'
 import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { wroteWords } from '@shared/screenAssist.js'
+import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
 
 const ICONS = {
   heading: Heading, text: Type, menu: ListOrdered, dish: Star, price: PoundSterling,
@@ -172,6 +173,8 @@ function useVenues() {
 
 export default function ScreenDesigner() {
   const { id } = useParams()
+  // The group's own fonts (brand fonts): their @font-face rules on the page, for the canvas and the font lists.
+  useBrandFonts()
   const navigate = useNavigate()
   const api = useApi()
   const qc = useQueryClient()

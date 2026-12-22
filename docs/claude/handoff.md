@@ -8,10 +8,11 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 22 Dec 2026 at about 10:55Z, after gift vouchers P1 and P2 (#661, 00ef5b5: reports,
-Today and Pepper for vouchers) were merged; CI green on the first round, one review round and one
-fix round. The next session starts from this file: ask the owner what to work on (SOS step 4);
-nothing below is to be started without them.
+Last written: 22 Dec 2026 at about 20:10Z, after Pepper in the page builder and brand fonts
+(#664, 0ad6cbf: Build with Pepper in the page builder, a group's own fonts in every designer,
+migration 377) were merged; CI green on the first round, one review round with skeptics and two
+fix rounds (the second after a review of the first; the limit). The next session starts from this
+file: ask the owner what to work on (SOS step 4); nothing below is to be started without them.
 
 ## Standing instructions
 
@@ -45,11 +46,18 @@ what order, what is not to be touched.
   while building it; more may turn up.
 - **The owner works in cloud sessions.** They cannot commit from this container in GitHub
   Desktop: when work is done, ask whether to push a branch or open a pull request.
+- **One piece of work may span areas when the owner asks for it whole** (#664: the fonts in every
+  designer, 11 areas by the area map). The pull request's title names the areas and the shared
+  files (rule 30); otherwise a change another area needs still goes first on its own.
 
 ## Held and why
 
 Work built or planned but held back, and what releases it.
 
+- **Pepper changing pages from the chat**: the owner's answer was "later"; the chat only points to
+  the page builder with a link (`docs/claude/outstanding/website.md` item 497).
+- **A review of #664's fix round 2**: not run, as two fix rounds is the limit (rule 32); round 2 was
+  checked by the tests and the browser. A review, and any fix it calls for, on the owner's say-so.
 - **The sequencer queue** (`docs/claude/outstanding/sim.md` item 281, device events waiting past
   500 ms at 50 venues): held until the owner says start.
 - **The Cognito switch** (`docs/claude/outstanding/core.md` item 195 and the plan): the owner holds
@@ -79,9 +87,12 @@ Questions put to the owner with no answer yet, and the work that stops until the
   one). P1 and P2 left item 496: the issue and extend forms aren't built (plain forms can't carry
   them); say whether to build a form type that can.
 - **Merging from a session**: the session's permission check held the merge call on #661 until the
-  owner granted that one command (about 38 minutes). If merges should go through without that,
-  the owner's call is how (an allow rule for the merge call); until then expect one approval per
-  merge.
+  owner granted that one command (about 38 minutes); #664's merge call went through at once (auto
+  mode). If merges should always go through, the owner's call is how (an allow rule for the merge
+  call).
+- **Brand fonts** (`docs/claude/outstanding/website.md` item 498): fonts on S3 storage would need
+  the bucket's CORS (local storage today serves them on every host); say if a "used by" list beside
+  each font, or a check of the whole font file, is wanted.
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
   (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
@@ -92,5 +103,6 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 "Nothing in flight" once the wave is merged.
 
 Nothing in flight once this file's pull request is merged: no open worktree or pull request, and
-no background run. The estimate rows are complete to gift vouchers P1 and P2 (#661); this file's
-own pull request has no row.
+no background run. The estimate rows are complete to Pepper in the page builder and brand fonts
+(#664); this file's own pull request has no row. The branch `claude/pepper-page-assist-fonts` holds
+only merged work.

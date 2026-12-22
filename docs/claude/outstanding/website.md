@@ -217,3 +217,28 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - A declined card's outcome in the chat reads "Cancelled, nothing changed" (`STATUS.cancelled`; an expired hold is also `cancelled`, with the error `expired`). On the "Cancel this booking?" card that can read as if the booking was cancelled; "Not done, nothing changed" or similar would be plainer, with the expired case kept apart.
 - The operator Help for the website chat is pepper's (`admin/src/pages/help/ai-assistant.jsx`, "The chat on your website": "presses Confirm on the card in the chat"): a sentence on the window belongs there.
 - The window opening only after a reply has finished was checked in the browser with the reply arriving in one piece (routed by Playwright); a reply streaming slowly with a card in the middle was checked by reading the code (`offerChoice()` returns while busy, and the line's button is off while busy).
+
+**497. Website: what Pepper in the page builder left** *(noted 22 Dec 2026)*
+- The chat doesn't change pages: it gives the page builder's link (the owner's call, "later"). `open_page` links only to the bare `/website/builder`, not to the page or block (`shared/nav/website.js` declares no deep-link parameters; the Website page reads `?section&venue&page&block` itself).
+- Not written by Pepper: the gallery's pictures (a category or picked items by media id), the inline menu's sections and dishes (only the menu by its ref), order options' cards, typed dishes (`dish_list`), the header and footer, the booking widget's own settings, block names, anchors and hiding.
+- Pepper never sees the page drawn: it reads the blocks' data, so it judges the look from the settings only. The contrast note covers the words a scheme or colour change leaves hard to read, not pictures behind them.
+- Rich text with underlining, quotes, pictures, tables or its own styles (`richFixed()`) isn't rewritten; italics in rich text Pepper rewrites are lost (it writes bold and links only).
+- The picture suggestions live in the builder until dealt with: a reload, another page or Load the saved page drops them (the block keeps no picture).
+- The blocks the builder doesn't offer on a page (`hidden`: PDF menus off, vouchers off) are sent by the builder; the API trusts that list to narrow what Pepper may add (a block it adds anyway shows nothing on the site, as one added by hand would).
+- A fact check covers addresses, phone numbers, emails, web addresses, amounts and a story stamp's number; other numbers (years in a heading, a count of dishes) aren't checked, as in the designers' assists.
+- One answer is one Undo: there is no taking out one of Pepper's changes and keeping the rest (Ctrl+Z steps back the whole answer).
+- A new page's brief is cleared once the page is made: if that first ask fails (Pepper off, a time-out), the Build with Pepper box opens empty and the person types the brief again. `AskRow` (pepper's, every designer's) takes no starting words; the review of 22 Dec 2026 left it as a nit.
+- A list (buttons, questions and answers, scrolling words) changes as a whole: one item Pepper can't write (a new diet word, a link to nowhere, too long) keeps every item as it was, so its other changes to that list are lost too, with the note saying why.
+
+**498. Website: what brand fonts left** *(noted 22 Dec 2026)*
+- S3 storage: a font's address is the bucket's, another origin, and browsers refuse a font without `Access-Control-Allow-Origin`. Nothing in the repo sets the bucket's CORS; local storage (the server today) serves `/uploads` same-origin on every host.
+- The live site reads `brand_fonts` as it is, not from the published copy: removing a font changes the live site at once, and a font uploaded but not picked changes nothing until a change that picks it is published.
+- Nothing stops removing a font that designs use; their words fall back to the system or default font. A "used by" list beside each font would help.
+- Pepper's slide decks draw no web fonts at all (`font-src 'none'`), Google's or the group's; the theme maker's model can't propose a group's own font (its schema lists Google's); Pepper's page assist names only fonts that exist.
+- No subsetting or conversion: a TTF or OTF is served as uploaded (larger than WOFF2). No variable-font axes: a variable file is one weight as far as the list goes.
+- Emails: only some email apps load web fonts (Apple Mail, iPhone, some others); Gmail, Outlook on Windows and most others show Arial. The look's choice is all or nothing for the group's emails.
+- Rich text fonts named inline in the inline menu's line (`siteDataSvc.js` `extractRichTextFonts()`) still load only Google ones; a group's own works there only because the page carries every face anyway.
+- A file is taken as a font by its first four bytes only (`fontFormat()`): a text file starting "true" passes as a TTF. It is stored and served as `font/ttf`, so a browser only fails to draw it (no script runs); checking the table directory or the WOFF length field would refuse it. The review of 22 Dec 2026 left it as a nit.
+- The kiosk's and themes' Google lists (`KIOSK_EXTRA_FONTS`, `DISPLAY_FONT_WEIGHTS`, `SCREEN_FONT_WEIGHTS`) are three near-copies older than this branch; the upload route passes the theme's and the screens' to `familyProblem()`. One list of display fonts in `shared/fonts.js` would let the admin's own check see them too.
+- The font chips on the Your fonts card still show the file type (WOFF2 48 KB).
+- The admin's own name check (`familyProblem()` in `BrandFonts.jsx`) has no kiosk or screen display fonts (`listed`), as passing them would put `shared/screenLayout.js` in the main bundle: "Bebas Neue" is refused only after the file is sent.

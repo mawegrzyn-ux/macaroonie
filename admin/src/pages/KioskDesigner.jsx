@@ -58,6 +58,7 @@ import {
   usePosVenue, usePosSetup, VenueSelect, Field, inputCls, ErrorNote, Segmented, SortableRows, Toggle, NumberBox, Btn,
 } from '@/components/pos/shared'
 import { kioskDesign } from '@/components/pos/KiosksSection'
+import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
 
 const FONTS = [SYSTEM_FONT, ...KIOSK_FONTS]
 // Screens the preview can try the design on (Try on): each upright, in the
@@ -1933,6 +1934,8 @@ function summaryOf(id, d) {
 
 export default function KioskDesigner() {
   const { id } = useParams()
+  // The group's own fonts (brand fonts): their @font-face rules on the page, for the canvas and the font lists.
+  useBrandFonts()
   const navigate = useNavigate()
   const api = useApi()
   const qc = useQueryClient()

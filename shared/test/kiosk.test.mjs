@@ -70,7 +70,7 @@ const order = (basket, extra = {}) => kioskOrder(config, basket, { device: KIOSK
 
 test('design: defaults, clamps, drops what it does not know', () => {
   const d = normaliseDesign({
-    brand: { colors: { primary: '#FF0000', text: 'red' }, radius: 99, font_heading: 'Comic Sans' },
+    brand: { colors: { primary: '#FF0000', text: 'red' }, radius: 99, font_heading: 'Comic Sans;}', font_body: 'Acme Sans' },
     start: { media: [{ type: 'video', url: '/uploads/a.mp4' }, { url: 'javascript:alert(1)' }], type_cards: { [EAT_IN]: { label: "I'm staying", icon: 'eat_in' }, nope: {} } },
     languages: { source: 'es', enabled: ['en', 'xx', 'es', 'fr'] },
     menu: { columns: 9, hidden_section_ids: [SECTION, 'bad'], banners: [{ image_url: '/b.jpg', link: { kind: 'item', id: WINGS.id } }] },
@@ -80,7 +80,8 @@ test('design: defaults, clamps, drops what it does not know', () => {
   assert.equal(d.brand.colors.primary, '#ff0000')
   assert.equal(d.brand.colors.text, '#1b1b1b')
   assert.equal(d.brand.radius, 32)
-  assert.equal(d.brand.font_heading, 'Oswald')
+  assert.equal(d.brand.font_heading, 'Oswald', 'a name no CSS can hold')
+  assert.equal(d.brand.font_body, 'Acme Sans', 'a group\'s own font (brand fonts) is a font\'s name')
   assert.deepEqual(d.start.media.map(m => m.type), ['video'])
   assert.deepEqual(Object.keys(d.start.type_cards), [EAT_IN])
   assert.deepEqual(d.languages, { source: 'es', enabled: ['es', 'en', 'fr'] })

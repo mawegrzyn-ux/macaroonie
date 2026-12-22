@@ -1,7 +1,10 @@
 // The website: the tenant's site and a venue's, pages (the built-in Loyalty
 // page too), reviews, a media category, one publish (History's first row,
 // website S3 part 2: made.publishId) and a preview link to it (part 3:
-// made.previewLinkId).
+// made.previewLinkId), and a brand font (migration 377).
+import { getApp } from '../app.mjs'
+import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../../../src/middleware/auth.js'
+
 export const order = 90
 // Named id parameters and the tables their ids come from (the cross-tenant sweep).
 export const kinds = { publishId: ['website_publishes'], previewLinkId: ['website_preview_links'] }
@@ -42,4 +45,27 @@ export async function fill(ctx) {
     }))
     if (link?.id) made.previewLinkId = link.id
   }
+  // A brand font: a file, so multipart, outside the writes the sweep sends again.
+  await step('brand font', () => uploadFont(ctx, mark + ' Sans'))
+}
+
+// POST /api/website/fonts with a small WOFF2-shaped file (its first bytes are what is checked).
+async function uploadFont({ sub, tenantId }, family) {
+  const boundary = '----fx' + Math.random().toString(16).slice(2)
+  const field = (k, v) => Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`)
+  const payload = Buffer.concat([
+    field('family', family), field('weight', '400'), field('style', 'normal'), field('licence', 'yes'),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="brand.woff2"\r\nContent-Type: font/woff2\r\n\r\n`),
+    Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(40, 7)]), Buffer.from(`\r\n--${boundary}--\r\n`),
+  ])
+  const app = await getApp()
+  const res = await app.inject({
+    method: 'POST', url: '/api/website/fonts', payload,
+    headers: {
+      authorization: 'Bearer test:' + sub, 'x-tenant-id': tenantId,
+      'content-type': `multipart/form-data; boundary=${boundary}`, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET,
+    },
+  })
+  if (res.statusCode !== 201) throw new Error('brand font upload: ' + res.statusCode + ' ' + res.body)
+  return JSON.parse(res.body)
 }

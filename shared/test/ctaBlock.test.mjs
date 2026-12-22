@@ -113,7 +113,7 @@ test('a picture beside the text: wider, on the side asked; a bad address draws a
   assert.equal(ctaLayout({ visual: 'image', container: 'wide' }).styles.inner['max-width'], '1100px')
 })
 
-test('fonts: each part its own, a picked font loads once, an unknown name falls back to the theme', () => {
+test('fonts: each part its own, a picked font loads once, a group\'s own font is drawn but not asked of Google, anything else falls back to the theme', () => {
   const c = ctaLayout({ heading_font: 'Caveat', text_font: '@heading', button_font: 'Caveat', heading_size: 'xl',
     heading_weight: '300', heading_italic: true, heading_caps: true, text_size: 'lg', text_italic: true, button_caps: true })
   assert.equal(c.styles.heading['font-family'], "'Caveat', cursive")
@@ -128,7 +128,7 @@ test('fonts: each part its own, a picked font loads once, an unknown name falls 
   assert.equal(c.styles.sub['font-style'], 'italic')
   assert.equal(c.styles.sub['font-size'], 'calc(var(--fs-base, 16px) * 1.35)')
   assert.equal(c.styles.buttonPrimary['text-transform'], 'uppercase')
-  const odd = ctaLayout({ heading_font: 'Comic Sans', heading_size: 'giant', heading_weight: '950', text_font: '@body' })
+  const odd = ctaLayout({ heading_font: 'Comic Sans;}', heading_size: 'giant', heading_weight: '950', text_font: '@body' })
   assert.equal(odd.styles.heading['font-family'], 'var(--f-heading)')
   assert.equal(odd.styles.heading['font-size'], HEADING_SIZES.md)
   assert.equal(odd.styles.heading['font-weight'], 'var(--fw-heading, 700)')
@@ -136,7 +136,11 @@ test('fonts: each part its own, a picked font loads once, an unknown name falls 
   assert.deepEqual(odd.fonts, [])
   assert.equal(ctaLayout({ heading_font: '@body' }).styles.heading['font-family'], 'var(--f-body)')
   // The same font rule as the Heading block.
-  assert.equal(headingLayout({ font_family: 'Comic Sans' }).styles.heading['font-family'], 'var(--f-heading)')
+  assert.equal(headingLayout({ font_family: 'Comic Sans;}' }).styles.heading['font-family'], 'var(--f-heading)')
+  const own = ctaLayout({ heading_font: 'Acme Sans' })
+  assert.equal(own.styles.heading['font-family'], "'Acme Sans', sans-serif")
+  assert.deepEqual(own.fonts, [], 'a group\'s own font has its @font-face on the page, never a Google address')
+  assert.equal(headingLayout({ font_family: 'Acme Sans' }).styles.heading['font-family'], "'Acme Sans', sans-serif")
   assert.equal(headingLayout({ font_family: 'Caveat' }).styles.heading['font-family'], "'Caveat', cursive")
 })
 

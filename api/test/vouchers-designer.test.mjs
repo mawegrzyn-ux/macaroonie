@@ -150,7 +150,7 @@ test('a block outside the card, or not on whole grid cells, is refused and nothi
   const other = [
     ['an unknown block', card(face([{ id: 'x', type: 'barcode', x: 0, y: 0, w: 4, h: 3, opts: {} }])), /block/i],
     ['an unknown size', card(face(), { size: 'A5' }), /size/i],
-    ['an unknown font', card(face([{ id: 'x', type: 'text', x: 0, y: 0, w: 4, h: 3, opts: { font: 'Comic Sans' } }])), /font/i],
+    ['an unknown font', card(face([{ id: 'x', type: 'text', x: 0, y: 0, w: 4, h: 3, opts: { font: 'Comic;Sans' } }])), /font/i],
     ['a colour that isn\'t one', card(face([], { color: 'red' })), /colour/i],
     ['the same block twice', card(face([{ id: 'x', type: 'code', x: 0, y: 0, w: 4, h: 3 }, { id: 'x', type: 'qr', x: 4, y: 0, w: 4, h: 6 }])), /twice/i],
     ['a card with no front', { size: 'card', back: face() }, /front/i],
@@ -207,13 +207,13 @@ test('GET /brand: the name by the names rule, the logo, the brand colours and fo
   assert.equal(plain.logo_url, null, 'no website yet: no logo')
   assert.ok(plain.name, 'the group\'s name')
   await sql`INSERT INTO tenant_site (tenant_id, subdomain_slug, logo_url, theme)
-            VALUES (${ids.a}, 'cards-a', ${mine.url}, ${sql.json({ colors: { primary: '#224466', text: '#101010' }, typography: { heading_font: 'Lora', body_font: 'Not A Font' } })})
+            VALUES (${ids.a}, 'cards-a', ${mine.url}, ${sql.json({ colors: { primary: '#224466', text: '#101010' }, typography: { heading_font: 'Lora', body_font: 'Not;A Font' } })})
             ON CONFLICT (tenant_id) DO UPDATE SET logo_url = EXCLUDED.logo_url, theme = EXCLUDED.theme`
   const brand = await ok(operator.get('/api/vouchers/brand'), 'Use reads it')
   assert.equal(brand.logo_url, mine.url)
   assert.equal(brand.colours.primary, '#224466')
   assert.equal(brand.colours.text, '#101010')
-  assert.deepEqual(brand.fonts, { heading: 'Lora', body: null }, 'only fonts the card can load')
+  assert.deepEqual(brand.fonts, { heading: 'Lora', body: null }, 'only fonts the card can draw: a font\'s name (the list\'s or a group\'s own, brand fonts)')
   // The name by the names rule (business names): the Brand name, else the
   // Account name.
   assert.deepEqual(plain.names.brand, { name: plain.name, source: 'account' })
