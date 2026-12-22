@@ -200,7 +200,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
   - The Today cards' `act: false` (owner or admin) is worked out from the account and the person switched in (`hasRole()`), as the routes are; Today's assign, snooze and skip stay Manage.
 
 
-**500. The voucher code check in free text: what it lets through and what it refuses** *(no migration, 22 Dec 2026, the code check fix)*
+**502. The voucher code check in free text: what it lets through and what it refuses** *(no migration, 22 Dec 2026, the code check fix)*
   - `codeInText()` lets through a near code (a character wrong, missing or extra) typed in lower case in groups when no group mixes letters and digits, about 1 time in 300 of those, and a near one in lower case with a dash left out; a code in mixed case ("K7qd-2M9x-...") in groups. Every whole code, and every near one in capitals or written together, is found. Pepper copies codes as shown, in capitals.
   - It refuses as a code: a reason with 2 to 6 short words of the alphabet in capitals (no I, L, O or U) of 14 to 18 letters ("SEND THEM BACK NEXT WEEK"), a lower-case run like "sent back 2k26 dec" with a group mixing letters and digits, and one word of 14 or more letters and digits mixed (a long reference). Pepper then asks for other words.
   - The till's Other voucher payment keeps `looksLikeCode()` on its reference: right for one value, but an Other voucher's `ref` for another scheme (free text up to 120) isn't checked for one of our codes at all.
