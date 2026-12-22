@@ -183,3 +183,67 @@ test('a base of all zeros checks the last commit only', () => {
   assert.deepEqual(r.check({ base: '0000000000000000000000000000000000000000' }), [])
   assert.equal(r.check().length, 1)
 })
+
+test('a migration renamed on the branch takes no number with its old name', () => {
+  const r = repo()
+  r.commit('Bad name', { 'migrations/003_counts.sql': 'SELECT 1;\n' })
+  assert.match(messages(r.check())[0], /name a new migration/)
+  r.git('mv', 'migrations/003_counts.sql', 'migrations/003_stock_counts.sql')
+  r.commit('Named right')
+  assert.deepEqual(r.check(), [])
+  r.commit('Swapped', { 'migrations/003_stock_count_sheets.sql': 'SELECT 1;\n' }, ['migrations/003_stock_counts.sql'])
+  assert.deepEqual(r.check(), [])
+})
+
+test('a migration first added in a merge commit is checked too', () => {
+  const r = repo()
+  r.git('checkout', '-q', 'main')
+  r.commit('Theirs', { 'migrations/003_core_theirs.sql': 'SELECT 1;\n' })
+  r.git('checkout', '-q', 'feature')
+  r.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'merge', '-q', '--no-ff', '--no-commit', 'main')
+  r.commit('Merge main, with a migration of my own', { 'migrations/002_stock_low.sql': 'SELECT 1;\n' })
+  const found = messages(r.check())
+  assert.equal(found.length, 1)
+  assert.match(found[0], /002_stock_low\.sql: number 002 is taken on the branch/)
+})
+
+test('the number it suggests is free at the head as well', () => {
+  const r = repo()
+  r.commit('Low', { 'migrations/002_stock_low.sql': 'SELECT 1;\n' })
+  r.commit('Next', { 'migrations/003_stock_next.sql': 'SELECT 1;\n' })
+  const found = messages(r.check())
+  assert.equal(found.length, 1)
+  assert.match(found[0], /Use 004/)
+})
+
+test('moving a file that already holds a byte order mark passes', () => {
+  const r = repo()
+  r.git('checkout', '-q', 'main')
+  r.commit('Old file', { 'shared/old.js': 'export const a = 1\nconst bom = "\uFEFF"\nexport const b = 2\n' })
+  r.git('checkout', '-q', 'feature')
+  r.git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'merge', '-q', '--no-edit', 'main')
+  mkdirSync(path.join(r.dir, 'shared/menus'), { recursive: true })
+  r.git('mv', 'shared/old.js', 'shared/menus/old.js')
+  r.commit('Move it')
+  assert.deepEqual(r.check(), [])
+})
+
+test('a base this clone lacks checks the last commit only, with a note', () => {
+  const r = repo()
+  r.commit('Built with claude-opus-4-1', { 'docs/a.md': 'a\n' })
+  r.commit('Clean', { 'docs/b.md': 'b\n' })
+  const notes = []
+  assert.deepEqual(r.check({ base: '1234567890abcdef1234567890abcdef12345678', notes }), [])
+  assert.equal(notes.length, 1)
+  assert.match(notes[0], /not in this clone/)
+})
+
+test('on main the advice is to leave what the deploy ran', () => {
+  const r = repo()
+  r.commit('Bad name with claude-opus-4-1', { 'migrations/003_counts.sql': 'SELECT 1;\n' })
+  const found = messages(r.check({ onMain: true }))
+  assert.equal(found.length, 2)
+  assert.match(found.find(m => m.startsWith('migrations/')), /leave it \(renaming it would apply it again\)/)
+  assert.match(found.find(m => m.startsWith('commit ')), /history is not rewritten: leave it/)
+  assert.doesNotMatch(found.join('\n'), /Make the branch again/)
+})

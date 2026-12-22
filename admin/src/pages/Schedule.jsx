@@ -646,7 +646,7 @@ function ExceptionCard({ exc, venueId }) {
 
   return (
     <div className="border rounded-lg overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-2.5 bg-background">
+      <div className="flex flex-wrap items-center justify-between gap-y-2 px-3 py-2.5 bg-background">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className={cn(
             'shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded',
@@ -659,7 +659,8 @@ function ExceptionCard({ exc, venueId }) {
           <span className="text-sm font-medium truncate">{exc.name}</span>
           <span className="text-xs text-muted-foreground shrink-0">{dateLabel}</span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Wraps under the name while the delete asks, so its message never pushes the name out. */}
+        <div className="flex items-center gap-1.5 min-w-0 max-w-full ml-auto">
           {!exc.is_closed && (
             <button
               onClick={() => setExpanded(v => !v)}
@@ -672,7 +673,7 @@ function ExceptionCard({ exc, venueId }) {
             onConfirm={() => deleteMutation.mutate()}
             disabled={deleteMutation.isPending}
             label={`Delete ${exc.name}`}
-            message={`Delete "${exc.name}"? Its dates go back to the usual schedule.`}
+            message={`Delete "${exc.name}"? Its dates go back to any other exception that covers them, or else the usual schedule.`}
           />
         </div>
       </div>

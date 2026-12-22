@@ -18,7 +18,9 @@
 //
 // Usage: node scripts/check-rules.mjs [base] [head]     (base origin/main, head HEAD)
 //   In GitHub Actions on a pull request it also reads the title and text (GITHUB_EVENT_PATH).
-//   A base of all zeros (a push that made a branch) checks the head's last commit only.
+//   A base of all zeros (a push that made a branch), or one this clone doesn't hold (a force
+//   push), checks the head's last commit only. On a push to main (GITHUB_EVENT_NAME push) the
+//   advice changes: the deploy has already run what main holds, so nothing there is renamed.
 // Exits 1 with one line per problem; in GitHub Actions each is also an annotation on the file.
 // Plain Node with no dependencies.
 
@@ -47,17 +49,30 @@ function lineOf (text, index) {
   return text.slice(0, index).split('\n').length
 }
 
-function migrationsAt (git, ref) {
-  const out = ref ? git(['ls-tree', '--name-only', ref, 'migrations/'], { allowFail: true }) : ''
-  const numbers = []
-  for (const p of (out || '').split('\n')) {
-    const m = /^migrations\/(\d{3})_/.exec(p)
-    if (m) numbers.push(m[1])
+const pad = n => String(n).padStart(3, '0')
+const numberOf = p => /^migrations\/(\d{3})_/.exec(p)?.[1]
+
+// The numbered migration files a commit holds, by path (cached: the same commits come up often).
+function migrationFiles (git, ref, cache) {
+  if (!ref) return []
+  if (!cache.has(ref)) {
+    const out = git(['ls-tree', '--name-only', ref, 'migrations/'], { allowFail: true }) || ''
+    cache.set(ref, out.split('\n').filter(numberOf))
   }
-  return numbers
+  return cache.get(ref)
+}
+const highestOf = files => files.reduce((h, f) => Math.max(h, Number(numberOf(f))), 0)
+
+// What to do about a migration problem: on a branch, the fix; on main, where the deploy has
+// already run the file (the runner tracks names), leaving it and getting the next one right.
+const ON_MAIN = {
+  name: 'It is on main and the deploy has applied it by this name: leave it (renaming it would apply it again) and name the next one right.',
+  tx: 'It is on main and the deploy has run it: leave it, and put any change in a new migration.',
+  applied: 'It is on main now: the deploy never runs an applied migration again, so the change reaches only new databases. Put the file back as it was in a new pull request, and make the change in a new migration.'
 }
 
-function checkMigrations (git, base, from, head, range, changes, problems) {
+function checkMigrations (git, base, from, head, range, changes, problems, onMain) {
+  const cache = new Map()
   const added = []
   for (const { status, file } of changes) {
     if (!file.startsWith('migrations/')) continue
@@ -66,7 +81,7 @@ function checkMigrations (git, base, from, head, range, changes, problems) {
     if (status === 'A') { added.push({ file, name }); continue }
     if (from && git(['cat-file', '-e', `${from}:${file}`], { allowFail: true }) !== null) {
       const what = status === 'D' ? 'removes' : 'changes'
-      problems.push({ file, message: `${file} is already on the base, so it has been applied: this change ${what} it. Never change what an applied migration does; write a new migration with the next number instead (CLAUDE.md rule 8).` })
+      problems.push({ file, message: `${file} is already on the base, so it has been applied: this change ${what} it (CLAUDE.md rule 8). ${onMain ? ON_MAIN.applied : 'Never change what an applied migration does: write a new migration with the next number instead.'}` })
     }
   }
 
@@ -76,48 +91,56 @@ function checkMigrations (git, base, from, head, range, changes, problems) {
     const content = git(['show', `${head}:${file}`])
     const tx = TX_STATEMENT.exec(content)
     if (tx) {
-      problems.push({ file, line: lineOf(content, tx.index + tx[0].search(/\S/)), message: `${file}: no BEGIN or COMMIT in a migration, the runner wraps each file in a transaction (CLAUDE.md rule 8).` })
+      problems.push({ file, line: lineOf(content, tx.index + tx[0].search(/\S/)), message: `${file}: no BEGIN or COMMIT in a migration, the runner wraps each file in a transaction (CLAUDE.md rule 8).${onMain ? ' ' + ON_MAIN.tx : ''}` })
     }
 
     const m = MIGRATION_NAME.exec(name)
     if (!m) {
-      problems.push({ file, message: `${file}: name a new migration NNN_<area>_<slug>.sql, three digits, an area from docs/claude/areas/, then a slug in lower case (CLAUDE.md rule 8).` })
+      const rule = 'NNN_<area>_<slug>.sql, three digits, an area from docs/claude/areas/, then a slug in lower case'
+      problems.push({ file, message: onMain
+        ? `${file}: a migration is named ${rule} (CLAUDE.md rule 8). ${ON_MAIN.name}`
+        : `${file}: name a new migration ${rule} (CLAUDE.md rule 8).` })
       flagged.add(file)
       continue
     }
     const [, num, area] = m
     if (git(['cat-file', '-e', `${head}:docs/claude/areas/${area}.md`], { allowFail: true }) === null) {
-      problems.push({ file, message: `${file}: "${area}" is not an area (no docs/claude/areas/${area}.md). Name it NNN_<area>_<slug>.sql (CLAUDE.md rule 8).` })
+      problems.push({ file, message: `${file}: "${area}" is not an area (no docs/claude/areas/${area}.md; CLAUDE.md rule 8). ${onMain ? ON_MAIN.name : 'Name it NNN_<area>_<slug>.sql.'}` })
       flagged.add(file)
     }
     if (!byNumber.has(num)) byNumber.set(num, [])
     byNumber.get(num).push(file)
 
     // The number against the branch as it was when this migration was added (the first parent
-    // of the commit that added it): not taken there, and above the highest on main as that
-    // branch last took it in (the merge base of that parent and the base).
-    const adds = (git(['log', '--diff-filter=A', '--format=%H', '--reverse', range, '--', file], { allowFail: true }) || '').trim().split('\n').filter(Boolean)
+    // of the commit that added it, a merge included: -m): not taken there, and above the highest
+    // on main as that branch last took it in (the merge base of that parent and the base). A file
+    // the branch had then and has since renamed or removed, never on main, takes no number.
+    const adds = (git(['log', '-m', '--topo-order', '--reverse', '--diff-filter=A', '--format=%H', range, '--', file], { allowFail: true }) || '').trim().split('\n').filter(Boolean)
     if (!adds.length) continue
     const parent = (git(['rev-parse', '--verify', '--quiet', `${adds[0]}^`], { allowFail: true }) || '').trim() || null
-    const onBranch = migrationsAt(git, parent)
     const mainThen = parent && base ? (git(['merge-base', parent, base], { allowFail: true }) || '').trim() || parent : parent
-    const highest = migrationsAt(git, mainThen).reduce((h, n) => Math.max(h, Number(n)), 0)
+    const atHead = new Set(migrationFiles(git, head, cache))
+    const onMainThen = new Set(migrationFiles(git, mainThen, cache))
+    const onBranch = migrationFiles(git, parent, cache).filter(f => atHead.has(f) || onMainThen.has(f)).map(numberOf)
+    const highest = highestOf([...onMainThen])
     if (onBranch.includes(num) || Number(num) <= highest) {
-      const pad = n => String(n).padStart(3, '0')
       const why = onBranch.includes(num) ? 'is taken on the branch' : `is not above the highest on main (${pad(highest)})`
-      const next = Math.max(highest, ...onBranch.map(Number)) + 1
-      problems.push({ file, message: `${file}: number ${num} ${why} when ${adds[0].slice(0, 7)} added it. Use ${pad(next)}, one more than the highest on main when the branch starts (CLAUDE.md rule 8).` })
+      // The suggestion clears every number in sight: the branch now, main now, and then.
+      const next = Math.max(highest, ...onBranch.map(Number), highestOf(migrationFiles(git, head, cache)), highestOf(migrationFiles(git, base, cache))) + 1
+      const advice = onMain ? ON_MAIN.name : `Use ${pad(next)}, one more than the highest on main when the branch starts.`
+      problems.push({ file, message: `${file}: number ${num} ${why} when ${adds[0].slice(0, 7)} added it (CLAUDE.md rule 8). ${advice}` })
       flagged.add(file)
     }
   }
   for (const [num, files] of byNumber) {
     if (files.length < 2 || files.some(f => flagged.has(f))) continue
-    problems.push({ file: files[1], message: `${files.join(' and ')}: number ${num} is used twice in this change. Give the second the next number (CLAUDE.md rule 8).` })
+    problems.push({ file: files[1], message: `${files.join(' and ')}: number ${num} is used twice in this change (CLAUDE.md rule 8). ${onMain ? ON_MAIN.name : 'Give the second the next number.'}` })
   }
 }
 
 function checkCharacters (git, from, head, problems) {
-  const diff = git(['diff', '--no-renames', '--no-color', '--no-ext-diff', '-U0', from || EMPTY_TREE, head])
+  // -M: a moved file shows only what changed in it, so one that already held a character passes.
+  const diff = git(['diff', '-M', '--no-color', '--no-ext-diff', '-U0', from || EMPTY_TREE, head])
   let file = null
   let inHunk = false
   let newLine = 0
@@ -156,7 +179,7 @@ function checkCharacters (git, from, head, problems) {
   flush()
 }
 
-function checkModelIds (git, range, prText, problems) {
+function checkModelIds (git, range, prText, problems, onMain) {
   const log = git(['log', '--format=%H%x1f%B%x1e', range])
   for (const entry of log.split('\x1e')) {
     const [sha, message = ''] = entry.split('\x1f')
@@ -164,21 +187,32 @@ function checkModelIds (git, range, prText, problems) {
     const hit = MODEL_ID.exec(message)
     if (hit) {
       const subject = message.trim().split('\n')[0].slice(0, 80)
-      problems.push({ message: `commit ${sha.trim().slice(0, 7)} ("${subject}"): "${hit[0]}" is a model id. Keep it out of commit messages (macaroonie-feature-step, section 6): make the branch again with the commit's changes under a clean message, and open the pull request from that branch.` })
+      const advice = onMain
+        ? 'It is on main, whose history is not rewritten: leave it, and keep ids out of the next ones.'
+        : 'Make the branch again with the commit\'s changes under a clean message, and open the pull request from that branch.'
+      problems.push({ message: `commit ${sha.trim().slice(0, 7)} ("${subject}"): "${hit[0]}" is a model id. Keep it out of commit messages (macaroonie-feature-step, section 6). ${advice}` })
     }
   }
   for (const [where, text] of [['title', prText && prText.title], ['text', prText && prText.body]]) {
     const hit = typeof text === 'string' ? MODEL_ID.exec(text) : null
-    if (hit) problems.push({ message: `The pull request's ${where}: "${hit[0]}" is a model id. Take it out of the pull request's ${where}, then push again or rerun this check.` })
+    if (hit) problems.push({ message: `The pull request's ${where}: "${hit[0]}" is a model id. Take it out of the pull request's ${where}, then push a commit: the check reads the ${where} as it was at the last push, and a rerun reads it again as it was then.` })
   }
 }
 
-/** Every problem in the change from base to head: [{ file?, line?, message }]. */
-export function checkRules ({ cwd = process.cwd(), base = 'origin/main', head = 'HEAD', prText = null } = {}) {
+/**
+ * Every problem in the change from base to head: [{ file?, line?, message }].
+ * onMain: the change is on main already (a push), so the advice is to leave what the deploy ran.
+ * notes: an array that gets a line for anything the reader should know (a base this clone lacks).
+ */
+export function checkRules ({ cwd = process.cwd(), base = 'origin/main', head = 'HEAD', prText = null, onMain = false, notes = [] } = {}) {
   const git = runner(cwd)
   const headSha = git(['rev-parse', '--verify', `${head}^{commit}`]).trim()
   let from
-  const zero = !base || /^0+$/.test(base)
+  let zero = !base || /^0+$/.test(base)
+  if (!zero && git(['rev-parse', '--verify', '--quiet', `${base}^{commit}`], { allowFail: true }) === null) {
+    notes.push(`${base} is not in this clone (a force push leaves the old tip behind): checking the last commit only.`)
+    zero = true
+  }
   if (zero) {
     from = (git(['rev-parse', '--verify', '--quiet', `${headSha}^`], { allowFail: true }) || '').trim() || null
   } else {
@@ -193,9 +227,9 @@ export function checkRules ({ cwd = process.cwd(), base = 'origin/main', head = 
   }
 
   const problems = []
-  checkMigrations(git, zero ? null : base, from, headSha, range, changes, problems)
+  checkMigrations(git, zero ? null : base, from, headSha, range, changes, problems, onMain)
   checkCharacters(git, from, headSha, problems)
-  checkModelIds(git, range, prText, problems)
+  checkModelIds(git, range, prText, problems, onMain)
   return problems
 }
 
@@ -216,13 +250,15 @@ const escapeProp = s => escapeData(s).replace(/:/g, '%3A').replace(/,/g, '%2C')
 function main () {
   const [base = 'origin/main', head = 'HEAD'] = process.argv.slice(2)
   let problems
+  const notes = []
   try {
-    problems = checkRules({ base, head, prText: prTextFromEvent() })
+    problems = checkRules({ base, head, prText: prTextFromEvent(), onMain: process.env.GITHUB_EVENT_NAME === 'push', notes })
   } catch (e) {
     console.error(e.message)
     process.exit(2)
   }
   const actions = process.env.GITHUB_ACTIONS === 'true'
+  for (const n of notes) console.log(actions ? `::notice::${escapeData(n)}` : n)
   for (const p of problems) {
     if (actions) {
       const where = p.file ? ` file=${escapeProp(p.file)}${p.line ? `,line=${p.line}` : ''}` : ''
