@@ -8,10 +8,10 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 20 Dec 2026 at about 13:25Z, after the Claude Code setup part 2 (#659, 1967af6:
-the guard hook, the CLAUDE.md trim, the stop rule) was merged; CI green on the first round. The
-next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is
-to be started without them.
+Last written: 22 Dec 2026 at about 10:55Z, after gift vouchers P1 and P2 (#661, 00ef5b5: reports,
+Today and Pepper for vouchers) were merged; CI green on the first round, one review round and one
+fix round. The next session starts from this file: ask the owner what to work on (SOS step 4);
+nothing below is to be started without them.
 
 ## Standing instructions
 
@@ -52,8 +52,6 @@ Work built or planned but held back, and what releases it.
 
 - **The sequencer queue** (`docs/claude/outstanding/sim.md` item 281, device events waiting past
   500 ms at 50 venues): held until the owner says start.
-- **Vouchers P1 and P2** (`docs/VOUCHERS.md`; `docs/claude/outstanding/vouchers.md`): held until
-  the owner says start.
 - **The Cognito switch** (`docs/claude/outstanding/core.md` item 195 and the plan): the owner holds
   the decision while the Auth0 sign-in fixes run.
 - **The rest of the Claude Code best-practice review** (20 Dec 2026), not approved yet: a CI rules
@@ -75,8 +73,15 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **The test platform** (`docs/claude/outstanding/testing.md`): the items marked as questions for the
   owner, among them 473 (an October clock-change moment), 474 (a missed Monday mail), 493 (the parked
   till and hub trials) and 494 ("ordering on 8 real devices").
-- **Vouchers**: the owner questions in `docs/claude/outstanding/vouchers.md`, and the Connect
-  webhook's dispute events to switch on at Stripe.
+- **Vouchers**: the owner questions in `docs/claude/outstanding/vouchers.md` (item 455, one rule
+  for spending vouchers while they are switched off), and the Connect webhook's dispute events to
+  switch on at Stripe (until then Today's dispute card shows only vouchers already put on hold for
+  one). P1 and P2 left item 496: the issue and extend forms aren't built (plain forms can't carry
+  them); say whether to build a form type that can.
+- **Merging from a session**: the session's permission check held the merge call on #661 until the
+  owner granted that one command (about 38 minutes). If merges should go through without that,
+  the owner's call is how (an allow rule for the merge call); until then expect one approval per
+  merge.
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
   (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
@@ -86,5 +91,6 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-Nothing in flight: no open worktree, branch or pull request, and no background run. The estimate
-rows are complete to the Claude Code setup part 2 (#659); this file's own pull request has no row.
+Nothing in flight once this file's pull request is merged: no open worktree or pull request, and
+no background run. The estimate rows are complete to gift vouchers P1 and P2 (#661); this file's
+own pull request has no row.
