@@ -1966,6 +1966,7 @@
     "admin/src/pages/Vouchers.jsx",
     "admin/src/pages/docs/vouchers.jsx",
     "admin/src/pages/help/vouchers.jsx",
+    "api/src/ai/tools/vouchers.js",
     "api/src/assets/voucher*.js",
     "api/src/jobs/vouchers.js",
     "api/src/routes/voucherApi.js",

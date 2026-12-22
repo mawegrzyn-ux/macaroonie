@@ -568,6 +568,9 @@ function changeDetail(r) {
     case 'add_local_event':       return [x.added, x.at].filter(Boolean).join(', ')
     case 'run_local_capture':     return (x.started || []).join(', ') || null
     case 'delete_local_info':     return [x.deleted != null ? x.deleted + ' deleted' : null, x.hidden_instead ? x.hidden_instead + ' hidden' : null, x.days].filter(Boolean).join(', ') || null
+    case 'resend_voucher':        return x.voucher || null
+    case 'extend_voucher':        return x.voucher ? x.voucher + (x.expires_on ? ' to ' + x.expires_on : '') : null
+    case 'cancel_voucher':        return x.voucher || null
     case 'build_report':          return x.saved || null
     case 'change_report':         return x.changed || null
     case 'copy_report':           return x.as || null

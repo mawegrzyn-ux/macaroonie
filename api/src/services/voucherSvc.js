@@ -61,6 +61,8 @@
 //   forgetVoucherPerson(tx, tenantId, { role, email_hash, account_id, voucher_id })
 //   forgetOnVoucher                     the office's forget on one voucher
 //   liabilityAt(tx, tenantId, at, by)   the one balance function: gross, SPV VAT, net
+//   balancesAt(tx, tenantId, at, opts)  (P1) its rows, one per voucher with value left at `at`:
+//                                       the reports' voucher_balances work lists them
 //   summary(tx, tenantId)               the Vouchers tab's totals
 //   otherVoucherPayments                the tills' Other voucher payments not settled yet
 //   homeVenue / emailHash / emailHint
@@ -1651,16 +1653,7 @@ export async function resendVoucher(tx, tenantId, id, { by = null, at = new Date
  * row { key, label, count, gross, spv_vat, net }, largest first.
  */
 export async function liabilityAt(tx, tenantId, at = new Date(), by = null) {
-  const rows = await tx`
-    SELECT v.id, v.kind, v.vat_kind, v.vat_rate, v.design_id, d.name AS design_name, v.sold_channel, v.sold_venue_id,
-           sv.name AS venue_name, sum(h.amount_pence)::int AS balance
-      FROM voucher_history h
-      JOIN vouchers v ON v.id = h.voucher_id AND v.tenant_id = h.tenant_id
-      LEFT JOIN voucher_designs d ON d.id = v.design_id AND d.tenant_id = v.tenant_id
-      LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id
-     WHERE h.tenant_id = ${tenantId} AND h.created_at <= ${at}
-     GROUP BY v.id, d.name, sv.name
-    HAVING sum(h.amount_pence) > 0`
+  const rows = await balancesAt(tx, tenantId, at)
   const keyOf = {
     design: r => [r.design_id, r.design_name || 'A design'],
     kind: r => [r.kind, KIND_WORDS[r.kind]],
@@ -1671,15 +1664,41 @@ export async function liabilityAt(tx, tenantId, at = new Date(), by = null) {
   const groups = new Map()
   const add = (t, gross, vat) => { t.count += 1; t.gross += gross; t.spv_vat += vat; t.net += gross - vat }
   for (const r of rows) {
-    const vat = r.vat_kind === 'spv' ? vatIncluded(r.balance, Number(r.vat_rate) || 0) : 0
-    add(total, r.balance, vat)
+    add(total, r.gross, r.spv_vat)
     if (!keyOf) continue
     const [key, label] = keyOf(r)
     if (!groups.has(key)) groups.set(key, { key, label, count: 0, gross: 0, spv_vat: 0, net: 0 })
-    add(groups.get(key), r.balance, vat)
+    add(groups.get(key), r.gross, r.spv_vat)
   }
   const list = [...groups.values()].sort((a, b) => b.gross - a.gross || String(a.label).localeCompare(String(b.label)))
   return { at, ...total, rows: list }
+}
+
+/**
+ * Each voucher with value left at an instant, from its history summed up to
+ * `at` (gift vouchers step P1: liabilityAt() adds these up, and the reports'
+ * voucher_balances work lists them). venueIds: only vouchers sold at one of
+ * these venues (null: every voucher, Head office's too). Each row:
+ * { id, kind, vat_kind, vat_rate, design_id, design_name, sold_channel,
+ *   sold_venue_id, venue_name, gross, spv_vat, net } (pence).
+ */
+export async function balancesAt(tx, tenantId, at = new Date(), { venueIds = null } = {}) {
+  const rows = await tx`
+    SELECT v.id, v.kind, v.vat_kind, v.vat_rate, v.design_id, d.name AS design_name, v.sold_channel, v.sold_venue_id,
+           sv.name AS venue_name, sum(h.amount_pence)::int AS balance
+      FROM voucher_history h
+      JOIN vouchers v ON v.id = h.voucher_id AND v.tenant_id = h.tenant_id
+      LEFT JOIN voucher_designs d ON d.id = v.design_id AND d.tenant_id = v.tenant_id
+      LEFT JOIN venues sv ON sv.id = v.sold_venue_id AND sv.tenant_id = v.tenant_id
+     WHERE h.tenant_id = ${tenantId} AND h.created_at <= ${at}
+       ${venueIds ? tx`AND v.sold_venue_id = ANY(${venueIds}::uuid[])` : tx``}
+     GROUP BY v.id, d.name, sv.name
+    HAVING sum(h.amount_pence) > 0`
+  return rows.map(r => {
+    const spv_vat = r.vat_kind === 'spv' ? vatIncluded(r.balance, Number(r.vat_rate) || 0) : 0
+    const { balance, ...rest } = r
+    return { ...rest, gross: balance, spv_vat, net: balance - spv_vat }
+  })
 }
 
 /**
@@ -1800,6 +1819,91 @@ export async function otherVoucherPayments(tx, tenantId, { days = 60 } = {}) {
      ORDER BY COALESCE(p.at, c.closed_at) DESC NULLS LAST, p.id DESC
      LIMIT 100`
   return rows.map(r => ({ ...r, check_number: r.check_number ?? null }))
+}
+
+/**
+ * What Today shows about vouchers at one venue (gift vouchers step P2;
+ * services/opsToday.js's vouchers source reads it through GET
+ * /api/vouchers/today). Vouchers are the group's, so the group's own matters
+ * show at its home venue only (homeVenue(), the website's venue), once:
+ *   expiring        vouchers active or on hold with value left that expire in
+ *                   the next EXPIRING_DAYS days: those this venue sold, and
+ *                   at the home venue those Head office sold too
+ *   failed_emails   (home venue) voucher emails given up in the last
+ *                   FAILED_EMAIL_DAYS days, on vouchers still active or on
+ *                   hold, with no email sent to them since
+ *   disputed        (home venue) vouchers on hold because a card payment for
+ *                   them is disputed (their latest hold came from a dispute)
+ *   payments        Other voucher payments taken at this venue in the last
+ *                   60 days that no adjust has settled and that name one of
+ *                   the group's vouchers: its number, or the last 4 of
+ *                   exactly one voucher's code (shared/pos/checks.js
+ *                   otherVoucherRef() keeps nothing else), with that voucher
+ * Null for a venue that isn't the tenant's. Test sales are left out.
+ */
+export const EXPIRING_DAYS = 7
+export const FAILED_EMAIL_DAYS = 30
+export async function todayMatters(tx, tenantId, venueId, { at = new Date() } = {}) {
+  const [venue] = await tx`SELECT id, timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
+  if (!venue) return null
+  const home = await homeVenue(tx, tenantId)
+  const isHome = home?.id === venue.id
+  const soon = new Date(toDate(at).getTime() + EXPIRING_DAYS * 86_400_000)
+  const since = new Date(toDate(at).getTime() - FAILED_EMAIL_DAYS * 86_400_000)
+  const [expiring, failed, disputed, payments] = await Promise.all([
+    tx`SELECT v.id, v.voucher_no, v.kind, v.balance_pence, v.expires_at
+         FROM vouchers v
+        WHERE v.tenant_id = ${tenantId} AND v.status IN ('active', 'frozen') AND v.balance_pence > 0
+          AND v.expires_at > ${at} AND v.expires_at <= ${soon}
+          AND (v.sold_venue_id = ${venue.id} ${isHome ? tx`OR v.sold_venue_id IS NULL` : tx``})
+        ORDER BY v.expires_at, v.voucher_no`,
+    isHome ? tx`
+      SELECT e.id, e.voucher_id, v.voucher_no, e.kind, e.to_role, e.failed_at
+        FROM voucher_emails e
+        JOIN vouchers v ON v.id = e.voucher_id AND v.tenant_id = e.tenant_id
+       WHERE e.tenant_id = ${tenantId} AND e.failed_at IS NOT NULL AND e.failed_at >= ${since}
+         AND v.status IN ('active', 'frozen')
+         AND NOT EXISTS (SELECT 1 FROM voucher_emails n
+                          WHERE n.tenant_id = e.tenant_id AND n.voucher_id = e.voucher_id AND n.sent_at > e.failed_at)
+       ORDER BY e.failed_at DESC, e.id` : [],
+    isHome ? tx`
+      SELECT v.id, v.voucher_no, v.balance_pence, h.created_at AS frozen_at
+        FROM vouchers v
+        JOIN LATERAL (SELECT x.source_kind, x.created_at FROM voucher_history x
+                       WHERE x.tenant_id = v.tenant_id AND x.voucher_id = v.id AND x.kind = 'frozen'
+                       ORDER BY x.created_at DESC, x.id DESC LIMIT 1) h ON true
+       WHERE v.tenant_id = ${tenantId} AND v.status = 'frozen' AND h.source_kind = 'dispute'
+       ORDER BY h.created_at` : [],
+    tx`
+      SELECT p.id, p.check_id, c.number AS check_number, p.amount, p.voucher_no AS ref, COALESCE(p.at, c.closed_at) AS at,
+             (SELECT array_agg(v.id) FROM vouchers v
+               WHERE v.tenant_id = p.tenant_id
+                 AND (v.voucher_no = p.voucher_no OR (length(p.voucher_no) = 4 AND v.code_hint = p.voucher_no))) AS matches
+        FROM pos_payments p
+        LEFT JOIN pos_checks c ON c.id = p.check_id AND c.tenant_id = p.tenant_id
+       WHERE p.tenant_id = ${tenantId} AND p.venue_id = ${venue.id}
+         AND p.kind = 'payment' AND p.tender = 'voucher' AND NOT p.voided AND p.voucher_no IS NOT NULL
+         AND NOT COALESCE(c.is_generated, false)
+         AND COALESCE(p.at, c.closed_at, now()) >= ${at}::timestamptz - interval '60 days'
+         AND NOT EXISTS (SELECT 1 FROM voucher_history h
+                          WHERE h.tenant_id = p.tenant_id AND h.source_kind = 'payment' AND h.source_id = p.id AND h.kind = 'adjust')
+       ORDER BY COALESCE(p.at, c.closed_at) DESC NULLS LAST, p.id DESC
+       LIMIT 100`,
+  ])
+  const named = payments.filter(p => p.matches?.length === 1)
+  const ids = named.map(p => p.matches[0])
+  const nos = ids.length ? await tx`SELECT id, voucher_no FROM vouchers WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])` : []
+  const noOf = new Map(nos.map(r => [r.id, r.voucher_no]))
+  return {
+    venue_id: venue.id, home: isHome, days: EXPIRING_DAYS,
+    expiring: expiring.map(v => ({ id: v.id, voucher_no: v.voucher_no, kind: v.kind, balance_pence: v.balance_pence, expires_at: v.expires_at })),
+    failed_emails: failed.map(e => ({ id: e.id, voucher_id: e.voucher_id, voucher_no: e.voucher_no, kind: e.kind, to_role: e.to_role, failed_at: e.failed_at })),
+    disputed: disputed.map(v => ({ id: v.id, voucher_no: v.voucher_no, balance_pence: v.balance_pence, frozen_at: v.frozen_at })),
+    payments: named.map(p => ({
+      id: p.id, check_id: p.check_id, check_number: p.check_number ?? null, amount: p.amount, at: p.at,
+      voucher_id: p.matches[0], voucher_no: noOf.get(p.matches[0]) || null,
+    })),
+  }
 }
 
 // ── Printed card batches (gift vouchers step V4, migration 328) ─────────────

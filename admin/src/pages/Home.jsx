@@ -32,7 +32,7 @@ import {
   Home as HomeIcon, Sun, Sunrise, Moon, RefreshCw, Thermometer, Flame, ListChecks, AlertTriangle, Truck, Send,
   Wallet, ShoppingBag, ClipboardList, CheckCircle2, ExternalLink, ChevronRight, CalendarDays,
   Users, Loader2, Info, CloudSun, BarChart3, Pin, Sparkles, MailWarning, MessageSquare, Monitor, MonitorSmartphone,
-  Ban, CalendarRange, Boxes, BadgePercent, ShieldAlert, ReceiptText,
+  Ban, CalendarRange, Boxes, BadgePercent, ShieldAlert, ReceiptText, Gift,
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
@@ -71,6 +71,8 @@ const KIND_ICON = {
   dishes_over_target: BadgePercent, allergen_checks_to_review: ShieldAlert,
   // Inventory phase 9b: a credit note still not in two weeks after goods went back to the supplier.
   credit_overdue: ReceiptText,
+  // Gift vouchers step P2.
+  vouchers_expiring: Gift, voucher_emails_failed: MailWarning, voucher_dispute: Gift, voucher_payment_to_settle: Gift,
 }
 
 
@@ -80,6 +82,7 @@ const AREA_NAMES = {
   report_alerts: 'report alerts', failed_emails: 'failed booking emails', reviews: 'reviews', screens: 'menu screens',
   devices: 'tills and devices', sold_out: 'sold out dishes', rota: 'the rota', stock: 'stock counts, transfers and variance',
   costing: 'dishes over their cost target', allergen_checks: 'allergen checks to review',
+  vouchers: 'gift vouchers',
 }
 
 export function readVenue() { try { return localStorage.getItem(VENUE_KEY) || '' } catch { return '' } }

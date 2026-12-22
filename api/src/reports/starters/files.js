@@ -25,6 +25,7 @@ import * as staff from './staff.js'
 import * as stock from './stock.js'
 import * as tech from './tech.js'
 import * as till from './till.js'
+import * as vouchers from './vouchers.js'
 
 export const FILES = [
   ['app.js', app],
@@ -44,4 +45,5 @@ export const FILES = [
   ['stock.js', stock],
   ['tech.js', tech],
   ['till.js', till],
+  ['vouchers.js', vouchers],
 ]

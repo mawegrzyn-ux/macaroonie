@@ -13,6 +13,7 @@
 
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { Search, Plus, Loader2, Wallet, TrendingUp, TrendingDown, CalendarClock, ChevronRight, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -85,7 +86,9 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
   const [design, setDesign] = useState('')
   const [kind, setKind] = useState('')
   const [channel, setChannel] = useState('')
-  const [expiring, setExpiring] = useState(false)
+  // ?expiring=1 (Today's expiring vouchers card, gift vouchers step P2) opens the list on them.
+  const [params] = useSearchParams()
+  const [expiring, setExpiring] = useState(() => params.get('expiring') === '1')
   const [limit, setLimit] = useState(PAGE)
   const [issuing, setIssuing] = useState(false)
 
