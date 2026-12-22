@@ -1060,9 +1060,12 @@ export function PageBuilder({
           aria-busy={pepperWriting || undefined}>
           {pepperWriting && (
             // Read only while Pepper works: a change made now would drop its answer.
-            <div className="absolute inset-0 z-20 bg-background/40 cursor-wait" data-testid="page-pepper-busy" />
+            // Above the blocks' own toolbars, handles and inserters (z 20 to 25).
+            <div className="absolute inset-0 z-[40] bg-background/40 cursor-wait" data-testid="page-pepper-busy" />
           )}
           <div
+            // inert while Pepper works: no tap, key or Tab reaches the blocks.
+            inert={pepperWriting ? '' : undefined}
             onClick={() => { setSelectedId(null); setInspectorOpen(false) }}
             onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="page-canvas"
             className={cn(previewMode === 'mobile' ? 'px-4 py-6 flex justify-center' : 'px-12 py-6',
@@ -1121,7 +1124,7 @@ export function PageBuilder({
         {/* The outline and the block's settings share one column on the
             right, the outline on top, so the canvas keeps its width (step E3). */}
         {(outlineOpen || (inspectorOpen && selectedBlock)) && (
-        <div data-testid="builder-side" aria-busy={pepperWriting || undefined} className={cn('flex flex-col gap-3 w-[340px] shrink-0 min-h-0',
+        <div data-testid="builder-side" aria-busy={pepperWriting || undefined} inert={pepperWriting ? '' : undefined} className={cn('flex flex-col gap-3 w-[340px] shrink-0 min-h-0',
           fullScreen ? 'h-full relative' : 'max-h-[calc(100vh-180px)] sticky top-0')}>
         {pepperWriting && (
           // Read only while Pepper works, as the canvas is.
@@ -1174,8 +1177,8 @@ export function PageBuilder({
         <div data-testid="block-deleted"
           className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] rounded-lg shadow-lg bg-foreground text-background pl-4 pr-1 py-1 text-sm flex items-center gap-3">
           <span>{deleted.label} block deleted</span>
-          <button type="button" onClick={() => { stepHistory(undo); setDeleted(null) }}
-            className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation">
+          <button type="button" onClick={() => { stepHistory(undo); setDeleted(null) }} disabled={pepperWriting}
+            className="min-h-[48px] px-4 rounded-md font-semibold underline underline-offset-2 touch-manipulation disabled:opacity-50">
             Undo
           </button>
           <button type="button" onClick={() => setDeleted(null)} aria-label="Close this note"

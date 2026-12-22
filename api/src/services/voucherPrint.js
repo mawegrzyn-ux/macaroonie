@@ -106,9 +106,10 @@ const FONT_SUBSETS = new Set(['latin', 'latin-ext'])
 const FONT_FILE_MAX = 1_000_000
 const FONTS_MAX = 4_000_000
 // The group's own fonts: a file as big as an upload may be (2 MB), and room
-// for a card's heading and text faces.
+// for a card's heading and text faces that leaves the card's pictures room
+// under MAX_DOC (base64 is a third bigger): 4 MB of faces is about 5.3 MB.
 const OWN_FONT_FILE_MAX = BRAND_FONT_LIMITS.bytes
-const OWN_FONTS_MAX = 8_000_000
+const OWN_FONTS_MAX = 4_000_000
 const FONT_RETRY_MS = 10 * 60_000
 const FONT_TIMEOUT_MS = 8_000
 // A browser Google Fonts answers with WOFF2 files.

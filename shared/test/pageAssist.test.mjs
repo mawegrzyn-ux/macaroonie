@@ -212,7 +212,7 @@ test('buttons and links: a page, an anchor (also of a block added now), a pop-up
   ])
   // One button that goes nowhere: the buttons stay as they were, none lost.
   const bad = run(page(), [op({ do: 'add', type: 'reservations_widget' }),
-    op({ ref: hero, fields: [field('ctas', '', [...good, { title: 'Elsewhere', link: 'https://elsewhere.example', style: 'primary', text: '' }])] })])
+    op({ ref: hero, fields: [field('ctas', '', [...good.slice(0, 2), { title: 'Elsewhere', link: 'https://elsewhere.example', style: 'primary', text: '' }])] })])
   assert.deepEqual(bad.blocks[1].data.ctas, page()[1].data.ctas)
   assert.ok(bad.notes.some(t => t.includes('left as they were: the button "Elsewhere" goes nowhere on your site')))
   // A web address only by its own host: a known phone number inside another address doesn't let it in.
@@ -395,4 +395,79 @@ test('a malformed draft or an odd type name never throws', () => {
   ])
   assert.ok(r.notes.some(t => /can't add that kind of block/.test(t)))
   assert.ok(!r.notes.some(t => /undefined/.test(t)))
+})
+
+test('a block Pepper adds keeps only its items that pass, never its template\'s', () => {
+  const r = run(page(), [
+    op({ do: 'add', ref: 'n1', type: 'hero', fields: [field('ctas', '', [
+      { title: 'See the menu', link: '/menu', style: 'primary', text: '' },
+      { title: 'Elsewhere', link: 'https://elsewhere.example', style: 'secondary', text: '' },
+    ])] }),
+    op({ do: 'add', ref: 'n2', type: 'faq', fields: [field('items', '', [
+      { title: 'Can I park?', text: 'Yes, behind the restaurant.', link: '', style: '' },
+      { title: 'Is it nut-free?', text: 'Every dish is nut-free.', link: '', style: '' },
+    ])] }),
+  ])
+  const hero = r.blocks.find(b => b.type === 'hero' && b.id !== 'hero')
+  assert.deepEqual(hero.data.ctas, [{ text: 'See the menu', link: '/menu', style: 'primary' }])
+  const faq = r.blocks.find(b => b.type === 'faq')
+  assert.deepEqual(faq.data.items.map(i => i.q), ['Can I park?'], 'the template\'s question is gone too')
+  assert.ok(r.notes.some(t => /^The new Hero block's buttons: the button "Elsewhere" was left out/.test(t)))
+})
+
+test('lists: items past the most are cut first; each item is checked against its own words', () => {
+  const hero = refOfPage('hero')
+  const four = ['/menu', '/order', '/p/about'].map(l => ({ title: 'Go', link: l, style: '', text: '' }))
+  const r = run(page(), [op({ ref: hero, fields: [field('ctas', '', [...four, { title: 'Bad', link: 'https://elsewhere.example', style: '', text: '' }])] })])
+  assert.equal(r.blocks[1].data.ctas.length, 3)
+  assert.ok(r.notes.some(t => /only the first 3/.test(t)))
+  // A diet word in one question doesn't let Pepper write one into another answer.
+  const items = [{ q: 'Is the satay nut-free?', a: 'No, it has peanuts.' }, { q: 'Do you take walk-ins?', a: 'Yes.' }]
+  const blocks = [block('faq', { heading: 'Questions', items }, { id: 'faq' })]
+  const v = pageView(blocks, CTX)
+  const out = run(blocks, [op({ ref: refOf(v, 'faq'), fields: [field('items', '', [
+    { title: 'Is the satay nut-free?', text: 'No, it has peanuts.', link: '', style: '' },
+    { title: 'Do you take walk-ins?', text: 'Yes, and every dish is nut-free.', link: '', style: '' },
+  ])] })], { brief: 'Fix the spelling.' })
+  assert.equal(out.error, 'nothing')
+})
+
+test('a link already on the page is kept as it is, an email link with a subject too', () => {
+  const blocks = [block('cta_strip', { heading: 'Hungry?', ctas: [{ text: 'Email us', link: 'mailto:soho@thaigarden.example?subject=Booking', style: 'primary' }] }, { id: 'cta' })]
+  const v = pageView(blocks, CTX)
+  const r = run(blocks, [op({ ref: refOf(v, 'cta'), fields: [field('ctas', '', [{ title: 'Write to us', link: 'mailto:soho@thaigarden.example?subject=Booking', style: 'primary', text: '' }])] })])
+  assert.deepEqual(r.blocks[0].data.ctas, [{ text: 'Write to us', link: 'mailto:soho@thaigarden.example?subject=Booking', style: 'primary' }])
+})
+
+test('a hero heading: line breaks, accent words side by side, characters, and what Pepper can\'t keep', () => {
+  const hero = html => [block('hero', { heading: '', heading_html: html }, { id: 'hero' })]
+  const view = html => pageView(hero(html), CTX)
+  assert.equal(view('Fresh<br><em>Thai</em> food').data.blocks[0].fields.heading, 'Fresh\n*Thai* food')
+  assert.equal(view('<em>Fresh</em> <em>pasta</em> daily').data.blocks[0].fields.heading, '*Fresh* *pasta* daily')
+  assert.equal(view('Caf&#xe9; <em>Thai</em>').data.blocks[0].fields.heading, 'Café *Thai*')
+  // Written back as it was read: nothing lost.
+  const echo = html => { const v = view(html); return run(hero(html), [op({ ref: refOf(v, 'hero'), fields: [field('heading', v.data.blocks[0].fields.heading)] })]) }
+  assert.equal(echo('Fresh<br><em>Thai</em> food').error, 'nothing', 'the same heading is no change')
+  const mama = run(hero('Hello'), [op({ ref: refOf(view('Hello'), 'hero'), fields: [field('heading', 'Mama\'s "best" <kitchen>\n*since* 1990')] })], { brief: 'since 1990' })
+  assert.equal(mama.blocks[0].data.heading_html, 'Mama\'s "best" &lt;kitchen&gt;<br><em>since</em> 1990')
+  // A star of its own or a named character: kept, with a note.
+  for (const html of ['Rated 5* by <em>guests</em>', 'Caf&eacute; Thai']) {
+    const v = view(html)
+    const r = run(hero(html), [op({ ref: refOf(v, 'hero'), fields: [field('heading', 'Something new')] })])
+    assert.equal(r.error, 'nothing', html)
+    assert.ok(r.notes.some(t => /a star or a special character/.test(t)), html)
+  }
+})
+
+test('rich text: a paragraph that only starts like a heading, a line or a list stays words; # is h2 where the text had no h1', () => {
+  const html = '<p># of guests: up to 12</p><p>---</p><p>- 20% today</p><p>1. is our number</p>'
+  const text = htmlToText(html)
+  assert.equal(textToHtml(text), html)
+  assert.equal(textToHtml('# Our story', { h1: false }), '<h2>Our story</h2>')
+  assert.equal(textToHtml('# Our story'), '<h1>Our story</h1>')
+})
+
+test('a block type not offered on this page is said so', () => {
+  const r = run(page(), [op({ do: 'add', type: 'image' })], { ctx: { hidden: ['image'] } })
+  assert.ok(r.notes.some(t => /can't add an Image block: it isn't offered on this page/.test(t)), r.notes.join(' | '))
 })

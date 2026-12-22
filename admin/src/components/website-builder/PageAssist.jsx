@@ -89,10 +89,13 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
   const [wanted, setWanted] = useState([])
   const loaded = useRef(loadKey)
   loaded.current = loadKey
-  const last = useRef(null)
   const answers = useRef(0)
-  // Stop waiting pressed: its dropped answer needs no note.
-  const stopped = useRef(false)
+  // Each ask has a number: its answer is kept under it (results), so a late
+  // answer to an ask stopped or overtaken never speaks for the latest one.
+  const asks = useRef(0)
+  const results = useRef(new Map())
+  const stoppedAsk = useRef(0)                       // the ask Stop waiting was pressed on
+  const [picturesBusy, setPicturesBusy] = useState(0) // pictures being made or uploaded: no ask meanwhile
 
   useEffect(() => { setWanted([]); setSay(null); setNote(null) }, [loadKey])
 
@@ -103,13 +106,12 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
     loaded,
     setNote,
     send: async (draft, scope, opts) => {
-      last.current = null
       try {
         const res = await api.post(assistUrl, {
           ...(venueId ? { venue_id: venueId } : {}),
           blocks: draft, scope, block_id: opts.blockId || null, brief: opts.brief, hidden,
         })
-        last.current = res
+        results.current.set(opts.ask, res)
         return { next: res.proposal.blocks, changed: res.changed, notes: res.notes }
       } catch (e) {
         // An answer that changed nothing: Pepper's words, then why each change was left out.
@@ -122,14 +124,16 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
 
   async function ask(scope, opts) {
     setSay(null)
-    stopped.current = false
+    const mine = ++asks.current
     const key = loaded.current
-    const ok = await pepper.ask(scope, opts)
-    if (ok && last.current) {
+    const ok = await pepper.ask(scope, { ...opts, ask: mine })
+    const res = results.current.get(mine)
+    results.current.delete(mine)
+    if (ok && res) {
       const answer = ++answers.current
-      setSay(last.current.say || null)
-      setWanted(w => [...w, ...(last.current.pictures || []).map((p, i) => ({ ...p, key: answer + ':' + i, answer }))])
-    } else if (!ok && last.current && !stopped.current && loaded.current === key) {
+      setSay(res.say || null)
+      setWanted(w => [...w, ...(res.pictures || []).map((p, i) => ({ ...p, key: answer + ':' + i, answer }))])
+    } else if (!ok && res && mine === asks.current && stoppedAsk.current !== mine && loaded.current === key) {
       // The answer came back but the page had changed while Pepper worked.
       setNote({ kind: 'error', text: 'You changed the page while ' + ASSISTANT_NAME + ' was working, so its answer wasn\'t put in. Ask again.' })
     }
@@ -137,7 +141,7 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
   }
 
   function stop() {
-    stopped.current = true
+    stoppedAsk.current = asks.current
     pepper.stop()
   }
 
@@ -150,6 +154,8 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
 
   return {
     pepper: { ...pepper, undo, stop },
+    picturesBusy,
+    pictureWork: d => setPicturesBusy(n => Math.max(0, n + d)),
     ask,
     note,
     say,
@@ -202,7 +208,7 @@ export function PageAssistPanel({ assist, blocks, open, onClose, selected, onPic
               ))}
             </div>
           )}
-          <AskRow testId="page-pepper-row" picks={PAGE_PICKS} writing={writing} busy={writing}
+          <AskRow testId="page-pepper-row" picks={PAGE_PICKS} writing={writing} busy={writing || assist.picturesBusy > 0}
             placeholder={emptyPage
               ? 'For example: our story, with a picture of the kitchen team and a button to book'
               : 'For example: add our opening hours under the hero, on a darker background'}
@@ -265,6 +271,7 @@ function WantedPicture({ item, canMake, assist, onPicture, writing = false }) {
   async function make() {
     setBusy('make')
     setError(null)
+    assist.pictureWork(1)
     try {
       const res = await api.post('/ai/images', { prompt: prompt.trim(), shape, alt_text: item.describe.slice(0, 300) })
       put(res.item.url, res.item.alt_text || item.describe)
@@ -272,6 +279,7 @@ function WantedPicture({ item, canMake, assist, onPicture, writing = false }) {
       setError(e?.body?.error || e?.message || 'The picture couldn\'t be made. Try again.')
     } finally {
       setBusy(null)
+      assist.pictureWork(-1)
     }
   }
 
@@ -279,6 +287,7 @@ function WantedPicture({ item, canMake, assist, onPicture, writing = false }) {
     if (!f) return
     setBusy('upload')
     setError(null)
+    assist.pictureWork(1)
     try {
       const res = await uploadSiteImage(api, f)
       put(res.url, '')
@@ -286,6 +295,7 @@ function WantedPicture({ item, canMake, assist, onPicture, writing = false }) {
       setError(e?.body?.error || e?.message || 'The picture couldn\'t be uploaded. Try again.')
     } finally {
       setBusy(null)
+      assist.pictureWork(-1)
       if (file.current) file.current.value = ''
     }
   }

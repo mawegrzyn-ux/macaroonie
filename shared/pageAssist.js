@@ -292,7 +292,7 @@ export const ANSWER_SCHEMA = Object.freeze(objOf({ say: S, ops: listOf(OP) }))
 function fieldLine(name, f) {
   switch (f.kind) {
     case 'line': return name + ' (line, at most ' + f.max + ' characters)'
-    case 'accent': return name + ' (line, at most ' + f.max + ' characters; words between *stars* are drawn in the accent font)'
+    case 'accent': return name + ' (words, at most ' + f.max + ' characters, 3 lines at most: a new line is a line break; words between *stars* are drawn in the accent font)'
     case 'rich': return name + ' (rich text, at most ' + f.max + ' characters)'
     case 'words': return name + ' (words, at most ' + f.max + ' characters)'
     case 'choice': return name + ' (one of: ' + f.values.join(', ') + ')'
@@ -329,17 +329,36 @@ const decode = s => s.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (m, k) => ENT
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 const stripTags = s => s.replace(/<[^>]*>/g, '')
 
-// A heading with accent words (<em>) as Pepper reads it: the words, with the
-// accent words between *stars*; '' when it has no words.
+// Characters as HTML writes them: the few named ones, decimal and hex.
+const decodeAll = t => String(t).replace(/&(?:(amp|lt|gt|quot|#39|apos|nbsp)|#(\d{1,7})|#x([0-9a-f]{1,6}));/gi, (m, name, dec, hex) => {
+  if (name) return ENTITIES[name.toLowerCase()]
+  const c = dec ? Number(dec) : parseInt(hex, 16)
+  return c > 31 && c < 0x110000 ? String.fromCodePoint(c) : ''
+})
+
+// A heading with accent words (<em>) as Pepper reads it: the words, the
+// accent words between *stars*, a line break as a new line; '' when it has
+// no words.
 function accentText(html) {
-  const clean = heroHeadingHtml(html).replace(/<br>/g, ' ').replace(/<em>([\s\S]*?)<\/em>/g, '*$1*')
-  const t = decode(stripTags(clean)).replace(/\s+/g, ' ').replace(/\*\s*\*/g, '').trim()
-  return t.replace(/\*/g, '').trim() ? t : ''
+  const clean = heroHeadingHtml(html).replace(/<em>(\s*)<\/em>/g, '$1')
+  const t = decodeAll(stripTags(clean.replace(/<br>/g, '\n').replace(/<em>([\s\S]*?)<\/em>/g, '*$1*')))
+  const lines = t.split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean)
+  return lines.join(' ').replace(/\*/g, '').trim() ? lines.join('\n') : ''
 }
-// Pepper's line with *starred* words as the heading's HTML, and its plain words.
+// A heading Pepper can't write back as it is: a star of its own (it would
+// read as accent words) or a named character other than decodeAll()'s.
+function accentFixed(html) {
+  const clean = heroHeadingHtml(html)
+  return /\*/.test(stripTags(clean)) || /&(?!(?:amp|lt|gt|quot|#39|apos|nbsp|#\d{1,7}|#x[0-9a-f]{1,6});)[a-z][a-z0-9]*;/i.test(clean)
+}
+// Pepper's words with *starred* accent words as the heading's HTML (a new
+// line is a <br>, 3 lines at most; only & < and > escaped, as the hero's
+// editors write it), and its plain words.
 function accentHtml(text) {
-  const html = esc(text).replace(/\*([^*\n]+)\*/g, '<em>$1</em>').replace(/\*/g, '')
-  return { html, plain: stripTags(html).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').trim() }
+  const lines = String(text).split('\n').map(l => plainChars(l).replace(/[ \t]+/g, ' ').trim()).filter(Boolean).slice(0, 3)
+  const escText = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const html = lines.map(l => escText(l).replace(/\*([^*\n]+)\*/g, '<em>$1</em>').replace(/\*/g, '')).join('<br>')
+  return { html, plain: lines.map(l => l.replace(/\*/g, '')).join(' ').trim(), text: lines.join('\n') }
 }
 
 /**
@@ -357,6 +376,9 @@ export function richFixed(html) {
 /** A rich text field as Pepper reads it: see the file's header. */
 export function htmlToText(html) {
   let s = String(html ?? '').replace(/\r\n?/g, '\n').replace(/\n/g, ' ')
+  // A paragraph that starts like a heading, a line across or a list item
+  // stays words: a \ goes before it (textToHtml() takes it off).
+  s = s.replace(/(<p\b[^>]*>)(\s*)(?=#{1,3}\s|-{3,}\s*<|[-*\u2022]\s|\d{1,3}[.)]\s)/gi, '$1$2\\')
   s = s.replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi,
     (m, h1, h2, inner) => '[' + stripTags(inner).trim() + '](' + decode(h1 ?? h2 ?? '') + ')')
   s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (m, t, inner) => '**' + inner + '**')
@@ -403,11 +425,13 @@ function inlineHtml(text, link) {
 
 /**
  * Pepper's rich text as HTML the website's text block takes: paragraphs
- * (a line break inside one is <br>), #, ## and ### headings (h1, h2, h3),
- * --- alone for a line across (hr), - or 1. lists, **bold** and links. link(address) -> the address to draw or null;
+ * (a line break inside one is <br>), #, ## and ### headings (h1, h2, h3;
+ * h1: false makes # an h2, for a field that had none), --- alone for a line
+ * across (hr), - or 1. lists, **bold** and links; a line starting with \
+ * is words (the \ taken off). link(address) -> the address to draw or null;
  * align: the alignment every paragraph and heading gets (the field's own).
  */
-export function textToHtml(text, { link = null, align = null } = {}) {
+export function textToHtml(text, { link = null, align = null, h1 = true } = {}) {
   const style = align && align !== 'left' ? ' style="text-align: ' + align + '"' : ''
   const out = []
   for (const part of plainChars(text).split(/\n{2,}/)) {
@@ -420,10 +444,11 @@ export function textToHtml(text, { link = null, align = null } = {}) {
     } else if (lines.length === 1 && /^-{3,}$/.test(lines[0])) {
       out.push('<hr>')
     } else if (lines.length === 1 && /^#{1,3}\s+/.test(lines[0])) {
-      const tag = 'h' + /^#+/.exec(lines[0])[0].length
+      const level = /^#+/.exec(lines[0])[0].length
+      const tag = 'h' + (level === 1 && !h1 ? 2 : level)
       out.push('<' + tag + style + '>' + inlineHtml(lines[0].replace(/^#{1,3}\s+/, ''), link) + '</' + tag + '>')
     } else {
-      out.push('<p' + style + '>' + lines.map(l => inlineHtml(l, link)).join('<br>') + '</p>')
+      out.push('<p' + style + '>' + lines.map(l => inlineHtml(l.replace(/^\\(?=[-#*\u2022\d])/, ''), link)).join('<br>') + '</p>')
     }
   }
   return out.join('')
@@ -592,6 +617,18 @@ export function pageView(blocks, ctx = {}) {
     colours: ctx.colours || null,
     facts: null,
     fixed: new Set(),         // ids of blocks whose rich text Pepper may not write
+    knownHrefs: new Set(),    // links already on the page (buttons, rich text), kept as they are
+  }
+  {
+    const all = JSON.stringify(blocks || [])
+    for (const m of all.matchAll(/"link":"((?:[^"\\]|\\.)*)"/g)) {
+      const h = siteLink(JSON.parse('"' + m[1] + '"'))
+      if (h) input.knownHrefs.add(h)
+    }
+    for (const m of all.matchAll(/href=\\"([^"\\]*)\\"/g)) {
+      const h = siteLink(decodeAll(m[1]))
+      if (h) input.knownHrefs.add(h)
+    }
   }
   pictures.forEach((p, i) => {
     const ref = 'm' + (i + 1)
@@ -731,6 +768,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
   function linkFor(raw) {
     const href = siteLink(raw)
     if (!href) return null
+    if (input.knownHrefs.has(href)) return href
     if (href.startsWith('#modal/')) return input.modals.has(href.slice(7).split(':')[0]) ? href : null
     if (href.startsWith('#')) return anchors.has(sanitizeAnchorId(href.slice(1))) ? href : null
     if (href.startsWith('/')) {
@@ -752,6 +790,19 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
   function numbersKnown(v) {
     const known = (input.pageText || '') + '\n' + brief
     return (v.match(/\d+/g) || []).every(n => new RegExp('(^|\\D)' + n + '(\\D|$)').test(known))
+  }
+
+  // A list's items as Pepper sent them, to the list's most (a note past it).
+  function listItems(raw, max, where) {
+    const all = arr(raw)
+    if (all.length > max) notes.add(where + ': only the first ' + max + ' were kept.')
+    return all.slice(0, max)
+  }
+  // An item's own words: the old item with the same words, else the one in its
+  // place (Fix the spelling keeps the order), else none.
+  function ownItem(old, i, wordsOf, same, keyOf = wordsOf) {
+    const match = old.find(x => keyOf(x) === same) ?? old[i]
+    return match == null ? '' : wordsOf(match)
   }
 
   // Why words can't go in (a note), or null.
@@ -795,7 +846,8 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
 
   function setFields(block, fields, isNew) {
     const defs = PAGE_FIELDS[block.type]
-    const title = blockTitle(block)
+    // A block Pepper adds is named as new: its default heading isn't the person's.
+    const title = isNew ? 'The new ' + (Object.hasOwn(TYPES, block.type) ? TYPES[block.type][0] : 'block') + ' block' : blockTitle(block)
     if (!defs) {
       if (arr(fields).length) notes.add(title + ' has nothing ' + ASSISTANT_NAME + ' can write: change it in its settings.')
       return
@@ -826,7 +878,13 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
           break
         }
         case 'accent': {
-          const { html, plain } = accentHtml(oneLine(text))
+          if (!isNew && accentFixed(d[def.html])) {
+            notes.add(where + ' kept its own words: it has a star or a special character ' + ASSISTANT_NAME + ' can\'t keep.')
+            break
+          }
+          const { html, plain, text: words } = accentHtml(text)
+          // The same words as now (an answer that echoes the heading): no change.
+          if (words === (accentText(d[def.html]) || str(d[name]))) break
           if (plain.length > def.max) { notes.add(where + ' kept its own words: ' + ASSISTANT_NAME + '\'s were too long.'); break }
           const problem = plain && wordsProblem(plain, accentText(d[def.html]).replace(/\*/g, '') || str(d[name]), where)
           if (problem) { notes.add(problem); break }
@@ -854,7 +912,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
           const problem = plain && wordsProblem(shown, htmlToText(d[name]), where)
           if (problem) { notes.add(problem); break }
           let dropped = false
-          const html = textToHtml(plain, { align: richAlign(d[name]), link: raw => { const h = linkFor(raw); if (!h) dropped = true; return h } })
+          const html = textToHtml(plain, { align: richAlign(d[name]), h1: /<h1\b/i.test(str(d[name])), link: raw => { const h = linkFor(raw); if (!h) dropped = true; return h } })
           if (dropped) notes.add(where + ': a link ' + ASSISTANT_NAME + ' wrote goes nowhere on your site, so only its words were kept.')
           d[name] = html || '<p></p>'
           break
@@ -899,46 +957,54 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
           break
         }
         case 'buttons': {
-          // Checked against the buttons' own words; one button refused keeps
-          // them all as they were (never a button lost to a check).
-          const own = arr(d[name]).map(b => (isObj(b) ? str(b.text) : '')).join('\n')
+          // A list changes as a whole (refuse() keeps every item as it was, so
+          // none is lost to a check), each item checked against its own words
+          // (ownItem()); a new block keeps only the items that pass, never its
+          // template's.
+          const old = arr(d[name])
+          const items = listItems(f.items, def.max, where)
           const out = []
           let refused = false
-          for (const it of arr(f.items)) {
+          const refuse = why => { notes.add(why); if (!isNew) refused = true }
+          for (let i = 0; i < items.length && !refused; i++) {
+            const it = items[i]
             if (!isObj(it)) continue
             const words = oneLine(it.title)
             if (!words) continue
-            if (words.length > 40) { notes.add(where + ' were left as they were: a button\'s words were too long.'); refused = true; break }
+            if (words.length > 40) { refuse(where + (isNew ? ': a button\'s words were too long, so it was left out.' : ' were left as they were: a button\'s words were too long.')); continue }
+            const own = ownItem(old, i, b => str(b?.text), words)
             const problem = wordsProblem(words, own, where)
-            if (problem) { notes.add(problem); refused = true; break }
+            if (problem) { refuse(problem); continue }
             const link = linkFor(it.link)
             if (!link) {
-              notes.add(where + ' were left as they were: the button "' + clip(words, 30) + '" goes nowhere on your site. Add it yourself with a link of your own.')
-              refused = true
-              break
+              refuse(where + (isNew ? ': the button "' + clip(words, 30) + '" was left out: it goes nowhere on your site.'
+                : ' were left as they were: the button "' + clip(words, 30) + '" goes nowhere on your site. Add it yourself with a link of your own.'))
+              continue
             }
             out.push({ text: words, link, style: it.style === 'secondary' ? 'secondary' : 'primary' })
           }
           if (refused) break
-          if (out.length > def.max) notes.add(where + ': only the first ' + def.max + ' buttons were kept.')
-          // An answer whose buttons were all refused leaves the buttons as they were.
-          if (out.length || !arr(f.items).length) d[name] = out.slice(0, def.max)
+          // A list that was there, all refused, stays; asked for none, none.
+          if (isNew || out.length || !items.length) d[name] = out
           break
         }
         case 'items': {
           if (block.type === 'tabs') { setTabs(block, f.items, isNew, title); break }
-          // As buttons: the items' own words, and one refused keeps them all.
-          const own = arr(d[name]).map(x => (isObj(x) ? str(x[def.title]) + '\n' + str(x[def.text]) : '')).join('\n')
+          const old = arr(d[name])
+          const items = listItems(f.items, def.max, where)
           const out = []
           let refused = false
-          for (const it of arr(f.items)) {
+          const refuse = why => { notes.add(why); if (!isNew) refused = true }
+          for (let i = 0; i < items.length && !refused; i++) {
+            const it = items[i]
             if (!isObj(it)) continue
             const q = oneLine(it.title)
             const a = plainChars(str(it.text)).replace(/[ \t]+/g, ' ').trim()
             if (!q) continue
-            if (q.length > 200 || a.length > 1000) { notes.add(where + ' were left as they were: one of ' + ASSISTANT_NAME + '\'s was too long.'); refused = true; break }
+            if (q.length > 200 || a.length > 1000) { refuse(where + (isNew ? ': one of ' + ASSISTANT_NAME + '\'s was too long, so it was left out.' : ' were left as they were: one of ' + ASSISTANT_NAME + '\'s was too long.')); continue }
+            const own = ownItem(old, i, x => str(x?.[def.title]) + '\n' + str(x?.[def.text]), q, x => str(x?.[def.title]))
             const problem = wordsProblem(q + '\n' + a.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1'), own, where)
-            if (problem) { notes.add(problem); refused = true; break }
+            if (problem) { refuse(problem); continue }
             const answerText = a.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, (m, w, u) => {
               const h = linkFor(u)
               if (!h) notes.add(where + ': a link ' + ASSISTANT_NAME + ' wrote goes nowhere on your site, so only its words were kept.')
@@ -947,24 +1013,28 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
             out.push({ [def.title]: q, [def.text]: answerText })
           }
           if (refused) break
-          if (out.length > def.max) notes.add(where + ': only the first ' + def.max + ' were kept.')
-          if (out.length || !arr(f.items).length) d[name] = out.slice(0, def.max)
+          if (isNew || out.length || !items.length) d[name] = out
           break
         }
         case 'phrases': {
-          // As buttons: the phrases' own words, and one refused keeps them all.
-          const own = arr(d[name]).map(x => str(isObj(x) ? x.text : x)).join('\n')
+          const old = arr(d[name])
+          const items = listItems(f.items, def.max, where)
           const out = []
           let refused = false
-          for (const it of arr(f.items)) {
-            const p = oneLine(isObj(it) ? it.title : it)
-            if (!p) continue
-            if (p.length > def.each) { notes.add(where + ' were left as they were: one of ' + ASSISTANT_NAME + '\'s was too long.'); refused = true; break }
-            const problem = wordsProblem(p, own, where)
-            if (problem) { notes.add(problem); refused = true; break }
-            out.push(p)
+          const refuse = why => { notes.add(why); if (!isNew) refused = true }
+          for (let i = 0; i < items.length && !refused; i++) {
+            const it = items[i]
+            const ph = oneLine(isObj(it) ? it.title : it)
+            if (!ph) continue
+            if (ph.length > def.each) { refuse(where + (isNew ? ': one of ' + ASSISTANT_NAME + '\'s was too long, so it was left out.' : ' were left as they were: one of ' + ASSISTANT_NAME + '\'s was too long.')); continue }
+            const own = ownItem(old, i, x => str(isObj(x) ? x.text : x), ph)
+            const problem = wordsProblem(ph, own, where)
+            if (problem) { refuse(problem); continue }
+            out.push(ph)
           }
-          if (!refused && out.length) d[name] = out.slice(0, def.max)
+          if (refused) break
+          // Scrolling words need some: none that pass keeps the ones there.
+          if (out.length) d[name] = out
           break
         }
         default: unknown = true
@@ -1201,7 +1271,10 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
     if (kind === 'add') {
       const type = oneLine(op.type)
       if (!ADDABLE.has(type) || input.hidden.has(type)) {
-        notes.add(ASSISTANT_NAME + ' can\'t add ' + (Object.hasOwn(TYPES, type) ? aOrAn(TYPES[type][0]) + ' block' : 'that kind of block') + ' here: add it yourself if you need it.')
+        const what = Object.hasOwn(TYPES, type) ? aOrAn(TYPES[type][0]) + ' block' : 'that kind of block'
+        notes.add(input.hidden.has(type)
+          ? ASSISTANT_NAME + ' can\'t add ' + what + ': it isn\'t offered on this page.'
+          : ASSISTANT_NAME + ' can\'t add ' + what + ' here: add it yourself if you need it.')
         continue
       }
       if (adds >= PAGE_LIMITS.adds) { notes.add('Only ' + PAGE_LIMITS.adds + ' blocks can be added in one go.'); continue }

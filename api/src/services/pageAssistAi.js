@@ -67,7 +67,7 @@ What goes out: say, one or two short sentences to the person: what you did, or w
 - move: ref, and where it goes (after, into, slot as for add).
 - remove: ref.
 - set: ref, and only the fields and style to change.
-A field is { name, text, items }: text holds one value (words, a choice, yes or no, a picture, a menu's ref); items holds buttons ({ title: the button's words, link, style: primary or secondary }), questions and answers ({ title: the question, text: the answer }), scrolling phrases and tab labels ({ title }), with text ''. Rich text is paragraphs with a blank line between them, # for the main heading, ## or ### for a heading, --- alone for a line across, - for a list, **bold** and [words](link). A style setting is { name, value }.
+A field is { name, text, items }: text holds one value (words, a choice, yes or no, a picture, a menu's ref); items holds buttons ({ title: the button's words, link, style: primary or secondary }), questions and answers ({ title: the question, text: the answer }), scrolling phrases and tab labels ({ title }), with text ''. Rich text is paragraphs with a blank line between them, # for the main heading (only in a text that has one), ## or ### for a heading, --- alone for a line across, - for a list, **bold** and [words](link); a line that starts with \\ is words, not a heading or a list: keep the \\. A style setting is { name, value }.
 
 A good page:
 - Reads from the top: a hero or heading first, then what matters most to a guest (the food, booking, where and when), and a clear way to book or order.
