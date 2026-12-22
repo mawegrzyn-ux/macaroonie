@@ -2,13 +2,21 @@
 // Stores a plain href string:
 //   #hours                  this-page anchor
 //   /p/events               standalone page
+//   /p/menus/lunch          a page inside a page (nested pages: its path)
 //   /p/events#hours         page + anchor
 //   #modal/allergens        modal page
 //   #modal/allergens:hours  modal + inner anchor
 //   https://…               custom / external
 //   /menu  /  /locations  /  /order    built-ins
+//
+// Pages are listed as the builder's menu lists them (pageTree(), per scope:
+// the group's, then the location's being edited), indented by depth. A link
+// to a page's old address (it moved, findPageAt()) says so, with Use the new
+// address: the old one forwards on the site, and the check before publishing
+// warns about it.
 
-import { pagePath } from '@shared/sitePages.js'
+import { pagePath, locationPagePath } from '@shared/sitePages.js'
+import { pageTree, siblingGroup, pathSlugs, findPageAt } from '@shared/pageTree.js'
 import { siteLink } from '@shared/links.js'
 import { useContext, useMemo, useState, useRef, useEffect, useLayoutEffect, createContext } from 'react'
 import { createPortal } from 'react-dom'
@@ -38,19 +46,47 @@ export function LinkCatalogProvider({ value, children }) {
   )
 }
 
+const NONE = []
+
 function pageHref(p, venueSlug, anchor) {
   // The built-in pages (Order online, Loyalty) live at their own address.
   if (p.system_key) return pagePath(p, anchor)
   if (p.kind === 'modal') {
     return anchor ? `#modal/${p.slug}:${anchor}` : `#modal/${p.slug}`
   }
-  const base = p.venue_id && venueSlug
-    ? `/locations/${venueSlug}/p/${p.slug}`
-    : `/p/${p.slug}`
-  return anchor ? `${base}#${anchor}` : base
+  // A page's path, inside the pages it sits in (shared/sitePages.js).
+  return p.venue_id && venueSlug ? locationPagePath(venueSlug, p, anchor) : pagePath(p, anchor)
 }
 
-function summarise(href, pages, currentAnchors) {
+// The page a /p/... or /locations/<location>/p/... address goes to among the
+// pages the builder has (the group's, and the location's being edited), as
+// the site finds it (findPageAt()): { page, moved } (moved: a page's old
+// address, which forwards to its own), or null. A built-in page by its own
+// address. Other locations' pages aren't judged.
+function pageAtPath(path, { tenantPages, venuePages, venueSlug }) {
+  const sys = tenantPages.find(p => p.system_key && pagePath(p) === path)
+  if (sys) return { page: sys, moved: false }
+  const own = venueSlug ? '/locations/' + venueSlug + '/p/' : null
+  const [rest, scope] = path.startsWith('/p/') ? [path.slice(3), tenantPages]
+    : own && path.startsWith(own) ? [path.slice(own.length), venuePages]
+    : [null, null]
+  if (rest === null) return null
+  return findPageAt(scope.filter(p => !p.system_key), pathSlugs(rest))
+}
+
+// A link to a page's old address: the page's title and its address now
+// (the anchor kept), else null.
+function movedLink(href, where) {
+  const v = String(href || '')
+  if (!v || v.startsWith('#')) return null
+  const [path, hash] = v.split('#')
+  const hit = pageAtPath(path, where)
+  if (!hit?.moved) return null
+  const to = pageHref(hit.page, where.venueSlug, hash || undefined)
+  return to === v ? null : { title: hit.page.title || hit.page.slug, href: to }
+}
+
+function summarise(href, pages, currentAnchors, where) {
   const v = String(href || '')
   if (!v) return 'Choose a link…'
   if (v.startsWith('#modal/')) {
@@ -66,12 +102,11 @@ function summarise(href, pages, currentAnchors) {
     return hit ? `This page · ${hit.label}` : `This page · #${a}`
   }
   const [path, hash] = v.split('#')
-  const p = pages.find(x => {
-    const h = pageHref(x, null)
-    const hv = x.venue_id ? pageHref(x, 'VENUE') : h
-    return path === h || path.endsWith(`/p/${x.slug}`)
-  })
-  if (p) return hash ? `${p.title} · #${hash}` : p.title
+  const found = pageAtPath(path, where)
+  if (found) {
+    const title = (found.page.title || found.page.slug) + (found.moved ? ' (old address)' : '')
+    return hash ? `${title} · #${hash}` : title
+  }
   if (path === '/') return hash ? `Home · #${hash}` : 'Home'
   if (path === '/menu') return hash ? `Menu · #${hash}` : 'Menu'
   if (path === '/locations') return hash ? `Locations · #${hash}` : 'Locations'
@@ -85,7 +120,7 @@ function summarise(href, pages, currentAnchors) {
 // being edited is judged by its blocks as they are now. Pages the builder
 // can't see are not judged: a #x link in the header and footer (they sit on
 // every page), built-in pages, other locations' pages.
-function missingAnchor(href, { pages, venueSlug, currentPath, currentBlocks, currentAnchors, homeAnchors }) {
+function missingAnchor(href, { pages, venueSlug, currentPath, currentBlocks, currentAnchors, homeAnchors, where }) {
   const v = String(href || '')
   const has = (list, a) => list.some(x => x.id === a)
   const here = a => (has(currentAnchors, a) ? null : { anchor: a, here: true })
@@ -102,7 +137,10 @@ function missingAnchor(href, { pages, venueSlug, currentPath, currentBlocks, cur
   if (!path) return currentBlocks.length ? here(a) : null
   if (currentPath && path === currentPath) return here(a)
   if (path === '/') return !has(homeAnchors, a) ? { anchor: a, here: false } : null
-  const p = pages.find(x => x.kind !== 'modal' && !x.system_key && pageHref(x, venueSlug) === path)
+  // The page as the site finds it, also at an old address it forwards from.
+  const found = pageAtPath(path, where)
+  const p = found && found.page.kind !== 'modal' && !found.page.system_key ? found.page : null
+  if (p && currentPath && pageHref(p, venueSlug) === currentPath) return here(a)
   return p && !has(collectAnchors(p.blocks), a) ? { anchor: a, here: false } : null
 }
 
@@ -179,17 +217,26 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
     if (customRefused) refusalRef.current?.scrollIntoView({ block: 'nearest' })
   }, [customRefused])
 
-  const { data: tenantPages = [] } = useQuery({
+  const { data: tenantRead } = useQuery({
     queryKey: ['website-pages', 'tenant'],
     queryFn:  () => api.get('/website/pages?venue_id=tenant'),
     staleTime: 15_000,
   })
-  const { data: venuePages = [] } = useQuery({
+  const { data: venueRead } = useQuery({
     queryKey: ['website-pages', catalog.venueId],
     queryFn:  () => api.get(`/website/pages?venue_id=${catalog.venueId}`),
     enabled:  !!catalog.venueId,
     staleTime: 15_000,
   })
+  // The location's name, for its group of pages.
+  const { data: venues = NONE } = useQuery({
+    queryKey: ['venues'],
+    queryFn:  () => api.get('/venues'),
+    enabled:  !!catalog.venueId,
+  })
+  const tenantPages = tenantRead || NONE
+  const venuePages = (catalog.venueId && venueRead) || NONE
+  const venueName = venues.find(v => v.id === catalog.venueId)?.name || 'Location'
 
   const pages = useMemo(() => {
     const seen = new Set()
@@ -211,13 +258,19 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
     [catalog.homeBlocks],
   )
 
-  const standalone = pages.filter(p => p.kind !== 'modal')
-  const modals     = pages.filter(p => p.kind === 'modal')
+  // Each scope's pages as the builder's menu lists them, then the modals.
+  const tenantTree = useMemo(() => pageTree(tenantPages.filter(p => p.kind !== 'modal')), [tenantPages])
+  const venueTree = useMemo(() => pageTree(venuePages.filter(p => p.kind !== 'modal')), [venuePages])
+  const modals = useMemo(() => [
+    ...siblingGroup(tenantPages, { kind: 'modal' }),
+    ...siblingGroup(venuePages, { kind: 'modal' }),
+  ], [tenantPages, venuePages])
   // The built-in Order online page is listed with the pages once it exists.
-  const hasOrderPage = standalone.some(p => p.system_key === 'order')
+  const hasOrderPage = tenantPages.some(p => p.system_key === 'order')
+  const where = { tenantPages, venuePages, venueSlug: catalog.venueSlug }
   const missing = missingAnchor(value, {
     pages, venueSlug: catalog.venueSlug, currentPath: catalog.currentPath || null,
-    currentBlocks: catalog.currentBlocks || [], currentAnchors, homeAnchors,
+    currentBlocks: catalog.currentBlocks || [], currentAnchors, homeAnchors, where,
   })
   const missingBlock = missing ? blockWithAnchor(missing.anchor) : null
 
@@ -238,7 +291,9 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
   // A link saved before the check, or by hand, that the site won't draw.
   const refused = !!value && !siteLink(value)
 
-  const label = summarise(value, pages, currentAnchors)
+  const label = summarise(value, pages, currentAnchors, where)
+  // A link to a page's old address: it forwards, but the new one is better.
+  const moved = refused ? null : movedLink(value, where)
 
   return (
     <div className={cn('relative min-w-0', className)}>
@@ -262,6 +317,21 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
           <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
           <span>Your site won't use this link, so the button goes nowhere. Pick another link.</span>
         </p>
+      )}
+      {moved && (
+        <div className="mt-1 space-y-1" data-testid="link-moved">
+          <p className="text-xs text-amber-800 flex items-start gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+            <span>
+              This is {moved.title}&apos;s old address: it now lives at <span className="font-mono break-all">{moved.href}</span>.
+              The old one forwards there, but the link is better on the new one.
+            </span>
+          </p>
+          <button type="button" onClick={() => onChange(moved.href)}
+            className="min-h-[48px] px-3 rounded-md border text-xs font-medium hover:bg-accent touch-manipulation">
+            Use the new address
+          </button>
+        </div>
       )}
       {!refused && missing && (
         <p className="mt-1 text-xs text-amber-800 flex items-start gap-1.5">
@@ -295,25 +365,19 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
             <Row label="Home" hint="/" onClick={() => pick('/')} />
             {homeAnchors.length > 0 && catalog.currentLabel !== 'Home' && homeAnchors.map(a => (
               <Row key={`home-${a.id}`} label={`Home · ${a.label}`} hint={`/#${a.id}`}
-                indent onClick={() => pick(`/#${a.id}`)} />
+                depth={1} onClick={() => pick(`/#${a.id}`)} />
             ))}
             <Row label="Menu" hint="/menu" onClick={() => pick('/menu')} />
             <Row label="Locations" hint="/locations" onClick={() => pick('/locations')} />
             {!hasOrderPage && <Row label="Order online" hint="/order" onClick={() => pick('/order')} />}
-            {standalone.map(p => {
-              const href = pageHref(p, catalog.venueSlug)
-              const anchors = collectAnchors(p.blocks)
-              return (
-                <div key={p.id}>
-                  <Row label={p.title} hint={href} onClick={() => pick(href)} />
-                  {anchors.map(a => (
-                    <Row key={`${p.id}-${a.id}`} label={a.label} hint={`${href}#${a.id}`}
-                      indent onClick={() => pick(`${href}#${a.id}`)} />
-                  ))}
-                </div>
-              )
-            })}
+            <PageRows tree={tenantTree} venueSlug={catalog.venueSlug} pick={pick} />
           </Group>
+
+          {venueTree.length > 0 && (
+            <Group title={venueName + ' pages'}>
+              <PageRows tree={venueTree} venueSlug={catalog.venueSlug} pick={pick} />
+            </Group>
+          )}
 
           <Group title="Modals">
             {modals.length === 0 ? (
@@ -326,7 +390,7 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
                   <Row label={p.title} hint="opens as overlay" onClick={() => pick(href)} />
                   {anchors.map(a => (
                     <Row key={`${p.id}-${a.id}`} label={a.label} hint={`#modal/${p.slug}:${a.id}`}
-                      indent onClick={() => pick(`#modal/${p.slug}:${a.id}`)} />
+                      depth={1} onClick={() => pick(`#modal/${p.slug}:${a.id}`)} />
                   ))}
                 </div>
               )
@@ -371,12 +435,28 @@ function Group({ title, children }) {
   )
 }
 
-function Row({ label, hint, onClick, indent }) {
+// One scope's pages, each indented by its depth, its anchors one more.
+function PageRows({ tree, venueSlug, pick }) {
+  return tree.map(({ page: p, depth }) => {
+    const href = pageHref(p, venueSlug)
+    const anchors = collectAnchors(p.blocks)
+    return (
+      <div key={p.id}>
+        <Row label={p.title} hint={href} depth={depth} onClick={() => pick(href)} />
+        {anchors.map(a => (
+          <Row key={`${p.id}-${a.id}`} label={a.label} hint={`${href}#${a.id}`}
+            depth={depth + 1} onClick={() => pick(`${href}#${a.id}`)} />
+        ))}
+      </div>
+    )
+  })
+}
+
+function Row({ label, hint, onClick, depth = 0 }) {
   return (
-    <button type="button" onClick={onClick}
+    <button type="button" onClick={onClick} style={depth ? { paddingLeft: 8 + depth * 12 } : undefined}
       className={cn(
         'w-full text-left px-2 py-1.5 rounded hover:bg-accent flex items-baseline gap-2 min-h-[32px]',
-        indent && 'pl-5',
       )}>
       <span className="flex-1 truncate">{label}</span>
       {hint && <span className="text-[10px] font-mono text-muted-foreground truncate max-w-[45%]">{hint}</span>}

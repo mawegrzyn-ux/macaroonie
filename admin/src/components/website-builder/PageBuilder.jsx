@@ -47,6 +47,8 @@ import { usePageAssist, PageAssistPanel, pictureInto } from './PageAssist'
 
 // The site's own rule for a page's config (siteDataSvc.js uses it too).
 import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
+// A page's address (its path inside the pages it sits in, nested pages).
+import { pagePath, locationPagePath } from '@shared/sitePages.js'
 import { siteColours, withPicture } from '@shared/blockStyle.js'
 import { PreviewModeContext } from './canvas/LiveBlockFrame'
 // What a file dropped onto a block of this type changes: its picture (a CTA
@@ -143,8 +145,9 @@ export function PageBuilder({
   onJumpTo,
   showTemplates   = true,
   currentLabel    = 'This page',
-  // A new page made with a brief for Pepper (PagesSection's Create & build):
-  // asked once the builder is open, then onInitialAsk() clears it.
+  // A new page made with a brief for Pepper (All pages' Create & build,
+  // pages/PageLists.jsx; PageEditor passes it on): asked once the builder is
+  // open, then onInitialAsk() clears it.
   initialAsk      = null,
   onInitialAsk,
 }) {
@@ -892,13 +895,14 @@ export function PageBuilder({
   const catalogValue = useMemo(() => {
     const venueSlug = config?.venue_id ? (venues.find(v => v.id === config.venue_id)?.slug || null) : null
     // This page's own address, so a link to it is checked against the blocks
-    // being edited rather than the last saved ones (LinkPicker).
+    // being edited rather than the last saved ones (LinkPicker). An extra
+    // page's is its path (/p/menus/lunch): pagePath() and locationPagePath().
     const currentPath = blocksField === 'home_blocks' ? '/'
       : blocksField === 'page_blocks' ? (venueSlug ? `/locations/${venueSlug}` : null)
       : !config?.slug ? null
       : config.kind === 'modal' ? `#modal/${config.slug}`
       : config.system_key ? null
-      : venueSlug ? `/locations/${venueSlug}/p/${config.slug}` : `/p/${config.slug}`
+      : venueSlug ? locationPagePath(venueSlug, config) : pagePath(config)
     return {
       currentBlocks: blocks,
       currentLabel,
