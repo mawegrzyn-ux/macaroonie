@@ -36,6 +36,8 @@ import { listPromotions } from '../services/promoSvc.js'
 import { promoSummary, promoTerms, promoLink, promoRunning, venueNow } from '../../../shared/promotions.js'
 import { formatPence } from '../../../shared/orderPricing.js'
 import { googleFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle } from '../../../shared/fonts.js'
+import { fontFaceCss, brandFamilies } from '../../../shared/brandFonts.js'
+import { brandFontsOf } from '../services/brandFontsSvc.js'
 import { heroLayout, HERO_ACCENT_CSS } from '../../../shared/heroBlock.js'
 import { headingLayout, styleString, blockFont } from '../../../shared/headingBlock.js'
 import { allergenKey } from '../../../shared/menuTags.js'
@@ -460,6 +462,15 @@ export default async function siteRendererRoutes(app) {
     // The names (it.names, siteDataSvc.js): the footer's lines, the legal pages.
     copyrightLine, companyLine, isLegalPage, fillPageNames }
 
+  // The group's own fonts (brand fonts, migration 377): every face's
+  // @font-face rule in the page's head (shared/head.eta; a browser fetches
+  // only the files the page's words use), and the families' names (the
+  // booking widget block passes one to its frame only when it is one).
+  const brandFontData = async tenantId => {
+    const fonts = await brandFontsOf(tenantId)
+    return { brandFontCss: fontFaceCss(fonts), brandFamilies: brandFamilies(fonts) }
+  }
+
   const renderSite = async (reply, view, data) => {
     const tpl = templateOf(data.config)
     // Staging may be behind a password: never let a shared cache keep it.
@@ -470,7 +481,9 @@ export default async function siteRendererRoutes(app) {
     // blocks never give the page one id twice (blocks/renderer.eta).
     // faqSchema: the questions the page's FAQ blocks show, for its one
     // FAQPage (blocks/faq.eta, shared/chrome_footer.eta).
-    return reply.view(`site/templates/${tpl}/${view}.eta`, { ...data, siteBlocks: SITE_BLOCKS, anchorsUsed: new Set(), faqSchema: [] })
+    return reply.view(`site/templates/${tpl}/${view}.eta`, {
+      ...data, siteBlocks: SITE_BLOCKS, anchorsUsed: new Set(), faqSchema: [], ...(await brandFontData(data.tenant_id)),
+    })
   }
 
   const renderNotFound = async (reply, message = 'Site not found') => {
@@ -630,6 +643,7 @@ export default async function siteRendererRoutes(app) {
     bundle.reviews_by_block = { ...(bundle.reviews_by_block || {}), ...(await loadReviewsForBlocks(p.t, [block])) }
     return reply.view('site/block_preview.eta', {
       ...baseCtx(req, bundle),
+      ...(await brandFontData(p.t)),
       isStaging: true,
       block,
       blockPreview: {
@@ -1112,7 +1126,10 @@ export default async function siteRendererRoutes(app) {
     const names = await withTenant(venue.tenant_id, tx => loadBusinessNames(tx, venue.tenant_id, { venueId: venue.id }))
 
     if (isSavedConfirmText(req.query.confBody, venue.widget_settings)) widgetCustom.confirmBodyHtml = null
+    // The group's own fonts: a name the widget takes (_knownFont) and its @font-face rules.
+    const ownFonts = await brandFontsOf(venue.tenant_id)
     return reply.view('site/reservations_widget.eta', {
+      brandFamilies: brandFamilies(ownFonts), brandFontCss: fontFaceCss(ownFonts),
       mode: 'venue',
       venues: [{
         id:                  venue.id,
@@ -1248,7 +1265,9 @@ export default async function siteRendererRoutes(app) {
     reply.header('Cache-Control', 'no-cache, no-store, must-revalidate')
 
     if (isSavedConfirmText(req.query.confBody, tenantSite.widget_settings)) widgetCustom.confirmBodyHtml = null
+    const ownFonts = await brandFontsOf(tenantId)
     return reply.view('site/reservations_widget.eta', {
+      brandFamilies: brandFamilies(ownFonts), brandFontCss: fontFaceCss(ownFonts),
       mode: 'tenant',
       venues: venues.map(v => ({
         id:                  v.id,

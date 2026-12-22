@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { resolveTheme } from './themeResolver'
 import { blockBaseCss } from '@shared/blockStyle.js'
+import { useBrandFonts } from '../useBrandFonts'
 
 // Each block's wrapper (shared/blockStyle.js, BlockNode): spacing, the mobile
 // preview's phone values, blocks hidden on the device previewed.
@@ -25,6 +26,8 @@ export function ThemeFrame({ config, children, className = '' }) {
   const scopeId = useMemo(nextScopeId, [])
   const t = useMemo(() => resolveTheme(config), [config])
   const styleRef = useRef(null)
+  // The group's own fonts: their @font-face rules on the page (one style element for the whole admin).
+  useBrandFonts()
 
   // Inject Google Fonts <link> once for the theme's heading, body and accent
   // fonts. Known by its address: two sets of fonts can have addresses of the

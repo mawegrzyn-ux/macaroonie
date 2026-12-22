@@ -50,6 +50,7 @@ import { businessNames, usingLine, fillHint, wordingProblems, WORDING_KEYS } fro
 import { useWebsiteNames, useRefreshNames } from '@/components/website-builder/siteNames'
 import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE, BANNER_SEVERITIES } from '@shared/siteConfig.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
+import { BrandFontsCard } from '@/components/website-builder/BrandFonts'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { BRIEF_MAX } from '@shared/pepperAssist.js'
@@ -2308,8 +2309,9 @@ function ThemePreview({ theme, siteName }) {
     '--c-text':       t.colors.text,
     '--c-muted':      t.colors.muted,
     '--c-border':     t.colors.border,
-    '--f-heading':    t.typography.heading_font,
-    '--f-body':       t.typography.body_font,
+    // Quoted: a group's own font's name may hold spaces and digits (brand fonts).
+    '--f-heading':    '"' + t.typography.heading_font + '"',
+    '--f-body':       '"' + t.typography.body_font + '"',
     '--r-md':         `${t.radii.md_px}px`,
     '--r-lg':         `${t.radii.lg_px}px`,
     '--btn-radius':   `${t.buttons.radius_px}px`,
@@ -4476,6 +4478,8 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
         <SliderField label="Base font size" unit="px" min={12} max={22} value={theme.typography.base_size_px} onChange={v => setPath('typography', 'base_size_px', v)} />
         <SliderField label="Heading scale" unit="x" min={1.0} max={1.8} step={0.05} value={theme.typography.heading_scale} onChange={v => setPath('typography', 'heading_scale', v)} />
       </SectionCard>
+      {/* The group's own font files (brand fonts): uploaded and removed on their own, apart from Save. */}
+      {!isVenue && <BrandFontsCard />}
       {saveError && (
         <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3">
           <strong>Save failed:</strong> {saveError}
