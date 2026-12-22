@@ -3,10 +3,13 @@
 // refused on errors unless accept_errors); locked blocks, which only owners
 // and admins change, delete, lock or unlock, on every page a save reaches;
 // hidden blocks, block names, the CSS class name and the Design tab's
-// parts on the published site.
+// parts on the published site. Pages inside pages (migration 378): a link
+// to a page's old address is a warning (moved_link), the header's and
+// footer's links too, and so is a published page inside a page that isn't
+// (parent_draft), in the check of staging and of a version.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { as, ok, closeApp, getApp } from './support/app.mjs'
+import { as, ok, sql, closeApp, getApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { env } from '../src/config/env.js'
@@ -196,4 +199,65 @@ test('the site: hidden blocks aren\'t drawn; the CSS class, the Design tab\'s pa
   assert.match(body, /fonts\.googleapis\.com\/css2\?[^"']*family=Lora/)
   assert.match(body, /\.blk\[data-set~="heading"\] :is\(h1,h2,h3,h4,h5,h6\)\{color:var\(--blk-heading\)!important\}/)
   await ok(owner.patch('/api/website/tenant-site', { home_blocks: base }))
+})
+
+// A link to a moved page's old address (home and header), one to a page
+// that isn't there, and a published page inside a draft: the pages and links
+// made with `p` in their slugs; undo() puts the home page and header back.
+async function nestedSite(p) {
+  const base = await homeBlocks()
+  const site0 = await ok(owner.get('/api/website/tenant-site'))
+  const make = (slug, extra = {}) => ok(owner.post('/api/website/pages', {
+    slug, title: slug.replace(/-/g, ' '), kind: 'page', is_published: true, meta_description: 'd', blocks: [], ...extra,
+  }))
+  const nest = (child, parent) => sql`UPDATE website_pages SET parent_id = ${parent.id} WHERE id = ${child.id} AND tenant_id = ${ids.a}`
+  const menus = await make(p + '-menus')
+  const lunch = await make(p + '-lunch')
+  const bar = await make(p + '-bar', { is_published: false })
+  const gin = await make(p + '-gin')
+  await nest(lunch, menus)
+  await nest(gin, bar)
+  const blockId = 'zqx-moved-' + p
+  await ok(owner.patch('/api/website/tenant-site', {
+    home_blocks: [...base, { id: blockId, type: 'text', name: 'Zqx moved', data: { html:
+      '<p><a href="/p/' + p + '-lunch?from=home">Old</a> <a href="/p/' + p + '-menus/' + p + '-lunch">New</a> <a href="/p/' + p + '-menus/' + p + '-nothing">Gone</a></p>' } }],
+    header_config: { ...(site0.header_config || {}), links: [{ label: 'Zqx lunch', url: '/p/' + p + '-lunch' }] },
+  }))
+  const words = 'has a link that goes to /p/' + p + '-lunch, which now lives at /p/' + p + '-menus/' + p + '-lunch: the old address forwards there, but change the link'
+  const ofMine = list => list.filter(x => x.block_id === blockId || x.place?.section === 'tenant-header' || x.place?.page_id === gin.id)
+  return {
+    expectFound(c, draftWords) {
+      assert.equal(c.checked, true)
+      assert.deepEqual(ofMine(c.errors).map(e => [e.code, e.block_id]), [['broken_link', blockId]], 'only the page that isn\'t there is broken')
+      const warn = ofMine(c.warnings).filter(w => w.code !== 'no_description')
+      assert.deepEqual(warn.map(w => [w.code, w.place.section, w.block_id]).sort(), [
+        ['moved_link', 'tenant-header', null], ['moved_link', 'tenant-page', blockId], ['parent_draft', 'tenant-pages', null],
+      ])
+      assert.equal(warn.find(w => w.block_id === blockId).text, words)
+      assert.equal(warn.find(w => w.place.section === 'tenant-header').text, words)
+      assert.equal(warn.find(w => w.code === 'parent_draft').text, draftWords.replace('<bar>', p + '-bar').replace('<title>', p + ' bar'))
+    },
+    async undo() {
+      await ok(owner.patch('/api/website/tenant-site', { home_blocks: base, header_config: site0.header_config }))
+      await sql`DELETE FROM website_pages WHERE id = ANY(${[gin.id, lunch.id]}::uuid[]) AND tenant_id = ${ids.a}`
+      await sql`DELETE FROM website_pages WHERE id = ANY(${[menus.id, bar.id]}::uuid[]) AND tenant_id = ${ids.a}`
+    },
+  }
+}
+
+test('pages inside pages, in a version\'s check (Put live now): a moved page\'s old address and a page inside a draft are warnings', async () => {
+  const n = await nestedSite('zqv')
+  const v = (await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))).publish
+  const pre = await ok(owner.get('/api/website/tenant-site/publishes/' + v.id))
+  // A copy holds no drafts, so the address is worked out from the page's own.
+  n.expectFound(pre.check, 'lives inside a page that isn\'t published: /p/<bar> shows Page not found while this page is live')
+  await n.undo()
+})
+
+test('pages inside pages, in the check of staging: the same, the draft named', async () => {
+  // Needs the staging bundle's pages to carry parent_id and path
+  // (siteDataSvc.js, nested pages part A1).
+  const n = await nestedSite('zqs')
+  n.expectFound(await check(), 'lives inside "<title>", which isn\'t published: /p/<bar> shows Page not found while this page is live')
+  await n.undo()
 })
