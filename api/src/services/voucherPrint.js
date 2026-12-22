@@ -80,6 +80,9 @@ import { actionProblem, partCards, batchParts, PAPER_WORDS } from '../../../shar
 import { loadVoucher, loadDesign, addHistory, homeVenue, brand, batchRow } from './voucherSvc.js'
 import { unseal } from './vault.js'
 import { mediaBytes } from './printDesignSvc.js'
+import { loadBrandFonts } from './brandFontsSvc.js'
+import { FONT_FORMATS } from '../../../shared/brandFonts.js'
+import { isFontName } from '../../../shared/fonts.js'
 import { pdfAvailable, htmlToPdf } from './pdfBrowser.js'
 
 export const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
@@ -200,6 +203,44 @@ export async function fontsAsData(fonts, { fetch: fetchFn = globalThis.fetch, di
     await fsp.rename(tmp, file)
   } catch { /* kept in memory only */ }
   return css
+}
+
+/**
+ * The group's own fonts a layout names (brand fonts, migration 377), in the
+ * caller's tenant transaction: rows of brand_fonts for ownFontsAsData().
+ */
+export async function ownFontRows(tx, tenantId, layout) {
+  const names = new Set(layoutFonts(layout))
+  return (await loadBrandFonts(tx, tenantId)).filter(f => names.has(f.family))
+}
+
+/**
+ * The group's own fonts as @font-face rules holding their files as data
+ * (fontFaceCss() over data addresses), for a page that fetches nothing: the
+ * PDF's browser reaches no host. Each file read where it is stored
+ * (mediaBytes(): the uploads folder or the S3 bucket), FONT_FILE_MAX each
+ * and FONTS_MAX in all at most; a file that can't be read is left out (the
+ * card prints in its fallback).
+ */
+export async function ownFontsAsData(rows) {
+  const faces = []
+  let total = 0
+  for (const f of rows || []) {
+    const format = FONT_FORMATS[f.format]
+    if (!format || !isFontName(f.family)) continue
+    const buf = await mediaBytes({ url: f.url }).catch(() => null)
+    if (!buf || buf.length > FONT_FILE_MAX || total + buf.length > FONTS_MAX) continue
+    total += buf.length
+    faces.push({ ...f, url: 'data:' + format.mime + ';base64,' + buf.toString('base64') })
+  }
+  return fontFaceCssData(faces)
+}
+
+// fontFaceCss() takes only addresses safe in url("..."): a data address is
+// base64, so the rules are written here the same way.
+function fontFaceCssData(faces) {
+  return faces.map(f => '@font-face{font-family:"' + f.family + '";src:url("' + f.url + '") format("' + FONT_FORMATS[f.format].css + '");'
+    + 'font-weight:' + Number(f.weight || 400) + ';font-style:' + (f.style === 'italic' ? 'italic' : 'normal') + ';font-display:block}').join('\n')
 }
 
 /** Forget the fonts held in memory (tests). */
@@ -486,6 +527,8 @@ export async function voucherPrintJob(tx, tenantId, id, { paper = 'a4' } = {}) {
   return {
     kind: 'voucher', paper, layout: design.layout, cards: [ctx],
     media: await mediaRowsFor(tx, tenantId, design.layout, site.logo_url),
+    // The group's own fonts the card names (brand fonts): put in as data too.
+    ownFonts: await ownFontRows(tx, tenantId, design.layout),
     title: 'Gift voucher ' + v.voucher_no,
     filename: 'gift-voucher-' + v.voucher_no,
   }
@@ -549,6 +592,7 @@ export async function batchPrintJob(tx, tenantId, id, { format = 'pdf', part = 1
   return {
     kind: 'batch', paper: format === 'sheet' ? 'sheet' : 'shop', layout: design.layout, cards,
     media: format === 'csv' ? [] : await mediaRowsFor(tx, tenantId, design.layout, site.logo_url),
+    ownFonts: format === 'csv' ? [] : await ownFontRows(tx, tenantId, design.layout),
     title: 'Gift vouchers: ' + b.name + (format === 'csv' ? '' : ', part ' + part + ' of ' + parts),
     notes,
     label: b.name + ', part ' + part + ' of ' + parts,
@@ -581,10 +625,12 @@ export async function printFile(job, { format }) {
   if (pdf && !pdfAvailable()) throw httpError(422, NO_PDF[job.kind] || NO_PDF.voucher, { code: 'no_pdf' })
   // Each picture the size it prints at, for this many cards (pictureTargets()).
   const boxes = pictureBoxes(printLayout(job.layout, job.paper, job.cards[0]?.kind), { logo_url: job.cards[0]?.brand?.logo_url })
-  const [pictures, fontsCss] = await Promise.all([
+  const [pictures, googleCss, ownCss] = await Promise.all([
     picturesAsData(job.media, { boxes, cards: job.cards.length, cap: pdf ? PICTURES_MAX : null }),
     fontsAsData(layoutFonts(job.layout)),
+    ownFontsAsData(job.ownFonts),
   ])
+  const fontsCss = [googleCss, ownCss].filter(Boolean).join('\n')
   const html = printHtml(job.layout, { paper: job.paper, pdf, cards: job.cards, pictures, fontsCss, title: job.title, notes: job.notes, label: job.label })
   if (!pdf) return { body: html, type: 'text/html; charset=utf-8', filename: null }
   if (Buffer.byteLength(html) > MAX_DOC) throw httpError(422, TOO_BIG, { code: 'too_big' })

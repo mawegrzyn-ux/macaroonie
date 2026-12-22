@@ -35,7 +35,7 @@
 // them with loadMenuVersions()), so prices change on screens when a menu is
 // published. Sold out comes from the venue's sold out list.
 
-import { FONT_WEIGHTS, FONT_OPTIONS } from './fonts.js'
+import { FONT_WEIGHTS, FONT_OPTIONS, isFontName } from './fonts.js'
 import { allergenKey, isRemovable, menuTags } from './menuTags.js'
 import { itemChoices, variantRules, fromPrice, priceVaries, comboMenuPrice, basePrice } from './orderPricing.js'
 import { comboGuide, menuCtx } from './combos.js'
@@ -241,7 +241,8 @@ export function colour(v, dflt) {
   return typeof v === 'string' && (HEX.test(v) || v === 'transparent') ? v : dflt
 }
 
-function knownFont(v, dflt) { return SCREEN_FONT_WEIGHTS[v] ? v : dflt }
+// A font's name (the lists' or a group's own, brand fonts: isFontName()), else the default.
+function knownFont(v, dflt) { return isFontName(v) ? v : dflt }
 
 // A hex colour with an opacity (0-100) as rgba().
 export function withAlpha(hex, alpha) {
@@ -407,19 +408,23 @@ export function boardVideoSeconds(layout) {
   return Math.ceil(max)
 }
 
-/** Fonts a board uses, for one Google Fonts stylesheet. */
+/**
+ * Fonts a board uses: the lists' (one Google Fonts stylesheet,
+ * screenFontsUrl() takes only those) and a group's own (brand fonts, their
+ * @font-face from the screen's config).
+ */
 export function boardFonts(layout) {
   const l = normalizeBoard(layout)
   const out = new Set([l.font_body, l.font_heading, l.font_script])
   for (const b of l.blocks) {
-    if (SCREEN_FONT_WEIGHTS[b.opts.font]) out.add(b.opts.font)
-    for (const f of [b.opts.tile_font, b.opts.tile_line_font]) if (SCREEN_FONT_WEIGHTS[f]) out.add(f)
+    if (isFontName(b.opts.font)) out.add(b.opts.font)
+    for (const f of [b.opts.tile_font, b.opts.tile_line_font]) if (isFontName(f)) out.add(f)
   }
   return [...out]
 }
 
 export function screenFontsUrl(names) {
-  const list = [...new Set(names || [])].filter(n => SCREEN_FONT_WEIGHTS[n])
+  const list = [...new Set(names || [])].filter(n => typeof n === 'string' && Object.hasOwn(SCREEN_FONT_WEIGHTS, n))
   if (!list.length) return null
   return 'https://fonts.googleapis.com/css2?' + list.map(n =>
     'family=' + encodeURIComponent(n).replace(/%20/g, '+') + ':wght@' + SCREEN_FONT_WEIGHTS[n]
@@ -740,8 +745,8 @@ export function clockText(opts, now, tz) {
 
 const FONT_ROLES = { body: '--sl-body', heading: '--sl-heading', script: '--sl-script' }
 function fontFamily(f) {
-  if (FONT_ROLES[f]) return 'var(' + FONT_ROLES[f] + ')'
-  if (SCREEN_FONT_WEIGHTS[f]) return screenFontStack(f)
+  if (typeof f === 'string' && Object.hasOwn(FONT_ROLES, f)) return 'var(' + FONT_ROLES[f] + ')'
+  if (isFontName(f)) return screenFontStack(f)
   return null
 }
 

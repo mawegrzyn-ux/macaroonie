@@ -40,7 +40,9 @@ import { withTenant, systemSql } from '../config/db.js'
 import { unseal } from './vault.js'
 import { loadDesign, brand, homeVenue, tokenHash, PAGE_TOKEN, addHistory } from './voucherSvc.js'
 import { siteVouchers } from './voucherSales.js'
-import { renderFaceHtml, contextFor, layoutFontsUrl, cardGeometry, normaliseVoucherLayout, VOUCHER_LAYOUT_CSS } from '../../../shared/voucherLayout.js'
+import { renderFaceHtml, contextFor, layoutFontsUrl, layoutFonts, cardGeometry, normaliseVoucherLayout, VOUCHER_LAYOUT_CSS } from '../../../shared/voucherLayout.js'
+import { fontFaceCss } from '../../../shared/brandFonts.js'
+import { loadBrandFonts } from './brandFontsSvc.js'
 import { qrSvg } from '../../../shared/qr.js'
 import { qrBitmap, bitmapPng } from '../../../shared/pos/ticketGraphics.js'
 import {
@@ -181,6 +183,8 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
       logoUrl: b.logo_url || null,
       colors: pageColours(b),
       fontsUrl: layoutFontsUrl(layout) || '',
+      // The group's own fonts the card names (brand fonts): their @font-face rules.
+      ownFontCss: fontFaceCss(await loadBrandFonts(tx, tenantId), { names: layoutFonts(layout) }),
       layoutCss: VOUCHER_LAYOUT_CSS,
       faces,
       live,

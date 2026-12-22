@@ -249,3 +249,34 @@ test('pure and synchronous, no MJML imported', () => {
   const src = readFileSync(new URL('../emailMjml.js', import.meta.url), 'utf8')
   assert.ok(!/from ['"]mjml/.test(src) && !/import\(/.test(src))
 })
+
+// Brand fonts (22 Dec 2026): the look's fonts, standard (Arial) unless it asks for the brand's.
+import { emailFonts } from '../emailMjml.js'
+import { normaliseLook, defaultLook } from '../emailDesign.js'
+
+test('fonts: Arial unless the look asks for the brand\'s; a Google one linked, the group\'s own by @font-face, Arial behind both', () => {
+  const brand = {
+    name: 'Zq Kitchen',
+    fonts: {
+      heading: 'Lora', body: 'Acme Sans',
+      faces: [{ family: 'Acme Sans', weight: 400, style: 'normal', format: 'woff2', url: 'https://zq.macaroonie.com/uploads/t/fonts/a.woff2' }],
+    },
+  }
+  assert.equal(normaliseLook(defaultLook()).fonts, 'standard')
+  assert.equal(normaliseLook({ ...defaultLook(), fonts: 'brand' }).fonts, 'brand')
+  assert.equal(normaliseLook({ ...defaultLook(), fonts: 'comic' }).fonts, 'standard')
+  assert.deepEqual(emailFonts({ fonts: 'standard' }, brand), { body: 'Arial, Helvetica, sans-serif', heading: 'Arial, Helvetica, sans-serif', head: '' })
+  const f = emailFonts({ fonts: 'brand' }, brand)
+  assert.equal(f.body, "'Acme Sans', Arial, Helvetica, sans-serif")
+  assert.equal(f.heading, "'Lora', Arial, Helvetica, sans-serif")
+  assert.match(f.head, /<mj-font name="Lora" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Lora[^"]*" \/>/)
+  assert.match(f.head, /<mj-style>@font-face\{font-family:"Acme Sans";src:url\("https:\/\/zq\.macaroonie\.com\/uploads\/t\/fonts\/a\.woff2"\) format\("woff2"\)/)
+  assert.ok(!/Acme/.test(f.head.split('<mj-style>')[0]), 'the group\'s own font is never asked of Google')
+  // The whole email: the brand's fonts in its head and its text, the standard look untouched.
+  const look = { ...defaultLook(), fonts: 'brand' }
+  const out = designToMjml({ design: { v: 1, blocks: [] }, subject: 'Hi', look, brand })
+  assert.ok(out.mjml.includes('<mj-font name="Lora"') && out.mjml.includes('@font-face{font-family:"Acme Sans"'))
+  assert.ok(out.mjml.includes('font-family="&#39;Acme Sans&#39;, Arial, Helvetica, sans-serif"') || out.mjml.includes("font-family=\"'Acme Sans', Arial"))
+  const plain = designToMjml({ design: { v: 1, blocks: [] }, subject: 'Hi', look: defaultLook(), brand })
+  assert.ok(!plain.mjml.includes('Acme') && !plain.mjml.includes('mj-font'))
+})

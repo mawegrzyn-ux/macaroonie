@@ -24,11 +24,12 @@ import { loadAllergenNotice } from '../routes/menus.js'
 import { soldOutItemIds } from './soldOut.js'
 import { sha256 } from './screenAuth.js'
 import { importClosure } from '../utils/importClosure.js'
-import { boardMenuIds, BLOCK_DEFAULTS } from '../../../shared/screenLayout.js'
+import { boardMenuIds, boardFonts, BLOCK_DEFAULTS } from '../../../shared/screenLayout.js'
 import { menuTags } from '../../../shared/menuTags.js'
 import { statusOf } from '../../../shared/pos/kitchen.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
+import { loadBrandFonts } from './brandFontsSvc.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const PLAYER_DIR = path.resolve(__dirname, '..', '..', '..', 'screen')
@@ -159,12 +160,21 @@ export async function screenConfig(tx, tenantId, screenId) {
     // How often the player asks for changes (migration 216, the location's
     // Store tech → Device updates; defaults when it has none).
     pull: (({ screen, board }) => ({ screen, board }))(pullTimes(s)),
+    // The group's own fonts the boards name (brand fonts, migration 377): the
+    // player writes their @font-face rules (screen/player.js fontsFor()).
+    fonts: await boardBrandFonts(tx, tenantId, designs),
   }
   config.version = sha256(JSON.stringify(config)).slice(0, 16)
   return config
 }
 
 const hasBlock = (d, type) => (d?.layout?.blocks || []).some(b => b?.type === type)
+
+// The group's own fonts any of the boards name.
+async function boardBrandFonts(tx, tenantId, designs) {
+  const used = new Set(designs.flatMap(d => boardFonts(d.layout || {})))
+  return (await loadBrandFonts(tx, tenantId)).filter(f => used.has(f.family))
+}
 
 /**
  * The boards a screen shows: its wall's board or playlist when it is in a

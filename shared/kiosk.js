@@ -27,7 +27,7 @@
 //                                         basket by themselves, the prompts due
 // Plain ESM, no dependencies but the other shared modules, no DOM.
 
-import { FONT_OPTIONS, FONT_WEIGHTS, fontStack } from './fonts.js'
+import { FONT_OPTIONS, FONT_WEIGHTS, fontStack, isFontName } from './fonts.js'
 import { STEP_DISPLAYS, comboOf, comboItemIds, stepChoices, pickScale } from './combos.js'
 import { priceItem, posTax, checkTotals } from './pos/pricing.js'
 import { replay, GIFT_VOUCHER } from './pos/checks.js'
@@ -203,11 +203,15 @@ export const KIOSK_EXTRA_FONTS = {
 }
 export const KIOSK_FONTS = [...Object.keys(KIOSK_EXTRA_FONTS), ...FONT_OPTIONS]
 export const SYSTEM_FONT = 'System'
+// A design's font: System or any font's name (the lists' or a group's own,
+// brand fonts, 22 Dec 2026), else the default. Its @font-face comes in the
+// kiosk's config (kioskSvc.js fonts).
+const designFont = (v, d) => (v === SYSTEM_FONT || isFontName(v) ? v : d)
 
 /** Google Fonts stylesheet for a design's fonts (null when it uses none). */
 export function kioskFontsUrl(design) {
   const names = [...new Set([design?.brand?.font_heading, design?.brand?.font_body])]
-    .filter(n => n && n !== SYSTEM_FONT && (FONT_WEIGHTS[n] || KIOSK_EXTRA_FONTS[n]))
+    .filter(n => n && n !== SYSTEM_FONT && (Object.hasOwn(FONT_WEIGHTS, n) || Object.hasOwn(KIOSK_EXTRA_FONTS, n)))
   if (!names.length) return null
   return 'https://fonts.googleapis.com/css2?' + names.map(n => {
     const w = FONT_WEIGHTS[n] || KIOSK_EXTRA_FONTS[n]
@@ -218,7 +222,7 @@ export function kioskFontsUrl(design) {
 /** CSS font-family for a design font. */
 export function kioskFontStack(name) {
   if (!name || name === SYSTEM_FONT) return 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
-  if (KIOSK_EXTRA_FONTS[name]) return "'" + name + "', 'Arial Narrow', sans-serif"
+  if (Object.hasOwn(KIOSK_EXTRA_FONTS, name)) return "'" + name + "', 'Arial Narrow', sans-serif"
   return fontStack(name)
 }
 
@@ -613,8 +617,9 @@ export function normaliseDesign(raw) {
     brand: {
       logo_url: url(b.logo_url),
       colors,
-      font_heading: oneOf(b.font_heading, [SYSTEM_FONT, ...KIOSK_FONTS], 'Oswald'),
-      font_body: oneOf(b.font_body, [SYSTEM_FONT, ...KIOSK_FONTS], 'Inter'),
+      // A font on the lists, System, or the group's own (brand fonts: any font name, isFontName()).
+      font_heading: designFont(b.font_heading, 'Oswald'),
+      font_body: designFont(b.font_body, 'Inter'),
       radius: num(b.radius, 0, 32, 18),
       heading_case: oneOf(b.heading_case, ['upper', 'normal'], 'upper'),
       // Percentages per kind of text (TEXT_SIZE_PARTS, kioskTextVars()).

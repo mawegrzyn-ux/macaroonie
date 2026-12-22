@@ -65,11 +65,11 @@ test('palette: main colours of a picture, biggest first, see-through pixels igno
   assert.ok(g.length <= 6 && g.length >= 3)
 })
 
-test('normaliseKit: bad values fixed, every pairing readable, fonts from the list', () => {
+test('normaliseKit: bad values fixed, every pairing readable, fonts by a font\'s name (the lists\' or a group\'s own)', () => {
   const k = normaliseKit({
     name: '  A  very   long name that goes on and on and on forever  ',
     colors: { background: '#ffffff', surface: 'nope', text: '#eeeeee', muted: '#f0f0f0', primary: '#fff3a0', primary_text: '#ffffff', accent: '#ffd800' },
-    fonts: { heading: 'Comic Sans MS', body: 'Lora', display: 'Bebas Neue', script: 'Wingdings' },
+    fonts: { heading: 'Comic Sans;}', body: 'Lora', display: 'Bebas Neue', script: 'Wing"dings' },
     shape: 'wobbly', heading_case: 'upper',
   })
   assert.equal(k.name.length <= 40, true)
@@ -84,7 +84,10 @@ test('normaliseKit: bad values fixed, every pairing readable, fonts from the lis
   assert.equal(k.heading_case, 'upper')
   assert.equal(normaliseKit({}).colors.background, '#ffffff')
   assert.equal(normaliseKit(null).fonts.body, 'Inter')
-  assert.equal(normaliseKit({ fonts: { display: 'Papyrus' } }).fonts.display, '')
+  assert.equal(normaliseKit({ fonts: { display: 'Pap{yrus' } }).fonts.display, '')
+  // A group's own font (brand fonts) is kept, as a Google one is.
+  assert.equal(normaliseKit({ fonts: { heading: 'Acme Sans', script: 'Acme Script' } }).fonts.heading, 'Acme Sans')
+  assert.equal(normaliseKit({ fonts: { script: 'Acme Script' } }).fonts.script, 'Acme Script')
   assert.equal(normaliseKit({}, { source: 'picture' }).source, 'picture')
   assert.equal(normaliseKit({ source: 'hack' }).source, 'ai')
 })

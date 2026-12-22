@@ -228,3 +228,11 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - A fact check covers addresses, phone numbers, emails, web addresses, amounts and a story stamp's number; other numbers (years in a heading, a count of dishes) aren't checked, as in the designers' assists.
 - One answer is one Undo: there is no taking out one of Pepper's changes and keeping the rest (Ctrl+Z steps back the whole answer).
 
+**498. Website: what brand fonts left** *(noted 22 Dec 2026)*
+- S3 storage: a font's address is the bucket's, another origin, and browsers refuse a font without `Access-Control-Allow-Origin`. Nothing in the repo sets the bucket's CORS; local storage (the server today) serves `/uploads` same-origin on every host.
+- The live site reads `brand_fonts` as it is, not from the published copy: removing a font changes the live site at once, and a font uploaded but not picked changes nothing until a change that picks it is published.
+- Nothing stops removing a font that designs use; their words fall back to the system or default font. A "used by" list beside each font would help.
+- Pepper's slide decks draw no web fonts at all (`font-src 'none'`), Google's or the group's; the theme maker's model can't propose a group's own font (its schema lists Google's); Pepper's page assist names only fonts that exist.
+- No subsetting or conversion: a TTF or OTF is served as uploaded (larger than WOFF2). No variable-font axes: a variable file is one weight as far as the list goes.
+- Emails: only some email apps load web fonts (Apple Mail, iPhone, some others); Gmail, Outlook on Windows and most others show Arial. The look's choice is all or nothing for the group's emails.
+- Rich text fonts named inline in the inline menu's line (`siteDataSvc.js` `extractRichTextFonts()`) still load only Google ones; a group's own works there only because the page carries every face anyway.

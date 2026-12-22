@@ -131,7 +131,7 @@ import {
   holderRole, reissueRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD, webRefundProblem, GIVEN_UP_SALES,
   holderAccountIsOwn,
 } from '../../../shared/vouchers.js'
-import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFont, panelNotes } from '../../../shared/voucherLayout.js'
+import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFontName, panelNotes } from '../../../shared/voucherLayout.js'
 import { posTax } from '../../../shared/pos/pricing.js'
 import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
@@ -573,7 +573,7 @@ export async function brand(tx, tenantId) {
     ensureSettings(tx, tenantId),
     loadBusinessNames(tx, tenantId),
   ])
-  const font = f => (isCardFont(f) ? f : null)
+  const font = f => (isCardFontName(f) ? f : null)
   return {
     name: n?.brand.name || '',
     logo_url: row?.logo_url || null,

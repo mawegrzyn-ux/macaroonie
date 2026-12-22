@@ -118,6 +118,8 @@ async function call(method, path, body) {
     if (route === '/media/items') return mediaList(query)
     if (route === '/ai/status') return AI_STATUS
     if (route === '/website/tenant-site') return {}
+    // The group's own fonts (brand fonts): the demo has none.
+    if (route === '/website/fonts') return []
   }
   if (method === 'POST') {
     if (route === '/pos/kiosk-designs') return saveDesign(newId(), body)

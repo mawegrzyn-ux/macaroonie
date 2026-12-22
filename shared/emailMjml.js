@@ -37,6 +37,8 @@ import {
 } from './emailDesign.js'
 import { esc, richTextHtml, richTextPlain, resolveLink, absoluteUrl, LINK_FIELD, fieldOf } from './emailRichText.js'
 import { readableOn } from './themeKit.js'
+import { googleFontsUrl, isFontName, isGoogleFont } from './fonts.js'
+import { fontFaceCss } from './brandFonts.js'
 
 export const SCHEMES = Object.freeze(['auto', 'light', 'dark'])
 
@@ -63,6 +65,24 @@ export function plainLine(text, values, defs) {
   return fillLine(text, values, defs).replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').replace(/ {2,}/g, ' ').trim().slice(0, 200)
 }
 
+/**
+ * The fonts an email is drawn with (the look's fonts, LOOK_FONTS): with
+ * 'brand' and the brand's fonts (brand.fonts from emailContext(): { heading,
+ * body, faces }), each a font's name before FONT_STACK, a Google one linked
+ * by mj-font and the group's own by @font-face with absolute addresses;
+ * else FONT_STACK. -> { body, heading, head } (head: what goes in mj-head).
+ */
+export function emailFonts(look, brand) {
+  const f = brand?.fonts
+  if (look?.fonts !== 'brand' || !f) return { body: FONT_STACK, heading: FONT_STACK, head: '' }
+  const stack = n => (isFontName(n) ? "'" + n + "', " + FONT_STACK : FONT_STACK)
+  const names = [...new Set([f.heading, f.body].filter(isFontName))]
+  const own = fontFaceCss(f.faces || [], { names })
+  const head = names.filter(isGoogleFont).map(n => '<mj-font' + attr('name', n) + attr('href', googleFontsUrl([n])) + ' />').join('')
+    + (own ? '<mj-style>' + own + '</mj-style>' : '')
+  return { body: stack(f.body), heading: stack(f.heading), head }
+}
+
 export function designToMjml({ kind, design, subject, preheader, look = null, brand = {}, fields = {}, details = [], scheme = 'auto' } = {}) {
   const k = kind || { fields: [], venue: true }
   const defs = fieldMap(k.fields)
@@ -76,6 +96,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
 
   const d = normaliseDesign(design)
   const l = look == null ? defaultLook({ venue: k.venue !== false }) : normaliseLook(look)
+  const ef = emailFonts(l, brand)
   const subjectText = subject ?? design?.subject ?? ''
   const preheaderText = preheader ?? design?.preheader ?? ''
   const outSubject = plainLine(subjectText, values, defs)
@@ -120,7 +141,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
     const abs = s.startsWith('/uploads/') ? absoluteUrl(s, origin) : s
     return /^https:\/\/[^\s]+$/i.test(abs) && emailPicture(abs) ? abs : null
   }
-  const richCtx = (ctx, extra) => ({ values, defs: ctx.defs, origin, font: FONT_STACK, linkColour: linkColour(ctx), ...extra })
+  const richCtx = (ctx, extra) => ({ values, defs: ctx.defs, origin, font: ef.body, linkColour: linkColour(ctx), ...extra })
 
   // ── Blocks (each -> { mj, text } or null when left out) ──
   const heading = (b, ctx) => {
@@ -129,7 +150,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
     const words = fillLine(text, values, ctx.defs).trim()
     if (!words) return null
     const { colour: c, cls } = ink(colour, ctx)
-    const style = 'margin:0;font-family:' + FONT_STACK + ';font-size:' + size + 'px;line-height:1.25;font-weight:bold;color:' + c + ';text-align:' + align
+    const style = 'margin:0;font-family:' + ef.heading + ';font-size:' + size + 'px;line-height:1.25;font-weight:bold;color:' + c + ';text-align:' + align
     return {
       mj: '<mj-text' + cssClass(cls) + attr('align', align) + attr('color', c) + attr('font-size', size + 'px') + attr('line-height', '1.25') + attr('padding', PAD) + '>'
         + '<h2' + attr('style', style) + '>' + esc(words) + '</h2></mj-text>',
@@ -209,7 +230,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
     }
     if (!name) return null
     const { colour: c, cls } = ink('text', ctx)
-    const style = 'margin:0;font-family:' + FONT_STACK + ';font-size:22px;line-height:1.25;font-weight:bold;color:' + c + ';text-align:' + align
+    const style = 'margin:0;font-family:' + ef.heading + ';font-size:22px;line-height:1.25;font-weight:bold;color:' + c + ';text-align:' + align
     const words = href ? '<a' + attr('href', href) + attr('style', 'color:' + c + ';text-decoration:none') + '>' + esc(name) + '</a>' : esc(name)
     return { mj: '<mj-text' + cssClass(cls) + attr('align', align) + attr('color', c) + attr('padding', PAD) + '><p' + attr('style', style) + '>' + words + '</p></mj-text>', text: name }
   }
@@ -218,7 +239,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
     const { doc, legal, privacy_link, align } = b.data
     const { colour: c, cls } = ink('muted', ctx)
     const rc = richCtx(ctx, { colour: c, size: 12, lineHeight: 1.5, align })
-    const p = (inner, last) => '<p' + attr('style', 'margin:' + (last ? '0' : '0 0 8px') + ';font-family:' + FONT_STACK + ';font-size:12px;line-height:1.5;color:' + c + ';text-align:' + align) + '>' + inner + '</p>'
+    const p = (inner, last) => '<p' + attr('style', 'margin:' + (last ? '0' : '0 0 8px') + ';font-family:' + ef.body + ';font-size:12px;line-height:1.5;color:' + c + ';text-align:' + align) + '>' + inner + '</p>'
     const lines = legal ? arr(brand?.legal).map(t => cleanValue(t)).filter(t => t.trim()) : []
     const privacy = privacy_link && values.privacy_link ? values.privacy_link : ''
     const extra = [...lines.map(t => esc(t)), ...(privacy ? ['<a' + attr('href', privacy) + attr('style', 'color:' + c + ';text-decoration:underline') + '>Privacy policy</a>'] : [])]
@@ -237,7 +258,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       const words = fillLine(b.data.heading, values, ctx.defs).trim()
       if (words) {
         const { colour: c, cls } = ink('text', ctx)
-        const style = 'margin:0;font-family:' + FONT_STACK + ';font-size:18px;line-height:1.3;font-weight:bold;color:' + c
+        const style = 'margin:0;font-family:' + ef.heading + ';font-size:18px;line-height:1.3;font-weight:bold;color:' + c
         out.push({ mj: '<mj-text' + cssClass(cls) + attr('color', c) + attr('padding', PAD) + '><h3' + attr('style', style) + '>' + esc(words) + '</h3></mj-text>', text: words })
       }
     }
@@ -249,7 +270,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
   const detailPart = (part, ctx, opts) => {
     if (!part || typeof part !== 'object') return null
     const t = ink('text', ctx).colour, m = ink('muted', ctx).colour, border = colours.border
-    const cell = 'font-family:' + FONT_STACK + ';font-size:15px;line-height:1.4;vertical-align:top;'
+    const cell = 'font-family:' + ef.body + ';font-size:15px;line-height:1.4;vertical-align:top;'
     const valueHtml = v => cleanValue(v, { type: 'multiline' }).split('\n').map(esc).join('<br>')
     const table = (cls, rows) => '<mj-table' + cssClass(ctx.keep ? '' : cls) + attr('role', 'presentation') + attr('padding', PAD) + attr('font-size', '15px') + attr('line-height', '1.4') + attr('color', t) + '>' + rows + '</mj-table>'
     if (part.type === 'rows') {
@@ -294,7 +315,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       const qr = pictureOf(part.qr_url)
       const mu = ink('muted', ctx)
       const small = words => '<mj-text' + cssClass(mu.cls) + attr('align', 'center') + attr('color', mu.colour) + attr('padding', PAD) + '><p'
-        + attr('style', 'margin:0;font-family:' + FONT_STACK + ';font-size:13px;line-height:1.5;color:' + mu.colour + ';text-align:center') + '>' + esc(words) + '</p></mj-text>'
+        + attr('style', 'margin:0;font-family:' + ef.body + ';font-size:13px;line-height:1.5;color:' + mu.colour + ';text-align:center') + '>' + esc(words) + '</p></mj-text>'
       const out = label ? [small(label)] : []
       out.push('<mj-text' + cssClass(cls) + attr('align', 'center') + attr('color', c) + attr('padding', PAD) + '><p'
         + attr('style', 'margin:0;font-family:' + MONO + ';font-size:28px;line-height:1.3;letter-spacing:4px;font-weight:bold;color:' + c + ';text-align:center') + '>' + esc(code) + '</p></mj-text>')
@@ -307,7 +328,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       if (!value) return null
       const bg = colours.primary, fg = readableOn('#ffffff', bg)
       const label = cleanValue(part.label).trim(), caption = cleanValue(part.caption).trim()
-      const para = (words, size, extra) => '<p' + attr('style', 'margin:' + extra + ';font-family:' + FONT_STACK + ';font-size:' + size + 'px;line-height:1.3;color:' + fg + ';text-align:center' + (size > 20 ? ';font-weight:bold' : '')) + '>' + esc(words) + '</p>'
+      const para = (words, size, extra) => '<p' + attr('style', 'margin:' + extra + ';font-family:' + ef.body + ';font-size:' + size + 'px;line-height:1.3;color:' + fg + ';text-align:center' + (size > 20 ? ';font-weight:bold' : '')) + '>' + esc(words) + '</p>'
       const inner = (label ? para(label, 14, '0 0 4px') : '') + para(value, 32, caption ? '0 0 4px' : '0') + (caption ? para(caption, 13, '0') : '')
       return {
         mj: table('e-panel', '<tr><td' + attr('bgcolor', bg) + attr('style', 'background:' + bg + ';background-color:' + bg + ';border-radius:8px;padding:24px;text-align:center') + '>' + inner + '</td></tr>'),
@@ -325,7 +346,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
       const mu = ink('muted', ctx)
       const under = caption
         ? '<mj-text' + cssClass(mu.cls) + attr('color', mu.colour) + attr('padding', PAD) + '><p'
-          + attr('style', 'margin:0;font-family:' + FONT_STACK + ';font-size:13px;line-height:1.5;color:' + mu.colour) + '>' + esc(caption) + '</p></mj-text>'
+          + attr('style', 'margin:0;font-family:' + ef.body + ';font-size:13px;line-height:1.5;color:' + mu.colour) + '>' + esc(caption) + '</p></mj-text>'
         : ''
       return {
         mj: '<mj-text' + cssClass(cls) + attr('color', c) + attr('padding', PAD) + '><p' + attr('style', 'margin:0;font-family:' + MONO + ';font-size:13px;line-height:1.4;color:' + c) + '>' + html + '</p></mj-text>' + under,
@@ -413,7 +434,7 @@ export function designToMjml({ kind, design, subject, preheader, look = null, br
   const head = '<mj-head>'
     + '<mj-title>' + esc(outSubject) + '</mj-title>'
     + (outPreheader ? '<mj-preview>' + esc(outPreheader) + PREHEADER_PAD + '</mj-preview>' : '')
-    + '<mj-attributes><mj-all' + attr('font-family', FONT_STACK) + ' /></mj-attributes>'
+    + '<mj-attributes><mj-all' + attr('font-family', ef.body) + ' /></mj-attributes>' + ef.head
     + '<mj-raw><meta name="x-apple-disable-message-reformatting" /><meta name="color-scheme"' + attr('content', schemeMeta) + ' />'
     + '<meta name="supported-color-schemes"' + attr('content', schemeMeta) + ' /></mj-raw>'
     + '<mj-style>' + css + '</mj-style>'

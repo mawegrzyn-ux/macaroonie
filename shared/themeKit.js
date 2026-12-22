@@ -23,7 +23,7 @@
 // to Pepper so "make it warmer" has something to start from). Plain ESM, no
 // DOM: extractPalette() takes the pixels the browser read from a canvas.
 
-import { FONT_OPTIONS, FONT_WEIGHTS, ACCENT_FONT_DEFAULT } from './fonts.js'
+import { FONT_WEIGHTS, ACCENT_FONT_DEFAULT, isFontName } from './fonts.js'
 
 export const KIT_COLORS = ['background', 'surface', 'text', 'muted', 'border', 'primary', 'primary_text', 'accent', 'accent_text']
 export const KIT_SHAPES = ['square', 'soft', 'round']
@@ -227,6 +227,7 @@ export function extractPalette(pixels, { count = 8, maxSamples = 16000 } = {}) {
 
 const text = (v, n) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, n) : '')
 const oneOf = (v, list, d) => (list.includes(v) ? v : d)
+const kitFont = (v, d) => (isFontName(v) ? v : d)
 
 /**
  * A kit with every value checked and readable colours: text on the page and
@@ -252,16 +253,18 @@ export function normaliseKit(raw, { source } = {}) {
   c.accent_text = readableOn(c.accent_text || inkOn(c.accent), c.accent, 4.5)
 
   const f = r.fonts && typeof r.fonts === 'object' ? r.fonts : {}
-  const heading = oneOf(f.heading, FONT_OPTIONS, 'Playfair Display')
+  // A font's name: the lists' or a group's own (brand fonts, isFontName()).
+  // The theme maker's answers can only name the lists' (THEMES_SCHEMA).
+  const heading = kitFont(f.heading, 'Playfair Display')
   return {
     name: text(r.name, 40) || 'Theme',
     about: text(r.about, 200),
     colors: c,
     fonts: {
       heading,
-      body: oneOf(f.body, FONT_OPTIONS, 'Inter'),
-      script: oneOf(f.script, FONT_OPTIONS, ACCENT_FONT_DEFAULT),
-      display: f.display && (DISPLAY_FONTS.includes(f.display) || FONT_OPTIONS.includes(f.display)) ? f.display : '',
+      body: kitFont(f.body, 'Inter'),
+      script: kitFont(f.script, ACCENT_FONT_DEFAULT),
+      display: kitFont(f.display, ''),
     },
     shape: oneOf(r.shape, KIT_SHAPES, 'soft'),
     heading_case: oneOf(r.heading_case, HEADING_CASES, 'normal'),
@@ -275,7 +278,7 @@ export function isDarkKit(kit) { return luminance(kit.colors.background) < 0.2 }
 /** Google Fonts stylesheet for kits' fonts (null when none can load). */
 export function kitFontsUrl(kits) {
   const names = [...new Set((kits || []).flatMap(k => [k?.fonts?.heading, k?.fonts?.body, k?.fonts?.script, k?.fonts?.display]))]
-    .filter(n => n && (FONT_WEIGHTS[n] || DISPLAY_FONT_WEIGHTS[n]))
+    .filter(n => n && (Object.hasOwn(FONT_WEIGHTS, n) || Object.hasOwn(DISPLAY_FONT_WEIGHTS, n)))
   if (!names.length) return null
   return 'https://fonts.googleapis.com/css2?' + names.map(n =>
     'family=' + encodeURIComponent(n).replace(/%20/g, '+') + ':wght@' + (FONT_WEIGHTS[n] || DISPLAY_FONT_WEIGHTS[n])).join('&') + '&display=swap'
@@ -458,7 +461,9 @@ export function applyKit(target, kit, current) {
 
 // ── A designer's current look as a kit ──────────────────────────
 
-const websiteFont = (v, d) => (FONT_OPTIONS.includes(v) ? v : d)
+// A designer's font as the kit takes it: any font's name (the lists' or a
+// group's own, brand fonts), else the default.
+const websiteFont = (v, d) => (isFontName(v) ? v : d)
 
 export function kitFromWebsiteTheme(theme = {}) {
   const c = theme.colors || {}
