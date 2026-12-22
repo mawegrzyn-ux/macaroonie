@@ -8,11 +8,12 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 22 Dec 2026 at about 20:10Z, after Pepper in the page builder and brand fonts
-(#664, 0ad6cbf: Build with Pepper in the page builder, a group's own fonts in every designer,
-migration 377) were merged; CI green on the first round, one review round with skeptics and two
-fix rounds (the second after a review of the first; the limit). The next session starts from this
-file: ask the owner what to work on (SOS step 4); nothing below is to be started without them.
+Last written: 22 Dec 2026 at about 20:50Z, after the CI rules check and the schedule exception
+delete (#663, 575948a, no migration) were merged. That followed #664 (Pepper in the page builder
+and brand fonts, migration 377) and its handoff #665. #663 had one review round with skeptics and
+one fix round. Its first CI run had one failure by chance in a voucher test (see In flight); the
+rerun was green. Main was then merged in, and all 10 checks were green. The next session starts
+from this file: ask the owner what to work on (SOS step 4); nothing below is to be started without them.
 
 ## Standing instructions
 
@@ -44,6 +45,12 @@ what order, what is not to be touched.
   variable. A refusal is the rule working; a false positive is fixed in the hook and its test
   (`scripts/testing/test/guard-hook.test.mjs`), never routed around. Three were found and fixed
   while building it; more may turn up.
+- **The Rules check** (CI, since #663; `scripts/check-rules.mjs`) runs the guard hook's rules on
+  every pull request and every push to main, so commits made outside a session are checked too.
+  CI now has 10 checks (`wait-ci.sh` defaults to 10). Run `node scripts/check-rules.mjs origin/main`
+  after the last commit, before a push. On main its advice is to leave what the deploy ran.
+- **The admin's main bundle** is 6,190,964 bytes after #663 (most of the growth came from #664),
+  about 100 KB under the 6 MiB precache limit. Load the next big page lazily (rule 24).
 - **The owner works in cloud sessions.** They cannot commit from this container in GitHub
   Desktop: when work is done, ask whether to push a branch or open a pull request.
 - **One piece of work may span areas when the owner asks for it whole** (#664: the fonts in every
@@ -62,12 +69,10 @@ Work built or planned but held back, and what releases it.
   500 ms at 50 venues): held until the owner says start.
 - **The Cognito switch** (`docs/claude/outstanding/core.md` item 195 and the plan): the owner holds
   the decision while the Auth0 sign-in fixes run.
-- **The rest of the Claude Code best-practice review** (20 Dec 2026), not approved yet: a CI rules
-  job (migration naming and edits, a BOM or no-break space in added text, model ids in commits;
-  the guard hook covers them in sessions only), splitting the area files over 120 KB, and browser
-  checks on production-like origins (uploads cross-origin). Also found there:
-  `admin/src/pages/Schedule.jsx` calls `confirm()` (design rule 4). The guard hook, the CLAUDE.md
-  trim and the stop rule are done (#659).
+- **The rest of the Claude Code best-practice review** (20 Dec 2026), not approved yet: splitting
+  the area files over 120 KB, and browser checks on production-like origins (uploads
+  cross-origin). Done so far: the guard hook, the CLAUDE.md trim and the stop rule (#659); the CI
+  rules job and the schedule's `confirm()` (#663).
 
 ## Questions waiting
 
@@ -93,6 +98,12 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Brand fonts** (`docs/claude/outstanding/website.md` item 498): fonts on S3 storage would need
   the bucket's CORS (local storage today serves them on every host); say if a "used by" list beside
   each font, or a check of the whole font file, is wanted.
+- **Found by #663, not built** (say whether to fix):
+  - bookings item 499: a schedule exception's card shows its dates as "01T00:00:00.000Z/03/2027",
+    and has since March 2026, because the routes return the date columns as timestamps (rule 9);
+  - bookings item 501: `Schedule.jsx` uses TanStack v4's `invalidateQueries([...])`, which
+    refreshes every query after a save;
+  - core item 500: what the Rules check doesn't do.
 - **Server and settings the owner holds**: rotating the Redis password (`setup.sh`, see
   `docs/claude/outstanding/shell.md`, the server), `SUMUP_AFFILIATE_APP_ID` and `SUMUP_AFFILIATE_KEY`
   (`till.md`), and bookings item 438 (the widget's one-shot `/book` and the schedule).
@@ -102,7 +113,19 @@ Questions put to the owner with no answer yet, and the work that stops until the
 Branches, worktrees, pull requests and background runs still open when the session ended.
 "Nothing in flight" once the wave is merged.
 
-Nothing in flight once this file's pull request is merged: no open worktree or pull request, and
-no background run. The estimate rows are complete to Pepper in the page builder and brand fonts
-(#664); this file's own pull request has no row. The branch `claude/pepper-page-assist-fonts` holds
-only merged work.
+- **The voucher code check fix**, in its own session (session_01N2DW319TLTwMoMyTR2Rk9S, "Voucher
+  code check fix").
+  - Where it is: branch `claude/voucher-code-check`, head 60f10a5, not pushed; it is waiting for
+    the owner's answer there (push, or a pull request).
+  - The fault: `looksLikeCode()` (`shared/vouchers.js`) tests a whole reason as one code. So Pepper
+    refuses ordinary reasons with a number in them ("Extended by 30 days"), and lets through a code
+    with no digit, about 1 code in 400.
+  - Why it matters now: that made `api/test/vouchers-reports.test.mjs:290` fail by chance on #663's
+    first run. Until the fix merges, a failure there is that chance, not the pull request: read the
+    log, then rerun once.
+  - The fix: `codeInText()`, with its outstanding item 502.
+
+Nothing else is in flight once this file's pull request is merged: no other pull request or
+background run. The estimate rows are complete to the CI rules check and the schedule exception
+delete (#663); this file's own pull request has no row. The session branch `ccr-8a02ce1e-6lipav`
+holds only merged work.
