@@ -84,6 +84,8 @@ test('where a page may sit', () => {
   assert.match(nestingProblem(PAGES[5], 'about', PAGES), /modal can't sit inside/)
   assert.match(nestingProblem(PAGES[6], 'about', PAGES), /Order online stays at its own address/)
   assert.match(nestingProblem(PAGES[4], 'elsewhere', PAGES), /isn't one of this site's pages/)
+  assert.match(nestingProblem(PAGES[6], 'elsewhere', PAGES), /Order online stays at its own address/, 'a built-in page: its own words, whatever the parent')
+  assert.match(nestingProblem(PAGES[5], 'elsewhere', []), /modal can't sit inside/, 'a modal: its own words, whatever the parent')
   assert.match(nestingProblem({ ...PAGES[0], kind: 'modal' }, null, PAGES), /pages inside it, so it can't be a modal/)
   assert.equal(nestingProblem({ ...PAGES[4], kind: 'modal' }, null, PAGES), null, 'a page with nothing inside may become a modal')
 })

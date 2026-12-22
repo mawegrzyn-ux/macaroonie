@@ -488,7 +488,9 @@ const bannerText = _cookies.cookies_banner_text
 const acceptText  = _cookies.cookies_banner_accept_text  || 'Accept'
 const declineText = _cookies.cookies_banner_decline_text || ''
 const cookiesPage = (it.pages || []).find(function(p){ return p.slug === 'cookies' })
-const cookiesPolicyHref = (cookiesPage && cookiesPage.kind === 'modal') ? '#modal/cookies' : '/p/cookies'
+/* The page's address at its path (shared/sitePages.js pagePath()): it can sit inside another page. */
+const cookiesPolicyHref = !cookiesPage ? '/p/cookies'
+  : cookiesPage.kind === 'modal' ? '#modal/cookies' : it.siteBlocks.pagePath(cookiesPage)
 %>
 <% if (_showCookies) { %>
   <div id="mc-cookie-banner" style="
