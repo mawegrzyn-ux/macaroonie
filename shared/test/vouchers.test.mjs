@@ -27,7 +27,7 @@ import {
   normaliseProduct, productProblems, itemVatText, rulesAtIssue, expiryFor, addMonths, voucherState, available, heldOn,
   spendProblem, itemCoverProblem, voucherText, STATUS_WORDS, MIN_PENCE, MAX_PENCE, MAX_AMOUNTS,
   saleAmountProblem, actionProblem, adjustSplit, adjustProblem, extendProblem, dayEnd, localDay, monthWindow, dayWords,
-  HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, searchText,
+  HISTORY_WORDS, VALUE_KINDS, NOTE_KINDS, ACTIONS, lapsedValue, looksLikeCode, codeInText, searchText,
   BATCH_MAX, BATCH_PART, batchParts, partCards, batchProblem,
   holderRole, emailShowsCode, deliverAt, sendDateProblem, resendProblem, EMAIL_KINDS, EMAIL_KIND_WORDS,
   emailProblem, EMAIL_HELD, GIFT_SENT_WORDS,
@@ -713,6 +713,46 @@ test('a code is never searched for, whole or mistyped: only its last 4 are', () 
     assert.equal(looksLikeCode(text), false, text)
   }
   assert.deepEqual(searchText('  Bea  '), { q: 'Bea', code: null })
+})
+
+test('a code inside free text: ordinary reasons with numbers pass, codes whole or near are found', () => {
+  // Reasons as people give them: numbers, dates, years, references and phone numbers are not codes.
+  for (const text of [
+    'Extended by 30 days', 'Guest asked on 12 Dec', 'Lost in post 2026', 'Guest asked for 3 more months',
+    'Card was lost, guest has receipt 12/12/2026', 'Booked 14 Dec 2026 for a party of 12', 'Refund agreed by manager on 2026-12-22',
+    'Duplicate sale V00000018 cancelled', 'Order 12345 was charged twice', 'Called 020 7946 0958 and confirmed',
+    'Sent back 2026 Mrs Day', 'Guest asked, ref ORD-2026-12-22', 'Goodwill: 6 weeks, staff error', 'Christmas closure 24-26 Dec',
+    'Extended to 31 March 2027 as agreed with the area manager', 'bea@zqx.test asked', 'ML1.123456789 is a loyalty card',
+    'Responsibilities handed over', 'Paid 25.50 cash at till 3', 'Promo XMAS25 not applied', '8RWC', '', null,
+  ]) assert.equal(codeInText(text), false, String(text))
+  // The digit-free code pinned (about 1 in 400 have no digit): the case the whole-value rule missed.
+  const plain = codeFrom([10, 15, 20, 25, 30, 13, 18, 23, 28, 11, 16, 21, 26, 31, 14])
+  assert.equal(plain, 'AFMSYDJQWBGNTZEB')
+  assert.equal(looksLikeCode('It says ' + formatCode(plain)), false, 'the one-value rule, given a sentence')
+  for (const text of ['It says ' + formatCode(plain), 'It says ' + plain + '.', 'code ' + plain.toLowerCase(), '"' + formatCode(plain).replace(/-/g, ' ') + '"']) {
+    assert.equal(codeInText(text), true, text)
+  }
+  for (const sep of ['.', '/', '_', ' - ', '  ']) assert.equal(codeInText('It says ' + formatCode(plain).replace(/-/g, sep)), true, sep)
+  assert.equal(codeInText('Paid in 2026. Sent back'), false)
+  assert.equal(codeInText('Scanned ' + qrText('anything')), true, 'the QR text')
+  assert.equal(codeInText('scan: mv1.K7QD'), true)
+  // Every code of a batch, whole and near (a character wrong, missing or extra), in every way it is written.
+  const near = (c, seed) => {
+    const at = seed % 16
+    const ch = CODE_ALPHABET[(CODE_ALPHABET.indexOf(c[at]) + 1 + (seed % 31)) % 32]
+    return [c.slice(0, at) + ch + c.slice(at + 1), c.slice(0, at) + c.slice(at + 1), c.slice(0, at) + ch + c.slice(at)]
+  }
+  for (let seed = 0; seed < 400; seed++) {
+    const c = codeFrom(values(seed))
+    for (const x of [c, ...near(c, seed)]) {
+      for (const written of [x, x.toLowerCase(), formatCode(x), formatCode(x).toLowerCase(), formatCode(x).replace(/-/g, ' ')]) {
+        assert.equal(codeInText('It says ' + written + ', thanks'), true, written)
+      }
+    }
+  }
+  // A whole code typed with O for 0 and I or L for 1.
+  const code = codeFrom(values(3))
+  assert.equal(codeInText('code ' + code.replace(/0/g, 'O').replace(/1/g, 'I')), true)
 })
 
 test('a value as a card shows it, and a day on the venue\'s calendar', async () => {

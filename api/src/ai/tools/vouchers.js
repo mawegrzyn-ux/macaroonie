@@ -14,7 +14,8 @@
 // Reads and changes go through the office routes (callApi), as the person, so
 // the routes' checks hold. Pepper never takes or shows a code: audit() keeps
 // a change tool's input and the chat keeps every call's, so a whole code
-// typed in is refused before anything is looked up (looksLikeCode()), and a
+// typed in is refused before anything is looked up (looksLikeCode() for a
+// field that holds one value, codeInText() for a reason's words), and a
 // voucher is named by its number (V and 8 digits), never its code. Nothing
 // here is offered to the guest chat.
 
@@ -22,7 +23,7 @@ import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission, isStaff } from '../context.js'
 import { audited, money, plural } from './util.js'
 import {
-  looksLikeCode, normaliseVoucherNo, STATUS_WORDS, KIND_WORDS, SELL_WORDS, actionProblem, extendProblem, dayWords, localDay, REASON_MAX, CANCEL_WORD,
+  looksLikeCode, codeInText, normaliseVoucherNo, STATUS_WORDS, KIND_WORDS, SELL_WORDS, actionProblem, extendProblem, dayWords, localDay, REASON_MAX, CANCEL_WORD,
 } from '../../../../shared/vouchers.js'
 
 const NO_CODES = 'A voucher\'s code is never typed to Pepper: give its number (V and 8 digits, on the voucher and the receipt), or the last 4 characters of its code with the buyer\'s or recipient\'s name.'
@@ -32,9 +33,17 @@ const Reason = z.string().trim().min(1).max(REASON_MAX)
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD')
 const pounds = pence => money((Number(pence) || 0) / 100)
 
-/** Refuse anything that looks like a whole voucher code, before it is used. */
+/**
+ * Refuse a voucher code, whole or near, before anything is used: a field that
+ * holds one value (a number, a name, a last 4, an email) by looksLikeCode(),
+ * a reason's words by codeInText(), which finds a code inside a sentence and
+ * lets "Extended by 30 days" through.
+ */
 function noCode(...values) {
   for (const v of values) if (typeof v === 'string' && looksLikeCode(v)) throw new ToolError(NO_CODES, 422)
+}
+function noCodeInWords(...texts) {
+  for (const t of texts) if (typeof t === 'string' && codeInText(t)) throw new ToolError(NO_CODES, 422)
 }
 
 /** A voucher in the words Pepper is given: no code, no email, no ids. */
@@ -67,7 +76,8 @@ async function voucherByNo(ctx, raw) {
 
 /** The voucher a card pinned (its id), or the one its number names. */
 async function pinnedVoucher(ctx, input) {
-  noCode(input.voucher, input.reason)
+  noCode(input.voucher)
+  noCodeInWords(input.reason)
   if (input.voucher_id) {
     const v = await callApi(ctx, 'GET', '/api/vouchers/' + input.voucher_id)
     if (v.voucher_no !== normaliseVoucherNo(input.voucher)) throw new ToolError('That card is for another voucher: ask again.', 409)
