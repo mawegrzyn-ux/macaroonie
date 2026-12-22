@@ -195,7 +195,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A voucher email given up more than 30 days ago (`FAILED_EMAIL_DAYS`) drops off Today; the voucher's drawer still lists it.
 - From the review (22 Dec 2026), left as they are:
   - The liability work finds today in the home venue's time zone while the report's period is in its first venue's in scope (`scope.tz`): with venues in time zones on different dates, Today's liability can come out empty for a few hours. Works aren't given the run's time zone; a `tz` in the fill context would fix it (reports area).
-  - `looksLikeCode()` refuses some ordinary text as a code (eight or more letters and digits once spaces are taken out, "Flat 2 Smith"): `find_voucher` then asks for a number or a shorter name. (Reasons no longer: they are checked with `codeInText()`, item 500.)
+  - `looksLikeCode()` refuses some ordinary text as a code (eight or more letters and digits once spaces are taken out, "Flat 2 Smith"): `find_voucher` then asks for a number or a shorter name. (Reasons no longer: they are checked with `codeInText()`, item 502.)
   - `find_voucher` by email sends the address in the look-up's query string, as the Vouchers tab's search does, so it can reach access logs.
   - The Today cards' `act: false` (owner or admin) is worked out from the account and the person switched in (`hasRole()`), as the routes are; Today's assign, snooze and skip stay Manage.
 
