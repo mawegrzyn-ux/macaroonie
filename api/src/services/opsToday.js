@@ -115,8 +115,9 @@ export const moduleOf = t => (APPROVE_KINDS.has(t.kind) ? 'purchasing_approve' :
 // Tasks that need Manage on their module even where the module offers Use: Purchasing's Use fills in
 // orders, sends them for approval and starts returns (inventory phase 9b; orders since 29 Nov 2026),
 // while sending purchase orders and booking deliveries in stay Manage.
-// Gift vouchers step P2: settling a payment (an adjust) and a dispute's hold are Manage (plus owner or
-// admin at the route); the vouchers module offers Use for re-sending an email.
+// Gift vouchers step P2: extending an expiring voucher, a dispute's hold and settling a payment (an
+// adjust) are Manage; the last two also owner or admin (the source marks them act: false for anyone
+// else). The vouchers module offers Use for re-sending an email.
 const MANAGE_KINDS = new Set(['po_to_send', 'delivery_due', 'delivery_not_booked', 'voucher_dispute', 'voucher_payment_to_settle', 'vouchers_expiring'])
 
 /**
@@ -673,10 +674,12 @@ const SOURCES = {
   // group's, so the group's own matters (emails that couldn't be sent, vouchers on hold for a card
   // dispute, and vouchers Head office sold that are expiring) show at its home venue only, once; a
   // venue's own expiring vouchers and the Other voucher payments taken there show at that venue.
-  //   vouchers_expiring          one card a day: value left expiring in the next 7 days (Manage: extending)
+  //   vouchers_expiring          one card a day: value left expiring in the next 7 days (Manage: extending);
+  //                              several open the Vouchers tab on that 7-day filter (?expiring=7)
   //   voucher_emails_failed      one card, its key the newest failure, so a new one brings it back (Use: re-send)
-  //   voucher_dispute            one card a voucher (Manage: the hold, the refund)
-  //   voucher_payment_to_settle  one card a payment: a till's Other voucher payment naming one of ours (Manage: adjust)
+  //   voucher_dispute            one card a voucher (Manage plus owner or admin: the hold, the refund)
+  //   voucher_payment_to_settle  one card a payment: a till's Other voucher payment naming one of ours
+  //                              (Manage plus owner or admin: the adjust)
   async vouchers(ctx, v, s) {
     const r = await callApi(ctx, 'GET', `/api/vouchers/today?venue_id=${v.id}`)
     const tasks = []
@@ -690,7 +693,7 @@ const SOURCES = {
         detail: money(pence / 100) + ' left on ' + (r.expiring.length === 1 ? 'it' : 'them') + ' · ' + r.expiring.slice(0, 3).map(x => x.voucher_no).join(', ')
           + (r.expiring.length > 3 ? ' and ' + (r.expiring.length - 3) + ' more' : '') + ' · first on ' + shortDate(localParts(first.expires_at, v.timezone).date),
         due: null, group: 'later',
-        action: r.expiring.length === 1 ? { path: open(first.id), label: 'Open it' } : { path: '/vouchers?expiring=1', label: 'See them' },
+        action: r.expiring.length === 1 ? { path: open(first.id), label: 'Open it' } : { path: '/vouchers?expiring=' + r.days, label: 'See them' },
       })
     }
     if (r.failed_emails?.length) {
@@ -699,7 +702,7 @@ const SOURCES = {
       tasks.push({
         key: 'voucher_emails_failed:' + e.id, area: 'vouchers', kind: 'voucher_emails_failed', compliance: false,
         title: plural(r.failed_emails.length, 'gift voucher email') + ' couldn\'t be sent',
-        detail: vouchers.slice(0, 3).join(', ') + (vouchers.length > 3 ? ' and ' + (vouchers.length - 3) + ' more' : '') + ' · check the address and send it again',
+        detail: vouchers.slice(0, 3).join(', ') + (vouchers.length > 3 ? ' and ' + (vouchers.length - 3) + ' more' : '') + ' · open the voucher to see why and send it again',
         due: null, group: 'now',
         action: vouchers.length === 1 ? { path: open(e.voucher_id), label: 'Open the voucher' } : { path: '/vouchers', label: 'See the vouchers' },
       })
@@ -709,7 +712,7 @@ const SOURCES = {
         key: 'voucher_dispute:' + d.id, area: 'vouchers', kind: 'voucher_dispute', compliance: false,
         title: 'Gift voucher ' + d.voucher_no + ' on hold: card payment disputed',
         detail: money(d.balance_pence / 100) + ' left on it · on hold since ' + shortDate(localParts(d.frozen_at, v.timezone).date) + ' · answer the dispute in Stripe',
-        due: null, group: 'now',
+        due: null, group: 'now', act: r.can_settle,
         action: { path: open(d.id), label: 'Open the voucher' },
       })
     }
@@ -719,7 +722,7 @@ const SOURCES = {
         title: 'Other voucher payment to settle',
         detail: money(p.amount / 100) + (p.check_number != null ? ' on check ' + p.check_number : '') + ' · names gift voucher ' + p.voucher_no
           + (p.at ? ' · ' + shortDate(localParts(p.at, v.timezone).date) : '') + ' · adjust the voucher to take it off',
-        due: null, group: 'now',
+        due: null, group: 'now', act: r.can_settle,
         action: { path: open(p.voucher_id), label: 'Adjust the voucher' },
       })
     }
@@ -823,7 +826,10 @@ export async function opsToday(ctx, venue, { date, time, levels }) {
         // store): Use where the module offers it, else Manage (stateLevel()).
         const module = moduleOf(t)
         const level = taskLevel(t)
-        tasks.push({ ...t, can_act: permissionAtLeast(levels[module], level || workLevel(module)), can_change: canChange(levels, module, level) })
+        // act: false from a source whose work needs more than a module level (a voucher's adjust
+        // and hold are owner or admin too, gift vouchers P2): the person sees it, can't do it here.
+        const { act, ...task } = t
+        tasks.push({ ...task, can_act: act !== false && permissionAtLeast(levels[module], level || workLevel(module)), can_change: canChange(levels, module, level) })
       }
     } catch (err) {
       if (err instanceof ToolError && err.status === 403) notIncluded.push(area)

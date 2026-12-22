@@ -1985,6 +1985,7 @@
    ],
    "public": [
     "admin/src/components/vouchers/CardFace.jsx",
+    "api/src/ai/tools/vouchers.js",
     "api/src/routes/voucherPos.js",
     "api/src/services/voucherPage.js",
     "api/src/services/voucherSales.js",

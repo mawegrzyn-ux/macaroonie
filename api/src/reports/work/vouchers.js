@@ -5,7 +5,8 @@
 //
 //   voucher_balances  the liability: one row per voucher with value left as
 //                     at the end of each period the report asks for (and the
-//                     one it is compared with), from voucherSvc.balancesAt(),
+//                     one it is compared with; `periods`, never the widened
+//                     `ranges`), from voucherSvc.balancesAt(),
 //                     the rows of liabilityAt(), the one balance function.
 //                     The end of a period is the last second of its last day
 //                     in the group's time zone (its home venue's), or now
@@ -26,19 +27,24 @@ export const VOUCHER_WORKS = {
       ['design_id', 'uuid'], ['kind', 'text'], ['sold_channel', 'text'],
       ['gross', 'int'], ['spv_vat', 'int'], ['net', 'int'],
     ],
-    async fill(tx, { tenantId, venueIds, ranges, now = new Date() }) {
+    async fill(tx, { tenantId, venueIds, periods, now = new Date() }) {
       const home = await homeVenue(tx, tenantId)
       const tz = home?.timezone || 'Europe/London'
       const today = localDay(now, tz)
       const days = new Set()
-      for (const r of ranges?.length ? ranges : [{ from: null, to: null }]) {
+      // The periods as the report asks for them, never widened for a weekly subject beside it
+      // (ranges are: up to six days past a period's end, gift vouchers P1 review fixes).
+      for (const r of periods?.length ? periods : [{ from: null, to: null }]) {
         if (r.from && r.from > today) continue
         days.add(!r.to || r.to >= today ? today : r.to)
       }
       const out = []
       for (const day of days) {
-        const at = day === today ? now : dayEnd(day, tz)
-        const rows = await balancesAt(tx, tenantId, at, { venueIds: venueIds || null })
+        // A past day: everything before the next day starts (dayEnd() is a second short of it,
+        // and a movement carries microseconds), so it adds up with the movements of that day.
+        const rows = day === today
+          ? await balancesAt(tx, tenantId, now, { venueIds: venueIds || null })
+          : await balancesAt(tx, tenantId, new Date(dayEnd(day, tz).getTime() + 1000), { venueIds: venueIds || null, before: true })
         for (const v of rows) {
           out.push({
             tenant_id: tenantId, id: v.id + ':' + day, voucher_id: v.id, date: day, venue_id: v.sold_venue_id,

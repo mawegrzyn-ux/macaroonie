@@ -189,7 +189,13 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The liability's as at is the end of the period's last day in the home venue's time zone, while the catalogue's `{tz}` for a voucher with no selling venue is the group's first venue's: a group with venues in two time zones could see a Head office voucher's day sold and the as at day differ by one around midnight.
 - The vouchers subject counts sold vouchers only (`activated_at` set): printed cards not sold yet and website purchases never paid aren't in any subject; Printed cards' own tab shows them.
 - A till sale of a voucher is on its check (`till.checks`' Gift vouchers sold); `vouchers.sales` is website and office purchases only, so a "vouchers sold" figure across every channel is `vouchers.history`'s Sold.
-- Today's expiring card opens the Vouchers tab on its 30-day filter (`?expiring=1`), not a 7-day one.
-- Today's Other voucher payment card matches the payment's reference to one voucher's number, or the last 4 of exactly one voucher's code; a last 4 two vouchers share shows no card (the adjust's picker still lists the payment).
+- Today's expiring card counts one venue's vouchers (and Head office's at the home venue); several open the Vouchers tab on the 7-day filter (`?expiring=7`), which lists every venue's.
+- Today's Other voucher payment card matches the payment's reference to one sold, not cancelled voucher's number, or the last 4 of exactly one such voucher's code; a last 4 two of them share shows no card (the adjust's picker still lists the payment).
 - Group-wide matters (emails, disputes, Head office's expiring vouchers) show on the home venue's Today only; a group whose managers watch another venue's Today won't see them there.
 - A voucher email given up more than 30 days ago (`FAILED_EMAIL_DAYS`) drops off Today; the voucher's drawer still lists it.
+- From the review (22 Dec 2026), left as they are:
+  - The liability work finds today in the home venue's time zone while the report's period is in its first venue's in scope (`scope.tz`): with venues in time zones on different dates, Today's liability can come out empty for a few hours. Works aren't given the run's time zone; a `tz` in the fill context would fix it (reports area).
+  - `looksLikeCode()` refuses some ordinary text as a code (eight or more letters and digits once spaces are taken out, "Flat 2 Smith"): `find_voucher` then asks for a number or a shorter name.
+  - `find_voucher` by email sends the address in the look-up's query string, as the Vouchers tab's search does, so it can reach access logs.
+  - The Today cards' `act: false` (owner or admin) is worked out from the account and the person switched in (`hasRole()`), as the routes are; Today's assign, snooze and skip stay Manage.
+

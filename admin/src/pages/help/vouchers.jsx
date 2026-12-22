@@ -721,15 +721,15 @@ export function Section() {
         every venue picked. Nothing in a report shows a code, an email or a message.
       </P>
       <DataTable
-        headers={['Starter report', 'What it shows']}
+        head={['Starter report', 'What it shows']}
         rows={[
           ['Outstanding vouchers', 'What you owe on vouchers by design, with the VAT already paid when item vouchers were sold and the value less it. Pick an earlier period to see what was owed at its end.'],
           ['Vouchers sold and redeemed by venue', 'Each venue\'s voucher sales at its till and what was redeemed there, less what was given back.'],
           ['Cross-venue voucher settlement', 'What each venue took on vouchers, by where they were sold: itself, another venue or Head office. What one venue took on another\'s vouchers is what they settle between them.'],
           ['Vouchers expiring in the next 30 days', 'Vouchers with value left that expire soon, soonest first.'],
-          ['Expired voucher value by month', 'Value left on vouchers when they expired (breakage), less what was put back by extending them.'],
+          ['Expired voucher value by month', 'Value left on vouchers when they expired (breakage), and beside it what was put back by extending them.'],
           ['Website voucher sales', 'Purchases on your website week by week: takings, refunds and takings less refunds.'],
-          ['Item vouchers redeemed', 'Item vouchers spent, by design.'],
+          ['Item vouchers redeemed', 'Item vouchers spent, by design: how many times and their value.'],
         ]}
       />
 
@@ -738,10 +738,12 @@ export function Section() {
         Today shows anyone who can see gift vouchers what needs a look: vouchers with value left expiring this week (a
         venue&apos;s own; those sold on your website or from the office on your main venue&apos;s Today), voucher emails
         that couldn&apos;t be sent, vouchers on hold because a card payment for them is disputed, and a till&apos;s Other
-        voucher payments that name one of your vouchers and haven&apos;t been taken off it yet. Each card opens the
-        voucher; for a payment, adjust the voucher and pick the payment so it is taken off once. The emails, the disputes
-        and Head office&apos;s expiring vouchers show on your main venue&apos;s Today only (the one your website books
-        for), once.
+        voucher payments that name one of your vouchers and haven&apos;t been taken off it yet. A card about one voucher
+        opens it; the expiring card with several opens the Vouchers tab on those expiring in the next 7 days. For a
+        payment, an owner or admin adjusts the voucher and picks the payment, so it is taken off once; a dispute&apos;s
+        hold is theirs too, so others see those cards but can&apos;t act on them. The emails, the disputes and Head
+        office&apos;s expiring vouchers show on your main venue&apos;s Today only (the one your website books for),
+        once.
       </P>
       <P>
         Pepper can find a voucher by its number (V and 8 digits), by the last 4 characters of its code with the

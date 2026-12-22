@@ -86,13 +86,14 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
   const [design, setDesign] = useState('')
   const [kind, setKind] = useState('')
   const [channel, setChannel] = useState('')
-  // ?expiring=1 (Today's expiring vouchers card, gift vouchers step P2) opens the list on them.
+  // ?expiring=7 (Today's expiring vouchers card, gift vouchers step P2) opens the list on the
+  // vouchers expiring in the next 7 days; the total's tap shows the next 30. 0: off.
   const [params] = useSearchParams()
-  const [expiring, setExpiring] = useState(() => params.get('expiring') === '1')
+  const [expiring, setExpiring] = useState(() => (Number(params.get('expiring')) === 7 ? 7 : 0))
   const [limit, setLimit] = useState(PAGE)
   const [issuing, setIssuing] = useState(false)
 
-  const filters = { q, status, design, kind, channel, expiring: expiring ? 30 : '', limit }
+  const filters = { q, status, design, kind, channel, expiring: expiring || '', limit }
   const qs = new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString()
   const list = useQuery({ queryKey: ['vouchers', 'list', filters], queryFn: () => api.get('/vouchers' + (qs ? '?' + qs : '')), placeholderData: p => p })
   const totals = useQuery({ queryKey: ['vouchers', 'summary'], queryFn: () => api.get('/vouchers/summary') })
@@ -110,7 +111,7 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
   }
   const clear = () => { setTyped(''); setQ(''); setCodeNote(null); setLimit(PAGE) }
   // After an issue the list shows everything again, so the new vouchers are at the top.
-  const showAll = () => { clear(); setStatus(''); setDesign(''); setKind(''); setChannel(''); setExpiring(false) }
+  const showAll = () => { clear(); setStatus(''); setDesign(''); setKind(''); setChannel(''); setExpiring(0) }
   const set = fn => v => { fn(v); setLimit(PAGE) }
   const t = totals.data
   const rows = list.data?.rows || []
@@ -127,8 +128,8 @@ export default function VouchersTab({ designs, settings, canManage, isOwnerOrAdm
         <Total icon={TrendingDown} label="Redeemed this month" pence={t?.redeemed.pence} testId="vch-total-redeemed"
           sub={t ? plural(t.redeemed.count, 'time', 'times') : ' '} />
         <Total icon={CalendarClock} label="Expiring in 30 days" pence={t?.expiring.pence} testId="vch-total-expiring"
-          sub={t ? plural(t.expiring.count, 'voucher', 'vouchers') + (expiring ? ', shown below' : ', tap to see them') : ' '}
-          onClick={() => set(setExpiring)(!expiring)} active={expiring} />
+          sub={t ? plural(t.expiring.count, 'voucher', 'vouchers') + (expiring === 30 ? ', shown below' : expiring === 7 ? ', the next 7 days shown below' : ', tap to see them') : ' '}
+          onClick={() => set(setExpiring)(expiring ? 0 : 30)} active={!!expiring} />
       </div>
       <ErrorNote error={totals.error} />
 

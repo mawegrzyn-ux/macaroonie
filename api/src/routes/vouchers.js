@@ -97,7 +97,8 @@
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { requireAuth, requirePermission, requireAnyPermission, requireRole } from '../middleware/auth.js'
+import { requireAuth, requirePermission, requireAnyPermission, requireRole, hasRole, permissionLevels } from '../middleware/auth.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { whoDid } from '../middleware/sharedDevice.js'
 import {
@@ -363,7 +364,9 @@ export default async function voucherRoutes(app) {
     const { venue_id } = TodayQuery.parse(req.query || {})
     const out = await withTenant(req.tenantId, tx => todayMatters(tx, req.tenantId, venue_id))
     if (!out) throw httpError(404, 'Venue not found')
-    return out
+    // Settling a payment (an adjust) and a dispute's hold are Manage plus owner or admin (OWNER_ADMIN).
+    const levels = await permissionLevels(req, ['vouchers'])
+    return { ...out, can_settle: hasRole(req, 'owner', 'admin') && permissionAtLeast(levels.vouchers, 'manage') }
   })
 
   app.get('/other-payments', { preHandler: PERM.view }, async req => {

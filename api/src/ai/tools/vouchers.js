@@ -19,10 +19,10 @@
 // here is offered to the guest chat.
 
 import { z } from 'zod'
-import { ToolError, callApi, requireStaffPermission } from '../context.js'
+import { ToolError, callApi, requireStaffPermission, isStaff } from '../context.js'
 import { audited, money, plural } from './util.js'
 import {
-  looksLikeCode, normaliseVoucherNo, STATUS_WORDS, KIND_WORDS, SELL_WORDS, actionProblem, extendProblem, dayWords, REASON_MAX, CANCEL_WORD,
+  looksLikeCode, normaliseVoucherNo, STATUS_WORDS, KIND_WORDS, SELL_WORDS, actionProblem, extendProblem, dayWords, localDay, REASON_MAX, CANCEL_WORD,
 } from '../../../../shared/vouchers.js'
 
 const NO_CODES = 'A voucher\'s code is never typed to Pepper: give its number (V and 8 digits, on the voucher and the receipt), or the last 4 characters of its code with the buyer\'s or recipient\'s name.'
@@ -47,7 +47,7 @@ function voucherLine(v) {
     status: STATUS_WORDS[v.state || v.status] || v.state || v.status,
     value: left,
     ...(v.sold_channel ? { sold: (SELL_WORDS[v.sold_channel] || v.sold_channel) + (v.sold_venue_name ? ' at ' + v.sold_venue_name : v.sold_channel !== 'till' ? ' (Head office)' : '') } : {}),
-    ...(v.activated_at ? { sold_on: String(v.activated_at).slice(0, 10) } : {}),
+    ...(v.activated_at ? { sold_on: localDay(v.activated_at, v.time_zone || 'Europe/London') } : {}),
     ...(v.expires_on ? { expires: v.expires_on } : {}),
     ...(v.buyer_name ? { bought_by: v.buyer_name } : {}),
     ...(v.recipient_name ? { for: v.recipient_name } : {}),
@@ -67,12 +67,26 @@ async function voucherByNo(ctx, raw) {
 
 /** The voucher a card pinned (its id), or the one its number names. */
 async function pinnedVoucher(ctx, input) {
+  noCode(input.voucher, input.reason)
   if (input.voucher_id) {
     const v = await callApi(ctx, 'GET', '/api/vouchers/' + input.voucher_id)
     if (v.voucher_no !== normaliseVoucherNo(input.voucher)) throw new ToolError('That card is for another voucher: ask again.', 409)
     return v
   }
   return voucherByNo(ctx, input.voucher)
+}
+
+const OWNER_ADMIN_ONLY = 'Only owners and admins can cancel a gift voucher. Ask one of them.'
+
+/** Cancel is Manage plus owner or admin at the route (OWNER_ADMIN): the role is checked before the
+ *  card, as the route's requireRole() does (GET /api/me's role, and on a shared device the office
+ *  person switched in), so the card never promises what Confirm refuses (roles.js ownerFirst()). */
+async function ownerOrAdmin(ctx) {
+  if (!isStaff(ctx)) throw new ToolError('Not available here', 403)
+  const me = await callApi(ctx, 'GET', '/api/me')
+  const acting = ctx.principal?.acting
+  const ok = r => r === 'owner' || r === 'admin'
+  if (!ok(me?.role) || (acting?.kind === 'office' && !ok(acting.role))) throw new ToolError(OWNER_ADMIN_ONLY, 403)
 }
 
 /** Where these tools come in Pepper's list (tools/files.js gathers by it, then by file name). */
@@ -115,9 +129,14 @@ export const tools = [
       if (input.last4 && !input.name) throw new ToolError('The last 4 of a code needs the buyer\'s or recipient\'s name with it.', 422)
       const q = input.email || input.name
       if (!q) throw new ToolError('Give the voucher number, a name or an email.', 422)
-      const out = await callApi(ctx, 'GET', '/api/vouchers?q=' + encodeURIComponent(q) + '&limit=20')
+      // A name of 4 letters would also find vouchers by the last 4 of their code (searchVouchers()
+      // looks a 4-character text up both ways): only rows that carry the name count, so the last 4
+      // alone never finds a voucher (review fixes). With a last 4 every name match is read.
+      const out = await callApi(ctx, 'GET', '/api/vouchers?q=' + encodeURIComponent(q) + '&limit=' + (input.last4 ? 200 : 50))
       const hint = input.last4 ? input.last4.toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1') : null
-      const rows = (out.rows || []).filter(r => !hint || r.code_hint === hint)
+      const said = input.email ? null : input.name.toLowerCase()
+      const hasName = r => !said || [r.buyer_name, r.recipient_name, r.from_name].some(n => n && n.toLowerCase().includes(said))
+      const rows = (out.rows || []).filter(r => hasName(r) && (!hint || r.code_hint === hint))
       if (!rows.length) return { vouchers: [], message: 'No gift voucher matches that.' }
       return {
         vouchers: rows.slice(0, 10).map(voucherLine),
@@ -256,6 +275,7 @@ export const tools = [
     confirm: true,
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'vouchers', 'manage')
+      await ownerOrAdmin(ctx)
       const v = await pinnedVoucher(ctx, input)
       const why = actionProblem(v, 'cancel')
       if (why) throw new ToolError(why, 409)
@@ -273,6 +293,7 @@ export const tools = [
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'vouchers', 'manage')
+      await ownerOrAdmin(ctx)
       const v = await pinnedVoucher(ctx, input)
       return audited(ctx, 'cancel_voucher', { voucher: v.voucher_no, reason: input.reason }, async () => {
         await callApi(ctx, 'POST', '/api/vouchers/' + v.id + '/cancel', { body: { reason: input.reason, confirm: CANCEL_WORD } })

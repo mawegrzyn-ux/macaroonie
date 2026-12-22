@@ -245,3 +245,51 @@ test('P2: Pepper extends and cancels through the routes, with the page\'s permis
   assert.ok(row, 'audited')
   for (const c of codes) assert.ok(!JSON.stringify(row.input).includes(c), 'no code in the audit')
 })
+
+// Review fixes (22 Dec 2026).
+test('P1 fixes: the liability beside a weekly subject is at the period\'s end, never widened, and a past day counts up to its last moment', async () => {
+  const { runner } = await import('./support/reports.mjs')
+  const run = runner(ids.a)
+  const figure = (res, key) => { const i = res.columns.findIndex(c => c.key === key); return (res.totals || res.rows[0])?.cells[i] ?? res.rows[0]?.cells[i] }
+  const out = await ok(owner.post('/api/vouchers/issue', { design_id: money.id, amount_pence: 5000, count: 1, paid_by: 'cash' }), 'issue')
+  const id = out.vouchers[0].id
+  // Sold at the last microsecond of Tuesday 15 Dec in London.
+  await sql`UPDATE voucher_history SET created_at = '2026-12-15T23:59:59.999Z' WHERE voucher_id = ${id}`
+  const P = { field: 'date', op: 'in_period', value: { from: '2026-12-14', to: '2026-12-20' } }
+  const day = { field: 'date', op: 'in_period', value: { from: '2026-12-15', to: '2026-12-15' } }
+  const mineOnly = { field: 'voucher.voucher_no', op: 'is', value: out.vouchers[0].voucher_no }
+  const alone = await run({ subject: 'vouchers.balances', rows: [], values: [{ key: 'liab', measure: 'liability' }], filters: [P, mineOnly] })
+  assert.equal(figure(alone, 'liab'), 50, JSON.stringify(alone.rows))
+  const onTheDay = await run({ subject: 'vouchers.balances', rows: [], values: [{ key: 'liab', measure: 'liability' }], filters: [day, mineOnly] })
+  assert.equal(figure(onTheDay, 'liab'), 50, 'a movement in the day\'s last second counts that day')
+  const beside = await run({
+    subject: 'rota.staff_weeks', rows: [], filters: [P],
+    also: [{ key: 'v', subject: 'vouchers.balances', filters: [mineOnly] }],
+    values: [{ key: 'pay', measure: 'pay_total' }, { key: 'liab', measure: 'liability', from: 'v' }],
+  })
+  assert.equal(figure(beside, 'liab'), 50, 'beside the rota\'s weeks: as at Sunday 20 Dec, not six days on')
+  await sql`DELETE FROM voucher_history WHERE voucher_id = ${id}`
+  await sql`UPDATE vouchers SET balance_pence = 0, status = 'cancelled' WHERE id = ${id}`
+})
+
+test('P2 fixes: owner or admin only for the dispute and payment cards and Pepper\'s cancel; codes and names', async () => {
+  const role = await ok(owner.post('/api/access/roles', { key: 'vmgr', label: 'Voucher manager', permissions: { vouchers: 'manage' } }), 'role')
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id)
+            VALUES (${ids.a}, 'a-vmgr@test.local', 'operator', 'a-vmgr', ${role.id})`
+  const feed = await ok(as('a-vmgr', ids.a).get('/api/ops/today?venue_id=' + mine.ids.venue))
+  const dispute = feed.tasks.find(t => t.kind === 'voucher_dispute')
+  assert.ok(dispute, 'a Manage role sees the dispute')
+  assert.equal(dispute.can_act, false, 'but taking it off hold is owner or admin')
+  const own = await ok(owner.get('/api/ops/today?venue_id=' + mine.ids.venue))
+  assert.equal(own.tasks.find(t => t.kind === 'voucher_dispute').can_act, true)
+  const card = await tool('a-vmgr', 'cancel_voucher', { voucher: issued[0].voucher_no, reason: 'x' }, 'describe')
+  assert.equal(card.status, 403)
+  assert.match(card.error, /owners and admins/)
+  // A code in a reason is refused before anything is looked up or kept.
+  const withCode = await tool(A.owner, 'extend_voucher', { voucher: issued[0].voucher_no, expires_on: '2030-01-01', reason: 'It says ' + codes[0] }, 'describe')
+  assert.equal(withCode.status, 422)
+  // A name of 4 characters that is a voucher's last 4 finds nothing by the code.
+  const four = await tool(A.owner, 'find_voucher', { name: issued[2].code_hint })
+  assert.ok(four.ok, four.error)
+  assert.ok(!four.out.vouchers.some(v => v.voucher === issued[2].voucher_no), 'the last 4 alone never finds a voucher')
+})

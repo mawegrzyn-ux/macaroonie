@@ -15,7 +15,7 @@
 //                      the balance couldn't take): sold, redeemed, given
 //                      back, expired, put back, adjusted, cancelled, lost.
 //                      Its venue is where it happened; the voucher's venue
-//                      (voucher.sold_place) is where it was sold, so the two
+//                      (voucher.sold_place, Sold where) is where it was sold, so the two
 //                      side by side are the cross-venue settlement.
 //   vouchers.sales     website and office purchases (voucher_sales). A till
 //                      sells vouchers on a check (till.checks' Gift vouchers
@@ -73,8 +73,8 @@ export const subjects = [
       balance: money('balance_pence', { label: 'Balance', about: 'What is left on it now.', synonyms: ['value left', 'remaining balance'] }),
       uses_left: number('uses_left', { label: 'Uses left', decimals: 0, adds: true, about: 'An item voucher: 1 until it is spent.' }),
       sold_channel: choice('sold_channel', SELL_WORDS, { label: 'Sold through' }),
-      sold_place: text({ sql: SOLD_PLACE }, { label: 'Sold at', about: 'The venue that sold it, or Head office for the website and the office.' }),
-      sold_at: moment('activated_at', { label: 'Sold at (time)' }),
+      sold_place: text({ sql: SOLD_PLACE }, { label: 'Sold where', about: 'The venue that sold it, or Head office for the website and the office.' }),
+      sold_at: moment('activated_at', { label: 'Time sold' }),
       expires_at: moment('expires_at', { label: 'Expires' }),
       expires_on: date({ sql: '({t}.expires_at AT TIME ZONE {tz})::date' }, { label: 'Expiry day' }),
       days_left: number({ sql: "CASE WHEN {t}.expires_at IS NULL THEN NULL ELSE GREATEST(0, ceil(extract(epoch FROM ({t}.expires_at - now())) / 86400))::int END" }, { label: 'Days to expiry', decimals: 0 }),
@@ -97,7 +97,7 @@ export const subjects = [
     measures: {
       vouchers: count({ label: 'Vouchers', synonyms: giftWords }),
       face_value_total: sum('face_value_pence', { type: 'money', label: 'Face value' }),
-      outstanding: sum('balance_pence', { type: 'money', label: 'Value left', where: HELD, about: 'What is left on vouchers that are active or on hold.', synonyms: ['voucher liability', 'outstanding vouchers'] }),
+      outstanding: sum('balance_pence', { type: 'money', label: 'Value left now', where: HELD, about: 'What is left now on vouchers that are active or on hold (the period picks the day they were sold). What was owed at a date is Gift voucher liability.' }),
       held: count({ label: 'Vouchers with value left', where: HELD + ' AND {t}.balance_pence > 0' }),
       expiring_value: sum('balance_pence', {
         type: 'money', label: 'Value expiring in 30 days',
@@ -129,7 +129,7 @@ export const subjects = [
     label: 'Gift voucher movements',
     one: 'movement',
     module: 'vouchers',
-    about: 'Every movement of value on gift vouchers: sold, redeemed, given back, expired, put back, adjusted, cancelled, and what an adjust couldn\'t take. Its venue is where it happened (none for the website, the office or expiry); the voucher\'s Sold at is where it was sold.',
+    about: 'Every movement of value on gift vouchers: sold, redeemed, given back, expired, put back, adjusted, cancelled, and what an adjust couldn\'t take. Its venue is where it happened (none for the website, the office or expiry); the voucher\'s Sold where is where it was sold.',
     from: 'voucher_history',
     where: MOVES,
     venue: 'venue_id',
@@ -258,7 +258,7 @@ export const subjects = [
     fields: {
       kind: choice('kind', KIND_WORDS, { label: 'Kind' }),
       sold_channel: choice('sold_channel', SELL_WORDS, { label: 'Sold through' }),
-      sold_place: text({ sql: SOLD_PLACE }, { label: 'Sold at' }),
+      sold_place: text({ sql: SOLD_PLACE }, { label: 'Sold where' }),
       gross: money('gross', { label: 'Value left' }),
       spv_vat: money('spv_vat', { label: 'VAT paid when sold' }),
       net: money('net', { label: 'Value less VAT paid' }),

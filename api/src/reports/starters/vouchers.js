@@ -72,7 +72,7 @@ export const starters = [
   starter({
     key: 'vouchers_expired_by_month',
     name: 'Expired voucher value by month',
-    about: 'Value left on gift vouchers when they expired, month by month (breakage), less what was put back when an expired voucher was extended. Expiry belongs to no venue: it shows with every venue.',
+    about: 'Value left on gift vouchers when they expired, month by month (breakage), and beside it what was put back when an expired voucher was extended. Expiry belongs to no venue: it shows with every venue picked.',
     period: { relative: 'last_n_days', n: 365 },
     spec: {
       subject: 'vouchers.history',
@@ -105,7 +105,7 @@ export const starters = [
   starter({
     key: 'vouchers_item_redeemed',
     name: 'Item vouchers redeemed',
-    about: 'Item gift vouchers (a dish or a set of them) spent at each venue, by design: how many and their value. Given back ones count off.',
+    about: 'Item gift vouchers (a dish or a set of them) spent, by design: how many times and their value. Value given back comes off the value, not the count; open a design to see each venue.',
     period: 'last_month',
     spec: {
       subject: 'vouchers.history',
