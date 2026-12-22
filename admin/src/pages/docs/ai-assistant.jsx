@@ -1023,7 +1023,8 @@ export function Section() {
         item_mapping, recipe_reader, yield_suggestion, allergen_reader, alt_text, forecast (the sales forecast&apos;s
         model calls), email_writer (Write with Pepper in the email designer, from its PR), menu_designer, screen_designer,
         kiosk_designer and till_designer (Write with Pepper in the printed menu, menu screen, kiosk and till layout
-        designers, ahead of their PRs), other; the words are{' '}
+        designers, ahead of their PRs), website_designer (Pepper in the website page editor, 22 Dec 2026, Docs, Pepper
+        in the page builder), other; the words are{' '}
         <Mono>USE_LABELS</Mono> in <Mono>shared/pepperActions.js</Mono>), <Mono>model</Mono>, the four token counts, web searches,{' '}
         <Mono>units</Mono>, <Mono>cost_usd</Mono> and <Mono>ms</Mono>. <Mono>usageUnits()</Mono> and <Mono>usageCost()</Mono> both
         come from <Mono>costMicros()</Mono> over <Mono>PRICES</Mono>, so the units and the dollars never disagree. The chat
@@ -1623,7 +1624,7 @@ export function Section() {
           ['The keep rule', 'applyBoxes(boxes, answer, { write, read, facts, claims, brief, check, name, where }): the answer\'s refs to write only, the first of each, strings only; words exactly as sent are no change; each box read by the designer\'s read(box, words) (one cleaned line when not given) and kept at the first check it fails: the same once read, empty (a note only when it had words), past box.max, a new fact, a new allergen or diet word (when claims is given), the designer\'s own check. Returns { changed: Map(ref, value), notes: [{ at, text }] }; orderNotes(notes) puts the notes in box order, each once. The email designer\'s applyWords() runs through it.'],
           ['The ask in the page', 'admin/src/components/ai/PepperAssist.jsx: usePepperProposal({ draft, setDraft, loadKey, loaded, setNote, send }), where send(draft, scope, opts) is the designer\'s POST and resolves { next, changed, notes }. The answer goes in only while the same design is open, the ask is the one waited for and the draft is unchanged; Undo puts the draft back (and the edits made since, which the strip says), until Save, a load, the next answer or Close; Stop waiting drops the answer (it still counts). The designer changes loadKey wherever it replaces the draft and calls close() on Save and Discard.'],
           ['The row and the strip', 'AskRow (placeholder, onWrite(brief, { fillEmpty }), onStop, writing, busy, testId, picks, max, fillTick: the Also fill empty boxes tick, off until ticked) and PepperStrip (pepper, wide, testId, waitScope: the whole design\'s ask, summary(changed), saveLine: what Save will do, undoLabel: the Undo button\'s words at 1015 px and wider, Undo Pepper\'s words unless given, such as Undo the new order for the till\'s reorder). The strip\'s parts are testId-writing, -stop, -done, -notes, -more, -undo, -edited and -close; below 1015 px every note folds behind Show N notes. failWords(e), WAIT_WORDS and STOPPED_WORDS are the words for a failed or stopped ask.'],
-          ['Uses', 'email_writer, menu_designer, screen_designer, kiosk_designer and till_designer in USES (ai/context.js) with their words in USE_LABELS (shared/pepperActions.js), so the AI usage page and the pepper.requests report show which designer spends.'],
+          ['Uses', 'email_writer, menu_designer, screen_designer, kiosk_designer, till_designer and website_designer (the page editor, 22 Dec 2026) in USES (ai/context.js) with their words in USE_LABELS (shared/pepperActions.js), so the AI usage page and the pepper.requests report show which designer spends.'],
         ]}
       />
       <P>

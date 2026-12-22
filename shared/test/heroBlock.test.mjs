@@ -22,13 +22,16 @@ test('the theme\'s fonts: heading and body fall back to the site\'s font then In
   assert.equal(fontStack('Caveat'), "'Caveat', cursive")
 })
 
-test('a block\'s font: the part\'s theme font, any of the three theme fonts, or a font from the list', () => {
+test('a block\'s font: the part\'s theme font, any of the three theme fonts, a font from the list or the group\'s own', () => {
   assert.deepEqual(blockFont('', 'var(--f-body)'), { family: 'var(--f-body)', google: null })
   assert.deepEqual(blockFont('@script', 'var(--f-heading)'), { family: 'var(--f-script)', google: null })
   assert.deepEqual(blockFont('@heading', 'var(--f-body)'), { family: 'var(--f-heading)', google: null })
   assert.deepEqual(blockFont('@body', 'var(--f-heading)'), { family: 'var(--f-body)', google: null })
   assert.deepEqual(blockFont('Lora', 'var(--f-heading)'), { family: "'Lora', serif", google: 'Lora' })
-  assert.deepEqual(blockFont('Not a font', 'var(--f-heading)'), { family: 'var(--f-heading)', google: null })
+  assert.deepEqual(blockFont('Not a font;}', 'var(--f-heading)'), { family: 'var(--f-heading)', google: null })
+  assert.deepEqual(blockFont('constructor', 'var(--f-heading)'), { family: 'var(--f-heading)', google: null })
+  // A group's own font: drawn by name, its @font-face on the page (shared/brandFonts.js), never asked of Google.
+  assert.deepEqual(blockFont('Acme Sans', 'var(--f-heading)'), { family: "'Acme Sans', sans-serif", google: null })
   assert.deepEqual(Object.keys(THEME_FONT_VARS), ['@heading', '@body', '@script'])
   // The Heading block and the CTA strip take Accent too.
   assert.equal(headingLayout({ font_family: '@script' }).styles.heading['font-family'], 'var(--f-script)')
@@ -123,7 +126,9 @@ test('fonts load their italics on the website, where the font has them; a theme 
   assert.equal(themeFontName('@heading', {}, 'Rubik'), 'Rubik', 'the site\'s own font')
   assert.equal(themeFontName('Poppins', t), 'Poppins')
   assert.equal(themeFontName('', t), null, 'empty: the widget\'s own default')
-  assert.equal(themeFontName('Comic Sans', t), null, 'only a font on the list')
+  assert.equal(themeFontName('Acme Sans', t), 'Acme Sans', 'a group\'s own font')
+  assert.equal(themeFontName('Comic Sans;}', t), null, 'only a font\'s name')
+  assert.equal(themeFontName('@script', { script_font: 'Acme Script' }), 'Acme Script', 'a group\'s own accent font')
 })
 
 import { heroHeadingHtml } from '../heroBlock.js'

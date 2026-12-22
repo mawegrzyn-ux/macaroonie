@@ -199,7 +199,8 @@ const ThemeSchema = z.object({
 // A block: its type and data, plus (step E3) the name the outline shows,
 // hidden (kept on the page, not drawn on the site) and locked (only owners
 // and admins change or unlock it: lockedBlockChanges() below).
-const BlockSchema = z.object({
+// A page builder block as a save takes it (also Pepper's page assist, routes/pageAssistAi.js).
+export const BlockSchema = z.object({
   id:     z.string(),
   type:   z.string(),
   data:   z.record(z.string(), z.any()).default({}),

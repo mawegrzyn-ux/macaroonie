@@ -50,6 +50,9 @@ import { businessNames, usingLine, fillHint, wordingProblems, WORDING_KEYS } fro
 import { useWebsiteNames, useRefreshNames } from '@/components/website-builder/siteNames'
 import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE, BANNER_SEVERITIES } from '@shared/siteConfig.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { BRIEF_MAX } from '@shared/pepperAssist.js'
 
 // What a section reads while its query is still loading: one object for
 // every render. A fresh {} as the default made the sections that copy the
@@ -3792,6 +3795,14 @@ function PagesSection({ venueId, tenantSite, venues = [] }) {
   const [form, setForm] = useState({
     slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: 0, ...NO_PAGE_SEO,
   })
+  // A new page built with Pepper (docs/WEBSITE_BUILDER.md, Pepper in the page
+  // editor): the brief is asked in the builder once the page is made, and
+  // what Pepper builds is unsaved until the builder's Save.
+  const { canManage: canManageSite } = usePermission('website')
+  const { data: aiStatus } = useAiStatus()
+  const canAsk = canManageSite && !!aiStatus?.can_chat
+  const [brief, setBrief] = useState('')
+  const [askFor, setAskFor] = useState(null)   // { pageId, brief }
   // Back to list and Cancel close the page's builder: ask first when it has
   // changes not saved.
   const guard = useGuard()
@@ -3828,6 +3839,8 @@ function PagesSection({ venueId, tenantSite, venues = [] }) {
     onSuccess: (row) => {
       qc.invalidateQueries({ queryKey: ['website-pages', scope] })
       if (editing === 'new' && row?.id) {
+        if (canAsk && brief.trim()) setAskFor({ pageId: row.id, brief: brief.trim() })
+        setBrief('')
         setEditing(row.id)
         setForm(f => ({ ...f, ...row, content: row.content || '', kind: row.kind || f.kind, ...pageSeo(row) }))
       }
@@ -3856,13 +3869,14 @@ function PagesSection({ venueId, tenantSite, venues = [] }) {
 
   function newPage() {
     setEditing('new')
+    setBrief('')
     setForm({ slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: pages.length, ...NO_PAGE_SEO })
   }
 
   // The page's details (title, address, kind...) not saved count as changes
   // too: leaving asks (leaveGuard.jsx), as for its blocks.
   useReportUnsaved(editing === 'new'
-    ? !!(form.title || form.slug || form.content)
+    ? !!(form.title || form.slug || form.content || brief)
     : (editingPage ? detailsDirty : false))
 
   // Go to block from the Publish window (goTo.js): open the page it names.
@@ -3955,6 +3969,14 @@ function PagesSection({ venueId, tenantSite, venues = [] }) {
               )}
             </FormRow>
           )}
+          {editing === 'new' && canAsk && (
+            <FormRow label={'Build it with ' + ASSISTANT_NAME + ' (optional)'}
+              hint={'Say what the page is for. Once it is made, ' + ASSISTANT_NAME + ' builds a first version in the builder below: unsaved, for you to check and Save.'}>
+              <TextArea value={brief} maxLength={BRIEF_MAX} data-testid="new-page-pepper-brief"
+                placeholder="For example: our story, with a picture of the kitchen team and a button to book"
+                onChange={e => setBrief(e.target.value.slice(0, BRIEF_MAX))} className="min-h-[72px]" />
+            </FormRow>
+          )}
           {saveMeta.error && <p className="text-sm text-destructive">{saveMeta.error.message}</p>}
           <div className="flex items-center justify-end gap-2 pt-2 border-t">
             <button type="button" onClick={() => guard(() => setEditing(null))}
@@ -3979,6 +4001,8 @@ function PagesSection({ venueId, tenantSite, venues = [] }) {
             venues={venues}
             showTemplates={false}
             currentLabel={form.title || 'This page'}
+            initialAsk={askFor?.pageId === editingPage.id ? askFor.brief : null}
+            onInitialAsk={() => setAskFor(null)}
           />
         )}
       </div>

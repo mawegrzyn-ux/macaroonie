@@ -217,3 +217,14 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - A declined card's outcome in the chat reads "Cancelled, nothing changed" (`STATUS.cancelled`; an expired hold is also `cancelled`, with the error `expired`). On the "Cancel this booking?" card that can read as if the booking was cancelled; "Not done, nothing changed" or similar would be plainer, with the expired case kept apart.
 - The operator Help for the website chat is pepper's (`admin/src/pages/help/ai-assistant.jsx`, "The chat on your website": "presses Confirm on the card in the chat"): a sentence on the window belongs there.
 - The window opening only after a reply has finished was checked in the browser with the reply arriving in one piece (routed by Playwright); a reply streaming slowly with a card in the middle was checked by reading the code (`offerChoice()` returns while busy, and the line's button is off while busy).
+
+**497. Website: what Pepper in the page builder left** *(noted 22 Dec 2026)*
+- The chat doesn't change pages: it gives the page builder's link (the owner's call, "later"). `open_page` links only to the bare `/website/builder`, not to the page or block (`shared/nav/website.js` declares no deep-link parameters; the Website page reads `?section&venue&page&block` itself).
+- Not written by Pepper: the gallery's pictures (a category or picked items by media id), the inline menu's sections and dishes (only the menu by its ref), order options' cards, typed dishes (`dish_list`), the header and footer, the booking widget's own settings, block names, anchors and hiding.
+- Pepper never sees the page drawn: it reads the blocks' data, so it judges the look from the settings only. The contrast note covers the words a scheme or colour change leaves hard to read, not pictures behind them.
+- Rich text with underlining, quotes, pictures, tables or its own styles (`richFixed()`) isn't rewritten; italics in rich text Pepper rewrites are lost (it writes bold and links only).
+- The picture suggestions live in the builder until dealt with: a reload, another page or Load the saved page drops them (the block keeps no picture).
+- The blocks the builder doesn't offer on a page (`hidden`: PDF menus off, vouchers off) are sent by the builder; the API trusts that list to narrow what Pepper may add (a block it adds anyway shows nothing on the site, as one added by hand would).
+- A fact check covers addresses, phone numbers, emails, web addresses, amounts and a story stamp's number; other numbers (years in a heading, a count of dishes) aren't checked, as in the designers' assists.
+- One answer is one Undo: there is no taking out one of Pepper's changes and keeping the rest (Ctrl+Z steps back the whole answer).
+

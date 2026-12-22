@@ -31,6 +31,7 @@ import { promoSummary, promoTerms, promoRunning } from '../../../../shared/promo
 import { webLink } from '../../../../shared/links.js'
 import { siteBanner, SITE_BANNER_FIELDS, BANNER_SEVERITIES } from '../../../../shared/siteConfig.js'
 import { AS_PEPPER } from '../../middleware/via.js'
+import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import { localParts, shortDate, plural, pickByName, audited, venueFor, venueToday, VenueText, tenantVenueList } from './util.js'
 
 const when = (ts, tz) => {
@@ -119,6 +120,15 @@ export const promptLines = [
   'Website and more: website_status, publish_website, set_website_banner, list_promotions / switch_promotion, ' +
     'list_reviews / latest_reviews / record_reviews / moderate_review, screens_status / reload_screen, email_log, ' +
     'report_issue, list_issues, request_feature.',
+]
+// The page editor has its own Ask Pepper (docs/WEBSITE_BUILDER.md, Pepper in
+// the page editor): the chat sends people there rather than changing pages.
+export const promptNotes = [
+  'Website pages: building or changing a page of the website (adding, moving or taking out sections, writing their ' +
+    'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page editor, where ' +
+    ASSISTANT_NAME + ' helps on the page itself: tell the person to open the page in Website, Page builder, and press Ask ' +
+    ASSISTANT_NAME + '; for a new page, Pages, New page, with what the page is for under Build it with ' + ASSISTANT_NAME + '. ' +
+    'Give them the link with open_page. Your website tools don\'t change pages, their blocks or the theme.',
 ]
 
 export const siteTools = [

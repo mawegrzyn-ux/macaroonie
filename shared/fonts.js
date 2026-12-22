@@ -9,6 +9,11 @@
 // for the weights it has. Two API-side copies (siteDataSvc.js,
 // reservations_widget.eta) keep their own tables; add a new font to those
 // too. head.eta, scrolling_text.eta and the builder read this one.
+//
+// A group's own fonts (shared/brandFonts.js, 22 Dec 2026) are named by any
+// family name isFontName() takes: a font setting keeps such a name (the
+// page draws it once its @font-face is on the page, else its fallback), and
+// only a name on the Google list goes into a Google Fonts address.
 
 export const FONT_WEIGHTS = {
   'Inter':              '300;400;500;600;700;800',
@@ -55,6 +60,31 @@ const SCRIPT = new Set(['Caveat'])
 // one it lacks refuses the whole stylesheet, as a missing weight does.
 const NO_ITALIC = new Set(['Caveat', 'Space Grotesk', 'Manrope'])
 
+// A name every object has ('constructor', '__proto__'): never a family, so
+// a lookup in a table of fonts can't take one for an entry.
+const OBJECT_KEYS = new Set(Object.getOwnPropertyNames(Object.prototype))
+
+/**
+ * A font family's name safe to write into CSS and HTML as it is (inside
+ * quotes or not quoted at all): 1 to 60 letters, digits, spaces and
+ * hyphens, starting with a letter or digit, no double or end spaces, never
+ * a name every object has. Google's names and the group's own (uploaded on
+ * Brand & theme, shared/brandFonts.js) both pass.
+ */
+export function isFontName(v) {
+  return typeof v === 'string' && v.length <= 60 && /^[\p{L}\p{N}](?:[\p{L}\p{N}-]| (?! ))*$/u.test(v)
+    && !v.endsWith(' ') && !OBJECT_KEYS.has(v)
+}
+
+/** v trimmed and single-spaced when that is a font name (isFontName()), else null. */
+export function cleanFontName(v) {
+  const t = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : ''
+  return isFontName(t) ? t : null
+}
+
+/** A font on the Google list, never one only the group has. */
+export const isGoogleFont = name => typeof name === 'string' && Object.hasOwn(FONT_WEIGHTS, name)
+
 /** A handwriting (script) font: words in it are drawn upright, never slanted. */
 export const isScriptFont = name => SCRIPT.has(name)
 
@@ -74,9 +104,9 @@ export const ACCENT_FONT_DEFAULT = 'Caveat'
  * heading and body (the site's own font, then Inter), and the accent font
  * (`script_font`), the handwritten touches: the hero's accent words, a
  * dish list's column headings, the inline menu's line, Order options' line,
- * the story stamp, and any block font set to Accent. Only a font from the
- * list above can be the accent font (it is written into CSS unquoted by the
- * template).
+ * the story stamp, and any block font set to Accent. A font from the list
+ * above or one of the group's own (isFontName()) can be the accent font:
+ * head.eta writes it into CSS in quotes.
  */
 export function themeFonts(typography, siteFont) {
   const t = typography || {}
@@ -84,22 +114,23 @@ export function themeFonts(typography, siteFont) {
   return {
     heading: t.heading_font || siteFont || 'Inter',
     body: t.body_font || siteFont || 'Inter',
-    accent: Object.hasOwn(FONT_WEIGHTS, accent) ? accent : ACCENT_FONT_DEFAULT,
+    accent: isFontName(accent) ? accent : ACCENT_FONT_DEFAULT,
   }
 }
 
 /**
  * A block's font choice as a font's name, for a page drawn outside the
  * site's theme (the booking widget's frame): '@heading', '@body' and
- * '@script' become the theme's font (themeFonts()); a name on the list
- * stays. Empty, or a name not on the list: null (the page's own default).
+ * '@script' become the theme's font (themeFonts()); a font's name
+ * (isFontName(): the list's or the group's own) stays. Empty, or anything
+ * else: null (the page's own default).
  */
 export function themeFontName(value, typography, siteFont) {
   const v = String(value || '').trim()
   if (!v) return null
   const tf = themeFonts(typography, siteFont)
   const name = v === '@heading' ? tf.heading : v === '@body' ? tf.body : v === '@script' ? tf.accent : v
-  return Object.hasOwn(FONT_WEIGHTS, name) ? name : null
+  return isFontName(name) ? name : null
 }
 
 // CSS font-family value with a fallback of the same kind. Single quotes,
@@ -132,7 +163,7 @@ function familyParam(name, italic) {
  * Prints that embed every file (voucher cards) leave it off.
  */
 export function googleFontsUrl(names, { italic = false } = {}) {
-  const list = [...new Set(names || [])].filter(n => FONT_WEIGHTS[n])
+  const list = [...new Set(names || [])].filter(isGoogleFont)
   if (!list.length) return null
   return 'https://fonts.googleapis.com/css2?' + list.map(n => familyParam(n, italic)).join('&') + '&display=swap'
 }

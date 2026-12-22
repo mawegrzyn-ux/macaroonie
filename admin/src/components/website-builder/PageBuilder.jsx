@@ -39,6 +39,11 @@ import { SiteNamesContext, useWebsiteNames } from './siteNames'
 import { useReportUnsaved } from './leaveGuard'
 import { uploadSiteImage } from './shared'
 import { useFileDrop, noImageDrag } from '@/lib/fileDrop'
+import { useAiStatus } from '@/components/ai/ChatView'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
+// Ask Pepper (docs/WEBSITE_BUILDER.md, Pepper in the page editor): Pepper's
+// changes come in as one step of the page's history, unsaved.
+import { usePageAssist, PageAssistPanel, pictureInto } from './PageAssist'
 
 // The site's own rule for a page's config (siteDataSvc.js uses it too).
 import { BRAND_OVERRIDE_FIELDS, mergeLocationConfig } from '@shared/siteConfig.js'
@@ -138,6 +143,10 @@ export function PageBuilder({
   onJumpTo,
   showTemplates   = true,
   currentLabel    = 'This page',
+  // A new page made with a brief for Pepper (PagesSection's Create & build):
+  // asked once the builder is open, then onInitialAsk() clears it.
+  initialAsk      = null,
+  onInitialAsk,
 }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -259,6 +268,9 @@ export function PageBuilder({
   }), [initial, initialShowHeader, initialShowFooter])
   const [hist, setHist] = useState(() => startHistory(savedState))
   const [baseline, setBaseline] = useState(savedState)
+  // Counts the times the page is replaced from outside (another record, Load
+  // the saved page): Pepper's answer to an ask made before is dropped.
+  const [loadSeq, setLoadSeq] = useState(0)
   // The record as changed elsewhere (another tab or person) while this page
   // has unsaved changes: the person picks theirs or the record's.
   const [elsewhere, setElsewhere] = useState(null)
@@ -350,6 +362,7 @@ export function PageBuilder({
       setHist(startHistory(savedState))
       setBaseline(savedState)
       setElsewhere(null)
+      setLoadSeq(n => n + 1)
     } else {
       setElsewhere(savedState)
     }
@@ -422,6 +435,36 @@ export function PageBuilder({
   const selectedBlock = selectedId ? findBlock(blocks, selectedId)?.block || null : null
   const blockCount    = flattenBlocks(blocks).length
 
+  // Ask Pepper: Website Manage and Pepper's chat for this person (the API's
+  // guards: website manage, Pepper view, Pepper on). The page is read only
+  // while Pepper works; its answer is one step of the history.
+  const { canManage: canManageSite } = usePermission('website')
+  const { data: aiStatus } = useAiStatus()
+  const canAsk = canManageSite && !!aiStatus?.can_chat
+  const [askOpen, setAskOpen] = useState(false)
+  const assist = usePageAssist({
+    blocks,
+    setBlocks,
+    loadKey: saveEndpoint + '|' + loadSeq,
+    assistUrl: blocksField === 'blocks' && config?.id ? `/ai/website/pages/${config.id}/assist` : '/ai/website/assist',
+    venueId: blocksField === 'page_blocks' ? (config?.venue_id || null) : null,
+    hidden: availability.hidden,
+  })
+  const pepperWriting = !!assist.pepper.writing
+  function putPicture(item, url, alt) {
+    setBlocks(arr => patchBlock(arr, item.block, b => pictureInto(b, item.field, url, alt)))
+  }
+  // A new page with a brief: asked once, when the builder opens.
+  const askedFirst = useRef(false)
+  useEffect(() => {
+    if (!initialAsk || askedFirst.current || !canAsk || !config) return
+    askedFirst.current = true
+    onInitialAsk?.()
+    assist.ask('page', { brief: initialAsk })
+  // Once: the brief is asked when the builder and Pepper's status are in.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAsk, canAsk, config])
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor,   { activationConstraint: { delay: 200, tolerance: 8 } }),
@@ -465,6 +508,8 @@ export function PageBuilder({
 
   // Saves the page as it is (and a template's look, on Home). What was sent
   // becomes the baseline, so the record coming back changes nothing here.
+  const assistClose = useRef(null)
+  assistClose.current = assist.close
   const save = useMutation({
     mutationFn: (state) => {
       saving.current = state
@@ -477,6 +522,8 @@ export function PageBuilder({
     },
     onSuccess: (_row, state) => {
       setBaseline({ ...state, style: null })
+      // What Pepper wrote is saved now: its strip (and Undo) closes.
+      assistClose.current?.()
       setElsewhere(e => (e && samePage(e, state) ? null : e))
       if (state.style) {
         // That look is saved now; another template's look in the history
@@ -875,7 +922,7 @@ export function PageBuilder({
           </p>
           <p className="text-xs text-muted-foreground">
             {blockCount === 0
-              ? (dirty ? 'No blocks · unsaved changes' : 'Empty — start from a template or add a block.')
+              ? (dirty ? 'No blocks · unsaved changes' : 'Empty — start from a template or add a block' + (canAsk ? ', or ask ' + ASSISTANT_NAME + '.' : '.'))
               : `${blockCount} block${blockCount !== 1 ? 's' : ''}` + (dirty ? ' · unsaved changes' : ' · saved')}
             {liveUrl && (
               <> · <a href={liveUrl} target="_blank" rel="noopener"
@@ -919,6 +966,15 @@ export function PageBuilder({
               outlineOpen ? 'bg-primary/10 text-primary border-primary/40' : 'hover:bg-accent')}>
             <ListTree className="w-3.5 h-3.5" /> <span className="hidden 2xl:inline">Outline</span>
           </button>
+          {canAsk && (
+            <button type="button" onClick={() => setAskOpen(o => !o)} aria-expanded={askOpen} data-testid="page-pepper-open"
+              title={'Ask ' + ASSISTANT_NAME + ' to add, change or style blocks'}
+              className={cn('inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation',
+                askOpen ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent')}>
+              {pepperWriting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              Ask {ASSISTANT_NAME}
+            </button>
+          )}
           {showTemplates && (
             <button type="button" onClick={() => setTemplatesOpen(true)}
               className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
@@ -926,7 +982,7 @@ export function PageBuilder({
             </button>
           )}
           {dirty && (
-            <button type="button" onClick={() => setPage(() => baseline, { restore: true })}
+            <button type="button" onClick={() => { setPage(() => baseline, { restore: true }); assist.close() }} disabled={pepperWriting}
               title="Back to the last save (Undo brings your changes back)"
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground px-2 py-2 min-h-[48px] touch-manipulation">
               <RefreshCw className="w-3.5 h-3.5" /> Back to saved
@@ -938,7 +994,7 @@ export function PageBuilder({
             {fullScreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{fullScreen ? 'Exit full screen' : 'Full screen'}</span>
           </button>
-          <button type="button" onClick={() => save.mutate(hist.present)} disabled={!dirty || save.isPending}
+          <button type="button" onClick={() => save.mutate(hist.present)} disabled={!dirty || save.isPending || pepperWriting}
             className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-md px-3 py-2 text-sm font-medium min-h-[48px] touch-manipulation disabled:opacity-50">
             {save.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             Save
@@ -954,7 +1010,7 @@ export function PageBuilder({
             This page was saved somewhere else (another tab, or someone else) while you were editing it.
             Load the saved page, or keep your changes: saving them then replaces the other version.
           </span>
-          <button type="button" onClick={() => { setPage(() => elsewhere, { restore: true }); setBaseline(elsewhere); setElsewhere(null) }}
+          <button type="button" onClick={() => { setPage(() => elsewhere, { restore: true }); setBaseline(elsewhere); setElsewhere(null); setLoadSeq(n => n + 1) }}
             className="min-h-[48px] px-3 rounded-md border border-amber-400 bg-background font-medium touch-manipulation">
             Load the saved page
           </button>
@@ -971,6 +1027,13 @@ export function PageBuilder({
       )}
       </div>
 
+      {canAsk && (
+        <div className={fullScreen ? 'shrink-0' : ''}>
+          <PageAssistPanel assist={assist} blocks={blocks} open={askOpen} onClose={() => setAskOpen(false)}
+            selected={selectedBlock} onPicture={putPicture} emptyPage={blocks.length === 0} />
+        </div>
+      )}
+
       {/* Header/footer mode — shared default, custom for this page, or off.
           See setHeaderMode/setFooterMode above. */}
       <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border rounded-lg bg-background px-4 py-2.5 ${fullScreen ? 'shrink-0' : ''}`}>
@@ -982,7 +1045,12 @@ export function PageBuilder({
       <div className={fullScreen ? 'flex gap-3 flex-1 min-h-0' : 'flex gap-3 items-start'}>
         {/* isolate: the blocks' own layers (toolbars, handles, the Hidden and
             Locked marks) stay under the builder's sticky toolbar. */}
-        <div className={`flex-1 min-w-0 border rounded-lg isolate ${fullScreen ? 'bg-background overflow-y-auto' : 'bg-muted/30'}`}>
+        <div className={`relative flex-1 min-w-0 border rounded-lg isolate ${fullScreen ? 'bg-background overflow-y-auto' : 'bg-muted/30'}`}
+          aria-busy={pepperWriting || undefined}>
+          {pepperWriting && (
+            // Read only while Pepper works: a change made now would drop its answer.
+            <div className="absolute inset-0 z-20 bg-background/40 cursor-wait" data-testid="page-pepper-busy" />
+          )}
           <div
             onClick={() => { setSelectedId(null); setInspectorOpen(false) }}
             onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="page-canvas"
