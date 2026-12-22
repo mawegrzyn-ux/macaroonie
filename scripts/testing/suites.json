@@ -196,6 +196,16 @@
       "docs": "docs/PARALLEL_WORK.md"
     },
     {
+      "id": "rules", "name": "The repo's rules", "group": "pipeline", "kind": "steps",
+      "command": "node scripts/check-rules.mjs origin/main",
+      "needs": [], "wipes": null,
+      "runs": { "where": "every-pr", "workflow": ".github/workflows/ci.yml", "job": "rules", "trigger": "Every pull request and every push to main" },
+      "checks": [
+        { "name": "New migrations named NNN_<area>_<slug>.sql, numbered above main, with no BEGIN or COMMIT; applied ones never changed or removed; no byte order mark or no-break space added; no model id in a commit message or the pull request's text", "match": "name: The repo's rules on this change" }
+      ],
+      "docs": "docs/claude/areas/core.md"
+    },
+    {
       "id": "player-bundle", "name": "Player app bundle", "group": "pipeline", "kind": "steps",
       "command": "the android-app workflow",
       "needs": [], "wipes": null,

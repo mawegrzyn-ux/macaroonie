@@ -96,3 +96,8 @@ Built: a device marked shared for a venue; Who is this? before any change (a nam
 
 **379. An owner moved to a custom role keeps the owner's powers (18 Dec 2026, found while closing 57, not built)**
 - `PATCH /api/team/:userId` with a custom role sets only `custom_role_id` and leaves `users.role` as it was, so an owner moved to a custom role is still `role = 'owner'`: `requireRole('owner')` passes (invite, change roles, deactivate, delete; checked: they could still promote an operator to owner), and so does any `hasRole()` rule. An invite with a custom role stores `operator` as the base role; the PATCH should do the same. Module levels are not affected: they follow the custom role.
+
+**500. CI's Rules check: what it doesn't do (22 Dec 2026, built with the check, not built)**
+- A pull request's title or text edited after its last push is read only on the next push: the CI workflow runs on opened, synchronize and reopened. Adding `edited` would rerun every job on each edit; a workflow of its own for the Rules check on `edited` would not.
+- On a push to main it reports after the fact: the deploy (`deploy.yml`) is separate and goes ahead, so its advice there is to leave what the deploy ran and get the next one right. Making Rules a required check (a branch rule in GitHub, the owner's setting) would stop a pull request merging with it red; a direct push to main would still go through.
+- It reads migrations, characters and commit messages only. The hook's fourth rule (`rm` given a variable) is about commands a session runs, and typographic quotes as delimiters (rule 25) are left to the character check by hand, as prose may hold them.

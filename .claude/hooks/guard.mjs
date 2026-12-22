@@ -14,11 +14,13 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const MODEL_ID = /\bclaude-(?:opus|sonnet|haiku|fable|instant|\d+[-.](?:\d|opus|sonnet|haiku))[a-z0-9.-]*\b/i
-const MIGRATION_NAME = /^(\d{3})_([a-z0-9-]+)_[a-z0-9_-]+\.sql$/
-const INVISIBLE = /[\uFEFF\u00A0]/g
+// The patterns are exported: scripts/check-rules.mjs runs the same checks on a whole branch in CI.
+export const MODEL_ID = /\bclaude-(?:opus|sonnet|haiku|fable|instant|\d+[-.](?:\d|opus|sonnet|haiku))[a-z0-9.-]*\b/i
+export const MIGRATION_NAME = /^(\d{3})_([a-z0-9-]+)_[a-z0-9_-]+\.sql$/
+export const INVISIBLE = /[\uFEFF\u00A0]/g
+export const TX_STATEMENT = /^\s*(BEGIN|COMMIT)\s*;/im
 
-function count (text) {
+export function count (text) {
   return typeof text === 'string' ? (text.match(INVISIBLE) || []).length : 0
 }
 
@@ -52,7 +54,7 @@ function checkMigration (projectDir, rel, toolName, input, absPath) {
   const name = rel.slice('migrations/'.length)
   if (!name.endsWith('.sql') || name.includes('/')) return null
   const added = pairs(toolName, input, absPath).map(p => p[1] || '').join('\n')
-  if (/^\s*(BEGIN|COMMIT)\s*;/im.test(added)) {
+  if (TX_STATEMENT.test(added)) {
     return `migrations/${name}: no BEGIN or COMMIT in a migration, the runner wraps each file in a transaction (CLAUDE.md rule 8).`
   }
   if (existsSync(absPath)) {

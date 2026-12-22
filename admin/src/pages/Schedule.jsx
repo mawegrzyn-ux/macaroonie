@@ -9,6 +9,7 @@ import { Plus, ChevronDown, ChevronUp, Trash2, Save, Copy, Pencil } from 'lucide
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { ConfirmDelete } from '@/components/staff/shared'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
 
 // ── Slot caps editor ──────────────────────────────────────────
@@ -645,7 +646,7 @@ function ExceptionCard({ exc, venueId }) {
 
   return (
     <div className="border rounded-lg overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-2.5 bg-background">
+      <div className="flex flex-wrap items-center justify-between gap-y-2 px-3 py-2.5 bg-background">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className={cn(
             'shrink-0 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded',
@@ -658,7 +659,8 @@ function ExceptionCard({ exc, venueId }) {
           <span className="text-sm font-medium truncate">{exc.name}</span>
           <span className="text-xs text-muted-foreground shrink-0">{dateLabel}</span>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Wraps under the name while the delete asks, so its message never pushes the name out. */}
+        <div className="flex items-center gap-1.5 min-w-0 max-w-full ml-auto">
           {!exc.is_closed && (
             <button
               onClick={() => setExpanded(v => !v)}
@@ -667,13 +669,12 @@ function ExceptionCard({ exc, venueId }) {
               {expanded ? 'Done' : 'Configure'}
             </button>
           )}
-          <button
-            onClick={() => { if (confirm(`Delete "${exc.name}"?`)) deleteMutation.mutate() }}
+          <ConfirmDelete
+            onConfirm={() => deleteMutation.mutate()}
             disabled={deleteMutation.isPending}
-            className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+            label={`Delete ${exc.name}`}
+            message={`Delete "${exc.name}"? Its dates go back to any other exception that covers them, or else the usual schedule.`}
+          />
         </div>
       </div>
 

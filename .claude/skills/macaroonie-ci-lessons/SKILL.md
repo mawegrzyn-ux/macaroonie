@@ -227,6 +227,10 @@ then add a line here.
   - Also build `pos/` when a device app changed.
 - [ ] **No typographic quotes as delimiters and no invisible characters** in the changed files
   (rule 25).
+- [ ] `node scripts/check-rules.mjs origin/main`: CI's Rules check, the guard hook's rules on the
+  whole branch (a new migration's name and number, an applied one changed or removed, BEGIN or
+  COMMIT in one, an added byte order mark or no-break space, a model id in a commit message).
+  It reads committed work only, so run it after the last commit (`core.md`).
 - [ ] **A change to `deploy.yml`'s script: one command per line.** The ssh step's
   `script_stop` puts an exit check after every line that doesn't end with a backslash, so a
   quoted string, `$( )`, heredoc or pipe that runs on to the next line breaks only on the

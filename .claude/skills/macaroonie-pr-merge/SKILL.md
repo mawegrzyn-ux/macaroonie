@@ -42,11 +42,13 @@ than writing from memory. Check each claim about a review or a test against its 
 
 ## 3. Wait for CI
 
-CI is `.github/workflows/ci.yml`. It has 8 checks:
+CI is `.github/workflows/ci.yml`. It has 10 checks:
 - migrate an empty database and start the API;
 - the shared unit tests;
 - the area map;
-- the API tests in 4 parts, plus the cross-tenant sweep.
+- the repo's rules (`scripts/check-rules.mjs`: migrations, added characters, model ids);
+- the API tests in 4 parts, plus the cross-tenant sweep;
+- the deploy's builds (the office, the kiosk designer demo, the till apps).
 
 Path-filtered workflows add checks when the PR touches their paths:
 - `office-app.yml` for `office-app/**`;
@@ -63,7 +65,7 @@ A run takes about 12 to 16 minutes.
   GitHub tool's check runs for the pull request.
 - **Locally, with `gh`:** `.claude/skills/macaroonie-pr-merge/scripts/wait-ci.sh <sha> [checks]`
   waits for every check on that commit. Pass the total with the path-filtered ones; the
-  default is 8. It exits 0 when all are green, 1 on the first failure, and 3 when `gh` itself
+  default is 10. It exits 0 when all are green, 1 on the first failure, and 3 when `gh` itself
   fails. Run it in the background.
 
 **When a check fails:**

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Wait for every CI check on a commit (local use, with an authenticated gh).
-#   .claude/skills/macaroonie-pr-merge/scripts/wait-ci.sh <sha> [expected checks, default 8] [owner/repo]
-# 8 is ci.yml's own; a PR that touches hub/, android-app/ or office-app/ runs more
+#   .claude/skills/macaroonie-pr-merge/scripts/wait-ci.sh <sha> [expected checks, default 10] [owner/repo]
+# 10 is ci.yml's own; a PR that touches hub/, android-app/ or office-app/ runs more
 # (macaroonie-pr-merge, step 3): pass that total.
 # Exits 0 when all are green, 1 on the first failure, 2 after about 45 minutes,
 # 3 when gh itself fails (not signed in, wrong repo).
 sha="${1:?usage: wait-ci.sh <sha> [checks] [owner/repo]}"
-want="${2:-8}"
+want="${2:-10}"
 repo="${3:-$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')}"
 for i in $(seq 1 90); do
   out=$(gh api "repos/$repo/commits/$sha/check-runs" --jq '.check_runs[] | "\(.name)\t\(.status)\t\(.conclusion)"') \
