@@ -1057,8 +1057,14 @@ export function Section() {
         (consequential, Manage) and <Mono>cancel_voucher</Mono> (destructive, the card&apos;s word{' '}
         <Mono>CANCEL</Mono>; the route needs owner or admin). Each goes through the office routes with{' '}
         <Mono>callApi()</Mono>; a voucher is named by its number and the card pins its id (a pinned id whose number
-        differs is refused, 409). Anything <Mono>looksLikeCode()</Mono> in any field, the reason included, is refused
-        before any look-up, so no code reaches <Mono>ai_actions</Mono> or the chat. A search by name keeps only
+        differs is refused, 409). A code, whole or near, is refused before any look-up, so none reaches{' '}
+        <Mono>ai_actions</Mono> or the chat: a field that holds one value (number, name, last 4, email) by{' '}
+        <Mono>looksLikeCode()</Mono> (<Mono>noCode()</Mono>), a reason by <Mono>codeInText()</Mono>{' '}
+        (<Mono>noCodeInWords()</Mono>), which finds a code-shaped run inside the words (the <Mono>MV1.</Mono> text, one
+        long word of the code&apos;s alphabet, or 2 to 6 groups of 14 to 18 characters shaped like a code in fours, with
+        one character missing or extra) and lets &ldquo;Extended by 30 days&rdquo; through. Both are in{' '}
+        <Mono>shared/vouchers.js</Mono>: <Mono>looksLikeCode()</Mono> for one value (the search, the till&apos;s Other
+        voucher reference), <Mono>codeInText()</Mono> for free text. A search by name keeps only
         vouchers carrying that name. <Mono>cancel_voucher</Mono> checks owner or admin (<Mono>GET /api/me</Mono> and the
         person switched in) before its card. <Mono>ACTION_LABELS</Mono>, <Mono>changeDetail()</Mono> and the
         registry&apos;s <Mono>vouchers.vouchers</Mono> actions name them. Tests: <Mono>vouchers-reports.test.mjs</Mono>.

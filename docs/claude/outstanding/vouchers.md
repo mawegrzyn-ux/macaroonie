@@ -195,7 +195,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A voucher email given up more than 30 days ago (`FAILED_EMAIL_DAYS`) drops off Today; the voucher's drawer still lists it.
 - From the review (22 Dec 2026), left as they are:
   - The liability work finds today in the home venue's time zone while the report's period is in its first venue's in scope (`scope.tz`): with venues in time zones on different dates, Today's liability can come out empty for a few hours. Works aren't given the run's time zone; a `tz` in the fill context would fix it (reports area).
-  - `looksLikeCode()` refuses some ordinary text as a code (eight or more letters and digits once spaces are taken out, "Flat 2 Smith"): `find_voucher` then asks for a number or a shorter name.
+  - `looksLikeCode()` refuses some ordinary text as a code (eight or more letters and digits once spaces are taken out, "Flat 2 Smith"): `find_voucher` then asks for a number or a shorter name. (Reasons no longer: they are checked with `codeInText()`, item 502.)
   - `find_voucher` by email sends the address in the look-up's query string, as the Vouchers tab's search does, so it can reach access logs.
   - The Today cards' `act: false` (owner or admin) is worked out from the account and the person switched in (`hasRole()`), as the routes are; Today's assign, snooze and skip stay Manage.
 
+
+**502. The voucher code check in free text: what it lets through and what it refuses** *(no migration, 22 Dec 2026, the code check fix)*
+  - `codeInText()` lets through a near code (a character wrong, missing or extra) typed in lower case in groups when no group mixes letters and digits, about 1 time in 300 of those, and a near one in lower case with a dash left out; a code in mixed case ("K7qd-2M9x-...") in groups. Every whole code, and every near one in capitals or written together, is found. Pepper copies codes as shown, in capitals.
+  - It refuses as a code: a reason with 2 to 6 short words of the alphabet in capitals (no I, L, O or U) of 14 to 18 letters ("SEND THEM BACK NEXT WEEK"), a lower-case run like "sent back 2k26 dec" with a group mixing letters and digits, and one word of 14 or more letters and digits mixed (a long reference). Pepper then asks for other words.
+  - The till's Other voucher payment keeps `looksLikeCode()` on its reference: right for one value, but an Other voucher's `ref` for another scheme (free text up to 120) isn't checked for one of our codes at all.

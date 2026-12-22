@@ -28,6 +28,9 @@ const { ulid } = await import('../../shared/pos/ids.js')
 const { freezeVoucher, homeVenue } = await import('../src/services/voucherSvc.js')
 const { makeContext } = await import('../src/ai/context.js')
 const { findTool } = await import('../src/ai/tools/index.js')
+const { normaliseCode, formatCode } = await import('../../shared/vouchers.js')
+// A valid code with no digit (codeFrom([10, 15, 20, 25, 30, 13, 18, 23, 28, 11, 16, 21, 26, 31, 14])).
+const NO_DIGIT_CODE = 'AFMSYDJQWBGNTZEB'
 const { CANCEL_WORD } = await import('../../shared/vouchers.js')
 
 let ids, mine, owner, viewer, operator, bOwner, money, issued, codes, home, bVenue
@@ -288,6 +291,17 @@ test('P2 fixes: owner or admin only for the dispute and payment cards and Pepper
   // A code in a reason is refused before anything is looked up or kept.
   const withCode = await tool(A.owner, 'extend_voucher', { voucher: issued[0].voucher_no, expires_on: '2030-01-01', reason: 'It says ' + codes[0] }, 'describe')
   assert.equal(withCode.status, 422)
+  // A code with no digit (about 1 in 400 are) is pinned, so the case never rests on chance.
+  assert.ok(!/\d/.test(NO_DIGIT_CODE) && normaliseCode(NO_DIGIT_CODE) === NO_DIGIT_CODE)
+  for (const reason of ['It says ' + formatCode(NO_DIGIT_CODE), 'Guest read out ' + NO_DIGIT_CODE.toLowerCase() + '.', 'It says ' + formatCode(NO_DIGIT_CODE.slice(0, 15))]) {
+    const refused = await tool(A.owner, 'extend_voucher', { voucher: issued[0].voucher_no, expires_on: '2030-01-01', reason }, 'describe')
+    assert.equal(refused.status, 422, reason)
+  }
+  // Ordinary reasons with numbers and dates are not codes.
+  for (const reason of ['Extended by 30 days', 'Guest asked on 12 Dec', 'Lost in post 2026']) {
+    const card = await tool(A.owner, 'extend_voucher', { voucher: issued[0].voucher_no, expires_on: '2030-01-01', reason }, 'describe')
+    assert.notEqual(card.status, 422, reason + ': ' + card.error)
+  }
   // A name of 4 characters that is a voucher's last 4 finds nothing by the code.
   const four = await tool(A.owner, 'find_voucher', { name: issued[2].code_hint })
   assert.ok(four.ok, four.error)
