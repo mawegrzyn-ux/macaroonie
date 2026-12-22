@@ -168,7 +168,15 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
         sweep on its own; job <Mono>areas</Mono> runs <Mono>scripts/check-areas.mjs</Mono> (files
         no area in <Mono>areas.json</Mono> claims, imports from one area into another&apos;s private
         files that aren&apos;t in <Mono>areas-baseline.json</Mono>) and comments on the pull request
-        which areas and shared files it changes. Separate from the deploy
+        which areas and shared files it changes; job <Mono>rules</Mono> (22 Dec 2026) runs{' '}
+        <Mono>scripts/check-rules.mjs</Mono> on the change from where it left main, with the
+        patterns of the Claude Code guard hook (<Mono>.claude/hooks/guard.mjs</Mono>): a new
+        migration named <Mono>{'NNN_<area>_<slug>.sql'}</Mono> with a real area, numbered above the
+        highest on main when it was added and holding no <Mono>BEGIN;</Mono> or{' '}
+        <Mono>COMMIT;</Mono>; no change to or removal of an applied migration; no byte order mark
+        or no-break space added to a file; no model id in a commit message or the pull
+        request&apos;s title or text. The hook stops these in a Claude Code session; this check
+        catches a commit made anywhere else. Separate from the deploy
         workflow; a failing check doesn&apos;t block a push to main on its own (set up a branch
         rule in GitHub for that).
       </P>

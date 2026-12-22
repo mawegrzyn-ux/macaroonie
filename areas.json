@@ -26,6 +26,7 @@
   "docs/claude/OUTSTANDING.md",
   "docs/claude/backup/**",
   "scripts/check-areas.mjs",
+  "scripts/check-rules.mjs",
   "docs/claude/estimates.md",
   "docs/claude/handoff.md",
   "scripts/session-timings.mjs",

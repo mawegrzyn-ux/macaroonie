@@ -225,6 +225,32 @@ jobs:
           BASE: origin/${{ github.base_ref }}
         run: node scripts/testing/catalogue.mjs pr "$BASE" >> "$GITHUB_STEP_SUMMARY"
 
+  # The repo's rules on the whole change (scripts/check-rules.mjs, with the
+  # guard hook's own patterns from .claude/hooks/guard.mjs): a new migration's
+  # name and number, an edit to or removal of an applied one, BEGIN or COMMIT
+  # in one (CLAUDE.md rule 8); a byte order mark or no-break space the change
+  # adds (rule 25); a model id in a commit message or the pull request's title
+  # or text. The hook refuses these in a Claude Code session; this catches a
+  # commit made anywhere else (GitHub Desktop, GitHub's web editor). On a pull
+  # request it reads the change from where it left the base, on a push to main
+  # the commits pushed. A title or text edited later is read on the next push.
+  rules:
+    name: Rules (migrations, characters, model ids)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The repo's rules on this change
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: node scripts/check-rules.mjs "$BASE" HEAD
+
   # Each test step runs Node's tests with its usual TAP output and, beside
   # it, the Testing page's reporter (scripts/testing/jsonl-reporter.mjs), then
   # ends with one TESTPLAT-RESULT line (scripts/testing/tests-result.mjs,

@@ -42,11 +42,13 @@ than writing from memory. Check each claim about a review or a test against its 
 
 ## 3. Wait for CI
 
-CI is `.github/workflows/ci.yml`. It has 8 checks:
+CI is `.github/workflows/ci.yml`. It has 10 checks:
 - migrate an empty database and start the API;
 - the shared unit tests;
 - the area map;
-- the API tests in 4 parts, plus the cross-tenant sweep.
+- the repo's rules (`scripts/check-rules.mjs`: migrations, added characters, model ids);
+- the API tests in 4 parts, plus the cross-tenant sweep;
+- the deploy's builds (the office, the kiosk designer demo, the till apps).
 
 Path-filtered workflows add checks when the PR touches their paths:
 - `office-app.yml` for `office-app/**`;
