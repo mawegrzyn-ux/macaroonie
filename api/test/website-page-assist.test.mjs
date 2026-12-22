@@ -185,10 +185,11 @@ test('an answer that changes nothing: 422 in Pepper\'s own words, with the notes
   assert.equal(res.status, 422)
   assert.equal(res.json.error, 'There is no block for a newsletter sign-up, so I changed nothing.')
 
-  claude.script.push(body => answer({ say: '', ops: [op({ ref: dataOf(body).blocks[1].ref, fields: [field('subheading', 'Two courses for £20 on Mondays')] })] }))
+  // Words that say what it did, but every change left out: the code's words, never Pepper's.
+  claude.script.push(body => answer({ say: 'I added your Monday offer to the hero.', ops: [op({ ref: dataOf(body).blocks[1].ref, fields: [field('subheading', 'Two courses for £20 on Mondays')] })] }))
   res = await owner.post(HOME, bodyOf())
   assert.equal(res.status, 422)
-  assert.equal(res.json.error, 'Pepper\'s answer changed nothing on the page.')
+  assert.equal(res.json.error, 'Pepper\'s answer changed nothing on the page. Try other words, or pick one block and ask about that.')
   assert.match(res.json.notes[0], /kept its own words/)
 })
 

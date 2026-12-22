@@ -42,7 +42,7 @@ function resolveRoleHex(v) {
 const _ownFontNames = Array.isArray(it.brandFamilies) ? it.brandFamilies : []
 const _fontName = v => {
   const n = it.siteBlocks.themeFontName(v, _theme.typography, c.font_family)
-  return n && (Object.hasOwn(it.siteBlocks.FONT_WEIGHTS, n) || _ownFontNames.includes(n)) ? n : null
+  return n && (it.siteBlocks.isGoogleFont(n) || _ownFontNames.includes(n)) ? n : null
 }
 function _pushParam(arr, key, val) {
   if (val === undefined || val === null) return

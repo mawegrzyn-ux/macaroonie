@@ -61,7 +61,8 @@ import {
 } from './blockStyle.js'
 import { HEADING_LEVELS, THEME_FONT_VARS } from './headingBlock.js'
 import { COLUMN_RATIOS } from './columnsBlock.js'
-import { FONT_WEIGHTS } from './fonts.js'
+import { isGoogleFont } from './fonts.js'
+import { heroHeadingHtml } from './heroBlock.js'
 import { lockedIds, lockedChanges } from './blockLocks.js'
 import { siteLink } from './links.js'
 import { plainChars, clip, factTokens, factSet, newClaims } from './pepperAssist.js'
@@ -90,7 +91,12 @@ export const PAGE_LIMITS = Object.freeze({
 
 // ── What Pepper may write ───────────────────────────────────
 
+// 'a Heading', 'an Online ordering'.
+const aOrAn = w => (/^[aeiou]/i.test(String(w)) ? 'an ' : 'a ') + w
 const line = max => Object.freeze({ kind: 'line', max })
+// A line whose *starred* words are drawn in the accent font, held as HTML
+// in the field named html (the hero's heading_html, <em> for those words).
+const accentLine = (max, html) => Object.freeze({ kind: 'accent', max, html })
 const rich = max => Object.freeze({ kind: 'rich', max })
 const words = max => Object.freeze({ kind: 'words', max })
 const pick = values => Object.freeze({ kind: 'choice', values: Object.freeze(values.map(String)) })
@@ -113,7 +119,7 @@ const RATIOS = [...new Set(Object.values(COLUMN_RATIOS).flat().map(r => r.value)
 
 export const PAGE_FIELDS = freezeEach({
   hero: {
-    eyebrow_text: line(60), heading: HEADING, subheading: line(240), ctas: buttons(3),
+    eyebrow_text: line(60), heading: accentLine(120, 'heading_html'), subheading: line(240), ctas: buttons(3),
     height: pick(['small', 'medium', 'large', 'full']), align: pick(ALIGN2), container: CONTAINER,
   },
   heading: {
@@ -286,6 +292,7 @@ export const ANSWER_SCHEMA = Object.freeze(objOf({ say: S, ops: listOf(OP) }))
 function fieldLine(name, f) {
   switch (f.kind) {
     case 'line': return name + ' (line, at most ' + f.max + ' characters)'
+    case 'accent': return name + ' (line, at most ' + f.max + ' characters; words between *stars* are drawn in the accent font)'
     case 'rich': return name + ' (rich text, at most ' + f.max + ' characters)'
     case 'words': return name + ' (words, at most ' + f.max + ' characters)'
     case 'choice': return name + ' (one of: ' + f.values.join(', ') + ')'
@@ -322,6 +329,19 @@ const decode = s => s.replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (m, k) => ENT
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 const stripTags = s => s.replace(/<[^>]*>/g, '')
 
+// A heading with accent words (<em>) as Pepper reads it: the words, with the
+// accent words between *stars*; '' when it has no words.
+function accentText(html) {
+  const clean = heroHeadingHtml(html).replace(/<br>/g, ' ').replace(/<em>([\s\S]*?)<\/em>/g, '*$1*')
+  const t = decode(stripTags(clean)).replace(/\s+/g, ' ').replace(/\*\s*\*/g, '').trim()
+  return t.replace(/\*/g, '').trim() ? t : ''
+}
+// Pepper's line with *starred* words as the heading's HTML, and its plain words.
+function accentHtml(text) {
+  const html = esc(text).replace(/\*([^*\n]+)\*/g, '<em>$1</em>').replace(/\*/g, '')
+  return { html, plain: stripTags(html).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').trim() }
+}
+
 /**
  * Rich text Pepper can't write back without losing something the person
  * set (underlined words, a quote, a picture, a table, a font or colour):
@@ -340,6 +360,8 @@ export function htmlToText(html) {
   s = s.replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi,
     (m, h1, h2, inner) => '[' + stripTags(inner).trim() + '](' + decode(h1 ?? h2 ?? '') + ')')
   s = s.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (m, t, inner) => '**' + inner + '**')
+  s = s.replace(/<hr\b[^>]*>/gi, '\n\n---\n\n')
+  s = s.replace(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi, '\n\n# $1\n\n')
   s = s.replace(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi, '\n\n## $1\n\n')
   s = s.replace(/<h[3-6]\b[^>]*>([\s\S]*?)<\/h[3-6]>/gi, '\n\n### $1\n\n')
   let n = 0
@@ -355,7 +377,7 @@ export function htmlToText(html) {
 
 // A rich text's alignment when every paragraph and heading shares one.
 function richAlign(html) {
-  const found = [...String(html ?? '').matchAll(/<(p|h2|h3)\b([^>]*)>/gi)]
+  const found = [...String(html ?? '').matchAll(/<(p|h1|h2|h3)\b([^>]*)>/gi)]
   if (!found.length) return null
   const aligns = found.map(m => (/text-align\s*:\s*(left|center|right|justify)/i.exec(m[2]) || [])[1] || null)
   return aligns.every(a => a && a === aligns[0]) ? aligns[0].toLowerCase() : null
@@ -381,8 +403,8 @@ function inlineHtml(text, link) {
 
 /**
  * Pepper's rich text as HTML the website's text block takes: paragraphs
- * (a line break inside one is <br>), ## and ### headings (h2, h3), - or 1.
- * lists, **bold** and links. link(address) -> the address to draw or null;
+ * (a line break inside one is <br>), #, ## and ### headings (h1, h2, h3),
+ * --- alone for a line across (hr), - or 1. lists, **bold** and links. link(address) -> the address to draw or null;
  * align: the alignment every paragraph and heading gets (the field's own).
  */
 export function textToHtml(text, { link = null, align = null } = {}) {
@@ -395,9 +417,11 @@ export function textToHtml(text, { link = null, align = null } = {}) {
       out.push('<ul>' + lines.map(l => '<li><p>' + inlineHtml(l.replace(/^[-*\u2022]\s+/, ''), link) + '</p></li>').join('') + '</ul>')
     } else if (lines.every(l => /^\d{1,3}[.)]\s+/.test(l))) {
       out.push('<ol>' + lines.map(l => '<li><p>' + inlineHtml(l.replace(/^\d{1,3}[.)]\s+/, ''), link) + '</p></li>').join('') + '</ol>')
-    } else if (lines.length === 1 && /^#{2,3}\s+/.test(lines[0])) {
-      const tag = /^###/.test(lines[0]) ? 'h3' : 'h2'
-      out.push('<' + tag + style + '>' + inlineHtml(lines[0].replace(/^#{2,3}\s+/, ''), link) + '</' + tag + '>')
+    } else if (lines.length === 1 && /^-{3,}$/.test(lines[0])) {
+      out.push('<hr>')
+    } else if (lines.length === 1 && /^#{1,3}\s+/.test(lines[0])) {
+      const tag = 'h' + /^#+/.exec(lines[0])[0].length
+      out.push('<' + tag + style + '>' + inlineHtml(lines[0].replace(/^#{1,3}\s+/, ''), link) + '</' + tag + '>')
     } else {
       out.push('<p' + style + '>' + lines.map(l => inlineHtml(l, link)).join('<br>') + '</p>')
     }
@@ -492,7 +516,7 @@ function stringsIn(v, out = []) {
 export function blockTitle(b) {
   const name = oneLine(b?.name)
   if (name) return name
-  const type = (TYPES[b?.type] || [b?.type || 'Block'])[0]
+  const type = (Object.hasOwn(TYPES, b?.type) ? TYPES[b.type] : [typeof b?.type === 'string' && b.type ? b.type : 'Block'])[0]
   const heading = oneLine(b?.data?.heading || b?.data?.eyebrow || '')
   return heading ? type + ' "' + clip(heading, 30) + '"' : type
 }
@@ -501,9 +525,10 @@ export function blockTitle(b) {
 
 const PICTURE_SET = '(a picture)'
 
-function fieldValue(f, v, input) {
+function fieldValue(f, v, input, data) {
   switch (f.kind) {
     case 'line': case 'words': return str(v)
+    case 'accent': return accentText(data?.[f.html]) || str(v)
     case 'rich': return htmlToText(v)
     case 'choice': return v == null ? '' : String(v)
     case 'flag': return v ? 'yes' : 'no'
@@ -526,7 +551,7 @@ function blockFields(b, input) {
     } else if (name === 'count') {
       out.count = String(slotsOf(b).length)
     } else {
-      const v = fieldValue(f, b.data?.[name], input)
+      const v = fieldValue(f, b.data?.[name], input, b.data)
       if (v !== '' && !(Array.isArray(v) && !v.length)) out[name] = v
     }
   }
@@ -712,11 +737,15 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
       const path = href.split(/[?#]/)[0].replace(/\/+$/, '') || '/'
       return input.paths.has(path) ? href : null
     }
-    // An address, an email or a phone number: only one already known.
-    const keys = factTokens(href).map(t => t.key)
-    const host = /^https?:\/\/([^/?#:]+)/i.exec(href)
+    // An address, an email or a phone number: only one already known, as
+    // what it is (a web address by its own host, never a number inside it).
+    const known = k => input.facts.has(k) || briefFacts.has(k)
+    const kind = /^tel:/i.test(href) ? 'tel:' : /^mailto:/i.test(href) ? 'mail:' : /^https?:\/\//i.test(href) ? 'web:' : null
+    if (!kind || (kind === 'mail:' && href.includes('?'))) return null
+    const keys = factTokens(href).map(t => t.key).filter(k => k.startsWith(kind))
+    const host = kind === 'web:' && /^https?:\/\/([^/?#:]+)/i.exec(href)
     if (host) keys.push('web:' + host[1].toLowerCase().replace(/^www\./, ''))
-    return keys.some(k => input.facts.has(k) || briefFacts.has(k)) ? href : null
+    return keys.some(known) ? href : null
   }
 
   // Every number in v is on the page or in the brief (a stamp's years).
@@ -771,6 +800,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
       if (arr(fields).length) notes.add(title + ' has nothing ' + ASSISTANT_NAME + ' can write: change it in its settings.')
       return
     }
+    if (!isObj(block.data)) block.data = {}
     const d = block.data
     let unknown = false
     // A Columns block's count first: which ratios it takes depends on it.
@@ -793,6 +823,15 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
           const problem = v && wordsProblem(v, str(d[name]), where)
           if (problem) { notes.add(problem); break }
           d[name] = v
+          break
+        }
+        case 'accent': {
+          const { html, plain } = accentHtml(oneLine(text))
+          if (plain.length > def.max) { notes.add(where + ' kept its own words: ' + ASSISTANT_NAME + '\'s were too long.'); break }
+          const problem = plain && wordsProblem(plain, accentText(d[def.html]).replace(/\*/g, '') || str(d[name]), where)
+          if (problem) { notes.add(problem); break }
+          d[name] = plain
+          d[def.html] = html
           break
         }
         case 'words': {
@@ -860,21 +899,27 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
           break
         }
         case 'buttons': {
+          // Checked against the buttons' own words; one button refused keeps
+          // them all as they were (never a button lost to a check).
+          const own = arr(d[name]).map(b => (isObj(b) ? str(b.text) : '')).join('\n')
           const out = []
+          let refused = false
           for (const it of arr(f.items)) {
             if (!isObj(it)) continue
             const words = oneLine(it.title)
             if (!words) continue
-            if (words.length > 40) { notes.add(where + ': a button\'s words were too long, so the button was left out.'); continue }
-            const problem = wordsProblem(words, '', where)
-            if (problem) { notes.add(problem); continue }
+            if (words.length > 40) { notes.add(where + ' were left as they were: a button\'s words were too long.'); refused = true; break }
+            const problem = wordsProblem(words, own, where)
+            if (problem) { notes.add(problem); refused = true; break }
             const link = linkFor(it.link)
             if (!link) {
-              notes.add(where + ': the button "' + clip(words, 30) + '" was left out: its link goes nowhere on your site. Add it with a link of your own.')
-              continue
+              notes.add(where + ' were left as they were: the button "' + clip(words, 30) + '" goes nowhere on your site. Add it yourself with a link of your own.')
+              refused = true
+              break
             }
             out.push({ text: words, link, style: it.style === 'secondary' ? 'secondary' : 'primary' })
           }
+          if (refused) break
           if (out.length > def.max) notes.add(where + ': only the first ' + def.max + ' buttons were kept.')
           // An answer whose buttons were all refused leaves the buttons as they were.
           if (out.length || !arr(f.items).length) d[name] = out.slice(0, def.max)
@@ -882,14 +927,18 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
         }
         case 'items': {
           if (block.type === 'tabs') { setTabs(block, f.items, isNew, title); break }
+          // As buttons: the items' own words, and one refused keeps them all.
+          const own = arr(d[name]).map(x => (isObj(x) ? str(x[def.title]) + '\n' + str(x[def.text]) : '')).join('\n')
           const out = []
+          let refused = false
           for (const it of arr(f.items)) {
             if (!isObj(it)) continue
             const q = oneLine(it.title)
             const a = plainChars(str(it.text)).replace(/[ \t]+/g, ' ').trim()
-            if (!q || q.length > 200 || a.length > 1000) continue
-            const problem = wordsProblem(q + '\n' + a.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1'), '', where)
-            if (problem) { notes.add(problem); continue }
+            if (!q) continue
+            if (q.length > 200 || a.length > 1000) { notes.add(where + ' were left as they were: one of ' + ASSISTANT_NAME + '\'s was too long.'); refused = true; break }
+            const problem = wordsProblem(q + '\n' + a.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1'), own, where)
+            if (problem) { notes.add(problem); refused = true; break }
             const answerText = a.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, (m, w, u) => {
               const h = linkFor(u)
               if (!h) notes.add(where + ': a link ' + ASSISTANT_NAME + ' wrote goes nowhere on your site, so only its words were kept.')
@@ -897,20 +946,25 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
             })
             out.push({ [def.title]: q, [def.text]: answerText })
           }
+          if (refused) break
           if (out.length > def.max) notes.add(where + ': only the first ' + def.max + ' were kept.')
           if (out.length || !arr(f.items).length) d[name] = out.slice(0, def.max)
           break
         }
         case 'phrases': {
+          // As buttons: the phrases' own words, and one refused keeps them all.
+          const own = arr(d[name]).map(x => str(isObj(x) ? x.text : x)).join('\n')
           const out = []
+          let refused = false
           for (const it of arr(f.items)) {
             const p = oneLine(isObj(it) ? it.title : it)
-            if (!p || p.length > def.each) continue
-            const problem = wordsProblem(p, '', where)
-            if (problem) { notes.add(problem); continue }
+            if (!p) continue
+            if (p.length > def.each) { notes.add(where + ' were left as they were: one of ' + ASSISTANT_NAME + '\'s was too long.'); refused = true; break }
+            const problem = wordsProblem(p, own, where)
+            if (problem) { notes.add(problem); refused = true; break }
             out.push(p)
           }
-          if (out.length) d[name] = out.slice(0, def.max)
+          if (!refused && out.length) d[name] = out.slice(0, def.max)
           break
         }
         default: unknown = true
@@ -958,7 +1012,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
   // ── Style ──
 
   function fontOk(v) {
-    return Object.hasOwn(THEME_FONT_VARS, v) || Object.hasOwn(FONT_WEIGHTS, v) || input.customFonts.has(v)
+    return Object.hasOwn(THEME_FONT_VARS, v) || isGoogleFont(v) || input.customFonts.has(v)
   }
 
   function setStyle(block, settings) {
@@ -1088,8 +1142,8 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
     if (was !== JSON.stringify(next) && input.colours) {
       for (const c of designContrasts(next, input.colours, block.type)) {
         if (c.ratio < MIN_CONTRAST) {
-          notes.add(title + ': the ' + c.what + ' may be hard to read on its background (contrast ' + c.ratio.toFixed(1)
-            + ' to 1, under ' + MIN_CONTRAST + '). Check it before you save.')
+          notes.add(title + ': the ' + c.what + ' may be hard to read on its background: ' + c.ratio.toFixed(1)
+            + ' to 1 (aim for ' + MIN_CONTRAST + ' or more). Pick a darker or lighter colour in its Design tab before you save.')
           break
         }
       }
@@ -1105,11 +1159,12 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
     if (into) {
       const id = refs.get(into)
       const at = id && locate(tree, id)
+      if (at && moving && (moving.id === at.block.id || descendants(moving).has(at.block.id))) { notes.add(ASSISTANT_NAME + ' tried to put a block inside itself, so that change was left out.'); return null }
       if (!at || !CONTAINERS.has(at.block.type)) { notes.add(ASSISTANT_NAME + ' tried to put a block into one that holds no blocks, so that change was left out.'); return null }
-      if (moving && (moving.id === at.block.id || descendants(moving).has(at.block.id))) { notes.add(ASSISTANT_NAME + ' tried to put a block inside itself, so that change was left out.'); return null }
       if (moving && CONTAINERS.has(moving.type)) { notes.add(blockTitle(moving) + ' can\'t go inside another Columns or Tabs block.'); return null }
       if (locked.has(at.block.id)) { notes.add(blockTitle(at.block) + ' is locked, so nothing was put into it.'); return null }
       const slots = slotsOf(at.block)
+      if (!slots.length) { notes.add(blockTitle(at.block) + ' has no columns or tabs to put a block into, so that change was left out.'); return null }
       slotNo = Number.isInteger(op.slot) && op.slot >= 1 && op.slot <= slots.length ? op.slot : 1
       const slot = slots[slotNo - 1]
       slot.blocks = arr(slot.blocks)
@@ -1146,7 +1201,7 @@ export function applyPageAnswer(blocks, answer, input, ctx = {}) {
     if (kind === 'add') {
       const type = oneLine(op.type)
       if (!ADDABLE.has(type) || input.hidden.has(type)) {
-        notes.add(ASSISTANT_NAME + ' can\'t add ' + (TYPES[type] ? 'a ' + TYPES[type][0] + ' block' : 'that kind of block') + ' here.')
+        notes.add(ASSISTANT_NAME + ' can\'t add ' + (Object.hasOwn(TYPES, type) ? aOrAn(TYPES[type][0]) + ' block' : 'that kind of block') + ' here: add it yourself if you need it.')
         continue
       }
       if (adds >= PAGE_LIMITS.adds) { notes.add('Only ' + PAGE_LIMITS.adds + ' blocks can be added in one go.'); continue }

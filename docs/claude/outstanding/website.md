@@ -227,6 +227,8 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - The blocks the builder doesn't offer on a page (`hidden`: PDF menus off, vouchers off) are sent by the builder; the API trusts that list to narrow what Pepper may add (a block it adds anyway shows nothing on the site, as one added by hand would).
 - A fact check covers addresses, phone numbers, emails, web addresses, amounts and a story stamp's number; other numbers (years in a heading, a count of dishes) aren't checked, as in the designers' assists.
 - One answer is one Undo: there is no taking out one of Pepper's changes and keeping the rest (Ctrl+Z steps back the whole answer).
+- A new page's brief is cleared once the page is made: if that first ask fails (Pepper off, a time-out), the Build with Pepper box opens empty and the person types the brief again. `AskRow` (pepper's, every designer's) takes no starting words; the review of 22 Dec 2026 left it as a nit.
+- A list (buttons, questions and answers, scrolling words) changes as a whole: one item Pepper can't write (a new diet word, a link to nowhere, too long) keeps every item as it was, so its other changes to that list are lost too, with the note saying why.
 
 **498. Website: what brand fonts left** *(noted 22 Dec 2026)*
 - S3 storage: a font's address is the bucket's, another origin, and browsers refuse a font without `Access-Control-Allow-Origin`. Nothing in the repo sets the bucket's CORS; local storage (the server today) serves `/uploads` same-origin on every host.
@@ -236,3 +238,6 @@ Pull request 1 made the rule (`shared/businessNames.js`), the loader (`loadBusin
 - No subsetting or conversion: a TTF or OTF is served as uploaded (larger than WOFF2). No variable-font axes: a variable file is one weight as far as the list goes.
 - Emails: only some email apps load web fonts (Apple Mail, iPhone, some others); Gmail, Outlook on Windows and most others show Arial. The look's choice is all or nothing for the group's emails.
 - Rich text fonts named inline in the inline menu's line (`siteDataSvc.js` `extractRichTextFonts()`) still load only Google ones; a group's own works there only because the page carries every face anyway.
+- A file is taken as a font by its first four bytes only (`fontFormat()`): a text file starting "true" passes as a TTF. It is stored and served as `font/ttf`, so a browser only fails to draw it (no script runs); checking the table directory or the WOFF length field would refuse it. The review of 22 Dec 2026 left it as a nit.
+- The kiosk's and themes' Google lists (`KIOSK_EXTRA_FONTS`, `DISPLAY_FONT_WEIGHTS`, `SCREEN_FONT_WEIGHTS`) are three near-copies older than this branch; the upload route passes the theme's and the screens' to `familyProblem()`. One list of display fonts in `shared/fonts.js` would let the admin's own check see them too.
+- The font chips on the Your fonts card still show the file type (WOFF2 48 KB).

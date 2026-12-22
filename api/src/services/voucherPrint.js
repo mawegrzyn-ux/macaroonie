@@ -81,7 +81,7 @@ import { loadVoucher, loadDesign, addHistory, homeVenue, brand, batchRow } from 
 import { unseal } from './vault.js'
 import { mediaBytes } from './printDesignSvc.js'
 import { loadBrandFonts } from './brandFontsSvc.js'
-import { FONT_FORMATS } from '../../../shared/brandFonts.js'
+import { FONT_FORMATS, BRAND_FONT_LIMITS, fontFaceCss } from '../../../shared/brandFonts.js'
 import { isFontName } from '../../../shared/fonts.js'
 import { pdfAvailable, htmlToPdf } from './pdfBrowser.js'
 
@@ -105,6 +105,10 @@ const TOO_BIG = 'This file is too big for a PDF: use smaller pictures on the car
 const FONT_SUBSETS = new Set(['latin', 'latin-ext'])
 const FONT_FILE_MAX = 1_000_000
 const FONTS_MAX = 4_000_000
+// The group's own fonts: a file as big as an upload may be (2 MB), and room
+// for a card's heading and text faces.
+const OWN_FONT_FILE_MAX = BRAND_FONT_LIMITS.bytes
+const OWN_FONTS_MAX = 8_000_000
 const FONT_RETRY_MS = 10 * 60_000
 const FONT_TIMEOUT_MS = 8_000
 // A browser Google Fonts answers with WOFF2 files.
@@ -218,8 +222,8 @@ export async function ownFontRows(tx, tenantId, layout) {
  * The group's own fonts as @font-face rules holding their files as data
  * (fontFaceCss() over data addresses), for a page that fetches nothing: the
  * PDF's browser reaches no host. Each file read where it is stored
- * (mediaBytes(): the uploads folder or the S3 bucket), FONT_FILE_MAX each
- * and FONTS_MAX in all at most; a file that can't be read is left out (the
+ * (mediaBytes(): the uploads folder or the S3 bucket), OWN_FONT_FILE_MAX each
+ * and OWN_FONTS_MAX in all at most; a file that can't be read is left out (the
  * card prints in its fallback).
  */
 export async function ownFontsAsData(rows) {
@@ -229,18 +233,12 @@ export async function ownFontsAsData(rows) {
     const format = FONT_FORMATS[f.format]
     if (!format || !isFontName(f.family)) continue
     const buf = await mediaBytes({ url: f.url }).catch(() => null)
-    if (!buf || buf.length > FONT_FILE_MAX || total + buf.length > FONTS_MAX) continue
+    if (!buf || buf.length > OWN_FONT_FILE_MAX || total + buf.length > OWN_FONTS_MAX) continue
     total += buf.length
     faces.push({ ...f, url: 'data:' + format.mime + ';base64,' + buf.toString('base64') })
   }
-  return fontFaceCssData(faces)
-}
-
-// fontFaceCss() takes only addresses safe in url("..."): a data address is
-// base64, so the rules are written here the same way.
-function fontFaceCssData(faces) {
-  return faces.map(f => '@font-face{font-family:"' + f.family + '";src:url("' + f.url + '") format("' + FONT_FORMATS[f.format].css + '");'
-    + 'font-weight:' + Number(f.weight || 400) + ';font-style:' + (f.style === 'italic' ? 'italic' : 'normal') + ';font-display:block}').join('\n')
+  // The files as data addresses, and block: the PDF waits for each face.
+  return fontFaceCss(faces, { data: true, display: 'block' })
 }
 
 /** Forget the fonts held in memory (tests). */

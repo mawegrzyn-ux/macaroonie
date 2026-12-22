@@ -3935,6 +3935,14 @@ function PagesSection({ venueId, tenantSite, venues = [] }) {
             <TextInput value={form.slug}
               onChange={e => setForm(f => ({ ...f, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))} />
           </FormRow>
+          {editing === 'new' && canAsk && (
+            <FormRow label={'Build it with ' + ASSISTANT_NAME + ' (optional)'}
+              hint={'Say what the page is for. Once it is made, ' + ASSISTANT_NAME + ' builds a first version in the builder below: unsaved, for you to check and Save.'}>
+              <TextArea value={brief} maxLength={BRIEF_MAX} data-testid="new-page-pepper-brief"
+                placeholder="For example: our story, with a picture of the kitchen team and a button to book"
+                onChange={e => setBrief(e.target.value.slice(0, BRIEF_MAX))} className="min-h-[72px]" />
+            </FormRow>
+          )}
           <FormRow label="Opens as"
             hint="Standalone is a full page. Modal is an overlay on the current page — pick it in any link selector.">
             <div className="grid grid-cols-2 gap-1.5">
@@ -3969,14 +3977,6 @@ function PagesSection({ venueId, tenantSite, venues = [] }) {
               {isLegalPage({ slug: form.slug, is_legal: editingPage?.is_legal }) && names && (
                 <LegalNamesHint text={form.content} values={names.values} />
               )}
-            </FormRow>
-          )}
-          {editing === 'new' && canAsk && (
-            <FormRow label={'Build it with ' + ASSISTANT_NAME + ' (optional)'}
-              hint={'Say what the page is for. Once it is made, ' + ASSISTANT_NAME + ' builds a first version in the builder below: unsaved, for you to check and Save.'}>
-              <TextArea value={brief} maxLength={BRIEF_MAX} data-testid="new-page-pepper-brief"
-                placeholder="For example: our story, with a picture of the kitchen team and a button to book"
-                onChange={e => setBrief(e.target.value.slice(0, BRIEF_MAX))} className="min-h-[72px]" />
             </FormRow>
           )}
           {saveMeta.error && <p className="text-sm text-destructive">{saveMeta.error.message}</p>}
@@ -4478,8 +4478,6 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
         <SliderField label="Base font size" unit="px" min={12} max={22} value={theme.typography.base_size_px} onChange={v => setPath('typography', 'base_size_px', v)} />
         <SliderField label="Heading scale" unit="x" min={1.0} max={1.8} step={0.05} value={theme.typography.heading_scale} onChange={v => setPath('typography', 'heading_scale', v)} />
       </SectionCard>
-      {/* The group's own font files (brand fonts): uploaded and removed on their own, apart from Save. */}
-      {!isVenue && <BrandFontsCard />}
       {saveError && (
         <div className="bg-destructive/10 border border-destructive/30 text-destructive text-sm rounded-md px-4 py-3">
           <strong>Save failed:</strong> {saveError}
@@ -4498,6 +4496,9 @@ export function BrandThemeSection({ venueId = null, onSaved }) {
           {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {isVenue ? 'Save colours and fonts' : 'Save brand colours and fonts'}
         </button>
       </div>
+      {/* The group's own font files (brand fonts): uploaded and removed on
+          their own, so the card sits below the theme's Save, not above it. */}
+      {!isVenue && <BrandFontsCard />}
     </div>
   )
 }

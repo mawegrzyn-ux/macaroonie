@@ -199,21 +199,28 @@ test('an allergen or diet claim goes in only when the box or the brief holds it'
 test('buttons and links: a page, an anchor (also of a block added now), a pop-up, a known address', () => {
   const v = pageView(page(), CTX)
   const hero = refOf(v, 'hero')
-  const r = run(page(), [
-    op({ do: 'add', type: 'reservations_widget' }),
-    op({ ref: hero, fields: [field('ctas', '', [
-      { title: 'Book a table', link: '#reservations', style: 'primary', text: '' },
-      { title: 'Our story', link: '/p/about', style: 'secondary', text: '' },
-      { title: 'Allergies', link: '#modal/allergy-info', style: 'primary', text: '' },
-      { title: 'Elsewhere', link: 'https://elsewhere.example', style: 'primary', text: '' },
-    ])] }),
-  ])
+  const good = [
+    { title: 'Book a table', link: '#reservations', style: 'primary', text: '' },
+    { title: 'Our story', link: '/p/about', style: 'secondary', text: '' },
+    { title: 'Allergies', link: '#modal/allergy-info', style: 'primary', text: '' },
+  ]
+  const r = run(page(), [op({ do: 'add', type: 'reservations_widget' }), op({ ref: hero, fields: [field('ctas', '', good)] })])
   assert.deepEqual(r.blocks[1].data.ctas, [
     { text: 'Book a table', link: '#reservations', style: 'primary' },
     { text: 'Our story', link: '/p/about', style: 'secondary' },
     { text: 'Allergies', link: '#modal/allergy-info', style: 'primary' },
   ])
-  assert.ok(r.notes.some(t => t.includes('"Elsewhere" was left out')))
+  // One button that goes nowhere: the buttons stay as they were, none lost.
+  const bad = run(page(), [op({ do: 'add', type: 'reservations_widget' }),
+    op({ ref: hero, fields: [field('ctas', '', [...good, { title: 'Elsewhere', link: 'https://elsewhere.example', style: 'primary', text: '' }])] })])
+  assert.deepEqual(bad.blocks[1].data.ctas, page()[1].data.ctas)
+  assert.ok(bad.notes.some(t => t.includes('left as they were: the button "Elsewhere" goes nowhere on your site')))
+  // A web address only by its own host: a known phone number inside another address doesn't let it in.
+  const phone = run(page(), [op({ ref: hero, fields: [field('ctas', '', [{ title: 'Call', link: 'https://evil.example/02079460123', style: 'primary', text: '' }])] })])
+  assert.equal(phone.error, 'nothing', 'its only change left out')
+  assert.ok(phone.notes.some(t => /"Call" goes nowhere on your site/.test(t)))
+  const tel = run(page(), [op({ ref: hero, fields: [field('ctas', '', [{ title: 'Call', link: 'tel:02079460123', style: 'primary', text: '' }])] })])
+  assert.equal(tel.blocks[1].data.ctas[0]?.link, 'tel:02079460123', 'the group\'s own number as a phone link')
   // In rich text a link that goes nowhere keeps its words, with a note.
   const r3 = run(page(), [op({ ref: refOf(v, 'txt'), fields: [field('html', 'See [our menu](/menu) or [their site](https://elsewhere.example).')] })])
   assert.equal(r3.blocks[2].data.html, '<p>See <a href="/menu">our menu</a> or their site.</p>')
@@ -330,4 +337,62 @@ test('a block\'s design as Pepper\'s settings', () => {
     scheme: 'brand', background: 'gradient', gradient_from: 'primary', gradient_to: 'accent', gradient_angle: '90',
     space_above: '2', space_below_phone: '0', corners: 'sm',
   })
+})
+
+test('lists keep their own items: a diet word already in one is the list\'s own; one item refused keeps them all', () => {
+  const items = [
+    { q: 'Do you take walk-ins?', a: 'Yes, subject to availibility.' },
+    { q: 'Do you have gluten-free dishes?', a: 'Yes, ask for the gluten-free menu.' },
+  ]
+  const blocks = [block('faq', { heading: 'Questions', items }, { id: 'faq' })]
+  const v = pageView(blocks, CTX)
+  const ref = refOf(v, 'faq')
+  const fixed = items.map(i => ({ title: i.q, text: i.a.replace('availibility', 'availability'), link: '', style: '' }))
+  let r = run(blocks, [op({ ref, fields: [field('items', '', fixed)] })], { brief: 'Fix the spelling.' })
+  assert.deepEqual(r.blocks[0].data.items.map(i => i.q), ['Do you take walk-ins?', 'Do you have gluten-free dishes?'])
+  assert.match(r.blocks[0].data.items[0].a, /availability/)
+  // A new diet claim in one item: every item stays as it was, with a note.
+  r = run(blocks, [op({ ref, fields: [field('items', '', [...fixed, { title: 'Is it nut-free?', text: 'Every dish is nut-free.', link: '', style: '' }])] })], { brief: 'Fix the spelling.' })
+  assert.equal(r.error, 'nothing')
+  assert.ok(r.notes.some(t => /"nut-free"/i.test(t)))
+  // Scrolling phrases the same way.
+  const s = [block('scrolling_text', { items: ['Made fresh daily', 'Gluten-free options'] }, { id: 'st' })]
+  const vs = pageView(s, CTX)
+  r = run(s, [op({ ref: refOf(vs, 'st'), fields: [field('items', '', ['Made fresh every day', 'Gluten-free options'].map(t => ({ title: t, text: '', link: '', style: '' })))] })])
+  assert.deepEqual(r.blocks[0].data.items, ['Made fresh every day', 'Gluten-free options'])
+})
+
+test('a hero\'s heading: read and written with its accent words in *stars*, drawn from heading_html', () => {
+  const blocks = [block('hero', { heading: 'Welcome to Thai Garden', heading_html: 'Welcome to <em>Thai Garden</em>' }, { id: 'hero' })]
+  const v = pageView(blocks, CTX)
+  assert.equal(v.data.blocks[0].fields.heading, 'Welcome to *Thai Garden*')
+  const r = run(blocks, [op({ ref: refOf(v, 'hero'), fields: [field('heading', 'Come in & *eat well*')] })])
+  assert.equal(r.blocks[0].data.heading_html, 'Come in &amp; <em>eat well</em>')
+  assert.equal(r.blocks[0].data.heading, 'Come in & eat well')
+  // No accent words written: the heading's HTML is the plain words.
+  const plain = run(blocks, [op({ ref: refOf(v, 'hero'), fields: [field('heading', 'Hello there')] })])
+  assert.equal(plain.blocks[0].data.heading_html, 'Hello there')
+})
+
+test('rich text: a Heading 1 and a line across are read and written back', () => {
+  const html = '<h1>Our story</h1><p>We cook fresh food every day.</p><hr><p>Book now.</p>'
+  assert.equal(htmlToText(html), '# Our story\n\nWe cook fresh food every day.\n\n---\n\nBook now.')
+  assert.equal(textToHtml('# Our story\n\nWe cook fresh food.\n\n---\n\nBook now.'), '<h1>Our story</h1><p>We cook fresh food.</p><hr><p>Book now.</p>')
+})
+
+test('a malformed draft or an odd type name never throws', () => {
+  const blocks = [
+    block('columns', {}, { id: 'cols' }),
+    { id: 'tb', type: 'tabs', data: { tabs: [] } },
+  ]
+  blocks[0].data.columns = [{ blocks: [{ id: 'bare', type: 'text' }] }]
+  const v = pageView(blocks, CTX)
+  assert.ok(!v.error)
+  const r = run(blocks, [
+    op({ do: 'add', type: 'constructor' }),
+    op({ do: 'add', type: 'heading', into: refOf(v, 'tb'), slot: 1, fields: [field('heading', 'Hi')] }),
+    op({ ref: refOf(v, 'bare'), fields: [field('html', 'Hello')] }),
+  ])
+  assert.ok(r.notes.some(t => /can't add that kind of block/.test(t)))
+  assert.ok(!r.notes.some(t => /undefined/.test(t)))
 })

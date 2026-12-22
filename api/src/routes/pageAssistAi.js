@@ -66,7 +66,7 @@ export default async function pageAssistAiRoutes(app) {
     const body = AssistBody.parse(req.body ?? {})
     if (!body.brief.trim()) throw httpError(400, 'Say what ' + ASSISTANT_NAME + ' should do.')
     if (body.scope === 'block' && !body.block_id) throw httpError(400, 'Say which block.')
-    if (JSON.stringify(body.blocks).length > MAX_BLOCKS_BYTES) throw httpError(413, 'This page is too big: remove some blocks')
+    if (JSON.stringify(body.blocks).length > MAX_BLOCKS_BYTES) throw httpError(413, 'This page is too big for ' + ASSISTANT_NAME + ' to work on. Make this change yourself.')
     const { page, facts } = await withTenant(req.tenantId, async tx => {
       let page, venueId = null
       if (pageId) {

@@ -72,7 +72,8 @@ test('a WOFF2 and a TTF go in: stored, listed by family, weight and style, the l
 test('refused: not a font, too big, no licence, a Google font\'s name, a bad name, weight or style, the same face again', async () => {
   let r = await upload(A.owner, ids.a, { family: 'Picture', file: PNG, name: 'font.woff2' })
   assert.equal(r.status, 422)
-  assert.match(r.json.error, /WOFF2, WOFF, TTF or OTF/)
+  assert.match(r.json.error, /name ends \.woff2, \.woff, \.ttf or \.otf/)
+  assert.match(r.json.error, /\.zip/, 'what to do with a font that came as a .zip')
   r = await upload(A.owner, ids.a, { family: 'Huge', file: Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(2 * 1024 * 1024)]) })
   assert.equal(r.status, 413)
   r = await upload(A.owner, ids.a, { family: 'No licence', licence: null })
@@ -80,7 +81,13 @@ test('refused: not a font, too big, no licence, a Google font\'s name, a bad nam
   assert.match(r.json.error, /licence/)
   r = await upload(A.owner, ids.a, { family: 'Inter' })
   assert.equal(r.status, 400)
-  assert.match(r.json.error, /on the font list already/)
+  assert.match(r.json.error, /on the font lists already/)
+  // Whatever its capitals (a page matches names so), and the kiosk's and menu screens' display fonts too.
+  for (const [name, said] of [['inter', 'Inter'], ['oswald', 'Oswald'], ['Permanent marker', 'Permanent Marker']]) {
+    r = await upload(A.owner, ids.a, { family: name })
+    assert.equal(r.status, 400, name)
+    assert.match(r.json.error, new RegExp('^' + said + ' is on the font lists already'))
+  }
   r = await upload(A.owner, ids.a, { family: 'Acme"; } body {' })
   assert.equal(r.status, 400)
   r = await upload(A.owner, ids.a, { family: 'Odd', weight: '450' })
@@ -90,6 +97,10 @@ test('refused: not a font, too big, no licence, a Google font\'s name, a bad nam
   r = await upload(A.owner, ids.a, { family: 'No file', file: null })
   assert.equal(r.status, 400)
   r = await upload(A.owner, ids.a, { weight: '700', style: 'italic' })
+  assert.equal(r.status, 409)
+  assert.match(r.json.error, /Acme Sans Bold italic is uploaded already/)
+  // Another spelling of the family joins it, so it is the same face.
+  r = await upload(A.owner, ids.a, { family: 'acme  SANS', weight: '700', style: 'italic' })
   assert.equal(r.status, 409)
   assert.match(r.json.error, /Acme Sans Bold italic is uploaded already/)
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM brand_fonts WHERE tenant_id = ${ids.a}`
@@ -127,8 +138,11 @@ test('who: listing for any font designer\'s View, uploading and removing for Web
 
 test('the website and the booking widget draw the group\'s fonts: @font-face on the page, never in a Google address', async () => {
   const site = { host: 'zbf-site.' + env.PUBLIC_ROOT_DOMAIN }
-  await ok(owner.patch('/api/website/tenant-site', { subdomain_slug: 'zbf-site', is_published: true, home_blocks: [
+  // The group's own font as the theme's accent font too (Brand & theme's Accent font).
+  await ok(owner.patch('/api/website/tenant-site', { subdomain_slug: 'zbf-site', is_published: true,
+    theme: { typography: { heading_font: 'Inter', body_font: 'Inter', script_font: 'Acme Sans' } }, home_blocks: [
     { id: 'hd1', type: 'heading', data: { heading: 'Zbf welcome', font_family: 'Acme Sans' } },
+    { id: 'ac1', type: 'heading', data: { heading: 'Zbf accent', font_family: '@script' } },
     { id: 'tx1', type: 'text', data: { html: '<p>Zbf words</p>', design: { type: { text: { font: 'Acme Sans' } } } } },
   ] }))
   await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
@@ -144,6 +158,7 @@ test('the website and the booking widget draw the group\'s fonts: @font-face on 
   assert.match(home.body, /@font-face\{font-family:"Acme Sans";src:url\("\/uploads\/[^"]+\.woff2"\) format\("woff2"\);font-weight:700;font-style:italic;font-display:swap\}/)
   assert.match(home.body, /font-family:(&#39;|')Acme Sans(&#39;|'), sans-serif/, 'the heading block draws it')
   assert.doesNotMatch(home.body, /fonts\.googleapis\.com[^"]*Acme/, 'never asked of Google')
+  assert.match(home.body, /--f-script:\s+[^;]*Acme Sans/, 'the accent font is the group\'s own')
   const designed = home.body.slice(home.body.indexOf('blk-tx1'), home.body.indexOf('Zbf words'))
   assert.match(designed, /Acme Sans/, 'the Design tab\'s text font')
 
@@ -154,6 +169,17 @@ test('the website and the booking widget draw the group\'s fonts: @font-face on 
   assert.match(widget.body, /"Acme Sans", system-ui/, 'the widget\'s font from its address, one of the group\'s own')
   const other = await get('/reservations/' + venue.id + '?font=' + encodeURIComponent('Not Ours'), {})
   assert.doesNotMatch(other.body, /"Not Ours"/, 'a name that isn\'t the group\'s or Google\'s stays out of the style')
+})
+
+test('a gift voucher\'s print file holds the group\'s faces as data, up to the 2 MB a file may be', async () => {
+  const big = Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(1_500_000, 7)])
+  const up = await upload(A.owner, ids.a, { family: 'Zbf Print', file: big, name: 'print.woff2' })
+  assert.equal(up.status, 201, JSON.stringify(up.json))
+  const { ownFontsAsData } = await import('../src/services/voucherPrint.js')
+  const css = await ownFontsAsData([up.json])
+  assert.match(css, /^@font-face\{font-family:"Zbf Print";src:url\("data:font\/woff2;base64,d09GMgcHBwcH/)
+  assert.match(css, /font-display:block\}$/, 'the print waits for the face')
+  assert.equal((await owner.delete(URL + '/' + up.json.id)).status, 204)
 })
 
 test('removing: the row and its file go', async () => {

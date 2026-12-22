@@ -33,6 +33,11 @@ import {
   BRAND_FONT_LIMITS, FONT_FORMATS, FONT_WEIGHT_LIST, FONT_STYLES, FONT_MODULES, fontFormat, familyProblem, faceLabel,
 } from '../../../shared/brandFonts.js'
 import { cleanFontName } from '../../../shared/fonts.js'
+import { DISPLAY_FONT_WEIGHTS } from '../../../shared/themeKit.js'
+import { SCREEN_FONT_WEIGHTS } from '../../../shared/screenLayout.js'
+
+// Google fonts the kiosk and menu screen designers offer beside the website's.
+const LISTED = [...Object.keys(DISPLAY_FONT_WEIGHTS), ...Object.keys(SCREEN_FONT_WEIGHTS)]
 
 const UUID = z.string().uuid()
 const COLUMNS = 'id, family, weight, style, format, url, bytes, filename, licence_by, created_at'
@@ -79,9 +84,9 @@ export default async function brandFontsRoutes(app) {
         part.file?.resume()
       }
     }
-    const problem = familyProblem(fields.family)
+    const problem = familyProblem(fields.family, { listed: LISTED })
     if (problem) throw httpError(400, problem)
-    const family = cleanFontName(fields.family)
+    let family = cleanFontName(fields.family)
     const weight = Number(fields.weight || 400)
     if (!FONT_WEIGHT_LIST.includes(weight)) throw httpError(400, 'Pick the weight: 100 to 900.')
     const style = fields.style || 'normal'
@@ -89,16 +94,23 @@ export default async function brandFontsRoutes(app) {
     if (fields.licence !== 'yes') throw httpError(400, 'Tick that your group has a licence to use this font on its website and in what it prints and sends.')
     if (!file || !file.buffer.length) throw httpError(400, 'Choose the font file.')
     const format = fontFormat(file.buffer)
-    if (!format) throw httpError(422, 'That isn\'t a font file Macaroonie takes: upload a WOFF2, WOFF, TTF or OTF file.')
+    if (!format) throw httpError(422, 'That isn\'t a font file Macaroonie can use: upload the font file itself, whose name ends .woff2, .woff, .ttf or .otf. A font that came as a .zip: open the .zip first and upload the files inside.')
 
     const face = { family, weight, style }
-    await withTenant(req.tenantId, async tx => {
+    family = await withTenant(req.tenantId, async tx => {
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM brand_fonts WHERE tenant_id = ${req.tenantId}`
       if (n >= BRAND_FONT_LIMITS.files) throw httpError(422, 'Your group has ' + BRAND_FONT_LIMITS.files + ' font files, the most it can have: remove one first.')
+      // The family as the group first wrote it ('acme sans' joins Acme Sans):
+      // a page matches font names whatever their capitals.
+      const [had] = await tx`SELECT family FROM brand_fonts WHERE tenant_id = ${req.tenantId}
+        AND lower(family) = lower(${family}) ORDER BY created_at, id LIMIT 1`
+      const name = had?.family || family
       const [same] = await tx`SELECT 1 FROM brand_fonts WHERE tenant_id = ${req.tenantId}
-        AND family = ${family} AND weight = ${weight} AND style = ${style}`
-      if (same) throw httpError(409, faceLabel(face) + ' is uploaded already: remove it first to upload it again.')
+        AND family = ${name} AND weight = ${weight} AND style = ${style}`
+      if (same) throw httpError(409, faceLabel({ ...face, family: name }) + ' is uploaded already: remove it first to upload it again.')
+      return name
     })
+    face.family = family
     const { ext, mime } = FONT_FORMATS[format]
     const stored = await getStorage().put(req.tenantId, 'fonts', ext, mime, file.buffer)
     let row

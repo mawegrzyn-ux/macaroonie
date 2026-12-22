@@ -91,7 +91,7 @@
 //   sheetFor(layout)            A4 sheets of cards for a venue's printer (2 x 5 cards on upright A4)
 //   backCell(sheet, cell)  cropMarks(paper)   the backs behind the fronts, and marks in line with every cut
 
-import { FONT_WEIGHTS, fontStack, googleFontsUrl, isFontName } from './fonts.js'
+import { fontStack, googleFontsUrl, isFontName, isGoogleFont } from './fonts.js'
 import { qrSvg } from './qr.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, clampToGrid, cardSheet, mm, styleToString } from './printGrid.js'
 import {
@@ -223,7 +223,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * __proto__, and one of them in the Google Fonts address makes the whole
  * stylesheet fail.
  */
-export const isCardFont = name => typeof name === 'string' && Object.hasOwn(FONT_WEIGHTS, name)
+export const isCardFont = isGoogleFont
 
 /**
  * A font a card may name: one isCardFont() takes (loaded from Google) or a

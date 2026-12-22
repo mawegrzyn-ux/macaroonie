@@ -21,16 +21,20 @@ export function Section() {
 
       <H3>Uploading a font</H3>
       <P>
-        In Brand &amp; theme, the <strong>Your fonts</strong> card: give the font its name (for example Acme Sans),
+        In Brand &amp; theme, the <strong>Your fonts</strong> card (below Save brand colours and fonts: a font is
+        uploaded and removed on its own, with no Save): give the font its name (for example Acme Sans),
         pick the weight (Regular, Bold ...) and the style (Normal or Italic), choose the file, tick that you have a
         licence, and press <strong>Upload</strong>. A font family is one file for each weight and style you use: for
         Acme Sans in plain and bold words, upload a Regular file and a Bold one under the same name. The name you
         give is the name every font list shows.
       </P>
       <P>
-        The files can be WOFF2, WOFF, TTF or OTF, 2 MB at most each, and a group can have 20 files. WOFF2 is the
-        smallest and loads quickest. A name can&apos;t be one already on the font list (Inter, Lora ...). Uploading
-        needs Manage on Website.
+        A font file&apos;s name ends .woff2, .woff, .ttf or .otf; each file can be 2 MB at most, and a group can
+        have 20 files. .woff2 files are the smallest and load quickest. A font that came as a .zip (font shops and
+        Google Fonts send them so): open the .zip first and upload the files inside. A name can&apos;t be one
+        already on the font lists (Inter, Lora, Oswald ...), whatever its capitals, and a name you uploaded before
+        in other capitals (acme sans) adds to that family. Once uploaded, pick the font in a font list and save
+        there to use it. Uploading needs Manage on Website.
       </P>
 
       <H3>The licence</H3>

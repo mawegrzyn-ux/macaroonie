@@ -35,7 +35,7 @@ import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
 import { listPromotions } from '../services/promoSvc.js'
 import { promoSummary, promoTerms, promoLink, promoRunning, venueNow } from '../../../shared/promotions.js'
 import { formatPence } from '../../../shared/orderPricing.js'
-import { googleFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle } from '../../../shared/fonts.js'
+import { googleFontsUrl, FONT_WEIGHTS, isGoogleFont, themeFonts, themeFontName, fontStack, accentFontStyle } from '../../../shared/fonts.js'
 import { fontFaceCss, brandFamilies } from '../../../shared/brandFonts.js'
 import { brandFontsOf } from '../services/brandFontsSvc.js'
 import { heroLayout, HERO_ACCENT_CSS } from '../../../shared/heroBlock.js'
@@ -455,7 +455,7 @@ export default async function siteRendererRoutes(app) {
   // names escaped for HTML (decision 7 in docs/BUSINESS_NAMES.md;
   // shared/page_body.eta). Other words in braces are left as they are.
   const fillPageNames = (html, values) => fillNames(html, values, { html: true }).text
-  const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl: siteFontsUrl, FONT_WEIGHTS, themeFonts, themeFontName, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
+  const SITE_BLOCKS = { headingLayout, ctaLayout, heroLayout, HERO_ACCENT_CSS, blockFont, styleString, googleFontsUrl: siteFontsUrl, FONT_WEIGHTS, isGoogleFont, themeFonts, themeFontName, fontStack, accentFontStyle, allergenKey, shopInk, menuItemPrices, menuCurrency,
     sanitizeAnchorId, resolveBlockAnchor, claimAnchor, findUsContent, contactHasContent, contactSocials, SOCIAL_LABELS, siteLink, scriptJson,
     columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown,
     faqAnswerLines, faqPageSchema, siteLanguage, galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS,

@@ -29,7 +29,10 @@ test('a family\'s name: safe in CSS, never a Google font\'s, never an object\'s 
   assert.equal(familyProblem('Acme Sans'), null)
   assert.equal(familyProblem('  Acme   Sans '), null, 'trimmed and single-spaced first')
   assert.equal(cleanFontName('  Acme   Sans '), 'Acme Sans')
-  assert.match(familyProblem('Inter'), /on the font list already/)
+  assert.match(familyProblem('Inter'), /on the font lists already/)
+  assert.match(familyProblem('inter'), /^Inter is on the font lists already/, 'whatever its capitals')
+  assert.equal(familyProblem('oswald'), null, 'a display font only when its list is given')
+  assert.match(familyProblem('oswald', { listed: ['Oswald', 'Bebas Neue'] }), /^Oswald is on/)
   for (const bad of ['', '"; } body {', 'Acme/Sans', 'constructor', '__proto__', 'x'.repeat(61), '-dash']) {
     assert.ok(familyProblem(bad), JSON.stringify(bad))
     assert.equal(isFontName(bad), false, JSON.stringify(bad))
@@ -75,4 +78,17 @@ test('@font-face rules: the families named, safe addresses only, absolute with a
   assert.deepEqual(brandFamilies([{ family: 'B' }, { family: 'A' }, { family: 'B' }, { family: 'x;y' }]), ['A', 'B'])
   assert.equal(faceLabel({ family: 'Acme Sans', weight: 700, style: 'italic' }), 'Acme Sans Bold italic')
   assert.equal(FONT_FORMATS.ttf.css, 'truetype')
+})
+
+test('@font-face rules with the file held as data: only when asked, a font\'s type and base64 only; block for a print file', () => {
+  const held = [
+    { family: 'Acme Sans', weight: 700, style: 'normal', format: 'woff2', url: 'data:font/woff2;base64,d09GMgABAAA=' },
+    { family: 'Quote', weight: 400, style: 'normal', format: 'woff2', url: 'data:font/woff2;base64,AAAA");}body{color:red' },
+    { family: 'Html', weight: 400, style: 'normal', format: 'woff2', url: 'data:text/html;base64,PHNjcmlwdD4=' },
+  ]
+  assert.equal(fontFaceCss(held), '', 'a data address is refused unless asked for')
+  assert.equal(fontFaceCss(held, { data: true, display: 'block' }),
+    '@font-face{font-family:"Acme Sans";src:url("data:font/woff2;base64,d09GMgABAAA=") format("woff2");font-weight:700;font-style:normal;font-display:block}')
+  assert.match(fontFaceCss(held, { data: true }), /font-display:swap\}$/)
+  assert.match(fontFaceCss(held, { data: true, display: 'optional' }), /font-display:swap\}$/, 'only block or swap')
 })

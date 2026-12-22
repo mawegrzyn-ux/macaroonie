@@ -39,7 +39,7 @@ export const USE_LABELS = {
   screen_designer: ASSISTANT_NAME + ' in the menu screen designer',
   kiosk_designer: ASSISTANT_NAME + ' in the kiosk designer',
   till_designer: ASSISTANT_NAME + ' in the till layout designer',
-  website_designer: ASSISTANT_NAME + ' in the website page editor',
+  website_designer: ASSISTANT_NAME + ' in the website page builder',
   other: 'Something else',
 }
 

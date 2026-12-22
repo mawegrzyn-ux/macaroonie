@@ -1023,7 +1023,7 @@ export function Section() {
         item_mapping, recipe_reader, yield_suggestion, allergen_reader, alt_text, forecast (the sales forecast&apos;s
         model calls), email_writer (Write with Pepper in the email designer, from its PR), menu_designer, screen_designer,
         kiosk_designer and till_designer (Write with Pepper in the printed menu, menu screen, kiosk and till layout
-        designers, ahead of their PRs), website_designer (Pepper in the website page editor, 22 Dec 2026, Docs, Pepper
+        designers, ahead of their PRs), website_designer (Pepper in the website page builder, 22 Dec 2026, Docs, Pepper
         in the page builder), other; the words are{' '}
         <Mono>USE_LABELS</Mono> in <Mono>shared/pepperActions.js</Mono>), <Mono>model</Mono>, the four token counts, web searches,{' '}
         <Mono>units</Mono>, <Mono>cost_usd</Mono> and <Mono>ms</Mono>. <Mono>usageUnits()</Mono> and <Mono>usageCost()</Mono> both

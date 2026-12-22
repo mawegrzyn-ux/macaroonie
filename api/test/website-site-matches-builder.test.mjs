@@ -266,8 +266,8 @@ test('the Design tab on the site: each block\'s wrapper holds its scheme, backgr
 })
 
 test('the theme\'s accent font, Accent as a block font, and the hero\'s own fonts', async () => {
-  // Only a font from the list can be the accent font.
-  const bad = await owner.patch('/api/website/tenant-site', { theme: { typography: { script_font: 'Comic Sans' } } })
+  // Only a font name can be the accent font (a group's own font is one: website-brand-fonts.test.mjs).
+  const bad = await owner.patch('/api/website/tenant-site', { theme: { typography: { script_font: 'Comic Sans;}' } } })
   assert.equal(bad.status, 400)
   await ok(owner.patch('/api/website/tenant-site', {
     theme: { typography: { heading_font: 'Inter', body_font: 'Inter', script_font: 'Lora' } },

@@ -49,8 +49,8 @@ const WORDS = {
 const REFUSALS = Object.freeze({
   block: `That block isn't on the page any more: pick it again and ask once more.`,
   too_big: `This page is too big for ${ASSISTANT_NAME} to read in one go: pick a block and ask about that one.`,
-  nothing: `${ASSISTANT_NAME}'s answer changed nothing on the page.`,
-  locked: `${ASSISTANT_NAME}'s answer would have changed a locked block, so nothing was changed. Try again.`,
+  nothing: `${ASSISTANT_NAME}'s answer changed nothing on the page. Try other words, or pick one block and ask about that.`,
+  locked: `${ASSISTANT_NAME}'s answer would have changed a locked block, so nothing was changed. Try again, or ask about blocks that aren't locked.`,
 })
 
 // Pages every site has (siteRenderer.js): the home page, the locations,
@@ -67,7 +67,7 @@ What goes out: say, one or two short sentences to the person: what you did, or w
 - move: ref, and where it goes (after, into, slot as for add).
 - remove: ref.
 - set: ref, and only the fields and style to change.
-A field is { name, text, items }: text holds one value (words, a choice, yes or no, a picture, a menu's ref); items holds buttons ({ title: the button's words, link, style: primary or secondary }), questions and answers ({ title: the question, text: the answer }), scrolling phrases and tab labels ({ title }), with text ''. Rich text is paragraphs with a blank line between them, ## or ### for a heading, - for a list, **bold** and [words](link). A style setting is { name, value }.
+A field is { name, text, items }: text holds one value (words, a choice, yes or no, a picture, a menu's ref); items holds buttons ({ title: the button's words, link, style: primary or secondary }), questions and answers ({ title: the question, text: the answer }), scrolling phrases and tab labels ({ title }), with text ''. Rich text is paragraphs with a blank line between them, # for the main heading, ## or ### for a heading, --- alone for a line across, - for a list, **bold** and [words](link). A style setting is { name, value }.
 
 A good page:
 - Reads from the top: a hero or heading first, then what matters most to a guest (the food, booking, where and when), and a clear way to book or order.
@@ -159,7 +159,9 @@ export async function buildPage({ tenantId, person, blocks, page, facts, body })
     brief, claims: claimWords({ tagLabels: facts.tagLabels }), newId: randomUUID,
   })
   if (out.error) {
-    const said = out.error === 'nothing' && out.say ? out.say : REFUSALS[out.error]
+    // Pepper's own words only when it sent no changes (why it did nothing):
+    // when the checks left every change out, its words would say what it did.
+    const said = out.error === 'nothing' && out.say && !(answer?.ops || []).length ? out.say : REFUSALS[out.error]
     throw httpError(422, said, { code: out.error === 'nothing' ? 'unchanged' : out.error, notes: out.notes, say: out.say })
   }
   return { proposal: { blocks: out.blocks }, changed: out.changed, notes: out.notes, pictures: out.pictures, say: out.say }

@@ -38,7 +38,7 @@ import { SYSTEM_PAGES, LEGAL_SLUGS } from '../../../shared/sitePages.js'
 import { wordingProblems, FOOTER_KEYS } from '../../../shared/businessNames.js'
 import { loadBusinessNames, publicNames } from '../services/businessNamesSvc.js'
 import { webLink, siteLink, typedLink } from '../../../shared/links.js'
-import { FONT_WEIGHTS } from '../../../shared/fonts.js'
+import { isFontName } from '../../../shared/fonts.js'
 import { SITE_LANGUAGE_CODES, BANNER_SEVERITIES } from '../../../shared/siteConfig.js'
 import { publishQueue } from '../jobs/queues.js'
 import { hashPassword, loadStagingAccess, previewKey, stagingOrigin, MIN_PASSWORD } from '../services/stagingAccess.js'
@@ -144,8 +144,9 @@ const ThemeSchema = z.object({
   typography: z.object({
     heading_font:    z.string().max(100).optional(),
     body_font:       z.string().max(100).optional(),
-    // The accent font (handwritten touches); a name from shared/fonts.js.
-    script_font:     z.string().refine(f => Object.hasOwn(FONT_WEIGHTS, f), 'Pick a font from the list').optional(),
+    // The accent font (handwritten touches): a font of the list or one of
+    // the group's own (brand fonts), by shared/fonts.js isFontName().
+    script_font:     z.string().refine(isFontName, 'Pick a font from the list').optional(),
     base_size_px:    z.number().int().min(12).max(22).optional(),
     heading_scale:   z.number().min(1).max(2).optional(),
     heading_weight:  z.number().int().min(300).max(900).optional(),

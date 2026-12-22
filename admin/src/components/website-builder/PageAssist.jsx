@@ -1,6 +1,6 @@
 // components/website-builder/PageAssist.jsx (website)
 //
-// Ask Pepper in the page builder (docs/WEBSITE_BUILDER.md, Pepper in the page
+// Build with Pepper in the page builder (docs/WEBSITE_BUILDER.md, Pepper in the page
 // editor, 22 Dec 2026): Pepper adds, moves, removes, fills and styles the
 // page's blocks. The rule is shared/pageAssist.js, run on the server
 // (POST /api/ai/website/assist, /api/ai/website/pages/:id/assist); the
@@ -61,18 +61,24 @@ export function pictureInto(block, field, url, alt = '') {
   return { ...block, data: { ...d, [field]: url } }
 }
 
-// What Pepper did, in the strip's words.
+// What Pepper did, in the strip's words: blocks counted, the ones taken
+// out named (up to three), and Save only when the page changed.
 function didWords(changed) {
-  const n = { added: 0, changed: 0, moved: 0, removed: 0 }
-  for (const c of changed || []) if (c.what in n) n[c.what]++
+  const n = { added: 0, changed: 0, moved: 0 }
+  const removed = []
+  for (const c of changed || []) {
+    if (c.what === 'removed') removed.push(c.title || 'a block')
+    else if (c.what in n) n[c.what]++
+  }
+  const blocks = k => k + (k === 1 ? ' block' : ' blocks')
+  const and = list => (list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1] : list[0])
   const parts = []
-  if (n.added) parts.push('added ' + n.added + (n.added === 1 ? ' block' : ' blocks'))
-  if (n.changed) parts.push('changed ' + n.changed)
-  if (n.moved) parts.push('moved ' + n.moved)
-  if (n.removed) parts.push('took out ' + n.removed)
-  if (!parts.length) return ASSISTANT_NAME + ' suggested pictures for the page.'
-  const last = parts.pop()
-  return ASSISTANT_NAME + ' ' + (parts.length ? parts.join(', ') + ' and ' + last : last) + '.'
+  if (n.added) parts.push('added ' + blocks(n.added))
+  if (n.changed) parts.push('changed ' + blocks(n.changed))
+  if (n.moved) parts.push('moved ' + blocks(n.moved))
+  if (removed.length) parts.push('took out ' + (removed.length <= 3 ? and(removed) : blocks(removed.length)))
+  if (!parts.length) return ASSISTANT_NAME + ' suggested pictures for the page: add them below.'
+  return ASSISTANT_NAME + ' ' + and(parts) + '. Save to keep it.'
 }
 
 /** Pepper's asks for a page (see the file's header). */
@@ -85,6 +91,8 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
   loaded.current = loadKey
   const last = useRef(null)
   const answers = useRef(0)
+  // Stop waiting pressed: its dropped answer needs no note.
+  const stopped = useRef(false)
 
   useEffect(() => { setWanted([]); setSay(null); setNote(null) }, [loadKey])
 
@@ -114,13 +122,23 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
 
   async function ask(scope, opts) {
     setSay(null)
+    stopped.current = false
+    const key = loaded.current
     const ok = await pepper.ask(scope, opts)
     if (ok && last.current) {
       const answer = ++answers.current
       setSay(last.current.say || null)
       setWanted(w => [...w, ...(last.current.pictures || []).map((p, i) => ({ ...p, key: answer + ':' + i, answer }))])
+    } else if (!ok && last.current && !stopped.current && loaded.current === key) {
+      // The answer came back but the page had changed while Pepper worked.
+      setNote({ kind: 'error', text: 'You changed the page while ' + ASSISTANT_NAME + ' was working, so its answer wasn\'t put in. Ask again.' })
     }
     return ok
+  }
+
+  function stop() {
+    stopped.current = true
+    pepper.stop()
   }
 
   function undo() {
@@ -131,7 +149,7 @@ export function usePageAssist({ blocks, setBlocks, loadKey, assistUrl, venueId =
   }
 
   return {
-    pepper: { ...pepper, undo },
+    pepper: { ...pepper, undo, stop },
     ask,
     note,
     say,
@@ -167,7 +185,7 @@ export function PageAssistPanel({ assist, blocks, open, onClose, selected, onPic
                 : ASSISTANT_NAME + ' changes the page with you: add a section, write or shorten words, change a look. '}
               What {ASSISTANT_NAME} does goes on the page unsaved, for you to check, then Save or Undo.
             </p>
-            <button type="button" onClick={onClose} aria-label={'Close Ask ' + ASSISTANT_NAME} data-testid="page-pepper-close-ask"
+            <button type="button" onClick={onClose} aria-label={'Close Build with ' + ASSISTANT_NAME} data-testid="page-pepper-close-ask"
               className="w-12 h-12 -mt-2 -mr-2 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
               <X className="w-4 h-4" />
             </button>
@@ -193,7 +211,7 @@ export function PageAssistPanel({ assist, blocks, open, onClose, selected, onPic
         </div>
       )}
       <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} testId="page-pepper" waitScope={pepper.writing?.scope}
-        summary={didWords} saveLine="Save to keep it." undoLabel={'Undo ' + ASSISTANT_NAME + '\'s changes'} />
+        summary={didWords} saveLine={null} undoLabel={'Undo ' + ASSISTANT_NAME + '\'s changes'} />
       {say && pepper.done && (
         <p className="text-sm" data-testid="page-pepper-say">
           <Sparkles className="inline w-3.5 h-3.5 mr-1 text-primary align-[-2px]" />{say}
@@ -204,26 +222,32 @@ export function PageAssistPanel({ assist, blocks, open, onClose, selected, onPic
           {note.text}
         </p>
       )}
-      {wanted.length > 0 && <PicturesWanted items={wanted} assist={assist} onPicture={onPicture} />}
+      {wanted.length > 0 && <PicturesWanted items={wanted} assist={assist} onPicture={onPicture} writing={writing} />}
     </div>
   )
 }
 
 // The pictures Pepper suggests, each with its three ways in.
-function PicturesWanted({ items, assist, onPicture }) {
+function PicturesWanted({ items, assist, onPicture, writing }) {
   const { data: ai } = useAiStatus()
   const canMake = (ai?.image_makers || []).length > 0
   return (
     <div className="space-y-2" data-testid="page-pepper-pictures">
       <p className="text-sm font-medium">Pictures {ASSISTANT_NAME} suggests</p>
+      {!canMake && (
+        <p className="text-xs text-muted-foreground">
+          Making pictures with {ASSISTANT_NAME} isn&apos;t set up for your group: upload one, or pick one from your Media library.
+        </p>
+      )}
       {items.map(item => (
-        <WantedPicture key={item.key} item={item} canMake={canMake} assist={assist} onPicture={onPicture} />
+        <WantedPicture key={item.key} item={item} canMake={canMake} assist={assist} onPicture={onPicture} writing={writing} />
       ))}
     </div>
   )
 }
 
-function WantedPicture({ item, canMake, assist, onPicture }) {
+// writing: Pepper is answering another ask, so nothing goes onto the page now.
+function WantedPicture({ item, canMake, assist, onPicture, writing = false }) {
   const api = useApi()
   const file = useRef(null)
   const [making, setMaking] = useState(false)      // the description shown to change, before Make the picture
@@ -298,7 +322,7 @@ function WantedPicture({ item, canMake, assist, onPicture }) {
             {ASSISTANT_NAME} makes one picture and puts it in your Media library (in {ASSISTANT_NAME} pictures). It counts towards your group&apos;s pictures for the day.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={make} disabled={!ready || !!busy} data-testid="page-pepper-picture-make"
+            <button type="button" onClick={make} disabled={!ready || !!busy || writing} data-testid="page-pepper-picture-make"
               className="min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 disabled:opacity-50 touch-manipulation">
               {busy === 'make' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {busy === 'make' ? 'Making the picture...' : 'Make the picture'}
@@ -312,24 +336,21 @@ function WantedPicture({ item, canMake, assist, onPicture }) {
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           {canMake && (
-            <button type="button" onClick={() => setMaking(true)} disabled={!!busy} data-testid="page-pepper-picture-ask"
+            <button type="button" onClick={() => setMaking(true)} disabled={!!busy || writing} data-testid="page-pepper-picture-ask"
               className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
               <Sparkles className="w-4 h-4" /> Make it with {ASSISTANT_NAME}
             </button>
           )}
-          <button type="button" onClick={() => file.current?.click()} disabled={!!busy} data-testid="page-pepper-picture-upload"
+          <button type="button" onClick={() => file.current?.click()} disabled={!!busy || writing} data-testid="page-pepper-picture-upload"
             className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
             {busy === 'upload' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} Upload
           </button>
-          <button type="button" onClick={() => setLibrary(true)} disabled={!!busy} data-testid="page-pepper-picture-library"
+          <button type="button" onClick={() => setLibrary(true)} disabled={!!busy || writing} data-testid="page-pepper-picture-library"
             className="min-h-[48px] px-3 rounded-md border text-sm hover:bg-accent inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50">
             <Images className="w-4 h-4" /> Pick from the library
           </button>
           <input ref={file} type="file" accept="image/*" className="hidden" onChange={e => upload(e.target.files?.[0])} />
         </div>
-      )}
-      {!canMake && !making && (
-        <p className="text-xs text-muted-foreground">Making pictures with {ASSISTANT_NAME} isn&apos;t set up for your group.</p>
       )}
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       {library && (

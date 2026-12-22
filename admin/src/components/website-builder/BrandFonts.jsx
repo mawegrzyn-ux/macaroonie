@@ -33,15 +33,17 @@ export function BrandFontsCard() {
   const [file, setFile] = useState(null)
   const [error, setError] = useState(null)
   const [confirm, setConfirm] = useState(null)   // the id of the file asked about
+  const [done, setDone] = useState(null)         // the face just uploaded, for the line after Upload
   const input = useRef(null)
 
   const upload = useMutation({
     mutationFn: () => api.upload('/website/fonts', file, {
       family: form.family.trim(), weight: form.weight, style: form.style, licence: form.licence ? 'yes' : 'no',
     }),
-    onMutate: () => setError(null),
-    onSuccess: () => {
+    onMutate: () => { setError(null); setDone(null) },
+    onSuccess: row => {
       qc.invalidateQueries({ queryKey: ['brand-fonts'] })
+      setDone(row?.family ? faceLabel(row) : null)
       // The next file is often the same family's next weight: keep the name.
       setForm(f => ({ ...EMPTY_FORM, family: f.family, licence: f.licence }))
       setFile(null)
@@ -65,9 +67,9 @@ export function BrandFontsCard() {
       <div className="px-5 py-3 section-head">
         <h2 className="text-sm font-semibold">Your fonts</h2>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Your brand&apos;s own fonts. They show first in every font list: the website, the booking widget, kiosks,
-          menu screens, printed menus, gift vouchers and emails. Upload one file for each weight and style you use
-          (Regular, Bold, Italic ...).
+          Your brand&apos;s own fonts. They show first in the font lists of the website, the booking widget, kiosks,
+          menu screens, printed menus and gift vouchers, and guest emails can use them. Upload one file for each
+          weight and style you use (Regular, Bold, Italic ...).
         </p>
       </div>
       <div className="p-5 space-y-5">
@@ -89,7 +91,7 @@ export function BrandFontsCard() {
                       <span className="text-xs text-muted-foreground">{FONT_FORMATS[f.format]?.label} {kb(f.bytes)}</span>
                       {canManage && (confirm === f.id ? (
                         <span className="inline-flex items-center gap-1 pr-1">
-                          <span className="text-xs">Remove?</span>
+                          <span className="text-xs">Remove {faceLabel(f)}?</span>
                           <button type="button" onClick={() => remove.mutate(f.id)} disabled={remove.isPending}
                             data-testid="brand-font-remove-yes"
                             className="min-h-[48px] px-3 rounded-md bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50">
@@ -165,14 +167,18 @@ export function BrandFontsCard() {
                   <input ref={input} type="file" accept={ACCEPT} className="hidden" data-testid="brand-font-file"
                     onChange={e => { setFile(e.target.files?.[0] || null); setError(null) }} />
                 </div>
-                <p className="text-xs text-muted-foreground">WOFF2, WOFF, TTF or OTF, 2 MB at most. WOFF2 is the smallest and loads quickest.</p>
+                <p className="text-xs text-muted-foreground">
+                  A font file whose name ends .woff2, .woff, .ttf or .otf, 2 MB at most (.woff2 files are the smallest
+                  and load quickest). A font that came as a .zip: open the .zip first and upload the files inside.
+                </p>
                 {tooBig && <p className="text-xs text-destructive">That file is {kb(file.size)}: a font file can be 2 MB at most.</p>}
                 <label className="flex items-start gap-2 text-sm min-h-[48px] touch-manipulation cursor-pointer">
                   <input type="checkbox" checked={form.licence} onChange={e => setForm(f => ({ ...f, licence: e.target.checked }))}
                     data-testid="brand-font-licence" className="w-5 h-5 mt-0.5 shrink-0" />
                   <span>
-                    We have a licence to use this font on our website and in what we print and send. Many fonts bought
-                    for use on a computer don&apos;t cover websites or apps: check the licence with whoever sold it.
+                    We have a licence to use this font on our website, kiosks and menu screens, and in what we print and
+                    send. Many fonts bought for use on a computer don&apos;t cover websites or apps: check the licence
+                    with whoever sold it.
                   </span>
                 </label>
                 <div className="flex items-center gap-2">
@@ -186,6 +192,11 @@ export function BrandFontsCard() {
               </>
             )}
           </div>
+        )}
+        {done && !error && (
+          <p className="text-sm" role="status" data-testid="brand-font-done">
+            {done} is uploaded. To use it, pick it in a font list (Fonts on this page, or a designer&apos;s) and save there.
+          </p>
         )}
         {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       </div>

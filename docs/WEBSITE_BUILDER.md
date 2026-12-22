@@ -318,7 +318,7 @@ that day was agreed ("Go with both"), with the owner's answers to its questions:
 
 How it works:
 
-- **Where:** an Ask Pepper button in the page builder's toolbar opens a strip under it: the ask (the
+- **Where:** a Build with Pepper button in the page builder's toolbar opens a strip under it: the ask (the
   whole page, or the block picked), the quick words, then what Pepper did with Undo, its own short
   words and its notes. A new page made with a brief (Pages, New page, Build it with Pepper) asks once
   the builder opens.

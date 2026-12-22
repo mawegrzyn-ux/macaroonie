@@ -26,7 +26,7 @@
 //                       made absolute with base (prints and emails)
 //   faceLabel(font)     'Acme Sans Bold italic'
 
-import { cleanFontName, isFontName, isGoogleFont } from './fonts.js'
+import { cleanFontName, isFontName, isGoogleFont, FONT_WEIGHTS } from './fonts.js'
 
 export const BRAND_FONT_LIMITS = Object.freeze({ files: 20, bytes: 2 * 1024 * 1024 })
 
@@ -65,10 +65,15 @@ export function fontFormat(bytes) {
 }
 
 /** Why a name can't be a family of the group's own (words to show), or null. */
-export function familyProblem(name) {
+export function familyProblem(name, { listed = [] } = {}) {
   const t = cleanFontName(name)
   if (!t) return 'Give the font a name of up to 60 letters, digits, spaces and hyphens.'
-  if (isGoogleFont(t)) return t + ' is on the font list already: pick it there, or give yours another name.'
+  // A page matches font names whatever their capitals: 'inter' is Inter.
+  // listed: other font lists' names (kiosk and menu screen display fonts),
+  // given by the upload route so this file stays small for the admin.
+  const low = t.toLowerCase()
+  const google = [...Object.keys(FONT_WEIGHTS), ...listed].find(n => String(n).toLowerCase() === low)
+  if (google) return google + ' is on the font lists already: pick it there, or give yours another name.'
   return null
 }
 
@@ -86,6 +91,9 @@ export function faceLabel(font) {
 // A file's address safe inside url("..."): a path on the site or a web
 // address, with no character that ends the CSS string.
 const SAFE_URL = /^(\/(?!\/)|https?:\/\/)[^"'()\\\s<>]*$/i
+// A file held in the rule itself (data: true), for a page that fetches
+// nothing (the gift voucher's print file): a font's type and base64 only.
+const DATA_URL = /^data:font\/(woff2|woff|ttf|otf);base64,[A-Za-z0-9+/]+={0,2}$/
 
 function absolute(url, base) {
   if (!base || !url.startsWith('/')) return url
@@ -97,9 +105,11 @@ function absolute(url, base) {
  * brand_fonts ({ family, weight, style, format, url }); names: the families
  * the page uses (an array or a Set; every family when null). A face whose
  * name, format or address isn't safe is left out. font-display: swap, so the
- * words show in the fallback until the file is in.
+ * words show in the fallback until the file is in; display 'block' waits for
+ * the file (a print file). data: true takes files held as data addresses
+ * (data:font/...;base64,...) as well.
  */
-export function fontFaceCss(fonts, { names = null, base = '' } = {}) {
+export function fontFaceCss(fonts, { names = null, base = '', data = false, display = 'swap' } = {}) {
   const want = names == null ? null : new Set(names)
   const out = []
   for (const f of fonts || []) {
@@ -109,9 +119,9 @@ export function fontFaceCss(fonts, { names = null, base = '' } = {}) {
     const weight = FONT_WEIGHT_LIST.includes(Number(f.weight)) ? Number(f.weight) : 400
     const style = f.style === 'italic' ? 'italic' : 'normal'
     const url = typeof f.url === 'string' ? absolute(f.url, base) : ''
-    if (!format || !SAFE_URL.test(url)) continue
+    if (!format || !(SAFE_URL.test(url) || (data && DATA_URL.test(url)))) continue
     out.push('@font-face{font-family:"' + f.family + '";src:url("' + url + '") format("' + format.css + '");'
-      + 'font-weight:' + weight + ';font-style:' + style + ';font-display:swap}')
+      + 'font-weight:' + weight + ';font-style:' + style + ';font-display:' + (display === 'block' ? 'block' : 'swap') + '}')
   }
   return out.join('\n')
 }
