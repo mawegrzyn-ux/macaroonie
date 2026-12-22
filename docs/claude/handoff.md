@@ -115,8 +115,9 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 
 - **The voucher code check fix**, in its own session (session_01N2DW319TLTwMoMyTR2Rk9S, "Voucher
   code check fix").
-  - Where it is: branch `claude/voucher-code-check`, head 60f10a5, not pushed; it is waiting for
-    the owner's answer there (push, or a pull request).
+  - Where it is: pull request #666 from branch `claude/voucher-code-check`, opened by that session
+    and open when this file was written. It and this file's pull request both add to
+    `docs/claude/estimates.md`, so whichever merges second merges main in first.
   - The fault: `looksLikeCode()` (`shared/vouchers.js`) tests a whole reason as one code. So Pepper
     refuses ordinary reasons with a number in them ("Extended by 30 days"), and lets through a code
     with no digit, about 1 code in 400.
