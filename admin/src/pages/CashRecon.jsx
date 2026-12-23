@@ -715,8 +715,9 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
   const [editCell,      setEditCell]      = useState(null)   // { date, cat, id }
   const [editVal,       setEditVal]       = useState('')
   const [saving,        setSaving]        = useState({})      // { date: bool }
+  const [notSaved,      setNotSaved]      = useState({})      // { date: why its last save was refused }
 
-  useEffect(() => { setOverrides({}); setEditCell(null) }, [weekStart])
+  useEffect(() => { setOverrides({}); setEditCell(null); setNotSaved({}) }, [weekStart])
 
   // Get cell value: local override → loaded data → ''
   function getCellVal(date, cat, id) {
@@ -744,7 +745,9 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
     await saveDay(date, next)
   }
 
+  // Null, or why it was refused: what was typed then stays in its cell, in red.
   async function saveDay(date, ovr = overrides) {
+    let why = null
     setSaving(p => ({ ...p, [date]: true }))
     try {
       const day = detail?.days?.[date]
@@ -786,16 +789,20 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
       qc.invalidateQueries({ queryKey: ['cash-recon-daily', venueId, date] })
       // What Submit week would send (WeekSubmitButton reads the week route).
       qc.invalidateQueries({ queryKey: ['cash-recon-week', venueId, weekStart] })
-    } catch {}
+    } catch (e) { why = saveFailedWords(e) }
     setSaving(p => ({ ...p, [date]: false }))
+    setNotSaved(p => ({ ...p, [date]: why }))
+    return why
   }
 
   // Before the week is submitted (WeekSubmitButton): save the cells edited
   // here and not saved yet, each day's whole payload as saveDay() builds it.
+  // One that can't be saved stops it, or the week would go without the figure.
   async function flushOverrides() {
     for (const date of Object.keys(overrides)) {
       if (detail?.days?.[date]?.status === 'submitted') continue
-      await saveDay(date, overrides)
+      const why = await saveDay(date, overrides)
+      if (why) throw new Error(format(parseISO(date), 'EEE d MMM') + ': ' + why)
     }
     setOverrides({})
   }
@@ -836,7 +843,8 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
           'px-2 py-1 text-xs text-right border-r border-border/60 w-[86px] min-w-[86px] tabular-nums',
           !locked && 'cursor-pointer hover:bg-muted/60',
           submitted && 'text-muted-foreground',
-          num === 0 && 'text-muted-foreground/40'
+          num === 0 && 'text-muted-foreground/40',
+          notSaved[date] && overrides[date]?.[cat]?.[id] != null && 'bg-destructive/10 text-destructive font-semibold'
         )}
       >
         {num !== 0 ? fmt(num) : '—'}
@@ -914,6 +922,11 @@ export function SpreadsheetView({ venueId, venues, setVenueId, weekStart, setWee
       {/* Table */}
       <div className="flex-1 overflow-auto bg-background">
         {!canUse && <ReadOnlyNotice what="the reconciliation" className="m-3 w-fit" />}
+        {Object.entries(notSaved).filter(([, why]) => why).map(([date, why]) => (
+          <p key={date} role="alert" data-testid="cash-grid-not-saved" className="m-3 w-fit rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+            {format(parseISO(date), 'EEE d MMM')}: {why}
+          </p>
+        ))}
         <table className="w-max border-collapse text-sm">
           {/* Column headers */}
           <thead className="sticky top-0 z-10 bg-background shadow-[0_1px_0_hsl(var(--border))]">
