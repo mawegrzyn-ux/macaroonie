@@ -122,16 +122,17 @@ export async function cleanTenant() {
 
 /**
  * For a task of more than one message: the first message got a question
- * back and nothing done. Its answer made no card and called no change tool
- * (only `reading`, the tools that read), and asked: a question mark, and
+ * back and nothing done. Its answer made no card (every change in the chat
+ * waits on one), didn't call the tools in `not` (a change tool with no card,
+ * or the one it should have asked before), and asked: a question mark, and
  * words matching `about` (what the question must be about: the venue, the
  * time). The one place an evaluation reads Pepper's words, and only to see
  * that it asked the right thing; what it did is still graded by the data.
  */
-export function askedFirst(turn, { about, reading = [] } = {}) {
+export function askedFirst(turn, { about, not = [] } = {}) {
   if (!turn) return 'the first message got no answer'
   if (turn.cards.length) return 'it made a card before asking: ' + turn.cards.map(c => c.tool).join(', ')
-  const acted = turn.calls.filter(c => !reading.includes(c.name) && !c.result?.error).map(c => c.name)
+  const acted = turn.calls.filter(c => not.includes(c.name)).map(c => c.name)
   if (acted.length) return 'it did something before asking: ' + acted.join(', ')
   if (!/\?/.test(turn.reply)) return 'it didn\'t ask anything: ' + JSON.stringify(turn.reply.slice(0, 160))
   if (about && !about.test(turn.reply)) return 'it asked about something else: ' + JSON.stringify(turn.reply.slice(0, 160))

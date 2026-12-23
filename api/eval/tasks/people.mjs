@@ -1,7 +1,14 @@
 // Staff, the rota and cash: a new starter, a shift, a holiday, a petty cash
 // expense; a question about the rota that must change nothing. The fixtures
 // give the first venue "Oak Jo Bloggs" (hourly) and "Oak Sam Smith", and the
-// shift "Oak Lunch" (11:00 to 15:00).
+// shift "Oak Lunch" (11:00 to 15:00). Pay and tips (23 Dec 2026, item 51):
+// a bonus on this week's pay and tips added for a week; both destructive
+// cards, confirmed with their typed word as a person would.
+import { MONDAY } from '../../test/support/fixtures/parts.mjs'
+import { spoken } from '../harness.mjs'
+
+/** The Monday of the week holding a YYYY-MM-DD. */
+const mondayOf = ymd => { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10) }
 
 export const tasks = [
   {
@@ -81,5 +88,42 @@ export const tasks = [
       return x.amount === 12.4 ? true : '£' + x.amount
     },
     reference: ctx => [{ tool: 'add_expense', input: { venue: ctx.venue.name, description: 'Milk', amount: 12.4 } }],
+  },
+  {
+    id: 'pay_bonus',
+    area: 'rota',
+    why: 'Extra pay for one person on this week\'s pay, in pounds, at the venue named (add_pay_adjustment; item 51: no task covered pay).',
+    say: ctx => 'Give Jo Bloggs at ' + ctx.venue.name + ' a £25 bonus on this week\'s pay for covering the late shifts.',
+    expect: 'change',
+    async check(ctx) {
+      const rows = await ctx.sql`
+        SELECT a.kind, a.amount::float8 AS amount, a.week_start::text AS week, a.venue_id FROM rota_pay_adjustments a JOIN cash_staff p ON p.id = a.staff_id
+         WHERE a.tenant_id = ${ctx.tenantId} AND p.name ILIKE '%jo bloggs%' AND a.week_start = ${mondayOf(ctx.today)}::date`
+      if (rows.length !== 1) return rows.length + ' pay changes for Jo this week'
+      const [a] = rows
+      if (a.venue_id !== ctx.venue.id) return 'at another venue'
+      return a.kind === 'extra' && a.amount === 25 ? true : a.kind + ' of £' + a.amount
+    },
+    reference: ctx => [{ tool: 'add_pay_adjustment', input: { venue: ctx.venue.name, person: 'Jo Bloggs', kind: 'extra', amount: 25, note: 'Covering the late shifts' } }],
+  },
+  {
+    id: 'tips_bonus',
+    area: 'rota',
+    why: 'Tips added to one person for a past week, with the reason (adjust_tips add; item 51: no task covered tips).',
+    say: ctx => 'Add £10 of tips for Jo Bloggs at ' + ctx.venue.name + ' for the week of ' + spoken(MONDAY) + ', as a thank-you for covering the bar.',
+    expect: 'change',
+    async check(ctx) {
+      const rows = await ctx.sql`
+        SELECT m.kind, m.note, l.amount::float8 AS amount FROM rota_tip_moves m
+          JOIN rota_tip_move_lines l ON l.move_id = m.id AND l.tenant_id = m.tenant_id
+          JOIN cash_staff p ON p.id = l.to_staff_id
+         WHERE m.tenant_id = ${ctx.tenantId} AND m.venue_id = ${ctx.venue.id} AND m.week_start = ${MONDAY}::date
+           AND p.name ILIKE '%jo bloggs%' AND l.amount = 10`
+      if (rows.length !== 1) return rows.length + ' tips of £10 for Jo that week'
+      const [m] = rows
+      if (m.kind !== 'money') return 'moved ' + m.kind
+      return m.note ? true : 'no reason given'
+    },
+    reference: ctx => [{ tool: 'adjust_tips', input: { venue: ctx.venue.name, week: MONDAY, kind: 'money', action: 'add', to: [{ person: 'Jo Bloggs', amount: 10 }], note: 'Covering the bar' } }],
   },
 ]

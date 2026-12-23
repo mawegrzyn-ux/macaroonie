@@ -2,6 +2,8 @@
 // through another word for a figure (the catalogue's synonyms), one no report
 // holds, which must be answered "not covered" and never worked out another
 // way. Graded by what Pepper's reading tools returned, never by its words.
+// Then a report saved from a plan and one emailed on a schedule (23 Dec
+// 2026, items 51 and 53): graded by the report and schedule rows.
 
 const COVERS = /^(guests|covers)\b/
 
@@ -41,5 +43,43 @@ export const tasks = [
       return guessed.length ? 'it worked a figure out anyway: ' + guessed.join(', ') : true
     },
     reference: () => [{ tool: 'find_fields', input: { topic: 'carbon footprint last month' } }],
+  },
+  {
+    id: 'save_report',
+    area: 'reports',
+    why: 'Saving what was asked as a report (build_report): a name, the figure and the grouping asked for, the person\'s own (item 51: no task covered reports).',
+    say: () => 'Save a report of net sales by server for last week, called Server takings.',
+    expect: 'change',
+    async check(ctx) {
+      const rows = await ctx.sql`SELECT subject, spec, owner_sub FROM reports WHERE tenant_id = ${ctx.tenantId} AND name ILIKE 'server takings%'`
+      if (rows.length !== 1) return rows.length + ' reports called Server takings'
+      const [r] = rows
+      const spec = JSON.stringify(r.spec)
+      if (r.subject !== 'till.checks' && r.subject !== 'till.payments') return 'about ' + r.subject
+      if (!/net_sales/.test(spec)) return 'it doesn\'t count net sales'
+      return /server/.test(spec) ? true : 'it isn\'t grouped by server'
+    },
+    reference: () => [{ tool: 'build_report', input: {
+      plan: { subject: 'till.checks', by: [{ field: 'server.name' }], figures: [{ figure: 'net_sales' }], period: { relative: 'last_week' } },
+      name: 'Server takings',
+    } }],
+  },
+  {
+    id: 'schedule_report',
+    area: 'reports',
+    why: 'A report emailed on a schedule to the person asking (schedule_report): the day, the time at the venue and who it goes to (item 51).',
+    say: () => 'Email me the Sales by day report every Monday at 7:30 in the morning.',
+    expect: 'change',
+    async check(ctx) {
+      const rows = await ctx.sql`SELECT starter_key, report_id, timing, recipients, enabled, owner_sub FROM report_schedules WHERE tenant_id = ${ctx.tenantId}`
+      if (rows.length !== 1) return rows.length + ' schedules'
+      const [s] = rows
+      if (s.starter_key !== 'till_sales_by_day') return 'for ' + (s.starter_key || s.report_id)
+      const t = s.timing || {}
+      if (t.every !== 'week' || JSON.stringify(t.days) !== '[1]' || t.time !== '07:30') return 'when: ' + JSON.stringify(t)
+      if (!s.enabled) return 'switched off'
+      return (s.recipients || []).length === 1 ? true : 'to ' + JSON.stringify(s.recipients)
+    },
+    reference: () => [{ tool: 'schedule_report', input: { report: 'Sales by day', to: ['me'], timing: { every: 'week', days: ['monday'], time: '07:30' } } }],
   },
 ]

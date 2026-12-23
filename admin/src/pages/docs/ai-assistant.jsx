@@ -1056,6 +1056,20 @@ export function Section() {
         model: every task passes on its reference calls, no change task passes before its message, a wrong value and a
         made-up reading fail. How to add a task and what a run costs: <Mono>api/eval/README.md</Mono>.
       </P>
+      <P>
+        Since 23 Dec 2026 the set has 50 tasks. The ten added: a report saved and one emailed on a schedule
+        (<Mono>tasks/reports.mjs</Mono>), a new location planned with the planner&apos;s answer in <Mono>readers</Mono>{' '}
+        (<Mono>tasks/locations.mjs</Mono>, <Mono>cards: &apos;none&apos;</Mono>: a draft with no card), an order marked
+        sent by phone (<Mono>tasks/orders.mjs</Mono>), a bonus on this week&apos;s pay and tips added for a week
+        (<Mono>tasks/people.mjs</Mono>, destructive cards with their typed word), a chart drawn from ask_data with{' '}
+        <Mono>from_data</Mono>, a diagram and a picture asked for (<Mono>tasks/cards.mjs</Mono>, graded by the calls), and
+        a booking over two messages (<Mono>tasks/talk.mjs</Mono>). A reference call may carry <Mono>step</Mono> (a later
+        model turn in the same message) and <Mono>message</Mono>; <Mono>replies</Mono> are the stand-in&apos;s closing
+        words per message. Each trial&apos;s result has <Mono>turns</Mono> (each message&apos;s reply, tools and cards),
+        and <Mono>check(ctx, chat)</Mono> gets <Mono>chat.turns</Mono>: <Mono>askedFirst(turn, {'{'} about, not {'}'})</Mono>{' '}
+        in <Mono>harness.mjs</Mono> checks the first message got a question about the right thing and no card. That is
+        the one place a task reads Pepper&apos;s words.
+      </P>
       <H3>Voice (migration 261)</H3>
       <P>
         <Mono>admin/src/lib/speech.js</Mono>: <Mono>listen()</Mono> / <Mono>speak()</Mono> over the browser&apos;s
