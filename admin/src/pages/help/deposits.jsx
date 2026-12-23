@@ -15,7 +15,9 @@ export function Section() {
       <P>
         A venue can take a deposit when guests book online. The guest pays by card in the booking
         widget, and the money goes straight to your Stripe account (the one you set up for online
-        orders). Bookings your staff add on the Timeline or the Bookings page take no deposit.
+        orders). Bookings your staff add on the Timeline or the Bookings page take no deposit when they are made,
+        but you can ask for one afterwards with a pay link (below). Instead of a deposit, a venue can hold the
+        guest&apos;s card and charge only if they don&apos;t come.
       </P>
 
       <H3>Turning deposits on</H3>
@@ -36,6 +38,27 @@ export function Section() {
         </li>
         <li>Press <strong>Save deposit rules</strong>.</li>
       </ol>
+
+      <H3>A deposit by party size or by sitting (bands)</H3>
+      <P>
+        Under the amount, <strong>Bands by party size and sitting</strong> lets the deposit depend on the booking.
+        Press <strong>Add a band</strong> for each rule, for example:
+      </P>
+      <ul className="space-y-1 text-sm text-muted-foreground list-disc list-inside ml-2 mb-4">
+        <li>Guests from 1 to 5, Asks: Nothing.</li>
+        <li>Guests from 6 to 9, Asks: Per guest, 10.</li>
+        <li>Guests from 10, to left empty (any size above), Asks: Per guest, 20.</li>
+      </ul>
+      <P>
+        Give a band <strong>Times from</strong> and <strong>until</strong> to make it one sitting: for example
+        dinner from 17:00 until 23:00, Per booking, 15. The bands are checked from the top, and the first one
+        that fits the party (and the booking&apos;s time, when the band has times) sets the deposit, so put the most
+        particular bands first. Drag a band by its grip to move it. A party no band fits pays the amount above it; with
+        bands you can leave that amount empty, and they pay nothing. <strong>Try it</strong> under the bands shows
+        what a party of that size at that time would pay. Nothing changes until you press{' '}
+        <strong>Save deposit rules</strong>. In the widget the guest sees the deposit for their party and time once
+        they pick the time; a party that pays nothing books as usual.
+      </P>
       <InfoBox type="warn">
         While deposits are on and Stripe isn&apos;t connected (or not ready yet), the Booking rules page says so in
         amber, and guests can&apos;t book that venue online at all: the widget asks them to phone instead.
@@ -61,6 +84,48 @@ export function Section() {
         the booking, the deposit goes back to their card by itself, and the page tells them so. Later than that (or if
         you left the hours empty), the deposit is kept, and the page says that before they confirm.
       </P>
+
+      <H3>Asking for a deposit after booking (a pay link)</H3>
+      <P>
+        Any booking still ahead can be asked for a deposit, phone and walk-up bookings included. Open the booking
+        (the drawer on the Timeline or Bookings page, or the booking on the phone) and press{' '}
+        <strong>Ask for a deposit…</strong>. The amount comes from the venue&apos;s deposit rule (bands included); change
+        it if you need to. Optionally set <strong>Pay by</strong> (the venue&apos;s time). With <strong>Email the link</strong>{' '}
+        ticked the guest gets an email with a <strong>Pay your deposit</strong> button; you also see the link once, with
+        <strong> Copy link</strong>, to send another way (a booking with no email gets only the link).
+      </P>
+      <ul className="space-y-1 text-sm text-muted-foreground list-disc list-inside ml-2 mb-4">
+        <li>The link opens a page with the booking, the amount and the refund rule, and Stripe&apos;s card form. Once Stripe confirms the payment the booking shows <strong>Deposit</strong> paid, as a widget deposit does, and refunds work the same way.</li>
+        <li>While it waits the booking shows <strong>Deposit asked</strong>. <strong>Send again</strong> emails a new link (the old one stops working); <strong>Cancel request</strong> (asked twice) stops it.</li>
+        <li>If the pay-by time passes unpaid, the request is marked expired and the booking shows <strong>Deposit not paid</strong> in amber. The booking itself is never cancelled: call the guest, ask again, or cancel it yourself.</li>
+        <li>A booking can have one request at a time. Cancelled or expired requests stay in the booking&apos;s history.</li>
+      </ul>
+      <P>
+        The design of the email is the <strong>Deposit request</strong> email on the Guest emails page.
+      </P>
+
+      <H3>Holding a card instead (no-show fee)</H3>
+      <P>
+        On <strong>Booking rules</strong>, set <strong>Charge or hold the card</strong> to <strong>Hold a card (no-show fee)</strong>.
+        The amount (and the bands) is then the fee for a no-show. Guests booking online see the policy words and tick
+        that they agree before they give their card; nothing is charged. The words are kept with the booking, with
+        when they agreed. A pay link asks for a card the same way.
+      </P>
+      <P>
+        Under <strong>A cancel can be charged when it is less than this many hours before</strong>, type the hours (for
+        example 24), or leave it empty to charge only a no-show. A cancel earlier than that is never charged.
+      </P>
+      <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
+        <li>Mark the booking <strong>No-show</strong> (or it is cancelled late).</li>
+        <li>Owners and admins see <strong>Charge no-show fee…</strong> (or <strong>Charge late cancel fee…</strong>) in the booking. The amount is the fee the guest agreed to; you can charge less, never more.</li>
+        <li>Press <strong>Yes, charge it</strong>. The fee shows on the booking like a deposit and can be refunded the same way.</li>
+        <li>If the booking says <strong>Charging the fee…</strong> (Stripe didn&apos;t answer, or the bank is still processing it), press <strong>Charge again</strong>: it checks first and never charges the card twice.</li>
+      </ol>
+      <InfoBox type="warn">
+        Some banks want the cardholder to approve a charge themselves. A charge made after the visit can&apos;t ask them,
+        so it fails, and the booking says so in words (nothing is charged): ask the guest to pay another way. A
+        declined card is said the same way.
+      </InfoBox>
 
       <H3>Refunding a deposit yourself</H3>
       <P>

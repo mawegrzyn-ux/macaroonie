@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow"/>
   <style>
     :root {
-      --primary: <%= it.booking.primary_colour || '#630812' %>;
+      --primary: <%= it.look.primary %>;
     }
     * { box-sizing: border-box; }
     body {
@@ -80,8 +80,8 @@
 <body>
 <div class="page">
   <div class="header">
-    <% if (it.booking.logo_url) { %>
-      <img src="<%= it.booking.logo_url %>" alt=""/>
+    <% if (it.look.logo_url) { %>
+      <img src="<%= it.look.logo_url %>" alt=""/>
     <% } %>
     <h1><%= it.siteName || it.booking.venue_name %></h1>
     <p class="venue"><%= it.booking.venue_name %></p>

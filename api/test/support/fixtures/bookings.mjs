@@ -6,7 +6,7 @@ import { MONDAY } from './parts.mjs'
 export const order = 20
 
 export const kinds = {
-  holdId: ['booking_holds'], paymentId: ['payments'],
+  holdId: ['booking_holds'], paymentId: ['payments'], requestId: ['deposit_requests'],
   sid: ['venue_sittings', 'override_sittings', 'exception_sittings'], eid: ['schedule_exceptions'], oid: ['schedule_date_overrides'],
 }
 
@@ -94,4 +94,7 @@ export async function fill(ctx) {
   // Staff free times (the phone's New booking) and a booking with no email (BK1).
   await step('staff free times', () => get(`/api/bookings/slots?venue_id=${V}&date=${holdTime().slice(0, 10)}&covers=2`))
   await step('booking with no email', () => post('/api/bookings/admin-override', { venue_id: V, date: MONDAY, time: '20:30', covers: 2, table_ids: [t2.id], guest_name: mark + ' Cal', guest_email: null }))
+  // A deposit asked for after booking (wave 4, migration 391): a booking ahead, its request, no email sent.
+  const ahead = await step('booking ahead', () => post('/api/bookings/admin-override', { venue_id: V, date: openDay(5), time: '13:00', covers: 2, table_ids: [t3.id], guest_name: mark + ' Eve', guest_email: null }))
+  if (ahead) await step('deposit request', () => post('/api/deposit-requests', { booking_id: ahead.id, amount_pence: 1000, send_email: false }))
 }

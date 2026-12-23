@@ -17,11 +17,11 @@ const QuerySchema = z.object({
 })
 
 /** Minutes a booking keeps its table: the slot's length plus the buffer after it. */
-export async function slotWindowMins(tx, venueId) {
+export async function slotWindowMins(tx, venueId, tenantId) {
   const [rules] = await tx`
     SELECT slot_duration_mins, buffer_after_mins
       FROM booking_rules
-     WHERE venue_id = ${venueId}
+     WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}
   `
   return (rules?.slot_duration_mins ?? 90) + (rules?.buffer_after_mins ?? 0)
 }
@@ -43,7 +43,7 @@ export async function slotWindowMins(tx, venueId) {
  * callers pass none of them.
  */
 export async function venueSlots(tx, venue, date, covers, { staff = false, excludeBookingId = null, excludeHoldId = null } = {}) {
-  const windowMins = await slotWindowMins(tx, venue.id)
+  const windowMins = await slotWindowMins(tx, venue.id, venue.tenant_id)
 
   const slots = await tx`
     SELECT
@@ -77,6 +77,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
         SELECT c.id
           FROM table_combinations c
          WHERE c.venue_id  = ${venue.id}
+           AND c.tenant_id = ${venue.tenant_id}
            AND c.is_active = true
            AND c.max_covers >= ${covers}
            AND c.min_covers <= ${covers}
@@ -120,7 +121,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
   // matched to its sitting and filtered against that sitting's doors_close_time.
   const [doorRule] = await tx`
     SELECT allow_widget_bookings_after_doors_close FROM booking_rules
-     WHERE venue_id = ${venue.id}
+     WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}
   `
   if (doorRule?.allow_widget_bookings_after_doors_close ?? false) return enriched
 
@@ -132,7 +133,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
 
   const [exception] = await tx`
     SELECT id, is_closed FROM schedule_exceptions
-     WHERE venue_id = ${venue.id}
+     WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}
        AND ${date}::date BETWEEN date_from AND date_to
      ORDER BY priority DESC, (date_to - date_from) ASC
      LIMIT 1
@@ -142,13 +143,14 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
     const [excTemplate] = await tx`
       SELECT id FROM exception_day_templates
        WHERE exception_id = ${exception.id}
+         AND tenant_id    = ${venue.tenant_id}
          AND day_of_week  = ${dayOfWeek}
          AND is_open      = true
     `
     if (excTemplate) {
       sittings = await tx`
         SELECT opens_at, closes_at, doors_close_time
-          FROM exception_sittings WHERE template_id = ${excTemplate.id}
+          FROM exception_sittings WHERE template_id = ${excTemplate.id} AND tenant_id = ${venue.tenant_id}
       `
     }
   }
@@ -157,6 +159,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
     const [override] = await tx`
       SELECT id FROM schedule_date_overrides
        WHERE venue_id      = ${venue.id}
+         AND tenant_id     = ${venue.tenant_id}
          AND override_date = ${date}::date
          AND is_open       = true
        LIMIT 1
@@ -164,7 +167,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
     if (override) {
       sittings = await tx`
         SELECT opens_at, closes_at, doors_close_time
-          FROM override_sittings WHERE override_id = ${override.id}
+          FROM override_sittings WHERE override_id = ${override.id} AND tenant_id = ${venue.tenant_id}
       `
     }
   }
@@ -175,6 +178,7 @@ export async function venueSlots(tx, venue, date, covers, { staff = false, exclu
         FROM venue_sittings s
         JOIN venue_schedule_templates t ON t.id = s.template_id
        WHERE t.venue_id    = ${venue.id}
+         AND t.tenant_id   = ${venue.tenant_id}
          AND t.day_of_week = ${dayOfWeek}
     `
   }

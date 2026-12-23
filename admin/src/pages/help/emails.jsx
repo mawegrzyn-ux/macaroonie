@@ -406,6 +406,7 @@ export function Section() {
         <li>Each booking gets at most one reminder for each start time (tracked by <Mono>reminder_sent_at</Mono>).</li>
         <li>When the booking moves (staff change the time or day, or the guest does on the manage page), the reminder moves with it. One already sent goes again before the new time; one whose moment has already passed for the new time is not sent, since the change itself is the latest news.</li>
         <li>A booking made after its time has begun (staff can book a time that has started) gets no reminder.</li>
+        <li>A booking made, or moved, inside the reminder time (booked at 18:00 for 20:00 with reminders 24 hours before) gets no reminder: the confirmation or the change email has just gone. Moved later, past that time, it is reminded as usual.</li>
         <li>The reminder goes to the booking&apos;s email at the time it is sent: if staff change the email, the new one gets it; if they take it off, none is sent.</li>
         <li>If a booking is cancelled (or marked no-show) before the reminder fires, no reminder is sent. Only the cancellation email goes. If it is set back to confirmed before then, the reminder still goes.</li>
       </ul>
@@ -434,6 +435,7 @@ export function Section() {
           ['Queued',  'In the queue, waiting to be processed.'],
           ['Failed',  'Delivery failed — check the error message. The system will retry.'],
           ['Bounced', 'Email bounced (invalid address, full inbox, etc).'],
+          ['Skipped', 'Not sent on purpose, the reason as the subject: a confirmation or change email for a booking that had started, or whose guest had arrived or was seated, when it was due (Not sent: guest is seated).'],
         ]}
       />
 
@@ -471,7 +473,8 @@ export function Section() {
           <p className="text-sm text-muted-foreground">
             Check that <strong>Reminders</strong> are enabled in Settings for this venue.
             Also verify Redis is running — reminders use BullMQ delayed jobs. If the booking
-            was created less than the reminder window ago, the reminder hasn't fired yet.
+            was created less than the reminder window ago, the reminder hasn't fired yet. A booking
+            made or moved inside the reminder window gets no reminder at all.
           </p>
         </div>
         <div className="space-y-1.5 border rounded-xl px-4 py-3">

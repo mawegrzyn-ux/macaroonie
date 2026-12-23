@@ -11,6 +11,7 @@
 //   GET    /openapi.json                                — OpenAPI spec for AI agents / ChatGPT Actions
 //   GET    /venues/lookup?slug=                        — resolve site slug → venue list
 //   GET    /venues/:venueId                            — public venue info + booking rules
+//   GET    /venues/:venueId/deposit?time=&covers=      — what that party is asked for (deposit bands)
 //   GET    /venues/:venueId/schedule-summary           — open days of week
 //   GET    /venues/:venueId/slots?date=&covers=        — available slots (table-availability aware)
 //   POST   /venues/:venueId/book                       — AI one-shot booking (no hold step)
@@ -30,13 +31,15 @@ import {
   assertAllocationFree,
   canWidgetDisplace,
   tryDisplaceCombo,
+  assertPlaceAtVenue,
 } from '../services/occupancySvc.js'
 import { bookFromHold, afterNewBooking, widgetBooking } from '../services/holdBooking.js'
 import {
-  depositPublic, depositsOnline, loadDepositRule, depositFor, startDeposit, confirmDeposit, cancelDepositIntent,
+  depositPublic, depositsOnline, loadDepositRule, startDeposit, confirmDeposit, cancelDepositIntent,
+  depositAt, depositQuote,
 } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
-import { bookingInstant } from '../services/guestBookingSvc.js'
+import { bookingInstant, assertGuestSlot } from '../services/guestBookingSvc.js'
 
 // The moves engine's 409 moves_changed (others' bookings changed as they
 // were being moved) is worded for staff. A guest, and Pepper speaking to
@@ -64,10 +67,18 @@ const HoldBody = z.object({
 
 const DepositBody = z.object({
   guest_notes:   z.string().max(2000).nullable().optional(),
+  // A card hold venue: the guest agreed to the policy words (wave 4).
+  agreed:        z.boolean().optional(),
+})
+const DepositQuery = z.object({
+  time:   z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  covers: z.coerce.number().int().min(1).max(99),
 })
 const DepositConfirmBody = z.object({
-  payment_intent: z.string().regex(/^pi_[A-Za-z0-9_]{1,250}$/),
-})
+  payment_intent: z.string().regex(/^pi_[A-Za-z0-9_]{1,250}$/).optional(),
+  // A card hold's SetupIntent (wave 4).
+  setup_intent:   z.string().regex(/^seti_[A-Za-z0-9_]{1,250}$/).optional(),
+}).refine(b => !!b.payment_intent !== !!b.setup_intent, { message: 'payment_intent or setup_intent' })
 
 const ConfirmBody = z.object({
   guest_name:    z.string().min(1).max(200).optional(),
@@ -336,7 +347,8 @@ export default async function widgetApiRoutes(app) {
       const [extras] = await tx`
         SELECT br.slot_duration_mins, br.min_covers, br.max_covers,
                br.book_until_days, br.cutoff_before_mins, br.hold_ttl_secs,
-               dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before,
+               dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before, dr.bands,
+               dr.collect, dr.cancel_charge_hours,
                ts.primary_colour, ts.secondary_colour, ts.font_family,
                ts.theme
           FROM venues v
@@ -371,6 +383,19 @@ export default async function widgetApiRoutes(app) {
       primary_colour: extras?.primary_colour || extras?.theme?.colors?.primary || '#2563eb',
       font_family:    extras?.font_family    || extras?.theme?.typography?.body_font || 'system-ui',
     }
+  })
+
+  // ── GET /venues/:venueId/deposit?time=HH:MM&covers=N ────
+  // What a party of N at that time (the venue's clock) is asked for
+  // (shared/deposits.js: bands by party size and by sitting): the widget's
+  // details step, before the table is held. { pence, each_pence, type,
+  // currency, refund_hours_before }; pence 0 = nothing.
+  app.get('/venues/:venueId/deposit', async (req) => {
+    const venue = await resolveTenant(req.params.venueId)
+    if (!venue) throw httpError(404, 'Venue not found')
+    const q = DepositQuery.parse(req.query)
+    const rule = await withTenant(venue.tenant_id, tx => loadDepositRule(tx, venue.tenant_id, venue.id))
+    return depositQuote(rule, q.covers, q.time)
   })
 
   // ── GET /venues/:venueId/schedule-summary ───────────────
@@ -637,6 +662,12 @@ export default async function widgetApiRoutes(app) {
       if (Date.now() > startsAt.getTime() - cutoffMs) {
         throw httpError(422, 'Booking cutoff has passed for this slot')
       }
+      // A time of the guest grid with room for the party (a closed day,
+      // 03:00 or past the book-ahead window is refused: items 381, 438).
+      await assertGuestSlot(tx, {
+        venueId: venue.id, timezone: venue.timezone, startsAt, covers: body.covers,
+        words: 'That time can\'t be booked — please suggest an alternative slot to the guest',
+      })
 
       // Auto-allocate: free table → free combo → move others to free a combo.
       const alloc = await allocateBestFit(tx, {
@@ -718,7 +749,7 @@ export default async function widgetApiRoutes(app) {
         throw httpError(422, `Covers must be between ${rules.min_covers} and ${rules.max_covers}`)
       }
       // A deposit venue: only when the deposit can be paid online, with an email for its receipt.
-      if (depositFor(await loadDepositRule(tx, venue.tenant_id, venue.id), body.covers) > 0) {
+      if (depositAt(await loadDepositRule(tx, venue.tenant_id, venue.id), body.covers, startsAt, venue.timezone) > 0) {
         if (!await depositsOnline(venue.tenant_id)) {
           throw httpError(422, 'This restaurant can\'t take deposits online just now. Please call them to book.')
         }
@@ -733,10 +764,28 @@ export default async function widgetApiRoutes(app) {
       if (Date.now() > startsAt.getTime() - cutoffMs) {
         throw httpError(422, 'Booking cutoff has passed for this slot')
       }
+      // A time of the guest grid with room for the party, as the widget
+      // lists them (items 381, 438). Tables are checked below: a time free
+      // only if others move passes here.
+      await assertGuestSlot(tx, {
+        venueId: venue.id, timezone: venue.timezone, startsAt, covers: body.covers,
+        words: 'That time can\'t be booked — please choose another slot',
+      })
 
       let tableId          = body.table_id ?? null
       let combinationId    = body.combination_id ?? null
       let displaced        = []
+
+      // A place the page (or anyone) named must be this venue's, switched
+      // on and fit the party, before it is taken or anyone is moved (wave
+      // 1): a hand-made request is refused in the guest's words.
+      const firstTable = await assertPlaceAtVenue(tx, {
+        tenantId: venue.tenant_id, venueId: venue.id,
+        tableId: combinationId ? null : tableId, combinationId,
+        covers: body.covers, tableFits: true,
+        words: 'No tables available for this time — please choose another slot',
+      })
+      if (combinationId) tableId = null
 
       if (tableId) {
         await assertAllocationFree(tx, {
@@ -753,16 +802,9 @@ export default async function widgetApiRoutes(app) {
           ) AS free
         `
         if (comboFree[0]?.free) {
-          const [firstMember] = await tx`
-            SELECT m.table_id FROM table_combination_members m
-              JOIN tables t ON t.id = m.table_id
-             WHERE m.combination_id = ${combinationId}
-             ORDER BY t.sort_order, t.label LIMIT 1
-          `
-          if (!firstMember) throw httpError(404, 'Combination not found or has no tables')
-          tableId = firstMember.table_id
+          tableId = firstTable
         } else {
-          const disp = await tryDisplaceCombo(tx, venue.id, combinationId, startsAt, windowEnd)
+          const disp = await tryDisplaceCombo(tx, venue.id, combinationId, startsAt, windowEnd, { covers: body.covers })
             .catch(inGuestWords('No tables available for this time — please choose another slot'))
           if (!disp) throw httpError(409, 'No tables available for this time — please choose another slot')
           tableId   = disp.tableId
@@ -813,10 +855,15 @@ export default async function widgetApiRoutes(app) {
     const [gone] = await withTenant(venue.tenant_id, tx => tx`
       DELETE FROM booking_holds
        WHERE id = ${req.params.holdId} AND tenant_id = ${venue.tenant_id} AND venue_id = ${venue.id}
-      RETURNING stripe_pi_id, stripe_account
+      RETURNING stripe_pi_id, stripe_si_id, stripe_account, stripe_livemode
     `)
-    // A deposit started on it can't be paid any more (best effort).
-    if (gone?.stripe_pi_id) cancelDepositIntent(venue.tenant_id, gone).catch(() => {})
+    // A deposit started on it can't be paid any more (best effort, in its own
+    // test or live mode: after the keys moved, logged in words).
+    if (gone?.stripe_pi_id || gone?.stripe_si_id) {
+      cancelDepositIntent(venue.tenant_id, gone)
+        .then(r => { if (r?.words) req.log.info({ hold: req.params.holdId }, r.words) })
+        .catch(() => {})
+    }
     return { ok: true }
   })
 
@@ -829,11 +876,11 @@ export default async function widgetApiRoutes(app) {
 
     const booking = await withTenant(venue.tenant_id, async tx => {
       const [h0] = await tx`
-        SELECT covers FROM booking_holds
+        SELECT covers, starts_at FROM booking_holds
          WHERE id = ${req.params.holdId} AND tenant_id = ${venue.tenant_id} AND venue_id = ${venue.id}
       `
       if (!h0) throw httpError(404, 'Hold not found or already used')
-      if (depositFor(await loadDepositRule(tx, venue.tenant_id, venue.id), body.covers ?? h0.covers) > 0) {
+      if (depositAt(await loadDepositRule(tx, venue.tenant_id, venue.id), body.covers ?? h0.covers, h0.starts_at, venue.timezone) > 0) {
         throw httpError(422, 'This booking needs a deposit: pay it first')
       }
 
@@ -871,7 +918,7 @@ export default async function widgetApiRoutes(app) {
     const venue = await resolveTenant(req.params.venueId)
     if (!venue) throw httpError(404, 'Venue not found')
     const body = DepositBody.parse(req.body || {})
-    return startDeposit({ tenantId: venue.tenant_id, venue, holdId: req.params.holdId, notes: body.guest_notes })
+    return startDeposit({ tenantId: venue.tenant_id, venue, holdId: req.params.holdId, notes: body.guest_notes, agreed: !!body.agreed })
   })
 
   // ── POST /venues/:venueId/holds/:holdId/deposit/confirm ─
@@ -883,9 +930,12 @@ export default async function widgetApiRoutes(app) {
     if (!venue) throw httpError(404, 'Venue not found')
     const body = DepositConfirmBody.parse(req.body || {})
     const res = await confirmDeposit({
-      tenantId: venue.tenant_id, venueId: venue.id, holdId: req.params.holdId, paymentIntent: body.payment_intent,
+      tenantId: venue.tenant_id, venueId: venue.id, holdId: req.params.holdId,
+      paymentIntent: body.payment_intent, setupIntent: body.setup_intent ?? null,
     })
     if (res.status === 'booked') return reply.code(201).send(res.booking)
+    // A card hold whose table went meanwhile: nothing was charged; pick again.
+    if (res.gone) return reply.code(409).send({ error: res.message, refunded: true })
     if (res.status === 'pending') return reply.code(202).send({ status: 'pending' })
     if (res.status === 'refunded') return reply.code(409).send({ error: res.message, refunded: true })
     return reply.code(402).send({ error: res.message || 'The payment didn\'t go through. Please try again.' })
