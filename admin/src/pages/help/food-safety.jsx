@@ -56,6 +56,8 @@ export function Section() {
         need to add a corrective action before it saves. The <strong>Corrective actions</strong>
         button (visible on every tab) cycles through every reading for the day that's still
         out of range and missing a note, so nothing gets forgotten by end of service.
+        Writing what you did does not change the reading: it stays marked out of range, with
+        your note beside it. Only putting the temperature itself right checks it again.
       </P>
       <InfoBox type="tip">
         Every check type here (Equipment, Deliveries, Holds, Cooking) can also be added as
