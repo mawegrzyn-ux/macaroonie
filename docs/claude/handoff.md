@@ -19,8 +19,8 @@ Last written: 23 Dec 2026 at about 15:05Z. Merged since the morning's Pepper and
 - Inventory waves 5 and 6: #697 (margins and prices, migration 402), #706 (counts, waste and
   transfers, migration 403) and #707 (an approved count undone, migration 404).
 
-Main's highest migration is 404. One piece is being built, in a session of its own (In flight). The
-next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be
+Main's highest migration is 404. Two pieces are being built, each in a session of its own (In flight).
+The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be
 started without them.
 
 ## Standing instructions
@@ -205,8 +205,8 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   pages last (#708). Being built: Money and People (Cash-up, Sales imports, Till reports, Forecast,
   Kiosk reports, Staff, Rota). After that one area at a time, controls and pages together: Menus and
   Health & safety, Venues and Admin, Home and Reports, Brand & web, Store tech, then recipes,
-  purchasing and margins, and stock last. No inventory work is running, so every page is free. The
-  owner has before and after pictures of the look and the shell, and was told that a guest who books
+  purchasing and margins, and stock last. It leaves the stock, Menu margins and Recipes pages alone
+  until inventory wave 7 is merged. The owner has before and after pictures of the look and the shell, and was told that a guest who books
   by phone with no email now becomes a customer matched by number (#708), that the booking status
   Checked out reads Left, and that Submit on the cash-up becomes Send in.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
@@ -221,8 +221,12 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   ca74170d. Wave 6, counts, waste and transfers (session_01N2DW2zS1TbkQE2SpwTffyr, on the owner's "start
   wave 6"): #706 (migration 403; merged 14:32Z as 991b8d85) and #707, `count-undo` (migration 404;
   merged 14:57Z as 14431de9), both merged for that session, which was refused. Estimate rows IF1 to
-  IF8; outstanding items 530 to 536. Nothing is being built now. Not started, one after another, each
-  on the owner's word: 7, usage, variance and food cost; 8, ordering from suppliers; 9, catalogue,
+  IF8; outstanding items 530 to 536. Being built since 15:06Z, on the owner's "yes, start
+  wave 7, merge when green", in session_01N2DW342bAjkpuoPFv8C6sn: 7, usage, variance and food cost
+  (`usage-marks-more`, `late-sales-apart`, `drink-cost`, `weekly-actual-cost`, `sold-margins-more`,
+  `rule-triggers-items`, `setup-gap-no-price`, `dashboard-trading-week`); it sends its pull request's
+  number and head to the starting session, which merges. Not started, one after another, each on the
+  owner's word: 8, ordering from suppliers; 9, catalogue,
   invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
   labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
   537 to 559; a migration takes the next number above main's highest when its branch starts, checked
