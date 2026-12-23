@@ -24,7 +24,7 @@
 // from the week picked. The person's changes are listed with Remove (a
 // week's pay as one entry, removed as one).
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { Plus, Loader2, LogOut, CalendarOff, ChevronDown, History } from 'lucide-react'
@@ -224,7 +224,7 @@ function OffPeriodsSection({ venueId, person }) {
       <div key={p.id} className="flex items-center gap-2 px-3 py-1.5">
         <div className="flex-1 min-w-0">
           <div className="text-sm">
-            {fmtDay(p.from_date, true)} to {fmtDay(p.to_date, true)}
+            {fmtDay(p.from_date, true)}{p.to_date !== p.from_date && ' to ' + fmtDay(p.to_date, true)}
             {now && <span className="ml-2 text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">Now</span>}
           </div>
           {p.note && <div className="text-xs text-muted-foreground truncate">{p.note}</div>}
@@ -242,7 +242,7 @@ function OffPeriodsSection({ venueId, person }) {
         <h3 className="text-sm font-semibold flex-1">Off the rota</h3>
       </div>
       <p className="text-xs text-muted-foreground">
-        Dates they can't be put on the rota, e.g. long leave or a season away. Paid holiday still goes on the rota as PTO.
+        Dates they can't be put on the rota, e.g. long leave or a season away. Mark paid holiday on the rota instead, so it is paid.
       </p>
       {current.length > 0 && <div className="rounded-lg border divide-y">{current.map(row)}</div>}
       {past.length > 0 && (
@@ -422,6 +422,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   const person = live ?? initial
   const names = useMemo(() => ruleNames({ shifts, roles, person }), [shifts, roles, person])
 
+  const opened = useRef(JSON.stringify(form)) // as the window opened: what differs is not saved
   const pay = payOf(form)
   const basePay = payOf(base)
   const changedPay = Object.fromEntries(Object.entries(pay).filter(([k, v]) => v !== basePay[k]))
@@ -460,6 +461,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
     if (fresh) {
       setBase(fresh)
       setForm(f => ({ ...f, ...payForm(fresh) }))
+      opened.current = JSON.stringify({ ...JSON.parse(opened.current), ...payForm(fresh) })
     }
   }
 
@@ -473,7 +475,7 @@ function StaffEditor({ venueId, initial, live, roles, shifts, onClose }) {
   })
 
   return (
-    <Modal title={initial.name} onClose={onClose}
+    <Modal title={initial.name} onClose={onClose} dirty={JSON.stringify(form) !== opened.current && !deleting}
       footer={<>
         <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!form.name.trim() || deleting} quiet={deleting} />
         <DeleteButton label="Delete staff member" disabled={remove.isPending || deleting}

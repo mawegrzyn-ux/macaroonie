@@ -111,7 +111,7 @@ function Forecast() {
       <div className="px-4 sm:px-6 pt-1 pb-10 space-y-4 max-w-6xl">
         <Tabs value={tab} tabs={TABS} onChange={setTab} testid="fc-tabs" label="Sales forecast" />
         {pending && (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2" role="alert" data-testid="fc-leave">
+          <div ref={el => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2" role="alert" data-testid="fc-leave">
             <p className="text-sm text-amber-900">This week has figures you haven't saved. Save them before you move on?</p>
             <div className="flex flex-wrap gap-2">
               <Btn kind="main" onClick={saveAndLeave}>Save and go</Btn>

@@ -491,7 +491,7 @@ function ImportPastOrders({ venueId, canSetup }) {
       <div className="space-y-3 text-sm">
         <p className="text-muted-foreground leading-relaxed">
           GloriaFood only sends orders as they are accepted. For earlier days, export the order list from GloriaFood&apos;s
-          admin and import it here; Fill from GloriaFood then works for those days too. Orders GloriaFood sent directly are
+          admin and import it here; Fill in then works for those days too. Orders GloriaFood sent directly are
           never changed, orders from when they started arriving are left out, and importing a file again updates it rather
           than adding twice. Guest names, emails and phone numbers in the file are not read.
         </p>
@@ -716,13 +716,7 @@ export function GloriaFoodFillButton({ venueId, dates, onApplied, compact, class
   if (!data?.link || !canFill || !dates?.length) return null
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}
-        className={cn(compact
-          ? 'h-8 px-3 rounded-lg border text-xs font-semibold touch-manipulation hover:bg-muted flex items-center gap-1.5 whitespace-nowrap'
-          : 'h-10 px-4 rounded-xl border text-sm font-medium touch-manipulation hover:bg-muted flex items-center gap-2 whitespace-nowrap',
-          className)}>
-        <Download className={compact ? 'w-3 h-3' : 'w-4 h-4'} /> Fill from GloriaFood
-      </button>
+<Btn onClick={() => setOpen(true)} className={className}><ReceiptText className="w-4 h-4" /> {compact ? 'Orders' : 'GloriaFood orders'}</Btn>
       {open && <GloriaFoodFillModal venueId={venueId} dates={dates} onClose={() => setOpen(false)} onApplied={onApplied} />}
     </>
   )

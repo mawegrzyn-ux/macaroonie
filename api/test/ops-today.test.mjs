@@ -148,7 +148,7 @@ test('the cash-up: today\'s at closing time, earlier days once in use, gone once
   assert.equal(own.detail, 'Not started')
   assert.deepEqual(own.action, { form: 'cash_up', label: 'Do the cash-up', ref: { date: today } })
   assert.equal(own.area, 'cash')
-  assert.match(task(d, day(-1)).title, /^Cash-up for \w+day not submitted$/)
+  assert.match(task(d, day(-1)).title, /^Cash-up for \w+day not sent in$/)
   assert.equal(task(await feed(owner, '&time=21:15'), today).group, 'now')
   assert.equal(task(await feed(owner, '&time=22:30'), today).group, 'late', 'an hour after closing')
 
@@ -158,7 +158,7 @@ test('the cash-up: today\'s at closing time, earlier days once in use, gone once
   d = await feed(owner, '&time=10:00')
   assert.deepEqual(keys(d), [0, -1, -2, -3, -4, -5, -6, -7].map(n => 'cash_up:' + day(n)).sort())
   const started = task(d, day(-3))
-  assert.equal(started.detail, 'Started, not submitted')
+  assert.equal(started.detail, 'Started, not sent in')
   assert.equal(started.action.label, 'Carry on')
   assert.equal(started.group, 'late')
   assert.ok(!task(d, day(-8)), 'only the last seven days')

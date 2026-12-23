@@ -418,8 +418,8 @@ const SOURCES = {
       } else {
         tasks.push({
           key: 'cash_up:' + day, area: 'cash', kind: 'cash_up', compliance: false,
-          title: 'Cash-up for ' + (day === yesterday ? weekday(day) : shortDate(day)) + (weekly ? ' not done' : ' not submitted'),
-          detail: started ? 'Started, not submitted' : 'Not started',
+          title: 'Cash-up for ' + (day === yesterday ? weekday(day) : shortDate(day)) + (weekly ? ' not done' : ' not sent in'),
+          detail: started ? 'Started, not sent in' : 'Not started',
           due: null, group: 'late',
           action,
         })

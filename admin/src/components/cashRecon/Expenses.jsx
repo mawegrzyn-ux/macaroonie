@@ -4,12 +4,13 @@
 // `receiptsOnly`: read-only because the day is sent in, when the API still
 // takes a receipt.
 
-import { useContext, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Camera, Pencil, Plus, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { photoCapture } from '@/lib/officeApp'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Ask, Btn, ConfirmDelete, ErrorNote, Field, IconBtn, Section } from '@/components/kit'
 import { ReadReceiptButton, ReceiptNote, applyReceipt } from '@/components/cashRecon/ReceiptRead'
 import { AmountInput, CardBadge, CashReadOnly, PaidByCardToggle, TextInput, fmt, parseNum } from './parts'
@@ -21,7 +22,9 @@ const formOf = e => ({
 })
 const catStyle = (c, on = true) => (on && c?.colour ? { backgroundColor: c.colour + '22', borderColor: c.colour + '99' } : {})
 
-export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, config, receiptsOnly = false }) {
+// `onTyping(true)` while a form here holds something not added yet: the day
+// waits for it before it is sent in.
+export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved, onTyping, config, receiptsOnly = false }) {
   const api = useApi()
   const qc = useQueryClient()
   const readOnly = useContext(CashReadOnly)
@@ -46,6 +49,9 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
     setBusy(p => ({ ...p, [id]: false }))
   }
   const put = (id, patch) => setExpenses(p => p.map(e => (e.id === id ? { ...e, ...patch } : e)))
+  // In the day's list as soon as the server has it, before its photo goes up:
+  // the day's own save sends the whole list, and one left out is deleted.
+  const keep = row => setExpenses(p => (p.some(e => e.id === row.id) ? p.map(e => (e.id === row.id ? { ...e, ...row } : e)) : [...p, row]))
   const addReceipt = (id, file) => run(id, async () => { put(id, { receipt_url: (await api.upload(`${base}/${id}/receipt`, file)).receipt_url }) })
   const removeReceipt = id => run(id, async () => { await api.delete(`${base}/${id}/receipt`); put(id, { receipt_url: null }) })
   const remove = id => run(id, async () => { await api.delete(`${base}/${id}`); setExpenses(p => p.filter(e => e.id !== id)) })
@@ -58,7 +64,7 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
       {expenses.map(exp => {
         if (open === exp.id) {
           return <ExpenseForm key={exp.id} venueId={venueId} date={date} expense={exp} categories={categories} api={api} base={base}
-            onClose={() => setOpen(null)} onDone={saved => { put(exp.id, saved); setOpen(null); onSaved?.() }} />
+            onTyping={onTyping} onKept={keep} onClose={() => setOpen(null)} onDone={saved => { keep(saved); setOpen(null); onSaved?.() }} />
         }
         const cat = catById[exp.category_id]
         return (
@@ -114,14 +120,14 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
 
       {readOnly ? null : open === 'new'
         ? <ExpenseForm venueId={venueId} date={date} categories={categories} api={api} base={base}
-            onClose={() => setOpen(null)} onDone={made => { setExpenses(p => [...p, made]); setOpen(null); onSaved?.() }} />
+            onTyping={onTyping} onKept={keep} onClose={() => setOpen(null)} onDone={made => { keep(made); setOpen(null); onSaved?.() }} />
         : <Btn onClick={() => { setError(null); setOpen('new') }} data-testid="expense-add"><Plus className="w-4 h-4" /> Add an expense</Btn>}
     </Section>
   )
 }
 
 /** The form of one expense: a new one, or `expense` to change it. The photo goes up once the expense is saved. */
-function ExpenseForm({ venueId, date, expense, categories, api, base, onClose, onDone }) {
+function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, onKept, onClose, onDone }) {
   const [form, setForm] = useState(() => (expense ? formOf(expense) : BLANK))
   const [photo, setPhoto] = useState(null) // { file, preview }
   const [read, setRead] = useState(null)   // what Pepper read off the receipt
@@ -129,6 +135,9 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onClose, o
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(null) // saved, with its photo refused: only the photo is tried again
   const file = useRef(null)
+  const typing = !!photo || JSON.stringify(form) !== JSON.stringify(saved ? formOf(saved) : expense ? formOf(expense) : BLANK)
+  useUnsavedWork(typing)
+  useEffect(() => { onTyping?.(typing); return () => onTyping?.(false) }, [typing]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = patch => setForm(p => ({ ...p, ...patch }))
   const ready = form.description?.trim() && String(form.amount).trim() !== ''
   const clearPhoto = () => setPhoto(p => { if (p?.preview) URL.revokeObjectURL(p.preview); return null })
@@ -139,8 +148,9 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onClose, o
     setSaving(true); setError(null)
     let row = saved
     try {
-      row = expense ? await api.put(`${base}/${expense.id}`, form) : row ? await api.put(`${base}/${row.id}`, form) : await api.post(base, { ...form, date })
-      setSaved(row)
+      const body = { ...form, amount: parseNum(form.amount), vat_amount: parseNum(form.vat_amount) }
+      row = expense ? await api.put(`${base}/${expense.id}`, body) : row ? await api.put(`${base}/${row.id}`, body) : await api.post(base, { ...body, date })
+      setSaved(row); onKept(row)
       if (photo?.file) row = { ...row, receipt_url: (await api.upload(`${base}/${row.id}/receipt`, photo.file)).receipt_url }
       clearPhoto()
       onDone(row)

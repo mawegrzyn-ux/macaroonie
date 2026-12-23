@@ -563,7 +563,7 @@ export function impactText({ week, impact }, names) {
       return name ? `${name} (${wageWeeksText(weeks)})` : wageWeeksText(weeks)
     })
     notes.push(`Wages already filled into Cash-up keep their old figures for ${listText(parts)}. `
-      + `To bring them up to date, tap Fill cash-up wages on the Rota page for ${wages.length === 1 ? 'that week' : 'each of those weeks'}.`)
+      + `To bring them up to date, tap Put this pay in the wages on the Rota page for ${wages.length === 1 ? 'that week' : 'each of those weeks'}.`)
   }
   const shares = changes.filter(c => !PAY_ONLY.has(c.rule) && !PAYOUT.has(c.rule))
   if (shares.length && past.length) notes.push('Tip moves and taps already made in those weeks may now be cut to 0.')

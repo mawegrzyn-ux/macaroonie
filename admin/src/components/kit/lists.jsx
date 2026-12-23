@@ -16,7 +16,7 @@ function SortableRow({ id, children }) {
   return (
     <div ref={setNodeRef} style={style} className="flex items-center gap-2 px-2 py-1.5 bg-background">
       <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder"
-        className="w-11 h-11 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation">
+        className="w-11 h-11 office:w-12 office:h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation">
         <GripVertical className="w-4 h-4" />
       </button>
       <div className="flex-1 min-w-0">{children}</div>

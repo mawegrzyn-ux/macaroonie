@@ -31,13 +31,14 @@ import { Check, Loader2, Plus, Trash2, Copy, Star, AlertTriangle } from 'lucide-
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { Btn, Field, IconBtn, Pick, errorText, inputCls } from '@/components/kit'
+import { Ask, Btn, Field, IconBtn, Pick, errorText, inputCls } from '@/components/kit'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 import { splitPay } from '@shared/payMethod.js'
 import {
   fmt, parseNum, getMonday, isoWeekDates, staffRateLabel, wageEntryForStaff, defaultWageEntries, leftBeforeWeek, PaidDaySelect,
 } from './parts'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { amountKeys } from '@/components/cashRecon/cashWords'
 
 const WIDE_MIN = 640
 
@@ -106,7 +107,7 @@ function MoneyField({ value, onChange, label, placeholder = '0.00', className })
         aria-label={label}
         value={value ?? ''}
         placeholder={placeholder}
-        onChange={e => onChange(e.target.value.replace(/[^0-9.]/g, ''))}
+        onChange={e => onChange(amountKeys(e.target.value).replace(/-/g, ''))}
         className="w-full min-w-0 bg-transparent text-right tabular-nums outline-none touch-manipulation" // kit-ok: inside the money box above
       />
     </label>
@@ -175,6 +176,7 @@ export function WeekWagesEditor({
   // an array = unsaved edits. Reset whenever the venue or week changes.
   const [draft, setDraft] = useState(null)
   const [notesDraft, setNotesDraft] = useState(null)
+  const [throwing, setThrowing] = useState(false)
   const [panel, setPanel] = useState(null)       // null | 'add' | 'copy'
   const [notice, setNotice] = useState(null)
   const [addStaffId, setAddStaffId] = useState('')
@@ -622,7 +624,11 @@ export function WeekWagesEditor({
       {(canSave || notice) && !readOnly && (
         <div className="flex flex-wrap items-center gap-3 pt-1">
           {canSave && <Btn kind="main" onClick={() => save.mutate()} busy={save.isPending}>Save</Btn>}
-          {dirty && <Btn onClick={() => { setDraft(null); setNotesDraft(null); setNotice(null) }} disabled={save.isPending}>Undo the changes</Btn>}
+          {dirty && !throwing && <Btn onClick={() => setThrowing(true)} disabled={save.isPending}>Throw away all changes</Btn>}
+          {dirty && throwing && (
+            <Ask className="w-full" title="Throw away everything changed on this list?" text="It goes back to what was last saved." yes="Yes, throw them away" no="Keep them" testid="wages-throw"
+              onYes={() => { setThrowing(false); setDraft(null); setNotesDraft(null); setNotice(null) }} onNo={() => setThrowing(false)} />
+          )}
           <span role="status" className={cn('text-sm', notice?.tone === 'error' ? 'text-red-700' : notice?.tone === 'ok' ? 'font-medium text-emerald-700' : 'text-foreground')}>
             {notice?.text || (dirty && <span className="text-amber-800">Not saved yet</span>)}
           </span>

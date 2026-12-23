@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 const TRAY = 'inline-flex rounded-lg border overflow-hidden office:flex-wrap office:gap-1 office:p-1 office:border-0 office:bg-accent'
 const cell = on => cn(
   'h-11 px-3 text-sm font-medium touch-manipulation transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2 whitespace-nowrap office:h-10 office:min-w-[48px] office:px-4 office:rounded-md',
+  // The tray's own edge answers too: 48 px to tap, 40 to see.
+  "office:relative office:before:absolute office:before:inset-x-0 office:before:-inset-y-1 office:before:content-['']",
   on ? 'bg-primary text-primary-foreground office:bg-foreground office:text-background'
     : 'bg-background hover:bg-muted office:bg-transparent office:hover:bg-background',
 )

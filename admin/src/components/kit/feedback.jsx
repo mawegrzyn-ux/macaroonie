@@ -114,17 +114,20 @@ export function Ask({ title, text, yes, no = 'Cancel', onYes, onNo, busy, danger
  */
 export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes, delete', disabled, big = false, message, text }) {
   const [asking, setAsking] = useState(false)
+  const askedAt = useRef(0)
+  // The second tap of a double tap on the bin answers nothing, as in Ask.
+  const answer = fn => () => { if (answersNow(askedAt.current, Date.now())) fn() }
   // `big`: 48 px targets, for a page's own header (rows of a list keep 44 outside the office).
   const h = big ? 'h-12' : 'h-11 office:h-12'
   if (asking) {
     return (
       <span className={cn('inline-flex items-center gap-1', message && 'flex-wrap justify-end')}>
         {message && <span className="basis-full text-xs text-muted-foreground text-right pb-1">{message}</span>}
-        <button type="button" onClick={() => { setAsking(false); onConfirm() }} disabled={disabled}
+        <button type="button" onClick={answer(() => { setAsking(false); onConfirm() })} disabled={disabled}
           className={cn(h, 'px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50')}>
           {confirmLabel}
         </button>
-        <button type="button" onClick={() => setAsking(false)}
+        <button type="button" onClick={answer(() => setAsking(false))}
           className={cn(h, 'px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted')}>
           Cancel
         </button>
@@ -132,7 +135,7 @@ export function ConfirmDelete({ onConfirm, label = 'Delete', confirmLabel = 'Yes
     )
   }
   return (
-    <button type="button" onClick={() => setAsking(true)} disabled={disabled} aria-label={label} title={label}
+    <button type="button" onClick={() => { askedAt.current = Date.now(); setAsking(true) }} disabled={disabled} aria-label={label} title={label}
       className={cn(h, 'shrink-0 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation disabled:opacity-50',
         text ? 'px-3 border text-xs font-medium' : cn('flex items-center justify-center', big ? 'w-12' : 'w-11 office:w-12'))}>
       {text || <Trash2 className="w-4 h-4" />}

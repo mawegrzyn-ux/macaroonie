@@ -19,7 +19,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Note, inputCls } from '@/components/kit'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { CashReadOnly, ScEffectBadge, SourceTag, StatusBadge, fmt, parseNum, reconCalc, savedCellVal, todayStr } from './parts'
-import { balanceWords } from './cashWords'
+import { amountKeys, balanceWords } from './cashWords'
 import { saveFailedWords } from './submitWords'
 
 const COL = 'w-[104px] min-w-[104px] border-r border-border/60'
@@ -75,8 +75,9 @@ export function SpreadsheetView({ venueId, weekStart, onSelectDay, onSelectWages
     setEditVal(getCellVal(date, cat, id))
   }
 
-  async function commitEdit(date, cat, id, val) {
+  async function commitEdit(date, cat, id, typed) {
     setEditCell(null)
+    const val = typed.trim() === '' ? '' : String(parseNum(typed))
     if (val === getCellVal(date, cat, id) && !notSaved[date]) return // looked at, not changed
     const next = { ...overrides, [date]: { ...(overrides[date] ?? {}), [cat]: { ...(overrides[date]?.[cat] ?? {}), [id]: val } } }
     setOverrides(next)
@@ -165,7 +166,7 @@ export function SpreadsheetView({ venueId, weekStart, onSelectDay, onSelectWages
         <td key={date} className={cn(COL, 'p-0.5')}>
           <input autoFocus type="text" inputMode="decimal" value={editVal} aria-label={name + ', ' + dayName}
             onFocus={e => e.currentTarget.select()}
-            onChange={e => setEditVal(e.target.value.replace(/[^0-9.-]/g, ''))}
+            onChange={e => setEditVal(amountKeys(e.target.value))}
             onBlur={() => commitEdit(date, cat, id, editVal)}
             onKeyDown={e => {
               if (e.key === 'Enter') e.currentTarget.blur()
@@ -248,10 +249,13 @@ export function SpreadsheetView({ venueId, weekStart, onSelectDay, onSelectWages
                       className="w-full px-1 py-2 flex flex-col items-center gap-1 text-center touch-manipulation hover:bg-muted">
                       <span className="text-sm font-bold inline-flex items-center">{format(parseISO(date), 'EEE d')}<ChevronRight className="w-3.5 h-3.5 ml-0.5 text-muted-foreground" /></span>
                       {saving[date] ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <StatusBadge status={detail?.days?.[date]?.status ?? 'none'} />}
+                      {(dayTotal(date, 'income') !== 0 || dayTotal(date, 'takings') !== 0) && balanceWords(variance(date)).state !== 'balanced' && (
+                        <span className={cn('text-sm font-bold tabular-nums', over(variance(date)))} data-off={date}>{balanceWords(variance(date)).text}</span>
+                      )}
                     </button>
                   </th>
                 ))}
-                <th scope="col" className="w-[112px] min-w-[112px] px-2.5 py-2 text-right text-sm font-bold align-top">The week</th>
+                <th scope="col" className="w-[112px] min-w-[112px] px-2.5 py-2 text-right text-sm font-bold align-top sticky right-0 bg-background border-l">The week</th>
               </tr>
             </thead>
             <tbody>

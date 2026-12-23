@@ -19,7 +19,7 @@
   "admin/src/components/bookings/NewBookingModal.jsx": {"field":3},
   "admin/src/components/bookings/TablePicker.jsx": {"button":1},
   "admin/src/components/brand/ApplyBrand.jsx": {"button":4},
-  "admin/src/components/cashRecon/GloriaFood.jsx": {"button":8,"window":2,"part":1},
+  "admin/src/components/cashRecon/GloriaFood.jsx": {"button":7,"window":2,"part":1},
   "admin/src/components/cashRecon/Loyverse.jsx": {"button":3,"window":1},
   "admin/src/components/cashRecon/MappingTools.jsx": {"button":1},
   "admin/src/components/cashRecon/WagesTable.jsx": {"field":1},

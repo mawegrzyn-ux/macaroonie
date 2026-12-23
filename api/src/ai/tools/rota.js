@@ -745,7 +745,7 @@ export const rotaTools = [
     section: 'rota',
     title: 'Fill wages from the rota',
     description:
-      'Writes each rostered person\'s pay for the week into the cash-up wages (same as Fill cash-up wages on the Rota page). ' +
+      'Writes each rostered person\'s pay for the week into the cash-up wages (same as Put this pay in the wages on the Rota page). ' +
       'People already on the wages keep their row; anyone paid in full stays paid in full at the new amount.',
     input: z.object({ venue: VenueText, week: WeekDate }),
     confirm: true,

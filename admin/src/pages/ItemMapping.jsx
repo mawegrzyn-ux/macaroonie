@@ -40,7 +40,7 @@ const STATE_TONE = { mapped: 'done', kept: 'info', ignored: 'plain', note: 'plai
 const KINDS = [
   { key: 'exact', label: 'Map to a dish', short: 'Map' },
   { key: 'combination', label: 'Combination', short: 'Combination' },
-  { key: 'axis', label: 'Option axis', short: 'Axis' },
+  { key: 'axis', label: 'A size or a choice', short: 'Size or choice' },
   { key: 'ignore', label: 'Ignore', short: 'Ignore' },
   { key: 'keep', label: 'Keep as sold', short: 'Keep' },
   { key: 'pattern', label: 'Pattern', short: 'Pattern' },
@@ -209,6 +209,13 @@ function Coverage({ cov, pending, onPick }) {
 
 // ── The other till's catalogue ───────────────────────────────────────────────
 
+/** The venues a thing is mapped at by a rule of their own: { state: 'mapped', label: 'Mapped at Ware' }, or null. */
+function mappedAt(data, hits) {
+  if (data.venue_id) return null
+  const names = [...new Set(data.rules.filter(r => r.venue_id && r.kind === 'exact' && hits(r)).map(r => data.venues.find(v => v.venue_id === r.venue_id)?.venue_name).filter(Boolean))]
+  return names.length ? { state: 'mapped', label: names.length > 2 ? 'Mapped at ' + names.length + ' venues' : 'Mapped at ' + names.join(' and ') } : null
+}
+
 function Row({ name, sub, state, sales, onClick, indent }) {
   return (
     <button type="button" onClick={onClick} data-testid="catalogue-row"
@@ -260,11 +267,11 @@ function Catalogue({ data, filter, setFilter, search, setSearch, onEdit }) {
           <p className="text-sm font-semibold">{g.name}</p>
           {g.items.map(i => (
             <div key={i.ref} className="space-y-1.5">
-              <Row name={i.name} sub={i.axes.length ? 'Variants by ' + i.axes.join(', ') : 'Every variant'} state={i.state} sales={i.sales}
+              <Row name={i.name} sub={i.axes.length ? 'Variants by ' + i.axes.join(', ') : 'Every variant'} state={(i.state?.state === 'unmapped' && mappedAt(data, r => r.item_ref === i.ref && !r.variant_ref)) || i.state} sales={i.sales}
                 onClick={() => onEdit({ item_ref: i.ref }, i.state)} />
               {i.variants.length > 1 && i.variants.filter(v => shows(v.state) || shows(i.state)).map(v => (
                 <Row key={v.ref} indent name={v.name} sub={[v.sku, v.price_pence != null && pence(v.price_pence)].filter(Boolean).join(' · ')}
-                  state={v.state} sales={v.sales} onClick={() => onEdit({ item_ref: i.ref, variant_ref: v.ref }, v.state)} />
+                  state={(v.state?.state === 'unmapped' && mappedAt(data, r => r.item_ref === i.ref && (!r.variant_ref || r.variant_ref === v.ref))) || v.state} sales={v.sales} onClick={() => onEdit({ item_ref: i.ref, variant_ref: v.ref }, v.state)} />
               ))}
             </div>
           ))}
@@ -275,7 +282,7 @@ function Catalogue({ data, filter, setFilter, search, setSearch, onEdit }) {
         <div key={m.ref} className="space-y-1.5">
           <p className="text-sm font-medium">{m.name}</p>
           {m.options.map(o => (
-            <Row key={o.ref} indent name={o.name} sub={o.price_pence != null ? pence(o.price_pence) : ''} state={o.state} sales={o.sales}
+            <Row key={o.ref} indent name={o.name} sub={o.price_pence != null ? pence(o.price_pence) : ''} state={(o.state?.state !== 'mapped' && mappedAt(data, r => r.option_ref === o.ref)) || o.state} sales={o.sales}
               onClick={() => onEdit({ option_ref: o.ref }, o.state)} />
           ))}
         </div>
@@ -314,7 +321,7 @@ function Rules({ data, canManage, venueId, onEdit, onNew }) {
       {canManage && (
         <div className="flex flex-wrap gap-2">
           <Btn onClick={() => onNew('combination')}><Plus className="w-4 h-4" /> Combination</Btn>
-          <Btn onClick={() => onNew('axis')}><Layers className="w-4 h-4" /> Option axis</Btn>
+          <Btn onClick={() => onNew('axis')}><Layers className="w-4 h-4" /> A size or a choice</Btn>
           <Btn onClick={() => onNew('pattern')} data-testid="new-pattern"><Wand2 className="w-4 h-4" /> Pattern</Btn>
         </div>
       )}
@@ -420,6 +427,7 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
     option_refs: [], target_option_ids: [], target_item_ids: [], axis_values: [], ...draft,
     venue_id: draft.id ? draft.venue_id : (draft.venue_id ?? (venueId || null)),
   }))
+  const [opened] = useState(() => JSON.stringify(r)) // as the window opened: what differs is not saved
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
   const [preview, setPreview] = useState(null)
@@ -501,7 +509,7 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
     : item ? item.name + (variant && item.variants.length > 1 ? ' · ' + variant.name : r.kind === 'exact' && item.variants.length > 1 ? ' (every variant)' : '') : ''
 
   return (
-    <Modal title={(r.id ? (ro ? 'Rule' : 'Change rule') : 'New rule') + (thingName ? ': ' + thingName : '')} onClose={onClose}
+    <Modal title={(r.id ? (ro ? 'Rule' : 'Change rule') : 'New rule') + (thingName ? ': ' + thingName : '')} onClose={onClose} dirty={!ro && JSON.stringify(r) !== opened}
       footer={confirmDelete ? (
         <Ask className="flex-1" title="Delete this rule?" yes="Yes, delete" no="Keep it" testid="rule-delete" busy={busy === 'delete'} onYes={remove} onNo={() => setConfirmDelete(false)}
           text="What it mapped goes back to whatever the other rules say, for the stored sales too." />
@@ -619,7 +627,7 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
               <DishPicker dishes={plain} value={r.target_item_id} onPick={id => set({ target_item_id: id })} disabled={ro} />
               {dish && (
                 <div className="space-y-1">
-                  <p className="text-xs font-medium text-muted-foreground">With these options (any left out can come from an axis rule)</p>
+                  <p className="text-xs font-medium text-muted-foreground">With these options (any left out can come from a size or choice rule)</p>
                   <OptionPicker groups={menu.groups} dishGroupIds={dish.group_ids} value={r.target_option_ids} onChange={ids => set({ target_option_ids: ids })} disabled={ro} />
                 </div>
               )}
@@ -671,10 +679,11 @@ function BundleAdd({ dishes, onAdd }) {
   return <DishPicker dishes={dishes} value={null} onPick={id => { if (id) onAdd(id); setOpen(false) }} />
 }
 
+const intoView = el => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 function PreviewResult({ p }) {
   const delta = (p.after.mapped || 0) - (p.before.mapped || 0)
   return (
-    <div className="rounded-xl border bg-muted/30 p-3 space-y-2" data-testid="preview-result">
+    <div ref={intoView} className="rounded-xl border bg-muted/30 p-3 space-y-2" data-testid="preview-result">
       <p className="text-sm font-medium">
         Last {p.days} days: {p.changed} line{p.changed === 1 ? '' : 's'} would change.
         {delta !== 0 && ' Mapped sales ' + (delta > 0 ? 'up ' : 'down ') + pence(Math.abs(delta)) + '.'}

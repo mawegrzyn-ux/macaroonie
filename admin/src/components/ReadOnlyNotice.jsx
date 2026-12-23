@@ -11,7 +11,7 @@ export function ReadOnlyNotice({ what = 'this page', className }) {
   return (
     <div className={cn('flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 text-sky-900 px-3 py-2 text-sm', className)}>
       <Eye className="w-4 h-4 shrink-0" />
-      <span>View only: your role can see {what} but not change it.</span>
+      <span>View only: you can look at {what}, not change anything.</span>
     </div>
   )
 }

@@ -45,6 +45,7 @@ function RoleEditor({ initial, roles, thisWeek, onClose }) {
 
   return (
     <Modal title={editing ? initial.name : 'Add a job role'} onClose={onClose}
+      dirty={name !== (initial?.name ?? '') || mult !== Number(initial?.points_multiplier ?? 1) || active !== (initial?.is_active ?? true)}
       footer={<>
         <RuleSaveButtons rs={rs} week={week} dated={dated} disabled={!name.trim()} />
         {editing && <ConfirmDelete big onConfirm={() => remove.mutate()} disabled={remove.isPending} label="Delete role" />}
