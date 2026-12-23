@@ -22,7 +22,7 @@ export function Section() {
         <li>Use the <strong>← →</strong> arrows to move one day at a time, or click the date field to jump to any date.</li>
         <li>Click <strong>Today</strong> to return to the current date instantly.</li>
         <li>The Timeline opens on the restaurant&apos;s today when the app loads (also after a reload or the next morning). A day you pick is kept while you move around the app, until the next reload.</li>
-        <li>Switch venue in the bar at the top of the page (see Navigation, The venue you are working at).</li>
+        <li>Switch venue in the bar at the top of the page (see Side menu, The venue you are working at).</li>
         <li>Scroll horizontally to see earlier or later times. <strong>Table labels stay pinned</strong> on the left so you always know which row you're looking at.</li>
       </ul>
 

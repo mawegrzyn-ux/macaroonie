@@ -17,8 +17,8 @@ export function Section() {
         screens. Tap <strong>Create dashboard</strong> (or <strong>New dashboard</strong> once
         you have one), give it a name and it starts blank. Then tap <strong>Add widget</strong>{' '}
         and pick from every widget in the app, mixed on one page: for example a manager's
-        screen with today's checklists, the fridge temperatures, the days of the week from Cash
-        Recon and who's on from the rota. Dashboards are per venue, shown as tabs, and are
+        screen with today's checklists, the fridge temperatures, the days of the week from the
+        cash-up and who's on from the rota. Dashboards are per venue, shown as tabs, and are
         arranged the same way as the H&amp;S Dashboard (Edit layout to rename, reorder, resize
         or remove).
       </P>

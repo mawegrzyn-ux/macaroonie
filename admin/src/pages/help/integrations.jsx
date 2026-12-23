@@ -42,7 +42,7 @@ export function Section() {
       <DataTable
         head={['Way', 'What to do']}
         rows={[
-          ['Sign in with Square', 'Shown when your Macaroonie server has been set up for it. Tap it, sign in to Square and allow Macaroonie to read your items and orders; Square brings you back to Integrations with the account connected. Macaroonie renews the sign-in by itself.'],
+          ['Sign in with Square', 'Shown when your Macaroonie server has been set up for it. Tap it, sign in to Square and allow Macaroonie to read your items and orders; Square brings you back to Sales imports with the account connected. Macaroonie renews the sign-in by itself.'],
           ['Paste an access token', 'On Square\'s Developer Dashboard open your application, then Credentials, and copy the access token. Choose Production for your live sales, or Sandbox for a Square test account, and paste the token. It is checked with Square, stored encrypted and never shown again.'],
           ['Link a venue', 'On the account tap Link a venue: choose the venue, its Square location and when its trading day starts. Each location can be linked to one venue; its last 13 months come in the background.'],
         ]}

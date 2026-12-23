@@ -448,7 +448,7 @@ test('Who can report on Pepper and the group: each starter says what it needs', 
     pepper_use_by_month: [true, null],
     pepper_use_by_person: [false, 'Manage on Pepper (AI assistant)'],
     pepper_changes: [false, 'Manage on Pepper (AI assistant)'],
-    group_team_sign_ins: [false, 'Team'],
+    group_team_sign_ins: [false, 'Logins'],
     group_issues: [true, null],
     app_emails: [false, 'Guest emails'],
   }

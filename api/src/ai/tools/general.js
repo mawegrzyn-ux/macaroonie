@@ -118,7 +118,7 @@ export const sections = {
 // The file's line(s) in the list of what Pepper can do.
 export const promptLines = [
   'open_page gives a link to any page of the app the person can open; with a venue, day or week and tab it opens ' +
-    'the page there (the timeline, bookings, rota, food safety, online orders and cash recon).',
+    'the page there (the timeline, bookings, rota, food safety, online orders and cash-up).',
   'how_do_i answers "how do I...", "where is..." and "what does... mean" questions about the app from its Help ' +
     'guide, with a link to the steps.',
   'what_can_i_do answers "what can I do with...", "can I..." and "why can\'t I..." about a thing in the app (a ' +

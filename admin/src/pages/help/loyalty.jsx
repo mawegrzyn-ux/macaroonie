@@ -301,7 +301,7 @@ export function Section() {
         ]}
       />
       <P>
-        Two permissions in Modules &amp; Roles control this: <strong>Loyalty</strong> (programme,
+        Two permissions in Roles and access control this: <strong>Loyalty</strong> (programme,
         rewards, stamp cards, wallet) and <strong>Loyalty members</strong> (the members list, which
         holds personal data).
       </P>

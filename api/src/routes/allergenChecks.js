@@ -219,7 +219,7 @@ export default async function allergenCheckRoutes(app) {
     for (const [key, level] of Object.entries(change)) {
       const tag = (matrix.tags || []).find(t => t.kind === 'allergen' && t.standard_key === key)
       if (!tag) {
-        throw httpError(422, 'Your menus have no ' + ALLERGEN_LABELS[key] + ' allergen yet: add the 14 standard allergens on Menus, Allergens and diet, then accept again.', { code: 'no_tag' })
+        throw httpError(422, 'Your menus have no ' + ALLERGEN_LABELS[key] + ' allergen yet: add the 14 standard allergens on Menus, Allergen and diet tags, then accept again.', { code: 'no_tag' })
       }
       if (level) levels[tag.id] = level
       else delete levels[tag.id]

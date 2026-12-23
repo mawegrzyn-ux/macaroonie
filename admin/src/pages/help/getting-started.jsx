@@ -88,7 +88,7 @@ export function Section() {
         Macaroonie keeps you signed in for days at a time. Now and then your sign-in comes to an end: you
         haven&apos;t used it for a long while, it has reached its time limit, or it was ended in Auth0, the sign-in
         service Macaroonie uses. Everyone who signed in before 13 December 2026 also signs in once more. Being taken
-        off a restaurant&apos;s Team doesn&apos;t end it: you stay signed in, but that restaurant is no longer yours
+        off a restaurant&apos;s Logins doesn&apos;t end it: you stay signed in, but that restaurant is no longer yours
         to open.
       </P>
       <P>
@@ -102,7 +102,7 @@ export function Section() {
         instead.
       </P>
       <P>
-        On a page that asks before you leave it with changes not saved (the report builder and report page, the
+        On a page that asks before you leave it with changes not saved (the report builder and report page editor, the
         page builder, the gift voucher card designer and settings), Macaroonie doesn&apos;t leave by itself: it shows{' '}
         <strong>Your sign-in needs renewing</strong> over the page, which stays as it is. Those changes can&apos;t be
         saved until you sign in again, and in a browser signing in leaves the page: <strong>Sign in again</strong>{' '}

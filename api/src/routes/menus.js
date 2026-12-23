@@ -1607,7 +1607,7 @@ export default async function menusRoutes(app) {
     if (!z.string().uuid().safeParse(req.params.id).success) throw httpError(404, 'Menu not found')
     const version = req.query?.version === 'live' ? 'live' : 'draft'
     if (version === 'draft' && !permissionAtLeast(await permissionLevel(req, 'menus'), 'view')) {
-      throw httpError(403, 'Your role doesn\'t have access to Menus. The Allergens page shows what guests are served.')
+      throw httpError(403, 'Your role doesn\'t have access to Menus. The Allergy check page shows what guests are served.')
     }
     const data = await withTenant(req.tenantId, tx => loadAllergenMatrix(tx, req.params.id, req.tenantId, { version }))
     if (!data) throw httpError(404, version === 'live' ? 'This menu has not been published yet' : 'Menu not found')
@@ -1693,7 +1693,7 @@ export default async function menusRoutes(app) {
         // unless the save is an allergen check's own Accept (recheck: false), which records its decision itself.
         if (body.recheck !== false) {
           const { allergensChanged } = await import('../services/allergenCheckSvc.js')
-          await allergensChanged(tx, req, { kind: 'menu', dishIds: itemIds, words: 'Allergens saved on the allergen matrix' })
+          await allergensChanged(tx, req, { kind: 'menu', dishIds: itemIds, words: 'Allergens saved on Allergens by dish' })
         }
       }
       const matrix = await loadAllergenMatrix(tx, menu.id, req.tenantId)

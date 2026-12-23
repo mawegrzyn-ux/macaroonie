@@ -479,8 +479,8 @@ export function Section() {
       </P>
       <H3>Allergen notice (migration 147)</H3>
       <P>
-        One notice per tenant, built in the <Mono>AllergenNoticeCard</Mono> on the Allergens &amp;
-        dietary page (<Mono>DietaryTagsManager.jsx</Mono>): title, body, which tags its key lists
+        One notice per tenant, built in the <Mono>AllergenNoticeCard</Mono> on the Allergen and
+        diet tags page (<Mono>DietaryTagsManager.jsx</Mono>): title, body, which tags its key lists
         (<Mono>menu_dietary_tags.in_key</Mono>), <Mono>used_only</Mono>, the asterisk note and an
         online-ordering line, with a preview and explicit Save / Discard. The draft keeps key ticks
         as changes over each tag&apos;s <Mono>in_key</Mono>, so a tag added meanwhile keeps its own

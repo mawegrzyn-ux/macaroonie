@@ -88,7 +88,7 @@ export function Section() {
         rows={[
           ['Bookings', '"Is there a table for 4 on Friday at 7?", "Book a table for 2 at 7 tonight for Sam Jones", "Mark the Patel booking arrived"', 'Bookings'],
           ['Customers', '"What\'s Jane Smith\'s phone number?", "Take her off the newsletter", "This guest asked us to delete their details"', 'Customers'],
-          ['Opening times, closures, tables, booking rules', '"When can people book on Sunday?", "Close Ware on 25 and 26 December", "Let people book up to 60 days ahead"', 'Schedule, Tables, Rules'],
+          ['Opening times, closures, tables, booking rules', '"When can people book on Sunday?", "Close Ware on 25 and 26 December", "Let people book up to 60 days ahead"', 'Booking hours, Tables, Booking rules'],
           ['Health & safety', '"Which checks are still to do today?", "Walk-in fridge is 4 degrees", "Tick everything on the opening checklist"', 'Checklists, Food safety, H&S action log'],
           ['Staff and the rota', '"Who\'s working tomorrow?", "Put Jo on Tuesday lunch", "Sam is off sick on Friday", "Copy last week\'s rota", "Jo\'s last day is 30 November"', 'Staff, Rota, Rota pay, Rota tips'],
           ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
@@ -98,7 +98,7 @@ export function Section() {
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
           ['Purchasing', '"Order 3 boxes of tomatoes and fill the rest to par", "Which deliveries are due today?"', 'Purchasing, Purchasing setup'],
           ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Which menu screens are offline?"', 'Website, Promotions, Menu screens, Emails'],
-          ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Issue log, Feature requests'],
+          ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
           ['How the app works', '"How do I set up tip pots?", "Where do I add a fridge?", "What does variance mean?"', 'Everyone who can use Pepper'],
           ['Your day in one go', '"Brief me on today", "What\'s on at Ware tomorrow?"', 'Each part follows its own area'],
@@ -583,7 +583,7 @@ export function Section() {
           ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; approve one for the website, hide it, feature it, or save a reply. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows into the To check inbox.'],
           ['Menu screens', 'Menu screens view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],
           ['Booking emails', 'Guest emails view', 'Recent confirmations, reminders, changes and cancellations: sent, failed (and why) or waiting.'],
-          ['Report an issue or ask for a feature', 'Issue log, Feature requests', 'Logs it for the platform team: an issue with its impact and urgency, or a feature request others can vote for. Pepper can also list your logged issues.'],
+          ['Report an issue or ask for a feature', 'Reported problems, Feature requests', 'Logs it for the platform team: an issue with its impact and urgency, or a feature request others can vote for. Pepper can also list your logged issues.'],
         ]}
       />
       <H3>Finding a page</H3>
@@ -1081,8 +1081,8 @@ export function Section() {
         or gluten free, so the chat asks the guest instead.
       </P>
       <InfoBox type="info">
-        Allergy answers come only from the allergen tags on your menu (Menus → Allergens &amp;
-        dietary). Keep them right and publish them: &quot;may contain&quot; is said as may contain,
+        Allergy answers come only from the allergen tags on your menu (Menus → Allergen and
+        diet tags). Keep them right and publish them: &quot;may contain&quot; is said as may contain,
         a dish you marked &quot;can be removed&quot; is offered with &quot;ask for it without&quot;,
         and a dish with no allergen tags at all is never called free from anything: the guest is
         told to ask you. Whenever allergies come up, the chat tells the guest to mention any

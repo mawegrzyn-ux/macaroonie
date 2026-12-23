@@ -67,7 +67,7 @@ export const MOBILE_MODULES = [
   },
   {
     key: 'cash-up',
-    label: 'Cash Up',
+    label: 'Cash-up',
     description: 'This week\'s days at a glance - status, income and variance',
     icon: Wallet,
     path: '/mobile/cash-up',
@@ -117,7 +117,7 @@ export const MOBILE_MODULES = [
   },
   {
     key: 'allergens',
-    label: 'Allergens',
+    label: 'Allergy check',
     description: 'Look up a dish\'s allergens, or find dishes free from one',
     icon: Wheat,
     path: '/mobile/allergens',

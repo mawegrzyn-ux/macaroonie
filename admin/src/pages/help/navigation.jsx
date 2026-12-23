@@ -11,7 +11,7 @@ export const order = 270
 export function Section() {
   return (
     <section id="navigation" data-help="">
-      <H2>Navigation</H2>
+      <H2>Side menu</H2>
       <H3>The menu down the left</H3>
       <P>
         The rail on the left of every page has a key for each part of the work: <strong>Home</strong>,{' '}

@@ -24,7 +24,7 @@ function Key({ icon: Icon, label, on, held, refTo, ...rest }) {
       className={cn(KEY, on ? 'bg-[var(--rail-on)] text-[var(--rail-on-words)]'
         : cn('text-[var(--rail-quiet)] hover:bg-[var(--rail-hover)] hover:text-[var(--rail-words)]', held && 'bg-[var(--rail-hover)] text-[var(--rail-words)]'))}>
       <Icon className="w-6 h-6 shrink-0" strokeWidth={2} />
-      <span className="line-clamp-2 break-words max-w-full">{label}</span>
+      <span className="line-clamp-3 break-words max-w-full">{label}</span>
     </button>
   )
 }
@@ -136,7 +136,7 @@ export default function Rail({ me, extra = [], user, onSwitch, onSignOut }) {
     ? (
       <NavLink key={s.id} to={s.links[0].route} end={exact.has(s.links[0].route)} onClick={leave.link(s.links[0].route)} data-testid="rail-key" data-section={s.label}
         className={({ isActive }) => cn(KEY, isActive ? 'bg-[var(--rail-on)] text-[var(--rail-on-words)]' : 'text-[var(--rail-quiet)] hover:bg-[var(--rail-hover)] hover:text-[var(--rail-words)]')}>
-        <KeyIcon s={s} /><span className="line-clamp-2 break-words max-w-full">{s.label}</span>
+        <KeyIcon s={s} /><span className="line-clamp-3 break-words max-w-full">{s.label}</span>
       </NavLink>
     ) : (
       <Key key={s.id} icon={resolveIcon(sectionIcon(s, SECTIONS))} label={s.label} on={here?.section.id === s.id} held={open?.what === s.id}

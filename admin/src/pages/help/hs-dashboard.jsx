@@ -41,7 +41,7 @@ export function Section() {
         widget&apos;s own area: for example, the cash widgets follow the cash-up
         permission, so View on Cash dashboard with Manage on Cash-up lets
         someone fill in the week without changing the layout. The checks need only{' '}
-        <strong>Use</strong> on Checklists and Food safety logs (see Modules &amp; Roles), and a
+        <strong>Use</strong> on Checklists and Food safety logs (see Roles and access), and a
         dashboard can be hidden from roles that don&apos;t need it (see Dashboards).
       </P>
       <DataTable

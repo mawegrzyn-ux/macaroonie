@@ -215,8 +215,8 @@ export function Section() {
         the menu, so a change goes live when you publish.
       </P>
       <P>
-        What guests and staff see leaves retail goods and services out of allergens: the
-        allergen matrix and the Allergens page don&apos;t list them, and on the till, kiosks, the
+        What guests and staff see leaves retail goods and services out of allergens:
+        Allergens by dish and the Allergy check don&apos;t list them, and on the till, kiosks, the
         website, online ordering and printed menus they show no allergens, diet tags or calories
         (a kiosk doesn&apos;t say &ldquo;No allergens listed&rdquo; for them). Pepper doesn&apos;t
         offer them as answers to allergy questions.
@@ -275,8 +275,8 @@ export function Section() {
         offers the copy&apos;s.
       </P>
       <P>
-        <strong>Copy options from another dish</strong>: in a dish&apos;s panel, under Variant
-        groups, pick a dish from <strong>Copy options from another dish</strong> (only dishes
+        <strong>Copy options from another dish</strong>: in a dish&apos;s panel, under Dish
+        options, pick a dish from <strong>Copy options from another dish</strong> (only dishes
         with option groups are listed). Its groups come over with that dish&apos;s prices; a
         group this dish already has takes those prices too, and its other groups stay.
       </P>
@@ -599,15 +599,15 @@ export function Section() {
         same menu is open in the menu editor, save one before changing the other, or the later
         save puts back the tags it loaded.
       </P>
-      <H3>The Allergens page and who can look things up</H3>
+      <H3>The Allergy check page and who can look things up</H3>
       <P>
-        <strong>Allergens</strong> (main menu, under Service) is the allergy check as a page of its own,
-        over the menus guests are served. It has its own permission, <strong>Allergy check</strong>, in
-        Modules &amp; Roles, so front-of-house staff can answer a guest&apos;s allergy question without
+        <strong>Allergy check</strong> (main menu, under Service) looks a dish up over the menus guests
+        are served. It has its own permission, <strong>Allergy check</strong>, in
+        Roles and access, so front-of-house staff can answer a guest&apos;s allergy question without
         access to Menus: every built-in role has it, and custom roles were given View. The same permission
-        decides who sees the dashboard widget, the Overview tile, the phone&apos;s Allergens tile and
-        Pepper&apos;s answers to allergy questions. Changing a dish&apos;s allergens stays on the Allergen
-        matrix, which needs Menus.
+        decides who sees the dashboard widget, the Overview tile, the phone&apos;s Allergy check tile and
+        Pepper&apos;s answers to allergy questions. Changing a dish&apos;s allergens stays on Allergens
+        by dish, which needs Menus.
       </P>
       <InfoBox type="tip">
         Add an <strong>Allergy check</strong> widget to an H&amp;S dashboard, or the Allergen
@@ -623,7 +623,7 @@ export function Section() {
       </InfoBox>
       <P>
         On a phone, open the Ops app (<strong>/mobile</strong>) and tap{' '}
-        <strong>Allergens</strong>. Pick the menu and search a dish; the menu and search box
+        <strong>Allergy check</strong>. Pick the menu and search a dish; the menu and search box
         stay at the top while you scroll. Tap <strong>Filter by allergen or diet</strong> to open
         the tag buttons; once a filter is on, the button says which (for example
         &ldquo;Free from Milk&rdquo;). Tap a dish to see its description and every tag by name.

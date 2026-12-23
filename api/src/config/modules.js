@@ -74,7 +74,7 @@ export const MODULES = [
   },
   {
     key:    'widget_test',
-    label:  'Try the booking widget',
+    label:  'Booking widget test',
     group:  'bookings',
     description: 'Iframe preview of the public booking widget.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
@@ -148,7 +148,7 @@ export const MODULES = [
     key:    'cash_dashboard',
     label:  'Cash dashboard',
     group:  'cash_recon',
-    description: 'Customisable dashboards of cash reconciliation widgets: week grid, balances, day tiles, wages paid, petty cash.',
+    description: 'Customisable dashboards of cash-up widgets: week grid, balances, day tiles, wages paid, petty cash.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'none' },
   },
   // The sales forecast (docs/FORECAST.md 8.1, step F2, migration 351): each
@@ -292,14 +292,14 @@ export const MODULES = [
   },
   {
     key:    'documentation',
-    label:  'Help + Docs',
+    label:  'Help and developer notes',
     core:   true,
     description: 'Operator user guide and developer docs.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'view' },
   },
   {
     key:    'issue_log',
-    label:  'Report a problem',
+    label:  'Reported problems',
     group:  'support',
     description: 'ITIL-style incident and problem tracking.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
@@ -384,7 +384,7 @@ export const MODULES = [
     key:    'pos_reports',
     label:  'Till reports',
     group:  'pos',
-    description: 'Till sales: X and Z reports, checks with their history, voids, discounts, refunds, offline conflicts, the print queue, filling the cash-up; kiosk analytics (guests\' visits to the kiosks, played back).',
+    description: 'Till sales: X and Z reports, checks with their history, voids, discounts, refunds, offline conflicts, the print queue, filling the cash-up; kiosk reports (guests\' visits to the kiosks, played back).',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
   {

@@ -16,7 +16,7 @@
   "admin/src/components/ai/attachments.jsx": {"button":4,"window":1},
   "admin/src/components/ai/mic.jsx": {"button":1},
   "admin/src/components/bookings/DepositBands.jsx": {"field":8},
-  "admin/src/components/bookings/NewBookingModal.jsx": {"button":14,"field":6,"window":4,"part":1},
+  "admin/src/components/bookings/NewBookingModal.jsx": {"field":3},
   "admin/src/components/bookings/TablePicker.jsx": {"button":1},
   "admin/src/components/brand/ApplyBrand.jsx": {"button":4},
   "admin/src/components/cashRecon/GloriaFood.jsx": {"button":23,"window":2,"part":1},

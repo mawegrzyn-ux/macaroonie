@@ -82,7 +82,7 @@ export function connector({ token }) {
         continue
       }
       if (res.status === 401 || res.status === 403) {
-        throw new ConnectorError('Loyverse rejected the access token. Make a new one in Loyverse (Integrations > Access tokens) and save it on the Integrations page.', { tokenProblem: true, status: res.status })
+        throw new ConnectorError('Loyverse rejected the access token. Make a new one in Loyverse (Integrations > Access tokens) and save it on the Sales imports page.', { tokenProblem: true, status: res.status })
       }
       if (res.status === 402) throw new ConnectorError('Loyverse says API access isn\'t active on this account.', { tokenProblem: true, status: 402 })
       if (res.status === 404) throw new ConnectorError('Loyverse has no ' + path + '.', { status: 404 })

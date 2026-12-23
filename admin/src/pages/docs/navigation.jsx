@@ -11,7 +11,7 @@ export const order = 230
 export function Section() {
   return (
     <section id="navigation" data-doc="">
-      <H2>Navigation</H2>
+      <H2>Side menu</H2>
       <P>
         The menu is a tree per tenant, arranged on the Side menu page (migration 091), pruned to the
         person&apos;s role by the server and sent with <Mono>/api/me</Mono>. The office draws it as a rail.

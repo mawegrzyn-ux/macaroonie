@@ -505,7 +505,7 @@ export const subjects = [
     one: 'staff role',
     area: 'staff',
     module: STAFF,
-    about: 'The roles on the Staff roles page, shared by every venue, with the multiplier each gives a person\'s tip points as set this week (each week on the rota uses that week\'s).',
+    about: 'The roles on the Job roles page, shared by every venue, with the multiplier each gives a person\'s tip points as set this week (each week on the rota uses that week\'s).',
     from: 'staff_roles',
     name: 'name',
     fields: {
