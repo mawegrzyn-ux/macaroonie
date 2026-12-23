@@ -53,7 +53,14 @@ export function Section() {
         <Mono>pack_base_qty</Mono>; <Mono>last</Mono> the latest received line at the venue (<Mono>invoice_price</Mono>,
         else <Mono>price</Mono>, per pack); <Mono>average</Mono> the received lines of the last{' '}
         <Mono>AVERAGE_DAYS</Mono> (90) weighted by quantity (only older ones: <Mono>no_recent</Mono>, not{' '}
-        <Mono>no_receipts</Mono>); a received line whose <Mono>base_unit</Mono> isn&apos;t the item&apos;s is left out
+        <Mono>no_receipts</Mono>); at a venue <Mono>last</Mono> and <Mono>average</Mono> read the venue&apos;s stock
+        ledger instead (<Mono>ctx.paid</Mono> from <Mono>loadPaid()</Mono> in <Mono>costingSvc.js</Mono>, stock&apos;s{' '}
+        <Mono>costLookup()</Mono>: the weighted average following transfers in and returns as credited, the last paid
+        with <Mono>how: &apos;transfer&apos;</Mono> when it came by transfer); the 90-day window is the group&apos;s
+        figure (no venue) only. Menu margins (<Mono>GET /api/menu-margins ?basis</Mono>) and scenarios (preview and
+        one, <Mono>?basis</Mono>, not stored) cost at the basis asked for; a meal deal&apos;s row carries{' '}
+        <Mono>typical_cost</Mono> and <Mono>typical_picks</Mono> (the pick mix of the last <Mono>COVERAGE_DAYS</Mono>
+        days). A received line whose <Mono>base_unit</Mono> isn&apos;t the item&apos;s is left out
         (its pack size is in the old unit); usable cost = cost / (yield / 100), never cost x (1 + waste). <Mono>recipeCost(recipe, ctx)</Mono> returns <Mono>{'{ cost, per_unit, unit, makes, lines, gaps, coverage, complete }'}</Mono>:
         a line&apos;s cost is <Mono>toBase()</Mono> / yield x cost per base unit; a prep recipe inside is costed by its
         own <Mono>per_unit</Mono> (total / (yield_qty x (1 - loss))) with the line converted by{' '}
@@ -300,6 +307,28 @@ export function Section() {
         cell back), <Mono>recipe_coverage</Mono> (read); the plain form <Mono>recipe</Mono> (<Mono>forms/recipes.js</Mono>,
         the route&apos;s <Mono>RecipeNewBody</Mono>). Evaluation: <Mono>api/eval/tasks/recipes.mjs</Mono> (9 tasks;{' '}
         <Mono>--only=recipes</Mono>).
+      </P>
+      <P>
+        Recipe history (inventory.recipe-cost-history, migration 379): <Mono>recipe_versions</Mono> (RLS forced) keeps a
+        recipe&apos;s content each time what it costs by changes: kind, <Mono>yield_qty</Mono>, <Mono>yield_unit</Mono>,{' '}
+        <Mono>portions</Mono>, <Mono>loss_pct</Mono>, status, in use, <Mono>variant_of</Mono> and its lines (no line ids),
+        in <Mono>loadRecipes()</Mono>&apos;s shape. The database writes it: deferred constraint triggers on{' '}
+        <Mono>recipes</Mono> and <Mono>recipe_lines</Mono> call <Mono>keep_recipe_version()</Mono> at the end of the
+        transaction (one version per transaction, <Mono>valid_from</Mono> = its start; nothing when the content hash is
+        the latest version&apos;s). The migration seeded one version per recipe at its <Mono>updated_at</Mono>{' '}
+        (<Mono>seeded</Mono>). <Mono>shared/recipeHistory.js</Mono>: <Mono>recipesAt()</Mono> (the recipes at a moment;{' '}
+        <Mono>unknown</Mono>, <Mono>added</Mono>, <Mono>later: &apos;first&apos;</Mono>), <Mono>versionChanges()</Mono>,{' '}
+        <Mono>changeSplit()</Mono>. <Mono>costingSvc.js</Mono>: <Mono>loadVersions()</Mono>, <Mono>loadRecipesAt()</Mono>,{' '}
+        <Mono>lineItemIds()</Mono>. <Mono>services/recipeHistorySvc.js</Mono>: <Mono>recipeHistory()</Mono> (GET{' '}
+        <Mono>/api/recipes/:id/history ?venue_id</Mono>, Recipes view, money with Costing view: newest first, at most 50,
+        each version&apos;s changes, its cost when saved and at today&apos;s prices), <Mono>costsAt()</Mono> and{' '}
+        <Mono>dayEnd()</Mono> (the report work <Mono>recipe_cost_history</Mono>, subject{' '}
+        <Mono>recipes.cost_history</Mono>: rows at the end of each range&apos;s first and last day).{' '}
+        <Mono>whyCostChanged()</Mono> costs then on the recipes then (<Mono>later: &apos;first&apos;</Mono>) and the menu
+        live then (<Mono>loadMenuVersions(..., {'{ at }'})</Mono>): <Mono>from_recipes</Mono>, <Mono>from_prices</Mono>,{' '}
+        <Mono>price_then_pence</Mono>, <Mono>on_menu_then</Mono>, <Mono>recipes_changed[].changes</Mono>,{' '}
+        <Mono>recipes_no_history</Mono>. Admin: <Mono>components/recipes/History.jsx</Mono> (lazy, loaded on a tap; test
+        ids <Mono>recipe-history*</Mono>, <Mono>recipe-version*</Mono>).
       </P>
       <InfoBox type="info">
         Phase 5 (27 Nov 2026) built usage from sales on the same walk: <Mono>usageOf()</Mono>, <Mono>recipeUsage()</Mono>,

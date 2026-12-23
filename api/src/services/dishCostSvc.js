@@ -14,7 +14,9 @@
 //   loadScopes(tx, tenantId)          { venues, streams, types, names }
 //   loadCostingSettings(tx, tenantId) the targets (30 and 35 when none are saved)
 //   goodsIndex(tx, tenantId)          Map barcode -> inventory item
-//   loadDishCosting(tx, tenantId, venueId, { basis, menus, recipes })
+//   loadDishCosting(tx, tenantId, venueId, { basis, menus, recipes, itemIds })
+//                                        (itemIds: items to price beyond the recipes' and
+//                                        option rules', as a past version's lines)
 //                                     the engine's ctx for dishes: loadCosting()'s
 //                                     with all of the above
 //   menusFor(tx, tenantId, version)   every menu, live (what tills sell) or draft
@@ -110,7 +112,7 @@ export async function goodsIndex(tx, tenantId) {
  * names, goods and the dishes of `menus`. The items option rules add or
  * swap in are priced too.
  */
-export async function loadDishCosting(tx, tenantId, venueId = null, { basis = 'standard', menus = [], recipes = null } = {}) {
+export async function loadDishCosting(tx, tenantId, venueId = null, { basis = 'standard', menus = [], recipes = null, itemIds: more = [] } = {}) {
   const [all, links, rules, options, scopes, goods] = await Promise.all([
     recipes || loadRecipes(tx, tenantId),
     loadLinks(tx, tenantId),
@@ -119,7 +121,7 @@ export async function loadDishCosting(tx, tenantId, venueId = null, { basis = 's
     loadScopes(tx, tenantId),
     goodsIndex(tx, tenantId),
   ])
-  const itemIds = rules.flatMap(r => [r.item_id, r.swap_item_id]).filter(Boolean)
+  const itemIds = [...rules.flatMap(r => [r.item_id, r.swap_item_id]).filter(Boolean), ...more]
   const base = await loadCosting(tx, tenantId, venueId, { basis, recipes: all, itemIds })
   return { ...base, links, rules, options, names: scopes.names, scopes, goods, dishes: dishMap(menus) }
 }

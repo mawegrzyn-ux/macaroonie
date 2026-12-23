@@ -1025,12 +1025,12 @@ export const creepTools = [
     modules: ['costing'],
     title: 'Why a dish\'s cost changed',
     description:
-      'A dish on a live menu: what one serving costs now against what the same recipe cost at the start of a day (30 ' +
-      'days ago unless a day is given), from the supplier price history, which ingredients\' prices moved and by how much ' +
-      'and what each did to a serving, its cost % then and now at today\'s menu price against the targets, the recipes ' +
-      'changed since (recipes keep no history, so only prices are compared, on today\'s recipe), and the price creep ' +
-      'alerts recorded for it since (a price change that took it over its cost target or limit). Costing view; supplier ' +
-      'names and packs need purchasing prices too.',
+      'A dish on a live menu: what one serving costs now against what it cost at the start of a day (30 days ago unless ' +
+      'a day is given), on the recipes as they were then and that day\'s supplier prices; how much of the change came from ' +
+      'recipe changes and how much from supplier prices; which ingredients\' prices moved, by how much and what each did ' +
+      'to a serving; the recipes changed since and what changed in each; its cost % then at the menu price then and now ' +
+      'at today\'s, against the targets; and the price creep alerts recorded for it since (a price change that took it ' +
+      'over its cost target or limit). Costing view; supplier names and packs need purchasing prices too.',
     input: z.object({
       dish: z.string().trim().min(1).max(200).describe('The dish\'s name on the menu'),
       menu: z.string().trim().max(120).optional().describe('The menu, when dishes on two menus share the name'),
@@ -1057,8 +1057,13 @@ export const creepTools = [
         cost_now: r.cost_now == null ? 'not costed' : pounds(r.cost_now) + ' a serving',
         ...(r.change != null ? { change: signed(r.change) + (r.change_pct != null ? ' (' + (r.change_pct >= 0 ? 'up ' : 'down ') + Math.abs(r.change_pct) + '%)' : '') } : {}),
         ...(r.cost_pct_then != null || r.cost_pct_now != null ? {
-          cost_pct: (pct(r.cost_pct_then) || 'none') + ' then, ' + (pct(r.cost_pct_now) || 'none') + ' now, at today\'s menu price' +
+          cost_pct: (r.on_menu_then === false ? '' : (pct(r.cost_pct_then) || 'none') + ' then' + (r.price_then_pence != null ? ' at ' + pounds(r.price_then_pence / 100) : '') + ', ') +
+            (pct(r.cost_pct_now) || 'none') + ' now' + (r.price_pence != null ? ' at ' + pounds(r.price_pence / 100) : '') +
             ' (target ' + pct(r.thresholds?.target_pct) + ', limit ' + pct(r.thresholds?.limit_pct) + ')',
+        } : {}),
+        ...(r.on_menu_then === false ? { menu_then: 'Not on the live menu then: no cost % then' } : {}),
+        ...(r.from_recipes != null && r.from_prices != null && r.change != null ? {
+          change_from: signed(r.from_recipes) + ' from recipe changes, ' + signed(r.from_prices) + ' from supplier prices',
         } : {}),
         // A meal deal: its cost, cost % and what moved are all at the picks with its highest cost %.
         ...(r.picks_now?.length ? {
@@ -1067,7 +1072,12 @@ export const creepTools = [
         } : {}),
         moved: moved.length ? moved.map(m => moveText(m, r.sees_prices)) : ['No ingredient\'s supplier price moved since then.'],
         ...(r.no_history?.length ? { no_price_history_then: r.no_history.join(', ') + ': no price recorded before then, so taken as today\'s' } : {}),
-        ...(r.recipes_changed?.length ? { recipes_changed_since: r.recipes_changed.map(x => x.name).join(', ') + ' (recipes keep no history: this compares prices only, on today\'s recipe)' } : {}),
+        ...(r.recipes_changed?.length ? {
+          recipes_changed_since: r.recipes_changed.map(x => x.name + (x.added ? ': made since then' + (x.changes.length ? ', changed since: ' + x.changes.join('; ') : '') : ' (last ' + dayWords(String(x.at).slice(0, 10)) + '): ' + x.changes.join('; '))),
+        } : {}),
+        ...(r.recipes_no_history?.length ? {
+          recipes_no_history_then: r.recipes_no_history.map(x => x.name + ': no history kept back then, so taken as it was on ' + (x.as_of ? dayWords(String(x.as_of).slice(0, 10)) + ' ' + String(x.as_of).slice(0, 4) : 'its first kept version') + ' (a change between then and that day is not counted)'),
+        } : {}),
         ...(r.uncosted?.length ? { not_costed: r.uncosted.map(g => g.text) } : {}),
         ...(r.alerts?.length ? {
           price_creep_alerts: r.alerts.map(a => dayWords(a.day) + ': crossed ' + pct(a.threshold_pct) + ' at ' + a.venue + ' (' +

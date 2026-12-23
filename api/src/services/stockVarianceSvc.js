@@ -209,8 +209,8 @@ export async function foodSales(tx, tenantId, period, { now = new Date() } = {})
 }
 
 /**
- * One price per item for the period: the average paid at the venue over the
- * 90 days before its end, else the last paid, else the standard price
+ * One price per item for the period: the weighted average paid at the venue
+ * at its end (carried through the ledger, costLookup()), else the last paid, else the standard price
  * (chooseQuote()'s). -> Map(item_id -> { per_base, how } | null)
  */
 async function pricesAt(tx, tenantId, venueId, itemIds, at) {

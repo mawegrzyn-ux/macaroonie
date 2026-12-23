@@ -80,8 +80,8 @@ export const MAX_DEPTH = 5
 export const AVERAGE_DAYS = 90
 export const BASES = [
   { key: 'standard', label: 'Standard', hint: 'The price each venue orders on today (its supplier choice, else the group\'s, else the cheapest).' },
-  { key: 'last', label: 'Last paid', hint: 'The latest price paid at the venue: the invoice\'s price, else the price ordered at.' },
-  { key: 'average', label: 'Average paid', hint: 'The average paid at the venue over the last ' + AVERAGE_DAYS + ' days, by quantity received.' },
+  { key: 'last', label: 'Last paid', hint: 'The latest price paid at the venue (the invoice\'s price, else the price ordered at), or what came in by transfer at the sending venue\'s average. Without a venue: the latest across the group.' },
+  { key: 'average', label: 'Average paid', hint: 'The weighted average paid for what the venue holds, carried through its stock: deliveries and transfers in weigh by what was on hand, and what went back to a supplier leaves at what it was credited. Without a venue: the group\'s average over the last ' + AVERAGE_DAYS + ' days, by quantity received.' },
 ]
 export const BASIS_KEYS = BASES.map(b => b.key)
 export const KINDS = [
@@ -178,7 +178,11 @@ export const asBought = (usable, yieldPct) => round6(num(usable) / (num(yieldPct
  * received, problem }. problem: 'no_price' (standard: no supplier price),
  * 'no_receipts' (last, average: nothing received there in the item's base
  * unit) or 'no_recent' (average: nothing received there in the last
- * AVERAGE_DAYS days, only before).
+ * AVERAGE_DAYS days, only before). With data.paid (a venue's stock ledger,
+ * inventory.paid-cost-follows-stock) last and average at a venue are read
+ * from it: the weighted average carried through the ledger and the last paid
+ * (how 'transfer' when it came in by transfer); the receipts window is then
+ * for the group's own figure (no venue) only.
  */
 export function itemCost(item, venueId, data = {}, basis = 'standard') {
   const y = yieldOf(item)
@@ -189,6 +193,19 @@ export function itemCost(item, venueId, data = {}, basis = 'standard') {
   })
   if (!item) return out(null)
   if (basis === 'last' || basis === 'average') {
+    // At a venue, what was paid carried through its stock ledger (data.paid: venue|item ->
+    // paidLedger()'s reading, loaded by costingSvc's loadCosting()): the weighted average, following
+    // transfers in and returns as credited, and the last paid (a delivery's or a transfer in's).
+    const led = venueId != null && data.paid ? get(data.paid, venueId + '|' + item.id) : undefined
+    if (led !== undefined) {
+      if (!led) return out(null)
+      if (basis === 'last') {
+        if (led.last == null) return out(null)
+        return out(led.last, { how: led.last_from === 'transfer_in' ? 'transfer' : 'last', at: led.last_at ?? null, received: 1 })
+      }
+      if (led.average == null) return out(null)
+      return out(led.average, { how: 'average', received: 1 })
+    }
     // A pack size in another unit (booked in before the item's base unit changed) is no price per base unit.
     const all = (get(data.receipts, item.id) || []).filter(r => num(r.packs) > 0 && num(r.pack_base_qty) > 0
       && (r.base_unit == null || r.base_unit === item.base_unit))
@@ -1604,6 +1621,9 @@ export function dishMargin(item, section, menu, scope, ctx, { rates = [], settin
       net_pence: from.net_pence, vat_pence: from.vat_pence, cost: null, cost_pence: null, cost_min: dc.min, cost_max: dc.max,
       gp_pence: null, gp_min_pence: r?.gp_low.gp_pence ?? null, gp_max_pence: r?.gp_high.gp_pence ?? null, cost_pct: null, gp_pct: null,
       cost_pct_min: r?.pct_low.cost_pct ?? null, cost_pct_max: r?.pct_high.cost_pct ?? null, band: costBand(r?.pct_high.cost_pct, t),
+      // The typical cost (inventory.margins-deal-typical): its typical picks (typicalPicks(): the most picked
+      // from sales, else each step's first) and their cost, shown beside the range.
+      typical_cost: dc.typical ?? null, typical_picks: (dc.typical_picks || []).map(p => get(ctx.dishes, p.dish_id)?.name ?? null).filter(Boolean),
       range: r ? {
         cost_pct_min_picks: r.pct_low.picks, cost_pct_max_picks: r.pct_high.picks,
         cost_pct_min_pick_ids: r.pct_low.pick_ids, cost_pct_max_pick_ids: r.pct_high.pick_ids,

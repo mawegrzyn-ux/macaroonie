@@ -32,6 +32,10 @@
 //                            editor's live cost): nothing is written; a recipe
 //                            inside itself comes back as `nesting`, not refused
 //   POST   /                 a new recipe with its lines
+//   GET    /:recipeId/history ?venue_id   the kept versions (migration 379),
+//                           newest first, at most 50: what changed in each and,
+//                           with Costing View, its cost then (that moment's
+//                           recipes and prices) and at today's prices
 //   PUT    /:recipeId        the whole recipe: every field and its lines (all
 //                            replaced), as the page holds it (rule 13)
 //   POST   /:recipeId/copy   { name?, variant? } a copy with its lines, a draft;
@@ -64,6 +68,7 @@ import { httpError } from '../middleware/error.js'
 import { loadVenue } from '../services/purchasingSvc.js'
 import { loadRecipes, loadCosting, loadCostItems, recipeView } from '../services/costingSvc.js'
 import { salesCoverageFor } from '../services/recipeCoverageSvc.js'
+import { recipeHistory } from '../services/recipeHistorySvc.js'
 import { recipeCost, nestingProblem, needsCheck, BASIS_KEYS, YIELD_UNITS, unitChoices, recipeUnitChoices } from '../../../shared/costing.js'
 import { PRICES_MODULE, seesPurchasingPrices, UNITS } from '../../../shared/procurement.js'
 import { webLink } from '../../../shared/links.js'
@@ -524,6 +529,19 @@ export default async function recipeRoutes(app) {
         left_out: c.left_out.map(l => ({ dish_id: l.dish_id, name: l.name, reason: l.reason, why: l.why, ...(money ? { sales_pence: l.sales_pence } : {}) })),
         can: { money },
       }
+    })
+  })
+
+  // Recipe history (migration 379): the kept versions, newest first, with what changed and, with
+  // Costing View, what each cost then and at today's prices.
+  app.get('/:recipeId/history', { preHandler: canView }, async req => {
+    const q = OneQuery.parse(req.query || {})
+    const a = await access(req)
+    return withTenant(req.tenantId, async tx => {
+      const venue = await venueOf(tx, req.tenantId, q.venue_id)
+      const h = await recipeHistory(tx, req.tenantId, req.params.recipeId, { venueId: venue?.id ?? null, costs: a.costs })
+      if (!h) throw httpError(404, 'Recipe not found')
+      return { venue: venue ? { id: venue.id, name: venue.name } : null, ...h }
     })
   })
 

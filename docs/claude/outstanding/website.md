@@ -272,3 +272,6 @@ The grip is rota's `SortableRow` (`admin/src/components/staff/shared.jsx`, `w-11
 
 **513. Website: POST /pages ignores `is_legal`** *(noted 22 Dec 2026, older than nested pages)*
 `PageBody` takes `is_legal`, but the INSERT in `POST /website/pages` doesn't write it (only `PATCH /pages/:id` does), so a page made with `is_legal: true` isn't a legal page (its names filled in, the footer's legal links) until a PATCH sets it. The admin's new page form doesn't send it, and `POST /legal-pages` makes the legal pages; the nested pages test sets it with a PATCH. Write it in the INSERT, or take it out of the POST's schema.
+
+**610. Website: the Publish and Staging windows weren't checked at phone width** *(noted 23 Dec 2026, publish window tidy-up)*
+The browser check ran at 1280 and 1015 px. Below about 640 px the publish window's five tabs scroll sideways (`overflow-x-auto` on the tab bar) rather than wrap; it works but hides Preview links off the edge on a phone. Check at 390 px if the builder is ever used on a phone.

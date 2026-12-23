@@ -9,17 +9,26 @@
 // Read as the tenant and filtered by tenant_id, as every query is.
 //
 //   loadRecipes(tx, tenantId)            Map id -> recipe with its lines
+//   loadVersions(tx, tenantId, ids)      recipe_versions rows (migration 379), oldest
+//                                        first; recipesAt() of shared/recipeHistory.js
+//                                        makes them the recipes of a past moment
+//   loadRecipesAt(tx, tenantId, at, { strict, later, recipes })
+//                                        { recipes, unknown, added, versions }: every
+//                                        recipe as it was at `at`
 //   loadCosting(tx, tenantId, venueId, { basis, recipes, itemIds })
 //                                        the ctx recipeCost() / explain() take
 //                                        (itemIds: items no recipe line uses
 //                                        to price too, as option rules' items):
 //                                        { items, recipes, quotes, preferred,
-//                                        receipts, since, venueId, basis }
+//                                        receipts, since, venueId, basis, paid }
+//                                        (paid: at a venue, whatever the basis,
+//                                        loadPaid(): its stock ledger's figures)
 //   recipeView(recipe, ctx, { costs, prices })   a recipe with its cost, lines,
 //                                        gaps and coverage; money only with costs
 
 import { loadItemQuotes, loadPreferred } from './purchasingSvc.js'
 import { recipeCost, explain, AVERAGE_DAYS, BASIS_KEYS } from '../../../shared/costing.js'
+import { recipesAt } from '../../../shared/recipeHistory.js'
 
 const RECIPE_COLS = tx => tx`
   r.id, r.name, r.kind, r.category, r.yield_qty::float8 AS yield_qty, r.yield_unit, r.portions::float8 AS portions,
@@ -41,6 +50,26 @@ export async function loadRecipes(tx, tenantId, ids = null) {
   const map = new Map(rows.map(r => [r.id, { ...r, lines: [] }]))
   for (const l of lines) map.get(l.recipe_id)?.lines.push(l)
   return map
+}
+
+/** The kept versions of every recipe of the group (or these), oldest first. */
+export function loadVersions(tx, tenantId, ids = null) {
+  return tx`
+    SELECT recipe_id, valid_from, content, seeded FROM recipe_versions
+     WHERE tenant_id = ${tenantId} ${ids ? tx`AND recipe_id = ANY(${ids}::uuid[])` : tx``}
+     ORDER BY recipe_id, valid_from`
+}
+
+/** Every recipe of the group as it was at `at` (recipesAt()), with the versions read. */
+export async function loadRecipesAt(tx, tenantId, at, { strict = false, later = 'leave', recipes = null } = {}) {
+  const [now, versions] = await Promise.all([recipes || loadRecipes(tx, tenantId), loadVersions(tx, tenantId)])
+  return { ...recipesAt(now, versions, at, { strict, later }), now, versions }
+}
+
+/** The item ids any line of these recipes (a Map or a list) uses. */
+export function lineItemIds(recipes) {
+  const list = recipes instanceof Map ? [...recipes.values()] : recipes || []
+  return [...new Set(list.flatMap(r => (r.lines || []).map(l => l.item_id).filter(Boolean)))]
 }
 
 /** Inventory items by id with their own units (no prices). */
@@ -98,6 +127,25 @@ export async function loadReceipts(tx, tenantId, itemIds, venueId = null) {
 }
 
 /**
+ * What was paid for these items at a venue now, carried through its stock
+ * ledger (stock's costLookup(): the weighted average following transfers in
+ * and returns as credited, and the last paid): Map 'venue|item' -> { average,
+ * last, last_from, last_at } or null (nothing paid there). Stock's service
+ * is loaded when asked for: it reads this file's loaders too.
+ */
+export async function loadPaid(tx, tenantId, venueId, itemIds) {
+  const out = new Map()
+  if (!itemIds.length) return out
+  const { costLookup } = await import('./stockSvc.js')
+  const read = await costLookup(tx, tenantId, [venueId], itemIds, null, { how: true })
+  for (const id of itemIds) {
+    const p = read(venueId, id, null)
+    out.set(venueId + '|' + id, p ? { average: p.how === 'average' ? p.per_base : null, last: p.last ?? null, last_from: p.last_from ?? null, last_at: p.last_at ?? null } : null)
+  }
+  return out
+}
+
+/**
  * The cost engine's ctx for one venue (null = the group's own prices) on a
  * basis: every recipe (passed in when already loaded), the items their lines
  * use, those items' prices and what was received of them.
@@ -106,14 +154,16 @@ export async function loadCosting(tx, tenantId, venueId = null, { basis = 'stand
   const all = recipes || await loadRecipes(tx, tenantId)
   // The items the recipes' lines use, and any more asked for (the items option rules add or swap in).
   const itemIds = [...new Set([...[...all.values()].flatMap(r => r.lines.map(l => l.item_id).filter(Boolean)), ...more.filter(Boolean)])]
-  const [items, quotes, preferred, got] = await Promise.all([
+  const [items, quotes, preferred, got, paid] = await Promise.all([
     loadCostItems(tx, tenantId, itemIds),
     loadItemQuotes(tx, tenantId, itemIds),
     loadPreferred(tx, tenantId, itemIds),
     loadReceipts(tx, tenantId, itemIds, venueId),
+    // At a venue on every basis: the recipe page's columns show Last and Average paid beside Standard.
+    venueId ? loadPaid(tx, tenantId, venueId, itemIds) : null,
   ])
   return {
-    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since,
+    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since, ...(paid ? { paid } : {}),
     venueId: venueId ?? null, basis: BASIS_KEYS.includes(basis) ? basis : 'standard',
   }
 }

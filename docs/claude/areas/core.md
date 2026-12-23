@@ -70,7 +70,7 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 ├── scripts/          Server scripts the deploy runs (nginx, the domain sync), the area checker, session-timings
 ├── setup.sh          One-shot Lightsail server setup script
 ├── deploy.sh         Subsequent deployment script
-├── .claude/skills/   Project skills for Claude Code (SKILL.md each, scripts beside): feature step, test DB, browser check and its harness, CI lessons, PR and merge
+├── .claude/skills/   Project skills for Claude Code (SKILL.md each, scripts beside): feature step, test DB, browser check and its harness, CI lessons, PR and merge, front-end design
 ├── .claude/settings.json  Claude Code's deny rules and the guard hook for this project (Mistakes to avoid: the deny rules, the guard hook); .claude/settings.local.json is each person's own and not tracked
 ├── .claude/hooks/guard.mjs  The PreToolUse guard (plain Node, any OS): migration names, numbers and edits, BOM and no-break spaces, model ids in commits and PR text, rm with a variable; tests in scripts/testing/test/guard-hook.test.mjs
 ├── scripts/check-rules.mjs  CI's Rules check: the guard hook's rules (its own patterns, imported) on a whole branch, for commits made outside a session; tests in scripts/testing/test/check-rules.test.mjs

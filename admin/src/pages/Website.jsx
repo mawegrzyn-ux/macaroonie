@@ -18,7 +18,7 @@ import {
   Search, BarChart3, Eye, EyeOff, Check, X, Trash2, GripVertical,
   Plus, ExternalLink, Loader2, HelpCircle, Copy, Shield, Megaphone,
   PanelTop, PanelBottom, Rocket, CalendarClock, History, Link2,
-  Lock, Unlock, Blocks, CalendarCheck, ArrowRight,
+  Lock, Unlock, Blocks, CalendarCheck, ArrowRight, GitCompare, ListChecks, CheckCircle2, XCircle,
 } from 'lucide-react'
 import {
   DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
@@ -275,7 +275,7 @@ function OnboardingCard({ venueId, venueName, onCreated }) {
 
 // ── Tenant-level: domain + publish ───────────────────────────
 
-function CopyChip({ value, label }) {
+function CopyChip({ value, label, className }) {
   const [copied, setCopied] = useState(false)
   async function copy() {
     if (!value) return
@@ -287,7 +287,7 @@ function CopyChip({ value, label }) {
   }
   return (
     <button type="button" onClick={copy} disabled={!value}
-      className="inline-flex items-center gap-1.5 font-mono text-xs bg-muted border rounded-md px-2 py-1 min-h-[32px] hover:bg-accent disabled:opacity-40">
+      className={cn('inline-flex items-center gap-1.5 font-mono text-xs bg-muted border rounded-md px-2 py-1 min-h-[32px] hover:bg-accent disabled:opacity-40 touch-manipulation', className)}>
       {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
       <span className="break-all text-left">{label || value || '—'}</span>
     </button>
@@ -550,10 +550,11 @@ function defaultScheduleValue() {
 // ── Publish (modal) ───────────────────────────────────────────
 //
 // Opened from the Publish button at the top of the website menu
-// (PublishButton, which also has a Staging link that opens the staging
-// site in a new tab). Three tabs: Publish (the staging link and password,
-// what would change with Show changes per page, publish now, schedule),
-// History (the last 10 publishes: Preview, Share link, Copy to staging and
+// (PublishButton; its Staging button beside it opens StagingModal: the
+// staging address, Open staging and the password). Five tabs: Publish (a
+// summary: how many changes, the check's problems and warnings, Publish now
+// and Schedule), Changes (the change list with Show changes per page), Check
+// (the check before publishing, Go to, the Publish anyway tick), History (the last 10 publishes: Preview, Share link, Copy to staging and
 // Put live now: PublishHistory.jsx, website S3 part 2) and Preview links
 // (links to share: PreviewLinks.jsx, part 3). Only Manage on Website sees the
 // button, so View sees none of it. The Domain section keeps the address and
@@ -680,7 +681,7 @@ function StagingPassword({ access }) {
           </p>
           <p className="text-xs text-muted-foreground">
             {access.protected
-              ? <>Visitors to staging are asked for it. The Staging buttons here open it without typing it.
+              ? <>Visitors to staging are asked for it. Open staging here, and View staging in the publish window, open it without typing it.
                   {access.updated_at && <> Set {publishedLabel(access.updated_at)}{access.updated_by ? ` by ${access.updated_by}` : ''}.</>}</>
               : 'Optional. Without one, anyone who has the staging link can see your draft.'}
           </p>
@@ -697,21 +698,21 @@ function StagingPassword({ access }) {
           <div className="flex items-stretch gap-2">
             <input id="staging-pw" type={show ? 'text' : 'password'} value={pw} autoComplete="new-password"
               onChange={e => setPw(e.target.value)} maxLength={200}
-              className="flex-1 min-w-0 min-h-[44px] border rounded-md px-3 text-sm touch-manipulation" />
+              className="flex-1 min-w-0 min-h-[48px] border rounded-md px-3 text-sm touch-manipulation" />
             <button type="button" onClick={() => setShow(v => !v)}
               aria-label={show ? 'Hide password' : 'Show password'}
-              className="shrink-0 w-11 min-h-[44px] inline-flex items-center justify-center border rounded-md hover:bg-accent touch-manipulation">
+              className="shrink-0 w-12 min-h-[48px] inline-flex items-center justify-center border rounded-md hover:bg-accent touch-manipulation">
               {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
           <p className="text-[11px] text-muted-foreground">At least 6 characters. Share it with whoever needs to see the preview.</p>
           <div className="flex gap-2">
             <button type="submit" disabled={tooShort || save.isPending}
-              className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md disabled:opacity-50 touch-manipulation">
+              className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md disabled:opacity-50 touch-manipulation">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save password
             </button>
             <button type="button" onClick={() => { setMode(null); setPw(''); save.reset() }}
-              className="flex-1 min-h-[44px] text-sm border rounded-md hover:bg-accent touch-manipulation">
+              className="flex-1 min-h-[48px] text-sm border rounded-md hover:bg-accent touch-manipulation">
               Cancel
             </button>
           </div>
@@ -723,11 +724,11 @@ function StagingPassword({ access }) {
           <p className="text-xs text-destructive">Remove the password? Anyone with the staging link will see your draft again.</p>
           <div className="flex gap-2">
             <button type="button" onClick={() => save.mutate(null)} disabled={save.isPending}
-              className="flex-1 min-h-[44px] text-sm bg-destructive text-destructive-foreground rounded-lg disabled:opacity-50 touch-manipulation">
+              className="flex-1 min-h-[48px] text-sm bg-destructive text-destructive-foreground rounded-lg disabled:opacity-50 touch-manipulation">
               {save.isPending ? 'Removing…' : 'Yes, remove'}
             </button>
             <button type="button" onClick={() => setMode(null)}
-              className="flex-1 min-h-[44px] text-sm border rounded-lg hover:bg-accent touch-manipulation">
+              className="flex-1 min-h-[48px] text-sm border rounded-lg hover:bg-accent touch-manipulation">
               Cancel
             </button>
           </div>
@@ -737,12 +738,12 @@ function StagingPassword({ access }) {
       {mode === null && (
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => open('set')}
-            className="min-h-[44px] inline-flex items-center gap-1.5 border text-sm font-medium rounded-md px-3 hover:bg-accent touch-manipulation">
+            className="min-h-[48px] inline-flex items-center gap-1.5 border text-sm font-medium rounded-md px-3 hover:bg-accent touch-manipulation">
             <Lock className="w-3.5 h-3.5" /> {access.protected ? 'Change password' : 'Add a password'}
           </button>
           {access.protected && (
             <button type="button" onClick={() => open('remove')}
-              className="min-h-[44px] inline-flex items-center gap-1.5 border border-destructive/40 text-destructive text-sm rounded-md px-3 hover:bg-destructive/5 touch-manipulation">
+              className="min-h-[48px] inline-flex items-center gap-1.5 border border-destructive/40 text-destructive text-sm rounded-md px-3 hover:bg-destructive/5 touch-manipulation">
               <Unlock className="w-3.5 h-3.5" /> Remove password
             </button>
           )}
@@ -752,24 +753,23 @@ function StagingPassword({ access }) {
       {errText && <p className="text-xs text-destructive">{errText}</p>}
 
       <p className="text-[11px] text-muted-foreground" data-testid="staging-password-previews">
-        Preview links (their own tab) don&apos;t use this password: adding, changing or removing it leaves them
+        Preview links (a tab of the publish window) don&apos;t use this password: adding, changing or removing it leaves them
         working. Stop a preview link on its own in Preview links.
       </p>
     </div>
   )
 }
 
-// Manage on Website only: Website doesn't draw it for View.
-export function PublishButton({ tenantSite, onClick }) {
-  const ts = tenantSite || {}
+// Manage on Website only: Website doesn't draw it for View. onStaging opens
+// the Staging window (the address, Open staging and the password).
+export function PublishButton({ tenantSite, onClick, onStaging }) {
   // When it was last published comes from the live History row
   // (publish-status), never from tenant_site (migration 340).
+  const ts = tenantSite || {}
   const st = usePublishStatus()
   const access = useStagingAccess()
-  const openStaging = useOpenStaging(access)
   const count = st && !st.never_published && !st.in_sync ? st.changes.length : 0
   const when = st?.published_at ? agoLabel(st.published_at) : null
-  const stagingUrl = ts.subdomain_slug ? (access?.url || `https://staging-${ts.subdomain_slug}.macaroonie.com`) : null
   let line = null, tone
   if (!st) { line = null }
   else if (st.never_published) { line = 'Not published yet'; tone = 'text-amber-600' }
@@ -791,16 +791,14 @@ export function PublishButton({ tenantSite, onClick }) {
             </span>
           )}
         </button>
-        {stagingUrl && (
-          <a href={stagingUrl} target="_blank" rel="noopener" onClick={openStaging}
-            title={access?.protected ? 'Open the staging site in a new tab (password protected)' : 'Open the staging site in a new tab'}
-            aria-label="Open staging site"
-            className="relative shrink-0 w-12 min-h-[48px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg border bg-background text-foreground hover:bg-accent touch-manipulation">
-            <ExternalLink className="w-4 h-4" />
-            <span className="text-[10px] leading-none font-medium">Staging</span>
-            {access?.protected && <Lock className="absolute top-1 right-1 w-2.5 h-2.5 text-muted-foreground" />}
-          </a>
-        )}
+        <button type="button" onClick={onStaging} data-testid="staging-button"
+          title={access?.protected ? 'Staging: its address and password (password on)' : 'Staging: its address and password'}
+          aria-label="Staging: its address and password"
+          className="relative shrink-0 w-12 min-h-[48px] inline-flex flex-col items-center justify-center gap-0.5 rounded-lg border bg-background text-foreground hover:bg-accent touch-manipulation">
+          <Eye className="w-4 h-4" />
+          <span className="text-[10px] leading-none font-medium">Staging</span>
+          {access?.protected && <Lock className="absolute top-1 right-1 w-2.5 h-2.5 text-muted-foreground" />}
+        </button>
       </div>
       {line && (
         <button type="button" onClick={onClick}
@@ -818,52 +816,61 @@ export function PublishButton({ tenantSite, onClick }) {
 }
 
 /**
- * What publishing would change, for the Publish window. A changed page (the
- * home page, a page or pop-up, a location page: a change with a ref) has
- * Show changes: its blocks added, removed, changed and moved, with View live
- * and View staging (BlockChanges.jsx, loaded when first opened; website S3
- * part 3, decision 13).
+ * What publishing would change, for the Publish window's Changes tab. A
+ * changed page (the home page, a page or pop-up, a location page: a change
+ * with a ref) has Show changes: its blocks added, removed, changed and
+ * moved, with View live and View staging (BlockChanges.jsx, loaded when
+ * first opened; website S3 part 3, decision 13). Moved pages ("moved to",
+ * "now at") and Page order come in the list from the API (nested pages).
  */
 function PendingChanges({ status, liveUrl, stagingUrl, access, openStaging }) {
-  const [all, setAll] = useState(false)
   const [shown, setShown] = useState(() => new Set())
   const toggle = ref => setShown(prev => {
     const next = new Set(prev)
     if (next.has(ref)) next.delete(ref); else next.add(ref)
     return next
   })
-  if (!status || status.never_published) return null
-  if (status.in_sync) {
+  if (!status) {
+    return <p className="text-sm text-muted-foreground inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Comparing staging with the live site…</p>
+  }
+  if (status.never_published) {
     return (
-      <p className="text-xs text-emerald-700 inline-flex items-center gap-1.5">
-        <Check className="w-3.5 h-3.5" /> Your live site already matches staging. Nothing to publish.
+      <p className="text-sm text-amber-700 inline-flex items-start gap-1.5" data-testid="changes-never">
+        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> Not published yet: the first publish puts everything on staging live.
       </p>
     )
   }
-  const list = all ? status.changes : status.changes.slice(0, 8)
-  return (
-    <div className="text-xs rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950">
-      <p className="font-semibold mb-1">
-        {status.changes.length} part{status.changes.length === 1 ? ' of your site differs' : 's of your site differ'} on staging from the live site:
+  if (status.in_sync) {
+    return (
+      <p className="text-sm text-emerald-700 inline-flex items-center gap-1.5" data-testid="changes-none">
+        <Check className="w-4 h-4" /> Your live site already matches staging. Nothing to publish.
       </p>
-      <p className="mb-1 text-amber-900/80">Each page, pop-up, location or setting counts once, however many edits it has. A new page still marked Draft isn&apos;t counted.</p>
-      <ul className="space-y-0.5">
-        {list.map((c, i) => (
-          <li key={c.ref || i} data-testid="pending-change">
-            <div className="flex items-center gap-1.5">
-              <span className={cn('w-1.5 h-1.5 rounded-full shrink-0',
-                c.kind === 'added' ? 'bg-emerald-600' : c.kind === 'removed' ? 'bg-red-600' : 'bg-amber-600')} />
-              <span className="flex-1 min-w-0">{c.label}</span>
+    )
+  }
+  return (
+    <div className="space-y-2" data-testid="pending-changes">
+      <p className="text-sm font-semibold">
+        {status.changes.length} part{status.changes.length === 1 ? ' of your site differs' : 's of your site differ'} on staging from the live site
+      </p>
+      <p className="text-xs text-muted-foreground">Each page, pop-up, location or setting counts once, however many edits it has. A new page still marked Draft isn&apos;t counted.</p>
+      <ul className="rounded-md border divide-y">
+        {status.changes.map((c, i) => (
+          <li key={c.ref || i} data-testid="pending-change" className="px-3">
+            <div className="flex items-center gap-2 min-h-[48px]">
+              <span className={cn('w-2 h-2 rounded-full shrink-0',
+                c.kind === 'added' ? 'bg-emerald-600' : c.kind === 'removed' ? 'bg-red-600' : 'bg-amber-600')}
+                aria-label={c.kind === 'added' ? 'Added' : c.kind === 'removed' ? 'Removed' : 'Changed'} />
+              <span className="flex-1 min-w-0 text-sm">{c.label}</span>
               {c.ref && (
                 <button type="button" onClick={() => toggle(c.ref)} aria-expanded={shown.has(c.ref)}
                   data-testid="show-changes"
-                  className="shrink-0 min-h-[48px] px-2 underline text-amber-900 touch-manipulation">
+                  className="shrink-0 min-h-[48px] px-2 text-sm text-primary underline underline-offset-2 touch-manipulation">
                   {shown.has(c.ref) ? 'Hide changes' : 'Show changes'}
                 </button>
               )}
             </div>
             {c.ref && shown.has(c.ref) && (
-              <div className="ml-3 mb-2">
+              <div className="ml-4 mb-2 text-xs">
                 <Suspense fallback={<p className="text-xs inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…</p>}>
                   <BlockChanges change={c} liveUrl={liveUrl} stagingUrl={stagingUrl}
                     stagingProtected={!!access?.protected} openStaging={openStaging} />
@@ -873,9 +880,112 @@ function PendingChanges({ status, liveUrl, stagingUrl, access, openStaging }) {
           </li>
         ))}
       </ul>
-      {status.changes.length > 8 && (
-        <button type="button" onClick={() => setAll(v => !v)} className="mt-1 underline min-h-[32px] touch-manipulation">
-          {all ? 'Show fewer' : `Show all ${status.changes.length}`}
+    </div>
+  )
+}
+
+/**
+ * The frame both windows share: a scrollable panel (85vh) with a sticky
+ * header (title, Close, optional tabs), closed by Escape or a tap outside.
+ * bodyRef: the scrolling panel, so a tab change can go back to its top.
+ */
+function SiteWindow({ title, icon: Icon, onClose, tabs, bodyRef, testId, children }) {
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}
+      role="dialog" aria-modal="true" aria-label={title} data-testid={testId}>
+      <div ref={bodyRef} className="bg-background sm:rounded-xl shadow-2xl w-full sm:max-w-2xl max-h-[85vh] overflow-y-auto"
+        onClick={e => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 bg-background border-b">
+          <div className="px-5 h-14 flex items-center justify-between">
+            <h2 className="font-semibold text-sm inline-flex items-center gap-2">
+              <Icon className="w-4 h-4 text-primary" /> {title}
+            </h2>
+            <button type="button" onClick={onClose} aria-label="Close"
+              className="w-12 h-12 -mr-2 inline-flex items-center justify-center rounded-lg hover:bg-accent touch-manipulation">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {tabs}
+        </div>
+        <div className="p-4 space-y-4">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+function stagingUrlOf(tenantSite, access) {
+  return tenantSite?.subdomain_slug
+    ? (access?.url || `https://staging-${tenantSite.subdomain_slug}.macaroonie.com`)
+    : null
+}
+
+/**
+ * The Staging window, from the Staging button beside Publish: the staging
+ * address (copy), Open staging (through the signed link when a password is
+ * on), what staging is, and the password (StagingPassword). Manage on
+ * Website only, as the button.
+ */
+export function StagingModal({ tenantSite, onClose }) {
+  const access = useStagingAccess()
+  const openStaging = useOpenStaging(access)
+  const stagingUrl = stagingUrlOf(tenantSite, access)
+  return (
+    <SiteWindow title="Staging" icon={Eye} onClose={onClose} testId="staging-window">
+      <p className="text-sm text-muted-foreground">
+        Every edit shows on staging straight away: a private preview of your draft. Nothing reaches your live
+        site until you publish.
+      </p>
+      {stagingUrl ? (
+        <div className="space-y-4">
+          <div className="space-y-2" data-testid="staging-address">
+            <p className="text-xs font-medium">Staging address</p>
+            <div className="flex flex-wrap items-stretch gap-2">
+              <CopyChip value={stagingUrl} className="min-h-[48px] flex-1 min-w-0 px-3" />
+              <a href={stagingUrl} target="_blank" rel="noopener" onClick={openStaging} data-testid="staging-open"
+                className="shrink-0 min-h-[48px] inline-flex items-center justify-center gap-1.5 rounded-md bg-primary text-primary-foreground text-sm font-medium px-4 hover:opacity-90 touch-manipulation">
+                Open staging <ExternalLink className="w-4 h-4" />
+              </a>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Always shows your current draft. Marked <code className="text-[10px]">noindex</code> so it never appears in
+              search results, and never uses your custom domain.
+              {access?.protected && ' People you send this link to need the staging password.'}
+            </p>
+          </div>
+          <StagingPassword access={access} />
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">Set a subdomain in Domain to get a staging preview link.</p>
+      )}
+    </SiteWindow>
+  )
+}
+
+function CountBadge({ n, tone }) {
+  if (!n) return null
+  return (
+    <span className={cn('min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold leading-5 text-center text-white',
+      tone === 'error' ? 'bg-red-600' : 'bg-amber-500')}>
+      {n > 99 ? '99+' : n}
+    </span>
+  )
+}
+
+/** One line of the Publish tab's summary: an icon, words, and a button to its tab. */
+function SummaryRow({ icon: Icon, tone, children, action, onAction, testId }) {
+  return (
+    <div className="flex items-center gap-3 px-3 min-h-[56px]" data-testid={testId}>
+      <Icon className={cn('w-5 h-5 shrink-0', tone)} />
+      <div className="flex-1 min-w-0 text-sm py-2">{children}</div>
+      {action && (
+        <button type="button" onClick={onAction}
+          className="shrink-0 min-h-[48px] px-3 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-1 hover:bg-accent touch-manipulation">
+          {action} <ArrowRight className="w-3.5 h-3.5" />
         </button>
       )}
     </div>
@@ -888,19 +998,27 @@ function PendingChanges({ status, liveUrl, stagingUrl, access, openStaging }) {
 export function PublishModal({ tenantSite, onClose, onGoTo, onRestored }) {
   const api = useApi()
   const qc  = useQueryClient()
+  const bodyRef = useRef(null)
   const [tab, setTab] = useState('publish')
   // History's Share link: the Preview links tab with that version chosen.
   const [shareFrom, setShareFrom] = useState(null)
   // A preview link just made, shown once: held here so moving between tabs
   // doesn't lose it (closing the window does).
   const [madeLink, setMadeLink] = useState(null)
-  const goTab = key => { setShareFrom(null); setTab(key) }
+  const showTab = key => {
+    setTab(key)
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
+  }
+  const goTab = key => { setShareFrom(null); showTab(key) }
   const [scheduleAt, setScheduleAt] = useState(defaultScheduleValue())
-  // The check before publishing (step S2): errors need the Publish anyway
-  // tick; a refusal from the API (the site changed since) shows its check.
+  // The check before publishing (step S2), fetched when the window opens so
+  // the summary and the Check tab's count are there at once. Errors need the
+  // Publish anyway tick (on the Check tab, held here so it stays across
+  // tabs); a refusal from the API (the site changed since) shows its check.
   const check = usePublishCheck()
   const [accepted, setAccepted] = useState(false)
-  const errorCount = check.data?.errors?.length || 0
+  const errorCount = check.data?.checked ? (check.data.errors?.length || 0) : 0
+  const warningCount = check.data?.checked ? (check.data.warnings?.length || 0) : 0
   const blocked = errorCount > 0 && !accepted
   function takeRefusal(err) {
     // Something changed since the window opened: the check again, untick.
@@ -947,194 +1065,206 @@ export function PublishModal({ tenantSite, onClose, onGoTo, onRestored }) {
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['tenant-site'] }),
   })
 
-  useEffect(() => {
-    const onKey = e => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const liveUrl = tenantSite.custom_domain && tenantSite.custom_domain_verified
     ? `https://${tenantSite.custom_domain}`
     : tenantSite.subdomain_slug ? `https://${tenantSite.subdomain_slug}.macaroonie.com` : null
-  const stagingUrl = tenantSite.subdomain_slug
-    ? (access?.url || `https://staging-${tenantSite.subdomain_slug}.macaroonie.com`)
-    : null
+  const stagingUrl = stagingUrlOf(tenantSite, access)
   const hasPendingSchedule = !!tenantSite.scheduled_publish_at
-  const tabs = [['publish', 'Publish', Rocket], ['history', 'History', History], ['links', 'Preview links', Link2]]
+  const changeCount = status && !status.never_published && !status.in_sync ? status.changes.length : 0
+  const tabs = [
+    ['publish', 'Publish', Rocket],
+    ['changes', 'Changes', GitCompare, <CountBadge key="n" n={changeCount} />],
+    ['check', 'Check', ListChecks, <span key="n" className="inline-flex gap-1"><CountBadge n={errorCount} tone="error" /><CountBadge n={warningCount} /></span>],
+    ['history', 'History', History],
+    ['links', 'Preview links', Link2],
+  ]
   const title = 'Publish your website'
+  const tabBar = (
+    <div className="px-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Publish window">
+      {tabs.map(([key, label, Icon, badge]) => (
+        <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={'publish-tab-' + key}
+          onClick={() => goTab(key)}
+          className={cn('shrink-0 min-h-[48px] px-3 inline-flex items-center gap-1.5 text-sm font-medium border-b-2 -mb-px whitespace-nowrap touch-manipulation',
+            tab === key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}>
+          <Icon className="w-4 h-4" /> {label} {badge}
+        </button>
+      ))}
+    </div>
+  )
+
+  // The summary's check line.
+  let checkLine
+  if (check.isLoading) checkLine = { icon: Loader2, tone: 'text-muted-foreground animate-spin', words: 'Checking your site before publishing…' }
+  else if (check.isError) checkLine = { icon: AlertTriangle, tone: 'text-amber-600', words: "The check before publishing didn't run.", action: 'Try again', onAction: () => check.refetch() }
+  else if (!check.data?.checked) checkLine = null
+  else if (!errorCount && !warningCount) checkLine = { icon: CheckCircle2, tone: 'text-emerald-600', words: 'No problems found: links work, and nothing looks like a test page.', action: 'See check', onAction: () => goTab('check') }
+  else {
+    const parts = []
+    if (errorCount) parts.push(`${errorCount} problem${errorCount === 1 ? '' : 's'} to fix`)
+    if (warningCount) parts.push(`${warningCount} warning${warningCount === 1 ? '' : 's'} to look at`)
+    checkLine = {
+      icon: errorCount ? XCircle : AlertTriangle,
+      tone: errorCount ? 'text-red-600' : 'text-amber-600',
+      words: <><span className="font-semibold">Check: {parts.join(', ')}</span>
+        {errorCount > 0 && accepted && <span className="block text-xs text-muted-foreground">You ticked Publish anyway in Check.</span>}
+        {!errorCount && <span className="block text-xs text-muted-foreground">Publishing still works.</span>}</>,
+      action: 'See check', onAction: () => goTab('check'),
+    }
+  }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}
-      role="dialog" aria-modal="true" aria-label={title}>
-      <div className="bg-background sm:rounded-xl shadow-2xl w-full sm:max-w-2xl max-h-[85vh] overflow-y-auto"
-        onClick={e => e.stopPropagation()}>
-        <div className="sticky top-0 z-10 bg-background border-b">
-          <div className="px-5 h-14 flex items-center justify-between">
-            <h2 className="font-semibold text-sm inline-flex items-center gap-2">
-              <Rocket className="w-4 h-4 text-primary" /> {title}
-            </h2>
-            <button type="button" onClick={onClose} aria-label="Close"
-              className="w-11 h-11 -mr-2 inline-flex items-center justify-center rounded-lg hover:bg-accent touch-manipulation">
-              <X className="w-4 h-4" />
+    <SiteWindow title={title} icon={Rocket} onClose={onClose} tabs={tabBar} bodyRef={bodyRef} testId="publish-window">
+      {tab === 'history' ? (
+        <Suspense fallback={
+          <p className="text-sm text-muted-foreground inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading History…</p>
+        }>
+          <PublishHistory onRestored={onRestored}
+            onShare={id => { setShareFrom(id); showTab('links') }} />
+        </Suspense>
+      ) : tab === 'links' ? (
+        <Suspense fallback={
+          <p className="text-sm text-muted-foreground inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading preview links…</p>
+        }>
+          <PreviewLinks shareFrom={shareFrom} made={madeLink} onMade={setMadeLink} />
+        </Suspense>
+      ) : tab === 'changes' ? (
+        <PendingChanges status={status} liveUrl={liveUrl} stagingUrl={stagingUrl} access={access} openStaging={openStaging} />
+      ) : tab === 'check' ? (
+        <PublishCheck query={check} accepted={accepted} onAccept={setAccepted}
+          onGoTo={onGoTo ? (issue) => onGoTo(issue) : undefined} />
+      ) : (<>
+        {unsavedNow && (
+          <p data-testid="publish-unsaved" className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">
+            Your changes on this page aren&apos;t saved yet, so they won&apos;t be published. Close this, save them,
+            then publish.
+          </p>
+        )}
+        {publishNow.isSuccess && (publishNow.data?.identical ? (
+          <p className="text-sm bg-muted border rounded-lg px-3 py-2 inline-flex items-center gap-1.5 w-full" data-testid="publish-identical">
+            <Check className="w-4 h-4 shrink-0" /> Nothing new: your live site already matched staging, so nothing was published.
+          </p>
+        ) : (
+          <div className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4" /> Published. Your edits are live.</span>
+            {liveUrl && <a href={liveUrl} target="_blank" rel="noopener" className="text-sm underline inline-flex items-center gap-1 min-h-[48px] touch-manipulation">View site <ExternalLink className="w-3 h-3" /></a>}
+          </div>
+        ))}
+        {publishNow.isError && (
+          <p className="text-sm text-destructive">{publishNow.error?.body?.error || publishNow.error?.message || 'Could not publish'}</p>
+        )}
+        {!tenantSite.is_published && (
+          <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2 flex items-start gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            The site is switched off (Domain, Site is live), so visitors see a 404 page even after you publish.
+          </div>
+        )}
+
+        <div className="rounded-lg border divide-y" data-testid="publish-summary">
+          {!status ? (
+            <SummaryRow icon={Loader2} tone="text-muted-foreground animate-spin">Comparing staging with the live site…</SummaryRow>
+          ) : status.never_published ? (
+            <SummaryRow icon={AlertTriangle} tone="text-amber-600" testId="summary-changes">
+              <span className="font-semibold">Not published yet.</span>
+              <span className="block text-xs text-muted-foreground">Your live address shows a 404 page until you publish.</span>
+            </SummaryRow>
+          ) : status.in_sync ? (
+            <SummaryRow icon={Check} tone="text-emerald-600" testId="summary-changes">
+              Your live site already matches staging. Nothing to publish.
+            </SummaryRow>
+          ) : (
+            <SummaryRow icon={GitCompare} tone="text-amber-600" testId="summary-changes"
+              action="See changes" onAction={() => goTab('changes')}>
+              <span className="font-semibold">You have {changeCount} change{changeCount === 1 ? '' : 's'} to publish</span>
+              <span className="block text-xs text-muted-foreground">
+                {changeCount === 1 ? 'One part of your site differs' : `${changeCount} parts of your site differ`} on staging from the live site.
+              </span>
+            </SummaryRow>
+          )}
+          {checkLine && (
+            <SummaryRow icon={checkLine.icon} tone={checkLine.tone} testId="summary-check"
+              action={checkLine.action} onAction={checkLine.onAction}>
+              {checkLine.words}
+            </SummaryRow>
+          )}
+          {status && !status.never_published && (
+            <div className="px-3 py-1 text-xs text-muted-foreground" data-testid="publish-last">
+              Last published {publishedLabel(status.published_at)} · {publishedBy(status)}.{' '}
+              <button type="button" onClick={() => goTab('history')} className="underline min-h-[48px] touch-manipulation">See History</button>
+            </div>
+          )}
+        </div>
+
+        {blocked && (
+          <div className="flex items-center gap-3 rounded-lg border border-red-200 bg-red-50 text-red-950 px-3 py-2" data-testid="publish-blocked-note">
+            <XCircle className="w-4 h-4 shrink-0 text-red-600" />
+            <p className="flex-1 text-sm">
+              Publishing waits until you fix {errorCount === 1 ? 'the problem' : `the ${errorCount} problems`}, or tick Publish anyway in Check.
+            </p>
+            <button type="button" onClick={() => goTab('check')}
+              className="shrink-0 min-h-[48px] px-3 rounded-md border bg-background text-sm font-medium inline-flex items-center gap-1 hover:bg-accent touch-manipulation">
+              Go to Check <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="px-3 flex gap-1" role="tablist" aria-label="Publish window">
-            {tabs.map(([key, label, Icon]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} data-testid={'publish-tab-' + key}
-                onClick={() => goTab(key)}
-                className={cn('min-h-[48px] px-4 inline-flex items-center gap-1.5 text-sm font-medium border-b-2 -mb-px touch-manipulation',
-                  tab === key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}>
-                <Icon className="w-4 h-4" /> {label}
-              </button>
-            ))}
+        )}
+
+        {hasPendingSchedule && (
+          <div className="flex items-center justify-between gap-3 text-sm bg-primary/5 border border-primary/20 rounded-md px-3" data-testid="publish-scheduled">
+            <span className="inline-flex items-center gap-1.5 text-foreground">
+              <CalendarClock className="w-4 h-4" />
+              Scheduled for {publishedLabel(tenantSite.scheduled_publish_at)}
+            </span>
+            <button type="button" onClick={() => cancelSchedule.mutate()} disabled={cancelSchedule.isPending}
+              className="text-muted-foreground hover:text-foreground underline disabled:opacity-50 min-h-[48px] px-2 touch-manipulation">
+              Cancel
+            </button>
           </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => publishNow.mutate()}
+          disabled={publishNow.isPending || blocked || check.isLoading}
+          title={blocked ? 'Fix the problems in Check, or tick Publish anyway there' : undefined}
+          data-testid="publish-now"
+          className="w-full min-h-[48px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md px-3 py-2 disabled:opacity-50 touch-manipulation"
+        >
+          {publishNow.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
+          {publishNow.isPending ? 'Publishing…' : 'Publish now'}
+        </button>
+
+        <div className="border rounded-lg p-3 space-y-2" data-testid="publish-schedule">
+          <label htmlFor="publish-at" className="text-xs font-medium block">Or schedule the publish for later</label>
+          <div className="flex items-stretch gap-2">
+            <input
+              id="publish-at"
+              type="datetime-local"
+              value={scheduleAt}
+              onChange={e => setScheduleAt(e.target.value)}
+              className="flex-1 min-w-0 min-h-[48px] border rounded-md px-3 text-sm touch-manipulation"
+            />
+            <button
+              type="button"
+              onClick={() => schedulePublish.mutate()}
+              disabled={schedulePublish.isPending || !scheduleAt || blocked || check.isLoading}
+              title={blocked ? 'Fix the problems in Check, or tick Publish anyway there' : undefined}
+              className="shrink-0 min-h-[48px] inline-flex items-center gap-1.5 border text-sm font-medium rounded-md px-4 disabled:opacity-50 touch-manipulation hover:bg-accent"
+            >
+              {schedulePublish.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarClock className="w-4 h-4" />}
+              {hasPendingSchedule ? 'Reschedule' : 'Schedule'}
+            </button>
+          </div>
+          {schedulePublish.isError && (
+            <p className="text-sm text-destructive">{schedulePublish.error?.body?.error || schedulePublish.error?.message || 'Could not schedule'}</p>
+          )}
         </div>
-        <div className="p-4 space-y-4">
-          {tab === 'history' ? (
-            <Suspense fallback={
-              <p className="text-sm text-muted-foreground inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading History…</p>
-            }>
-              <PublishHistory onRestored={onRestored}
-                onShare={id => { setShareFrom(id); setTab('links') }} />
-            </Suspense>
-          ) : tab === 'links' ? (
-            <Suspense fallback={
-              <p className="text-sm text-muted-foreground inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Loading preview links…</p>
-            }>
-              <PreviewLinks shareFrom={shareFrom} made={madeLink} onMade={setMadeLink} />
-            </Suspense>
-          ) : (<>
-          {unsavedNow && (
-            <p data-testid="publish-unsaved" className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2">
-              Your changes on this page aren&apos;t saved yet, so they won&apos;t be published. Close this, save them,
-              then publish.
-            </p>
-          )}
-          {publishNow.isSuccess && (publishNow.data?.identical ? (
-            <p className="text-sm bg-muted border rounded-lg px-3 py-2 inline-flex items-center gap-1.5 w-full" data-testid="publish-identical">
-              <Check className="w-4 h-4 shrink-0" /> Nothing new: your live site already matched staging, so nothing was published.
-            </p>
-          ) : (
-            <div className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5"><Check className="w-4 h-4" /> Published. Your edits are live.</span>
-              {liveUrl && <a href={liveUrl} target="_blank" rel="noopener" className="text-xs underline inline-flex items-center gap-1">View site <ExternalLink className="w-3 h-3" /></a>}
-            </div>
-          ))}
-          {publishNow.isError && (
-            <p className="text-sm text-destructive">{publishNow.error?.body?.error || publishNow.error?.message || 'Could not publish'}</p>
-          )}
-          {!tenantSite.is_published && (
-            <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2 flex items-start gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              The site is switched off (Domain, Site is live), so visitors see a 404 page even after you publish.
-            </div>
-          )}
-          <SectionCard title="Staging"
-            description="Every edit goes live on staging straight away: a private preview that search engines are told to ignore. Nothing reaches your live site until you publish."
-            action={stagingUrl && (
-              <a href={stagingUrl} target="_blank" rel="noopener" onClick={openStaging}
-                 className="text-xs text-primary hover:underline inline-flex items-center gap-1 min-h-[44px] shrink-0 touch-manipulation">
-                Open staging <ExternalLink className="w-3 h-3" />
-              </a>
-            )}
-          >
-            {stagingUrl ? (
-              <div className="space-y-4">
-                <div className="text-xs bg-muted/60 rounded-md px-3 py-2 space-y-1">
-                  <CopyChip value={stagingUrl} />
-                  <p className="text-muted-foreground">
-                    Always shows your current draft, including unsaved pages. Marked <code className="text-[10px]">noindex</code> so it never appears in search results, and never uses your custom domain.
-                    {access?.protected && ' People you send this link to need the staging password.'}
-                  </p>
-                </div>
-                <StagingPassword access={access} />
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">Set a subdomain in Domain to get a staging preview link.</p>
-            )}
-          </SectionCard>
 
-          <SectionCard title="Publish to production"
-            description="Freezes the current staging content and makes it live at your production URL(s). Each publish is kept in History, where you can put an earlier one back.">
-            <div className="space-y-4">
-              <div className="text-xs text-muted-foreground" data-testid="publish-last">
-                {!status ? null : status.never_published
-                  ? <span className="text-amber-600 inline-flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> Never published — production will 404 until you publish.</span>
-                  : <>Last published {publishedLabel(status.published_at)} · {publishedBy(status)}.{' '}
-                      <button type="button" onClick={() => goTab('history')} className="underline min-h-[48px] touch-manipulation">See History</button></>}
-              </div>
-              <PendingChanges status={status} liveUrl={liveUrl} stagingUrl={stagingUrl} access={access} openStaging={openStaging} />
-              <PublishCheck query={check} accepted={accepted} onAccept={setAccepted}
-                onGoTo={onGoTo ? (issue) => onGoTo(issue) : undefined} />
-
-              {hasPendingSchedule && (
-                <div className="flex items-center justify-between gap-3 text-xs bg-primary/5 border border-primary/20 rounded-md px-3 py-2">
-                  <span className="inline-flex items-center gap-1.5 text-foreground">
-                    <CalendarClock className="w-3.5 h-3.5" />
-                    Scheduled for {new Date(tenantSite.scheduled_publish_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                  <button type="button" onClick={() => cancelSchedule.mutate()} disabled={cancelSchedule.isPending}
-                    className="text-muted-foreground hover:text-foreground underline disabled:opacity-50 min-h-[48px] px-2 touch-manipulation">
-                    Cancel
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => publishNow.mutate()}
-                disabled={publishNow.isPending || blocked || check.isLoading}
-                title={blocked ? 'Fix the problems above, or tick Publish anyway' : undefined}
-                className="w-full min-h-[48px] inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground text-sm font-medium rounded-md px-3 py-2 disabled:opacity-50 touch-manipulation"
-              >
-                {publishNow.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
-                {publishNow.isPending ? 'Publishing…' : 'Publish now'}
-              </button>
-              {blocked && (
-                <p className="text-xs text-destructive -mt-2" data-testid="publish-blocked-note">
-                  Fix the problems above, or tick Publish anyway, to publish or schedule.
-                </p>
-              )}
-
-              <div className="border rounded-lg p-3 space-y-2">
-                <p className="text-xs font-medium">Or schedule for later</p>
-                <div className="flex items-stretch gap-2">
-                  <input
-                    type="datetime-local"
-                    value={scheduleAt}
-                    onChange={e => setScheduleAt(e.target.value)}
-                    className="flex-1 min-h-[44px] border rounded-md px-3 text-sm touch-manipulation"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => schedulePublish.mutate()}
-                    disabled={schedulePublish.isPending || !scheduleAt || blocked || check.isLoading}
-                    title={blocked ? 'Fix the problems above, or tick Publish anyway' : undefined}
-                    className="shrink-0 min-h-[44px] inline-flex items-center gap-1.5 border text-sm font-medium rounded-md px-3 disabled:opacity-50 touch-manipulation hover:bg-accent"
-                  >
-                    {schedulePublish.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-                    {hasPendingSchedule ? 'Reschedule' : 'Schedule'}
-                  </button>
-                </div>
-                {schedulePublish.isError && (
-                  <p className="text-sm text-destructive">{schedulePublish.error?.body?.error || schedulePublish.error?.message || 'Could not schedule'}</p>
-                )}
-              </div>
-
-              <p className="text-xs text-muted-foreground border-t pt-3">
-                To throw away staging&apos;s unpublished changes, or to put an earlier version back, use{' '}
-                <button type="button" onClick={() => goTab('history')} className="underline min-h-[48px] touch-manipulation">History</button>:{' '}
-                Copy to staging on the Live version puts staging&apos;s pages and design back to what is live now. What a
-                roll back keeps stays as staging has it: the brand and theme too, unless you tick Bring back the brand
-                and theme too. To show someone what would go live before you publish, make a link in{' '}
-                <button type="button" onClick={() => goTab('links')} className="underline min-h-[48px] touch-manipulation">Preview links</button>.
-              </p>
-            </div>
-          </SectionCard>
-          </>)}
-        </div>
-      </div>
-    </div>
+        <p className="text-xs text-muted-foreground border-t pt-3">
+          Each publish is kept in History, where you can put an earlier version back or throw away
+          staging&apos;s unpublished changes (Copy to staging on the Live version). To show someone what would go
+          live before you publish, make a link in Preview links.
+        </p>
+      </>)}
+    </SiteWindow>
   )
 }
 
@@ -4101,6 +4231,7 @@ export default function Website({ builder = false }) {
   // A page named with All pages or All modals opens that page (sectionOf()).
   const [active, setActive] = useState(() => sectionOf(sectionParam, searchParams.get('page')) || firstTenant)
   const [publishOpen, setPublishOpen] = useState(false)
+  const [stagingOpen, setStagingOpen] = useState(false)
   // A roll back from History (Copy to staging, Put live now) rewrote
   // staging: the open section, its page builder and their undo history start
   // afresh from the records read again (a roll back is refused while
@@ -4298,7 +4429,7 @@ export default function Website({ builder = false }) {
     <PagesShellContext.Provider value={pagesShell}>
     <div className="flex h-full overflow-hidden" data-testid={builder ? 'page-builder' : 'website-settings'}>
       <aside className="w-56 shrink-0 border-r overflow-y-auto py-4 px-2">
-        {canManage && tenantSite?.id && <PublishButton tenantSite={tenantSite} onClick={() => setPublishOpen(true)} />}
+        {canManage && tenantSite?.id && <PublishButton tenantSite={tenantSite} onClick={() => setPublishOpen(true)} onStaging={() => setStagingOpen(true)} />}
         <div className="px-1 mb-3 pb-3 border-b space-y-0.5" data-testid="website-pages">
           <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             {builder ? 'Page builder' : 'Website'}
@@ -4342,6 +4473,9 @@ export default function Website({ builder = false }) {
       {canManage && publishOpen && tenantSite?.id && (
         <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} onGoTo={goToIssue}
           onRestored={() => setFreshAfter(n => n + 1)} />
+      )}
+      {canManage && stagingOpen && tenantSite?.id && (
+        <StagingModal tenantSite={tenantSite} onClose={() => setStagingOpen(false)} />
       )}
 
       <main key={freshAfter} className="flex-1 overflow-y-auto">

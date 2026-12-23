@@ -65,8 +65,8 @@ export function Section() {
         head={['Priced by', 'What an item costs']}
         rows={[
           ['Standard', 'The price the venue orders it at today: the venue\'s chosen supplier price, else the group\'s, else the cheapest per kg, litre or each. This is the usual cost.'],
-          ['Last paid', 'What the venue last paid for it: the invoice\'s price when there was one, else the price ordered at.'],
-          ['Average paid', 'The average the venue paid over the last 90 days, by how much was received.'],
+          ['Last paid', 'What the venue last paid for it: the invoice\'s price when there was one, else the price ordered at. Stock that came in by transfer counts too, at what it cost the sending venue.'],
+          ['Average paid', 'The average the venue paid for what it holds, carried through its stock: each delivery or transfer in weighs against what was already on hand, and stock sent back to a supplier leaves at what was credited for it, so what wasn\'t credited is paid for by what was kept. Picked with no venue, it is the group\'s average over the last 90 days.'],
         ]}
       />
       <P>
@@ -83,7 +83,7 @@ export function Section() {
         price</strong> (add one on the Inventory page), an item with <strong>no size for a unit</strong>{' '}
         (&ldquo;Cheddar has no size for a tbsp&rdquo;: give Cheddar a tbsp among its units, or use grams), a prep
         recipe with nothing in it or that doesn&apos;t say what it makes, or, on Last paid and Average paid,
-        something never booked in at that venue (on Average paid, nothing booked in there in the last 90 days).
+        something never booked in at that venue (or sent to it from another venue).
         Deliveries booked in before an item&apos;s <strong>Counted in</strong> changed (from each to grams, say)
         don&apos;t count: their pack sizes are in the old unit. The list marks every recipe <strong>Fully costed</strong>,{' '}
         <strong>Partly costed</strong> or <strong>Not costed</strong>; tap a chip at the top to see only those.
@@ -194,8 +194,12 @@ export function Section() {
         to the cost. A deal is coloured and sorted by its highest cost %, and tapping it names the picks that give
         the lowest and the highest. Sort by cost %, GP, name or section. Tap a dish
         to see why: which recipe and why, each step of its cost, the price and VAT, and a link to its matrix.{' '}
-        <strong>Export CSV</strong> downloads the list. A meal deal also has a <strong>typical</strong> cost: at the
-        dishes guests pick most in each of its steps (before there are sales, each step&apos;s first choice).
+        <strong>Export CSV</strong> downloads the list. A meal deal also shows its <strong>typical</strong> cost under
+        its range: at the dishes guests picked most in each of its steps over the last weeks (before there are
+        sales, each step&apos;s first choice). <strong>Costs at</strong> switches every cost on the page between{' '}
+        <strong>Standard</strong> (today&apos;s supplier prices), <strong>Last paid</strong> and{' '}
+        <strong>Average paid</strong> at the venue; the cost targets and their colours apply to whichever is picked.
+        Scenarios have the same switch beside their figures (it is how you look at them, not saved with them).
       </P>
       <H3>What really sold: the Sold tab</H3>
       <P>
@@ -276,6 +280,17 @@ export function Section() {
         dish&apos;s name, its product code as the recipe&apos;s code and its section as the category, and is linked to
         the dish for every venue when the dish has no recipe yet. The dish&apos;s options are listed with what each
         does, each a tap from its rule.
+      </P>
+      <H3>A recipe&apos;s history</H3>
+      <P>
+        Each time a recipe&apos;s lines, portions, what it makes or its cooking loss change, the change is kept with the
+        moment it was saved (changing only the method, the photo or the notes keeps nothing new). Open a recipe and tap{' '}
+        <strong>Show</strong> on its <strong>History</strong> card: each change is listed newest first with what
+        changed (&quot;Cheddar: 30 g to 40 g&quot;, &quot;Portions 1 to 2&quot;) and, with Costing view, what a portion
+        cost when it was saved and what those lines would cost at today&apos;s prices, so two versions compare on their
+        lines alone. Costs are at the venue picked at the top, at standard prices. Changes made before recipe history started weren&apos;t kept: the first entry is the recipe as it was then, dated
+        at its last change. In Reports, <strong>Recipe costs on past days</strong> gives each recipe&apos;s cost at the end
+        of a period&apos;s first day and at the end of its last day, as the recipe was then and at that day&apos;s prices.
       </P>
       <H3>A typical yield</H3>
       <P>
