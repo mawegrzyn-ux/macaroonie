@@ -437,8 +437,9 @@ export function Section() {
         With changes not saved (in the builder, a page&apos;s details, or the new page form), going to
         another page or section, another location, Website settings or the Reservations widget asks first:{' '}
         <strong>Keep editing</strong> or <strong>Leave without saving</strong>. Closing or reloading the
-        browser tab asks too. The app&apos;s own menu and the browser&apos;s Back button don&apos;t ask, so
-        save first. <strong>Publish</strong> puts what is saved live: with changes not saved, it says so.
+        browser tab asks too. In the page builder, so do the app&apos;s own menu and the search. For a
+        page&apos;s details and the new page form those two don&apos;t ask, and the browser&apos;s Back
+        button never does, so save first. <strong>Publish</strong> puts what is saved live: with changes not saved, it says so.
       </P>
 
       <H3>What shows on your live site</H3>

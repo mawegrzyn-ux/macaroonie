@@ -30,6 +30,10 @@
 // move through them and Enter opens the one lit; the first letter typed
 // replaces them; with nothing to show nothing is drawn. A chip opened is a
 // page opened, not a search.
+//
+// The leave guard (leaveGuard.jsx): a pick that would leave work not saved
+// closes the window and asks over the page; it opens, and is recorded as
+// picked, only on Leave without saving.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -41,6 +45,7 @@ import { cn } from '@/lib/utils'
 import { useSearchUse, pagesThisTab } from '@/lib/usage'
 import { useSharedDevice } from '@/lib/sharedDevice'
 import { menuLinks } from '@/components/home/Pins'
+import { useShellLeave } from '@/components/layout/leaveGuard'
 import { searchNavTree, searchReports, recentPages } from '@shared/navSearch.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
@@ -114,6 +119,7 @@ function useRecentPages(tree, enabled) {
 export default function AskBar({ autoFocus = false, onDone, inline = false, suggestions = [] }) {
   const api = useApi()
   const navigate = useNavigate()
+  const leave = useShellLeave()
   const ask = useAsk()
   const canAskAi = !!ask?.canAskAi
   const [query, setQuery] = useState('')
@@ -160,10 +166,14 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
   function openRow(row) {
     if (!row) return
     if (row.kind === 'pepper') { handToPepper(); return }
-    // A Recent chip is a page opened (usePageUse() records it), never a search.
-    if (row.kind !== 'recent') searchUse.picked(row.kind, row.route)
-    navigate(row.route)
-    finish()
+    const go = () => {
+      // A Recent chip is a page opened (usePageUse() records it), never a search.
+      if (row.kind !== 'recent') searchUse.picked(row.kind, row.route)
+      navigate(row.route)
+      finish()
+    }
+    if (leave.held(row.route, go)) onDone?.()
+    else go()
   }
   function onKeyDown(e) {
     if (e.key === 'ArrowDown' && rows.length) {
@@ -356,7 +366,7 @@ export function AskOverlay({ onClose }) {
 export function isAskShortcut(e) {
   const t = e.target
   const inBox = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
-  if (t?.isContentEditable || t?.closest?.('[role="dialog"]')) return false
+  if (t?.isContentEditable || t?.closest?.('[role="dialog"], [role="alertdialog"]')) return false
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && String(e.key).toLowerCase() === 'k') return true
   return e.key === '/' && !inBox && !e.ctrlKey && !e.metaKey && !e.altKey
 }
