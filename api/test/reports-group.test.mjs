@@ -109,6 +109,15 @@ test('Pepper\'s use by month and by person: the Pepper page\'s Settings tab', as
   assert.equal(Number(chat.total_units), settings.usage.chat_units, 'the chat units the allowance counts')
   const month1 = await figures('pepper.usage', ['total_searches'], thisMonth)
   assert.equal(Number(month1.total_searches), settings.usage.web_searches, 'web searches this month')
+  // Pictures (migration 396) are a row of their own: Units and Requests leave it out, Picture units has it.
+  await sql`INSERT INTO ai_usage (tenant_id, month, channel, requests, units, pictures)
+            VALUES (${ids.a}, ${month}, 'pictures', 2, 19500, 2)`
+  const withPictures = await figures('pepper.usage', ['total_units', 'picture_units', 'total_pictures'], thisMonth)
+  const allUnits = Object.values(settings.usage.channels).reduce((n, c) => n + c.units, 0)
+  assert.equal(Number(withPictures.total_units), allUnits, 'Units leave the pictures out')
+  assert.equal(Number(withPictures.picture_units), 19500)
+  assert.equal(Number(withPictures.total_pictures), 2)
+  await sql`DELETE FROM ai_usage WHERE tenant_id = ${ids.a} AND channel = 'pictures'`
   const [own] = await sql`SELECT sum(requests)::int AS r, count(DISTINCT month)::int AS m FROM ai_usage WHERE tenant_id = ${ids.a}`
   const every = await figures('pepper.usage', ['total_requests', 'months'])
   assert.equal(Number(every.total_requests), own.r, 'every month, the group\'s own only')
