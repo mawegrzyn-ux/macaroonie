@@ -25,6 +25,7 @@ import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
 import { bookingInstant, bookingLimits, comboForTables, queueBookingEmail } from '../services/guestBookingSvc.js'
 import { cancelDepositIntent } from '../services/depositSvc.js'
+import { closeRequestsFor } from '../services/depositRequestSvc.js'
 import { canEmailGuest, isNewEmail } from '../../../shared/bookingEmail.js'
 
 // Bookings permission: view reads, manage changes. Deleting a booking also
@@ -172,6 +173,14 @@ const staffRows = tx => tx`
     p.currency   AS payment_currency,
     p.refunded_amount     AS payment_refunded,
     p.refund_hours_before AS payment_refund_hours_before,
+    p.kind                AS payment_kind,
+    -- The booking's latest deposit request (wave 4, migration 391): its
+    -- status flags the booking (open, expired, card held...).
+    (SELECT json_build_object('id', dr.id, 'kind', dr.kind, 'status', dr.status, 'amount_pence', dr.amount_pence,
+                              'currency', dr.currency, 'pay_by', dr.pay_by, 'charge_error', dr.charge_error)
+       FROM deposit_requests dr
+      WHERE dr.booking_id = b.id AND dr.tenant_id = b.tenant_id
+      ORDER BY dr.created_at DESC, dr.id DESC LIMIT 1) AS deposit_request,
     -- All member table IDs for combination bookings (for timeline row expansion)
     CASE WHEN b.combination_id IS NOT NULL THEN (
       SELECT json_agg(m.table_id ORDER BY t2.sort_order, t2.label)
@@ -186,7 +195,11 @@ const staffRows = tx => tx`
   JOIN tables t         ON t.id = b.table_id
   JOIN venues v         ON v.id = b.venue_id
   LEFT JOIN venue_sections s        ON s.id = t.section_id
-  LEFT JOIN payments p              ON p.booking_id = b.id
+  -- The booking's newest payment (a deposit, or a no-show fee): one row a booking.
+  LEFT JOIN LATERAL (
+    SELECT * FROM payments px WHERE px.booking_id = b.id AND px.tenant_id = b.tenant_id
+     ORDER BY px.created_at DESC, px.id DESC LIMIT 1
+  ) p ON true
   LEFT JOIN table_combinations tc   ON tc.id = b.combination_id
 `
 
@@ -395,11 +408,16 @@ export default async function bookingsRoutes(app) {
       DELETE FROM booking_holds
        WHERE id = ${req.params.holdId}
          AND tenant_id = ${req.tenantId}
-      RETURNING id, stripe_pi_id, stripe_account
+      RETURNING id, stripe_pi_id, stripe_si_id, stripe_account, stripe_livemode
     `)
     if (!hold) throw httpError(404, 'Hold not found')
-    // A deposit started on this hold can't be paid any more (best effort).
-    if (hold.stripe_pi_id) cancelDepositIntent(req.tenantId, hold).catch(() => {})
+    // A deposit started on this hold can't be paid any more (best effort; in
+    // the hold's own mode, test or live: after the keys moved, logged in words).
+    if (hold.stripe_pi_id || hold.stripe_si_id) {
+      cancelDepositIntent(req.tenantId, hold)
+        .then(r => { if (r?.words) req.log.info({ hold: hold.id }, r.words) })
+        .catch(() => {})
+    }
     return { ok: true }
   })
 
@@ -646,6 +664,8 @@ export default async function bookingsRoutes(app) {
         venueId: booking.venue_id, type: 'cancellation',
       }).catch(e => req.log.warn({ err: e }, 'notification queue unavailable — cancellation email skipped'))
     }
+    // A closed booking's open deposit links stop, their payments let go (wave 4; best effort).
+    if (['cancelled', 'no_show', 'checked_out'].includes(status)) closeRequestsFor(req.tenantId, booking.id).catch(() => {})
     broadcastBooking('booking.updated', booking)
 
     return booking

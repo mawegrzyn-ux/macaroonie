@@ -572,6 +572,8 @@ export async function cancelBooking(booking) {
   `)
   if (row) broadcastBooking('booking.updated', row)
   queueBookingEmail(booking, 'cancellation')
+  // Its open deposit links stop, their payments let go (bookings wave 4; best effort).
+  if (row) import('./depositRequestSvc.js').then(m => m.closeRequestsFor(tenantId, booking.id)).catch(() => {})
   let deposit = null
   const paid = row ? await bookingDeposit(tenantId, booking.id) : null
   if (paid && ['succeeded', 'partially_refunded'].includes(paid.status)) {

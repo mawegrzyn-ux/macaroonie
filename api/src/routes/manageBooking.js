@@ -32,7 +32,8 @@ const ModifyBody = z.object({
 /** What the manage page says about the booking's deposit, or null. */
 async function depositView(booking) {
   const p = await bookingDeposit(booking.t_tenant_id, booking.id)
-  if (!p) return null
+  // A no-show or late cancel fee charged to a held card (wave 4) is no deposit.
+  if (!p || (p.kind && p.kind !== 'deposit')) return null
   const paid = Math.round(Number(p.amount) * 100)
   const refunded = Math.round(Number(p.refunded_amount || 0) * 100)
   const rule = refundRule(p, booking.starts_at)

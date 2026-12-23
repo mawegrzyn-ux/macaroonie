@@ -57,6 +57,11 @@ export function start(log) {
     const { pushWalletUpdates } = await import('../services/walletSvc.js')
     const wallets = await pushWalletUpdates({ log, siteOf: tenantSite })
     if (wallets) log.info({ wallets }, 'Wallet cards updated')
+    // Deposit links past their pay-by time are marked expired (flagged on the
+    // booking, never cancelling it), and links of closed bookings cancelled
+    // (bookings wave 4, migration 391).
+    const { sweepRequests } = await import('../services/depositRequestSvc.js')
+    await sweepRequests(log).catch(e => log.warn({ err: e }, 'Deposit request sweep failed'))
     log.debug('Hold sweep complete')
   }, { connection, prefix })
 

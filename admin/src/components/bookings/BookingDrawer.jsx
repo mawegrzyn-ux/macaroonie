@@ -49,6 +49,7 @@ import { useLimits, LimitsBox, EmailTick } from '@/components/bookings/LimitsBox
 import { pickerLines } from '@/components/bookings/pickerLines'
 import TablePicker, { useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import DepositRequestPanel, { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { addDays } from '@shared/localInfo.js'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
 
@@ -422,6 +423,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
           <p className="text-xs font-mono text-muted-foreground shrink-0 mr-auto flex items-center gap-2">
             #{booking.reference}
             <WalkInChip booking={booking} className="font-sans" />
+            <DepositChip booking={booking} className="font-sans" />
           </p>
           {editMode && (
             <>
@@ -782,7 +784,9 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
               const typedOk = refund && (refund.amount === '' || (typed > 0 && typed <= left))
               return (
                 <div data-testid="drawer-deposit">
-                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Deposit</p>
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+                    {booking.payment_kind === 'no_show' ? 'No-show fee' : booking.payment_kind === 'late_cancel' ? 'Late cancel fee' : 'Deposit'}
+                  </p>
                   <div className="flex items-center gap-2 text-sm">
                     <CreditCard className="w-4 h-4 text-muted-foreground shrink-0" />
                     <span>
@@ -790,7 +794,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                       {back > 0 && <span className="text-muted-foreground"> · {booking.payment_status === 'refunded' ? 'refunded' : fmt(back) + ' refunded'}</span>}
                     </span>
                   </div>
-                  {booking.payment_status !== 'refunded' && (
+                  {booking.payment_status !== 'refunded' && (booking.payment_kind || 'deposit') === 'deposit' && (
                     <p className="text-xs text-muted-foreground mt-1">
                       {hours == null ? 'Kept if the guest cancels.' : 'Refunded by itself if the guest cancels at least ' + hours + (hours === 1 ? ' hour' : ' hours') + ' before.'}
                     </p>
@@ -843,6 +847,11 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                 </div>
               )
             })()}
+
+            {/* ── Deposit request: a pay link, a card hold, the no-show fee (wave 4) ── */}
+            {(booking.deposit_request || (!booking.payment_id && booking.status !== 'cancelled' && booking.status !== 'no_show' && booking.status !== 'checked_out')) && (
+              <DepositRequestPanel booking={booking} tz={tz} onUpdated={onUpdated} />
+            )}
 
             {/* ── Delete booking ────────────────────────────── */}
             {canManage && isOwnerOrAdmin && <div className="pt-2 border-t">

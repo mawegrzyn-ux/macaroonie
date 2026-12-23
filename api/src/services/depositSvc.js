@@ -35,8 +35,16 @@ import { randomUUID } from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { providerMessage } from './cardMachines/http.js'
-import { stripeCall, stripeFor, stripeForAccount, mustStripeForAccount, eventAccepted } from './stripeConnect.js'
+
+// Stripe's words from an answer, for depositRequestSvc.js (till's helper, reached once).
+export { providerMessage }
+import { stripeCall, stripeFor, stripeForAccount, mustStripeForAccount, stripeRefusal, eventAccepted } from './stripeConnect.js'
 import { bookFromHold, afterNewBooking, widgetBooking } from './holdBooking.js'
+import { depositPlan, depositFor as ruleDeposit, timeOfDay, money as moneyText, asksAnything, cardPolicyText } from '../../../shared/deposits.js'
+
+// The deposit link and card holds (bookings wave 4 part 2) live in
+// depositRequestSvc.js, which imports this file: it is loaded when first used.
+const requests = () => import('./depositRequestSvc.js')
 
 /** How long a hold waits for its deposit once the payment form is shown. */
 export const DEPOSIT_HOLD_SECS = 900
@@ -44,24 +52,62 @@ export const DEPOSIT_HOLD_SECS = 900
 // A PaymentIntent the guest can still pay.
 const PAYABLE = new Set(['requires_payment_method', 'requires_confirmation', 'requires_action'])
 
-/** The deposit, in pence, a venue's rule asks of a party of `covers` (0 = none). */
-export function depositFor(rule, covers) {
-  if (!rule?.requires_deposit) return 0
-  const each = Math.round(Number(rule.deposit_amount) * 100)
-  if (!(each > 0)) return 0
-  return rule.deposit_type === 'per_cover' ? each * Math.max(1, Math.trunc(covers) || 1) : each
+/**
+ * The deposit, in pence, a venue's rule asks of a party of `covers` at
+ * `time` (the venue's clock, 'HH:MM'; bands by sitting need it), 0 = none.
+ * The one rule is shared/deposits.js (the admin works it out the same way).
+ */
+export function depositFor(rule, covers, time = null) {
+  return ruleDeposit(rule, covers, time)
 }
 
-/** What guests see about a venue's deposit: { required, online, type, amount_pence, currency, refund_hours_before }. */
+/** The deposit for a booking or hold at `startsAt` in the venue's `timezone`. */
+export function depositAt(rule, covers, startsAt, timezone) {
+  return ruleDeposit(rule, covers, timeOfDay(startsAt, timezone))
+}
+
+/**
+ * What guests see about a venue's deposit before they pick a time:
+ * { required, online, type, amount_pence, currency, refund_hours_before,
+ *   banded }. required: the venue asks some parties for one; type and
+ * amount_pence are the rule's own (null with bands: the amount depends on
+ * the party and the time, GET /widget-api/venues/:id/deposit says it).
+ */
 export function depositPublic(rule, online) {
-  const required = !!rule?.requires_deposit && Number(rule.deposit_amount) > 0
+  const required = asksAnything(rule)
+  const banded = required && Array.isArray(rule.bands) && rule.bands.length > 0
+  const own = required && !banded && Number(rule.deposit_amount) > 0
   return {
     required,
     online:   required && !!online,
-    type:     required ? rule.deposit_type : null,
-    amount_pence: required ? Math.round(Number(rule.deposit_amount) * 100) : null,
+    type:     own ? rule.deposit_type : null,
+    amount_pence: own ? Math.round(Number(rule.deposit_amount) * 100) : null,
     currency: rule?.currency || 'GBP',
     refund_hours_before: required ? (rule.refund_hours_before ?? null) : null,
+    banded,
+    // 'card_hold': the card is kept, a no-show (or late cancel) is charged.
+    collect: required && rule.collect === 'card_hold' ? 'card_hold' : 'charge',
+    cancel_charge_hours: required && rule.collect === 'card_hold' ? (rule.cancel_charge_hours ?? null) : null,
+  }
+}
+
+/**
+ * What a party of `covers` at `time` on the venue's clock is asked for (the
+ * widget's details step): { pence, each_pence, type, currency,
+ * refund_hours_before }.
+ */
+export function depositQuote(rule, covers, time) {
+  const plan = depositPlan(rule, covers, time)
+  const hold = !!plan.pence && plan.collect === 'card_hold'
+  return {
+    pence: plan.pence,
+    each_pence: plan.pence ? plan.each_pence : 0,
+    type: plan.pence ? plan.type : null,
+    currency: plan.currency,
+    refund_hours_before: plan.pence && !hold ? (rule.refund_hours_before ?? null) : null,
+    // A card hold: nothing charged now; the words the guest agrees to.
+    collect: plan.collect,
+    policy: hold ? cardPolicyText({ fee: plan.pence, currency: plan.currency, cancel_charge_hours: rule.cancel_charge_hours ?? null }) : null,
   }
 }
 
@@ -72,20 +118,15 @@ export async function depositsOnline(tenantId) {
 
 export async function loadDepositRule(tx, tenantId, venueId) {
   const [rule] = await tx`
-    SELECT requires_deposit, deposit_type, deposit_amount, currency, refund_hours_before
+    SELECT requires_deposit, deposit_type, deposit_amount, currency, refund_hours_before, bands,
+           collect, cancel_charge_hours
       FROM deposit_rules WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}
   `
   return rule || null
 }
 
-/** "£12.50" */
-export function money(pence, currency = 'GBP') {
-  try {
-    return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(pence / 100)
-  } catch {
-    return (pence / 100).toFixed(2) + ' ' + currency
-  }
-}
+/** "£12.50" (shared/deposits.js money()). */
+export const money = moneyText
 
 function whenText(startsAt, timezone) {
   try {
@@ -98,19 +139,29 @@ function whenText(startsAt, timezone) {
 }
 
 /** A PaymentIntent as Stripe has it, read with `via` (stripeFor()'s or stripeForAccount()'s { account, key }); null when Stripe doesn't know it there. */
-async function readIntent(id, via) {
+export async function readIntent(id, via) {
   const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(id), via)
   if (r.status === 404 || r.status === 403) return null
   if (!r.ok) throw httpError(502, providerMessage(r.json, 'Stripe couldn\'t say how the payment went'))
   return r.json
 }
 
-/** Cancels a deposit's PaymentIntent that won't be paid (a hold given up), on the account it was made on. Best effort. */
+/**
+ * Cancels a deposit's PaymentIntent that won't be paid (a hold given up), on
+ * the account and in the mode (test or live keys) it was made in. Best
+ * effort. Returns { cancelled: true }, or { words } when it can't be reached
+ * now (the group's keys moved between test and live, or to another account:
+ * stripeRefusal()'s words; Stripe is never asked), or null with nothing to do.
+ */
 export async function cancelDepositIntent(tenantId, hold) {
-  if (!hold?.stripe_pi_id) return
-  const via = await stripeForAccount(tenantId, hold.stripe_account)
-  if (!via) return
-  await stripeCall('/v1/payment_intents/' + encodeURIComponent(hold.stripe_pi_id) + '/cancel', { method: 'POST', ...via })
+  if (!hold?.stripe_pi_id && !hold?.stripe_si_id) return null
+  const livemode = typeof hold.stripe_livemode === 'boolean' ? hold.stripe_livemode : null
+  const via = await stripeForAccount(tenantId, hold.stripe_account, livemode)
+  if (!via) return { words: await stripeRefusal(tenantId, hold.stripe_account, livemode) }
+  if (hold.stripe_pi_id) await stripeCall('/v1/payment_intents/' + encodeURIComponent(hold.stripe_pi_id) + '/cancel', { method: 'POST', ...via })
+  // A card hold's SetupIntent (wave 4 part 2): the card isn't kept.
+  if (hold.stripe_si_id) await stripeCall('/v1/setup_intents/' + encodeURIComponent(hold.stripe_si_id) + '/cancel', { method: 'POST', ...via })
+  return { cancelled: true }
 }
 
 /**
@@ -118,7 +169,7 @@ export async function cancelDepositIntent(tenantId, hold) {
  * group's account (the hold's own, when it can still be paid), and at
  * least DEPOSIT_HOLD_SECS to pay it in. Returns what Stripe.js needs.
  */
-export async function startDeposit({ tenantId, venue, holdId, notes }) {
+export async function startDeposit({ tenantId, venue, holdId, notes, agreed = false }) {
   const loaded = await withTenant(tenantId, async tx => {
     const [h] = await tx`
       SELECT * FROM booking_holds
@@ -130,9 +181,11 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
   if (loaded.missing) throw httpError(404, 'This hold has gone: please choose your time again')
   const { h, rule } = loaded
   if (new Date(h.expires_at).getTime() < Date.now()) throw httpError(410, 'Your table was held for too long: please choose your time again')
-  const amount = depositFor(rule, h.covers)
+  const amount = depositAt(rule, h.covers, h.starts_at, venue.timezone)
   if (!amount) throw httpError(422, 'This booking doesn\'t need a deposit')
   if (!h.guest_email) throw httpError(422, 'An email address is needed for a deposit, for the receipt')
+  // A venue that holds cards: the card is saved, nothing charged (startCardHold()).
+  if (rule.collect === 'card_hold') return (await requests()).startCardHold({ tenantId, venue, h, rule, agreed, notes })
 
   // The group's Stripe credentials (stripeFor(): Connect, or its own account).
   const s = await stripeFor(tenantId)
@@ -142,10 +195,13 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
   const account = s.account_id
   const currency = String(rule.currency || 'GBP').toLowerCase()
 
-  // The hold's own PaymentIntent, when it is still for this deposit and can be paid.
+  // The hold's own PaymentIntent, when it is still for this deposit and can
+  // be paid: on this account, made with keys of the mode used now (test or
+  // live; a hold made before migration 390 has none and is read anyway).
   let pi = null
   if (h.stripe_pi_id) {
-    const old = h.stripe_account === account ? await readIntent(h.stripe_pi_id, s.via) : null
+    const sameMode = h.stripe_livemode == null || s.livemode == null || h.stripe_livemode === s.livemode
+    const old = h.stripe_account === account && sameMode ? await readIntent(h.stripe_pi_id, s.via) : null
     if (old?.status === 'succeeded') return { paid: true, payment_intent: old.id }
     if (old && old.status === 'processing') return { processing: true, payment_intent: old.id }
     if (old && PAYABLE.has(old.status) && old.amount === amount && old.currency === currency) pi = old
@@ -173,6 +229,7 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
     UPDATE booking_holds
        SET stripe_pi_id   = ${pi.id},
            stripe_account = ${account},
+           stripe_livemode = ${typeof pi.livemode === 'boolean' ? pi.livemode : (s.livemode ?? null)},
            deposit_pence  = ${amount},
            guest_notes    = COALESCE(${notes ?? null}, guest_notes),
            expires_at     = GREATEST(expires_at, now() + ${DEPOSIT_HOLD_SECS + ' seconds'}::interval)
@@ -180,7 +237,7 @@ export async function startDeposit({ tenantId, venue, holdId, notes }) {
     RETURNING expires_at
   `)
   if (!kept) {
-    cancelDepositIntent(tenantId, { stripe_pi_id: pi.id, stripe_account: account }).catch(() => {})
+    cancelDepositIntent(tenantId, { stripe_pi_id: pi.id, stripe_account: account, stripe_livemode: pi.livemode }).catch(() => {})
     throw httpError(410, 'Your table was held for too long: please choose your time again')
   }
   return {
@@ -283,7 +340,8 @@ export async function settleDeposit({ tenantId, pi, account, holdId = null }) {
  * endpoint's (own = that group) for its own deposits (eventAccepted()).
  */
 export async function depositWebhook({ type, pi, account, own = null }) {
-  if (type !== 'payment_intent.succeeded') return null
+  // A deposit paid, or (wave 4 part 2) a card saved for a card hold.
+  if (type !== 'payment_intent.succeeded' && type !== 'setup_intent.succeeded') return null
   const tenantId = pi?.metadata?.tenant_id
   const venueId = pi?.metadata?.venue_id
   if (!tenantId || !venueId) return null
@@ -291,24 +349,32 @@ export async function depositWebhook({ type, pi, account, own = null }) {
   // The venue must be the group's (a payment that doesn't add up is left alone).
   const [v] = await systemSql`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`
   if (!v) return null
+  // A deposit link's payment or card, or a widget card hold: depositRequestSvc.js.
+  if (pi.object === 'setup_intent' || pi.metadata?.request_id) return (await requests()).requestEvent({ obj: pi, account })
   return settleDeposit({ tenantId, pi, account })
 }
 
 /** The widget's confirm: reads the PaymentIntent from Stripe and settles it. */
-export async function confirmDeposit({ tenantId, venueId, holdId, paymentIntent }) {
-  // Which account the payment is on: the hold's, else the booking it made, else the group's.
+export async function confirmDeposit({ tenantId, venueId, holdId, paymentIntent, setupIntent = null }) {
+  // A card hold (wave 4 part 2): the card saved, read back from Stripe.
+  if (setupIntent) return (await requests()).confirmCardHold({ tenantId, venueId, holdId, setupIntent })
+  // Which account the payment is on, and in which mode (test or live keys):
+  // the hold's, else the booking it made, else the group's.
   const where = await withTenant(tenantId, async tx => {
-    const [h] = await tx`SELECT stripe_account FROM booking_holds WHERE id = ${holdId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
-    if (h?.stripe_account) return h.stripe_account
-    const [p] = await tx`SELECT stripe_account FROM payments WHERE stripe_pi_id = ${paymentIntent} AND tenant_id = ${tenantId}`
-    return p?.stripe_account || null
+    const [h] = await tx`SELECT stripe_account, stripe_livemode FROM booking_holds WHERE id = ${holdId} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
+    if (h?.stripe_account) return { account: h.stripe_account, livemode: h.stripe_livemode }
+    const [p] = await tx`SELECT stripe_account, stripe_livemode FROM payments WHERE stripe_pi_id = ${paymentIntent} AND tenant_id = ${tenantId}`
+    return p?.stripe_account ? { account: p.stripe_account, livemode: p.stripe_livemode } : null
   })
-  const account = where || (await stripeFor(tenantId)).account_id
+  const account = where?.account || (await stripeFor(tenantId)).account_id
+  const livemode = where?.livemode ?? null
   if (!account) throw httpError(404, 'Payment not found')
-  // Read on that account while the group can reach it (stripeForAccount(): any
-  // account it connected; its own account with keys of the same mode).
-  const via = await stripeForAccount(tenantId, account)
-  if (!via) throw httpError(409, 'This payment can\'t be checked here any more: please call the restaurant.')
+  // Read on that account, in its mode, while the group can reach it
+  // (stripeForAccount(): any account it connected; its own account with keys
+  // of the same mode). Keys moved between test and live: said in words, for
+  // the restaurant, and Stripe is never asked.
+  const via = await stripeForAccount(tenantId, account, livemode)
+  if (!via) throw httpError(409, 'This payment can\'t be checked here any more: please call the restaurant.', { code: 'stripe_elsewhere' })
   const pi = await readIntent(paymentIntent, via)
   if (!pi || pi.metadata?.venue_id !== venueId) throw httpError(404, 'Payment not found')
   const res = await settleDeposit({ tenantId, pi, account, holdId })

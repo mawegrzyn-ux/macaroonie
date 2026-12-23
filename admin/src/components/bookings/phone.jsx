@@ -65,6 +65,7 @@ import { pickerLines } from '@/components/bookings/pickerLines'
 import TablePicker, { UNALLOCATED, useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
 import { staffTimes, movesText, movedText } from '@/components/bookings/staffGrid'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import DepositRequestPanel, { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { canEmailGuest, isNewEmail } from '@shared/bookingEmail.js'
 import { addDays as addDay } from '@shared/localInfo.js'
 
@@ -302,6 +303,7 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
             <h2 className="text-base font-semibold flex items-center gap-2 min-w-0" data-testid="mbk-sheet-name">
               <span className="truncate">{booking.guest_name}</span>
               <WalkInChip booking={booking} />
+              <DepositChip booking={booking} />
             </h2>
             <p className="text-xs text-muted-foreground" data-testid="mbk-sheet-day">{format(parseISO(venueDay(booking.starts_at, tz)), 'EEE d MMM')}</p>
           </div>
@@ -378,9 +380,14 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
               {booking.guest_notes && <Note label="Guest's notes" text={booking.guest_notes} />}
               {booking.operator_notes && <Note label="Staff notes" text={booking.operator_notes} testid="mbk-staff-notes" />}
               {booking.payment_amount != null && (
-                // payments.amount is numeric(10,2) in pounds (or the deposit's own
-                // currency), not pence: shown as the drawer shows it.
-                <p className="text-sm text-muted-foreground" data-testid="mbk-deposit">Deposit {(Number(booking.payment_amount) || 0).toFixed(2)} {booking.payment_currency?.toUpperCase()} ({booking.payment_status})</p>
+                <p className="text-sm text-muted-foreground" data-testid="mbk-deposit">
+                  {booking.payment_kind === 'no_show' ? 'No-show fee' : booking.payment_kind === 'late_cancel' ? 'Late cancel fee' : 'Deposit'}{' '}
+                  {(Number(booking.payment_amount) || 0).toFixed(2)} {booking.payment_currency?.toUpperCase()} ({booking.payment_status})
+                </p>
+              )}
+              {/* A pay link, a card hold, the no-show fee (bookings wave 4). */}
+              {(booking.deposit_request || (!booking.payment_id && !['cancelled', 'no_show', 'checked_out'].includes(booking.status))) && (
+                <DepositRequestPanel booking={booking} tz={tz} onUpdated={() => qc.invalidateQueries({ queryKey: ['bookings', booking.venue_id] })} />
               )}
               {canManage ? (
                 booking.status === 'cancelled' ? (

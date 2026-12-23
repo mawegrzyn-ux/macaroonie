@@ -197,3 +197,23 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **601. A group that has never published its website has no logo on the manage page** *(noted 23 Dec 2026, wave 5)*
 - The manage page reads the published look only (item 135), so before the first Publish it shows no logo and the standard colour, where it used to show the draft Brand & theme. The guest emails still read the draft look (`emailContext()`, emails'), so a group that only takes bookings and never publishes sees its logo in the emails and not on the page. Falling back to the draft when nothing is published, or having the emails read the published look too, is a choice for the owner.
+
+**590. Deposit bands: what is left after wave 4 part 1** *(23 Dec 2026, [bookings.deposit-bands], migration 390)*
+- The AI agents' one-step `POST /widget-api/venues/:id/book` and Pepper's guest and staff tools still treat a venue whose deposit is on as a deposit venue for every party (`requires_deposit`), and send the guest to the widget, even when the bands ask that party for nothing. They could ask `depositAt()` for the party and time instead.
+- Pepper's `booking_rules` / `update_booking_rules` tools read and write the rule's own amount only: they don't show or change the bands.
+- A sitting is a band's times (from, until), not a link to the schedule's sittings: renaming or moving a sitting on the Schedule page doesn't move its band.
+- The widget asks the server for the deposit once the time is picked (`GET /widget-api/venues/:id/deposit`): the times list itself doesn't show which times need a deposit.
+
+**591. Deposit links and card holds: what is left after wave 4 part 2** *(23 Dec 2026, [bookings.deposit-link], [bookings.card-hold-no-show], migration 391)*
+- Tested only against the stand-in Stripe (`fake-stripe-connect.mjs`: customers, SetupIntents, off-session charges). The real test-mode run is the owner's (bookings.deposit-test-mode); the steps are in this wave's report and the changelog.
+- Webhooks: the Connect webhook in the platform's Stripe dashboard needs `setup_intent.succeeded` added by hand (the platform's events list in Help, Online orders, and outstanding 36 name the old five), else a guest who closes the tab after saving a card is booked only if the widget's confirm got through. A group's own account endpoint made before this wave gets the event only when its keys are saved again (`OWN_EVENTS`).
+- A charge after the visit that the bank wants the cardholder to approve (`requires_action`, common under SCA in the UK and EU) can't be done: it is refused in words and nothing is charged. A flow that emails the guest a link to approve it (the PaymentIntent's client secret on a page) isn't built.
+- Saved cards stay on the Stripe customer after the visit (never detached), and a cancel outside the window or a visit that went fine doesn't let go of the card at Stripe.
+- No pre-authorisation (a hold of money on the card): a card hold saves the card only.
+- The Timeline's booking tiles don't show the deposit flag (Deposit asked, Deposit not paid, Card held); the drawer, the Bookings list and the phone sheet do.
+- Pepper's tools can't ask for a deposit, send a link or charge a no-show fee; the guest manage page doesn't show a card hold or its policy.
+- The guest pay page uses a fixed colour, not the group's brand.
+- The `bookings.payments` report subject counts no-show and late cancel fees under Deposits (`payments.kind` isn't a field yet).
+- An expired request's link still opens (it says the link has expired); a staff member can ask again on the same booking.
+- Fix round (23 Dec 2026): a fee charge left `charging` with no answer from Stripe waits for staff to press Charge again (it repeats the same call, never charging twice); nothing retries it by itself. A charge still `processing` is settled by the webhook only if the platform's Connect endpoint (or the own endpoint) sends `payment_intent.succeeded` for it.
+- A booking closed by a path other than the staff status route or the guest's cancel (Pepper's change_booking, a delete) has its open links closed by the minute sweep, not at once; a payment in that minute is refunded.

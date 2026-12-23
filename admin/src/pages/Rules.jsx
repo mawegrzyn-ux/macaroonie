@@ -1,7 +1,7 @@
 // src/pages/Rules.jsx
 // Booking rules + deposit rules editor per venue.
 
-import { useState, forwardRef } from 'react'
+import { useState, useEffect, forwardRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -10,6 +10,8 @@ import { Save } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import DepositBands, { bandForm, bandsToSend } from '@/components/bookings/DepositBands'
+import { bandProblems, cardPolicyText, depositPlan } from '@shared/deposits.js'
 
 const BookingRulesSchema = z.object({
   slot_duration_mins:        z.coerce.number().int().min(15).max(480),
@@ -36,8 +38,9 @@ const DepositSchema = z.object({
   deposit_amount:      z.preprocess(blankToNull, z.coerce.number().positive('Enter the deposit').nullable()).optional(),
   currency:            z.string().length(3).default('GBP'),
   refund_hours_before: z.preprocess(blankToNull, z.coerce.number().int().min(0).nullable()).optional(),
-}).superRefine((d, ctx) => {
-  if (d.requires_deposit && !d.deposit_amount) ctx.addIssue({ code: 'custom', path: ['deposit_amount'], message: 'Enter the deposit' })
+  // Charge a deposit, or hold the card for a no-show fee (wave 4).
+  collect:             z.enum(['charge', 'card_hold']).default('charge'),
+  cancel_charge_hours: z.preprocess(blankToNull, z.coerce.number().int().min(1, 'At least 1 hour').max(720).nullable()).optional(),
 })
 
 function FormField({ label, hint, error, children }) {
@@ -136,15 +139,33 @@ export default function Rules() {
     formState: { errors: errDeposit },
   } = useForm({
     resolver: zodResolver(DepositSchema),
-    values: deposit?.venue_id ? deposit : { requires_deposit: false, deposit_type: 'fixed', currency: 'GBP' },
+    values: deposit?.venue_id ? { ...deposit, collect: deposit.collect || 'charge' } : { requires_deposit: false, deposit_type: 'fixed', currency: 'GBP', collect: 'charge' },
   })
 
   const requiresDeposit = watchDeposit('requires_deposit')
+  const holdsCards = watchDeposit('collect') === 'card_hold'
+
+  // The bands (bookings.deposit-bands): held here, sent whole with the rule.
+  const [bands, setBands] = useState([])
+  const [depositError, setDepositError] = useState(null)
+  useEffect(() => {
+    setBands((deposit?.bands || []).map(bandForm))
+    setDepositError(null)
+  }, [deposit])
 
   const depositMutation = useMutation({
     mutationFn: (data) => api.post(`/venues/${venueId}/deposit-rules`, data),
     onSuccess:  () => qc.invalidateQueries({ queryKey: ['deposit-rules', venueId] }),
   })
+
+  // The rule's own amount is for parties no band fits: with bands it may be left empty.
+  const saveDeposit = data => {
+    setDepositError(null)
+    const sent = bandsToSend(bands)
+    if (bandProblems(sent).length) return setDepositError('Fix the bands first: each says what is wrong.')
+    if (data.requires_deposit && !data.deposit_amount && !sent.length) return setDepositError('Enter the deposit, or add a band')
+    depositMutation.mutate({ ...data, deposit_amount: data.deposit_amount || null, bands: sent })
+  }
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -354,10 +375,10 @@ export default function Rules() {
           </form>
 
           {/* ── Deposit rules ─────────────────────────────── */}
-          <form onSubmit={submitDeposit(data => depositMutation.mutate(data))}>
+          <form onSubmit={submitDeposit(saveDeposit)}>
             <Section
               title="Deposit"
-              description="Guests booking online pay a deposit by card to hold their table, to your Stripe account. Bookings your staff add take no deposit."
+              description="Guests booking online pay a deposit by card to hold their table, to your Stripe account. It can depend on the party's size and the sitting (bands)."
             >
               <label className="flex items-center gap-2 cursor-pointer min-h-[48px] touch-manipulation">
                 <input type="checkbox" {...regDeposit('requires_deposit')} className="w-5 h-5" data-testid="deposit-on" />
@@ -378,6 +399,15 @@ export default function Rules() {
 
               {requiresDeposit && (
                 <div className="space-y-4 pl-6 border-l-2 border-primary/30">
+                  <FormField
+                    label="Charge or hold the card"
+                    hint="Hold a card: nothing is charged when the guest books; their card is kept, and you charge the fee from the booking if they don't come."
+                  >
+                    <select {...regDeposit('collect')} className="w-full border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation" data-testid="deposit-collect">
+                      <option value="charge">Charge a deposit</option>
+                      <option value="card_hold">Hold a card (no-show fee)</option>
+                    </select>
+                  </FormField>
                   <FormField label="How it's worked out">
                     <select {...regDeposit('deposit_type')} className="w-full border rounded-md px-3 py-2 text-sm min-h-[48px] touch-manipulation">
                       <option value="fixed">One amount per booking</option>
@@ -385,22 +415,49 @@ export default function Rules() {
                     </select>
                   </FormField>
                   <div className="grid grid-cols-2 gap-4">
-                    <FormField label="Amount" error={errDeposit.deposit_amount?.message}>
+                    <FormField label="Amount" hint="With bands: for parties no band fits (empty: nothing)." error={errDeposit.deposit_amount?.message}>
                       <TextInput type="number" step="0.01" inputMode="decimal" {...regDeposit('deposit_amount')} data-testid="deposit-amount" />
                     </FormField>
                     <FormField label="Currency">
                       <TextInput {...regDeposit('currency')} maxLength={3} className="uppercase" />
                     </FormField>
                   </div>
-                  <FormField
-                    label="Refunded when the guest cancels at least this many hours before"
-                    hint="Leave empty to keep the deposit when a guest cancels. Staff can always refund it from the booking."
-                    error={errDeposit.refund_hours_before?.message}
-                  >
-                    <TextInput type="number" inputMode="numeric" {...regDeposit('refund_hours_before')} className="w-40" data-testid="deposit-refund-hours" />
-                  </FormField>
+                  {!holdsCards && (
+                    <FormField
+                      label="Refunded when the guest cancels at least this many hours before"
+                      hint="Leave empty to keep the deposit when a guest cancels. Staff can always refund it from the booking."
+                      error={errDeposit.refund_hours_before?.message}
+                    >
+                      <TextInput type="number" inputMode="numeric" {...regDeposit('refund_hours_before')} className="w-40" data-testid="deposit-refund-hours" />
+                    </FormField>
+                  )}
+                  {holdsCards && (
+                    <>
+                      <FormField
+                        label="A cancel can be charged when it is less than this many hours before"
+                        hint="Leave empty to charge only a no-show. A cancel earlier than this is never charged."
+                        error={errDeposit.cancel_charge_hours?.message}
+                      >
+                        <TextInput type="number" inputMode="numeric" {...regDeposit('cancel_charge_hours')} className="w-40" data-testid="deposit-cancel-hours" />
+                      </FormField>
+                      <div className="text-sm rounded-md border px-3 py-2 bg-muted/30" data-testid="deposit-policy">
+                        <p className="text-xs text-muted-foreground mb-1">What guests agree to before giving their card, for example:</p>
+                        <p>{policyExample(watchDeposit, bands)}</p>
+                      </div>
+                    </>
+                  )}
+                  <DepositBands
+                    bands={bands}
+                    onChange={setBands}
+                    rule={{
+                      deposit_type: watchDeposit('deposit_type'),
+                      deposit_amount: watchDeposit('deposit_amount'),
+                      currency: watchDeposit('currency'),
+                    }}
+                  />
                 </div>
               )}
+              {depositError && <p className="text-sm text-destructive" data-testid="deposit-error">{depositError}</p>}
               {depositMutation.isError && (
                 <p className="text-sm text-destructive">{depositMutation.error?.message || 'Couldn\'t save'}</p>
               )}
@@ -423,6 +480,20 @@ export default function Rules() {
       </div>
     </div>
   )
+}
+
+// The policy words for an example booking, as the guest will see them (shared/deposits.js).
+function policyExample(watch, bands) {
+  const hours = watch('cancel_charge_hours')
+  const rule = {
+    requires_deposit: true, deposit_type: watch('deposit_type'), deposit_amount: watch('deposit_amount') || null,
+    currency: watch('currency') || 'GBP', collect: 'card_hold', bands: bandsToSend(bands),
+  }
+  // The first party size from 2 that pays a fee at 19:00 makes the example.
+  const covers = bandProblems(rule.bands).length ? null : [2, 4, 6, 8, 10, 20].find(n => depositPlan(rule, n, '19:00').pence > 0)
+  if (!covers) return 'No party at 19:00 is asked for a fee with these amounts and bands.'
+  const fee = depositPlan(rule, covers, '19:00').pence
+  return 'A party of ' + covers + ' at 19:00: ' + cardPolicyText({ fee, currency: rule.currency, cancel_charge_hours: hours === '' || hours == null ? null : Number(hours) })
 }
 
 function useVenueId(venues) {
