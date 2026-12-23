@@ -26,7 +26,7 @@ export default function TillSettings() {
     const a = await approve('manager', null, 'Disconnecting the till needs a manager.')
     if (a === false) return
     const told = await disconnect()
-    if (!told) toast('Disconnected here. Macaroonie couldn\'t be told (offline): remove the till in Store tech, or link the code this tablet shows next.', 'bad', 9000)
+    if (!told) toast('Disconnected here. Macaroonie couldn\'t be told (offline): take the till off in Store tech, or link the code this tablet shows next.', 'bad', 9000)
   }
   return (
     <div className="h-full overflow-y-auto p-5">

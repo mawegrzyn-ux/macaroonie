@@ -47,15 +47,17 @@ export function Section() {
         label, link, icon and ring line and colour, each colour at least 3 : 1 on the light page and the dark
         boards; tone ok | warn | bad | muted; <Mono>deviceState()</Mono>, <Mono>lastAction()</Mono>,{' '}
         <Mono>printerState()</Mono> (moved here from the Printers section; it returns{' '}
-        <Mono>[text, tone, word]</Mono>, the word naming the fix: Hub down for a printer on a venue hub that is
-        down, No hub, Set up, Paper low; failed tickets today change the word to &ldquo;3 failed&rdquo; only for a
+        <Mono>[text, tone, word]</Mono>, the word naming the fix: Hub down for a printer whose venue hub is
+        down (the one it is plugged into, or, on the network, every hub of the venue: only hubs take a network
+        printer&apos;s tickets), No hub, Set up, Paper low; Ready only while something that can print it is online, so one
+        plugged into a till that has gone quiet is Not checked, the till may be trading offline; failed tickets today change the word to &ldquo;3 failed&rdquo; only for a
         printer that seemed fine), <Mono>hubCopy()</Mono> for the hub&apos;s copy for trading offline,{' '}
         <Mono>agoText()</Mono>, which the admin&apos;s <Mono>ago()</Mono> now calls).{' '}
         <Mono>techModel(tiles, {'{ light }'})</Mono> gives the groups (worst first, <Mono>badge</Mono> &ldquo;2 of 3
         up&rdquo;), <Mono>techHealth()</Mono> (worst tone with the platform&apos;s <Mono>PLATFORM_LIGHT</Mono>, counts,
         &ldquo;12 up, 1 down&rdquo;) and <Mono>attention</Mono>. A muted tile is <em>not linked</em> when its{' '}
         <Mono>linked</Mono> is false (a device or menu screen not paired) and <em>not checked</em> otherwise (a
-        printer the hub hasn&apos;t checked, a quiet card machine, a paired screen not heard from):{' '}
+        printer the hub hasn&apos;t checked or whose till is quiet, a quiet card machine, a paired screen not heard from):{' '}
         <Mono>mutedWords()</Mono> words them for the health and a group&apos;s badge (&ldquo;1 not linked, 2 not
         checked&rdquo;). <Mono>seenText(tile, now, {'{ short }'})</Mono> the &ldquo;seen 4 min ago&rdquo; (short,
         &ldquo;4 min ago&rdquo;, on the hexagon); <Mono>screenTiles()</Mono> what a menu screen may know (with{' '}
@@ -70,7 +72,7 @@ export function Section() {
         are, not by the <Mono>state</Mono> the server worked out when it read the board. Each tile carries{' '}
         <Mono>until</Mono> and <Mono>then</Mono> (<Mono>runsOut()</Mono>): when its tone and word run out with
         nothing new heard and what they become (an online device Offline at last seen + <Mono>DEVICE_ONLINE_MS</Mono>,
-        a menu screen at + <Mono>SCREEN_ONLINE_MS</Mono>, a printer on a hub Hub down at the hub&apos;s; at most one
+        a menu screen at + <Mono>SCREEN_ONLINE_MS</Mono>, a printer at the last of what can print it; at most one
         change by time per tile). <Mono>ageTiles(tiles, now)</Mono> applies them (and empties the hub&apos;s ring
         from <Mono>ring.at</Mono> with <Mono>copyFresh()</Mono>), <Mono>nextTileChange()</Mono> says when to draw
         again; the page wakes then too (<Mono>useNow(every, wakeAt)</Mono> in <Mono>TechBoardSection.jsx</Mono>), so
@@ -99,16 +101,18 @@ export function Section() {
         glow). The bottom line (<Mono>.hx-seen</Mono>) is kept to 70% of the inner box, where the hexagon is narrow.
       </P>
       <P>
-        The page: <Mono>TechBoardSection.jsx</Mono> (header, view, theme, Full screen, the attention box, the
-        list, and the one live region, <Mono>tech-announce</Mono>, which says only how many need looking at: the
-        attention box is not one, as its times move on every minute) and <Mono>TechHoneycomb.jsx</Mono>, loaded
+        The page (redrawn 23 Dec 2026): <Mono>TechBoardSection.jsx</Mono> draws its own <Mono>TechPage</Mono>: the
+        sentence (<Mono>boardSentence(model)</Mono>), Needs a look with what to do about each (
+        <Mono>tileNeeds(tile)</Mono>), then every device as the honeycomb or a list, the drawer with a
+        tile&apos;s details, and the one live region, <Mono>tech-announce</Mono>, which says only how many need a
+        look. A refetch that fails keeps the board it had and says so. <Mono>TechHoneycomb.jsx</Mono> is loaded
         with <Mono>React.lazy</Mono>: <Mono>Honeycomb</Mono> (measures its box with a <Mono>ResizeObserver</Mono>;
-        the page wraps at a 66 px radius, 54 px on a phone where the hexagons then grow to the width up to 76 px,
-        full screen fits the box; each hexagon a React button keyed by the tile&apos;s key from{' '}
+        the page wraps at a 78 px radius,
+        full screen fits the box, and its CSS keeps every word at 13 px or more; each hexagon a React button keyed by the tile&apos;s key from{' '}
         <Mono>honeycombParts()</Mono>, so the clock&apos;s tick changes only the HTML inside it and the keyboard
-        focus stays), <Mono>TileSheet</Mono> (a tile&apos;s <Mono>facts</Mono> and link, or the health; a dialog that
-        keeps Tab inside; Escape closes and the focus goes back to the hexagon of that key inside the nearest{' '}
-        <Mono>[data-tech-scope]</Mono>, the page&apos;s board or the full screen view, as both draw the same keys),{' '}
+        focus stays), <Mono>TileSheet</Mono> (a tile&apos;s <Mono>tileFacts()</Mono> and link, or the health, in the
+        kit&apos;s <Mono>Drawer</Mono>, drawn inside the full screen view while that is open; a tapped hexagon takes
+        the focus first, so closing the drawer gives it back),{' '}
         <Mono>FullBoard</Mono> (a dialog, <Mono>aria-modal</Mono>: Close takes the focus as it opens and Tab stays
         inside; the Fullscreen API on its own element, a fixed window-sized view where there is none;{' '}
         <Mono>fullscreenchange</Mono> closes it, and closing gives the focus back to the Full screen button;
@@ -117,6 +121,23 @@ export function Section() {
         <Mono>services/techBoardSvc.js</Mono> <Mono>loadTechBoard(tx, tenantId, venueId, can)</Mono> (public, also
         the menu screen block&apos;s source) and adds <Mono>venue_name</Mono>, <Mono>timezone</Mono> and a hub&apos;s{' '}
         <Mono>copy_on</Mono> / <Mono>copy_at</Mono> (<Mono>info.mirror.on</Mono>, <Mono>last_follow_at</Mono>).
+      </P>
+      <H3>The device pages in the office (23 Dec 2026, no migration)</H3>
+      <P>
+        Device status, Tills, Venue hub, Device updates, Printers, What prints where, Card machines and Remote access
+        say everything in words from one file with no React, <Mono>components/pos/deviceWords.js</Mono> (each
+        page&apos;s sentence, <Mono>deviceNow(device)</Mono> and <Mono>printerNow(printer, setup)</Mono> for a
+        Chip and what to do, <Mono>printRows(setup)</Mono> for what prints where, <Mono>hubUpdate()</Mono>,{' '}
+        <Mono>codeProblem()</Mono>). It never works out whether something is up: that stays{' '}
+        <Mono>shared/techBoard.js</Mono>. The parts they share are <Mono>components/pos/deviceParts.jsx</Mono>:{' '}
+        <Mono>useLiveSetup(venueId, setup)</Mono> puts the devices and printers <Mono>GET /api/tech-board</Mono> last
+        read (every minute, every 5 seconds while a device just linked hasn&apos;t been heard from) over the setup,
+        which is read once as a page opens; <Mono>Steps</Mono>, <Mono>CopyLine</Mono>, <Mono>Facts</Mono>,{' '}
+        <Mono>WindowFoot</Mono>, <Mono>AskFirst</Mono>. Add a till checks the code with{' '}
+        <Mono>POST /api/installer/lookup</Mono> before it asks for a name. A printer&apos;s Tickets window prints a test
+        through <Mono>POST /api/pos/print-designs/:id/test-print</Mono> (the design in use here for its kind, else the
+        first) and follows its job. What prints where and Device updates save on Save, not as a list is picked from.
+        Test: <Mono>api/test/till-device-pages.test.mjs</Mono>.
       </P>
       <P>
         Platform status (<Mono>services/platformStatus.js</Mono>): each API process writes a heartbeat to Redis
@@ -239,8 +260,8 @@ export function Section() {
         of the two limits (<Mono>pullEvery()</Mono>, <Mono>setPullTimers()</Mono> from{' '}
         <Mono>applyConfig()</Mono>). Admin: <Mono>components/pos/DeviceUpdatesSection.jsx</Mono> (Store tech →
         Device updates, <Mono>/pos/updates</Mono>; nav link added by the migration after Card machines):
-        presets, a row of times per pull, the asks-an-hour estimate from <Mono>setup.devices</Mono> (and the
-        Screens list when the person may see it), Save, Use these at every location with a confirm. The
+        presets, a list of times per pull, the asks-an-hour estimate from <Mono>setup.devices</Mono> (and the
+        Screens list when the person may see it), Save, Use these at every venue with a question. The
         till's settings (<Mono>till-pull</Mono>), the kiosk's staff panel (<Mono>k-staff-pull</Mono>) and
         the player's settings panel show the times. Tests: <Mono>shared/pos/test/pullTimes.test.mjs</Mono>,
         the last test in <Mono>api/test/live-pull.test.mjs</Mono>.
@@ -410,8 +431,9 @@ export function Section() {
         once while something counts, or per counted dish (<Mono>perDish()</Mono>: by quantity). Each charge&apos;s VAT
         is added to the VAT table at its own rate. <Mono>billOps()</Mono> prints each by <Mono>chargeLabel()</Mono>{' '}
         (<Mono>Cup deposit x 3</Mono>); <Mono>dayFigures()</Mono> lists <Mono>charges</Mono> by name. Admin:{' '}
-        <Mono>components/pos/ChargesSection.jsx</Mono> (Store tech → Charges, <Mono>/pos/charges</Mono>: the list,{' '}
-        <Mono>ChargeModal</Mono>, <Mono>ChargeMatrix</Mono>); till: <Mono>ChargesModal</Mono> in{' '}
+        <Mono>components/pos/ChargesSection.jsx</Mono> (Store tech → Charges, <Mono>/pos/charges</Mono>: the list, each
+        row a sentence from <Mono>chargeSays()</Mono>, <Mono>ChargeModal</Mono>, <Mono>ChargeMatrix</Mono>, which
+        leaves out the cells of a charge or stream deleted meanwhile); till: <Mono>ChargesModal</Mono> in{' '}
         <Mono>CheckActions.jsx</Mono> (More → Charges: Add from the list, Type a charge in).
       </P>
       <P>
@@ -511,7 +533,7 @@ export function Section() {
         <Mono>itemCounts(check)</Mono>: active lines by dish) puts <Mono>dish-count</Mono> on dish buttons in{' '}
         <Mono>MenuPanel.jsx</Mono> and <Mono>LayoutScreen.jsx</Mono>. Admin: the till window in{' '}
         <Mono>TillsSection.jsx</Mono> (<Mono>till-mode</Mono>, <Mono>till-tables</Mono>, <Mono>till-seats</Mono>,{' '}
-        <Mono>till-unsent-at-pay</Mono>, <Mono>till-phone-tables</Mono>), Use seats in{' '}
+        <Mono>till-unsent-at-pay</Mono>, <Mono>till-phone-tables</Mono>), Use seat numbers in{' '}
         <Mono>RevenueStreamsSection.jsx</Mono>, Type a discount in <Mono>RolesSection.jsx</Mono>. Tests:{' '}
         <Mono>api/test/till-fixes.test.mjs</Mono>, <Mono>shared/pos/test/charges.test.mjs</Mono>,{' '}
         <Mono>approvals.test.mjs</Mono>.
@@ -539,8 +561,7 @@ export function Section() {
         <Mono>leaveUnsent()</Mono> in <Mono>shared/pos/tillSettings.js</Mono>: anything but leave asks, counter
         tills never), <Mono>count_take_off</Mono> boolean. The till window in{' '}
         <Mono>TillsSection.jsx</Mono> shows <Mono>till-swipe-left</Mono> with Rows to swipe, <Mono>till-leave-unsent</Mono>{' '}
-        on table service and <Mono>till-count-take-off</Mono> with the counts on (<Mono>Toggle</Mono> in{' '}
-        <Mono>components/pos/shared.jsx</Mono> takes <Mono>testid</Mono>).
+        on table service and <Mono>till-count-take-off</Mono> with the counts on.
       </P>
       <P>
         <strong>Swipe left.</strong> <Mono>swipeLeftAction(check, config)</Mono> (<Mono>pos/src/lib/checkOps.js</Mono>) says{' '}
@@ -630,7 +651,7 @@ export function Section() {
         <Mono>dish_choices</Mono> (a dish it adds needs a choice: left off), <Mono>charge_covers</Mono> (a charge from
         N guests never goes on a kiosk or online order), <Mono>offers_itself</Mono>, <Mono>off</Mono>). <Mono>flowWhenText()</Mono>, <Mono>flowIfLines()</Mono>,{' '}
         <Mono>flowThenLines()</Mono>, <Mono>flowWhereText()</Mono> and <Mono>flowSummary()</Mono> put a flow in words
-        (the list and the designer&apos;s boxes). <Mono>newOrderFlow()</Mono> starts a prompt with no question.
+        for the API; the office says it as one sentence with <Mono>components/pos/orderFlowWords.js</Mono>. <Mono>newOrderFlow()</Mono> starts a prompt with no question.
       </P>
       <P>
         <strong>On a check</strong> (<Mono>shared/pos/checks.js</Mono>): a dish an add flow put on is a line with{' '}
@@ -692,9 +713,12 @@ export function Section() {
         <Mono>screens/Counter.jsx</Mono> queues them for the first dish. <Mono>components/FlowPrompt.jsx</Mono> draws
         the prompt (<Mono>paused</Mono> while a dish&apos;s choices window is open, keeping its counts). Admin:{' '}
         <Mono>components/pos/OrderFlowsSection.jsx</Mono> (Store tech → Order flows, <Mono>/pos/flows</Mono>: the
-        list, drag order, on / off, copy, delete, New flow) and <Mono>pages/OrderFlowDesigner.jsx</Mono>{' '}
-        (<Mono>/pos/flows/:id</Mono>: the Where, When, If and Then boxes, their panels, the preview; the draft keeps
-        the words as typed, <Mono>cleanFlow()</Mono> is what is checked and compared). Tests:{' '}
+        list, drag order, on / off (asked first), copy, delete, New order flow) and <Mono>pages/OrderFlowDesigner.jsx</Mono>{' '}
+        (<Mono>/pos/flows/:id</Mono>: the When, If, Then, Where and Look steps, one open at a time
+        (<Mono>box-when</Mono> ... <Mono>box-look</Mono>), beside the preview, with <Mono>DesignerBar</Mono> and{' '}
+        <Mono>useUndo()</Mono> from <Mono>components/layout/designer.jsx</Mono>; the draft keeps
+        the words as typed, <Mono>cleanFlow()</Mono> is what is checked and compared, and a fresh copy never replaces a
+        draft being changed). Tests:{' '}
         <Mono>shared/pos/test/orderFlows.test.mjs</Mono>, <Mono>api/test/order-flows.test.mjs</Mono>.
       </P>
       <P>
@@ -808,7 +832,7 @@ export function Section() {
         <Mono>look-colour-&lt;key&gt;</Mono> with a swatch per role, a picker and a code, <Mono>look-shade</Mono>,{' '}
         <Mono>look-standard</Mono>, <Mono>look-copy-&lt;app&gt;</Mono>; <Mono>PromptPreview</Mono> with{' '}
         <Mono>preview-app</Mono> and, for kiosks, <Mono>look-kiosk-design</Mono>; <Mono>lookLines()</Mono> for the
-        designer&apos;s Look box <Mono>box-look</Mono>). The catalogue route (<Mono>GET
+        designer&apos;s Look step <Mono>box-look</Mono>). The catalogue route (<Mono>GET
         /api/pos/order-flows/catalog</Mono>) sends <Mono>themes &#123; brand, kiosk &#125;</Mono> (each kiosk design&apos;s
         colours with <Mono>used_by</Mono>, most used first; a kiosk with no design counts for the first one, as{' '}
         <Mono>loadDesign()</Mono> does) and each dish&apos;s <Mono>image_url</Mono>. A brand change reaches tills with
@@ -988,13 +1012,13 @@ export function Section() {
         <Mono>tl-label-colour</Mono>, <Mono>tl-label-align</Mono>, <Mono>tl-label-valign</Mono>,{' '}
         <Mono>tl-label-preview</Mono>), a category&apos;s <Mono>tl-category-button-colour</Mono>,{' '}
         <Mono>tl-category-button-text</Mono>, <Mono>tl-category-show-name</Mono> and{' '}
-        <Mono>tl-category-name-options</Mono>, and Behind the zones (<Mono>tl-background</Mono>) with the
+        <Mono>tl-category-name-options</Mono>, and Colour behind the zones (<Mono>tl-background</Mono>) with the
         layout&apos;s own settings, drawn by the canvas on <Mono>tl-behind</Mono>. Colours are picked with <Mono>ColourPick</Mono>{' '}
         (<Mono>components/pos/shared.jsx</Mono>: 48 px swatches, <Mono>noneLabel</Mono>, an own colour as{' '}
         <Mono>&lt;testid&gt;-own</Mono>).
       </P>
       <P>
-        <strong>Duplicate</strong> (<Mono>tl-duplicate</Mono>; <Mono>tl-duplicate-full</Mono> says why when the
+        <strong>Copy this zone</strong> (<Mono>tl-duplicate</Mono>; <Mono>tl-duplicate-full</Mono> says why when the
         layout can&apos;t take another) is <Mono>copyZone(layout, id)</Mono> → <Mono>&#123; layout, id &#125;</Mono>, or
         null for a kind a layout has one of, at its type&apos;s most or at <Mono>MAX_ZONES</Mono>. The copy goes last
         with a fresh id (the id without its number, then 2, 3 ...) and every setting and button; a name gets (copy).
@@ -1126,15 +1150,23 @@ export function Section() {
         chosen screen&apos;s size (the till&apos;s 64 px top bar first), moves and resizes zones on whole cells (pointer
         events; a ghost committed on pointer up), previews each zone&apos;s buttons with the venue&apos;s menus,
         discounts and ways to pay (<Mono>usePosSetup()</Mono>, <Mono>/api/pos/discounts</Mono>), turns to the page of
-        the button being edited, and draws the Dish choices zones and pop-ups as outlines (<Mono>data-outline</Mono>:
+        the button being edited (or the page picked in <Mono>tl-pages</Mono>), and draws the Dish choices zones and pop-ups as outlines (<Mono>data-outline</Mono>:
         pointer-events none, so taps reach the zone under them; their name tab <Mono>tl-zone-tab</Mono>, top right for
         Dish choices and bottom left for a pop-up, selects and drags them; an outline sits above even a selected zone,
-        z 40, so its tab can always be reached; selected, or a Dish choices zone with <Mono>Show a dish being
-        added</Mono>, they fill). The canvas fits the
+        z 40, so its tab can always be reached; selected, or a Dish choices zone with the tab A dish being
+        added (<Mono>tl-shows</Mono>), they fill). A tap that doesn&apos;t move, on a zone already picked, picks the
+        button under it (<Mono>data-cell</Mono>). The canvas fits the
         column&apos;s width and the window&apos;s height, and its scroller keeps <Mono>scrollbar-gutter: stable</Mono>:
         without it a scrollbar appearing narrowed the canvas, which shortened the page, which hid the scrollbar, round
         and round (the shake with some zones selected). The draft is normalised after every edit; Save sends <Mono>&#123; name, layout &#125;</Mono> and stays off while{' '}
-        <Mono>layoutProblems()</Mono> finds any. The till window on Tills has the till&apos;s own choice
+        <Mono>layoutProblems()</Mono> finds any (<Mono>tl-problems</Mono>, over the picture). The page (redrawn 23 Dec
+        2026) is <Mono>DesignerBar</Mono> (<Mono>components/layout/designer.jsx</Mono>), the picture, and one panel
+        beside it: the layout&apos;s (<Mono>tl-zones</Mono>), <Mono>ZonePanel</Mono> or <Mono>ButtonPanel</Mono>.
+        Undo and Redo are <Mono>shared/editHistory.js</Mono> over <Mono>&#123; name, layout &#125;</Mono>, a change
+        within a second of the same settings of the same zone being one step (<Mono>mergeKey()</Mono>); Discard is a
+        step too. <Mono>server</Mono> holds what the server has: a refetch that changes only who uses the layout
+        does nothing, one with another layout replaces the draft only when nothing is unsaved, and otherwise shows{' '}
+        <Mono>tl-others</Mono>. <Mono>AddZone</Mono> and <Mono>AddButtons</Mono> are windows (dishes by search). The till window on Tills has the till&apos;s own choice
         (<Mono>till-layout</Mono>). Tests: <Mono>shared/pos/test/tillLayout.test.mjs</Mono>,{' '}
         <Mono>api/test/till-layouts.test.mjs</Mono>.
       </P>
@@ -1200,11 +1232,11 @@ export function Section() {
         bar&apos;s icons only below <Mono>sm</Mono>.
       </P>
       <P>
-        In the designer (<Mono>TillLayoutDesigner.jsx</Mono>): Made for (<Mono>tl-made-for</Mono>: Tablet or screen /
-        Phone, which switches the preview screens to <Mono>SCREENS</Mono>&apos; phones through{' '}
-        <Mono>screensFor()</Mono>), On the screen (<Mono>tl-show</Mono>: Always / As a pop-up; a phone layout&apos;s
-        Order zone starts over the whole screen), <Mono>PopupOptions</Mono> for any pop-up (name, Covers{' '}
-        <Mono>tl-popup-cover</Mono>, Looks, Closes with each zone&apos;s own After-use words, Opened by; the Order
+        In the designer (<Mono>TillLayoutDesigner.jsx</Mono>): Made for (<Mono>tl-made-for</Mono>: A tablet or screen /
+        A phone, which switches the preview screens to <Mono>SCREENS</Mono>&apos; phones through{' '}
+        <Mono>screensFor()</Mono>), When it shows (<Mono>tl-show</Mono>: Always / When a button opens it; a phone layout&apos;s
+        Order zone starts over the whole screen), <Mono>PopupOptions</Mono> for any pop-up (the buttons that open it,
+        its name, what it covers <Mono>tl-popup-cover</Mono>, and folded, how it looks and closes, with each zone&apos;s own after-use words; the Order
         zone&apos;s missing opener in red; an opener row <Mono>tl-popup-opener</Mono> carries{' '}
         <Mono>data-left-out</Mono> / <Mono>data-shut</Mono> / <Mono>data-works</Mono> with a red &quot;doesn&apos;t
         fit&quot; or &quot;can&apos;t be reached&quot; tag, and <Mono>openersNote()</Mono> words the note under the
@@ -1220,6 +1252,30 @@ export function Section() {
         what a phone-sized till draws. Tests: the phone tests in <Mono>shared/pos/test/tillLayout.test.mjs</Mono>{' '}
         and <Mono>api/test/till-layouts.test.mjs</Mono>; the fixtures&apos; layout has a category zone shown as a
         whole-screen pop-up list, so the tenant sweep replays it.
+      </P>
+      <H3>The till set-up pages in the office (23 Dec 2026, no migration)</H3>
+      <P>
+        Order types, Discounts, Charges, Courses, Revenue streams, Till roles, Till staff and PINs, Receipts and
+        payments, Till to cash-up, Till layouts and the Floor plan say what they hold in words from one file with no
+        React, <Mono>components/pos/tillWords.js</Mono>: each page&apos;s sentence, the line under each row
+        (<Mono>chargeSays()</Mono>, <Mono>discountSays()</Mono>, <Mono>streamSays()</Mono>, <Mono>roleSays()</Mono>),
+        what stops a save (<Mono>chargeProblem()</Mono>, <Mono>discountProblem()</Mono>, <Mono>pinProblem()</Mono>, which
+        never says the PIN) and <Mono>ROLE_GROUPS</Mono>, the groups a role&apos;s permissions are listed in: every key of{' '}
+        <Mono>POS_PERMISSIONS</Mono> must be in one (the test holds it).
+      </P>
+      <P>
+        Their shared parts are in <Mono>components/pos/shared.jsx</Mono>: <Mono>EditWindow</Mono> (the one window that
+        adds or changes a thing, with Delete asked at its end), <Mono>useDraft(saved)</Mono> and{' '}
+        <Mono>DraftSave</Mono> for a group with its own Save, <Mono>Picks</Mono> (several of a list),{' '}
+        <Mono>Fold</Mono> (settings rarely needed) and <Mono>GoTo</Mono> (a link in the words that asks first).{' '}
+        <Mono>useDraft()</Mono> goes by <Mono>carry(base, draft, saved)</Mono>: when a fresh copy arrives, what was
+        changed here stays and the rest follows the server. Receipts and payments, Till to cash-up, Till layouts
+        (the venue&apos;s two picks, on Save), Device updates and the kitchen screens&apos; Online orders send{' '}
+        <Mono>PATCH /api/pos/venues/:id/settings</Mono> only the fields that were changed
+        (<Mono>changedOnly(base, form)</Mono>; every field of it is optional), so a page left open never puts back
+        what someone else changed beside it.{' '}
+        <Mono>DELETE /api/pos/revenue-streams/:id</Mono> answers <Mono>switched_off</Mono> for a stream with sales, and
+        the page says so. Test: <Mono>api/test/till-setup-pages.test.mjs</Mono>.
       </P>
       <H3>Taps on a till layout (migration 266)</H3>
       <P>
@@ -1294,10 +1350,10 @@ export function Section() {
         an unreadable answer, 503 busy or no key.
       </P>
       <P>
-        The designer (<Mono>pages/TillLayoutDesigner.jsx</Mono>): Write with Pepper in the header and Write this
+        The designer (<Mono>pages/TillLayoutDesigner.jsx</Mono>): Write with Pepper under the picture and Write this
         with Pepper in a zone&apos;s panel (<Mono>ZonePepper</Mono>, zones with boxes), both through{' '}
         <Mono>usePepperProposal()</Mono> with the picked venue as <Mono>venue_id</Mono>. Each load of the saved
-        layout gets a new <Mono>loadKey</Mono>; Save and Discard call <Mono>close()</Mono>; the canvas, panels,
+        layout into the page gets a new <Mono>loadKey</Mono> (not a save, whose changes made meanwhile stay); Save and Discard call <Mono>close()</Mono>; the canvas, panels,
         add zone, Save and Discard are locked while Pepper writes. Only Store tech manage with{' '}
         <Mono>can_chat</Mono> sees it. Tests: <Mono>shared/pos/test/tillLayoutAssist.test.mjs</Mono>,{' '}
         <Mono>api/test/till-layout-assist.test.mjs</Mono> (the model stand-in <Mono>test/support/fake-claude.mjs</Mono>).
@@ -1573,7 +1629,7 @@ export function Section() {
         <Mono>printLayouts()</Mono> and by <Mono>loadKitchenConfig()</Mono> (Kitchen screens docs). Deleting a
         design takes it off printer boxes (<Mono>settings - &apos;design_id&apos;</Mono>); their uses are in{' '}
         <Mono>used_at</Mono> as <Mono>{'{ venue_id, use: \'station\', station_id, station_name }'}</Mono>. Admin:{' '}
-        <Mono>How the dishes print</Mono> in <Mono>PrintDesigner.jsx</Mono> (<Mono>pd-print-as</Mono>; with a venue
+        An order prints as, in <Mono>PrintDesigner.jsx</Mono> (<Mono>pd-print-as</Mono>; with a venue
         picked it only says the design&apos;s choice), each kitchen design&apos;s way in the designs list
         (<Mono>design-print-as</Mono>). Tests: the print_as and <Mono>kitchenSlips</Mono> tests in{' '}
         <Mono>shared/pos/test/tickets.test.mjs</Mono>, the print_as test in <Mono>api/test/print-designs.test.mjs</Mono>.
@@ -1594,11 +1650,12 @@ export function Section() {
       />
       <P>
         Every change broadcasts <Mono>pos.config</Mono> (a company change to every venue). Admin: Store tech → What
-        prints where (<Mono>components/pos/PrintingSection.jsx</Mono>: what prints where), Store tech → Receipt
+        prints where (<Mono>components/pos/PrintingSection.jsx</Mono>: on which printer, from <Mono>printRows()</Mono>, and with which
+        design, one Save for the picks), Store tech → Receipt
         &amp; ticket designer (<Mono>/pos/print-designs</Mono>, <Mono>PrintDesignsSection</Mono> in the same
-        file, since migration 241: the designs) and the designer{' '}
+        file, since migration 241: the designs, each drawn small, where they print from <Mono>printDesignWords.js</Mono>) and the designer{' '}
         <Mono>pages/PrintDesigner.jsx</Mono> (<Mono>/pos/print-designs/:id</Mono>): parts in a sortable list,
-        options per part, <em>Only at</em> a venue for its variation, explicit Save, a column-exact preview from{' '}
+        each opening in place, <em>Change it for</em> a venue for its variation, explicit Save with Undo and Redo (<Mono>useUndo()</Mono>), a column-exact preview from{' '}
         <Mono>previewHtml(ops, cols)</Mono> in <Mono>ticketHtml.js</Mono> (wrapping as <Mono>toText()</Mono>,
         double width and height by CSS transforms). The receipt and bill footers left Store tech&apos;s settings
         (<Mono>pos_settings.receipt_footer</Mono> / <Mono>bill_footer</Mono> dropped): the migration made a
@@ -1631,7 +1688,7 @@ export function Section() {
         alignment and shading, never new dots with the old settings), so a logo moved since prints where it is now, and
         one taken out, or hidden in the venue&apos;s own version, prints nothing. Tickets printed
         where they are made (a till&apos;s or kiosk&apos;s browser, the hub&apos;s own hub-first tickets, the receipt
-        page) keep their dots. <Mono>GET /api/pos/venues/:venueId/print-jobs</Mono> (the Printers tab&apos;s tickets,
+        page) keep their dots. <Mono>GET /api/pos/venues/:venueId/print-jobs</Mono> (the Printers page&apos;s tickets,
         polled every 5 s, and the Print jobs report page) returns no <Mono>ops</Mono> at all.
       </P>
       <P>
@@ -1811,8 +1868,8 @@ export function Section() {
         with the payment id it will use, then <Mono>placeOrder(&apos;card&apos;, {'{ id, card_payment_id }'})</Mono>{' '}
         (<Mono>kioskOrder()</Mono> makes the payment card_integrated); leaving the step cancels it; the idle
         timer waits while the guest pays (<Mono>card_waiting</Mono>). Admin: Store tech → Card machines
-        (<Mono>components/pos/CardMachinesSection.jsx</Mono>, <Mono>CardMachinePick</Mono> in the till and kiosk
-        windows). Tender <Mono>card_integrated</Mono> (&quot;Card machine&quot;) is on by default; the migration
+        (<Mono>components/pos/CardMachinesSection.jsx</Mono>, tabs for the machines, payments and accounts;{' '}
+        <Mono>CardMachinePick</Mono> in the till and kiosk settings). Tender <Mono>card_integrated</Mono> (&quot;Card machine&quot;) is on by default; the migration
         added it wherever Cash-up&apos;s takings mapping had <Mono>card_external</Mono>, and moved kiosks
         that used the old on-screen test reader to a test card machine. Tests:{' '}
         <Mono>shared/pos/test/cards.test.mjs</Mono>, <Mono>api/test/card-machines.test.mjs</Mono>.
@@ -1986,9 +2043,7 @@ export function Section() {
         <Mono>BUTTON_ACTIONS</Mono>; <Mono>buttonLabel(b, &#123; backTo &#125;)</Mono> names a button without its own
         words <Mono>BACK_TO.tables</Mono> or <Mono>BACK_TO.orders</Mono> on the till (<Mono>ButtonsZone</Mono> passes{' '}
         <Mono>tablesOn(config) ? &apos;tables&apos; : &apos;orders&apos;</Mono>). Store tech&apos;s setup windows draw
-        each setting with <Mono>Setting</Mono> / <Mono>SettingToggle</Mono> (<Mono>components/pos/shared.jsx</Mono>:
-        an outlined block, <Mono>data-setting</Mono>, the label <Mono>text-base font-semibold</Mono>, the hint below
-        in <Mono>text-sm</Mono> muted); <Mono>CardMachinePick</Mono> and <Mono>OrderNumbersField</Mono> take{' '}
+        each setting with the office kit (<Mono>Field</Mono>, <Mono>Check</Mono>); <Mono>CardMachinePick</Mono> and <Mono>OrderNumbersField</Mono> take{' '}
         <Mono>boxed</Mono>. Tests: <Mono>shared/pos/test/tillSettings.test.mjs</Mono>,{' '}
         <Mono>api/test/till-order-prompt.test.mjs</Mono> (the stream settings, a till as the stream, both migrations
         replayed), <Mono>shared/pos/test/tillLayout.test.mjs</Mono>.
@@ -2128,7 +2183,7 @@ export function Section() {
           ['Cursors', '/pos-api/sync and /pos-api/kitchen/sync take source; anything but cloud starts the cursor again (reset), and replies say source: cloud. The hub\'s replies say hub:<id>. Devices keep seqSource and send it back.'],
           ['The hub', 'hub/src/venue.js startVenue(): the context every 30 s and after the first report, before following a kitchen flow in use that moved in the cloud, and (for at most 1.5 s, while the cloud answers) before a kitchen screen\'s switch the set-up may lift; a failed load shows as the status\'s error; follow every 5 s, upload every 2 s while pending; venue.json (atomic, every 10 s and when the set-up loads) and venue.log (each accepted event appended + fsync before the answer), replayed on start (held while there is no set-up); tickets for the hub\'s printers to printOwn(), for a printer plugged into a device queued for that device (hub-<ulid>). An event mirror.cloudNeed() names goes through the cloud, throughCloud(e, need): the hub uploads what it holds first (a second round when one already under way began before the events just taken) and waits only for what the cloud needs first, mirror.toSendBefore(e) (the unsent events on the checks checksTouched(e) names, and a day.closed); other checks\' waiting events never hold it up. Then it sends the event alone to POST /pos-api/hub/events (decided by the cloud\'s sequencer with its store\'s loadVoucher / useVoucher) and follows the cloud. While the cloud can\'t be reached it is refused in the words NEEDS_INTERNET has for its kind (card: Card machine payments need the internet, loyalty: Loyalty rewards need the internet, voucher: Gift vouchers need the internet; 19 Dec 2026, hub 1.4.0); while the cloud answers but those events are still waiting, as HUB_BUSY (The venue hub is still sending this order: try again in a moment, code hub_busy). Never remembered, so the same event sent again goes to the cloud. Once POST /pos-api/hub/events has answered, its result is the till\'s: a follow that fails afterwards (an API restart) only sets the status\'s error and brings the next round forward. hub/src/lan.js startLan(): port 9181 (--lan-port, HUB_LAN_PORT; the installers open it), CORS + Access-Control-Allow-Private-Network, GET /lan/ping, the device calls, /screen-api/orders for screen keys; 409 hub_off while not taking events; an unknown key loads the context again (at most every 10 s). service.js reports info.lan_port and info.mirror (on, rev, cloud_seq, pending, to_send, conflicts, devices, last upload / follow, error) every minute and when taking starts or stops.'],
           ['Devices', 'pos/src/lib/transport.js createTransport(device, { pending, hub, onHub }): HUB_PATHS (events, sync, kitchen sync, day report, checks, presence) to the hub first with HUB_TIMEOUT_MS 2500, then the cloud on no answer / 409 / 401; then a quiet /lan/ping every HUB_RETRY_MS 30 s (HUB_RETRY_UNKNOWN_MS 5 s after a 401). hubAllowed(): inside the Android app (IN_APP) or a page on http. Tills and kitchen screens poll every 2 s on the hub; the kiosk\'s reachable() counts the hub; screen/player.js fetchOrders() reads the hub first. StatusDot / kds-link / the kiosk staff panel / the till settings say venue hub. Android app 1.3: mixedContentMode always, plugins/withVenueNetwork.js (usesCleartextTraffic).'],
-          ['Admin', 'components/pos/HubSection.jsx (Store tech → Venue hub, /pos/hub, migration 219): HubFirstSetting (the switch, PATCH /api/pos/venues/:id/settings { hub_first }, which also tells screens), HubFirstLine on each hub\'s row from info.mirror.'],
+          ['Admin', 'components/pos/HubSection.jsx (Store tech → Venue hub, /pos/hub, migration 219): HubFirst (When the internet is down: the tick, PATCH /api/pos/venues/:id/settings { hub_first }, which also tells screens), hubTrading() in each hub\'s tile from info.mirror.'],
         ]}
       />
 
@@ -2160,8 +2215,8 @@ export function Section() {
       <DataTable
         head={['Page', 'Files']}
         rows={[
-          ['Store tech /pos/:tab', 'pages/PosSetup.jsx (TABS: one page per part, the key is the address; /pos, /pos?tab=<key> and unknown keys redirect, so store opening follow-ups saved with ?tab= links still work; kiosk, kitchen flow and print designers are TABS of their own since migration 241 (kiosk-designs, kitchen-flow, print-designs), a design opening at /pos/kiosk-designs/:id or /pos/print-designs/:id so its menu link stays lit) + components/pos/*Section.jsx; GET /api/pos/venues/:id/setup is the one read (includes device_urls { terminal, kds, kiosk } from deviceOrigin(), till_url = the till\'s, sections and items for routing, recon_fields). deviceUrl(setup, kind) in TillsSection.jsx; ShownCodeField (the device steps with the kind\'s address + the code box), LinkDeviceModal / LinkDeviceButton (New device / Link a device on a row; Bring back for a removed one) and linkShownCode() there too, used by the Tills, Kitchen screens and Kiosks tabs. Reusing a device: ReusePick (Link it as A new … / One already here, under the code in every Add window: Add a till, Add a screen, Add a kiosk, Link a hub), reusable() (the kind\'s devices: not linked, linked, removed), defaultReuse() (the one not linked when there is exactly one), reuseLabel() (Link as … / Bring back …), RemovedDevices (the Removed line with Bring back). With a device picked, the window sends { code, device_id } and hides name and settings. The Screens page\'s AddScreenModal has the same choice over the location\'s screens (not paired first) and claims with screen_id.'],
-          ['Floor plan /pos/floor', 'pages/PosFloor.jsx: snap 0.5 unit, pointer drag / resize, explicit Save per area (PUT /api/pos/floor-areas/:id/layout replaces tables on the area + decor).'],
+          ['Store tech /pos/:tab', 'pages/PosSetup.jsx (TABS: one page per part, the key is the address; /pos, /pos?tab=<key> and unknown keys redirect, so store opening follow-ups saved with ?tab= links still work; kiosk, kitchen flow and print designers are TABS of their own since migration 241 (kiosk-designs, kitchen-flow, print-designs), a design opening at /pos/kiosk-designs/:id or /pos/print-designs/:id so its menu link stays lit) + components/pos/*Section.jsx; GET /api/pos/venues/:id/setup is the one read (includes device_urls { terminal, kds, kiosk } from deviceOrigin(), till_url = the till\'s, sections and items for routing, recon_fields). deviceUrl(setup, kind) in TillsSection.jsx; ShownCodeField (the device steps with the kind\'s address + the code box, CodeStep), LinkDeviceModal / LinkDeviceButton (Replace the device / Link a device; Bring back for one taken off), TakeOff and linkShownCode() there too, used by the Tills, Kitchen screens, Kiosks and Venue hub pages; /pos/tills?till=<id> opens a till\'s settings. Reusing a device: ReusePick (A new … / One already here, after the code in every Add window), reusable() (the kind\'s devices: not linked, linked, taken off), defaultReuse() (the one not linked when there is exactly one), reuseLabel() (Link it as … / Bring back …), RemovedDevices (the ones taken off, each with Bring back). With a device picked, the window sends { code, device_id } and hides name and settings. The Screens page\'s AddScreenModal has the same choice over the location\'s screens (not paired first) and claims with screen_id.'],
+          ['Floor plan /pos/floor', 'pages/PosFloor.jsx: snap 0.5 unit, pointer drag / resize, explicit Save per area (PUT /api/pos/floor-areas/:id/layout replaces tables on the area + decor), Undo and Redo by shared/editHistory.js (a drag is one step). The plan is loaded once per area: the setup coming back (a till seen, a setting) never replaces tables moved and not saved. Another area asks first.'],
           ['Till reports /pos/reports', 'pages/PosReports.jsx: days (+ fill-recon, needs cash_recon manage too), checks with events, conflicts (GET /venues/:id/conflicts: till and kiosk refusals, and a kitchen screen\'s kitchen.flow_switched with device_name, flow_name and through_hub; other kitchen taps are left out), print queue.'],
           ['Menus, Dish options, Promotions', 'components/menus/TillFields.jsx (section / dish Till box), components/menus/ComboEditor.jsx (Dish / Combo, steps, comboPayload()); VariantGroupsManager pos_prefixes + child_group_id + allow_repeat / on_request; Promotions Where (channels).'],
         ]}

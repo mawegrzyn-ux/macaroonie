@@ -248,7 +248,7 @@ export function KindSettings({ kind, settings, onChange, overview, disabled }) {
     const designs = overview?.kiosk_designs || []
     if (!designs.length) return null
     return (
-      <Field label="Design" hint="How the kiosk looks. Designs are made in Store tech, Kiosks.">
+      <Field label="Design" hint="How the kiosk looks. Designs are made in Store tech, Kiosk designer.">
         <select className={inputClass} disabled={disabled} value={settings.design_id || ''}
           onChange={e => onChange({ ...settings, design_id: e.target.value || null })}>
           <option value="">{designs[0].name} (the first)</option>
@@ -270,7 +270,7 @@ export function KindSettings({ kind, settings, onChange, overview, disabled }) {
     const playlists = overview?.playlists || []
     const value = settings.playlist_id ? 'p:' + settings.playlist_id : settings.design_id ? 'd:' + settings.design_id : ''
     return (
-      <Field label="Shows" hint="A board, or a playlist of boards. Made on the Screens page.">
+      <Field label="Shows" hint="A board, or a playlist of boards. Made in Store tech, on Screen board designer and Screen playlists.">
         <select className={inputClass} disabled={disabled} value={value}
           onChange={e => {
             const v = e.target.value

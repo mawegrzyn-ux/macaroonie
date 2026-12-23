@@ -68,10 +68,10 @@ export function Section() {
 
       <H3>Order types</H3>
       <P>
-        <strong>Store tech → Order types</strong> lists them for every location: add, rename, give
-        a colour (used on the till and kitchen tickets) and drag into order. Removing one takes it
-        off every till, stream and filter (<strong>Put back</strong> brings it back); checks and
-        orders already taken keep it. Order types are used by the till&apos;s buttons, tax exceptions,
+        <strong>Store tech → Order types</strong> lists them for every location: <strong>New order type</strong> adds
+        one, the pencil on a row changes its name or colour (used on the till and kitchen tickets), and dragging
+        changes the order. <strong>Take it off</strong> takes one off every till, stream and filter
+        (<strong>Put it back</strong> brings it back); checks and orders already taken keep it. Order types are used by the till&apos;s buttons, tax exceptions,
         kitchen flow links, the kitchen screens&apos; tabs, tickets and receipts, Till reports, online
         ordering (Online ordering setup picks the type collection orders count as) and the Deliveroo file
         (its settings pick the type, Delivery to start with). The charges a till check gets come from its
@@ -82,15 +82,15 @@ export function Section() {
       <H3>Revenue streams</H3>
       <P>
         <strong>Store tech → Revenue streams</strong>, per location: a name, which order types its
-        tills offer and, for each one, <strong>Name</strong> and <strong>Tent</strong>: No, Ask
-        (can be skipped) or Must (the check can&apos;t go to the kitchen or be paid without it).
+        tills offer and, for each one, <strong>A name</strong> and <strong>A tent number</strong>: No, Ask
+        (can be skipped) or Must have (the check can&apos;t go to the kitchen or be paid without it).
         <strong> New checks start as</strong> picks the type a new check starts with. Each stream
         also picks its menus and a colour, whether its checks ask for guests, number seats and use
         courses (see Till (POS) → Guests, seats and courses), whether a receipt prints when one of its
         checks is paid (Ask each time, Always print, Don&apos;t print) and how the till asks for a new
         order&apos;s order type, name and tent number (One screen or Two steps). A till can have its own
-        of each (Tills tab). A till belongs to one (Tills
-        tab) and a floor area can name one; staff can move a check to another on the till (More →
+        of each (Store tech → Tills). A till belongs to one (also on
+        Tills) and a floor area can name one; staff can move a check to another on the till (More →
         Revenue stream). Till reports show sales by stream and by order type.
       </P>
 

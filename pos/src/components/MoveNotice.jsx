@@ -23,7 +23,7 @@ export function MoveNotice({ kind, onMove, className = '' }) {
   return (
     <div className={'flex flex-wrap items-center gap-3 px-4 py-2 bg-amber-300 text-amber-950 text-[15px] font-semibold ' + className} data-testid="move-notice">
       <span className="flex-1 min-w-[220px]">
-        {PLURAL[kind]} have their own address now: <b>{shortAddress(to)}</b>. Move this {APP_NAMES[kind]} there (it stays paired).
+        {PLURAL[kind]} have their own address now: <b>{shortAddress(to)}</b>. Move this {APP_NAMES[kind]} there (it stays linked).
         {error && <span className="block text-red-800">{error}</span>}
       </span>
       <button onClick={move} disabled={busy}

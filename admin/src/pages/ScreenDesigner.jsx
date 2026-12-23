@@ -5,8 +5,10 @@
 // headings and text, a menu section (or picked dishes) with prices, a
 // featured dish, a lone price for a photo design, images, boxes and lines,
 // a clock, the allergen key. Drag to move, corner to resize, snapping to
-// the board's grid; the right panel holds the selected block's options or
-// the board's own settings. Explicit Save.
+// the board's grid. On the page a block is a part. The panel on the right holds
+// the selected part's settings, or the list of parts to add and the board's
+// own settings; what is rarely set is folded (Fold). Explicit Save, with Undo
+// and Redo over the name and the layout (components/layout/designer.jsx).
 //
 // What the canvas draws comes from shared/screenLayout.js, the renderer the
 // screens' player runs, with the same menu data (the LIVE menus by default,
@@ -16,11 +18,11 @@
 // (startBoardMotion(), the player's own code), so blocks can be placed
 // where they end up. The board is shown as at a venue (the As at picker,
 // 28 Nov 2026): its sold out dishes and, in Store status blocks, its kit as
-// Store tech > Tech board reads it (usePreviewTech()); with no venue picked
+// Store tech > Device status reads it (usePreviewTech()); with no venue picked
 // those draw example kit, marked as such on the block.
 //
-// Write with Pepper (17 Dec 2026, shared/screenAssist.js): the top bar's
-// button asks for the whole board's words, a word block's "Write this with
+// Write with Pepper (17 Dec 2026, shared/screenAssist.js): a button
+// over the list of parts asks for the whole board's words, a word part's "Write this with
 // Pepper" for that block's. POST /api/ai/screen-designs/:id/words answers
 // with a proposal, put in as unsaved changes (usePepperProposal(), Undo in
 // the strip under the bar); Save is still the only save and ends the Undo.
@@ -31,19 +33,24 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, Loader2, Save, Plus, Minus, Maximize2, Trash2, Copy, ChevronsUp, ChevronsDown, ChevronUp, ChevronDown,
-  Image as ImageIcon, Type, Heading, ListOrdered, Star, PoundSterling, Square, Clock, Tag, X, Grid3x3, Film, ScrollText,
-  Play, Pause, ClipboardCheck, Hexagon, Sparkles,
+  Loader2, Plus, Minus, Maximize2, Copy, Image as ImageIcon, Type, Heading, ListOrdered, Star, PoundSterling, Square, Clock, Tag, X, Grid3x3, Film,
+  ScrollText, Play, Pause, ClipboardCheck, Hexagon, Sparkles, Presentation,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { inRole } from '@/components/InRole'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { FileDropArea } from '@/components/FileDropArea'
 import { useFileDrop, uploadMedia, mediaSize, isVideoFile, noImageDrag } from '@/lib/fileDrop'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import {
-  useScreenCss, useBoardFonts, useScreenData, ColourField, PxBox, errorText, useTick, usePreviewTech, hasTechBlock,
+  Btn, Check, ConfirmDelete, EmptyPage, Field, IconBtn, Note, Pick, Segmented, SortableRows, Tabs, errorText, inputCls,
+} from '@/components/kit'
+import { Fold, Picks } from '@/components/pos/shared'
+import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
+import {
+  useScreenCss, useBoardFonts, useScreenData, ColourField, PxBox, useTick, usePreviewTech, hasTechBlock,
 } from '@/components/screens/shared'
 import { CHECKER } from '@/components/ColourPicker'
 import {
@@ -172,21 +179,22 @@ function useVenues() {
   return useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') }).data || []
 }
 
-export default function ScreenDesigner() {
+function ScreenDesigner() {
   const { id } = useParams()
   // The group's own fonts (brand fonts): their @font-face rules on the page, for the canvas and the font lists.
   useBrandFonts()
   const navigate = useNavigate()
   const api = useApi()
   const qc = useQueryClient()
-  const { canManage } = usePermission('screens')
+  const perm = usePermission('screens')
+  const { canManage } = perm
   const { data: ai } = useAiStatus()
   const canAsk = canManage && !!ai?.can_chat
   const wide = useMedia('(min-width: 1015px)')
   useScreenCss()
   useTick(30_000)
 
-  const { data: design, isLoading, isError } = useQuery({
+  const { data: design, isLoading, error } = useQuery({
     queryKey: ['screen-design', id], queryFn: () => api.get(`/screens/designs/${id}`),
   })
   const venues = useVenues()
@@ -229,13 +237,14 @@ export default function ScreenDesigner() {
   const [loadKey, setLoadKey] = useState(null)   // the open board's id, once loaded
   const [note, setNote] = useState(null)         // { kind: 'error' | 'info', text }: the ask's last word
   const [askOpen, setAskOpen] = useState(false)
+  const [side, setSide] = useState('add')        // the panel with nothing selected: 'add' | 'board'
 
   const canvasRef = useRef(null)
   const boardRef = useRef(null)
   const dragRef = useRef(null)
   const live = useRef({})
 
-  // Load once per board; a refetch never replaces what is being edited.
+  // Load once per board; a fresh copy of it later is taken in below.
   const loadedFor = useRef(null)
   useEffect(() => {
     if (!design || loadedFor.current === design.id) return
@@ -325,15 +334,34 @@ export default function ScreenDesigner() {
   })
   // Read only while Pepper writes: the answer is put in only over the board it was asked about.
   const canEdit = canManage && !pepper.writing
+  // Undo and Redo: the name and the layout together.
+  const doc = useMemo(() => (layout ? { name, layout } : null), [name, layout])
+  const nowDoc = useRef(doc)
+  nowDoc.current = doc
+  const history = useUndo(doc, d => { setName(d.name); setLayout(d.layout) }, { key: loadKey, off: !canEdit })
+
+  // A fresh copy of the open board: on screen while nothing here is unsaved,
+  // else what Discard shows, and the page says that someone else saved it.
+  const [others, setOthers] = useState(false)
+  useEffect(() => {
+    if (!design || !layout || loadKey !== design.id || pepper.writing) return
+    const fresh = { name: design.name, l: normalizeBoard(design.layout, design.width, design.height) }
+    const how = freshCopy({ base: JSON.parse(savedJson), draft: { name, l: layout }, fresh })
+    if (how === 'same') return
+    setSavedJson(JSON.stringify(fresh))
+    setOthers(how === 'theirs')
+    if (how === 'take') { history.takeIn({ draft: { name, l: layout }, fresh }, () => { setLayout(fresh.l); setName(fresh.name) }); pepper.close() }
+  }, [design, !!pepper.writing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useMutation({
-    mutationFn: () => api.put(`/screens/designs/${id}`, { name: name.trim() || 'Board', width: W, height: H, layout }),
-    onSuccess: row => {
+    mutationFn: sent => api.put(`/screens/designs/${id}`, { name: sent.name.trim() || 'Board', width: sent.layout.width, height: sent.layout.height, layout: sent.layout }),
+    onSuccess: (row, sent) => {
       pepper.close()
       const l = normalizeBoard(row.layout, row.width, row.height)
-      setLayout(l)
-      setName(row.name)
+      // Changed while it was being saved: what is on screen stays, still to save.
+      if (nowDoc.current === sent) history.quietly(() => { setLayout(l); setName(row.name) })
       setSavedJson(JSON.stringify({ name: row.name, l }))
+      setOthers(false)
       qc.invalidateQueries({ queryKey: ['screen-designs'] })
       qc.setQueryData(['screen-design', id], row)
     },
@@ -349,6 +377,18 @@ export default function ScreenDesigner() {
     ...l, blocks: l.blocks.map(b => (b.id === bid ? { ...b, opts: { ...b.opts, ...patch } } : b)),
   }))
   const removeBlock = bid => { mutate(l => ({ ...l, blocks: l.blocks.filter(b => b.id !== bid) })); setSel(null) }
+  // A picked video's length, read after it was picked: only while the part still holds that video.
+  const videoLength = (bid, url, duration) => history.quietly(() => mutate(l => ({
+    ...l, blocks: l.blocks.map(b => (b.id === bid && b.opts.url === url ? { ...b, opts: { ...b.opts, duration } } : b)),
+  })))
+  function discard() {
+    const saved = JSON.parse(savedJson)
+    setName(saved.name)
+    setLayout(saved.l)
+    setOthers(false)
+    save.reset()
+    pepper.close()
+  }
 
   function addBlock(type, at = null, opts = {}, size = null) {
     if (!layout) return
@@ -510,12 +550,20 @@ export default function ScreenDesigner() {
   })
 
   // ── Render ─────────────────────────────────────────────────────
-  if (isLoading) return <div className="flex items-center justify-center h-full text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>
-  if (isError || !design) return <div className="p-6 text-sm text-destructive">Board not found.</div>
+  if (isLoading) return <div className="p-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" /></div>
+  // Not here, or deleted while nothing was unsaved. A check in the background that failed leaves the board where it is.
+  if (!design || (error?.status === 404 && !dirty)) {
+    return (
+      <div className="p-6 max-w-3xl">
+        <EmptyPage icon={Presentation} title="This board isn't here" text="It may have been deleted, or it couldn't be read just now."><Btn kind="main" onClick={() => navigate('/screens/boards')}>See the boards</Btn></EmptyPage>
+      </div>
+    )
+  }
   if (!layout || !ctx) return null
 
   const selected = layout.blocks.find(b => b.id === sel) || null
   const shown = b => (drag && drag.id === b.id ? { ...b, ...drag } : b)
+  const partWord = layout.blocks.length + (layout.blocks.length === 1 ? ' part' : ' parts')
   // Under Pepper's words: Save puts them on these venues' screens at once.
   const showingAt = screenList && wallList && playlistList
     ? venuesShowing({ designId: id }, { screens: screenList.screens || [], walls: wallList, playlists: playlistList, venues }).length
@@ -529,71 +577,19 @@ export default function ScreenDesigner() {
   const showStrip = (askOpen && canAsk) || !!note || !!pepper.done || (!!pepper.writing && (boardWriting || waitScope === 'block'))
 
   return (
-    <div className="h-full flex flex-col bg-ground">
-      <div className="shrink-0 h-14 border-b bg-background flex items-center gap-2 px-4">
-        <button onClick={() => navigate('/screens/boards')}
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[44px] px-2 touch-manipulation">
-          <ArrowLeft className="w-4 h-4" /> Boards
-        </button>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold truncate">{name || 'Board'}</p>
-          <p className="text-[11px] text-muted-foreground truncate">{W} x {H} · {layout.blocks.length} block{layout.blocks.length === 1 ? '' : 's'}</p>
-        </div>
-        <div className="hidden md:flex items-center border rounded-md" role="group" aria-label="Prices shown">
-          {[['live', 'Live prices'], ['draft', 'Draft prices']].map(([v, l]) => (
-            <button key={v} onClick={() => setVersion(v)} title={v === 'live' ? 'What screens show now' : 'The menus as saved, before publishing'}
-              className={cn('h-10 px-2.5 text-xs touch-manipulation', version === v ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>{l}</button>
-          ))}
-        </div>
-        {venues.length > 0 && (
-          <select value={venueId} onChange={e => setVenueId(e.target.value)} aria-label="Show the board as at" data-testid="board-as-at"
-            title="Sold out dishes and the Store status kit as at this venue"
-            className="hidden min-[1015px]:block h-10 rounded-md border bg-background px-2 text-xs touch-manipulation max-w-[170px]">
-            <option value="">No venue picked</option>
-            {venues.map(v => <option key={v.id} value={v.id}>As at {v.name}</option>)}
-          </select>
-        )}
-        <button onClick={() => setPlaying(p => !p)} data-testid="board-play"
-          title={playing ? 'Stop: show blocks where they end up' : 'Play the animations and scrolling text'}
-          className={cn('inline-flex items-center gap-1.5 h-10 px-3 rounded-md border text-xs font-medium touch-manipulation',
-            playing ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent')}>
-          {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          <span className="hidden sm:inline">{playing ? 'Stop' : 'Play'}</span>
-        </button>
-        <div className="hidden md:flex items-center border rounded-md">
-          <button onClick={() => setZoom(Math.max(0.05, +(scale * 0.8).toFixed(3)))} className="w-10 h-10 flex items-center justify-center touch-manipulation" title="Zoom out"><Minus className="w-4 h-4" /></button>
-          <span className="text-xs w-12 text-center tabular-nums">{Math.round(scale * 100)}%</span>
-          <button onClick={() => setZoom(Math.min(2, +(scale * 1.25).toFixed(3)))} className="w-10 h-10 flex items-center justify-center touch-manipulation" title="Zoom in"><Plus className="w-4 h-4" /></button>
-          <button onClick={() => setZoom(null)} className={cn('w-10 h-10 flex items-center justify-center touch-manipulation', zoom === null && 'text-primary')} title="Fit"><Maximize2 className="w-4 h-4" /></button>
-          <button onClick={toggleGrid} aria-pressed={showGrid} data-testid="board-grid"
-            className={cn('w-10 h-10 flex items-center justify-center rounded-r-md touch-manipulation', showGrid ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}
-            title={showGrid ? 'Hide the grid' : 'Show the grid'}><Grid3x3 className="w-4 h-4" /></button>
-        </div>
-        {canAsk && (
-          <button type="button" onClick={() => setAskOpen(o => !o)} aria-expanded={askOpen} data-testid="board-pepper-open"
-            aria-label={'Write with ' + ASSISTANT_NAME} title={'Write the board\'s words with ' + ASSISTANT_NAME}
-            className={cn('inline-flex items-center gap-1.5 h-10 min-w-[44px] justify-center px-3 rounded-md border text-xs font-medium touch-manipulation',
-              askOpen ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-accent')}>
-            <Sparkles className="w-4 h-4" />
-            <span className="hidden 2xl:inline">Write with {ASSISTANT_NAME}</span>
-          </button>
-        )}
-        {canManage ? (
-          <button disabled={!dirty || save.isPending || !!pepper.writing} onClick={() => save.mutate()} data-testid="board-save"
-            className="inline-flex items-center gap-1.5 rounded-md px-4 min-h-[44px] text-sm font-medium bg-primary text-primary-foreground disabled:opacity-50 touch-manipulation">
-            {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            {dirty ? 'Save' : 'Saved'}
-          </button>
-        ) : <span className="text-xs text-muted-foreground px-2">View only</span>}
-      </div>
-      {save.isError && <div className="shrink-0 bg-destructive/10 text-destructive text-sm px-4 py-2 border-b">Save failed: {errorText(save.error)}</div>}
+    <div className="h-full flex flex-col overflow-hidden">
+      <DesignerBar name={name || 'Board'} back="All boards" onBack={() => navigate('/screens/boards')} backTestid="board-back" perm={perm}
+        dirty={dirty} history={history} save={save} onSave={() => save.mutate(doc)} saveTestid="board-save" saveOff={!!pepper.writing} onDiscard={discard} others={others && 'this board'}>
+        <Btn onClick={() => setPlaying(p => !p)} data-testid="board-play" title={playing ? 'Stop, and show each part where it ends up' : 'See it move, as on a screen'}>
+          {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />} {playing ? 'Stop' : 'Play'}
+        </Btn>
+      </DesignerBar>
       {showStrip && (
-        <div className="shrink-0 border-b bg-background px-4 py-2 space-y-2 max-h-[40vh] overflow-y-auto" data-testid="board-pepper-strip">
+        <div className="shrink-0 px-4 office:px-6 pb-2 space-y-2 max-h-[40vh] overflow-y-auto" data-testid="board-pepper-strip">
           {askOpen && canAsk && (
             <>
-              <p className="text-xs text-muted-foreground">
-                {ASSISTANT_NAME} writes the board&apos;s words: headings, text, the scrolling text, menu titles and the order status column titles.
-                Say what to write; the words go on the board unsaved, for you to check and Save.
+              <p className="text-sm">
+                {ASSISTANT_NAME} writes the headings, the text, the scrolling text and the titles. Nothing is kept until you save.
               </p>
               <AskRow testId="board-pepper-row" fillTick writing={boardWriting} busy={!!pepper.writing}
                 placeholder="For example: a ticker line for our lunch deal; shorter headings"
@@ -603,37 +599,44 @@ export default function ScreenDesigner() {
           <PepperStrip key={pepper.done?.id ?? 'pepper'} pepper={pepper} wide={wide} testId="board-pepper" waitScope={waitScope}
             summary={wroteWords} saveLine={saveLine} />
           {note && (
-            <p className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')} role="status" data-testid="board-note">
-              {note.text}
-            </p>
+            <Note tone={note.kind === 'error' ? 'late' : 'info'} testid="board-note"><span role="status">{note.text}</span></Note>
           )}
         </div>
       )}
       {canManage && kitUnsaved && (
-        <div className="shrink-0 bg-amber-50 text-amber-900 text-sm px-4 py-2 border-b" data-testid="tech-kit-unsaved">
-          Store status: this board&apos;s screens show the menu screens only until it is saved. You have Store tech access, so Save puts the tills and other kit on them.
-        </div>
+        <Note className="shrink-0 mx-4 office:mx-6 mb-2" testid="tech-kit-unsaved">
+          This board&apos;s screens show only the menu screens in Store status until it is saved. You can see Store tech, so saving puts the tills and other kit on them.
+        </Note>
       )}
       {(fileDrop.over || dropNote) && (
         <div role="status" data-testid="drop-note"
           className={cn('fixed bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-[90vw] rounded-lg shadow-lg px-4 py-2.5 text-sm flex items-center gap-2',
             dropNote?.error ? 'bg-destructive text-destructive-foreground' : 'bg-foreground text-background')}>
           {dropNote?.busy && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
-          <span>{dropNote?.error || dropNote?.busy || 'Drop onto a picture or video to replace it, anywhere else to add it.'}</span>
-          {dropNote?.error && (
-            <button type="button" onClick={() => setDropNote(null)} aria-label="Close" className="w-8 h-8 -mr-2 flex items-center justify-center rounded touch-manipulation"><X className="w-4 h-4" /></button>
-          )}
+          <span>{dropNote?.error || dropNote?.busy || 'Drop it on a picture or video to replace that, or anywhere else to add it.'}</span>
+          {dropNote?.error && <IconBtn icon={X} label="Close" onClick={() => setDropNote(null)} className="-mr-2 text-current" />}
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex">
-        {canManage && (
-          <fieldset disabled={!!pepper.writing} className="contents">
-            <Tray menus={menuData?.menus || []} onAdd={addBlock} onDragStart={onTrayPointerDown} />
-          </fieldset>
-        )}
-
-        <div ref={canvasRef} className={cn('flex-1 min-w-0 overflow-auto p-6 flex', fileDrop.over && 'ring-4 ring-inset ring-primary/50 bg-primary/5')}
+      <div className="flex-1 min-h-0 flex max-md:flex-col">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-ground md:rounded-tr-2xl">
+        <div className="shrink-0 flex flex-wrap items-center gap-2 px-3 py-2">
+          {venues.length > 0 && (
+            <Pick value={venueId} onChange={setVenueId} label="Show the board as at" data-testid="board-as-at" title="With this venue's sold out dishes and its kit" className="max-w-[210px]"
+              options={[{ value: '', label: 'As at no venue' }, ...venues.map(v => ({ value: v.id, label: 'As at ' + v.name }))]} />
+          )}
+          <Pick value={version} onChange={setVersion} label="Prices shown" className="max-w-[260px]" options={[
+            { value: 'live', label: 'Prices guests see now' }, { value: 'draft', label: 'Prices not live yet' }]} />
+          <span className="flex-1" />
+          <span className="inline-flex items-center">
+            <IconBtn icon={Minus} label="Smaller" onClick={() => setZoom(Math.max(0.05, +(scale * 0.8).toFixed(3)))} />
+            <span className="text-sm w-11 text-center tabular-nums">{Math.round(scale * 100)}%</span>
+            <IconBtn icon={Plus} label="Bigger" onClick={() => setZoom(Math.min(2, +(scale * 1.25).toFixed(3)))} />
+            <IconBtn icon={Maximize2} label="Fit the whole board" disabled={zoom === null} onClick={() => setZoom(null)} />
+            <IconBtn icon={Grid3x3} label={showGrid ? 'Hide the grid' : 'Show the grid'} aria-pressed={showGrid} onClick={toggleGrid} data-testid="board-grid" className={showGrid ? 'bg-foreground text-background hover:bg-foreground office:hover:bg-foreground' : ''} />
+          </span>
+        </div>
+        <div ref={canvasRef} className={cn('flex-1 min-w-0 min-h-0 overflow-auto p-6 flex', fileDrop.over && 'ring-4 ring-inset ring-primary/50 bg-primary/5')}
           onPointerDown={() => setSel(null)} onDragStart={noImageDrag} {...fileDrop.dropProps} data-testid="board-canvas">
           <div className="own-look relative m-auto shrink-0" data-testid="board-frame"
             style={{ width: W * scale, height: H * scale, background: layout.background === 'transparent' ? CHECKER : undefined }}>
@@ -666,7 +669,7 @@ export default function ScreenDesigner() {
                       outline: '2px dashed rgba(255, 196, 0, 0.85)', outlineOffset: -1,
                       boxShadow: layout.guide_gap ? '0 0 0 ' + Math.max(1, layout.guide_gap * scale / 2) + 'px rgba(0,0,0,0.45)' : undefined,
                     }}>
-                      <span className="absolute left-1 top-1 rounded bg-black/70 text-[10px] text-amber-300 px-1">Screen {row * layout.guide_cols + col + 1}</span>
+                      <span className="absolute left-1 top-1 rounded bg-black/70 text-xs text-amber-300 px-1">Screen {row * layout.guide_cols + col + 1}</span>
                     </div>
                   )
                 }))}
@@ -681,9 +684,12 @@ export default function ScreenDesigner() {
                   outline: '2px solid #3b82f6', outlineOffset: 1, zIndex: 5,
                 }}>
                   {canEdit && (
-                    <span onPointerDown={e => onResizePointerDown(e, selected)} title="Drag to resize"
-                      className="absolute pointer-events-auto bg-white border-2 border-blue-500 rounded-sm"
-                      style={{ right: -9, bottom: -9, width: 18, height: 18, cursor: 'nwse-resize', touchAction: 'none' }} />
+                    // 40 px to take hold of round a corner 18 px to see, most of it outside the part.
+                    <span onPointerDown={e => onResizePointerDown(e, selected)} title="Drag to change its size" data-testid="board-resize"
+                      className="absolute pointer-events-auto flex items-center justify-center"
+                      style={{ right: -26, bottom: -26, width: 40, height: 40, cursor: 'nwse-resize', touchAction: 'none' }}>
+                      <span className="block w-[18px] h-[18px] bg-white border-2 border-blue-500 rounded-sm" />
+                    </span>
                   )}
                 </div>
               )
@@ -691,7 +697,9 @@ export default function ScreenDesigner() {
           </div>
         </div>
 
-        <aside className="w-80 shrink-0 border-l bg-background overflow-y-auto" onPointerDown={e => e.stopPropagation()}>
+        </div>
+
+        <aside className="w-full md:w-[340px] xl:w-[380px] max-md:h-1/2 shrink-0 overflow-y-auto pb-10" onPointerDown={e => e.stopPropagation()} data-testid="board-side">
           {selected ? (
             <BlockPanel key={selected.id} block={selected} board={layout} data={menuData} locked={!canEdit}
               pepper={canAsk ? {
@@ -706,12 +714,26 @@ export default function ScreenDesigner() {
               venueName={venues.find(v => v.id === venueId)?.name || ''}
               onUpdate={patch => updateBlock(selected.id, patch)}
               onOpts={patch => updateOpts(selected.id, patch)}
+              onVideoLength={(url, d) => videoLength(selected.id, url, d)}
               onDuplicate={() => duplicate(selected.id)} onRemove={() => removeBlock(selected.id)}
               onRestack={to => restack(selected.id, to)} onClose={() => setSel(null)} />
           ) : (
-            <BoardPanel board={layout} name={name} setName={setName} canManage={canManage} locked={!!pepper.writing}
-              onPatch={patchBoard} venues={venues} version={version} setVersion={setVersion}
-              venueId={venueId} setVenueId={setVenueId} />
+            <>
+              {canManage && (
+                <div className="px-4 pt-1 pb-3">
+                  <Tabs value={side} onChange={setSide} label="The board" tabs={[{ key: 'add', label: 'Add a part' }, { key: 'board', label: 'Board settings' }]} />
+                  {layout.blocks.length > 0 && <p className="text-sm text-muted-foreground mt-3">{partWord} on the board. Tap one to change it.</p>}
+                  {canAsk && layout.blocks.length > 0 && (
+                    <Btn className="mt-3" onClick={() => setAskOpen(o => !o)} aria-expanded={askOpen} data-testid="board-pepper-open"><Sparkles className="w-4 h-4" /> Write the words with {ASSISTANT_NAME}</Btn>
+                  )}
+                </div>
+              )}
+              {canManage && side === 'add' ? (
+                <fieldset disabled={!!pepper.writing} className="contents">
+                  <Tray menus={menuData?.menus || []} onAdd={addBlock} onDragStart={onTrayPointerDown} />
+                </fieldset>
+              ) : <BoardPanel board={layout} name={name} setName={setName} canManage={canManage} locked={!!pepper.writing} onPatch={patchBoard} />}
+            </>
           )}
         </aside>
       </div>
@@ -719,7 +741,7 @@ export default function ScreenDesigner() {
       {drag?.kind === 'new' && drag.px != null && (
         <div className="fixed z-[60] pointer-events-none px-3 py-1.5 rounded-md bg-blue-600 text-white text-xs font-medium shadow-lg"
           style={{ left: drag.px + 12, top: drag.py + 12 }}>
-          {drag.label}{drag.over ? '' : ' · drop on the board'}
+          {drag.label}{drag.over ? '' : ', drop it on the board'}
         </div>
       )}
     </div>
@@ -756,92 +778,61 @@ function Tray({ menus, onAdd, onDragStart }) {
   const [menuId, setMenuId] = useState('')
   const menu = menus.find(m => m.id === menuId) || menus[0]
   return (
-    <aside className="w-56 shrink-0 border-r bg-background overflow-y-auto hidden md:block" onPointerDown={e => e.stopPropagation()}>
-      <div className="p-3 space-y-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-1 pb-1">Add a block</p>
-        {BLOCK_TYPES.map(t => {
-          const Icon = ICONS[t]
-          return (
-            <TrayRow key={t} label={BLOCK_LABELS[t]} hint={BLOCK_HINTS[t]} icon={Icon}
-              onAdd={() => onAdd(t)} onDragStart={e => onDragStart(e, t, BLOCK_LABELS[t])} />
-          )
-        })}
+    <div className="px-4 space-y-5">
+      <div className="rounded-xl border divide-y overflow-hidden bg-background">
+        {BLOCK_TYPES.map(t => <TrayRow key={t} label={BLOCK_LABELS[t]} hint={BLOCK_HINTS[t]} icon={ICONS[t]} onAdd={() => onAdd(t)} onDragStart={e => onDragStart(e, t, BLOCK_LABELS[t])} />)}
       </div>
       {menus.length > 0 && (
-        <div className="p-3 border-t space-y-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground px-1 pb-1">Menu sections</p>
-          {menus.length > 1 && (
-            <select value={menu?.id || ''} onChange={e => setMenuId(e.target.value)} aria-label="Menu"
-              className="w-full h-10 rounded-md border bg-background px-2 text-sm touch-manipulation mb-1">
-              {menus.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          )}
-          {(menu?.sections || []).map(s => (
-            <TrayRow key={s.id} label={s.title} hint={`${s.items.length} dish${s.items.length === 1 ? '' : 'es'}`} icon={ListOrdered}
-              onAdd={() => onAdd('menu', null, { menu_id: menu.id, section_id: s.id })}
-              onDragStart={e => onDragStart(e, 'menu', s.title, { menu_id: menu.id, section_id: s.id })} />
-          ))}
+        <div className="space-y-2">
+          <h2 className="text-base font-extrabold">A section of a menu</h2>
+          {menus.length > 1 && <Pick className="w-full" value={menu?.id || ''} onChange={setMenuId} label="Menu" options={menus.map(m => ({ value: m.id, label: m.name }))} />}
+          <div className="rounded-xl border divide-y overflow-hidden bg-background">
+            {(menu?.sections || []).map(s => (
+              <TrayRow key={s.id} label={s.title} hint={`${s.items.length} dish${s.items.length === 1 ? '' : 'es'}, with prices`} icon={ListOrdered}
+                onAdd={() => onAdd('menu', null, { menu_id: menu.id, section_id: s.id })}
+                onDragStart={e => onDragStart(e, 'menu', s.title, { menu_id: menu.id, section_id: s.id })} />
+            ))}
+          </div>
         </div>
       )}
-      <p className="px-4 pb-4 text-[11px] text-muted-foreground">Tap + to add, or drag onto the board. Pictures and videos from your computer can be dropped straight onto the board.</p>
-    </aside>
+      <p className="text-sm text-muted-foreground">Tap Add, or drag one onto the board. A picture or a video from your computer can be dropped straight onto it.</p>
+    </div>
   )
 }
 
 function TrayRow({ label, hint, icon: Icon, onAdd, onDragStart }) {
   return (
-    <div className="flex items-center gap-1 rounded-md hover:bg-muted">
-      <span onPointerDown={onDragStart} style={{ touchAction: 'none' }} title={hint}
-        className="flex-1 min-w-0 flex items-center gap-2 px-2 min-h-[44px] cursor-grab select-none">
-        {Icon && <Icon className="w-4 h-4 text-muted-foreground shrink-0" />}
-        <span className="text-sm truncate">{label}</span>
+    <div className="flex items-center gap-2 pr-2">
+      <span onPointerDown={onDragStart} style={{ touchAction: 'none' }} className="flex-1 min-w-0 flex items-center gap-3 pl-3 py-2 min-h-[56px] cursor-grab select-none">
+        {Icon && <Icon className="w-5 h-5 text-muted-foreground shrink-0" />}
+        <span className="min-w-0"><span className="block text-sm font-semibold">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
       </span>
-      <button onClick={onAdd} aria-label={'Add ' + label} className="w-10 h-10 shrink-0 flex items-center justify-center rounded-md hover:bg-background touch-manipulation">
-        <Plus className="w-4 h-4" />
-      </button>
+      <Btn onClick={onAdd} aria-label={'Add ' + label}><Plus className="w-4 h-4" /> Add</Btn>
     </div>
   )
 }
 
 // ── Panels ───────────────────────────────────────────────────────
 
-function Section({ title, children }) {
+/** Settings that belong together, under a plain heading. */
+function Group({ title, children }) {
   return (
-    <div className="px-4 py-3 border-b space-y-2.5">
-      {title && <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</p>}
+    <div className="px-4 py-3 space-y-3">
+      {title && <h3 className="text-base font-extrabold">{title}</h3>}
       {children}
     </div>
   )
 }
+/** The ones rarely needed: their name, folded until tapped. */
+const More = ({ id, title, says, children }) => <div className="px-4 py-1.5"><Fold id={'sd-' + id} title={title} says={says}>{children}</Fold></div>
+const Hint = ({ children, className, ...rest }) => <p {...rest} className={cn('text-xs text-muted-foreground', className)}>{children}</p>
+const Row = ({ label, children }) => <Field group label={label}>{children}</Field>
 
-function Seg({ value, options, onChange }) {
-  return (
-    <div className="flex border rounded-md overflow-hidden">
-      {options.map(([v, l]) => (
-        <button key={String(v)} type="button" onClick={() => onChange(v)}
-          className={cn('flex-1 text-xs min-h-[40px] px-1 touch-manipulation', value === v ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
-          {l}
-        </button>
-      ))}
-    </div>
-  )
-}
+const Seg = ({ value, options, onChange, label, testid }) => (
+  <Segmented value={value} onChange={onChange} label={label} testid={testid} options={options.map(([v, l]) => ({ value: v, label: l }))} />
+)
 
-// Order status block: both columns, or only orders being prepared or ready.
-function ShowChoice({ value, onChange }) {
-  return (
-    <div className="flex border rounded-md overflow-hidden" role="group" aria-label="Show">
-      {ORDER_SHOWS.map(s => (
-        <button key={s.key} type="button" onClick={() => onChange(s.key)} aria-pressed={value === s.key} data-k={s.key}
-          className={cn('flex-1 text-xs min-h-[48px] px-1 touch-manipulation', value === s.key ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
-          {s.label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-// Order status block: only some order types and revenue streams
+// Order status part: only some order types and revenue streams
 // (orderFilter() in shared/screenLayout.js), stored by name. A name picked
 // before and gone since stays listed so it can be taken off.
 function NameChips({ label, names, picked, onChange, testId }) {
@@ -850,19 +841,12 @@ function NameChips({ label, names, picked, onChange, testId }) {
   const shown = [...names, ...picked.filter(p => !names.some(n => key(n) === key(p)))]
   const toggle = n => onChange(on.has(key(n)) ? picked.filter(p => key(p) !== key(n)) : [...picked, n])
   return (
-    <div className="space-y-1">
-      <div className="text-xs font-medium">{label}</div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label={label} data-testid={testId}>
-        {shown.map(n => (
-          <button key={key(n)} type="button" onClick={() => toggle(n)} aria-pressed={on.has(key(n))} data-name={n}
-            className={cn('min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation',
-              on.has(key(n)) ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted',
-              !names.some(x => key(x) === key(n)) && 'line-through')}>
-            {n}
-          </button>
-        ))}
+    <Row label={label}>
+      <div data-testid={testId}>
+        <Picks label={label} value={shown.filter(n => on.has(key(n)))} onToggle={toggle}
+          options={shown.map(n => ({ value: n, label: n, hint: names.some(x => key(x) === key(n)) ? null : '(not there any more)', data: { 'data-name': n } }))} />
       </div>
-    </div>
+    </Row>
   )
 }
 
@@ -874,27 +858,22 @@ function OrderFilterSection({ o, onOpts, types, streams }) {
     : 'Only orders' + (pickedTypes.length ? ' of ' + list(pickedTypes) : '') +
       (pickedStreams.length ? (pickedTypes.length ? ', from ' : ' from ') + list(pickedStreams) : '') + '.'
   return (
-    <Section title="Only these orders">
+    <More id="orders" title="Which orders" says={summary}>
       <p className="text-sm" data-testid="order-filter-summary">{summary}</p>
       {types.length || pickedTypes.length
         ? <NameChips label="Order types" names={types} picked={pickedTypes} testId="filter-types" onChange={v => onOpts({ filter_types: v })} />
-        : <p className="text-[11px] text-muted-foreground">No order types yet (Store tech &gt; Order types).</p>}
+        : <Hint>No order types yet. They are made on Order types.</Hint>}
       {streams.length || pickedStreams.length
         ? <NameChips label="Revenue streams" names={streams} picked={pickedStreams} testId="filter-streams" onChange={v => onOpts({ filter_streams: v })} />
-        : <p className="text-[11px] text-muted-foreground">No revenue streams yet (Store tech &gt; Revenue streams).</p>}
+        : <Hint>No revenue streams yet. They are made on Revenue streams.</Hint>}
       {(pickedTypes.length > 0 || pickedStreams.length > 0) && (
-        <button type="button" onClick={() => onOpts({ filter_types: [], filter_streams: [] })} data-testid="filter-clear"
-          className="min-h-[48px] px-3 rounded-lg border text-sm bg-background hover:bg-muted touch-manipulation">
-          Show every order
-        </button>
+        <Btn onClick={() => onOpts({ filter_types: [], filter_streams: [] })} data-testid="filter-clear">Show every order</Btn>
       )}
-      <p className="text-[11px] text-muted-foreground">
-        None picked shows every one; with both picked, an order must match both.
-        Revenue streams are matched by name at each location, so one board works everywhere.
-        Online orders take the stream set in Online ordering setup; GloriaFood orders have none, so they don&rsquo;t show while a stream is picked.
-        The example numbers here take the order types picked.
-      </p>
-    </Section>
+      <Hint>
+        With both picked, an order must match both. Streams are matched by name, so one board works at every venue. Online orders take the
+        stream set in Online ordering setup. GloriaFood orders have none, so they don&rsquo;t show while a stream is picked.
+      </Hint>
+    </More>
   )
 }
 
@@ -909,28 +888,23 @@ function TileSection({ o, onOpts }) {
   }
   const mainLabel = ORDER_FIELDS.find(f => f.key === info.main)?.label.toLowerCase()
   return (
-    <Section title="Each tile">
-      <Sel label="Big text" value={info.main} onChange={v => onOpts({ tile_main: v, tile_lines: info.lines.filter(k => k !== v) })}>
+    <More id="tile-words" title="What each order shows" says={ORDER_FIELDS.find(f => f.key === info.main)?.label + ' big' + (info.lines.length ? ', then ' + info.lines.map(k => ORDER_FIELDS.find(f => f.key === k)?.label.toLowerCase()).join(', ') : '')}>
+      <Sel label="Big" value={info.main} onChange={v => onOpts({ tile_main: v, tile_lines: info.lines.filter(k => k !== v) })}>
         {MAIN_FIELDS.map(k => <option key={k} value={k}>{ORDER_FIELDS.find(f => f.key === k).label}</option>)}
       </Sel>
       {info.main !== 'number' && (
-        <p className="text-[11px] text-muted-foreground">An order with no {mainLabel} shows its order number instead.</p>
+        <Hint>An order with no {mainLabel} shows its order number instead.</Hint>
       )}
-      <div className="text-xs font-medium">Under it</div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Under it" data-testid="tile-lines">
-        {ORDER_FIELDS.filter(f => f.key !== info.main).map(f => (
-          <button key={f.key} type="button" onClick={() => toggle(f.key)} aria-pressed={info.lines.includes(f.key)} data-k={f.key}
-            className={cn('min-h-[44px] px-3 rounded-lg border text-sm touch-manipulation',
-              info.lines.includes(f.key) ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-            {f.label}
-          </button>
-        ))}
-      </div>
-      <p className="text-[11px] text-muted-foreground">
-        A line shows only when the order has it. Tent numbers come from counter tills and kiosks that ask for one (Store tech &gt; Revenue streams);
-        names are the name typed on a till or kiosk, or an online guest's first name, and show on a public screen.
-      </p>
-    </Section>
+      <Row label="Under it">
+        <div data-testid="tile-lines">
+          <Picks label="Under it" value={info.lines} onToggle={toggle} options={ORDER_FIELDS.filter(f => f.key !== info.main).map(f => ({ value: f.key, label: f.label, data: { 'data-k': f.key } }))} />
+        </div>
+      </Row>
+      <Hint>
+        A line shows only when the order has it. Tent numbers come from tills and kiosks that ask for one. A name is the one typed on the till
+        or kiosk, or an online guest&apos;s first name, and everyone in the room can read it.
+      </Hint>
+    </More>
   )
 }
 
@@ -950,9 +924,8 @@ function TileLook({ o, onOpts }) {
   }
   const hasImage = !!(o.tile_ready_image || o.tile_prep_image)
   return (
-    <Section title="Tile look">
-      <div data-testid="tile-look" className="space-y-2">
-        <p className="text-xs font-medium">Words</p>
+    <More id="tile-look" title="How each order looks" says="Letters, shape and pictures">
+      <div data-testid="tile-look" className="space-y-3">
         <FontChoice value={o.tile_font || 'heading'} onChange={v => onOpts({ tile_font: v })} />
         <div className="grid grid-cols-2 gap-2">
           <Sel label="Weight" value={String(o.tile_weight ?? 800)} onChange={v => onOpts({ tile_weight: Number(v) })}>
@@ -961,17 +934,18 @@ function TileLook({ o, onOpts }) {
           <PxBox label="Space inside" suffix="%" value={o.tile_padding ?? 8} min={0} max={60} onChange={v => onOpts({ tile_padding: v })} />
         </div>
         <div className="flex gap-4">
-          <Check label="Italic" checked={o.tile_italic} onChange={v => onOpts({ tile_italic: v })} />
-          <Check label="Capitals" checked={o.tile_upper} onChange={v => onOpts({ tile_upper: v })} />
+          <div>
+            <Check label="Italic" checked={o.tile_italic} onChange={v => onOpts({ tile_italic: v })} />
+            <Check label="Capitals" checked={o.tile_upper} onChange={v => onOpts({ tile_upper: v })} />
+          </div>
         </div>
         <div>
-          <p className="text-[11px] text-muted-foreground mb-1">Small lines (name, tent, order type)</p>
+          <p className="text-sm mb-1">The small lines&apos; font</p>
           <FontPicker fonts={SCREEN_FONT_OPTIONS} value={o.tile_line_font || ''} placeholder="Same as the big text"
             onChange={v => onOpts({ tile_line_font: v })} />
         </div>
 
-        <p className="text-xs font-medium pt-1">Shape</p>
-        <Seg value={shape} options={TILE_SHAPES.map(x => [x.key, x.label])} onChange={v => onOpts({ tile_shape: v })} />
+        <Row label="Shape"><Seg value={shape} options={TILE_SHAPES.map(x => [x.key, x.label])} onChange={v => onOpts({ tile_shape: v })} /></Row>
         {shape === 'rounded' && (
           <PxBox label="Corners" value={o.tile_radius ?? 6} min={0} max={1000} onChange={v => onOpts({ tile_radius: v })} />
         )}
@@ -985,14 +959,14 @@ function TileLook({ o, onOpts }) {
           <ColourField label="Border colour" value={o.tile_border_color || '#ffffff'} onChange={v => onOpts({ tile_border_color: v })} />
         )}
 
-        <p className="text-xs font-medium pt-1">Picture behind the tile</p>
+        <p className="text-sm font-semibold pt-1">A picture behind it</p>
         <div className="grid grid-cols-2 gap-2">
           <div data-testid="tile-ready-image">
-            <p className="text-[11px] text-muted-foreground mb-1">Ready</p>
+            <p className="text-sm mb-1">Ready</p>
             <PicturePick url={o.tile_ready_image || ''} onChange={v => onOpts({ tile_ready_image: v || '' })} scope="screens" size="sm" label="ready tile picture" />
           </div>
           <div data-testid="tile-prep-image">
-            <p className="text-[11px] text-muted-foreground mb-1">Preparing</p>
+            <p className="text-sm mb-1">Preparing</p>
             <PicturePick url={o.tile_prep_image || ''} onChange={v => onOpts({ tile_prep_image: v || '' })} scope="screens" size="sm" label="preparing tile picture" />
           </div>
         </div>
@@ -1005,20 +979,20 @@ function TileLook({ o, onOpts }) {
             <PxBox label="Darken" suffix="%" value={o.tile_image_dim ?? 30} min={0} max={90} onChange={v => onOpts({ tile_image_dim: v })} />
           </div>
         )}
-        <p className="text-[11px] text-muted-foreground">The box colours below still show where the picture is see-through or doesn&apos;t reach.</p>
+        <Hint>The box colours still show where the picture is see-through or doesn&apos;t reach.</Hint>
 
-        <p className="text-xs font-medium pt-1">Small picture</p>
+        <p className="text-sm font-semibold pt-1">A small picture</p>
         <div data-testid="tile-icon">
-          <p className="text-[11px] text-muted-foreground mb-1">On every tile</p>
+          <p className="text-sm mb-1">On every order</p>
           <PicturePick url={o.tile_icon || ''} onChange={v => onOpts({ tile_icon: v || '' })} scope="screens" size="sm" contain label="tile picture" />
         </div>
         {types.length > 0 && (
           <div className="space-y-1.5" data-testid="tile-type-icons">
-            <p className="text-[11px] text-muted-foreground">Or one per order type (used instead, when the order has that type)</p>
+            <p className="text-sm">Or its own for an order type</p>
             <div className="grid grid-cols-2 gap-2">
               {types.filter(t => t.is_active !== false).map(t => (
                 <div key={t.id} data-type={t.name}>
-                  <p className="text-[11px] mb-1 truncate">{t.name}</p>
+                  <p className="text-xs mb-1 truncate">{t.name}</p>
                   <PicturePick url={icons[t.name] || ''} onChange={v => setIcon(t.name, v)} scope="screens" size="sm" contain label={t.name + ' picture'} />
                 </div>
               ))}
@@ -1033,9 +1007,9 @@ function TileLook({ o, onOpts }) {
             <PxBox label="Size" suffix="%" value={o.tile_icon_size ?? 60} min={10} max={200} onChange={v => onOpts({ tile_icon_size: v })} />
           </div>
         )}
-        <p className="text-[11px] text-muted-foreground">Pictures with a see-through background (PNG) look best. Sizes follow the number size.</p>
+        <Hint>Pictures with a see-through background look best. Sizes follow the number&apos;s size.</Hint>
       </div>
-    </Section>
+    </More>
   )
 }
 
@@ -1053,20 +1027,17 @@ function StatusSection({ o, onOpts, statuses }) {
   }
   const on = o.show_status !== false
   return (
-    <Section title="Statuses">
-      <div className="space-y-2" data-testid="status-section">
+    <More id="statuses" title="Order statuses" says={on ? (statuses.length ? statuses.map(x => x.name).join(', ') : 'None from the kitchen flow yet') : 'Not shown'}>
+      <div className="space-y-3" data-testid="status-section">
         <Check label="Show order statuses" checked={on} onChange={v => onOpts({ show_status: v })} />
-        <p className="text-[11px] text-muted-foreground">
-          Statuses come from the Setters in the kitchen flow (Store tech &gt; Kitchen screens): each tile shows the last one its order passed.
-        </p>
-        {on && !statuses.length && <p className="text-xs text-muted-foreground">No Setters yet: add one in the kitchen flow.</p>}
+        <Hint>They come from the Setters in the kitchen flow. Each order shows the last one it passed.{on && !statuses.length ? ' There are no Setters yet: add one on the Kitchen flow designer.' : ''}</Hint>
         {on && statuses.map(st => {
           const ov = looks[keyOf(st.name)] || {}
           return (
-            <div key={st.name} className="rounded-md border p-2 space-y-2" data-status={st.name}>
+            <div key={st.name} className="rounded-xl border bg-background p-3 space-y-3" data-status={st.name}>
               <div className="flex items-center gap-2">
                 <span className="w-3 h-3 rounded-full shrink-0" style={{ background: ov.colour || st.colour }} />
-                <span className="text-sm font-medium flex-1 truncate">{st.name}</span>
+                <span className="text-sm font-semibold flex-1 truncate">{st.name}</span>
                 <Check label="Hide" checked={!!ov.hide} onChange={v => setFor(st.name, { hide: v })} />
               </div>
               {!ov.hide && <>
@@ -1081,11 +1052,9 @@ function StatusSection({ o, onOpts, statuses }) {
                 <ColourField label="Colour" value={ov.colour || null} optional placeholder={'As the Setter (' + st.colour + ')'}
                   onChange={v => setFor(st.name, { colour: v })} />
                 {['text', 'flag'].includes(ov.look || st.look) && (
-                  <label className="block">
-                    <span className="block text-[11px] text-muted-foreground mb-0.5">Words</span>
-                    <input value={ov.text || ''} maxLength={40} placeholder={st.text} onChange={e => setFor(st.name, { text: e.target.value })}
-                      className="w-full text-sm border rounded-md px-2 min-h-[40px] bg-background" />
-                  </label>
+                  <Field label="Words">
+                    <input value={ov.text || ''} maxLength={40} placeholder={st.text} onChange={e => setFor(st.name, { text: e.target.value })} className={inputCls} />
+                  </Field>
                 )}
                 {(ov.look || st.look) === 'light' && (
                   <Sel label="Lamp lit" value={String(ov.lamp || '')} onChange={v => setFor(st.name, { lamp: v ? Number(v) : '' })}>
@@ -1097,9 +1066,9 @@ function StatusSection({ o, onOpts, statuses }) {
             </div>
           )
         })}
-        <p className="text-[11px] text-muted-foreground">Movement runs on the screens, and here when you press Play.</p>
+        <Hint>They move on the screens, and here when you press Play.</Hint>
       </div>
-    </Section>
+    </More>
   )
 }
 
@@ -1120,8 +1089,8 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
   // Its screens show the menu screens only until the board is saved.
   const toSave = kit && canSeeKit && savedKit === false
   const at = venueName || 'the venue picked'
-  const shownText = tech?.pending ? 'Reading ' + at + '\'s kit, as Store tech > Device status does.'
-    : view?.example === 'kit' ? 'Your role can\'t see the tills and other kit (Store tech), so the designer draws example kit here, marked Example; this block\'s screens show their own venue\'s real kit.'
+  const shownText = tech?.pending ? 'Reading ' + at + '\'s kit, as Device status does.'
+    : view?.example === 'kit' ? 'Your role can\'t see the tills and other kit (Store tech), so the designer draws example kit here, marked Example; the board\'s screens show their own venue\'s real kit.'
       : view?.example === 'none' ? (tech?.failed
         ? 'Couldn\'t read ' + at + '\'s kit just now, so the designer draws example kit, marked Example.'
         : 'No venue picked, so the designer draws example kit, marked Example: pick a venue in As at to see its kit.')
@@ -1129,85 +1098,52 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
           (view?.hidden ? ': the menu screens only' : '') + '. Pick another venue in As at.'
   return (
     <>
-      <Section title="Store status">
-        <p className="text-xs text-muted-foreground">
-          The venue&apos;s tills, kitchen screens, kiosks, printers, card machines, menu screens and venue hub, each a hexagon
-          coloured by whether it is working, as on Store tech &gt; Device status. A screen shows its own venue&apos;s.
-        </p>
-        <p className="text-xs text-muted-foreground" data-testid="tech-block-shown">{shownText}</p>
-        <p className="text-xs rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-2 py-1.5" data-testid="tech-block-staff">
-          It names the venue&apos;s kit, so put it on staff screens (the back office, the kitchen), not where guests see it.
-        </p>
+      <Group>
+        <Note testid="tech-block-staff">It names the venue&apos;s kit, so keep it on staff screens, where guests don&apos;t see it.</Note>
+        <Hint data-testid="tech-block-shown">{shownText}</Hint>
         {(!kit || !canSeeKit || toSave) && (
-          <p className={cn('text-xs rounded-md border px-2 py-1.5', toSave ? 'border-amber-300 bg-amber-50 text-amber-900' : 'bg-muted/40')} data-testid="tech-block-kit">
+          <Note tone={toSave ? 'due' : 'info'} testid="tech-block-kit">
             {!kit
-              ? 'This block shows the menu screens only: the tills and other kit show once someone with Store tech access saves this board.'
+              ? 'It shows the menu screens only. The tills and other kit show once someone who can see Store tech saves this board.'
               : !canSeeKit
-                ? 'Someone with Store tech access placed this block, so it shows all the kit, and keeps doing so when you save.'
-                : 'Its screens show the menu screens only until this board is saved: you have Store tech access, so saving puts the tills and other kit on them.'}
-          </p>
+                ? 'Someone who can see Store tech placed it, so it shows all the kit, and keeps doing so when you save.'
+                : 'Its screens show the menu screens only until this board is saved. You can see Store tech, so saving puts the tills and other kit on them.'}
+          </Note>
         )}
-        <div className="space-y-1">
-          <div className="text-xs font-medium">Which kit</div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which kit" data-testid="tech-block-groups">
-            {TECH_KINDS.map(k => (
-              <button key={k.key} type="button" onClick={() => toggle(k.key)} aria-pressed={picked.includes(k.key)} data-k={k.key}
-                className={cn('min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation',
-                  picked.includes(k.key) ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                {k.label}
-              </button>
-            ))}
+        <Field group label="What it shows" hint={picked.length ? 'Only the kit picked.' : 'None picked, so all of it.'}>
+          <div data-testid="tech-block-groups">
+            <Picks label="What it shows" value={picked} onToggle={toggle} options={TECH_KINDS.map(k => ({ value: k.key, label: k.label, data: { 'data-k': k.key } }))} />
           </div>
-          <p className="text-[11px] text-muted-foreground">{picked.length ? 'Only the kit picked.' : 'None picked: all of it.'}</p>
+        </Field>
+        <div>
+          <Check label="Names on the hexagons" checked={o.show_names !== false} onChange={v => onOpts({ show_names: v })} />
+          <Check label="The venue's health first" checked={o.show_health !== false} onChange={v => onOpts({ show_health: v })} />
+          <Check label="What needs attention, under it" checked={o.show_attention !== false} onChange={v => onOpts({ show_attention: v })} />
+          <Check label="The key (kinds of kit and states)" checked={o.show_legend !== false} onChange={v => onOpts({ show_legend: v })} />
         </div>
-        <Check label="Names on the hexagons" checked={o.show_names !== false} onChange={v => onOpts({ show_names: v })} />
-        <Check label="The venue's health first" checked={o.show_health !== false} onChange={v => onOpts({ show_health: v })} />
-        <Check label="What needs attention, under it" checked={o.show_attention !== false} onChange={v => onOpts({ show_attention: v })} />
-        <Check label="The key (kinds of kit and states)" checked={o.show_legend !== false} onChange={v => onOpts({ show_legend: v })} />
-      </Section>
-      <Section title="Style">
-        <div className="space-y-1">
-          <span className="block text-[11px] text-muted-foreground">Hexagons</span>
+      </Group>
+      <More id="tech-look" title="Sizes and colours">
+        <Field group label="Hexagons" hint="They always fit the part. Compact keeps them small when there is little kit.">
           <Seg value={TECH_TILE_SIZES.some(t => t.key === o.tiles) ? o.tiles : 'large'} options={TECH_TILE_SIZES.map(t => [t.key, t.label])} onChange={v => onOpts({ tiles: v })} />
-          <p className="text-[11px] text-muted-foreground">They always fit the block; Compact keeps them small when there is little kit.</p>
-        </div>
+        </Field>
         <PxBox label="Words under it" value={o.text_size ?? 26} min={8} max={200} onChange={v => onOpts({ text_size: v })} />
         <ColourField label="Group names" value={o.label_color || null} optional onChange={v => onOpts({ label_color: v })} />
-        <p className="text-[11px] text-muted-foreground">Otherwise the board&apos;s text colour. The hexagons keep the states&apos; own colours, with a mark for each.</p>
-      </Section>
+      </More>
     </>
   )
 }
 
-function Check({ label, checked, onChange }) {
-  return (
-    <label className="flex items-center gap-2 text-sm min-h-[36px] cursor-pointer touch-manipulation">
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} className="w-4 h-4" />
-      {label}
-    </label>
-  )
-}
-
-function Sel({ label, value, onChange, children }) {
-  return (
-    <label className="block">
-      {label && <span className="block text-[11px] text-muted-foreground mb-0.5">{label}</span>}
-      <select value={value ?? ''} onChange={e => onChange(e.target.value)}
-        className="w-full text-sm border rounded-md px-2 min-h-[40px] bg-background touch-manipulation">
-        {children}
-      </select>
-    </label>
-  )
-}
+const Sel = ({ label, value, onChange, children }) => (
+  <Field label={label}><Pick className="w-full" label={label} value={value ?? ''} onChange={onChange}>{children}</Pick></Field>
+)
 
 const FONT_ROLE_LABEL = [['body', 'Body'], ['heading', 'Heading'], ['script', 'Script']]
 
 function FontChoice({ value, onChange }) {
   const role = ['body', 'heading', 'script'].includes(value) ? value : null
   return (
-    <div className="space-y-1.5">
-      <p className="text-[11px] text-muted-foreground">Font</p>
-      <Seg value={role} options={FONT_ROLE_LABEL} onChange={onChange} />
+    <div className="space-y-2">
+      <Row label="Font"><Seg value={role} options={FONT_ROLE_LABEL} onChange={onChange} /></Row>
       <FontPicker fonts={SCREEN_FONT_OPTIONS} value={role ? '' : value || ''} placeholder="Or another font" onChange={onChange} />
     </div>
   )
@@ -1224,9 +1160,9 @@ function TextStyle({ o, onOpts, dflt }) {
         </Sel>
       </div>
       <ColourField label="Colour" value={o.color || null} optional onChange={v => onOpts({ color: v })} />
-      <Seg value={o.align || 'left'} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={v => onOpts({ align: v })} />
-      <Seg value={o.valign || 'top'} options={[['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]} onChange={v => onOpts({ valign: v })} />
-      <div className="flex gap-4">
+      <Seg label="Line up" value={o.align || 'left'} options={[['left', 'Left'], ['center', 'Centre'], ['right', 'Right']]} onChange={v => onOpts({ align: v })} />
+      <Seg label="Up and down" value={o.valign || 'top'} options={[['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]} onChange={v => onOpts({ valign: v })} />
+      <div className="flex flex-wrap gap-x-5">
         <Check label="Italic" checked={o.italic} onChange={v => onOpts({ italic: v })} />
         <Check label="Capitals" checked={o.upper} onChange={v => onOpts({ upper: v })} />
       </div>
@@ -1245,7 +1181,7 @@ function MenuPick({ data, o, onOpts }) {
     <Sel label="Menu" value={o.menu_id || ''} onChange={v => onOpts({ menu_id: v || null, section_id: null, item_id: null, item_ids: [] })}>
       <option value="">Pick a menu</option>
       {menus.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-      {unpublished.map(m => <option key={m.id} value={m.id}>{m.name} (not published yet)</option>)}
+      {unpublished.map(m => <option key={m.id} value={m.id}>{m.name} (not live yet)</option>)}
     </Sel>
   )
 }
@@ -1284,10 +1220,8 @@ function PanelDrop({ kind, disabled, onUploaded, children }) {
     <FileDropArea kinds={[kind]} disabled={disabled || busy} onFiles={onFiles} onRefused={setError}
       label={kind === 'video' ? 'Drop to use this video' : 'Drop to use this picture'} className="space-y-2.5">
       {children}
-      <p className="text-[11px] text-muted-foreground">
-        {busy ? 'Adding…' : `Or drop ${kind === 'video' ? 'a video' : 'a picture'} from your computer here, or onto the board.`}
-      </p>
-      {error && <p className="text-[11px] text-destructive">{error}</p>}
+      <Hint>{busy ? 'Adding it' : `Or drop ${kind === 'video' ? 'a video' : 'a picture'} from your computer here, or onto the board.`}</Hint>
+      {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
     </FileDropArea>
   )
 }
@@ -1301,23 +1235,14 @@ function BlockPepper({ block, pepper }) {
   // Two column titles: the tick lets Pepper fill an empty one (one box asked for is filled anyway).
   const two = block.type === 'order_status' && orderShow(block.opts || {}) === 'both'
   return (
-    <div className="px-4 py-3 border-b space-y-2" data-testid="board-block-pepper-box">
+    <div className="px-4 py-2 space-y-2" data-testid="board-block-pepper-box">
       {!open && !writing ? (
-        <button type="button" onClick={() => setOpen(true)} disabled={pepper.busy} data-testid="board-block-pepper"
-          className="w-full inline-flex items-center justify-center gap-1.5 min-h-[48px] rounded-md border text-sm hover:bg-accent touch-manipulation disabled:opacity-50">
-          <Sparkles className="w-4 h-4" />
-          {again ? 'Write it again with ' + ASSISTANT_NAME : 'Write this with ' + ASSISTANT_NAME}
-        </button>
+        <Btn onClick={() => setOpen(true)} disabled={pepper.busy} data-testid="board-block-pepper"><Sparkles className="w-4 h-4" /> {again ? 'Write it again with ' + ASSISTANT_NAME : 'Write this with ' + ASSISTANT_NAME}</Btn>
       ) : (
         <>
           <div className="flex items-center gap-2">
-            <p className="flex-1 text-xs text-muted-foreground">{ASSISTANT_NAME} writes this block&apos;s words, unsaved, for you to check and Save.</p>
-            {!writing && (
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close" data-testid="board-block-pepper-close"
-                className="w-12 h-12 shrink-0 inline-flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            <p className="flex-1 text-sm">{ASSISTANT_NAME} writes only this part. Nothing is kept until you save.</p>
+            {!writing && <IconBtn icon={X} label="Close" onClick={() => setOpen(false)} data-testid="board-block-pepper-close" />}
           </div>
           <AskRow testId="board-block-pepper-row" fillTick={two} writing={writing} busy={pepper.busy} onStop={pepper.stop}
             placeholder="For example: shorter; mention our lunch deal"
@@ -1328,32 +1253,33 @@ function BlockPepper({ block, pepper }) {
   )
 }
 
-function BlockPanel({ block, board, data, locked, pepper = null, kit = false, savedKit, tech = null, view = null, venueName = '', onUpdate, onOpts, onDuplicate, onRemove, onRestack, onClose }) {
+function BlockPanel({ block, board, data, locked, pepper = null, kit = false, savedKit, tech = null, view = null, venueName = '', onUpdate, onOpts, onVideoLength, onDuplicate, onRemove, onRestack, onClose }) {
   const o = block.opts || {}
   const [mediaOpen, setMediaOpen] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
   const menu = (data?.menus || []).find(m => m.id === o.menu_id)
   const itemsById = Object.fromEntries((menu?.sections || []).flatMap(s => s.items).map(i => [i.id, i]))
   const W = board.width, H = board.height
+  const dishRows = useMemo(() => (o.item_ids || []).map(iid => ({ id: iid })), [o.item_ids])
 
   return (
     <div className="min-w-0">
-      <div className="flex items-center gap-2 px-4 h-12 border-b">
-        <p className="flex-1 text-sm font-semibold">{BLOCK_LABELS[block.type]}</p>
-        <button type="button" onClick={onClose} aria-label="Done" className="w-10 h-10 flex items-center justify-center rounded-md hover:bg-muted touch-manipulation"><X className="w-4 h-4" /></button>
+      <div className="flex items-center gap-2 px-4 pt-1">
+        <h2 className="flex-1 text-lg font-extrabold">{BLOCK_LABELS[block.type]}</h2>
+        <Btn onClick={onClose}>Done</Btn>
       </div>
       <fieldset disabled={locked} className="min-w-0 m-0 p-0 border-0">
         {(block.type === 'heading' || block.type === 'text') && (
-          <Section title="Text">
+          <Group>
             <textarea value={o.text || ''} onChange={e => onOpts({ text: e.target.value })} rows={block.type === 'text' ? 5 : 2}
               maxLength={WORD_LIMITS[block.type].text}
-              className="w-full text-sm border rounded-md px-2 py-2 bg-background" aria-label="Text" />
+              className={cn(inputCls, 'h-auto py-2')} aria-label="Text" />
             <TextStyle o={o} onOpts={onOpts} dflt={block.type === 'heading' ? { font: 'heading', size: 96, weight: 700 } : { font: 'body', size: 36, weight: 400 }} />
-          </Section>
+          </Group>
         )}
 
         {block.type === 'menu' && (
-          <Section title="Dishes">
+          <Group title="Dishes">
             <Seg value={o.source === 'dishes' ? 'dishes' : 'section'} options={[['section', 'A section'], ['dishes', 'Pick dishes']]}
               onChange={v => onOpts({ source: v })} />
             <MenuPick data={data} o={o} onOpts={onOpts} />
@@ -1365,17 +1291,15 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
             )}
             {menu && o.source === 'dishes' && (
               <div className="space-y-1.5">
-                {(o.item_ids || []).map((iid, i, arr) => (
-                  <div key={iid} className="flex items-center gap-1 text-sm">
-                    <span className="flex-1 min-w-0 truncate">{itemsById[iid]?.name || 'Not in this menu'}</span>
-                    <button type="button" disabled={i === 0} onClick={() => { const n = arr.slice(); [n[i - 1], n[i]] = [n[i], n[i - 1]]; onOpts({ item_ids: n }) }}
-                      className="w-9 h-9 flex items-center justify-center rounded-md hover:bg-muted disabled:opacity-30" aria-label="Up"><ChevronUp className="w-4 h-4" /></button>
-                    <button type="button" disabled={i === arr.length - 1} onClick={() => { const n = arr.slice(); [n[i + 1], n[i]] = [n[i], n[i + 1]]; onOpts({ item_ids: n }) }}
-                      className="w-9 h-9 flex items-center justify-center rounded-md hover:bg-muted disabled:opacity-30" aria-label="Down"><ChevronDown className="w-4 h-4" /></button>
-                    <button type="button" onClick={() => onOpts({ item_ids: arr.filter(x => x !== iid) })}
-                      className="w-9 h-9 flex items-center justify-center rounded-md hover:bg-muted" aria-label="Remove"><X className="w-4 h-4" /></button>
-                  </div>
-                ))}
+                {(o.item_ids || []).length > 0 && (
+                  <SortableRows items={dishRows} locked={locked} onReorder={ids => onOpts({ item_ids: ids })}
+                    renderItem={({ id: iid }) => (
+                      <div className="flex items-center gap-1 text-sm">
+                        <span className="flex-1 min-w-0 truncate">{itemsById[iid]?.name || 'Not in this menu'}</span>
+                        <IconBtn icon={X} label={'Take ' + (itemsById[iid]?.name || 'it') + ' out'} onClick={() => onOpts({ item_ids: (o.item_ids || []).filter(x => x !== iid) })} />
+                      </div>
+                    )} />
+                )}
                 <DishPick menu={menu} value="" label="Add a dish" exclude={new Set(o.item_ids || [])}
                   onChange={v => v && onOpts({ item_ids: [...(o.item_ids || []), v] })} />
               </div>
@@ -1384,61 +1308,55 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
             {o.show_title !== false && (
               <input value={o.title || ''} onChange={e => onOpts({ title: e.target.value })} placeholder={o.source === 'dishes' ? 'Title' : 'The section\'s name'}
                 maxLength={WORD_LIMITS.menu.title}
-                className="w-full h-10 text-sm border rounded-md px-2 bg-background" aria-label="Title" />
+                className={inputCls} aria-label="Title" />
             )}
-          </Section>
+          </Group>
         )}
 
         {block.type === 'ticker' && (
-          <Section title="Scrolling text">
+          <Group>
             <textarea value={o.text || ''} onChange={e => onOpts({ text: e.target.value })} rows={2}
               maxLength={WORD_LIMITS.ticker.text}
-              className="w-full text-sm border rounded-md px-2 py-2 bg-background" aria-label="Text" />
+              className={cn(inputCls, 'h-auto py-2')} aria-label="Text" />
             <div className="grid grid-cols-2 gap-2">
               <PxBox label="Speed" suffix="px/s" value={o.speed ?? 120} min={10} max={2000} onChange={v => onOpts({ speed: v })} />
               <PxBox label="Space between" value={o.gap ?? 160} min={0} max={4000} onChange={v => onOpts({ gap: v })} />
             </div>
             <Seg value={o.direction === 'right' ? 'right' : 'left'} options={[['left', 'Moves left'], ['right', 'Moves right']]} onChange={v => onOpts({ direction: v })} />
             <ColourField label="Background" value={o.bg || null} optional clear placeholder="None" onChange={v => onOpts({ bg: v })} />
-            {o.bg && o.bg !== 'transparent' && <PxBox label="Background solid" suffix="%" value={o.bg_alpha ?? 100} min={0} max={100} onChange={v => onOpts({ bg_alpha: v })} />}
-            <p className="text-[11px] text-muted-foreground">It moves on the screens and when you press Play. Across a wall it runs from one screen onto the next.</p>
-          </Section>
+            {o.bg && o.bg !== 'transparent' && <PxBox label="How solid it is" suffix="%" value={o.bg_alpha ?? 100} min={0} max={100} onChange={v => onOpts({ bg_alpha: v })} />}
+            <Hint>It moves on the screens and when you press Play. Across a wall it runs from one screen onto the next.</Hint>
+          </Group>
         )}
 
         {block.type === 'order_status' && (
-          <Section title="Order status">
-            <p className="text-xs text-muted-foreground">Order numbers from the kitchen screens (Store tech &gt; Kitchen screens). The designer shows example numbers, marked Example on the block; a screen shows its own venue&apos;s orders.</p>
-            <Sel label="Which orders" value={o.board || ''} onChange={v => onOpts({ board: v })}>
+          <Group>
+            <Hint>Order numbers from the kitchen screens. These are examples: a screen shows its own venue&apos;s orders.</Hint>
+            <Sel label="From" value={o.board || ''} onChange={v => onOpts({ board: v })}>
               <option value="">Every counter and online order</option>
               {[...new Set([...(data?.order_boards || []), ...(o.board ? [o.board] : [])])].map(n => (
-                <option key={n} value={n}>Order ready board: {n}</option>
+                <option key={n} value={n}>The order ready board {n}</option>
               ))}
             </Sel>
-            <p className="text-[11px] text-muted-foreground">
+            <Hint>
               {o.board
-                ? <>Orders on their way to the board station named &ldquo;{o.board}&rdquo; in the kitchen flow, ready once every dish has reached it. A screen at a venue without a board of that name shows none.</>
-                : <>Ready once the kitchen has finished the whole order. Add an order ready board to the kitchen flow (Store tech &gt; Kitchen screens) to show only the orders that come to it.</>}
-            </p>
-            <div className="space-y-1" data-testid="order-show">
-              <span className="block text-[11px] text-muted-foreground">Show</span>
-              <ShowChoice value={orderShow(o)} onChange={v => onOpts({ show: v })} />
-              <p className="text-[11px] text-muted-foreground">
-                {orderShow(o) === 'both' ? 'Orders being prepared and orders ready to collect, in two columns.'
-                  : orderShow(o) === 'preparing' ? 'Only orders being prepared. An order leaves the board when it is ready.'
-                    : 'Only orders ready to collect. An order comes onto the board when it is ready.'}
-              </p>
-            </div>
+                ? <>Orders on their way to the board named {o.board} in the kitchen flow, ready once every dish has reached it. A venue with no board of that name shows none.</>
+                : <>Ready once the kitchen has finished the whole order. To show only the orders that come to one place, add an order ready board on the Kitchen flow designer.</>}
+            </Hint>
+            <Field group label="Show" hint={orderShow(o) === 'both' ? 'Orders being prepared and orders ready to collect, in two columns.'
+              : orderShow(o) === 'preparing' ? 'Only orders being prepared. An order leaves the board when it is ready.'
+                : 'Only orders ready to collect. An order comes onto the board when it is ready.'}>
+              <Segmented value={orderShow(o)} onChange={v => onOpts({ show: v })} label="Show" testid="order-show" options={ORDER_SHOWS.map(x => ({ value: x.key, label: x.label }))} />
+            </Field>
             {orderShow(o) !== 'ready' && (
-              <label className="block text-xs font-medium">Preparing title
-                <input value={o.preparing_title ?? 'Preparing'} maxLength={40} onChange={e => onOpts({ preparing_title: e.target.value })}
-                  className="mt-1 w-full h-11 text-sm border rounded-md px-2 bg-background" />
-              </label>
+              <Field label="Title over orders being prepared">
+                <input value={o.preparing_title ?? 'Preparing'} maxLength={40} onChange={e => onOpts({ preparing_title: e.target.value })} className={inputCls} />
+              </Field>
             )}
             {orderShow(o) !== 'preparing' && (
-              <label className="block text-xs font-medium">Ready title
-                <input value={o.ready_title ?? 'Ready'} maxLength={40} onChange={e => onOpts({ ready_title: e.target.value })}
-                  className="mt-1 w-full h-11 text-sm border rounded-md px-2 bg-background" />
-              </label>
+              <Field label="Title over orders that are ready">
+                <input value={o.ready_title ?? 'Ready'} maxLength={40} onChange={e => onOpts({ ready_title: e.target.value })} className={inputCls} />
+              </Field>
             )}
             {orderShow(o) === 'both' && (
               <>
@@ -1456,10 +1374,10 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
             {orderShow(o) !== 'preparing' && (
               <>
                 <PxBox label="Ready numbers stay for" suffix="min" value={o.clear_mins ?? 10} min={0} max={120} onChange={v => onOpts({ clear_mins: v })} />
-                <p className="text-[11px] text-muted-foreground">Or until the pass marks the order collected. 0: until collected.</p>
+                <Hint>Or until the pass marks the order collected. With 0 they stay until then.</Hint>
               </>
             )}
-          </Section>
+          </Group>
         )}
       </fieldset>
 
@@ -1468,26 +1386,25 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
       <fieldset disabled={locked} className="min-w-0 m-0 p-0 border-0">
         {block.type === 'menu' && (
           <>
-            <Section title="Show">
-              <Check label="Descriptions" checked={o.show_desc !== false} onChange={v => onOpts({ show_desc: v })} />
-              <Check label="Calories" checked={!!o.show_cal} onChange={v => onOpts({ show_cal: v })} />
-              <Check label="Allergen and diet tags" checked={o.show_tags !== false} onChange={v => onOpts({ show_tags: v })} />
-              <Check label="Options with their prices" checked={o.show_options !== false} onChange={v => onOpts({ show_options: v })} />
-              <Check label="Dotted line to the price" checked={!!o.leaders} onChange={v => onOpts({ leaders: v })} />
+            <Group title="On each dish">
               <div>
-                <p className="text-[11px] text-muted-foreground mb-0.5">Combos</p>
+                <Check label="Descriptions" checked={o.show_desc !== false} onChange={v => onOpts({ show_desc: v })} />
+                <Check label="Calories" checked={!!o.show_cal} onChange={v => onOpts({ show_cal: v })} />
+                <Check label="Allergen and diet tags" checked={o.show_tags !== false} onChange={v => onOpts({ show_tags: v })} />
+                <Check label="Options with their prices" checked={o.show_options !== false} onChange={v => onOpts({ show_options: v })} />
+                <Check label="Dotted line to the price" checked={!!o.leaders} onChange={v => onOpts({ leaders: v })} />
+              </div>
+              <Row label="Combos">
                 <Seg value={o.combo_view === 'steps' ? 'steps' : 'menu'} options={[['menu', 'Like the menu'], ['steps', 'How to order (steps)']]} onChange={v => onOpts({ combo_view: v })} />
-              </div>
-              <div>
-                <p className="text-[11px] text-muted-foreground mb-0.5">Columns</p>
+              </Row>
+              <Row label="Columns">
                 <Seg value={Number(o.columns) || 1} options={[[1, '1'], [2, '2'], [3, '3'], [4, '4']]} onChange={v => onOpts({ columns: v })} />
-              </div>
-              <div>
-                <p className="text-[11px] text-muted-foreground mb-0.5">Sold out dishes</p>
+              </Row>
+              <Row label="Sold out dishes">
                 <Seg value={o.sold_out === 'hide' ? 'hide' : 'mark'} options={[['mark', 'Cross out'], ['hide', 'Leave out']]} onChange={v => onOpts({ sold_out: v })} />
-              </div>
-            </Section>
-            <Section title="Sizes and colours">
+              </Row>
+            </Group>
+            <More id="look" title="Sizes and colours">
               <div className="grid grid-cols-2 gap-2">
                 <PxBox label="Title" value={o.title_size ?? 56} min={6} max={600} onChange={v => onOpts({ title_size: v })} />
                 <PxBox label="Dish name" value={o.name_size ?? 36} min={6} max={400} onChange={v => onOpts({ name_size: v })} />
@@ -1499,13 +1416,13 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
               <ColourField label="Dish names" value={o.name_color || null} optional onChange={v => onOpts({ name_color: v })} />
               <ColourField label="Prices" value={o.price_color || null} optional onChange={v => onOpts({ price_color: v })} />
               <ColourField label="Descriptions" value={o.desc_color || null} optional onChange={v => onOpts({ desc_color: v })} />
-            </Section>
+            </More>
           </>
         )}
 
         {block.type === 'dish' && (
           <>
-            <Section title="Dish">
+            <Group>
               <MenuPick data={data} o={o} onOpts={onOpts} />
               {menu && <DishPick menu={menu} value={o.item_id} onChange={v => onOpts({ item_id: v })} />}
               <Seg value={o.layout === 'side' ? 'side' : 'stack'} options={[['stack', 'Photo on top'], ['side', 'Photo beside']]} onChange={v => onOpts({ layout: v })} />
@@ -1518,21 +1435,21 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
                   </Sel>
                 </div>
               )}
-              <Check label="Description" checked={o.show_desc !== false} onChange={v => onOpts({ show_desc: v })} />
-              <Check label="Allergen and diet tags" checked={o.show_tags !== false} onChange={v => onOpts({ show_tags: v })} />
-              <Check label="Price" checked={o.show_price !== false} onChange={v => onOpts({ show_price: v })} />
-              {menu && (menu.sections || []).some(sec => (sec.items || []).some(i => i.id === o.item_id && i.kind === 'combo')) && (
-                <div>
-                  <p className="text-[11px] text-muted-foreground mb-0.5">This combo</p>
-                  <Seg value={o.combo_view === 'steps' ? 'steps' : 'menu'} options={[['menu', 'Like the menu'], ['steps', 'How to order (steps)']]} onChange={v => onOpts({ combo_view: v })} />
-                </div>
-              )}
               <div>
-                <p className="text-[11px] text-muted-foreground mb-0.5">When sold out</p>
-                <Seg value={o.sold_out === 'hide' ? 'hide' : 'mark'} options={[['mark', 'Say sold out'], ['hide', 'Hide it']]} onChange={v => onOpts({ sold_out: v })} />
+                <Check label="Description" checked={o.show_desc !== false} onChange={v => onOpts({ show_desc: v })} />
+                <Check label="Allergen and diet tags" checked={o.show_tags !== false} onChange={v => onOpts({ show_tags: v })} />
+                <Check label="Price" checked={o.show_price !== false} onChange={v => onOpts({ show_price: v })} />
               </div>
-            </Section>
-            <Section title="Sizes and colours">
+              {menu && (menu.sections || []).some(sec => (sec.items || []).some(i => i.id === o.item_id && i.kind === 'combo')) && (
+                <Row label="This combo">
+                  <Seg value={o.combo_view === 'steps' ? 'steps' : 'menu'} options={[['menu', 'Like the menu'], ['steps', 'How to order (steps)']]} onChange={v => onOpts({ combo_view: v })} />
+                </Row>
+              )}
+              <Row label="When sold out">
+                <Seg value={o.sold_out === 'hide' ? 'hide' : 'mark'} options={[['mark', 'Say sold out'], ['hide', 'Hide it']]} onChange={v => onOpts({ sold_out: v })} />
+              </Row>
+            </Group>
+            <More id="look" title="Sizes and colours">
               <div className="grid grid-cols-3 gap-2">
                 <PxBox label="Name" value={o.name_size ?? 56} min={6} max={600} onChange={v => onOpts({ name_size: v })} />
                 <PxBox label="Price" value={o.price_size ?? 64} min={6} max={600} onChange={v => onOpts({ price_size: v })} />
@@ -1541,117 +1458,110 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
               <ColourField label="Name" value={o.name_color || null} optional onChange={v => onOpts({ name_color: v })} />
               <ColourField label="Price" value={o.price_color || null} optional onChange={v => onOpts({ price_color: v })} />
               <ColourField label="Description" value={o.desc_color || null} optional onChange={v => onOpts({ desc_color: v })} />
-            </Section>
+            </More>
           </>
         )}
 
         {block.type === 'price' && (
           <>
-            <Section title="Price of">
+            <Group>
               <MenuPick data={data} o={o} onOpts={onOpts} />
               {menu && <DishPick menu={menu} value={o.item_id} onChange={v => onOpts({ item_id: v, option: '' })} />}
               {menu && itemsById[o.item_id] && dishOptionLabels(itemsById[o.item_id], menu).length > 0 && (
                 <Sel label="Option" value={o.option || ''} onChange={v => onOpts({ option: v })}>
-                  <option value="">Lowest price (from ...)</option>
+                  <option value="">The lowest price</option>
                   {dishOptionLabels(itemsById[o.item_id], menu).map(l => <option key={l} value={l}>{l}</option>)}
                 </Sel>
               )}
               {!o.option && (
-                <label className="block">
-                  <span className="block text-[11px] text-muted-foreground mb-0.5">Before a lowest price</span>
-                  <input value={o.from_text ?? 'from'} onChange={e => onOpts({ from_text: e.target.value })} maxLength={20}
-                    className="w-full h-10 text-sm border rounded-md px-2 bg-background" />
-                </label>
+                <Field label="The word before a lowest price">
+                  <input value={o.from_text ?? 'from'} onChange={e => onOpts({ from_text: e.target.value })} maxLength={20} className={inputCls} />
+                </Field>
               )}
               <Check label="Show the dish name above" checked={!!o.show_name} onChange={v => onOpts({ show_name: v })} />
-              <div>
-                <p className="text-[11px] text-muted-foreground mb-0.5">When sold out</p>
+              <Row label="When sold out">
                 <Seg value={o.sold_out === 'hide' ? 'hide' : 'mark'} options={[['mark', 'Say sold out'], ['hide', 'Hide it']]} onChange={v => onOpts({ sold_out: v })} />
-              </div>
-            </Section>
-            <Section title="Style">
+              </Row>
+            </Group>
+            <More id="style" title="Letters and colours">
               <TextStyle o={o} onOpts={onOpts} dflt={{ font: 'heading', size: 80, weight: 700 }} />
-            </Section>
+            </More>
           </>
         )}
 
         {block.type === 'image' && (
-          <Section title="Image">
+          <Group>
             <PanelDrop kind="image" disabled={locked} onUploaded={item => onOpts({ url: item.url })}>
               {o.url && <img src={o.url} alt="" draggable={false} className="w-full max-h-40 object-contain rounded-md border bg-muted" />}
-              <button type="button" onClick={() => setMediaOpen(true)}
-                className="w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[44px] hover:bg-accent touch-manipulation">
-                <ImageIcon className="w-4 h-4" /> {o.url ? 'Change image' : 'Pick from Media'}
-              </button>
+              <Btn onClick={() => setMediaOpen(true)} className="w-full"><ImageIcon className="w-4 h-4" /> {o.url ? 'Change the picture' : 'Pick a picture'}</Btn>
             </PanelDrop>
             <Sel label="Fit" value={o.fit || 'cover'} onChange={v => onOpts({ fit: v })}>
-              <option value="cover">Fill the block (crop)</option>
-              <option value="contain">Whole image</option>
-              <option value="fill">Stretch</option>
+              <option value="cover">Fill it, losing the edges</option>
+              <option value="contain">The whole picture</option>
+              <option value="fill">Stretch it</option>
             </Sel>
             <PxBox label="Rounded corners" value={o.radius ?? 0} min={0} max={2000} onChange={v => onOpts({ radius: v })} />
-          </Section>
+          </Group>
         )}
 
         {block.type === 'video' && (
-          <Section title="Video">
+          <Group>
             <PanelDrop kind="video" disabled={locked} onUploaded={(item, size) => onOpts({ url: item.url, duration: size.duration ?? null })}>
               {o.url && <video src={o.url} muted playsInline controls preload="metadata" className="w-full max-h-40 rounded-md border bg-black" />}
-              <button type="button" onClick={() => setVideoOpen(true)}
-                className="w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[44px] hover:bg-accent touch-manipulation">
-                <Film className="w-4 h-4" /> {o.url ? 'Change video' : 'Pick from Media'}
-              </button>
+              <Btn onClick={() => setVideoOpen(true)} className="w-full"><Film className="w-4 h-4" /> {o.url ? 'Change the video' : 'Pick a video'}</Btn>
             </PanelDrop>
-            {o.duration > 0 && <p className="text-[11px] text-muted-foreground">{o.duration} seconds long.</p>}
+            {o.duration > 0 && <Hint>{o.duration} seconds long.</Hint>}
             <Sel label="Fit" value={o.fit || 'cover'} onChange={v => onOpts({ fit: v })}>
-              <option value="cover">Fill the block (crop)</option>
-              <option value="contain">Whole video</option>
-              <option value="fill">Stretch</option>
+              <option value="cover">Fill it, losing the edges</option>
+              <option value="contain">The whole video</option>
+              <option value="fill">Stretch it</option>
             </Sel>
             <PxBox label="Rounded corners" value={o.radius ?? 0} min={0} max={2000} onChange={v => onOpts({ radius: v })} />
-            <Check label="Play again from the start when it ends" checked={o.loop !== false} onChange={v => onOpts({ loop: v })} />
-            <Check label="With sound (where the screen allows it)" checked={!!o.sound} onChange={v => onOpts({ sound: v })} />
-            <p className="text-[11px] text-muted-foreground">MP4 (H.264) plays on every screen. Videos are kept on each screen, so they play without the internet once loaded. On a wall, every screen plays the same moment of the video.</p>
-          </Section>
+            <div>
+              <Check label="Play again from the start when it ends" checked={o.loop !== false} onChange={v => onOpts({ loop: v })} />
+              <Check label="With sound (where the screen allows it)" checked={!!o.sound} onChange={v => onOpts({ sound: v })} />
+            </div>
+            <Hint>MP4 (H.264) plays on every screen. Once loaded it plays without the internet. On a wall every screen plays the same moment.</Hint>
+          </Group>
         )}
 
         {block.type === 'ticker' && (
           <>
-            <Section title="Style">
+            <More id="style" title="Letters and colours">
               <TextStyle o={o} onOpts={onOpts} dflt={{ font: 'heading', size: 48, weight: 600 }} />
-            </Section>
+            </More>
           </>
         )}
 
         {block.type === 'box' && (
-          <Section title="Box or line">
+          <Group>
             <ColourField label="Colour" value={o.color || '#000000'} clear onChange={v => onOpts({ color: v })} />
-            {o.color !== 'transparent' && <PxBox label="Solid" suffix="%" value={o.alpha ?? 100} min={0} max={100} onChange={v => onOpts({ alpha: v })} />}
+            {o.color !== 'transparent' && <PxBox label="How solid it is" suffix="%" value={o.alpha ?? 100} min={0} max={100} onChange={v => onOpts({ alpha: v })} />}
             <PxBox label="Rounded corners" value={o.radius ?? 0} min={0} max={4000} onChange={v => onOpts({ radius: v })} />
             <div className="grid grid-cols-2 gap-2">
               <PxBox label="Border" value={o.border_width ?? 0} min={0} max={200} onChange={v => onOpts({ border_width: v })} />
             </div>
             {Number(o.border_width) > 0 && <ColourField label="Border colour" value={o.border_color || '#ffffff'} onChange={v => onOpts({ border_color: v })} />}
-            <p className="text-[11px] text-muted-foreground">For a line, make the block a few pixels high (or wide).</p>
-          </Section>
+            <Hint>For a line, make it a few pixels high or wide.</Hint>
+          </Group>
         )}
 
         {block.type === 'clock' && (
-          <Section title="Clock">
+          <Group>
             <Seg value={o.format === '12' ? '12' : '24'} options={[['24', '14:30'], ['12', '2:30 pm']]} onChange={v => onOpts({ format: v })} />
             <Check label="Show the date" checked={!!o.show_date} onChange={v => onOpts({ show_date: v })} />
             <TextStyle o={o} onOpts={onOpts} dflt={{ font: 'body', size: 48, weight: 600 }} />
-            <p className="text-[11px] text-muted-foreground">The venue's time, on each screen.</p>
-          </Section>
+            <Hint>The venue's time, on each screen.</Hint>
+          </Group>
         )}
 
         {block.type === 'allergen_key' && (
-          <Section title="Allergen key">
-            <p className="text-xs text-muted-foreground">Lists the tags used by the dishes on this board, as set in Menus &gt; Allergen and diet tags (allergen notice).</p>
+          <Group>
+            <Hint>What the tags on this board&apos;s dishes mean, as set on Allergen and diet tags.</Hint>
             <Check label="Show the notice's words too" checked={!!o.show_notice} onChange={v => onOpts({ show_notice: v })} />
             <PxBox label="Size" value={o.size ?? 22} min={6} max={200} onChange={v => onOpts({ size: v })} />
             <ColourField label="Colour" value={o.color || null} optional onChange={v => onOpts({ color: v })} />
-          </Section>
+          </Group>
         )}
 
         {block.type === 'tech_status' && <TechStatusPanel o={o} kit={kit} savedKit={savedKit} tech={tech} view={view} venueName={venueName} onOpts={onOpts} />}
@@ -1662,7 +1572,7 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
             <TileSection o={o} onOpts={onOpts} />
             <TileLook o={o} onOpts={onOpts} />
             <StatusSection o={o} onOpts={onOpts} statuses={data?.order_statuses || []} />
-            <Section title="Style">
+            <More id="style" title="Letters and colours">
               <div className="grid grid-cols-2 gap-2">
                 <PxBox label="Title size" value={o.title_size ?? 56} min={6} max={400} onChange={v => onOpts({ title_size: v })} />
                 <PxBox label="Number size" value={o.number_size ?? 72} min={6} max={600} onChange={v => onOpts({ number_size: v })} />
@@ -1672,20 +1582,20 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
               <ColourField label="Ready number" value={o.ready_color || '#ffffff'} onChange={v => onOpts({ ready_color: v })} />
               <ColourField label="Preparing number" value={o.preparing_color || null} optional onChange={v => onOpts({ preparing_color: v })} />
               <ColourField label="Preparing box" value={o.preparing_bg || null} optional clear onChange={v => onOpts({ preparing_bg: v })} />
-            </Section>
-            <Section title="When a number changes">
+            </More>
+            <More id="change" title="When a number changes">
               <Sel label="Animation" value={o.change_anim || 'none'} onChange={v => onOpts({ change_anim: v })}>
                 {ORDER_CHANGE_ANIMS.map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
               </Sel>
               {o.change_anim && o.change_anim !== 'none' && (
                 <PxBox label="Taking" suffix="ms" value={o.change_ms ?? 900} min={200} max={3000} onChange={v => onOpts({ change_ms: v })} />
               )}
-              <p className="text-[11px] text-muted-foreground">Plays on the screens when an order moves to Ready, comes in or is collected. Press Play to see it here.</p>
-            </Section>
+              <Hint>It plays when an order comes in, is ready or is collected. Press Play to see it here.</Hint>
+            </More>
           </>
         )}
 
-        <Section title="Animation">
+        <More id="move" title="Movement">
           <Sel label="Comes on" value={o.anim_in || 'none'} onChange={v => onOpts({ anim_in: v })}>
             {ANIM_IN.map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
           </Sel>
@@ -1702,10 +1612,10 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
             <PxBox label="Each round takes" suffix="ms" value={o.anim_loop_ms ?? (ANIM_LOOP.find(a => a.key === o.anim_loop)?.ms || 3000)}
               min={300} max={120000} onChange={v => onOpts({ anim_loop_ms: v })} />
           )}
-          <p className="text-[11px] text-muted-foreground">"Comes on" plays each time the board comes on (stagger blocks with After). Press Play to see it.</p>
-        </Section>
+          <Hint>It comes on each time the board does. Give parts a different After to bring them on in turn. Press Play to see it.</Hint>
+        </More>
 
-        <Section title="Position">
+        <More id="place" title="Place and size">
           <div className="grid grid-cols-2 gap-2">
             <PxBox label="Left" value={block.x} min={-W} max={W} onChange={v => onUpdate({ x: v })} />
             <PxBox label="Top" value={block.y} min={-H} max={H} onChange={v => onUpdate({ y: v })} />
@@ -1714,108 +1624,93 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
             <PxBox label="See-through" suffix="%" value={100 - (o.opacity ?? 100)} min={0} max={100} onChange={v => onOpts({ opacity: 100 - v })} />
             <PxBox label="Turn" suffix="°" value={o.rotate ?? 0} min={-180} max={180} onChange={v => onOpts({ rotate: v })} />
           </div>
-          <div className="grid grid-cols-4 gap-1">
-            <button type="button" onClick={() => onRestack('front')} title="To the front" className="h-10 border rounded-md flex items-center justify-center hover:bg-muted touch-manipulation"><ChevronsUp className="w-4 h-4" /></button>
-            <button type="button" onClick={() => onRestack('up')} title="Forward" className="h-10 border rounded-md flex items-center justify-center hover:bg-muted touch-manipulation"><ChevronUp className="w-4 h-4" /></button>
-            <button type="button" onClick={() => onRestack('down')} title="Back" className="h-10 border rounded-md flex items-center justify-center hover:bg-muted touch-manipulation"><ChevronDown className="w-4 h-4" /></button>
-            <button type="button" onClick={() => onRestack('back')} title="To the back" className="h-10 border rounded-md flex items-center justify-center hover:bg-muted touch-manipulation"><ChevronsDown className="w-4 h-4" /></button>
-          </div>
-        </Section>
-        <Section>
-          <button type="button" onClick={onDuplicate}
-            className="w-full inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[44px] hover:bg-accent touch-manipulation">
-            <Copy className="w-4 h-4" /> Duplicate
-          </button>
-          <button type="button" onClick={onRemove}
-            className="w-full inline-flex items-center justify-center gap-1.5 text-sm rounded-md min-h-[44px] text-destructive bg-destructive/10 hover:bg-destructive/20 touch-manipulation">
-            <Trash2 className="w-4 h-4" /> Remove from the board
-          </button>
-          <p className="text-[11px] text-muted-foreground">Removing a block never changes the menu.</p>
-        </Section>
+          <Row label="Over or under other parts">
+            <div className="grid grid-cols-2 gap-2">
+              <Btn onClick={() => onRestack('front')}>To the front</Btn>
+              <Btn onClick={() => onRestack('back')}>To the back</Btn>
+              <Btn onClick={() => onRestack('up')}>One forward</Btn>
+              <Btn onClick={() => onRestack('down')}>One back</Btn>
+            </div>
+          </Row>
+        </More>
+        <div className="px-4 py-3 flex flex-wrap items-center gap-2">
+          <Btn onClick={onDuplicate}><Copy className="w-4 h-4" /> Copy it</Btn>
+          <ConfirmDelete text="Take it off the board" label="Take it off the board" confirmLabel="Yes, take it off" onConfirm={onRemove} disabled={locked} />
+        </div>
         <MediaLibraryModal open={mediaOpen} mode="picker" onClose={() => setMediaOpen(false)}
           onPick={url => { onOpts({ url }); setMediaOpen(false) }} />
         <MediaLibraryModal open={videoOpen} mode="picker" kind="video" scope="screens" onClose={() => setVideoOpen(false)}
           onPick={url => {
             onOpts({ url, duration: null })
             setVideoOpen(false)
-            readVideoSeconds(url).then(d => { if (d) onOpts({ url, duration: d }) })
+            readVideoSeconds(url).then(d => { if (d) onVideoLength(url, d) })
           }} />
       </fieldset>
     </div>
   )
 }
 
-function BoardPanel({ board, name, setName, canManage, locked = false, onPatch, venues, version, setVersion, venueId, setVenueId }) {
+function BoardPanel({ board, name, setName, canManage, locked = false, onPatch }) {
   const [mediaOpen, setMediaOpen] = useState(false)
   const preset = BOARD_SIZES.find(s => s.width === board.width && s.height === board.height)?.key || 'custom'
   return (
     <div>
       <fieldset disabled={!canManage || locked} className="min-w-0 m-0 p-0 border-0">
-        <Section title="Board">
-          <label className="block">
-            <span className="block text-[11px] text-muted-foreground mb-0.5">Name</span>
-            <input value={name} onChange={e => setName(e.target.value)} maxLength={120} className="w-full h-10 text-sm border rounded-md px-2 bg-background" />
-          </label>
+        <Group title="Board">
+          <Field label="Name"><input value={name} onChange={e => setName(e.target.value)} maxLength={120} className={inputCls} data-testid="board-name" /></Field>
           <Sel label="Size" value={preset} onChange={v => { const p = BOARD_SIZES.find(s => s.key === v); if (p) onPatch({ width: p.width, height: p.height }) }}>
             {BOARD_SIZES.map(s => <option key={s.key} value={s.key}>{s.label} ({s.width} x {s.height})</option>)}
-            <option value="custom">Other size</option>
+            <option value="custom">Another size</option>
           </Sel>
           <div className="grid grid-cols-2 gap-2">
             <PxBox label="Width" value={board.width} min={240} max={8192} onChange={v => onPatch({ width: v })} />
             <PxBox label="Height" value={board.height} min={240} max={8192} onChange={v => onPatch({ height: v })} />
           </div>
-          <p className="text-[11px] text-muted-foreground">Blocks keep their place in pixels when the size changes.</p>
-        </Section>
-        <Section title="Background">
+          <Hint>Parts keep their place in pixels when the size changes.</Hint>
+        </Group>
+        <Group title="Background">
           <ColourField label="Colour" value={board.background} clear onChange={v => onPatch({ background: v })} />
           {board.background_image && <img src={board.background_image} alt="" className="w-full max-h-32 object-cover rounded-md border" />}
           <div className="flex gap-2">
-            <button type="button" onClick={() => setMediaOpen(true)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 text-sm border rounded-md min-h-[44px] hover:bg-accent touch-manipulation">
-              <ImageIcon className="w-4 h-4" /> {board.background_image ? 'Change image' : 'Background image'}
-            </button>
-            {board.background_image && (
-              <button type="button" onClick={() => onPatch({ background_image: '' })} className="h-11 px-3 text-sm border rounded-md hover:bg-muted touch-manipulation">Remove</button>
-            )}
+            <Btn onClick={() => setMediaOpen(true)}><ImageIcon className="w-4 h-4" /> {board.background_image ? 'Change the picture' : 'Put a picture behind'}</Btn>
+            {board.background_image && <Btn kind="quiet" onClick={() => onPatch({ background_image: '' })}>Take it off</Btn>}
           </div>
           {board.background_image && (
             <Seg value={board.background_fit} options={[['cover', 'Fill'], ['contain', 'Whole'], ['fill', 'Stretch']]} onChange={v => onPatch({ background_fit: v })} />
           )}
-        </Section>
+        </Group>
         {canManage && (
-          <Section title="The whole look">
+          <Group title="Start from your brand">
             <ThemeMakerButton target="board" current={board} onApply={kit => onPatch(boardFromKit(kit, {}))} />
-            <p className="text-[11px] text-muted-foreground">Background, colours and fonts from your logo or a photo and a few words.</p>
-          </Section>
+            <Hint>Background, colours and fonts from your logo or a photo and a few words.</Hint>
+          </Group>
         )}
-        <Section title="Colours">
+        <Group title="Colours">
           <ColourField label="Text" value={board.text_color} onChange={v => onPatch({ text_color: v })} />
-          <ColourField label="Accent (section titles, prices)" value={board.accent_color} onChange={v => onPatch({ accent_color: v })} />
-          <ColourField label="Muted (descriptions)" value={board.muted_color} onChange={v => onPatch({ muted_color: v })} />
-        </Section>
-        <Section title="Fonts">
+          <ColourField label="Section titles and prices" value={board.accent_color} onChange={v => onPatch({ accent_color: v })} />
+          <ColourField label="Descriptions" value={board.muted_color} onChange={v => onPatch({ muted_color: v })} />
+        </Group>
+        <More id="b-fonts" title="Fonts">
           {[['font_body', 'Body'], ['font_heading', 'Headings and prices'], ['font_script', 'Script']].map(([k, l]) => (
             <div key={k}>
-              <p className="text-[11px] text-muted-foreground mb-0.5">{l}</p>
+              <p className="text-sm mb-1">{l}</p>
               <FontPicker fonts={SCREEN_FONT_OPTIONS} value={board[k]} onChange={v => onPatch({ [k]: v })} />
             </div>
           ))}
-        </Section>
-        <Section title="Prices and sold out">
-          <Check label="£ sign before prices" checked={board.price_symbol} onChange={v => onPatch({ price_symbol: v })} />
-          <Check label="Whole pounds without .00 (£8)" checked={board.price_whole} onChange={v => onPatch({ price_whole: v })} />
-          <label className="block">
-            <span className="block text-[11px] text-muted-foreground mb-0.5">Sold out wording</span>
-            <input value={board.sold_out_text} onChange={e => onPatch({ sold_out_text: e.target.value })} maxLength={40}
-              className="w-full h-10 text-sm border rounded-md px-2 bg-background" />
-          </label>
-        </Section>
-        <Section title="Animations">
-          <PxBox label="Play the blocks' animations again every" suffix="s" value={board.replay_secs || 0} min={0} max={3600}
+        </More>
+        <More id="b-prices" title="Prices and sold out">
+          <div>
+            <Check label="£ sign before prices" checked={board.price_symbol} onChange={v => onPatch({ price_symbol: v })} />
+            <Check label="Whole pounds without .00 (£8)" checked={board.price_whole} onChange={v => onPatch({ price_whole: v })} />
+          </div>
+          <Field label="Words on a sold out dish"><input value={board.sold_out_text} onChange={e => onPatch({ sold_out_text: e.target.value })} maxLength={40} className={inputCls} /></Field>
+        </More>
+        <More id="b-move" title="Movement">
+          <PxBox label="Move the parts on again every" suffix="seconds" value={board.replay_secs || 0} min={0} max={3600}
             onChange={v => onPatch({ replay_secs: v })} />
-          <p className="text-[11px] text-muted-foreground">0: once, when the board comes on. On a wall (or several screens) they replay together.</p>
-        </Section>
-        <Section title="Wall guides">
+          <Hint>With 0 they move once, when the board comes on. On a wall they move together.</Hint>
+        </More>
+        <More id="b-wall" title="Lines for a wall">
           <div className="grid grid-cols-3 gap-2">
             <Sel label="Screens across" value={String(board.guide_cols || 1)} onChange={v => onPatch({ guide_cols: Number(v) })}>
               {[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n}</option>)}
@@ -1825,26 +1720,17 @@ function BoardPanel({ board, name, setName, canManage, locked = false, onPatch, 
             </Sel>
             <PxBox label="Gap" value={board.guide_gap || 0} min={0} max={400} onChange={v => onPatch({ guide_gap: v })} />
           </div>
-          <p className="text-[11px] text-muted-foreground">For a board shown across several screens (Screens &gt; Walls): dashed lines show each screen's part, so nothing important sits where two screens meet. The gap is hidden behind the screens' frames.</p>
-        </Section>
-        <Section title="Snap">
-          <PxBox label="Snap blocks to every" value={board.grid} min={1} max={200} onChange={v => onPatch({ grid: v })} />
-          <p className="text-[11px] text-muted-foreground">Hold Alt while dragging to place freely. Arrow keys nudge a block (Shift: one snap step).</p>
-        </Section>
+          <Hint>For a board a wall shows. Dashed lines mark each screen&apos;s part, so nothing important sits where two meet. The gap is hidden behind their frames.</Hint>
+        </More>
+        <More id="b-snap" title="Snapping">
+          <PxBox label="Parts snap to every" value={board.grid} min={1} max={200} onChange={v => onPatch({ grid: v })} />
+          <Hint>Hold Alt while dragging to place one freely. The arrow keys move it a little, with Shift a whole step.</Hint>
+        </More>
       </fieldset>
-      <Section title="Preview">
-        <Seg value={version} options={[['live', 'Live prices'], ['draft', 'Draft prices']]} onChange={setVersion} />
-        {venues.length > 0 && (
-          <Sel label="As at" value={venueId} onChange={setVenueId}>
-            <option value="">No venue (example kit, no sold out)</option>
-            {venues.map(v => <option key={v.id} value={v.id}>As at {v.name}</option>)}
-          </Sel>
-        )}
-        <p className="text-[11px] text-muted-foreground">Boards are shared by every location: the venue picked gives the sold out dishes and the Store status kit, as that venue&apos;s screens show them.</p>
-        <p className="text-[11px] text-muted-foreground">Screens always show the published (live) menus. Draft prices show what a screen will show once the menus are published.</p>
-      </Section>
       <MediaLibraryModal open={mediaOpen} mode="picker" onClose={() => setMediaOpen(false)}
         onPick={url => { onPatch({ background_image: url }); setMediaOpen(false) }} />
     </div>
   )
 }
+
+export default inRole('screens', 'Screen board designer', ScreenDesigner)

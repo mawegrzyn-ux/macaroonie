@@ -146,6 +146,31 @@ export function Section() {
         for this guard (<Mono>components/website-builder/leaveGuard.jsx</Mono>: <Mono>useReportUnsaved()</Mono>,{' '}
         <Mono>useGuard()</Mono>) are the same hooks.
       </P>
+      <H3>The designers&apos; top row: saved or not, Undo and Redo</H3>
+      <P>
+        <Mono>components/layout/designer.jsx</Mono>: <Mono>DesignerBar</Mono> is the one row at the top of the
+        kiosk, menu screen board, receipt, till layout, kitchen and order flow designers (Back, the name, Not saved yet, Undo, Redo, the
+        designer&apos;s own tools, Discard changes, one filled Save changes, and why a save didn&apos;t work
+        under it). <Mono>{'useUndo(draft, setDraft, { key, off })'}</Mono> keeps every change to a draft in state as a
+        step, whoever made it: a run of typing in one place is one step, <Mono>key</Mono> is the design open
+        now (another one starts over, so change it in the same go as the draft), <Mono>off</Mono> stops both
+        while the draft may not change, and <Mono>quietly(fn)</Mono> changes it with no step (the server&apos;s
+        tidied copy after a save, something worked out from the change before). Ctrl Z in a box of words is
+        the browser&apos;s own. The rules, no React: <Mono>undoRule.js</Mono>, tested by{' '}
+        <Mono>api/test/shell-designer-undo.test.mjs</Mono>.
+      </P>
+      <P>
+        When the server&apos;s copy comes back changed (a save, a return to the tab),{' '}
+        <Mono>{'freshCopy({ base, draft, fresh })'}</Mono> says what to do with it: <Mono>same</Mono>,{' '}
+        <Mono>take</Mono> (nothing here is unsaved: on screen through <Mono>quietly()</Mono>) or{' '}
+        <Mono>theirs</Mono> (someone else saved it under changes made here: those stay, the fresh copy is the new{' '}
+        <Mono>base</Mono>, so Discard changes shows it, and <Mono>DesignerBar</Mono>&apos;s <Mono>others</Mono>{' '}
+        says so in the words of <Mono>othersSaved()</Mono>). What a save answered is the base first, so a
+        page&apos;s own save is never someone else&apos;s. The kiosk, board, receipt and order flow designers, the
+        kitchen flow, and playlists and walls (<Mono>useForm()</Mono> in <Mono>pages/Screens.jsx</Mono>) go by it.
+        A read that fails in the background leaves the design on screen: the page for a design that isn&apos;t
+        there shows only when nothing is loaded, or on a 404 with nothing unsaved.
+      </P>
       <H3>Descriptions</H3>
       <P>
         Every menu entry has a very brief description of what it is for (migration 241, 12 Nov
@@ -204,7 +229,7 @@ export function Section() {
         and the page it came out of (<Mono>kiosk-designer-link</Mono> / <Mono>kiosks-link</Mono>,{' '}
         <Mono>kitchen-flow-link</Mono> / <Mono>kitchen-screens-link</Mono>,{' '}
         <Mono>print-designer-link</Mono> / <Mono>printing-link</Mono>). The four screens pages are
-        one component with a <Mono>page</Mono> prop and a row of page buttons
+        one component with a <Mono>page</Mono> prop and tabs that go to the others
         (<Mono>screens-pages</Mono>). <Mono>Website.jsx</Mono> is mounted twice (settings and
         builder); a <Mono>?section=</Mono> that lives on the other page is sent there, and the rail
         links between Website, Page builder and Booking widget.

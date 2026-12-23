@@ -543,7 +543,7 @@ export function Section() {
       <P>
         A whole look (colours, fonts, corners and capitals) can be made from a picture, a few words or both. On{' '}
         <strong>Brand &amp; theme</strong> tap <strong>Make it from a picture</strong>, beside Start from an idea. The
-        kiosk designer (Brand), the menu screen designer (the board&apos;s settings) and the printed menu designer
+        kiosk designer (Colours, logo and fonts), the menu screen designer (Board settings) and the printed menu designer
         (Page setup) have <strong>Make a look</strong>. You need Manage on that page.
       </P>
       <DataTable

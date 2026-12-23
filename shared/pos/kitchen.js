@@ -640,7 +640,7 @@ export function flowReadyForScreens(flow, kitchenOn) {
 }
 
 /** Why a kitchen screen can't put a flow that isn't ready in use (flowReadyForScreens()). */
-export const flowEmptyText = name => (name || 'This flow') + ' sends dishes nowhere at this location: fix it in the Kitchen flow designer'
+export const flowEmptyText = name => (name || 'This flow') + ' sends dishes nowhere at this venue: fix it in the Kitchen flow designer'
 
 /**
  * The flow in use: the one `state` names ({ id } as kept), else the first of
@@ -1285,7 +1285,7 @@ export function boxProblems(boxes) {
   for (const b of boxes || []) {
     const n = flowName(b.name)
     if (!n) out.push('Every box needs a name')
-    else if (seen.has(n)) out.push('Two boxes are called ' + String(b.name).trim() + ': each location finds its station by name')
+    else if (seen.has(n)) out.push('Two boxes are called ' + String(b.name).trim() + ': each venue finds its station by name')
     seen.add(n)
     if (!STATION_KINDS.includes(b.kind)) out.push('A box has a kind the kitchen doesn\'t know')
   }

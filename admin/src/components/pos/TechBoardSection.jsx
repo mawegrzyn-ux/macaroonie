@@ -1,48 +1,33 @@
 // src/components/pos/TechBoardSection.jsx
 //
-// Store tech → Tech board (/pos/board, 22 Nov 2026, OUTSTANDING 44.7; the
-// honeycomb 28 Nov 2026): the venue's kit on one page. At the top the
-// platform's own light (GET /api/status/light: up, degraded or down), the
-// choice of Honeycomb or List, Full screen and Check now; then what needs
-// someone, worst first; then the kit. Honeycomb (TechHoneycomb.jsx, loaded
-// when shown): a hexagon per piece of kit, filled by its state with a mark
-// for it, ringed by its kind, in a cluster per kind, the venue's health
-// first; tap one for its details and the link to where it is set up. List:
-// the same kit as rows, the accessible way to read the board. Read again
-// every minute (every 30 seconds full screen); nothing is live.
-// GET /api/tech-board/venues/:venueId (routes/techBoard.js); everything the
-// board says comes from the tile model in shared/techBoard.js (techTiles(),
-// techModel()).
+// Store tech > Device status (/pos/board, 22 Nov 2026, OUTSTANDING 44.7; the
+// honeycomb 28 Nov 2026): is everything at this venue working? The sentence
+// under the name says it (boardSentence() in deviceWords.js); then what needs
+// someone, worst first, each with what to do; then every device, as the
+// Honeycomb (TechHoneycomb.jsx, loaded when shown: a hexagon each, filled by
+// its state with a mark for it, ringed by its kind, in a cluster per kind) or
+// as a List, the accessible way to read it. Details opens a drawer with what
+// is known about one and the link to where it is set up. Full screen is for a
+// TV. Read again every minute (every 30 seconds full screen); nothing is live.
+// GET /api/tech-board/venues/:venueId (routes/techBoard.js) and the
+// platform's own light, GET /api/status/light (up, degraded or down). What
+// state a device is in comes from the tile model in shared/techBoard.js
+// (techTiles(), techModel()); deviceWords.js only says it.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import {
-  Loader2, RefreshCw, Server, MonitorSmartphone, CookingPot, TabletSmartphone, Printer, CreditCard, Monitor, ChevronRight, Activity,
-  Maximize2, Hexagon, List, Moon, Sun, Check, AlertTriangle, X, Minus,
-} from 'lucide-react'
+import { Loader2, RefreshCw, Activity, Maximize2, Hexagon, List, Moon, Sun } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { ago } from './shared'
+import { Btn, EmptyPage, ErrorNote, Note, Section, Segmented, btnCls } from '@/components/kit'
+import { TechPage } from './TechPage'
+import { ToneMark } from './deviceParts'
+import { agoWords, boardSentence, longWords, tileNeeds, tileSays } from './deviceWords'
 import { techTiles, techModel, nextTileChange, PLATFORM_LIGHT } from '@shared/techBoard.js'
 
 const HexBoard = lazy(() => import('./TechHoneycomb'))
 const FullBoard = lazy(() => import('./TechHoneycomb').then(m => ({ default: m.FullBoard })))
-
-const ICON = { hub: Server, till: MonitorSmartphone, kitchen: CookingPot, kiosk: TabletSmartphone, printer: Printer, card: CreditCard, screen: Monitor }
-const DOT = { ok: 'bg-emerald-500', warn: 'bg-amber-500', bad: 'bg-red-600', muted: 'bg-muted-foreground/40' }
-const WORDS = { ok: 'text-emerald-800', warn: 'text-amber-800', bad: 'text-red-700', muted: 'text-muted-foreground' }
-// Each state's mark (as on the hexagons), so the list never reads by colour alone.
-const MARK = { ok: Check, warn: AlertTriangle, bad: X, muted: Minus }
-const MARK_FILL = { ok: 'bg-[#15803d] text-white', warn: 'bg-[#fbbf24] text-[#1c1917]', bad: 'bg-[#b91c1c] text-white', muted: 'bg-[#cbd5e1] text-[#1e293b]' }
-
-function ToneMark({ tone, className }) {
-  const Icon = MARK[tone] || Minus
-  return (
-    <span className={cn('inline-flex items-center justify-center w-5 h-5 rounded-full shrink-0', MARK_FILL[tone], className)} aria-hidden="true">
-      <Icon className="w-3.5 h-3.5" strokeWidth={3} />
-    </span>
-  )
-}
+const TileSheet = lazy(() => import('./TechHoneycomb').then(m => ({ default: m.TileSheet })))
 
 // A choice this person made on this device (the view, the theme); never anything that must last.
 function useKept(key, initial) {
@@ -86,72 +71,45 @@ function useNow(every, wakeAt = null) {
   return now
 }
 
-function Row({ tone, name, state, detail, to, testId, kind }) {
+/** What needs someone, worst first, and what to do about it. */
+function NeedsALook({ model, now, onOpen }) {
   return (
-    <li className="flex items-center gap-3 px-4 py-2" data-testid={testId} data-tone={tone} data-kind={kind}>
-      <ToneMark tone={tone} />
-      <div className="min-w-0 flex-1 py-0.5">
-        <p className="text-sm font-medium break-words">{name}</p>
-        <p className={cn('text-xs', WORDS[tone])}>{state}</p>
-        {detail && <p className="text-xs text-muted-foreground break-words">{detail}</p>}
-      </div>
-      {to && (
-        <Link to={to} className="shrink-0 inline-flex items-center justify-center min-h-[48px] min-w-[48px] px-2 rounded-lg text-xs font-medium text-primary hover:bg-muted touch-manipulation" aria-label={'Set up ' + name}>
-          Open <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-        </Link>
-      )}
-    </li>
+    <Section title="Needs a look" testid="tech-summary">
+      <ul className="rounded-xl border bg-background divide-y overflow-hidden">
+        {model.attention.map(t => {
+          const need = tileNeeds(t, now)
+          return (
+            <li key={t.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3" data-testid="tech-attention" data-tone={t.tone}>
+              <ToneMark tone={t.tone} />
+              <div className="flex-1 min-w-[14rem]">
+                <p className="text-sm"><span className="font-semibold">{t.name}</span> {need.does}.</p>
+                <p className="text-sm text-muted-foreground">{need.todo}</p>
+              </div>
+              <Btn onClick={() => onOpen(t.key)} title={'Details of ' + t.name}>Details</Btn>
+            </li>
+          )
+        })}
+      </ul>
+    </Section>
   )
 }
 
-function Group({ icon: Icon, title, badge, note, children, testId }) {
-  return (
-    <section className="rounded-lg border bg-background overflow-hidden" data-testid={testId}>
-      <div className="section-head px-4 py-2 flex items-center gap-2">
-        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <h3 className="font-semibold text-sm">{title}</h3>
-        {badge && <span className="ml-auto text-xs text-muted-foreground">{badge}</span>}
-      </div>
-      {note && <p className="px-4 pt-2 text-xs text-muted-foreground">{note}</p>}
-      <ul className="divide-y">{children}</ul>
-    </section>
-  )
-}
-
-/**
- * What needs someone, worst first (the model's attention), or that all is
- * well. onOpen: each entry opens its hexagon's details. big: the full screen.
- */
-function Attention({ model, onOpen, big = false }) {
+/** The same on the full screen view: a line each, to tap for its details. */
+function FullAttention({ model, now, onOpen }) {
   const list = model.attention
-  const h = model.health
   const worst = list[0]?.tone
-  const box = big
-    ? cn('rounded-lg px-4 py-2 border', worst === 'bad' ? 'border-red-400/60 bg-red-500/15' : worst ? 'border-amber-300/60 bg-amber-400/10' : 'border-emerald-400/50 bg-emerald-500/10')
-    : cn('rounded-lg border px-4 py-3', worst === 'bad' ? 'border-red-300 bg-red-50' : worst ? 'border-amber-300 bg-amber-50' : 'border-emerald-300 bg-emerald-50')
-  // Not a live region: its times move on every minute, and a screen reader
-  // would read the whole box again each time (TechBoardSection's one quiet
-  // live region says only when the count changes).
   return (
-    <div className={box} data-testid="tech-summary" style={big ? { fontSize: 'clamp(14px, 1.15vw, 24px)' } : undefined}>
-      <p className={cn('font-semibold flex items-center gap-2 flex-wrap', !big && 'text-sm')}>
-        <ToneMark tone={worst || (h.tone === 'ok' ? 'ok' : 'muted')} />
-        {list.length ? list.length + ' need' + (list.length === 1 ? 's' : '') + ' looking at' : 'Everything is working'}
-        <span className={cn('font-normal', big ? 'text-[#a3aebf]' : 'text-muted-foreground')}>· {h.counts.ok} of {h.judged} fine</span>
-      </p>
+    <div className={cn('rounded-lg px-4 py-2 border', worst === 'bad' ? 'border-red-400/60 bg-red-500/15' : worst ? 'border-amber-300/60 bg-amber-400/10' : 'border-emerald-400/50 bg-emerald-500/10')}
+      data-testid="tech-summary" style={{ fontSize: 'clamp(14px, 1.15vw, 24px)' }}>
+      <p className="font-semibold flex items-center gap-2"><ToneMark tone={worst || (model.health.tone === 'ok' ? 'ok' : 'muted')} />{boardSentence(model, now)}</p>
       {list.length > 0 && (
-        <ul className={cn('mt-1', big ? 'flex flex-wrap gap-x-6 gap-y-1' : 'text-sm space-y-0.5')}>
-          {list.map(n => (
-            <li key={n.key} data-testid="tech-attention" data-tone={n.tone}>
-              {onOpen ? (
-                <button type="button" onClick={() => onOpen(n.key)}
-                  className={cn('text-left inline-flex items-center gap-2 min-h-[48px] rounded-md px-1 -mx-1 touch-manipulation', big ? 'hover:bg-white/10' : 'hover:bg-black/5')}>
-                  <ToneMark tone={n.tone} className="w-4 h-4" />
-                  <span><span className={cn('font-medium', !big && WORDS[n.tone])}>{n.name}</span>: {n.status}</span>
-                </button>
-              ) : (
-                <span className="inline-flex items-start gap-2"><ToneMark tone={n.tone} className="w-4 h-4 mt-0.5" /><span><span className={WORDS[n.tone]}>{n.name}</span>: {n.status}</span></span>
-              )}
+        <ul className="mt-1 flex flex-wrap gap-x-6 gap-y-1">
+          {list.map(t => (
+            <li key={t.key} data-testid="tech-attention" data-tone={t.tone}>
+              {/* kit-ok: a line of the full screen picture that opens its details */}
+              <button type="button" onClick={() => onOpen(t.key)} className="text-left inline-flex items-center gap-2 min-h-[48px] rounded-md px-1 -mx-1 touch-manipulation hover:bg-white/10">
+                <ToneMark tone={t.tone} className="w-5 h-5" /><span><span className="font-medium">{t.name}</span> {tileNeeds(t, now).does}</span>
+              </button>
             </li>
           ))}
         </ul>
@@ -160,9 +118,35 @@ function Attention({ model, onOpen, big = false }) {
   )
 }
 
-const Waiting = () => <div className="py-10 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+/** Every device as rows, a tile for each kind. */
+function DeviceList({ model, now, onOpen }) {
+  return (
+    <div className="grid gap-4 lg:grid-cols-2 items-start">
+      {model.groups.map(g => (
+        <Section key={g.key} title={g.label} testid={'tech-' + g.key} hint={g.key === 'card' ? 'A card machine doesn\'t say whether it is on. Its last payment shows it worked.' : undefined}
+          actions={<Link to={g.link} className={btnCls('quiet')}>Open {g.label}</Link>}>
+          <ul className="rounded-xl border bg-background divide-y overflow-hidden">
+            {g.tiles.map(t => (
+              <li key={t.key} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2" data-testid="tech-item" data-tone={t.tone} data-kind={t.kind}>
+                <ToneMark tone={t.tone} />
+                <div className="min-w-[9rem] flex-1">
+                  <p className="text-sm font-semibold break-words">{t.name}</p>
+                  <p className="text-sm">{tileSays(t, now)}</p>
+                  {t.detail && <p className="text-xs text-muted-foreground break-words">{longWords(t.detail)}</p>}
+                </div>
+                <Btn kind="quiet" onClick={() => onOpen(t.key)} title={'Details of ' + t.name}>Details</Btn>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ))}
+    </div>
+  )
+}
 
-export function TechBoardSection({ venueId, setup }) {
+const Waiting = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
+
+function TechBoard({ venueId, setup }) {
   const api = useApi()
   const [view, setView] = useKept('mcrn_tech_board_view', 'hex')
   const [theme, setTheme] = useKept('mcrn_tech_board_theme', '')
@@ -177,16 +161,19 @@ export function TechBoardSection({ venueId, setup }) {
   })
   const light = useQuery({ queryKey: ['status-light'], queryFn: () => api.get('/status/light'), refetchInterval: every })
   const [wakeAt, setWakeAt] = useState(null)
-  const now = useNow(full ? 15_000 : 30_000, wakeAt)
+  const now = Math.max(useNow(full ? 15_000 : 30_000, wakeAt), board.dataUpdatedAt)
   const b = board.data
 
   // The one tile model (shared/techBoard.js): tiles, groups, health, what needs someone.
   const model = useMemo(() => (b ? techModel(techTiles(b, { setup, now }), { light: light.data }) : null), [b, setup, light.data, now])
   useEffect(() => { setWakeAt(model ? nextTileChange(model.tiles, now) : null) }, [model, now])
   const platform = PLATFORM_LIGHT[light.data?.state] || null
-  const refresh = useCallback(() => { board.refetch(); light.refetch() }, [board, light])
-  // TileSheet gives the focus back to the hexagon that opened it, in its own
-  // view (the page's board or the full screen one: both draw the same keys).
+  const [checking, setChecking] = useState(false)
+  const refresh = useCallback(async () => {
+    setChecking(true)
+    await Promise.all([board.refetch(), light.refetch()])
+    setChecking(false)
+  }, [board, light])
   const closeSheet = useCallback(() => setOpenKey(null), [])
   const openTile = useCallback(key => setOpenKey(key), [])
   const fullButton = useRef(null)
@@ -197,85 +184,70 @@ export function TechBoardSection({ venueId, setup }) {
     requestAnimationFrame(() => fullButton.current?.focus())
   }, [])
 
-  if (board.isLoading) return <Waiting />
-  if (board.error) return <p className="text-sm text-red-700">Couldn&apos;t load the board: {board.error.message}</p>
-  if (!model) return null
+  if (!model) {
+    return <TechPage says="Whether every device here is working.">{board.error ? <ErrorNote error={board.error} /> : <Waiting />}</TechPage>
+  }
   const empty = !model.tiles.length
   const hex = view !== 'list'
+  const says = boardSentence(model, now)
 
   return (
-    <div className="space-y-4" data-testid="tech-board" data-view={hex ? 'hex' : 'list'}>
-      <div className="rounded-lg border bg-background px-4 py-3 flex flex-wrap items-center gap-3">
-        {platform ? (
-          <span className="inline-flex items-center gap-2 text-sm font-medium" data-testid="tech-platform" data-state={light.data.state}>
-            <ToneMark tone={platform.tone} />
-            <span className={WORDS[platform.tone]}>{platform.text}</span>
-          </span>
+    <TechPage says={says} tools={<>
+      <Btn ref={fullButton} onClick={() => setFull(true)} disabled={empty} data-testid="tech-full-open"><Maximize2 className="w-4 h-4" aria-hidden="true" /> Full screen</Btn>
+      <Btn onClick={refresh} disabled={checking}><RefreshCw className={cn('w-4 h-4', checking && 'animate-spin')} aria-hidden="true" /> Check now</Btn>
+    </>}>
+      <div className="space-y-6" data-testid="tech-board" data-view={hex ? 'hex' : 'list'}>
+        {/* The one live region: a screen reader hears when the count changes, never the minutes moving on. */}
+        <p className="sr-only" role="status" data-testid="tech-announce">
+          {empty ? '' : 'Device status: ' + (model.attention.length ? model.attention.length + (model.attention.length === 1 ? ' needs' : ' need') + ' a look' : 'nothing needs a look')}
+        </p>
+        {board.error && <Note tone="late">We couldn&apos;t check just now. This is how it was {agoWords(b.checked_at, now)}.</Note>}
+        {platform && platform.tone !== 'ok' && <Note tone={platform.tone === 'bad' ? 'late' : 'due'}>{platform.text}.</Note>}
+        {!empty && model.attention.length > 0 && <NeedsALook model={model} now={now} onOpen={openTile} />}
+
+        {empty ? (
+          <EmptyPage icon={Activity} title="No devices here yet" text="Tills, kitchen screens, kiosks, printers, card machines and menu screens show here once they are added.">
+            <Link to="/pos/tills" className={btnCls('main')}>Add a till</Link>
+          </EmptyPage>
         ) : (
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground"><Activity className="w-4 h-4" /> Checking Macaroonie...</span>
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-extrabold flex-1 min-w-[8rem]">Every device</h2>
+              <Segmented value={hex ? 'hex' : 'list'} onChange={setView} label="Show the devices as" testid="tech-view"
+                options={[{ value: 'hex', label: 'Honeycomb', icon: Hexagon }, { value: 'list', label: 'List', icon: List }]} />
+              {hex && (
+                // Its words say what it does (Dark while light), so no pressed state to contradict them.
+                <Btn onClick={() => setTheme(dark ? 'light' : 'dark')} data-testid="tech-theme" aria-label={dark ? 'Show the honeycomb light' : 'Show the honeycomb dark'}>
+                  {dark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />} {dark ? 'Light' : 'Dark'}
+                </Btn>
+              )}
+            </div>
+            {hex ? (
+              <Suspense fallback={<Waiting />}>
+                <HexBoard model={model} now={now} dark={dark} openKey={full ? null : openKey} setOpenKey={openTile} />
+              </Suspense>
+            ) : <DeviceList model={model} now={now} onOpen={openTile} />}
+          </section>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border overflow-hidden" role="group" aria-label="Show the board as" data-testid="tech-view">
-            {[['hex', 'Honeycomb', Hexagon], ['list', 'List', List]].map(([v, label, Icon]) => (
-              <button key={v} type="button" aria-pressed={(v === 'hex') === hex} onClick={() => setView(v)} data-value={v}
-                className={cn('inline-flex items-center gap-1.5 h-12 px-3 text-sm font-medium touch-manipulation', (v === 'hex') === hex ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
-                <Icon className="w-4 h-4" aria-hidden="true" /> {label}
-              </button>
-            ))}
-          </div>
-          {hex && (
-            // Its words say what it does (Dark while light), so no pressed state to contradict them.
-            <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')} data-testid="tech-theme"
-              aria-label={dark ? 'Show the honeycomb light' : 'Show the honeycomb dark'}
-              className="inline-flex items-center gap-1.5 h-12 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">
-              {dark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />} {dark ? 'Light' : 'Dark'}
-            </button>
-          )}
-          <button ref={fullButton} type="button" onClick={() => setFull(true)} disabled={empty} data-testid="tech-full-open"
-            className="inline-flex items-center gap-1.5 h-12 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
-            <Maximize2 className="w-4 h-4" aria-hidden="true" /> Full screen
-          </button>
-          <button type="button" onClick={refresh} disabled={board.isFetching}
-            className="inline-flex items-center gap-1.5 h-12 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
-            <RefreshCw className={cn('w-4 h-4', board.isFetching && 'animate-spin')} aria-hidden="true" /> Check now
-          </button>
-        </div>
-        <p className="w-full text-xs text-muted-foreground">Checked {ago(b.checked_at)}; it checks again every minute.</p>
+        <p className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-2" data-testid="tech-platform" data-state={light.data?.state}>
+          {platform?.tone === 'ok' && <span>{platform.text}.</span>}
+          <span>Checked {agoWords(b.checked_at, now)}, and again every minute.</span>
+        </p>
       </div>
 
-      {/* The one live region: a screen reader hears when the count changes, never the minutes moving on. */}
-      <p className="sr-only" role="status" data-testid="tech-announce">
-        {empty ? '' : 'Device status: ' + (model.attention.length ? model.attention.length + ' need' + (model.attention.length === 1 ? 's' : '') + ' looking at' : 'everything is working')}
-      </p>
-      {!empty && <Attention model={model} onOpen={hex ? openTile : null} />}
-
-      {empty ? (
-        <p className="text-sm text-muted-foreground rounded-lg border bg-background px-4 py-6 text-center">
-          No kit at this venue yet. Link tills on <Link to="/pos/tills" className="text-primary underline">Tills</Link>, or use the installer app.
-        </p>
-      ) : hex ? (
-        <Suspense fallback={<Waiting />}>
-          <HexBoard model={model} now={now} dark={dark} openKey={full ? null : openKey} setOpenKey={openTile} closeSheet={closeSheet} />
-        </Suspense>
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {model.groups.map(g => (
-            <Group key={g.key} icon={ICON[g.key]} title={g.label} badge={g.badge} testId={'tech-' + g.key}
-              note={g.key === 'card' ? 'Card machines don\'t report whether they\'re on: the last payment shows they worked.' : null}>
-              {g.tiles.map(t => <Row key={t.key} tone={t.tone} name={t.name} state={t.status} detail={t.detail} kind={t.kind} to={t.link} testId="tech-item" />)}
-            </Group>
-          ))}
-        </div>
-      )}
-
+      {openKey && !full && <Suspense fallback={null}><TileSheet openKey={openKey} model={model} now={now} onClose={closeSheet} onOpen={openTile} /></Suspense>}
       {full && (
         <Suspense fallback={null}>
           <FullBoard model={model} now={now} venueName={b.venue_name} timezone={b.timezone} checkedAt={b.checked_at}
-            fetching={board.isFetching} onRefresh={refresh} onClose={closeFull}
+            fetching={checking} onRefresh={refresh} onClose={closeFull}
             openKey={openKey} setOpenKey={openTile} closeSheet={closeSheet}
-            attention={<Attention model={model} onOpen={openTile} big />} />
+            attention={<FullAttention model={model} now={now} onOpen={openTile} />} />
         </Suspense>
       )}
-    </div>
+    </TechPage>
   )
+}
+
+export function TechBoardSection(props) {
+  return <TechBoard key={props.venueId} {...props} />
 }

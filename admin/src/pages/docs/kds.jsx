@@ -14,7 +14,7 @@ export function Section() {
       <H2>Kitchen screens (KDS)</H2>
       <P>
         Migrations 168, 169 (kitchen flow), 177 (several kitchen flows), 182 (stations out of a flow), 183 (Splitters), 200 (Sleepers), 191 (kitchen printers), 207 (ticket colours, which 355 moved into screen designs and 356 dropped), 323 (prep times, Finish together Sleepers) and 355 (screen designs). Design in <Mono>docs/POS.md</Mono> section 9. A kitchen screen is a till device of
-        kind <Mono>kds</Mono> (<Mono>pos_devices</Mono>, short code K1, K2 ...), paired with a one-time
+        kind <Mono>kds</Mono> (<Mono>pos_devices</Mono>, short code K1, K2 ...), linked with a one-time
         code like a till. The same app at <Mono>pos.&lt;domain&gt;</Mono> boots{' '}
         <Mono>pos/src/kitchen/KitchenApp.jsx</Mono> (lazy) when the device's kind is <Mono>kds</Mono>.
         Kitchen events live in the venue's <Mono>pos_events</Mono> log and go through the same sequencer,
@@ -42,7 +42,7 @@ export function Section() {
         <Mono>{'{ from: stationId | null (Orders in), to, targets: [{ kind, id }], exclude }'}</Mono>; targets are
         item, section, device (the till or kiosk it was sent from, migration 192), revenue_stream,
         order_type (an <Mono>order_types</Mono> id, migration 170) or default, and empty targets mean every
-        dish. <Mono>exclude</Mono> (migration 204, All except these in the designer) turns the filter round:
+        dish. <Mono>exclude</Mono> (migration 204, All but some in the designer) turns the filter round:
         the link takes every dish none of its targets names (<Mono>isExcept()</Mono>: exclude with at least
         one target; with none it is a link for every dish, and the API saves it as one). From each node a
         dish takes every link whose filter names it most specifically (<Mono>linkRank()</Mono>: item 0,
@@ -301,10 +301,9 @@ export function Section() {
       <P>
         The screens are in <Mono>admin/src/components/pos/KitchenPrepTimes.jsx</Mono>: <Mono>PrepTimesCard</Mono>{' '}
         (Store tech, Kitchen screens) and <Mono>SleeperDishes</Mono> (a Finish together Sleeper&apos;s window), on one
-        query (<Mono>usePrepTimes()</Mono>). Store tech is a disabled fieldset for View users, so the card&apos;s
-        look-around controls aren&apos;t form controls: the station picker and the Dishes sent here / Every dish switch
-        are <Mono>div role=&quot;radio&quot;</Mono> (<Mono>Choice</Mono>), and the dish search is a plain-text
-        contentEditable with the searchbox role (<Mono>FindBox</Mono>, <Mono>prep-find</Mono>). The Set boxes
+        query (<Mono>usePrepTimes()</Mono>). The page isn&apos;t in a disabled fieldset, so View users can pick a
+        station and find a dish (<Mono>prep-station</Mono>, <Mono>prep-which</Mono>, <Mono>prep-find</Mono>); only
+        the time boxes are off for them. The Your time boxes
         (<Mono>PrepTimeBox</Mono>) take the keyboard&apos;s own layout (<Mono>inputMode</Mono> text), as tablet number
         pads have no colon for 4:30. <Mono>learnStatus()</Mono> says when times were last learned or why nothing is
         (<Mono>prep-learn-status</Mono>), and <Mono>learnedNowWords()</Mono> what Learn now found{' '}
@@ -329,7 +328,7 @@ export function Section() {
         one: the printer&apos;s own <Mono>done()</Mono> is still the join (<Mono>arrived()</Mono> waits for every
         way), so a box after a printer, <Mono>orderStatus()</Mono>, <Mono>nodeState()</Mono> and the boards are
         unchanged. A remade dish doesn&apos;t print again on a way it already printed on. The designer&apos;s Check a
-        dish says when each printer on the way prints (<Mono>printWays()</Mono> in <Mono>KitchenFlow.jsx</Mono>,{' '}
+        dish says when each printer on the way prints (<Mono>printWays()</Mono> in <Mono>KitchenFlowPanels.jsx</Mono>,{' '}
         <Mono>flow-check-print</Mono>) from <Mono>printerPrints(route, sid, kindOf)</Mono> in{' '}
         <Mono>kitchenPrint.js</Mono>, the same rule worked out from the flow: each Splitter on the designer&apos;s
         way is decided every way it can be (<Mono>resolveBalances()</Mono>, as <Mono>balanceTicket()</Mono> keeps
@@ -442,7 +441,7 @@ export function Section() {
         link to (the flow PUT now loads station settings for it). Admin: <Mono>StationModal</Mono>{' '}
         (How it shares, <Mono>BusyTypeRule</Mono> with <Mono>linkedFrom()</Mono> putting linked stations
         first), the station row, and <Mono>balanceRule()</Mono> / <Mono>busyRule()</Mono> in{' '}
-        <Mono>KitchenFlow.jsx</Mono> (box note, link panel, Check a dish).
+        <Mono>kitchenWords.js</Mono> (box note, link panel, Check a dish).
       </P>
       <P>
         <strong>Flow timers</strong> (migration 265, 22 Nov 2026): <Mono>kds_flows.timers</Mono> jsonb, each
@@ -466,7 +465,7 @@ export function Section() {
       <P>
         <strong>Stations out of a flow</strong> (migration 182): <Mono>kds_flows.off_station_ids</Mono>{' '}
         (uuid[], default empty) are the venue&apos;s stations a flow leaves out. The designer doesn&apos;t
-        draw them (Not in this flow lists them with Put back) and{' '}
+        draw them (Add a box lists them first) and{' '}
         <Mono>PUT /api/pos/kds-flows/:id</Mono> refuses a link to or from one (422 &quot;X is out of this
         flow: put it back before linking it&quot;) and any id that isn&apos;t one of the venue&apos;s stations,
         so routing needs no change: with no link reaching it, <Mono>itemRoute()</Mono> never sends a dish
@@ -601,15 +600,16 @@ export function Section() {
         and the hub&apos;s kitchen screens get the same config.
       </P>
       <P>
-        <strong>Admin</strong>: <Mono>components/pos/KitchenDesigns.jsx</Mono>, the Screen designs card on Store
-        tech → Kitchen screens (<Mono>useScreenDesigns()</Mono>, query <Mono>[&apos;kds-designs&apos;]</Mono>; not{' '}
+        <strong>Admin</strong>: <Mono>components/pos/KitchenDesigns.jsx</Mono>, the Designs tab of Store
+        tech → Kitchen screens (<Mono>?part=designs</Mono>; <Mono>useScreenDesigns()</Mono>, query <Mono>[&apos;kds-designs&apos;]</Mono>; not{' '}
         <Mono>useKitchenDesigns()</Mono> in KitchenFlow.jsx, which is the printed ticket designs), and{' '}
         <Mono>pages/KitchenDesigner.jsx</Mono> at <Mono>/pos/kitchen-designs/:id</Mono> (lazy in{' '}
-        <Mono>routes/kitchen.jsx</Mono>, no menu record): panels in a <Mono>ReadOnlyFieldset</Mono> for View,
-        one Save with the version, Discard (after a 409 it loads the stored design), Save as (POST, then PUT the
+        <Mono>routes/kitchen.jsx</Mono>, no menu record): <Mono>DesignerBar</Mono> and <Mono>useUndo()</Mono> from{' '}
+        <Mono>components/layout/designer.jsx</Mono>, the settings in a <Mono>ReadOnlyFieldset</Mono> for View,
+        one Save with the version (a 409 offers Show theirs, which loads the stored design, and Save as), Save as (POST, then PUT the
         draft into it, then open it with the preview&apos;s venue, screen, station and view in the navigation&apos;s
-        state, as the shell remounts a page whose path changes), the website area&apos;s leave guard on Back and{' '}
-        <Mono>beforeunload</Mono> while there are changes. <Mono>ScreenModal</Mono> in{' '}
+        state, as the shell remounts a page whose path changes), and the office&apos;s leave question{' '}
+        (<Mono>useUnsavedWork()</Mono>) while there are changes. <Mono>ScreenModal</Mono> in{' '}
         <Mono>KitchenSection.jsx</Mono> has the Design pick; its hand-built <Mono>body()</Mono> sends{' '}
         <Mono>kds_design_id</Mono> with the other settings (the PATCH replaces them), and its save and remove
         invalidate <Mono>[&apos;kds-designs&apos;]</Mono> too, as each design&apos;s Used on changes. Tests:{' '}
@@ -908,8 +908,11 @@ export function Section() {
         or find other devices on the LAN, so two tablets can't talk to each other without a server they
         both reach. With the hub, tills and kitchen screens point at it (<Mono>hub_url</Mono>) and it runs
         the same sequencer and kitchen rules. Admin: <Mono>components/pos/KitchenSection.jsx</Mono> (Store
-        tech → Kitchen screens: stations, screens, online and GloriaFood orders (<Mono>OnlineCard</Mono>); <Mono>StationModal</Mono>),{' '}
-        <Mono>components/pos/KitchenFlow.jsx</Mono> (the flow designer, on its own page since migration
+        tech → Kitchen screens, a tab a part, <Mono>?part=</Mono> screens, stations, prep, designs or online:{' '}
+        <Mono>ScreensTab</Mono>, <Mono>StationsTab</Mono>, <Mono>OnlineTab</Mono>),{' '}
+        <Mono>KitchenStation.jsx</Mono> (<Mono>StationModal</Mono>, a station&apos;s window, also opened from the
+        flow designer), <Mono>kitchenWords.js</Mono> (their words, no React),{' '}
+        <Mono>components/pos/KitchenFlow.jsx</Mono> and <Mono>KitchenFlowPanels.jsx</Mono> (the flow designer, on its own page since migration
         241: Store tech → Kitchen flow designer, <Mono>/pos/kitchen-flow</Mono>,{' '}
         <Mono>KitchenFlowSection</Mono>), Kitchen tab in{' '}
         <Mono>pages/PosReports.jsx</Mono>, Order status block in <Mono>shared/screenLayout.js</Mono> +{' '}
@@ -918,16 +921,24 @@ export function Section() {
       <H3>Flow designer</H3>
       <P>
         <Mono>KitchenFlow.jsx</Mono>: a scrolling canvas of boxes (<Mono>[data-node]</Mono>, Orders in +
-        every station) and links (SVG curves with a label button at the middle, above the boxes). Drag a
-        box by its grip (pointer events with capture; the canvas scrolls when dragging near its edge),
-        drag its dot onto another box (<Mono>elementFromPoint</Mono> on release) or tap the dot then the
-        box. The panel edits a link's filter (the tenant's order types, revenue streams, a section / dish search)
-        and its Only these / All except these switch (<Mono>exclude</Mono>; Except labels are red and read
-        Except ..., <Mono>data-except</Mono>), shows a box's links, or <Mono>Check a dish</Mono> (<Mono>itemRoute()</Mono> on the draft, its
-        links and boxes highlighted). <Mono>placeMissing()</Mono> gives boxes without a saved place their{' '}
+        every station, each saying what it does: <Mono>boxWords()</Mono>) and links (SVG curves with their words on
+        them, <Mono>linkLabel()</Mono>, put clear of the boxes by <Mono>placeLabels()</Mono>). Drag a
+        box (pointer events with capture; the canvas scrolls when dragging near its edge),
+        drag its dot onto another box (<Mono>elementFromPoint</Mono> on release), or link by tapping: the dot then the
+        next box, or Pick where to / Pick where from in a box&apos;s panel (<Mono>whyNot()</Mono> says why two boxes
+        can&apos;t be linked). Add a box (<Mono>AddPanel</Mono>) puts back a station left out, adds a box to a shared
+        flow, or opens <Mono>StationModal</Mono> for a new station, by a tap or by a drag onto the canvas
+        (<Mono>placeAt()</Mono>; <Mono>waiting</Mono> remembers where a new station was dropped until it is saved and
+        comes back in the setup). The panel edits a link&apos;s filter (the tenant&apos;s order types, revenue streams, a section / dish search)
+        and its Every dish / Only some / All but some choice (<Mono>exclude</Mono>, <Mono>data-except</Mono>), shows a box&apos;s links, or <Mono>Check a dish</Mono> (<Mono>itemRoute()</Mono> on the draft, its
+        links and boxes highlighted). Above the canvas <Mono>flowSentence()</Mono> says the flow in a sentence and
+        under it <Mono>flowSteps()</Mono> box by box; <Mono>goesWords()</Mono> says links in the order{' '}
+        <Mono>linkRank()</Mono> takes them. <Mono>placeMissing()</Mono> gives boxes without a saved place their{' '}
         <Mono>tidyLayout()</Mono> place (columns by the longest way from Orders in, else by kind) so boxes
         never jump; a flow with no saved layout re-tidies as links change until a box is moved by hand.
-        Explicit Save flow / Discard, problems block Save, Full screen (Escape leaves). View only: no
+        Explicit Save / Discard, Undo and Redo (<Mono>useUndo()</Mono> in{' '}
+        <Mono>components/layout/designer.jsx</Mono>), problems block Save, Full screen (Escape leaves). What changes
+        while a save runs stays, still to be saved; leaving, or opening another flow, with changes asks. View only: no
         grips, dots or Save; links and boxes still open their panels.
       </P>
       <H3>Order status block</H3>
@@ -961,7 +972,7 @@ export function Section() {
         smaller. The numbers come from <Mono>boardNumbers()</Mono> in <Mono>shared/pos/kitchen.js</Mono>,
         whose entries carry <Mono>number, name</Mono> (online guest, else the till or kiosk name),{' '}
         <Mono>tent, table, type_name, stream, source</Mono>. <Mono>normaliseOrderInfo()</Mono> tidies a saved
-        choice; the designer&apos;s Each tile section (<Mono>TileSection</Mono> in{' '}
+        choice; the designer&apos;s What each order shows (<Mono>TileSection</Mono> in{' '}
         <Mono>ScreenDesigner.jsx</Mono>) keeps lines in field order.
       </P>
       <P>
@@ -981,10 +992,10 @@ export function Section() {
         have none). <Mono>boardNumbers()</Mono> entries carry it as <Mono>stream</Mono>. The designer lists{' '}
         <Mono>order_types</Mono> (active names) and <Mono>order_streams</Mono> (one per name across the
         locations) from <Mono>designerData()</Mono>; <Mono>OrderFilterSection</Mono> /{' '}
-        <Mono>NameChips</Mono> and <Mono>ShowChoice</Mono> in <Mono>ScreenDesigner.jsx</Mono>.
+        <Mono>NameChips</Mono> in <Mono>ScreenDesigner.jsx</Mono>.
       </P>
       <P>
-        How tiles look (<Mono>TileLook</Mono> in <Mono>ScreenDesigner.jsx</Mono>, the Tile look section) is
+        How tiles look (<Mono>TileLook</Mono> in <Mono>ScreenDesigner.jsx</Mono>, How each order looks) is
         stored on the block as <Mono>tile_*</Mono> options: <Mono>tile_font</Mono> / <Mono>tile_line_font</Mono>
         (a font role or a listed font; added to <Mono>boardFonts()</Mono>), <Mono>tile_weight</Mono>,{' '}
         <Mono>tile_italic</Mono>, <Mono>tile_upper</Mono>, <Mono>tile_shape</Mono> (<Mono>TILE_SHAPES</Mono>:
@@ -1010,13 +1021,12 @@ export function Section() {
         <Mono>sl-osa-*</Mono> movement that runs only under <Mono>.sl-board.sl-play</Mono>. With no live orders
         (the designer) the example numbers take <Mono>ctx.statuses</Mono> (designer data) in turn.
         Admin: <Mono>StatusSection</Mono> in <Mono>ScreenDesigner.jsx</Mono>; the Setter&apos;s own look in{' '}
-        <Mono>StationModal</Mono> (<Mono>KitchenSection.jsx</Mono>).
+        <Mono>StationModal</Mono> (<Mono>KitchenStation.jsx</Mono>).
       </P>
       <H3>The kitchen test bench</H3>
       <P>
-        Store tech → Kitchen screens → Test the kitchen (<Mono>TestCard</Mono> in{' '}
-        <Mono>KitchenSection.jsx</Mono>, a <Mono>div role=&quot;button&quot;</Mono> so it works in the View
-        only fieldset) calls <Mono>POST /api/pos/venues/:venueId/kitchen-test</Mono> (pos_setup view) for a
+        Store tech → Kitchen screens → Open the test kitchen, and Test it in the flow designer
+        (<Mono>KitchenPageButton</Mono> in <Mono>KitchenSection.jsx</Mono>; View is enough) calls <Mono>POST /api/pos/venues/:venueId/kitchen-test</Mono> (pos_setup view) for a
         signed link and opens <Mono>pos.&lt;domain&gt;/?kitchen_test=&lt;token&gt;</Mono> in a new window
         (opened blank before the request, so pop-up blockers allow it). Links come from{' '}
         <Mono>services/previewLinks.js</Mono> (<Mono>makeLink(kind, data, hours)</Mono> /{' '}
@@ -1061,8 +1071,8 @@ export function Section() {
       </P>
       <H3>The live kitchen view</H3>
       <P>
-        Store tech → Kitchen screens → Live view (<Mono>LiveCard</Mono> in <Mono>KitchenSection.jsx</Mono>,
-        sharing <Mono>KitchenPageButton</Mono> with the test bench) calls{' '}
+        Store tech → Kitchen screens → Open the live view (<Mono>KitchenPageButton</Mono> in{' '}
+        <Mono>KitchenSection.jsx</Mono>, as the test bench) calls{' '}
         <Mono>POST /api/pos/venues/:venueId/kitchen-live</Mono> (pos_setup view) for a signed link of kind{' '}
         <Mono>kitchen_live</Mono> (<Mono>kitchenLiveToken()</Mono> / <Mono>readKitchenLiveToken()</Mono> in{' '}
         <Mono>services/kitchenSvc.js</Mono>, 12 hours) and opens{' '}
@@ -1129,7 +1139,7 @@ export function Section() {
         says what it does for <Mono>BUMP_NOTE_MS</Mono> (8 s, or until OK; 6 Nov 2026, it stayed before);
         then the switch and a badge on every screen card (<Mono>live-bump-badge</Mono>, also in full screen)
         say it is on, and either turns it off. A link without <Mono>b</Mono> (made before 5 Nov 2026, or by
-        someone with pos_setup view) shows <Mono>WATCH_ONLY</Mono>: open Live view again from Store tech. With it on, a frame&apos;s{' '}
+        someone with pos_setup view) shows <Mono>WATCH_ONLY</Mono>: open the live view again from Store tech. With it on, a frame&apos;s{' '}
         <Mono>POST /pos-api/events</Mono> goes to <Mono>POST /pos-api/kitchen-live/events</Mono> with the
         screen&apos;s id (a kitchen screen&apos;s device id, or a station id in One per station) and the page
         pulls the orders at once (<Mono>pull</Mono> from <Mono>useKitchenFeed()</Mono>); a refusal of the whole

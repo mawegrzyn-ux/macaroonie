@@ -35,7 +35,7 @@ export function Section() {
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Install the app on the tablet (above).</li>
         <li>Open it and pick what the tablet is: <strong>Till</strong>, <strong>Kitchen screen</strong>, <strong>Self-order kiosk</strong> or <strong>Menu screen</strong>.</li>
-        <li>It shows a six-letter code and a QR code. Link it as any other device: scan the QR code with your phone (the installer app), or type the code in Store tech (<strong>Add a till</strong>, <strong>Add a screen</strong>, <strong>Add a kiosk</strong>) or, for a menu screen, on the Menu screens page (<strong>Add screen</strong>).</li>
+        <li>It shows a six-letter code and a QR code. Link it as any other device: scan the QR code with your phone (the installer app), or type the code in Store tech (<strong>Add a till</strong>, <strong>Add a kitchen screen</strong>, <strong>Add a kiosk</strong>) or, for a menu screen, on the Menu screens page (<strong>Add a menu screen</strong>).</li>
         <li>From then on the tablet opens that app every time it starts.</li>
       </ol>
 
@@ -68,8 +68,8 @@ export function Section() {
       <P>
         Each type keeps its own link to the restaurant. A kiosk switched to a till and back is still the
         same kiosk, still linked; while the tablet shows another type, Store tech shows the kiosk as
-        offline. To stop a tablet being a kiosk for good, Disconnect it in its staff panel (or remove it
-        in Store tech). A tablet that isn&apos;t linked yet also has <strong>Change device type</strong> on
+        offline. To stop a tablet being a kiosk for good, Disconnect it in its staff panel (or take it
+        off in Store tech). A tablet that isn&apos;t linked yet also has <strong>Change device type</strong> on
         its setup screen, and if the app can&apos;t reach Macaroonie it says so, tries again every five
         seconds and offers <strong>Change device type</strong> too.
       </P>

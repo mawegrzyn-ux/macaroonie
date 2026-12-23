@@ -9,24 +9,22 @@
 // Mouse, touch, wheel and keys on the picture go to the device as positions
 // 0..1 of its screen. Android tablets get their Back / Home / Recent apps /
 // Notifications buttons, Windows PCs Ctrl+Alt+Del and a screen picker; Type
-// text sends words for a tablet's on-screen keyboard. View only sends nothing.
+// words sends words for a tablet's on-screen keyboard. Only watch sends nothing.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import {
-  ArrowLeft, Loader2, ScreenShare, Unplug, Maximize2, Minimize2, Keyboard, ChevronLeft, Circle, Square, Bell, KeyRound, Eye,
-} from 'lucide-react'
+import { ArrowLeft, Loader2, ScreenShare, Unplug, Maximize2, Minimize2, Keyboard, ChevronLeft, Circle, Square, Bell, KeyRound } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { inRole } from '@/components/InRole'
+import { Btn, Check, ErrorNote, IconBtn, Note, PageHeader, Pick, WorkBar, btnCls, inputCls } from '@/components/kit'
 import { PlatformIcon, StatePill, deviceLine } from '@/pages/RemoteAccess'
 import { QUALITIES, endReasonText, PLATFORM_NAMES } from '@shared/remote.js'
 
-const BTN = 'inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0'
-const DARK_BTN = cn(BTN, 'bg-white/10 text-white hover:bg-white/20')
 const MOVE_EVERY_MS = 33
 
-export default function RemoteViewer() {
+function RemoteViewer() {
   const { id } = useParams()
   const api = useApi()
   const [phase, setPhase] = useState('idle')        // idle | starting | asking | connected | ended
@@ -271,144 +269,123 @@ export default function RemoteViewer() {
 
   // ---- what shows -----------------------------------------------------
 
-  if (loadError) {
+  if (loadError && !agent) {
     return (
-      <div className="p-6 space-y-3">
-        <p className="text-sm text-red-700">{loadError.message}</p>
-        <Link to="/pos/remote" className="underline text-sm">Back to Remote access</Link>
+      <div className="h-full flex flex-col overflow-hidden">
+        <PageHeader title="Remote access" />
+        <div className="px-4 sm:px-6 pt-1 max-w-4xl space-y-4">
+          <ErrorNote error={loadError} />
+          <Link to="/pos/remote" className={btnCls()}><ArrowLeft className="w-4 h-4" /> Back to Remote access</Link>
+        </div>
       </div>
     )
   }
-  if (!agent) return <div className="flex justify-center py-16"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+  if (!agent) return <div className="px-6 py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" /></div>
 
   const live = phase === 'connected'
   const left = ask ? Math.max(0, Math.ceil(ask.seconds - (now - ask.started) / 1000)) : 0
   const controlOff = android && (control === false || (control == null && agent.info?.control === false))
   const screens = screen?.screens || []
+  const steer = live && !viewOnlyRef.current
+  const press = action => () => input({ kind: 'nav', action })
 
   return (
-    <div ref={stageRef} className={cn('flex flex-col h-full overflow-hidden bg-neutral-900 text-white', full && 'fixed inset-0 z-50')} data-testid="remote-viewer">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-neutral-950 border-b border-white/10 min-h-[64px]">
-        <Link to="/pos/remote" className={cn(DARK_BTN, 'w-12 px-0')} aria-label="Back to Remote access" title="Back to Remote access" data-testid="remote-back">
-          <ArrowLeft className="w-5 h-5" />
-        </Link>
-        <PlatformIcon platform={agent.platform} className="w-5 h-5 text-white/70 shrink-0" />
-        <div className="min-w-[8rem] flex-1">
-          <p className="text-sm font-semibold truncate">{agent.name}</p>
-          <p className="text-xs text-white/60 truncate" data-testid="remote-phase">
-            {phase === 'connected' ? (viewOnlyRef.current ? 'Connected, view only' : 'Connected')
-              : phase === 'asking' ? (ask?.ask ? `Waiting for someone at ${agent.name} to allow it (${left} s)` : 'Connecting…')
-                : phase === 'starting' ? 'Starting…'
-                  : phase === 'ended' ? 'Ended: ' + endReasonText(reason)
-                    : (agent.venue_name ? agent.venue_name + ' · ' : '') + PLATFORM_NAMES[agent.platform]}
-          </p>
-        </div>
-        {live && !viewOnlyRef.current && android && (
-          <div className="flex items-center gap-1" role="group" aria-label="The tablet's buttons">
-            <button type="button" className={cn(DARK_BTN, 'w-12 px-0')} title="Back" aria-label="Back" data-testid="remote-nav-back" onClick={() => input({ kind: 'nav', action: 'back' })}><ChevronLeft className="w-5 h-5" /></button>
-            <button type="button" className={cn(DARK_BTN, 'w-12 px-0')} title="Home" aria-label="Home" data-testid="remote-nav-home" onClick={() => input({ kind: 'nav', action: 'home' })}><Circle className="w-4 h-4" /></button>
-            <button type="button" className={cn(DARK_BTN, 'w-12 px-0')} title="Recent apps" aria-label="Recent apps" data-testid="remote-nav-recents" onClick={() => input({ kind: 'nav', action: 'recents' })}><Square className="w-4 h-4" /></button>
-            <button type="button" className={cn(DARK_BTN, 'w-12 px-0')} title="Notifications" aria-label="Notifications" onClick={() => input({ kind: 'nav', action: 'notifications' })}><Bell className="w-4 h-4" /></button>
+    // kit-ok: full screen, the bar and the picture fill it where the browser has no full screen of its own
+    <div ref={stageRef} className={cn('flex flex-col h-full overflow-hidden bg-background', full && 'fixed inset-0 z-50')} data-testid="remote-viewer">
+      <WorkBar className="flex-wrap" title={(
+        <span className="inline-flex items-center gap-2 max-w-[60vw]">
+          <Link to="/pos/remote" className={btnCls('quiet', 'w-12 px-0 -ml-3')} aria-label="Back to Remote access" title="Back to Remote access" data-testid="remote-back"><ArrowLeft className="w-5 h-5" /></Link>
+          <span className="truncate">{agent.name}</span>
+        </span>
+      )}>
+        <p className="text-sm text-muted-foreground flex-1 min-w-[10rem]" data-testid="remote-phase">
+          {live ? (viewOnlyRef.current ? 'You are watching. Nothing you do here reaches it.' : 'You are connected.')
+            : phase === 'asking' ? (ask?.ask ? `Waiting for someone there to allow it, ${left} seconds left.` : 'Connecting…')
+              : phase === 'starting' ? 'Starting…'
+                : phase === 'ended' ? endReasonText(reason) + '.'
+                  : (agent.venue_name ? agent.venue_name + ', ' : '') + PLATFORM_NAMES[agent.platform] + '.'}
+        </p>
+        {steer && android && (
+          <div className="flex items-center" role="group" aria-label="The tablet's buttons">
+            <IconBtn icon={ChevronLeft} label="Back, on the tablet" data-testid="remote-nav-back" onClick={press('back')} />
+            <IconBtn icon={Circle} label="Home, on the tablet" data-testid="remote-nav-home" onClick={press('home')} />
+            <IconBtn icon={Square} label="Recent apps, on the tablet" data-testid="remote-nav-recents" onClick={press('recents')} />
+            <IconBtn icon={Bell} label="Notifications, on the tablet" onClick={press('notifications')} />
           </div>
         )}
-        {live && !viewOnlyRef.current && !android && (
-          <button type="button" className={DARK_BTN} data-testid="remote-sas" onClick={() => input({ kind: 'sas' })} title="Ctrl+Alt+Del">
-            <KeyRound className="w-4 h-4" /> Ctrl+Alt+Del
-          </button>
-        )}
-        {live && !viewOnlyRef.current && (
-          <button type="button" className={cn(DARK_BTN, typing && 'bg-white/25')} aria-pressed={typing} data-testid="remote-type" onClick={() => setTyping(t => !t)}>
-            <Keyboard className="w-4 h-4" /> Type text
-          </button>
-        )}
+        {steer && !android && <Btn data-testid="remote-sas" onClick={() => input({ kind: 'sas' })}><KeyRound className="w-4 h-4" /> Ctrl+Alt+Del</Btn>}
+        {steer && <Btn aria-pressed={typing} aria-expanded={typing} data-testid="remote-type" onClick={() => setTyping(t => !t)} className={cn(typing && 'bg-foreground text-background hover:bg-foreground office:hover:bg-foreground')}><Keyboard className="w-4 h-4" /> Type words</Btn>}
         {live && screens.length > 1 && (
-          <select value={screen.index} onChange={e => input({ kind: 'screen', index: Number(e.target.value) })} aria-label="Screen" data-testid="remote-screen"
-            className="h-12 rounded-lg bg-white/10 text-white text-sm px-3 touch-manipulation">
-            {screens.map((s, i) => <option key={i} value={i} className="text-black">Screen {i + 1}{s.primary ? ' (main)' : ''} · {s.w} x {s.h}</option>)}
-          </select>
+          <Pick value={screen.index} onChange={v => input({ kind: 'screen', index: Number(v) })} label="Which screen" data-testid="remote-screen"
+            options={screens.map((s, i) => ({ value: i, label: 'Screen ' + (i + 1) + (s.primary ? ', the main one' : '') }))} />
         )}
         {live && (
-          <select value={quality} onChange={e => { setQuality(e.target.value); send({ type: 'quality', value: e.target.value }) }} aria-label="Picture" data-testid="remote-quality"
-            className="h-12 rounded-lg bg-white/10 text-white text-sm px-3 touch-manipulation">
-            {Object.entries(QUALITIES).map(([k, q]) => <option key={k} value={k} className="text-black">{q.label}</option>)}
-          </select>
+          <Pick value={quality} onChange={v => { setQuality(v); send({ type: 'quality', value: v }) }} label="Picture" data-testid="remote-quality"
+            options={Object.entries(QUALITIES).map(([value, q]) => ({ value, label: 'Picture: ' + q.label.toLowerCase() }))} />
         )}
-        <button type="button" className={cn(DARK_BTN, 'w-12 px-0')} onClick={toggleFull} aria-label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen' : 'Full screen'} data-testid="remote-full">
-          {full ? <Minimize2 className="w-5 h-5" /> : <Maximize2 className="w-5 h-5" />}
-        </button>
-        {(phase === 'asking' || live) && (
-          <button type="button" className={cn(BTN, 'bg-red-600 text-white hover:bg-red-700')} onClick={disconnect} data-testid="remote-disconnect">
-            <Unplug className="w-4 h-4" /> Disconnect
-          </button>
-        )}
-      </div>
+        {live && <Btn onClick={toggleFull} data-testid="remote-full">{full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />} {full ? 'Leave full screen' : 'Full screen'}</Btn>}
+        {(phase === 'asking' || live) && <Btn kind="danger" onClick={disconnect} data-testid="remote-disconnect"><Unplug className="w-4 h-4" /> Disconnect</Btn>}
+      </WorkBar>
 
-      {live && typing && !viewOnlyRef.current && (
-        <form className="flex flex-wrap gap-2 px-3 py-2 bg-neutral-950 border-b border-white/10" onSubmit={e => { e.preventDefault(); sendText() }}>
-          <input value={text} onChange={e => setText(e.target.value)} maxLength={500} autoFocus placeholder={`Words to type on ${agent.name}`}
-            data-testid="remote-text" className="flex-1 min-w-[12rem] h-12 rounded-lg bg-white text-black px-3 text-sm" />
-          <button type="submit" className={cn(BTN, 'bg-white text-black')} disabled={!text} data-testid="remote-text-send">Send</button>
-          {android && <button type="button" className={DARK_BTN} onClick={() => input({ kind: 'key', action: 'down', key: 'Enter', code: 'Enter' })}>Enter</button>}
-          {android && <button type="button" className={DARK_BTN} onClick={() => input({ kind: 'key', action: 'down', key: 'Backspace', code: 'Backspace' })}>Delete</button>}
+      {steer && typing && (
+        <form className="flex flex-wrap gap-2 px-4 sm:px-6 pb-2" onSubmit={e => { e.preventDefault(); sendText() }}>
+          <input value={text} onChange={e => setText(e.target.value)} maxLength={500} autoFocus placeholder={`Words to type on ${agent.name}`} aria-label={`Words to type on ${agent.name}`}
+            data-testid="remote-text" className={cn(inputCls, 'flex-1 w-auto min-w-[12rem]')} />
+          <Btn type="submit" disabled={!text} data-testid="remote-text-send">Type it there</Btn>
+          {android && <Btn onClick={() => input({ kind: 'key', action: 'down', key: 'Enter', code: 'Enter' })}>Enter</Btn>}
+          {android && <Btn onClick={() => input({ kind: 'key', action: 'down', key: 'Backspace', code: 'Backspace' })}>Delete</Btn>}
         </form>
       )}
 
-      {live && controlOff && !viewOnlyRef.current && (
-        <p data-testid="remote-control-off" className="px-4 py-2 text-sm bg-amber-500 text-black">
-          You can see this tablet but not control it: control isn't switched on in its accessibility settings (Remote support in the Macaroonie app takes you there).
-        </p>
+      {steer && controlOff && (
+        <div className="px-4 sm:px-6 pb-2"><Note testid="remote-control-off">You can see this tablet and not control it: control isn't switched on in its accessibility settings. On the tablet, Remote support in the Macaroonie app takes you there.</Note></div>
       )}
 
-      <div ref={boxRef} className="flex-1 min-h-0 relative flex items-center justify-center overflow-hidden p-2">
+      <div ref={boxRef} className={cn('flex-1 min-h-0 relative flex items-center justify-center overflow-hidden p-2', live ? 'bg-neutral-900' : 'bg-ground')}>
         <canvas ref={canvasRef} tabIndex={0} data-testid="remote-canvas" aria-label={agent.name + '\'s screen'}
           className={cn('bg-black outline-none touch-none select-none', !live && 'hidden', viewOnlyRef.current ? 'cursor-default' : 'cursor-crosshair')}
           style={frameSize ? { width: frameSize.w * fit, height: frameSize.h * fit } : undefined}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
           onContextMenu={e => e.preventDefault()} onKeyDown={e => key(e, 'down')} onKeyUp={e => key(e, 'up')} />
-        {live && !frameSize && <Loader2 className="absolute w-6 h-6 animate-spin text-white/60" />}
+        {live && !frameSize && <Loader2 className="absolute w-6 h-6 animate-spin text-white/60" aria-label="Loading" />}
 
         {!live && (
-          <div className="max-w-md w-full rounded-2xl bg-white text-black p-6 space-y-4 shadow-xl" data-testid="remote-panel">
-            <div className="flex items-center gap-3">
-              <PlatformIcon platform={agent.platform} className="w-8 h-8 text-muted-foreground" />
-              <div className="min-w-0">
-                <p className="font-semibold truncate">{agent.name}</p>
-                <div className="flex items-center gap-2"><StatePill agent={agent} /></div>
+          <div className="max-w-md w-full max-h-full overflow-y-auto rounded-2xl bg-background p-6 space-y-4 shadow-xl" data-testid="remote-panel">
+            <div className="flex items-start gap-3">
+              <PlatformIcon platform={agent.platform} className="w-8 h-8 text-muted-foreground shrink-0" />
+              <div className="min-w-0 space-y-1">
+                <p className="flex flex-wrap items-center gap-2"><span className="text-lg font-extrabold break-words min-w-0">{agent.name}</span> <StatePill agent={agent} /></p>
+                {deviceLine(agent) && <p className="text-sm text-muted-foreground break-words">{deviceLine(agent)}</p>}
               </div>
             </div>
-            {deviceLine(agent) && <p className="text-xs text-muted-foreground">{deviceLine(agent)}</p>}
-            {phase === 'ended' && <p className="text-sm" data-testid="remote-ended">{endReasonText(reason)}.</p>}
+            {phase === 'ended' && <Note tone={reason === 'viewer' ? 'info' : 'due'} testid="remote-ended">{endReasonText(reason)}.</Note>}
             {phase === 'asking' && (
-              <p className="text-sm flex items-center gap-2">
+              <p className="text-sm flex items-center gap-2" role="status">
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                {ask?.ask ? `Asking the person at ${agent.name} to allow it. ${left} s left.` : 'Connecting…'}
+                {ask?.ask ? `Asking the person at ${agent.name} to allow it. ${left} seconds left.` : 'Connecting…'}
               </p>
             )}
-            {error && <p className="text-sm text-red-700" data-testid="remote-error">{error.message}</p>}
-            {agent.session && phase === 'idle' && (
-              <p className="text-sm text-amber-800">{agent.session.started_by_name || 'Someone'} is connected to it now.</p>
-            )}
-            {!agent.can_use && <p className="text-sm text-muted-foreground">Your role can see this device but not connect to it.</p>}
+            {error && <div data-testid="remote-error"><ErrorNote error={error} /></div>}
+            {agent.session && phase === 'idle' && <Note>{agent.session.started_by_name || 'Someone'} is connected to it now. You can connect when they are done.</Note>}
+            {!agent.can_use && <p className="text-sm text-muted-foreground">Your role can see this device and not connect to it. Ask an owner or admin if you need to.</p>}
             {agent.can_use && (phase === 'idle' || phase === 'ended') && (
               <>
-                <label className="flex items-center gap-3 min-h-[48px] cursor-pointer touch-manipulation">
-                  <input type="checkbox" checked={viewOnly} onChange={e => setViewOnly(e.target.checked)} className="w-5 h-5" data-testid="remote-view-only" />
-                  <span className="text-sm"><Eye className="inline w-4 h-4 mr-1" />View only: see the screen, send nothing</span>
-                </label>
-                <button type="button" className={cn(BTN, 'w-full bg-primary text-primary-foreground')} disabled={!agent.online || !!agent.session}
-                  onClick={connect} data-testid="remote-start">
+                <Check checked={viewOnly} onChange={setViewOnly} label="Only watch" hint="You see its screen, and nothing you do here reaches it." testid="remote-view-only" />
+                <Btn kind="main" className="w-full" busy={false} disabled={!agent.online || !!agent.session} onClick={connect} data-testid="remote-start">
                   <ScreenShare className="w-4 h-4" /> {phase === 'ended' ? 'Connect again' : 'Connect'}
-                </button>
-                {!agent.online && <p className="text-xs text-muted-foreground">It isn't online: check it is on and connected to the internet.</p>}
-                {agent.consent === 'ask'
-                  ? <p className="text-xs text-muted-foreground">It asks the person at it to allow the session.</p>
-                  : <p className="text-xs text-muted-foreground">It doesn't ask: the session starts at once, and it shows who is connected.</p>}
+                </Btn>
+                {!agent.online && <p className="text-sm">{agent.linked ? 'It isn\'t online. Check it is switched on and on the internet.' : 'It isn\'t linked. Link it again on Remote access.'}</p>}
+                <p className="text-sm text-muted-foreground">{agent.consent === 'ask'
+                  ? 'The person at it is asked to allow this first.'
+                  : 'Nobody is asked: you see its screen at once. It shows there who is connected.'}</p>
               </>
             )}
-            {phase === 'starting' && <p className="text-sm flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Starting…</p>}
+            {phase === 'starting' && <p className="text-sm flex items-center gap-2" role="status"><Loader2 className="w-4 h-4 animate-spin" /> Starting…</p>}
           </div>
         )}
       </div>
     </div>
   )
 }
+
+export default inRole('remote_access', 'Remote access', RemoteViewer)

@@ -1,172 +1,294 @@
 // src/components/pos/KiosksSection.jsx
 //
-// Store tech > Kiosks: self-order kiosks (docs/POS.md section 10). A kiosk
-// is a till device of kind 'kiosk', set up like a till: open the kiosk
-// address on it, it shows a code, type the code here (or scan its QR code
-// with a phone: the installer app).
+// Store tech > Kiosks (/pos/kiosks): self-order kiosks (docs/POS.md section
+// 10). A kiosk is a till device of kind 'kiosk', set up like a till: open the
+// kiosk address on it, it shows a code, type the code here (or scan its QR
+// code with a phone: the installer app). Its windows are the tills' own
+// (TillsSection.jsx): the code, its settings, a new device for it, taking it off.
 // Guests order and pay on it; its orders are counter checks in its revenue
 // stream, so they reach the tills' Counter list, the kitchen, the reports and
-// Cash Recon like any other. How it looks and behaves is a kiosk design:
-// company-wide, listed on the Kiosk designer page (Store tech > Kiosk
+// Cash-up like any other. How it looks and behaves is a kiosk design: the
+// whole group's, listed on the Kiosk designer page (Store tech > Kiosk
 // designer, /pos/kiosk-designs: KioskDesignsSection below, its own menu entry
 // since migration 241) and edited at /pos/kiosk-designs/:id with a live
-// preview.
+// preview. What both pages say comes from kioskSetupWords.js.
 
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Pencil, Copy, Tablet, Palette, AlertTriangle, Paintbrush, TabletSmartphone } from 'lucide-react'
+import { Copy, Paintbrush, Plus, TabletSmartphone } from 'lucide-react'
 import { designProblems } from '@shared/kiosk.js'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, PageLink, ago } from './shared'
-import { status, deviceUrl, InstallerLine, ShownCodeField, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices, OrderNumbersField, orderRangeOf, orderRangeReady } from './TillsSection'
+import {
+  Btn, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, PageLink, Pick, Section, btnCls, inputCls,
+} from '@/components/kit'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Fold } from './shared'
+import { TechPage } from './TechPage'
+import { Facts, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
+import { agoWords, codeProblem, deviceNow, devicesSentence } from './deviceWords'
+import {
+  DeviceRow, InstallerLine, LinkDeviceButton, LinkDeviceModal, OrderNumbersField, RemovedDevices, ReusePick, ShownCodeField, TakeOff,
+  codeReady, defaultReuse, deviceUrl, linkShownCode, orderRangeOf, orderRangeReady, reuseLabel,
+} from './TillsSection'
 import { CardMachinePick, useCardReaders } from './CardMachinesSection'
+import { designGoes, designOf, designsSentence, kioskLines, kiosksShowing, showsOn } from './kioskSetupWords'
 
-/** The design a kiosk shows: its own pick, else the company's first design. */
-export function kioskDesign(setup, device) {
-  const designs = setup.kiosk_designs || []
-  return designs.find(d => d.id === device?.settings?.design_id) || designs[0] || null
-}
+/** The design a kiosk shows: its own pick, else the group's first design. */
+export const kioskDesign = (setup, device) => designOf(setup.kiosk_designs || [], device)
 
-function KioskModal({ venueId, setup, device, onClose }) {
-  const api = useApi()
-  const qc = useQueryClient()
+// ── A kiosk's settings ─────────────────────────────────
+
+const formOf = device => {
   const s = device?.settings || {}
-  const [code, setCode] = useState('')
-  const [reuseId, setReuseId] = useState(() => device ? null : defaultReuse(setup, 'kiosk'))
-  const [form, setForm] = useState({
+  return {
     name: device?.name || '',
     revenue_stream_id: s.revenue_stream_id || '',
     design_id: s.design_id || '',
     card_reader: s.card_reader || 'none',
     receipt_printer_id: s.receipt_printer_id || '',
     order_numbers: orderRangeOf(device),
-  })
-  const set = patch => setForm(f => ({ ...f, ...patch }))
-  const body = () => ({
-    name: form.name.trim(),
-    settings: {
-      mode: 'counter',
-      revenue_stream_id: form.revenue_stream_id || null,
-      design_id: form.design_id || null,
-      card_reader: form.card_reader,
-      receipt_printer_id: form.receipt_printer_id || null,
-      ...(device && orderRangeReady(form.order_numbers) ? { order_numbers: form.order_numbers } : {}),
-    },
-  })
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
-  const save = useMutation({
-    mutationFn: () => device
-      ? api.patch(`/pos/devices/${device.id}`, body())
-      : linkShownCode(api, venueId, 'kiosk', code, reuseId ? { device_id: reuseId } : body()),
-    onSuccess: () => { refresh(); onClose() },
-  })
-  const remove = useMutation({
-    mutationFn: () => api.delete(`/pos/devices/${device.id}`),
-    onSuccess: () => { refresh(); onClose() },
-  })
-  const design = kioskDesign(setup, { settings: { design_id: form.design_id } })
-  const problems = design ? designProblems(design.settings, { card_reader: form.card_reader }) : []
+  }
+}
+
+// What PATCH /pos/devices/:id and .../link take: the settings are replaced whole.
+const bodyOf = (form, device) => ({
+  name: form.name.trim(),
+  settings: {
+    mode: 'counter',
+    revenue_stream_id: form.revenue_stream_id || null,
+    design_id: form.design_id || null,
+    card_reader: form.card_reader,
+    receipt_printer_id: form.receipt_printer_id || null,
+    ...(device && orderRangeReady(form.order_numbers) ? { order_numbers: form.order_numbers } : {}),
+  },
+})
+
+const problemsOf = (setup, settings) => {
+  const design = kioskDesign(setup, { settings })
+  return design ? designProblems(design.settings, settings) : []
+}
+
+function NameField({ form, set, autoFocus }) {
   return (
-    <Modal title={device ? 'Edit ' + device.name : 'Add a kiosk'} onClose={onClose}
-      footer={<>
-        <Btn variant="primary" className="flex-1" disabled={(!reuseId && !form.name.trim()) || (!device && !codeReady(code)) || (device && !orderRangeReady(form.order_numbers)) || save.isPending} onClick={() => save.mutate()} data-testid="device-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} {device ? 'Save' : reuseId ? reuseLabel(setup, reuseId) : 'Add the kiosk'}
-        </Btn>
-        {device && <ConfirmDelete label="Remove kiosk" confirmLabel="Yes, remove" onConfirm={() => remove.mutate()} disabled={remove.isPending} />}
-      </>}>
-      {!device && <ShownCodeField setup={setup} kind="kiosk" value={code} onChange={setCode} autoFocus />}
-      {!device && <ReusePick setup={setup} kind="kiosk" value={reuseId} onChange={setReuseId} />}
-      {!reuseId && <>
-        <Field label="Name" hint="Shown in Store tech and on the tills' Counter list, e.g. Kiosk 1, Door kiosk.">
-          <input className={inputCls} value={form.name} maxLength={60} onChange={e => set({ name: e.target.value })} placeholder="e.g. Kiosk 1" />
+    <Field label="Name" hint="Staff see it on the tills' Counter list, and it is in the reports.">
+      <input className={inputCls} value={form.name} maxLength={60} onChange={e => set({ name: e.target.value })} placeholder="e.g. Kiosk 1, Door kiosk" autoFocus={autoFocus} />
+    </Field>
+  )
+}
+
+/** Every setting but the name, in groups by what guests notice. */
+function KioskFields({ venueId, setup, device, form, set }) {
+  const designs = setup.kiosk_designs || []
+  return (
+    <>
+      <Section title="What guests see">
+        <Field label="Design" hint="Its colours, start screen, languages and ways to pay. Designs are made on the Kiosk designer page.">
+          <Pick value={form.design_id} onChange={v => set({ design_id: v })} label="Design" className="w-full"
+            options={[{ value: '', label: designs.length ? 'The first design, ' + designs[0].name : 'The standard look' }, ...designs.map(d => ({ value: d.id, label: d.name }))]} />
         </Field>
-        <Field label="Revenue stream" hint="Where its sales are counted. The stream's order types are the ones the kiosk offers (Staying or going?), and the stream decides whether it asks for a name or a table number.">
-          <select className={inputCls} value={form.revenue_stream_id} onChange={e => set({ revenue_stream_id: e.target.value })}>
-            <option value="">First one in the list</option>
-            {setup.revenue_streams.filter(r => r.is_active).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
+        <Field label="Revenue stream" hint="It decides the menus and order types guests are offered (staying or going), whether they are asked for a name or a table number, and where the sales are counted.">
+          <Pick value={form.revenue_stream_id} onChange={v => set({ revenue_stream_id: v })} label="Revenue stream" className="w-full"
+            options={[{ value: '', label: 'The first one in the list' }, ...setup.revenue_streams.filter(r => r.is_active || r.id === form.revenue_stream_id).map(r => ({ value: r.id, label: r.name }))]} />
         </Field>
-        <Field label="Design" hint="Colours, start screen, languages, how choices are shown, ways to pay. Designs are made in the Kiosk designer.">
-          <select className={inputCls} value={form.design_id} onChange={e => set({ design_id: e.target.value })}>
-            <option value="">{setup.kiosk_designs?.length ? 'The first design (' + setup.kiosk_designs[0].name + ')' : 'The standard look (no designs yet)'}</option>
-            {(setup.kiosk_designs || []).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </Field>
+      </Section>
+      <Section title="Paying and receipts">
         <CardMachinePick venueId={venueId} kiosk value={form.card_reader} onChange={v => set({ card_reader: v })} />
-        <Field label="Receipt printer" hint="Receipts the guest asks for. Until the venue hub is set up, the kiosk prints through its own browser.">
-          <select className={inputCls} value={form.receipt_printer_id} onChange={e => set({ receipt_printer_id: e.target.value })}>
-            <option value="">None</option>
-            {setup.printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+        {problemsOf(setup, { card_reader: form.card_reader, design_id: form.design_id }).map(p => <Note key={p}>{p}</Note>)}
+        <Field label="Receipt printer" hint="For a receipt the guest asks for. With none, the kiosk prints through its own browser.">
+          <Pick value={form.receipt_printer_id} onChange={v => set({ receipt_printer_id: v })} label="Receipt printer" className="w-full"
+            options={[{ value: '', label: 'None' }, ...setup.printers.filter(p => p.is_active || p.id === form.receipt_printer_id).map(p => ({ value: p.id, label: p.name + (p.is_active ? '' : ' (switched off)') }))]} />
         </Field>
         <OrderNumbersField setup={setup} device={device} value={form.order_numbers} onChange={v => set({ order_numbers: v })} />
-        {problems.map(p => (
-          <p key={p} className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0" /> {p}</p>
-        ))}
-      </>}
-      <ErrorNote error={save.error || remove.error} />
+      </Section>
+    </>
+  )
+}
+
+function KioskSettings({ venueId, setup, device, now, onReplace, onClose }) {
+  const api = useApi()
+  const changed = useSetupChanged(venueId)
+  const [start] = useState(() => formOf(device))
+  const [form, setForm] = useState(start)
+  const set = patch => setForm(f => ({ ...f, ...patch }))
+  const dirty = JSON.stringify(form) !== JSON.stringify(start)
+  const save = useMutation({
+    mutationFn: () => api.patch(`/pos/devices/${device.id}`, bodyOf(form, device)),
+    onSuccess: () => { changed(); onClose() },
+  })
+  useUnsavedWork(dirty && !save.isSuccess)
+  const why = !form.name.trim() ? 'Give the kiosk a name.' : !orderRangeReady(form.order_numbers) ? 'Put its counter order numbers right first, under Paying and receipts.' : null
+  const st = deviceNow(device, now)
+  return (
+    <Drawer title={start.name + ' settings'} onClose={onClose} wide dirty={dirty}
+      footer={<WindowFoot label="Save changes" busy={save.isPending} disabled={!dirty || !!why} onSave={() => save.mutate()} onCancel={onClose} error={save.error} why={why} testid="device-save" />}>
+      <ReadOnlyFieldset disabled={save.isPending} className="space-y-4">
+        <Section title="The kiosk"><NameField form={form} set={set} /></Section>
+        <KioskFields venueId={venueId} setup={setup} device={device} form={form} set={set} />
+        <Section title="The screen it is on">
+          <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone={st.tone}>{st.word}</Chip> {st.todo}</p>
+          <div className="flex flex-wrap gap-2">
+            <LinkDeviceButton device={device} onClick={onReplace} disabled={dirty} />
+            <TakeOff venueId={venueId} device={device} disabled={dirty} onGone={onClose} text="A guest who is ordering on it loses the order." />
+          </div>
+          {dirty && <p className="text-sm text-muted-foreground">Save your changes first to replace the device or take it off.</p>}
+          <Fold id="kiosk-details" title="Technical details">
+            <Facts rows={[
+              ['Short name', device.short_code], ['Last seen', agoWords(device.last_seen_at, now)], ['App version', device.app_version], ['Browser', device.user_agent],
+            ]} />
+            <p className="text-sm text-muted-foreground">
+              Its address is <span className="font-medium text-foreground break-all" data-testid="kiosk-address">{deviceUrl(setup, 'kiosk')}</span>. Set it as the
+              start page of the kiosk&apos;s browser. So that guests can&apos;t leave it, run Chrome in kiosk mode or use a kiosk browser such as Fully Kiosk.
+            </p>
+          </Fold>
+        </Section>
+      </ReadOnlyFieldset>
+    </Drawer>
+  )
+}
+
+// ── Add a kiosk: the code, a name, linked ──────────────
+
+function AddKiosk({ venueId, setup, now, onSettings, onClose }) {
+  const atVenue = useAtVenue(venueId)
+  const api = useApi()
+  const changed = useSetupChanged(venueId)
+  const [step, setStep] = useState('code')
+  const [code, setCode] = useState('')
+  const [reuseId, setReuseId] = useState(() => defaultReuse(setup, 'kiosk'))
+  const [form, setForm] = useState(() => formOf(null))
+  const set = patch => setForm(f => ({ ...f, ...patch }))
+  const check = useMutation({
+    mutationFn: async () => {
+      const problem = codeProblem(await api.post('/installer/lookup', { code }), 'kiosk')
+      if (problem) throw new Error(problem)
+    },
+    onSuccess: () => setStep('name'),
+  })
+  const link = useMutation({
+    mutationFn: () => linkShownCode(api, venueId, 'kiosk', code, reuseId ? { device_id: reuseId } : bodyOf(form, null)),
+    onSuccess: () => { changed(); setStep('done') },
+  })
+  const next = () => { if (codeReady(code) && !check.isPending) check.mutate() }
+
+  if (step === 'done') {
+    const made = link.data?.device
+    const device = setup.devices.find(d => d.id === made?.id) || made
+    const st = deviceNow(device, now)
+    const problems = problemsOf(setup, device.settings || {})
+    return (
+      <Modal title={device.name + ' is linked'} onClose={onClose} dirty={false} testid="kiosk-linked"
+        footer={<WindowFoot label="Done" onSave={onClose}><Btn onClick={() => onSettings(device.id)}>Its settings</Btn></WindowFoot>}>
+        <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone={st.tone}>{st.word}</Chip> {st.tone === 'done' ? 'Guests can order on it.' : 'The kiosk opens on the screen in a few seconds.'}</p>
+        {problems.map(p => <Note key={p}>{p}</Note>)}
+        <p className="text-sm text-muted-foreground">So that guests can&apos;t leave it, run Chrome in kiosk mode or use a kiosk browser such as Fully Kiosk, with the kiosk&apos;s address as its start page.</p>
+      </Modal>
+    )
+  }
+  const naming = step === 'name'
+  return (
+    <Modal title={'Add a kiosk' + atVenue} onClose={onClose} testid="kiosk-add-window"
+      footer={(
+        <WindowFoot testid={naming ? 'device-save' : 'kiosk-code-next'} label={!naming ? 'Next: name it' : reuseId ? reuseLabel(setup, reuseId) : 'Link the kiosk'}
+          busy={check.isPending || link.isPending} disabled={naming ? !reuseId && !form.name.trim() : !codeReady(code)}
+          onSave={naming ? () => link.mutate() : next} error={naming ? link.error : check.error}
+          onCancel={naming ? () => { link.reset(); setStep('code') } : onClose} cancel={naming ? 'Back' : 'Cancel'} />
+      )}>
+      <ReadOnlyFieldset disabled={check.isPending || link.isPending} className="space-y-4">
+        {!naming ? (
+          <ShownCodeField setup={setup} kind="kiosk" value={code} onChange={v => { setCode(v); check.reset() }} onEnter={next} autoFocus />
+        ) : (
+          <>
+            <ReusePick setup={setup} kind="kiosk" value={reuseId} onChange={setReuseId} />
+            {!reuseId && (
+              <>
+                <NameField form={form} set={set} />
+                <KioskFields venueId={venueId} setup={setup} device={null} form={form} set={set} />
+              </>
+            )}
+          </>
+        )}
+      </ReadOnlyFieldset>
     </Modal>
   )
 }
 
-function KioskDevices({ venueId, setup }) {
-  const [editing, setEditing] = useState(null) // device | 'new' | null
-  const [linking, setLinking] = useState(null) // device
-  const rcName = id => setup.revenue_streams.find(r => r.id === id)?.name
+function Kiosks({ venueId, setup: read, canManage }) {
+  const { setup, now } = useLiveSetup(venueId, read)
+  const [params, setParams] = useSearchParams()
+  const [open, setOpen] = useState(() => (canManage && params.get('kiosk') ? { settings: params.get('kiosk') } : null)) // { add } | { settings: id } | { replace: id }
+  useEffect(() => { if (params.get('kiosk')) setParams({}, { replace: true }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const { data: readers = [] } = useCardReaders(venueId)
-  const machineName = id => readers.find(r => r.id === id)?.name
-  const live = setup.devices.filter(d => !d.revoked_at && d.kind === 'kiosk')
-  const removed = setup.devices.filter(d => d.revoked_at && d.kind === 'kiosk')
+  const machine = id => readers.find(r => r.id === id)?.name
+  const kiosks = setup.devices.filter(d => d.kind === 'kiosk')
+  const live = kiosks.filter(d => !d.revoked_at)
+  const at = id => kiosks.find(d => d.id === id)
+  const close = () => setOpen(null)
+  const designs = setup.kiosk_designs || []
+  const add = canManage && <Btn kind="main" onClick={() => setOpen({ add: true })} data-testid="kiosk-add"><Plus className="w-4 h-4" /> Add a kiosk</Btn>
   return (
-    <Section title="Kiosks" hint="Self-order screens: guests choose, pay and get an order number. Their orders go to the kitchen and show on the tills' Counter list like any counter order."
-      actions={<Btn variant="primary" onClick={() => setEditing('new')}><Plus className="w-4 h-4" /> Add a kiosk</Btn>}>
-      {!live.length && (
-        <div className="text-sm text-muted-foreground flex items-start gap-3">
-          <Tablet className="w-5 h-5 shrink-0 mt-0.5" />
-          <p>No kiosks yet. Open <span className="font-medium text-foreground">{deviceUrl(setup, 'kiosk')}</span> on the kiosk screen in Chrome: it shows a code. Press <span className="font-medium text-foreground">Add a kiosk</span> and type it, or scan its QR code with a phone. For a kiosk that guests can't leave, run Chrome in kiosk mode (or a kiosk browser such as Fully Kiosk).</p>
-        </div>
-      )}
-      {!!live.length && (
-        <div className="rounded-xl border divide-y">
+    <TechPage says={devicesSentence(live, 'kiosk', now)} tools={!!live.length && add}>
+      {!live.length ? (
+        <EmptyPage icon={TabletSmartphone} title="No kiosks here yet"
+          text="A kiosk is a touch screen guests order and pay on by themselves. Their orders go to the kitchen and to the tills' Counter list.">{add}</EmptyPage>
+      ) : (
+        <div className="rounded-xl border bg-background divide-y overflow-hidden">
           {live.map(d => {
-            const st = status(d)
-            const design = kioskDesign(setup, d)
-            const problems = design ? designProblems(design.settings, d.settings || {}) : []
+            const problems = problemsOf(setup, d.settings || {})
             return (
-              <div key={d.id} className="flex flex-wrap items-center gap-3 px-3 py-2" data-testid="kiosk-row">
-                <span className="w-11 h-11 rounded-lg bg-muted flex items-center justify-center text-xs font-semibold shrink-0">{d.short_code}</span>
-                <div className="flex-1 min-w-[180px]">
-                  <p className="text-sm font-medium">{d.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {design ? design.name : 'Standard look'}
-                    {rcName(d.settings?.revenue_stream_id) ? ' · ' + rcName(d.settings.revenue_stream_id) : ''}
-                    {' · '}{machineName(d.settings?.card_reader) ? 'Card machine: ' + machineName(d.settings.card_reader) : 'No card machine'}
-                    {d.settings?.order_numbers ? ' · Orders ' + d.settings.order_numbers.from + '-' + d.settings.order_numbers.to : ''}
-                  </p>
-                  <p className={cn('text-xs', st.tone === 'ok' ? 'text-green-700' : st.tone === 'warn' ? 'text-amber-700' : 'text-muted-foreground')}>{st.text}</p>
-                  {problems.map(p => <p key={p} className="text-xs text-amber-800 flex gap-1 items-start"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" /> {p}</p>)}
-                </div>
-                <LinkDeviceButton device={d} onClick={() => setLinking(d)} />
-                <Btn onClick={() => setEditing(d)} title={'Edit ' + d.name}><Pencil className="w-4 h-4" /></Btn>
+              <div key={d.id}>
+                <DeviceRow device={d} now={now} lines={kioskLines(d, setup, machine(d.settings?.card_reader))} testid="kiosk-row">
+                  {deviceNow(d, now).tone !== 'done' && <LinkDeviceButton device={d} onClick={() => setOpen({ replace: d.id })} />}
+                  <Btn onClick={() => setOpen({ settings: d.id })} title={'Settings for ' + d.name} data-testid="kiosk-settings">Settings</Btn>
+                </DeviceRow>
+                {problems.length > 0 && <div className="px-4 pb-3 space-y-2">{problems.map(p => <Note key={p}>{p}</Note>)}</div>}
               </div>
             )
           })}
         </div>
       )}
-      <RemovedDevices devices={removed} onBringBack={setLinking} />
-      <p className="text-xs text-muted-foreground">Kiosk address: <span className="font-medium text-foreground break-all" data-testid="kiosk-address">{deviceUrl(setup, 'kiosk')}</span> (set it as the start page of the kiosk browser)</p>
+      <PageLink to="/pos/kiosk-designs" icon={Paintbrush} title="How they look and work" label="Open the Kiosk designer" testId="kiosk-designer-link">{designsSentence(designs, live)}</PageLink>
       <InstallerLine setup={setup} />
-      {editing && (
-        <KioskModal venueId={venueId} setup={setup} device={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
-      )}
-      {linking && <LinkDeviceModal venueId={venueId} setup={setup} device={linking} onClose={() => setLinking(null)} />}
-    </Section>
+      <RemovedDevices devices={kiosks.filter(d => d.revoked_at)} onBringBack={d => setOpen({ replace: d.id })} />
+      {open?.add && <AddKiosk venueId={venueId} setup={setup} now={now} onSettings={id => setOpen({ settings: id })} onClose={close} />}
+      {at(open?.settings) && <KioskSettings key={open.settings} venueId={venueId} setup={setup} device={at(open.settings)} now={now} onReplace={() => setOpen({ replace: open.settings })} onClose={close} />}
+      {at(open?.replace) && <LinkDeviceModal venueId={venueId} setup={setup} device={at(open.replace)} onClose={close} />}
+    </TechPage>
   )
 }
 
-function KioskDesigns({ venueId, setup, canManage }) {
+// A venue at a time: what was open at one never shows at the next.
+export default function KiosksSection(props) {
+  return <Kiosks key={props.venueId} {...props} />
+}
+
+// ── The designs (/pos/kiosk-designs) ───────────────────
+
+/** A design's start screen drawn small: its colours, its first picture, its logo and its buttons. */
+function DesignPicture({ design }) {
+  const { brand, start } = design.settings
+  const c = brand.colors
+  const [broken, setBroken] = useState(false)
+  const picture = !broken && start.media.find(m => m.type === 'image')?.url
+  const full = start.layout === 'full'
+  const button = <span className="block h-2.5 rounded-[3px]" style={{ background: c.primary === 'transparent' ? c.text : c.primary }} />
+  return (
+    <span className="own-look relative w-[72px] h-32 shrink-0 rounded-lg overflow-hidden border flex flex-col" style={{ background: c.background }} aria-hidden="true">
+      <span className={cn('block overflow-hidden', full ? 'absolute inset-0' : 'h-16')} style={{ background: c.accent === 'transparent' ? c.background : c.accent }}>
+        {picture && <img src={picture} alt="" draggable={false} onError={() => setBroken(true)} className="w-full h-full object-cover" />}
+      </span>
+      <span className="relative mt-auto p-1.5 space-y-1.5">
+        <span className="block h-2 w-4/5 mx-auto rounded-[2px]" style={{ background: c.text }} />
+        {button}{button}
+      </span>
+    </span>
+  )
+}
+
+// Store tech > Kiosk designer (/pos/kiosk-designs): the group's kiosk designs.
+export function KioskDesignsSection({ venueId, setup, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -181,74 +303,43 @@ function KioskDesigns({ venueId, setup, canManage }) {
   })
   const remove = useMutation({
     mutationFn: id => api.delete('/pos/kiosk-designs/' + id),
-    onSuccess: refresh,
+    onSettled: refresh,
   })
+  const make = canManage && <Btn kind="main" onClick={() => create.mutate(null)} busy={create.isPending} data-testid="kiosk-design-new"><Plus className="w-4 h-4" /> New design</Btn>
   return (
-    <Section title="Kiosk designs" hint="Shared by every venue. Each kiosk picks one; a kiosk with none uses the first. Changes reach the kiosks when you save."
-      actions={canManage && <Btn onClick={() => create.mutate(null)} disabled={create.isPending}><Plus className="w-4 h-4" /> New design</Btn>}>
+    <TechPage says={designsSentence(designs, kiosks)} tools={!!designs.length && make}>
+      <ErrorNote error={create.error} />
       {!designs.length && (
-        <div className="text-sm text-muted-foreground flex items-start gap-3">
-          <Palette className="w-5 h-5 shrink-0 mt-0.5" />
-          <p>No designs yet: kiosks use the standard look. Make a design to set your colours, fonts, start screen, languages and how choices are shown.</p>
-        </div>
+        <EmptyPage icon={Paintbrush} title="No designs yet"
+          text="A design sets the kiosk's colours, start screen, languages, how dishes and choices are shown, and the ways to pay. Every venue can use it.">{make}</EmptyPage>
       )}
       {!!designs.length && (
-        <div className="rounded-xl border divide-y">
-          {designs.map((d, i) => {
-            const using = kiosks.filter(k => kioskDesign(setup, k)?.id === d.id)
-            const c = d.settings.brand.colors
-            return (
-              <div key={d.id} className="flex flex-wrap items-center gap-3 px-3 py-2" data-testid="design-row">
-                <span className="w-11 h-11 rounded-lg overflow-hidden grid grid-cols-2 shrink-0 border" aria-hidden="true">
-                  <span style={{ background: c.primary }} /><span style={{ background: c.accent }} />
-                  <span style={{ background: c.background }} /><span style={{ background: c.surface }} />
+        <div className="rounded-xl border bg-background divide-y overflow-hidden">
+          {designs.map((d, i) => (
+            <div key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3" data-testid="design-row">
+              <Link to={'/pos/kiosk-designs/' + d.id} className="flex-1 min-w-[15rem] flex items-center gap-4 rounded-lg touch-manipulation">
+                <DesignPicture design={d} />
+                <span className="min-w-0">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-base font-semibold break-words min-w-0">{d.name}</span>
+                    {d.shared && <Chip tone="info" testid="design-shared">Preview shared</Chip>}
+                  </span>
+                  <span className="block text-sm text-muted-foreground">{showsOn(kiosksShowing(designs, kiosks, d.id))}</span>
+                  {i === 0 && designs.length > 1 && <span className="block text-sm text-muted-foreground">A kiosk with no design picked shows this one.</span>}
+                  <span className="block text-sm text-muted-foreground">Changed {agoWords(d.updated_at)}.</span>
                 </span>
-                <div className="flex-1 min-w-[180px]">
-                  <p className="text-sm font-medium">
-                    {d.name}{i === 0 && <span className="ml-2 text-[11px] font-normal text-muted-foreground">(first: kiosks without a design use it)</span>}
-                    {d.shared && <span className="ml-2 text-[11px] font-normal px-1.5 py-0.5 rounded bg-sky-100 text-sky-900" data-testid="design-shared">Preview shared</span>}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {using.length ? 'Here: ' + using.map(k => k.name).join(', ') : 'No kiosk here uses it'} · changed {ago(d.updated_at)}
-                  </p>
-                </div>
-                <Btn onClick={() => navigate('/pos/kiosk-designs/' + d.id)} title={'Edit ' + d.name}><Pencil className="w-4 h-4" /> <span className="hidden sm:inline">{canManage ? 'Edit' : 'Open'}</span></Btn>
-                {canManage && <Btn onClick={() => create.mutate(d)} disabled={create.isPending} title={'Copy ' + d.name}><Copy className="w-4 h-4" /></Btn>}
-                {canManage && <ConfirmDelete label="Delete" confirmLabel="Yes, delete" onConfirm={() => remove.mutate(d.id)} disabled={remove.isPending} />}
-              </div>
-            )
-          })}
+              </Link>
+              <span className="flex flex-wrap items-center gap-2">
+                <Link to={'/pos/kiosk-designs/' + d.id} title={(canManage ? 'Change ' : 'Open ') + d.name} className={btnCls('plain')}>{canManage ? 'Change' : 'Open'}</Link>
+                {canManage && <IconBtn icon={Copy} label={'Copy ' + d.name} onClick={() => create.mutate(d)} disabled={create.isPending} />}
+                {canManage && <ConfirmDelete label={'Delete ' + d.name} confirmLabel="Yes, delete" message={designGoes(d, designs)} onConfirm={() => remove.mutate(d.id)} disabled={remove.isPending} />}
+              </span>
+              {remove.error && remove.variables === d.id && <div className="basis-full"><ErrorNote error={remove.error} /></div>}
+            </div>
+          ))}
         </div>
       )}
-      <ErrorNote error={create.error || remove.error} />
-    </Section>
-  )
-}
-
-// Store tech > Kiosks: the kiosks themselves. Their designs have their own page.
-export default function KiosksSection(props) {
-  const designs = props.setup.kiosk_designs || []
-  return (
-    <div className="space-y-4">
-      <KioskDevices {...props} />
-      <PageLink to="/pos/kiosk-designs" icon={Paintbrush} title="Kiosk designer" label="Open the kiosk designer" testId="kiosk-designer-link">
-        How the kiosks look and work: colours, start screen, menu layout, choices, paying.{' '}
-        {designs.length
-          ? designs.length + (designs.length === 1 ? ' design' : ' designs') + ' so far.'
-          : 'No designs yet: kiosks use the standard look.'}
-      </PageLink>
-    </div>
-  )
-}
-
-// Store tech > Kiosk designer (/pos/kiosk-designs): the company's kiosk designs.
-export function KioskDesignsSection(props) {
-  return (
-    <div className="space-y-4">
-      <KioskDesigns {...props} />
-      <PageLink to="/pos/kiosks" icon={TabletSmartphone} title="Kiosks" label="Open Kiosks" testId="kiosks-link">
-        Link a kiosk and pick which design it shows.
-      </PageLink>
-    </div>
+      <PageLink to="/pos/kiosks" icon={TabletSmartphone} title="Which kiosk shows which" label="Open Kiosks" testId="kiosks-link">Pick a kiosk&apos;s design in its settings.</PageLink>
+    </TechPage>
   )
 }

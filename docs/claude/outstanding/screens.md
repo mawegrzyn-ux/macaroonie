@@ -12,7 +12,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A playlist with nothing on now shows black; there is no "fallback board" setting.
 - Times can't run overnight (22:00 to 02:00): split them into two times (22:00-23:59 and 00:00-02:00).
 - Board images and dish photos come from wherever they are stored (relative `/uploads/...` on the screens host, or S3 URLs); a very large photo is shown as is (no resizing for screens).
-- The designer has no undo; Discard is reloading the page without saving.
+- ~~The designer has no undo; Discard is reloading the page without saving.~~ Done 23 Dec 2026 (Counter step 11).
 - Sold out from the till needs the till to be online (it isn't an event in the till's outbox).
 - Order ready boards that show only some orders (migration 237) filter on the screen, from the venue's whole feed (40 numbers a column): at a very busy venue a filtered board can miss orders beyond those 40. Filters are by order type and revenue stream name only (not by till, kiosk, dish or section); GloriaFood orders have no stream; orders already in the kitchen when it shipped have no stream either. Not tried on a real screen (the renderer is shared with the designer and unit tested; the designer was tried in Chromium).
 
@@ -29,7 +29,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A block shown in capitals (`upper`) is sent with `shown_in_capitals`, but the rough fit doesn't count capitals as wider, so a heading in capitals overflows sooner than `fits_about` says.
 
 **358. Pepper writes a board's words: what the designer still lacks** *(noted 17 Dec 2026, Pepper in the designers PR 5)*
-- The board designer has no Discard and no leave guard (item 22's "Discard is reloading the page"): leaving or reloading loses Pepper's unsaved words and its Undo with them.
+- ~~The board designer has no Discard and no leave guard~~ done 23 Dec 2026: Discard changes, Undo and Redo, and leaving asks first.
 - `usePepperProposal()` in the board designer has no automated test outside a browser check (the admin has no DOM test runner), and this PR ran no browser check (consolidated testing): the lock, Stop waiting from a closed block panel, Undo after an edit and the save line are checked by reading the code only.
 - A Save of a board still doesn't check that its menu, section and dish ids are the group's (the board route takes the layout as it comes); Pepper's route only reads names for uuids the group has, so it can't leak another group's names, but a layout naming another group's menu is still saved.
 

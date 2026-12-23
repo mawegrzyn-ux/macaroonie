@@ -134,7 +134,7 @@ export function Section() {
 
       <H3>Shared preview links</H3>
       <P>
-        Migration 187. Each design can have one lasting link (Share in the design editor:{' '}
+        Migration 187. Each design can have one lasting link (Share a preview in the design editor:{' '}
         <Mono>ShareDialog</Mono> in <Mono>KioskDesigner.jsx</Mono>, with a QR code from <Mono>shared/qr.js</Mono>).{' '}
         <Mono>?kiosk_share=&lt;token&gt;</Mono> on the kiosk address opens <Mono>pos/src/kiosk/SharePage.jsx</Mono>:
         the kiosk in a frame at the design's screen size (upright or turned: <Mono>share.screen</Mono> in{' '}
@@ -217,8 +217,8 @@ export function Section() {
         machine line (<Mono>k-staff-card</Mono>) names <Mono>config.card_machine</Mono>.
       </P>
       <P>
-        The design editor's preview frame is the design's size (upright or turned); <Mono>Try on</Mono>{' '}
-        (<Mono>kd-try-on</Mono>, <Mono>TRY_ON</Mono> in <Mono>KioskDesigner.jsx</Mono>, remembered in{' '}
+        The design editor's preview frame is the design's size (upright or turned); See it on, under Preview options{' '}
+        (<Mono>kd-preview-options</Mono>, <Mono>kd-try-on</Mono>, <Mono>TRY_ON</Mono> in <Mono>KioskDesigner.jsx</Mono>, remembered in{' '}
         <Mono>maca_kiosk_preview_screen</Mono>) draws a frame of the window that screen would lay out (its size /{' '}
         <Mono>kioskZoom()</Mono>), in which the kiosk boxes itself, with a note (<Mono>kd-try-note</Mono>). The share
         page frames the kiosk at <Mono>share.screen</Mono> from <Mono>kiosk.ready</Mono>. A visit's{' '}
@@ -439,8 +439,8 @@ export function Section() {
         how the picture sits in the wider box. The designer
         (<Mono>KioskDesigner.jsx</Mono>) has <Mono>PictureFit</Mono> under each banner, featured tile with a
         picture, start screen and reach item (a Fit summary, <Mono>fitSummary()</Mono>, that opens the mode,
-        a 3 x 3 position grid, Size and Behind it), and the Banner shape row in the Menu panel once there is a
-        banner; the Menu summary names a shape other than wide. Not part of any menu release; old designs read
+        a 3 x 3 position grid, Size and Behind it), and the Banner shape row in the Menu group once there is a
+        banner; the Menu group&apos;s line names a shape other than wide (<Mono>groupSays()</Mono>). Not part of any menu release; old designs read
         as auto and wide.
       </P>
       <P>
@@ -624,24 +624,29 @@ export function Section() {
       </P>
       <H3>Admin</H3>
       <P>
-        Store tech → Kiosks: <Mono>components/pos/KiosksSection.jsx</Mono> (kiosks with their design,
-        stream, card reader, receipt printer and problems; <Mono>kioskDesign()</Mono>). Store tech →
+        Store tech → Kiosks: <Mono>components/pos/KiosksSection.jsx</Mono> (a row a kiosk, <Mono>DeviceRow</Mono>{' '}
+        and the linking windows from <Mono>TillsSection.jsx</Mono>; what stops one, <Mono>problemsOf()</Mono>;{' '}
+        <Mono>?kiosk=&lt;id&gt;</Mono> opens its settings; <Mono>kioskDesign()</Mono>). Store tech →
         Kiosk designer (<Mono>/pos/kiosk-designs</Mono>, <Mono>KioskDesignsSection</Mono> in the same
-        file, since migration 241): the designs with copy / delete. Design editor:{' '}
+        file, since migration 241): the designs, each start screen drawn small (<Mono>DesignPicture</Mono>),
+        with copy / delete. Their words, no React: <Mono>kioskSetupWords.js</Mono> (tested by{' '}
+        <Mono>api/test/kiosk-setup-pages.test.mjs</Mono>). Design editor:{' '}
         <Mono>pages/KioskDesigner.jsx</Mono>{' '}
-        (<Mono>/pos/kiosk-designs/:id</Mono>): panels over the raw draft (text) and the normalised design
-        (everything else), the preview frame at 1080 x 1920 or 1920 x 1080 scaled to fit, the design posted
-        to the frame's own origin after <Mono>kiosk.ready</Mono>, Save / Discard / leave confirm, view only.
-        Save as (<Mono>SaveAsDialog</Mono>, manage only): <Mono>POST /api/pos/kiosk-designs</Mono> with the
+        (<Mono>/pos/kiosk-designs/:id</Mono>): groups over the raw draft (text) and the normalised design
+        (everything else), one open at a time, the preview frame at 1080 x 1920 or 1920 x 1080 scaled to fit, the design posted
+        to the frame's own origin after <Mono>kiosk.ready</Mono>, view only. The row at the top is{' '}
+        <Mono>DesignerBar</Mono> with <Mono>useUndo()</Mono> (<Mono>components/layout/designer.jsx</Mono>, see
+        Navigation, The designers&apos; top row).
+        Save as a new design (<Mono>SaveAsDialog</Mono>, manage only): <Mono>POST /api/pos/kiosk-designs</Mono> with the
         typed name and the normalised draft, so the same <Mono>ownDesign()</Mono> checks and 50-design limit
         apply; <Mono>savedAs()</Mono> puts the new row into the <Mono>['kiosk-designs']</Mono> query, resets
         the save mutation and the leave confirm, and navigates to it. The editor stays mounted across the id
         change: its load effect keys on the row id (<Mono>loadedFor</Mono>), so the draft, the saved copy and
         the dirty check move to the new design, and the preview link is made again (its query key has the
         id). The original keeps its saved settings and its share.
-        Panels: Brand, Layout (<Mono>LayoutPanel</Mono>: tile style, top bar, icon buttons), Start screen,
-        Languages, Menu (rail with <Mono>SectionTilesList</Mono> for none: every section the kiosk shows,
-        drag order, picture, words, width), Choices (display, wheel spin, level marks), Paying, Timing.
+        Groups (<Mono>GROUPS</Mono>): Colours, logo and fonts, Start screen, Menu (rail with <Mono>SectionTilesList</Mono> for none: every section the kiosk shows,
+        drag order, picture, words, width), Choices (display, wheel spin, level marks), Paying, Order done,
+        Languages; and, set once, Layout (<Mono>LayoutPanel</Mono>), Screen, Timing and access.
         Translations: <Mono>pages/MenuTranslations.jsx</Mono> (<Mono>/menus/translations</Mono>, nav link
         from migration 172). Option groups: <Mono>components/menus/VariantGroupsManager.jsx</Mono>; combo
         steps: <Mono>components/menus/ComboEditor.jsx</Mono> (both with a Picks on the dish's photo choice: No, Split the photo, Small in the corner); pictures in those rows:{' '}

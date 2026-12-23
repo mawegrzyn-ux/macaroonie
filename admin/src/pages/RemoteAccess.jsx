@@ -4,26 +4,25 @@
 // remote_access). A venue's Android tablets (the Macaroonie app) and Windows
 // PCs (Macaroonie Remote) that someone can see and control from here: their
 // state, Connect (opens the viewer, /pos/remote/:id), linking one by the code
-// it shows, its name and whether it asks the person at it first, removing it,
-// where to get Macaroonie Remote, and the record of every session.
+// it shows, its name and whether it asks the person at it first, taking it
+// off, how to add one, and the record of every session.
 // View sees, Use connects, Manage sets up (the API checks the same).
 
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  ScreenShare, Loader2, Monitor, TabletSmartphone, Plus, Settings2, Copy, Check, Eye, MousePointer2, Unplug, ExternalLink,
-} from 'lucide-react'
+import { ScreenShare, Loader2, Monitor, TabletSmartphone, Plus, Unplug } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import {
-  PageHeader, usePosVenue, Section, Btn, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, ago,
-} from '@/components/pos/shared'
-import { CONSENT_NAMES, PLATFORM_NAMES, endReasonText } from '@shared/remote.js'
-
-const BTN = 'h-12'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { inRole } from '@/components/InRole'
+import { Btn, Chip, EmptyPage, ErrorNote, Field, Modal, PageHeader, Pick, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
+import { Fold, usePosVenue } from '@/components/pos/shared'
+import { AskFirst, CopyLine, Facts, Step, Steps, WindowFoot, useAtVenue, useNow } from '@/components/pos/deviceParts'
+import { agoWords, cap, remoteSentence, sessionOutcome, sessionVerb } from '@/components/pos/deviceWords'
+import { PLATFORM_NAMES } from '@shared/remote.js'
 
 export function useRemoteVenue(venueId) {
   const api = useApi()
@@ -47,206 +46,166 @@ export function deviceLine(a) {
   return [
     i.os,
     i.model || i.hostname,
-    screens.length ? screens.map(s => s.w + ' x ' + s.h).join(', ') : null,
+    screens.length ? (screens.length > 1 ? screens.length + ' screens' : screens[0].w + ' by ' + screens[0].h) : null,
     i.version || i.app_version ? 'Macaroonie ' + (a.platform === 'windows' ? 'Remote ' : 'app ') + (i.version || i.app_version) : null,
-  ].filter(Boolean).join(' · ')
+  ].filter(Boolean).join(', ')
 }
 
 export function StatePill({ agent }) {
-  const [cls, text] = !agent.linked ? ['bg-muted text-muted-foreground', 'Not linked']
-    : agent.online ? ['bg-green-100 text-green-800', 'Online']
-      : ['bg-amber-100 text-amber-900', 'Offline' + (agent.last_seen_at ? ', seen ' + ago(agent.last_seen_at) : '')]
-  return <span data-testid="remote-state" className={cn('inline-flex items-center h-6 px-2 rounded-full text-xs font-medium', cls)}>{text}</span>
+  const [tone, text] = !agent.linked ? ['due', 'Not linked']
+    : agent.online ? ['done', 'Online']
+      : ['plain', agent.last_seen_at ? 'Last seen ' + agoWords(agent.last_seen_at) : 'Not seen yet']
+  return <Chip tone={tone} testid="remote-state">{text}</Chip>
 }
 
-function minutes(from, to) {
-  if (!from || !to) return null
-  const m = Math.max(0, Math.round((new Date(to) - new Date(from)) / 60000))
-  return m < 1 ? 'under a minute' : m + ' min'
-}
-
-export default function RemoteAccess() {
+function RemoteAccess() {
   const { venues, venueId, isLoading: venuesLoading } = usePosVenue()
-  const { canView, canUse, canManage, loaded } = usePermission('remote_access')
-  const { data, isLoading, error } = useRemoteVenue(canView ? venueId : null)
+  return <Remote key={venueId} venueId={venueId} noVenue={!venuesLoading && !venues.length} />
+}
+
+function Remote({ venueId, noVenue }) {
+  const perm = usePermission('remote_access')
+  const { canUse, canManage } = perm
+  const { data, isLoading, error } = useRemoteVenue(venueId)
   const [linking, setLinking] = useState(null)
   const [editing, setEditing] = useState(null)
+  useNow()   // "Last seen 5 minutes ago" moves on
+  const agents = data?.agents || []
+  const add = canManage && (
+    <Btn kind={agents.length ? 'plain' : 'main'} data-testid="remote-link" onClick={() => setLinking({})}><Plus className="w-4 h-4" /> Link a device</Btn>
+  )
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={ScreenShare} title="Remote access">
-        {canManage && (
-          <Btn variant="primary" className={BTN} data-testid="remote-link" onClick={() => setLinking({})}>
-            <Plus className="w-4 h-4" /> Link a device
-          </Btn>
-        )}
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Remote access" says={data ? remoteSentence(agents) : 'See and control a tablet or PC at the venue from here.'}>
+        <ViewOnly perm={perm} level="canUse" />
+        {!!agents.length && add}
       </PageHeader>
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto p-4 space-y-4">
-          {loaded && !canView && <p className="text-sm text-muted-foreground">Your role can't see remote access.</p>}
-          {!venuesLoading && !venues.length && <p className="text-sm text-muted-foreground">Add a venue first.</p>}
-          <ErrorNote error={error} />
-          {(isLoading || venuesLoading) && canView && <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>}
-          {data && !canManage && (
-            canUse
-              ? <p data-testid="remote-use-note" className="text-sm rounded-lg border border-blue-200 bg-blue-50 text-blue-900 px-3 py-2">You can connect to these devices. Linking, changing and removing them needs Manage.</p>
-              : <ReadOnlyNotice what="remote access" />
-          )}
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-6">
+          {noVenue && <p className="text-sm text-muted-foreground">Add a venue first.</p>}
+          {!data && <ErrorNote error={error} />}
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
           {data && (
             <>
-              <Devices data={data} canUse={canUse} canManage={canManage} onEdit={setEditing} onLink={setLinking} />
-              <GetIt data={data} />
-              <Sessions data={data} />
+              {!agents.length ? (
+                <EmptyPage icon={ScreenShare} title="No devices here yet" testid="remote-none"
+                  text="Link a tablet or a PC once, and you can see its screen and help from here. The person at it is asked first, unless you say otherwise.">{add}</EmptyPage>
+              ) : <Devices agents={agents} canUse={canUse} canManage={canManage} onEdit={setEditing} />}
+              {data && canUse && !canManage && <p data-testid="remote-use-note" className="text-sm text-muted-foreground">You can connect to these devices. Someone with Manage on Remote access links, changes and takes them off.</p>}
+              {agents.length ? (
+                <Fold id="remote-how" title="How to add another device" says="A Windows PC, or an Android tablet."><GetIt data={data} /></Fold>
+              ) : <Section title="How to add one"><GetIt data={data} /></Section>}
+              <Sessions data={data} canManage={canManage} />
+              {data.removed.length > 0 && (
+                <Fold id="remote-removed" title={data.removed.length === 1 ? 'A device taken off' : data.removed.length + ' devices taken off'} says={data.removed.map(a => a.name).join(', ')} testid="remote-removed">
+                  <p className="text-sm text-muted-foreground">One linked again keeps its name and settings.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {canManage ? data.removed.map(a => <Btn key={a.id} className="max-w-full" onClick={() => setLinking({ agent_id: a.id })}><span className="truncate">Link {a.name} again</span></Btn>)
+                      : <p className="text-sm">{data.removed.map(a => a.name).join(', ')}</p>}
+                  </div>
+                </Fold>
+              )}
             </>
           )}
         </div>
       </div>
       {linking && <LinkModal venueId={venueId} data={data} preset={linking} onClose={() => setLinking(null)} />}
-      {editing && <SettingsModal venueId={venueId} agent={editing} onClose={() => setEditing(null)} onLinkAgain={a => { setEditing(null); setLinking({ agent_id: a.id }) }} />}
+      {editing && <SettingsModal key={editing.id} agent={agents.find(a => a.id === editing.id) || editing} onClose={() => setEditing(null)} onLinkAgain={a => { setEditing(null); setLinking({ agent_id: a.id }) }} />}
     </div>
   )
 }
 
-function Devices({ data, canUse, canManage, onEdit, onLink }) {
-  const { agents, removed } = data
-  return (
-    <Section title="Devices" hint="Android tablets with the Macaroonie app, and Windows PCs with Macaroonie Remote.">
-      {!agents.length && (
-        <p className="text-sm text-muted-foreground" data-testid="remote-none">
-          No devices yet.{canManage ? ' Get Macaroonie Remote on a PC (below), or open Remote support in the Macaroonie app on a tablet, then Link a device with the code it shows.' : ''}
-        </p>
-      )}
-      <ul className="divide-y -my-2">
-        {agents.map(a => (
-          <li key={a.id} data-testid="remote-device" data-id={a.id} className="py-3 flex flex-wrap items-center gap-3">
-            <PlatformIcon platform={a.platform} className="w-6 h-6 text-muted-foreground shrink-0" />
-            <div className="flex-1 min-w-[10rem]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-sm">{a.name}</span>
-                <StatePill agent={a} />
-                <span data-testid="remote-consent" className="text-xs text-muted-foreground">{a.consent === 'ask' ? 'Asks first' : 'Connects without asking'}</span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5">{PLATFORM_NAMES[a.platform]}{deviceLine(a) ? ' · ' + deviceLine(a) : ''}</p>
-              {a.platform === 'android' && a.linked && a.info?.control === false && (
-                <p className="text-xs text-amber-800 mt-0.5" data-testid="remote-no-control">Control isn't switched on in the tablet's accessibility settings: you can watch, not control.</p>
-              )}
-              {a.session && (
-                <p data-testid="remote-busy" className="text-xs text-amber-800 mt-0.5">
-                  {a.session.started_by_name || 'Someone'} {a.session.state === 'asking' ? 'is asking to connect' : 'is connected'}
-                </p>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              {canUse && (
-                a.online && !a.session
-                  ? <Link to={`/pos/remote/${a.id}`} data-testid="remote-connect"
-                      className={cn('inline-flex items-center gap-2 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation', BTN)}>
-                      <ScreenShare className="w-4 h-4" /> Connect
-                    </Link>
-                  : <Link to={`/pos/remote/${a.id}`} data-testid="remote-open"
-                      className={cn('inline-flex items-center gap-2 px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted', BTN)}>
-                      Open
-                    </Link>
-              )}
-              {canManage && (
-                <Btn className={cn(BTN, 'w-12 px-0')} title={'Settings for ' + a.name} data-testid="remote-settings" onClick={() => onEdit(a)}>
-                  <Settings2 className="w-4 h-4" />
-                </Btn>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {removed.length > 0 && (
-        <p className="text-xs text-muted-foreground" data-testid="remote-removed">
-          Removed: {removed.map((a, i) => (
-            <span key={a.id}>
-              {i > 0 && ', '}{a.name}
-              {canManage && <button type="button" className="ml-1 underline min-h-[48px] touch-manipulation" onClick={() => onLink({ agent_id: a.id })}>Link again</button>}
-            </span>
-          ))}
-        </p>
-      )}
-    </Section>
-  )
-}
+export default inRole('remote_access', 'Remote access', RemoteAccess)
 
-function CopyLine({ text, label, testid }) {
-  const [copied, setCopied] = useState(false)
+function Devices({ agents, canUse, canManage, onEdit }) {
+  // Connect is the filled button when there is one device to connect to.
+  const ready = agents.filter(a => a.online && !a.session).length
   return (
-    <div className="flex items-center gap-2">
-      <code data-testid={testid} className="flex-1 min-w-0 text-xs bg-muted rounded-lg px-3 py-3 break-all">{text}</code>
-      <Btn className={cn(BTN, 'w-12 px-0')} title={'Copy ' + label}
-        onClick={() => { navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {}) }}>
-        {copied ? <Check className="w-4 h-4 text-green-700" /> : <Copy className="w-4 h-4" />}
-      </Btn>
-    </div>
+    <ul className="rounded-xl border bg-background divide-y overflow-hidden">
+      {agents.map(a => (
+        <li key={a.id} data-testid="remote-device" data-id={a.id} className="px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <PlatformIcon platform={a.platform} className="w-6 h-6 text-muted-foreground shrink-0" />
+          <div className="flex-1 min-w-[14rem]">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-base font-semibold break-words min-w-0">{a.name}</span> <StatePill agent={a} /></p>
+            <p className="text-sm text-muted-foreground">{PLATFORM_NAMES[a.platform]}. <span data-testid="remote-consent">{a.consent === 'ask' ? 'It asks the person at it first.' : 'It connects without asking.'}</span></p>
+            {a.platform === 'android' && a.linked && a.info?.control === false && (
+              <p className="text-sm text-amber-800" data-testid="remote-no-control">You can see it and not control it: control isn&apos;t switched on in the tablet&apos;s accessibility settings.</p>
+            )}
+            {a.session && (
+              <p data-testid="remote-busy" className="text-sm text-amber-800">{a.session.started_by_name || 'Someone'} {a.session.state === 'asking' ? 'is asking to connect.' : 'is connected to it now.'}</p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canUse && (
+              a.online && !a.session
+                ? <Link to={`/pos/remote/${a.id}`} data-testid="remote-connect" aria-label={'Connect to ' + a.name} className={btnCls(ready === 1 ? 'main' : 'next')}><ScreenShare className="w-4 h-4" /> Connect</Link>
+                : <Link to={`/pos/remote/${a.id}`} data-testid="remote-open" aria-label={'Open ' + a.name} className={btnCls()}>Open</Link>
+            )}
+            {canManage && <Btn title={'Settings for ' + a.name} data-testid="remote-settings" onClick={() => onEdit(a)}>Settings</Btn>}
+          </div>
+        </li>
+      ))}
+    </ul>
   )
 }
 
 function GetIt({ data }) {
   const base = data.setup_url.replace(/\/remote$/, '')
+  const [on, setOn] = useState('windows')
   return (
-    <Section title="Get Macaroonie Remote" hint="Once a device shows its six-letter code, Link a device with it.">
-      <div className="space-y-2">
-        <p className="text-sm font-medium flex items-center gap-2"><Monitor className="w-4 h-4" /> Windows 10 or 11</p>
-        <p className="text-sm text-muted-foreground">On the PC, open this address and download Macaroonie Remote. It asks Windows for permission, then shows the code.</p>
-        <CopyLine text={data.setup_url} label="the address" testid="remote-setup-url" />
-        <a href={data.setup_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm underline min-h-[48px] touch-manipulation">
-          Open it <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-        <p className="text-xs text-muted-foreground">Or in PowerShell as administrator:</p>
-        <CopyLine text={`irm ${base}/remote-api/windows/install.ps1 | iex`} label="the command" testid="remote-command" />
-      </div>
-      <div className="space-y-1">
-        <p className="text-sm font-medium flex items-center gap-2"><TabletSmartphone className="w-4 h-4" /> Android tablets</p>
-        <p className="text-sm text-muted-foreground">
-          In the Macaroonie app, tap five times in the top left corner, then <b>Remote support</b>: it shows the code.
-          To be controlled (not just seen), the tablet also needs Macaroonie switched on in its accessibility settings: the app takes you there.
-        </p>
-      </div>
-    </Section>
+    <div className="space-y-4">
+      <Segmented value={on} onChange={setOn} label="The device is" options={[{ value: 'windows', label: 'A Windows PC', icon: Monitor }, { value: 'android', label: 'An Android tablet', icon: TabletSmartphone }]} />
+      {on === 'windows' ? (
+        <Steps>
+          <Step title="On the PC, open this address">
+            <CopyLine text={data.setup_url} shown={data.setup_url.replace(/^https?:\/\//, '')} what="the address" testid="remote-setup-url" />
+            <p className="text-sm text-muted-foreground">For Windows 10 or 11. Download Macaroonie Remote there and run it. Windows asks if you allow it. <a href={data.setup_url} target="_blank" rel="noreferrer" className="font-medium text-primary underline">Open it here</a> if you are on that PC.</p>
+            <Fold id="remote-command" title="Or run a command" says="In PowerShell, as administrator."><CopyLine text={`irm ${base}/remote-api/windows/install.ps1 | iex`} what="the command" testid="remote-command" /></Fold>
+          </Step>
+          <Step title="Press Link a device, at the top of this page"><p className="text-sm text-muted-foreground">Type the code of six letters and numbers it shows.</p></Step>
+        </Steps>
+      ) : (
+        <Steps>
+          <Step title="In the Macaroonie app on the tablet, tap the top left corner five times"><p className="text-sm text-muted-foreground">Then tap Remote support. It shows a code of six letters and numbers.</p></Step>
+          <Step title="Press Link a device, at the top of this page"><p className="text-sm text-muted-foreground">Type the code.</p></Step>
+          <Step title="To control it and not only see it, switch Macaroonie on in the tablet's accessibility settings"><p className="text-sm text-muted-foreground">The app takes you there.</p></Step>
+        </Steps>
+      )}
+    </div>
   )
 }
 
-function Sessions({ data }) {
+function Sessions({ data, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { canManage } = usePermission('remote_access')
   const end = useMutation({
     mutationFn: id => api.post(`/pos/remote/sessions/${id}/end`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['remote'] }),
   })
   const rows = data.sessions
   return (
-    <Section title="Sessions" hint="Every session: who connected, to what, and how it ended. The last 100.">
-      {!rows.length && <p className="text-sm text-muted-foreground">No sessions yet.</p>}
+    <Section title="Who has looked" hint="Every time someone connected: who, to what, and how it ended. The last 100.">
       <ErrorNote error={end.error} />
-      <ul className="divide-y -my-2" data-testid="remote-sessions">
-        {rows.map(s => (
-          <li key={s.id} data-testid="remote-session" data-state={s.state} className="py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <span className="tabular-nums text-muted-foreground w-36 shrink-0">
-              {new Date(s.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-            </span>
-            <span className="flex-1 min-w-[10rem]">
-              <b>{s.started_by_name || 'Someone'}</b> to {s.agent_name}
-              {s.view_only
-                ? <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"><Eye className="w-3 h-3" /> view only</span>
-                : <span className="ml-2 inline-flex items-center gap-1 text-xs text-muted-foreground"><MousePointer2 className="w-3 h-3" /> control</span>}
-            </span>
-            <span className="text-xs text-muted-foreground" data-testid="remote-session-outcome">
-              {s.state === 'ended'
-                ? (s.accepted_at ? (minutes(s.accepted_at, s.ended_at) + ', ') : '') + endReasonText(s.end_reason).toLowerCase()
-                : s.state === 'asking' ? 'asking now' : 'connected now'}
-            </span>
-            {s.state !== 'ended' && canManage && (
-              <Btn className={BTN} onClick={() => end.mutate(s.id)} disabled={end.isPending} data-testid="remote-session-end">
-                <Unplug className="w-4 h-4" /> End
-              </Btn>
-            )}
-          </li>
-        ))}
-      </ul>
+      {!rows.length ? <p className="text-sm text-muted-foreground">Nobody has connected yet.</p> : (
+        <ul className="rounded-xl border bg-background divide-y overflow-hidden" data-testid="remote-sessions">
+          {rows.map(s => (
+            <li key={s.id} data-testid="remote-session" data-state={s.state} className="px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <span className="tabular-nums text-muted-foreground w-32 shrink-0">
+                {new Date(s.started_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+              </span>
+              <span className="flex-1 min-w-[14rem]">
+                <span className="font-semibold">{s.started_by_name || 'Someone'}</span> {sessionVerb(s)} {s.agent_name}
+                <span className="text-muted-foreground" data-testid="remote-session-outcome">, {sessionOutcome(s)}</span>
+              </span>
+              {s.state !== 'ended' && <Chip tone="info">{s.state === 'asking' ? 'Asking' : 'Connected'}</Chip>}
+              {s.state !== 'ended' && canManage && (
+                <Btn onClick={() => end.mutate(s.id)} busy={end.isPending && end.variables === s.id} disabled={end.isPending} title={'End ' + (s.started_by_name || 'their') + ' session'} data-testid="remote-session-end"><Unplug className="w-4 h-4" /> End it</Btn>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </Section>
   )
 }
@@ -256,10 +215,11 @@ const CONSENT_OPTIONS = [
   { value: 'unattended', label: 'Don\'t ask' },
 ]
 const consentHint = c => c === 'ask'
-  ? 'The device asks the person at it to allow each session. Nobody there: nobody can connect.'
-  : 'Sessions start without anyone at the device. It still shows who is connected, with a Stop button.'
+  ? 'The person at the device allows each session. With nobody there, nobody can connect.'
+  : 'Sessions start with nobody at the device. It still shows who is connected, with a Stop button.'
 
 function LinkModal({ venueId, data, preset, onClose }) {
+  const atVenue = useAtVenue(venueId)
   const api = useApi()
   const qc = useQueryClient()
   const [code, setCode] = useState('')
@@ -275,40 +235,34 @@ function LinkModal({ venueId, data, preset, onClose }) {
     }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['remote'] }); onClose() },
   })
-  const ready = code.replace(/[^A-Za-z0-9]/g, '').length === 6 && (reusing || name.trim())
+  const full = code.replace(/[^A-Za-z0-9]/g, '').length === 6
+  const ready = full && (reusing || name.trim())
   return (
-    <Modal title={reusing ? 'Link ' + reusing.name + ' again' : 'Link a device'} onClose={onClose}
-      footer={<>
-        <Btn variant="primary" className={BTN} disabled={!ready || link.isPending} onClick={() => link.mutate()} data-testid="remote-link-save">
-          {link.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Link it
-        </Btn>
-        <Btn className={BTN} onClick={onClose}>Cancel</Btn>
-      </>}>
-      <Field label="The code the device shows">
-        <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} autoFocus maxLength={9} placeholder="ABC-123"
-          data-testid="remote-code" autoCapitalize="characters" autoComplete="off" spellCheck={false}
-          className={cn(inputCls, 'h-14 text-2xl font-mono tracking-widest text-center')} />
-      </Field>
-      {existing.length > 0 && (
-        <Field label="Link it as" group>
-          <select value={agentId} onChange={e => setAgentId(e.target.value)} className={cn(inputCls, BTN)} data-testid="remote-link-as">
-            <option value="">A new device</option>
-            {existing.map(a => <option key={a.id} value={a.id}>{a.name}{a.removed_at ? ' (removed)' : ''} (keeps its name and settings)</option>)}
-          </select>
+    <Modal title={preset.agent_id && reusing ? 'Link ' + reusing.name + ' again' : 'Link a device' + atVenue} onClose={onClose}
+      footer={<WindowFoot label="Link it" busy={link.isPending} disabled={!ready} onSave={() => link.mutate()} onCancel={onClose} error={link.error} why={full && !ready ? 'Give the device a name.' : null} testid="remote-link-save" />}>
+      <ReadOnlyFieldset disabled={link.isPending} className="space-y-4">
+        <Field label="The code the device shows" hint="No code yet? Close this, and see how to add one on this page.">
+          <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} autoFocus maxLength={9} placeholder="ABC-123"
+            data-testid="remote-code" autoCapitalize="characters" autoComplete="off" spellCheck={false}
+            className={cn(inputCls, 'h-16 !text-3xl font-bold font-mono tracking-[0.2em] text-center placeholder:opacity-40')} />
         </Field>
-      )}
-      {!reusing && (
-        <>
-          <Field label="Name">
-            <input value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="e.g. Back office PC, Bar tablet"
-              data-testid="remote-name" className={cn(inputCls, BTN)} />
+        {existing.length > 0 && (
+          <Field label="It is">
+            <Pick value={agentId} onChange={setAgentId} label="It is" className="w-full" data-testid="remote-link-as"
+              options={[{ value: '', label: 'A new device' }, ...existing.map(a => ({ value: a.id, label: a.name + (a.removed_at ? ', taken off before' : '') + ' (keeps its name and settings)' }))]} />
           </Field>
-          <Field label="Before someone connects" hint={consentHint(consent)} group>
-            <Segmented value={consent} onChange={setConsent} options={CONSENT_OPTIONS} />
-          </Field>
-        </>
-      )}
-      <ErrorNote error={link.error} />
+        )}
+        {!reusing && (
+          <>
+            <Field label="Name">
+              <input value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="e.g. Back office PC, Bar tablet" data-testid="remote-name" className={inputCls} />
+            </Field>
+            <Field label="Before someone connects" hint={consentHint(consent)} group>
+              <Segmented value={consent} onChange={setConsent} options={CONSENT_OPTIONS} />
+            </Field>
+          </>
+        )}
+      </ReadOnlyFieldset>
     </Modal>
   )
 }
@@ -316,38 +270,36 @@ function LinkModal({ venueId, data, preset, onClose }) {
 function SettingsModal({ agent, onClose, onLinkAgain }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [name, setName] = useState(agent.name)
-  const [consent, setConsent] = useState(agent.consent)
+  const [start] = useState({ name: agent.name, consent: agent.consent })
+  const [name, setName] = useState(start.name)
+  const [consent, setConsent] = useState(start.consent)
   const done = () => { qc.invalidateQueries({ queryKey: ['remote'] }); onClose() }
   const save = useMutation({ mutationFn: () => api.patch(`/pos/remote/agents/${agent.id}`, { name: name.trim(), consent }), onSuccess: done })
   const remove = useMutation({ mutationFn: () => api.delete(`/pos/remote/agents/${agent.id}`), onSuccess: done })
-  const changed = name.trim() !== agent.name || consent !== agent.consent
+  const dirty = name !== start.name || consent !== start.consent
+  const busy = save.isPending || remove.isPending
+  useUnsavedWork(dirty && !save.isSuccess && !remove.isSuccess)
   return (
-    <Modal title={agent.name} onClose={onClose}
-      footer={<>
-        <Btn variant="primary" className={BTN} disabled={!changed || !name.trim() || save.isPending} onClick={() => save.mutate()} data-testid="remote-settings-save">Save</Btn>
-        <Btn className={BTN} onClick={onClose}>Cancel</Btn>
-      </>}>
-      <Field label="Name">
-        <input value={name} onChange={e => setName(e.target.value)} maxLength={60} className={cn(inputCls, BTN)} data-testid="remote-settings-name" />
-      </Field>
-      <Field label="Before someone connects" hint={consentHint(consent)} group>
-        <Segmented value={consent} onChange={setConsent} options={CONSENT_OPTIONS} />
-      </Field>
-      <p className="text-xs text-muted-foreground">{CONSENT_NAMES[agent.consent]} now.</p>
-      <div className="border-t pt-4 space-y-3">
-        <div>
-          <p className="text-sm font-medium">A new code</p>
-          <p className="text-xs text-muted-foreground mb-2">For the same PC or tablet linked again (after Disconnect on it, or set up again): it keeps its name and settings.</p>
-          <Btn className={BTN} onClick={() => onLinkAgain(agent)} data-testid="remote-link-again">Link it again</Btn>
+    <Modal title={start.name + ' settings'} onClose={onClose} dirty={dirty}
+      footer={<WindowFoot label="Save changes" busy={save.isPending} disabled={!dirty || !name.trim() || busy} onSave={() => save.mutate()} onCancel={onClose} error={save.error} why={name.trim() ? null : 'Give the device a name.'} testid="remote-settings-save" />}>
+      <ReadOnlyFieldset disabled={busy} className="space-y-4">
+        <Field label="Name">
+          <input value={name} onChange={e => setName(e.target.value)} maxLength={60} className={inputCls} data-testid="remote-settings-name" />
+        </Field>
+        <Field label="Before someone connects" hint={consentHint(consent)} group>
+          <Segmented value={consent} onChange={setConsent} options={CONSENT_OPTIONS} />
+        </Field>
+        <Facts rows={[['It is', PLATFORM_NAMES[agent.platform]], ['It says', deviceLine(agent)], ['Last seen', cap(agoWords(agent.last_seen_at))]]} />
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">Disconnected, or set up again? Link it again with the new code it shows. It keeps its name and settings.</p>
+          <div className="flex flex-wrap gap-2">
+            <Btn onClick={() => onLinkAgain(agent)} disabled={dirty} data-testid="remote-link-again">Link it again</Btn>
+            <AskFirst label="Take it off" title={'Take ' + start.name + ' off?'} yes="Yes, take it off" mutation={remove} disabled={busy || dirty} testid="remote-remove"
+              text="Nobody can connect to it from then on, and a session going on now ends. Its sessions stay in the record." />
+          </div>
+          {dirty && <p className="text-sm text-muted-foreground">Save your changes first.</p>}
         </div>
-        <div>
-          <p className="text-sm font-medium">Remove</p>
-          <p className="text-xs text-muted-foreground mb-2">Its link stops at once and a session going on ends. Its sessions stay in the record.</p>
-          <ConfirmDelete label="Remove this device" confirmLabel="Yes, remove it" onConfirm={() => remove.mutate()} disabled={remove.isPending} />
-        </div>
-      </div>
-      <ErrorNote error={save.error || remove.error} />
+      </ReadOnlyFieldset>
     </Modal>
   )
 }

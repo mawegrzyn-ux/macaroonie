@@ -2447,11 +2447,12 @@ export default async function posSetupRoutes(app) {
         RETURNING *`
       return c
     })
+    tillsMayNeedConfig(req.tenantId, req.log)
     return reply.code(201).send(row)
   })
 
   app.post('/courses/defaults', { preHandler: canSetup }, async req => {
-    return withTenant(req.tenantId, async tx => {
+    const out = await withTenant(req.tenantId, async tx => {
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM pos_courses WHERE tenant_id = ${req.tenantId}`
       if (n) return { added: 0 }
       for (const [i, c] of DEFAULT_COURSES.entries()) {
@@ -2459,12 +2460,14 @@ export default async function posSetupRoutes(app) {
       }
       return { added: DEFAULT_COURSES.length }
     })
+    if (out.added) tillsMayNeedConfig(req.tenantId, req.log)
+    return out
   })
 
   app.patch('/courses/:id', { preHandler: canSetup }, async req => {
     const id = UUID.parse(req.params.id)
     const body = CourseBody.parse(req.body)
-    return withTenant(req.tenantId, async tx => {
+    const row = await withTenant(req.tenantId, async tx => {
       await ownRow(tx, 'pos_courses', req.tenantId, id, 'Course')
       const [c] = await tx`
         UPDATE pos_courses SET name = ${body.name}, short_name = ${body.short_name || null}, hold_by_default = ${body.hold_by_default},
@@ -2472,6 +2475,8 @@ export default async function posSetupRoutes(app) {
          WHERE id = ${id} AND tenant_id = ${req.tenantId} RETURNING *`
       return c
     })
+    tillsMayNeedConfig(req.tenantId, req.log)
+    return row
   })
 
   app.delete('/courses/:id', { preHandler: canSetup }, async req => {
@@ -2483,6 +2488,7 @@ export default async function posSetupRoutes(app) {
       await tx`UPDATE menu_sections SET pos_course_id = NULL WHERE tenant_id = ${req.tenantId} AND pos_course_id = ${id}`
       await tx`DELETE FROM pos_courses WHERE id = ${id} AND tenant_id = ${req.tenantId}`
     })
+    tillsMayNeedConfig(req.tenantId, req.log)
     return { ok: true }
   })
 
@@ -2491,6 +2497,7 @@ export default async function posSetupRoutes(app) {
     await withTenant(req.tenantId, async tx => {
       for (const [i, id] of ids.entries()) await tx`UPDATE pos_courses SET sort_order = ${i} WHERE id = ${id} AND tenant_id = ${req.tenantId}`
     })
+    tillsMayNeedConfig(req.tenantId, req.log)
     return { ok: true }
   })
 

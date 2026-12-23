@@ -310,7 +310,7 @@ function flowNotice(prev, next, { from, to } = {}) {
 
 function handleError(err) {
   if (err instanceof OfflineError || err?.offline) { if (bench) setState({ online: false }); else link.trouble(); return }
-  if (err?.status === 401) { forget('This screen was removed in Store tech. Link it again with the code it shows.'); return }
+  if (err?.status === 401) { forget('This screen was taken off in Store tech. Link it again with the code it shows.'); return }
   if (err?.status === 403 && err.code === 'pos_off') { toast(err.message, 'bad', 8000); return }
   console.warn(err)
 }
@@ -341,7 +341,7 @@ export const VIEW_ONLY = 'This is the live view: nothing changes from here. Tap 
 const viewOnlyText = () => (typeof bench?.viewOnlyText === 'function' ? bench.viewOnlyText() : bench?.viewOnlyText) || VIEW_ONLY
 /** The kitchen flow is switched here (not from the live view, never while view only). */
 export const flowSwitchHere = () => !isViewOnly() && bench?.switchFlows !== false
-export const FLOWS_ELSEWHERE = 'This is the live view: switch flows on a kitchen screen or in Macaroonie: Store tech, Kitchen screens.'
+export const FLOWS_ELSEWHERE = 'This is the live view: switch flows on a kitchen screen or in Macaroonie: Store tech, Kitchen flow designer.'
 
 async function clearDevice() {
   stopSync()
@@ -357,7 +357,7 @@ export async function disconnect() {
   if (bench) return { ok: false, error: 'Not on the test page' }
   const told = await tellDisconnect(api)
   await clearDevice()
-  if (!told) toast('Disconnected here. Macaroonie couldn\'t be told (offline): remove the screen in Store tech, or link the code it shows next.', 'bad', 8000)
+  if (!told) toast('Disconnected here. Macaroonie couldn\'t be told (offline): take the screen off in Store tech, or link the code it shows next.', 'bad', 8000)
   setTimeout(() => location.reload(), told ? 300 : 4000)
   return { ok: true, told }
 }
@@ -538,7 +538,7 @@ function onMessage(m) {
   if (m.type === 'pos.seq' && m.from !== state.device?.id && (!m.kinds || m.kinds.includes('kitchen'))) pull()
   else if (m.type === 'pos.config') loadConfig()
   else if (m.type === 'pos.print') devicePrinting?.nudge()
-  else if (m.type === 'pos.revoked' && m.device_id === state.device?.id) forget('This screen was removed in Store tech.')
+  else if (m.type === 'pos.revoked' && m.device_id === state.device?.id) forget('This screen was taken off in Store tech.')
 }
 
 // The live link, its heartbeat and the tries that decide whether the screen

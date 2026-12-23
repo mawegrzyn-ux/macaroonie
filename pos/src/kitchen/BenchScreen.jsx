@@ -8,8 +8,8 @@ import { useMemo } from 'react'
 import KitchenApp from './KitchenApp.jsx'
 
 const WORDS = {
-  kdsBench: 'This screen only works inside the kitchen test page. Open Test the kitchen from Store tech, Kitchen screens.',
-  kdsLive: 'This screen only works inside the live kitchen view. Open Live view from Store tech, Kitchen screens.',
+  kdsBench: 'This screen only works inside the kitchen test page. Press Open the test kitchen in Store tech, Kitchen screens.',
+  kdsLive: 'This screen only works inside the live kitchen view. Press Open the live view in Store tech, Kitchen screens.',
 }
 
 export default function BenchScreen({ screenId, host = 'kdsBench' }) {

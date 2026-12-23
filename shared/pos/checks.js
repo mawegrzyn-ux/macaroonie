@@ -779,7 +779,7 @@ export function applyEvent(checks, e, ctx = {}) {
       if (have.size + add.length > CHECK_TABLES_MAX) return fail('An order holds ' + CHECK_TABLES_MAX + ' tables at most', 'invalid')
       if (venueTables) {
         const unknown = add.find(id => !venueTables[id])
-        if (unknown) return fail('That table isn\'t one of this location\'s', 'table')
+        if (unknown) return fail('That table isn\'t one of this venue\'s', 'table')
       }
       if (ctx.holders) {
         const held = add.find(id => heldElsewhere(ctx.holders, id, c.id))

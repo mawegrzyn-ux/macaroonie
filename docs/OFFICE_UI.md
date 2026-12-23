@@ -313,7 +313,7 @@ hand-drawn controls from coming back while other sessions keep building.
 | 8 | Venues and Admin: Venues, New venue, Logins, Roles and access, Settings by parts, Emails and Emails sent, the Side menu, Pepper with For review and Done by Pepper, Rules, Online ordering setup, Report a problem, Ask for a feature, What's new, Test data, Import old records and the platform's pages | Built 23 Dec 2026 |
 | 9 | Home, the dashboards and Reports with the report builder, Local info, and the plain forms (`FormSheet`) | Built 23 Dec 2026 |
 | 10 | Brand & web: the Website page by parts, publishing, the web address, the page builder, Brand & theme, Media, Reviews and the Booking widget | Built 23 Dec 2026 |
-| 11 | Store tech | |
+| 11 | Store tech: tills and their set-up, devices, printing, the kitchen, order flows, kiosks, menu screens, receipts and the designers | Built 23 Dec 2026 |
 | 12 | Recipes, Menu margins and Stock; then, once the ordering pages are quiet, Purchasing as Supplier orders and Inventory as Items and prices | |
 
 **Budgets every step keeps:** the admin's main bundle under 6,291,456 bytes (the typeface is served as

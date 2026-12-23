@@ -14,21 +14,21 @@
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Pencil } from 'lucide-react'
+import { Pencil, Plus, Waypoints } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import {
-  Section, Modal, inputCls, ErrorNote, ConfirmDelete, SortableRows, Segmented, Btn, ColourPick, Setting, SettingToggle,
-} from './shared'
-import { COVERS_RULES, coversWord, RECEIPT_MODES, ORDER_PROMPTS, receiptWord, promptWord } from './TillsSection'
+import { Btn, Check, Chip, EmptyPage, ErrorNote, Field, IconBtn, Note, Pick, Segmented, SortableRows, inputCls } from '@/components/kit'
 import { streamReceiptMode, streamOrderPrompt } from '@shared/pos/tillSettings.js'
+import { ColourPick, EditWindow, GoTo, Fold, Picks } from './shared'
+import { TechPage } from './TechPage'
+import { COVERS_RULES, RECEIPT_MODES, ORDER_PROMPTS } from './TillsSection'
+import { listWords, streamSays, streamsSentence } from './tillWords'
 
 const PROMPTS = [
   { value: 'off', label: 'No' },
   { value: 'ask', label: 'Ask' },
-  { value: 'required', label: 'Must' },
+  { value: 'required', label: 'Must have' },
 ]
-const PROMPT_WORD = { ask: 'asks', required: 'must have' }
 
 /** A stream's type rows for every active order type (off when the stream has none). */
 function typeRows(stream, orderTypes) {
@@ -41,11 +41,11 @@ function typeRows(stream, orderTypes) {
   }))
 }
 
-function StreamModal({ venueId, setup, stream, onClose }) {
+function StreamModal({ venueId, setup, stream, onClose, onKept }) {
   const api = useApi()
   const qc = useQueryClient()
   const types = setup.order_types || []
-  const [form, setForm] = useState({
+  const [start] = useState(() => ({
     name: stream?.name || '',
     // Only menus listed below: one deleted or moved to another venue would be refused on save.
     menu_ids: (stream?.menu_ids || []).filter(id => setup.menus.some(m => m.id === id)),
@@ -58,9 +58,10 @@ function StreamModal({ venueId, setup, stream, onClose }) {
     seats: stream ? stream.seats !== false : true,
     receipt_mode: streamReceiptMode(stream),
     order_prompt: streamOrderPrompt(stream),
-  })
+  }))
+  const [form, setForm] = useState(start)
   const set = patch => setForm(f => ({ ...f, ...patch }))
-  const setType = (id, patch) => set({ order_types: form.order_types.map(x => (x.order_type_id === id ? { ...x, ...patch } : x)) })
+  const setType = (id, patch) => setForm(f => ({ ...f, order_types: f.order_types.map(x => (x.order_type_id === id ? { ...x, ...patch } : x)) }))
   const on = form.order_types.filter(x => x.enabled)
   const def = on.some(x => x.order_type_id === form.default_order_type_id) ? form.default_order_type_id : on[0]?.order_type_id || null
   const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
@@ -76,124 +77,112 @@ function StreamModal({ venueId, setup, stream, onClose }) {
   })
   const remove = useMutation({
     mutationFn: () => api.delete(`/pos/revenue-streams/${stream.id}`),
-    onSuccess: () => { refresh(); onClose() },
+    onSuccess: r => { refresh(); onClose(); if (r?.switched_off) onKept(stream.name) },
   })
   const toggleMenu = id => set({ menu_ids: form.menu_ids.includes(id) ? form.menu_ids.filter(x => x !== id) : [...form.menu_ids, id] })
-  const typeName = id => types.find(t => t.id === id)?.name || 'Removed'
+  const typeName = id => types.find(t => t.id === id)?.name || 'An order type taken off'
+  // The tills that count their sales in it.
+  const tills = stream ? setup.devices.filter(d => d.kind === 'terminal' && !d.revoked_at && d.settings?.revenue_stream_id === stream.id).map(d => d.name) : []
+  const label = (list, v) => list.find(o => o.value === v)?.label.toLowerCase()
   return (
-    <Modal title={stream ? 'Edit ' + stream.name : 'Add a revenue stream'} onClose={onClose}
-      footer={<>
-        <Btn variant="primary" className="flex-1" disabled={!form.name.trim() || !on.length || save.isPending} onClick={() => save.mutate()}>
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </Btn>
-        {stream && <ConfirmDelete label="Delete revenue stream" onConfirm={() => remove.mutate()} disabled={remove.isPending} />}
-      </>}>
-      <Setting label="Name"><input className={inputCls} value={form.name} maxLength={60} onChange={e => set({ name: e.target.value })} placeholder="e.g. Restaurant, Bar, Kiosk" /></Setting>
-      <Setting group label="Order types" hint="Which order types tills in this stream offer, and what to ask for when one is picked: No, Ask (can be skipped) or Must (the check can't go to the kitchen or be paid without it).">
-        <div className="rounded-xl border divide-y" data-testid="stream-types">
-          {form.order_types.map(x => (
-            <div key={x.order_type_id} className="p-2 flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2 min-h-[44px] flex-1 min-w-[140px] touch-manipulation">
-                <input type="checkbox" className="w-5 h-5" checked={x.enabled} onChange={e => setType(x.order_type_id, { enabled: e.target.checked })} aria-label={'Offer ' + typeName(x.order_type_id)} />
-                <span className="text-sm font-medium">{typeName(x.order_type_id)}</span>
-              </label>
-              {x.enabled && (
-                <>
-                  <div className="flex items-center gap-1" role="group" aria-label={'Name for ' + typeName(x.order_type_id)}>
-                    <span className="text-xs text-muted-foreground w-11">Name</span>
-                    <Segmented value={x.ask_name} options={PROMPTS} onChange={v => setType(x.order_type_id, { ask_name: v })} />
-                  </div>
-                  <div className="flex items-center gap-1" role="group" aria-label={'Tent for ' + typeName(x.order_type_id)}>
-                    <span className="text-xs text-muted-foreground w-11">Tent</span>
-                    <Segmented value={x.ask_tent} options={PROMPTS} onChange={v => setType(x.order_type_id, { ask_tent: v })} />
-                  </div>
-                </>
-              )}
-            </div>
-          ))}
-          {!form.order_types.length && <p className="p-3 text-sm text-muted-foreground">No order types yet: add them on the Order types tab.</p>}
-        </div>
-      </Setting>
-      {on.length > 1 && (
-        <Setting label="New checks start as">
-          <select className={inputCls} value={def || ''} onChange={e => set({ default_order_type_id: e.target.value })} aria-label="Default order type">
-            {on.map(x => <option key={x.order_type_id} value={x.order_type_id}>{typeName(x.order_type_id)}</option>)}
-          </select>
-        </Setting>
-      )}
-      <Setting group label="Guests (covers)" hint="When a table's check or a tab opens on a table-service till. Ask: the till asks, and it can be skipped. Must have: no skipping, and a check without them asks again before Send and Pay. Don't ask: no covers. Counter tills never ask.">
-        <Segmented value={form.covers} options={COVERS_RULES} onChange={v => set({ covers: v })} className="flex-wrap" testid="stream-covers" />
-      </Setting>
-      <SettingToggle label="Use seats" hint="Off: no seat numbers on items and no By seat on the check. Counter tills never use seats." checked={form.seats} onChange={v => set({ seats: v })} />
-      <SettingToggle label="Use courses" hint="Off: dishes go to the kitchen together, with no course chips on the till. Counter tills never use courses." checked={form.courses} onChange={v => set({ courses: v })} />
-      <Setting group label="Receipt when a check is paid" hint="For the stream's checks. Ask: the till offers Close and print or Close, no receipt. A till can have its own (Tills).">
-        <Segmented value={form.receipt_mode} options={RECEIPT_MODES} onChange={v => set({ receipt_mode: v })} className="flex-wrap" testid="stream-receipt-mode" />
-      </Setting>
-      <Setting group label="Asking for the order type, name and tent number"
-        hint="When a counter order or a tab starts, and when a check is missing a name or tent number, the till takes over the screen with its own keys: letters for the name, digits for the tent number. One screen: the order types and the details together. Two steps: the order type first, then what it asks for. A till can have its own (Tills).">
-        <Segmented value={form.order_prompt} options={ORDER_PROMPTS} onChange={v => set({ order_prompt: v })} className="flex-wrap" testid="stream-order-prompt" />
-      </Setting>
-      <Setting group label="Menus on the till" hint="None picked: every published menu.">
-        <div className="flex flex-wrap gap-2">
-          {setup.menus.map(m => {
-            const picked = form.menu_ids.includes(m.id)
+    <EditWindow title={stream ? stream.name : 'New revenue stream'} isNew={!stream} saveLabel={stream ? 'Save changes' : 'Add the stream'} onClose={onClose} wide
+      dirty={JSON.stringify(form) !== JSON.stringify(start)} save={save} onSave={() => save.mutate()}
+      problem={!form.name.trim() ? 'Give it a name.' : !on.length ? 'Pick at least one order type.' : null}
+      remove={stream && {
+        label: 'Delete it', title: 'Delete ' + stream.name + '?', yes: 'Yes, delete it', mutation: remove,
+        text: 'If it has sales it is switched off instead, and reports keep them.'
+          + (tills.length ? ' ' + listWords(tills) + (tills.length === 1 ? ' counts its' : ' count their') + ' sales in it: pick another stream for ' + (tills.length === 1 ? 'it' : 'them') + ' on Tills.' : ''),
+      }}>
+      <Field label="Name"><input className={inputCls} value={form.name} maxLength={60} autoFocus={!stream} onChange={e => set({ name: e.target.value })} placeholder="e.g. Restaurant, Bar, Terrace" /></Field>
+      <Field group label="Order types its tills offer" hint="Ask: staff can skip it. Must have: the check can't go to the kitchen or be paid without it.">
+        <div className="rounded-xl border bg-background divide-y" data-testid="stream-types">
+          {form.order_types.map(x => {
+            const name = typeName(x.order_type_id)
             return (
-              <button key={m.id} type="button" onClick={() => toggleMenu(m.id)}
-                className={cn('min-h-[44px] px-3 rounded-lg border text-sm touch-manipulation', picked ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                {m.name}{!m.is_published && ' (not published)'}
-              </button>
+              <div key={x.order_type_id} className="px-3 py-1 flex flex-wrap items-center gap-x-6">
+                <Check className="w-40 shrink-0" checked={x.enabled} onChange={v => setType(x.order_type_id, { enabled: v })} label={name} />
+                {x.enabled && (
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pb-2 pt-1">
+                    <span className="inline-flex items-center gap-2 text-sm">A name <Segmented value={x.ask_name} options={PROMPTS} label={'Name for ' + name} onChange={v => setType(x.order_type_id, { ask_name: v })} /></span>
+                    <span className="inline-flex items-center gap-2 text-sm">A tent number <Segmented value={x.ask_tent} options={PROMPTS} label={'Tent for ' + name} onChange={v => setType(x.order_type_id, { ask_tent: v })} /></span>
+                  </div>
+                )}
+              </div>
             )
           })}
-          {!setup.menus.length && <p className="text-sm text-muted-foreground">No menus yet: build one on the Menus page.</p>}
+          {!form.order_types.length && <p className="p-3 text-sm">There are no order types yet. Add them on Order types.</p>}
         </div>
-      </Setting>
-      <Setting group label="Colour on the till"><ColourPick value={form.colour} onChange={v => set({ colour: v })} /></Setting>
-      {stream && <SettingToggle label="In use" hint="Off: the till doesn't offer it. Sales already in it stay in reports." checked={form.is_active} onChange={v => set({ is_active: v })} />}
-      <ErrorNote error={save.error || remove.error} />
-    </Modal>
+      </Field>
+      {on.length > 1 && (
+        <Field label="New checks start as">
+          <Pick value={def || ''} label="Default order type" onChange={v => set({ default_order_type_id: v })} options={on.map(x => ({ value: x.order_type_id, label: typeName(x.order_type_id) }))} />
+        </Field>
+      )}
+      <Field group label="How many guests" hint="Asked when a table's check or a tab opens on a table-service till. A counter till never asks.">
+        <Segmented value={form.covers} options={COVERS_RULES} label="How many guests" onChange={v => set({ covers: v })} testid="stream-covers" />
+      </Field>
+      <Field group label="The receipt when a check is paid" hint="Ask each time: the till offers Close and print, or Close, no receipt.">
+        <Segmented value={form.receipt_mode} options={RECEIPT_MODES} label="The receipt when a check is paid" onChange={v => set({ receipt_mode: v })} testid="stream-receipt-mode" />
+      </Field>
+      <Field group label="Menus it sells" hint="With none picked, every published menu.">
+        <Picks value={form.menu_ids} onToggle={toggleMenu} label="Menus it sells" options={setup.menus.map(m => ({ value: m.id, label: m.name, hint: m.is_published ? null : 'not published' }))} />
+        {!setup.menus.length && <p className="text-sm">There are no menus yet. Make one on the Menus page.</p>}
+      </Field>
+      <Fold id="stream-more" title="Seats, courses and how the till asks"
+        says={[form.seats ? 'Seat numbers' : 'No seat numbers', form.courses ? 'courses' : 'no courses', 'asks in ' + label(ORDER_PROMPTS, form.order_prompt)].join(', ')}>
+        <Check label="Use seat numbers" hint="Off: items have no seat, and there is no By seat on the check. A counter till never uses them." checked={form.seats} onChange={v => set({ seats: v })} />
+        <Check label="Use courses" hint="Off: dishes go to the kitchen together. A counter till never uses them." checked={form.courses} onChange={v => set({ courses: v })} />
+        <Field group label="How the till asks for the order type, name and tent number" hint="One screen: all of it together. Two steps: the order type first, then what it needs.">
+          <Segmented value={form.order_prompt} options={ORDER_PROMPTS} label="How the till asks" onChange={v => set({ order_prompt: v })} testid="stream-order-prompt" />
+        </Field>
+      </Fold>
+      <Field group label="Colour on the till"><ColourPick value={form.colour} onChange={v => set({ colour: v })} /></Field>
+      {stream && <Check label="In use" hint="Off: the till doesn't offer it. Sales already in it stay in reports." checked={form.is_active} onChange={v => set({ is_active: v })} />}
+      <p className="text-sm text-muted-foreground">
+        A till can have its own answer to most of these (Tills). Checks already open in the stream follow the changes straight away; dishes already on them keep their price and VAT.
+      </p>
+    </EditWindow>
   )
 }
 
-export default function RevenueStreamsSection({ venueId, setup }) {
+export default function RevenueStreamsSection({ venueId, setup, canManage = true }) {
   const api = useApi()
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null)
+  const [kept, setKept] = useState(null)   // a stream with sales that Delete switched off instead: { venueId, name }
   const reorder = useMutation({
     mutationFn: ids => api.put(`/pos/venues/${venueId}/revenue-streams/order`, { ids }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
   })
-  const menuNames = ids => (ids || []).map(id => setup.menus.find(m => m.id === id)?.name).filter(Boolean)
-  const typeName = id => (setup.order_types || []).find(t => t.id === id)?.name
-  const typesText = rs => (rs.order_types || []).filter(x => x.enabled).map(x => {
-    const asks = [x.ask_name !== 'off' && 'name ' + PROMPT_WORD[x.ask_name], x.ask_tent !== 'off' && 'tent ' + PROMPT_WORD[x.ask_tent]].filter(Boolean)
-    return (typeName(x.order_type_id) || 'Removed') + (asks.length ? ' (' + asks.join(', ') + ')' : '')
-  }).join(', ')
+  const streams = setup.revenue_streams
+  const coloured = streams.some(s => s.colour)
+  const open = s => { setKept(null); setEditing(s) }
+  const add = <Btn kind="main" onClick={() => open('new')}><Plus className="w-4 h-4" /> New stream</Btn>
   return (
-    <Section title="Revenue streams" hint="Groups of tills for recognising revenue by place or device: e.g. Restaurant, Bar, Kiosk. A till belongs to one (Tills tab); staff can change a check's stream on the till. Tax comes from Menus, Tax rates."
-      actions={<Btn variant="primary" onClick={() => setEditing('new')}><Plus className="w-4 h-4" /> Add</Btn>}>
-      {!setup.revenue_streams.length
-        ? <p className="text-sm text-muted-foreground">No revenue streams yet. Add at least one before pairing a till.</p>
-        : (
-          <SortableRows items={setup.revenue_streams} onReorder={ids => reorder.mutate(ids)}
-            renderItem={rs => (
-              <div className="flex items-center gap-3" data-testid="stream-row">
-                {rs.colour && <span className="w-3 h-8 rounded-full shrink-0" style={{ background: rs.colour }} />}
-                <div className="flex-1 min-w-0">
-                  <p className={cn('text-sm font-medium', !rs.is_active && 'text-muted-foreground line-through')}>{rs.name}</p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {typesText(rs) || 'No order types'}
-                    {rs.default_order_type_id && typeName(rs.default_order_type_id) && ' · starts as ' + typeName(rs.default_order_type_id)}
-                    {' · '}{menuNames(rs.menu_ids).join(', ') || 'all menus'}
-                    {' · covers: '}{coversWord(rs.covers)}{rs.seats === false ? ' · no seats' : ''}{rs.courses === false ? ' · no courses' : ''}
-                    {' · receipt: '}{receiptWord(streamReceiptMode(rs))}{' · prompt: '}{promptWord(streamOrderPrompt(rs))}
-                  </p>
-                </div>
-                <Btn onClick={() => setEditing(rs)} title={'Edit ' + rs.name}><Pencil className="w-4 h-4" /></Btn>
-              </div>
-            )} />
-        )}
+    <TechPage says={streamsSentence(streams, setup.venue?.name || 'this venue')} tools={canManage && streams.length > 0 && add}>
       <ErrorNote error={reorder.error} />
-      {editing && <StreamModal venueId={venueId} setup={setup} stream={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-    </Section>
+      {kept?.venueId === venueId && <Note tone="info" testid="stream-kept">{kept.name} has sales, so it was switched off and not deleted. Reports keep its sales, and tills no longer offer it.</Note>}
+      {!streams.length && (
+        <EmptyPage icon={Waypoints} title="No revenue streams yet" text="A stream is a place or a kind of till whose sales you want to see on their own: Restaurant, Bar, Kiosk.">{canManage && add}</EmptyPage>
+      )}
+      {streams.length > 0 && (
+        <SortableRows items={streams} locked={!canManage} onReorder={ids => reorder.mutate(ids)}
+          renderItem={rs => (
+            <div className="flex items-center gap-3 min-h-[56px] py-1" data-testid="stream-row">
+              {coloured && <span className={cn('w-3 h-8 rounded-full shrink-0', rs.colour && 'border')} style={{ background: rs.colour || 'transparent' }} />}
+              <div className="flex-1 min-w-0">
+                <p className="text-base font-semibold flex flex-wrap items-center gap-x-2 break-words">{rs.name}{!rs.is_active && <Chip>Switched off</Chip>}</p>
+                {streamSays(rs, { types: setup.order_types || [], menus: setup.menus }).map((line, i) => <p key={i} className="text-sm text-muted-foreground">{line}</p>)}
+              </div>
+              {canManage && <IconBtn icon={Pencil} label={'Change ' + rs.name} onClick={() => open(rs)} />}
+            </div>
+          )} />
+      )}
+      <p className="text-sm text-muted-foreground">
+        Each till counts its sales in one of these (<GoTo to="/pos/tills">Tills</GoTo>), and staff can move a check to another.
+        A stream doesn&apos;t change the VAT by itself: that is Menus, Tax rates.
+      </p>
+      {editing && <StreamModal venueId={venueId} setup={setup} stream={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onKept={name => setKept({ venueId, name })} />}
+    </TechPage>
   )
 }

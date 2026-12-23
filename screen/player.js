@@ -5,7 +5,7 @@
 //
 //   not paired   asks /screen-api/pairings for a code, shows it big, and
 //                checks every few seconds whether someone typed it into
-//                Admin > Screens. The secret never leaves this device.
+//                Store tech > Menu screens. The secret never leaves this device.
 //   paired       downloads its config (boards, playlist, live menus, sold
 //                out), keeps the last one in localStorage, and shows boards
 //                with shared/screenLayout.js, the same renderer as the admin
@@ -229,7 +229,7 @@ function showCode(p) {
         (host
           ? '<p>Scan the code with a phone signed in to Macaroonie, or open <strong>' + escHtml(host) + '</strong> and type this code.</p>'
           : '') +
-        '<p>Or in the admin: <strong>Screens</strong>, <strong>Add screen</strong>, and type this code.</p>' +
+        '<p>Or type this code in Macaroonie: <strong>Store tech</strong>, <strong>Menu screens</strong>, <strong>Add a menu screen</strong>.</p>' +
       '</div>' +
     '</div>' +
     '<p class="small">Screen ' + Math.round(info.width * info.dpr) + ' x ' + Math.round(info.height * info.dpr) + ' · code changes in about ' + Math.max(1, left) + ' min</p>' +
@@ -253,7 +253,7 @@ async function pollPairing(p) {
       save(KEYS.pairing, null)
       save(KEYS.config, null)
       config = null
-      panel('<h1>Paired</h1><p>Loading this screen\'s boards…</p>')
+      panel('<h1>Linked</h1><p>Loading this screen\'s boards…</p>')
       startPaired()
       return
     }
@@ -866,7 +866,7 @@ function showNothing() {
   clearBoard()
   if (!config.playlist && !config.design_id) {
     panel('<h1>' + escHtml(config.screen?.name || 'Screen') + ' (' + escHtml(config.screen?.short_code || '') + ')</h1>' +
-      '<p>Paired. Pick a board or a playlist for this screen in Admin &gt; Screens.</p>')
+      '<p>Linked. Pick a board or a playlist for this screen in Macaroonie: Store tech, Menu screens, its Settings.</p>')
   }
 }
 
@@ -981,7 +981,7 @@ function openSettings(confirm = false) {
     '<h2>This screen</h2>' +
     '<div class="facts">' + facts.map(([k, v]) => '<span>' + escHtml(k) + '</span><span>' + escHtml(v) + '</span>').join('') + '</div>' +
     (confirm
-      ? '<p class="note"><b>Disconnect this screen?</b> It stops showing boards and shows a new code. In Macaroonie, Screens keeps its name and boards: use New device for this screen to link it again.</p>' +
+      ? '<p class="note"><b>Disconnect this screen?</b> It stops showing boards and shows a new code. It keeps its name and boards in Macaroonie: to link it again, press Link a device on its row in Store tech, Menu screens.</p>' +
         '<div class="row"><button data-act="disconnect" class="bad">Yes, disconnect</button><button data-act="back">Cancel</button></div>'
       : '<div class="row"><button data-act="close">Close</button><button data-act="reload">Reload</button>' +
         // In Macaroonie Player: back to its What is this device? question.
@@ -1005,7 +1005,7 @@ async function disconnectScreen() {
   closeSettings()
   let told = false
   try { await api('/screen-api/disconnect', { method: 'POST', auth: screenAuth() }); told = true } catch { /* offline: forget anyway */ }
-  unpair(told ? 'Disconnected' : 'Disconnected here (Macaroonie couldn\'t be told: remove the screen in Screens)')
+  unpair(told ? 'Disconnected' : 'Disconnected here (Macaroonie couldn\'t be told: take the screen off in Store tech, Menu screens, or link the code it shows next)')
 }
 
 settingsEl.addEventListener('click', e => {

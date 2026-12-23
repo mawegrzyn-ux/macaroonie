@@ -4,11 +4,14 @@
 // designer plan wave 1, step K2): one of the group's screen designs, opened
 // from Store tech > Kitchen screens > Screen designs (KitchenDesigns.jsx).
 //
-//   - panels on the left: Colours (presets, the 16 state colours, dish names
-//     by section), Ticket top and Ticket body (the switches of LOOK_SWITCHES,
-//     with what NEVER_HIDDEN keeps on), Stand out (course bands, order type
-//     edge), and the warnings of lookProblems() written out, each also
-//     beside its colour. Warnings never block Save.
+//   - the top row every designer has (components/layout/designer.jsx), with
+//     Save as; then the settings beside the picture: its name and where it is
+//     used, Start from (presets), the 16 state colours by what they colour and
+//     the dish names by section (folded, each saying what it is set to), What
+//     a ticket shows (the switches of LOOK_SWITCHES, with what NEVER_HIDDEN
+//     keeps on), What stands out (course bands, order type edge), and the
+//     warnings of lookProblems() written out, each also beside its colour.
+//     Warnings never block Save.
 //   - the preview on the right: the venue's test kitchen in look mode
 //     (POST /pos/venues/:id/kitchen-test, framed with &look=1; the pos app's
 //     pos/src/kitchen/BenchLook.jsx). It says 'kds.ready' with the venue's
@@ -17,26 +20,28 @@
 //     listens to its own frame's window.
 //   - one Save (PUT /pos/kds-designs/:id with the whole design and the
 //     version it was opened at; live on the screens at once). 409: someone
-//     saved it since; Discard loads theirs, Save as keeps this one as a new
-//     design. Leaving with changes asks first through the website area's
-//     leave guard (Back), and beforeunload (a reload or a closed tab).
-//   - View (pos_setup): the panels are read-only, no Save, Discard or Save
-//     as; the preview bar sits outside the fieldset so its pickers still work.
+//     saved it since: Show theirs loads it, Save as keeps this one as a new
+//     design. Leaving with changes asks first (components/layout/leaveGuard).
+//   - View (pos_setup): the settings are read-only, with no Save, Discard or
+//     Save as; the preview bar sits outside the fieldset so its pickers work.
 //
 // The rules are shared/pos/kitchenLook.js and kitchenColours.js; nothing about
 // a look is worked out here.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useLocation, Link } from 'react-router-dom'
+import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, X, AlertTriangle, Copy, Save, ChevronDown, ChevronUp, MonitorPlay } from 'lucide-react'
+import { AlertTriangle, Copy, Loader2, MonitorPlay, Palette, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { inRole } from '@/components/InRole'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { ColourMenuButton } from '@/components/ColourPicker'
-import { LeaveGuardProvider, useLeaveGuardRoot, useReportUnsaved } from '@/components/website-builder/leaveGuard'
-import { Toggle, Btn, ErrorNote, inputCls } from '@/components/pos/shared'
+import { DesignerBar, useUndo } from '@/components/layout/designer'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Btn, Check, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, PageHeader, Pick, Section, Segmented, inputCls } from '@/components/kit'
+import { Fold } from '@/components/pos/shared'
+import { Cards } from '@/components/pos/flowParts'
 import { useScreenDesigns, usedOnWords } from '@/components/pos/KitchenDesigns'
 import { KITCHEN_COLOURS, KITCHEN_COLOUR_GROUPS, SECTION_COLOURS_MAX, sectionKey } from '@shared/pos/kitchenColours.js'
 import { LOOK_SWITCHES, NEVER_HIDDEN, LOOK_PRESETS, normaliseKitchenLook, applyPreset, lookProblems } from '@shared/pos/kitchenLook.js'
@@ -50,10 +55,10 @@ const SIZES = [
   { key: 'tv', label: 'TV', w: 1920, h: 1080 },
   { key: 'portrait', label: 'Portrait', w: 800, h: 1280 },
 ]
-const VIEWS = [{ value: 'tickets', label: 'Tickets' }, { value: 'on_order', label: 'On order' }]
+const VIEWS = [{ value: 'tickets', label: 'Tickets' }, { value: 'on_order', label: 'On order counts' }]
 const NOTICES = {
-  no_stations: 'This venue has no kitchen stations, so there is nothing to preview. Pick another venue, or add stations in Store tech, Kitchen screens.',
-  no_dishes: 'This venue\'s live menu has no dishes to show.',
+  no_stations: 'This venue has no kitchen stations, so there is nothing to preview. Pick another venue, or add stations under Kitchen screens.',
+  no_dishes: 'This venue has no dishes on its live menu, so the tickets are empty. Pick another venue.',
 }
 
 const lookKey = look => JSON.stringify(normaliseKitchenLook(look))
@@ -64,17 +69,9 @@ const sameStates = (a, b) => {
 const kept = d => ({ id: d.id, name: d.name, look: normaliseKitchenLook(d.look), version: d.version, is_default: d.is_default })
 const timeOf = at => { try { return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) } catch { return '' } }
 
-export default function KitchenDesigner() {
-  const root = useLeaveGuardRoot()
-  return (
-    <LeaveGuardProvider value={root.value}>
-      <Designer guard={root.guard} />
-      {root.question}
-    </LeaveGuardProvider>
-  )
-}
+export default inRole('pos_setup', 'Kitchen screen design', Designer)
 
-function Designer({ guard }) {
+function Designer() {
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -83,7 +80,8 @@ function Designer({ guard }) {
   const previewAt = useRef(null)
   const api = useApi()
   const qc = useQueryClient()
-  const { canManage } = usePermission('pos_setup')
+  const perm = usePermission('pos_setup')
+  const { canManage } = perm
   const list = useScreenDesigns()
   const designs = list.data?.designs || []
   const row = designs.find(d => d.id === id) || null
@@ -91,19 +89,19 @@ function Designer({ guard }) {
   // saved: the design as last loaded or saved here; draft: what the page shows.
   const [saved, setSaved] = useState(null)
   const [draft, setDraft] = useState(null)
+  const history = useUndo(draft, setDraft, { key: id, off: !canManage })
   useEffect(() => {
     if (!row || (saved && saved.id === row.id)) return
     const s = kept(row)
     setSaved(s)
-    setDraft({ name: s.name, look: s.look })
-  }, [row, saved])
+    history.quietly(() => setDraft({ name: s.name, look: s.look }))
+  }, [row, saved]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = !!(saved && draft && (draft.name.trim() !== saved.name || lookKey(draft.look) !== lookKey(saved.look)))
   const [stale, setStale] = useState(null) // the 409's body: { updated_by, updated_at, version }
   const [nameError, setNameError] = useState(null)
   const [savedNote, setSavedNote] = useState(false)
   const [savingAs, setSavingAs] = useState(null) // the name typed for Save as
-  const [showUsed, setShowUsed] = useState(false)
 
   const changed = () => {
     qc.invalidateQueries({ queryKey: ['kds-designs'] })
@@ -144,38 +142,32 @@ function Designer({ guard }) {
       const fresh = await list.refetch()
       const r = fresh.data?.designs?.find(d => d.id === id)
       setStale(null)
-      if (r) { const s = kept(r); setSaved(s); setDraft({ name: s.name, look: s.look }) }
+      if (r) { const s = kept(r); setSaved(s); history.quietly(() => setDraft({ name: s.name, look: s.look })) }
       return
     }
     setDraft({ name: saved.name, look: saved.look })
   }
 
-  useReportUnsaved(dirty && !save.isPending && !saveAs.isPending)
-  useEffect(() => {
-    if (!dirty) return undefined
-    const ask = e => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', ask)
-    return () => window.removeEventListener('beforeunload', ask)
-  }, [dirty])
+  useUnsavedWork(dirty && !saveAs.isPending)
   useEffect(() => { if (dirty) setSavedNote(false) }, [dirty])
 
-  const back = () => guard(() => navigate('/pos/kitchen'))
+  const back = () => navigate('/pos/kitchen?part=designs')
 
   // Save as opens the copy as a new page before the designs list has it: while
   // the list is still fetching, a design it lacks is loading, not gone.
   if (list.isLoading || (row && !draft) || (!row && !saved && list.isFetching)) {
-    return <div className="h-full flex items-center justify-center bg-page"><Loader2 className="w-6 h-6 animate-spin text-muted-foreground" /></div>
+    return <div className="h-full p-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" /></div>
   }
   if (!row && !saved) {
     return (
-      <div className="h-full overflow-y-auto bg-page p-6">
-        <div className="max-w-lg mx-auto rounded-xl border bg-background p-5 space-y-3" data-testid="kds-designer-gone">
-          {list.error
-            ? <ErrorNote error={list.error} />
-            : <p className="text-sm font-semibold">This kitchen screen design isn&apos;t there any more.</p>}
-          <Link to="/pos/kitchen" className="inline-flex items-center gap-2 min-h-[48px] px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted">
-            <ArrowLeft className="w-4 h-4" /> Back to Kitchen screens
-          </Link>
+      <div className="h-full flex flex-col overflow-hidden" data-testid="kds-designer-gone">
+        <PageHeader title="Kitchen screen design" />
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+          <div className="max-w-3xl">
+            {list.error
+              ? <ErrorNote error={list.error} />
+              : <EmptyPage icon={Palette} title="This design isn't there any more" text="Someone may have deleted it. The screens that had it show the default."><Btn kind="main" onClick={back}>See the other designs</Btn></EmptyPage>}
+          </div>
         </div>
       </div>
     )
@@ -186,102 +178,85 @@ function Designer({ guard }) {
   const problems = lookProblems(look)
   const usedOn = row?.used_on || { screens: [], venues: 0 }
   const isDefault = row ? row.is_default : saved.is_default
-  const otherError = save.error && !stale && !nameError ? save.error : null
+  // What the row at the top says went wrong: not what is said in full below.
+  const saving = { ...save, isError: save.isError && !stale && !nameError }
+  const startAs = () => { saveAs.reset(); setSavingAs(('Copy of ' + (draft.name.trim() || saved.name)).slice(0, NAME_MAX)) }
 
   return (
-    <div className="h-full flex flex-col overflow-hidden bg-ground" data-testid="kds-designer">
-      <div className="shrink-0 border-b bg-background px-4 py-2 space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={back} data-testid="kds-designer-back"
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[48px] px-2 touch-manipulation">
-            <ArrowLeft className="w-4 h-4" /> Kitchen screens
-          </button>
-          <div className="flex-1 min-w-[200px]">
-            <input className={cn(inputCls, 'h-12 font-semibold', nameError && 'border-red-500')} value={draft.name} maxLength={NAME_MAX}
-              readOnly={!canManage} aria-label="Design name" data-testid="kds-designer-name"
-              onChange={e => { setNameError(null); setDraft(d => ({ ...d, name: e.target.value })) }} />
-          </div>
-          {canManage ? (
-            <>
-              {(dirty || stale) && <Btn className="h-12" onClick={discard} data-testid="kds-designer-discard">Discard</Btn>}
-              <Btn className="h-12" disabled={save.isPending || saveAs.isPending} data-testid="kds-designer-save-as"
-                onClick={() => { saveAs.reset(); setSavingAs(savingAs == null ? ('Copy of ' + (draft.name.trim() || saved.name)).slice(0, NAME_MAX) : null) }}>
-                <Copy className="w-4 h-4" /> Save as
-              </Btn>
-              <Btn variant="primary" className="h-12" disabled={!dirty || !draft.name.trim() || save.isPending} onClick={() => save.mutate()} data-testid="kds-designer-save">
-                {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {dirty ? 'Save' : 'Saved'}
-              </Btn>
-            </>
-          ) : <span className="text-xs text-muted-foreground px-2">View only</span>}
+    <div className="h-full flex flex-col overflow-hidden" data-testid="kds-designer">
+      <DesignerBar name={draft.name.trim() || saved.name} back="Kitchen screens" onBack={back} backTestid="kds-designer-back" perm={perm}
+        dirty={dirty} history={history} save={saving} onSave={() => save.mutate()} saveTestid="kds-designer-save" saveOff={!draft.name.trim() || saveAs.isPending}
+        onDiscard={discard} discardTestid="kds-designer-discard">
+        {canManage && <Btn disabled={save.isPending || saveAs.isPending} onClick={startAs} data-testid="kds-designer-save-as"><Copy className="w-4 h-4" /> Save as</Btn>}
+      </DesignerBar>
+      {stale && (
+        <div className="shrink-0 px-4 office:px-6 pb-2">
+          <Note testid="kds-designer-stale">
+            <p>{(stale.updated_by || 'Someone')} saved this design at {timeOf(stale.updated_at)}, after you opened it, so yours isn&apos;t saved.</p>
+            <div className="flex flex-wrap gap-2 pt-2">
+              <Btn className="text-foreground" onClick={startAs}>Save mine as a new design</Btn>
+              <Btn className="text-foreground" onClick={discard}>Show theirs and lose mine</Btn>
+            </div>
+          </Note>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {isDefault && <span className="font-semibold text-primary" data-testid="kds-designer-default">The group&apos;s default</span>}
-          <span data-testid="kds-designer-used">{usedOnWords(usedOn)}</span>
-          {usedOn.screens.length > 0 && (
-            <button type="button" onClick={() => setShowUsed(v => !v)} aria-expanded={showUsed} data-testid="kds-designer-used-show"
-              className="inline-flex items-center gap-1 min-h-[48px] px-2 font-medium text-foreground touch-manipulation">
-              {showUsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />} {showUsed ? 'Hide' : 'Show'}
-            </button>
-          )}
-          {savedNote && !dirty && <span className="text-emerald-700 font-medium" data-testid="kds-designer-saved">Saved: live on the screens now.</span>}
-        </div>
-        {showUsed && (
-          <ul className="text-xs space-y-0.5 pb-1" data-testid="kds-designer-used-list">
-            {usedOn.screens.map(s => (
-              <li key={s.id}>{s.name} at {s.venue_name}{s.own ? '' : ' (shows the default)'}</li>
-            ))}
-          </ul>
-        )}
-        {stale && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-sm" data-testid="kds-designer-stale">
-            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-            <span>{(stale.updated_by || 'Someone')} saved this design at {timeOf(stale.updated_at)}. Discard to see theirs, or Save as to keep yours.</span>
-          </div>
-        )}
-        {nameError && <p className="text-xs text-red-700" data-testid="kds-designer-name-error">{nameError}</p>}
-        <ErrorNote error={otherError} />
-        {savingAs != null && canManage && (
-          <form className="flex flex-wrap items-center gap-2" data-testid="kds-designer-save-as-form"
-            onSubmit={e => { e.preventDefault(); if (savingAs.trim() && !saveAs.isPending) saveAs.mutate(savingAs.trim()) }}>
-            <span className="text-sm font-medium">Save these changes as a new design called</span>
-            <input className={cn(inputCls, 'flex-1 min-w-[180px] h-12')} value={savingAs} maxLength={NAME_MAX} autoFocus aria-label="New design name"
-              onChange={e => setSavingAs(e.target.value)} data-testid="kds-designer-save-as-name" />
-            <Btn type="submit" variant="primary" className="h-12" disabled={!savingAs.trim() || saveAs.isPending} data-testid="kds-designer-save-as-make">
-              {saveAs.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save as new
-            </Btn>
-            <Btn className="h-12" onClick={() => { saveAs.reset(); setSavingAs(null) }}>Cancel</Btn>
-            <div className="w-full"><ErrorNote error={saveAs.error} /></div>
-          </form>
-        )}
-      </div>
+      )}
+      {savingAs != null && canManage && (
+        <Modal title="Save as a new design" onClose={() => { saveAs.reset(); setSavingAs(null) }} dirty={false} testid="kds-designer-save-as-form"
+          footer={<>
+            <Btn kind="main" busy={saveAs.isPending} disabled={!savingAs.trim()} onClick={() => saveAs.mutate(savingAs.trim())} data-testid="kds-designer-save-as-make">Save as new</Btn>
+            <Btn onClick={() => { saveAs.reset(); setSavingAs(null) }}>Cancel</Btn>
+          </>}>
+          <Field label="Name of the new design" hint={'It has everything as it is here now. ' + saved.name + ' stays as it was last saved.'}>
+            <input className={inputCls} value={savingAs} maxLength={NAME_MAX} autoFocus aria-label="New design name" onChange={e => setSavingAs(e.target.value)} data-testid="kds-designer-save-as-name"
+              onKeyDown={e => { if (e.key === 'Enter' && savingAs.trim() && !saveAs.isPending) saveAs.mutate(savingAs.trim()) }} />
+          </Field>
+          <ErrorNote error={saveAs.error} />
+        </Modal>
+      )}
 
       <div className="flex-1 min-h-0 flex flex-col md:flex-row max-md:overflow-y-auto">
-        <div className="md:w-[360px] xl:w-[400px] shrink-0 md:border-r md:overflow-y-auto">
-          <div className="p-4 space-y-4">
-            {!canManage && <ReadOnlyNotice what="kitchen screen designs" />}
-            <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
-              <ColoursPanel look={look} setLook={setLook} problems={problems} sectionNames={list.data?.section_names || []} />
-              <SwitchesPanel title="Ticket top" part="head" look={look} setLook={setLook} problems={problems} />
-              <SwitchesPanel title="Ticket body" part="body" look={look} setLook={setLook} problems={problems} />
-              <Panel title="Stand out">
-                <Toggle label="Course colour bands" testid="kds-designer-course-bands"
-                  hint="A fired course's header in the course's own colour (set on the menu's courses). A held course stays grey."
-                  checked={look.course_bands} onChange={v => setLook(l => ({ ...l, course_bands: v }))} />
-                <Toggle label="Order type edge" testid="kds-designer-type-edge"
-                  hint="A coloured edge down the left of each ticket, in its order type's badge colour."
-                  checked={look.type_edge} onChange={v => setLook(l => ({ ...l, type_edge: v }))} />
-              </Panel>
-            </ReadOnlyFieldset>
-            <Panel title="Things to check" testId="kds-designer-problems">
-              {problems.length
-                ? problems.map(p => <Warning key={p.code + ':' + p.key}>{p.message}</Warning>)
-                : <p className="text-sm text-muted-foreground">Nothing to check: every colour reads well.</p>}
-              <p className="text-xs text-muted-foreground">
-                These are warnings: Save still works. Allergies are always shown first, never smaller than dish names and never faded,
-                and the words on any colour turn black or white to stay readable.
-              </p>
-            </Panel>
+        <div className="md:w-[340px] xl:w-[400px] shrink-0 md:overflow-y-auto px-4 office:pl-6 pt-1 pb-10 space-y-4">
+          {savedNote && !dirty && <p className="text-sm font-medium text-emerald-700" role="status" data-testid="kds-designer-saved">Saved. The screens that use it show it now.</p>}
+          <ReadOnlyFieldset disabled={!canManage}>
+            <Field label="Name" error={nameError && <span data-testid="kds-designer-name-error">{nameError}</span>}>
+              <input className={inputCls} value={draft.name} maxLength={NAME_MAX} aria-label="Design name" data-testid="kds-designer-name"
+                onChange={e => { setNameError(null); setDraft(d => ({ ...d, name: e.target.value })) }} />
+            </Field>
+          </ReadOnlyFieldset>
+          <div className="space-y-1.5 text-sm">
+            <p>{isDefault && <Chip tone="info" testid="kds-designer-default" className="mr-1.5">The default</Chip>}<span className="text-muted-foreground" data-testid="kds-designer-used">{usedOnWords(usedOn)}</span></p>
+            {usedOn.screens.length > 0 && (
+              <Fold id="kds-designer-used" title="Which screens show it" testid="kds-designer-used-show">
+                <ul className="text-sm space-y-1" data-testid="kds-designer-used-list">
+                  {usedOn.screens.map(s => <li key={s.id}>{s.name} at {s.venue_name}{s.own ? '' : ', as the default'}</li>)}
+                </ul>
+              </Fold>
+            )}
           </div>
+          {problems.length > 0 && (
+            <div className="space-y-2" data-testid="kds-designer-problems">
+              {problems.map(p => <Warning key={p.code + ':' + p.key}>{p.message}</Warning>)}
+              <p className="text-sm text-muted-foreground">You can still save.</p>
+            </div>
+          )}
+          <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
+            <ColoursPanel look={look} setLook={setLook} problems={problems} sectionNames={list.data?.section_names || []} />
+            <Section title="What a ticket shows">
+              <Switches part="head" title="At the top" look={look} setLook={setLook} problems={problems} />
+              <Switches part="body" title="Under the top" look={look} setLook={setLook} problems={problems} />
+            </Section>
+            <Section title="What stands out">
+              <Check label="Course colour bands" testid="kds-designer-course-bands"
+                hint="A course that is on its way has its own colour, from the Courses page. One on hold stays grey."
+                checked={look.course_bands} onChange={v => setLook(l => ({ ...l, course_bands: v }))} />
+              <Check label="Order type edge" testid="kds-designer-type-edge"
+                hint="A coloured edge down the left of each ticket, in its order type's colour."
+                checked={look.type_edge} onChange={v => setLook(l => ({ ...l, type_edge: v }))} />
+            </Section>
+          </ReadOnlyFieldset>
+          <p className="text-sm text-muted-foreground">
+            Allergies are always shown first, never smaller than the dish names and never faded. Words on any colour turn black or white to stay easy to read.
+          </p>
         </div>
         <Preview designId={id} designs={designs} usedOn={usedOn} name={draft.name.trim() || saved.name} look={look}
           start={location.state?.preview} at={previewAt} />
@@ -290,19 +265,10 @@ function Designer({ guard }) {
   )
 }
 
-function Panel({ title, children, testId }) {
-  return (
-    <section className="rounded-xl border bg-background overflow-hidden" data-testid={testId}>
-      <div className="px-4 py-3 section-head"><h2 className="text-sm font-semibold">{title}</h2></div>
-      <div className="p-4 space-y-3">{children}</div>
-    </section>
-  )
-}
-
 function Warning({ children, testId }) {
   return (
-    <p className="flex items-start gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid={testId || 'kds-designer-warning'}>
-      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" /> <span>{children}</span>
+    <p className="flex items-start gap-2 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid={testId || 'kds-designer-warning'}>
+      <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> <span>{children}</span>
     </p>
   )
 }
@@ -318,7 +284,7 @@ function ColourRow({ label, hint, value, standard, onChange, clearable = true, t
       </ColourMenuButton>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-medium">{label}</p>
-        <p className="text-xs text-muted-foreground">{value ? <span className="font-mono">{value}</span> : 'Standard'}{hint ? ' · ' + hint : ''}</p>
+        <p className="text-sm text-muted-foreground">{hint}{value ? <span className="block font-mono">{value}</span> : ''}</p>
       </div>
     </div>
   )
@@ -350,45 +316,36 @@ function ColoursPanel({ look, setLook, problems, sectionNames }) {
     if (n) setSections(list => [...list, { name: n.name, colour: START_COLOURS[list.length % START_COLOURS.length] }])
   }
   const warningFor = (code, key) => problems.find(p => p.code === code && p.key === key)
+  const preset = LOOK_PRESETS.find(p => sameStates(states, p.states))
+  const list = names => (!names.length ? 'All standard.' : 'Your own colour for ' + (names.length > 2 ? names.length + ' of them' : names.join(' and ')) + '.')
   return (
-    <Panel title="Colours" testId="kds-designer-colours">
-      <div>
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Start from</p>
-        <div className="grid gap-2" role="group" aria-label="Presets">
-          {LOOK_PRESETS.map(p => {
-            const on = sameStates(states, p.states)
-            return (
-              <button key={p.key} type="button" onClick={() => setLook(l => applyPreset(l, p.key))} aria-pressed={on} data-testid={'kds-preset-' + p.key}
-                className={cn('min-h-[48px] px-3 py-2 rounded-lg border text-left touch-manipulation',
-                  on ? 'border-primary bg-primary/5' : 'bg-background hover:bg-muted')}>
-                <span className="block text-sm font-medium">{p.label}</span>
-                <span className="block text-xs text-muted-foreground">{p.hint}</span>
-              </button>
-            )
-          })}
-        </div>
-        <p className="text-xs text-muted-foreground mt-1">A preset sets the colours below. Dish names by section and the switches stay as they are.</p>
-      </div>
-      {KITCHEN_COLOUR_GROUPS.map(g => (
-        <div key={g.key}>
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">{g.label}</p>
-          {KITCHEN_COLOURS.filter(x => x.group === g.key).map(x => {
-            const w = warningFor('option', x.key)
-            return (
-              <div key={x.key}>
-                <ColourRow label={x.label} hint={x.hint} value={states[x.key] || null} standard={x.words ? x.ink : x.bg}
-                  onChange={v => setState(x.key, v)} testId={'kds-colour-' + x.key} />
-                {w && <Warning testId={'kds-colour-warning-' + x.key}>{w.message}</Warning>}
-              </div>
-            )
-          })}
-        </div>
-      ))}
-      <div data-testid="kds-designer-sections">
-        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1">Dish names by section</p>
-        <p className="text-xs text-muted-foreground mb-2">
-          Dishes from a menu section show their name (and meal deal parts theirs) in its colour, on every state but voided.
-          Sections go by name, so one colour covers that section in every menu at every venue.
+    <Section title="Colours" testid="kds-designer-colours">
+      <Field group label="Start from" hint="It sets every colour of the tickets. Dish names by section stay as they are.">
+        <Cards className="sm:grid-cols-1" value={preset?.key} onChange={k => setLook(l => applyPreset(l, k))} label="Presets"
+          options={LOOK_PRESETS.map(p => ({ value: p.key, label: p.label, hint: p.hint, testid: 'kds-preset-' + p.key }))} />
+      </Field>
+      {KITCHEN_COLOUR_GROUPS.map(g => {
+        const own = KITCHEN_COLOURS.filter(x => x.group === g.key)
+        const warned = own.some(x => warningFor('option', x.key))
+        return (
+          <Fold key={g.key} id={'kds-colours-' + g.key} title={g.label} testid={'kds-colours-' + g.key} says={warned ? 'One is hard to read.' : list(own.filter(x => states[x.key]).map(x => x.label))}>
+            {own.map(x => {
+              const w = warningFor('option', x.key)
+              return (
+                <div key={x.key}>
+                  <ColourRow label={x.label} hint={x.hint} value={states[x.key] || null} standard={x.words ? x.ink : x.bg}
+                    onChange={v => setState(x.key, v)} testId={'kds-colour-' + x.key} />
+                  {w && <Warning testId={'kds-colour-warning-' + x.key}>{w.message}</Warning>}
+                </div>
+              )
+            })}
+          </Fold>
+        )
+      })}
+      <Fold id="kds-colours-sections" title="Dish names by section" testid="kds-designer-sections"
+        says={sections.length ? (sections.length > 3 ? sections.length + ' sections have a colour.' : sections.map(s => s.name).join(', ') + '.') : 'None has a colour.'}>
+        <p className="text-sm text-muted-foreground">
+          Dishes from a section show their name in its colour. It goes by the section&apos;s name, so one colour covers it in every menu at every venue.
         </p>
         {sections.map((s, i) => {
           const w = warningFor('section_name', s.name)
@@ -396,47 +353,44 @@ function ColoursPanel({ look, setLook, problems, sectionNames }) {
             <div key={s.name} data-testid="kds-designer-section">
               <div className="flex items-center gap-2">
                 <div className="flex-1 min-w-0">
-                  <ColourRow label={s.name} hint={onMenus.has(sectionKey(s.name)) ? null : 'no menu section with this name'}
+                  <ColourRow label={s.name} hint={onMenus.has(sectionKey(s.name)) ? null : 'No menu has a section of this name now.'}
                     value={s.colour} standard={s.colour} clearable={false} testId={'kds-section-' + i}
                     onChange={v => v && setSections(list => list.map((x, j) => (j === i ? { ...x, colour: v } : x)))} />
                 </div>
-                <button type="button" onClick={() => setSections(list => list.filter((_, j) => j !== i))} aria-label={'Remove ' + s.name}
-                  className="w-12 h-12 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation shrink-0"><X className="w-4 h-4" /></button>
+                <IconBtn icon={X} label={'Remove ' + s.name} onClick={() => setSections(list => list.filter((_, j) => j !== i))} />
               </div>
               {w && <Warning testId={'kds-section-warning-' + i}>{w.message}</Warning>}
             </div>
           )
         })}
         {sections.length < SECTION_COLOURS_MAX && (
-          <select className={cn(inputCls, 'mt-2 h-12')} value="" onChange={e => addSection(e.target.value)}
-            aria-label="Colour a section's dishes" data-testid="kds-designer-add-section" disabled={!free.length}>
-            <option value="">{free.length ? 'Colour a section\'s dishes...' : names.length ? 'Every section has a colour' : 'No menu sections yet'}</option>
+          <Pick className="w-full" value="" onChange={addSection} label="Colour a section's dishes" data-testid="kds-designer-add-section" disabled={!free.length}>
+            <option value="">{free.length ? 'Colour a section\'s dishes' : names.length ? 'Every section has a colour' : 'No menu sections yet'}</option>
             {free.map(n => <option key={n.key} value={n.key}>{n.name}</option>)}
-          </select>
+          </Pick>
         )}
-      </div>
-    </Panel>
+      </Fold>
+    </Section>
   )
 }
 
-function SwitchesPanel({ title, part, look, setLook, problems }) {
+/** One part of a ticket: what it shows, each on or off, and what is always there. */
+function Switches({ title, part, look, setLook, problems }) {
   const hidden = problems.find(p => p.code === 'number_hidden')
   return (
-    <Panel title={title} testId={'kds-designer-' + part}>
+    <div data-testid={'kds-designer-' + part}>
+      <p className="text-sm font-semibold">{title}</p>
       {LOOK_SWITCHES[part].map(s => (
         <div key={s.key}>
-          <Toggle label={s.label} hint={s.hint} checked={look[part][s.key]} testid={'kds-switch-' + part + '-' + s.key}
+          <Check label={s.label} hint={s.hint + (part === 'head' && s.key === 'server' ? ' Not in the picture: the test kitchen has no staff.' : '')} checked={look[part][s.key]} testid={'kds-switch-' + part + '-' + s.key}
             onChange={v => setLook(l => ({ ...l, [part]: { ...l[part], [s.key]: v } }))} />
-          {part === 'head' && s.key === 'server' && (
-            <p className="text-xs text-muted-foreground pl-8">Not in the preview: the test bench has no staff.</p>
-          )}
           {part === 'head' && s.key === 'number' && hidden && <Warning testId="kds-switch-warning-number">{hidden.message}</Warning>}
         </div>
       ))}
-      <p className="text-xs text-muted-foreground" data-testid={'kds-designer-always-' + part}>
-        Always shown: {NEVER_HIDDEN[part].join(', ')}.
+      <p className="text-sm text-muted-foreground pt-1" data-testid={'kds-designer-always-' + part}>
+        Always there: {NEVER_HIDDEN[part].join(', ')}.
       </p>
-    </Panel>
+    </div>
   )
 }
 
@@ -533,72 +487,58 @@ function Preview({ designId, designs, usedOn, name, look, start, at }) {
     frame.current?.contentWindow?.postMessage({ type: 'kds.look', name, look, try: tryMsg, view }, frameOrigin.current)
   }, [info, name, look, tryOn, stationId, view]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pick = 'h-12 rounded-lg border bg-background px-3 text-sm touch-manipulation min-w-0'
   return (
-    <div className="flex-1 min-w-0 md:overflow-y-auto p-4 space-y-3" data-testid="kds-designer-preview">
-      <div className="rounded-xl border bg-background p-3 flex flex-wrap items-end gap-3" data-testid="kds-preview-bar">
-        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground min-w-[150px] flex-1">
-          Venue
-          <select className={pick} value={venueId || ''} onChange={e => setVenuePick(e.target.value)} data-testid="kds-preview-venue">
+    <div className="flex-1 min-w-0 md:overflow-y-auto bg-ground md:rounded-tl-2xl p-4 space-y-3" data-testid="kds-designer-preview">
+      <div className="flex flex-wrap items-end gap-3" data-testid="kds-preview-bar">
+        <Field label="At" className="flex-1 min-w-[140px]">
+          <Pick className="w-full" value={venueId || ''} onChange={setVenuePick} data-testid="kds-preview-venue">
             {ordered.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground min-w-[150px] flex-1">
-          Try on
-          <select className={pick} value={tryOn} onChange={e => setTryPick(e.target.value)} data-testid="kds-preview-try">
+          </Pick>
+        </Field>
+        <Field label="On" className="flex-1 min-w-[140px]">
+          <Pick className="w-full" value={tryOn} onChange={setTryPick} data-testid="kds-preview-try">
             {screens.length > 0 && (
               <optgroup label="This venue's screens">
-                {screens.map(s => <option key={s.id} value={'screen:' + s.id}>{s.name}{s.on ? ' (on this design)' : ''}</option>)}
+                {screens.map(s => <option key={s.id} value={'screen:' + s.id}>{s.name}{s.on ? ' (has this design)' : ''}</option>)}
               </optgroup>
             )}
-            <optgroup label="A station's screen">
+            <optgroup label="Any screen">
               {SIZES.map(z => <option key={z.key} value={'size:' + z.key}>{z.label}</option>)}
             </optgroup>
-          </select>
-        </label>
+          </Pick>
+        </Field>
         {tryOn.startsWith('size:') && stations.length > 0 && (
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground min-w-[130px] flex-1">
-            Station
-            <select className={pick} value={stationId || ''} onChange={e => setStationPick(e.target.value)} data-testid="kds-preview-station">
+          <Field label="Station" className="flex-1 min-w-[130px]">
+            <Pick className="w-full" value={stationId || ''} onChange={setStationPick} data-testid="kds-preview-station">
               {stations.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </label>
+            </Pick>
+          </Field>
         )}
-        <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-          View
-          <div className="inline-flex rounded-lg border bg-muted p-0.5" role="radiogroup" aria-label="View">
-            {VIEWS.map(v => (
-              <button key={v.value} type="button" role="radio" aria-checked={view === v.value} onClick={() => setView(v.value)}
-                data-testid={'kds-preview-view-' + v.value}
-                className={cn('min-h-[48px] px-3 rounded-md text-sm touch-manipulation', view === v.value ? 'bg-background shadow-sm font-medium text-foreground' : 'text-muted-foreground')}>
-                {v.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <Field group label="Showing">
+          <Segmented value={view} onChange={setView} label="Showing" className="office:bg-background" options={VIEWS.map(v => ({ ...v, testid: 'kds-preview-view-' + v.value }))} />
+        </Field>
       </div>
       {info?.notice && NOTICES[info.notice] && (
-        <p className="text-sm rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2" data-testid="kds-preview-notice">{NOTICES[info.notice]}</p>
+        <Note testid="kds-preview-notice">{NOTICES[info.notice]}</Note>
       )}
       <ErrorNote error={link.error} />
       {!venues.length && <p className="text-sm text-muted-foreground">Add a venue to see the preview.</p>}
       {url && (
-        <div className="relative mx-auto rounded-xl overflow-hidden border bg-black"
+        <div className="relative rounded-xl overflow-hidden border bg-black"
           style={{ aspectRatio: `${size.w} / ${size.h}`, width: `min(100%, calc(75vh * ${size.w} / ${size.h}))` }}>
           <iframe ref={frame} key={url} src={url} title="Kitchen screen preview" data-testid="kds-preview-frame"
             className="absolute inset-0 w-full h-full border-0" />
           {!info && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white/80 text-sm p-4 text-center pointer-events-none">
               {slow
-                ? <><MonitorPlay className="w-6 h-6" /><span data-testid="kds-preview-slow">The preview hasn&apos;t answered. Check that the kitchen screen address opens on this computer, then reload the page.</span></>
+                ? <><MonitorPlay className="w-6 h-6" /><span data-testid="kds-preview-slow">The picture hasn&apos;t come up. Check that the kitchen screen address opens on this computer, then reload the page.</span></>
                 : <Loader2 className="w-6 h-6 animate-spin" />}
             </div>
           )}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">
-        Three made-up orders on the venue&apos;s live menu: a late table order with an allergy, a note, options and a voided dish;
-        a GloriaFood order; and a rush with a remade dish. Nothing here reaches the kitchen.
+      <p className="text-sm text-muted-foreground">
+        Three made-up orders from the venue&apos;s own menu, with an allergy, a note, a voided dish and a rush among them. Nothing here reaches the kitchen.
       </p>
     </div>
   )
