@@ -138,8 +138,6 @@ Questions put to the owner with no answer yet, and the work that stops until the
   - the Stripe test-mode run of the deposits (`bookings.deposit-test-mode`): the 10 steps are in
     #675's description; first add `setup_intent.succeeded` to the platform's Connect webhook;
   - a real SMTP send of the booking emails (`bookings.smtp-real-send`);
-  - 580: relocate's chain move is gone (a booking in the way now goes to Unallocated); say if it
-    should come back on the one engine;
   - 581: a dragged booking is placed over its own times, not its buffer after;
   - 601: before a group's first Publish the manage page shows no logo (emails use the draft look);
   - what is left of the deposits in 590 and 591, and items 570, 582 and 600.

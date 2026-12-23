@@ -181,7 +181,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - `POST /:venueId/test-data/clear` reads `payments` in an `EXISTS` with no `tenant_id` filter of its own (RLS holds it; rule 1).
 - Item 186's last point (Pepper's `made_by` and the `bookings.source` row in `ai-assistant.jsx`) is still Pepper's.
 
-**580. Relocate's chain move is gone** *(noted 23 Dec 2026, wave 2)*
+**580. Relocate's chain move is gone** *(noted 23 Dec 2026, wave 2); the owner, 23 Dec 2026: leave it out, not to be rebuilt)*
 - The old `/relocate` cascade had one more level: a booking in the way with no free table or combination could go to a combination whose own occupants each moved to a free table first (step 6c). The moves engine plans one level, so such a booking now waits on the Unallocated row, as it did when the chain found nothing. Building it into `planMoves()` (a nested plan per candidate combination, its moves guarded and re-checked like the rest) is the way if staff miss it; no test covered the chain.
 
 **581. The dragged booking itself is placed over its own times, not its buffer after** *(noted 23 Dec 2026, wave 2)*
