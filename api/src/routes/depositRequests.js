@@ -66,9 +66,11 @@ export default async function depositRequestsRoutes(app) {
     return { request: await cancelRequest(req.tenantId, requestId) }
   })
 
-  app.post('/:requestId/charge', { preHandler: PERM.charge }, async (req) => {
+  // 200 charged; 202 the bank is still processing it (Charge again reads it back).
+  app.post('/:requestId/charge', { preHandler: PERM.charge }, async (req, reply) => {
     const { requestId } = Params.parse(req.params)
     const body = ChargeBody.parse(req.body || {})
-    return { request: await chargeHeldCard(req.tenantId, requestId, { amountPence: body.amount_pence }) }
+    const out = await chargeHeldCard(req.tenantId, requestId, { amountPence: body.amount_pence })
+    return reply.code(out.pending ? 202 : 200).send(out)
   })
 }

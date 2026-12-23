@@ -29,14 +29,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { providerMessage } from './cardMachines/http.js'
 import { stripeCall, stripeFor, stripeForAccount, mustStripeForAccount } from './stripeConnect.js'
 import { bookFromHold, afterNewBooking, widgetBooking } from './holdBooking.js'
 import { broadcastBooking } from './broadcastSvc.js'
 import { CLOSED } from './guestBookingSvc.js'
 import { sendEmail } from './emailSvc.js'
 import { guestManageOrigin, buildGuestEmail, renderGuestEmail, mailFrom } from './guestEmails.js'
-import { loadDepositRule, depositAt, readIntent, DEPOSIT_HOLD_SECS } from './depositSvc.js'
+import { loadDepositRule, depositAt, readIntent, providerMessage, DEPOSIT_HOLD_SECS } from './depositSvc.js'
 import { depositPlan, timeOfDay, cardPolicyText, lateCancel, money } from '../../../shared/deposits.js'
 import { requestFieldsFor, requestDetailsFor } from '../../../shared/emails/bookings.js'
 
@@ -342,6 +341,11 @@ async function makeSetupIntent(via, { customer, description, metadata, idem }) {
   return r.json
 }
 
+/** The account the group takes payments on now (Connect or its own), or null. */
+async function currentAccount(tenantId) {
+  return (await stripeFor(tenantId)).account_id || null
+}
+
 /** A SetupIntent as Stripe has it, or null when Stripe doesn't know it there. */
 async function readSetup(id, via) {
   const r = await stripeCall('/v1/setup_intents/' + encodeURIComponent(id), via)
@@ -398,6 +402,8 @@ export async function startCardHold({ tenantId, venue, h, rule, agreed, notes })
            stripe_livemode = ${typeof si.livemode === 'boolean' ? si.livemode : (s.livemode ?? null)},
            deposit_pence   = ${fee},
            card_policy     = ${policy},
+           card_currency   = ${currency},
+           card_cancel_hours = ${rule.cancel_charge_hours ?? null},
            card_agreed_at  = COALESCE(card_agreed_at, now()),
            guest_notes     = COALESCE(${notes ?? null}, guest_notes),
            expires_at      = GREATEST(expires_at, now() + ${DEPOSIT_HOLD_SECS + ' seconds'}::interval)
@@ -429,6 +435,7 @@ export async function settleCardHold({ tenantId, si, account, holdId = null }) {
     const failed = setupFailed(si)
     return failed ? { status: 'failed', message: failed } : { status: 'pending' }
   }
+  const current = account ? await currentAccount(tenantId) : null
   const out = await withTenant(tenantId, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'cardhold:' + si.id}, 0))`
     const [done] = await tx`SELECT booking_id FROM deposit_requests WHERE stripe_si_id = ${si.id} AND tenant_id = ${tenantId}`
@@ -438,12 +445,13 @@ export async function settleCardHold({ tenantId, si, account, holdId = null }) {
     }
     const [locked] = await tx`SELECT id, stripe_account FROM booking_holds WHERE id = ${meta.hold_id} AND tenant_id = ${tenantId} FOR UPDATE`
     if (!locked) return { gone: true }
-    if (account && locked.stripe_account && locked.stripe_account !== account) return { mismatch: true }
+    // An event's account must be the hold's own, else the group's account now (review fix 5).
+    if (account && account !== (locked.stripe_account || current)) return { mismatch: true }
     const [check] = await tx`SELECT is_valid, reason FROM confirm_hold(${meta.hold_id}::uuid, ${tenantId}::uuid, true)`
     if (!check?.is_valid) return { gone: true }
     const [h] = await tx`SELECT * FROM booking_holds WHERE id = ${meta.hold_id} AND tenant_id = ${tenantId}`
     if (!h.table_id) return { gone: true }
-    const rule = await loadDepositRule(tx, tenantId, h.venue_id)
+    // The terms the guest agreed to, kept on the hold (never the rule as it is now).
     const booking = await bookFromHold(tx, h)
     await tx`
       INSERT INTO deposit_requests
@@ -451,8 +459,8 @@ export async function settleCardHold({ tenantId, si, account, holdId = null }) {
          cancel_charge_hours, policy, agreed_at, stripe_account, stripe_livemode,
          stripe_si_id, stripe_customer, stripe_payment_method)
       VALUES
-        (${tenantId}, ${h.venue_id}, ${booking.id}, 'card_hold', 'widget', ${h.deposit_pence}, ${rule?.currency || 'GBP'}, 'card_held',
-         ${rule?.cancel_charge_hours ?? null}, ${h.card_policy}, ${h.card_agreed_at || new Date()},
+        (${tenantId}, ${h.venue_id}, ${booking.id}, 'card_hold', 'widget', ${h.deposit_pence}, ${h.card_currency || 'GBP'}, 'card_held',
+         ${h.card_cancel_hours ?? null}, ${h.card_policy}, ${h.card_agreed_at || new Date()},
          ${account || h.stripe_account || null}, ${typeof si.livemode === 'boolean' ? si.livemode : (h.stripe_livemode ?? null)},
          ${si.id}, ${si.customer || null}, ${si.payment_method || null})
     `
@@ -514,9 +522,12 @@ async function closedFor(found) {
   if (r.status === 'cancelled') return { status: 'cancelled', message: 'The restaurant cancelled this request: nothing needs paying.' }
   if (r.status === 'expired' || (r.pay_by && new Date(r.pay_by).getTime() <= Date.now())) {
     if (r.status !== 'expired') {
-      await withTenant(tenantId, tx => tx`
+      const [gone] = await withTenant(tenantId, tx => tx`
         UPDATE deposit_requests SET status = 'expired', expired_at = now() WHERE id = ${r.id} AND tenant_id = ${tenantId} AND status = 'open'
+        RETURNING *
       `)
+      // Its payment can't be made any more (review fix 2), best effort.
+      if (gone) giveUpIntents(tenantId, { ...gone, status: 'open' }).catch(() => {})
     }
     return { status: 'expired', message: 'This link has expired. Please contact the restaurant.' }
   }
@@ -618,8 +629,11 @@ export async function startRequest(token, { agreed = false } = {}) {
  * A request's PaymentIntent or SetupIntent, as Stripe has it (read back, or
  * a signed webhook), settles it once: a paid deposit becomes the booking's
  * payments row (refund_hours_before from the request), a saved card the
- * request's card_held. A deposit paid on a request cancelled meanwhile, or a
- * booking that has a payment already, is refunded. Returns { status:
+ * request's card_held. A deposit paid when it can't be kept is refunded in
+ * words and never rolled back (review fixes 2 and 3): the request is no
+ * longer open (expired, cancelled, replaced by a newer one), the booking is
+ * closed (cancelled, no-show, checked out) or started, or it has a payment
+ * already. A card saved then is not kept for the booking. Returns { status:
  * 'paid' | 'card_held' | 'pending' | 'failed' | 'refunded' | 'mismatch', message? }.
  */
 export async function settleRequestIntent({ tenantId, obj, account }) {
@@ -635,15 +649,21 @@ export async function settleRequestIntent({ tenantId, obj, account }) {
     if (obj.status === 'canceled') return { status: 'failed', message: 'This payment was cancelled. Please contact the restaurant.' }
     return { status: 'pending' }
   }
+  const current = account ? await currentAccount(tenantId) : null
   const out = await withTenant(tenantId, async tx => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'deposit:' + obj.id}, 0))`
     const [r] = await tx`SELECT * FROM deposit_requests WHERE id = ${meta.request_id} AND tenant_id = ${tenantId} FOR UPDATE`
     if (!r) return { mismatch: true }
-    if (account && r.stripe_account && r.stripe_account !== account) return { mismatch: true }
+    // An event's account must be the request's own, else the group's account now (review fix 5).
+    if (account && account !== (r.stripe_account || current)) return { mismatch: true }
+    // One payment at a time per booking.
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'booking-pay:' + r.booking_id}, 0))`
+    const [booking] = await tx`SELECT status, starts_at FROM bookings WHERE id = ${r.booking_id} AND tenant_id = ${tenantId}`
+    const bookingClosed = !booking || CLOSED.includes(booking.status) || new Date(booking.starts_at).getTime() <= Date.now()
     if (setup) {
       if (r.stripe_si_id && r.stripe_si_id !== obj.id) return { mismatch: true }
-      if (r.status === 'card_held' || r.status === 'charged') return { done: 'card_held' }
-      if (r.status === 'cancelled') return { done: 'cancelled' }
+      if (r.status === 'card_held' || r.status === 'charging' || r.status === 'charged') return { done: 'card_held' }
+      if (r.status !== 'open' || bookingClosed) return { done: 'cancelled' }
       const [row] = await tx`
         UPDATE deposit_requests
            SET status = 'card_held', stripe_si_id = ${obj.id}, stripe_customer = COALESCE(${obj.customer || null}, stripe_customer),
@@ -652,9 +672,16 @@ export async function settleRequestIntent({ tenantId, obj, account }) {
       `
       return { row, booking: await bookingOf(tx, tenantId, r.booking_id), done: 'card_held', changed: true }
     }
-    const [paid] = await tx`SELECT id, stripe_pi_id FROM payments WHERE booking_id = ${r.booking_id} AND tenant_id = ${tenantId}`
-    if (paid?.stripe_pi_id === obj.id) return { done: 'paid' }
-    if (paid || r.status === 'cancelled') return { refund: account || r.stripe_account || null }
+    const [same] = await tx`SELECT id FROM payments WHERE stripe_pi_id = ${obj.id} AND tenant_id = ${tenantId}`
+    if (same) return { done: 'paid' }
+    const [paid] = await tx`SELECT id FROM payments WHERE booking_id = ${r.booking_id} AND tenant_id = ${tenantId} LIMIT 1`
+    const refundTo = account || r.stripe_account || null
+    if (bookingClosed) {
+      if (r.status === 'open') await tx`UPDATE deposit_requests SET status = 'cancelled' WHERE id = ${r.id} AND tenant_id = ${tenantId}`
+      return { refund: refundTo, why: 'booking' }
+    }
+    if (r.status !== 'open') return { refund: refundTo, why: 'request' }
+    if (paid) return { refund: refundTo, why: 'paid' }
     const [p] = await tx`
       INSERT INTO payments
         (booking_id, tenant_id, stripe_pi_id, amount, currency, status, stripe_account, stripe_livemode, refund_hours_before, kind)
@@ -675,11 +702,34 @@ export async function settleRequestIntent({ tenantId, obj, account }) {
     const via = await mustStripeForAccount(tenantId, out.refund, typeof obj.livemode === 'boolean' ? obj.livemode : null)
     const rf = await stripeCall('/v1/refunds', { method: 'POST', ...via, idempotency: 'mcrn-deposit-request-unwanted-' + obj.id, form: { payment_intent: obj.id } })
     if (!rf.ok) throw httpError(502, providerMessage(rf.json, 'Stripe refused the refund'))
-    return { status: 'refunded', message: 'This request was cancelled before your payment came through, so it has been refunded.' }
+    return { status: 'refunded', message: REFUNDED_WORDS[out.why] }
   }
-  if (out.done === 'cancelled') return { status: 'failed', message: 'The restaurant cancelled this request: your card wasn\'t kept for it.' }
+  if (out.done === 'cancelled') return { status: 'failed', message: 'This request isn\'t open any more (or the booking is closed): your card wasn\'t kept for it.' }
   if (out.changed) broadcastBooking('booking.updated', out.booking)
   return { status: out.done }
+}
+
+// Why a payment that came through was given back, for the guest.
+const REFUNDED_WORDS = {
+  booking: 'Your booking was cancelled or closed before your payment came through, so it has been refunded.',
+  request: 'This link had expired, or was cancelled or replaced, before your payment came through, so it has been refunded.',
+  paid: 'This booking was already paid for, so this payment has been refunded.',
+}
+
+/**
+ * A booking was cancelled or closed: its open deposit requests are
+ * cancelled and their payments let go, best effort (review fix 3). Called by
+ * the staff status route and the guest's cancel; the minute sweep does the
+ * same for any other path, and a payment that still arrives is refunded.
+ */
+export async function closeRequestsFor(tenantId, bookingId) {
+  const gone = await withTenant(tenantId, tx => tx`
+    UPDATE deposit_requests SET status = 'cancelled'
+     WHERE booking_id = ${bookingId} AND tenant_id = ${tenantId} AND status = 'open'
+    RETURNING *
+  `)
+  for (const r of gone) await giveUpIntents(tenantId, { ...r, status: 'open' }).catch(() => {})
+  return gone.length
 }
 
 /** The pay page's confirm: reads the intent back from Stripe (never the browser's word) and settles it. */
@@ -701,13 +751,88 @@ export async function confirmRequest(token, { intent }) {
 // ── Charging a held card (no-show or late cancel) ──────────────────
 
 const ACTION_WORDS = 'The guest\'s bank wants them to approve this charge themselves, which can\'t be done without them: nothing was charged. Ask the guest to pay another way.'
+const PROCESSING_WORDS = 'The charge is being processed by the bank: it shows on the booking once it goes through.'
+const NO_ANSWER_WORDS = 'Stripe didn\'t answer in time, so we can\'t tell yet whether the fee was charged. Press Charge again to check: it won\'t charge twice.'
+// A charge under way that another press may take over (its claim lapsed).
+const CHARGE_CLAIM_MS = 60_000
+
+/**
+ * The fee charge's PaymentIntent, as Stripe has it, recorded once (the
+ * charge's own answer, Charge again reading it back, or the webhook): a
+ * payments row of its kind (no_show or late_cancel) and the request
+ * charged. Inserts that clash do nothing (never a 409 after money moved).
+ */
+async function recordCharge(tenantId, requestId, pi) {
+  return withTenant(tenantId, async tx => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${'deposit:' + pi.id}, 0))`
+    const [r] = await tx`SELECT * FROM deposit_requests WHERE id = ${requestId} AND tenant_id = ${tenantId} FOR UPDATE`
+    if (!r) return null
+    const kind = r.charge_kind || pi.metadata?.charge || 'no_show'
+    await tx`
+      INSERT INTO payments
+        (booking_id, tenant_id, stripe_pi_id, amount, currency, status, stripe_account, stripe_livemode, refund_hours_before, kind)
+      VALUES
+        (${r.booking_id}, ${tenantId}, ${pi.id}, ${pi.amount / 100}, ${String(pi.currency || r.currency).toUpperCase()},
+         'succeeded', ${r.stripe_account}, ${typeof pi.livemode === 'boolean' ? pi.livemode : r.stripe_livemode}, NULL, ${kind})
+      ON CONFLICT DO NOTHING
+    `
+    const [p] = await tx`SELECT id FROM payments WHERE stripe_pi_id = ${pi.id} AND tenant_id = ${tenantId}`
+    const [row] = await tx`
+      UPDATE deposit_requests
+         SET status = 'charged', charge_error = NULL, charge_pi_id = ${pi.id}, payment_id = COALESCE(${p?.id ?? null}, payment_id)
+       WHERE id = ${r.id} AND tenant_id = ${tenantId} RETURNING *
+    `
+    return row
+  })
+}
+
+/** A charge that definitely didn't go through: the card stays held, the words kept, a new key next time. */
+async function chargeFailed(tenantId, requestId, words) {
+  await withTenant(tenantId, tx => tx`
+    UPDATE deposit_requests
+       SET status = 'card_held', charge_error = ${words}, charge_key = NULL, charge_amount = NULL,
+           charge_kind = NULL, charge_pi_id = NULL, charge_started_at = NULL
+     WHERE id = ${requestId} AND tenant_id = ${tenantId} AND status = 'charging'
+  `)
+  throw httpError(422, words, { code: 'charge_failed' })
+}
+
+/** Where a charge stands from its PaymentIntent: recorded, still processing, or failed in words. */
+async function chargeOutcome(tenantId, r, booking, pi, failure = null) {
+  if (pi?.status === 'succeeded') {
+    const row = await recordCharge(tenantId, r.id, pi)
+    broadcastBooking('booking.updated', booking)
+    return { request: requestView(row) }
+  }
+  if (pi?.status === 'processing') {
+    await withTenant(tenantId, tx => tx`
+      UPDATE deposit_requests SET charge_pi_id = ${pi.id}, charge_error = ${PROCESSING_WORDS}
+       WHERE id = ${r.id} AND tenant_id = ${tenantId} AND status = 'charging'
+    `)
+    const [row] = await withTenant(tenantId, tx => tx`SELECT * FROM deposit_requests WHERE id = ${r.id} AND tenant_id = ${tenantId}`)
+    return { request: requestView(row), pending: true, message: PROCESSING_WORDS }
+  }
+  if (pi?.id && pi.status === 'requires_action') {
+    // Off-session it can't be approved: let it go, so it can't be completed later.
+    stripeForAccount(tenantId, r.stripe_account, typeof r.stripe_livemode === 'boolean' ? r.stripe_livemode : null)
+      .then(via => via && stripeCall('/v1/payment_intents/' + encodeURIComponent(pi.id) + '/cancel', { method: 'POST', ...via }))
+      .catch(() => {})
+    return chargeFailed(tenantId, r.id, ACTION_WORDS)
+  }
+  if (failure?.code === 'authentication_required') return chargeFailed(tenantId, r.id, ACTION_WORDS)
+  return chargeFailed(tenantId, r.id, 'The charge didn\'t go through: ' + (failure?.message || pi?.last_payment_error?.message || 'the card was refused') + '. Nothing was charged.')
+}
 
 /**
  * Charges a held card the no-show fee (booking No-show) or a late cancel's
  * (cancelled less than cancel_charge_hours before), off-session, up to the
- * fee the guest agreed to. Owner or admin. Returns the request (requestView)
- * with the payment; a refusal by the bank is a 422 in words, kept on the
- * request (charge_error).
+ * fee the guest agreed to. Owner or admin. Review fix 1: the request is
+ * claimed first (status charging, only from card_held), so a second press
+ * while one is under way is a 409; the idempotency key is one per request
+ * and amount and changes only after a definite failure, so a retry after
+ * Stripe didn't answer can't charge twice; a charge still processing is
+ * read back by Charge again or settled by the webhook. Returns { request,
+ * pending?, message? }; a refusal by the bank is a 422 in words.
  */
 export async function chargeHeldCard(tenantId, requestId, { amountPence } = {}) {
   const prep = await withTenant(tenantId, async tx => {
@@ -715,8 +840,20 @@ export async function chargeHeldCard(tenantId, requestId, { amountPence } = {}) 
     if (!r) throw httpError(404, 'Deposit request not found')
     if (r.kind !== 'card_hold') throw httpError(422, 'Only a held card can be charged')
     if (r.status === 'charged') throw httpError(409, 'The fee has been charged already', { code: 'charged' })
-    if (r.status !== 'card_held' || !r.stripe_payment_method || !r.stripe_customer) throw httpError(422, 'The guest hasn\'t saved a card for this booking')
     const booking = await bookingOf(tx, tenantId, r.booking_id)
+    // A charge under way: one with its PaymentIntent known is read back;
+    // one that may still be in flight is left alone until its claim lapses.
+    if (r.status === 'charging') {
+      if (r.charge_pi_id) return { r, booking, readBack: true }
+      if (Date.now() - new Date(r.charge_started_at).getTime() < CHARGE_CLAIM_MS) {
+        throw httpError(409, 'A charge is already on its way: look again in a moment', { code: 'charging' })
+      }
+      const [again] = await tx`
+        UPDATE deposit_requests SET charge_started_at = now() WHERE id = ${r.id} AND tenant_id = ${tenantId} RETURNING *
+      `
+      return { r: again, booking, resume: true }
+    }
+    if (r.status !== 'card_held' || !r.stripe_payment_method || !r.stripe_customer) throw httpError(422, 'The guest hasn\'t saved a card for this booking')
     let kind
     if (booking.status === 'no_show') kind = 'no_show'
     else if (booking.status === 'cancelled') {
@@ -727,68 +864,95 @@ export async function chargeHeldCard(tenantId, requestId, { amountPence } = {}) 
       }
       kind = 'late_cancel'
     } else throw httpError(422, 'Mark the booking No-show first')
-    const [paid] = await tx`SELECT id FROM payments WHERE booking_id = ${r.booking_id} AND tenant_id = ${tenantId}`
-    if (paid) throw httpError(409, 'This booking already has a payment', { code: 'charged' })
+    const [fee] = await tx`
+      SELECT id FROM payments WHERE booking_id = ${r.booking_id} AND tenant_id = ${tenantId} AND kind IN ('no_show', 'late_cancel')
+    `
+    if (fee) throw httpError(409, 'This booking has been charged a fee already', { code: 'charged' })
     const amount = amountPence ?? r.amount_pence
     if (!(amount > 0) || amount > r.amount_pence) throw httpError(422, 'You can charge up to ' + money(r.amount_pence, r.currency) + ', the fee the guest agreed to')
     if (amount < 30) throw httpError(422, 'The least Stripe takes is ' + money(30, r.currency))
-    const [{ charge_tries: tries }] = await tx`
-      UPDATE deposit_requests SET charge_tries = charge_tries + 1 WHERE id = ${r.id} AND tenant_id = ${tenantId} RETURNING charge_tries
+    // The claim: only from card_held. One key per request and amount.
+    const tries = r.charge_tries + 1
+    const [claimed] = await tx`
+      UPDATE deposit_requests
+         SET status = 'charging', charge_tries = ${tries}, charge_key = ${'mcrn-noshow-' + r.id + '-' + tries},
+             charge_amount = ${amount}, charge_kind = ${kind}, charge_pi_id = NULL, charge_started_at = now(), charge_error = NULL
+       WHERE id = ${r.id} AND tenant_id = ${tenantId} AND status = 'card_held'
+      RETURNING *
     `
-    return { r, booking, kind, amount, tries }
+    if (!claimed) throw httpError(409, 'A charge is already on its way: look again in a moment', { code: 'charging' })
+    return { r: claimed, booking }
   })
-  const { r, booking, kind, amount, tries } = prep
-  const via = await mustStripeForAccount(tenantId, r.stripe_account, typeof r.stripe_livemode === 'boolean' ? r.stripe_livemode : null)
-  const res = await stripeCall('/v1/payment_intents', {
-    method: 'POST', ...via,
-    idempotency: 'mcrn-noshow-' + r.id + '-' + tries,
-    form: {
-      amount, currency: String(r.currency || 'GBP').toLowerCase(),
-      customer: r.stripe_customer, payment_method: r.stripe_payment_method,
-      off_session: true, confirm: true,
-      description: (kind === 'no_show' ? 'No-show fee: ' : 'Late cancel fee: ') + booking.venue_name,
-      metadata: { kind, request_id: r.id, booking_id: booking.id, tenant_id: tenantId },
-    },
-  })
-  const pi = res.ok ? res.json : res.json?.error?.payment_intent || null
-  const fail = async words => {
-    await withTenant(tenantId, tx => tx`UPDATE deposit_requests SET charge_error = ${words} WHERE id = ${r.id} AND tenant_id = ${tenantId}`)
-    broadcastBooking('booking.updated', booking)
-    throw httpError(422, words, { code: 'charge_failed' })
+  const { r, booking } = prep
+  let via
+  try {
+    via = await mustStripeForAccount(tenantId, r.stripe_account, typeof r.stripe_livemode === 'boolean' ? r.stripe_livemode : null)
+  } catch (err) {
+    if (!prep.readBack) await chargeFailed(tenantId, r.id, err.message).catch(() => {})
+    throw err
   }
-  if (!res.ok || pi?.status !== 'succeeded') {
-    const code = res.json?.error?.code || pi?.last_payment_error?.code
-    if (pi?.status === 'requires_action' || code === 'authentication_required') await fail(ACTION_WORDS)
-    await fail('The charge didn\'t go through: ' + providerMessage(res.json, pi?.last_payment_error?.message || 'the card was refused') + '. Nothing was charged.')
+
+  // Charge again on a charge whose PaymentIntent is known: read it back.
+  if (prep.readBack) {
+    const pi = await readIntent(r.charge_pi_id, via)
+    return chargeOutcome(tenantId, r, booking, pi)
   }
-  const row = await withTenant(tenantId, async tx => {
-    const [p] = await tx`
-      INSERT INTO payments
-        (booking_id, tenant_id, stripe_pi_id, amount, currency, status, stripe_account, stripe_livemode, refund_hours_before, kind)
-      VALUES
-        (${r.booking_id}, ${tenantId}, ${pi.id}, ${pi.amount / 100}, ${String(pi.currency || r.currency).toUpperCase()},
-         'succeeded', ${r.stripe_account}, ${typeof pi.livemode === 'boolean' ? pi.livemode : r.stripe_livemode}, NULL, ${kind})
-      ON CONFLICT (stripe_pi_id) DO NOTHING
-      RETURNING id
-    `
-    const [row] = await tx`
-      UPDATE deposit_requests SET status = 'charged', charge_error = NULL, payment_id = COALESCE(${p?.id ?? null}, payment_id)
-       WHERE id = ${r.id} AND tenant_id = ${tenantId} RETURNING *
-    `
-    return row
-  })
-  broadcastBooking('booking.updated', booking)
-  return requestView(row)
+
+  let res
+  try {
+    res = await stripeCall('/v1/payment_intents', {
+      method: 'POST', ...via,
+      idempotency: r.charge_key,
+      form: {
+        amount: r.charge_amount, currency: String(r.currency || 'GBP').toLowerCase(),
+        customer: r.stripe_customer, payment_method: r.stripe_payment_method,
+        off_session: true, confirm: true,
+        description: (r.charge_kind === 'no_show' ? 'No-show fee: ' : 'Late cancel fee: ') + booking.venue_name,
+        // kind deposit with charge: the webhook settles it too (requestEvent()).
+        metadata: { kind: 'deposit', charge: r.charge_kind, request_id: r.id, booking_id: booking.id, tenant_id: tenantId, venue_id: booking.venue_id },
+      },
+    })
+  } catch (err) {
+    // A timeout or Stripe's 5xx: the charge may or may not have been made.
+    // The claim and the key stay, so Charge again repeats it idempotently.
+    await withTenant(tenantId, tx => tx`
+      UPDATE deposit_requests SET charge_error = ${NO_ANSWER_WORDS}, charge_started_at = now() - ${CHARGE_CLAIM_MS + ' milliseconds'}::interval
+       WHERE id = ${r.id} AND tenant_id = ${tenantId} AND status = 'charging'
+    `)
+    throw httpError(502, NO_ANSWER_WORDS, { code: 'charge_unknown' })
+  }
+  const failure = res.ok ? null : res.json?.error || null
+  const pi = res.ok ? res.json : failure?.payment_intent || null
+  // Not a card's refusal and no PaymentIntent (a 400 of ours, an idempotency clash): nothing was charged.
+  if (!res.ok && !pi && res.status !== 402) {
+    return chargeFailed(tenantId, r.id, 'The charge didn\'t go through: ' + providerMessage(res.json, 'Stripe refused it') + '. Nothing was charged.')
+  }
+  return chargeOutcome(tenantId, r, booking, pi, failure)
 }
 
 /**
  * The webhooks' deposit link events (depositWebhook() in depositSvc.js):
- * a request's PaymentIntent or SetupIntent succeeded, or a widget card
- * hold's SetupIntent (a guest who closed the tab).
+ * a request's PaymentIntent or SetupIntent succeeded, a widget card hold's
+ * SetupIntent (a guest who closed the tab), or a fee charge that finished
+ * processing (metadata charge).
  */
 export async function requestEvent({ obj, account }) {
   const tenantId = obj?.metadata?.tenant_id
   if (obj?.object === 'setup_intent' && obj.metadata?.hold_id) return settleCardHold({ tenantId, si: obj, account })
+  if (obj?.object === 'payment_intent' && obj.metadata?.charge) return settleChargeEvent({ tenantId, pi: obj, account })
   return settleRequestIntent({ tenantId, obj, account })
 }
 
+/** A fee charge's PaymentIntent from the webhook: recorded when it succeeded, on the request's account. */
+async function settleChargeEvent({ tenantId, pi, account }) {
+  const requestId = pi.metadata?.request_id
+  if (!tenantId || !requestId || pi.status !== 'succeeded') return { status: 'pending' }
+  const [r] = await withTenant(tenantId, tx => tx`SELECT * FROM deposit_requests WHERE id = ${requestId} AND tenant_id = ${tenantId}`)
+  if (!r || r.kind !== 'card_hold') return { status: 'mismatch' }
+  if (account && account !== r.stripe_account) return { status: 'mismatch' }
+  if (r.charge_pi_id && r.charge_pi_id !== pi.id) return { status: 'mismatch' }
+  const row = await recordCharge(tenantId, r.id, pi)
+  const [b] = await withTenant(tenantId, tx => tx`SELECT * FROM bookings WHERE id = ${r.booking_id} AND tenant_id = ${tenantId}`)
+  if (b) broadcastBooking('booking.updated', b)
+  return { status: 'charged', request: requestView(row) }
+}

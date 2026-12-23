@@ -191,3 +191,5 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The guest pay page uses a fixed colour, not the group's brand.
 - The `bookings.payments` report subject counts no-show and late cancel fees under Deposits (`payments.kind` isn't a field yet).
 - An expired request's link still opens (it says the link has expired); a staff member can ask again on the same booking.
+- Fix round (23 Dec 2026): a fee charge left `charging` with no answer from Stripe waits for staff to press Charge again (it repeats the same call, never charging twice); nothing retries it by itself. A charge still `processing` is settled by the webhook only if the platform's Connect endpoint (or the own endpoint) sends `payment_intent.succeeded` for it.
+- A booking closed by a path other than the staff status route or the guest's cancel (Pepper's change_booking, a delete) has its open links closed by the minute sweep, not at once; a payment in that minute is refunded.

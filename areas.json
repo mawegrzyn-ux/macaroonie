@@ -81,7 +81,7 @@
     "api/src/services/depositSvc.js",
     "api/src/services/guestBookingSvc.js",
     "api/src/services/holdBooking.js",
-    "api/src/views/manage/pay.eta",
+    "api/src/views/bookings/pay.eta",
     "api/test/booking-deposits-bands.test.mjs",
     "api/test/booking-deposits-link.test.mjs",
     "api/test/booking-deposits.test.mjs",

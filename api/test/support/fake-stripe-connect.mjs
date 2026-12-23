@@ -32,8 +32,9 @@
 // (create, read, cancel; succeedSetup() stands for the guest's card saved,
 // with a payment method on the customer) and off-session PaymentIntents
 // (customer, payment_method, off_session, confirm: charged at once).
-// st.offSessionNext = 'requires_action' | 'decline' makes the next one
-// need the cardholder (Stripe's authentication_required, a 402 with the
+// st.offSessionNext = 'requires_action' | 'decline' | 'timeout' |
+// 'processing' makes the next one (timeout: charged, but answered with a
+// 500; the same idempotency key answers it later) need the cardholder (Stripe's authentication_required, a 402 with the
 // PaymentIntent left in requires_action) or be declined (card_declined).
 import http from 'node:http'
 
@@ -203,6 +204,9 @@ export async function startFakeStripe({ port = 0 } = {}) {
           pi.last_payment_error = { code: 'authentication_required', message: 'This payment needs the cardholder to authenticate it.' }
           return send(res, 402, keep({ error: { type: 'card_error', code: 'authentication_required', message: 'This payment needs the cardholder to authenticate it.', payment_intent: pi } }))
         }
+        // The charge made, but the answer lost (a timeout or Stripe's 5xx): the same key later answers it.
+        if (next === 'timeout') { keep(pi); return send(res, 500, { error: { message: 'Something went wrong on Stripe\'s end' } }) }
+        if (next === 'processing') { pi.status = 'processing'; return send(res, 200, keep(pi)) }
         if (next === 'decline') {
           pi.status = 'requires_payment_method'
           pi.last_payment_error = { code: 'card_declined', message: 'Your card was declined.' }

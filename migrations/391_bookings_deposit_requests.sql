@@ -26,20 +26,26 @@
 --   amount_pence  the deposit, or the card hold's fee
 --   token_hash    sha256 of the link's token (the link is never stored;
 --                 Send again makes a new one). NULL for a widget card hold.
---   status        open | paid | card_held | charged | expired | cancelled
+--   status        open | paid | card_held | charging | charged | expired | cancelled
 --   pay_by        optional deadline; expired_at when the sweep marked it
 --   policy, agreed_at  the words the guest agreed to, and when
 --   stripe_*      where the payment or card is (account, test or live mode,
 --                 PaymentIntent / SetupIntent, customer, payment method)
 --   charge_error  the last no-show charge that failed, in words
+--   charge_*      the fee charge under way (status 'charging'): its
+--                 idempotency key (one per request and amount, new only
+--                 after a definite failure), amount, kind, PaymentIntent
 --   email_asked, emailed_at, email_error  whether the link was to be
 --                 emailed (else staff copy it), when it went, why it didn't
 --
 -- payments.kind: 'deposit' | 'no_show' | 'late_cancel' (a fee charged to a
--- held card). One payment per booking (the staff list joins it).
+-- held card). At most one fee a booking (payments_one_fee_per_booking, on
+-- the new kinds only, so rows already there can't fail it); the staff list
+-- reads a booking's newest payment.
 --
--- booking_holds.stripe_si_id, card_policy, card_agreed_at: a widget hold
--- whose card is being saved (card hold venues).
+-- booking_holds.stripe_si_id, card_policy, card_agreed_at, card_currency,
+-- card_cancel_hours: a widget hold whose card is being saved (card hold
+-- venues), with the terms the guest agreed to, copied to its request.
 --
 -- bookings.cancelled_at: when it was cancelled (a trigger keeps it, for
 -- every path that cancels), for the late cancel charge.
@@ -55,12 +61,15 @@ ALTER TABLE deposit_rules ADD CONSTRAINT deposit_rules_cancel_hours_check CHECK 
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'deposit';
 ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_kind_check;
 ALTER TABLE payments ADD CONSTRAINT payments_kind_check CHECK (kind IN ('deposit', 'no_show', 'late_cancel'));
-CREATE UNIQUE INDEX IF NOT EXISTS payments_one_per_booking ON payments (booking_id);
+CREATE UNIQUE INDEX IF NOT EXISTS payments_one_fee_per_booking
+  ON payments (booking_id) WHERE kind IN ('no_show', 'late_cancel');
 
 ALTER TABLE booking_holds
   ADD COLUMN IF NOT EXISTS stripe_si_id   text,
   ADD COLUMN IF NOT EXISTS card_policy    text,
-  ADD COLUMN IF NOT EXISTS card_agreed_at timestamptz;
+  ADD COLUMN IF NOT EXISTS card_agreed_at timestamptz,
+  ADD COLUMN IF NOT EXISTS card_currency  char(3),
+  ADD COLUMN IF NOT EXISTS card_cancel_hours int;
 
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS cancelled_at timestamptz;
 
@@ -90,7 +99,7 @@ CREATE TABLE IF NOT EXISTS deposit_requests (
   currency              char(3)     NOT NULL DEFAULT 'GBP',
   token_hash            text        UNIQUE,
   status                text        NOT NULL DEFAULT 'open'
-                                    CHECK (status IN ('open', 'paid', 'card_held', 'charged', 'expired', 'cancelled')),
+                                    CHECK (status IN ('open', 'paid', 'card_held', 'charging', 'charged', 'expired', 'cancelled')),
   pay_by                timestamptz,
   expired_at            timestamptz,
   refund_hours_before   int,
@@ -106,6 +115,11 @@ CREATE TABLE IF NOT EXISTS deposit_requests (
   payment_id            uuid        REFERENCES payments(id) ON DELETE SET NULL,
   charge_error          text,
   charge_tries          int         NOT NULL DEFAULT 0,
+  charge_key            text,
+  charge_amount         int,
+  charge_kind           text        CHECK (charge_kind IS NULL OR charge_kind IN ('no_show', 'late_cancel')),
+  charge_pi_id          text,
+  charge_started_at     timestamptz,
   email_asked           boolean     NOT NULL DEFAULT false,
   emailed_at            timestamptz,
   email_error           text,

@@ -35,6 +35,9 @@ import { randomUUID } from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { providerMessage } from './cardMachines/http.js'
+
+// Stripe's words from an answer, for depositRequestSvc.js (till's helper, reached once).
+export { providerMessage }
 import { stripeCall, stripeFor, stripeForAccount, mustStripeForAccount, stripeRefusal, eventAccepted } from './stripeConnect.js'
 import { bookFromHold, afterNewBooking, widgetBooking } from './holdBooking.js'
 import { depositPlan, depositFor as ruleDeposit, timeOfDay, money as moneyText, asksAnything, cardPolicyText } from '../../../shared/deposits.js'

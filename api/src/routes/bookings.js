@@ -24,6 +24,7 @@ import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
 import { bookingInstant, bookingLimits, comboForTables, queueBookingEmail } from '../services/guestBookingSvc.js'
 import { cancelDepositIntent } from '../services/depositSvc.js'
+import { closeRequestsFor } from '../services/depositRequestSvc.js'
 import { canEmailGuest, isNewEmail } from '../../../shared/bookingEmail.js'
 
 // Bookings permission: view reads, manage changes. Deleting a booking also
@@ -193,7 +194,11 @@ const staffRows = tx => tx`
   JOIN tables t         ON t.id = b.table_id
   JOIN venues v         ON v.id = b.venue_id
   LEFT JOIN venue_sections s        ON s.id = t.section_id
-  LEFT JOIN payments p              ON p.booking_id = b.id
+  -- The booking's newest payment (a deposit, or a no-show fee): one row a booking.
+  LEFT JOIN LATERAL (
+    SELECT * FROM payments px WHERE px.booking_id = b.id AND px.tenant_id = b.tenant_id
+     ORDER BY px.created_at DESC, px.id DESC LIMIT 1
+  ) p ON true
   LEFT JOIN table_combinations tc   ON tc.id = b.combination_id
 `
 
@@ -666,6 +671,8 @@ export default async function bookingsRoutes(app) {
         venueId: booking.venue_id, type: 'cancellation',
       }).catch(e => req.log.warn({ err: e }, 'notification queue unavailable — cancellation email skipped'))
     }
+    // A closed booking's open deposit links stop, their payments let go (wave 4; best effort).
+    if (['cancelled', 'no_show', 'checked_out'].includes(status)) closeRequestsFor(req.tenantId, booking.id).catch(() => {})
     broadcastBooking('booking.updated', booking)
 
     return booking

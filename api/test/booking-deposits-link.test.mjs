@@ -372,3 +372,130 @@ test('bookings.cancelled_at follows the status', async () => {
   await ok(owner.patch(`/api/bookings/${b.id}/status`, { status: 'confirmed' }))
   assert.equal((await sql`SELECT cancelled_at FROM bookings WHERE id = ${b.id}`)[0].cancelled_at, null)
 })
+
+// ── Review fixes (one fix round, 23 Dec 2026) ──────────────────────
+
+// A card held by link on a staff booking ahead, marked No-show.
+async function heldNoShow(name, n) {
+  const b = await staffBooking(name, { n })
+  const made = await ok(ask(b.id, { send_email: false }))
+  const token = tokenOf(made.link)
+  const s = await call('POST', `/manage/pay/${token}/start`, { body: { agreed: true } })
+  fake.succeedSetup(s.json.intent)
+  const c = await call('POST', `/manage/pay/${token}/confirm`, { body: { intent: s.json.intent } })
+  assert.equal(c.json.status, 'card_held')
+  await ok(owner.patch(`/api/bookings/${b.id}/status`, { status: 'no_show' }))
+  return { b, id: made.request.id }
+}
+const feeCharges = bookingId => Object.values(fake.st.pis).filter(p => p.off_session && p.metadata.booking_id === bookingId)
+
+test('review 1: three charges at once for one no-show charge once; the others are told it is on its way', async () => {
+  await ok(owner.patch(`/api/venues/${W}/deposit-rules`, { collect: 'card_hold', cancel_charge_hours: 24 }))
+  const { b, id } = await heldNoShow('Race Holder', 5)
+  const res = await Promise.all([1, 2, 3].map(() => owner.post(`/api/deposit-requests/${id}/charge`, {})))
+  assert.deepEqual(res.map(r => r.status).sort(), [200, 409, 409], JSON.stringify(res.map(r => r.json)))
+  assert.ok(res.filter(r => r.status === 409).every(r => r.json.code === 'charging'))
+  assert.equal(feeCharges(b.id).filter(p => p.status === 'succeeded').length, 1, 'one charge at Stripe')
+  assert.equal((await sql`SELECT count(*)::int AS n FROM payments WHERE booking_id = ${b.id}`)[0].n, 1)
+  assert.equal((await owner.post(`/api/deposit-requests/${id}/charge`, {})).status, 409, 'charged already')
+})
+
+test('review 1: Stripe not answering, then Charge again, charges once; a processing charge is settled by the webhook', async () => {
+  const lost = await heldNoShow('Lost Answer', 6)
+  fake.st.offSessionNext = 'timeout'
+  const first = await owner.post(`/api/deposit-requests/${lost.id}/charge`, {})
+  assert.equal(first.status, 502)
+  assert.match(first.json.error, /won't charge twice/)
+  assert.equal((await sql`SELECT status FROM deposit_requests WHERE id = ${lost.id}`)[0].status, 'charging')
+  const again = await owner.post(`/api/deposit-requests/${lost.id}/charge`, {})
+  assert.equal(again.status, 200, again.body)
+  assert.equal(again.json.request.status, 'charged')
+  assert.equal(feeCharges(lost.b.id).length, 1, 'the same key: one charge')
+  assert.equal((await sql`SELECT count(*)::int AS n FROM payments WHERE booking_id = ${lost.b.id}`)[0].n, 1)
+
+  const slow = await heldNoShow('Slow Bank', 7)
+  fake.st.offSessionNext = 'processing'
+  const p = await owner.post(`/api/deposit-requests/${slow.id}/charge`, {})
+  assert.equal(p.status, 202, p.body)
+  assert.match(p.json.message, /being processed/)
+  assert.equal((await sql`SELECT 1 FROM payments WHERE booking_id = ${slow.b.id}`).length, 0, 'not recorded yet')
+  const [pi] = feeCharges(slow.b.id)
+  pi.status = 'succeeded'
+  assert.equal((await hook('payment_intent.succeeded', pi)).status, 200)
+  const [row] = await sql`SELECT dr.status, p.kind, p.amount FROM deposit_requests dr JOIN payments p ON p.id = dr.payment_id WHERE dr.id = ${slow.id}`
+  assert.equal(row.status, 'charged')
+  assert.equal(row.kind, 'no_show')
+  assert.equal((await hook('payment_intent.succeeded', pi)).status, 200)
+  assert.equal((await sql`SELECT count(*)::int AS n FROM payments WHERE booking_id = ${slow.b.id}`)[0].n, 1, 'once')
+})
+
+test('review 2: an expired link paid after a newer request is open is refunded in words, never lost', async () => {
+  await ok(owner.patch(`/api/venues/${W}/deposit-rules`, { collect: 'charge' }))
+  const b = await staffBooking('Two Links', { n: 8 })
+  const made = await ok(ask(b.id, { send_email: false }))
+  const token = tokenOf(made.link)
+  const start = await call('POST', `/manage/pay/${token}/start`, { body: {} })
+  await sql`UPDATE deposit_requests SET status = 'expired', expired_at = now() WHERE id = ${made.request.id}`
+  assert.equal((await ask(b.id, { send_email: false })).status, 201)
+  fake.succeed(start.json.intent)
+  assert.equal((await hook('payment_intent.succeeded', fake.st.pis[start.json.intent])).status, 200)
+  assert.equal((await sql`SELECT count(*)::int AS n FROM payments WHERE booking_id = ${b.id}`)[0].n, 0)
+  assert.equal(fake.st.refunds.filter(r => r.payment_intent === start.json.intent).length, 1, 'refunded')
+  const c = await call('POST', `/manage/pay/${token}/confirm`, { body: { intent: start.json.intent } })
+  assert.equal(c.status, 409)
+  assert.match(c.json.error, /expired, or was cancelled or replaced/)
+  assert.equal(fake.st.refunds.filter(r => r.payment_intent === start.json.intent).length, 1, 'once')
+
+  // A link opened past its time is expired and its payment let go.
+  const b2 = await staffBooking('Past Time', { n: 8 })
+  const m2 = await ok(ask(b2.id, { pay_by: new Date(Date.now() + 3600_000).toISOString(), send_email: false }))
+  const s2 = await call('POST', `/manage/pay/${tokenOf(m2.link)}/start`, { body: {} })
+  await sql`UPDATE deposit_requests SET pay_by = now() - interval '1 minute' WHERE id = ${m2.request.id}`
+  await call('GET', '/manage/pay/' + tokenOf(m2.link))
+  await waitFor(() => fake.st.pis[s2.json.intent].status === 'canceled', 'its payment let go')
+})
+
+test('review 3: a deposit paid after the booking was cancelled is refunded; cancelling closes its open links', async () => {
+  const b = await staffBooking('Late Payer', { n: 9 })
+  const made = await ok(ask(b.id, { send_email: false }))
+  const token = tokenOf(made.link)
+  const start = await call('POST', `/manage/pay/${token}/start`, { body: {} })
+  await ok(owner.patch(`/api/bookings/${b.id}/status`, { status: 'cancelled' }))
+  await waitFor(async () => (await sql`SELECT status FROM deposit_requests WHERE id = ${made.request.id}`)[0].status === 'cancelled', 'the link closed')
+  await waitFor(() => fake.st.pis[start.json.intent].status === 'canceled', 'its payment let go')
+  // Paid anyway (it got through first at Stripe): refunded, not kept.
+  fake.st.pis[start.json.intent].status = 'succeeded'
+  const c = await call('POST', `/manage/pay/${token}/confirm`, { body: { intent: start.json.intent } })
+  assert.equal(c.status, 409, c.body)
+  assert.equal(c.json.refunded, true)
+  assert.equal((await sql`SELECT 1 FROM payments WHERE booking_id = ${b.id}`).length, 0)
+  assert.equal(fake.st.refunds.filter(r => r.payment_intent === start.json.intent).length, 1)
+})
+
+test('review 4: a widget card hold keeps the terms the guest agreed to, whatever the rule says by the time it is saved', async () => {
+  await ok(owner.patch(`/api/venues/${W}/deposit-rules`, { collect: 'card_hold', cancel_charge_hours: 24 }))
+  const h = await widgetHold({ guest_name: 'Terms Keeper' })
+  const d = await call('POST', `/widget-api/venues/${W}/holds/${h.id}/deposit`, { body: { agreed: true } })
+  await ok(owner.patch(`/api/venues/${W}/deposit-rules`, { cancel_charge_hours: 2, currency: 'EUR' }))
+  fake.succeedSetup(d.json.setup_intent)
+  const booked = await call('POST', `/widget-api/venues/${W}/holds/${h.id}/deposit/confirm`, { body: { setup_intent: d.json.setup_intent } })
+  assert.equal(booked.status, 201, booked.body)
+  const [r] = await sql`SELECT cancel_charge_hours, currency, policy FROM deposit_requests WHERE booking_id = ${booked.json.id}`
+  assert.equal(r.cancel_charge_hours, 24)
+  assert.equal(r.currency, 'GBP')
+  assert.match(r.policy, /less than 24 hours/)
+  await ok(owner.patch(`/api/venues/${W}/deposit-rules`, { cancel_charge_hours: 24, currency: 'GBP' }))
+})
+
+test('review 5: an event from another connected account is ignored', async () => {
+  await ok(owner.patch(`/api/venues/${W}/deposit-rules`, { collect: 'charge' }))
+  const b = await staffBooking('Forged', { n: 9 })
+  const made = await ok(ask(b.id, { send_email: false }))
+  // Never started (no account on the request): a success claimed from another account.
+  const forged = { id: 'pi_forged_1', object: 'payment_intent', status: 'succeeded', amount: 1500, currency: 'gbp', livemode: false,
+    metadata: { kind: 'deposit', request_id: made.request.id, booking_id: b.id, tenant_id: ids.a, venue_id: W } }
+  const raw = JSON.stringify({ id: 'evt_forged', type: 'payment_intent.succeeded', account: 'acct_someone_else', data: { object: forged } })
+  assert.equal((await call('POST', '/webhooks/payments/stripe', { raw, headers: { 'stripe-signature': signPayload(raw, WEBHOOK) } })).status, 200)
+  assert.equal((await sql`SELECT 1 FROM payments WHERE booking_id = ${b.id}`).length, 0)
+  assert.equal((await sql`SELECT status FROM deposit_requests WHERE id = ${made.request.id}`)[0].status, 'open')
+})

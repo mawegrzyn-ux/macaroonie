@@ -46,7 +46,7 @@ export default async function depositLinkRoutes(app) {
     const names = await withTenant(tenantId, tx => loadBusinessNames(tx, tenantId, { venueId: venue.id }))
     const tz = venue.timezone
     const refund = r.kind === 'deposit' ? refundRule({ refund_hours_before: r.refund_hours_before }, booking.starts_at) : null
-    return reply.view('manage/pay.eta', {
+    return reply.view('bookings/pay.eta', {
       token: req.params.token,
       siteName: names?.website.name || '',
       venueName: venue.name,

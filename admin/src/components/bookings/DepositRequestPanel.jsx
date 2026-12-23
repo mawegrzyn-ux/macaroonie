@@ -25,6 +25,7 @@ const STATUS_WORDS = {
   open: 'Waiting for the guest',
   paid: 'Paid',
   card_held: 'Card held',
+  charging: 'Charging the fee…',
   charged: 'Fee charged',
   expired: 'Expired: not paid in time',
   cancelled: 'Cancelled',
@@ -146,7 +147,7 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
             </p>
           )}
           {r.status === 'card_held' && r.agreed_at && <p className="text-xs text-muted-foreground">The guest agreed to the policy {when(r.agreed_at, tz)}.</p>}
-          {r.charge_error && r.status === 'card_held' && <p className="text-xs text-destructive" data-testid="deposit-charge-error">Last charge: {r.charge_error}</p>}
+          {r.charge_error && ['card_held', 'charging'].includes(r.status) && <p className="text-xs text-destructive" data-testid="deposit-charge-error">Last charge: {r.charge_error}</p>}
         </div>
       )}
 
@@ -176,6 +177,11 @@ export default function DepositRequestPanel({ booking, tz, onUpdated }) {
         </div>
       )}
 
+      {canManage && isOwnerOrAdmin && r?.status === 'charging' && (
+        <button className={btn + ' mt-2'} disabled={charge.isPending} onClick={() => charge.mutate({ id: r.id })} data-testid="deposit-charge-check">
+          {charge.isPending ? 'Checking…' : 'Charge again (checks first, never twice)'}
+        </button>
+      )}
       {canManage && isOwnerOrAdmin && r?.status === 'card_held' && ['no_show', 'cancelled'].includes(booking.status) && !booking.payment_id && (
         <div className="mt-2 space-y-2" data-testid="deposit-charge">
           {sure !== 'charge' ? (

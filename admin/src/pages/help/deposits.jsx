@@ -119,6 +119,7 @@ export function Section() {
         <li>Mark the booking <strong>No-show</strong> (or it is cancelled late).</li>
         <li>Owners and admins see <strong>Charge no-show fee…</strong> (or <strong>Charge late cancel fee…</strong>) in the booking. The amount is the fee the guest agreed to; you can charge less, never more.</li>
         <li>Press <strong>Yes, charge it</strong>. The fee shows on the booking like a deposit and can be refunded the same way.</li>
+        <li>If the booking says <strong>Charging the fee…</strong> (Stripe didn&apos;t answer, or the bank is still processing it), press <strong>Charge again</strong>: it checks first and never charges the card twice.</li>
       </ol>
       <InfoBox type="warn">
         Some banks want the cardholder to approve a charge themselves. A charge made after the visit can&apos;t ask them,
