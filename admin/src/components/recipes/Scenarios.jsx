@@ -24,6 +24,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Plus, Copy, Download, Upload, FolderOpen, X, ArrowRight, CheckCircle2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
@@ -499,10 +500,6 @@ function PushModal({ id, onClose }) {
 function downloadCsv(name, fig, sales) {
   // A dish or section named =... or +... never runs as a formula in a spreadsheet (scenarioCsv()).
   const blob = new Blob([scenarioCsv(fig, { sales })], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'scenario-' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  // A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
+  saveFile(blob, 'scenario-' + String(name).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv').catch(() => {})
 }
