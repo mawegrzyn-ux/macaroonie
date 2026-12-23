@@ -141,6 +141,7 @@ export function Section() {
         <li><strong>Show</strong> picks what else each line shows: the supplier, the price per pack, the last order (how many and when) and a <strong>Last quantity</strong> column at the end. All are off until you switch them on, and the choice is remembered on that device. Price only appears for people allowed to see prices.</li>
         <li>To order an item from another supplier or another pack this time, tap its pack (it has a small arrow when there is another). The amount stays the same: each choice says what the quantity becomes, e.g. 3 × Bag 5 kg (15 kg) becomes 2 × Sack 10 kg (20 kg). <strong>Add item</strong> adds anything from the inventory.</li>
         <li>Group by <strong>Supplier</strong> to see each supplier's next delivery date and when to order by for it.</li>
+        <li>Amounts save as you type them. If the last ones couldn&apos;t be saved (no signal), the order can&apos;t be reviewed yet: it says so, and tries again when you tap the button again.</li>
         <li>Tap <strong>Review &amp; place</strong>: one order per supplier, each with its delivery date and a note for the supplier. The note starts as the venue's driver instructions for that supplier (change or clear it; <strong>Use the driver instructions again</strong> puts them back), and the delivery slot and phone show under the date. To deliver on another day, tap one of <strong>Their delivery days</strong> (the supplier's next four) or tap the date to pick any day from the calendar. Under the date it says when to order by for that day (e.g. order by 18:00 today). Then <strong>Place</strong>.</li>
       </ol>
       <P>
@@ -273,7 +274,7 @@ export function Section() {
       <P>
         When a delivery arrives, open it and tap <strong>Book in delivery</strong>: for each line, how
         many arrived (a lower number marks it Short; you can also pick Damaged, Substituted or Not
-        delivered, with a note), the packaging, damage and quality checks, the temperature of the chilled
+        delivered, with a note; Not delivered counts none of it into stock), the packaging, damage and quality checks, the temperature of the chilled
         and frozen goods (chilled at or below 8°C, frozen at or below -15°C), and whether you accepted it.
         If anything failed, say what was done about it. Saving writes the venue's delivery check for
         Food safety, so it doesn't need typing in twice. <strong>Correct the delivery</strong> (in the three-dot
