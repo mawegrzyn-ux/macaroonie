@@ -1,0 +1,6 @@
+# Food safety: old readings marked wrongly are put right
+
+- Fridge, freezer and hot or cold hold readings that were marked wrongly in or out of range when someone wrote a corrective action or a note on them, between 23 September and 23 December 2026, are marked right again. The temperatures, actions, notes, names and times are as they were.
+- Only readings the fault can be shown for are changed. A reading whose fridge or station was changed since (its limits, its name, or its place in the list) may have been judged by older limits, so it is left as it is, unless it is marked in range, is outside the limits, has a corrective action and was logged only once. A reading stored exactly on its limit and marked out of range is left too: it may have been logged just past it (-14.96 is stored as -15.0).
+- Reports and the H&S pages for those days can show more fridge readings out of range than before, and a past day can show a reading that still needs a corrective action. A scheduled report of readings out of range that is sent only when there are any can arrive with older ones in it; reports already sent or kept as files stay as they were.
+- Migration 406 (`406_hs_reading_marks.sql`; `mark_corrected_at` on the readings it changed).
