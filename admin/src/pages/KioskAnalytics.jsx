@@ -503,7 +503,7 @@ function StepList({ steps, current, onPick }) {
         const Icon = STEP_ICONS[s.kind] || (s.kind === 'end' ? Clock : s.dead ? AlertTriangle : null)
         return (
           <li key={i}>
-            <button type="button" onClick={() => onPick(s.t)} data-current={i === current ? '1' : undefined} data-kind={s.kind} data-dead={s.dead ? '1' : undefined}
+            <button type="button" onClick={() => onPick(s.t)} data-current={i === current ? '1' : undefined} aria-current={i === current ? 'step' : undefined} data-kind={s.kind} data-dead={s.dead ? '1' : undefined}
               className={cn('w-full text-left flex items-start gap-2 px-2 py-2 rounded-lg touch-manipulation min-h-[44px]',
                 i === current ? 'bg-primary/10 ring-1 ring-primary/40' : 'hover:bg-muted/60')}>
               <span className="text-xs tabular-nums text-muted-foreground w-10 shrink-0 pt-0.5">{clock(s.t)}</span>
