@@ -41,6 +41,7 @@ import { pageFacts, buildPage } from '../services/pageAssistAi.js'
 import { BlockSchema } from './website.js'
 import { PAGE_SCOPES } from '../../../shared/pageAssist.js'
 import { BRIEF_MAX } from '../../../shared/pepperAssist.js'
+import { pagePath, locationPagePath } from '../../../shared/sitePages.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
 
 const UUID = z.string().uuid()
@@ -71,14 +72,16 @@ export default async function pageAssistAiRoutes(app) {
       let page, venueId = null
       if (pageId) {
         const [row] = await tx`
-          SELECT p.title, p.slug, p.kind, p.venue_id, v.slug AS venue_slug
+          SELECT p.title, p.slug, p.path, p.kind, p.system_key, p.venue_id, v.slug AS venue_slug
             FROM website_pages p LEFT JOIN venues v ON v.id = p.venue_id AND v.tenant_id = p.tenant_id
            WHERE p.id = ${pageId} AND p.tenant_id = ${req.tenantId}`
         if (!row) throw httpError(404, 'Page not found')
         venueId = row.venue_id
+        // Its address as the site serves it (shared/sitePages.js): at its
+        // path, a built-in page at its own (/order).
         page = row.kind === 'modal'
           ? { name: row.title, kind: 'modal', path: '#modal/' + row.slug }
-          : { name: row.title, kind: 'page', path: (row.venue_slug ? '/locations/' + row.venue_slug : '') + '/p/' + row.slug }
+          : { name: row.title, kind: 'page', path: row.venue_slug ? locationPagePath(row.venue_slug, row) : pagePath(row) }
       } else if (body.venue_id) {
         const [v] = await tx`SELECT id, name, slug FROM venues WHERE id = ${body.venue_id} AND tenant_id = ${req.tenantId}`
         if (!v) throw httpError(404, 'Location not found')

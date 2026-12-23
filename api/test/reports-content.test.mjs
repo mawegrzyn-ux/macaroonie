@@ -27,7 +27,7 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { runner, rowsOf, p, measures, refused, LEVELS } from './support/reports.mjs'
 import { menuSaveBody } from '../src/routes/menus.js'
-import { SYSTEM_PAGES, pagePath } from '../../shared/sitePages.js'
+import { pagePath, locationPagePath } from '../../shared/sitePages.js'
 import { frequencyText } from '../../shared/localInfo.js'
 
 const ALL = LEVELS
@@ -470,18 +470,19 @@ test('website pages and modals: Website → Pages & modals', async () => {
     blocks: [{ id: 'b1', type: 'heading', data: { text: 'Zqx' } }, { id: 'b2', type: 'text', data: {} }],
   }), 'events page'))
   await ok(owner.patch(`/api/website/pages/${events.id}`, { is_legal: true, show_header: false }), 'legal page')
+  // A page inside it (migration 378): its address is its path, and it links to the page it sits inside.
+  const inside = await ok(owner.post(`/api/website/pages?venue_id=${V}`, { slug: 'zqx-quiz', title: 'Zqx Quiz', parent_id: events.id, blocks: [] }), 'page inside')
 
   const pages = []
   for (const where of ['tenant', ...venues.map(v => v.id)]) pages.push(...(await ok(owner.get(`/api/website/pages?venue_id=${where}`), 'pages')))
   const slugOf = id => venues.find(v => v.id === id)?.slug
   const addressOf = pg => (pg.kind === 'modal' ? '#modal/' + pg.slug
-    : pg.system_key ? SYSTEM_PAGES[pg.system_key].path
-    : pg.venue_id ? `/locations/${slugOf(pg.venue_id)}/p/${pg.slug}` : pagePath(pg))
+    : pg.venue_id ? locationPagePath(slugOf(pg.venue_id), pg) : pagePath(pg))
   const blocksOf = pg => (Array.isArray(pg.blocks) ? pg.blocks.length : 0)
   assert.ok(pages.some(pg => pg.system_key) && pages.some(pg => pg.venue_id) && pages.some(pg => !pg.venue_id))
 
   const list = listRows(await go({ subject: 'website.pages', kind: 'list',
-    rows: ['title', 'slug', 'address', 'kind', 'built_in', 'published', 'legal', 'shows_header', 'shows_footer', 'blocks', 'venue.name'] }))
+    rows: ['title', 'slug', 'address', 'kind', 'built_in', 'published', 'legal', 'shows_header', 'shows_footer', 'blocks', 'venue.name', 'inside.title'] }))
   assert.deepEqual(sorted(list.map(r => r._id)), sorted(pages.map(pg => pg.id)))
   const want = byId(pages)
   for (const r of list) {
@@ -491,10 +492,13 @@ test('website pages and modals: Website → Pages & modals', async () => {
     assert.deepEqual([r.published, r.legal, r.shows_header, r.shows_footer], [!!pg.is_published, !!pg.is_legal, !!pg.show_header, !!pg.show_footer], pg.title)
     assert.equal(r.blocks, blocksOf(pg))
     assert.equal(r['venue.name'] ?? null, venueName(pg.venue_id))
+    assert.equal(r['inside.title'] ?? null, pg.parent_id ? want.get(pg.parent_id).title : null, pg.title)
   }
   const ev = list.find(r => r._id === events.id)
   assert.deepEqual([ev.address, ev.published, ev.legal, ev.shows_header, ev.blocks],
     [`/locations/${slugOf(V)}/p/zqx-events`, false, true, false, 2])
+  const quiz = list.find(r => r._id === inside.id)
+  assert.deepEqual([quiz.address, quiz['inside.title']], [`/locations/${slugOf(V)}/p/zqx-events/zqx-quiz`, 'Zqx Events'])
 
   const tally = async (filters, rows) => {
     const f = await figures('website.pages', ['pages', 'standalone', 'modals', 'published_pages'], filters)

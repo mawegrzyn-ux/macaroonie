@@ -23,7 +23,11 @@
 // them), drafts whose unpublished work it replaces (they are published
 // again), what a roll back keeps, pages kept as drafts, files gone among
 // what it takes from the version (missing_files: both actions write the
-// same, so a picture it keeps never counts), a scheduled publish
+// same, so a picture it keeps never counts), where a kept page sits after
+// (pages inside pages, migration 378: its new address when a restored page
+// takes its slug or a page it sits inside moves, and the pages the roll back
+// moves to the top level because the page they sit inside can't hold them
+// in that version: renamed_to, new_path, moved_to_top), a scheduled publish
 // waiting, the brand tick
 // (Copy to staging: only when its brand differs from staging's; Put live
 // now: from staging's or the live site's) and, for Put live now, the check
@@ -43,6 +47,7 @@ import { cn } from '@/lib/utils'
 import { useUnsavedCheck } from './leaveGuard'
 import { PublishCheck } from './PublishCheck'
 import { whenLabel, publishedBy, restoredFrom } from './publishWords'
+import { pagePath, locationPagePath } from '@shared/sitePages.js'
 
 // Everything a roll back changes is read again: staging's rows, the live
 // copy's status and its check, History itself. The versions' previews
@@ -59,6 +64,22 @@ const BRAND_PLACES = 'the till, order screens, voucher pages, emails and prints,
   'loyalty, menu prints, this office\'s colours and the designers\' swatches, the email logo and new locations'
 
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
+
+/** A kept page's address for a path below /p/ (the site's, or its location's). */
+const draftAddress = (d, path) => d.venue_slug ? locationPagePath(d.venue_slug, { path }) : pagePath({ path })
+
+/**
+ * Where a kept page goes after the roll back, in words, or null when its
+ * address stays. A kept modal is named by its #modal/<slug> link (the last
+ * part of new_path), as addressOf() in pages/pageForm.jsx names it.
+ */
+function draftMove(d) {
+  if (!d.new_path) return null
+  const at = d.kind === 'modal' ? '#modal/' + String(d.new_path).split('/').pop() : draftAddress(d, d.new_path)
+  if (d.moved_to_top) return 'it moves to the top level, at ' + at + ': the page it sits inside can\'t hold it in this version'
+  if (d.renamed_to) return 'its address becomes ' + at + ', as the version uses ' + d.slug
+  return 'its address becomes ' + at + ', with the page it sits inside'
+}
 
 export default function PublishHistory({ onRestored, onShare }) {
   const api = useApi()
@@ -185,7 +206,8 @@ function Result({ result, onClose }) {
   }, [result])
   const drafts = data?.drafts || []
   const off = drafts.filter(d => d.was_live).length
-  const renamed = drafts.filter(d => d.renamed_to).length
+  const moved = drafts.filter(d => d.moved_to_top).length
+  const readdressed = drafts.filter(d => d.new_path && !d.moved_to_top).length
   let text
   if (action === 'copy') text = 'Staging now has the version published ' + whenLabel(row.published_at) + '. Nothing is live until you publish.'
   // Put live now always replaces staging first; identical only means the live
@@ -194,7 +216,8 @@ function Result({ result, onClose }) {
   else text = 'The version published ' + whenLabel(row.published_at) + ' is live now, and staging has it too.'
   const extra = [
     off ? plural(off, 'page', 'pages') + ' this version doesn\'t have ' + (off === 1 ? 'is' : 'are') + ' now a draft' + (action === 'copy' ? ', off the live site at your next publish' : ', off the live site') : null,
-    renamed ? plural(renamed, 'draft has', 'drafts have') + ' a new address, as the version uses theirs' : null,
+    moved ? plural(moved, 'draft', 'drafts') + ' moved to the top level, as the page ' + (moved === 1 ? 'it sat' : 'they sat') + ' inside can\'t hold ' + (moved === 1 ? 'it' : 'them') + ' in this version' : null,
+    readdressed ? plural(readdressed, 'draft has', 'drafts have') + ' a new address, as the version uses theirs or moves the page they sit inside' : null,
   ].filter(Boolean)
   return (
     <div ref={box} className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 flex items-start gap-2 scroll-mt-28 scroll-mb-4"
@@ -435,7 +458,7 @@ function VersionConfirm({ row, action, onCancel, onDone }) {
                   <li key={d.id}>
                     {draftName(d)}
                     {d.was_live && (live ? ' (comes off the live site)' : ' (comes off the live site at your next publish)')}
-                    {d.renamed_to && ' (its address becomes ' + d.renamed_to + ', as the version uses ' + d.slug + ')'}
+                    {draftMove(d) && ' (' + draftMove(d) + ')'}
                   </li>
                 ))}
               </ul>

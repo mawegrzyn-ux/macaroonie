@@ -15,7 +15,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Globe, Palette, LayoutTemplate, Image as ImageIcon, FileText, BookOpen,
   AlertTriangle, Clock, MapPin, Phone, ShoppingBag, Truck, Calendar,
-  Search, BarChart3, Eye, EyeOff, Check, X, Upload, Trash2, GripVertical,
+  Search, BarChart3, Eye, EyeOff, Check, X, Trash2, GripVertical,
   Plus, ExternalLink, Loader2, HelpCircle, Copy, Shield, Megaphone,
   PanelTop, PanelBottom, Rocket, CalendarClock, History, Link2,
   Lock, Unlock, Blocks, CalendarCheck, ArrowRight,
@@ -32,28 +32,31 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
-import { FileDropArea } from '@/components/FileDropArea'
 import { RichTextEditor } from '@/components/RichTextEditor'
 import { PageBuilder } from '@/components/website-builder/PageBuilder'
-import { useLeaveGuardRoot, LeaveGuardProvider, useGuard, useReportUnsaved, useUnsavedCheck } from '@/components/website-builder/leaveGuard'
+import { useLeaveGuardRoot, LeaveGuardProvider, useGuard, useUnsavedCheck } from '@/components/website-builder/leaveGuard'
 import { PublishCheck, usePublishCheck } from '@/components/website-builder/PublishCheck'
 import { publishedBy } from '@/components/website-builder/publishWords'
-import { GoToContext, useGoTo } from '@/components/website-builder/goTo'
+import { GoToContext } from '@/components/website-builder/goTo'
 import { FontPicker } from '@/components/website-builder/FontPicker'
 import { BrandLayoutSection } from '@/components/website-builder/BrandLayoutSection'
 import { BrandHeaderSection } from '@/components/website-builder/BrandHeaderSection'
 import { BrandFooterSection } from '@/components/website-builder/BrandFooterSection'
 import { FONT_OPTIONS, googleFontsUrl, themeFonts, fontStack, ACCENT_FONT_DEFAULT } from '@shared/fonts.js'
 import { websiteThemeFromKit } from '@shared/themeKit.js'
-import { SYSTEM_PAGES, pagePath, isLegalPage, LEGAL_SLUGS } from '@shared/sitePages.js'
-import { businessNames, usingLine, fillHint, wordingProblems, WORDING_KEYS } from '@shared/businessNames.js'
+import { pagePath, isLegalPage, LEGAL_SLUGS } from '@shared/sitePages.js'
+import { businessNames, usingLine } from '@shared/businessNames.js'
 import { useWebsiteNames, useRefreshNames } from '@/components/website-builder/siteNames'
 import { SITE_LANGUAGES, DEFAULT_SITE_LANGUAGE, BANNER_SEVERITIES } from '@shared/siteConfig.js'
 import { ThemeMakerButton, useFontLink } from '@/components/themes/ThemeMaker'
 import { BrandFontsCard } from '@/components/website-builder/BrandFonts'
-import { useAiStatus } from '@/components/ai/ChatView'
-import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { BRIEF_MAX } from '@shared/pepperAssist.js'
+import {
+  SectionCard, FormRow, TextInput, TextArea, Toggle, refusalText, SaveBar, FileUpload, ImageField,
+} from '@/components/website-builder/pages/formParts'
+import {
+  isBuilderKey, pageItemId, listKey, sectionOf, ownsReadOnly, PagesShellContext,
+} from '@/components/website-builder/pages/shell'
+import { PagesRail } from '@/components/website-builder/pages/PagesRail'
 
 // What a section reads while its query is still loading: one object for
 // every render. A fresh {} as the default made the sections that copy the
@@ -61,12 +64,18 @@ import { BRIEF_MAX } from '@shared/pepperAssist.js'
 // on every render until the answer came: React's "Maximum update depth
 // exceeded" (found by the S3 part 1 browser check on Emergency banner).
 const NOT_LOADED = {}
+// The same for a list of pages not read yet.
+const NO_PAGES = []
 
 // The Publish window's History tab (website S3 part 2) and Preview links tab
 // (part 3), and a page's Show changes (part 3), each loaded only when opened.
 const PublishHistory = lazy(() => import('@/components/website-builder/PublishHistory'))
 const PreviewLinks = lazy(() => import('@/components/website-builder/PreviewLinks'))
 const BlockChanges = lazy(() => import('@/components/website-builder/BlockChanges'))
+// A page's or modal's own item in the Page builder, and All pages / All
+// modals (nested pages, 22 Dec 2026), each loaded only when opened.
+const PageEditor = lazy(() => import('@/components/website-builder/pages/PageEditor'))
+const PageList = lazy(() => import('@/components/website-builder/pages/PageLists'))
 
 // ── Section lists ────────────────────────────────────────────
 //
@@ -77,21 +86,29 @@ const BlockChanges = lazy(() => import('@/components/website-builder/BlockChange
 // Since migration 241 this file is two pages, each with its own main menu
 // entry: Website (/website: the settings below) and Page builder
 // (/website/builder: the pages built from blocks, BUILD_* below). A section
-// asked for on the wrong page (?section=) is sent to the right one. The
-// Reservations widget is its own page too (/website/reservations-widget).
+// asked for on the wrong page (?section=) is sent to the right one
+// (isBuilderKey(), the one test). The Reservations widget is its own page
+// too (/website/reservations-widget).
+//
+// The Page builder's menu (nested pages, 22 Dec 2026) is PagesRail: Pages
+// (New page, All pages, Home, then each page as a tree) and Modals (New
+// modal, All modals, then each modal). A page or modal opens as its own
+// section, tenant-p:<id> or p:<id> (components/website-builder/pages/shell.js).
 
 const withMode = (items, mode) => items.map(i => ({ ...i, mode }))
 
-// The Page builder's sections.
+// The Page builder's sections with a name of their own (the h1); each page's
+// or modal's own section is named by the page.
 const BUILD_TENANT = [
-  { key: 'tenant-page',   label: 'Home',           icon: LayoutTemplate },
-  { key: 'tenant-pages',  label: 'Pages & modals', icon: FileText },
+  { key: 'tenant-page',   label: 'Home',       icon: LayoutTemplate },
+  { key: 'tenant-pages',  label: 'All pages',  icon: FileText },
+  { key: 'tenant-modals', label: 'All modals', icon: FileText },
 ]
 const BUILD_VENUE = [
-  { key: 'page',     label: 'Location page',  icon: LayoutTemplate },
-  { key: 'pages',    label: 'Pages & modals', icon: FileText },
+  { key: 'page',     label: 'Location page', icon: LayoutTemplate },
+  { key: 'pages',    label: 'All pages',     icon: FileText },
+  { key: 'modals',   label: 'All modals',    icon: FileText },
 ]
-const BUILDER_SECTIONS = new Set([...BUILD_TENANT, ...BUILD_VENUE].map(i => i.key))
 
 const CHROME_ITEMS = [
   { key: 'tenant-header', label: 'Header',         icon: PanelTop },
@@ -145,7 +162,8 @@ const SINGLE_VENUE_NAV = [
   { label: 'Site',         items: withMode(SITE_ITEMS, 'tenant') },
 ]
 
-// Page builder.
+// Page builder: the names of its sections (the h1, jumpTo()); its menu is
+// PagesRail.
 const BUILD_TENANT_NAV = [{ label: 'Pages', items: BUILD_TENANT }]
 const BUILD_VENUE_NAV  = [{ label: 'Pages', items: BUILD_VENUE }]
 const BUILD_SINGLE_NAV = [{ label: 'Pages', items: withMode(BUILD_TENANT, 'tenant') }]
@@ -208,225 +226,11 @@ function RailLink({ to, icon: Icon, children, testId }) {
   )
 }
 
-// ── Shared layout primitives (matches Settings.jsx style) ───
-
-function SectionCard({ title, description, action, children }) {
-  return (
-    <div className="bg-background border rounded-xl overflow-hidden">
-      <div className="px-5 py-3 section-head flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-        </div>
-        {action}
-      </div>
-      <div className="p-5 space-y-5">{children}</div>
-    </div>
-  )
-}
-
-function FormRow({ label, hint, error, children }) {
-  return (
-    <div>
-      <label className="text-sm font-medium block mb-1">{label}</label>
-      {hint && <p className="text-xs text-muted-foreground mb-1.5">{hint}</p>}
-      {children}
-      {error && <p className="text-xs text-destructive mt-1">{error}</p>}
-    </div>
-  )
-}
-
-function TextInput({ className = '', ...props }) {
-  return (
-    <input
-      className={cn(
-        'w-full border rounded-md px-3 py-2 text-sm bg-background',
-        'focus:outline-none focus:ring-1 focus:ring-primary',
-        'min-h-[48px] touch-manipulation',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-function TextArea({ className = '', ...props }) {
-  return (
-    <textarea
-      className={cn(
-        'w-full border rounded-md px-3 py-2 text-sm bg-background',
-        'focus:outline-none focus:ring-1 focus:ring-primary',
-        'min-h-[100px] resize-y touch-manipulation',
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-function Toggle({ value, onChange, label }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!value)}
-      className={cn(
-        'relative inline-flex h-6 w-11 items-center rounded-full transition-colors touch-manipulation focus:outline-none',
-        value ? 'bg-primary' : 'bg-muted-foreground/30',
-      )}
-      aria-label={label}
-    >
-      <span className={cn(
-        'inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform',
-        value ? 'translate-x-6' : 'translate-x-1',
-      )} />
-    </button>
-  )
-}
-
-// Why a save was refused, in words: the API's Zod check answers
-// { error: 'Validation error', issues: { field: [reason] } }, and ApiError's
-// message is only that error, so a field's own reason ("That subdomain is
-// reserved") is read from the issues first.
-function refusalText(err) {
-  const issues = err?.body?.issues
-  const reason = issues && typeof issues === 'object'
-    ? Object.values(issues).flat().find(m => typeof m === 'string' && m) : null
-  return reason || err?.message || 'something went wrong'
-}
-
-function SaveBar({ dirty, onSave, onReset, saving, error }) {
-  if (!dirty) return null
-  return (
-    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t">
-      {error && !saving && (
-        <span className="mr-auto text-xs text-destructive">Not saved: {refusalText(error)}</span>
-      )}
-      <button
-        type="button" onClick={onReset}
-        className="text-xs text-muted-foreground hover:text-foreground px-3 py-1.5"
-      >Reset</button>
-      <button
-        type="button" onClick={onSave} disabled={saving}
-        className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[40px] inline-flex items-center gap-2 disabled:opacity-50"
-      >
-        {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-        {saving ? 'Saving…' : 'Save changes'}
-      </button>
-    </div>
-  )
-}
-
-// ── File upload helper ──────────────────────────────────────
-
-function FileUpload({ kind = 'images', scope = 'shared', accept, onUploaded, label = 'Upload', children }) {
-  const api = useApi()
-  const inputRef = useRef(null)
-  const [uploading, setUploading] = useState(false)
-  const [error, setError] = useState(null)
-
-  async function handleFiles(files) {
-    if (!files?.[0]) return
-    setUploading(true); setError(null)
-    try {
-      // /website/upload also creates a media_items row when kind=images,
-      // so every image upload appears in the Media library automatically.
-      const res = await api.upload('/website/upload', files[0], { kind, scope })
-      onUploaded?.(res)
-    } catch (e) {
-      setError(e?.body?.error || e.message || 'Upload failed')
-    } finally {
-      setUploading(false)
-      if (inputRef.current) inputRef.current.value = ''
-    }
-  }
-
-  return (
-    <div>
-      <input
-        ref={inputRef} type="file" hidden accept={accept}
-        onChange={e => handleFiles(e.target.files)}
-      />
-      {children
-        ? <span onClick={() => inputRef.current?.click()}>{children}</span>
-        : (
-          <button
-            type="button" onClick={() => inputRef.current?.click()}
-            disabled={uploading}
-            className="inline-flex items-center gap-2 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation disabled:opacity-50"
-          >
-            {uploading
-              ? <Loader2 className="w-4 h-4 animate-spin" />
-              : <Upload className="w-4 h-4" />}
-            {uploading ? 'Uploading…' : label}
-          </button>
-        )}
-      {error && <p className="text-xs text-destructive mt-1">{error}</p>}
-    </div>
-  )
-}
-
-function ImageField({ url, kind = 'images', onChange, hint, scope = 'shared', accept = 'image/*' }) {
-  const api = useApi()
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [dropping, setDropping] = useState(false)
-  const [dropError, setDropError] = useState(null)
-  // A picture dropped on the field uploads like Upload image does.
-  async function onDropFiles(files) {
-    setDropping(true); setDropError(null)
-    try {
-      const res = await api.upload('/website/upload', files[0], { kind, scope })
-      onChange(res.url)
-    } catch (e) {
-      setDropError(e?.body?.error || e.message || 'Upload failed')
-    } finally {
-      setDropping(false)
-    }
-  }
-  return (
-    <FileDropArea onFiles={onDropFiles} onRefused={setDropError} disabled={dropping}>
-      {url ? (
-        <div className="flex items-center gap-3">
-          <img src={url} alt="" draggable={false} className="w-20 h-20 object-cover rounded border" />
-          <div className="flex flex-col gap-1.5">
-            <FileUpload kind={kind} scope={scope} accept={accept}
-              onUploaded={r => onChange(r.url)}
-              label="Replace" />
-            <button type="button" onClick={() => setPickerOpen(true)}
-              className="inline-flex items-center gap-1 text-xs text-primary hover:underline self-start min-h-[48px] touch-manipulation">
-              <ImageIcon className="w-3 h-3" /> Choose from library
-            </button>
-            <button
-              type="button" onClick={() => onChange(null)}
-              className="text-xs text-destructive hover:underline self-start min-h-[48px] touch-manipulation"
-            >Remove</button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 flex-wrap">
-          <FileUpload kind={kind} scope={scope} accept={accept}
-            onUploaded={r => onChange(r.url)}
-            label="Upload image" />
-          <span className="text-xs text-muted-foreground">or</span>
-          <button type="button" onClick={() => setPickerOpen(true)}
-            className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[48px] touch-manipulation">
-            <ImageIcon className="w-4 h-4" /> Choose from library
-          </button>
-          <span className="text-xs text-muted-foreground">or drop a picture here</span>
-        </div>
-      )}
-      {dropping && <p className="text-xs text-muted-foreground mt-1.5 inline-flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Uploading…</p>}
-      {dropError && <p className="text-xs text-destructive mt-1.5">{dropError}</p>}
-      {hint && <p className="text-xs text-muted-foreground mt-1.5">{hint}</p>}
-      <MediaLibraryModal
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        mode="picker"
-        scope={scope}
-        onPick={(pickedUrl) => onChange(pickedUrl)}
-      />
-    </FileDropArea>
-  )
-}
+// ── Shared layout primitives ────────────────────────────────
+//
+// SectionCard, FormRow, TextInput, TextArea, Toggle, refusalText(), SaveBar,
+// FileUpload and ImageField are in components/website-builder/pages/
+// formParts.jsx, shared with the page editor and lists there.
 
 // ── Onboarding: create the venue's location-page row ─────────
 
@@ -1822,7 +1626,7 @@ function TenantLegalSection({ tenantSite }) {
               <div key={p.id} className="flex items-center justify-between py-3 first:pt-0 last:pb-0 gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-medium truncate">{p.title}</p>
-                  <p className="text-xs text-muted-foreground truncate">/p/{p.slug}</p>
+                  <p className="text-xs text-muted-foreground truncate">{pagePath(p)}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {p.is_published
@@ -3715,362 +3519,6 @@ function DeliverySection({ config }) {
   />
 }
 
-// ── Extra pages (standalone or modal) ───────────────────────
-
-// A page's search and sharing fields (migration 335): empty ones use the
-// site's own (SEO). The site draws them in head.eta.
-const PAGE_SEO_TEXT = ['meta_title', 'meta_description', 'og_image_url']
-const NO_PAGE_SEO = { meta_title: '', meta_description: '', og_image_url: '', noindex: false }
-const pageSeo = p => ({
-  meta_title: p.meta_title || '', meta_description: p.meta_description || '',
-  og_image_url: p.og_image_url || '', noindex: !!p.noindex,
-})
-
-// Under a legal page's HTML: what its name placeholders become (they are
-// filled in each time the page is shown, decision 7 in
-// docs/BUSINESS_NAMES.md), and any misspelt one, which guests would see as
-// typed (the check before publishing warns about it too).
-function LegalNamesHint({ text, values }) {
-  const problems = wordingProblems(text, { keys: WORDING_KEYS })
-  return (
-    <div className="mt-1 space-y-1" data-testid="legal-names-hint">
-      <p className="text-xs text-muted-foreground">{fillHint(values, WORDING_KEYS)}</p>
-      {problems.map(p => (
-        <p key={p} className="text-xs text-amber-700" role="alert">{p + '. Guests would see it as typed.'}</p>
-      ))}
-    </div>
-  )
-}
-
-function PageSeoFields({ form, setForm, siteTitle }) {
-  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }))
-  // Empty: the page's title and the website name, as head.eta writes it.
-  const usedTitle = (form.title || 'the page title') + (siteTitle ? ' \u2013 ' + siteTitle : '')
-  return (
-    <div className="rounded-lg border p-3 space-y-3" data-testid="page-seo">
-      <div>
-        <p className="text-sm font-medium">Search and sharing</p>
-        <p className="text-xs text-muted-foreground">
-          What search results and link previews show for this page. Leave a field empty to use your site's own (Website, SEO).
-        </p>
-      </div>
-      <FormRow label="Title in search results"
-        hint={form.meta_title.trim() ? 'Used as you type it.' : 'Using: ' + usedTitle}>
-        <TextInput value={form.meta_title} onChange={set('meta_title')} maxLength={200} aria-label="Title in search results"
-          placeholder={usedTitle} />
-      </FormRow>
-      <FormRow label="Description" hint="One or two sentences on what the page is about.">
-        <TextArea value={form.meta_description} onChange={set('meta_description')} maxLength={500} aria-label="Description in search results" />
-      </FormRow>
-      <FormRow label="Picture for link previews" hint="Shown when the page is shared on social media or in a message.">
-        <ImageField url={form.og_image_url} kind="images" scope="brand:og"
-          onChange={url => setForm(f => ({ ...f, og_image_url: url || '' }))} />
-      </FormRow>
-      <label className="flex items-start gap-3 min-h-[48px] py-2 cursor-pointer touch-manipulation">
-        <input type="checkbox" className="mt-1 w-5 h-5 shrink-0" checked={form.noindex}
-          onChange={e => setForm(f => ({ ...f, noindex: e.target.checked }))} />
-        <span className="text-sm">
-          Hide from search engines
-          <span className="block text-xs text-muted-foreground">
-            The page still opens from your links, but search engines are asked not to list it, and it is left out of your sitemap.
-          </span>
-        </span>
-      </label>
-    </div>
-  )
-}
-
-function PagesSection({ venueId, tenantSite, venues = [] }) {
-  const api = useApi()
-  const qc  = useQueryClient()
-  // The website name a page's title ends with: this location's (its own
-  // while it uses its own look), or the only location's on a group page.
-  const namesVenueId = venueId || (venues.length === 1 ? venues[0].id : null)
-  const { data: names = null } = useWebsiteNames(namesVenueId)
-  const scope = venueId || 'tenant'
-  const queryParam = `venue_id=${scope}`
-  const { data: pages = [], isLoading } = useQuery({
-    queryKey: ['website-pages', scope],
-    queryFn:  () => api.get(`/website/pages?${queryParam}`),
-  })
-  const [editing, setEditing] = useState(null)
-  const [form, setForm] = useState({
-    slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: 0, ...NO_PAGE_SEO,
-  })
-  // A new page built with Pepper (docs/WEBSITE_BUILDER.md, Pepper in the page
-  // editor): the brief is asked in the builder once the page is made, and
-  // what Pepper builds is unsaved until the builder's Save.
-  const { canManage: canManageSite } = usePermission('website')
-  const { data: aiStatus } = useAiStatus()
-  const canAsk = canManageSite && !!aiStatus?.can_chat
-  const [brief, setBrief] = useState('')
-  const [askFor, setAskFor] = useState(null)   // { pageId, brief }
-  // Back to list and Cancel close the page's builder: ask first when it has
-  // changes not saved.
-  const guard = useGuard()
-
-  const editingPage = editing && editing !== 'new' ? pages.find(p => p.id === editing) : null
-  // The built-in pages (Order online, migration 126; Loyalty, migration 214;
-  // Gift vouchers, migration 331):
-  // always a published standalone page at their own address (shared/sitePages.js),
-  // can't be deleted. Only their title and blocks change.
-  const systemPage = editingPage?.system_key || null
-  // Save details stays inactive until something in the form differs from the saved page.
-  const detailsDirty = editing === 'new' || !editingPage || (
-    form.title !== (editingPage.title || '')
-    || form.slug !== (editingPage.slug || '')
-    || form.kind !== (editingPage.kind === 'modal' ? 'modal' : 'page')
-    || form.is_published !== !!editingPage.is_published
-    || (form.content || '') !== (editingPage.content || '')
-    || PAGE_SEO_TEXT.some(k => (form[k] || '') !== (editingPage[k] || ''))
-    || form.noindex !== !!editingPage.noindex
-  )
-
-  const saveMeta = useMutation({
-    mutationFn: () => editing === 'new'
-      ? api.post(`/website/pages?${queryParam}`, {
-          ...form, blocks: [], content: form.content || null,
-        })
-      : api.patch(`/website/pages/${editing}`, {
-          slug: form.slug, title: form.title, kind: form.kind,
-          is_published: form.is_published, sort_order: form.sort_order,
-          content: form.content || null,
-          meta_title: form.meta_title || null, meta_description: form.meta_description || null,
-          og_image_url: form.og_image_url || null, noindex: form.noindex,
-        }),
-    onSuccess: (row) => {
-      qc.invalidateQueries({ queryKey: ['website-pages', scope] })
-      if (editing === 'new' && row?.id) {
-        if (canAsk && brief.trim()) setAskFor({ pageId: row.id, brief: brief.trim() })
-        setBrief('')
-        setEditing(row.id)
-        setForm(f => ({ ...f, ...row, content: row.content || '', kind: row.kind || f.kind, ...pageSeo(row) }))
-      }
-    },
-  })
-  const del = useMutation({
-    mutationFn: (id) => api.delete(`/website/pages/${id}`),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['website-pages', scope] })
-      setEditing(null)
-    },
-  })
-
-  function edit(p) {
-    setEditing(p.id)
-    setForm({
-      slug:         p.slug,
-      title:        p.title,
-      content:      p.content || '',
-      kind:         p.kind === 'modal' ? 'modal' : 'page',
-      is_published: !!p.is_published,
-      sort_order:   p.sort_order ?? 0,
-      ...pageSeo(p),
-    })
-  }
-
-  function newPage() {
-    setEditing('new')
-    setBrief('')
-    setForm({ slug: '', title: '', content: '', kind: 'page', is_published: true, sort_order: pages.length, ...NO_PAGE_SEO })
-  }
-
-  // The page's details (title, address, kind...) not saved count as changes
-  // too: leaving asks (leaveGuard.jsx), as for its blocks.
-  useReportUnsaved(editing === 'new'
-    ? !!(form.title || form.slug || form.content || brief)
-    : (editingPage ? detailsDirty : false))
-
-  // Go to block from the Publish window (goTo.js): open the page it names.
-  const goTo = useGoTo()
-  const goToPage = goTo.target?.page || null
-  useEffect(() => {
-    if (!goToPage || isLoading) return
-    const p = pages.find(x => x.id === goToPage)
-    goTo.clear('page')
-    if (p) edit(p)
-  // edit() reads the page list as it is now; only a new target matters.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goToPage, isLoading, pages])
-
-  const pathHint = form.kind === 'modal'
-    ? `Opens as an overlay via #modal/${form.slug || 'your-slug'} (also at /p/${form.slug || 'your-slug'})`
-    : `Lives at /p/${form.slug || 'your-slug'}`
-
-  if (editing) {
-    return (
-      <div className="space-y-5">
-        <SectionCard title={editing === 'new' ? 'New page' : 'Edit page'}
-          action={
-            <button type="button" onClick={() => guard(() => setEditing(null))}
-              className="text-sm text-muted-foreground hover:text-foreground px-3 min-h-[48px] touch-manipulation">Back to list</button>
-          }>
-          <FormRow label="Title">
-            <TextInput value={form.title} autoFocus
-              onChange={e => setForm(f => ({ ...f, title: e.target.value }))} />
-          </FormRow>
-          {systemPage === 'order' ? (
-            <p className="text-sm text-muted-foreground">
-              Your online ordering page. It always lives at <span className="font-mono">/order</span> (and
-              <span className="font-mono"> /locations/&lt;location&gt;/order</span> for one location). Keep the
-              Online ordering block on it; add anything you like around it. Switch ordering on or off in
-              Online orders, Setup.
-            </p>
-          ) : systemPage === 'loyalty' ? (
-            <p className="text-sm text-muted-foreground" data-testid="loyalty-page-note">
-              Your loyalty page, where guests join, sign in and see their card. It always lives at
-              <span className="font-mono"> /loyalty</span>, the address on receipts, kiosks and wallet cards. Keep
-              the Loyalty card block on it; add anything you like around it. It shows only while loyalty and its
-              web app are switched on (Loyalty, Programme).
-            </p>
-          ) : systemPage === 'vouchers' ? (
-            <p className="text-sm text-muted-foreground" data-testid="vouchers-page-note">
-              Your gift vouchers page, where guests buy gift vouchers and check what is left on one. It always
-              lives at <span className="font-mono"> /vouchers</span>, and works even before your website is published.
-              Keep the Gift voucher shop and Gift voucher balance blocks on it; add anything you like around them. It
-              shows only while gift vouchers are switched on (Gift vouchers, Settings).
-            </p>
-          ) : (<>
-          <FormRow label="URL slug" hint={pathHint}>
-            <TextInput value={form.slug}
-              onChange={e => setForm(f => ({ ...f, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))} />
-          </FormRow>
-          {editing === 'new' && canAsk && (
-            <FormRow label={'Build it with ' + ASSISTANT_NAME + ' (optional)'}
-              hint={'Say what the page is for. Once it is made, ' + ASSISTANT_NAME + ' builds a first version in the builder below: unsaved, for you to check and Save.'}>
-              <TextArea value={brief} maxLength={BRIEF_MAX} data-testid="new-page-pepper-brief"
-                placeholder="For example: our story, with a picture of the kitchen team and a button to book"
-                onChange={e => setBrief(e.target.value.slice(0, BRIEF_MAX))} className="min-h-[72px]" />
-            </FormRow>
-          )}
-          <FormRow label="Opens as"
-            hint="Standalone is a full page. Modal is an overlay on the current page — pick it in any link selector.">
-            <div className="grid grid-cols-2 gap-1.5">
-              {[
-                { value: 'page',  label: 'Standalone page' },
-                { value: 'modal', label: 'Modal overlay' },
-              ].map(opt => (
-                <button key={opt.value} type="button" onClick={() => setForm(f => ({ ...f, kind: opt.value }))}
-                  className={cn('text-sm border rounded-md py-2 min-h-[36px]',
-                    form.kind === opt.value
-                      ? 'bg-primary/10 border-primary text-primary font-medium'
-                      : 'hover:bg-accent')}>
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </FormRow>
-          <label className="inline-flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
-            <input type="checkbox" className="w-5 h-5" checked={form.is_published}
-              onChange={e => setForm(f => ({ ...f, is_published: e.target.checked }))} />
-            Published
-          </label>
-          </>)}
-          {form.kind !== 'modal' && (
-            <PageSeoFields form={form} setForm={setForm} siteTitle={names?.website?.name || ''} />
-          )}
-          {!systemPage && (!editingPage?.blocks || editingPage.blocks.length === 0) && (
-            <FormRow label="HTML fallback"
-              hint="Used only when the page has no blocks. Prefer the builder below after creating.">
-              <TextArea value={form.content} className="min-h-[120px] font-mono text-xs"
-                onChange={e => setForm(f => ({ ...f, content: e.target.value }))} />
-              {isLegalPage({ slug: form.slug, is_legal: editingPage?.is_legal }) && names && (
-                <LegalNamesHint text={form.content} values={names.values} />
-              )}
-            </FormRow>
-          )}
-          {saveMeta.error && <p className="text-sm text-destructive">{saveMeta.error.message}</p>}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t">
-            <button type="button" onClick={() => guard(() => setEditing(null))}
-              className="text-sm text-muted-foreground px-3 min-h-[48px] touch-manipulation">Cancel</button>
-            <button type="button" onClick={() => saveMeta.mutate()}
-              disabled={saveMeta.isPending || !detailsDirty || !form.title || !form.slug}
-              className="bg-primary text-primary-foreground text-sm font-medium rounded-md px-4 py-2 min-h-[48px] inline-flex items-center gap-2 disabled:opacity-50 touch-manipulation">
-              {saveMeta.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {editing === 'new' ? 'Create & build' : 'Save details'}
-            </button>
-          </div>
-        </SectionCard>
-
-        {editingPage && (
-          <PageBuilder
-            key={editingPage.id}
-            config={{ ...editingPage, blocks: editingPage.blocks || [] }}
-            blocksField="blocks"
-            saveEndpoint={`/website/pages/${editingPage.id}`}
-            invalidateKey={['website-pages', scope]}
-            tenantSite={tenantSite}
-            venues={venues}
-            showTemplates={false}
-            currentLabel={form.title || 'This page'}
-            initialAsk={askFor?.pageId === editingPage.id ? askFor.brief : null}
-            onInitialAsk={() => setAskFor(null)}
-          />
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-5">
-      <SectionCard title="Pages"
-        description="Extra pages and modals. Link to them (and their section anchors) from the header, buttons, and anywhere else that has a link selector."
-        action={
-          <button type="button" onClick={newPage}
-            className="text-xs inline-flex items-center gap-1 bg-primary/10 text-primary rounded-md px-2.5 py-1.5 font-medium">
-            <Plus className="w-3 h-3" /> New page
-          </button>
-        }>
-        {isLoading ? (
-          <div className="flex items-center justify-center py-8 text-muted-foreground">
-            <Loader2 className="w-5 h-5 animate-spin" />
-          </div>
-        ) : pages.length === 0 ? (
-          <p className="text-sm text-muted-foreground text-center py-6">No extra pages yet.</p>
-        ) : (
-          <div className="divide-y">
-            {pages.map(p => (
-              <div key={p.id} className="flex items-center justify-between py-3 first:pt-0 last:pb-0 gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{p.title}</p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {p.system_key ? pagePath(p) : p.kind === 'modal' ? `#modal/${p.slug}` : `/p/${p.slug}`}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium uppercase">
-                    {p.system_key ? (SYSTEM_PAGES[p.system_key]?.label || 'Built in') : p.kind === 'modal' ? 'Modal' : 'Page'}
-                  </span>
-                  {p.is_published ? (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-medium">LIVE</span>
-                  ) : (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">DRAFT</span>
-                  )}
-                  {p.noindex && p.kind !== 'modal' && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium" title="Hidden from search engines">
-                      NOT IN SEARCH
-                    </span>
-                  )}
-                  <button type="button" onClick={() => edit(p)}
-                    className="text-xs text-primary hover:underline px-2 py-1">
-                    Edit
-                  </button>
-                  {!p.system_key && (
-                    <button type="button" onClick={() => del.mutate(p.id)}
-                      className="text-destructive hover:bg-destructive/10 p-1.5 rounded">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </SectionCard>
-    </div>
-  )
-}
-
 // ── Brand & theme — tenant default + per-venue site overrides ──────────────
 //
 // Single-venue tenants only ever see the tenant default (no selector — see
@@ -4642,7 +4090,7 @@ export default function Website({ builder = false }) {
   // are on /website/builder, the rest on /website, the widget on its own page.
   const elsewhere = !sectionParam ? null
     : sectionParam === 'tenant-widget' ? '/website/reservations-widget'
-    : BUILDER_SECTIONS.has(sectionParam) !== builder
+    : isBuilderKey(sectionParam) !== builder
       ? `${builder ? '/website' : '/website/builder'}?${searchParams.toString()}`
       : null
   const firstTenant = builder ? 'tenant-page' : 'tenant-header'
@@ -4650,7 +4098,8 @@ export default function Website({ builder = false }) {
   // 'tenant' edits the tenant_site row; 'venue' edits a venue's website_config.
   const [mode, setMode] = useState(() =>
     sectionParam && !String(sectionParam).startsWith('tenant-') ? 'venue' : 'tenant')
-  const [active, setActive] = useState(() => sectionParam || firstTenant)
+  // A page named with All pages or All modals opens that page (sectionOf()).
+  const [active, setActive] = useState(() => sectionOf(sectionParam, searchParams.get('page')) || firstTenant)
   const [publishOpen, setPublishOpen] = useState(false)
   // A roll back from History (Copy to staging, Put live now) rewrote
   // staging: the open section, its page builder and their undo history start
@@ -4670,14 +4119,30 @@ export default function Website({ builder = false }) {
     }),
   }), [goToTarget])
 
+  // The Page builder's pages (components/website-builder/pages/): a new
+  // page's brief for Pepper, asked once its builder opens (ask); the page
+  // just made (made: its details open, and it isn't read as gone before the
+  // list has it); the new page or modal form to open, with Inside filled in
+  // (creating).
+  const [ask, setAsk] = useState(null)
+  const [made, setMade] = useState(null)
+  const [creating, setCreating] = useState(null)
+  // Another location: a new page form asked for the last one isn't opened on
+  // this one's list later.
+  useEffect(() => { setCreating(null) }, [venueId])
+
   useEffect(() => {
     if (!sectionParam || elsewhere) return
-    setActive(sectionParam)
-    setMode(String(sectionParam).startsWith('tenant-') ? 'tenant' : 'venue')
+    const page = searchParams.get('page'), block = searchParams.get('block')
+    // A page or modal opens as its own section, straight away; its block is
+    // then selected by its page builder.
+    const section = sectionOf(sectionParam, page)
+    setActive(section)
+    setMode(String(section).startsWith('tenant-') ? 'tenant' : 'venue')
+    setMade(null)
     const venue = searchParams.get('venue')
     if (venue) setVenueId(venue)
-    const page = searchParams.get('page'), block = searchParams.get('block')
-    setGoToTarget(page || block ? { page, block } : null)
+    setGoToTarget(pageItemId(section) ? (block ? { page: null, block } : null) : (page || block ? { page, block } : null))
     const next = new URLSearchParams(searchParams)
     for (const k of ['section', 'venue', 'page', 'block']) next.delete(k)
     setSearchParams(next, { replace: true })
@@ -4708,11 +4173,25 @@ export default function Website({ builder = false }) {
     queryFn:  () => api.get('/website/configs'),
   })
 
-  // Tenant-level pages drive the header nav preview in the page builder.
-  const { data: tenantPages = [] } = useQuery({
+  // Tenant-level pages: the Page builder's menu in tenant mode.
+  const tenantPagesQuery = useQuery({
     queryKey: ['website-pages', 'tenant'],
     queryFn:  () => api.get('/website/pages?venue_id=tenant'),
   })
+  const tenantPagesRead = tenantPagesQuery.data
+  const tenantPages = tenantPagesRead || NO_PAGES
+  // A location's pages: the Page builder's menu in venue mode (a group with
+  // several locations). The location's own, never the last one's while they
+  // load: no placeholder data.
+  const railVenue = builder && mode === 'venue' && venues.length > 1 ? venueId : null
+  const venuePagesQuery = useQuery({
+    queryKey: ['website-pages', railVenue],
+    queryFn:  () => api.get(`/website/pages?venue_id=${railVenue}`),
+    enabled:  !!railVenue,
+  })
+  // The rail's read: its rows, and why it failed with Try again.
+  const railRead = railVenue ? venuePagesQuery : tenantPagesQuery
+  const railPages = railRead.data
 
   // The first venue, also when the address named one that isn't this group's.
   useEffect(() => {
@@ -4749,9 +4228,11 @@ export default function Website({ builder = false }) {
   const sectionLabel = navItems.find(s => s.key === active)?.label
 
   // A section's mode: its own, else tenant for a tenant- key, else venue.
-  function openSection(item) {
+  // madeRow: a page just made, opened in its own section.
+  function openSection(item, madeRow = null) {
     setMode(item.mode || (String(item.key).startsWith('tenant-') ? 'tenant' : 'venue'))
     setActive(item.key)
+    setMade(madeRow ? { id: madeRow.id, row: madeRow, at: Date.now() } : null)
   }
   function selectNav(item) {
     // The section already open: nothing to ask about.
@@ -4766,7 +4247,7 @@ export default function Website({ builder = false }) {
   }
   function jumpNow(key, venue) {
     if (key === 'tenant-widget') { navigate('/website/reservations-widget'); return }
-    if (BUILDER_SECTIONS.has(key) !== builder) {
+    if (isBuilderKey(key) !== builder) {
       const q = new URLSearchParams({ section: key })
       if (venue) q.set('venue', venue)
       navigate(`${builder ? '/website' : '/website/builder'}?${q}`)
@@ -4781,9 +4262,40 @@ export default function Website({ builder = false }) {
 
   const liveHost = tenantSite?.subdomain_slug ? `${tenantSite.subdomain_slug}.macaroonie.com` : null
 
+  // What the Page builder gives its pages parts (pages/shell.js).
+  const railTenant = mode === 'tenant' || soleVenue
+  // A location with no website yet: its main area is the set up card, so the
+  // rail offers no New page, New modal or pages for it.
+  const railSetUp = railTenant || hasConfig
+  // A page's editor, All pages and All modals keep their own View rules
+  // (ownsReadOnly()); the rest of the sections are read only for View here.
+  // Never the set up card, which is a location's with no website yet.
+  const ownRules = ownsReadOnly(active) && (mode === 'tenant' || hasConfig)
+  const pagesShell = {
+    open(key, { guard = true, made: madeRow = null } = {}) {
+      const go = () => openSection({ key }, madeRow)
+      if (!guard) go()
+      else if (key !== active) leave.guard(go)
+    },
+    startNew({ tenant, kind, parentId = null }) {
+      leave.guard(() => {
+        setCreating({ kind, parent_id: parentId, seq: Date.now() })
+        openSection({ key: listKey(tenant, kind) })
+      })
+    },
+    creating,
+    doneCreating: () => setCreating(null),
+    ask,
+    setAsk,
+    made,
+  }
+  // A page's or modal's own section names itself (PageEditor's h1).
+  const pageOpen = !!pageItemId(active)
+
   return (
     <LeaveGuardProvider value={leave.value}>
     <GoToContext.Provider value={goTo}>
+    <PagesShellContext.Provider value={pagesShell}>
     <div className="flex h-full overflow-hidden" data-testid={builder ? 'page-builder' : 'website-settings'}>
       <aside className="w-56 shrink-0 border-r overflow-y-auto py-4 px-2">
         {canManage && tenantSite?.id && <PublishButton tenantSite={tenantSite} onClick={() => setPublishOpen(true)} />}
@@ -4820,7 +4332,12 @@ export default function Website({ builder = false }) {
           </div>
         )}
 
-        <NavGroups groups={navGroups} active={active} onSelect={selectNav} />
+        {builder
+          ? <PagesRail tenant={railTenant} pages={railPages} active={active} canManage={canManage}
+              error={railRead.error} retrying={railRead.isFetching} onRetry={() => railRead.refetch()}
+              setUp={railSetUp}
+              onSelect={selectNav} onNew={kind => pagesShell.startNew({ tenant: railTenant, kind })} />
+          : <NavGroups groups={navGroups} active={active} onSelect={selectNav} />}
       </aside>
       {canManage && publishOpen && tenantSite?.id && (
         <PublishModal tenantSite={tenantSite} onClose={() => setPublishOpen(false)} onGoTo={goToIssue}
@@ -4828,7 +4345,8 @@ export default function Website({ builder = false }) {
       )}
 
       <main key={freshAfter} className="flex-1 overflow-y-auto">
-        <div className={cn('p-6', active !== 'page' && active !== 'tenant-page' && active !== 'tenant-pages' && active !== 'pages' && 'max-w-3xl mx-auto')}>
+        <div className={cn('p-6', !isBuilderKey(active) && 'max-w-3xl mx-auto')}>
+          {!pageOpen && (
           <div className="mb-6">
             {mode === 'tenant' || soleVenue ? (
               <>
@@ -4870,9 +4388,10 @@ export default function Website({ builder = false }) {
               </>
             )}
           </div>
+          )}
 
           {!canManage && <ReadOnlyNotice what="the website" className="mb-4" />}
-          <ReadOnlyFieldset disabled={!canManage}>
+          <ReadOnlyFieldset disabled={!canManage && !ownRules}>
           {mode === 'tenant' ? (
             tenantSite
               ? <TenantActiveSection active={active} tenantSite={tenantSite}
@@ -4907,12 +4426,48 @@ export default function Website({ builder = false }) {
       </main>
       {leave.question}
     </div>
+    </PagesShellContext.Provider>
     </GoToContext.Provider>
     </LeaveGuardProvider>
   )
 }
 
+// The Page builder's pages parts load on first use (React.lazy).
+function LazyPart({ children }) {
+  return (
+    <Suspense fallback={
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+      </div>
+    }>
+      {children}
+    </Suspense>
+  )
+}
+
+// A page's or modal's own section (tenant-p:<id>, p:<id>), keyed per page:
+// a builder for another record is a new builder.
+function PageSection({ active, venueId, tenantSite, venues }) {
+  const pageId = pageItemId(active)
+  return (
+    <LazyPart>
+      <PageEditor key={(venueId || 'tenant') + ':' + pageId} pageId={pageId} venueId={venueId}
+        tenantSite={tenantSite} venues={venues} />
+    </LazyPart>
+  )
+}
+
+// All pages or All modals of the group (venueId null) or a location.
+function ListSection({ kind, venueId, venues }) {
+  return (
+    <LazyPart>
+      <PageList key={kind + ':' + (venueId || 'tenant')} kind={kind} venueId={venueId} venues={venues} />
+    </LazyPart>
+  )
+}
+
 function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, onJumpTo, config, venueId }) {
+  if (pageItemId(active)) return <PageSection active={active} venueId={null} tenantSite={tenantSite} venues={venues} />
   switch (active) {
     case 'tenant-page':
       return (
@@ -4936,7 +4491,8 @@ function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, on
     case 'tenant-header':    return <BrandHeaderSection />
     case 'tenant-footer':    return <BrandFooterSection />
     case 'tenant-locations': return <TenantLocationsSection tenantSite={tenantSite} />
-    case 'tenant-pages':     return <PagesSection venueId={null} tenantSite={tenantSite} venues={venues} />
+    case 'tenant-pages':     return <ListSection kind="page" venueId={null} venues={venues} />
+    case 'tenant-modals':    return <ListSection kind="modal" venueId={null} venues={venues} />
     case 'tenant-legal':     return <TenantLegalSection     tenantSite={tenantSite} />
     case 'tenant-seo':       return <TenantSeoSection       tenantSite={tenantSite} />
     case 'tenant-analytics': return <BrandAnalyticsSection />
@@ -4948,6 +4504,7 @@ function TenantActiveSection({ active, tenantSite, pages, venues, allConfigs, on
 function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues, onJumpTo }) {
   const saveEndpoint = `/website/config?venue_id=${venueId}`
   const invalidateKey = ['website-config', venueId]
+  if (pageItemId(active)) return <PageSection active={active} venueId={venueId} tenantSite={tenantSite} venues={venues} />
   switch (active) {
     case 'page':
       return (
@@ -4974,7 +4531,8 @@ function VenueActiveSection({ active, config, venueId, tenantSite, pages, venues
     case 'booking':   return <BookingSection   config={config} />
     case 'ordering':  return <OrderingSection  config={config} />
     case 'delivery':  return <DeliverySection  config={config} />
-    case 'pages':     return <PagesSection venueId={venueId} tenantSite={tenantSite} venues={venues} />
+    case 'pages':     return <ListSection kind="page" venueId={venueId} venues={venues} />
+    case 'modals':    return <ListSection kind="modal" venueId={venueId} venues={venues} />
     default:
       return (
         <div className="text-sm text-muted-foreground border rounded-xl p-8 text-center bg-background">

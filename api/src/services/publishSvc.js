@@ -34,7 +34,8 @@ import { httpError } from '../middleware/error.js'
 import { canonical, lockedChanges, lockedChangesText } from '../../../shared/blockLocks.js'
 import { pageBlockChanges } from '../../../shared/blockChanges.js'
 import { fileAddresses, filesWords } from '../../../shared/publishCheck.js'
-import { pagePath } from '../../../shared/sitePages.js'
+import { pagePath, locationPagePath, pathOf } from '../../../shared/sitePages.js'
+import { settlePages } from '../../../shared/pageTree.js'
 import { BRAND_OVERRIDE_FIELDS, ownLook } from '../../../shared/siteConfig.js'
 import { ensureSystemPages } from './systemPages.js'
 import { getStorage } from './storageSvc.js'
@@ -88,9 +89,13 @@ export const WEBSITE_CONFIG_CONTENT_FIELDS = [
   'use_brand_override',
 ]
 
+// parent_id and path (migration 378): where a page sits and its address
+// below /p/. path is worked out by the table's trigger from the parent, so a
+// restore writes parent_id and never path, and the lost-work test compares
+// parent_id only (a derived path is not the operator's work).
 export const PAGE_CONTENT_FIELDS = [
   'id', 'slug', 'title', 'content', 'blocks', 'kind', 'is_legal', 'sort_order', 'show_header', 'show_footer',
-  'system_key', 'meta_title', 'meta_description', 'og_image_url', 'noindex',
+  'system_key', 'meta_title', 'meta_description', 'og_image_url', 'noindex', 'parent_id', 'path',
 ]
 
 // ── What a roll back keeps (the one list, next to what a publish copies) ──
@@ -194,8 +199,11 @@ export async function buildPublishSnapshot(tx, tenantId) {
   const venue_configs = {}
   for (const wc of venueConfigs) venue_configs[wc.venue_id] = pick(wc, WEBSITE_CONFIG_CONTENT_FIELDS)
 
+  // Each group of pages inside one page counts its order from 0, so two
+  // pages share a sort_order often: the id settles a tie, so the same rows
+  // always give the same copy (a publish of nothing new adds no row).
   const sortPages = (arr) => arr.slice().sort((a, b) =>
-    (a.sort_order - b.sort_order) || String(a.title).localeCompare(String(b.title)))
+    (a.sort_order - b.sort_order) || String(a.title).localeCompare(String(b.title)) || String(a.id).localeCompare(String(b.id)))
 
   const tenant_pages = sortPages(pages.filter(p => p.venue_id === null))
     .map(p => pick(p, PAGE_CONTENT_FIELDS))
@@ -255,19 +263,51 @@ function venueBrandDiffers(a, b, { fields = VENUE_BRAND_FIELDS, override = true 
   return (override && onA !== onB) || ((onA || onB) && fields.some(f => !same(a?.[f], b?.[f])))
 }
 
-function diffPages(next = [], was = [], prefix = '', venueId = null) {
+/** The fields two copies of a page differ in, path left out: it follows
+ *  from the parent and the slugs (a page whose only difference is its path
+ *  moved with a page it sits inside: diffPages() says when that is listed).
+ *  A field one copy lacks counts as null. */
+function pageDiffers(a, b) {
+  return [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])]
+    .filter(f => f !== 'path' && !same(a?.[f], b?.[f]))
+}
+
+/**
+ * The page entries of the change list for one scope (the site's pages, or a
+ * location's): each page added, changed or removed; a page whose parent
+ * changed as "<page> moved to <its address>"; pages whose only change is
+ * their order as one "Page order" entry for the scope (no ref: no blocks
+ * changed). A page whose path changed with the same parent (a page above it
+ * moved or was renamed) is not listed for that while a page above it that
+ * is listed explains it: its parent is in a copy, so the parent is new,
+ * removed or hidden, or its own path changed and the same rule applies to
+ * it, up to a page listed. A parent in neither copy (a draft both times)
+ * explains nothing, so the page is listed as "<page> now at <its address>"
+ * (kind changed, with its ref), or the live address stays out of date with
+ * nothing to publish. address(p): the page's address there.
+ */
+function diffPages(next = [], was = [], prefix = '', venueId = null, address = pagePath) {
   const out = []
   const byId = new Map(was.map(p => [p.id, p]))
   const nextIds = new Set(next.map(p => p.id))
-  const at = p => ({ ...(venueId ? { venue_id: venueId } : {}), page_id: p.id, ref: 'page:' + p.id })
+  const inScope = venueId ? { venue_id: venueId } : {}
+  const at = p => ({ ...inScope, page_id: p.id, ref: 'page:' + p.id })
+  let reordered = false
   for (const p of next) {
     const before = byId.get(p.id)
-    if (!before) out.push({ label: 'New ' + pageName(p, prefix), kind: 'added', ...at(p) })
-    else if (!same(p, before)) out.push({ label: pageLabel(p, prefix), kind: 'changed', ...at(p) })
+    if (!before) { out.push({ label: 'New ' + pageName(p, prefix), kind: 'added', ...at(p) }); continue }
+    const fields = pageDiffers(p, before)
+    const carried = !!p.parent_id && !fields.includes('parent_id') && pathOf(p) !== pathOf(before)
+      && !nextIds.has(p.parent_id) && !byId.has(p.parent_id)
+    if (!fields.length && !carried) continue
+    if (!carried && fields.every(f => f === 'sort_order')) { reordered = true; continue }
+    const where = fields.includes('parent_id') ? ' moved to ' + address(p) : carried ? ' now at ' + address(p) : ''
+    out.push({ label: pageLabel(p, prefix) + where, kind: 'changed', ...at(p) })
   }
   for (const p of was) {
     if (!nextIds.has(p.id)) out.push({ label: pageLabel(p, prefix) + ' removed or hidden', kind: 'removed', ...at(p) })
   }
+  if (reordered) out.push({ label: (prefix + 'page order').replace(/^./, c => c.toUpperCase()), kind: 'changed', ...inScope })
   return out
 }
 
@@ -278,8 +318,9 @@ function diffPages(next = [], was = [], prefix = '', venueId = null) {
  * ref names a page whose blocks Show changes lists (publishChanges()):
  * 'home', 'page:<id>' or 'venue:<id>' (a location page).
  * venueName: { [venue id]: name }; a location deleted since is left out.
+ * venueSlug: { [venue id]: slug }, for a moved location page's address.
  */
-export function changesBetween(next, was, venueName) {
+export function changesBetween(next, was, venueName, venueSlug = {}) {
   const changes = []
   const nextTs = next.tenant_site || {}, wasTs = listed(was.tenant_site, TENANT_SITE_CONTENT_FIELDS)
   const changed = Object.keys({ ...nextTs, ...wasTs }).filter(f => !same(nextTs[f], wasTs[f]))
@@ -309,14 +350,19 @@ export function changesBetween(next, was, venueName) {
     if (fields.some(f => !VENUE_PAGE_FIELDS.includes(f) && !VENUE_BRAND_FIELDS.includes(f))) {
       changes.push({ label: name + ': location details', kind: 'changed', venue_id: vid })
     }
-    changes.push(...diffPages(next.venue_pages?.[vid], was.venue_pages?.[vid], name + ': ', vid))
+    const address = p => venueSlug[vid] ? locationPagePath(venueSlug[vid], p) : pagePath(p)
+    changes.push(...diffPages(next.venue_pages?.[vid], was.venue_pages?.[vid], name + ': ', vid, address))
   }
   return changes
 }
 
-async function venueNames(tx, tenantId) {
-  const rows = await tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId}`
-  return Object.fromEntries(rows.map(v => [v.id, v.name]))
+/** The tenant's locations: { names, slugs }, each { [venue id]: value }. */
+async function venueMaps(tx, tenantId) {
+  const rows = await tx`SELECT id, name, slug FROM venues WHERE tenant_id = ${tenantId}`
+  return {
+    names: Object.fromEntries(rows.map(v => [v.id, v.name])),
+    slugs: Object.fromEntries(rows.map(v => [v.id, v.slug])),
+  }
 }
 
 // ── History rows ─────────────────────────────────────────────────────────
@@ -352,7 +398,8 @@ async function publishLocked(tx, tenantId, site, { snapshot = null, how, by = nu
     await tx`UPDATE tenant_site SET updated_at = now() ${schedule} WHERE tenant_id = ${tenantId}`
     return { publish: summaryOf(live, live.id), identical: true }
   }
-  const changes = live ? changesBetween(snap, live.snapshot, await venueNames(tx, tenantId)) : []
+  const venues = live ? await venueMaps(tx, tenantId) : null
+  const changes = live ? changesBetween(snap, live.snapshot, venues.names, venues.slugs) : []
   const [row] = await tx`
     INSERT INTO website_publishes
       (tenant_id, kind, snapshot, how, by_name, changes, check_errors, restored_from, restored_from_at)
@@ -448,7 +495,8 @@ export async function publishStatus(tenantId) {
       scheduled_publish_at: ts.scheduled_publish_at,
     }
     if (!ts.snapshot) return { ...base, never_published: true, in_sync: false, changes: [] }
-    const changes = changesBetween(await buildPublishSnapshot(tx, tenantId), ts.snapshot, await venueNames(tx, tenantId))
+    const venues = await venueMaps(tx, tenantId)
+    const changes = changesBetween(await buildPublishSnapshot(tx, tenantId), ts.snapshot, venues.names, venues.slugs)
     return { ...base, never_published: false, in_sync: changes.length === 0, changes }
   })
 }
@@ -513,18 +561,18 @@ export async function publishChanges(tenantId, ref) {
       label = (p.kind === 'modal' ? 'Pop-up' : 'Page') + ' "' + (p.title || p.slug) + '"'
       before = was?.page.blocks
       after = now?.page.blocks
-      const [row] = await tx`SELECT slug, system_key, venue_id FROM website_pages WHERE id = ${id} AND tenant_id = ${tenantId}`
+      const [row] = await tx`SELECT slug, path, system_key, venue_id FROM website_pages WHERE id = ${id} AND tenant_id = ${tenantId}`
       const venueIds = [was?.venueId, row?.venue_id].filter(Boolean)
       const slugs = new Map(venueIds.length
         ? (await tx`SELECT id, slug FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${venueIds}::uuid[])`).map(v => [v.id, v.slug])
         : [])
-      const pathOf = (pg, vid) => {
+      const addressOf = (pg, vid) => {
         if (!vid) return pagePath(pg)
         const vs = slugs.get(vid)
-        return vs ? '/locations/' + vs + pagePath(pg) : null
+        return vs ? locationPagePath(vs, pg) : null
       }
-      livePath = was ? pathOf(was.page, was.venueId) : null
-      stagingPath = row ? pathOf(row, row.venue_id) : null
+      livePath = was ? addressOf(was.page, was.venueId) : null
+      stagingPath = row ? addressOf(row, row.venue_id) : null
     }
     return {
       ref: kind === 'home' ? 'home' : kind + ':' + id, label,
@@ -611,11 +659,13 @@ async function loadStaging(tx, tenantId) {
   const pages = await tx`
     SELECT ${tx([...PAGE_CONTENT_FIELDS, 'venue_id', 'is_published'])}
       FROM website_pages WHERE tenant_id = ${tenantId}`
+  const venues = await venueMaps(tx, tenantId)
   return {
     ts,
     configs: new Map(configs.map(c => [c.venue_id, c])),
     pages,
-    venues: await venueNames(tx, tenantId),
+    venues: venues.names,
+    venueSlugs: venues.slugs,
   }
 }
 
@@ -627,13 +677,19 @@ async function loadStaging(tx, tenantId) {
  *   tenantFields  tenant_site columns; venueFields { [venue id]: columns }
  *   writes        [{ id, venue_id, page, before }]: each page of the
  *                 version, replacing the staging page with its id (or a
- *                 built-in page of the same kind: system_key), or added
+ *                 built-in page of the same kind: system_key), or added;
+ *                 page carries the settled parent_id and path (below)
  *   kept          staging pages it doesn't replace: made since (or not
  *                 published then), kept as drafts; built-in pages as they are
- *   renamed       [{ id, from, to }]: kept pages whose address a restored
+ *   renamed       [{ id, from, to }]: kept pages whose slug a restored
  *                 page takes, given -2, -3 ...
+ *   places        Map(id -> { parent_id, path }): where each page it writes
+ *                 or keeps sits after it (settlePages())
+ *   moved         ids of kept pages it moves to the top level
  *   lockPairs     [[before, after]] block lists, for the lock rule: only
  *                 what it replaces, never a kept page
+ * The same snapshot and staging rows always give the same plan (Put live
+ * now makes it twice and compares the copies).
  */
 function planRestore(snap, st, { brand = false, seed = '' } = {}) {
   const keep = keptFields({ brand })
@@ -694,6 +750,43 @@ function planRestore(snap, st, { brand = false, seed = '' } = {}) {
     renamed.push({ id: p.id, from: p.slug, to: p.slug + '-' + n })
   }
 
+  // Where each page sits (pages inside pages, migration 378): per scope, the
+  // version's pages laid over the pages it keeps, settled on a tree the
+  // rules allow (settlePages(), shared/pageTree.js, the one rule). A
+  // version's page sits inside the page the restore gives its parent's id
+  // to (newPageId() may give another); a parent the version lacks (a draft
+  // then) is staging's page with that id where it keeps one. A kept page
+  // keeps staging's parent, under its new slug. Where a parent is gone, a
+  // modal or a built-in page, or a page would close a loop or sit deeper
+  // than pages go, a page moves to the top level, a kept one before the
+  // version's. Each write then carries the settled parent_id and path, so
+  // what applyRestore() writes, the confirm (replacedPages()) and Put live
+  // now's copy (liveTarget()) read one value.
+  const renamedTo = new Map(renamed.map(r => [r.id, r.to]))
+  const places = new Map()
+  const moved = []
+  for (const vid of [null, ...scope]) {
+    const mine = writes.filter(w => w.venue_id === vid)
+    const keptHere = kept.filter(p => (p.venue_id ?? null) === vid)
+    if (!mine.length && !keptHere.length) continue
+    const idOf = new Map(mine.map(w => [w.page.id, w.id]))
+    const rows = [
+      ...mine.map(w => ({
+        id: w.id, slug: w.page.slug, kind: w.page.kind ?? w.before?.kind ?? 'page',
+        system_key: w.before ? w.before.system_key ?? null : (vid === null ? w.page.system_key ?? null : null),
+        parent_id: w.page.parent_id == null ? null : idOf.get(w.page.parent_id) ?? w.page.parent_id,
+      })),
+      ...keptHere.map(p => ({
+        id: p.id, slug: renamedTo.get(p.id) ?? p.slug, kind: p.kind, system_key: p.system_key ?? null, parent_id: p.parent_id ?? null,
+      })),
+    ]
+    const tree = settlePages(rows, { prefer: new Set(mine.map(w => w.id)) })
+    for (const r of rows) places.set(r.id, { parent_id: tree.parent.get(r.id), path: tree.path.get(r.id) })
+    const keptIds = new Set(keptHere.map(p => p.id))
+    moved.push(...tree.moved.filter(id => keptIds.has(id)))
+  }
+  for (const w of writes) w.page = { ...w.page, ...places.get(w.id) }
+
   const lockPairs = []
   if (has(tenantFields, 'home_blocks')) lockPairs.push([st.ts.home_blocks, tenantFields.home_blocks])
   for (const [vid, f] of Object.entries(venueFields)) {
@@ -701,7 +794,7 @@ function planRestore(snap, st, { brand = false, seed = '' } = {}) {
   }
   for (const w of writes) lockPairs.push([w.before?.blocks, w.page.blocks])
 
-  return { scope, tenantFields, venueFields, writes, kept, renamed, lockPairs }
+  return { scope, tenantFields, venueFields, writes, kept, renamed, places, moved, lockPairs }
 }
 
 /** A page id for a version's page whose own id staging uses elsewhere: the
@@ -730,11 +823,12 @@ function copyPageIds(snap) {
   ])
 }
 
-/** The content a restore writes to a page (applyRestore()): the version's;
- *  a field the version lacks (added since) keeps its value; the page's id
- *  and built-in kind are its own. */
+/** The content a restore writes to a page (applyRestore()): the version's,
+ *  with the settled parent_id (planRestore()); a field the version lacks
+ *  (added since) keeps its value; the page's id and built-in kind are its
+ *  own, and its path the trigger's (from the parent, never written). */
 function pageContent(w) {
-  const { id: _id, system_key: _key, ...f } = listed(w.page, PAGE_CONTENT_FIELDS)
+  const { id: _id, system_key: _key, path: _path, ...f } = listed(w.page, PAGE_CONTENT_FIELDS)
   return f
 }
 
@@ -838,15 +932,29 @@ function replacedPages(plan, live, venueName) {
  * the roll back), so it comes off it (at the next publish after Copy to
  * staging, at once with Put live now). Never staging's is_published: a page
  * made since the last publish is published in staging and on no live site.
+ * Where it sits after (paths below /p/; the address with venue_slug):
+ *   renamed_to    its new path, when a restored page takes its slug
+ *   moved_to_top  it moves to the top level: the page it sits inside can't
+ *                 hold it after the roll back (planRestore()'s moved)
+ *   new_path      its path after, whenever it changes (renamed, moved, or
+ *                 a page it sits inside moved or renamed); else null
+ * st: staging as loadStaging() reads it (the locations' names and slugs).
  */
-function draftsOf(plan, venueName, live) {
+function draftsOf(plan, st, live) {
   const onLive = copyPageIds(live)
-  return plan.kept.filter(p => !p.system_key).map(p => ({
-    id: p.id, title: p.title, slug: p.slug, kind: p.kind,
-    venue_id: p.venue_id, venue_name: p.venue_id ? venueName[p.venue_id] ?? null : null,
-    was_live: onLive.has(p.id),
-    renamed_to: plan.renamed.find(r => r.id === p.id)?.to ?? null,
-  }))
+  const moved = new Set(plan.moved)
+  return plan.kept.filter(p => !p.system_key).map(p => {
+    const after = plan.places.get(p.id)?.path ?? pathOf(p)
+    return {
+      id: p.id, title: p.title, slug: p.slug, kind: p.kind, path: pathOf(p),
+      venue_id: p.venue_id, venue_name: p.venue_id ? st.venues[p.venue_id] ?? null : null,
+      venue_slug: p.venue_id ? st.venueSlugs?.[p.venue_id] ?? null : null,
+      was_live: onLive.has(p.id),
+      renamed_to: plan.renamed.some(r => r.id === p.id) ? after : null,
+      moved_to_top: moved.has(p.id),
+      new_path: after !== pathOf(p) ? after : null,
+    }
+  })
 }
 
 /** Writes a planned restore into staging (inside the locked transaction). */
@@ -861,6 +969,15 @@ async function applyRestore(tx, tenantId, plan) {
     await tx`
       UPDATE website_config SET ${tx(f, ...Object.keys(f))}, updated_at = now()
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
+  }
+
+  // First every page it writes that is there now, and every kept page the
+  // settle moves, goes to the top level in one statement, so no page
+  // passes through a place the tree's trigger refuses (too deep, inside
+  // itself, inside a modal) on its way to its settled one (planRestore()).
+  const loose = [...plan.writes.filter(w => w.before).map(w => w.id), ...plan.moved]
+  if (loose.length) {
+    await tx`UPDATE website_pages SET parent_id = NULL WHERE tenant_id = ${tenantId} AND id = ANY(${loose}::uuid[]) AND parent_id IS NOT NULL`
   }
 
   // Pages whose address changes move to a free one first, so two pages can
@@ -879,7 +996,10 @@ async function applyRestore(tx, tenantId, plan) {
   for (const r of plan.renamed) {
     await tx`UPDATE website_pages SET slug = ${r.to}, updated_at = now() WHERE tenant_id = ${tenantId} AND id = ${r.id}`
   }
-  for (const w of plan.writes) {
+  // Parents before the pages inside them: by the depth of the settled path.
+  const depth = w => pathOf(w.page).split('/').length
+  const ordered = plan.writes.map((w, i) => ({ w, i })).sort((a, b) => (depth(a.w) - depth(b.w)) || (a.i - b.i)).map(x => x.w)
+  for (const w of ordered) {
     const f = pageContent(w)
     if (w.before) {
       const cols = { ...f, venue_id: w.venue_id, is_published: true }
@@ -889,12 +1009,12 @@ async function applyRestore(tx, tenantId, plan) {
       await tx`
         INSERT INTO website_pages
           (id, tenant_id, venue_id, slug, title, content, blocks, kind, is_legal, sort_order, show_header, show_footer, system_key,
-           meta_title, meta_description, og_image_url, noindex, is_published)
+           meta_title, meta_description, og_image_url, noindex, parent_id, is_published)
         VALUES
           (${w.id}, ${tenantId}, ${w.venue_id}, ${p.slug}, ${p.title}, ${p.content ?? null}, ${tx.json(p.blocks || [])},
            ${p.kind || 'page'}, ${!!p.is_legal}, ${p.sort_order ?? 0}, ${p.show_header ?? true}, ${p.show_footer ?? true},
            ${w.venue_id === null ? p.system_key ?? null : null},
-           ${p.meta_title ?? null}, ${p.meta_description ?? null}, ${p.og_image_url ?? null}, ${!!p.noindex}, true)
+           ${p.meta_title ?? null}, ${p.meta_description ?? null}, ${p.og_image_url ?? null}, ${!!p.noindex}, ${p.parent_id ?? null}, true)
       `
     }
   }
@@ -1088,7 +1208,7 @@ export async function restorePreview(tenantId, publishId, { brand = false } = {}
     brand_differs_live: brandDiffers(version.snapshot, live?.snapshot, plan.scope),
     kept: keptWords({ brand }),
     lost,
-    drafts: draftsOf(plan, st.venues, live?.snapshot),
+    drafts: draftsOf(plan, st, live?.snapshot),
     missing_files: { count: gone.length, words: gone.length ? filesWords(gone) : null, urls: gone },
     scheduled_publish_at: r.scheduled_publish_at,
     check: check || { checked: false, errors: [], warnings: [] },
@@ -1111,7 +1231,7 @@ export async function restoreVersion(tenantId, publishId, { brand = false, mayCh
     const plan = planRestore(version.snapshot, st, { brand, seed: version.id })
     refuseLocked(plan, mayChangeLocked)
     await applyRestore(tx, tenantId, plan)
-    return { version: summaryOf(version, site.live_publish_id), drafts: draftsOf(plan, st.venues, live?.snapshot) }
+    return { version: summaryOf(version, site.live_publish_id), drafts: draftsOf(plan, st, live?.snapshot) }
   })
 }
 
@@ -1146,6 +1266,6 @@ export async function putLiveNow(tenantId, publishId, { brand = false, acceptErr
       restoredFrom: now.version, keepSchedule,
     })
     // The live copy as it was before this publish: the drafts that were on it came off.
-    return { ...result, drafts: draftsOf(now.plan, now.st.venues, now.live?.snapshot) }
+    return { ...result, drafts: draftsOf(now.plan, now.st, now.live?.snapshot) }
   })
 }

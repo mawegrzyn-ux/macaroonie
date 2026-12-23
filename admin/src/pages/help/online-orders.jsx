@@ -29,7 +29,7 @@ export function Section() {
         own ordering page, link a button to <strong>/order</strong>.
       </P>
       <P>
-        Your ordering page is in <strong>Page builder → Pages &amp; modals → Order online</strong>.
+        Your ordering page is in <strong>Page builder → Pages → Order online</strong> (the Pages group of the builder&apos;s menu).
         Add a hero, opening times or any other blocks around the Online ordering block to make
         it your own. On a phone the category tabs scroll sideways and a basket bar sits at the
         bottom of the screen.

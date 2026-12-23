@@ -15,11 +15,16 @@
 //            picture or PDF no longer stored (site.missingFiles: a website
 //            version brought back from History can name files deleted or
 //            replaced since, website S3 part 2; the API asks storage, the
-//            rule only names where they are used, so it is never an error)
+//            rule only names where they are used, so it is never an error),
+//            a link to a page's old address (the page moved inside another
+//            or out of one: the site forwards it, findPageAt() in
+//            shared/pageTree.js), the header's and footer's included, and
+//            a published page inside a page that isn't published
 // A hidden block (E3) is left out of everything: the site doesn't draw it.
 
 import { resolveBlockAnchor, sanitizeAnchorId, SLOT_FIELD } from './blockAnchors.js'
-import { SYSTEM_PAGES } from './sitePages.js'
+import { SYSTEM_PAGES, pagePath, locationPagePath } from './sitePages.js'
+import { pathSlugs, findPageAt } from './pageTree.js'
 import { findUsContent, contactHasContent } from './placeBlocks.js'
 import { ctaLayout } from './ctaBlock.js'
 import { galleryLinks } from './galleryBlock.js'
@@ -136,10 +141,29 @@ function linksOf(block) {
   return [...new Set(out.map(s => String(s).trim()).filter(Boolean))]
 }
 
+/** A link's address as the site reads it: the query cut off, the anchor apart, trailing slashes dropped. */
+function linkTarget(v) {
+  const hashAt = v.indexOf('#')
+  let path = (hashAt >= 0 ? v.slice(0, hashAt) : v).split('?')[0]
+  if (path.length > 1) path = path.replace(/\/+$/, '')
+  return { path, anchor: hashAt >= 0 ? v.slice(hashAt + 1) : '' }
+}
+
+/**
+ * The page an address below /p/ ('menus/lunch') goes to among `pages` (one
+ * scope's): findPageAt()'s { page, moved }, or null. A built-in page lives at
+ * its own address (/order), so /p/<its slug> finds nothing, as before.
+ */
+function pageAt(pages, rest) {
+  return findPageAt((pages || []).filter(p => !p.system_key), pathSlugs(rest))
+}
+
 /**
  * Why a link goes nowhere on the published site, or null when it goes
  * somewhere (or isn't one the check can judge: another site, an email, a
  * phone number). `site` is what the publish makes live (see checkSite).
+ * A link to a page's old address goes somewhere (the site forwards it):
+ * movedLink() says where.
  */
 export function brokenLink(href, unit, site) {
   const v = String(href || '').trim()
@@ -168,9 +192,7 @@ export function brokenLink(href, unit, site) {
     return brokenLink(v.slice(0, hashAt), unit, site)
       || brokenLink(v.slice(hashAt), { venue_slug: lm ? lm[1] : null, blocks: [] }, site)
   }
-  const a = hashAt >= 0 ? v.slice(hashAt + 1) : ''
-  let path = (hashAt >= 0 ? v.slice(0, hashAt) : v).split('?')[0]
-  if (path.length > 1) path = path.replace(/\/+$/, '')
+  const { path, anchor: a } = linkTarget(v)
   if (OTHER_PATHS.test(path) || FILE_PATH.test(path)) return null
 
   if (path === '/' || path === '') return missingOn(site.homeBlocks, a, 'the home page')
@@ -182,11 +204,12 @@ export function brokenLink(href, unit, site) {
     }
   }
   // A pop-up is a page of its own at its address too (siteRenderer.js).
-  let m = path.match(/^\/p\/([^/]+)$/)
+  // A page inside pages is at its path (/p/menus/lunch).
+  let m = path.match(/^\/p\/(.+)$/)
   if (m) {
-    const page = site.tenantPages.find(p => !p.system_key && p.slug === m[1])
-    if (!page) return 'goes to ' + path + ', a page that isn\'t on the published site'
-    return missingOn(page.blocks, a, 'that page')
+    const found = pageAt(site.tenantPages, m[1])
+    if (!found) return 'goes to ' + path + ', a page that isn\'t on the published site'
+    return missingOn(found.page.blocks, a, 'that page')
   }
   m = path.match(/^\/locations\/([^/]+)(\/.*)?$/)
   if (m) {
@@ -195,16 +218,44 @@ export function brokenLink(href, unit, site) {
     const rest = m[2] || ''
     if (!rest) return missingOn(site.locationBlocks[venue.slug], a, 'that location page')
     if (rest === '/menu' || rest.startsWith('/menu/') || rest === '/order') return null
-    const pm = rest.match(/^\/p\/([^/]+)$/)
+    const pm = rest.match(/^\/p\/(.+)$/)
     if (pm) {
-      const page = (site.venuePages[venue.slug] || []).find(p => p.slug === pm[1])
-      if (!page) return 'goes to ' + path + ', a page that isn\'t on the published site'
-      return missingOn(page.blocks, a, 'that page')
+      const found = pageAt(site.venuePages[venue.slug], pm[1])
+      if (!found) return 'goes to ' + path + ', a page that isn\'t on the published site'
+      return missingOn(found.page.blocks, a, 'that page')
     }
     return 'goes to ' + path + ', which isn\'t a page on the site'
   }
   return 'goes to ' + path + ', which isn\'t a page on the site'
 }
+
+/**
+ * Where a link to a page's old address goes now: the page's address
+ * (pagePath(), locationPagePath()) when the link names an address no page
+ * has but a page with its last slug does (the page moved inside another,
+ * or out of one, or the page it sat inside was renamed: the site forwards
+ * the old address there), else null. The link works, so it is a warning
+ * (moved_link): the forward lasts only while no page takes that address.
+ */
+export function movedLink(href, _unit, site) {
+  const v = String(href || '').trim()
+  if (!v.startsWith('/') || v.startsWith('//')) return null
+  const { path } = linkTarget(v)
+  let m = path.match(/^\/p\/(.+)$/)
+  if (m) {
+    const found = pageAt(site.tenantPages, m[1])
+    return found?.moved ? pagePath(found.page) : null
+  }
+  m = path.match(/^\/locations\/([^/]+)\/p\/(.+)$/)
+  if (m) {
+    const found = pageAt(site.venuePages?.[m[1]], m[2])
+    return found?.moved ? locationPagePath(m[1], found.page) : null
+  }
+  return null
+}
+
+const movedWords = (href, now) => 'has a link that goes to ' + linkTarget(String(href).trim()).path + ', which now lives at ' + now +
+  ': the old address forwards there, but change the link'
 
 /**
  * Whether a block draws nothing on the site, by the rule its partial uses
@@ -278,11 +329,18 @@ const nameProblem = (tokens, where, keys) =>
  *   venuePages     { [venue slug]: published pages and pop-ups }
  *   locationBlocks { [venue slug]: the location page's blocks }
  *   siteDescription the site's own description (SEO), the pages' fallback
- *   footer         the site's own footer (tenant_site.footer_config), for its copyright line
+ *   header         the site's own header (tenant_site.header_config), for its links
+ *   footer         the site's own footer (tenant_site.footer_config), for its copyright line and links
  *   missingFiles   addresses of files storage no longer has (optional; a version's check)
- * A page unit can also carry content (its HTML) and is_legal: a legal page's
- * names are filled in when it is shown (shared/sitePages.js isLegalPage()),
- * and og_image_url (its sharing picture).
+ *   tenantDrafts   the site's pages that don't go live (optional), and
+ *   venueDrafts    { [venue slug]: a location's }: a page's parent among them is named
+ * Pages carry id, parent_id and path (shared/pageTree.js) to be found at
+ * their addresses. A page unit can also carry content (its HTML) and
+ * is_legal: a legal page's names are filled in when it is shown
+ * (shared/sitePages.js isLegalPage()), og_image_url (its sharing picture),
+ * and parent_id (the page it sits inside; its path is then its address).
+ * The header's and footer's own links are read only for a moved page's old
+ * address (moved_link); their broken links are not looked for.
  * Returns { errors, warnings }, each [{ level, code, text, place, block_id, block_type, block_name }].
  */
 export function checkSite(site) {
@@ -309,10 +367,20 @@ export function checkSite(site) {
     where + ': ' + (gone.length === 1 ? 'it shows' : 'they show') + ' blank. Pick ' + (gone.length === 1 ? 'it' : 'them') + ' again'
 
   // The site's own footer: its copyright line takes {year}, {brand} and {legal_name}.
+  const footerUnit = { place: { label: 'Footer', section: 'tenant-footer', venue_id: null, page_id: null }, venue_slug: null, blocks: [] }
   const siteFooter = misspeltNames(site.footer?.copyright_text, FOOTER_KEYS)
   if (siteFooter.length) {
-    add('warning', 'name_placeholder', nameProblem(siteFooter, 'in its copyright line', FOOTER_KEYS),
-      { place: { label: 'Footer', section: 'tenant-footer', venue_id: null, page_id: null } }, { id: null, type: 'footer' })
+    add('warning', 'name_placeholder', nameProblem(siteFooter, 'in its copyright line', FOOTER_KEYS), footerUnit, { id: null, type: 'footer' })
+  }
+  // The site's own header and footer links (their config, not blocks): a
+  // link to a moved page's old address, placed on Website's Header or Footer.
+  const headerUnit = { place: { label: 'Header', section: 'tenant-header', venue_id: null, page_id: null }, venue_slug: null, blocks: [] }
+  for (const [config, unit, type] of [[site.header, headerUnit, 'header'], [site.footer, footerUnit, 'footer']]) {
+    if (!config || typeof config !== 'object') continue
+    for (const href of linksOf({ type, data: config })) {
+      const now = movedLink(href, unit, site)
+      if (now) add('warning', 'moved_link', movedWords(href, now), unit, { id: null, type })
+    }
   }
 
   for (const unit of site.units || []) {
@@ -328,6 +396,21 @@ export function checkSite(site) {
     if (unit.kind === 'page' || unit.kind === 'modal') {
       const gone = goneIn([unit.blocks && unit.blocks.length ? null : unit.content, unit.og_image_url])
       if (gone.length) add('warning', 'missing_file', missingText(gone, ' in its text or sharing picture'), unit, null)
+    }
+
+    // A page inside a page that isn't published: the site serves it at its
+    // path, while the page it sits inside shows Page not found.
+    if (unit.kind === 'page' && unit.parent_id) {
+      const shown = unit.venue_slug ? site.venuePages?.[unit.venue_slug] : site.tenantPages
+      if (!(shown || []).some(p => p.id === unit.parent_id)) {
+        const drafts = unit.venue_slug ? site.venueDrafts?.[unit.venue_slug] : site.tenantDrafts
+        const parent = (drafts || []).find(p => p.id === unit.parent_id)
+        const at = parent
+          ? (unit.venue_slug ? locationPagePath(unit.venue_slug, parent) : pagePath(parent))
+          : (/\/p\/.+\/[^/]+$/.test(unit.path || '') ? unit.path.replace(/\/[^/]+$/, '') : 'its address')
+        add('warning', 'parent_draft', 'lives inside ' + (parent ? '"' + (parent.title || parent.slug) + '", which' : 'a page that') +
+          ' isn\'t published: ' + at + ' shows Page not found while this page is live', unit, null)
+      }
     }
 
     // Test pages about to go live.
@@ -358,6 +441,8 @@ export function checkSite(site) {
       for (const href of new Set([...linksOf(block), ...shownLinks])) {
         const why = brokenLink(href, unit, site)
         if (why) add('error', 'broken_link', 'has a link that ' + why, unit, block)
+        const now = movedLink(href, unit, site)
+        if (now) add('warning', 'moved_link', movedWords(href, now), unit, block)
       }
       const empty = emptyBlock(block, unit.ctx || {})
       if (empty) add('warning', 'empty_block', empty + ', so the site shows nothing for it', unit, block)
