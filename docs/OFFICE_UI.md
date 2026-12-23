@@ -309,7 +309,8 @@ hand-drawn controls from coming back while other sessions keep building.
 | 4 | Controls onto the kit. Done with each area's pages below, not as a sweep before them: a page drawn by hand once is read once | With each area |
 | 5 | Service: Timeline, Bookings, Customers, Booking hours, Tables, Booking rules | Built 23 Dec 2026 |
 | 6 | Money and People: Cash-up, Sales imports, Item mapping, Till reports, Forecast, Kiosk reports, Staff, Job roles, Rota, Rota setup | Built 23 Dec 2026 |
-| 7 to 11 | The other pages by hand, in order of use: Menus and Health & safety, with Loyalty, Gift vouchers, Online orders and the Allergy check; Venues and Admin; Home, the dashboards and Reports, with the plain forms (`FormSheet`); Brand & web; Store tech; then Recipes, Purchasing, Stock and Margins | |
+| 7 | Menus and Health & safety: the menus and all their pages, Checklists, the action log, Food safety, H&S settings; with Loyalty, Gift vouchers, Online orders, Promotions, Menu times and the Allergy check | Built 23 Dec 2026 |
+| 8 to 11 | The other pages by hand, in order of use: Venues and Admin; Home, the dashboards and Reports, with the plain forms (`FormSheet`); Brand & web; Store tech; then Recipes, Purchasing, Stock and Margins | |
 
 **Budgets every step keeps:** the admin's main bundle under 6,291,456 bytes (the typeface is served as
 files, not bundled; heavy parts load lazily); no side scroll at 1015 px; every page still opens for

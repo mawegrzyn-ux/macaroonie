@@ -51,8 +51,8 @@ export const STORAGE = [
 // the dish (things taken off or swapped), adds a side with its own recipe,
 // or adds to the dish's own recipe. NULL = not set yet.
 export const VARIATION_TYPES = [
-  { key: 'modification', label: 'Product modification', hint: 'Changes the dish a lot: things go on and off its recipe (Make it vegan, No bun).' },
-  { key: 'side',         label: 'Side addition',        hint: 'A separate item with its own recipe (a dip pot, fries, a drink).' },
+  { key: 'modification', label: 'Changes the dish',     hint: 'Things go on and off the dish\'s recipe (Make it vegan, No bun).' },
+  { key: 'side',         label: 'Adds a side',          hint: 'A separate item with its own recipe (a dip pot, fries, a drink).' },
   { key: 'addition',     label: 'Adds to the recipe',   hint: 'Something added to the dish\'s own recipe (extra cheese, a sauce on the wings).' },
 ]
 export const VARIATION_TYPE_KEYS = VARIATION_TYPES.map(t => t.key)

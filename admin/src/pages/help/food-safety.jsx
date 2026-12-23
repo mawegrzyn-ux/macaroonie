@@ -13,63 +13,81 @@ export function Section() {
     <section id="food-safety" data-help="">
       <H2>Food Safety Logs</H2>
       <P>
-        The <strong>Food safety</strong> page (in the menu) is your SFBB-style due-diligence
-        record: fridge/freezer temperatures, delivery checks, hot/cold holding, and
-        cooking/reheat checks, all logged per venue and per day. Every reading autosaves
-        as soon as you type or tap a stepper — there is no separate Save button to forget.
+        The <strong>Food safety</strong> page is your due-diligence record for each venue and day: fridge and
+        freezer temperatures, deliveries, hot and cold holding, and cooking. The line under its name says how the
+        day stands: how many temperatures are taken, how many dishes are still to check, and what needs an action.
+        It says <strong>All clear</strong> only when something is logged, nothing is left and nothing is out of
+        range. It opens on the venue&apos;s own today; the date button takes you to another day, and what you log
+        there is kept on that day. If midnight passes while you are on it, it stays on the day you were doing and a
+        line says a new day has begun: tap its button to go to the new day.
       </P>
       <H3>Tabs</H3>
       <DataTable
         head={['Tab', 'What it is']}
         rows={[
-          ['Today', 'Fridge/freezer temperature checks, plus a count of today\'s deliveries, hold checks and cooking checks. One row per fridge or freezer, one column per fridge check time (e.g. AM/PM). Each unlogged reading starts pre-filled at the low end of that fridge\'s normal range, so you only need to nudge the +/- steppers or overtype it — nothing saves until you actually touch the cell.'],
-          ['Deliveries', 'Log a delivery: supplier, temperature, condition. The main view is an entry form on one side and a list of this week\'s deliveries on the other — click any item in the list to load it back into the form for editing.'],
-          ['Holds', 'Hot-hold and cold-hold checks for food kept warm/cold for service. Same layout (and same pre-filled reading) as the fridge checks on Today, one column per hold check time.'],
-          ['Cooking', 'Cooking/reheat core-temperature checks. Pick a category tab, then tap the dish you just cooked (the dishes come from your menus, your own cooking list, or both: see Cooking items in H&S settings) — no typing a dish name each time. In the pop-up, pick the session (Lunch, Dinner, ...) the reading belongs to and dial in the core temperature (target: ≥75°C for 30 seconds, or FSA equivalents). The session starts on the one you picked last, or on today\'s current session by its time. The "Today\'s checks" list on the right is grouped by session, each with how many of its required items are done (e.g. 1/2). Tap any entry to reopen it, move it to another session, correct the reading, or delete it (double-confirm) if it was logged in error.'],
+          ['Fridges and freezers', 'A tile for each check time, with every fridge and freezer in it and its safe range. Under them, The rest of the day says how holding, cooking and deliveries stand: tap one to open its tab.'],
+          ['Deliveries', 'The form is always there, beside this week\'s deliveries. Untick anything that was wrong, give the temperature of chilled and frozen food, and say whether you accepted or rejected it. If something was wrong it asks what you did about it. Tap Save delivery. The list shows only what was wrong, or All fine. Tap one to change it.'],
+          ['Hot and cold holding', 'The same tiles for each place food is kept hot or cold for service.'],
+          ['Cooking', 'Tap the dish, set the temperature in its middle (75°C or hotter for 30 seconds), and tap Log it. Pick the session if it isn\'t the right one. A dish not on the list lets you type any name. Checked so far shows the day by session, with how many dishes each still needs. Tap one to correct it; deleting one needs Manage.'],
         ]}
       />
+      <H3>Taking a temperature</H3>
+      <P>
+        Use minus and plus, or type in the box. It saves by itself a moment later. On a touch screen the box opens a
+        keypad: the first number you tap replaces the one shown, and ± is for below zero. Its button waits until
+        you have typed a temperature.
+      </P>
+      <DataTable
+        head={['Under the box', 'What it means']}
+        rows={[
+          ['Not logged', 'Nobody has taken it yet. The box is dashed and starts at the low end of the safe range, only to give you somewhere to start from.'],
+          ['Logged', 'It is saved.'],
+          ['Out of range', 'It is saved, and needs someone to say what was done.'],
+          ['Action noted', 'It was out of range and what was done is written under it.'],
+          ['Not saved. Try again', 'It didn\'t reach the server. Tap it to send it again.'],
+        ]}
+      />
+      <InfoBox type="warn">
+        The number in a box that says Not logged is only where the buttons start: it isn&apos;t a reading until you type
+        one, tap plus or minus, or press Enter to log the number as it stands. Clicking in and out again logs nothing,
+        and neither does scrolling the page.
+      </InfoBox>
+      <P>
+        The cooking window starts at 75. Change it, or tap <strong>Log it</strong> if that is what you read. If you opened
+        the wrong dish, tap <strong>Don&apos;t log it</strong> or Close: nothing is logged.
+      </P>
+      <P>
+        With no check times a fridge or station has one reading a day. Take it again and the new temperature replaces the
+        one shown, with who took it and when.
+      </P>
+      <H3>Out-of-range readings</H3>
+      <P>
+        A reading out of range saves like any other, so nothing stops you in the middle of a round. When there is one,
+        a button at the top says <strong>Put 1 reading right</strong>, on every tab. It goes through them one at a time
+        and asks what you did about each. <strong>Do this later</strong> leaves the rest waiting. Deliveries aren&apos;t in
+        it: tap the delivery and write what you did there.
+      </P>
       <H3>Setting it up (H&amp;S settings)</H3>
       <P>
-        Everything the checks are built from is set up in <strong>H&amp;S settings</strong>
-        (the button at the top of the Food safety, Checklists and H&amp;S Dashboard pages).
-        Pick the venue at the top right of the settings window, then a section:
+        Everything the checks are made from is in <strong>H&amp;S settings</strong>, the button at the top of Food safety,
+        Checklists and the H&amp;S Dashboard. Each venue has its own set-up: pick the venue at the top of the window.
+        To add a fridge, open Fridges and freezers there and tap <strong>Add a fridge or freezer</strong>.
       </P>
       <DataTable
         head={['Section', 'What you set up']}
         rows={[
-          ['General', 'Follow restaurant opening days (owners and admins, all venues). See Closed days below.'],
-          ['Fridges & freezers', 'Each fridge or freezer with its target, min and max temperature. Drag the handle to set the order they appear.'],
-          ['Fridge check times', 'When fridge and freezer temperatures are checked each day (e.g. 09:00 Opening, 17:00 Evening). Leave empty for one reading per day.'],
-          ['Hold stations', 'Hot and cold holding stations (bain-marie, salad bar, ...) with their safe range. Drag to reorder.'],
-          ['Hold check times', 'When hold checks happen each day. Kept separate from the fridge check times.'],
-          ['Cooking sessions', 'How many times a day cooking checks happen (e.g. Lunch, Dinner), with an optional time and how many items must be checked in each. Drag the handle to set their order.'],
-          ['Cooking items', 'Which dishes the cooking check buttons show: Menus (the venue\'s published menus, one tab per menu section), Our own items (a list you keep here, one tab per category), or Both. Choose and tap Save. Add your own items with a name and an optional category; items without a category go under "Our items". Drag to reorder. Whatever the choice, "Log a dish not on the list" still lets you type any dish.'],
+          ['General', 'No checks on days a venue is closed: one switch for every venue, for owners and admins. See Checklists, Closed days.'],
+          ['Fridges and freezers', 'Each one with its safe range, in the order staff walk round (drag to move), and the check times when they are read. With no check times each is read once a day.'],
+          ['Hot and cold holding', 'Each holding station (a bain-marie, a salad bar) with its safe range, and its own check times.'],
+          ['Cooking', 'Cooking sessions: how many times a day cooking is checked and how many dishes each time. Dishes to tap: from your menus, your own list, or both. Dishes in the same group share a tab.'],
         ]}
       />
       <P>
-        Removing or deactivating anything asks you to confirm first. Readings already logged
-        are kept. Deliveries need no setup: the supplier is typed in with each delivery.
-      </P>
-      <H3>Out-of-range readings</H3>
-      <P>
-        Any reading outside its configured min/max shows in red immediately — you don't
-        need to add a corrective action before it saves. The <strong>Corrective actions</strong>
-        button (visible on every tab) cycles through every reading for the day that's still
-        out of range and missing a note, so nothing gets forgotten by end of service.
-        Writing what you did does not change the reading: it stays marked out of range, with
-        your note beside it. Only putting the temperature itself right checks it again.
+        Lists save as you change them. Removing something asks first, and the readings already logged are kept.
+        Deliveries need no set-up.
       </P>
       <InfoBox type="tip">
-        Every check type here (Equipment, Deliveries, Holds, Cooking) can also be added as
-        its own widget on a custom <strong>H&amp;S Dashboard</strong> — see that section
-        below if you want several of these side by side with a checklist on one screen.
-      </InfoBox>
-      <InfoBox type="info">
-        On a touch tablet, tapping a temperature field opens a built-in on-screen keypad
-        (digits, a decimal point, and a +/- sign for freezer readings) instead of trying to
-        bring up your device's own keyboard. This is deliberate — some touch devices (seen
-        on at least one Linux/Chrome tablet) never show their native keyboard for this kind
-        of field, so the app no longer depends on it.
+        Each kind of check can also be a widget on an <strong>H&amp;S Dashboard</strong>, beside a checklist on one screen.
       </InfoBox>
     </section>
   )

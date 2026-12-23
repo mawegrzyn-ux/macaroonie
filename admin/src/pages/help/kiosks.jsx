@@ -102,7 +102,7 @@ export function Section() {
       />
       <InfoBox type="tip">
         Words you leave empty use the kiosk's own words, which come in all nine languages. Words you type
-        show as typed: translate them on <strong>Menus → Translations</strong>.
+        show as typed: translate them on <strong>Menus → Menu translations</strong>.
       </InfoBox>
 
       <H3>Writing the kiosk's words with Pepper</H3>
@@ -123,7 +123,7 @@ export function Section() {
           An empty box shows something else on the kiosk: the kiosk&apos;s own words (which come in all
           nine languages), the order type&apos;s or section&apos;s name, or nothing. So Pepper leaves empty
           boxes empty unless you tick <strong>Also fill empty boxes</strong>. Once Pepper has written
-          one, it shows only as written: translate it on <strong>Menus → Translations</strong>.
+          one, it shows only as written: translate it on <strong>Menus → Menu translations</strong>.
         </li>
         <li>
           The button with the sparkle beside a box (<strong>Write this with Pepper</strong>) writes that
@@ -149,7 +149,7 @@ export function Section() {
         </li>
         <li>
           After a save, if a box Pepper wrote had translations, a line says they still hold the old
-          words, with a link to <strong>Menus → Translations</strong>, where you update them.
+          words, with a link to <strong>Menus → Menu translations</strong>, where you update them.
         </li>
       </ul>
       <P>
@@ -177,7 +177,7 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
         <li><strong>Big on the screen</strong>: <em>Automatic</em> (the usual) shows the <strong>tent number</strong> when the guest typed one (a tent they took from the stand and put on their table), and the order number when they didn&apos;t. Or always the order number, the tent (or table) number, or the customer&apos;s name. An order that hasn&apos;t got the one you picked (the name wasn&apos;t asked, the tent was skipped) shows its order number instead.</li>
         <li><strong>Under it</strong>: tap the small lines to show, in this order: Order number, Tent number (or Table number), Customer name, Order type. The big one isn&apos;t repeated, and a line the order hasn&apos;t got is left out. With a tent big, the screen also says to put it on the table; with tents, the &ldquo;we&apos;ll call your number&rdquo; line isn&apos;t shown (the food comes to the table).</li>
-        <li><strong>Message</strong>: words of your own under the rest, e.g. where to collect a takeaway. Translate them on Menus → Translations.</li>
+        <li><strong>Message</strong>: words of your own under the rest, e.g. where to collect a takeaway. Translate them on Menus → Menu translations.</li>
         <li><strong>Each order type</strong>: every order type the preview&apos;s revenue stream offers is listed with what that stream asks its guests (a name, a tent or table number: not asked, asked, or must be given; set in Store tech → Revenue streams). When the screen would show something the type&apos;s guests are never asked for, an amber note says so (the name, say, for a type that doesn&apos;t ask for one), and what shows instead. Turn on <strong>Its own way</strong> to give a type its own big value, lines or message; anything left <em>As for every type</em> follows the settings above it. <strong>Show</strong> puts an example order of that type on the preview (a name and a tent only where the type asks for them) and keeps it there while you change things; <strong>Order done</strong> above the preview does the same for the first type.</li>
         <li><strong>Receipts</strong>: printed on the kiosk&apos;s receipt printer (none, the guest can print one, or always); a <strong>QR code</strong> the guest scans with their phone to see the receipt; and <strong>Email the receipt</strong>, where the guest types their email address on the kiosk&apos;s keyboard. Paid by card, the receipt goes straight away; paying at the counter, it goes as soon as the till takes payment (the kiosk tells the guest so).</li>
         <li><strong>Shows for</strong>: how long the screen stays before the start screen comes back (5 to 120 seconds). It waits while a guest types an email address.</li>
@@ -324,13 +324,13 @@ export function Section() {
 
       <H3>How choices show (Menus)</H3>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Display name</strong> (Menus → Dish options, open a group): what guests see as the group's heading (kiosks, online ordering, the website, printed menus, menu screens) and the tills, such as Choose your flavours for a group you call Flavour x2 (copy). Empty: the group name. The group name stays for telling groups apart on the Menus pages. A dish's group headings change once its menu is published; translate the display name on Menus → Translations.</li>
-        <li><strong>Menus → Dish options</strong>, open a group, <strong>Self-order kiosk</strong>: how its options show (grid, list, slider, spin wheel, or as the design says) and the words at the two ends of a scale (No spice ... Very spicy).</li>
-        <li>A group can have its own look on every kiosk there too: <strong>Picture style</strong> (Cards, Round, Oval, Hexagons, No frame), <strong>Pictures or words</strong> (With pictures, Words only) and <strong>When the options appear</strong> (Just there, Fade in, Slide in from the side, Bubble up, Deal like cards). Each is <strong>As the kiosk design says</strong> until you pick one, so the flavours can come in as a honeycomb that bubbles up while the dips stay small round pictures. It works straight away (no publishing), and a small picture of a pick in the corner of the dish's photo takes the group's picture style too.</li>
+        <li><strong>What guests see</strong> (Menus → Dish options, open a group): what guests see as the group's heading (kiosks, online ordering, the website, printed menus, menu screens) and the tills, such as Choose your flavours for a group you call Flavour x2 (copy). Empty: the group name. The group name stays for telling groups apart on the Menus pages. A dish's group headings change once its menu is published; translate the display name on Menus → Menu translations.</li>
+        <li><strong>Menus → Dish options</strong>, open a group, <strong>On kiosks</strong>: how its options show (grid, list, slider, spin wheel, or as the design says) and the words at the two ends of a scale (No spice ... Very spicy).</li>
+        <li>A group can have its own look on every kiosk there too: <strong>Picture style</strong> (Cards, Round, Oval, Hexagons, No frame), <strong>Pictures or words</strong> (With pictures, Words only) and <strong>How the options appear</strong> (Just there, Fade in, Slide in from the side, Bubble up, Deal like cards). Each is <strong>As the design says</strong> until you pick one, so the flavours can come in as a honeycomb that bubbles up while the dips stay small round pictures. It works straight away (no publishing), and a small picture of a pick in the corner of the dish's photo takes the group's picture style too.</li>
         <li>A kiosk design can change that again for its own kiosks: <strong>Choices → Option groups with their own look</strong> in the kiosk design (Store tech → Kiosk designer, edit a design). <strong>Add an option group</strong>, then for each: <strong>Shown as</strong>, <strong>Pictures</strong>, <strong>Words</strong> and <strong>Coming in</strong>. Each starts on its default, which says what the guest gets without it: <strong>Group: ...</strong> when the group picked one, else <strong>Design: ...</strong> (the design's settings for every choice). Pick another and the design shows the group that way, whatever the group says; the cross takes the group off the list. So the order is: the design's look for the group, then the group's own, then the design's for every choice, each part on its own. Combo steps aren't option groups: they keep the design's look (and their own Shown as).</li>
-        <li>Each option can have two <strong>pictures</strong> (tap a square, or drop a picture on it): <strong>Tile</strong>, shown on the choice itself (a cut-out PNG works well), and <strong>On dish</strong>, shown on or in place of the dish's photo when the group has Split photo on (for example the wings made in that flavour). An option with no On dish picture uses its Tile picture there. Each option can also have a <strong>line of words</strong> under its name, and a <strong>level</strong> from 0 to 5 (shown as flames, and as the slider's scale). Drag options by their grip to change their order.</li>
-        <li>A combo's steps (<strong>Edit steps</strong>) each have <strong>On a kiosk, the choices show as</strong>. A new choice typed in for a combo can have a picture and words too; a dish shows its own photo and description.</li>
-        <li><strong>Picks on the dish's photo</strong> (on each option group, and on each combo step): <strong>No</strong>, <strong>Split the photo</strong> or <strong>Small in the corner</strong>. The picks' pictures show on the dish's photo as the guest picks, on the dish page and on the order line. Each group decides, so 10 Wings can split its photo between the two flavours picked and show the dip small in the corner. <strong>Split the photo</strong>: one pick's picture takes the photo's place; two or more show side by side with a torn edge between them (three picks show the left third of the first picture, the middle of the second and the right third of the third). <strong>Small in the corner</strong>: each pick's picture small in the photo's bottom corner, on top of the photo (split or not), in the choices' picture style. <strong>Size in the corner</strong> (under it) sets how big: <strong>Automatic</strong> (about a quarter of the photo's width, smaller when several picks share the corner) or <strong>Set a size</strong>, from 10% to 70% of the photo's width with the slider or the - and + buttons; the small sketch shows the photo with the picture at that size. Each group and step has its own size, so the dip can be small while the drink is bigger; when the pictures don't fit side by side they shrink together. It uses each option's <strong>On dish</strong> picture (its Tile picture when it has none); on a combo step, each choice's <strong>On meal</strong> picture (else a typed-in choice's Tile picture, or a dish's own photo). Give every option an On dish picture of the same dish made that way, taken the same way, so the parts line up. An option group's setting and pictures work straight away; a combo step's need the menu published.</li>
+        <li>Each option can have two <strong>pictures</strong> (tap a square, or drop a picture on it): <strong>On its tile</strong>, shown on the choice itself (a cut-out PNG works well), and <strong>On the dish</strong>, shown on or in place of the dish's photo when the group has Split photo on (for example the wings made in that flavour). An option with no picture under On the dish uses the one under On its tile there. Each option can also have a <strong>line of words</strong> under its name, and a <strong>level</strong> from 0 to 5 (shown as flames, and as the slider's scale). Drag options by their grip to change their order.</li>
+        <li>A combo's steps (<strong>Change the steps</strong> on the combo) each have <strong>On kiosks</strong>. A new choice typed in for a combo can have a picture and words too; a dish shows its own photo and description.</li>
+        <li><strong>Picks on the dish's photo</strong> (on each option group, and on each combo step): <strong>No</strong>, <strong>Split the photo</strong> or <strong>Small in the corner</strong>. The picks' pictures show on the dish's photo as the guest picks, on the dish page and on the order line. Each group decides, so 10 Wings can split its photo between the two flavours picked and show the dip small in the corner. <strong>Split the photo</strong>: one pick's picture takes the photo's place; two or more show side by side with a torn edge between them (three picks show the left third of the first picture, the middle of the second and the right third of the third). <strong>Small in the corner</strong>: each pick's picture small in the photo's bottom corner, on top of the photo (split or not), in the choices' picture style. <strong>Size in the corner</strong> (under it) sets how big: <strong>Automatic</strong> (about a quarter of the photo's width, smaller when several picks share the corner) or <strong>Set a size</strong>, from 10% to 70% of the photo's width with the slider or the - and + buttons; the small sketch shows the photo with the picture at that size. Each group and step has its own size, so the dip can be small while the drink is bigger; when the pictures don't fit side by side they shrink together. It uses each option's <strong>On the dish</strong> picture (the one on its tile when it has none); on a combo step, each choice's <strong>On the combo</strong> picture (else a typed-in choice's picture on its tile, or a dish's own photo). Give every option a picture under On the dish, of the same dish made that way, taken the same way, so the parts line up. An option group's setting and pictures work straight away; a combo step's need the menu published.</li>
         <li><strong>Pictures with a see-through background</strong> (a PNG or WebP of a cut-out dip pot, burger or bottle): the kiosk notices the see-through parts by itself and shows the picture whole, with nothing behind it, wherever it appears (dishes, choices, section tiles, the rail, the bundle's picked steps). In the dish photo's corner such a pick has no round badge or ring round it, just a soft shadow under its outline, so it looks as if it sits on the photo. Pictures without see-through parts (photos, JPEGs) keep the frame, the background and the badge. Nothing to switch on: save the picture with a transparent background.</li>
       </ul>
 
@@ -361,7 +361,7 @@ export function Section() {
         Guests can pay with one of your money gift vouchers on the kiosk: for the whole order, or for part of it
         with a card for the rest. <strong>Gift voucher</strong> shows on How to pay when Gift vouchers are switched
         on (Gift vouchers → Settings), a money voucher design that is on sale (or retired) lets its vouchers be spent
-        on kiosks at this venue (the design&apos;s Sold and spent), and the kiosk&apos;s design has{' '}
+        on kiosks at this venue (the design&apos;s Where it is sold and spent), and the kiosk&apos;s design has{' '}
         <strong>Pay with a gift voucher</strong> ticked in its Paying panel (on unless you turn it off). A voucher is
         never the only way to pay: the design keeps card or the counter beside it.
       </P>
@@ -378,7 +378,7 @@ export function Section() {
 
       <H3>Allergens and diets on the kiosk</H3>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>The <strong>Allergens</strong> button on the start screen (switch it off in the design's Start screen panel) opens a screen with your allergen notice at the top, then <strong>Allergens to avoid</strong> (the 14, plus any of your own) and <strong>Dietary choices</strong> (the diets your kiosk's dishes carry, such as Vegan) as big tick boxes. The notice's words are the ones on <strong>Menus → Allergen and diet tags</strong> (Allergen notice card), in the guest's language from Menus → Translations.</li>
+        <li>The <strong>Allergens</strong> button on the start screen (switch it off in the design's Start screen panel) opens a screen with your allergen notice at the top, then <strong>Allergens to avoid</strong> (the 14, plus any of your own) and <strong>Dietary choices</strong> (the diets your kiosk's dishes carry, such as Vegan) as big tick boxes. The notice's words are the ones on <strong>Menus → Allergen and diet tags</strong> (Allergen notice card), in the guest's language from Menus → Menu translations.</li>
         <li>As the guest ticks, the screen says how many dishes suit them: "12 of 40 dishes suit you" (sold out dishes aren't counted), or that none do and to ask your staff. It doesn't list the dishes.</li>
         <li><strong>See the menu</strong> asks Staying or going? when there is more than one order type, then opens the menu with the picks kept for the whole order. Start again (or the kiosk timing out) clears them.</li>
         <li>On the menu, a strip at the top says what is being marked and how many dishes suit, with <strong>Change</strong> back to the allergens screen. A dish to check gets a yellow <strong>!</strong> mark (and a yellow edge on cards), with why under its name and the guest's allergens highlighted: <em>Contains: Milk</em>, <em>May contain: Nuts</em>, <em>Can be removed: Eggs</em> (it still suits: the guest asks for it without), <em>Not marked: Vegan</em>. Dishes that suit have no mark. On hexagons only the mark shows.</li>
@@ -387,14 +387,15 @@ export function Section() {
         <li>This only reads the allergens and diets set on your dishes (Menus, Allergens by dish): a dish with none set counts as having none. Guests with an allergy are still told to speak to your staff.</li>
       </ul>
 
-      <H3>Translations (Menus → Translations)</H3>
+      <H3>Menu translations</H3>
       <P>
         Every word a kiosk can show is listed by group (sections, dishes, combos, options, order types,
         allergens, the allergen notice, words typed in kiosk designs, the kiosk's own words) next to its
-        translation in the language you pick. Type and press <strong>Save</strong>; empty a box to take a
-        translation off. The kiosk's own words and the 14 allergens already come in every language (shown
+        translation in the language you pick. It is on <strong>Menus → Menu translations</strong>, which says how many are
+        still missing; <strong>Only the missing ones</strong> shows just those. Type and tap <strong>Save</strong>; empty a
+        box to take a translation off. The kiosk's own words and the 14 allergens already come in every language (shown
         faintly in the box); type only to change them. <strong>Suggest the missing ones</strong> asks
-        the AI for a first draft of everything missing: suggestions are marked <strong>Check</strong>,
+        the AI for a first draft of everything missing: suggestions are marked <strong>Check it</strong>,
         and nothing is kept until you Save.
       </P>
       <P>

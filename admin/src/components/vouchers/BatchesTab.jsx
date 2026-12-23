@@ -22,38 +22,22 @@
 //                the unsold cards stop for good (a card on a till's sale not
 //                paid yet too), sold ones stay; the files stop, and the
 //                record of their downloads stays on show
-// Make a batch is drawn into document.body (createPortal), as the drawer and
-// the Issue modal are, so its overlay covers the window from the top.
 // The API's gates are the real check.
 
 import { useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Layers, Plus, Loader2, ChevronLeft, ChevronRight, Download, FileText, Grid2x2, Table2, Ban, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, FileText, Grid2x2, Layers, Plus, Table2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, Field, ErrorNote, inputCls } from '@/components/staff/shared'
-import { PriceInput } from '@/components/menus/shared'
-import {
-  batchProblem, BATCH_MAX, BATCH_PART, BATCH_FORMAT_WORDS, STATUS_WORDS, CANCEL_WORD, REASON_MAX, dayWords,
-} from '@shared/vouchers.js'
-import { Card, StatusChip, Note, Segmented, IntInput, btn, primaryBtn, textareaCls, pounds } from './parts'
-import { STATE_TONE, valueLine } from './VouchersTab'
+import { Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, Pick, Section, Segmented, inputCls } from '@/components/kit'
+import { batchProblem, BATCH_MAX, BATCH_PART, BATCH_FORMAT_WORDS, CANCEL_WORD, REASON_MAX, dayWords } from '@shared/vouchers.js'
+import { AmountPick, IntInput, RowArrow, Spinner, StateChip, listCls, rowCls } from './parts'
+import { cardValueWords, plural, pounds, valueLine, when } from './voucherWords'
 
-const dangerBtn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-40'
-const when = at => {
-  try {
-    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(at))
-  } catch { return String(at) }
-}
-const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 /** A file's name as the API names it (routes/vouchers.js sends the same). */
 const fileBase = s => String(s || 'vouchers').normalize('NFKD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'vouchers'
 /** A card not sold yet: inactive, or on a till's sale not paid yet. */
 const NOT_SOLD = ['inactive', 'pending']
-/** What each card is worth: the batch's value, what an item card buys, or set at the sale. */
-export const valueWords = b => (b.kind === 'item' ? 'what it buys' : b.value_pence ? pounds(b.value_pence) + ' each' : 'value set at the sale')
-
 export default function BatchesTab({ designs, canManage, isOwnerOrAdmin, batchId, onOpen, onBack, onOpenVoucher }) {
   if (batchId) {
     return <BatchDetail key={batchId} id={batchId} canManage={canManage} isOwnerOrAdmin={isOwnerOrAdmin} onBack={onBack} onOpenVoucher={onOpenVoucher} />
@@ -66,44 +50,41 @@ function BatchList({ designs, canManage, onOpen }) {
   const [making, setMaking] = useState(false)
   const list = useQuery({ queryKey: ['vouchers', 'batches'], queryFn: () => api.get('/vouchers/batches') })
   const rows = list.data || []
+  const make = canManage && <Btn kind="main" onClick={() => setMaking(true)} data-testid="vch-batch-make-open"><Plus className="w-4 h-4" /> Make a batch</Btn>
   return (
     <div className="space-y-4" data-testid="vch-batches">
-      <Card title="Printed cards" icon={Layers} testId="vch-batches-card"
-        actions={canManage && (
-          <button type="button" className={btn} onClick={() => setMaking(true)} data-testid="vch-batch-make-open">
-            <Plus className="w-4 h-4" /> Make a batch
-          </button>
-        )}>
-        <p className="text-sm text-muted-foreground">
-          Gift cards to print, made in batches for a print shop or your own printer. Each card has its own code and number
-          and is worth nothing until a till sells it. Printed cards are sold and spent at the till only.
-        </p>
-        <ErrorNote error={list.error} />
-        {list.isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-6" /> : !rows.length ? (
-          <p className="text-sm text-muted-foreground py-6 text-center" data-testid="vch-batches-empty">
-            No printed cards yet.{canManage ? ' Make a batch to print them.' : ''}
-          </p>
-        ) : (
-          <div className="rounded-xl border divide-y overflow-hidden" data-testid="vch-batch-list">
+      <ErrorNote error={list.error} />
+      {list.isLoading ? <Spinner /> : !list.data ? null : !rows.length ? (
+        <EmptyPage icon={Layers} title="No printed cards yet" testid="vch-batches-empty"
+          text="Gift cards to print, made in batches for a print shop or your own printer. A card is worth nothing until a till sells it, and is sold and spent at the till only.">
+          {make}
+        </EmptyPage>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-muted-foreground flex-1 min-w-[18rem]">
+              A card is worth nothing until a till sells it, and is sold and spent at the till only.
+            </p>
+            {make}
+          </div>
+          <div className={listCls} data-testid="vch-batch-list">
             {rows.map(b => (
-              <button key={b.id} type="button" onClick={() => onOpen(b.id)} data-testid={'vch-batch-row-' + b.id}
-                className="w-full min-h-[56px] flex items-center gap-3 text-left px-3 py-2 hover:bg-muted/60 touch-manipulation">
+              // kit-ok: the whole row opens the batch
+              <button key={b.id} type="button" onClick={() => onOpen(b.id)} data-testid={'vch-batch-row-' + b.id} className={rowCls}>
                 <span className="flex-1 min-w-0">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="text-sm font-medium">{b.name}</span>
-                    {b.status === 'cancelled' && <StatusChip testId={'vch-batch-row-state-' + b.id}>Cancelled</StatusChip>}
-                    <span className="text-sm tabular-nums" data-testid={'vch-batch-row-sold-' + b.id}>{b.cards.sold} of {plural(b.count, 'card', 'cards')} sold</span>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-base font-semibold break-words">{b.name}</span>
+                    {b.status === 'cancelled' && <Chip testid={'vch-batch-row-state-' + b.id}>Cancelled</Chip>}
                   </span>
-                  <span className="block text-xs text-muted-foreground mt-0.5 truncate">
-                    {[b.design_name, valueWords(b), 'made ' + dayWords(b.made_at)].filter(Boolean).join(' · ')}
-                  </span>
+                  <span className="block text-sm text-muted-foreground">{[b.design_name, cardValueWords(b), 'made ' + dayWords(b.made_at)].filter(Boolean).join(', ')}</span>
                 </span>
-                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                <span className="shrink-0 text-sm font-medium tabular-nums" data-testid={'vch-batch-row-sold-' + b.id}>{b.cards.sold} of {plural(b.count, 'card')} sold</span>
+                <RowArrow />
               </button>
             ))}
           </div>
-        )}
-      </Card>
+        </>
+      )}
       {making && <MakeBatchModal designs={designs || []} onClose={() => setMaking(false)} onMade={b => { setMaking(false); onOpen(b.id) }} />}
     </div>
   )
@@ -147,21 +128,16 @@ function MakeBatchModal({ designs, onClose, onMade }) {
     },
   })
 
-  // Drawn into document.body, as the drawer and the Issue modal are: inside the
-  // tab's space-y-4 column the fixed overlay took a 16 px margin-top, leaving the
-  // page header undimmed and the shell's menu button tappable above it.
-  return createPortal(
-    <Modal title="Make a batch of printed cards" onClose={onClose} footer={(
+  return (
+    <Modal title="Make a batch of printed cards" onClose={onClose} dirty={named || count !== 100 || fixed || designId !== (usable?.id || '')} footer={(
       <>
         {make.error && <div className="w-full" data-testid="vch-batch-make-error"><ErrorNote error={make.error} /></div>}
-        <button type="button" className={primaryBtn} onClick={() => make.mutate()} disabled={!!why || !name.trim() || make.isPending}
-          data-testid="vch-batch-make-go">
-          {make.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Make {plural(count, 'card', 'cards')}
-        </button>
+        <Btn kind="main" busy={make.isPending} onClick={() => make.mutate()} disabled={!!why || !name.trim()} data-testid="vch-batch-make-go">Make {plural(count, 'card')}</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
       </>
     )}>
       {!offered.length ? (
-        <Note testId="vch-batch-make-none">Make a design first, in Designs: printed cards are printed on its card.</Note>
+        <Note testid="vch-batch-make-none">Make a design first, in Designs: printed cards are printed on its card.</Note>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
@@ -169,50 +145,31 @@ function MakeBatchModal({ designs, onClose, onMade }) {
             before the cards are printed or sent out.
           </p>
           <Field label="Design">
-            <select value={designId} onChange={e => pick(e.target.value)} className="h-12 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation" data-testid="vch-batch-design">
-              {offered.map(d => <option key={d.id} value={d.id}>{d.name}{d.status === 'draft' ? ' (draft)' : ''}</option>)}
-            </select>
+            <Pick label="Design" value={designId} onChange={pick} className="w-full" data-testid="vch-batch-design" options={offered.map(d => ({ value: d.id, label: d.name + (d.status === 'draft' ? ' (draft)' : '') }))} />
           </Field>
           <Field label="Name" hint="For you and the print shop, for example Christmas cards 2026.">
-            <input value={name} maxLength={80} onChange={e => { setName(e.target.value); setNamed(true) }} className={cn(inputCls, 'h-12')} data-testid="vch-batch-name" />
+            <input value={name} maxLength={80} onChange={e => { setName(e.target.value); setNamed(true) }} className={inputCls} data-testid="vch-batch-name" />
           </Field>
-          <Field label={'How many cards (1 to ' + BATCH_MAX + ')'} hint={'The print files come in parts of ' + BATCH_PART + ' cards.'}>
-            <IntInput value={count} min={1} max={BATCH_MAX} onChange={setCount} className="w-32" aria-label="How many cards" data-testid="vch-batch-count" />
+          <Field label="How many cards" hint={'From 1 to ' + BATCH_MAX.toLocaleString('en-GB') + '. The print files come in parts of ' + BATCH_PART + ' cards.'}>
+            <IntInput value={count} min={1} max={BATCH_MAX} onChange={setCount} aria-label="How many cards" data-testid="vch-batch-count" />
           </Field>
           {isItem ? (
             <p className="text-sm" data-testid="vch-batch-item">
               Each card buys {design.product.item?.label || design.name} and sells for {pounds(design.product.amounts[0])}.
             </p>
           ) : design && (
-            <Field label="Value" group>
-              <div className="space-y-2">
-                <Segmented value={fixed ? 'fixed' : 'sale'} onChange={v => setFixed(v === 'fixed')} testid="vch-batch-value-kind"
+            <Field label="Value" group hint={fixed ? undefined : 'The till picks the value when it sells a card, from the design\'s amounts. No value is printed.'}>
+              <div className="space-y-3">
+                <Segmented value={fixed ? 'fixed' : 'sale'} onChange={v => setFixed(v === 'fixed')} testid="vch-batch-value-kind" label="Value"
                   options={[{ value: 'sale', label: 'Set at the sale' }, { value: 'fixed', label: 'Printed on the card' }]} />
-                {fixed ? (
-                  <div className="flex flex-wrap gap-2">
-                    {design.product.amounts.map(a => (
-                      <button key={a} type="button" aria-pressed={value === a} onClick={() => setValue(a)} data-testid={'vch-batch-value-' + a}
-                        className={cn('h-12 min-w-[64px] px-4 rounded-lg border text-sm font-medium touch-manipulation', value === a ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
-                        {pounds(a)}
-                      </button>
-                    ))}
-                    {design.product.open && (
-                      <PriceInput pence={design.product.amounts.includes(value) ? null : value} onChange={setValue}
-                        placeholder={'Other: ' + pounds(design.product.open.min) + ' to ' + pounds(design.product.open.max)}
-                        className="h-12 w-48 touch-manipulation" aria-label="Other value" data-testid="vch-batch-value-other" />
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">The till picks the value when it sells a card, from the design&apos;s amounts. No value is printed.</p>
-                )}
+                {fixed && <AmountPick product={design.product} value={value} onChange={setValue} testid="vch-batch-value-" otherTestid="vch-batch-value-other" otherLabel="Other value" />}
               </div>
             </Field>
           )}
-          {why && <p className="text-xs text-amber-800" data-testid="vch-batch-problem">{why}</p>}
+          {why && <p className="text-sm text-amber-800" data-testid="vch-batch-problem">{why}</p>}
         </>
       )}
-    </Modal>,
-    document.body,
+    </Modal>
   )
 }
 
@@ -236,12 +193,8 @@ function BatchDetail({ id, canManage, isOwnerOrAdmin, onBack, onOpenVoucher }) {
     },
   })
 
-  const back = (
-    <button type="button" onClick={onBack} className={btn} data-testid="vch-batch-back">
-      <ChevronLeft className="w-4 h-4" /> Printed cards
-    </button>
-  )
-  if (one.isLoading) return <div className="space-y-4">{back}<Loader2 className="w-5 h-5 animate-spin text-muted-foreground mx-auto my-10" /></div>
+  const back = <Btn onClick={onBack} data-testid="vch-batch-back"><ArrowLeft className="w-4 h-4" /> All printed cards</Btn>
+  if (one.isLoading) return <div className="space-y-4">{back}<Spinner /></div>
   if (one.error) return <div className="space-y-4">{back}<ErrorNote error={one.error} /></div>
   const b = one.data
   const made = b.status === 'made'
@@ -266,165 +219,153 @@ function BatchDetail({ id, canManage, isOwnerOrAdmin, onBack, onOpenVoucher }) {
   // Sold: a till activated it (whatever has happened to it since); not sold: still inactive, or on a
   // till's sale not paid yet (pending), as the batch's counts (batchCounts()) and its cancel take them.
   const cards = b.vouchers.filter(v => (show === 'unsold' ? NOT_SOLD.includes(v.status) : show === 'sold' ? !!v.activated_at : true))
-  const fileButton = (format, part, label, Icon, testId) => (
-    <button key={format + part} type="button" className={btn} onClick={() => download(format, part)} disabled={!!busy} data-testid={testId}>
-      {busy === format + (part || '') ? <Loader2 className="w-4 h-4 animate-spin" /> : <Icon className="w-4 h-4" />} {label}
-    </button>
-  )
+  const fileButton = (format, part, label, Icon, testId) => {
+    const mine = busy === format + (part || '')
+    return <Btn key={format + part} busy={mine} onClick={() => download(format, part)} disabled={!!busy} data-testid={testId}>{!mine && <Icon className="w-4 h-4" />} {label}</Btn>
+  }
+  const shut = () => { setCancelling(false); setReason(''); setTyped('') }
 
   return (
     <div className="space-y-4" data-testid="vch-batch">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-3">
         {back}
-        <h2 className="text-lg font-semibold flex-1 min-w-0 break-words" data-testid="vch-batch-name-title">{b.name}</h2>
-        {b.status === 'cancelled' && <StatusChip testId="vch-batch-state">Cancelled</StatusChip>}
+        <h2 className="text-lg font-extrabold flex-1 min-w-0 break-words" data-testid="vch-batch-name-title">{b.name}</h2>
+        {b.status === 'cancelled' && <Chip testid="vch-batch-state">Cancelled</Chip>}
       </div>
 
-      <Card title="This batch" icon={Layers} testId="vch-batch-summary">
+      <div className="space-y-3" data-testid="vch-batch-summary">
         <div className="grid grid-cols-3 gap-3">
-          {[['Sold', b.cards.sold, 'vch-batch-sold'], ['Not sold yet', b.cards.unsold, 'vch-batch-unsold'], ['Cancelled unsold', b.cards.cancelled, 'vch-batch-cancelled']].map(([label, n, t]) => (
-            <div key={t} className="rounded-xl border p-3">
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="text-xl font-semibold tabular-nums" data-testid={t}>{n}</p>
+          {[['sold', b.cards.sold, 'vch-batch-sold'], ['not sold yet', b.cards.unsold, 'vch-batch-unsold'], ['cancelled before a sale', b.cards.cancelled, 'vch-batch-cancelled']].map(([label, n, t]) => (
+            <div key={t} className="rounded-xl bg-muted p-4">
+              <p className="text-xl font-extrabold tabular-nums leading-tight" data-testid={t}>{n}</p>
+              <p className="text-sm text-muted-foreground mt-1">{label}</p>
             </div>
           ))}
         </div>
         <p className="text-sm" data-testid="vch-batch-facts">
-          {plural(b.count, 'card', 'cards')} of {b.design_name || 'a design'}, {valueWords(b)}. Made {when(b.made_at)}{b.made_by ? ' by ' + b.made_by : ''}.
+          {plural(b.count, 'card')} of {b.design_name || 'a design'}, {cardValueWords(b)}. Made {when(b.made_at)}{b.made_by ? ' by ' + b.made_by : ''}.
         </p>
         {b.status === 'cancelled' && (
-          <p className="text-sm text-muted-foreground" data-testid="vch-batch-cancelled-words">
+          <Note tone="info" testid="vch-batch-cancelled-words">
             Cancelled {when(b.cancelled_at)}{b.cancelled_by ? ' by ' + b.cancelled_by : ''}: {b.cancel_reason}. Its unsold cards no longer work; the sold ones still do.
-          </p>
+          </Note>
         )}
-      </Card>
+      </div>
 
       {/* A cancelled batch keeps its record of downloads: who took which file is what a cancel for a leaked file needs. */}
       {(made || b.downloads.length > 0) && (
-        <Card title="Print files" icon={Download} testId="vch-batch-files">
+        <Section title="Print files" testid="vch-batch-files">
           {!made ? (
             <p className="text-sm text-muted-foreground" data-testid="vch-batch-files-cancelled">
               This batch was cancelled, so its files can&apos;t be downloaded again. The downloads made before are kept below.
             </p>
           ) : canFiles ? (
             <>
-              <Note testId="vch-batch-files-warning">
-                <span className="inline-flex items-start gap-2">
-                  <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    These files hold every card&apos;s code, so they are as valuable as the cards themselves: whoever has a code can
-                    spend the card once a till sells it. Send them only to a print shop you have a contract with, and delete them
-                    once the cards are printed. Every download is kept below.
-                  </span>
-                </span>
+              <Note testid="vch-batch-files-warning">
+                These files hold every card&apos;s code, so they are as valuable as the cards themselves: whoever has a code can
+                spend the card once a till sells it. Send them only to a print shop you have a contract with, and delete them
+                once the cards are printed. Every download is kept below.
               </Note>
-              <div className="space-y-3">
-                <div>
-                  <p className="text-sm font-medium">For a print shop</p>
-                  <p className="text-xs text-muted-foreground mb-2">
-                    One side of a card a page, with 3 mm of bleed, {b.has_back ? 'the front then the back of each card' : 'the fronts only'}, after a first page of print notes.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {b.files.map(f => fileButton('pdf', f.part, b.files.length > 1 ? 'Part ' + f.part + ': ' + f.from_no + ' to ' + f.to_no : 'PDF, ' + plural(f.count, 'card', 'cards'), FileText, 'vch-batch-pdf-' + f.part))}
-                    {fileButton('csv', null, 'CSV of the codes', Table2, 'vch-batch-csv')}
-                  </div>
+              <div>
+                <h3 className="text-sm font-semibold">For a print shop</h3>
+                <p className="text-sm text-muted-foreground mb-2">
+                  One side of a card a page, with 3 mm of bleed, {b.has_back ? 'the front then the back of each card' : 'the fronts only'}, after a first page of print notes.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {b.files.map(f => fileButton('pdf', f.part, b.files.length > 1 ? 'Part ' + f.part + ': ' + f.from_no + ' to ' + f.to_no : 'PDF, ' + plural(f.count, 'card'), FileText, 'vch-batch-pdf-' + f.part))}
+                  {fileButton('csv', null, 'The codes as a spreadsheet', Table2, 'vch-batch-csv')}
                 </div>
-                <div>
-                  <p className="text-sm font-medium">For your own printer</p>
-                  <p className="text-xs text-muted-foreground mb-2">
-                    A4 sheets of cards with crop marks to cut along. Print at actual size{b.has_back ? ', on both sides, flipping on the side edge (long edge for upright sheets)' : ''}.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {b.files.map(f => fileButton('sheet', f.part, b.files.length > 1 ? 'Sheets, part ' + f.part : 'A4 sheets', Grid2x2, 'vch-batch-sheet-' + f.part))}
-                  </div>
-                </div>
-                {b.panel_notes.length > 0 && (
-                  <div className="text-sm" data-testid="vch-batch-panel-notes">
-                    <p className="font-medium">The print shop is told where the scratch-off panels go:</p>
-                    <ul className="list-disc pl-5">{b.panel_notes.map(n => <li key={n}>{n}</li>)}</ul>
-                  </div>
-                )}
               </div>
+              <div>
+                <h3 className="text-sm font-semibold">For your own printer</h3>
+                <p className="text-sm text-muted-foreground mb-2">
+                  A4 sheets of cards with crop marks to cut along. Print at actual size{b.has_back ? ', on both sides, flipping on the side edge (long edge for upright sheets)' : ''}.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {b.files.map(f => fileButton('sheet', f.part, b.files.length > 1 ? 'Sheets, part ' + f.part : 'A4 sheets', Grid2x2, 'vch-batch-sheet-' + f.part))}
+                </div>
+              </div>
+              {b.panel_notes.length > 0 && (
+                <div className="text-sm" data-testid="vch-batch-panel-notes">
+                  <p className="font-medium">The print shop is told where the scratch-off panels go:</p>
+                  <ul className="list-disc pl-5">{b.panel_notes.map(n => <li key={n}>{n}</li>)}</ul>
+                </div>
+              )}
               <ErrorNote error={fileError} />
             </>
           ) : (
             <p className="text-sm text-muted-foreground" data-testid="vch-batch-files-owner">
-              Owners and admins with Gift vouchers Manage can download this batch&apos;s print files: they hold every card&apos;s code.
+              Owners and admins who manage gift vouchers can download this batch&apos;s print files: they hold every card&apos;s code.
             </p>
           )}
           {b.downloads.length > 0 && (
-            <div className="space-y-1" data-testid="vch-batch-downloads">
-              <p className="text-sm font-medium">Downloads</p>
+            <div data-testid="vch-batch-downloads">
+              <h3 className="text-sm font-semibold mb-1">Downloads</h3>
               <ol className="text-sm space-y-1">
                 {[...b.downloads].reverse().map((d, i) => (
-                  <li key={i} className="flex flex-wrap gap-x-2 text-muted-foreground" data-testid="vch-batch-download">
-                    <span className="text-foreground">{BATCH_FORMAT_WORDS[d.what] || 'A file'}{d.part ? ', part ' + d.part : ''}</span>
-                    <span>{when(d.at)}</span>
-                    {d.by && <span>by {d.by}</span>}
+                  <li key={i} data-testid="vch-batch-download">
+                    {BATCH_FORMAT_WORDS[d.what] || 'A file'}{d.part ? ', part ' + d.part : ''}<span className="text-muted-foreground">, {when(d.at)}{d.by ? ' by ' + d.by : ''}</span>
                   </li>
                 ))}
               </ol>
             </div>
           )}
-        </Card>
+        </Section>
       )}
 
-      <Card title="Cards" icon={Layers} testId="vch-batch-cards"
-        actions={(
-          <Segmented value={show} onChange={setShow} testid="vch-batch-show"
+      <div className="space-y-3" data-testid="vch-batch-cards">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-lg font-extrabold flex-1">The cards</h2>
+          <Segmented value={show} onChange={setShow} testid="vch-batch-show" label="Which cards"
             options={[{ value: 'all', label: 'All' }, { value: 'unsold', label: 'Not sold' }, { value: 'sold', label: 'Sold' }]} />
-        )}>
+        </div>
         {!cards.length ? <p className="text-sm text-muted-foreground" data-testid="vch-batch-cards-empty">No cards here.</p> : (
-          <div className="rounded-xl border divide-y overflow-hidden max-h-[28rem] overflow-y-auto" data-testid="vch-batch-card-list">
+          <div className={listCls + ' max-h-[28rem] overflow-y-auto'} data-testid="vch-batch-card-list">
             {cards.map(v => (
-              <button key={v.id} type="button" onClick={() => onOpenVoucher(v.id)} data-testid={'vch-batch-card-' + v.id}
-                className="w-full min-h-[48px] flex items-center gap-3 text-left px-3 py-2 hover:bg-muted/60 touch-manipulation">
-                <span className="font-mono text-sm font-medium">{v.voucher_no}</span>
-                <span className="font-mono text-xs text-muted-foreground">...{v.code_hint}</span>
-                <StatusChip tone={STATE_TONE[v.state]}>{STATUS_WORDS[v.state]}</StatusChip>
-                <span className="text-sm tabular-nums ml-auto">{v.status === 'inactive' ? '' : valueLine(v)}</span>
-                <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+              // kit-ok: the whole row opens the card
+              <button key={v.id} type="button" onClick={() => onOpenVoucher(v.id)} data-testid={'vch-batch-card-' + v.id} className={rowCls}>
+                <span className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-sm font-semibold tabular-nums">{v.voucher_no}, ends {v.code_hint}</span>
+                  <StateChip v={v} />
+                </span>
+                <span className="shrink-0 text-sm tabular-nums">{v.status === 'inactive' ? '' : valueLine(v)}</span>
+                <RowArrow />
               </button>
             ))}
           </div>
         )}
-      </Card>
+      </div>
 
       {made && canManage && isOwnerOrAdmin && (
-        <Card title="Cancel this batch" icon={Ban} testId="vch-batch-cancel-card">
+        <Section title="Cancel this batch" testid="vch-batch-cancel-card">
+          <p className="text-sm">
+            For cards lost, stolen or never to be used, or a print file that went where it shouldn&apos;t: the {plural(b.cards.unsold, 'card')} not
+            sold yet {b.cards.unsold === 1 ? 'stops' : 'stop'} working for good, including any a till is selling now (not paid yet). Cards already sold stay as they are.
+          </p>
           {!cancelling ? (
-            <>
-              <p className="text-sm">
-                For cards lost, stolen or never to be used, or a print file that went where it shouldn&apos;t: the {plural(b.cards.unsold, 'card', 'cards')} not
-                sold yet stop working for good, including any a till is selling now (not paid yet). Cards already sold stay as they are.
-              </p>
-              <button type="button" className={btn} onClick={() => { setCancelling(true); setReason(''); setTyped(''); cancel.reset() }} data-testid="vch-batch-cancel-open">
-                <Ban className="w-4 h-4" /> Cancel the unsold cards
-              </button>
-            </>
+            <Btn onClick={() => { cancel.reset(); setCancelling(true) }} data-testid="vch-batch-cancel-open">Cancel the unsold cards</Btn>
           ) : (
-            <div className="rounded-xl border border-red-200 p-3 space-y-3" data-testid="vch-batch-cancel-panel">
+            <Modal title={'Cancel ' + plural(b.cards.unsold, 'unsold card') + '?'} onClose={shut} dirty={!!(reason.trim() || typed)} testid="vch-batch-cancel-panel" footer={(
+              <>
+                <Btn kind="danger" busy={cancel.isPending} disabled={!reason.trim() || typed !== CANCEL_WORD}
+                  onClick={() => cancel.mutate()} data-testid="vch-batch-cancel-go">Cancel {plural(b.cards.unsold, 'card')}</Btn>
+                <Btn onClick={shut} data-testid="vch-batch-cancel-back">Keep them</Btn>
+              </>
+            )}>
               <p className="text-sm">
-                {plural(b.cards.unsold, 'unsold card stops', 'unsold cards stop')} working for good, and this batch&apos;s files can&apos;t be
+                {b.cards.unsold === 1 ? 'It stops' : 'They stop'} working for good, and this batch&apos;s files can&apos;t be
                 downloaded again. It can&apos;t be undone.
               </p>
               <Field label="Reason" hint="Kept on the batch and in each card's history.">
-                <textarea value={reason} maxLength={REASON_MAX} rows={2} onChange={e => setReason(e.target.value)} className={textareaCls} data-testid="vch-batch-cancel-reason" />
+                <textarea value={reason} maxLength={REASON_MAX} rows={2} onChange={e => setReason(e.target.value)} className={cn(inputCls, 'h-auto py-2')} data-testid="vch-batch-cancel-reason" />
               </Field>
               <Field label={'Type ' + CANCEL_WORD + ' to confirm'}>
-                <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={cn(inputCls, 'h-12 font-mono')} data-testid="vch-batch-cancel-typed" />
+                <input value={typed} onChange={e => setTyped(e.target.value)} autoComplete="off" className={inputCls} data-testid="vch-batch-cancel-typed" />
               </Field>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={dangerBtn} disabled={cancel.isPending || !reason.trim() || typed !== CANCEL_WORD}
-                  onClick={() => cancel.mutate()} data-testid="vch-batch-cancel-go">
-                  {cancel.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Cancel {plural(b.cards.unsold, 'card', 'cards')}
-                </button>
-                <button type="button" className={btn} onClick={() => setCancelling(false)} data-testid="vch-batch-cancel-back">Back</button>
-              </div>
               <ErrorNote error={cancel.error} />
-            </div>
+            </Modal>
           )}
-        </Card>
+        </Section>
       )}
     </div>
   )

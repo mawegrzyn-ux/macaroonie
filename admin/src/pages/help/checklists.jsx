@@ -1,7 +1,7 @@
 // src/pages/help/checklists.jsx
 // The Help page's "Checklists" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
-import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
+import { H2, H3, P, DataTable } from './parts.jsx'
 
 export const id = 'checklists'
 export const label = 'Checklists'
@@ -13,58 +13,55 @@ export function Section() {
     <section id="checklists" data-help="">
       <H2>Checklists</H2>
       <P>
-        The <strong>Checklists</strong> page (in the menu) covers recurring operational
-        checklists — opening, closing, cleaning, or anything else you define — per venue.
-        Unlike Food safety, there's no fixed set of built-in checks: you build your own
-        checklists, name them however you like, and set how often they're due.
+        The <strong>Checklists</strong> page holds each venue&apos;s own lists of jobs: opening, closing, cleaning, or
+        anything else that is done every day, week or month. The line under its name says how many are done and which
+        are left.
       </P>
       <H3>Two tabs</H3>
       <DataTable
         head={['Tab', 'What it is']}
         rows={[
-          ['Today', 'Whatever checklists are due today. Tick items off as you go, or tap Tick all to tick every task at once. There is no separate Complete button: ticking the last task marks the whole checklist complete, recording who completed it and when.'],
-          ['Checklists', 'The builder. Create a checklist, give it a name and optional department, set its frequency (daily / weekly / monthly), and add/reorder/remove its individual tasks.'],
+          ['To do', 'The venue\'s checklists for the day, by who does them. Tap one to open it and tick its jobs, or tap Tick all. Each tick saves at once, so Close only closes it. Ticking the last one marks it Done, with who did it and when.'],
+          ['Set up', 'For people with Manage. New checklist asks its name, how often it is done and who does it, then its tasks: add them one at a time or paste a whole list. Tap a checklist to change it; drag checklists and tasks into the order staff see.'],
         ]}
       />
-      <H3>Frequency</H3>
+      <H3>How often</H3>
       <P>
-        <strong>Daily</strong> checklists are due every day. <strong>Weekly</strong> checklists
-        let you pick which day of the week they're due. <strong>Monthly</strong> checklists let
-        you pick a day of the month. A checklist only shows on the Today tab on the day(s) it's
-        actually due.
+        <strong>Every day</strong>, <strong>Every week</strong> or <strong>Every month</strong>. A weekly or monthly
+        checklist stays on To do and can be ticked all week or month. <strong>Best done by</strong> is a reminder of the
+        day, not a limit.
       </P>
-      <InfoBox type="info">
-        Once a checklist has been completed for a given day, it stays visible on Today showing
-        who completed it and at what time — useful for shift handover and due-diligence
-        records.
-      </InfoBox>
+      <H3>More than one person, or past midnight</H3>
+      <P>
+        Two people can tick the same checklist at once: each tick is kept on its own, so nobody undoes anybody
+        else&apos;s. If a tick can&apos;t be saved, the box goes back to how it was and a line says which one: tick it
+        again. A checklist you started before midnight stays on its day until you finish. A line on the page says a new
+        day has begun, with a button to go to it.
+      </P>
       <H3>Made a mistake? Untick it</H3>
       <P>
-        Untick any task and the checklist goes back to not-yet-done (who/when it was
-        completed is cleared); tick it again to complete it. If <strong>Tick all</strong>{' '}
-        was tapped by mistake on the H&amp;S Dashboard, tap the green{' '}
-        <strong>All done</strong> badge in the widget's header, then{' '}
+        Untick any job and the checklist goes back to not done; tick it again to finish it. If <strong>Tick all</strong>{' '}
+        was tapped by mistake on the H&amp;S Dashboard, tap <strong>All done</strong> at the top of the widget, then{' '}
         <strong>Untick all</strong>.
       </P>
       <H3>Closed days (H&amp;S settings)</H3>
       <P>
-        Owners and admins can turn on <strong>Follow restaurant opening days</strong> in{' '}
-        <strong>H&amp;S settings</strong>, General (the button on the Food safety, Checklists
-        or H&amp;S Dashboard page). It applies to every venue. When it's on, on a day a venue is closed:
+        Owners and admins can turn on <strong>No checks on days a venue is closed</strong> in{' '}
+        <strong>H&amp;S settings</strong>, General (the button on Food safety, Checklists and the H&amp;S Dashboard). It is
+        for every venue. On a day a venue is closed:
       </P>
       <DataTable
         head={['What', 'On a closed day']}
         rows={[
-          ['Daily checklists', 'Not needed. They move to a greyed "Not needed today (closed)" group on the Today tab; you can still open and tick them.'],
-          ['Weekly and monthly checklists', 'Still due, as their week or month has open days.'],
-          ['Fridge / freezer, hot and cold holding, cooking checks', 'Not expected. A banner says the venue is closed; anything you record still saves.'],
-          ['Overview H&S tiles', 'The day shows as Closed instead of red or amber. An out-of-range reading you did record still shows as needing action.'],
+          ['Daily checklists', 'Not needed. They go last on To do, under Not needed: closed on this day. You can still tick them.'],
+          ['Weekly and monthly checklists', 'Still due.'],
+          ['Fridge, freezer, holding and cooking checks', 'Not needed. A line says the venue is closed; anything you record still counts.'],
+          ['Overview H&S tiles', 'The day shows as Closed instead of red or amber. A reading out of range still shows as needing an action.'],
         ]}
       />
       <P>
-        Opening days come from each venue's booking schedule (<strong>Setup</strong>,{' '}
-        <strong>Booking hours</strong>): the weekly template, single-date overrides and named
-        closures such as Christmas. A venue with no schedule set up counts as open every day.
+        The days come from each venue&apos;s <strong>Booking hours</strong>: its week, its special dates and its closures,
+        such as Christmas. A venue with none set counts as open every day.
       </P>
     </section>
   )

@@ -17,7 +17,7 @@ export const ALLERGEN_LEVELS = ['contains', 'may_contain', 'removable']
 export const LEVEL_LABELS = {
   contains:    'Contains',
   may_contain: 'May contain',
-  removable:   'Can be removed',
+  removable:   'Can be left out',
 }
 
 export const REMOVABLE_NOTE = 'Can be removed on request'
