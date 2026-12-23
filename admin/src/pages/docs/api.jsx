@@ -105,7 +105,7 @@ export function Section() {
           ['POST', '/overrides', 'admin', 'Create date override (e.g. bank holiday closure)'],
           ['DELETE', '/overrides/:date', 'admin', 'Remove date override'],
           ['POST', '/copy-day', 'admin', 'Copy all sittings from source_dow to target_dow'],
-          ['GET', '/:venueId/schedule/exceptions', 'any', 'List all exceptions with nested day templates, sittings, and caps'],
+          ['GET', '/:venueId/schedule/exceptions', 'any', 'List all exceptions with nested day templates, sittings, and caps. date_from and date_to are YYYY-MM-DD text here and in the POST and PATCH answers'],
           ['POST', '/:venueId/schedule/exceptions', 'admin', 'Create exception (name, date_from, date_to, is_closed, priority)'],
           ['PATCH', '/:venueId/schedule/exceptions/:eid', 'admin', 'Update exception header'],
           ['DELETE', '/:venueId/schedule/exceptions/:eid', 'admin', 'Delete exception and all nested data'],

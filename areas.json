@@ -81,6 +81,7 @@
     "api/test/bookings-business-names.test.mjs",
     "api/test/bookings-holds-checks.test.mjs",
     "api/test/bookings-exception-days.test.mjs",
+    "api/test/bookings-schedule-exceptions.test.mjs",
     "api/test/bookings-staff-anywhere.test.mjs",
     "api/test/bookings-staff-limits.test.mjs",
     "api/test/bookings-times.test.mjs",
