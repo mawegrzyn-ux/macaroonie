@@ -136,14 +136,14 @@ export function keptFields({ brand = false } = {}) {
   }
 }
 
-/** What a roll back keeps, in words, for its confirm. */
+/** What a roll back keeps, in words, for its confirm: the names the Website page has for them. */
 export function keptWords({ brand = false } = {}) {
   return [
-    'The emergency banner',
-    ...(brand ? [] : ['The brand and theme: logo, favicon, colours, fonts, template, tagline, email logo, and each location\'s own look']),
-    'Each location\'s address, map, phone, email and where its opening hours come from',
-    'The analytics IDs and the booking widget settings, for the site and each location',
-    'The site address, custom domain, staging password and whether the site is live',
+    'The notice across the site',
+    ...(brand ? [] : ['The brand and theme: logo, browser icon, colours, fonts, tagline, the logo beside your emails, and each venue\'s own look']),
+    'Each venue\'s address, map, phone, email and where its opening hours come from',
+    'Visitor numbers and the booking widget\'s settings, for the website and each venue',
+    'The web addresses, the preview\'s password and whether the website is switched on',
     'Menus, gallery, PDF menus, allergens, opening hours, reviews and promotions (always as they are today)',
   ]
 }
@@ -227,18 +227,21 @@ export async function buildPublishSnapshot(tx, tenantId) {
 
 // ── The change list: what one copy has that another doesn't ─────────────
 
-// tenant_site content fields grouped as the Website menu names them; a field
-// in no group is reported as "Site settings".
+// tenant_site content fields grouped and named as the Website page names them;
+// a field in no group is reported as "Other settings". The labels are kept in
+// each publish's row: ones made before 23 Dec 2026 hold the older names, which
+// the admin shows as these (changeName(), components/website/websiteWords.js).
 const TENANT_AREAS = [
   ['Home page',           ['home_blocks']],
   ['Header',              ['header_config', 'home_show_header']],
-  ['Footer',              ['footer_config', 'home_show_footer', 'social_links']],
+  ['Footer',              ['footer_config', 'home_show_footer']],
+  ['Social pages',        ['social_links']],
   ['Brand & theme',       TENANT_BRAND_FIELDS],
-  ['SEO',                 ['meta_title', 'meta_description', 'og_image_url', 'language']],
-  ['Analytics',           ['ga4_measurement_id', 'fb_pixel_id']],
-  ['Legal & cookies',     ['cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text', 'cookies_banner_decline_text']],
-  ['Locations index',     ['hide_locations_index', 'locations_heading', 'locations_intro']],
-  ['Booking widget', ['widget_settings', 'default_widget_venue_id']],
+  ['On Google',           ['meta_title', 'meta_description', 'og_image_url', 'language']],
+  ['Visitor numbers',     ['ga4_measurement_id', 'fb_pixel_id']],
+  ['Cookie notice',       ['cookies_banner_enabled', 'cookies_banner_text', 'cookies_banner_accept_text', 'cookies_banner_decline_text']],
+  ['Venues page',         ['hide_locations_index', 'locations_heading', 'locations_intro']],
+  ['Booking widget',      ['widget_settings', 'default_widget_venue_id']],
 ]
 const VENUE_PAGE_FIELDS = ['page_blocks', 'show_header', 'show_footer']
 
@@ -328,7 +331,7 @@ export function changesBetween(next, was, venueName, venueSlug = {}) {
     if (changed.some(f => fields.includes(f))) changes.push({ label, kind: 'changed', ...(fields.includes('home_blocks') ? { ref: 'home' } : {}) })
   }
   if (changed.some(f => !TENANT_AREAS.some(([, fields]) => fields.includes(f)))) {
-    changes.push({ label: 'Site settings', kind: 'changed' })
+    changes.push({ label: 'Other settings', kind: 'changed' })
   }
 
   changes.push(...diffPages(next.tenant_pages, was.tenant_pages))
@@ -344,11 +347,11 @@ export function changesBetween(next, was, venueName, venueSlug = {}) {
     const fields = Object.keys({ ...a, ...b }).filter(f => f !== 'use_brand_override' && !same(a[f], b[f]))
     // A location's own brand counts only while it is shown.
     if (venueBrandDiffers(a, b)) {
-      changes.push({ label: name + ': own brand & theme', kind: 'changed', venue_id: vid })
+      changes.push({ label: name + ': its own look', kind: 'changed', venue_id: vid })
     }
-    if (fields.some(f => VENUE_PAGE_FIELDS.includes(f))) changes.push({ label: name + ': location page', kind: 'changed', venue_id: vid, ref: 'venue:' + vid })
+    if (fields.some(f => VENUE_PAGE_FIELDS.includes(f))) changes.push({ label: name + ': its own page', kind: 'changed', venue_id: vid, ref: 'venue:' + vid })
     if (fields.some(f => !VENUE_PAGE_FIELDS.includes(f) && !VENUE_BRAND_FIELDS.includes(f))) {
-      changes.push({ label: name + ': location details', kind: 'changed', venue_id: vid })
+      changes.push({ label: name + ': hours, address, contact and links', kind: 'changed', venue_id: vid })
     }
     const address = p => venueSlug[vid] ? locationPagePath(venueSlug[vid], p) : pagePath(p)
     changes.push(...diffPages(next.venue_pages?.[vid], was.venue_pages?.[vid], name + ': ', vid, address))
@@ -540,7 +543,7 @@ export async function publishChanges(tenantId, ref) {
     } else if (kind === 'venue') {
       const [venue] = await tx`SELECT id, name, slug FROM venues WHERE id = ${id} AND tenant_id = ${tenantId}`
       if (!venue) throw httpError(404, 'Location not found')
-      label = venue.name + ': location page'
+      label = venue.name + ': its own page'
       before = live.venue_configs?.[venue.id]?.page_blocks
       after = next.venue_configs?.[venue.id]?.page_blocks
       livePath = stagingPath = venue.slug ? '/locations/' + venue.slug : null

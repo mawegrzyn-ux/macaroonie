@@ -1,7 +1,7 @@
 // src/pages/docs/navigation.jsx
 // The Docs page's "Navigation" section. Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
-import { H2, H3, P, Mono, DataTable, InfoBox } from './parts.jsx'
+import { H2, H3, P, Mono, DataTable } from './parts.jsx'
 
 export const id = 'navigation'
 export const label = 'Side menu'
@@ -142,9 +142,9 @@ export function Section() {
       />
       <P>
         Not asked: the browser&apos;s Back and Forward, other links inside a page (Pepper&apos;s answers, Back
-        to the report, Areas on or off on Roles and access) and the Mobile view button. The website builder keeps its
-        own guard for moves inside the Website page; an extra page&apos;s details and the new page form report
-        only to that one.
+        to the report, Areas on or off on Roles and access) and the Mobile view button. The website&apos;s names
+        for this guard (<Mono>components/website-builder/leaveGuard.jsx</Mono>: <Mono>useReportUnsaved()</Mono>,{' '}
+        <Mono>useGuard()</Mono>) are the same hooks.
       </P>
       <H3>Descriptions</H3>
       <P>
@@ -194,7 +194,7 @@ export function Section() {
           ['Screen playlists', '/screens/playlists', 'screens', 'The Playlists tab of Menu screens', 'pages/Screens.jsx page="playlists"'],
           ['Screen walls', '/screens/walls', 'screens', 'The Walls tab of Menu screens', 'pages/Screens.jsx page="walls"'],
           ['Menu print designer', '/menus/print-designs (a menu: /menus/print-designs/:menuId, ?design=<id>)', 'menus', 'The Design print button in the menu editor (still there)', 'pages/MenuPrintDesigns.jsx (the list); pages/MenuDesigner.jsx'],
-          ['Page builder', '/website/builder', 'website', 'The Home and Pages & modals sections of Website (its own menu now has Pages and Modals: Home, All pages and each page, All modals and each modal)', 'pages/Website.jsx with the builder prop (BUILD_TENANT_NAV / BUILD_VENUE_NAV / BUILD_SINGLE_NAV name its sections; isBuilderKey() in components/website-builder/pages/shell.js; its menu is PagesRail)'],
+          ['Page builder', '/website/builder', 'website', 'The Home and Pages & modals sections of Website (its own list has Pages and Pop-ups: Home, each page, All pages, each pop-up, All pop-ups)', 'pages/Website.jsx with the builder prop, components/website/builder.jsx (isBuilderKey() in components/website-builder/pages/shell.js; its list is PagesRail)'],
           ['Booking widget', '/website/reservations-widget', 'website', 'A page that was only linked from Website', 'pages/ReservationsWidget.jsx'],
         ]}
       />
@@ -214,7 +214,7 @@ export function Section() {
         <Mono>main.jsx</Mono> for <Mono>/pos/kiosks/designs/:id</Mono>,{' '}
         <Mono>/pos/printing/designs/:id</Mono> and <Mono>/menus/:id/design</Mono> (keeping the id
         and the <Mono>?query</Mono>), <Mono>/screens?tab=</Mono> in <Mono>Screens.jsx</Mono>,{' '}
-        <Mono>/website?section=</Mono> in <Mono>Website.jsx</Mono> and <Mono>/reservations-widget</Mono>.
+        <Mono>/website?section=</Mono> in <Mono>components/website/settings.jsx</Mono> and <Mono>/reservations-widget</Mono>.
       </P>
       <P>
         <strong>Which link is lit.</strong> The menu lights a link at any address that starts

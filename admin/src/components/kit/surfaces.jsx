@@ -4,6 +4,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useShellLeave } from '@/components/layout/leaveGuard'
 import { btnCls } from './button'
 
 /**
@@ -57,10 +58,11 @@ export function Section({ title, hint, icon: Icon, actions, children, className,
 
 /**
  * A pointer to another page. A link, not a button, so it works for View
- * users inside a page's disabled fieldset. On a page with something typed and
- * not saved, `onClick` is useShellLeave().link(to), which asks first.
+ * users inside a page's disabled fieldset. With something typed on the page
+ * and not saved it asks first, as the menu does (`onClick` in place of that).
  */
 export function PageLink({ to, icon: Icon, title, children, label, onClick, testId }) {
+  const leave = useShellLeave()
   return (
     <div className="rounded-xl border bg-background px-4 py-3 flex flex-wrap items-center gap-3" data-testid={testId}>
       {Icon && (
@@ -72,7 +74,7 @@ export function PageLink({ to, icon: Icon, title, children, label, onClick, test
         <p className="text-sm font-semibold">{title}</p>
         {children && <p className="text-xs text-muted-foreground mt-0.5">{children}</p>}
       </div>
-      <Link to={to} onClick={onClick} className={btnCls('plain', 'h-12')}>{label} <ArrowRight className="w-4 h-4" /></Link>
+      <Link to={to} onClick={onClick || leave.link(to)} className={btnCls('plain', 'h-12')}>{label} <ArrowRight className="w-4 h-4" /></Link>
     </div>
   )
 }

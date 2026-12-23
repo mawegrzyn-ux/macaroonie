@@ -3,20 +3,11 @@
 // columns' contents are edited on the canvas (each column is its own drop
 // target). The layout itself is shared/columnsBlock.js (site and canvas).
 
-import {
-  DndContext, closestCenter, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors,
-} from '@dnd-kit/core'
-import {
-  SortableContext, verticalListSortingStrategy, useSortable, arrayMove, sortableKeyboardCoordinates,
-} from '@dnd-kit/sortable'
-import { CSS } from '@dnd-kit/utilities'
-import { GripVertical } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Btn, Field, SortableRows } from '@/components/kit'
 import { COLUMN_RATIOS, stackOrder } from '@shared/columnsBlock.js'
 import { BLOCK_BY_KEY } from '../blockRegistry'
-import { FormRow } from '../shared'
-
-const SELECT = 'w-full text-sm border rounded-md px-2 bg-background min-h-[48px] touch-manipulation'
+import { Choice, List } from './parts'
 
 export function ColumnsEditor({ data, onChange }) {
   const set = (k) => (v) => onChange({ ...data, [k]: v })
@@ -48,62 +39,41 @@ export function ColumnsEditor({ data, onChange }) {
 
   return (
     <div className="space-y-4">
-      <FormRow label="Columns">
-        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Number of columns">
-          {[1, 2, 3, 4].map(n => (
-            <button key={n} type="button" onClick={() => setCount(n)} aria-pressed={cols.length === n}
-              className={cn('text-sm border rounded-md min-h-[48px] touch-manipulation',
-                cols.length === n ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')}>
-              {n}
-            </button>
-          ))}
-        </div>
-      </FormRow>
+      <Choice label="How many columns" hint="Fewer columns: what was in the others moves into the last one." value={cols.length} onChange={setCount}
+        options={[1, 2, 3, 4].map(n => [n, String(n)])} />
 
       {ratios.length > 0 && (
-        <FormRow label="Widths">
-          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Column widths">
-            {ratios.map(r => (
-              <button key={r.value} type="button" onClick={() => set('ratio')(r.value)} aria-pressed={ratio === r.value}
-                className={cn('border rounded-md px-2 py-2 min-h-[48px] text-xs touch-manipulation flex flex-col gap-1.5 items-stretch',
-                  ratio === r.value ? 'bg-primary/10 border-primary text-primary font-medium' : 'bg-background hover:bg-accent')}>
-                <span className="flex gap-1 h-3" aria-hidden="true">
-                  {r.parts.map((p, i) => (
-                    <span key={i} className={cn('rounded-sm', ratio === r.value ? 'bg-primary/60' : 'bg-muted-foreground/30')} style={{ flex: p }} />
-                  ))}
-                </span>
-                {r.label}
-              </button>
-            ))}
+        <Field group label="How they share the row">
+          <div className="grid grid-cols-2 gap-1.5">
+            {ratios.map(r => {
+              const on = ratio === r.value
+              return (
+                /* kit-ok: the widths drawn, to choose by */
+                <button key={r.value} type="button" onClick={() => set('ratio')(r.value)} aria-pressed={on}
+                  className={cn('rounded-lg px-3 py-2.5 min-h-[56px] text-sm touch-manipulation flex flex-col gap-1.5 items-stretch',
+                    on ? 'bg-foreground text-background font-medium' : 'bg-accent hover:bg-muted')}>
+                  <span className="flex gap-1 h-3" aria-hidden="true">
+                    {r.parts.map((p, i) => (
+                      <span key={i} className={cn('rounded-sm', on ? 'bg-background/70' : 'bg-muted-foreground/40')} style={{ flex: p }} />
+                    ))}
+                  </span>
+                  {r.label}
+                </button>
+              )
+            })}
           </div>
-        </FormRow>
+        </Field>
       )}
 
-      <FormRow label="Gap" hint="Space between columns.">
-        <select value={data.gap || 'normal'} onChange={e => set('gap')(e.target.value)} className={SELECT}>
-          <option value="tight">Tight (16px)</option>
-          <option value="normal">Normal (32px)</option>
-          <option value="wide">Wide (56px)</option>
-        </select>
-      </FormRow>
+      <Choice label="Space between them" value={data.gap || 'normal'} onChange={set('gap')}
+        options={[['tight', 'Small'], ['normal', 'Medium'], ['wide', 'Large']]} />
 
-      <FormRow label="Vertical align">
-        <select value={data.align || 'top'} onChange={e => set('align')(e.target.value)} className={SELECT}>
-          <option value="top">Top</option>
-          <option value="center">Centre</option>
-          <option value="bottom">Bottom</option>
-          <option value="stretch">Stretch</option>
-        </select>
-      </FormRow>
+      <List label="Line them up" value={data.align || 'top'} onChange={set('align')}
+        options={[['top', 'At the top'], ['center', 'In the middle'], ['bottom', 'At the bottom'], ['stretch', 'All as tall as the tallest']]} />
 
-      <FormRow label="Stack on"
-        hint="When the block is this narrow or less, the columns go one under the other; the phone preview shows it. A pop-up is at most 720 px wide, so there Phones and tablets always stacks.">
-        <select value={data.stackOn || 'mobile'} onChange={e => set('stackOn')(e.target.value)} className={SELECT}>
-          <option value="mobile">Phones (700 px wide or less)</option>
-          <option value="tablet">Phones and tablets (900 px or less)</option>
-          <option value="never">Never (always side by side)</option>
-        </select>
-      </FormRow>
+      <List label="One under the other" hint="Where there is little room, columns read better one under the other. The phone view shows it. In a pop-up, phones and tablets means always."
+        value={data.stackOn || 'mobile'} onChange={set('stackOn')}
+        options={[['mobile', 'On phones'], ['tablet', 'On phones and tablets'], ['never', 'Never, always side by side']]} />
 
       {stacks && cols.length > 1 && cols.every(c => c.id != null) && (
         <MobileOrder columns={cols} order={data.mobile_order}
@@ -121,47 +91,25 @@ function columnSummary(col) {
   return names.join(', ') + (blocks.length > 2 ? ` and ${blocks.length - 2} more` : '')
 }
 
-// The order the columns stack in: drag a column up or down. The grip is
-// touch-none, as the canvas's own handles: with pointer events a touch on a
-// touch-manipulation grip scrolls the panel instead of dragging.
+// The order the columns stack in: drag a column up or down.
 function MobileOrder({ columns, order, onChange }) {
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  )
   const places = stackOrder(columns, order)
   // The columns as they stack: each column's place, first to last.
-  const stacked = columns.map((c, i) => ({ col: c, i })).sort((a, b) => places[a.i] - places[b.i])
-  const ids = stacked.map(x => String(x.col.id))
+  const stacked = columns.map((col, i) => ({ id: String(col.id), col, i })).sort((a, b) => places[a.i] - places[b.i])
   const asRow = places.every((p, i) => p === i)
-
-  function onDragEnd(e) {
-    const { active, over } = e
-    if (!over || active.id === over.id) return
-    onChange(arrayMove(ids, ids.indexOf(active.id), ids.indexOf(over.id)))
-  }
-
   return (
-    <FormRow label="Order when stacked"
-      hint="Once stacked (on phones, or tablets too), the columns go top to bottom in this order. Drag a column by its handle.">
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          <ol className="space-y-1.5" data-testid="columns-mobile-order">
-            {stacked.map(({ col, i }) => (
-              <OrderRow key={String(col.id)} id={String(col.id)} name={`Column ${i + 1}`}
-                where={columnPlace(i, columns.length)} summary={columnSummary(col)} />
-            ))}
-          </ol>
-        </SortableContext>
-      </DndContext>
-      {!asRow && (
-        <button type="button" onClick={() => onChange([])}
-          className="mt-1.5 text-sm text-primary underline underline-offset-2 min-h-[48px] touch-manipulation">
-          Same as side by side
-        </button>
-      )}
-    </FormRow>
+    <Field group label="Which comes first, one under the other" hint="Drag a column by its handle.">
+      <div data-testid="columns-mobile-order">
+        <SortableRows items={stacked} onReorder={onChange} renderItem={({ col, i }) => (
+          <p className="text-sm py-1">
+            <span className="font-medium">Column {i + 1}</span>
+            <span className="text-muted-foreground"> ({columnPlace(i, columns.length)})</span>
+            <span className="block text-muted-foreground truncate">{columnSummary(col)}</span>
+          </p>
+        )} />
+      </div>
+      {!asRow && <Btn kind="quiet" className="mt-1.5" onClick={() => onChange([])}>Same as side by side</Btn>}
+    </Field>
   )
 }
 
@@ -169,23 +117,4 @@ function columnPlace(i, n) {
   if (i === 0) return 'left'
   if (i === n - 1) return 'right'
   return n === 3 ? 'middle' : (i === 1 ? 'second' : 'third')
-}
-
-function OrderRow({ id, name, where, summary }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id })
-  return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn('flex items-center gap-2 border rounded-md bg-background pr-3', isDragging && 'shadow-md relative z-10')}>
-      <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners}
-        aria-label={`Move ${name}`}
-        className="w-12 h-12 shrink-0 inline-flex items-center justify-center text-muted-foreground cursor-grab touch-none">
-        <GripVertical className="w-4 h-4" />
-      </button>
-      <span className="min-w-0 text-sm">
-        <span className="font-medium">{name}</span>
-        <span className="text-muted-foreground"> ({where})</span>
-        <span className="block text-xs text-muted-foreground truncate">{summary}</span>
-      </span>
-    </li>
-  )
 }

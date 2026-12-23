@@ -14,26 +14,25 @@ export function Section() {
       <H2>Your own fonts</H2>
       <P>
         Besides the fonts on the list, you can upload your brand&apos;s own fonts. They show first, under{' '}
-        <strong>Your fonts</strong>, in every font list: Brand &amp; theme, the website&apos;s blocks, the booking
+        <strong>Your own fonts</strong>, in every list of fonts: Brand &amp; theme, the website&apos;s blocks, the booking
         widget, kiosk designs, menu screen boards, printed menus and gift voucher cards. Guest emails can use them
         too (see below).
       </P>
 
       <H3>Uploading a font</H3>
       <P>
-        In Brand &amp; theme, the <strong>Your fonts</strong> card (below Save brand colours and fonts: a font is
-        uploaded and removed on its own, with no Save): give the font its name (for example Acme Sans),
-        pick the weight (Regular, Bold ...) and the style (Normal or Italic), choose the file, tick that you have a
-        licence, and press <strong>Upload</strong>. A font family is one file for each weight and style you use: for
-        Acme Sans in plain and bold words, upload a Regular file and a Bold one under the same name. The name you
-        give is the name every font list shows.
+        In Brand &amp; theme, open <strong>Your own fonts</strong>. Choose the file, give the font its name (for
+        example Acme Sans), pick the weight (Regular, Bold ...) and the style (Upright or Italic), tick that you
+        have a licence, and press <strong>Upload the font</strong>. A font family is one file for each weight and
+        style you use: for Acme Sans in plain and bold words, upload a Regular file and a Bold one under the same
+        name. The name you give is the name every list of fonts shows, with a line of words written in it.
       </P>
       <P>
         A font file&apos;s name ends .woff2, .woff, .ttf or .otf; each file can be 2 MB at most, and a group can
         have 20 files. .woff2 files are the smallest and load quickest. A font that came as a .zip (font shops and
         Google Fonts send them so): open the .zip first and upload the files inside. A name can&apos;t be one
         already on the font lists (Inter, Lora, Oswald ...), whatever its capitals, and a name you uploaded before
-        in other capitals (acme sans) adds to that family. Once uploaded, pick the font in a font list and save
+        in other capitals (acme sans) adds to that family. Once uploaded, pick the font in a list of fonts and save
         there to use it. Uploading needs Manage on Website.
       </P>
 
@@ -57,15 +56,15 @@ export function Section() {
         email in the app your guests use most.
       </P>
 
-      <H3>Removing a font</H3>
+      <H3>Taking a font off</H3>
       <P>
-        Press the bin beside a file and then <strong>Yes, remove</strong>. Words in that weight and style change to
+        Press the bin beside a file and then <strong>Yes, take it off</strong>. Words in that weight and style change to
         a standard font straight away, everywhere they were used, your live website included: pick another font in
         those places first if you want to choose what they become.
       </P>
 
       <InfoBox>
-        A font shows only where it was picked: uploading one changes nothing until you choose it in a font list.
+        A font shows only where it was picked: uploading one changes nothing until you choose it in a list of fonts.
       </InfoBox>
     </section>
   )

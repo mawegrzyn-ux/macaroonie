@@ -21,7 +21,7 @@ import { howWords, promoStatus, promoWords, promosSentence, usesWords } from '@/
 import { promoSummary, promoTerms, venueNow } from '@shared/promotions.js'
 import { DishPicker } from '@/components/menus/DishPicker'
 import { ThemeColourPicker, resolveRole } from '@/components/website-builder/ThemeColourPicker'
-import { ImageField } from '@/components/website-builder/shared'
+import { ImageField } from '@/components/website-builder/pages/formParts'
 import { isScheduled } from '@shared/menuSchedule.js'
 import {
   Ask, Btn, Check, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, IconBtn, NumberBox, PageHeader, Pick, Section,
@@ -200,7 +200,7 @@ function PromoBoxFields({ d, set }) {
   return (
     <div className="space-y-4">
       <Field group label="Background colour" hint="Used behind the picture too, while it loads.">
-        <ThemeColourPicker value={d.box_bg || ''} onChange={v => set({ box_bg: v })} noneLabel="Primary" />
+        <ThemeColourPicker value={d.box_bg || ''} onChange={v => set({ box_bg: v })} noneLabel="Main colour" />
       </Field>
       <Field group label="Background picture (optional)" hint="Covers the card, with a dark shade so the words stay readable.">
         <ImageField url={d.box_image_url} onChange={url => set({ box_image_url: url || null })} scope="promotions" />
@@ -449,7 +449,7 @@ function PromoEditor({ promo, copyOf, catalog, onClose, onSaved }) {
           </Field>
         )}
         {d.apply_mode === 'code' ? (
-          <p className="text-sm text-muted-foreground">An offer with a code isn&apos;t shown in the promo box on the ordering page, so the code stays private. Use a Promo block on your website to advertise one.</p>
+          <p className="text-sm text-muted-foreground">An offer with a code isn&apos;t shown in the promo box on the ordering page, so the code stays private. Use a Promotion block on your website to advertise one.</p>
         ) : (
           <>
             <Check checked={d.show_in_box} onChange={show_in_box => set({ show_in_box })} label="Show in the promo box on the ordering page"
@@ -552,7 +552,7 @@ function Promotions() {
               <SortableRows items={promos} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
               <ErrorNote error={reorder.error} />
               <p className="text-sm text-muted-foreground">
-                The one at the top comes off first, and each one after it takes its discount off what is left.{canManage && ' Drag to change the order.'} To advertise a promotion on your website, add a Promo block.
+                The one at the top comes off first, and each one after it takes its discount off what is left.{canManage && ' Drag to change the order.'} To advertise a promotion on your website, add a Promotion block.
               </p>
             </>
           )}

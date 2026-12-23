@@ -38,6 +38,8 @@ import {
   AlignLeft, AlignCenter, AlignRight, Undo, Redo,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { siteLink } from '@shared/links.js'
+import { Btn, Field, Modal, inputCls } from '@/components/kit'
 import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 
 // Same 22 fonts head.eta knows how to load on the public site (each with
@@ -109,6 +111,7 @@ const FontFamily = Extension.create({
   },
 })
 
+// A picture's address from Media: the server's own path or an https one.
 function isSafeUrl(u) {
   if (!u) return false
   try {
@@ -117,6 +120,8 @@ function isSafeUrl(u) {
   } catch { return false }
 }
 
+const PICK = 'text-sm border rounded px-2 h-12 min-w-0 bg-background touch-manipulation'
+
 export function RichTextEditor({
   value, onChange, scope = 'shared', placeholder = '',
   compact = false, fonts = DEFAULT_FONTS, minHeight = 200, showFontFamily = false,
@@ -124,6 +129,7 @@ export function RichTextEditor({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [linkOpen,   setLinkOpen]   = useState(false)
   const [linkUrl,    setLinkUrl]    = useState('')
+  const [linkBad,    setLinkBad]    = useState(false)
 
   const editor = useEditor({
     extensions: [
@@ -156,7 +162,7 @@ export function RichTextEditor({
 
   return (
     <div className="border rounded-md overflow-hidden bg-background">
-      <div className="flex flex-wrap items-center gap-0.5 border-b px-2 py-1.5 bg-muted/30">
+      <div className="flex flex-wrap items-center border-b px-1 py-1 bg-muted/30" role="toolbar" aria-label="Styles">
         <select
           value={headingValue}
           onChange={e => {
@@ -164,18 +170,13 @@ export function RichTextEditor({
             if (v === 'p') editor.chain().focus().setParagraph().run()
             else editor.chain().focus().setHeading({ level: Number(v.slice(1)) }).run()
           }}
-          title="Text style"
-          className="text-xs border rounded px-1.5 h-7 bg-background">
+          aria-label="Text style"
+          className={PICK}>
           <option value="p">Paragraph</option>
           <option value="h1">Heading 1</option>
           <option value="h2">Heading 2</option>
           <option value="h3">Heading 3</option>
         </select>
-        <Sep />
-        <ToolBtn active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Bold"><Bold className="w-3.5 h-3.5" /></ToolBtn>
-        <ToolBtn active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic"><Italic className="w-3.5 h-3.5" /></ToolBtn>
-        <ToolBtn active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline"><UnderlineIcon className="w-3.5 h-3.5" /></ToolBtn>
-        <Sep />
         <select
           value={fontSizeValue}
           onChange={e => {
@@ -183,8 +184,8 @@ export function RichTextEditor({
             if (!v) editor.chain().focus().unsetFontSize().run()
             else editor.chain().focus().setFontSize(v).run()
           }}
-          title="Font size"
-          className="text-xs border rounded px-1.5 h-7 bg-background">
+          aria-label="Size of the words"
+          className={PICK}>
           {FONT_SIZES.map(s => <option key={s.label} value={s.value}>{s.label}</option>)}
         </select>
         {showFontFamily && (
@@ -195,34 +196,32 @@ export function RichTextEditor({
               if (!v) editor.chain().focus().unsetFontFamily().run()
               else editor.chain().focus().setFontFamily(v).run()
             }}
-            title="Font"
-            className="text-xs border rounded px-1.5 h-7 bg-background max-w-[140px]">
+            aria-label="Font"
+            className={cn(PICK, 'max-w-[140px]')}>
             <option value="">Default font</option>
             {fonts.map(f => <option key={f} value={f}>{f}</option>)}
           </select>
         )}
-
+        <ToolBtn active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Bold"><Bold className="w-4 h-4" /></ToolBtn>
+        <ToolBtn active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic"><Italic className="w-4 h-4" /></ToolBtn>
+        <ToolBtn active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline"><UnderlineIcon className="w-4 h-4" /></ToolBtn>
         {!compact && (
           <>
-            <Sep />
-            <ToolBtn active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()} title="Quote"><Quote className="w-3.5 h-3.5" /></ToolBtn>
-            <Sep />
-            <ToolBtn active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Bullet list"><List className="w-3.5 h-3.5" /></ToolBtn>
-            <ToolBtn active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Numbered list"><ListOrdered className="w-3.5 h-3.5" /></ToolBtn>
-            <Sep />
-            <ToolBtn active={editor.isActive({ textAlign: 'left' })}   onClick={() => editor.chain().focus().setTextAlign('left').run()}   title="Align left"><AlignLeft className="w-3.5 h-3.5" /></ToolBtn>
-            <ToolBtn active={editor.isActive({ textAlign: 'center' })} onClick={() => editor.chain().focus().setTextAlign('center').run()} title="Align center"><AlignCenter className="w-3.5 h-3.5" /></ToolBtn>
-            <ToolBtn active={editor.isActive({ textAlign: 'right' })}  onClick={() => editor.chain().focus().setTextAlign('right').run()}  title="Align right"><AlignRight className="w-3.5 h-3.5" /></ToolBtn>
-            <Sep />
+            <ToolBtn active={editor.isActive('blockquote')} onClick={() => editor.chain().focus().toggleBlockquote().run()} title="Quote"><Quote className="w-4 h-4" /></ToolBtn>
+            <ToolBtn active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Bullet list"><List className="w-4 h-4" /></ToolBtn>
+            <ToolBtn active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Numbered list"><ListOrdered className="w-4 h-4" /></ToolBtn>
+            <ToolBtn active={editor.isActive({ textAlign: 'left' })}   onClick={() => editor.chain().focus().setTextAlign('left').run()}   title="To the left"><AlignLeft className="w-4 h-4" /></ToolBtn>
+            <ToolBtn active={editor.isActive({ textAlign: 'center' })} onClick={() => editor.chain().focus().setTextAlign('center').run()} title="In the middle"><AlignCenter className="w-4 h-4" /></ToolBtn>
+            <ToolBtn active={editor.isActive({ textAlign: 'right' })}  onClick={() => editor.chain().focus().setTextAlign('right').run()}  title="To the right"><AlignRight className="w-4 h-4" /></ToolBtn>
             <ToolBtn active={editor.isActive('link')} onClick={() => {
               const prev = editor.getAttributes('link').href || ''
               setLinkUrl(prev)
+              setLinkBad(false)
               setLinkOpen(true)
-            }} title="Link"><LinkIcon className="w-3.5 h-3.5" /></ToolBtn>
-            <ToolBtn onClick={() => setPickerOpen(true)} title="Image (from media library)"><ImageIcon className="w-3.5 h-3.5" /></ToolBtn>
-            <Sep />
-            <ToolBtn onClick={() => editor.chain().focus().undo().run()} title="Undo"><Undo className="w-3.5 h-3.5" /></ToolBtn>
-            <ToolBtn onClick={() => editor.chain().focus().redo().run()} title="Redo"><Redo className="w-3.5 h-3.5" /></ToolBtn>
+            }} title="Link"><LinkIcon className="w-4 h-4" /></ToolBtn>
+            <ToolBtn onClick={() => setPickerOpen(true)} title="Picture"><ImageIcon className="w-4 h-4" /></ToolBtn>
+            <ToolBtn onClick={() => editor.chain().focus().undo().run()} title="Undo"><Undo className="w-4 h-4" /></ToolBtn>
+            <ToolBtn onClick={() => editor.chain().focus().redo().run()} title="Redo"><Redo className="w-4 h-4" /></ToolBtn>
           </>
         )}
       </div>
@@ -247,29 +246,27 @@ export function RichTextEditor({
       )}
 
       {linkOpen && (
-        <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-50" onClick={() => setLinkOpen(false)}>
-          <div className="bg-background rounded-lg shadow-2xl p-4 w-80" onClick={(e) => e.stopPropagation()}>
-            <p className="text-sm font-medium mb-2">Link URL</p>
-            <input value={linkUrl} onChange={e => setLinkUrl(e.target.value)} autoFocus
-              placeholder="https://example.com"
-              onKeyDown={(e) => { if (e.key === 'Enter') applyLink() }}
-              className="w-full text-sm border rounded-md px-2 py-1.5 mb-3" />
-            <div className="flex justify-end gap-2 text-sm">
-              <button onClick={() => { editor.chain().focus().unsetLink().run(); setLinkOpen(false) }}
-                className="px-3 py-1 text-muted-foreground">Remove</button>
-              <button onClick={() => setLinkOpen(false)} className="px-3 py-1">Cancel</button>
-              <button onClick={applyLink} className="px-3 py-1 bg-primary text-primary-foreground rounded-md">Apply</button>
-            </div>
-          </div>
-        </div>
+        <Modal title="Link" onClose={() => setLinkOpen(false)} dirty={false} testid="rte-link"
+          footer={<>
+            <Btn kind="main" onClick={applyLink} disabled={!linkUrl.trim()}>Done</Btn>
+            {editor.isActive('link') && <Btn onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setLinkOpen(false) }}>Take the link off</Btn>}
+            <Btn onClick={() => setLinkOpen(false)}>Cancel</Btn>
+          </>}>
+          <Field label="Where it goes" error={linkBad ? 'That isn\'t an address. Try one such as www.thaihouse.co.uk/menu.' : undefined}>
+            <input value={linkUrl} onChange={e => { setLinkUrl(e.target.value); setLinkBad(false) }} autoFocus inputMode="url" autoCapitalize="none"
+              placeholder="www.thaihouse.co.uk/menu" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyLink() } }} className={inputCls} />
+          </Field>
+        </Modal>
       )}
     </div>
   )
 
+  // A typed address as the website draws it: https:// put in front of a bare one, never javascript:.
   function applyLink() {
-    const u = linkUrl.trim()
-    if (!u) { editor.chain().focus().unsetLink().run() }
-    else if (isSafeUrl(u)) editor.chain().focus().extendMarkRange('link').setLink({ href: u }).run()
+    if (!linkUrl.trim()) return
+    const href = siteLink(linkUrl)
+    if (!href) { setLinkBad(true); return }
+    editor.chain().focus().extendMarkRange('link').setLink({ href }).run()
     setLinkOpen(false)
   }
 }
@@ -316,21 +313,21 @@ export function RichTextJsonEditor({ value, onChange, readOnly = false, placehol
               if (v === 'p') editor.chain().focus().setParagraph().run()
               else editor.chain().focus().setHeading({ level: Number(v.slice(1)) }).run()
             }}
-            className="text-sm border rounded px-2 h-12 bg-background touch-manipulation">
+            className={PICK}>
             <option value="p">Paragraph</option>
             <option value="h2">Heading</option>
             <option value="h3">Subheading</option>
           </select>
           <Sep />
-          <ToolBtn big active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Bold"><Bold className="w-4 h-4" /></ToolBtn>
-          <ToolBtn big active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic"><Italic className="w-4 h-4" /></ToolBtn>
-          <ToolBtn big active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline"><UnderlineIcon className="w-4 h-4" /></ToolBtn>
+          <ToolBtn active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()} title="Bold"><Bold className="w-4 h-4" /></ToolBtn>
+          <ToolBtn active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()} title="Italic"><Italic className="w-4 h-4" /></ToolBtn>
+          <ToolBtn active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Underline"><UnderlineIcon className="w-4 h-4" /></ToolBtn>
           <Sep />
-          <ToolBtn big active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Bullet list"><List className="w-4 h-4" /></ToolBtn>
-          <ToolBtn big active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Numbered list"><ListOrdered className="w-4 h-4" /></ToolBtn>
+          <ToolBtn active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()} title="Bullet list"><List className="w-4 h-4" /></ToolBtn>
+          <ToolBtn active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()} title="Numbered list"><ListOrdered className="w-4 h-4" /></ToolBtn>
           <Sep />
-          <ToolBtn big onClick={() => editor.chain().focus().undo().run()} title="Undo"><Undo className="w-4 h-4" /></ToolBtn>
-          <ToolBtn big onClick={() => editor.chain().focus().redo().run()} title="Redo"><Redo className="w-4 h-4" /></ToolBtn>
+          <ToolBtn onClick={() => editor.chain().focus().undo().run()} title="Undo"><Undo className="w-4 h-4" /></ToolBtn>
+          <ToolBtn onClick={() => editor.chain().focus().redo().run()} title="Redo"><Redo className="w-4 h-4" /></ToolBtn>
         </div>
       )}
       <div className="relative">
@@ -350,12 +347,11 @@ export function RichTextJsonEditor({ value, onChange, readOnly = false, placehol
   )
 }
 
-function ToolBtn({ active, onClick, title, children, big = false }) {
+// A key of the toolbar, 48 px. It keeps the words chosen: tapping it doesn't take the focus.
+function ToolBtn({ active, onClick, title, children }) {
   return (
-    <button type="button" onClick={onClick} title={title}
-      {...(big ? { 'aria-label': title, 'aria-pressed': !!active, onMouseDown: e => e.preventDefault() } : {})}
-      className={cn(big ? 'w-12 h-12 inline-flex items-center justify-center touch-manipulation' : 'p-1.5',
-        'rounded text-foreground/70 hover:text-foreground hover:bg-accent',
+    <button type="button" onClick={onClick} title={title} aria-label={title} aria-pressed={!!active} onMouseDown={e => e.preventDefault()}
+      className={cn('w-12 h-12 inline-flex items-center justify-center touch-manipulation rounded text-foreground/70 hover:text-foreground hover:bg-accent',
         active && 'bg-primary/15 text-foreground')}>
       {children}
     </button>

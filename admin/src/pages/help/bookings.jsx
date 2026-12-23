@@ -221,15 +221,15 @@ export function Section() {
       <P>
         What guests may do is set per location in Emails &gt; Settings (Guest permissions). The page
         has the logo and main colour your website shows for the booking&apos;s location: its own
-        look where it has one (Website, Brand &amp; theme), else the group&apos;s. Like the website, it
+        look where it has one (Website, Look and layout), else the group&apos;s. Like the website, it
         shows them once you publish: a change you haven&apos;t published yet doesn&apos;t show there, and
         before your first publish the page has no logo and the standard colour.
       </P>
       <P>
-        Its heading is your brand name (<strong>Brand &amp; theme</strong> &gt; Brand identity &gt;{' '}
+        Its heading is your brand name (<strong>Brand &amp; theme</strong>, Name and logo,{' '}
         <strong>Brand name</strong>; left empty, your account name), with the venue&apos;s name
         under it, and the browser tab reads, for example, &quot;Your booking at Soho &ndash; One
-        Thai&quot;. A location with its own look and its own Site name is headed with that name
+        Thai&quot;. A venue with its own look and a name of its own there is headed with that name
         instead, for example &quot;One Thai Soho&quot;. A name change shows at once: it
         doesn&apos;t wait for Publish.
       </P>

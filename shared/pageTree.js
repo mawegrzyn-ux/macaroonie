@@ -149,15 +149,15 @@ const builtInTitle = key => SYSTEM_PAGES[key]?.title || 'A built-in page'
 export function nestingProblem(page, parentId, pages) {
   const list = pages || []
   const hasInside = !!page.id && list.some(p => p.parent_id === page.id && p.id !== page.id)
-  if (hasInside && page.kind === 'modal') return 'It has pages inside it, so it can\'t be a modal: move them out first'
+  if (hasInside && page.kind === 'modal') return 'It has pages inside it, so it can\'t be a pop-up: move them out first'
   if (!parentId) return null
   // A modal or a built-in page sits inside no page at all, whichever page is named.
-  if (page.kind === 'modal') return 'A modal can\'t sit inside a page'
+  if (page.kind === 'modal') return 'A pop-up can\'t sit inside a page'
   if (page.system_key) return builtInTitle(page.system_key) + ' stays at its own address, so it can\'t sit inside a page'
   const byId = new Map(list.map(p => [p.id, p]))
   const parent = byId.get(parentId)
   if (!parent) return 'That page isn\'t one of this site\'s pages'
-  if (parent.kind === 'modal') return 'A page can\'t sit inside a modal'
+  if (parent.kind === 'modal') return 'A page can\'t sit inside a pop-up'
   if (parent.system_key) return 'A page can\'t sit inside ' + builtInTitle(parent.system_key)
   if (page.id) {
     for (let p = parent, seen = new Set(); p && !seen.has(p.id); p = byId.get(p.parent_id)) {

@@ -4,10 +4,8 @@
 // page builder. Each entry has:
 //
 //   key:           unique block-type identifier (matches Eta partial name)
-//   label:         what's shown in the picker
-//   description:   one-line tooltip in the picker
 //   icon:          lucide-react component
-//   category:      grouping in the block picker ('hero' | 'content' | 'data' | 'layout')
+//   label, description, category, also: from BLOCK_WORDS (builderWords.js)
 //   defaultData:   shape created when the user adds this block
 //   editor:        React component rendered when the user expands the block
 //                  to edit it. Receives { data, onChange, scope }.
@@ -17,7 +15,7 @@
 //                  display options (label, layout, etc.) but not content.
 //
 // To add a new block type:
-//   1. Add an entry to BLOCKS below
+//   1. Add an entry to LIST below, and its words to BLOCK_WORDS (builderWords.js)
 //   2. Add a matching Eta partial under views/site/templates/<key>.eta
 //      that knows how to render the block with merged config + data
 //   3. Add the partial dispatch line to block-renderer.eta
@@ -41,6 +39,7 @@ import { FaqEditor }           from './editors/FaqEditor'
 import { ColumnsEditor }       from './editors/ColumnsEditor'
 import { TabsEditor }          from './editors/TabsEditor'
 import { SLOT_FIELD }          from './blockTree'
+import { BLOCK_GROUPS, BLOCK_WORDS, WIDTHS } from './builderWords'
 import { ANCHOR_FALLBACK, sanitizeAnchorId, resolveBlockAnchor } from '@shared/blockAnchors.js'
 import { GuestplanWidgetEditor } from './editors/GuestplanWidgetEditor'
 import { OnlineOrderingEditor } from './editors/OnlineOrderingEditor'
@@ -63,11 +62,7 @@ import {
 // `container` field controlling whether the block is boxed (within the
 // site's max-width) or full-bleed. New blocks should set this in their
 // defaultData; rendering reads `data.container` and switches the wrapper.
-export const CONTAINER_OPTIONS = [
-  { value: 'boxed', label: 'Boxed',     hint: 'Stays within the site\u2019s container width.' },
-  { value: 'wide',  label: 'Wide',      hint: 'A bit wider than boxed.' },
-  { value: 'full',  label: 'Full bleed', hint: 'Edge-to-edge of the viewport.' },
-]
+export const CONTAINER_OPTIONS = WIDTHS
 export const DEFAULT_CONTAINER = 'boxed'
 
 // Blocks that should NOT show the container width control in the inspector
@@ -77,11 +72,11 @@ export const DEFAULT_CONTAINER = 'boxed'
 export const NO_CONTAINER_BLOCKS = new Set(['divider', 'header', 'footer', 'scrolling_text', 'online_ordering'])
 
 // Blocks whose own editor sets their width (Narrow, Boxed, Wide: the gift
-// voucher shop, and from W3 the balance look-up) and whose partial knows no
+// voucher shop and balance look-up, the loyalty card) and whose partial knows no
 // full bleed: the inspector leaves its Container width row out, so two rows
 // never write data.container and Full bleed is never offered for nothing,
 // but keeps the Boxed inset (gift vouchers W2 review fixes).
-export const OWN_WIDTH_BLOCKS = new Set(['voucher_shop', 'voucher_balance'])
+export const OWN_WIDTH_BLOCKS = new Set(['voucher_shop', 'voucher_balance', 'loyalty_card'])
 
 // Blocks whose partial caps their own width by the Container width (Boxed
 // 640 to 780 px, Wide 900 to 1100 px, Full bleed none): inside a column the
@@ -95,23 +90,17 @@ export const CAPPED_WIDTH_BLOCKS = new Set([
 export const PIN_TO_TOP    = new Set(['header'])
 export const PIN_TO_BOTTOM = new Set(['footer'])
 
-export const BLOCKS = [
+const LIST = [
   // ── Site shell — header / footer ─────────────────────────
   {
     key:         'header',
-    label:       'Header',
-    description: 'Sticky site header — logo, nav links, booking CTA. Lives at the top of every page.',
     icon:        PanelTop,
-    category:    'shell',
     defaultData: BLOCK_DEFAULTS.header,
     editor: HeaderBlockEditor,
   },
   {
     key:         'footer',
-    label:       'Footer',
-    description: 'Site footer — brand block, custom columns, legal links, copyright.',
     icon:        PanelBottom,
-    category:    'shell',
     defaultData: BLOCK_DEFAULTS.footer,
     editor: FooterBlockEditor,
   },
@@ -119,102 +108,69 @@ export const BLOCKS = [
   // ── Themed content blocks ────────────────────────────────
   {
     key:         'scrolling_text',
-    label:       'Scrolling text',
-    description: 'Scrolling band of phrases — dish names, taglines. In the theme\'s accent font unless you pick another. Colours and font sizes track the theme.',
     icon:        Megaphone,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.scrolling_text,
     editor: ScrollingTextEditor,
   },
   {
     key:         'story_with_stamp',
-    label:       'Story with stamp',
-    description: 'Two-column story section with optional dashed-pill "X years" stamp.',
     icon:        BookText,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.story_with_stamp,
     editor: StoryWithStampEditor,
   },
   {
     key:         'dish_list',
-    label:       'Dish menu',
-    description: 'Multi-column dish menu with name, native script, heat dots, price, and description.',
     icon:        ChefHat,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.dish_list,
     editor: DishListEditor,
   },
   {
     key:         'menu_inline',
-    label:       'Menu (inline)',
-    description: 'Embeds a structured menu (sections + dishes + variants + dietary tags) on the page. Pick which menu, sections, or specific dishes to render.',
     icon:        MenuIcon,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.menu_inline,
     editor:      MenuInlineEditor,
     pullsFromConfig: false,
   },
   {
     key:         'order_options',
-    label:       'Order options',
-    description: 'Takeaway / delivery card grid — eyebrow, heading with script accent, intro text, and 1-N cards (tag, optional badge, title, description, button).',
     icon:        ShoppingBag,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.order_options,
     editor: OrderOptionsEditor,
   },
   {
     key:         'reviews_band',
-    label:       'Reviews band',
-    description: 'A coloured strip with 1–4 customer testimonials and stars.',
     icon:        Quote,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.reviews_band,
     editor: ReviewsBandEditor,
   },
 
   {
     key:         'hero',
-    label:       'Hero',
-    description: 'Composable hero — eyebrow, centered logo with optional flourishes, rich heading (with inline script accents), subheading, multiple CTAs.',
     icon:        Sparkles,
-    category:    'hero',
     defaultData: BLOCK_DEFAULTS.hero,
     editor: HeroEditor,
   },
   {
     key:         'heading',
-    label:       'Heading',
-    description: 'A section title: H1 to H4, optional small line above and line below, font, colour and decoration.',
     icon:        Heading,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.heading,
     editor:      HeadingEditor,
   },
   {
     key:         'text',
-    label:       'Rich text',
-    description: 'A block of formatted text — headings, lists, links, inline images.',
     icon:        Type,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.text,
     editor: TextEditor,
   },
   {
     key:         'image',
-    label:       'Image',
-    description: 'A single image with optional caption.',
     icon:        ImageIcon,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.image,
     editor: ImageBlockEditor,
   },
   {
     key:         'cta_strip',
-    label:       'CTA strip',
-    description: 'A coloured band with a heading, up to 3 buttons and an optional icon or picture. Good for bookings and sign-ups.',
     icon:        AlignLeft,
-    category:    'content',
     // Every setting and what it does: shared/ctaBlock.js.
     // A new strip is a band in the brand colour (the Design tab's Brand scheme).
     defaultData: BLOCK_DEFAULTS.cta_strip,
@@ -222,96 +178,66 @@ export const BLOCKS = [
   },
   {
     key:         'gallery',
-    label:       'Gallery',
-    description: 'Image gallery sourced from your Media library. Pick a category or hand-pick specific images, and give any picture words and a button.',
     icon:        Layout,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.gallery,
     editor:      GalleryEditor,
     pullsFromConfig: false,
   },
   {
     key:         'opening_hours',
-    label:       'Opening hours',
-    description: 'Weekly schedule. Pulled from manual entries or venue schedule.',
     icon:        Clock,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.opening_hours,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
   {
     key:         'find_us',
-    label:       'Find us',
-    description: 'Address + map. Pulled from your contact details.',
     icon:        MapPin,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.find_us,
     editor:      FindUsEditor,
     pullsFromConfig: true,
   },
   {
     key:         'contact',
-    label:       'Contact',
-    description: 'Phone, email, social links.',
     icon:        Phone,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.contact,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
   {
     key:         'reservations_widget',
-    label:       'Booking widget',
-    description: 'Embeds the live booking widget for the chosen venue. Per-block overrides for header text, button colour, font, radii, and the "larger party" message.',
     icon:        Calendar,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.reservations_widget,
     editor:      ReservationsWidgetEditor,
     pullsFromConfig: true,
   },
   {
     key:         'online_ordering',
-    label:       'Online ordering',
-    description: 'The online ordering menu, basket and checkout. Already on your built-in Order online page (/order); add it to another page to take orders there too. One per page.',
     icon:        ShoppingBag,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.online_ordering,
     editor:      OnlineOrderingEditor,
   },
   {
     key:         'promo_cta',
-    label:       'Promo',
-    description: 'Advertises one online-ordering promotion with a button to the ordering page that has the offer ready. Hides itself when the promotion is off, ended or used up.',
     icon:        BadgePercent,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.promo_cta,
     editor:      PromoCtaEditor,
   },
   {
     key:         'loyalty_cta',
-    label:       'Loyalty',
-    description: 'Promotes your loyalty programme (how points and stamps are earned, a few rewards) with a button to join or sign in at /loyalty. Shows nothing while loyalty or its web app is off.',
     icon:        Star,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.loyalty_cta,
     editor:      LoyaltyCtaEditor,
   },
   {
     key:         'loyalty_card',
-    label:       'Loyalty card',
-    description: 'The guest\'s own loyalty card: join or sign in with an emailed code, then their QR card, points, stamp cards, rewards and history. On the built-in Loyalty page (/loyalty); it can go on any page. Shows nothing while loyalty or its web app is off.',
     icon:        QrCode,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.loyalty_card,
     editor:      LoyaltyCardEditor,
   },
   {
     key:         'voucher_shop',
-    label:       'Gift voucher shop',
-    description: 'Sells your gift vouchers: the guest picks a design and an amount, for themselves or for someone else, sees the card as it will look, and pays by card. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
     icon:        Ticket,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.voucher_shop,
     editor:      VoucherShopEditor,
   },
@@ -319,90 +245,70 @@ export const BLOCKS = [
     // Seeded on the built-in Gift vouchers page under the shop (migration 331);
     // built by gift vouchers step W3. See blocks/voucher_balance.eta.
     key:         'voucher_balance',
-    label:       'Gift voucher balance',
-    description: 'Guests check what is left on a gift voucher with its code and the email it was sent to, or sign in to their account to see their vouchers and show their codes. On the built-in Gift vouchers page (/vouchers); it can go on any page. Only offered while gift vouchers are switched on, and shows nothing while they are off.',
     icon:        Search,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.voucher_balance,
     editor:      VoucherBalanceEditor,
   },
   {
     key:         'ai_chat',
-    label:       'AI chat',
-    description: 'A chat that answers guests and books, changes or cancels tables. Only shows while Chat on your website is switched on (Pepper page, Settings).',
     icon:        MessageCircle,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.ai_chat,
     editor:      AiChatEditor,
   },
   {
     key:         'guestplan_widget',
-    label:       'Guestplan booking widget',
-    description: 'Embeds a Guestplan booking widget via their official loader script and access key. Third-party — look and feel is controlled by Guestplan, not this theme.',
     icon:        ExternalLink,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.guestplan_widget,
     editor:      GuestplanWidgetEditor,
   },
   {
     key:         'menu_pdfs',
-    label:       'PDF menus',
-    description: 'Lists the location\'s uploaded PDF menus. Only offered while PDF menus are switched on.',
     icon:        BookOpen,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.menu_pdfs,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
   {
     key:         'allergens',
-    label:       'Allergens',
-    description: 'Allergen info, either as a PDF download or a structured table.',
     icon:        AlertTriangle,
-    category:    'data',
     defaultData: BLOCK_DEFAULTS.allergens,
     editor:      DataBlockEditor,
     pullsFromConfig: true,
   },
   {
     key:         'faq',
-    label:       'FAQ',
-    description: 'Q & A list — for parking, dietary, accessibility, etc.',
     icon:        FileText,
-    category:    'content',
     defaultData: BLOCK_DEFAULTS.faq,
     editor: FaqEditor,
   },
   {
     key:         'divider',
-    label:       'Divider',
-    description: 'A visual break — line, space, or shape.',
     icon:        Minus,
-    category:    'layout',
     defaultData: BLOCK_DEFAULTS.divider,
     editor:      DividerEditor,
   },
   {
     key:         'columns',
-    label:       'Columns',
-    description: 'A row of 1–4 columns, each holding any other blocks.',
     icon:        Columns,
-    category:    'layout',
     isContainer: true,
     defaultData: BLOCK_DEFAULTS.columns,
     editor: ColumnsEditor,
   },
   {
     key:         'tabs',
-    label:       'Tabs',
-    description: 'Tabs that each hold any other blocks; visitors switch between them.',
     icon:        Folders,
-    category:    'layout',
     isContainer: true,
     defaultData: BLOCK_DEFAULTS.tabs,
     editor: TabsEditor,
   },
 ]
+
+// Each block's name, its one line and its group in the Add a block window are
+// builderWords.js's, in the order they are listed there.
+const ORDER = Object.keys(BLOCK_WORDS)
+export const BLOCKS = LIST
+  .map(b => ({ ...b, label: BLOCK_WORDS[b.key].name, description: BLOCK_WORDS[b.key].line, category: BLOCK_WORDS[b.key].group, also: BLOCK_WORDS[b.key].also }))
+  .sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key))
 
 export const BLOCK_BY_KEY = Object.fromEntries(BLOCKS.map(b => [b.key, b]))
 
@@ -443,13 +349,7 @@ export function newBlock(key) {
   return newBlockOf(key, () => crypto.randomUUID())
 }
 
-export const BLOCK_CATEGORIES = [
-  { key: 'shell',   label: 'Site shell (header / footer)' },
-  { key: 'hero',    label: 'Hero' },
-  { key: 'content', label: 'Content' },
-  { key: 'layout',  label: 'Layout' },
-  { key: 'data',    label: 'Live data' },
-]
+export const BLOCK_CATEGORIES = BLOCK_GROUPS
 
 // ── Starting templates ──────────────────────────────────────
 //
@@ -469,8 +369,8 @@ export const BLOCK_CATEGORIES = [
 export const PAGE_TEMPLATES = [
   {
     key:         'restaurant-classic',
-    label:       'Restaurant — Classic',
-    description: 'Warm, traditional layout. Hero, story, gallery, menu PDFs, opening hours, find us, contact.',
+    label:       'Classic restaurant',
+    description: 'Warm and traditional: your story, pictures, menus, hours and how to find you.',
     style_pack:  'classic',
     blocks: [
       { type: 'hero',          data: { design: HERO_DESIGN, heading: 'Welcome', subheading: 'Seasonal food, served all day.', ctas: [{ text: 'Book a table', link: '#reservations', style: 'primary' }], height: 'large' } },
@@ -484,8 +384,8 @@ export const PAGE_TEMPLATES = [
   },
   {
     key:         'modern-bistro',
-    label:       'Modern Bistro',
-    description: 'Editorial, full-bleed hero, transparent header. Two-column about, CTA strip, menu PDFs, booking widget.',
+    label:       'Modern bistro',
+    description: 'A big picture across the page, then your story, a banner, menus and table booking.',
     style_pack:  'modern',
     blocks: [
       { type: 'hero',           data: { design: HERO_DESIGN, heading: 'Tonight, well-fed.', subheading: 'Modern bistro in the heart of town.', ctas: [{ text: 'Reserve a table', link: '#reservations', style: 'primary' }], height: 'medium', align: 'left' } },
@@ -499,8 +399,8 @@ export const PAGE_TEMPLATES = [
   },
   {
     key:         'minimal-cafe',
-    label:       'Minimal Café',
-    description: 'Clean and quick. Classic shell, minimal blocks: hero, menu PDFs, hours, find us, single image, contact.',
+    label:       'Simple cafe',
+    description: 'Short and clean: menus, hours, a picture and how to find you.',
     style_pack:  'classic',
     blocks: [
       { type: 'hero',          data: { design: HERO_DESIGN, heading: 'Coffee. Cake. Quiet.', subheading: '', ctas: [], height: 'small' } },
@@ -523,7 +423,7 @@ export const PAGE_TEMPLATES = [
     // The key stays 'onethai': it names the template's style pack.
     key:         'onethai',
     label:       'Thai cafe',
-    description: 'Full block layout in burgundy and cream, a classic serif with handwritten accents: header, hero, scrolling text band, story, your menu, your reviews, find us, contact, booking, footer. Edit each block to make it yours.',
+    description: 'A full page in burgundy and cream with handwritten touches: your story, menu, reviews, booking and more.',
     style_pack:  'onethai',
     template_key: 'onethai',
     theme_defaults: {
@@ -605,8 +505,8 @@ export const PAGE_TEMPLATES = [
   },
   {
     key:         'from-scratch',
-    label:       'From scratch',
-    description: 'Empty page. Pick blocks one by one. Keeps your current style.',
+    label:       'An empty page',
+    description: 'You add the blocks yourself. The look of the website stays as it is.',
     style_pack:  null,
     blocks: [],
   },

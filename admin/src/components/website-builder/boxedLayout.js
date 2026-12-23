@@ -1,14 +1,6 @@
 // Shared boxed-layout tokens for admin canvas + theme form.
 // Keep in sync with api/src/views/site/shared/head.eta (--boxed-pad).
 
-export const BOXED_STEPS = [
-  { value: 1, label: '1', hint: 'Tight' },
-  { value: 2, label: '2', hint: 'Default' },
-  { value: 3, label: '3', hint: 'Comfortable' },
-  { value: 4, label: '4', hint: 'Roomy' },
-  { value: 5, label: '5', hint: 'Wide gutter' },
-]
-
 export const DEFAULT_BOXED_STEP = 2
 export const DEFAULT_CONTAINER_MAX_PX = 1100
 

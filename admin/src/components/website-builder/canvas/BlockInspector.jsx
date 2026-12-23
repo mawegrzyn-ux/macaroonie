@@ -1,27 +1,43 @@
 // canvas/BlockInspector.jsx
+//
+// The settings of the selected block, in the builder's side column
+// (PageBuilder, which sets its height). Three tabs:
+//
+//   What it says   the block's own editor (editors/)
+//   Look           how it looks, the same for every block (DesignPanel,
+//                  shared/blockStyle.js), with its width
+//   More           its name, Hide from guests, Lock, and folded: the name a
+//                  link finds it by and a CSS class for a web designer
+//
+// The tab stays as it is when another block is selected, so several blocks
+// can be styled one after another.
+//
+// A locked block (step E3, shared/blockLocks.js) shows its settings but can't
+// be changed: they sit in a disabled fieldset, and only an owner or an admin
+// sees Unlock.
 
 import { useEffect, useState } from 'react'
-import { X, Lock, Unlock, EyeOff } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { UNSTYLED_BLOCKS, normaliseDesign, blockCssClass } from '@shared/blockStyle.js'
+import { ArrowRight, X, Lock, Unlock, EyeOff } from 'lucide-react'
+import { Btn, Check, IconBtn, Note, Tabs } from '@/components/kit'
+import { UNSTYLED_BLOCKS, blockCssClass } from '@shared/blockStyle.js'
 import { DesignPanel } from './DesignPanel'
 import {
   BLOCK_BY_KEY, CONTAINER_OPTIONS, NO_CONTAINER_BLOCKS, OWN_WIDTH_BLOCKS, CAPPED_WIDTH_BLOCKS, DEFAULT_CONTAINER,
   sanitizeAnchorId, ANCHOR_FALLBACK,
 } from '../blockRegistry'
-import { BOXED_STEPS, DEFAULT_BOXED_STEPS } from '../boxedLayout'
-import { FormRow } from '../shared'
+import { DEFAULT_BOXED_STEPS } from '../boxedLayout'
+import { spaceChoices } from '../builderWords'
+import { Choice, Fold, Hint, Line, List } from '../editors/parts'
 
-// Three tabs (website builder step D1): Content (the block's own editor),
-// Design (its width and data.design, shared/blockStyle.js) and Advanced (the
-// anchor; since steps D2 and E3 also its name, Hide, Lock and a CSS class
-// name). The tab stays as it is when another block is selected, so several
-// blocks can be styled one after another.
-//
-// A locked block (step E3, shared/blockLocks.js) shows its settings but can't
-// be changed: Content and Design sit in a disabled fieldset, and only an
-// owner or an admin sees Unlock.
-const TABS = [['content', 'Content'], ['design', 'Design'], ['advanced', 'Advanced']]
+const TABS = [{ key: 'content', label: 'What it says' }, { key: 'design', label: 'Look' }, { key: 'advanced', label: 'More' }]
+
+function lockedWords(ownLock, canLock, onMore) {
+  if (!canLock) return ownLock
+    ? 'This block is locked. Only an owner or an admin can change it or unlock it.'
+    : 'This block is inside a locked block, so it can\'t be changed. Only an owner or an admin can unlock that one.'
+  if (!ownLock) return 'This block is inside a locked block, so it can\'t be changed until that one is unlocked. More, on the page beside this block, takes you to it.'
+  return onMore ? 'This block is locked. Unlock it below to change it.' : 'This block is locked. Unlock it under More to change it.'
+}
 
 export function BlockInspector({
   block, onChange, onFlags, onToggleLock, locked = false, canLock = false,
@@ -45,29 +61,20 @@ export function BlockInspector({
   const def = BLOCK_BY_KEY[block.type]
   const Editor = def?.editor
   const Icon = def?.icon
+  const typeName = def?.label || block.type
   // A block with its own width row (OWN_WIDTH_BLOCKS) keeps the inset but not this row.
   const ownWidth = OWN_WIDTH_BLOCKS.has(block.type)
   // Inside a column (or a tab) a block takes the column's width: no
-  // Container width row there (website builder step L1), except for a block
-  // that caps its own width by it (CAPPED_WIDTH_BLOCKS: Full bleed fills
-  // the column, Boxed keeps it narrower).
+  // width row there (website builder step L1), except for a block that caps
+  // its own width by it (CAPPED_WIDTH_BLOCKS: Edge to edge fills the column,
+  // Normal keeps it narrower).
   const capped = CAPPED_WIDTH_BLOCKS.has(block.type)
   const showContainer = !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && (!nested || capped)
   const containerValue = block.data?.container || DEFAULT_CONTAINER
-  const boxedStep = block.data?.boxed_step || ''
+  const chrome = block.type === 'header' || block.type === 'footer'
+  const ownLock = !!block.locked
 
-  function setContainer(v) {
-    onChange({ ...block, data: { ...block.data, container: v } })
-  }
-
-  function setBoxedStep(v) {
-    onChange({ ...block, data: { ...block.data, boxed_step: v } })
-  }
-
-  function setAnchor(raw) {
-    onChange({ ...block, data: { ...block.data, anchor_id: sanitizeAnchorId(raw) } })
-  }
-
+  const set = (k, v) => onChange({ ...block, data: { ...block.data, [k]: v } })
   function setCssClass(raw) {
     setCssDraft(raw)
     const data = { ...block.data }
@@ -75,231 +82,115 @@ export function BlockInspector({
     if (clean) data.css_class = clean; else delete data.css_class
     onChange({ ...block, data })
   }
-  const chrome = block.type === 'header' || block.type === 'footer'
-  const ownLock = !!block.locked
-
-  const fallbackAnchor = ANCHOR_FALLBACK[block.type] || ''
-  const showInset = !NO_CONTAINER_BLOCKS.has(block.type) && (ownWidth || nested || containerValue !== 'full')
-  const styled = !UNSTYLED_BLOCKS.has(block.type)
-  const hasDesign = styled || showContainer || showInset
-  const shown = tab === 'design' && !hasDesign ? 'content' : tab
-  const tabs = TABS.filter(([k]) => k !== 'design' || hasDesign)
-  const designSet = styled && Object.keys(normaliseDesign(block.data?.design)).length > 0
-
   function setDesign(design) {
     const data = { ...block.data }
     if (design) data.design = design; else delete data.design
     onChange({ ...block, data })
   }
 
+  const fallbackAnchor = ANCHOR_FALLBACK[block.type] || ''
+  const anchor = block.data?.anchor_id || fallbackAnchor
+  const showInset = !NO_CONTAINER_BLOCKS.has(block.type) && (ownWidth || nested || containerValue !== 'full')
+  const styled = !UNSTYLED_BLOCKS.has(block.type)
+  const hasDesign = styled || showContainer || showInset
+  const shown = tab === 'design' && !hasDesign ? 'content' : tab
+
   return (
-    // In the builder's side column (PageBuilder), which sets its height.
-    <aside data-testid="block-inspector" className="border rounded-lg bg-background flex flex-col w-full flex-1 min-h-0">
-      <div className="flex items-center gap-2 px-4 py-3 border-b">
-        {Icon && <Icon className="w-4 h-4 text-primary" />}
-        <p className="text-sm font-semibold flex-1 truncate">
-          {block.name ? <>{block.name} <span className="font-normal text-muted-foreground">({def?.label || block.type})</span></> : (def?.label || block.type)}
-        </p>
-        {locked && <Lock className="w-4 h-4 text-primary shrink-0" aria-label="Locked" />}
-        {block.hidden && <EyeOff className="w-4 h-4 text-amber-700 shrink-0" aria-label="Hidden on the site" />}
-        <button type="button" onClick={onClose} aria-label="Close the block settings" title="Close the block settings"
-          className="w-12 h-12 -my-3 -mr-3 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-accent touch-manipulation">
-          <X className="w-4 h-4" />
-        </button>
+    <aside data-testid="block-inspector" aria-label={'Settings of ' + (block.name || typeName)} className="border rounded-xl bg-background flex flex-col w-full flex-1 min-h-0">
+      <div className="flex items-center gap-2 pl-4 pr-1 pt-1">
+        {Icon && <Icon className="w-5 h-5 shrink-0 text-muted-foreground" />}
+        <div className="flex-1 min-w-0">
+          <h2 className="text-base font-extrabold truncate">{block.name || typeName}</h2>
+          {block.name && <p className="text-sm text-muted-foreground truncate -mt-0.5">{typeName}</p>}
+        </div>
+        {locked && <Lock className="w-4 h-4 shrink-0" aria-label="Locked" />}
+        {block.hidden && <EyeOff className="w-4 h-4 text-amber-800 shrink-0" aria-label="Hidden from guests" />}
+        <IconBtn icon={X} label="Close these settings" onClick={onClose} />
       </div>
-      <div role="tablist" aria-label="Block settings" className="grid border-b px-2 gap-1"
-        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
-        {tabs.map(([k, label]) => (
-          <button key={k} type="button" role="tab" id={`bi-tab-${k}`} aria-selected={shown === k} aria-controls="bi-panel"
-            onClick={() => setTab(k)}
-            className={cn('min-h-[48px] text-sm touch-manipulation border-b-2 -mb-px inline-flex items-center justify-center gap-1.5',
-              shown === k ? 'border-primary text-primary font-semibold' : 'border-transparent text-muted-foreground hover:text-foreground')}>
-            {label}
-            {k === 'design' && designSet && <span role="img" className="w-1.5 h-1.5 rounded-full bg-primary" aria-label="(changed)" />}
-          </button>
-        ))}
+      <div className="px-3 pb-3">
+        <Tabs label="Settings of this block" value={shown} onChange={setTab} tabs={TABS.filter(t => t.key !== 'design' || hasDesign)} className="w-full [&>button]:flex-1 [&>button]:px-2" />
       </div>
-      <div className="flex-1 overflow-y-auto p-4 space-y-5" role="tabpanel" id="bi-panel" aria-labelledby={`bi-tab-${shown}`}>
-        {locked && (
-          <p className="text-sm rounded-md border border-primary/30 bg-primary/5 px-3 py-2 flex items-start gap-2" data-testid="locked-note">
-            <Lock className="w-4 h-4 shrink-0 mt-0.5 text-primary" />
-            <span>{ownLock
-              ? (canLock
-                ? (shown === 'advanced' ? 'This block is locked, so it can\'t be changed. Unlock it below to change it.'
-                  : 'This block is locked, so it can\'t be changed. Unlock it on the Advanced tab to change it.')
-                : 'This block is locked: only an owner or an admin can change it or unlock it.')
-              : (canLock
-                ? 'This block is inside a locked block, so it can\'t be changed until that one is unlocked: select it (More on the toolbar, then Select the Columns or Tabs block around it) and unlock it on its Advanced tab.'
-                : 'This block is inside a locked block, so it can\'t be changed: only an owner or an admin can unlock it.')}</span>
-          </p>
-        )}
-        <fieldset disabled={locked} inert={locked ? '' : undefined} className="space-y-5 min-w-0 border-0 p-0 m-0">
-        {shown === 'design' && (showContainer || showInset) && (
-          <section>
-            {/* "Width", not "Layout": several blocks' own settings have a Layout
-                heading. The panel's own headings are larger than the blocks'. */}
-            <h3 className="text-[13px] font-semibold text-foreground mb-2">Width</h3>
-            {nested && !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && !capped && (
-              <p className="text-xs text-muted-foreground mb-2" data-testid="nested-width-note">
-                Inside a column or a tab this block takes its width.
-              </p>
-            )}
-            {showContainer && (
-              <FormRow label="Container width" hint={nested
-                ? 'Inside a column or a tab: Full bleed fills it; Boxed and Wide keep this block narrower when there is room.'
-                : 'Boxed stays within the site container; full bleed is edge-to-edge.'}>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {CONTAINER_OPTIONS.map(opt => (
-                    <button key={opt.value} type="button"
-                      onClick={() => setContainer(opt.value)}
-                      title={opt.hint}
-                      className={`text-sm border rounded-md py-2 min-h-[48px] touch-manipulation
-                        ${containerValue === opt.value
-                          ? 'bg-primary/10 border-primary text-primary font-medium'
-                          : 'hover:bg-accent'}`}>
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </FormRow>
-            )}
-            {showInset && (
-              <FormRow label="Boxed inset" hint="Blank uses the theme default (Brand & theme).">
-                <div className="grid grid-cols-6 gap-1">
-                  <button type="button" onClick={() => setBoxedStep('')}
-                    className={`text-xs border rounded-md py-2 min-h-[48px] touch-manipulation ${
-                      !boxedStep ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent'}`}>
-                    Theme
-                  </button>
-                  {BOXED_STEPS.map(s => {
-                    const cfg = steps[s.value - 1]
-                    return (
-                      <button key={s.value} type="button"
-                        title={`${s.hint} — ${cfg.value}${cfg.unit}${cfg.mobile_value != null ? `, ${cfg.mobile_value}${cfg.mobile_unit || cfg.unit} on phones` : ''}`}
-                        onClick={() => setBoxedStep(s.value)}
-                        className={`text-xs border rounded-md py-1 min-h-[48px] touch-manipulation leading-tight ${
-                          Number(boxedStep) === s.value ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent'}`}>
-                        <span className="block">{s.label}</span>
-                        <span className="block text-[9px] text-muted-foreground">{cfg.value}{cfg.unit}</span>
-                        {cfg.mobile_value != null && (
-                          <span className="block text-[9px] text-muted-foreground">{cfg.mobile_value}{cfg.mobile_unit || cfg.unit} mob</span>
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-              </FormRow>
-            )}
-          </section>
-        )}
-
-        {shown === 'design' && styled && (
-          <DesignPanel design={block.data?.design} onChange={setDesign} colours={colours} boxedSteps={steps} type={block.type} />
-        )}
-
-        {shown === 'advanced' && (
-        <section>
-          <h3 className="text-[13px] font-semibold text-foreground mb-2">This block</h3>
-          <FormRow label="Name" hint="Only in the builder: the outline, the block's label and the publish check show it.">
-            <input
-              value={block.name || ''}
-              onChange={e => onFlags?.({ name: e.target.value.slice(0, 60) })}
-              onBlur={e => { const v = e.target.value.trim(); if (v !== (block.name || '')) onFlags?.({ name: v }) }}
-              placeholder={def?.label || 'Block'}
-              maxLength={60}
-              data-testid="block-name"
-              className="w-full text-sm border rounded-md px-2 py-1.5 min-h-[48px] touch-manipulation"
-            />
-          </FormRow>
-          {!chrome && (
-            <label className="flex items-start gap-3 min-h-[48px] py-2 text-sm cursor-pointer touch-manipulation">
-              <input type="checkbox" checked={!!block.hidden} onChange={e => onFlags?.({ hidden: e.target.checked })}
-                className="w-5 h-5 shrink-0 mt-0.5" data-testid="block-hidden" />
-              <span>
-                <span className="font-medium">Hide on the site</span>
-                <span className="block text-xs text-muted-foreground">It stays here, faded, to show again later; visitors don&apos;t see it, and links to it stop working. To hide it only on phones or only on computers, use Show on (Design tab).</span>
-              </span>
-            </label>
+      <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6 pt-1 space-y-5 border-t" role="tabpanel" data-tab={shown}>
+        {locked && <Note tone="info" testid="locked-note" className="mt-4">{lockedWords(ownLock, canLock, shown === 'advanced')}</Note>}
+        <fieldset disabled={locked} inert={locked ? '' : undefined} className="space-y-5 min-w-0 border-0 p-0 m-0 pt-4">
+          {shown === 'content' && (Editor
+            ? <Editor data={block.data} onChange={(data) => onChange({ ...block, data })} blockType={block.type}
+                onJumpTo={onJumpTo} openDesign={hasDesign ? () => setTab('design') : undefined} />
+            : <Hint>There is nothing to set for this block.</Hint>)}
+          {shown === 'content' && styled && block.type !== 'hero' && (
+            // Where a new page builder looks for colours: the Look tab, for every block.
+            <div className="border-t pt-4">
+              <Btn onClick={() => setTab('design')} data-testid="content-to-design">Colours, background and space <ArrowRight className="w-4 h-4" /></Btn>
+            </div>
           )}
-        </section>
-        )}
-        {shown === 'advanced' && (
-        <section>
-          <h3 className="text-[13px] font-semibold text-foreground mb-2">Link to this block</h3>
-          <FormRow label="Anchor ID"
-            hint={fallbackAnchor
-              ? `Link here with #${fallbackAnchor} (default) or a custom id. Header buttons use this.`
-              : 'Link to this block with e.g. #menu. Used by header nav, hero buttons, and in-page links.'}>
-            <input
-              value={block.data?.anchor_id || ''}
-              onChange={e => setAnchor(e.target.value)}
-              placeholder={fallbackAnchor || 'e.g. menu'}
-              className="w-full text-sm border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation"
-            />
-          </FormRow>
-        </section>
-        )}
-        {shown === 'advanced' && styled && (
-        <section>
-          <h3 className="text-[13px] font-semibold text-foreground mb-2">CSS class name</h3>
-          <FormRow label="Class name" hint="For a style your web designer adds to the site. Letters, numbers, - and _, up to 3 names. Names starting with blk- are the site's own and are left out.">
-            <input
-              value={cssDraft ?? (block.data?.css_class || '')}
-              onChange={e => setCssClass(e.target.value)}
-              onBlur={() => setCssDraft(null)}
-              placeholder="e.g. summer-offer"
-              data-testid="block-css-class"
-              className="w-full text-sm border rounded-md px-2 py-1.5 font-mono min-h-[48px] touch-manipulation"
-            />
-            {cssDraft != null && cssDraft.trim().replace(/\s+/g, ' ') !== (block.data?.css_class || '') && (
-              <p className="text-xs text-amber-800 mt-1" data-testid="block-css-saved-as">
-                {block.data?.css_class ? 'Saved as: ' + block.data.css_class : 'Nothing that can be used yet: it isn\'t saved.'}
-              </p>
-            )}
-          </FormRow>
-        </section>
-        )}
 
-        {shown === 'content' && (Editor ? (
-          <section>
-            <h3 className="text-[13px] font-semibold text-foreground mb-2">{(def?.label || 'Block') + ' settings'}</h3>
-            <Editor
-              data={block.data}
-              onChange={(data) => onChange({ ...block, data })}
-              blockType={block.type}
-              onJumpTo={onJumpTo}
-              openDesign={hasDesign ? () => setTab('design') : undefined}
-            />
-          </section>
-        ) : (
-          <p className="text-sm text-muted-foreground">No options for this block.</p>
-        ))}
-        {shown === 'content' && styled && block.type !== 'hero' && (
-          // Where the old Background options went: the Design tab, for every block.
-          <button type="button" onClick={() => setTab('design')} data-testid="content-to-design"
-            className="w-full text-left text-sm border rounded-md px-3 min-h-[48px] bg-muted/40 hover:bg-accent touch-manipulation">
-            Background, colours, spacing and phones: <span className="text-primary font-medium underline underline-offset-2">Design tab</span>
-          </button>
-        )}
+          {shown === 'design' && styled && (
+            <DesignPanel design={block.data?.design} onChange={setDesign} colours={colours} boxedSteps={steps} type={block.type} />
+          )}
+          {shown === 'design' && (showContainer || showInset) && (
+            <section className="space-y-4">
+              <h3 className="text-base font-extrabold">Width</h3>
+              {nested && !NO_CONTAINER_BLOCKS.has(block.type) && !ownWidth && !capped && (
+                <Hint testid="nested-width-note">Inside a column or a tab, a block takes its width.</Hint>
+              )}
+              {showContainer && (
+                <Choice label="How wide it is" value={containerValue} onChange={v => set('container', v)}
+                  hint={nested ? 'Edge to edge fills the column or tab. Normal and Wide keep it narrower where there is room.' : null}
+                  options={CONTAINER_OPTIONS.map(o => [o.value, o.label])} />
+              )}
+              {showInset && (
+                <List label="Space at the sides" value={String(block.data?.boxed_step || '')} onChange={v => set('boxed_step', v ? Number(v) : '')}
+                  options={spaceChoices(steps, { none: false }).map(o => [o.value, o.label])} />
+              )}
+            </section>
+          )}
+
+          {shown === 'advanced' && (
+            <>
+              <Line label="Your name for this block" hint="Only you see it: in the list of blocks and in the check before you publish."
+                value={block.name || ''} onChange={v => onFlags?.({ name: v.slice(0, 60) })}
+                onBlur={e => { const v = e.target.value.trim(); if (v !== (block.name || '')) onFlags?.({ name: v }) }}
+                placeholder={typeName} maxLength={60} testid="block-name" />
+              {!chrome && (
+                <Check label="Hide from guests" checked={!!block.hidden} onChange={v => onFlags?.({ hidden: v })} testid="block-hidden"
+                  hint="It stays here, faded, for you to show later. Links to it stop working. To hide it only on phones or only on computers, use Look, Computers and phones." />
+              )}
+              <div>
+                <Fold id="more-link" title="Link to this block" says={anchor ? 'A link to #' + anchor + ' goes here.' : 'It has no name to link to yet.'}>
+                  <Line label="Name in the link" value={block.data?.anchor_id} onChange={v => set('anchor_id', sanitizeAnchorId(v))}
+                    placeholder={fallbackAnchor || 'Such as menu'} className="font-mono"
+                    hint={fallbackAnchor ? 'Empty: #' + fallbackAnchor + '. Buttons and links on your website can go to it.' : 'Buttons and links on your website can then go to it.'} />
+                </Fold>
+                {styled && (
+                  <Fold id="more-css" title="For a web designer" says={block.data?.css_class ? 'CSS class: ' + block.data.css_class : 'A CSS class for a style of their own.'}>
+                    <Line label="CSS class name" hint="Letters, numbers, - and _, up to 3 names. Names that start with blk- are the website's own and are left out."
+                      value={cssDraft ?? (block.data?.css_class || '')} onChange={setCssClass} onBlur={() => setCssDraft(null)}
+                      placeholder="Such as summer-offer" testid="block-css-class" className="font-mono" />
+                    {cssDraft != null && cssDraft.trim().replace(/\s+/g, ' ') !== (block.data?.css_class || '') && (
+                      <p className="text-sm text-amber-800" data-testid="block-css-saved-as">
+                        {block.data?.css_class ? 'Kept as: ' + block.data.css_class : 'Nothing here can be used yet, so it isn\'t kept.'}
+                      </p>
+                    )}
+                  </Fold>
+                )}
+              </div>
+            </>
+          )}
         </fieldset>
         {shown === 'advanced' && (ownLock || (canLock && !locked)) && (
-        <section data-testid="block-lock">
-          <h3 className="text-[13px] font-semibold text-foreground mb-2">Lock</h3>
-          {canLock ? (
-            <button type="button" onClick={onToggleLock}
-              className={cn('w-full text-sm border rounded-md px-3 min-h-[48px] inline-flex items-center gap-2 touch-manipulation',
-                ownLock ? 'bg-primary/10 border-primary text-primary font-medium' : 'hover:bg-accent')}>
-              {ownLock ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-              {ownLock ? 'Unlock this block' : 'Lock this block'}
-            </button>
-          ) : null}
-          <p className="text-xs text-muted-foreground mt-2">
-            {ownLock
-              ? (canLock ? 'Locked: its settings, its words and the blocks inside it can\'t be changed or deleted, and blocks can\'t be moved into or out of it, until an owner or an admin unlocks it. It can still be moved itself.'
-                : 'Locked: only an owner or an admin can change it or unlock it.')
-              : 'Only owners and admins lock and unlock blocks. A locked block, and what is inside it, can\'t be changed or deleted until it is unlocked; it can still be moved.'}
-          </p>
-        </section>
+          <section data-testid="block-lock" className="space-y-2">
+            {canLock && (
+              <Btn busy={false} onClick={onToggleLock}>
+                {ownLock ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                {ownLock ? 'Unlock this block' : 'Lock this block'}
+              </Btn>
+            )}
+            <Hint>
+              {ownLock
+                ? (canLock ? 'While it is locked, nobody can change or delete it or what is in it. It can still be moved.' : 'Only an owner or an admin can change it or unlock it.')
+                : 'Only owners and admins lock and unlock. A locked block, and what is in it, can\'t be changed or deleted, but it can be moved.'}
+            </Hint>
+          </section>
         )}
       </div>
     </aside>

@@ -1,23 +1,25 @@
 // components/website-builder/PublishHistory.jsx
 //
 // The Publish window's History tab (website S3 part 2, migration 340),
-// loaded on its own (React.lazy in Website.jsx). The last 10 publishes,
+// loaded on its own (React.lazy in publishWindow.jsx). The last 10 publishes,
 // newest first (GET /website/tenant-site/publishes): when, who and how,
 // what changed, the check errors it went out with, the Live one marked.
 //
-// Manage on Website rolls back, from any row:
-//   Copy to staging  the version back into staging (POST .../restore);
+// Manage on Website rolls back, from any row (the words on the buttons are in
+// brackets; "staging" is what is saved and not published yet):
+//   Copy to staging  (Bring it back; on the Live row, Undo what isn't
+//                    published) the version back into staging (POST .../restore);
 //                    nothing goes live until someone publishes. On the Live
 //                    row it puts staging's content back to the live copy,
 //                    but for what a roll back keeps (the brand too unless
 //                    ticked): not what Override staging with production was.
-//   Put live now     the version checked, then copied to staging and
+//   Put live now     (Put it live now) the version checked, then copied to staging and
 //                    published in one step (POST .../put-live), double
 //                    confirmed; not on the Live row.
-//   Preview          the version in a new tab, on the site's preview address
+//   Preview          (See it) the version in a new tab, on the site's preview address
 //                    (website S3 part 3): a preview link of the person's own
 //                    that lasts an hour (POST .../preview-links { own: true }).
-//   Share link       the Preview links tab with this version chosen (onShare).
+//   Share link       (Share a link) the Preview links tab with this version chosen (onShare).
 // Each confirm reads the version first (GET .../publishes/:id?brand=): the
 // staging changes it replaces (a live page hidden or deleted since among
 // them), drafts whose unpublished work it replaces (they are published
@@ -41,12 +43,15 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Loader2, RotateCcw, Rocket, CalendarClock, FileWarning, X, Eye, Link2 } from 'lucide-react'
+import { ExternalLink, Loader2, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { Ask, Btn, Check, Chip, EmptyPage, ErrorNote, IconBtn, Note } from '@/components/kit'
+import { answersNow } from '@/components/kit/rules'
+import { changeName } from '@/components/website/websiteWords'
 import { useUnsavedCheck } from './leaveGuard'
 import { PublishCheck } from './PublishCheck'
-import { whenLabel, publishedBy, restoredFrom } from './publishWords'
+import { whenLabel, momentWords, publishedBy, restoredFrom } from './publishWords'
+import { refusalText } from './pages/formParts'
 import { pagePath, locationPagePath } from '@shared/sitePages.js'
 
 // Everything a roll back changes is read again: staging's rows, the live
@@ -61,7 +66,7 @@ const ROLLED_BACK = [
 
 // Where the brand and theme are read straight away, for the brand tick's confirm.
 const BRAND_PLACES = 'the till, order screens, voucher pages, emails and prints, report print pages, the guest\'s booking page, ' +
-  'loyalty, menu prints, this office\'s colours and the designers\' swatches, the email logo and new locations'
+  'loyalty, menu prints, this office\'s colours and the designers\' swatches, the email logo and new venues'
 
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 
@@ -85,7 +90,7 @@ export default function PublishHistory({ onRestored, onShare }) {
   const api = useApi()
   const qc = useQueryClient()
   const isUnsaved = useUnsavedCheck()
-  const { data: rows, isLoading, isError, refetch } = useQuery({
+  const { data: rows, error, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['publishes'],
     queryFn: () => api.get('/website/tenant-site/publishes'),
     staleTime: 0,
@@ -115,13 +120,18 @@ export default function PublishHistory({ onRestored, onShare }) {
       qc.invalidateQueries({ queryKey: ['preview-links'] })
     } catch (err) {
       w?.close()
-      setPreviewErr({ id: row.id, text: err?.status === 404 ? 'That version is no longer kept.' : (err?.body?.error || err?.message || 'The preview didn\'t open.') })
+      setPreviewErr({ id: row.id, text: err?.status === 404 ? 'That version is no longer kept.' : 'It didn\'t open: ' + refusalText(err) })
     } finally {
       setPreviewing(null)
     }
   }
 
+  // The question opens under the button, which stays: the second tap of a
+  // double tap doesn't close it again.
+  const askedAt = useRef(0)
   function start(row, action) {
+    if (!answersNow(askedAt.current, Date.now())) return
+    askedAt.current = Date.now()
     setResult(null)
     if (isUnsaved()) { setOpen(null); setUnsavedAt(row.id); return }
     setUnsavedAt(null)
@@ -147,36 +157,32 @@ export default function PublishHistory({ onRestored, onShare }) {
   if (isLoading) {
     return (
       <p className="text-sm text-muted-foreground inline-flex items-center gap-2 py-2">
-        <Loader2 className="w-4 h-4 animate-spin" /> Loading History…
+        <Loader2 className="w-4 h-4 animate-spin" /> Reading History
       </p>
     )
   }
   if (isError) {
     return (
-      <p className="text-sm text-muted-foreground">
-        History didn&apos;t load.{' '}
-        <button type="button" onClick={() => refetch()} className="underline min-h-[48px] touch-manipulation">Try again</button>
-      </p>
+      <div className="space-y-2">
+        <ErrorNote error={{ message: 'Couldn\'t read History: ' + refusalText(error) }} />
+        <Btn onClick={() => refetch()} busy={isFetching}>Try again</Btn>
+      </div>
     )
   }
 
   return (
-    <div className="space-y-3" data-testid="publish-history">
-      <p className="text-sm text-muted-foreground">
-        The last 10 publishes, newest first. Preview opens a version in a new tab for an hour; Share link makes a
-        preview link for someone else. Copy to staging puts a version back into staging to look at, change and
-        publish. Put live now puts it straight back on your live site.
+    <div className="space-y-4" data-testid="publish-history">
+      <p className="text-sm">
+        The last 10 times the website was published. Look at one, bring it back to work on, or put it straight back in front of guests.
       </p>
 
-      {/* The row acted on has left History (Put live now pushed it past the 10): the note goes here. */}
+      {/* The row acted on has left History (Put it live now pushed it past the 10): the note goes here. */}
       {result && !rows?.some(r => r.id === result.row.id) && <Result result={result} onClose={() => setResult(null)} />}
 
       {!rows?.length ? (
-        <p className="text-sm text-muted-foreground" data-testid="publish-history-empty">
-          Nothing published yet. History starts with your first publish.
-        </p>
+        <EmptyPage title="Nothing published yet" text="Every publish is kept here, so you can go back to an earlier one." testid="publish-history-empty" />
       ) : (
-        <ul className="divide-y border rounded-lg">
+        <ul className="divide-y border rounded-xl">
           {rows.map(row => (
             <HistoryRow key={row.id} row={row}
               open={open?.id === row.id ? open.action : null}
@@ -208,29 +214,27 @@ function Result({ result, onClose }) {
   const off = drafts.filter(d => d.was_live).length
   const moved = drafts.filter(d => d.moved_to_top).length
   const readdressed = drafts.filter(d => d.new_path && !d.moved_to_top).length
+  const version = 'The version from ' + momentWords(row.published_at)
   let text
-  if (action === 'copy') text = 'Staging now has the version published ' + whenLabel(row.published_at) + '. Nothing is live until you publish.'
+  if (action === 'copy') text = (row.is_live ? 'Your unpublished changes are undone, apart from what stays as it is.' : version + ' is back in the page builder.') + ' Guests see nothing new until you publish.'
   // Put live now always replaces staging first; identical only means the live
   // site already showed this version, so it stays as it was.
-  else if (data?.identical) text = 'Your live site already matched the version published ' + whenLabel(row.published_at) + ', so it stays as it is. Staging has this version now, in place of what it had.'
-  else text = 'The version published ' + whenLabel(row.published_at) + ' is live now, and staging has it too.'
+  else if (data?.identical) text = 'Guests already saw ' + version.replace(/^The/, 'the') + ', so nothing changes for them. The page builder has it now, in place of what it had.'
+  else text = version + ' is live now, and the page builder has it too.'
   const extra = [
-    off ? plural(off, 'page', 'pages') + ' this version doesn\'t have ' + (off === 1 ? 'is' : 'are') + ' now a draft' + (action === 'copy' ? ', off the live site at your next publish' : ', off the live site') : null,
+    off ? plural(off, 'page', 'pages') + ' this version doesn\'t have ' + (off === 1 ? 'is' : 'are') + ' now a draft' + (action === 'copy' ? ', and comes off the website at your next publish' : ', and off the website') : null,
     moved ? plural(moved, 'draft', 'drafts') + ' moved to the top level, as the page ' + (moved === 1 ? 'it sat' : 'they sat') + ' inside can\'t hold ' + (moved === 1 ? 'it' : 'them') + ' in this version' : null,
     readdressed ? plural(readdressed, 'draft has', 'drafts have') + ' a new address, as the version uses theirs or moves the page they sit inside' : null,
   ].filter(Boolean)
   return (
-    <div ref={box} className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-3 py-2 flex items-start gap-2 scroll-mt-28 scroll-mb-4"
-      role="status" data-testid="publish-history-done">
-      <Check className="w-4 h-4 shrink-0 mt-0.5" />
-      <div className="flex-1 min-w-0 space-y-0.5">
-        <p>{text}</p>
-        {extra.map((x, i) => <p key={i} className="text-xs">{x}.</p>)}
-      </div>
-      <button type="button" onClick={onClose} aria-label="Close the note"
-        className="shrink-0 -my-1 -mr-1 min-h-[48px] min-w-[48px] inline-flex items-center justify-center rounded-md hover:bg-emerald-100 touch-manipulation">
-        <X className="w-4 h-4" />
-      </button>
+    <div ref={box} role="status" className="scroll-mt-28 scroll-mb-4">
+      <Note tone="done" testid="publish-history-done" className="flex items-center gap-2">
+        <div className="flex-1 min-w-0 space-y-1">
+          <p className="font-medium">{text}</p>
+          {extra.map((x, i) => <p key={i}>{x}.</p>)}
+        </div>
+        <IconBtn icon={X} label="Close the note" onClick={onClose} />
+      </Note>
     </div>
   )
 }
@@ -241,74 +245,48 @@ function HistoryRow({ row, open, unsaved, previewing, previewErr, result, onClos
   const shown = all ? changes : changes.slice(0, 5)
   const restored = restoredFrom(row)
   return (
-    <li className="px-3 py-3 space-y-2" data-testid="publish-history-row" data-live={row.is_live ? 'true' : 'false'}>
+    <li className="px-4 py-4 space-y-3" data-testid="publish-history-row" data-live={row.is_live ? 'true' : 'false'}>
       {/* The words take the row's width and the buttons go under them: beside
           four buttons the words were squeezed to a word or two a line. */}
-      <div className="min-w-0 space-y-0.5">
-        <p className="text-sm font-medium flex flex-wrap items-center gap-2">
-          {row.is_live && (
-            <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700" data-testid="publish-live-badge">Live</span>
-          )}
+      <div className="min-w-0 space-y-1">
+        <p className="text-base font-bold flex flex-wrap items-center gap-2">
           {whenLabel(row.published_at)}
+          {row.is_live && <Chip tone="done" testid="publish-live-badge">What guests see now</Chip>}
         </p>
-        <p className="text-xs text-muted-foreground">{[publishedBy(row), restored].filter(Boolean).join(' · ')}</p>
+        <p className="text-sm text-muted-foreground">{publishedBy(row) + (restored ? ', ' + restored : '')}</p>
         {row.how === 'first' ? (
-          <p className="text-xs text-muted-foreground">What changed wasn&apos;t recorded before History.</p>
+          <p className="text-sm text-muted-foreground">What changed wasn&apos;t kept before History.</p>
         ) : changes.length ? (
           <>
-            <p className="text-xs">{shown.map(c => c.label).join(', ')}</p>
-            {/* On its own line: a 48 px button inside the line opened a gap
-                between the words wherever the line wrapped. */}
+            <p className="text-sm">{shown.map(c => changeName(c.label)).join(', ')}</p>
             {changes.length > 5 && (
-              <button type="button" onClick={() => setAll(v => !v)} data-testid="history-more-changes"
-                className="block text-xs underline text-muted-foreground min-h-[48px] touch-manipulation">
+              <Btn kind="quiet" onClick={() => setAll(v => !v)} data-testid="history-more-changes" className="-ml-3">
                 {all ? 'Show fewer' : 'and ' + (changes.length - 5) + ' more'}
-              </button>
+              </Btn>
             )}
           </>
         ) : (
-          <p className="text-xs text-muted-foreground">No changes listed.</p>
+          <p className="text-sm text-muted-foreground">No changes listed.</p>
         )}
         {row.check_errors > 0 && (
-          <p className="text-xs text-amber-700 inline-flex items-center gap-1">
-            <AlertTriangle className="w-3.5 h-3.5" /> Published with {plural(row.check_errors, 'check error', 'check errors')}
-          </p>
+          <p className="text-sm text-amber-800">Published with {plural(row.check_errors, 'problem', 'problems')} the check found.</p>
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={onPreview} disabled={previewing}
-          data-testid="history-preview" title="Open this version in a new tab, on your preview address, for an hour"
-          className="min-h-[48px] px-3 inline-flex items-center gap-1.5 rounded-md border text-sm font-medium bg-background hover:bg-accent disabled:opacity-50 touch-manipulation">
-          {previewing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />} Preview
-        </button>
-        {onShare && (
-          <button type="button" onClick={onShare} data-testid="history-share"
-            className="min-h-[48px] px-3 inline-flex items-center gap-1.5 rounded-md border text-sm font-medium bg-background hover:bg-accent touch-manipulation">
-            <Link2 className="w-4 h-4" /> Share link
-          </button>
-        )}
-        <button type="button" onClick={() => onStart('copy')} aria-expanded={open === 'copy'}
-          data-testid="history-copy"
-          className={cn('min-h-[48px] px-3 inline-flex items-center gap-1.5 rounded-md border text-sm font-medium bg-background hover:bg-accent touch-manipulation',
-            open === 'copy' && 'border-primary text-primary')}>
-          <RotateCcw className="w-4 h-4" /> Copy to staging
-        </button>
-        {!row.is_live && (
-          <button type="button" onClick={() => onStart('live')} aria-expanded={open === 'live'}
-            data-testid="history-put-live"
-            className={cn('min-h-[48px] px-3 inline-flex items-center gap-1.5 rounded-md border border-destructive/40 text-destructive text-sm font-medium bg-background hover:bg-destructive/5 touch-manipulation',
-              open === 'live' && 'border-destructive')}>
-            <Rocket className="w-4 h-4" /> Put live now
-          </button>
-        )}
+        <Btn onClick={onPreview} busy={previewing} data-testid="history-preview" title="See this version in a new tab, for an hour">
+          See it <ExternalLink className="w-4 h-4" />
+        </Btn>
+        {onShare && <Btn onClick={onShare} data-testid="history-share">Share a link</Btn>}
+        <Btn onClick={() => onStart('copy')} aria-expanded={open === 'copy'} data-testid="history-copy">
+          {row.is_live ? 'Undo what isn\'t published' : 'Bring it back'}
+        </Btn>
+        {!row.is_live && <Btn onClick={() => onStart('live')} aria-expanded={open === 'live'} data-testid="history-put-live">Put it live now</Btn>}
       </div>
-      {previewErr && (
-        <p className="text-sm text-destructive" data-testid="history-preview-error">{previewErr}</p>
-      )}
+      {previewErr && <div data-testid="history-preview-error"><ErrorNote error={{ message: previewErr }} /></div>}
       {unsaved && (
-        <p className="text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-3 py-2" data-testid="history-unsaved">
-          Save or discard your changes first: the page builder or a page&apos;s details has changes not saved. Nothing was changed.
-        </p>
+        <Note testid="history-unsaved">
+          Something on this page isn&apos;t saved yet. Close this window and save or undo it first. Nothing was changed.
+        </Note>
       )}
       {result && <Result result={result} onClose={onCloseResult} />}
       {open && <VersionConfirm key={open} row={row} action={open} onCancel={onCancel} onDone={onDone} />}
@@ -321,9 +299,18 @@ function draftName(d) {
   return (d.venue_name ? d.venue_name + ': ' : '') + (d.kind === 'modal' ? 'pop-up' : 'page') + ' "' + (d.title || d.slug) + '"'
 }
 
+function Points({ title, items, testid }) {
+  return (
+    <div data-testid={testid}>
+      <p className="font-semibold">{title}</p>
+      <ul className="list-disc ml-5 space-y-1">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+    </div>
+  )
+}
+
 /**
- * The confirm under a row, from the version's preview. Copy to staging is
- * one step (this panel is the "Are you sure?"); Put live now asks again.
+ * The confirm under a row, from the version's preview. Bring it back is one
+ * step (this panel is the "Are you sure?"); Put it live now asks again.
  */
 function VersionConfirm({ row, action, onCancel, onDone }) {
   const api = useApi()
@@ -332,6 +319,9 @@ function VersionConfirm({ row, action, onCancel, onDone }) {
   const [cancelScheduled, setCancelScheduled] = useState(false)
   const [accepted, setAccepted] = useState(false)
   const [sure, setSure] = useState(false)
+  // It opens under the finger that asked: the second tap of a double tap answers nothing.
+  const openedAt = useRef(Date.now())
+  const box = useRef(null)
   const preview = useQuery({
     queryKey: ['publish-version', row.id, brand],
     queryFn: () => api.get('/website/tenant-site/publishes/' + row.id + '?brand=' + (brand ? 'true' : 'false')),
@@ -342,13 +332,16 @@ function VersionConfirm({ row, action, onCancel, onDone }) {
     placeholderData: prev => prev,
   })
   const v = preview.data
+  // Under the last row it would open out of sight.
+  const ready = !!v || preview.isError
+  useEffect(() => { box.current?.scrollIntoView?.({ block: 'nearest' }) }, [ready])
   const errors = v?.check?.errors?.length || 0
   const blocked = live && errors > 0 && !accepted
-  // The brand tick: Copy to staging writes staging only; Put live now writes
-  // both, keeping each one's own brand unless ticked.
+  // The brand tick: Bring it back writes what is saved only; Put it live now
+  // writes both, keeping each one's own brand unless ticked.
   const brandFrom = live
-    ? [v?.brand_differs_live && 'your live site\'s', v?.brand_differs && 'staging\'s'].filter(Boolean).join(' and ')
-    : v?.brand_differs ? 'staging\'s' : ''
+    ? [v?.brand_differs_live && 'what guests see', v?.brand_differs && 'what you have saved'].filter(Boolean).join(' and ')
+    : v?.brand_differs ? 'what you have saved' : ''
 
   const run = useMutation({
     mutationFn: () => live
@@ -367,175 +360,102 @@ function VersionConfirm({ row, action, onCancel, onDone }) {
     },
   })
 
-  const when = whenLabel(row.published_at)
-  // Staging's changes it replaces; a draft's ('draft') is said on its own,
-  // as the draft is published again too.
+  const version = 'the version from ' + momentWords(row.published_at)
+  // Saved changes it replaces; a draft's ('draft') is said on its own, as the
+  // draft is published again too.
   const lost = (v?.lost || []).filter(c => c.kind !== 'draft')
   const replacedDrafts = (v?.lost || []).filter(c => c.kind === 'draft')
   const drafts = v?.drafts || []
   // Files among what it takes from the version, into staging (and live).
   const missing = v?.missing_files || { count: 0 }
-  const busy = run.isPending
 
+  if (preview.isLoading || preview.isError) {
+    return (
+      <div ref={box} className="rounded-lg bg-muted px-4 py-3 space-y-3 scroll-mt-20" data-testid={live ? 'history-confirm-live' : 'history-confirm-copy'}>
+        {preview.isLoading ? (
+          <p className="text-sm inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Reading what it would change</p>
+        ) : (
+          <>
+            <ErrorNote error={{ message: errText(preview.error) }} />
+            <Btn onClick={onCancel}>Close</Btn>
+          </>
+        )}
+      </div>
+    )
+  }
   return (
-    <div className={cn('rounded-lg border p-3 space-y-3 text-sm', live ? 'border-destructive/40' : 'border-primary/40')}
-      data-testid={live ? 'history-confirm-live' : 'history-confirm-copy'}>
-      {preview.isLoading ? (
-        <p className="text-muted-foreground inline-flex items-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" /> Reading the version…
+    <div ref={box} className="rounded-lg bg-muted px-4 py-3 space-y-4 text-sm scroll-mt-20" data-testid={live ? 'history-confirm-live' : 'history-confirm-copy'}>
+      <div className="space-y-1">
+        <p className="text-base font-bold">
+          {live ? 'Put ' + version + ' in front of guests now?'
+            : row.is_live ? 'Undo everything that isn\'t published?'
+              : 'Bring back ' + version + '?'}
         </p>
-      ) : preview.isError ? (
-        <div className="space-y-2">
-          <p className="text-destructive">{errText(preview.error)}</p>
-          <button type="button" onClick={onCancel} className="min-h-[48px] px-4 rounded-md border text-sm hover:bg-accent touch-manipulation">Close</button>
-        </div>
-      ) : (
-        <>
-          <div className="space-y-1">
-            <p className="font-semibold">
-              {live
-                ? 'Put the version from ' + when + ' live now?'
-                : row.is_live
-                  ? 'Replace staging with the live version (published ' + when + ')?'
-                  : 'Replace staging with the version published ' + when + '?'}
-            </p>
-            <p>
-              {live ? 'It replaces the live site and staging. ' : ''}
-              {lost.length
-                ? (live ? 'The staging changes since the last publish are lost: ' : 'The ' + plural(lost.length, 'staging change', 'staging changes') + ' since the last publish will be lost: ') +
-                  lost.map(c => c.label).join(', ') + '. '
-                : replacedDrafts.length ? '' : 'Staging has no changes since the last publish to lose. '}
-              {live ? '' : 'Nothing goes live until you publish.'}
-            </p>
-          </div>
+        <p>
+          {live ? 'It replaces what guests see and what you have saved. '
+            : row.is_live ? 'The page builder and the website\'s settings go back to what guests see now. '
+              : 'It replaces what you have saved in the page builder and the website\'s settings. '}
+          {lost.length ? '' : replacedDrafts.length ? '' : 'You have no unpublished changes to lose. '}
+          {live ? '' : 'Guests see nothing new until you publish.'}
+        </p>
+      </div>
 
-          {replacedDrafts.length > 0 && (
-            <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-md px-3 py-2 space-y-1" data-testid="history-drafts-replaced">
-              <p className="font-medium">
-                {replacedDrafts.length === 1 ? 'A draft this version replaces' : plural(replacedDrafts.length, 'draft', 'drafts') + ' this version replaces'}:
-              </p>
-              <ul className="list-disc ml-5 space-y-0.5">
-                {replacedDrafts.map((c, i) => (
-                  <li key={i}>
-                    {c.label}: its unpublished work is replaced by this version&apos;s page, and the page is published again
-                    {live ? ', on staging and your live site.' : ' on staging, so it goes live at your next publish.'}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+      {lost.length > 0 && <Points title={lost.length === 1 ? 'This unpublished change is lost:' : 'These ' + lost.length + ' unpublished changes are lost:'} items={lost.map(c => changeName(c.label))} />}
 
-          {brandFrom && (
-            <div className="space-y-1">
-              <label className="flex items-center gap-3 min-h-[48px] touch-manipulation cursor-pointer">
-                <input type="checkbox" checked={brand} onChange={e => { setBrand(e.target.checked); setSure(false) }}
-                  className="w-5 h-5 shrink-0" data-testid="history-brand" />
-                Bring back the brand and theme too
-              </label>
-              <p className={cn('text-xs', brand ? 'text-amber-800' : 'text-muted-foreground')}>
-                {brand
-                  ? 'This version\'s logo, colours, fonts, template and tagline (and each location\'s own look) come back, and change at once everywhere they are used: ' + BRAND_PLACES + '.'
-                  : 'This version\'s brand and theme differ from ' + brandFrom + '. Left unticked, ' +
-                    (live ? 'your live site and staging each keep the brand and theme they have now.' : 'staging keeps the brand and theme it has now.')}
-              </p>
-            </div>
-          )}
-
-          {v?.kept?.length > 0 && (
-            <div>
-              <p className="text-xs font-medium">Kept as they are now:</p>
-              <ul className="list-disc ml-5 text-xs text-muted-foreground space-y-0.5">
-                {v.kept.map((k, i) => <li key={i}>{k}</li>)}
-              </ul>
-            </div>
-          )}
-
-          {drafts.length > 0 && (
-            <div>
-              <p className="text-xs font-medium">Pages this version doesn&apos;t have stay in staging as drafts:</p>
-              <ul className="list-disc ml-5 text-xs text-muted-foreground space-y-0.5">
-                {drafts.map(d => (
-                  <li key={d.id}>
-                    {draftName(d)}
-                    {d.was_live && (live ? ' (comes off the live site)' : ' (comes off the live site at your next publish)')}
-                    {draftMove(d) && ' (' + draftMove(d) + ')'}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {missing.count > 0 && (
-            <p className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-md px-3 py-2 flex items-start gap-1.5" data-testid="history-missing-files">
-              <FileWarning className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              {missing.words} {live ? 'this puts live' : 'this puts into staging'} {missing.count === 1 ? 'is' : 'are'} no longer in your files and will show blank.
-            </p>
-          )}
-
-          {v?.scheduled_publish_at && (
-            <div className="space-y-1 rounded-md border border-primary/20 bg-primary/5 px-3 py-2">
-              <p className="text-xs inline-flex items-start gap-1.5">
-                <CalendarClock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                A publish is scheduled for {whenLabel(v.scheduled_publish_at)}. It publishes staging as it is then, so it would publish this version too.
-              </p>
-              <label className="flex items-center gap-3 min-h-[48px] text-sm touch-manipulation cursor-pointer">
-                <input type="checkbox" checked={cancelScheduled} onChange={e => setCancelScheduled(e.target.checked)}
-                  className="w-5 h-5 shrink-0" data-testid="history-cancel-scheduled" />
-                Cancel the scheduled publish
-              </label>
-            </div>
-          )}
-
-          {live && (v?.check?.checked ? (
-            <PublishCheck heading="Check of this version" anyway="Put live anyway"
-              query={{ data: v.check, isLoading: false, isError: false, isFetching: preview.isFetching, refetch: preview.refetch }}
-              accepted={accepted} onAccept={a => { setAccepted(a); setSure(false) }} />
-          ) : (
-            <p className="text-xs text-muted-foreground">The check couldn&apos;t run on this version. Put live now still works.</p>
-          ))}
-
-          {run.isError && <p className="text-destructive" data-testid="history-error">{errText(run.error)}</p>}
-
-          {live && sure ? (
-            <div className="rounded-md bg-destructive/5 border border-destructive/40 p-3 space-y-2">
-              <p className="text-destructive font-medium inline-flex items-start gap-1.5">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                Are you sure? Your live site changes as soon as you tap Yes.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => run.mutate()} disabled={busy || blocked}
-                  data-testid="history-put-live-yes"
-                  className="flex-1 min-w-[140px] min-h-[48px] px-4 inline-flex items-center justify-center gap-1.5 rounded-md bg-destructive text-destructive-foreground text-sm font-medium disabled:opacity-50 touch-manipulation">
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />} {busy ? 'Putting it live…' : 'Yes, put it live'}
-                </button>
-                <button type="button" onClick={() => setSure(false)} disabled={busy}
-                  className="flex-1 min-w-[140px] min-h-[48px] px-4 rounded-md border text-sm hover:bg-accent touch-manipulation">
-                  Not yet
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy || blocked || preview.isFetching}
-                onClick={() => (live ? setSure(true) : run.mutate())}
-                data-testid={live ? 'history-put-live-go' : 'history-copy-yes'}
-                title={blocked ? 'Fix the problems, or tick Put live anyway' : undefined}
-                className={cn('flex-1 min-w-[140px] min-h-[48px] px-4 inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium disabled:opacity-50 touch-manipulation',
-                  live ? 'bg-destructive text-destructive-foreground' : 'bg-primary text-primary-foreground')}>
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                {live ? 'Put live now' : busy ? 'Copying…' : 'Yes, replace staging'}
-              </button>
-              <button type="button" onClick={onCancel} disabled={busy}
-                className="flex-1 min-w-[140px] min-h-[48px] px-4 rounded-md border text-sm hover:bg-accent touch-manipulation">
-                Cancel
-              </button>
-            </div>
-          )}
-          {blocked && (
-            <p className="text-xs text-destructive -mt-1">Tick Put live anyway to put this version live with its problems.</p>
-          )}
-        </>
+      {replacedDrafts.length > 0 && (
+        <Points testid="history-drafts-replaced" title={replacedDrafts.length === 1 ? 'A draft it replaces:' : replacedDrafts.length + ' drafts it replaces:'}
+          items={replacedDrafts.map(c => changeName(c.label) + ': the work on it since is replaced by this version\'s page, which is no longer a draft' +
+            (live ? ' and goes live.' : ' and goes live at your next publish.'))} />
       )}
+
+      {brandFrom && (
+        <Check checked={brand} onChange={on => { setBrand(on); setSure(false) }} testid="history-brand" label="Bring back the brand and theme too"
+          hint={brand
+            ? 'Its logo, colours, fonts, template and tagline, and each venue\'s own look, come back and change at once everywhere they are used: ' + BRAND_PLACES + '.'
+            : 'This version\'s brand and theme differ from ' + brandFrom + '. Left unticked, they stay as they are now.'} />
+      )}
+
+      {v?.kept?.length > 0 && <Points title="These stay as they are now:" items={v.kept} />}
+
+      {drafts.length > 0 && (
+        <Points title="Pages this version doesn't have stay as drafts:"
+          items={drafts.map(d => draftName(d) + (d.was_live ? (live ? ', which comes off the website' : ', which comes off the website at your next publish') : '') + (draftMove(d) ? ' (' + draftMove(d) + ')' : ''))} />
+      )}
+
+      {missing.count > 0 && (
+        <Note testid="history-missing-files">
+          {missing.words} it uses {missing.count === 1 ? 'is' : 'are'} no longer in your files and will show blank.
+        </Note>
+      )}
+
+      {v?.scheduled_publish_at && (
+        <Check checked={cancelScheduled} onChange={setCancelScheduled} testid="history-cancel-scheduled" label="Cancel the publish that is set for later"
+          hint={'One is set for ' + momentWords(v.scheduled_publish_at) + '. It publishes whatever is saved by then, so it would publish this version too.'} />
+      )}
+
+      {live && (v?.check?.checked ? (
+        <PublishCheck heading="The check of this version" anyway="Put it live anyway"
+          query={{ data: v.check, isLoading: false, isError: false, isFetching: preview.isFetching, refetch: preview.refetch }}
+          accepted={accepted} onAccept={a => { setAccepted(a); setSure(false) }} />
+      ) : (
+        <p>The check couldn&apos;t run on this version. You can still put it live.</p>
+      ))}
+
+      {run.isError && <div data-testid="history-error"><ErrorNote error={{ message: errText(run.error) }} /></div>}
+
+      {live && sure ? (
+        <Ask title="Are you sure?" text="Guests see it as soon as you say yes." yes="Yes, put it live" no="Not yet" busy={run.isPending}
+          onYes={() => { if (!blocked) run.mutate() }} onNo={() => setSure(false)} testid="history-put-live" />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Btn kind={live || lost.length || replacedDrafts.length ? 'danger' : 'main'} busy={run.isPending} disabled={blocked || preview.isFetching} data-testid={live ? 'history-put-live-go' : 'history-copy-yes'}
+            onClick={() => { if (!answersNow(openedAt.current, Date.now())) return; if (live) setSure(true); else run.mutate() }}>
+            {live ? 'Put it live now' : row.is_live ? 'Yes, undo them' : 'Yes, bring it back'}
+          </Btn>
+          <Btn onClick={onCancel} disabled={run.isPending}>Cancel</Btn>
+        </div>
+      )}
+      {blocked && <p className="text-red-700">Tick Put it live anyway to put it live with its problems.</p>}
     </div>
   )
 }
@@ -543,9 +463,9 @@ function VersionConfirm({ row, action, onCancel, onDone }) {
 /** A refusal in words: the API's own, with what to do for the known codes. */
 function errText(err) {
   const body = err?.body || {}
-  if (err?.status === 404) return 'That version is no longer kept: History keeps the last 10 publishes.'
-  if (body.code === 'locked_blocks') return (body.error || 'This version would change a locked block.') + ' Only an owner or an admin can roll back over it.'
-  if (body.code === 'publish_check') return 'The check found problems in this version. Look at them below, or tick Put live anyway.'
+  if (err?.status === 404) return 'That version is no longer kept: History has the last 10 publishes.'
+  if (body.code === 'locked_blocks') return (body.error || 'This version would change a locked block.') + ' Only an owner or an admin can go back over it.'
+  if (body.code === 'publish_check') return 'The check found problems in this version. Look at them above, or tick Put it live anyway.'
   if (body.code === 'site_changed') return body.error || 'The website changed while the version was being checked. Try again.'
-  return body.error || err?.message || 'That didn\'t work. Try again.'
+  return refusalText(err)
 }

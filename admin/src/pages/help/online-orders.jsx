@@ -28,13 +28,12 @@ export function Section() {
         <strong>Take online orders for collection</strong> and save.
       </P>
       <P>
-        This is not the <strong>Online ordering</strong> section of the Website builder. That
-        section only lists links to outside services such as GloriaFood. To send guests to your
-        own ordering page, link a button to <strong>/order</strong>.
+        To send guests there, point a button at <strong>Order online</strong>: any link on your website
+        offers it. Services such as Deliveroo or Uber Eats go in a <strong>Ways to order</strong> block.
       </P>
       <P>
-        Your ordering page is in <strong>Page builder → Pages → Order online</strong> (the Pages group of the builder&apos;s menu).
-        Add a hero, opening times or any other blocks around the Online ordering block to make
+        Your ordering page is in the <strong>Page builder</strong>, under Pages: <strong>Order online</strong>.
+        Add a Welcome banner, your opening hours or any other blocks around the Online ordering block to make
         it your own. On a phone the category tabs scroll sideways and a basket bar sits at the
         bottom of the screen.
       </P>
@@ -44,21 +43,22 @@ export function Section() {
       <DataTable
         head={['Setting', 'What it does']}
         rows={[
-          ['Title and text under it', "Replace the venue name and the \"Order for collection\" line, or hide either. Type {venue} or {address} to fill in the venue's name or address."],
-          ['Show the basket', "Beside the menu (the usual; on phones it is a pop-up), or Pop-up only: a basket button floats at the bottom on every screen and the menu uses the full width."],
-          ['Keep the basket in view', "The basket beside the menu stays on screen as guests scroll. A long basket scrolls inside itself."],
-          ['Basket colours', "A background and text colour from your theme. Pick a text colour when the background is dark; the basket's buttons then use it too."],
-          ['Show VAT under the total', "Adds \"Includes VAT £x\" in the basket and at checkout."],
-          ['Keep the category bar in view', "The menu and category tabs (and search) stay at the top while scrolling, in a rounded, lightly outlined bar, and the category being looked at is highlighted."],
-          ['Space for a sticky site header', "Leave at 0 and the bar and basket sit just below your site header automatically, however tall it is. Enter a height in pixels only to override that."],
-          ['Search box', "Guests search dishes by name or description across all menus. Show it as a full-width box, or as a round magnifier icon at the start of the category bar (on phones only, or everywhere) to save space. The icon stays put while the categories scroll under it; tapping it opens the search box, and the cross closes it."],
-          ['Highlight house favourites', "Dishes ticked as House favourite on the Menus page get a badge (your wording) and a coloured edge, plus a background and text colour from your theme if you pick them."],
-          ['Let guests add a note to each dish', "Turn off to remove the \"Note for the kitchen\" box on dishes. The allergy and order notes at checkout stay."],
+          ['Title and Words under the title', "Yours in place of the venue's name and \"Order for collection\", or hide either. Type {venue} or {address} to fill in the venue's name or address."],
+          ['Basket, Where it shows', "Beside the menu (the usual; on phones it is always behind a button), or Behind a button: it floats at the bottom on every screen and the menu has the full width."],
+          ['Keep the basket in view while scrolling', "On computers and tablets, the basket beside the menu stays on screen as guests scroll. A long basket scrolls inside itself."],
+          ['Show promotions', "The promo box, with the promotions marked to show in it (see Promo box on the ordering page)."],
+          ['Behind the basket, Words in the basket', "Its colours, from your brand. Pick one for the words when what is behind them is dark; the basket's buttons then use it too."],
+          ['Show the VAT under the total', "Adds \"Includes VAT £x\" in the basket and at checkout."],
+          ['Keep the categories in view while scrolling', "The menu and category tabs (and the search) stay at the top, with the one the guest is in marked."],
+          ['Room for your website\'s header', "Leave it at 0: what stays in view sits just below your website's header by itself. Type a height only if it doesn't."],
+          ['A search box', "Guests search every menu by a dish's name or description. How the search shows: a box across the page, or a magnifier at the start of the categories, on phones or everywhere, which takes less room. A tap on it opens the box and the cross closes it."],
+          ['Make house favourites stand out', "Dishes ticked as House favourite on the Menus page get a badge (your words) and a coloured edge, and a colour behind them and for their words if you pick one."],
+          ['Let guests add a note to a dish', "Turn off to remove the \"Note for the kitchen\" box on dishes. The allergy and order notes at checkout stay."],
         ]}
       />
       <P>
         These settings are part of the page, so on your live site they appear after you
-        Publish, like any other page change. Your staging address shows them straight away.
+        Publish, like any other page change. The preview shows them straight away.
       </P>
       <P>
         Dishes a guest already has in their basket show a small basket badge with how many they
@@ -103,7 +103,7 @@ export function Section() {
       <P>
         On your website, the ordering page is <Mono>/order</Mono> (with several venues, guests
         pick a location first). Link to it from any button: the link picker lists{' '}
-        <strong>Order online</strong>, and the Order options block's "Order with us" card
+        <strong>Order online</strong>, and the Ways to order block&apos;s &quot;Order with us&quot; card
         points there.
       </P>
       <H3>Card payments with Stripe</H3>
@@ -265,7 +265,7 @@ export function Section() {
         are asked to read them and tick again.
       </P>
       <P>
-        If your live website shows a Privacy Policy page (Website → Legal &amp; cookies), a link to
+        If your live website shows a Privacy Policy page (Website, Legal pages and cookies), a link to
         it shows under the boxes. A privacy page you make or rename is linked once you publish your
         website, so guests are never sent to a page they can&apos;t open. Each order keeps a record of exactly what the guest agreed to
         and when, and the order shows it under the guest&apos;s details. Orders placed before a
@@ -457,7 +457,7 @@ export function Section() {
           ['Needs one of these dishes in the basket', "Under Set a limit, or a dish they must buy. Only applies when at least one of these dishes is in the basket."],
           ['Automatic', "Taken off as soon as the basket qualifies."],
           ['Tap to apply', "Shown in the basket with the saving and an Apply button; the guest chooses it."],
-          ['Promo code', "Only applies when the guest types the code (any capitals). Make one up gives you a random one. Codes are never shown on your site unless you put them in a Promo block."],
+          ['Promo code', "Only applies when the guest types the code (any capitals). Make one up gives you a random one. Codes are never shown on your site unless you put them in a Promotion block."],
           ['Number of uses', "How many orders can use it in total. Cancelled, rejected and unpaid-then-expired orders give their use back. The list says how often it has been used and how much it has taken off."],
           ['When it runs', "Any time, or On days or dates I pick, the same way as menu times: days with hours (happy hour, lunch deal) and From and Until dates. Untick Switched on to keep one ready without giving it. Checked when the guest places the order."],
           ['Where it works', "Online ordering, the till or both. On the till, staff use tapped and code offers from the check's Offers button; the rest come off by themselves."],
@@ -490,18 +490,18 @@ export function Section() {
         tap-to-apply promotion, <strong>See dishes</strong> / <strong>Start your deal</strong> for dish offers
         and meal deals, and <em>Applied −£x</em> once it counts. Several promotions share one box: guests swipe
         or tap the dots. Code promotions never appear there, so the code stays private. To hide the box, turn
-        off <strong>Show the promo box</strong> in the Online ordering block.
+        off <strong>Show promotions</strong> in the Online ordering block&apos;s settings.
       </P>
 
-      <H3>Promo block on your website</H3>
+      <H3>A promotion on your website</H3>
       <P>
-        In the page builder, add a <strong>Promo</strong> block and pick a promotion. It shows
+        In the Page builder, add a <strong>Promotion</strong> block and pick a promotion. It shows
         the name, what it takes off, the small print (minimum spend, times, dates) and an{' '}
         <strong>Order now</strong> button that opens the ordering page with the offer ready: a
         code is applied for the guest, a tap-to-apply offer is already chosen. You can change the
-        heading, text, button, style (Banner or Voucher card) and colours. The block disappears by
+        heading, the words, the button, its shape (Banner or Voucher card) and colours. The block disappears by
         itself when the promotion is switched off, ends or is used up. Putting a code promotion in
-        a Promo block publishes its code. You can also share a link yourself:{' '}
+        a Promotion block shows its code to everyone, unless you untick Show the code. You can also share a link yourself:{' '}
         <Mono>/order?promo=YOURCODE</Mono>.
       </P>
     </section>

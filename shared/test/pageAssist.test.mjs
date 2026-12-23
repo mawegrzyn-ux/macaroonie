@@ -244,7 +244,7 @@ test('pictures: a library ref goes in, a described one is suggested, an unknown 
   const cta = r.blocks.find(b => b.type === 'cta_strip')
   assert.equal(cta.data.image_url, '/uploads/t/media/b.jpg')
   assert.equal(cta.data.visual, 'image')
-  assert.ok(r.notes.some(t => /isn't in your Media library/.test(t)))
+  assert.ok(r.notes.some(t => /isn't in Media/.test(t)))
   assert.deepEqual(r.blocks[1].data.design.bg, { type: 'image', image_url: '/uploads/t/media/a.jpg', focal: [0.5, 0.5], overlay: { colour: '#000000', opacity: 0.6 } })
   // A picture suggested for a block taken out again in the same answer goes too.
   const r2 = run(page(), [
@@ -412,7 +412,7 @@ test('a block Pepper adds keeps only its items that pass, never its template\'s'
   assert.deepEqual(hero.data.ctas, [{ text: 'See the menu', link: '/menu', style: 'primary' }])
   const faq = r.blocks.find(b => b.type === 'faq')
   assert.deepEqual(faq.data.items.map(i => i.q), ['Can I park?'], 'the template\'s question is gone too')
-  assert.ok(r.notes.some(t => /^The new Hero block's buttons: the button "Elsewhere" was left out/.test(t)))
+  assert.ok(r.notes.some(t => /^The new Welcome banner block's buttons: the button "Elsewhere" was left out/.test(t)))
 })
 
 test('lists: items past the most are cut first; each item is checked against its own words', () => {
@@ -469,5 +469,5 @@ test('rich text: a paragraph that only starts like a heading, a line or a list s
 
 test('a block type not offered on this page is said so', () => {
   const r = run(page(), [op({ do: 'add', type: 'image' })], { ctx: { hidden: ['image'] } })
-  assert.ok(r.notes.some(t => /can't add an Image block: it isn't offered on this page/.test(t)), r.notes.join(' | '))
+  assert.ok(r.notes.some(t => /can't add an? Picture block: it isn't offered on this page/.test(t)), r.notes.join(' | '))
 })
