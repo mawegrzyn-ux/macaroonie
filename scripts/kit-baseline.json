@@ -57,7 +57,7 @@
   "admin/src/components/purchasing/catalogue.jsx": {"button":9},
   "admin/src/components/purchasing/invoice.jsx": {"button":15},
   "admin/src/components/purchasing/noOrder.jsx": {"button":5},
-  "admin/src/components/purchasing/ordering.jsx": {"button":88,"window":2,"part":1},
+  "admin/src/components/purchasing/ordering.jsx": {"button":89,"window":2,"part":1},
   "admin/src/components/purchasing/returns.jsx": {"button":18},
   "admin/src/components/purchasing/shared.jsx": {"button":3},
   "admin/src/components/purchasing/stock.jsx": {"button":6},
