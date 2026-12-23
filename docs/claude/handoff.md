@@ -63,7 +63,9 @@ what order, what is not to be touched.
 - **Sessions in parallel take their own numbers.** On 22 Dec the owner asked for the open
   Inventory and food cost items and the open Table bookings items to be built in sessions of
   their own, beside the current work. Each was given its own migration and outstanding numbers so
-  branches can't collide: inventory migrations 379 to 389 and outstanding 530 to 559; bookings
+  branches can't collide: inventory outstanding 530 to 559 (inventory migrations were 379 and 380; since then each
+  takes the next number above main's highest when its branch starts, checked again before pushing: CI's
+  Rules check refuses a number at or below main's highest, so a reserved range doesn't work); bookings
   migrations from 390 and outstanding from 560. Nested pages used migration 378 and outstanding
   504 to 514. A new session checks main and the open branches before taking a number.
 - **The roadmap** is the owner's artifact "Macaroonie roadmap" (a Data artifact: its stories,
@@ -129,11 +131,17 @@ Questions put to the owner with no answer yet, and the work that stops until the
   1015 px. Say which to build.
 - **Inventory and food cost, waiting on the owner** (the wave plan is in the session that built
   waves 1 to 3; the remaining waves are in In flight):
-  - which of the eight "idea" stories to build: `inventory.yield-from-pepper-marked`,
-    `matrix-own-venues`, `partial-accept-memory`, `count-undo`, `speed-at-scale`,
-    `quick-order-layouts`, `basket-more`, `receipt-split` (asked 22 Dec, no answer yet; the other question, merge each wave when green, was answered yes on 23 Dec);
-  - price creep alerts stay at standard prices: alerts on what was paid need a group setting naming
-    the basis they follow (`docs/claude/outstanding/stock.md` item 531);
+  - answered on 23 Dec (relayed by the roadmap session, session_01N2DW333qJQDiQd2vhFU15s): of the
+    eight "idea" stories build five, each in its wave: `inventory.partial-accept-memory` with
+    allergens (wave 3b, built), `matrix-own-venues` and `yield-from-pepper-marked` with recipes
+    (wave 4), `count-undo` with counts (wave 6), `receipt-split` with invoices and expenses (wave
+    9); leave `speed-at-scale`, `quick-order-layouts` and `basket-more` for later. A small idea
+    that would hold its wave up moves to the next wave, said in the pull request;
+  - answered on 23 Dec: price creep alerts get a group setting for the basis they follow
+    (`inventory.alerts-basis-decision`, `docs/claude/outstanding/stock.md` item 531), list prices
+    the default, built in wave 5 with margins and prices;
+  - answered on 23 Dec: the waves stay one after another (waves 6 to 9 are not run side by side
+    yet);
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -161,7 +169,13 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   wave 4, recipe editing and reading; 5, margins and prices; 6, counts, waste and transfers; 7,
   usage, variance and food cost; 8, ordering from suppliers; 9, catalogue, invoices and returns;
   10, Pepper for stock and costing; 11, production and labels; 12, venues per person, central
-  kitchen and franchisor recipes. Its numbers: migrations 381 to 389 left, outstanding 533 to 559.
+  kitchen and franchisor recipes. Its numbers: outstanding 533 to 559; migrations take the next
+  number above main's highest (wave 3b: 399; main has 396, Pepper session A 397, kiosk 398). Wave 3b (meal deal
+  and stock-item allergen checks, allergen reports by venue; estimate row IF4, outstanding 533) is
+  on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), with
+  `inventory.partial-accept-memory`; then wave 4 with `matrix-own-venues` and
+  `yield-from-pepper-marked`; wave 5 adds the alerts' basis setting, wave 6 `count-undo`, wave 9
+  `receipt-split`.
   Its three wave branches hold only merged work (their worktrees in this container may remain).
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.

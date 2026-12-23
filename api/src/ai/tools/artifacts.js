@@ -22,6 +22,15 @@
 // own figures, checked and cut to size (shared/chatArtifacts.js,
 // shared/diagram.js); the picture card is built from what the server made,
 // never from the model's words (pepper mistake 47).
+//
+// A table or chart of the rows of the chat's last ask_data or run_report
+// answer (`from_data`, 23 Dec 2026) keeps where they came from in its card:
+// the plan ask_data ran, or the report run_report ran as it is
+// (answerSource()). The card then offers Save as a report and Add to a
+// dashboard (keepSource(), through keepCard() in chat.js): the report is
+// built again from that plan by the report engine, as the person, so what is
+// saved re-reads the data each time it is opened and never keeps the
+// figures Pepper passed in.
 
 import { z } from 'zod'
 import { ToolError, callApi, staffPermissionLevels } from '../context.js'
@@ -43,6 +52,7 @@ import {
   FIGURES_MAX, FIGURE_LABEL_MAX, FIGURE_VALUE_MAX, FIGURE_NOTE_MAX,
 } from '../../../../shared/pepperDecks.js'
 import { makeDeck } from '../decks.js'
+import { loadReport } from './reports.js'
 
 // The Media library's changes need Manage on one of these (routes/media.js).
 const MEDIA_MODULES = PICTURE_MODULES
@@ -121,6 +131,137 @@ const cellsOf = (table) => table.rows.map(r => r.map((v, i) => tableCell(v, tabl
 async function currencyOf(ctx) {
   const venues = await tenantVenueList(ctx)
   return venues[0]?.currency || 'GBP'
+}
+
+// ── Where a table's or chart's figures came from (from_data) ──
+
+const FromData = z.boolean().optional()
+const FROM_DATA_WORDS = 'from_data: true when the rows are those of your last ask_data or run_report answer in this chat (as they ' +
+  'came, or fewer of them): the card then offers to save it as a report or put it on a dashboard, with the figures read from ' +
+  'the data again. Leave it out for figures you worked out, combined or were given.'
+
+/** What the model is told about keeping the card. */
+const keepWords = source => (!source ? ''
+  : source.none ? ' It can\'t be saved as a report from the card: ' + source.none + '.'
+  : ' The card offers Save as a report and Add to a dashboard (the report reads the data again); don\'t repeat that.')
+
+/** What the browser needs to offer keeping the card: whether it is a plan to
+ *  save or a report that exists, and a name to start from. Never the plan. */
+export const keepOf = card => {
+  const src = card?.source
+  if (!src || (!src.plan && !src.report)) return {}
+  const title = card.table?.title || card.chart?.title || ''
+  return {
+    keep: {
+      kind: src.report ? 'report' : 'plan',
+      name: String(src.report ? src.name : title || src.name || '').slice(0, 120),
+      ...(src.report ? { report: src.report } : {}),
+    },
+  }
+}
+
+// The tools whose answer a card can be kept from, and what a card the
+// person keeps can become.
+export const SOURCE_TOOLS = new Set(['ask_data', 'run_report'])
+const KEPT_KIND = { bar: 'bar', line: 'line', area: 'area', combo: 'combo', pie: 'parts' }
+const SOURCE_ROWS = 200      // the stored messages looked back through
+
+/**
+ * The chat's latest ask_data or run_report call that answered (its result
+ * stored and not an error): { tool, input }, or null. Read from the chat's
+ * own stored messages, newest first, so it is the answer the model had in
+ * front of it when it drew the card (its call is stored before its tools
+ * run, after the answers it read).
+ */
+async function lastAnswer(ctx) {
+  if (!ctx.conversationId) return null
+  const rows = await withTenant(ctx.tenantId, tx => tx`
+    SELECT role, content FROM ai_messages
+     WHERE conversation_id = ${ctx.conversationId} AND tenant_id = ${ctx.tenantId}
+     ORDER BY seq DESC LIMIT ${SOURCE_ROWS}`)
+  const answered = new Set()
+  for (const r of rows) {
+    const blocks = Array.isArray(r.content) ? r.content : []
+    if (r.role === 'user') {
+      for (const b of blocks) if (b?.type === 'tool_result' && !b.is_error) answered.add(b.tool_use_id)
+      continue
+    }
+    const calls = blocks.filter(b => b?.type === 'tool_use' && SOURCE_TOOLS.has(b.name))
+    for (const b of calls.reverse()) {
+      if (answered.has(b.id)) return { tool: b.name, input: b.input || {} }
+    }
+  }
+  return null
+}
+
+/**
+ * Where a card's figures came from, for `from_data`: { plan, name } for an
+ * ask_data answer, { report, name } (the report's id, found as the person)
+ * for a run_report of a report as it is; else { none: why }, said back to
+ * the model. A run_report for another period or other venues isn't kept: a
+ * dashboard's report shows its own period, so the card would save something
+ * other than what it showed (ask_data with the report's plan keeps one).
+ */
+export async function answerSource(ctx) {
+  const last = await lastAnswer(ctx)
+  if (!last) return { none: 'there is no ask_data or run_report answer in this chat' }
+  if (last.tool === 'ask_data') {
+    const plan = last.input.plan
+    if (!plan || typeof plan !== 'object' || !plan.subject) return { none: 'that answer has no plan' }
+    return { plan, name: typeof plan.name === 'string' ? plan.name : '' }
+  }
+  if (last.input.period || last.input.venues?.length) {
+    return { none: 'that report was run for another period or other venues; ask_data with its plan (get_report) makes one that can be kept' }
+  }
+  try {
+    const r = await loadReport(ctx, last.input.report)
+    if (r.report_kind === 'page') return { none: 'that is a page of several reports' }
+    return { report: r.id, name: r.name }
+  } catch (err) {
+    if (err instanceof ToolError) return { none: 'that report can\'t be found now' }
+    throw err
+  }
+}
+
+/** The plan as the card showed it: a table card as a table, a chart card as
+ *  its own kind unless the plan already drew a chart of its own. */
+export function keptPlan(plan, card) {
+  if (card.table) return { ...plan, chart: { kind: 'table' } }
+  const c = card.chart || {}
+  if (plan.chart?.kind && plan.chart.kind !== 'table') return plan
+  return {
+    ...plan,
+    chart: {
+      kind: KEPT_KIND[c.kind] || 'bar',
+      ...(c.stacked ? { stacked: true } : {}),
+      ...(c.sideways ? { sideways: true } : {}),
+    },
+  }
+}
+
+/** A card's source made into a saved report, as the person (the report
+ *  routes check Reports Use): built again from its plan by the engine, so
+ *  the report re-reads the data. A run_report source is the report itself. */
+export async function keepAsReport(ctx, source, card, name) {
+  if (source.report) return { id: source.report, name: source.name, made: false }
+  const plan = keptPlan(source.plan, card)
+  const out = await callApi(ctx, 'POST', '/api/reports/plan', { body: { plan, rows: 1 } })
+  if (!out.spec || !out.result) throw new ToolError((out.problem || 'That report can\'t be built from the data any more') + '. Ask ' + ASSISTANT_NAME + ' again.', 422)
+  const { report } = await callApi(ctx, 'POST', '/api/reports', { body: { name, spec: out.spec } })
+  return { id: report.id, name: report.name, about: out.about || null, made: true }
+}
+
+/** A report on one of the group's dashboards (the Dashboards page's), as the
+ *  person: the dashboards route checks the dashboard is the group's and Manage
+ *  on Dashboards, and View on Reports for the widget. */
+export async function keepOnDashboard(ctx, report, dashboardId) {
+  const widget = await callApi(ctx, 'POST', '/api/custom-dashboards/dashboards/' + encodeURIComponent(dashboardId) + '/widgets', {
+    body: { widget_type: 'report', title_override: String(report.name).slice(0, 120), col_span: 2, height_px: 480, settings: { report: report.id } },
+  })
+  const [d] = await withTenant(ctx.tenantId, tx => tx`
+    SELECT d.name, v.name AS venue FROM hs_dashboards d JOIN venues v ON v.id = d.venue_id AND v.tenant_id = d.tenant_id
+     WHERE d.id = ${widget.dashboard_id} AND d.tenant_id = ${ctx.tenantId}`)
+  return { id: widget.dashboard_id, name: d?.name || 'the dashboard', venue: d?.venue || null }
 }
 
 // The model's figures, checked: a sentence back to it when they can't be shown.
@@ -218,7 +359,8 @@ export const promptNotes = [
     'figures you read with your tools or that the person gave you, never made-up ones. Around a card, write a line ' +
     'or two with the one figure or point that answers the question, not the whole card again. A chart: bar to ' +
     'compare things, line or area for a trend over days, weeks or months, pie only for the parts of one whole (six ' +
-    'at most), combo for an amount with a rate.',
+    'at most), combo for an amount with a rate. When the table or chart shows the rows of your last ask_data or run_report ' +
+    'answer as they came, pass from_data: true, so the person can keep it as a report or put it on a dashboard from the card.',
   'Slide decks and handouts (make_deck): get the figures with your tools first. Put on a slide only figures your ' +
     'tools gave you in this chat or the person gave you, never made-up or estimated ones, and say what period they ' +
     'cover. One idea per slide, with a heading that says the point (\'Soho up 12% on last week\', not \'Sales\'). Short ' +
@@ -247,8 +389,8 @@ export const artifactTools = [
       'Shows a table in the chat, with a download as a spreadsheet file (CSV). columns: each one\'s label and format ' +
       '(text, number, money, percent: given as shown, 4.7 for 4.7%, or date: YYYY-MM-DD). rows: lists of cells in the ' +
       'columns\' order, ' + TABLE_MAX_ROWS + ' rows and ' + TABLE_MAX_COLUMNS + ' columns at most; figures as numbers. ' +
-      'title: what it is. note: a line under it (where the figures come from, what is left out).',
-    input: tableInput({ rows: TABLE_MAX_ROWS, columns: TABLE_MAX_COLUMNS, cell: 400 }),
+      'title: what it is. note: a line under it (where the figures come from, what is left out). ' + FROM_DATA_WORDS,
+    input: tableInput({ rows: TABLE_MAX_ROWS, columns: TABLE_MAX_COLUMNS, cell: 400 }).extend({ from_data: FromData }),
     readOnly: true,
     async run(ctx, input) {
       const table = checked(() => normaliseTable(input, { currency: null }))
@@ -256,14 +398,16 @@ export const artifactTools = [
       if (!inOwnChat(ctx)) {
         return { shown: OUTSIDE + 'show this table in your answer.', title: table.title, columns: table.columns.map(c => c.label), rows: cellsOf(table), note: table.note }
       }
+      const source = input.from_data ? await answerSource(ctx) : null
       return {
-        shown: 'A table' + (table.title ? ' "' + table.title + '"' : '') + ' of ' + table.rows.length + (table.rows.length === 1 ? ' row' : ' rows') + ' is on screen, with a download.',
-        _card: { table },
+        shown: 'A table' + (table.title ? ' "' + table.title + '"' : '') + ' of ' + table.rows.length + (table.rows.length === 1 ? ' row' : ' rows') + ' is on screen, with a download.'
+          + keepWords(source),
+        _card: { table, ...(source && !source.none ? { source } : {}) },
       }
     },
     display(out) {
       const t = out?._card?.table
-      return t?.columns?.length ? { type: 'table', table: t } : null
+      return t?.columns?.length ? { type: 'table', table: t, ...keepOf(out._card) } : null
     },
   },
 
@@ -279,8 +423,8 @@ export const artifactTools = [
       ' at most. series: up to ' + CHART_MAX_SERIES + ', each a label, its values in the labels\' order (null for ' +
       'none) and its format (number, money, percent: given as shown, 4.7 for 4.7%). label: what the labels are (Day, ' +
       'Venue). stacked: bars or areas on top of each other. sideways: bars across (long names). line: for combo, ' +
-      'which series (from 0) is the line; the last by default. Money and percentages are drawn on scales of their own.',
-    input: chartInput({ labels: CHART_MAX_POINTS, series: CHART_MAX_SERIES }),
+      'which series (from 0) is the line; the last by default. Money and percentages are drawn on scales of their own. ' + FROM_DATA_WORDS,
+    input: chartInput({ labels: CHART_MAX_POINTS, series: CHART_MAX_SERIES }).extend({ from_data: FromData }),
     readOnly: true,
     async run(ctx, input) {
       const chart = checked(() => normaliseChart(input, { currency: null }))
@@ -289,14 +433,16 @@ export const artifactTools = [
         const figures = chartTable(chart)
         return { shown: OUTSIDE + 'show these figures in your answer, as a chart if this app draws one, else as a table.', kind: chart.kind, title: chart.title, columns: figures.columns.map(c => c.label), rows: cellsOf(figures), note: chart.note }
       }
+      const source = input.from_data ? await answerSource(ctx) : null
       return {
-        shown: 'A ' + (chart.kind === 'pie' ? 'pie' : chart.kind) + ' chart' + (chart.title ? ' "' + chart.title + '"' : '') + ' is on screen, with downloads.',
-        _card: { chart },
+        shown: 'A ' + (chart.kind === 'pie' ? 'pie' : chart.kind) + ' chart' + (chart.title ? ' "' + chart.title + '"' : '') + ' is on screen, with downloads.'
+          + keepWords(source),
+        _card: { chart, ...(source && !source.none ? { source } : {}) },
       }
     },
     display(out) {
       const c = out?._card?.chart
-      return c?.series?.length ? { type: 'chart', chart: c } : null
+      return c?.series?.length ? { type: 'chart', chart: c, ...keepOf(out._card) } : null
     },
   },
 

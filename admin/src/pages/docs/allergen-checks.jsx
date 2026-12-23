@@ -53,7 +53,11 @@ export function Section() {
           ['fingerprint(differences, substitutes) / checkFingerprint(check) / nextCheck(stored, check)', 'what a decision holds for (the differences, and phase 8b\'s unknown substitutes as sub:item@venue@day, or sub:item@q<quote>@day once on the list), and insert / update / delete: nothing to look at (hasReview()) deletes a row unless accepted; dismissed holds while dismissalHolds() (the same differences, no substitute that wasn\'t there); accepted with something to look at again reopens, the decision into history'],
           ['unknownSubstitutes(check) / hasReview(check)', 'phase 8b: a substitute delivered whose allergens aren\'t known (a substitute gap, or an unknown gap of a product a delivery brought) is something to look at, as a difference is: it opens a check that agreed, was accepted or was dismissed for something else; dismiss takes it (accept has nothing to write)'],
           ['acceptedLevels(declared, differences, keys)', 'the declaration\'s new levels: DIFFERENCE_KINDS[kind].suggest (null takes it off)'],
-          ['checksDish(dish)', 'food dishes only: meal deals (their allergens are their dishes\') and goods and services are not checked'],
+          ['checksDish(dish)', 'food dishes and (inventory.allergen-checks-wider) meal deals; goods and services declare no allergens (TYPE_SWITCHES), so they are not checked'],
+          ['dishResults(dish, ctx, venueIds, mctx)', 'the check\'s input, one rule for the tab, the hook, Pepper and the reports: a meal deal by dealScopes() (dishScopes() over the links of every dish comboItemIds() finds) and dealSuggestion(); any other dish by dishScopes() and scopeSuggestion(). mctx is the deal\'s own menu\'s menuCtx() (sections a step offers)'],
+          ['dealSuggestion(dealId, scope, ctx, mctx)', 'scopeSuggestion()\'s shape from each step\'s stepChoices(): a step with a minimum and no when: an allergen every choice has at the weakest shared level, some: may_contain; a step a guest may skip: may_contain. Goods and service choices hold none; a custom choice is a custom_choice gap; no choices at all a no_picks gap. Evidence lines carry step and choice (evidenceWords() says "X in Dish (Step)"). recipe { id: null, name, deal: true }. DEAL_RULE is the rule in words'],
+          ['stockItemOf(dish, ctx)', 'a dish with no link at all whose barcode is an inventory item\'s (ctx.goods): dishItems() takes that item as the one entry, recipe { id: null, name, stock_item_id }, and drops the no_recipe gap. loadAllergenCtx() loads those items\' products (itemIds to loadDishCosting()), since the cost ctx holds only items recipes use'],
+          ['dishesToCheck(change, ctx, menus)', 'also a dish sold as a changed item (stockItemOf()) and, with the draft menus, the meal deals holding any dish found (dealsHolding() in shared/priceCreep.js)'],
           ['checkState(row) / CHECK_STATES / checkCounts(rows)', 'what the list says of a check: its stored status, else agree only when complete, incomplete ("Not all known") while anything is unknown (never a pass), not_checkable with no recipe. The tab, its counts, the list order and Pepper all read it (rule 12)'],
           ['pickedDifferences(differences, keys)', 'the ticked allergens of the differences there are now: what the tab counts, confirms and sends'],
           ['gapAt(gap, venueNames)', 'an unknown ingredient\'s gap named at every venue it is unknown at (a scope group, the check\'s merged gaps, the recipe editor\'s venue groups), never the first venue alone'],
@@ -201,6 +205,29 @@ export function Section() {
         <Mono>items_with_no_energy</Mono>. Registry <Mono>recipes.calorie_checks</Mono>. Tests:{' '}
         <Mono>shared/test/calorieCheck.test.mjs</Mono>, <Mono>api/test/allergen-reopen.test.mjs</Mono>,{' '}
         <Mono>api/test/calorie-checks.test.mjs</Mono>.
+      </P>
+      <P>
+        inventory.allergen-checks-wider and inventory.allergen-reports (23 Dec 2026, migration 399):{' '}
+        <Mono>workOut(bundle, {'{ dishIds, perVenue }'})</Mono> adds each row&apos;s <Mono>kind</Mono> (dish or deal) and, with{' '}
+        <Mono>perVenue</Mono>, <Mono>venues: [{'{ venue_id, check }'}]</Mono> (<Mono>dishCheck()</Mono> over that venue&apos;s
+        scopes only); <Mono>checkRows()</Mono> passes it on. Report works in <Mono>api/src/reports/work/recipes.js</Mono>{' '}
+        (<Mono>ALLERGEN_WORKS</Mono>): <Mono>allergen_venues</Mono> (subject <Mono>recipes.allergen_venues</Mono>, one row per
+        dish per venue, the state there and the dish&apos;s stored decision; read only, never stored) and{' '}
+        <Mono>allergen_gaps</Mono> (subject <Mono>recipes.allergen_gaps</Mono>, one row per gap per dish per venue, from the
+        check&apos;s own gaps). Starters: <Mono>allergen_checks_by_venue</Mono>; <Mono>items_with_unknown_allergens</Mono> now
+        reads <Mono>recipes.allergen_gaps</Mono> (reasons unknown, no_product, substitute), Recipes view. Migration 399 adds{' '}
+        <Mono>calorie_checks.difference</Mono>: <Mono>storeCalorieChecks()</Mono> writes <Mono>calorieWords()</Mono> there and
+        the Calorie checks subject reads it, no longer the words again in SQL. The tab shows <Mono>DEAL_RULE</Mono> on a
+        deal&apos;s check (<Mono>checkView().kind</Mono>) and names a group&apos;s source (&quot;from the dishes it holds&quot;,
+        &quot;sold as it is bought&quot;); Pepper&apos;s <Mono>allergen_check</Mono> gives <Mono>meal_deal</Mono>. A deal&apos;s
+        suggestion carries <Mono>ceiling</Mono> (the strongest any choice holds): <Mono>dishCheck()</Mono> never says
+        &quot;stronger&quot; where it is contains, and <Mono>differenceText(..., {'{ deal }'})</Mono> words it as the deal&apos;s
+        dishes. A deal has no calorie check (<Mono>checkView().calories</Mono> is null). inventory.partial-accept-memory:{' '}
+        <Mono>allergen_checks.left_unticked</Mono> (migration 399, <Mono>[{'{ key, allergen, by, at }'}]</Mono>) is written
+        by <Mono>POST /accept</Mono> with the differences not ticked; <Mono>checkView().left</Mono> is{' '}
+        <Mono>leftOnPurpose(differences, left_unticked)</Mono> (by <Mono>differenceKey()</Mono>, the fingerprint&apos;s own
+        part), and <Mono>CheckDetail</Mono> starts those unticked with who left them (<Mono>allergen-left</Mono>). Tests:{' '}
+        <Mono>shared/test/allergenDeals.test.mjs</Mono>, <Mono>api/test/allergen-deals.test.mjs</Mono>.
       </P>
     </section>
   )

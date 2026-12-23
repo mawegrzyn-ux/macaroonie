@@ -264,6 +264,10 @@ test('accepting writes the declaration into the menu\'s draft through the menus 
   assert.ok(!one.differences.some(d => d.allergen === 'soya'))
   assert.equal(one.history.at(-1).status, 'accepted')
   assert.equal(one.history.at(-1).by, 'a-owner@test.local')
+  // inventory.partial-accept-memory: what was left unticked is remembered, with who left it.
+  assert.deepEqual(Object.keys(one.left).sort(), one.differences.map(d => d.allergen).sort())
+  assert.equal(Object.values(one.left)[0].by, 'a-owner@test.local')
+  assert.deepEqual(Object.keys(rowOf(await checks(), padthai).left).sort(), Object.keys(one.left).sort(), 'and still on the next read')
   let dish = await draftDeclared(menu.id, padthai)
   assert.ok(dish.dietary.includes('soya'), 'the draft declares soya')
   assert.ok(dish.dietary.includes('celery'), 'nothing else changed yet')
@@ -278,6 +282,7 @@ test('accepting writes the declaration into the menu\'s draft through the menus 
   const all = await ok(owner.post(`/api/allergen-checks/dishes/${padthai}/accept`, { fingerprint: one.fingerprint, allergens: one.differences.map(d => d.allergen) }))
   assert.equal(all.status, 'accepted')
   assert.deepEqual(all.differences, [])
+  assert.deepEqual(all.left, {}, 'nothing left once everything is accepted')
   assert.deepEqual(all.accepted.map(d => d.allergen).sort(), ['celery', 'crustaceans', 'fish', 'molluscs', 'sesame'])
   assert.equal(all.decided_by, 'a-owner@test.local')
   assert.equal(all.published, false, 'the draft is not live yet')
@@ -427,15 +432,31 @@ test('reports: allergen checks, dishes with differences, items with unknown alle
   assert.match(t1, /Pad thai/)
   assert.match(t1, /The recipe has soya; the dish does not say so/)
   assert.equal((await viewer.post('/api/reports/starter:dishes_with_allergen_differences/run', {})).status, 403, 'Recipes view')
-  // The tamarind's product is known by now: an item with a product nobody has checked is listed.
+  // inventory.allergen-reports: the gaps are the check's own, at each venue. A product nobody has checked in a
+  // recipe no dish uses isn't a gap of any dish; once a dish uses it, it is listed with the dish and the venue.
   const garlic = await ok(owner.post('/api/inventory/items', { name: 'Garlic oil', base_unit: 'ml' }))
   await ok(owner.post(`/api/inventory/items/${garlic.id}/quotes`, { supplier_id: brakes.id, pack_name: 'Tub', pack_qty: 1, pack_unit: 'l', price: 4 }))
-  await ok(owner.post('/api/recipes', { name: 'Garlic dressing', kind: 'prep', yield_qty: 1, yield_unit: 'l', status: 'live', lines: [{ item_id: garlic.id, qty: 100, unit: 'ml' }] }))
-  const r2 = await ok(owner.post('/api/reports/starter:items_with_unknown_allergens/run', {}), 'starter')
+  const dressing = await ok(owner.post('/api/recipes', { name: 'Garlic dressing', kind: 'prep', yield_qty: 1, yield_unit: 'l', status: 'live', lines: [{ item_id: garlic.id, qty: 100, unit: 'ml' }] }))
+  const unused = JSON.stringify(await ok(owner.post('/api/reports/starter:items_with_unknown_allergens/run', {}), 'starter'))
+  assert.doesNotMatch(unused, /Garlic oil/, 'in no dish: no dish\'s gap')
+  const dipWas = (await ok(owner.get(`/api/recipe-links/dishes/${dip}`)))
+  const garlicDip = await ok(owner.post('/api/recipes', { name: 'Garlic dip', kind: 'dish', status: 'live', lines: [{ sub_recipe_id: dressing.id, qty: 50, unit: 'ml' }] }))
+  await ok(owner.put(`/api/recipe-links/dishes/${dip}/cell`, { recipe_id: garlicDip.id, portions: 1 }))
+  const r2 = await ok(owner.post('/api/reports/starter:items_with_unknown_allergens/run', { fresh: true }), 'starter')
   const t2 = JSON.stringify(r2)
   assert.match(t2, /Garlic oil/)
+  assert.match(t2, /Soho/, 'named at each venue')
   assert.doesNotMatch(t2, /Oyster sauce/, 'a known product isn\'t listed')
-  assert.equal((await operator.post('/api/reports/starter:items_with_unknown_allergens/run', {})).status, 403, 'Purchasing setup view')
+  assert.equal((await viewer.post('/api/reports/starter:items_with_unknown_allergens/run', {})).status, 403, 'Recipes view')
+  // The check at each venue: Pad thai differs at both (soya), each venue on its own row.
+  const r3 = await ok(owner.post('/api/reports/starter:allergen_checks_by_venue/run', {}), 'starter')
+  const t3 = JSON.stringify(r3)
+  assert.match(t3, /Pad thai/)
+  assert.match(t3, /Leeds/)
+  assert.match(t3, /The recipe has soya; the dish does not say so/)
+  // The dip goes back to its own recipe for the tests after this.
+  const cell = (dipWas.links || []).find(c => !c.venue_id && !c.revenue_stream_id && !c.order_type_id)
+  if (cell?.recipe_id) await ok(owner.put(`/api/recipe-links/dishes/${dip}/cell`, { recipe_id: cell.recipe_id, portions: 1 }))
 })
 
 test('another group\'s ids are refused, and who may do what', async () => {

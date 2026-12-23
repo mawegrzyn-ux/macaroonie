@@ -44,7 +44,7 @@ import { loadCashDays, loadCashWeeks } from '../../services/cashReconSvc.js'
 import { ROTA_WORKS } from './rota.js'
 import { SAFETY_WORKS } from './safety.js'
 import { STOCK_WORKS } from './stock.js'
-import { RECIPE_WORKS } from './recipes.js'
+import { RECIPE_WORKS, ALLERGEN_WORKS } from './recipes.js'
 import { VOUCHER_WORKS } from './vouchers.js'
 
 const MONEY = 'numeric'
@@ -90,6 +90,7 @@ export const WORKS = {
   ...STOCK_WORKS,
   // What each recipe costs at each venue (work/recipes.js, inventory phase 1).
   ...RECIPE_WORKS,
+  ...ALLERGEN_WORKS,
   // The gift voucher liability as at a period's end (work/vouchers.js, gift vouchers step P1).
   ...VOUCHER_WORKS,
 }

@@ -21,6 +21,11 @@
 //   POST   /conversations/:id/forms/:toolUseId   { summary } a form opened from the
 //                                      chat's form card was saved: the card shows the
 //                                      line with Edit (saveFormCard(), step 3c)
+//   POST   /conversations/:id/cards/:toolUseId/keep   { action: 'report', name } or
+//                                      { action: 'dashboard', dashboard_id, name }: a
+//                                      table or chart card of an ask_data / run_report
+//                                      answer kept as a report, or put on a dashboard
+//                                      (keepCard(), pepper.chart-to-report)
 //
 //   GET    /settings                   switches, this month's usage (units) and each
 //                                      person's (a manager sees everyone), MCP addresses
@@ -69,7 +74,7 @@ import {
 import { activeKey, keyInfo, checkKey, saveKey, removeKey } from '../ai/apiKey.js'
 import {
   createConversation, loadConversation, runTurn, confirmAction, cancelAction, displayItems, chatContext, isRunning,
-  saveFormCard, FORM_SUMMARY_MAX, undoAction, undoUntil, WAIT_DAYS, CHECK_TOOLS,
+  saveFormCard, FORM_SUMMARY_MAX, keepCard, KEEP_NAME_MAX, undoAction, undoUntil, WAIT_DAYS, CHECK_TOOLS,
 } from '../ai/chat.js'
 import { audienceTools } from '../ai/tools/index.js'
 import { ACTION_LABELS } from '../../../shared/pepperActions.js'
@@ -400,6 +405,21 @@ export default async function aiRoutes(app) {
     const conv = await ownConversation(req, req.params.id)
     await run(() => saveFormCard(chatContext(app, conv, { req }), conv, toolUseId, summary))
     return { conversation_id: conv.id, closed: await closedNow(req, conv), items: await displayItems(conv) }
+  })
+
+  // A table or chart card kept as a report or put on a dashboard: built again
+  // from the answer stored with the card, as the person.
+  const KeepBody = z.discriminatedUnion('action', [
+    z.object({ action: z.literal('report'), name: z.string().trim().max(KEEP_NAME_MAX).optional() }),
+    z.object({ action: z.literal('dashboard'), dashboard_id: z.string().uuid(), name: z.string().trim().max(KEEP_NAME_MAX).optional() }),
+  ])
+  app.post('/conversations/:id/cards/:toolUseId/keep', async req => {
+    await staffChatAllowed(req)
+    const body = KeepBody.parse(req.body ?? {})
+    const toolUseId = z.string().max(120).regex(/^[A-Za-z0-9_-]+$/).parse(req.params.toolUseId)
+    const conv = await ownConversation(req, req.params.id)
+    const out = await run(() => keepCard(chatContext(app, conv, { req }), conv, toolUseId, body))
+    return { conversation_id: conv.id, kept: out.kept, already: !!out.already, items: await displayItems(conv) }
   })
 
   // ── Settings ────────────────────────────────────────────
