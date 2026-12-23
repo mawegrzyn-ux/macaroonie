@@ -768,6 +768,7 @@
     "api/test/local-info-delete.test.mjs",
     "api/test/local-info-flags.test.mjs",
     "api/test/local-info-merge.test.mjs",
+    "api/test/local-info-page-words.test.mjs",
     "api/test/local-info.test.mjs",
     "shared/localInfo.js",
     "shared/test/localInfo.test.mjs"
@@ -1343,6 +1344,8 @@
     "api/test/pepper-help-briefing.test.mjs",
     "api/test/reports-also.test.mjs",
     "api/test/reports-api.test.mjs",
+    "api/test/reports-builder-words.test.mjs",
+    "api/test/reports-page-words.test.mjs",
     "api/test/reports-areas.test.mjs",
     "api/test/reports-bookings.test.mjs",
     "api/test/reports-build.test.mjs",
