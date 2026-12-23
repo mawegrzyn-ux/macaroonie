@@ -4,9 +4,9 @@
 // before anything that would close it (another section, another location,
 // the rail's links, an extra page's Back to list), with its own question on
 // the page, never a browser pop-up. A reload or a closed browser tab asks
-// through beforeunload (PageBuilder.jsx). The app's sidebar, the browser's
-// Back and Ctrl K leave without asking: the app has no router blocker (as the
-// voucher and report designers).
+// through beforeunload (PageBuilder.jsx). The app's sidebar and
+// the search read the same listener (components/layout/leaveGuard.jsx). The
+// browser's Back leaves without asking: the app has no router blocker.
 
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'

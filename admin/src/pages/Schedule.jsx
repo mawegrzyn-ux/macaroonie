@@ -1,6 +1,7 @@
 // src/pages/Schedule.jsx
 // Weekly schedule editor + date overrides.
 // Each day shows its sittings. Click a sitting to edit slot caps.
+// Switching a day off asks first, in its card (components/bookings/scheduleAsk.js).
 
 import { useState } from 'react'
 import { PlainForm } from '@/components/forms/PlainForm'
@@ -10,6 +11,9 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { ConfirmDelete } from '@/components/staff/shared'
+import AskFirst from '@/components/bookings/AskFirst'
+import { dayOffAsk, exceptionDayAsk } from '@/components/bookings/scheduleAsk'
+import { venueToday } from '@/components/bookings/venueTime'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
 
 // A schedule or exception save changes the sittings the Timeline, the Bookings list and the
@@ -101,7 +105,7 @@ function generateSlotTimes(opensAt, closesAt, intervalMins) {
 }
 
 // ── Day card ──────────────────────────────────────────────────
-function DayCard({ dow, template, venueId, allDows }) {
+function DayCard({ dow, template, venueId, allDows, exceptions, today }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [expandedSitting,  setExpandedSitting]  = useState(null)
@@ -129,6 +133,13 @@ function DayCard({ dow, template, venueId, allDows }) {
     }),
     onSuccess: () => refreshSchedule(qc, 'schedule', venueId),
   })
+  // Switching the day off asks first; switching it on saves at the tap.
+  const [asking, setAsking] = useState(false)
+  const offAsk = dayOffAsk({ day: DAYS[dow], dow, isOpen, exceptions, today })
+  function tapSwitch() {
+    setAsking(!!offAsk)
+    if (!offAsk) toggleMutation.mutate()
+  }
 
   const addSittingMutation = useMutation({
     mutationFn: () => api.post(`/venues/${venueId}/schedule/template/${dow}/sittings`, {
@@ -192,17 +203,18 @@ function DayCard({ dow, template, venueId, allDows }) {
       {/* Day header */}
       <div className="flex items-center justify-between px-4 py-3 bg-muted/40">
         <div className="flex items-center gap-3">
+          {/* 48 px to tap, drawn 40 by 24 */}
           <button
-            onClick={() => toggleMutation.mutate()}
-            className={cn(
-              'relative w-10 h-6 rounded-full transition-colors overflow-hidden shrink-0',
-              isOpen ? 'bg-primary' : 'bg-gray-300'
-            )}
+            type="button" role="switch" aria-checked={isOpen} aria-label={DAYS[dow] + ' open'}
+            onClick={tapSwitch}
+            className="w-12 h-12 -my-3 -mx-1 flex items-center justify-center shrink-0 touch-manipulation"
           >
-            <span className={cn(
-              'absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow transition-transform',
-              isOpen ? 'translate-x-4' : 'translate-x-0'
-            )} />
+            <span className={cn('relative w-10 h-6 rounded-full transition-colors overflow-hidden', isOpen ? 'bg-primary' : 'bg-gray-300')}>
+              <span className={cn(
+                'absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow transition-transform',
+                isOpen ? 'translate-x-4' : 'translate-x-0'
+              )} />
+            </span>
           </button>
           <span className="font-medium text-sm">{DAYS[dow]}</span>
         </div>
@@ -252,6 +264,11 @@ function DayCard({ dow, template, venueId, allDows }) {
           </button>
         )}
       </div>
+
+      {asking && offAsk && (
+        <AskFirst ask={offAsk} testid={'day-off-ask-' + dow} className="m-3"
+          onYes={() => { setAsking(false); toggleMutation.mutate() }} onNo={() => setAsking(false)} />
+      )}
 
       {/* Sittings */}
       {isOpen && (
@@ -483,6 +500,14 @@ export default function Schedule() {
     enabled:  !!venueId,
   })
 
+  // The exceptions section's list (the same query): which exceptions keep a day open.
+  const { data: exceptions = [] } = useQuery({
+    queryKey: ['exceptions', venueId],
+    queryFn:  () => api.get(`/venues/${venueId}/schedule/exceptions`),
+    enabled:  !!venueId,
+  })
+  const today = venueToday(venues.find(v => v.id === venueId)?.timezone)
+
   const copyMutation = useMutation({
     mutationFn: () => api.post(`/venues/${venueId}/schedule/copy-from`, { source_venue_id: copyFromId }),
     onSuccess: () => {
@@ -551,16 +576,20 @@ export default function Schedule() {
           <ReadOnlyFieldset disabled={!canManage} className="space-y-3 max-w-2xl">
             {!canManage && <ReadOnlyNotice what="the schedule" />}
             <p className="text-sm text-muted-foreground mb-4">
-              Configure open days, sitting windows, and per-slot cover caps.
-              Toggle a day off to close it. Click a sitting to edit its slot caps.
+              Your usual week. A day&apos;s switch opens or closes that day every week: to close one
+              date, add an exception under Schedule exceptions, below the week. Tap a sitting to set
+              the covers for each time.
             </p>
             {[1,2,3,4,5,6,0].map(dow => (  // Mon–Sun order
+              // Keyed by venue: an open question never moves to another venue's day.
               <DayCard
-                key={dow}
+                key={venueId + dow}
                 dow={dow}
                 template={templateByDow[dow]}
                 venueId={venueId}
                 allDows={[1,2,3,4,5,6,0]}
+                exceptions={exceptions}
+                today={today}
               />
             ))}
           </ReadOnlyFieldset>
@@ -722,8 +751,19 @@ function ExceptionDayCard({ exc, dow, template, venueId }) {
       is_open:            !isOpen,
       slot_interval_mins: template?.slot_interval_mins ?? 15,
     }),
-    onSuccess: () => refreshSchedule(qc, 'exceptions', venueId),
+    onSuccess: () => {
+      refreshSchedule(qc, 'exceptions', venueId)
+      // Its own times from now on: the first one is what to fill in next.
+      if (!isOpen && !template?.sittings?.length) setAddingSitting(true)
+    },
   })
+  // Asked first when the tap closes the day to guests, either way it goes.
+  const [asking, setAsking] = useState(false)
+  const ask = exceptionDayAsk({ day: DAYS[dow], template, name: exc.name })
+  function tapSwitch() {
+    setAsking(!!ask)
+    if (!ask) toggleMutation.mutate()
+  }
 
   const addSittingMutation = useMutation({
     mutationFn: () => api.post(`/venues/${venueId}/schedule/exceptions/${eid}/template/${dow}/sittings`, {
@@ -774,24 +814,30 @@ function ExceptionDayCard({ exc, dow, template, venueId }) {
 
   return (
     <div className={cn('border rounded-md overflow-hidden', !template && 'opacity-60')}>
-      <div className="flex items-center justify-between px-3 py-2 bg-background">
+      <div className="flex items-center justify-between px-3 bg-background min-h-[48px]">
         <div className="flex items-center gap-2.5">
+          {/* 48 px to tap, drawn 36 by 20 */}
           <button
-            onClick={() => toggleMutation.mutate()}
-            className={cn(
-              'relative w-9 h-5 rounded-full transition-colors overflow-hidden shrink-0',
-              isOpen ? 'bg-primary' : 'bg-gray-300'
-            )}
+            type="button" role="switch" aria-checked={isOpen} aria-label={DAYS[dow] + ' open in ' + exc.name}
+            onClick={tapSwitch}
+            className="w-12 h-12 -mx-1.5 flex items-center justify-center shrink-0 touch-manipulation"
           >
-            <span className={cn(
-              'absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform',
-              isOpen ? 'translate-x-4' : 'translate-x-0'
-            )} />
+            <span className={cn('relative w-9 h-5 rounded-full transition-colors overflow-hidden', isOpen ? 'bg-primary' : 'bg-gray-300')}>
+              <span className={cn(
+                'absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform',
+                isOpen ? 'translate-x-4' : 'translate-x-0'
+              )} />
+            </span>
           </button>
           <span className="text-sm font-medium">{DAYS[dow]}</span>
           {!template && <span className="text-xs text-muted-foreground italic">uses base schedule</span>}
         </div>
       </div>
+
+      {asking && ask && (
+        <AskFirst ask={ask} testid={'exception-day-ask-' + dow} className="m-2"
+          onYes={() => { setAsking(false); toggleMutation.mutate() }} onNo={() => setAsking(false)} />
+      )}
 
       {isOpen && (
         <div className="p-2 space-y-1.5 border-t bg-muted/10">

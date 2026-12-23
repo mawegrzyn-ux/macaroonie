@@ -36,6 +36,7 @@ import { splitPay } from '@shared/payMethod.js'
 import {
   fmt, parseNum, getMonday, isoWeekDates, staffRateLabel, wageEntryForStaff, defaultWageEntries, leftBeforeWeek, PaidDaySelect,
 } from '@/pages/CashRecon'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const WIDE_MIN = 640
 
@@ -198,6 +199,7 @@ export function WeekWagesEditor({
   const weekNotes = notesDraft ?? (wagesData?.notes ?? '')
   const dirty = draft !== null || notesDraft !== null
   const canSave = dirty || (isNew && rows.length > 0)
+  useUnsavedWork(dirty && !readOnly)
   const staffById = useMemo(() => Object.fromEntries((config?.staff ?? []).map(s => [s.id, s])), [config])
 
   const days = isoWeekDates(weekStart)

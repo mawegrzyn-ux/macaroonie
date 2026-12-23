@@ -83,3 +83,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **412. Cash Recon's voucher mapping isn't checked** *(found in R1, 19 Dec 2026)*
 - The recon map offers Money vouchers sold and Item vouchers sold for any income source and Gift vouchers taken for any takings channel. Nothing warns when Money vouchers sold is mapped to a source that counts as sales (it would count the voucher, and then the meal it pays for, as sales twice), Item vouchers sold to one that doesn't (the dish's income would be left out of sales) or Gift vouchers taken to a channel that counts as cash (the cash expected would be too high). Help says how to map them; a warning beside the map, from `counts_as_sales` and `counts_as_cash`, would catch it.
 - Gift vouchers taken is offered before a till can take one (step T2 adds the buttons).
+
+**756. Submit week sent a week of nothing on one tap, and "Save failed" gave no reason** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
+- ~~One tap on Submit week submitted every day up to today, empty ones too, and undoing it took 21 taps.~~ Submit week and Unsubmit week ask first, from the rule the server submits by (`weekSubmitPlan()` in `shared/cashRecon.js`), and say what they did.
+- ~~A figure typed on a submitted day said "Save failed" with no reason and stayed in its box.~~ A submitted day is read-only and says why; any other refused save says what the server said and marks the boxes. In the week grid a refused cell stays in red, and Submit week stops at it: it used to send the week without that figure.
+- Left: "Submit Declaration" on one day says nothing when it fails, and the expenses' own refusal still says "Cannot edit a submitted report".

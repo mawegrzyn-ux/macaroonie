@@ -466,9 +466,9 @@ export function Section() {
         editor&apos;s Back asks &ldquo;Back to Designs without saving?&rdquo;. One question at a time: the page passes{' '}
         <Mono>tabAsking</Mono> (the editor closes its own question) and <Mono>onAsk</Mono> (the editor&apos;s Back
         clears the page&apos;s). A reload or a closed browser tab asks through <Mono>beforeunload</Mono> while
-        there are changes, on the page and in the card designer. The admin has no router blocker
-        (<Mono>BrowserRouter</Mono>), so the sidebar, the browser&apos;s Back and Ctrl K leave the page, a design or
-        the card designer without asking.
+        there are changes, on the page and in the card designer. The sidebar and the search
+        (Ctrl K) read the same listener and ask (Navigation, The leave guard). The admin has no router blocker
+        (<Mono>BrowserRouter</Mono>), so the browser&apos;s Back leaves without asking.
       </P>
       <H3>Voucher emails and the guest&apos;s page (step V5)</H3>
       <P>

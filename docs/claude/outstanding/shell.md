@@ -281,3 +281,32 @@ Below `lg` on a screen without touch, `AppShell.jsx`'s floating menu button (`fi
 - A picture card on S3 without CORS still opens the picture instead (item 131), which in the app opens inside the web view.
 - Print from the app (decks, item 398) isn't built.
 
+
+**748. The venue isn't shared between pages or remembered** *(noted 23 Dec 2026, the office UX deep dive; the worst of the faults not fixed at once: it goes in the redesign's shell step, `docs/OFFICE_UI.md`)*
+- 67 of the office's 102 pages have a venue list of their own, in 20 positions and 7 heights, and 57 of them open on the first venue A to Z whatever was chosen on the last page. The choice isn't kept across a reload either (the Timeline's `venueId` in `admin/src/contexts/TimelineSettingsContext.jsx` isn't stored; `useVenueChoice()` in `admin/src/components/staff/shared.jsx` keeps its own).
+- Home's bookings chip for one venue ("3 bookings, 10 covers") opens the Timeline on the other. Home's "Do the cash-up" opens its window with no venue name.
+- On a tablet the Timeline names no venue once the menu is closed.
+- The fix is one venue choice held by the shell, read by every page, kept per person and carried by links.
+
+**749. The menu stays open after a choice on touch and narrow windows** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- Below `lg`, tapping a link in the menu changes the page underneath and leaves the menu covering its left 223 px, with the rest dimmed, until a second tap outside: one extra tap on every move. It closes only by its X or the grey sheet (`admin/src/components/layout/AppShell.jsx`).
+- The floating menu button covers page titles and controls at 1015 px (item 514, and items 13 and 121).
+
+**750. Find a page misses everyday words, and the menu is seven screens long** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- A probe of 109 everyday phrases through `searchNavTree()` (`shared/navSearch.js`): the right page first for 63, in the top three for 7, lower or not listed for 20, nothing at all for 19 ("new booking", "phone booking", "closed", "add user", "new starter", "who can see what"). Matches are listed A to Z, not best first.
+- The standard menu is 102 links in 12 sections, about 3,700 px in a 539 px window, with 36 px rows and no folding; the Admin section is under Store tech's 29 links. Page descriptions show on hover only. After a search, or on a page low in the list, the menu doesn't scroll to the current page.
+- Look-alike names: Staff, Staff and PINs and Team; Roles and Till roles; Stock (a section), Stock and Inventory; Reports and Till reports; Cash recon, Cash dashboard and Cash Recon link.
+
+**751. An unknown address shows a blank page, and View only isn't signalled on several pages** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- A mistyped address (`/purchasing/inventory`) gives a blank page with no menu and no message.
+- Bookings, the Timeline, Customers and the Rota show a View-only sign-in live-looking controls that do nothing, with no notice (Schedule and Booking rules do it properly with `ReadOnlyNotice`). Team opened by address by a role without it says "0 active members" and "No team members yet." instead of saying the role can't see the team.
+
+**753. Leaving a role, the menu editor or the rota by a menu link dropped work not saved** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
+- ~~A link in the menu, or a page picked in the search, left at once and the work was gone.~~ The shell asks "Leave without saving?" (`admin/src/components/layout/leaveGuard.jsx`) whenever the page holds a `beforeunload` listener that cancels: the menu editor, the rota and the role editor through `useUnsavedWork()`, and the report, voucher, kitchen screen and website designers through the listeners they had. Switching restaurant and signing out ask before anything changes, also about a rota draft kept from another week.
+- The wages editor, the print, kiosk, till layout, menu screen and email designers, Menu times, Floor plan and Ordering setup ask too since the same day's review. Left: Booking rules (with the kit's `SaveRow`, the office redesign's step 2), the recipe editor, a kitchen flow and the Deliveroo menu's settings still leave without asking.
+- Left: the browser's own Back leaves without asking (the router has no blocker), and so do links in Pepper's replies (`ChatView.jsx`, the pepper area's), Back to a report from a record it opened, the Mobile view button, and Access's Modules tab with a role open. A website page's details and its new page form ask only for moves inside the Website page.
+
+**759. The shared window doesn't close on Escape or a tap outside, and Help is one very long page** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- `Modal` in `admin/src/components/staff/shared.jsx` (121 uses) closes only by its own button: not on Escape, not on a tap outside, and it doesn't keep the keyboard inside. It belongs to the redesign's kit step.
+- Help is one page of about 363,000 px with no search of its own.
+- Smaller ones for their pages' steps: the rota's pay table loses its last column between 1280 and 1440 px (rota); "Fill from Loyverse" sits partly under the menu at 1280 px (cash); Home writes "1 dish' allergens" (shell); the reports list offers 132 equal cards and no starting point (reports); 265 of the 2,069 controls measured on first load are under 44 px on 54 pages, and 70% of first-load text is 12 px or smaller.

@@ -238,7 +238,8 @@ export function Section() {
         <Mono>leaveGuarded(window)</Mono> (<Mono>shared/signIn.js</Mono>) dispatches a synthetic, cancelable{' '}
         <Mono>beforeunload</Mono> and reports whether a listener cancelled it (the designers&apos; leave guards:{' '}
         <Mono>ReportBuilder</Mono>, <Mono>ReportPageEditor</Mono>, <Mono>PageBuilder</Mono>, <Mono>VoucherDesigner</Mono>,{' '}
-        <Mono>Vouchers</Mono>), and then the error carries <Mono>held: true</Mono> and nothing goes, since the trip
+        <Mono>Vouchers</Mono>, <Mono>KitchenDesigner</Mono>; and <Mono>useUnsavedWork()</Mono> in the menu editor, the
+        rota and the role editor. The sidebar and the search read the same signal: Navigation, The leave guard), and then the error carries <Mono>held: true</Mono> and nothing goes, since the trip
         would leave the page. The browser never shows its own question for an event the page dispatched, so a{' '}
         <Mono>beforeunload</Mono> listener in the admin only cancels, with no other work. <Mono>onSignInNeeded(fn)</Mono>{' '}
         tells <Mono>TenantGate</Mono>, which shows Your sign-in needs renewing as a box over whatever it renders

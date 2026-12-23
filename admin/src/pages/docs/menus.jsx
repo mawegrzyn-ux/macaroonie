@@ -158,10 +158,20 @@ export function Section() {
         <Mono>shared/test/dealOptions.test.mjs</Mono>.
       </P>
       <P>
+        <strong>What asks before it is removed.</strong>{' '}
+        <Mono>admin/src/components/menus/removeAsk.js</Mono> decides it and words it (<Mono>dishAsk()</Mono>,{' '}
+        <Mono>sectionAsk()</Mono>, <Mono>noteAsk()</Mono>, <Mono>groupAsk()</Mono>; each gives question, detail, yes
+        and no, and ends with <Mono>WHEN</Mono>), and <Mono>RemoveAsk</Mono> in Menus.jsx draws it under the bin.
+        A dish, a section and a footer note always ask. <Mono>groupAsk()</Mono> gives null, no question, when the
+        dish has no prices of its own on the group. A picture's cross and Reset on an option's price don't ask.
+        Test: <Mono>api/test/menus-remove-asks.test.mjs</Mono>.
+      </P>
+      <P>
         <strong>Phone layout.</strong> A dish row's name has <Mono>min-w-[7rem]</Mono> and a section heading's title{' '}
         <Mono>min-w-[8rem]</Mono> in rows that wrap (<Mono>flex-wrap</Mono>), with the badges, price and buttons in one
         group (<Mono>ml-auto</Mono>): where the row is too narrow for both (a phone, a tablet with a panel open), the
-        group goes onto a second line instead of squeezing the name to nothing. The dish and section panels
+        group goes onto a second line instead of squeezing the name to nothing (a dish row's group wraps too, when it
+        is wider than the row). The dish and section panels
         (<Mono>SIDE_PANEL</Mono>) sit beside the list from md up and are full-screen sheets below
         (<Mono>max-md:fixed inset-0 z-50</Mono>). The top bar wraps, its buttons are icons only below sm
         (<Mono>TOP_BTN</Mono>) and the top Save is hidden there (the bottom bar saves). The menus{' '}
