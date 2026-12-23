@@ -128,7 +128,7 @@ export function Section() {
       <P>
         The overview is added up in the database: <Mono>overviewSums(tx, {'{ where, tz }'})</Mono> in{' '}
         <Mono>services/kioskVisitSql.js</Mono> gives <Mono>sumJourneys()</Mono>&apos;s shape in one statement, so every
-        figure is of the same visits while more arrive. 200,000 visits take 2 to 3 seconds (5 to 6 on one core) and a
+        figure is of the same visits while more arrive. 200,000 visits take about 2 seconds (about 6 on one core) and a
         week at a busy venue a fraction of one; there is no cap. It reads each summary once
         (<Mono>jsonb_to_record()</Mono>) and adds known keys up as plain sums (<Mono>STAGES</Mono>,{' '}
         <Mono>SCREEN_LABELS</Mono>, <Mono>CANCEL_KEYS</Mono>, the kiosk&apos;s languages), with the transaction&apos;s JIT

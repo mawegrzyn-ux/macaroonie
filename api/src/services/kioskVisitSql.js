@@ -12,8 +12,8 @@
 //                     for overviewOf() to finish
 //
 // The visits are added up in the database, not in this process: 200,000
-// visits (a venue's 92 days at over 2,000 a day) take 2 to 3 seconds with
-// Postgres' two parallel workers, 5 to 6 on one core, and a few rows come
+// visits (a venue's 92 days at over 2,000 a day) take about 2 seconds with
+// Postgres' two parallel workers, about 6 on one core, and a few rows come
 // back; reading them all took 4 seconds, 240 MB and this process with it.
 // What makes it quick, so keep it when adding a figure: a visit's summary is
 // kept outside its row, and every `summary->...` reads it again, so
@@ -21,7 +21,7 @@
 // of its own, not laid out as rows (that took 7 to 9 seconds). Only the
 // dishes have to be laid out. And Postgres' JIT is off for the transaction:
 // compiling a hundred small sums took longer than adding them up (4 seconds
-// against 2 to 3).
+// against 2).
 
 import { STAGES, SCREEN_LABELS, CANCEL_KEYS } from '../../../shared/kioskJourney.js'
 import { LANG_CODES } from '../../../shared/kiosk.js'
