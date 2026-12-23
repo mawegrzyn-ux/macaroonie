@@ -350,6 +350,9 @@ export function Section() {
         <li>If the time has gone since the list was shown, it says No longer free, pick another time, and the times reload.</li>
         <li>A time is offered only when everyone in the way can move to another table at the same time. So never when someone there has arrived or is seated, a booking there is locked, or a time on those tables is being held for someone. You see fewer amber times than before.</li>
         <li>If the bookings in the way change as you tap (one is seated, moved or changed), or a table they would move to is being booked at that moment, nobody moves and it says The other bookings can no longer be moved: pick the time again, and the times reload. On your website the guest is told no tables are available for that time.</li>
+        <li>A moved booking keeps the gap after a booking you set in Booking Rules: it only goes to a table that is free for its whole time plus that gap, as a new booking does.</li>
+        <li>Moves only ever free joined tables that seat the party. A set of joined tables that is switched off, belongs to another restaurant or is the wrong size for the party is refused before anyone moves, with words that say which.</li>
+        <li>If two people change the same bookings at the same moment, one of them may see Someone else changed this at the same moment. Please try again. Nothing was saved: do it again.</li>
       </ul>
 
       <H3>Walk-ins</H3>

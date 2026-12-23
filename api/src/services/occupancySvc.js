@@ -26,10 +26,12 @@
 // and the freed combination and every landing place are checked free again
 // with combinationIsFree() / tableIsFree() (no copy of their rules here).
 // Any failure throws 409 moves_changed and the caller's transaction rolls
-// back, moves and hold (the widget's routes say it in their own words). The
-// engine has no booking exclusion: no caller moves others while changing an
-// existing booking. Every query runs on the caller's withTenant tx, filtered
-// by the venue the caller checked as the tenant's.
+// back, moves and hold (the widget's routes say it in their own words). A
+// moved booking's landing place is free over its times plus the venue's
+// buffer_after_mins, and a named combination must fit the new party (wave
+// 1). The engine has no booking exclusion: no caller moves others while
+// changing an existing booking. Every query runs on the caller's withTenant
+// tx, filtered by the venue the caller checked as the tenant's.
 
 import { httpError } from '../middleware/error.js'
 
@@ -86,6 +88,61 @@ export async function assertAllocationFree(tx, {
     const ok = await tableIsFree(tx, tableId, startsAt, endsAt, opts)
     if (!ok) throw httpError(409, 'Slot conflict — that table is occupied')
   }
+}
+
+/**
+ * A table or combination a caller named (a hold's table_id or
+ * combination_id) is a place this party can be held at, before it is taken
+ * (wave 1, outstanding 171 and 176): a table is an active, allocatable table
+ * of the venue and the tenant; a combination is the venue's and the
+ * tenant's, switched on, and fits the party (min_covers to max_covers).
+ * `tableFits` also holds a table to the party's size (the guest path; staff
+ * may seat a party on any table). Throws 422: `words` (the guest path's one
+ * refusal) when given, else staff words naming the fault. Returns the
+ * place's first table: the table, or the combination's first member in
+ * floor order. The one check: the staff and widget holds call it, and a
+ * new route that takes a place's id from a client does too.
+ */
+export async function assertPlaceAtVenue(tx, {
+  tenantId,
+  venueId,
+  tableId = null,
+  combinationId = null,
+  covers,
+  tableFits = false,
+  words = null,
+} = {}) {
+  const refuse = staffWords => httpError(422, words ?? staffWords)
+  if (combinationId) {
+    const [c] = await tx`
+      SELECT c.is_active, c.min_covers, c.max_covers,
+             (SELECT m.table_id FROM table_combination_members m
+                JOIN tables t ON t.id = m.table_id
+               WHERE m.combination_id = c.id
+               ORDER BY t.sort_order, t.label LIMIT 1) AS first_table_id
+        FROM table_combinations c
+       WHERE c.id = ${combinationId} AND c.venue_id = ${venueId} AND c.tenant_id = ${tenantId}
+    `
+    if (!c || !c.first_table_id) throw refuse('That table combination is not at this venue')
+    if (!c.is_active) throw refuse('That table combination is switched off')
+    if (covers < c.min_covers || covers > c.max_covers) {
+      throw refuse('That table combination seats ' + c.min_covers + ' to ' + c.max_covers + ', not a party of ' + covers)
+    }
+    return c.first_table_id
+  }
+  if (tableId) {
+    const [t] = await tx`
+      SELECT id, min_covers, max_covers FROM tables
+       WHERE id = ${tableId} AND venue_id = ${venueId} AND tenant_id = ${tenantId}
+         AND is_active = true AND is_unallocated = false
+    `
+    if (!t) throw refuse('That table is not at this venue')
+    if (tableFits && (covers < t.min_covers || covers > t.max_covers)) {
+      throw refuse('That table seats ' + t.min_covers + ' to ' + t.max_covers + ', not a party of ' + covers)
+    }
+    return t.id
+  }
+  return null
 }
 
 /**
@@ -210,7 +267,7 @@ export async function tryWidgetDisplace(tx, venueId, covers, startsAt, windowEnd
   const combos = await displaceableCombos(tx, venueId, covers, startIso, endIso)
 
   for (const combo of combos) {
-    const result = await tryDisplaceCombo(tx, venueId, combo.id, startsAt, windowEnd)
+    const result = await tryDisplaceCombo(tx, venueId, combo.id, startsAt, windowEnd, { covers })
     if (result) return result
   }
   return null
@@ -222,7 +279,7 @@ export async function canWidgetDisplace(tx, venueId, covers, startsAt, windowEnd
   const endIso   = iso(windowEnd)
   const combos = await displaceableCombos(tx, venueId, covers, startIso, endIso)
   for (const combo of combos) {
-    const plan = await planDisplaceCombo(tx, venueId, combo.id, startsAt, windowEnd)
+    const plan = await planDisplaceCombo(tx, venueId, combo.id, startsAt, windowEnd, { covers })
     if (plan) return { combinationId: combo.id, tableId: plan.tableId }
   }
   return null
@@ -307,15 +364,25 @@ async function displaceableCombos(tx, venueId, covers, startIso, endIso) {
   `
 }
 
+/** The venue's gap after a booking (booking_rules.buffer_after_mins), in ms. */
+async function bufferAfterMs(tx, venueId) {
+  const [r] = await tx`SELECT buffer_after_mins FROM booking_rules WHERE venue_id = ${venueId}`
+  return (r?.buffer_after_mins ?? 0) * 60_000
+}
+
 /**
- * Plan how to free `combinationId` (an active combination at `venueId`) by
- * moving the bookings in the way. Returns null, writing nothing, when it
- * isn't one, when cannotMoveOn() holds for any member table, when nobody is
- * in the way, or when anyone in the way can't be placed elsewhere. Each
+ * Plan how to free `combinationId` (an active combination at `venueId` that
+ * fits the new party, `covers`: min_covers to max_covers) by moving the
+ * bookings in the way. Returns null, writing nothing, when it isn't one,
+ * when cannotMoveOn() holds for any member table, when nobody is in the way,
+ * or when anyone in the way can't be placed elsewhere. A moved booking's
+ * landing place must be free over its own times plus the venue's
+ * buffer_after_mins, as a new booking's is (wave 1, outstanding 176). Each
  * displacement keeps where the booking was and its party size, so the moves
  * are carried out only on what was planned.
  */
-export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd) {
+export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd, { covers } = {}) {
+  if (!Number.isInteger(covers)) throw new Error('planDisplaceCombo() needs the new party\'s covers')
   const startIso = iso(startsAt)
   const endIso   = iso(windowEnd)
 
@@ -324,6 +391,8 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
       JOIN table_combinations c ON c.id = m.combination_id
                                AND c.venue_id = ${venueId}
                                AND c.is_active
+                               AND c.min_covers <= ${covers}
+                               AND c.max_covers >= ${covers}
       JOIN tables t ON t.id = m.table_id
      WHERE m.combination_id = ${combinationId}
      ORDER BY t.sort_order, t.label
@@ -362,11 +431,13 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
 
   const claimedTableIds = new Set(memberIds)
   const displacements   = []
+  const bufferMs        = await bufferAfterMs(tx, venueId)
 
   for (const conflict of conflicts) {
     const claimedArr = [...claimedTableIds]
     const cStart = iso(conflict.starts_at)
-    const cEnd   = iso(conflict.ends_at)
+    // Its own end plus the buffer after, as a new booking is checked.
+    const cEnd   = iso(new Date(new Date(conflict.ends_at).getTime() + bufferMs))
 
     const [freeTable] = await tx`
       SELECT t.id FROM tables t
@@ -452,6 +523,7 @@ export async function planDisplaceCombo(tx, venueId, combinationId, startsAt, wi
     tableId: members[0].table_id,
     combinationId,
     displacements,
+    bufferMs,
   }
 }
 
@@ -495,8 +567,8 @@ async function lockLanding(tx, displacements) {
  * rolls back the moves with whatever else it wrote; tryWidgetDisplace() never
  * goes on to another combination holding this one's locks.
  */
-export async function tryDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd) {
-  const plan = await planDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd)
+export async function tryDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd, { covers } = {}) {
+  const plan = await planDisplaceCombo(tx, venueId, combinationId, startsAt, windowEnd, { covers })
   if (!plan) return null
   const startIso = iso(startsAt)
   const endIso   = iso(windowEnd)
@@ -536,9 +608,10 @@ export async function tryDisplaceCombo(tx, venueId, combinationId, startsAt, win
   if (!await combinationIsFree(tx, combinationId, startsAt, windowEnd)) throw movesChanged()
   for (const r of displaced) {
     const opts = { excludeBookingId: r.id }
+    const until = new Date(new Date(r.ends_at).getTime() + plan.bufferMs)
     const free = r.combination_id
-      ? await combinationIsFree(tx, r.combination_id, r.starts_at, r.ends_at, opts)
-      : await tableIsFree(tx, r.table_id, r.starts_at, r.ends_at, opts)
+      ? await combinationIsFree(tx, r.combination_id, r.starts_at, until, opts)
+      : await tableIsFree(tx, r.table_id, r.starts_at, until, opts)
     if (!free) throw movesChanged()
   }
 
