@@ -253,6 +253,12 @@ export function Section() {
         Change status quickly by clicking the status badge in the Bookings list — a dropdown appears inline.
         On the Timeline, click a booking card to open the detail panel and change status there.
       </InfoBox>
+      <P>
+        <strong>Cancelled</strong> asks first, in the panel and in the list&apos;s dropdown: it says whether
+        the guest is emailed and what happens to a deposit. Cancelling never refunds a deposit by itself.
+        Tap <strong>Yes, cancel the booking</strong>, or <strong>Keep it</strong>. The other statuses
+        change at one tap.
+      </P>
 
       <H3>Operator notes</H3>
       <P>

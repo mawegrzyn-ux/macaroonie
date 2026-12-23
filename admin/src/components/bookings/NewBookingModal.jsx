@@ -30,6 +30,9 @@
 // hold (POST /bookings). A refused save shows the server's words under the
 // buttons, and the times load again after a 409. Every Walk In sends
 // walk_in: true (source walk_in, R13); the server names it Walk In.
+//
+// Walk In for a time that is not now asks first, in place of the buttons, on
+// the slot step and in Manual allocation (walkInAsk.js).
 
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -44,6 +47,8 @@ import { safeZone, venueTime, venueClock, venueToday } from '@/components/bookin
 import { useLimits, LimitsBox } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
 import { staffTimes, hasPlace, movesText, movedText } from '@/components/bookings/staffGrid'
+import { walkInAsk } from '@/components/bookings/walkInAsk'
+import AskFirst from '@/components/bookings/AskFirst'
 import { zonedInstant } from '@shared/localInfo.js'
 
 // Statuses an operator can assign when creating a booking
@@ -94,6 +99,8 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   // A walk-in booked on a Free if others move time: the modal stays open on
   // who was moved (R14) until Done, as the guest step would have said it.
   const [done, setDone] = useState(null)   // { date, covers, moved }
+  // The question a walk-in for another time must answer; gone with the choice it was about.
+  const [walkAsk, setWalkAsk] = useState(null)
   const touched = (key, value) => { fill?.clear(key); fill?.change(key, value) }
   const [holdData,      setHoldData]  = useState(null)
   // Manual allocation state — set when admin bypasses the slot resolver
@@ -227,6 +234,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
   // and the slot step is long enough to be scrolled when Continue is tapped.
   const bodyRef = useRef(null)
   useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }, [step, manualAlloc])
+  useEffect(() => { setWalkAsk(null) }, [selectedSlot, bookingDate, covers, step])
 
   // Auto-select the time matching prefillTime when the times arrive (canvas
   // click flow): a time with a free place, plain or past the limits.
@@ -382,9 +390,21 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
     else             confirmMutation.mutate(data)
   }
 
-  // Walk In from the slot step: hold the time, then book it at once as a
-  // walk-in (holdMutation.onSuccess), seated, no guest details.
+  // Walk In: a time that is not now asks first.
   function handleWalkIn() {
+    if (!selectedSlot) return
+    const ask = walkInAsk({
+      date: bookingDate, time: venueTime(selectedSlot.slot_time, tz), startMs: new Date(selectedSlot.slot_time).getTime(),
+      today: venueToday(tz), nowMs: Date.now(),
+    })
+    if (ask) setWalkAsk(ask)
+    else seatWalkIn()
+  }
+
+  // The walk-in from the slot step: hold the time, then book it at once as a
+  // walk-in (holdMutation.onSuccess), seated, no guest details.
+  function seatWalkIn() {
+    setWalkAsk(null)
     if (!selectedSlot) return
     bookedRef.current = WALK_IN(covers)
     walkInModeRef.current = true
@@ -751,6 +771,9 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
           {footLines.length > 0 && (
             <div className="max-h-40 overflow-y-auto"><LimitsBox lines={footLines} testid="nbm-limits" onRetry={footCheck?.failed ? footCheck.retry : undefined} /></div>
           )}
+          {walkAsk && step === 'slot' ? (
+            <AskFirst ask={walkAsk} onYes={seatWalkIn} onNo={() => setWalkAsk(null)} testid="nbm-walk-in-ask" />
+          ) : (
           <div className="flex items-center justify-end gap-3 flex-wrap">
             {step === 'done' ? (
               <button
@@ -817,6 +840,7 @@ export default function NewBookingModal({ venueId, date: initialDate, prefillTim
               </>
             )}
           </div>
+          )}
           {step === 'slot' && moved.length > 0 && (
             <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="nbm-moved-note">{movedText(moved)}</p>
           )}
@@ -1108,6 +1132,16 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
   const lines = [...limits.lines, ...(unallocated ? [] : pickerLines([...selTableIds], covers, tables, combinations))]
   const canConfirm = date && time && (unallocated || selTableIds.size > 0) && !limits.loading
 
+  // Walk In for a time that is not now asks first, as on the slot step.
+  const [walkAsk, setWalkAsk] = useState(null)
+  useEffect(() => { setWalkAsk(null) }, [date, time, selTableIds, unallocated])
+  const seatWalkIn = () => canConfirm && onWalkIn({ date, time, tableIds: [...selTableIds], unallocated })
+  function handleWalkIn() {
+    const ask = walkInAsk({ date, time, startMs: zonedInstant(date, time, safeZone(tz)).getTime(), today: venueToday(tz), nowMs: Date.now() })
+    if (ask) setWalkAsk(ask)
+    else seatWalkIn()
+  }
+
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50">
       <div className="bg-background rounded-xl shadow-2xl w-full max-w-md flex flex-col max-h-[85vh]">
@@ -1229,6 +1263,9 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
         {lines.length > 0 && (
           <div className="max-h-40 overflow-y-auto"><LimitsBox lines={lines} testid="manual-limits" onRetry={limits.failed ? limits.retry : undefined} /></div>
         )}
+        {walkAsk ? (
+          <AskFirst ask={walkAsk} onYes={seatWalkIn} onNo={() => setWalkAsk(null)} testid="manual-walk-in-ask" />
+        ) : (
         <div className="flex items-center justify-end gap-2 flex-wrap">
           <button
             onClick={onClose}
@@ -1237,8 +1274,9 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
             Cancel
           </button>
           <button
-            onClick={() => canConfirm && onWalkIn({ date, time, tableIds: [...selTableIds], unallocated })}
+            onClick={handleWalkIn}
             disabled={!canConfirm}
+            data-testid="manual-walk-in"
             className="text-sm px-4 py-2 border border-green-500 text-green-700 bg-green-50 hover:bg-green-100 rounded-lg disabled:opacity-40 touch-manipulation"
           >
             {lines.length ? 'Walk In past the limits' : 'Walk In'}
@@ -1251,6 +1289,7 @@ function ManualAllocModal({ venueId, initialDate, initialTime, initialTableIds =
             Continue to guest details
           </button>
         </div>
+        )}
         </div>
       </div>
     </div>
