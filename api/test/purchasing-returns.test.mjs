@@ -23,6 +23,7 @@ import assert from 'node:assert/strict'
 
 const { as, ok, sql, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
+const { sendPoEmails } = await import('./support/poEmails.mjs')
 const { addDays, nowAt } = await import('../../shared/procurement.js')
 
 const CHECK = { packaging_ok: true, damage_ok: false, quality_ok: true, accepted: true, corrective_action: 'Driver took the damaged cases back' }
@@ -44,6 +45,7 @@ async function delivered() {
   const o = await ok(owner.post('/api/purchasing/orders', { venue_id: V, list_id: list.id }))
   await ok(owner.put(`/api/purchasing/orders/${o.id}/lines`, { lines: [{ item_id: chicken.id, qty: 3 }, { item_id: cups.id, qty: 4 }] }))
   const placed = (await ok(owner.post(`/api/purchasing/orders/${o.id}/submit`, {}))).purchase_orders[0]
+  await sendPoEmails(ids.a)
   const d = await ok(owner.get(`/api/purchasing/pos/${placed.id}`))
   await ok(owner.post(`/api/purchasing/pos/${placed.id}/receive`, {
     lines: [{ id: lineOf(d, 'Chicken thighs').id, received_qty: 3, status: 'damaged', note: 'two cases crushed' }],

@@ -28,6 +28,9 @@
 // Delivery: browser push (Web Push with VAPID keys made once and kept
 // sealed in platform_secrets) and the Macaroonie Office app's push (Expo's
 // push service). A device the push service says is gone is removed.
+//
+// tellPeople() sends a notice about something that just happened (a supplier
+// order asked for, placed or sent back), by the same people's settings.
 
 import { createHash } from 'node:crypto'
 import webpush from 'web-push'
@@ -199,10 +202,10 @@ export async function sendToDevices(tenantId, devices, payload) {
 }
 
 // ── The people a group's notices can go to ────────────────────
-/** People with a device and a login here: [{ sub, settings, levels, devices }]. */
+/** People with a device and a login here: [{ sub, email, settings, levels, devices }]. */
 export async function noticePeople(tenantId) {
   const rows = await withTenant(tenantId, tx => tx`
-    SELECT d.id, d.user_sub, d.kind, d.token,
+    SELECT d.id, d.user_sub, d.kind, d.token, u.email,
            n.enabled, n.venue_ids, n.areas, n.due_soon, n.late, n.quiet_from::text AS quiet_from, n.quiet_to::text AS quiet_to,
            (n.user_sub IS NOT NULL) AS has_settings
       FROM push_devices d
@@ -211,7 +214,7 @@ export async function noticePeople(tenantId) {
      WHERE d.tenant_id = ${tenantId}`)
   const bySub = new Map()
   for (const r of rows) {
-    const p = bySub.get(r.user_sub) || { sub: r.user_sub, settings: settingsOf(r.has_settings ? r : null), devices: [] }
+    const p = bySub.get(r.user_sub) || { sub: r.user_sub, email: r.email ?? null, settings: settingsOf(r.has_settings ? r : null), devices: [] }
     p.devices.push({ id: r.id, kind: r.kind, token: r.token })
     bySub.set(r.user_sub, p)
   }
@@ -220,6 +223,31 @@ export async function noticePeople(tenantId) {
     p.levels = await permissionLevels({ tenantId, user: { sub: p.sub }, isPlatformAdmin: false }, OPS_MODULES)
   }
   return people
+}
+
+/**
+ * Tell people about something that just happened, once (an order to approve,
+ * an order placed or sent back: inventory.approval-rules). It goes to the
+ * devices of the people with `level` on `module`, by their own notice
+ * settings (on, the venue, the area, quiet hours at the venue); toEmail: only
+ * this person, exceptEmail: everyone but them (the one who did it). Someone
+ * with no device for notices sees it on the page instead. Callers don't wait
+ * for it: tellPeople(...).catch(...). -> how many devices it reached.
+ */
+export async function tellPeople(tenantId, { venueId, area, module, level, toEmail = null, exceptEmail = null, title, body, url, tag }) {
+  const [venue] = await withTenant(tenantId, tx => tx`SELECT timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`)
+  if (!venue) return 0
+  const { time } = localParts(new Date(), venue.timezone || 'Europe/London')
+  const is = (p, email) => !!p.email && p.email.toLowerCase() === String(email).toLowerCase()
+  let reached = 0
+  for (const p of await noticePeople(tenantId)) {
+    const s = p.settings
+    if (!s.enabled || (s.venue_ids.length && !s.venue_ids.includes(venueId)) || (s.areas.length && !s.areas.includes(area))) continue
+    if (inQuietHours(time, s.quiet_from, s.quiet_to) || !permissionAtLeast(p.levels[module], level)) continue
+    if ((toEmail && !is(p, toEmail)) || (exceptEmail && is(p, exceptEmail))) continue
+    reached += await sendToDevices(tenantId, p.devices, { title, body, url, tag })
+  }
+  return reached
 }
 
 function payloadFor(venue, task, kind) {

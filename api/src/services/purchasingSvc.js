@@ -329,8 +329,8 @@ export const RECEIVE_WITHOUT_ORDER = ['off', 'anyone', 'approvers']
 
 /** The group's purchasing settings; no row = the defaults. */
 export async function loadPurchasingSettings(tx, tenantId) {
-  const [s] = await tx`SELECT receive_without_order FROM purchasing_settings WHERE tenant_id = ${tenantId}`
-  return { receive_without_order: s?.receive_without_order || 'off' }
+  const [s] = await tx`SELECT receive_without_order, place_up_to::float8 AS place_up_to FROM purchasing_settings WHERE tenant_id = ${tenantId}`
+  return { receive_without_order: s?.receive_without_order || 'off', place_up_to: s?.place_up_to ?? null }
 }
 
 /**
@@ -531,6 +531,8 @@ export async function createPurchaseOrder(tx, tenantId, { venue, supplier, deliv
     price: quotePrice(l.quote, venue.id),
     vat_rate: num(l.quote.vat_rate),
     qty: num(l.qty),
+    // What another restaurant order had added, when the line is moved from an order it was on.
+    added_qty: num(l.addedQty) || 0,
     sort_order: i,
   }))
   const totals = orderTotals(snap, supplier.delivery_charge)
@@ -565,7 +567,13 @@ export async function loadPoLines(tx, tenantId, poId) {
   `
 }
 
-export async function loadPo(tx, tenantId, poId) {
+/** Minutes an email may wait before the screens say it hasn't gone yet, instead of that it is on its way. */
+export const LATE_MINUTES = 3
+/** An order email's status as the screens read it (e = purchase_order_emails): `late` for one still waiting after LATE_MINUTES. */
+export const emailStatus = tx => tx`CASE WHEN e.status = 'waiting' AND e.asked_at < now() - make_interval(mins => ${LATE_MINUTES}) THEN 'late' ELSE e.status END`
+
+/** asSent false: today's settings, for the next copy to go. */
+export async function loadPo(tx, tenantId, poId, { asSent = true } = {}) {
   const [po] = await tx`
     SELECT po.*, po.delivery_date::text AS delivery_date,
            po.subtotal::float8 AS subtotal, po.vat::float8 AS vat, po.delivery_charge::float8 AS delivery_charge,
@@ -577,6 +585,9 @@ export async function loadPo(tx, tenantId, poId) {
            sv.delivery_phone, sv.driver_instructions, sv.slot_from::text AS slot_from, sv.slot_to::text AS slot_to,
            v.name AS venue_name,
            (SELECT p2.number FROM purchase_orders p2 WHERE p2.id = po.split_from AND p2.tenant_id = ${tenantId}) AS split_from_number,
+           (SELECT p2.supplier_id FROM purchase_orders p2 WHERE p2.id = po.split_from AND p2.tenant_id = ${tenantId}) AS split_from_supplier,
+           (SELECT jsonb_build_object('status', ${emailStatus(tx)}, 'asked_at', e.asked_at, 'asked_by', e.asked_by) FROM purchase_order_emails e
+             WHERE e.po_id = po.id AND e.tenant_id = ${tenantId} ORDER BY e.asked_at DESC, e.id LIMIT 1) AS email,
            dc.id AS delivery_check_id, dc.accepted AS delivery_accepted
       FROM purchase_orders po
       JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = ${tenantId}
@@ -586,6 +597,12 @@ export async function loadPo(tx, tenantId, poId) {
      WHERE po.id = ${poId} AND po.tenant_id = ${tenantId}
   `
   if (!po) throw httpError(404, 'Purchase order not found')
+  // Once it has gone, the order says what the supplier was given, whatever the venue's settings are now.
+  // One waiting to go again (amended) takes today's settings: that is the copy they get next.
+  if (asSent && po.sent_details && ['sent', 'received'].includes(po.status)) {
+    const { delivery_phone, slot_from, slot_to, account_ref } = po.sent_details
+    Object.assign(po, { delivery_phone, slot_from, slot_to, account_ref })
+  }
   return po
 }
 
@@ -605,9 +622,9 @@ export async function supplierDocumentName(tx, tenantId) {
 
 // The supplier's copy lists what was ordered: lines added when the delivery
 // was booked in (added_on_receipt, ordered 0) aren't on it.
-async function documentData(tenantId, poId) {
+async function documentData(tenantId, poId, opts = {}) {
   return withTenant(tenantId, async tx => {
-    const po = await loadPo(tx, tenantId, poId)
+    const po = await loadPo(tx, tenantId, poId, opts)
     const lines = (await loadPoLines(tx, tenantId, poId)).filter(l => !l.added_on_receipt)
     const venue = await loadVenue(tx, tenantId, po.venue_id)
     const company = await supplierDocumentName(tx, tenantId)
@@ -631,15 +648,43 @@ const isoOf = d => (d instanceof Date ? d.toISOString() : String(d ?? ''))
  * (split, migration 180) or that was split off another: lines for the
  * document and the email. Empty for an ordinary order.
  */
-export function poChangeNotes(po) {
+export function poChangeNotes(po, lines = []) {
   const out = []
   if (po.amended_at) {
     out.push(`Amended ${fmtDate(isoOf(po.amended_at))}: this replaces any earlier copy of ${poNumberLabel(po.number)}.`)
+    const changes = sinceSent(lines, po.sent_details?.lines, po)
+    if (changes.length) out.push(`Changed since the copy you have: ${changes.join('; ')}.`)
   }
-  if (po.split_from_number) {
-    out.push(`Split off ${poNumberLabel(po.split_from_number)} to come on another day.`)
-  }
+  if (splitNote(po)) out.push(splitNote(po))
   return out
+}
+
+/** Where a split order came from, for the supplier it goes to: nothing when that was another supplier's order. */
+function splitNote(po, before = '') {
+  if (!po.split_from_number || (po.split_from_supplier && po.split_from_supplier !== po.supplier_id)) return ''
+  return `${before}Split off ${poNumberLabel(po.split_from_number)} to come on another day.`
+}
+
+/**
+ * What is different on an order from the copy the supplier has (sent_details'
+ * lines), in words: "Chicken thighs 3, was 5"; "Rice taken off"; "Oil 2 added".
+ */
+export function sinceSent(lines, sent, po = null) {
+  if (!sent?.length) return []
+  const was = po?.sent_details || {}
+  const day = isoOf(po?.delivery_date)
+  const now = new Map(lines.filter(l => !l.added_on_receipt).map(l => [l.id, l]))
+  const had = new Set(sent.map(s => s.id))
+  return [
+    ...(was.delivery_date && was.delivery_date !== day ? [`delivery ${fmtDate(day)}, was ${fmtDate(was.delivery_date)}`] : []),
+    ...sent.flatMap(s => {
+      const l = now.get(s.id)
+      if (!l) return [`${s.name} taken off (was ${fmtNum(s.qty)})`]
+      return Math.abs(num(l.qty) - num(s.qty)) > 1e-9 ? [`${s.name} ${fmtNum(l.qty)}, was ${fmtNum(s.qty)}`] : []
+    }),
+    ...[...now.values()].filter(l => !had.has(l.id)).map(l => `${productOf(l)} ${fmtNum(l.qty)} added`),
+    ...('notes' in was && (was.notes || '') !== (po?.notes || '') ? ['the notes'] : []),
+  ]
 }
 export const poFileName = (po, ext) => `${poNumberLabel(po.number)}-${String(po.supplier_name).replace(/[^\w-]+/g, '-').slice(0, 40)}.${ext}`
 
@@ -649,7 +694,7 @@ const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const productOf = l => (l.product_name && l.product_name.trim()) || l.item_name
 
 /** The PO as an HTML page (print, and the email body table). company: supplierDocumentName(). */
-export function poHtml({ po, lines, venue, company }, { forEmail = false } = {}) {
+export function poHtml({ po, lines, venue, company }, { forEmail = false, prices = true } = {}) {
   const rows = lines.map(l => {
     const a = lineAmounts(l)
     return `<tr>
@@ -657,8 +702,7 @@ export function poHtml({ po, lines, venue, company }, { forEmail = false } = {})
       <td>${escapeHtml(productOf(l))}</td>
       <td>${escapeHtml(l.pack_label)}</td>
       <td class="n">${fmtNum(l.qty)}</td>
-      <td class="n">${money(l.price)}</td>
-      <td class="n">${a.net ? money(a.net) : ''}</td>
+      ${prices ? `<td class="n">${money(l.price)}</td><td class="n">${a.net ? money(a.net) : ''}</td>` : ''}
     </tr>`
   }).join('')
   const addr = address(venue)
@@ -669,7 +713,7 @@ export function poHtml({ po, lines, venue, company }, { forEmail = false } = {})
         ${company ? `<div class="muted">${escapeHtml(company)}</div>` : ''}
         <h1>Purchase order ${poNumberLabel(po.number)}${po.amended_at ? ' (amended)' : ''}</h1>
         <div>Ordered ${fmtDate(String(po.created_at.toISOString?.() ?? po.created_at))}</div>
-        ${poChangeNotes(po).map(t => `<div class="change">${escapeHtml(t)}</div>`).join('')}
+        ${poChangeNotes(po, lines).map(t => `<div class="change">${escapeHtml(t)}</div>`).join('')}
       </div>
       <div class="right">
         <div class="label">Delivery</div>
@@ -682,15 +726,15 @@ export function poHtml({ po, lines, venue, company }, { forEmail = false } = {})
       <div><div class="label">Deliver to</div><strong>${escapeHtml(venue.name)}</strong>${addr.map(a => `<div>${escapeHtml(a)}</div>`).join('')}${deliveryPhone(po, venue) ? `<div>${escapeHtml(deliveryPhone(po, venue))}</div>` : ''}</div>
     </div>
     <table>
-      <thead><tr><th>Code</th><th>Product</th><th>Pack</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Total</th></tr></thead>
+      <thead><tr><th>Code</th><th>Product</th><th>Pack</th><th class="n">Qty</th>${prices ? '<th class="n">Price</th><th class="n">Total</th>' : ''}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <table class="totals">
+    ${prices ? `<table class="totals">
       <tr><td>Subtotal</td><td class="n">${money(po.subtotal)}</td></tr>
       <tr><td>VAT</td><td class="n">${money(po.vat)}</td></tr>
       ${num(po.delivery_charge) ? `<tr><td>Delivery charge</td><td class="n">${money(po.delivery_charge)}</td></tr>` : ''}
       <tr class="grand"><td>Total</td><td class="n">${money(po.total)}</td></tr>
-    </table>
+    </table>` : ''}
     ${po.notes ? `<div class="notes"><div class="label">Notes</div>${escapeHtml(po.notes).replace(/\n/g, '<br>')}</div>` : ''}
   </div>`
   const css = `
@@ -718,23 +762,23 @@ export function poHtml({ po, lines, venue, company }, { forEmail = false } = {})
 }
 
 /** The PO as an Excel workbook (Buffer). */
-export function poXlsx({ po, lines, venue, company }) {
+export function poXlsx({ po, lines, venue, company }, { prices = true } = {}) {
   const aoa = [
     [`Purchase order ${poNumberLabel(po.number)}${po.amended_at ? ' (amended)' : ''}`],
-    ...poChangeNotes(po).map(t => [t]),
+    ...poChangeNotes(po, lines).map(t => [t]),
     ['From', company || '', 'Venue', venue.name],
     ['Supplier', po.supplier_name, 'Account', po.account_ref || ''],
     ['Delivery date', po.delivery_date, 'Deliver to', address(venue).join(', ')],
     ...(slotText(po) || deliveryPhone(po, venue) ? [['Delivery time', slotText(po) || '', 'Phone', deliveryPhone(po, venue) || '']] : []),
     ...(po.supplier_ref ? [['Your ref', po.supplier_ref]] : []),
     [],
-    ['Code', 'Product', 'Pack', 'Qty', 'Price', 'VAT %', 'Total ex VAT'],
-    ...lines.map(l => [l.supplier_code || '', productOf(l), l.pack_label, num(l.qty), num(l.price), num(l.vat_rate), lineAmounts(l).net]),
-    [],
+    ['Code', 'Product', 'Pack', 'Qty', ...(prices ? ['Price', 'VAT %', 'Total ex VAT'] : [])],
+    ...lines.map(l => [l.supplier_code || '', productOf(l), l.pack_label, num(l.qty), ...(prices ? [num(l.price), num(l.vat_rate), lineAmounts(l).net] : [])]),
+    ...(prices ? [[],
     ['', '', '', '', '', 'Subtotal', num(po.subtotal)],
     ['', '', '', '', '', 'VAT', num(po.vat)],
     ...(num(po.delivery_charge) ? [['', '', '', '', '', 'Delivery charge', num(po.delivery_charge)]] : []),
-    ['', '', '', '', '', 'Total', num(po.total)],
+    ['', '', '', '', '', 'Total', num(po.total)]] : []),
     ...(po.notes ? [[], ['Notes', po.notes]] : []),
   ]
   const ws = XLSX.utils.aoa_to_sheet(aoa)
@@ -745,7 +789,7 @@ export function poXlsx({ po, lines, venue, company }) {
 }
 
 /** The PO as a PDF (Buffer). */
-export function poPdf({ po, lines, venue, company }) {
+export function poPdf({ po, lines, venue, company }, { prices = true } = {}) {
   const doc = new PdfDoc()
   const L = 40, R = A4.w - 40
   let y = 50
@@ -758,9 +802,9 @@ export function poPdf({ po, lines, venue, company }) {
   if (slotText(po)) doc.text(R, y + 14, slotText(po), { size: 10, align: 'right' })
   y += 16
   doc.text(L, y, `Ordered ${fmtDate(po.created_at instanceof Date ? po.created_at.toISOString() : po.created_at)}`, { size: 9, gray: 0.3 })
-  for (const t of poChangeNotes(po)) {
+  for (const t of poChangeNotes(po, lines).flatMap(n => wrapText(n, R - L, 9, true))) {
     y += 13
-    doc.text(L, y, fitText(t, R - L, 9, true), { size: 9, bold: true })
+    doc.text(L, y, t, { size: 9, bold: true })
   }
   y += 26
   const colB = L + 260
@@ -781,8 +825,10 @@ export function poPdf({ po, lines, venue, company }) {
     { key: 'name', label: 'Product', x: L + 64, w: 190 },
     { key: 'pack', label: 'Pack', x: L + 258, w: 110 },
     { key: 'qty', label: 'Qty', x: L + 400, right: true },
-    { key: 'price', label: 'Price', x: L + 452, right: true },
-    { key: 'total', label: 'Total', x: R, right: true },
+    ...(prices ? [
+      { key: 'price', label: 'Price', x: L + 452, right: true },
+      { key: 'total', label: 'Total', x: R, right: true },
+    ] : []),
   ]
   const header = () => {
     doc.box(L - 4, y - 11, R - L + 8, 16, { gray: 0.92 })
@@ -803,7 +849,7 @@ export function poPdf({ po, lines, venue, company }) {
   }
   y += 8
   const tot = [['Subtotal', po.subtotal], ['VAT', po.vat], ...(num(po.delivery_charge) ? [['Delivery charge', po.delivery_charge]] : []), ['Total', po.total]]
-  for (const [label, v] of tot) {
+  for (const [label, v] of prices ? tot : []) {
     if (y > A4.h - 50) { doc.newPage(); y = 50 }
     const bold = label === 'Total'
     doc.text(R - 90, y, label, { size: 10, bold, align: 'right' })
@@ -823,8 +869,12 @@ export function poPdf({ po, lines, venue, company }) {
   return doc.toBuffer()
 }
 
-/** A PO file: { filename, contentType, content }. format: html | xlsx | pdf. */
-export async function poFile(tenantId, poId, format) {
+/**
+ * A PO file: { filename, contentType, content }. format: html | xlsx | pdf |
+ * csv. prices false: the copy for someone who doesn't see purchasing prices
+ * has no prices, VAT or totals; the emailed copy always has them (sendPoEmail()).
+ */
+export async function poFile(tenantId, poId, format, { prices = true } = {}) {
   const data = await documentData(tenantId, poId)
   if (format === 'csv') {
     // The supplier's quick order: their codes and quantities (quickOrderCsv()).
@@ -832,24 +882,24 @@ export async function poFile(tenantId, poId, format) {
     return { filename: poFileName(data.po, 'csv'), contentType: 'text/csv; charset=utf-8', content: Buffer.from(csv) }
   }
   if (format === 'xlsx') {
-    return { filename: poFileName(data.po, 'xlsx'), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content: poXlsx(data) }
+    return { filename: poFileName(data.po, 'xlsx'), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content: poXlsx(data, { prices }) }
   }
   if (format === 'pdf') {
-    return { filename: poFileName(data.po, 'pdf'), contentType: 'application/pdf', content: poPdf(data) }
+    return { filename: poFileName(data.po, 'pdf'), contentType: 'application/pdf', content: poPdf(data, { prices }) }
   }
-  return { filename: poFileName(data.po, 'html'), contentType: 'text/html; charset=utf-8', content: Buffer.from(poHtml(data)) }
+  return { filename: poFileName(data.po, 'html'), contentType: 'text/html; charset=utf-8', content: Buffer.from(poHtml(data, { prices })) }
 }
 
 /**
- * Email a PO to its supplier through the venue's email provider, with the
- * supplier's chosen attachment. Marks it sent, or records the error.
+ * Send a PO to its supplier through the venue's email provider, with the
+ * supplier's chosen attachment (always with prices: it is the supplier's
+ * copy). Only services/poEmailSvc.js calls it, once it has claimed the send;
+ * it writes nothing. -> { to, details (sentDetails()) }; throws when it didn't go.
  */
-export async function emailPo(tenantId, poId, sentBy) {
-  const data = await documentData(tenantId, poId)
+export async function sendPoEmail(tenantId, poId) {
+  // A copy asked for again takes today's account, phone and slot: it may be sent because one of them was wrong.
+  const data = await documentData(tenantId, poId, { asSent: false })
   const { po, venue } = data
-  if (po.status === 'cancelled') throw httpError(422, 'This order is cancelled')
-  if (!po.supplier_email) throw httpError(422, `${po.supplier_name} has no order email address`)
-
   const settings = await withTenant(tenantId, async tx => {
     const [s] = await tx`SELECT * FROM venue_email_settings WHERE venue_id = ${po.venue_id} AND tenant_id = ${tenantId}`
     return s
@@ -863,31 +913,43 @@ export async function emailPo(tenantId, poId, sentBy) {
   if (po.email_attachment === 'excel') attachments.push({ filename: poFileName(po, 'xlsx'), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content: poXlsx(data) })
 
   const amended = !!po.amended_at
-  const intro = `<p>${amended ? 'Please note our amended order' : 'Please find our order'} ${poNumberLabel(po.number)} for delivery on <strong>${fmtDate(po.delivery_date)}${slotText(po) ? ', ' + escapeHtml(slotText(po)) : ''}</strong> to ${escapeHtml(venue.name)}.${amended ? ' It replaces the copy we sent earlier: the quantities have changed.' : ''}${po.split_from_number ? ` It is part of ${poNumberLabel(po.split_from_number)}, split off to come on another day.` : ''}${replyTo ? ` Reply to this email with any questions.` : ''}</p>`
+  const intro = `<p>${amended ? 'Please note our amended order' : 'Please find our order'} ${poNumberLabel(po.number)} for delivery on <strong>${fmtDate(po.delivery_date)}${slotText(po) ? ', ' + escapeHtml(slotText(po)) : ''}</strong> to ${escapeHtml(venue.name)}.${amended ? ' It replaces the copy we sent earlier.' : ''}${splitNote(po, ' ')}${replyTo ? ` Reply to this email with any questions.` : ''}</p>`
   const html = `${intro}${poHtml(data, { forEmail: true })}`
   const subject = `${amended ? 'Amended order' : 'Order'} ${poNumberLabel(po.number)} from ${venue.name} for ${fmtDate(po.delivery_date)}`
+  await sendEmail({ provider, credentials, from, to: po.supplier_email, cc, replyTo, subject, html, attachments })
+  return { to: po.supplier_email, details: sentDetails(data) }
+}
 
-  try {
-    await sendEmail({ provider, credentials, from, to: po.supplier_email, cc, replyTo, subject, html, attachments })
-  } catch (err) {
-    await withTenant(tenantId, tx => tx`
-      UPDATE purchase_orders SET send_error = ${String(err.message || err).slice(0, 500)}, updated_at = now()
-       WHERE id = ${poId} AND tenant_id = ${tenantId}
-    `)
-    throw httpError(422, `Email to ${po.supplier_name} failed: ${err.message || err}`)
+/** Marks a PO sent by email, with what the supplier was told, and judges its first send. */
+export async function markPoEmailed(tx, tenantId, poId, { by, to, details }) {
+  await tx`
+    UPDATE purchase_orders
+       SET status = CASE WHEN status = 'to_send' THEN 'sent' ELSE status END,
+           sent_at = now(), sent_by = ${by}, sent_via = 'email', sent_to = ${to}, sent_details = ${tx.json(details)},
+           send_error = NULL, updated_at = now()
+     WHERE id = ${poId} AND tenant_id = ${tenantId}`
+  await judgeFirstSend(tx, tenantId, poId)
+}
+
+/**
+ * What the supplier has once an order has gone (purchase_orders.sent_details,
+ * migration 408): the delivery phone, slot and account number they were given,
+ * and the lines, so a change of the venue's settings afterwards doesn't
+ * rewrite the order, and an amended copy can say what changed (sinceSent()).
+ */
+export function sentDetails({ po, lines, venue }) {
+  return {
+    delivery_phone: deliveryPhone(po, venue) || null, slot_from: po.slot_from ? String(po.slot_from).slice(0, 5) : null,
+    slot_to: po.slot_to ? String(po.slot_to).slice(0, 5) : null, account_ref: po.account_ref || null,
+    delivery_date: isoOf(po.delivery_date), notes: po.notes || null,
+    lines: lines.filter(l => !l.added_on_receipt).map(l => ({ id: l.id, name: productOf(l), pack: l.pack_label, qty: num(l.qty) })),
   }
-  return withTenant(tenantId, async tx => {
-    const [row] = await tx`
-      UPDATE purchase_orders
-         SET status = CASE WHEN status = 'to_send' THEN 'sent' ELSE status END,
-             sent_at = now(), sent_by = ${sentBy}, sent_via = 'email', sent_to = ${po.supplier_email},
-             send_error = NULL, updated_at = now()
-       WHERE id = ${poId} AND tenant_id = ${tenantId}
-       RETURNING id, status
-    `
-    await judgeFirstSend(tx, tenantId, poId)
-    return row
-  })
+}
+
+/** sentDetails() for an order marked sent by hand, in the caller's transaction. */
+export async function loadSentDetails(tx, tenantId, poId) {
+  const po = await loadPo(tx, tenantId, poId)
+  return sentDetails({ po, lines: await loadPoLines(tx, tenantId, poId), venue: await loadVenue(tx, tenantId, po.venue_id) })
 }
 
 export { packBaseQty, fitQty, round2 }

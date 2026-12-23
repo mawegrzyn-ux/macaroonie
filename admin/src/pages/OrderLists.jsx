@@ -82,7 +82,7 @@ function VenueChips({ venues, value, onChange, disabled }) {
       {venues.map(v => (
         <button key={v.id} type="button" disabled={disabled}
           onClick={() => { const n = new Set(set); n.has(v.id) ? n.delete(v.id) : n.add(v.id); onChange([...n]) }}
-          className={cn('min-h-[44px] px-3 rounded-full border text-sm inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50',
+          className={cn('min-h-[48px] px-3 rounded-full border text-sm inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50',
             set.has(v.id) ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
           {set.has(v.id) && <Check className="w-3.5 h-3.5" />}{v.name}
         </button>
@@ -271,7 +271,7 @@ function ItemRow({ it, venues, pars, canEdit, onPar, onRemove }) {
       className={cn('flex flex-wrap items-center gap-2 px-2 py-2 bg-background', !it.is_active && 'opacity-60')}>
       {canEdit && (
         <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder"
-          className="w-11 h-11 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab touch-manipulation">
+          className="w-12 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab touch-manipulation">
           <GripVertical className="w-4 h-4" />
         </button>
       )}
@@ -293,7 +293,7 @@ function ItemRow({ it, venues, pars, canEdit, onPar, onRemove }) {
       })}
       {canEdit && (
         <button type="button" onClick={onRemove} aria-label={`Take ${it.name} off the list`}
-          className="w-11 h-11 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
+          className="w-12 h-12 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation">
           <X className="w-4 h-4" />
         </button>
       )}

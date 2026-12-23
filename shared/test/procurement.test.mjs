@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import {
   qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, orderDay, deliveryDateChoices,
   dayText, nowAt, addDays, supplierForVenue, slotText, checkoutText, deadlinePassed, quickOrder, quickOrderCsv,
-  basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock,
+  basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock, orderDue, similarOrders, leftProblem,
 } from '../procurement.js'
 
 test('qtyProblem keeps its words', () => {
@@ -461,4 +461,39 @@ test('order up to par (inventory phase 5): on hand and on order come off the par
   assert.deepEqual(parStock('up_to', { on_hand: 5, on_order: 2, used_7d: 9 }), { on_hand: 5, on_order: 2 })
   assert.equal(parStock('order', { on_hand: 5 }), null)
   assert.equal(parStock('up_to', undefined), null, 'no stock figures (no Stock view): the par as it is')
+})
+
+test('orderDue: only on the deadline day, for a supplier this venue orders from that weekday, until something is ordered', () => {
+  // 2026-12-23 is a Wednesday; Thursday deliveries, a day's notice, order by 14:00.
+  const s = { delivery_days: [4], lead_days: 1, cutoff_time: '14:00', next_delivery: '2026-12-24' }
+  const days = ['2026-12-17', '2026-12-10']
+  const wed = { date: '2026-12-23', time: '09:00' }
+  assert.deepEqual(orderDue(s, { days }, wed), { delivery_date: '2026-12-24', by: '14:00' })
+  assert.equal(orderDue(s, { days, taken: true }, wed), null, 'ordered already')
+  assert.equal(orderDue(s, { days: ['2026-12-17'] }, wed), null, 'one delivery is not a habit')
+  assert.equal(orderDue(s, { days: ['2026-12-16', '2026-12-09'] }, wed), null, 'other weekdays')
+  assert.equal(orderDue(s, { days }, { date: '2026-12-22', time: '09:00' }), null, 'the day before')
+  assert.equal(orderDue({ ...s, delivery_days: [] }, { days }, wed), null, 'any day: no day is the day')
+  assert.equal(orderDue({ ...s, next_delivery: null }, { days }, wed), null)
+})
+
+test('similarOrders: much the same things for the day beside it or from another supplier, never the order that would be added to', () => {
+  const lines = [{ item_id: 'a', base: 10000 }, { item_id: 'b', base: 5000 }, { item_id: 'c', base: 0 }]
+  const same = [{ item_id: 'a', base: 10000 }, { item_id: 'b', base: 5000 }]
+  const mine = { supplier_id: 's1', date: '2026-12-24' }
+  const at = (supplier_id, delivery_date, items = same) => ({ id: supplier_id + delivery_date, supplier_id, delivery_date, items })
+  assert.deepEqual(similarOrders(lines, [at('s1', '2026-12-25')], mine).map(p => [p.same, p.of]), [[2, 2]])
+  assert.equal(similarOrders(lines, [at('s2', '2026-12-24')], mine).length, 1, 'another supplier, the same day')
+  assert.equal(similarOrders(lines, [at('s1', '2026-12-24')], mine).length, 0, 'the order it would go on: asked about apart')
+  assert.equal(similarOrders(lines, [at('s1', '2026-12-26')], mine).length, 0, 'two days on')
+  assert.equal(similarOrders(lines, [at('s1', '2026-12-25', [same[0], { item_id: 'b', base: 20000 }])], mine).length, 0, 'half of it')
+  assert.equal(similarOrders([], [at('s1', '2026-12-25')], mine).length, 0)
+})
+
+test('leftProblem: only what stays with the first supplier is judged by its minimum and steps', () => {
+  assert.equal(leftProblem(12, 2, { min_qty: 10 }), null, '10 stay')
+  assert.equal(leftProblem(12, 3, { min_qty: 10 }), '9 left would be below the minimum of 10')
+  assert.equal(leftProblem(12, 3, { order_multiple: 2 }), "9 left wouldn't be in steps of 2")
+  assert.equal(leftProblem(12, 12, { min_qty: 10 }), null, 'the whole line')
+  assert.equal(leftProblem(12, 0, { min_qty: 20 }), null)
 })
