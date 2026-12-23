@@ -277,7 +277,7 @@ test('Purchasing Use: a supervisor starts, fills in and sends an order for appro
   // Placing is Purchasing approval's.
   const place = await supervisor.post(`/api/purchasing/orders/${draft.id}/submit`, {})
   assert.equal(place.status, 403)
-  assert.equal(place.json.error, 'Your role doesn\'t have access to Purchasing approval.')
+  assert.equal(place.json.error, 'Only someone with Purchasing approval can do that. Send the order for approval instead.')
 
   const asked = await ok(supervisor.post(`/api/purchasing/orders/${draft.id}/request`, { suppliers: { [supplier.id]: { delivery_date: day(12) } }, note: 'Please check the rice' }), 'send for approval')
   assert.equal(asked.status, 'requested')
@@ -338,7 +338,7 @@ test('the words: the Access page\'s Purchasing Use line, and Use can\'t mark a p
   const purchasing = (await ok(owner.get('/api/access/modules'))).find(m => m.key === 'purchasing')
   assert.equal(purchasing.use, 'Fill in orders and send them for approval, and return goods from a booked-in delivery. '
     + 'Sending purchase orders and booking deliveries in need Manage. '
-    + 'Placing an order, sending a return and recording its credit note need Purchasing approval.', 'the credit note is recorded, not sent')
+    + 'Placing an order (Manage may place small ones when Purchasing settings give an amount), sending a return and recording its credit note need Purchasing approval.', 'the credit note is recorded, not sent')
   // Help says marking a price out of stock needs Manage on one of the three modules: not Use.
   const meta = await ok(supervisor.get('/api/purchasing/meta'))
   assert.deepEqual([meta.can_draft, meta.can_mark_stock], [true, false])
