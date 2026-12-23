@@ -102,9 +102,10 @@ test('a count may fall and never rise, and a new file starts at none', () => {
 
 test('the phone app, the guides and the website canvas are not the office', () => {
   assert.equal(isOffice('admin/src/pages/Rota.jsx'), true)
+  assert.equal(isOffice('admin/src/components/layout/AskBar.jsx'), true)
   assert.equal(isOffice('admin/src/components/staff/rota.jsx'), true)
   for (const f of ['admin/src/pages/mobile/MobileMore.jsx', 'admin/src/pages/help/rota.jsx', 'admin/src/pages/docs/kds.jsx',
-    'admin/src/components/kit/button.jsx', 'admin/src/components/bookings/phone.jsx', 'admin/src/components/website-builder/canvas/BlockNode.jsx', 'admin/src/lib/x.jsx']) {
+    'admin/src/components/kit/button.jsx', 'admin/src/components/bookings/phone.jsx', 'admin/src/components/website-builder/canvas/BlockNode.jsx', 'admin/src/components/layout/Rail.jsx', 'admin/src/lib/x.jsx']) {
     assert.equal(isOffice(f), false, f)
   }
 })

@@ -39,6 +39,7 @@ import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { photoCapture } from '../lib/officeApp'
 import { usePageVenue } from '@/components/layout/venue'
+import { WorkBar } from '@/components/kit'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 
@@ -892,8 +893,7 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
       {!hideHeader && (
-        <div className="sticky top-0 z-20 bg-background border-b px-4 office:px-6 py-2 flex items-center gap-2 shrink-0">
-          <h1 className="shrink-0 mr-1 text-[1.375rem] font-extrabold tracking-tight">Cash recon</h1>
+        <WorkBar title="Cash recon" className="sticky top-0 z-20">
           <div className="flex items-center gap-1">
             <button type="button" onClick={() => leave(() => setWeekStart(getMonday(subWeeks(parseISO(weekStart), 1))))}
               className="flex items-center justify-center w-8 h-8 rounded-lg touch-manipulation hover:bg-muted"><ChevronLeft className="w-4 h-4" /></button>
@@ -915,7 +915,7 @@ export function SpreadsheetView({ venueId, weekStart, setWeekStart, onSelectDay,
               <Settings className="w-4 h-4" />
             </button>
           </div>
-        </div>
+        </WorkBar>
       )}
 
       {/* Table */}
@@ -1150,8 +1150,7 @@ function WeekView({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
   return (
     <div className="flex flex-col h-full overflow-y-auto">
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-background border-b px-4 office:px-6 py-3 flex items-center gap-2">
-        <h1 className="shrink-0 text-[1.375rem] font-extrabold tracking-tight">Cash recon</h1>
+      <WorkBar title="Cash recon" className="sticky top-0 z-10">
         <div className="flex items-center gap-1 ml-auto">
           <IconBtn onClick={() => setWeekStart(format(subWeeks(parseISO(weekStart), 1), 'yyyy-MM-dd'))} title="Previous week">
             <ChevronLeft className="w-4 h-4" />
@@ -1184,7 +1183,7 @@ function WeekView({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
         <IconBtn onClick={onSettings} title="Settings">
           <Settings className="w-4 h-4" />
         </IconBtn>
-      </div>
+      </WorkBar>
 
       <div className="p-4 space-y-3">
         {/* Week label */}

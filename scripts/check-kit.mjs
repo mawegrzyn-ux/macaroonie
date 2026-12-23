@@ -13,7 +13,9 @@
 // Not counted: a control that takes the kit's classes (inputCls, btnCls), and
 // one with `kit-ok: <why>` in a comment on its line or the line above (a row
 // that is one big tap target, a designer's handle). The phone app, the
-// installer, the guides, the website canvas and the demo are not the office's.
+// installer, the guides, the website canvas and the demo are not the office's,
+// and the menu's rail and the bar above the page draw their own keys: there is
+// one of each.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,7 +26,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const BASELINE = 'scripts/kit-baseline.json'
 
 const OFFICE = /^admin\/src\/(pages|components)\/.*\.jsx$/
-const NOT_OFFICE = /^admin\/src\/(components\/(kit|mobile|installer|website-builder\/canvas)\/|pages\/(mobile|installer|help|docs)\/|components\/(MobileSuggestModal|MobileViewToggle)|components\/bookings\/phone\.jsx)/
+const NOT_OFFICE = /^admin\/src\/(components\/(kit|mobile|installer|website-builder\/canvas)\/|components\/layout\/(Rail|WhereBar)\.jsx|pages\/(mobile|installer|help|docs)\/|components\/(MobileSuggestModal|MobileViewToggle)|components\/bookings\/phone\.jsx)/
 export const isOffice = file => OFFICE.test(file) && !NOT_OFFICE.test(file)
 
 /** What each kind is, and what to use instead. */

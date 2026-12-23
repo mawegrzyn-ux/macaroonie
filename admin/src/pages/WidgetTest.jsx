@@ -9,6 +9,7 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import { Settings2, ExternalLink, RefreshCw, Mail, Loader2, Check } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import BookingWidget from '@/components/widget/BookingWidget'
+import { WorkBar } from '@/components/kit'
 import { usePageVenue } from '@/components/layout/venue'
 
 export default function WidgetTest() {
@@ -38,10 +39,7 @@ export default function WidgetTest() {
 
       {/* ── Config panel ─────────────────────────────────── */}
       <aside className="w-72 shrink-0 border-r flex flex-col overflow-hidden">
-        <div className="flex items-center gap-2 px-4 h-14 border-b shrink-0 bg-background">
-          <Settings2 className="w-4 h-4 text-muted-foreground" />
-          <h1 className="font-semibold text-sm">Widget test</h1>
-        </div>
+        <WorkBar title="Widget test" />
 
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
 
