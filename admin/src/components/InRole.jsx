@@ -8,6 +8,9 @@
 // with the way to its switch for an owner, who alone can turn it.
 //
 //   export default inRole('cash_recon', 'Cash-up', CashRecon)
+//
+// { owners: true }: an owner gets in whatever the role says (Logins, Roles and
+// access), so nobody can shut the page that would put it right.
 
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -42,13 +45,13 @@ function AreaOff({ module, title, isOwner }) {
   )
 }
 
-export function inRole(module, title, Page) {
+export function inRole(module, title, Page, { owners = false } = {}) {
   return function InRole(props) {
     const api = useApi()
     const perm = usePermission(module)
     const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
     if (!perm.loaded) return null
-    if (perm.canView) return <Page {...props} />
+    if (perm.canView || (owners && perm.isOwner)) return <Page {...props} />
     if (me?.enabled_modules && !me.enabled_modules.includes(module)) return <AreaOff module={module} title={title} isOwner={perm.isOwner} />
     return (
       <Closed title={title}>
