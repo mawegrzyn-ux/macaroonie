@@ -28,7 +28,7 @@ import {
 import { useApi } from '@/lib/api'
 import { cn, openPicker } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { BrandIdentitySection, BrandThemeSection } from '@/pages/Website'
+import { BrandIdentitySection, BrandThemeSection } from '@/components/website/brand'
 import { ThemeMakerButton, KitPreview, KitSwatches, useBrandKit } from '@/components/themes/ThemeMaker'
 import { useWebsiteNames } from '@/components/website-builder/siteNames'
 import { MenuImport } from '@/components/menus/MenuImport'

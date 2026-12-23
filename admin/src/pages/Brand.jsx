@@ -15,7 +15,7 @@ import { Link } from 'react-router-dom'
 import { Palette, Globe } from 'lucide-react'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { BrandIdentitySection, BrandThemeSection } from '@/pages/Website'
+import { BrandIdentitySection, BrandThemeSection } from '@/components/website/brand'
 import { ApplyBrandCard } from '@/components/brand/ApplyBrand'
 
 export default function Brand() {
