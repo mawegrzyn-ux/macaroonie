@@ -53,7 +53,8 @@
 //   costLookup(tx, tenantId, venueIds, itemIds, to) -> (venueId, itemId, at) -> pounds per base unit
 //   loadCountItems(tx, tenantId, itemIds) -> Map(item_id -> item with `units`
 //        (countUnits(): standard, its own, its packs) and `default_unit`)
-//   loadStockSettings(tx, tenantId), loadVenueSettings(tx, tenantId, venueId)
+//   loadStockSettings(tx, tenantId), loadVenueSettings(tx, tenantId, venueId) (its rota, wave 6:
+//   venueRota()) 
 //   countScope(tx, tenantId, count) -> the items a count covers, by area
 //   Waste (phase 4b): ensureWasteReasons(tx, tenantId) (the starting list, once
 //   a group), loadWasteReasons(tx, tenantId), venueDay(tx, tenantId, venueId, at)
@@ -91,25 +92,35 @@ export const DAY_STARTS_AT = '04:00'
  * sign-in email (users.email), so what they do there and from their own
  * login reads the same and the second person rule compares like with like;
  * else the signed-in account's email (its sub when the token has none).
- * { by, ids }: `by` is what is written, `ids` every form this person's name
- * takes in what was written before (email and sub), for approvalProblem().
+ * { by, ref, ids }: `by` is what is written, `ref` the person as a reference
+ * that outlives a changed email (user:<users.id>, or staff:<id> for a till PIN
+ * person; wave 6, kept beside `by` on counts), `ids` every form this person's
+ * name takes in what was written before (email, sub and ref), for approvalProblem().
  * Read once a request.
  */
 export async function stockPerson(req) {
   if (req.stockPerson) return req.stockPerson
   let by
   let ids
+  let ref = null
   if (req.acting) {
     const [u] = req.acting.userId
       ? await withTenant(req.tenantId, tx => tx`SELECT email FROM users WHERE id = ${req.acting.userId} AND tenant_id = ${req.tenantId} LIMIT 1`)
       : []
     by = u?.email || req.acting.sub || req.acting.name || null
-    ids = [u?.email, req.acting.sub, by]
+    // Wave 6 (inventory.stock-person): the person as a reference that outlives a changed email,
+    // an office PIN person's users.id or a till PIN person's staff id.
+    ref = req.acting.userId ? 'user:' + req.acting.userId : req.acting.staffId ? 'staff:' + req.acting.staffId : null
+    ids = [u?.email, req.acting.sub, by, ref]
   } else {
     by = req.user?.email ?? req.user?.sub ?? null
-    ids = [req.user?.email, req.user?.sub]
+    const [u] = req.user?.sub && req.tenantId
+      ? await withTenant(req.tenantId, tx => tx`SELECT id FROM users WHERE auth0_user_id = ${req.user.sub} AND tenant_id = ${req.tenantId} LIMIT 1`)
+      : []
+    ref = u ? 'user:' + u.id : null
+    ids = [req.user?.email, req.user?.sub, ref]
   }
-  req.stockPerson = { by, ids: [...new Set(ids.filter(Boolean))] }
+  req.stockPerson = { by, ref, ids: [...new Set(ids.filter(Boolean))] }
   return req.stockPerson
 }
 
@@ -128,25 +139,41 @@ const COUNT_LABEL = { full: 'Full count', key: 'Key items count' }
 
 // ── Where moves come from ─────────────────────────────────────────────
 
-/** Deliveries booked in at the venue: received packs x the line's own pack size (never today's quote's). */
+/**
+ * Deliveries booked in at the venue: received packs x the line's own pack size (never today's quote's).
+ * Wave 6 (inventory.count-moment): a delivery booked in while a count was being taken there, of an
+ * item that count's sheet counted after it was booked in (a line saved later, not a zero confirmed
+ * at the submit), was on the shelf when it was counted: it sits at the count's moment, inside the
+ * count, so it isn't counted twice. Its own moment stays in `booked_at`.
+ */
 async function deliveryMoves(tx, tenantId, cut) {
   const rows = await tx`
-    SELECT po.venue_id, pl.item_id, po.received_at AS at, (pl.received_qty * pl.pack_base_qty)::float8 AS qty_base,
-           pl.received_qty::float8 AS packs, pl.pack_base_qty::float8 AS pack_base_qty,
-           COALESCE(pl.invoice_price, pl.price)::float8 AS price,
-           po.id AS source_id, po.number, s.name AS supplier_name, po.received_by AS by
-      FROM purchase_order_lines pl
-      JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
-      JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
-      LEFT JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = po.tenant_id
-     WHERE pl.tenant_id = ${tenantId} AND pl.received_qty > 0 AND pl.pack_base_qty > 0
-       AND po.received_at IS NOT NULL AND po.status <> 'cancelled' AND pl.base_unit = i.base_unit
-       ${cutOf(tx, cut, 'po.venue_id', 'pl.item_id', 'po.received_at')}`
+    SELECT x.* FROM (
+      SELECT po.venue_id, pl.item_id, COALESCE(cc.counted_at, po.received_at) AS at, po.received_at AS booked_at, cc.count_id,
+             (pl.received_qty * pl.pack_base_qty)::float8 AS qty_base,
+             pl.received_qty::float8 AS packs, pl.pack_base_qty::float8 AS pack_base_qty,
+             COALESCE(pl.invoice_price, pl.price)::float8 AS price,
+             po.id AS source_id, po.number, s.name AS supplier_name, po.received_by AS by
+        FROM purchase_order_lines pl
+        JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
+        JOIN inv_items i ON i.id = pl.item_id AND i.tenant_id = pl.tenant_id
+        LEFT JOIN suppliers s ON s.id = po.supplier_id AND s.tenant_id = po.tenant_id
+        LEFT JOIN LATERAL (
+          SELECT c.id AS count_id, c.counted_at FROM stock_counts c
+            JOIN stock_count_lines cl ON cl.count_id = c.id AND cl.tenant_id = c.tenant_id
+           WHERE c.tenant_id = po.tenant_id AND c.venue_id = po.venue_id AND c.status <> 'cancelled'
+             AND cl.item_id = pl.item_id AND NOT cl.confirmed_zero
+             AND c.counted_at < po.received_at AND c.created_at <= po.received_at AND cl.updated_at > po.received_at
+           ORDER BY c.counted_at DESC LIMIT 1) cc ON true
+       WHERE pl.tenant_id = ${tenantId} AND pl.received_qty > 0 AND pl.pack_base_qty > 0
+         AND po.received_at IS NOT NULL AND po.status <> 'cancelled' AND pl.base_unit = i.base_unit
+         ${cutOf(tx, { ...cut, from: null, to: null }, 'po.venue_id', 'pl.item_id', 'po.received_at')}
+    ) x WHERE true ${cutOf(tx, { from: cut.from, to: cut.to }, null, null, 'x.at')}`
   return rows.map(r => ({
     venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'delivery', qty_base: r.qty_base,
     cost_per_base: r.price / r.pack_base_qty, packs: r.packs, pack_base_qty: r.pack_base_qty, price: r.price,
-    source: { type: 'delivery', id: r.source_id, label: poNumberLabel(r.number) + (r.supplier_name ? ' from ' + r.supplier_name : '') },
-    by: r.by,
+    source: { type: 'delivery', id: r.source_id, label: poNumberLabel(r.number) + (r.supplier_name ? ' from ' + r.supplier_name : '') + (r.count_id ? ' (booked in while counting: counted with it)' : '') },
+    by: r.by, ...(r.count_id ? { booked_at: r.booked_at } : {}),
   }))
 }
 
@@ -228,8 +255,13 @@ async function voidWasteMoves(tx, tenantId, cut) {
 async function transferMoves(tx, tenantId, cut) {
   const rows = await tx`
     SELECT t.id, t.number, t.from_venue_id, t.to_venue_id, t.status, t.sent_at, t.received_at, t.cancelled_at,
-           t.sent_by, t.received_by, t.cancelled_by, fv.name AS from_name, tv.name AS to_name,
-           l.item_id, l.qty_base::float8 AS qty_base, l.received_base::float8 AS received_base, l.cost_per_base::float8 AS cost_per_base
+           t.sent_by, t.received_by, t.cancelled_by, t.cancel_mistake, fv.name AS from_name, tv.name AS to_name,
+           l.item_id, l.qty_base::float8 AS qty_base, l.received_base::float8 AS received_base, l.cost_per_base::float8 AS cost_per_base,
+           -- Wave 6: each time some of the line arrived (a transfer received in two goes).
+           COALESCE((SELECT json_agg(json_build_object('at', r.received_at, 'qty_base', rl.qty_base::float8, 'by', r.received_by) ORDER BY r.received_at)
+                       FROM stock_transfer_receipt_lines rl
+                       JOIN stock_transfer_receipts r ON r.id = rl.receipt_id AND r.tenant_id = rl.tenant_id
+                      WHERE rl.line_id = l.id AND rl.tenant_id = l.tenant_id), '[]'::json) AS receipts
       FROM stock_transfer_lines l
       JOIN stock_transfers t ON t.id = l.transfer_id AND t.tenant_id = l.tenant_id
       JOIN venues fv ON fv.id = t.from_venue_id AND fv.tenant_id = t.tenant_id
@@ -269,15 +301,28 @@ const dayWords = d => {
 async function usageMoves(tx, tenantId, cut) {
   const rows = await tx`
     SELECT u.venue_id, u.item_id, u.at, (-u.qty_base)::float8 AS qty_base, u.cost_per_base::float8 AS cost_per_base,
-           u.day::text AS day, u.channels
+           u.day::text AS day, u.channels, (-u.before_qty)::float8 AS before_qty, u.before_at
       FROM stock_usage_days u
-     WHERE u.tenant_id = ${tenantId} ${cutOf(tx, cut, 'u.venue_id', 'u.item_id', 'u.at')}
+     WHERE u.tenant_id = ${tenantId}
+       ${cut.venueIds ? tx`AND u.venue_id = ANY(${cut.venueIds}::uuid[])` : tx``}
+       ${cut.itemIds ? tx`AND u.item_id = ANY(${cut.itemIds}::uuid[])` : tx``}
+       ${cut.to ? tx`AND LEAST(u.at, COALESCE(u.before_at, u.at)) <= ${ts(cut.to)}` : tx``}
+       ${cut.from ? tx`AND u.at >= ${ts(cut.from)}` : tx``}
      ORDER BY u.at`
-  return rows.map(r => ({
-    venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'usage', qty_base: r.qty_base, cost_per_base: r.cost_per_base,
-    cost_fixed: r.cost_per_base != null, day: r.day, channels: r.channels || {},
-    source: { type: 'usage', id: r.day, label: 'Sales on ' + dayWords(r.day) }, by: null,
-  }))
+  const from = cut.from ? ts(cut.from).getTime() : null
+  const to = cut.to ? ts(cut.to).getTime() : null
+  const inCut = m => (from == null || ts(m.at).getTime() >= from) && (to == null || ts(m.at).getTime() <= to)
+  // Wave 6 (inventory.count-moment): a day split by a count taken mid-trading is two moves, what
+  // sold before the count at the last sale before it, the rest at the day's last sale.
+  return rows.flatMap(r => {
+    const base = { venue_id: r.venue_id, item_id: r.item_id, kind: 'usage', cost_per_base: r.cost_per_base, cost_fixed: r.cost_per_base != null, day: r.day, channels: r.channels || {}, by: null }
+    const label = 'Sales on ' + dayWords(r.day)
+    if (r.before_qty == null || !r.before_at) return [{ ...base, at: r.at, qty_base: r.qty_base, source: { type: 'usage', id: r.day, label } }]
+    return [
+      { ...base, at: r.before_at, qty_base: r.before_qty, source: { type: 'usage', id: r.day, label: label + ', before the count' } },
+      { ...base, at: r.at, qty_base: Math.round((r.qty_base - r.before_qty) * 10000) / 10000, source: { type: 'usage', id: r.day, label: label + ', after the count' } },
+    ].filter(m => m.qty_base !== 0)
+  }).filter(inCut)
 }
 
 /**
@@ -529,8 +574,19 @@ export async function loadStockSettings(tx, tenantId) {
 }
 
 export async function loadVenueSettings(tx, tenantId, venueId) {
-  const [s] = await tx`SELECT count_weekday, count_kind, key_list_id, par_mode FROM stock_venue_settings WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
-  return { venue_id: venueId, count_weekday: s?.count_weekday ?? null, count_kind: s?.count_kind ?? 'full', key_list_id: s?.key_list_id ?? null, par_mode: s?.par_mode ?? null }
+  const [[s], rota] = await Promise.all([
+    tx`SELECT par_mode FROM stock_venue_settings WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`,
+    venueRota(tx, tenantId, venueId),
+  ])
+  return { venue_id: venueId, rota, par_mode: s?.par_mode ?? null }
+}
+
+/** A venue's count rota (wave 6): [{ weekday, kind, key_list_id, key_list_name }] by weekday. */
+export async function venueRota(tx, tenantId, venueId) {
+  return tx`
+    SELECT r.weekday::int AS weekday, r.kind, r.key_list_id, l.name AS key_list_name
+      FROM stock_count_rota r LEFT JOIN stock_key_lists l ON l.id = r.key_list_id AND l.tenant_id = r.tenant_id
+     WHERE r.tenant_id = ${tenantId} AND r.venue_id = ${venueId} ORDER BY r.weekday`
 }
 
 /**
@@ -552,7 +608,12 @@ export async function countScope(tx, tenantId, count) {
      WHERE a.tenant_id = ${tenantId} AND a.venue_id = ${count.venue_id}
      GROUP BY a.id ORDER BY a.sort_order, lower(a.name)`
   let covered
-  if (count.kind === 'key') {
+  if (count.kind === 'key' && Array.isArray(count.key_item_ids)) {
+    // Wave 6 (inventory.count-lists-rota): the list as it was when the count started.
+    const ids = count.key_item_ids
+    const on = ids.length ? new Set((await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND id = ANY(${ids}::uuid[])`).map(r => r.id)) : new Set()
+    covered = ids.filter(id => on.has(id))
+  } else if (count.kind === 'key') {
     covered = count.key_list_id ? (await tx`
       SELECT li.item_id FROM stock_key_list_items li JOIN inv_items i ON i.id = li.item_id AND i.tenant_id = li.tenant_id AND i.is_active
        WHERE li.tenant_id = ${tenantId} AND li.list_id = ${count.key_list_id} ORDER BY li.sort_order, li.id`).map(r => r.item_id) : []
@@ -568,7 +629,7 @@ export async function countScope(tx, tenantId, count) {
         SELECT a.item_id FROM stock_adjustments a WHERE a.tenant_id = ${tenantId} AND a.venue_id = ${count.venue_id}
         UNION
         SELECT l.item_id FROM stock_transfer_lines l JOIN stock_transfers t ON t.id = l.transfer_id AND t.tenant_id = l.tenant_id
-         WHERE l.tenant_id = ${tenantId} AND t.to_venue_id = ${count.venue_id} AND t.status = 'received' AND l.received_base > 0
+         WHERE l.tenant_id = ${tenantId} AND t.to_venue_id = ${count.venue_id} AND t.status IN ('received', 'sent', 'cancelled') AND l.received_base > 0
         UNION
         SELECT u.item_id FROM stock_usage_days u WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${count.venue_id}
       ) x JOIN inv_items i ON i.id = x.item_id AND i.tenant_id = ${tenantId} AND i.is_active`

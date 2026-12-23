@@ -33,7 +33,9 @@
 //   approvalProblem(count, lines, who, settings)  why this person (a name, or
 //                          every form of it) may not approve the count (the
 //                          second person setting), or null
-//   countDueOn(settings, weekday)  the venue counts on this weekday (Today)
+//   countDueOn(settings, weekday)  the rota's count on this weekday, or null (Today);
+//                          countClears(), missedCount(), MISSED_BACK_DAYS (wave 6:
+//                          a count the rota asked for and nobody took, chased)
 //   lineSaves(send, { delay })   a count sheet's line saves: each line sent a
 //                          moment after it is typed; flush() sends what is
 //                          waiting and resolves once every save has its answer
@@ -59,6 +61,9 @@
 //                          lost in transit (what didn't) at the same moment, in
 //                          at the receiver when received, back at the sender
 //                          when a sent transfer is cancelled
+//   (wave 6) transferReceipts(), stillToCome(), transitAge(), TRANSFER_CHASE_HOURS,
+//   TRANSFER_ARRIVED_HOURS: a transfer received in two goes, cancelled as a
+//   mistake (no moves), chased while in transit, the sender told it arrived
 //   lostInTransit(sent, received)   what didn't arrive (never below zero)
 //   asSentEntry(line, choices)   a line that arrived as sent, typed in: the unit
 //                          it was sent in while its size is the same, else base
@@ -377,12 +382,14 @@ export function notCounted(scope, lines) {
  * second person setting on, the approver must be someone who neither
  * counted a line nor submitted it. `who`: the approver as the documents
  * keep people (the API's stockPerson(): their email), or a list of every
- * form their name takes (email and sub), any of which matching is them.
+ * form their name takes (email, sub and their reference), any of which matching is them.
  */
 export function approvalProblem(count, lines, who, { second_person_approves = false } = {}) {
   if (!count || count.status !== 'submitted') return { code: 'not_submitted', message: 'Only a submitted count can be approved' }
   if (second_person_approves) {
-    const counters = new Set([count.submitted_by, ...(lines || []).map(l => l.counted_by)].filter(Boolean).map(lower))
+    // Wave 6 (inventory.stock-person): each person's reference too (submitted_ref, counted_ref:
+    // user:<id> or staff:<id>), so a counter whose sign-in email changed is still the counter.
+    const counters = new Set([count.submitted_by, count.submitted_ref, ...(lines || []).flatMap(l => [l.counted_by, l.counted_ref])].filter(Boolean).map(lower))
     const mine = [].concat(who ?? []).filter(Boolean).map(lower)
     if (mine.some(m => counters.has(m))) {
       return { code: 'second_person', message: 'Someone who didn\'t count or submit it has to approve this count (the second person setting is on)' }
@@ -391,10 +398,46 @@ export function approvalProblem(count, lines, who, { second_person_approves = fa
   return null
 }
 
-/** Whether a venue counts on a weekday (0 Sunday to 6 Saturday). */
+/**
+ * The count a venue's rota has on a weekday (0 Sunday to 6 Saturday), or
+ * null. settings: { rota: [{ weekday, kind, key_list_id }] } (wave 6: a
+ * venue counts on any weekdays, each day full or a key-item list's).
+ */
 export function countDueOn(settings, weekday) {
-  return settings?.count_weekday != null && Number(settings.count_weekday) === Number(weekday)
+  return (settings?.rota || []).find(r => Number(r.weekday) === Number(weekday)) || null
 }
+
+/** Whether a count clears a rota day: a full count clears any day, a key count its own list's. */
+export function countClears(entry, count) {
+  if (!entry || !count) return false
+  if (count.kind === 'full') return true
+  return entry.kind === 'key' && count.kind === 'key' && !!count.key_list_id && count.key_list_id === entry.key_list_id
+}
+
+/**
+ * A count the rota asked for and nobody took (wave 6, inventory.count-lists-rota):
+ * the latest rota day in the `back` days before today (trading days, 'YYYY-MM-DD')
+ * with no count since that clears it (countClears(), submitted or approved,
+ * dated that day or later). counts: [{ day, kind, key_list_id }]. -> { day,
+ * kind, key_list_id, days_ago } or null. Today's own day is Today's count due,
+ * never missed.
+ */
+export function missedCount(rota, today, counts = [], back = MISSED_BACK_DAYS) {
+  if (!rota?.length || !today) return null
+  const t = new Date(today + 'T12:00:00Z')
+  for (let n = 1; n <= back; n++) {
+    const d = new Date(t.getTime() - n * 86400000)
+    const day = d.toISOString().slice(0, 10)
+    const entry = countDueOn({ rota }, d.getUTCDay())
+    if (!entry) continue
+    if (counts.some(c => c.day >= day && countClears(entry, c))) return null
+    return { day, kind: entry.kind, key_list_id: entry.key_list_id ?? null, days_ago: n }
+  }
+  return null
+}
+
+/** How far back Today looks for a count the rota asked for and nobody took. */
+export const MISSED_BACK_DAYS = 7
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -573,20 +616,27 @@ export function asSentEntry(line, choices) {
 /**
  * A transfer line's moves. transfer: { id, number, from_venue_id,
  * to_venue_id, status, sent_at, received_at, cancelled_at, sent_by,
- * received_by, cancelled_by, from_name, to_name }; line: { item_id,
- * qty_base (sent), received_base (null until received), cost_per_base (the
- * sender's average when it was sent) }.
- *   sent       the sender: transfer_out of what was sent, at sent_at
+ * received_by, cancelled_by, from_name, to_name, cancel_mistake }; line:
+ * { item_id, qty_base (sent), received_base (null until anything arrived:
+ * the sum of its receipts), receipts ([{ at, qty_base, by }], each time some
+ * of it arrived: wave 6, a transfer received in two goes; when absent, one
+ * receipt of received_base at received_at), cost_per_base (the sender's
+ * average when it was sent) }.
+ *   sent       the sender: transfer_out of what was sent, at sent_at; the
+ *              receiver: transfer_in of each receipt so far, at its moment
  *   received   the sender: transfer_out of what arrived and lost_in_transit
  *              of the rest, both at sent_at (it all left then, so a count at
  *              the sender in between keeps its figure); the receiver:
- *              transfer_in of what arrived, at received_at
- *   cancelled  the sender: transfer_out at sent_at, and transfer_in of the
- *              same back at cancelled_at (it came back then)
+ *              transfer_in of each receipt, at its moment
+ *   cancelled  the sender: transfer_out at sent_at, and transfer_in of what
+ *              hadn't arrived back at cancelled_at (it came back then); the
+ *              receiver keeps what arrived before. Cancelled as a mistake
+ *              (cancel_mistake: it never left, wave 6): no moves at all
  * Each move { venue_id, item_id, at, kind, qty_base (signed), cost_per_base,
  * source: { type: 'transfer', id, label }, by }.
  */
 export function transferLineMoves(t, line) {
+  if (t.status === 'cancelled' && t.cancel_mistake) return []
   const label = t.number ? 'Transfer ' + t.number : 'Transfer'
   const sent = num(line.qty_base)
   const per = line.cost_per_base == null ? null : num(line.cost_per_base)
@@ -596,15 +646,57 @@ export function transferLineMoves(t, line) {
   })
   const out = []
   const to = t.to_name || 'another venue'
+  const receipts = transferReceipts(t, line)
+  const got = round4(receipts.reduce((n, r) => n + r.qty_base, 0))
+  const ins = () => {
+    for (const r of receipts) {
+      if (r.qty_base > 0) out.push(move(t.to_venue_id, r.at, 'transfer_in', r.qty_base, 'from ' + (t.from_name || 'another venue'), r.by))
+    }
+  }
   if (t.status === 'received') {
-    const got = num(line.received_base)
     const lost = lostInTransit(sent, got)
     if (sent - lost > 0) out.push(move(t.from_venue_id, t.sent_at, 'transfer_out', -(sent - lost), 'to ' + to, t.sent_by))
     if (lost > 0) out.push(move(t.from_venue_id, t.sent_at, 'lost_in_transit', -lost, 'to ' + to + ': didn\'t arrive', t.received_by))
-    if (got > 0) out.push(move(t.to_venue_id, t.received_at, 'transfer_in', got, 'from ' + (t.from_name || 'another venue'), t.received_by))
+    ins()
   } else {
     out.push(move(t.from_venue_id, t.sent_at, 'transfer_out', -sent, 'to ' + to + (t.status === 'sent' ? ' (in transit)' : ''), t.sent_by))
-    if (t.status === 'cancelled') out.push(move(t.from_venue_id, t.cancelled_at || t.sent_at, 'transfer_in', sent, 'cancelled: back from transit', t.cancelled_by))
+    ins()
+    const back = round4(Math.max(0, sent - got))
+    if (t.status === 'cancelled' && back > 0) out.push(move(t.from_venue_id, t.cancelled_at || t.sent_at, 'transfer_in', back, 'cancelled: back from transit', t.cancelled_by))
   }
   return out
 }
+
+/** A line's receipts: its own list, else (a received transfer) one of received_base at the transfer's received_at. */
+export function transferReceipts(t, line) {
+  if (Array.isArray(line.receipts)) {
+    return line.receipts.filter(r => r && r.at).map(r => ({ at: r.at, qty_base: round4(num(r.qty_base)), by: r.by ?? null }))
+  }
+  if (t.status !== 'received' || line.received_base == null || !t.received_at) return []
+  return [{ at: t.received_at, qty_base: round4(num(line.received_base)), by: t.received_by ?? null }]
+}
+
+/**
+ * What a transfer still waits for: each line's quantity sent less what has
+ * arrived (never below zero), in base units. lines: [{ id, qty_base,
+ * received_base }] -> Map(line id -> base still to come)
+ */
+export function stillToCome(lines) {
+  return new Map((lines || []).map(l => [l.id, round4(Math.max(0, num(l.qty_base) - num(l.received_base)))]))
+}
+
+/**
+ * How long a transfer has been in transit, and whether it is to be chased
+ * (wave 6, inventory.transfer-notices): in transit longer than `hours`
+ * (TRANSFER_CHASE_HOURS by default). -> { hours, late }
+ */
+export function transitAge(t, now = new Date(), hours = TRANSFER_CHASE_HOURS) {
+  if (!t || t.status !== 'sent' || !t.sent_at) return { hours: 0, late: false }
+  const h = Math.max(0, (new Date(now).getTime() - new Date(t.sent_at).getTime()) / 3600000)
+  return { hours: Math.floor(h), late: h >= hours }
+}
+
+/** A transfer in transit longer than this is chased on Today, at both venues. */
+export const TRANSFER_CHASE_HOURS = 24
+/** A sender hears that a transfer arrived on Today for this long after it did. */
+export const TRANSFER_ARRIVED_HOURS = 48

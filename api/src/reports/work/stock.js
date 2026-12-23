@@ -29,6 +29,10 @@
 //                     out now (shared/variance.js through periodFigures())
 //   stock_food_cost   (phase 6a) one row per stock period ending on a day of the
 //                     report: net food sales, actual and theoretical food cost
+//   stock_adjustments (wave 6, inventory.stock-report-values) one row per
+//                     adjustment on a day of the report, with its value at what
+//                     the item cost at the venue when it was adjusted
+//                     (costLookup(), the Adjustments tab's own rule)
 //   stock_transfer_lines  (phase 4b) one row per transfer line at each end:
 //                     out at the sender on the day sent, in at the receiver on
 //                     the day received (sent, while in transit); lost in transit
@@ -45,7 +49,7 @@ import { runningBalance, stockOnHand, countReview, lostInTransit, MOVE_KINDS } f
 // The tables each work reads (the catalogue's from.tables). On hand and the ledger read waste
 // (the till's voids marked wasted too) and transfers since phase 4b.
 export const WASTE_TABLES = ['stock_waste', 'stock_waste_items', 'waste_reasons', 'pos_check_lines', 'pos_checks', 'stock_void_waste', 'stock_void_waste_items']
-export const TRANSFER_TABLES = ['stock_transfers', 'stock_transfer_lines']
+export const TRANSFER_TABLES = ['stock_transfers', 'stock_transfer_lines', 'stock_transfer_receipts', 'stock_transfer_receipt_lines']
 export const STOCK_TABLES = ['stock_counts', 'stock_count_lines', 'stock_adjustments', ...WASTE_TABLES, ...TRANSFER_TABLES, 'stock_usage_days',
   // Phase 6a: late sales on a closed day are moves too.
   'stock_usage_late', 'stock_usage_late_items']
@@ -53,6 +57,8 @@ export const STOCK_TABLES = ['stock_counts', 'stock_count_lines', 'stock_adjustm
 export const VARIANCE_TABLES = [...STOCK_TABLES, 'stock_periods', 'stock_variance_reviews', 'purchase_order_lines', 'purchase_orders', 'dish_cost_days']
 export const MOVE_TABLES = [...STOCK_TABLES, 'purchase_order_lines', 'purchase_orders']
 export const COUNT_LINE_TABLES = [...STOCK_TABLES, 'stock_areas']
+// Wave 6: an adjustment's value is the ledger's cost at its moment (deliveries and transfers in).
+export const ADJUSTMENT_TABLES = MOVE_TABLES
 
 const DAY = 86400000
 const dayIn = (at, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
@@ -139,6 +145,32 @@ export const STOCK_WORKS = {
         }
       }
       return out
+    },
+  },
+
+  // Wave 6 (inventory.stock-report-values): the adjustments with a value, as the Adjustments tab shows them.
+  stock_adjustments: {
+    columns: [
+      ['tenant_id', 'uuid'], ['id', 'uuid'], ['venue_id', 'uuid'], ['item_id', 'uuid'], ['qty', 'numeric'], ['unit', 'text'],
+      ['qty_base', 'numeric'], ['reason', 'text'], ['note', 'text'], ['adjusted_at', 'timestamptz'], ['adjusted_by', 'text'],
+      ['reverses_id', 'uuid'], ['created_at', 'timestamptz'], ['date', 'date'], ['cost_per_base', 'numeric'], ['value', 'numeric'],
+    ],
+    async fill(tx, { tenantId, venueIds, ranges }) {
+      const rows = await tx`
+        SELECT a.id, a.venue_id, a.item_id, a.qty::float8 AS qty, a.unit, a.qty_base::float8 AS qty_base, a.reason, a.note,
+               a.adjusted_at, a.adjusted_by, a.reverses_id, a.created_at
+          FROM stock_adjustments a
+         WHERE a.tenant_id = ${tenantId} ${venueIds ? tx`AND a.venue_id = ANY(${venueIds}::uuid[])` : tx``}
+           ${lastDay(ranges) ? tx`AND a.adjusted_at <= ${endOf(lastDay(ranges))}` : tx``}`
+      if (!rows.length) return []
+      const { tzOf } = await itemsAndZones(tx, tenantId, [])
+      const kept = rows.map(r => ({ ...r, date: dayIn(r.adjusted_at, tzOf.get(r.venue_id)) })).filter(r => inRanges(r.date, ranges))
+      if (!kept.length) return []
+      const costOf = await costLookup(tx, tenantId, [...new Set(kept.map(r => r.venue_id))], [...new Set(kept.map(r => r.item_id))])
+      return kept.map(r => {
+        const per = costOf(r.venue_id, r.item_id, r.adjusted_at)
+        return { tenant_id: tenantId, ...r, cost_per_base: per, value: per == null ? null : r2(r.qty_base * per) }
+      })
     },
   },
 

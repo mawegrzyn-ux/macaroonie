@@ -140,14 +140,23 @@ function AreasCard({ venueId, canManage }) {
   )
 }
 
+/**
+ * Key-item lists (wave 6, inventory.count-lists-rota): each the group's, counted at any venue,
+ * or this venue's own (shown at this venue only). Saving one sends its venue too (whole save).
+ */
 function KeyListsCard({ venueId, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: lists = [], isLoading, error } = useQuery({ queryKey: ['stock', 'key-lists'], queryFn: () => api.get('/stock/key-lists') })
+  const { data: lists = [], isLoading, error } = useQuery({ queryKey: ['stock', 'key-lists', venueId], queryFn: () => api.get('/stock/key-lists?venue=' + venueId) })
   const [editing, setEditing] = useState(null)
+  const [own, setOwn] = useState(false)
+  useEffect(() => { setOwn(!!editing?.venue_id) }, [editing?.id])
   const done = () => { setEditing(null); qc.invalidateQueries({ queryKey: ['stock', 'key-lists'] }) }
   const save = useMutation({
-    mutationFn: b => (editing.id ? api.put('/stock/key-lists/' + editing.id, b) : api.post('/stock/key-lists', b)),
+    mutationFn: b => {
+      const body = { ...b, venue_id: own ? (editing.venue_id || venueId) : null }
+      return editing.id ? api.put('/stock/key-lists/' + editing.id, body) : api.post('/stock/key-lists', body)
+    },
     onSuccess: done,
   })
   const remove = useMutation({ mutationFn: id => api.delete('/stock/key-lists/' + id), onSuccess: done })
@@ -156,16 +165,23 @@ function KeyListsCard({ venueId, canManage }) {
       <button type="button" className={btn.outline} onClick={() => setEditing({ id: null, name: '', items: [] })} data-testid="stock-list-new"><Plus className="w-4 h-4" />New list</button>
     )}>
       <div className="space-y-2" data-testid="stock-key-lists">
-        <p className="text-xs text-muted-foreground">A short list for a quick count (proteins, cheese, what goes missing). Items not on it keep their figures.</p>
+        <p className="text-xs text-muted-foreground">A short list for a quick count (proteins, cheese, what goes missing). Items not on it keep their figures. A list is the group&apos;s, counted at any venue, or this venue&apos;s own.</p>
         {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : lists.map(l => (
           <button key={l.id} type="button" onClick={() => setEditing(l)} data-testid="stock-list-row" data-list={l.name}
             className="w-full flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm hover:bg-muted min-h-[48px] touch-manipulation">
-            <span className="flex-1 font-medium">{l.name}</span><span className="text-xs text-muted-foreground">{l.items.length} item{l.items.length === 1 ? '' : 's'}</span>
+            <span className="flex-1 font-medium">{l.name}</span>
+            <span className="text-xs text-muted-foreground">{l.venue_id ? l.venue_name + ' only' : 'Every venue'} · {l.items.length} item{l.items.length === 1 ? '' : 's'}</span>
           </button>
         ))}
         {!isLoading && !lists.length && <p className="text-sm text-muted-foreground">No key-item lists yet.</p>}
         <ErrorNote error={error || remove.error} />
       </div>
+      {editing && canManage && (
+        <div className="mt-2" data-testid="stock-list-own">
+          <Toggle checked={own} onChange={setOwn} label={'Only for ' + (editing.venue_name || 'this venue')} />
+          <p className="text-xs text-muted-foreground">Off: the group&apos;s list, counted at any venue. On: this venue&apos;s own; other venues&apos; count days that used it are taken off.</p>
+        </div>
+      )}
       {editing && (
         <ItemsEditor title={editing.id ? editing.name : 'New key-item list'} subtitle="Key items" venueId={venueId} initial={editing.items.map(i => i.item_id)}
           name={editing.name} canManage={canManage} saving={save.isPending} error={save.error}
@@ -215,44 +231,44 @@ function ApprovalCard({ canManage }) {
   )
 }
 
+/**
+ * The venue's count rota (wave 6, inventory.count-lists-rota): any weekdays, each a full count or
+ * a key-item list's (the group's or the venue's own). Today shows a count due on each, and chases
+ * one nobody took until a count that covers it is submitted. With the pars on order lists.
+ */
 function CountDayCard({ venueId, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data } = useQuery({ queryKey: ['stock', 'settings'], queryFn: () => api.get('/stock/settings') })
-  const lists = useQuery({ queryKey: ['stock', 'key-lists'], queryFn: () => api.get('/stock/key-lists') })
+  const lists = useQuery({ queryKey: ['stock', 'key-lists', venueId], queryFn: () => api.get('/stock/key-lists?venue=' + venueId) })
   const mine = data?.venues?.find(v => v.venue_id === venueId)
   const [draft, setDraft] = useState(null)
-  useEffect(() => { if (mine) setDraft({ count_weekday: mine.count_weekday, count_kind: mine.count_kind, key_list_id: mine.key_list_id, par_mode: mine.par_mode ?? null }) }, [mine?.venue_id, data])
+  useEffect(() => {
+    if (mine) setDraft({ rota: Object.fromEntries((mine.rota || []).map(r => [r.weekday, r.kind === 'key' ? r.key_list_id : 'full'])), par_mode: mine.par_mode ?? null })
+  }, [mine?.venue_id, data])
   const save = useMutation({
     mutationFn: () => api.put(`/stock/venues/${venueId}/settings`, {
-      ...draft, key_list_id: draft.count_kind === 'key' ? (draft.key_list_id || lists.data?.[0]?.id || null) : null,
+      rota: Object.entries(draft.rota).filter(([, v]) => v).map(([d, v]) => ({ weekday: Number(d), kind: v === 'full' ? 'full' : 'key', key_list_id: v === 'full' ? null : v })),
+      par_mode: draft.par_mode,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['stock', 'settings'] }),
   })
   return (
-    <Card title={'Count day and pars' + (mine ? ' at ' + mine.name : '')}>
+    <Card title={'Count days and pars' + (mine ? ' at ' + mine.name : '')}>
       {!draft ? <Loader2 className="w-5 h-5 animate-spin" /> : (
         <ReadOnlyFieldset disabled={!canManage} className="space-y-3" data-testid="stock-count-day">
-          <p className="text-xs text-muted-foreground">On this day Today shows a count due until one is submitted.</p>
-          <div className="flex flex-wrap gap-3 items-end">
-            <Field label="Day">
-              <select className={cn(inputCls, 'h-12 w-44')} value={draft.count_weekday ?? ''} data-testid="stock-count-weekday"
-                onChange={e => setDraft({ ...draft, count_weekday: e.target.value === '' ? null : Number(e.target.value) })}>
-                <option value="">No count day</option>
-                {[1, 2, 3, 4, 5, 6, 0].map(d => <option key={d} value={d}>{WEEKDAYS[d]}</option>)}
-              </select>
-            </Field>
-            <Field label="Kind of count" group>
-              <Segmented value={draft.count_kind} onChange={v => setDraft({ ...draft, count_kind: v })}
-                options={[{ value: 'full', label: 'Full' }, { value: 'key', label: 'Key items' }]} />
-            </Field>
-            {draft.count_kind === 'key' && (
-              <Field label="List">
-                <select className={cn(inputCls, 'h-12 w-48')} value={draft.key_list_id || lists.data?.[0]?.id || ''} onChange={e => setDraft({ ...draft, key_list_id: e.target.value })}>
-                  {(lists.data || []).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+          <p className="text-xs text-muted-foreground">On each count day Today shows a count due until one is submitted. A count day nobody counted is chased on Today, late, until a count that covers it is submitted.</p>
+          <div className="grid gap-2 sm:grid-cols-2" data-testid="stock-count-rota">
+            {[1, 2, 3, 4, 5, 6, 0].map(d => (
+              <Field key={d} label={WEEKDAYS[d]}>
+                <select className={cn(inputCls, 'h-12 w-full')} value={draft.rota[d] || ''} data-testid="stock-count-weekday" data-day={d}
+                  onChange={e => setDraft({ ...draft, rota: { ...draft.rota, [d]: e.target.value || null } })}>
+                  <option value="">No count</option>
+                  <option value="full">Full count</option>
+                  {(lists.data || []).map(l => <option key={l.id} value={l.id}>Key items: {l.name}{l.venue_id ? '' : ' (every venue)'}</option>)}
                 </select>
               </Field>
-            )}
+            ))}
           </div>
           <Field label="Pars on order lists">
             <select className={cn(inputCls, 'h-12 w-full sm:w-80')} value={draft.par_mode ?? ''} data-testid="stock-par-mode"
@@ -263,7 +279,7 @@ function CountDayCard({ venueId, canManage }) {
           </Field>
           <p className="text-xs text-muted-foreground">Up to par: Fill to par on an order orders the par less what is on hand and already on order. Order the par: the par is ordered as it is.</p>
           {canManage && (
-            <button type="button" className={btn.primary + ' h-12'} disabled={save.isPending || (draft.count_kind === 'key' && !lists.data?.length)} onClick={() => save.mutate()} data-testid="stock-count-day-save">
+            <button type="button" className={btn.primary + ' h-12'} disabled={save.isPending} onClick={() => save.mutate()} data-testid="stock-count-day-save">
               {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}Save
             </button>
           )}

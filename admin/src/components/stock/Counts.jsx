@@ -31,7 +31,7 @@ export function StartCount({ venueId, onStarted }) {
   const qc = useQueryClient()
   const [kind, setKind] = useState('full')
   const [listId, setListId] = useState('')
-  const lists = useQuery({ queryKey: ['stock', 'key-lists'], queryFn: () => api.get('/stock/key-lists') })
+  const lists = useQuery({ queryKey: ['stock', 'key-lists', venueId], queryFn: () => api.get('/stock/key-lists?venue=' + venueId) })
   const start = useMutation({
     mutationFn: () => api.post(`/stock/venues/${venueId}/counts`, kind === 'key' ? { kind, key_list_id: listId || lists.data?.[0]?.id } : { kind }),
     onSuccess: c => { qc.invalidateQueries({ queryKey: ['stock', venueId, 'counts'] }); onStarted(c.id) },

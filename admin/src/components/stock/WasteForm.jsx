@@ -48,6 +48,68 @@ function choicesOf(p, what) {
   return p.dishes
 }
 
+/** A dish's choices as tap-to-pick chips (wave 6, inventory.waste-options): what was on the plate. */
+function OptionChips({ dish, value, onChange, testid = 'waste-options' }) {
+  if (!dish?.choices?.length) return null
+  const on = new Set(value)
+  return (
+    <div className="space-y-2" data-testid={testid}>
+      {dish.choices.map(c => (
+        <div key={c.key}>
+          <p className="text-xs text-muted-foreground mb-1">{c.name}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {c.options.map(o => (
+              <button key={o.id} type="button" aria-pressed={on.has(o.id)} data-testid="waste-option"
+                onClick={() => onChange(on.has(o.id) ? value.filter(x => x !== o.id) : [...value, o.id])}
+                className={cn('min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation', on.has(o.id) ? 'border-primary bg-primary/10 font-medium' : 'bg-background')}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The dishes that were in a meal deal, each with its own options (wave 6). */
+function DealDishes({ dishes, picks, onChange }) {
+  const [search, setSearch] = useState('')
+  const plain = dishes.filter(d => !d.deal)
+  const found = search.trim() ? plain.filter(d => d.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8) : []
+  return (
+    <div className="space-y-2" data-testid="waste-deal-dishes">
+      {picks.map((pk, n) => {
+        const d = plain.find(x => x.id === pk.dish_id)
+        return (
+          <div key={n} className="rounded-lg border p-2 space-y-2" data-testid="waste-deal-dish">
+            <div className="flex items-center gap-2 text-sm">
+              <span className="flex-1 font-medium">{d?.name || 'A dish'}</span>
+              <button type="button" onClick={() => onChange(picks.filter((_, i) => i !== n))} aria-label={'Take ' + (d?.name || 'it') + ' off'}
+                className="w-12 h-12 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation"><X className="w-4 h-4" /></button>
+            </div>
+            <OptionChips dish={d} value={pk.options} onChange={v => onChange(picks.map((x, i) => (i === n ? { ...x, options: v } : x)))} testid="waste-deal-options" />
+          </div>
+        )
+      })}
+      <div className="relative">
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Add a dish that was in it" className={cn(inputCls, 'pl-9 h-12')} data-testid="waste-deal-search" />
+      </div>
+      {found.length > 0 && (
+        <div className="rounded-lg border divide-y bg-background">
+          {found.map(d => (
+            <button key={d.id} type="button" onClick={() => { onChange([...picks, { dish_id: d.id, options: [] }]); setSearch('') }} data-testid="waste-deal-add"
+              className="w-full text-left px-3 py-2 text-sm hover:bg-muted min-h-[48px] touch-manipulation">
+              {d.name}{d.menu && <span className="text-xs text-muted-foreground"> · {d.menu}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function WasteForm({ venueId, phone = false, onSaved }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -61,6 +123,8 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
   const [streamId, setStreamId] = useState('')
   const [reasonId, setReasonId] = useState('')
   const [note, setNote] = useState('')
+  const [options, setOptions] = useState([])
+  const [picks, setPicks] = useState([])
   const [photo, setPhoto] = useState(null)
   const fileRef = useRef(null)
   useEffect(() => () => { if (photo?.preview) URL.revokeObjectURL(photo.preview) }, [photo])
@@ -74,6 +138,8 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
     ...(what !== 'dish' && unitNow ? { unit: unitNow } : {}),
     ...(what === 'dish' && typeId ? { order_type_id: typeId } : {}),
     ...(what === 'dish' && streamId ? { revenue_stream_id: streamId } : {}),
+    ...(what === 'dish' && !picked.deal && options.length ? { options: options.map(id => ({ option_id: id })) } : {}),
+    ...(what === 'dish' && picked.deal && picks.length ? { picks: picks.map(x => ({ dish_id: x.dish_id, options: x.options.map(id => ({ option_id: id })) })) } : {}),
     reason_id: reasonId, note: note.trim() || null,
   } : null
   // What it takes off stock, before it is saved (a batch or a dish through its recipe).
@@ -82,7 +148,7 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
     enabled: !!body, staleTime: 30_000, retry: false,
   })
   const reset = () => {
-    setPickedId(''); setAmount(null); setUnit(''); setNote(''); setSearch(''); setTypeId(''); setStreamId('')
+    setPickedId(''); setAmount(null); setUnit(''); setNote(''); setSearch(''); setTypeId(''); setStreamId(''); setOptions([]); setPicks([])
     if (fileRef.current) fileRef.current.value = ''
     setPhoto(null)
   }
@@ -122,7 +188,7 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
           {found.length > 0 && (
             <div className="mt-1 rounded-lg border divide-y bg-background">
               {found.map(x => (
-                <button key={x.id} type="button" onClick={() => { setPickedId(x.id); setUnit(''); setSearch('') }} data-testid="waste-pick"
+                <button key={x.id} type="button" onClick={() => { setPickedId(x.id); setUnit(''); setSearch(''); setOptions([]); setPicks([]) }} data-testid="waste-pick"
                   className="w-full text-left px-3 py-2 text-sm hover:bg-muted min-h-[48px] touch-manipulation">
                   {x.name}
                   {x.menu && <span className="text-xs text-muted-foreground"> · {x.menu}{x.section ? ', ' + x.section : ''}</span>}
@@ -172,6 +238,12 @@ export default function WasteForm({ venueId, phone = false, onSaved }) {
               </Field>
             )}
           </div>
+          {what === 'dish' && !picked.deal && picked.choices?.length > 0 && (
+            <Field label="What was on it (optional)" group><OptionChips dish={picked} value={options} onChange={setOptions} /></Field>
+          )}
+          {what === 'dish' && picked.deal && (
+            <Field label="The dishes that were in it" group><DealDishes dishes={p?.dishes || []} picks={picks} onChange={setPicks} /></Field>
+          )}
           <Field label="Why" group>
             <div className="space-y-2" data-testid="waste-reasons">
               {WASTE_KIND_KEYS.map(k => {

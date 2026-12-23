@@ -60,6 +60,8 @@ const OWNED_TABLES = [
   'checklist_templates', 'fs_equipment', 'fs_capture_times', 'fs_hold_stations', 'fs_hold_capture_times',
   'fs_cooking_sessions', 'fs_cooking_settings', 'fs_cooking_items', 'hs_dashboards',
   'website_config', 'website_pages', 'email_templates', 'venue_email_settings', 'menus', 'deliveroo_item_links',
+  // Inventory wave 6 (inventory.new-venue-stock-setup): stock's set-up and the venue's own recipe links.
+  'stock_areas', 'stock_key_lists', 'recipe_links',
 ]
 
 // ── Copying rows ────────────────────────────────────────────────
@@ -173,6 +175,24 @@ async function copyTable(s, table, { parentCol = null, parents = null, where = n
 }
 
 const idsOf = rows => rows.map(r => r.id)
+
+/**
+ * Stock's set-up at the location copied from (inventory wave 6, docs/INVENTORY.md 10.5): its
+ * storage areas with their items in shelf order, its own key-item lists, its count rota (the
+ * group's lists as they are, its own lists the copies) and its pars setting. Nothing counted is
+ * copied: the new venue starts with no stock.
+ */
+async function copyStock(s) {
+  const areas = await copyTable(s, 'stock_areas')
+  await copyTable(s, 'stock_area_items', { parentCol: 'area_id', parents: s.copiedFrom('stock_areas'), need: ['area_id'] })
+  const lists = await copyTable(s, 'stock_key_lists')
+  await copyTable(s, 'stock_key_list_items', { parentCol: 'list_id', parents: s.copiedFrom('stock_key_lists'), need: ['list_id'] })
+  const rota = await copyTable(s, 'stock_count_rota', { need: ['key_list_id'] })
+  await copyTable(s, 'stock_venue_settings')
+  if (!areas.length && !lists.length && !rota.length) return null
+  return [plural(areas.length, 'storage area'), lists.length ? plural(lists.length, 'key-item list') + ' of its own' : null,
+    rota.length ? plural(rota.length, 'count day') : null].filter(Boolean).join(', ')
+}
 
 // ── Summaries ───────────────────────────────────────────────────
 
@@ -740,11 +760,25 @@ const AREAS = {
     const lists = await copyTable(s, 'order_list_venues')
     const pars = await copyTable(s, 'order_list_pars', { set: { par_base: r => Math.max(0, Math.round(Number(r.par_base) * pct) / 100) } })
     const prices = await copyTable(s, 'inv_quote_venue_prices')
+    // Wave 6: each copied price gets its history row, so price alerts and why_cost_changed read the
+    // venue's own price from the day it opened, never the company price until its first edit.
+    if (prices.length) {
+      const packs = await s.tx`SELECT id, pack_base_qty FROM inv_quotes WHERE tenant_id = ${s.tenantId} AND id = ANY(${prices.map(p => p.quote_id)}::uuid[])`
+      const packOf = new Map(packs.map(q => [q.id, q.pack_base_qty]))
+      await s.tx`INSERT INTO inv_price_history ${s.tx(prices.map(p => ({
+        tenant_id: s.tenantId, quote_id: p.quote_id, venue_id: s.to, price: p.price, changed_by: s.by ?? null, source: 'manual',
+        pack_base_qty: packOf.get(p.quote_id) ?? null,
+      })), 'tenant_id', 'quote_id', 'venue_id', 'price', 'changed_by', 'source', 'pack_base_qty')}`
+    }
     await copyTable(s, 'inv_preferred')
+    const stock = s.allowedModule('stock') ? await copyStock(s) : null
+    const links = s.allowedModule('recipes') ? await copyTable(s, 'recipe_links', { need: ['revenue_stream_id'], set: { created_by: s.by ?? null, missing_since: null } }) : []
     return [
       plural(sv.length, 'supplier') + ' with the same delivery days, cutoffs and slots (account numbers, delivery phones and driver instructions left blank)',
       plural(lists.length, 'order list') + ', ' + plural(pars.length, 'par') + (pct !== 100 ? ' at ' + pct + '%' : ''),
       prices.length ? plural(prices.length, 'price') + ' of its own' : null,
+      stock,
+      links.length ? plural(links.length, 'recipe') + ' of its own for its dishes' : null,
     ].filter(Boolean)
   },
 

@@ -40,6 +40,8 @@ export const forms = {
     leave: {
       revenue_stream_id: 'a dish\'s revenue stream is picked on the Stock page\'s waste form',
       wasted_at: 'waste is logged for now from the form',
+      options: 'a dish\'s options are picked on the Stock page\'s waste form or told to Pepper',
+      picks: 'a meal deal\'s dishes are picked on the Stock page\'s waste form or told to Pepper',
     },
     attach: { label: 'Photo', path: '/stock/waste/:id/photo' },
   },
