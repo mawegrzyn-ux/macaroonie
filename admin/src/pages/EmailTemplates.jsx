@@ -461,6 +461,7 @@ function EmailLog() {
     queued: 'bg-blue-100 text-blue-700',
     failed: 'bg-red-100 text-red-700',
     bounced:'bg-amber-100 text-amber-700',
+    skipped:'bg-slate-100 text-slate-600',
   }
 
   return (
@@ -494,7 +495,7 @@ function EmailLog() {
                     <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-medium', STATUS_COLOURS[e.status] || '')}>
                       {e.status}
                     </span>
-                    {e.error && <span className="ml-1 text-destructive" title={e.error}>!</span>}
+                    {e.error && e.status !== 'skipped' && <span className="ml-1 text-destructive" title={e.error}>!</span>}
                   </td>
                 </tr>
               ))}

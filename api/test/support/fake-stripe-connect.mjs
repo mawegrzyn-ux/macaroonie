@@ -27,6 +27,15 @@
 // As Stripe, an online PaymentIntent under the least charge (30p in pounds)
 // is refused (amount_too_small); st.failNextIntent = true makes the next
 // PaymentIntent fail once with a 500.
+//
+// Card holds (bookings wave 4): customers (POST /v1/customers), SetupIntents
+// (create, read, cancel; succeedSetup() stands for the guest's card saved,
+// with a payment method on the customer) and off-session PaymentIntents
+// (customer, payment_method, off_session, confirm: charged at once).
+// st.offSessionNext = 'requires_action' | 'decline' | 'timeout' |
+// 'processing' makes the next one (timeout: charged, but answered with a
+// 500; the same idempotency key answers it later) need the cardholder (Stripe's authentication_required, a 402 with the
+// PaymentIntent left in requires_action) or be declined (card_declined).
 import http from 'node:http'
 
 export const PLATFORM_KEY = 'sk_test_platform_key_1234'
@@ -34,7 +43,13 @@ export const PLATFORM_LIVE_KEY = 'sk_live_platform_key_1234'
 
 export async function startFakeStripe({ port = 0 } = {}) {
   const calls = []
-  const st = { accounts: {}, pis: {}, refunds: [], domains: [], links: [], locations: {}, readers: {}, idem: {}, n: 0, own: {}, ownAccounts: {}, pks: {}, endpoints: {} }
+  const st = { accounts: {}, pis: {}, refunds: [], domains: [], links: [], locations: {}, readers: {}, idem: {}, n: 0, own: {}, ownAccounts: {}, pks: {}, endpoints: {}, customers: {}, sis: {}, offSessionNext: null }
+  // The guest's card saved on a SetupIntent: a payment method on its customer.
+  const saveCard = si => {
+    si.status = 'succeeded'
+    si.payment_method = si.payment_method || 'pm_card_' + (++st.n)
+    if (si.customer && st.customers[si.customer]) st.customers[si.customer].payment_methods.push(si.payment_method)
+  }
   const liveKey = key => /_live_/.test(key || '')
 
   const send = (res, status, body) => {
@@ -60,6 +75,7 @@ export async function startFakeStripe({ port = 0 } = {}) {
       if ((t = /^\/__test\/(succeed|decline|enable)\/([^/]+)$/.exec(p))) {
         if (t[1] === 'enable' && st.accounts[t[2]]) Object.assign(st.accounts[t[2]], { charges_enabled: true, details_submitted: true, business_profile: { name: 'Zqx Thai Ltd' } })
         else if (t[1] === 'succeed' && st.pis[t[2]]) st.pis[t[2]].status = 'succeeded'
+        else if (t[1] === 'succeed' && st.sis[t[2]]) saveCard(st.sis[t[2]])
         else if (t[1] === 'decline' && st.pis[t[2]]) st.pis[t[2]].last_payment_error = { message: 'Your card was declined.' }
         else return send(res, 404, { error: 'unknown' })
         return send(res, 200, { ok: true })
@@ -68,9 +84,9 @@ export async function startFakeStripe({ port = 0 } = {}) {
       // A publishable key reads a PaymentIntent of its own account and mode with its client secret, nothing else.
       const pk = st.pks[auth.replace(/^Bearer /, '')] || null
       if (pk) {
-        const pm = /^\/v1\/payment_intents\/([^/]+)$/.exec(p)
+        const pm = /^\/v1\/(?:payment|setup)_intents\/([^/]+)$/.exec(p)
         if (!pm || req.method !== 'GET') return send(res, 401, { error: { message: 'This API call cannot be made with a publishable API key' } })
-        const pi = st.pis[pm[1]]
+        const pi = st.pis[pm[1]] || st.sis[pm[1]]
         if (!pi || pi.account !== pk.account || pi.livemode !== pk.live || url.searchParams.get('client_secret') !== pi.client_secret) {
           return send(res, 404, { error: { message: 'No such payment_intent: \'' + pm[1] + '\'' } })
         }
@@ -135,7 +151,69 @@ export async function startFakeStripe({ port = 0 } = {}) {
         return send(res, 200, d)
       }
 
+      // Customers and SetupIntents (card holds) live on the account the call is on.
+      if (p === '/v1/customers' && req.method === 'POST') {
+        const id = 'cus_' + (++st.n)
+        st.customers[id] = { id, object: 'customer', account: on, livemode: live, email: f.email || null, name: f.name || null, payment_methods: [],
+          metadata: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('metadata[')).map(([k, v]) => [k.slice(9, -1), v])) }
+        return send(res, 200, keep(st.customers[id]))
+      }
+      if (p === '/v1/setup_intents' && req.method === 'POST') {
+        if (f.customer && (!st.customers[f.customer] || st.customers[f.customer].account !== on || st.customers[f.customer].livemode !== live)) {
+          return send(res, 400, { error: { message: 'No such customer: \'' + f.customer + '\'' } })
+        }
+        const id = 'seti_' + (++st.n)
+        st.sis[id] = {
+          id, object: 'setup_intent', account: on, livemode: live, status: 'requires_payment_method', client_secret: id + '_secret_' + st.n,
+          customer: f.customer || null, usage: f.usage || null, payment_method: null, last_setup_error: null,
+          automatic: f['automatic_payment_methods[enabled]'] === 'true', allow_redirects: f['automatic_payment_methods[allow_redirects]'] || null,
+          description: f.description || null, metadata: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('metadata[')).map(([k, v]) => [k.slice(9, -1), v])),
+        }
+        return send(res, 200, keep(st.sis[id]))
+      }
+      if ((m = /^\/v1\/setup_intents\/([^/]+)\/cancel$/.exec(p))) {
+        const si = st.sis[m[1]]
+        if (!si || si.account !== on || si.livemode !== live) return send(res, 404, { error: { message: 'No such setupintent' } })
+        if (si.status !== 'succeeded') si.status = 'canceled'
+        return send(res, 200, si)
+      }
+      if ((m = /^\/v1\/setup_intents\/([^/]+)$/.exec(p))) {
+        const si = st.sis[m[1]]
+        if (!si || si.account !== on || si.livemode !== live) return send(res, 404, { error: { message: 'No such setupintent' } })
+        return send(res, 200, si)
+      }
+
       // PaymentIntents and refunds live on the account the call is on.
+      if (p === '/v1/payment_intents' && req.method === 'POST' && f.off_session === 'true') {
+        // An off-session charge to a saved card (a no-show fee): confirmed at once.
+        const cus = st.customers[f.customer]
+        if (!cus || cus.account !== on || cus.livemode !== live) return send(res, 400, { error: { message: 'No such customer: \'' + f.customer + '\'' } })
+        if (!cus.payment_methods.includes(f.payment_method)) return send(res, 400, { error: { message: 'The payment method isn\'t attached to this customer' } })
+        const id = 'pi_' + (++st.n)
+        const pi = {
+          id, object: 'payment_intent', account: on, livemode: live, status: 'succeeded', client_secret: id + '_secret_' + st.n,
+          amount: Number(f.amount), currency: f.currency, customer: f.customer, payment_method: f.payment_method, off_session: true,
+          description: f.description || null, metadata: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('metadata[')).map(([k, v]) => [k.slice(9, -1), v])),
+          last_payment_error: null, latest_charge: 'ch_' + id, application_fee_amount: null,
+        }
+        st.pis[id] = pi
+        const next = st.offSessionNext
+        st.offSessionNext = null
+        if (next === 'requires_action') {
+          pi.status = 'requires_action'
+          pi.last_payment_error = { code: 'authentication_required', message: 'This payment needs the cardholder to authenticate it.' }
+          return send(res, 402, keep({ error: { type: 'card_error', code: 'authentication_required', message: 'This payment needs the cardholder to authenticate it.', payment_intent: pi } }))
+        }
+        // The charge made, but the answer lost (a timeout or Stripe's 5xx): the same key later answers it.
+        if (next === 'timeout') { keep(pi); return send(res, 500, { error: { message: 'Something went wrong on Stripe\'s end' } }) }
+        if (next === 'processing') { pi.status = 'processing'; return send(res, 200, keep(pi)) }
+        if (next === 'decline') {
+          pi.status = 'requires_payment_method'
+          pi.last_payment_error = { code: 'card_declined', message: 'Your card was declined.' }
+          return send(res, 402, keep({ error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.', payment_intent: pi } }))
+        }
+        return send(res, 200, keep(pi))
+      }
       if (p === '/v1/payment_intents' && req.method === 'POST') {
         // st.failNextIntent: the next one fails as Stripe having a problem (a 500, once).
         if (st.failNextIntent) { st.failNextIntent = false; return send(res, 500, { error: { message: 'Something went wrong on Stripe\'s end' } }) }
@@ -254,6 +332,9 @@ export async function startFakeStripe({ port = 0 } = {}) {
     endpointsOn(account, live = null) { return Object.values(st.endpoints).filter(e => e.account === account && (live === null || e.livemode === live)) },
     /** The guest's card went through (as Stripe.js confirmPayment would). */
     succeed(id) { st.pis[id].status = 'succeeded' },
+    /** The guest's card saved on a SetupIntent (as Stripe.js confirmSetup would). */
+    succeedSetup(id) { saveCard(st.sis[id]) },
+    lastSi() { return Object.values(st.sis).at(-1) },
     decline(id) { st.pis[id].last_payment_error = { message: 'Your card was declined.' } },
     lastPi() { return Object.values(st.pis).at(-1) },
     close: () => new Promise(r => server.close(r)),

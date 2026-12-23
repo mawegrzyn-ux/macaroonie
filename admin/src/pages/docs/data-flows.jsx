@@ -119,19 +119,24 @@ comboSpanMap:
    → not found: throw 422 "Create a table combination first"
    (Step 3 no longer auto-creates combinations)
 
-4. Conflict scan — find bookings overlapping the new time window
-   on any of the allocated tables (including combo member tables)
+4. The moves engine (occupancySvc.js, wave 2, 23 Dec 2026):
+   lock the place's tables, write the booking's new place and times,
+   then planMoves() with the booking left out of every busy check:
+   a. Refused (422, a hold 409) if a party there is in (arrived,
+      seated), a booking there is locked, another venue's booking
+      or a live hold sits on one of its tables
+   b. Each booking in the way: the smallest free table that fits it,
+      else a free combination that fits it, free over its times plus
+      buffer_after_mins, else the Unallocated table (made once per
+      venue on first use)
+   c. dry_run: answer the plan, no table locks, nothing kept
 
-5. For each conflict:
-   a. Find a free single table with enough capacity for the
-      conflict's covers (not already claimed in this transaction)
-   b. If found  →  cascade-move conflict there
-   c. If not    →  move conflict to the Unallocated table
+5. carryOutMoves(): the landing tables' locks, exactly the planned
+   moves, every place checked free again; otherwise 409
+   moves_changed and the whole request rolls back. expect_displaced
+   (the dry run's ids) refuses a plan that moves anyone else.
 
-6. Auto-create Unallocated table if needed (sort_order −999,
-   is_unallocated = true — created once per venue on first use)
-
-7. Execute all UPDATEs, broadcast every changed booking via WS
+6. After the commit, broadcast every changed booking via WS
 
 Returns: { moved: Booking, displaced: Booking[] }`}</Code>
 

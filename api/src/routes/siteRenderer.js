@@ -1128,7 +1128,7 @@ export default async function siteRendererRoutes(app) {
              ts.primary_colour, ts.font_family,
              ts.widget_settings, ts.theme,
              wc.hero_heading,
-             dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before
+             dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before, dr.bands, dr.collect, dr.cancel_charge_hours
         FROM venues v
         LEFT JOIN booking_rules  br ON br.venue_id  = v.id
         LEFT JOIN tenant_site    ts ON ts.tenant_id = v.tenant_id
@@ -1269,7 +1269,7 @@ export default async function siteRendererRoutes(app) {
              br.slot_duration_mins, br.min_covers, br.max_covers,
              br.book_until_days, br.hold_ttl_secs,
              wc.address_line1, wc.city, wc.postcode,
-             dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before
+             dr.requires_deposit, dr.deposit_type, dr.deposit_amount, dr.currency, dr.refund_hours_before, dr.bands, dr.collect, dr.cancel_charge_hours
         FROM venues v
         LEFT JOIN booking_rules  br ON br.venue_id  = v.id
         LEFT JOIN website_config wc ON wc.venue_id  = v.id

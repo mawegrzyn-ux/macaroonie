@@ -7,6 +7,7 @@
 
 import { Queue, Worker } from 'bullmq'
 import { connection, prefix } from './connection.js'
+import { kinds as bookingKinds } from '../../../shared/emails/bookings.js'
 
 export const name  = 'notifications'
 export const label = 'Emails'
@@ -17,27 +18,56 @@ export const order = 80
 export const queue = new Queue(name, { connection, prefix })
 
 // ── Notification worker ───────────────────────────────────────
-// Routes booking emails through the new pluggable email system
-// (emailWorker.processEmailJob) which supports per-venue provider
-// selection, template overrides, and merge-field rendering.
+// Routes booking emails through the email system (emailWorker.processEmailJob:
+// the venue's provider, its design, the fields) and order emails through
+// orderEmailWorker.processOrderEmailJob.
+
+// The booking job types: one per booking email kind (booking.confirmation,
+// .reminder, .modification, .cancellation in shared/emails/bookings.js).
+const BOOKING_TYPES = new Set(bookingKinds.map(k => k.id.replace(/^booking\./, '')))
+
+/**
+ * Why a job is one this worker can never send, else null. Booking jobs are
+ * named 'booking_email' and carry bookingId, tenantId and a type above;
+ * before that they were named after the email ('confirmation',
+ * 'cancellation', 'reminder_24h' ...) for the old SendGrid sender, which is
+ * gone. Such a job left in Redis from before would fail on every try, so
+ * it is dropped with a log line instead.
+ */
+export function unsendableJob(job) {
+  const name = job?.name
+  const data = job?.data ?? {}
+  if (name === 'order_email') return null
+  if (name !== 'booking_email') return 'an old job name: ' + String(name)
+  if (!data.bookingId || !data.tenantId) return 'no bookingId or tenantId'
+  if (!BOOKING_TYPES.has(data.type)) return 'an unknown booking email type: ' + String(data.type)
+  return null
+}
+
+/** One job of the queue: what the worker runs (exported for the tests). */
+export async function processNotification(job, log) {
+  const why = unsendableJob(job)
+  if (why) {
+    log.warn({ jobId: job?.id, jobName: job?.name, reason: why }, 'Notification job dropped: it can never be sent')
+    return { dropped: why }
+  }
+  if (job.name === 'order_email') {
+    const { processOrderEmailJob } = await import('./orderEmailWorker.js')
+    log.info({ orderId: job.data.orderId, type: job.data.type }, 'Processing order email')
+    return processOrderEmailJob({ data: job.data, log: msg => log.info(msg) })
+  }
+  const { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt } = job.data
+  log.info({ bookingId, type }, 'Processing notification')
+
+  const { processEmailJob } = await import('./emailWorker.js')
+  await processEmailJob({
+    data: { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt },
+    log:  (msg) => log.info(msg),
+  })
+}
 
 export function start(log) {
-  const worker = new Worker(name, async job => {
-    if (job.name === 'order_email') {
-      const { processOrderEmailJob } = await import('./orderEmailWorker.js')
-      log.info({ orderId: job.data.orderId, type: job.data.type }, 'Processing order email')
-      return processOrderEmailJob({ data: job.data, log: msg => log.info(msg) })
-    }
-    const { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt } = job.data
-    log.info({ bookingId, type }, 'Processing notification')
-
-    const { processEmailJob } = await import('./emailWorker.js')
-    await processEmailJob({
-      data: { bookingId, tenantId, venueId, type, manageBaseUrl, startsAt },
-      log:  (msg) => log.info(msg),
-    })
-
-  }, { connection, prefix, concurrency: 5 })
+  const worker = new Worker(name, job => processNotification(job, log), { connection, prefix, concurrency: 5 })
 
   worker.on('failed', (job, err) => {
     log.error({ jobId: job?.id, err }, 'Notification job failed')

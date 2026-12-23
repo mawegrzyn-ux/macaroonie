@@ -440,7 +440,9 @@ export default function Dashboard() {
   }
 
   const totalCovers  = todaysBookings.reduce((s, b) => s + b.covers, 0)
-  const totalRevenue = todaysBookings.reduce((s, b) => s + (b.payment_amount ?? 0), 0)
+  // payment_amount is a numeric, sent as a string in pounds: added as text it
+  // made '025.00' and toFixed() then threw.
+  const totalRevenue = todaysBookings.reduce((s, b) => s + (Number(b.payment_amount) || 0), 0)
   const upcoming = useMemo(() => todaysBookings
     .filter(b => new Date(b.starts_at) > new Date())
     .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at))

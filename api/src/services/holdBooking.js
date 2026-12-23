@@ -22,7 +22,7 @@ import { broadcastBooking } from './broadcastSvc.js'
 export async function bookFromHold(tx, h, details = {}) {
   // Holds get a table when they are made; one without is from before that.
   if (!h.table_id) throw httpError(409, 'This hold has no table: please start a new booking')
-  const [rules] = await tx`SELECT enable_unconfirmed_flow FROM booking_rules WHERE venue_id = ${h.venue_id}`
+  const [rules] = await tx`SELECT enable_unconfirmed_flow FROM booking_rules WHERE venue_id = ${h.venue_id} AND tenant_id = ${h.tenant_id}`
   const status = rules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
   const [booking] = await tx`
     INSERT INTO bookings
@@ -68,8 +68,11 @@ export function reminderJobId(bookingId, startsAt) {
  * the booking (24 when the venue has no email settings). One per booking and
  * start (jobId), so confirming again doesn't send two; the job carries the
  * start it was made for (`startsAt`), and the worker skips it when the
- * booking has moved since. A booking that has already started gets none
- * (staff can book a time that has begun).
+ * booking has moved since. A booking made or moved inside the reminder
+ * window (the reminder moment already passed, item 179) gets none: the
+ * confirmation or the change email is the latest news, and a reminder 5
+ * seconds behind it was a second email at once. So does one that has
+ * already started (staff can book a time that has begun).
  */
 export async function scheduleReminder(tenantId, booking) {
   const startMs = new Date(booking.starts_at).getTime()
@@ -81,8 +84,8 @@ export async function scheduleReminder(tenantId, booking) {
   `)
   if (settings && !settings.reminder_enabled) return
   const hoursBefore = settings?.reminder_hours_before ?? 24
-  const reminderAt  = startMs - hoursBefore * 3600_000
-  const delay       = Math.max(reminderAt - Date.now(), 5000)
+  const delay       = startMs - hoursBefore * 3600_000 - Date.now()
+  if (delay <= 0) return
   await notificationQueue.add('booking_email', {
     bookingId: booking.id, tenantId, venueId: booking.venue_id, type: 'reminder',
     startsAt:  new Date(startMs).toISOString(),
@@ -96,21 +99,14 @@ export async function scheduleReminder(tenantId, booking) {
 /**
  * The reminder follows a moved start: the old start's job is removed (best
  * effort; one that stays is skipped as `moved` by the worker) and a new one
- * made when the new reminder moment is still ahead. A moment already passed
- * makes none: the change is the latest news. Call after the commit.
+ * made when the new reminder moment is still ahead (scheduleReminder()
+ * decides: a moment already passed makes none, the change is the latest
+ * news). Call after the commit.
  */
 export async function rescheduleReminder(tenantId, before, after) {
   if (!before || !after) return
   if (new Date(before.starts_at).getTime() === new Date(after.starts_at).getTime()) return
   notificationQueue.remove(reminderJobId(before.id, before.starts_at)).catch(() => {})
-  const [settings] = await withTenant(tenantId, tx => tx`
-    SELECT reminder_enabled, reminder_hours_before
-      FROM venue_email_settings
-     WHERE venue_id = ${after.venue_id} AND tenant_id = ${tenantId}
-  `)
-  if (settings && !settings.reminder_enabled) return
-  const hoursBefore = settings?.reminder_hours_before ?? 24
-  if (new Date(after.starts_at).getTime() - hoursBefore * 3600_000 <= Date.now()) return
   await scheduleReminder(tenantId, after)
 }
 

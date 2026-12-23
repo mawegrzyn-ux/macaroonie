@@ -26,6 +26,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { venueToday, venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
@@ -485,6 +486,7 @@ export default function Bookings() {
             <div className="shrink-0 flex flex-col overflow-hidden" style={{ width: panelWidth }}>
               {selected ? (
                 <BookingDrawer
+                  key={selected.id}
                   booking={selected}
                   inlineMode
                   onClose={() => setSelected(null)}
@@ -502,6 +504,7 @@ export default function Bookings() {
 
     {!isDesktop && selected && (
       <BookingDrawer
+        key={selected.id}
         booking={selected}
         onClose={() => setSelected(null)}
         onUpdated={() => qc.invalidateQueries({ queryKey: ['bookings', venueId, date] })}
@@ -548,6 +551,7 @@ function BookingRow({ booking: b, tz, isSelected, statusDropdownOpen, selectable
         <p className="font-medium flex items-center gap-2 min-w-0">
           <span className="truncate">{b.guest_name}</span>
           <WalkInChip booking={b} />
+          <DepositChip booking={b} />
         </p>
         {b.guest_phone && (
           <p className="text-xs text-muted-foreground truncate">{b.guest_phone}</p>
