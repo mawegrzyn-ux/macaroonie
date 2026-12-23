@@ -106,7 +106,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import {
   PageHeader, Section, Field, Btn, Toggle, Segmented, ErrorNote, ConfirmDelete, SortableRows, inputCls,
-  usePosVenue, usePosSetup, VenueSelect, ColourPick, money,
+  usePosVenue, usePosSetup, ColourPick, money,
 } from '@/components/pos/shared'
 import { usedByText } from '@/components/pos/TillLayoutsSection'
 import { useAiStatus } from '@/components/ai/ChatView'
@@ -258,7 +258,7 @@ export default function TillLayoutDesigner() {
   const { canManage } = usePermission('pos_setup')
   // Going by sales is for those who can see Till reports (the server checks it too).
   const { canView: canSales } = usePermission('pos_reports')
-  const { venues, venueId, setVenueId } = usePosVenue()
+  const { venues, venueId } = usePosVenue({ keepsWork: true })
   const { data: setup } = usePosSetup(venueId)
   const { data: discounts = [] } = useQuery({ queryKey: ['pos-discounts'], queryFn: () => api.get('/pos/discounts') })
   const { data: saved, error, isLoading } = useQuery({ queryKey: ['till-layout', id], queryFn: () => api.get('/pos/till-layouts/' + id) })
@@ -431,7 +431,6 @@ export default function TillLayoutDesigner() {
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={PanelsTopLeft} title={'Till layout: ' + saved.name}>
         <Btn onClick={back} data-testid="tl-back"><ArrowLeft className="w-4 h-4" /> <span className="hidden sm:inline">Till layouts</span></Btn>
-        <VenueSelect venues={venues} venueId={venueId} onChange={setVenueId} />
         {canManage && (
           <>
             {canAsk && (

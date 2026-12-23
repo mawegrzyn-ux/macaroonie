@@ -1,25 +1,22 @@
 // src/pages/Settings.jsx
-// Global app settings — theme colour, status colours, timeline background, timeline defaults.
+// The group's settings that have no page of their own, the person's own (notices, PIN), and this device's Timeline colours and defaults.
 
 import { useState, useEffect, lazy, Suspense } from 'react'
-import { Eye, EyeOff, Layers, Columns, Check, RotateCcw } from 'lucide-react'
+import { Check, RotateCcw } from 'lucide-react'
 import {
   useSettings,
-  DEFAULT_THEME_HEX,
-  DEFAULT_TIMELINE_BG,
-  DEFAULT_GREY_COLOUR,
-  DEFAULT_START_LINE_COLOUR,
-  hexToHsl,
   deriveBorderFromBg,
 } from '@/contexts/SettingsContext'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { cn } from '@/lib/utils'
+import { PageHeader } from '@/components/kit'
 import NoticeSettings from '@/components/notices/NoticeSettings'
 import { SharedDeviceSettings, OfficePinSettings } from '@/components/SharedDevice'
 // Loaded when Settings opens (the main bundle stays under the precache limit).
 const CustomFieldSettings = lazy(() => import('@/components/forms/CustomFields').then(m => ({ default: m.CustomFieldSettings })))
 const RuleSettings = lazy(() => import('@/components/ai/RuleSettings').then(m => ({ default: m.RuleSettings })))
 const BusinessDetails = lazy(() => import('@/components/settings/BusinessDetails'))
+const OfficeLook = lazy(() => import('@/components/settings/OfficeLook'))
 
 // ── Shared layout primitives ───────────────────────────────────
 
@@ -311,33 +308,17 @@ const TIMELINE_BG_SWATCHES = [
 
 export default function Settings() {
   const {
-    themeHex, setThemeHex,
     timelineBg, setTimelineBg,
     greyColour, setGreyColour,
     startLineColour, setStartLineColour,
     showStartLine, setShowStartLine,
     headerBgStrips, setHeaderBgStrips,
-    sidebarExpandedDefault, setSidebarExpandedDefault,
   } = useSettings()
   const tlSettings = useTimelineSettings()
 
-  // Local hex input state so user can type freely; only apply on blur/enter
-  const [hexInput, setHexInput] = useState(themeHex)
-  const [applied,  setApplied]  = useState(false)
-
-  function handleHexCommit(hex) {
-    if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
-      setThemeHex(hex)
-      setApplied(true)
-      setTimeout(() => setApplied(false), 1500)
-    }
-  }
-
   return (
     <div className="flex flex-col h-full overflow-auto">
-      <div className="flex items-center h-14 border-b px-5 shrink-0 bg-background">
-        <h1 className="text-base font-semibold">Settings</h1>
-      </div>
+      <PageHeader title="Settings" />
 
       <div className="flex-1 p-5 max-w-xl space-y-5">
 
@@ -370,82 +351,12 @@ export default function Settings() {
         {/* ── Rules made from a sentence (migration 286, Pepper-first step 8B2) ── */}
         <Suspense fallback={null}><RuleSettings /></Suspense>
 
-        {/* ── Interface ────────────────────────────────────── */}
-        <SectionCard title="Interface">
-          <SettingRow
-            label="Sidebar expanded by default"
-            description="Show the full sidebar with labels when the app opens. Turn off to start with icon-only sidebar."
-          >
-            <Toggle
-              value={sidebarExpandedDefault}
-              onChange={setSidebarExpandedDefault}
-              label="Toggle sidebar default"
-            />
-          </SettingRow>
-        </SectionCard>
+        {/* ── The group's look (migration 401), then this browser's own colours ── */}
+        <Suspense fallback={null}><OfficeLook /></Suspense>
 
-        {/* ── Appearance ───────────────────────────────────── */}
-        <SectionCard title="Appearance">
-
-          {/* Theme colour */}
-          <SettingRow
-            label="Theme colour"
-            description="Primary colour used for buttons, active states, and highlights throughout the app."
-          >
-            <div className="flex items-center gap-2">
-              <label className="cursor-pointer touch-manipulation" title="Pick a colour">
-                <div
-                  className="w-9 h-9 rounded-lg border-2 border-border shadow-sm cursor-pointer"
-                  style={{ background: hexInput }}
-                />
-                <input
-                  type="color"
-                  value={hexInput}
-                  onChange={e => {
-                    setHexInput(e.target.value)
-                    setThemeHex(e.target.value)
-                  }}
-                  className="sr-only"
-                />
-              </label>
-              <input
-                type="text"
-                value={hexInput}
-                onChange={e => setHexInput(e.target.value.toLowerCase())}
-                onBlur={e => handleHexCommit(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleHexCommit(hexInput)}
-                className="w-24 border rounded px-2 py-1.5 text-xs font-mono"
-                placeholder="#630812"
-                maxLength={7}
-                spellCheck={false}
-              />
-              {applied && (
-                <span className="flex items-center gap-1 text-xs text-green-600">
-                  <Check className="w-3.5 h-3.5" /> Applied
-                </span>
-              )}
-            </div>
-          </SettingRow>
-
-          {/* Theme colour swatches */}
-          <div className="flex gap-2 flex-wrap">
-            {['#630812', '#1d4ed8', '#15803d', '#7c3aed', '#b45309', '#0f172a'].map(hex => (
-              <button
-                key={hex}
-                type="button"
-                onClick={() => { setHexInput(hex); setThemeHex(hex) }}
-                className={cn(
-                  'w-8 h-8 rounded-lg border-2 touch-manipulation transition-transform hover:scale-110',
-                  themeHex === hex ? 'border-foreground scale-110' : 'border-transparent',
-                )}
-                style={{ background: hex }}
-                title={hex}
-              />
-            ))}
-          </div>
-
+        <SectionCard title="The Timeline's colours">
           <p className="text-xs text-muted-foreground">
-            Changes apply immediately and are saved for next visit.
+            On this device only. They apply at once.
           </p>
 
           {/* ── Timeline background ── */}
@@ -561,7 +472,7 @@ export default function Settings() {
         {/* ── Timeline defaults ─────────────────────────────── */}
         <SectionCard title="Timeline defaults">
           <p className="text-xs text-muted-foreground -mt-1">
-            These become the starting state when you open the Timeline. You can still change them per-session via the sidebar.
+            These become the starting state when you open the Timeline. The Timeline's own View button has most of them too.
           </p>
 
           <SettingRow

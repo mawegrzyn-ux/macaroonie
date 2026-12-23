@@ -17,8 +17,9 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
-  PageHeader, VenueSelect, usePosVenue, usePosSetup, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Btn, NumberBox,
+  PageHeader, usePosVenue, usePosSetup, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Btn, NumberBox,
 } from '@/components/pos/shared'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const SNAP = 0.5
 const snap = v => Math.round(v / SNAP) * SNAP
@@ -203,7 +204,7 @@ function Handle({ onPointerDown }) {
 export default function PosFloor() {
   const api = useApi()
   const qc = useQueryClient()
-  const { venues, venueId, setVenueId, isLoading: venuesLoading } = usePosVenue()
+  const { venues, venueId, isLoading: venuesLoading } = usePosVenue()
   const { data: setup, isLoading, error } = usePosSetup(venueId)
   const { canManage } = usePermission('pos_setup')
   const [areaId, setAreaId] = useState(null)
@@ -214,6 +215,7 @@ export default function PosFloor() {
   const [draft, setDraft] = useState(saved)
   useEffect(() => { setDraft(saved); setSelected(null) }, [saved])
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+  useUnsavedWork(canManage && dirty)
 
   const save = useMutation({
     mutationFn: () => api.put(`/pos/floor-areas/${area.id}/layout`, draft),
@@ -244,7 +246,6 @@ export default function PosFloor() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={LayoutPanelTop} title="Floor plan">
-        <VenueSelect venues={venues} venueId={venueId} onChange={id => { if (!dirty) setVenueId(id) }} />
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         <div className="p-4 space-y-4 max-w-6xl mx-auto">

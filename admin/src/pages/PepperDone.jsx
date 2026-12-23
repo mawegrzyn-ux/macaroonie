@@ -131,7 +131,7 @@ export default function PepperDone({ embedded = false }) {
   if (embedded) return body
   return (
     <div className="h-full overflow-y-auto bg-page">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 min-h-14 py-2 border-b bg-background max-lg:notouch:pl-14">
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 min-h-14 py-2 border-b bg-background">
         <div className="min-w-0">
           <h1 className="font-semibold flex items-center gap-2"><ListChecks className="w-4 h-4" /> Done by {ASSISTANT_NAME}</h1>
           <p className="text-xs text-muted-foreground truncate">What {ASSISTANT_NAME} changed, who confirmed it, and Undo while it is still open</p>

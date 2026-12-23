@@ -22,10 +22,11 @@ import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
 import {
   CHANNELS, CHANNEL_LABELS, USES, USE_LABELS, cleanRow, channelLabel, timesLabel, menuTimesProblems, menuTimesWarnings,
 } from '@shared/menuTimes.js'
+import { usePageVenue } from '@/components/layout/venue'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 const ICONS = { web: Globe, kiosk: Monitor, till: ShoppingCart }
-const VENUE_KEY = 'maca_menu_times_venue'
 
 // What a row sends: the menu, its times and the three channels.
 const bodyOf = r => ({ menu_id: r.menu_id, times: r.times, web: r.web, kiosk: r.kiosk, till: r.till })
@@ -105,11 +106,7 @@ export default function MenuTimes() {
   const qc = useQueryClient()
   const { canManage } = usePermission('menus')
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  const [venueId, setVenueId] = useState(() => { try { return localStorage.getItem(VENUE_KEY) || '' } catch { return '' } })
-  useEffect(() => {
-    if (venues.length && !venues.some(v => v.id === venueId)) setVenueId(venues[0].id)
-  }, [venues, venueId])
-  const pickVenue = id => { setVenueId(id); try { localStorage.setItem(VENUE_KEY, id) } catch { /* private mode */ } }
+  const [venueId] = usePageVenue(venues, { onPick: () => setEditing(null) })
 
   const key = ['menu-times', venueId]
   const q = useQuery({ queryKey: key, queryFn: () => api.get(`/menu-times/venues/${venueId}`), enabled: !!venueId })
@@ -136,6 +133,7 @@ export default function MenuTimes() {
   const warnings = menuTimesWarnings(rows, names, today)
   const problemOf = (menuId, ch) => problems.find(p => p.menu_id === menuId && p.channel === ch)?.message || null
   const dirty = draft && JSON.stringify(draft.map(bodyOf)) !== JSON.stringify(saved.map(bodyOf))
+  useUnsavedWork(canManage && !!dirty)
 
   const setRow = (menuId, patch) => setDraft(d => d.map(r => (r.menu_id === menuId ? cleanRow({ ...r, ...patch }) : r)))
   const setCell = (menuId, ch, cell) => setRow(menuId, { [ch]: cell })
@@ -154,7 +152,7 @@ export default function MenuTimes() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 max-lg:notouch:pl-14 max-w-6xl mx-auto space-y-4 pb-24">
+      <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-4 pb-24">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <Link to="/menus" className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1 min-h-[32px]">
@@ -162,12 +160,6 @@ export default function MenuTimes() {
             </Link>
             <h1 className="text-xl font-semibold mt-1 flex items-center gap-2"><Clock className="w-5 h-5 text-primary" /> Menu times</h1>
           </div>
-          {venues.length > 1 && (
-            <select value={venueId} onChange={e => pickVenue(e.target.value)} aria-label="Location" data-testid="mt-venue"
-              className="border rounded-md px-3 min-h-[44px] text-sm bg-background touch-manipulation">
-              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
-          )}
         </div>
         <p className="text-sm text-muted-foreground max-w-3xl">
           When each menu is on at {venue ? venue.name : 'this location'}: on the website, the self-order kiosks and the tills.

@@ -190,7 +190,7 @@ function Designer({ guard }) {
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-ground" data-testid="kds-designer">
-      <div className="shrink-0 border-b bg-background px-4 py-2 max-lg:notouch:pl-14 space-y-2">
+      <div className="shrink-0 border-b bg-background px-4 py-2 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={back} data-testid="kds-designer-back"
             className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[48px] px-2 touch-manipulation">

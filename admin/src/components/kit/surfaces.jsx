@@ -12,7 +12,7 @@ import { btnCls } from './button'
  */
 export function PageHeader({ icon: Icon, title, says, children }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 px-4 py-3 max-lg:notouch:pl-14 border-b shrink-0 min-h-[56px] bg-background office:border-b-0 office:min-h-[76px] office:px-6 office:pt-5">
+    <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b shrink-0 min-h-[56px] bg-background office:border-b-0 office:min-h-[76px] office:px-6 office:pt-5">
       {Icon && <Icon className="w-4 h-4 text-muted-foreground shrink-0 office:hidden" />}
       {/* A minimum width so a row of buttons wraps before the title shrinks to a letter or two.
           A long name beside a venue picker on a phone takes a second line rather than being cut. */}

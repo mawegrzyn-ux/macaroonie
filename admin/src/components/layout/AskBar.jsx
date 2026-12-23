@@ -38,7 +38,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
-import * as LucideIcons from 'lucide-react'
 import { Search, X, Sparkles, BarChart3, Star, CornerDownLeft } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -46,13 +45,13 @@ import { useSearchUse, pagesThisTab } from '@/lib/usage'
 import { useSharedDevice } from '@/lib/sharedDevice'
 import { menuLinks } from '@/components/home/Pins'
 import { useShellLeave } from '@/components/layout/leaveGuard'
+import { PLATFORM_SECTION } from '@/components/layout/platformPages'
+import { resolveIcon } from '@/components/layout/icons'
 import { searchNavTree, searchReports, recentPages } from '@shared/navSearch.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 export const PAGES_SHOWN = 8
-
-const iconOf = name => LucideIcons[name] || LucideIcons.Circle
 
 /**
  * What AppShell lends the bar: openBar() (the overlay, or the bar on Home
@@ -62,17 +61,6 @@ const iconOf = name => LucideIcons[name] || LucideIcons.Circle
  */
 export const AskContext = createContext(null)
 export const useAsk = () => useContext(AskContext)
-
-// The platform's own pages, searched for platform admins (they aren't in any
-// group's menu).
-const PLATFORM_SECTION = {
-  kind: 'section', id: '_platform', label: 'Platform',
-  children: [
-    { kind: 'link', id: '_platform_home', label: 'Platform', route: '/platform', icon: 'Shield', children: [] },
-    { kind: 'link', id: '_platform_backlog', label: 'Backlog', route: '/backlog', icon: 'KanbanSquare', children: [] },
-    { kind: 'link', id: '_platform_testing', label: 'Testing', route: '/testing', icon: 'FlaskConical', children: [] },
-  ],
-}
 
 /** The menu the bar searches: the person's own, plus the platform pages for platform admins. */
 export function searchTreeOf(me) {
@@ -281,7 +269,7 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
           <p id="ask-recent-head" className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Recent</p>
           <div id="ask-recent" role="listbox" aria-labelledby="ask-recent-head" className="flex flex-wrap gap-2">
             {recentRows.map(r => {
-              const Icon = iconOf(r.icon)
+              const Icon = resolveIcon(r.icon)
               const i = rows.indexOf(r)
               return (
                 <button key={r.key} type="button" id={'ask-row-' + i} role="option" aria-selected={i === cur}
@@ -301,7 +289,7 @@ export default function AskBar({ autoFocus = false, onDone, inline = false, sugg
       {!!text && (
         <div id="ask-results" role="listbox" aria-label="Results" className="rounded-lg border bg-background p-1 space-y-0.5" data-testid="ask-results">
           {pageRows.map(r => {
-            const Icon = iconOf(r.icon)
+            const Icon = resolveIcon(r.icon)
             return (
               <button key={r.key} type="button" {...rowProps(r)} data-testid="ask-result" data-route={r.route}>
                 <Icon className="w-4 h-4 shrink-0 mt-0.5 text-primary" />

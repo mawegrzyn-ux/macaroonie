@@ -9,7 +9,7 @@
 
 import { CalendarRange, Wallet, Coins } from 'lucide-react'
 import { useWeekNav } from '@/components/cashRecon/widgets'
-import { useVenues, useVenueChoice, PageHeader, VenuePicker } from '@/components/staff/shared'
+import { useVenues, useVenueChoice, PageHeader } from '@/components/staff/shared'
 import { RotaGrid, RotaPayTable, RotaTipsTable, useRotaPerms } from '@/components/staff/rota'
 import { PayHeader, TipsHeader } from '@/components/staff/rotaWidgets'
 import { usePepperPage } from '@/lib/pepperPage'
@@ -51,7 +51,6 @@ export default function Rota() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={CalendarRange} title="Rota">
-        <VenuePicker venues={venues} venueId={venueId} onChange={setVenueId} />
         {weekNav}
       </PageHeader>
       <div className="flex-1 overflow-y-auto">

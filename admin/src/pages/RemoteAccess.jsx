@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
-  PageHeader, VenueSelect, usePosVenue, Section, Btn, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, ago,
+  PageHeader, usePosVenue, Section, Btn, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, ago,
 } from '@/components/pos/shared'
 import { CONSENT_NAMES, PLATFORM_NAMES, endReasonText } from '@shared/remote.js'
 
@@ -66,7 +66,7 @@ function minutes(from, to) {
 }
 
 export default function RemoteAccess() {
-  const { venues, venueId, setVenueId, isLoading: venuesLoading } = usePosVenue()
+  const { venues, venueId, isLoading: venuesLoading } = usePosVenue()
   const { canView, canUse, canManage, loaded } = usePermission('remote_access')
   const { data, isLoading, error } = useRemoteVenue(canView ? venueId : null)
   const [linking, setLinking] = useState(null)
@@ -75,7 +75,6 @@ export default function RemoteAccess() {
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={ScreenShare} title="Remote access">
-        <VenueSelect venues={venues} venueId={venueId} onChange={setVenueId} />
         {canManage && (
           <Btn variant="primary" className={BTN} data-testid="remote-link" onClick={() => setLinking({})}>
             <Plus className="w-4 h-4" /> Link a device

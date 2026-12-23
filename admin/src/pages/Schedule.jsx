@@ -15,6 +15,7 @@ import AskFirst from '@/components/bookings/AskFirst'
 import { dayOffAsk, exceptionDayOffAsk } from '@/components/bookings/scheduleAsk'
 import { venueToday } from '@/components/bookings/venueTime'
 import { cn, DAYS, INTERVALS } from '@/lib/utils'
+import { usePageVenue } from '@/components/layout/venue'
 
 // A schedule or exception save changes the sittings the Timeline, the Bookings list and the
 // phone have cached for a day, so their queries are refreshed with the page's own.
@@ -483,7 +484,6 @@ export default function Schedule() {
   const qc  = useQueryClient()
   // Schedule = View: the schedule can be read, nothing changed.
   const { canManage } = usePermission('schedule')
-  const [selectedVenueId, setSelectedVenueId] = useState(null)
   const [copyFromId, setCopyFromId]           = useState('')
   const [showCopyFrom, setShowCopyFrom]       = useState(false)
 
@@ -492,7 +492,7 @@ export default function Schedule() {
     queryFn:  () => api.get('/venues'),
   })
 
-  const venueId = selectedVenueId ?? venues[0]?.id ?? null
+  const [venueId] = usePageVenue(venues, { onPick: () => setShowCopyFrom(false) })
 
   const { data: schedule = [], isLoading } = useQuery({
     queryKey: ['schedule', venueId],
@@ -559,13 +559,6 @@ export default function Schedule() {
               </button>
             )
           )}
-          <select
-            value={venueId ?? ''}
-            onChange={e => { setSelectedVenueId(e.target.value); setShowCopyFrom(false) }}
-            className="text-sm border rounded px-2 py-1"
-          >
-            {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
         </div>
       </div>
 

@@ -20,7 +20,7 @@
 import { useRef, useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import { TrendingUp, ChevronLeft, ChevronRight } from 'lucide-react'
-import { useVenues, useVenueChoice, PageHeader, VenuePicker, Segmented, DateButton } from '@/components/staff/shared'
+import { useVenues, useVenueChoice, PageHeader, Segmented, DateButton } from '@/components/staff/shared'
 import { useSeesSales } from '@/components/forecast/shared'
 import { ForecastWeek, hasDraft, dropDraft } from '@/components/forecast/ForecastWeek'
 import { ForecastSettings } from '@/components/forecast/ForecastSettings'
@@ -41,7 +41,7 @@ function weekText(monday) {
 
 export default function Forecast() {
   const { data: venues = [], isSuccess: venuesLoaded } = useVenues()
-  const [venueId, setVenueIdRaw] = useVenueChoice(venues)
+  const [venueId, setVenueIdRaw] = useVenueChoice(venues, { keepsWork: true, onPick: id => { go({ venueId: id }); return true } })
   const [week, setWeekRaw] = useState(thisMonday)
   const [tab, setTab] = useState('week')
   // A move asked for while this week has unsaved figures: { venueId, week }.
@@ -135,7 +135,6 @@ export default function Forecast() {
   return (
     <div className="flex flex-col h-full overflow-hidden bg-page">
       <PageHeader icon={TrendingUp} title="Sales forecast">
-        <VenuePicker venues={venues} venueId={venueId} onChange={id => go({ venueId: id })} />
         {tab !== 'accuracy' && weekBar}
       </PageHeader>
       <div className="flex-1 overflow-y-auto" data-testid="fc-page">{body}</div>

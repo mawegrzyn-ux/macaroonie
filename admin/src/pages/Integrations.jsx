@@ -62,7 +62,7 @@ export default function Integrations() {
 
   return (
     <div className="h-full overflow-y-auto bg-page">
-      <div className="bg-background border-b px-4 max-lg:notouch:pl-14 py-4">
+      <div className="bg-background border-b px-4 py-4">
         <div className="max-w-5xl mx-auto flex flex-wrap items-center gap-3">
           <Plug className="w-5 h-5 text-muted-foreground" />
           <h1 className="text-xl font-bold flex-1">Integrations</h1>

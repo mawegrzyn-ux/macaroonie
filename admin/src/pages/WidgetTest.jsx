@@ -9,11 +9,11 @@ import { useQuery, useMutation } from '@tanstack/react-query'
 import { Settings2, ExternalLink, RefreshCw, Mail, Loader2, Check } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import BookingWidget from '@/components/widget/BookingWidget'
+import { usePageVenue } from '@/components/layout/venue'
 
 export default function WidgetTest() {
   const api = useApi()
 
-  const [venueId,  setVenueId]  = useState('')
   const [date,     setDate]     = useState(() => {
     const d = new Date(); d.setDate(d.getDate() + 1)
     return d.toISOString().split('T')[0]
@@ -28,6 +28,7 @@ export default function WidgetTest() {
     queryFn:  () => api.get('/venues'),
   })
 
+  const [venueId] = usePageVenue(venues, { onPick: () => reset() })
   const selectedVenue = venues.find(v => v.id === venueId)
 
   function reset() { setKey(k => k + 1) }
@@ -45,14 +46,7 @@ export default function WidgetTest() {
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
 
           <Section title="Venue">
-            <select
-              value={venueId}
-              onChange={e => { setVenueId(e.target.value); reset() }}
-              className="w-full text-sm border rounded-lg px-3 py-2"
-            >
-              <option value="">Select venue…</option>
-              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
+            <p className="text-sm font-medium">{selectedVenue?.name}</p>
             {selectedVenue && (
               <p className="text-xs text-muted-foreground mt-1.5">
                 {selectedVenue.timezone} · {selectedVenue.currency}

@@ -109,7 +109,7 @@ export default function EmailMonitoring() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-6 max-lg:notouch:pl-14 h-14 border-b shrink-0 bg-background">
+      <div className="flex items-center justify-between gap-3 px-6 h-14 border-b shrink-0 bg-background">
         <div>
           <h1 className="font-semibold flex items-center gap-2">
             <Activity className="w-4 h-4" /> Email monitoring

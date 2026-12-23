@@ -145,7 +145,7 @@ export default function Home() {
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-page">
-      <div className="bg-background border-b h-14 shrink-0 flex items-center gap-3 px-4 sm:px-6 max-lg:notouch:pl-14">
+      <div className="bg-background border-b h-14 shrink-0 flex items-center gap-3 px-4 sm:px-6">
         <HomeIcon className="w-5 h-5 text-primary shrink-0" />
         <h1 className="font-semibold text-lg truncate">Home</h1>
         <div className="ml-auto flex items-center gap-2 min-w-0">

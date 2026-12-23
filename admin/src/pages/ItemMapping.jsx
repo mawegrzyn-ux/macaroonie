@@ -108,7 +108,7 @@ export default function ItemMapping() {
 
   return (
     <div className="h-full overflow-y-auto bg-page">
-      <div className="bg-background border-b px-4 max-lg:notouch:pl-14 py-4">
+      <div className="bg-background border-b px-4 py-4">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-3">
           <Link to="/integrations" className={cn(btnOutline, 'px-3')} aria-label="Back to Integrations"><ArrowLeft className="w-4 h-4" /></Link>
           <Shuffle className="w-5 h-5 text-muted-foreground" />

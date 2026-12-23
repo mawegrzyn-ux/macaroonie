@@ -288,7 +288,7 @@ export default function RemoteViewer() {
 
   return (
     <div ref={stageRef} className={cn('flex flex-col h-full overflow-hidden bg-neutral-900 text-white', full && 'fixed inset-0 z-50')} data-testid="remote-viewer">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2 max-lg:notouch:pl-14 bg-neutral-950 border-b border-white/10 min-h-[64px]">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 bg-neutral-950 border-b border-white/10 min-h-[64px]">
         <Link to="/pos/remote" className={cn(DARK_BTN, 'w-12 px-0')} aria-label="Back to Remote access" title="Back to Remote access" data-testid="remote-back">
           <ArrowLeft className="w-5 h-5" />
         </Link>

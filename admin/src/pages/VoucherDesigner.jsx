@@ -417,7 +417,7 @@ export default function VoucherDesigner() {
   return (
     <div className="h-full flex flex-col bg-ground" data-testid="voucher-designer">
       {/* Top bar */}
-      <div className="shrink-0 h-16 border-b bg-background flex items-center gap-2 px-3 max-lg:notouch:pl-14">
+      <div className="shrink-0 h-16 border-b bg-background flex items-center gap-2 px-3">
         <button type="button" onClick={back} data-testid="vd-back"
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground min-h-[48px] px-2 touch-manipulation">
           <ArrowLeft className="w-4 h-4" /> Design

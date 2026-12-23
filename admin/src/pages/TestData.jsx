@@ -16,6 +16,7 @@ import { FlaskConical, Sparkles, Trash2, Loader2, CheckCircle2, Square } from 'l
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { usePageVenue } from '@/components/layout/venue'
 
 const STATUS_OPTIONS = [
   { value: 'confirmed',   label: 'Confirmed' },
@@ -36,17 +37,16 @@ function addDays(dateStr, days) {
 export default function TestData() {
   const api = useApi()
   const { canManage } = usePermission('test_data')
-  const [selectedVenueId, setSelectedVenueId] = useState('')
 
   const { data: venues = [] } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
   })
-  const venueId = selectedVenueId || venues[0]?.id || ''
+  const [venueId] = usePageVenue(venues)
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 max-lg:notouch:pl-14 min-h-14 py-2 border-b shrink-0 bg-background">
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 min-h-14 py-2 border-b shrink-0 bg-background">
         <div className="min-w-0">
           <h1 className="font-semibold flex items-center gap-2">
             <FlaskConical className="w-4 h-4" /> Test data
@@ -55,10 +55,6 @@ export default function TestData() {
             Generate dummy bookings, past till sales and past H&amp;S logs for QA, or clear what the generators made. Pre-prod only.
           </p>
         </div>
-        <select value={venueId} onChange={e => setSelectedVenueId(e.target.value)} data-testid="test-data-venue"
-          className="text-sm border rounded-md px-3 py-2 bg-background min-h-[48px] max-w-[45%] shrink-0 touch-manipulation">
-          {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 max-w-2xl">

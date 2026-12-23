@@ -227,7 +227,7 @@ export default function LocalInfo() {
 
   return (
     <div className="h-full overflow-y-auto" ref={pane} onScroll={keepPlace} data-testid="li-pane">
-      <div className="p-4 sm:p-6 max-lg:notouch:pl-14 max-w-6xl mx-auto space-y-4" data-testid="local-info-page">
+      <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-4" data-testid="local-info-page">
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1 basis-[14rem]">
             <h1 className="text-lg font-semibold flex items-center gap-2"><CloudSun className="w-5 h-5 text-primary" /> Local info</h1>

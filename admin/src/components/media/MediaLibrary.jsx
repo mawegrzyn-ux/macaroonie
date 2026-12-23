@@ -325,7 +325,7 @@ export function MediaLibraryModal({
       <div className={panelClass} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className={cn('h-14 px-5 border-b flex items-center justify-between shrink-0',
-          inline && 'max-lg:notouch:pl-14')}>
+          inline && '')}>
           <div className="flex items-center gap-2">
             <ImageIcon className="w-4 h-4 text-muted-foreground" />
             {inline

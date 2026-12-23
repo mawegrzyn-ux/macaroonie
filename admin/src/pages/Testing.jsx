@@ -67,13 +67,13 @@ export default function Testing() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-6 max-lg:notouch:pl-14 h-14 border-b shrink-0 bg-background">
+      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
         <div className="min-w-0">
           <h1 className="font-semibold">Testing</h1>
           <p className="text-xs text-muted-foreground truncate">The tools that test Macaroonie on GitHub, their runs, every test and check in the code, and the checks done by hand</p>
         </div>
       </div>
-      <div className="flex gap-1 px-6 max-lg:notouch:pl-14 border-b shrink-0 bg-background overflow-x-auto" role="tablist" data-testid="testing-tabs">
+      <div className="flex gap-1 px-6 border-b shrink-0 bg-background overflow-x-auto" role="tablist" data-testid="testing-tabs">
         {TABS.map(t => (
           <Link key={t.id} to={t.to} role="tab" aria-selected={tab === t.id} data-testid={'testing-tab-' + t.id}
             className={cn('h-12 px-4 inline-flex items-center text-sm font-medium border-b-2 touch-manipulation whitespace-nowrap',

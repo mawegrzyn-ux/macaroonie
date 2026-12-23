@@ -6,12 +6,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Field, PageHeader, Pick, SaveRow, Section, inputCls } from '@/components/kit'
+import { Field, PageHeader, SaveRow, Section, inputCls } from '@/components/kit'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import DepositBands, { bandForm, bandsToSend } from '@/components/bookings/DepositBands'
 import { bandProblems, cardPolicyText, depositPlan } from '@shared/deposits.js'
+import { usePageVenue } from '@/components/layout/venue'
 
 const BookingRulesSchema = z.object({
   slot_duration_mins:        z.coerce.number().int().min(15).max(480),
@@ -64,7 +65,7 @@ export default function Rules() {
     queryFn:  () => api.get('/venues'),
   })
 
-  const [venueId, setVenueId] = useVenueId(venues)
+  const [venueId] = usePageVenue(venues)
 
   const { data: rules }   = useQuery({
     queryKey: ['booking-rules', venueId],
@@ -163,7 +164,6 @@ export default function Rules() {
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
       <PageHeader title="Booking rules">
-        <Pick label="Venue" value={venueId ?? ''} onChange={setVenueId} options={venues.map(v => ({ value: v.id, label: v.name }))} />
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto p-6">
@@ -436,10 +436,4 @@ function policyExample(watch, bands) {
   if (!covers) return 'No party at 19:00 is asked for a fee with these amounts and bands.'
   const fee = depositPlan(rule, covers, '19:00').pence
   return 'A party of ' + covers + ' at 19:00: ' + cardPolicyText({ fee, currency: rule.currency, cancel_charge_hours: hours === '' || hours == null ? null : Number(hours) })
-}
-
-function useVenueId(venues) {
-  const [selectedVenueId, setVenueId] = useState(null)
-  const venueId = selectedVenueId ?? venues[0]?.id ?? null
-  return [venueId, setVenueId]
 }

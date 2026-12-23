@@ -14,6 +14,8 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
 import StripeAccountCard, { useStripeAccount } from '@/components/orders/StripeAccountCard'
+import { usePageVenue } from '@/components/layout/venue'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -59,11 +61,8 @@ export default function OrderingSettings() {
   const qc = useQueryClient()
   const { canManage } = usePermission('web_ordering_setup')
   const { canView: canSeeEmails } = usePermission('email_templates')
-  const [venueId, setVenueId] = useState(() => { try { return localStorage.getItem('maca_orders_venue') || '' } catch { return '' } })
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-  useEffect(() => {
-    if (venues.length && !venues.some(v => v.id === venueId)) setVenueId(venues[0].id)
-  }, [venues, venueId])
+  const [venueId] = usePageVenue(venues)
 
   const q = useQuery({
     queryKey: ['ordering-settings', venueId],
@@ -86,6 +85,7 @@ export default function OrderingSettings() {
 
   const venue = venues.find(v => v.id === venueId)
   const dirty = f && q.data && JSON.stringify(f) !== JSON.stringify(q.data.settings)
+  useUnsavedWork(canManage && !!dirty)
   const siteHost = site?.custom_domain && site?.custom_domain_verified ? site.custom_domain
     : site?.subdomain_slug ? `${site.subdomain_slug}.macaroonie.com` : null
   const orderUrl = siteHost && venue ? `https://${siteHost}/${venues.length > 1 ? `locations/${venue.slug}/order` : 'order'}` : null
@@ -103,15 +103,10 @@ export default function OrderingSettings() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="p-4 md:p-6 max-w-3xl mx-auto max-lg:notouch:pl-14">
+      <div className="p-4 md:p-6 max-w-3xl mx-auto">
         <Link to="/orders" className="inline-flex items-center gap-1 text-sm text-muted-foreground min-h-[44px] touch-manipulation"><ArrowLeft className="w-4 h-4" /> Online orders</Link>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h1 className="text-2xl font-bold flex items-center gap-2"><Settings2 className="w-6 h-6 text-primary" /> Ordering setup</h1>
-          {venues.length > 1 && (
-            <select value={venueId} onChange={e => setVenueId(e.target.value)} className="border rounded-md px-3 min-h-[44px] text-sm bg-background">
-              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
-          )}
         </div>
 
         {(q.isLoading || !f) && <Loader2 className="w-5 h-5 animate-spin" />}

@@ -4,7 +4,7 @@
 // per venue — any name, any set of tasks, daily/weekly/monthly frequency.
 // Two tabs: "Today" (tick off what's due) and "Checklists" (the builder).
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Plus, X, ListChecks, Wrench, Check, ChevronUp, ChevronDown, Trash2,
@@ -16,6 +16,7 @@ import { FREQUENCY_LABELS, periodLabel, ChecklistRunPanel } from '@/components/c
 import { HsSettingsButton, ClosedDayNotice } from '@/components/hs/HsSettings'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
+import { usePageVenue } from '@/components/layout/venue'
 
 const TABS = [
   { key: 'today',     label: 'Today',       icon: ListChecks },
@@ -489,7 +490,6 @@ export default function Checklists() {
   const qc = useQueryClient()
 
   const [tab, setTab] = useState('today')
-  const [venueId, setVenueId] = useState('')
   const [date, setDate] = useState(todayStr())
   // Checklists = View: today's checklists can be looked at, not ticked, and
   // the checklist builder isn't shown. Use ticks them (ChecklistRunPanel);
@@ -503,9 +503,7 @@ export default function Checklists() {
     queryFn: () => api.get('/venues'),
   })
 
-  useEffect(() => {
-    if (!venueId && venues.length) setVenueId(venues[0].id)
-  }, [venues, venueId])
+  const [venueId] = usePageVenue(venues)
 
   return (
     <div className="h-full overflow-y-auto">
@@ -513,12 +511,6 @@ export default function Checklists() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <h1 className="text-2xl font-bold">Checklists</h1>
           <div className="flex flex-wrap items-center gap-2">
-            {venues.length > 1 && (
-              <select value={venueId} onChange={e => setVenueId(e.target.value)}
-                className="border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
-                {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-              </select>
-            )}
             {shownTab === 'today' && (
               <input type="date" value={date} onChange={e => setDate(e.target.value)}
                 className="border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />

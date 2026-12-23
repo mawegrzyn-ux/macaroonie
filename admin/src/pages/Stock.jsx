@@ -32,7 +32,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Boxes, Loader2 } from 'lucide-react'
 import { usePermission } from '@/hooks/usePermission'
-import { PageHeader, Segmented, VenuePicker, useVenues, useVenueChoice } from '@/components/staff/shared'
+import { PageHeader, Segmented, useVenues, useVenueChoice } from '@/components/staff/shared'
 
 const OnHand = lazy(() => import('@/components/stock/OnHand'))
 const Counts = lazy(() => import('@/components/stock/Counts'))
@@ -59,7 +59,7 @@ export default function Stock() {
   const { canView, canManage, loaded } = usePermission('stock')
   const [params, setParams] = useSearchParams()
   const { data: venues = [] } = useVenues()
-  const [venueId, setVenueId] = useVenueChoice(venues)
+  const [venueId, setVenueId] = useVenueChoice(venues, { onPick: () => set({ count: '', item: '', transfer: '', date: '', waste: '', period: '' }) })
   const tab = TABS.some(t => t.value === params.get('tab')) ? params.get('tab') : 'on-hand'
   const set = changes => {
     const next = new URLSearchParams(params)
@@ -78,7 +78,6 @@ export default function Stock() {
   return (
     <div className="h-full overflow-y-auto bg-page" data-testid="stock-page">
       <PageHeader icon={Boxes} title="Stock">
-        <VenuePicker venues={venues} venueId={venueId} onChange={id => { setVenueId(id); set({ count: '', item: '', transfer: '', date: '', waste: '', period: '' }) }} />
       </PageHeader>
       <div className="max-w-6xl mx-auto p-4 space-y-4">
         <div className="overflow-x-auto">

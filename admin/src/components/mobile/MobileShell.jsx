@@ -17,7 +17,7 @@ import { ArrowLeft, LayoutGrid } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePageUse } from '@/lib/usage'
 import MobileMenu from '@/components/mobile/MobileMenu'
-import { applySiteTheme } from '@/contexts/SettingsContext'
+import { applySiteTheme, useGroupLook } from '@/contexts/SettingsContext'
 import { MOBILE_MODULES } from '@/mobile/registry'
 import { IS_OPS_HOST } from '@/lib/hosts'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
@@ -99,6 +99,7 @@ export default function MobileShell() {
   useEffect(() => {
     if (me?.site_theme) applySiteTheme(me.site_theme)
   }, [me?.site_theme])
+  useGroupLook(me)
 
   const isHub = location.pathname === '/mobile' || location.pathname === '/mobile/'
   const activeModule = MOBILE_MODULES.find(m => location.pathname.startsWith(m.path))

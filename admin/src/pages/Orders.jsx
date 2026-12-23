@@ -22,6 +22,7 @@ import { useDeepLink } from '@/lib/deepLink'
 import { TransactionsReport } from '@/components/orders/TransactionsReport'
 import { useLinked } from '@/lib/linked'
 import { retryUnlessRefused } from '@/components/reports/shared'
+import { usePageVenue } from '@/components/layout/venue'
 
 function addDays(date, n) {
   const [y, m, d] = date.split('-').map(Number)
@@ -35,16 +36,11 @@ function dayLabel(date, today) {
 
 export default function Orders() {
   const api = useApi()
-  const [venueId, setVenueId] = useState(() => { try { return localStorage.getItem('maca_orders_venue') || '' } catch { return '' } })
   const [tab, setTab] = useState('board')
   const [soldOut, setSoldOut] = useState(false)
   const { canManage: canManageOrders } = usePermission('web_orders')
   const { data: venues = [], isSuccess: venuesLoaded } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
-
-  useEffect(() => {
-    if (venues.length && !venues.some(v => v.id === venueId)) setVenueId(venues[0].id)
-  }, [venues, venueId])
-  useEffect(() => { try { if (venueId) localStorage.setItem('maca_orders_venue', venueId) } catch {} }, [venueId])
+  const [venueId, setVenueId] = usePageVenue(venues)
 
   const venue = venues.find(v => v.id === venueId)
   const today = todayIn(venue?.timezone)
@@ -95,16 +91,10 @@ export default function Orders() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="p-4 md:p-6 max-lg:notouch:pl-14">
+      <div className="p-4 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <h1 className="text-2xl font-bold flex items-center gap-2"><ShoppingBag className="w-6 h-6 text-primary" /> Online orders</h1>
           <div className="flex flex-wrap items-center gap-2">
-            {venues.length > 1 && (
-              <select value={venueId} onChange={e => setVenueId(e.target.value)}
-                className="border rounded-md px-3 min-h-[44px] text-sm bg-background">
-                {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-              </select>
-            )}
             <Link to="/orders/settings" className="inline-flex items-center gap-1.5 border rounded-md px-3 min-h-[44px] text-sm touch-manipulation">
               <Settings2 className="w-4 h-4" /> Setup
             </Link>
