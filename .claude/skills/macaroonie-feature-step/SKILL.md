@@ -98,7 +98,7 @@ steps, section 7 says which checks run while building each step and which once f
 Have three independent reviewers read the diff:
 - **correctness:** logic, edge cases, dates and the trading day;
 - **rules:** tenant scope, permissions, one implementation, whole-tree saves;
-- **people:** design rules, words, touch.
+- **people:** design rules, words, touch (`frontend-design` for a guest-facing design).
 
 Then put each finding to a skeptic who tries to refute it. Fix the findings that survive, and put
 the confirmed and fixed counts in the pull request. For a group of steps, review the group once
