@@ -12,6 +12,13 @@
 //   screen read only, its last copy, with Go to All pages: the builder is not
 //   taken away under the person. A page just made is not gone: the shell
 //   says so (made) until the list has it.
+// - View on Website: Website.jsx leaves this section out of its read only
+//   fieldset, so Details, Go to and Try again work; the details' fields and
+//   the builder sit in this file's own (disabled for View or once gone).
+// - The scope's pages not read: why, with Try again (refetch()), never a
+//   spinner that doesn't stop.
+// - Opens as keeps Inside while the kind changes: only a modal's save sends
+//   parent_id null (a modal sits inside nothing).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -46,6 +53,9 @@ const formOf = p => ({
   ...pageSeo(p),
 })
 const sameForm = (a, b) => !!a && !!b && Object.keys(b).every(k => (a[k] ?? '') === (b[k] ?? ''))
+// The form as it would save: a modal sits inside nothing, so the Inside kept
+// for a switch back to Standalone page isn't a change of its own.
+const asSaving = f => (f && f.kind === 'modal' && f.parent_id ? { ...f, parent_id: null } : f)
 const plural = (n, one, many) => (n === 1 ? one : n + ' ' + many)
 
 const KIND_CHOICES = [
@@ -63,7 +73,7 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
   const venueSlug = venue?.slug || null
   const key = pagesKey(venueId)
 
-  const { data: pages, isFetching, dataUpdatedAt, refetch } = useScopePages(venueId)
+  const { data: pages, error: listError, isFetching, dataUpdatedAt, refetch } = useScopePages(venueId)
   const list = pages || NONE
   const found = list.find(p => p.id === pageId) || null
   const made = shell?.made?.id === pageId ? shell.made : null
@@ -74,7 +84,8 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
   const page = found || lastCopy
   // Just made and not in a list read since: not gone, the list is read again.
   const notYet = !found && !!made && dataUpdatedAt <= made.at
-  useEffect(() => { if (notYet && !isFetching) refetch() }, [notYet, isFetching, refetch])
+  // Not again after a refusal: Try again asks (no loop of failed reads).
+  useEffect(() => { if (notYet && !isFetching && !listError) refetch() }, [notYet, isFetching, listError, refetch])
   const gone = !found && !!pages && !isFetching && !notYet
 
   // ── Details ─────────────────────────────────────────────
@@ -86,10 +97,10 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
   useEffect(() => {
     const prev = lastBase.current
     lastBase.current = base
-    if (base) setForm(f => (!f || !prev || sameForm(f, prev) ? base : f))
+    if (base) setForm(f => (!f || !prev || sameForm(asSaving(f), prev) ? base : f))
   }, [base])
   const [open, setOpen] = useState(() => !!made)
-  const dirty = !!base && !!form && !sameForm(form, base)
+  const dirty = !!base && !!form && !sameForm(asSaving(form), base)
   useReportUnsaved(dirty && !gone)
 
   const system = page?.system_key || null
@@ -139,8 +150,22 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
 
   const builderConfig = useMemo(() => (page ? { ...page, blocks: page.blocks || [] } : null), [page])
 
+  // Why the scope's pages couldn't be read, with Try again.
+  const readFailed = listError && (
+    <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 flex flex-wrap items-center gap-3"
+      data-testid="page-read-failed">
+      <p className="text-sm flex-1 min-w-[12rem]">{'Couldn\'t read this site\'s pages: ' + refusalText(listError)}</p>
+      <button type="button" onClick={() => refetch()} disabled={isFetching}
+        className="min-h-[48px] px-4 rounded-md border bg-background text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center gap-1.5 disabled:opacity-50">
+        {isFetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+        Try again
+      </button>
+    </div>
+  )
+
   if (!page) {
     if (!pages) {
+      if (listError) return <div className="space-y-4">{readFailed}</div>
       return (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
@@ -170,6 +195,17 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
   const moves = !!form && !system && form.kind === 'page' && inside.length > 0
     && (form.slug !== page.slug || (form.parent_id || null) !== (page.parent_id || null))
   const newAddress = moves ? addressInside(page, parentRow, form.slug, venueSlug) : null
+  // A new slug: the pages inside forward from their old addresses (the site
+  // finds a page by its last slug), but this page's own old address matches
+  // no page any more. A move with the slug kept forwards them all.
+  const movesNote = !moves ? null
+    : form.slug !== page.slug
+      ? (inside.length === 1
+        ? 'The page inside it moves too (' + address + ' becomes ' + newAddress + '); its old address forwards, but links to '
+        : 'The ' + inside.length + ' pages inside it move too (' + address + ' becomes ' + newAddress + '); their old addresses forward, but links to ')
+        + address + ' will go nowhere, and the check lists them before you publish.'
+      : (inside.length === 1 ? 'The page inside it moves' : 'The ' + inside.length + ' pages inside it move')
+        + ' too (' + address + ' \u2192 ' + newAddress + '); old links forward, and the check lists them before you publish.'
 
   return (
     <div className="space-y-5" data-testid="page-editor">
@@ -178,7 +214,9 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
           {venue ? venue.name + ' \u2014 ' : ''}{page.title || page.slug}
         </h1>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="text-sm text-muted-foreground min-w-0 flex-1" data-testid="page-summary">
+          {/* A width of its own (basis-64), so an open Delete confirm wraps
+              onto the next line instead of squeezing the address to nothing */}
+          <p className="text-sm text-muted-foreground grow basis-64 min-w-0" data-testid="page-summary">
             {page.kind === 'modal' && !system
               ? <>Modal: opens over the page a guest is on with <span className="font-mono">{address}</span></>
               : <span className="font-mono break-all">{address}</span>}
@@ -225,7 +263,11 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
         </div>
       )}
 
-      <ReadOnlyFieldset disabled={gone}>
+      {readFailed}
+
+      {/* The details' fields and the builder: read only for View and once
+          gone (the toggle and Go to above stay usable). */}
+      <ReadOnlyFieldset disabled={!canManage || gone}>
         <div className="space-y-5">
           {open && form && (
             <SectionCard title="Details">
@@ -248,7 +290,7 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
                       const off = opt.value === 'modal' && !!modalWhy
                       return (
                         <button key={opt.value} type="button" disabled={off} aria-pressed={form.kind === opt.value}
-                          onClick={() => setForm(f => ({ ...f, kind: opt.value, parent_id: opt.value === 'modal' ? null : f.parent_id }))}
+                          onClick={() => setForm(f => ({ ...f, kind: opt.value }))}
                           className={cn('text-sm border rounded-md py-2 min-h-[48px] touch-manipulation disabled:opacity-50',
                             form.kind === opt.value
                               ? 'bg-primary/10 border-primary text-primary font-medium'
@@ -264,10 +306,9 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
                   <InsideField page={asSaved} pages={list} value={form.parent_id} venueSlug={venueSlug}
                     onChange={v => setForm(f => ({ ...f, parent_id: v }))} />
                 )}
-                {moves && (
+                {movesNote && (
                   <p className="text-sm rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid="page-moves-inside">
-                    {(inside.length === 1 ? 'The page inside it moves' : 'The ' + inside.length + ' pages inside it move')
-                      + ' too (' + address + ' \u2192 ' + newAddress + '); old links forward, and the check lists them before you publish.'}
+                    {movesNote}
                   </p>
                 )}
                 <label className="inline-flex items-center gap-2 text-sm min-h-[48px] cursor-pointer touch-manipulation">
@@ -312,6 +353,7 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
 
           <PageBuilder
             config={builderConfig}
+            pageKind={page.kind}
             blocksField="blocks"
             saveEndpoint={`/website/pages/${page.id}`}
             invalidateKey={key}

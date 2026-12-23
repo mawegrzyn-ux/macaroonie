@@ -54,7 +54,7 @@ import {
   SectionCard, FormRow, TextInput, TextArea, Toggle, refusalText, SaveBar, FileUpload, ImageField,
 } from '@/components/website-builder/pages/formParts'
 import {
-  isBuilderKey, pageItemId, listKey, sectionOf, PagesShellContext,
+  isBuilderKey, pageItemId, listKey, sectionOf, ownsReadOnly, PagesShellContext,
 } from '@/components/website-builder/pages/shell'
 import { PagesRail } from '@/components/website-builder/pages/PagesRail'
 
@@ -4127,6 +4127,9 @@ export default function Website({ builder = false }) {
   const [ask, setAsk] = useState(null)
   const [made, setMade] = useState(null)
   const [creating, setCreating] = useState(null)
+  // Another location: a new page form asked for the last one isn't opened on
+  // this one's list later.
+  useEffect(() => { setCreating(null) }, [venueId])
 
   useEffect(() => {
     if (!sectionParam || elsewhere) return
@@ -4171,21 +4174,24 @@ export default function Website({ builder = false }) {
   })
 
   // Tenant-level pages: the Page builder's menu in tenant mode.
-  const { data: tenantPagesRead } = useQuery({
+  const tenantPagesQuery = useQuery({
     queryKey: ['website-pages', 'tenant'],
     queryFn:  () => api.get('/website/pages?venue_id=tenant'),
   })
+  const tenantPagesRead = tenantPagesQuery.data
   const tenantPages = tenantPagesRead || NO_PAGES
   // A location's pages: the Page builder's menu in venue mode (a group with
   // several locations). The location's own, never the last one's while they
   // load: no placeholder data.
   const railVenue = builder && mode === 'venue' && venues.length > 1 ? venueId : null
-  const { data: venuePagesRead } = useQuery({
+  const venuePagesQuery = useQuery({
     queryKey: ['website-pages', railVenue],
     queryFn:  () => api.get(`/website/pages?venue_id=${railVenue}`),
     enabled:  !!railVenue,
   })
-  const railPages = railVenue ? venuePagesRead : tenantPagesRead
+  // The rail's read: its rows, and why it failed with Try again.
+  const railRead = railVenue ? venuePagesQuery : tenantPagesQuery
+  const railPages = railRead.data
 
   // The first venue, also when the address named one that isn't this group's.
   useEffect(() => {
@@ -4258,6 +4264,13 @@ export default function Website({ builder = false }) {
 
   // What the Page builder gives its pages parts (pages/shell.js).
   const railTenant = mode === 'tenant' || soleVenue
+  // A location with no website yet: its main area is the set up card, so the
+  // rail offers no New page, New modal or pages for it.
+  const railSetUp = railTenant || hasConfig
+  // A page's editor, All pages and All modals keep their own View rules
+  // (ownsReadOnly()); the rest of the sections are read only for View here.
+  // Never the set up card, which is a location's with no website yet.
+  const ownRules = ownsReadOnly(active) && (mode === 'tenant' || hasConfig)
   const pagesShell = {
     open(key, { guard = true, made: madeRow = null } = {}) {
       const go = () => openSection({ key }, madeRow)
@@ -4321,6 +4334,8 @@ export default function Website({ builder = false }) {
 
         {builder
           ? <PagesRail tenant={railTenant} pages={railPages} active={active} canManage={canManage}
+              error={railRead.error} retrying={railRead.isFetching} onRetry={() => railRead.refetch()}
+              setUp={railSetUp}
               onSelect={selectNav} onNew={kind => pagesShell.startNew({ tenant: railTenant, kind })} />
           : <NavGroups groups={navGroups} active={active} onSelect={selectNav} />}
       </aside>
@@ -4376,7 +4391,7 @@ export default function Website({ builder = false }) {
           )}
 
           {!canManage && <ReadOnlyNotice what="the website" className="mb-4" />}
-          <ReadOnlyFieldset disabled={!canManage}>
+          <ReadOnlyFieldset disabled={!canManage && !ownRules}>
           {mode === 'tenant' ? (
             tenantSite
               ? <TenantActiveSection active={active} tenantSite={tenantSite}

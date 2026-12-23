@@ -265,7 +265,8 @@ function venueBrandDiffers(a, b, { fields = VENUE_BRAND_FIELDS, override = true 
 
 /** The fields two copies of a page differ in, path left out: it follows
  *  from the parent and the slugs (a page whose only difference is its path
- *  moved with a page it sits inside). A field one copy lacks counts as null. */
+ *  moved with a page it sits inside: diffPages() says when that is listed).
+ *  A field one copy lacks counts as null. */
 function pageDiffers(a, b) {
   return [...new Set([...Object.keys(a || {}), ...Object.keys(b || {})])]
     .filter(f => f !== 'path' && !same(a?.[f], b?.[f]))
@@ -276,8 +277,14 @@ function pageDiffers(a, b) {
  * location's): each page added, changed or removed; a page whose parent
  * changed as "<page> moved to <its address>"; pages whose only change is
  * their order as one "Page order" entry for the scope (no ref: no blocks
- * changed); a page whose only change is its path (a page it sits inside
- * moved or was renamed) not at all. address(p): the page's address there.
+ * changed). A page whose path changed with the same parent (a page above it
+ * moved or was renamed) is not listed for that while a page above it that
+ * is listed explains it: its parent is in a copy, so the parent is new,
+ * removed or hidden, or its own path changed and the same rule applies to
+ * it, up to a page listed. A parent in neither copy (a draft both times)
+ * explains nothing, so the page is listed as "<page> now at <its address>"
+ * (kind changed, with its ref), or the live address stays out of date with
+ * nothing to publish. address(p): the page's address there.
  */
 function diffPages(next = [], was = [], prefix = '', venueId = null, address = pagePath) {
   const out = []
@@ -290,10 +297,12 @@ function diffPages(next = [], was = [], prefix = '', venueId = null, address = p
     const before = byId.get(p.id)
     if (!before) { out.push({ label: 'New ' + pageName(p, prefix), kind: 'added', ...at(p) }); continue }
     const fields = pageDiffers(p, before)
-    if (!fields.length) continue
-    if (fields.every(f => f === 'sort_order')) { reordered = true; continue }
-    const moved = fields.includes('parent_id') ? ' moved to ' + address(p) : ''
-    out.push({ label: pageLabel(p, prefix) + moved, kind: 'changed', ...at(p) })
+    const carried = !!p.parent_id && !fields.includes('parent_id') && pathOf(p) !== pathOf(before)
+      && !nextIds.has(p.parent_id) && !byId.has(p.parent_id)
+    if (!fields.length && !carried) continue
+    if (!carried && fields.every(f => f === 'sort_order')) { reordered = true; continue }
+    const where = fields.includes('parent_id') ? ' moved to ' + address(p) : carried ? ' now at ' + address(p) : ''
+    out.push({ label: pageLabel(p, prefix) + where, kind: 'changed', ...at(p) })
   }
   for (const p of was) {
     if (!nextIds.has(p.id)) out.push({ label: pageLabel(p, prefix) + ' removed or hidden', kind: 'removed', ...at(p) })

@@ -381,7 +381,7 @@ export function LinkPicker({ value, onChange, placeholder = 'Choose a link', cla
 
           <Group title="Modals">
             {modals.length === 0 ? (
-              <p className="px-2 py-1 text-[11px] text-muted-foreground">No modals yet. Create one under Pages.</p>
+              <p className="px-2 py-1 text-[11px] text-muted-foreground">No modals yet: make one with New modal, under Modals in the Page builder&apos;s menu.</p>
             ) : modals.map(p => {
               const href = pageHref(p, catalog.venueSlug)
               const anchors = collectAnchors(p.blocks)

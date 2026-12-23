@@ -68,10 +68,14 @@ const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many)
 /** A kept page's address for a path below /p/ (the site's, or its location's). */
 const draftAddress = (d, path) => d.venue_slug ? locationPagePath(d.venue_slug, { path }) : pagePath({ path })
 
-/** Where a kept page goes after the roll back, in words, or null when its address stays. */
+/**
+ * Where a kept page goes after the roll back, in words, or null when its
+ * address stays. A kept modal is named by its #modal/<slug> link (the last
+ * part of new_path), as addressOf() in pages/pageForm.jsx names it.
+ */
 function draftMove(d) {
   if (!d.new_path) return null
-  const at = draftAddress(d, d.new_path)
+  const at = d.kind === 'modal' ? '#modal/' + String(d.new_path).split('/').pop() : draftAddress(d, d.new_path)
   if (d.moved_to_top) return 'it moves to the top level, at ' + at + ': the page it sits inside can\'t hold it in this version'
   if (d.renamed_to) return 'its address becomes ' + at + ', as the version uses ' + d.slug
   return 'its address becomes ' + at + ', with the page it sits inside'

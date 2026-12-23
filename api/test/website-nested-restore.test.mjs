@@ -1,6 +1,7 @@
 // Pages inside pages (migration 378) through publish, History and roll back
-// (publishSvc.js): the change list names a moved page with its address and a
-// reorder once as "Page order"; Copy to staging brings a nested tree back;
+// (publishSvc.js): the change list names a moved page with its address, a
+// page carried along by a draft above it at its new address, and a reorder
+// once as "Page order"; Copy to staging brings a nested tree back;
 // a roll back settles the tree on one the rules allow (settlePages(),
 // shared/pageTree.js), so the four cases the trigger would refuse each
 // restore without an error (too deep, a parent that became a modal with
@@ -97,6 +98,57 @@ test('the change list: a moved page with its new address; a reorder once as Page
   assert.ok(s.some(c => c.label === 'Page "npc menus"' && c.ref === 'page:' + menus.id), 'the renamed parent is a change')
   assert.ok(!s.some(c => /npc about|npc events/.test(c.label)), 'the reordered pages are in Page order only')
   assert.ok(!s.some(c => /npc lunch|npc kids/.test(c.label)), 'the pages inside it only follow: not listed')
+  await publish()
+  assert.equal((await status()).in_sync, true)
+})
+
+test('a published page inside a draft: the draft renamed or moved lists the page at its new address', async () => {
+  // A draft is in neither copy (only published pages are copied), so it
+  // can't explain the move: the page inside it is listed.
+  const menus = await make('npq-menus', { is_published: false })
+  const lunch = await make('npq-lunch', { parent_id: menus.id })
+  const kids = await make('npq-kids', { parent_id: lunch.id })
+  const stage = await make('npq-stage', { at: '?venue_id=' + W })
+  const events = await make('npq-events', { at: '?venue_id=' + W, is_published: false })
+  const brunch = await make('npq-brunch', { at: '?venue_id=' + W, parent_id: events.id })
+  await publish()
+  assert.equal((await status()).in_sync, true, 'nothing waiting')
+  const venueName = (await sql`SELECT name FROM venues WHERE id = ${W}`)[0].name
+  const mine = changes => changes.filter(c => /npq/.test(c.label))
+
+  // The draft menus renamed; the location's draft events moved inside stage.
+  await ok(owner.patch('/api/website/pages/' + menus.id, { slug: 'npq-food' }))
+  await ok(owner.patch('/api/website/pages/' + events.id, { parent_id: stage.id }))
+  assert.deepEqual(await shape('npq-'), {
+    'npq-brunch': 'npq-stage/npq-events/npq-brunch', 'npq-events': 'npq-stage/npq-events (draft)',
+    'npq-food': 'npq-food (draft)', 'npq-kids': 'npq-food/npq-lunch/npq-kids',
+    'npq-lunch': 'npq-food/npq-lunch', 'npq-stage': 'npq-stage',
+  })
+  const st = await status()
+  assert.equal(st.in_sync, false, 'not "Nothing to publish"')
+  const want = [
+    'Page "npq lunch" now at /p/npq-food/npq-lunch',
+    venueName + ': page "npq brunch" now at /locations/' + wareSlug + '/p/npq-stage/npq-events/npq-brunch',
+  ].sort()
+  assert.deepEqual(mine(st.changes).map(c => c.label).sort(), want, 'kids only follows lunch: not listed')
+  const l = st.changes.find(c => /npq lunch/.test(c.label))
+  assert.deepEqual({ kind: l.kind, ref: l.ref, page_id: l.page_id }, { kind: 'changed', ref: 'page:' + lunch.id, page_id: lunch.id })
+  const b = st.changes.find(c => /npq brunch/.test(c.label))
+  assert.deepEqual({ kind: b.kind, ref: b.ref, venue_id: b.venue_id }, { kind: 'changed', ref: 'page:' + brunch.id, venue_id: W })
+  assert.deepEqual(await status(), st, 'the same list each time')
+  const sc = await ok(owner.get(URL_TS + '/publish-changes?ref=page:' + lunch.id))
+  assert.deepEqual([sc.live_path, sc.staging_path], ['/p/npq-menus/npq-lunch', '/p/npq-food/npq-lunch'])
+
+  const v = await publish()
+  assert.deepEqual(mine(v.changes).map(c => c.label).sort(), want, 'History lists it too')
+  assert.equal((await status()).in_sync, true)
+  const live = copyPages(await liveCopy())
+  assert.equal(live.find(p => p.id === kids.id).path, 'npq-food/npq-lunch/npq-kids', 'the live copy has the new address')
+
+  // A published page inside the draft renamed: it is listed (at its new
+  // address, as its parent is a draft); the page inside it only follows.
+  await ok(owner.patch('/api/website/pages/' + lunch.id, { slug: 'npq-dinner' }))
+  assert.deepEqual(mine((await status()).changes).map(c => c.label), ['Page "npq lunch" now at /p/npq-food/npq-dinner'])
   await publish()
   assert.equal((await status()).in_sync, true)
 })

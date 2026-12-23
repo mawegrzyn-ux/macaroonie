@@ -150,6 +150,9 @@ export function PageBuilder({
   // open, then onInitialAsk() clears it.
   initialAsk      = null,
   onInitialAsk,
+  // An extra page's kind (PageEditor passes it): a modal has no Header or
+  // Footer row, since a modal opens over a page and the site ignores both.
+  pageKind        = null,
 }) {
   const api = useApi()
   const qc  = useQueryClient()
@@ -1050,11 +1053,13 @@ export function PageBuilder({
       )}
 
       {/* Header/footer mode — shared default, custom for this page, or off.
-          See setHeaderMode/setFooterMode above. */}
-      <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border rounded-lg bg-background px-4 py-2.5 ${fullScreen ? 'shrink-0' : ''}`}>
-        <ChromeModePicker label="Header" mode={headerMode} onChange={setHeaderMode} disabled={pepperWriting} />
-        <ChromeModePicker label="Footer" mode={footerMode} onChange={setFooterMode} disabled={pepperWriting} />
-      </div>
+          See setHeaderMode/setFooterMode above. Not for a modal (pageKind). */}
+      {pageKind !== 'modal' && (
+        <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 border rounded-lg bg-background px-4 py-2.5 ${fullScreen ? 'shrink-0' : ''}`}>
+          <ChromeModePicker label="Header" mode={headerMode} onChange={setHeaderMode} disabled={pepperWriting} />
+          <ChromeModePicker label="Footer" mode={footerMode} onChange={setFooterMode} disabled={pepperWriting} />
+        </div>
+      )}
 
       {/* Canvas + Inspector */}
       <div className={fullScreen ? 'flex gap-3 flex-1 min-h-0' : 'flex gap-3 items-start'}>

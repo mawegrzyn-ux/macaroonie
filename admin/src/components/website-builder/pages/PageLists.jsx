@@ -16,6 +16,11 @@
 // - New page / New modal opens the form above the list. Once made, the page
 //   goes into the list read (no "not found" while the list is read again),
 //   its brief for Pepper to the shell, and its own item opens straight away.
+// - View on Website: Website.jsx leaves this section out of its read only
+//   fieldset, so a row's Open works; New, Delete and the drag are this
+//   file's own canManage checks. Rows' buttons are 48 px (design rule 1).
+// - A parent's grip sits by its title, not halfway down the block of pages
+//   inside it: GRIP_AT_TOP over SortableRows' rows (rota's file, unchanged).
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -33,6 +38,12 @@ import { useScopePages, pagesKey, scopeOf, addressOf, addressInside, slugInput, 
 import { usePagesShell, pageItemKey } from './shell'
 
 const NONE = []
+
+// SortableRows (staff/shared.jsx) centres each row's grip on the whole row,
+// which for a parent is the parent and every page inside it. Over its markup
+// (the list's box, then each row, then the grip button first) this puts the
+// grip at the row's top, level with the title line (PageRow's py-1, 48 px).
+const GRIP_AT_TOP = '[&>div>div]:items-start [&>div>div>button]:mt-1.5'
 
 function Tag({ children, tone = 'muted' }) {
   return (
@@ -52,32 +63,34 @@ function PageRow({ page, ctx }) {
   const modal = page.kind === 'modal'
   return (
     <div className="py-1" data-testid={'page-row-' + page.id}>
-      <div className="flex flex-wrap items-center gap-2 min-h-[44px]">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2 min-h-[48px]">
+        {/* A width of its own (basis-48): an open Delete confirm wraps below
+            the title instead of squeezing it to nothing */}
+        <div className="min-w-0 grow basis-48">
           <p className="text-sm font-medium truncate">{page.title || page.slug}</p>
           <p className="text-xs text-muted-foreground truncate font-mono">{addressOf(page, ctx.venueSlug)}</p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full">
           <Tag>{page.system_key ? 'Built in' : modal ? 'Modal' : 'Page'}</Tag>
           {!page.system_key && !page.is_published && <Tag>Draft</Tag>}
           {page.noindex && !modal && <Tag tone="amber">Not in search</Tag>}
-          <button type="button" onClick={() => ctx.onEdit(page)}
-            className="h-11 px-3 rounded-lg border text-xs font-medium hover:bg-accent touch-manipulation">
-            Edit
+          <button type="button" onClick={() => ctx.onEdit(page)} data-testid={'page-open-' + page.id}
+            className="h-12 min-w-[48px] px-3 rounded-lg border text-xs font-medium hover:bg-accent touch-manipulation">
+            {ctx.canManage ? 'Edit' : 'Open'}
           </button>
           {ctx.canManage && !page.system_key && (kids ? (
             <span className="text-[11px] leading-tight text-muted-foreground max-w-[9rem]">
               To delete it, move or delete the pages inside first.
             </span>
           ) : (
-            <ConfirmDelete label={'Delete ' + (page.title || page.slug)} disabled={ctx.deleting}
+            <ConfirmDelete big label={'Delete ' + (page.title || page.slug)} disabled={ctx.deleting}
               message="Links to it will go nowhere; the check lists them before you publish."
               onConfirm={() => ctx.onDelete(page)} />
           ))}
         </div>
       </div>
       {kids && (
-        <div className="mt-1">
+        <div className={'mt-1 ' + GRIP_AT_TOP}>
           <SortableRows key={'in-' + page.id + '-' + ctx.drawn} items={kids} locked={!ctx.canManage}
             onReorder={ids => ctx.onReorder(page.id, ids)}
             renderItem={p => <PageRow page={p} ctx={ctx} />} />
@@ -186,7 +199,7 @@ export default function PageList({ venueId = null, kind = 'page', venues = NONE 
   const modal = kind === 'modal'
   const venueSlug = venueId ? venues.find(v => v.id === venueId)?.slug || null : null
   const key = pagesKey(venueId)
-  const { data: pages, error: listError } = useScopePages(venueId)
+  const { data: pages, error: listError, isFetching, refetch } = useScopePages(venueId)
   const list = pages || NONE
 
   // Each parent's pages in their order (siblingGroup(), what the reorder
@@ -267,7 +280,7 @@ export default function PageList({ venueId = null, kind = 'page', venues = NONE 
         action={canManage && !creating && (
           <button type="button" onClick={() => setCreating({ parent_id: null, seq: Date.now() })}
             data-testid={modal ? 'new-modal' : 'new-page'}
-            className="min-h-[48px] px-4 text-sm inline-flex items-center gap-1.5 bg-primary/10 text-primary rounded-md font-medium touch-manipulation">
+            className="min-h-[48px] px-4 text-sm inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-primary/10 text-primary rounded-md font-medium touch-manipulation">
             <Plus className="w-4 h-4" /> {modal ? 'New modal' : 'New page'}
           </button>
         )}>
@@ -278,16 +291,26 @@ export default function PageList({ venueId = null, kind = 'page', venues = NONE 
         {reorder.error && <ErrorNote error={{ message: 'Not reordered: ' + refusalText(reorder.error) }} />}
         {del.error && <ErrorNote error={{ message: 'Not deleted: ' + refusalText(del.error) }} />}
         {listError && <ErrorNote error={{ message: refusalText(listError) }} />}
-        {!pages ? (
+        {!pages && listError ? (
+          <div className="flex justify-center py-4">
+            <button type="button" onClick={() => refetch()} disabled={isFetching}
+              className="min-h-[48px] px-4 rounded-md border text-sm font-medium hover:bg-accent touch-manipulation inline-flex items-center gap-1.5 disabled:opacity-50">
+              {isFetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Try again
+            </button>
+          </div>
+        ) : !pages ? (
           <div className="flex items-center justify-center py-8 text-muted-foreground">
             <Loader2 className="w-5 h-5 animate-spin" />
           </div>
         ) : top.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-6">{modal ? 'No modals yet.' : 'No pages yet.'}</p>
         ) : (
-          <SortableRows key={'top-' + drawn} items={top} locked={!canManage}
-            onReorder={ids => ctx.onReorder(null, ids)}
-            renderItem={p => <PageRow page={p} ctx={ctx} />} />
+          <div className={GRIP_AT_TOP}>
+            <SortableRows key={'top-' + drawn} items={top} locked={!canManage}
+              onReorder={ids => ctx.onReorder(null, ids)}
+              renderItem={p => <PageRow page={p} ctx={ctx} />} />
+          </div>
         )}
         {!modal && pages && top.length > 0 && (
           <p className="text-xs text-muted-foreground">
