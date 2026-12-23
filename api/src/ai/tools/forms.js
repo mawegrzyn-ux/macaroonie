@@ -210,8 +210,9 @@ const PLACE = {
   // The checklist's tasks by their words; the notes as said.
   checklist: async (ctx, venue, date, v, left, { template }) => {
     const out = {}
+    if (!v.ticked?.length && !v.notes) return out
+    const inst = await callApi(ctx, 'GET', `/api/checklists/instance?template_id=${template.id}&date=${date}`)
     if (v.ticked?.length) {
-      const inst = await callApi(ctx, 'GET', `/api/checklists/instance?template_id=${template.id}&date=${date}`)
       const items = inst?.items || []
       const picked = v.ticked.map(t => pickOr(items, t.item, it => it.label, 'task on ' + template.name, left)).filter(Boolean)
       const ticked = firstOnly(picked, it => it.id, it => it.label, left)
@@ -223,7 +224,11 @@ const PLACE = {
         .map(it => ({ id: it.id, name: it.label }))
       if (ticked.length) out.ticked = ticked
     }
-    if (v.notes) out.notes = v.notes
+    // Notes go into an empty box only: the person adds to notes already there.
+    if (v.notes) {
+      if (inst?.instance?.notes) left.push('notes (the checklist has notes already; the person adds to them)')
+      else out.notes = v.notes
+    }
     return out
   },
   // An amount by the name of its line: an income source, a service charge or a takings channel.
@@ -249,7 +254,10 @@ const PLACE = {
     const picked = []
     for (const p of v.pay || []) {
       const st = pickOr(staff, p.name, s => s.name, 'staff member', left, 'No active staff at this venue.')
-      if (st) picked.push({ staff_id: st.id, name: st.name, ...(p.total != null ? { total: p.total } : {}), ...(p.paid != null ? { paid: p.paid } : {}) })
+      if (!st) continue
+      // A row whose amounts were all left out (not said) adds nobody to the week.
+      if (p.total == null && p.paid == null) { left.push(st.name + ' (no amount to put in)'); continue }
+      picked.push({ staff_id: st.id, name: st.name, ...(p.total != null ? { total: p.total } : {}), ...(p.paid != null ? { paid: p.paid } : {}) })
     }
     const pay = firstOnly(picked, p => p.staff_id, p => p.name, left)
     return pay.length ? { pay } : {}
@@ -284,7 +292,7 @@ const PLACE = {
         ? { staff_id: e.staff_id, work_date: e.work_date, shift_id: e.shift_id, status: e.status }
         : { staff_id: e.staff_id, work_date: e.work_date, start_time: e.start_time, end_time: e.end_time, status: e.status }))
     return {
-      changes: plan.lines.map(line => ({ name: line })), staff_ids: [...touched], entries,
+      changes: plan.lines.map(line => ({ name: line })), day: date, staff_ids: [...touched], entries,
       ...(plan.removed ? { back_on: plan.touched.filter(id => !plan.removed.includes(id)) } : {}),
     }
   },

@@ -312,10 +312,11 @@ test('the cash-up: amounts by their line\'s name, only the amounts the person sa
 
 test('the wages: pay by the staff member\'s name, measured, a name twice kept once', async () => {
   const r = await tool(A.owner, { form: 'wages', venue: venueName, values: { pay: [
-    { name: 'jo', total: 420, paid: 420 }, { name: 'sam', total: 300 }, { name: 'Jo Bloggs', paid: 20 },
+    { name: 'jo', total: 420, paid: 420 }, { name: 'sam', total: 300 }, { name: 'Jo Bloggs', paid: 420 },
   ] } }, 'staff_chat', 'Jo gets 420 all in cash, Sam 350')
-  assert.deepEqual(r.form_card.values.pay.map(p => [p.name, p.total, p.paid]), [['Zqx Jo Bloggs', 420, 420], ['Zqx Sam Smith', undefined, undefined]])
+  assert.deepEqual(r.form_card.values.pay.map(p => [p.name, p.total, p.paid]), [['Zqx Jo Bloggs', 420, 420]])
   assert.match(r.message, /pay\[1\]\.total \(300 is a measured value/)
+  assert.match(r.message, /Zqx Sam Smith \(no amount to put in\)/, 'a row with no amount said adds nobody')
   assert.match(r.message, /Zqx Jo Bloggs \(given twice/)
 })
 
@@ -343,8 +344,37 @@ test('the rota for a day: changes worked out as set_rota does, the named people\
   assert.ok(v.entries.every(e => e.work_date === '2026-12-30' && e.shift_id))
   assert.deepEqual(v.entries.map(e => e.status).sort(), ['on', 'sick'])
   assert.equal(v.staff_ids.length, 2)
+  assert.equal(v.day, '2026-12-30', 'the day goes with the values, for a change that leaves no entry')
   assert.match(r.message, /marked for the person to check: changes\./, 'only the form\'s own fields are named to the model')
   const week = await ok(owner.get(`/api/rota/venues/${V}/weeks/2026-12-28`))
   assert.equal(week.entries.filter(e => e.work_date === '2026-12-30').length, 0, 'nothing is saved by placing')
   await assert.rejects(tool(A.owner, { form: 'rota_day', venue: venueName, values: { changes: [{ person: 'Nobody Here' }] } }), /Nobody Here/)
 })
+
+test('the rota for a day: taking someone off sends the day and their empty day (review fix)', async () => {
+  await ok(owner.put(`/api/rota/venues/${V}/weeks/2026-12-28/entries`, { entries: [] }))
+  const week = await ok(owner.get(`/api/rota/venues/${V}/weeks/2026-12-28`))
+  const jo = week.staff.find(st => /Jo Bloggs/.test(st.name))
+  const lunch = week.shifts.find(sh => /Lunch/.test(sh.name))
+  await ok(owner.put(`/api/rota/venues/${V}/weeks/2026-12-28/entries`, { entries: [{ staff_id: jo.id, work_date: '2026-12-31', shift_id: lunch.id, status: 'on' }] }))
+  const r = await tool(A.owner, { form: 'rota_day', venue: venueName, date: '2026-12-31', values: { changes: [{ person: 'jo', status: 'off' }] } })
+  const v = r.form_card.values
+  assert.equal(v.day, '2026-12-31')
+  assert.deepEqual(v.staff_ids, [jo.id])
+  assert.deepEqual(v.entries, [], 'nothing left for Jo that day: the sheet clears the day for the named people')
+  assert.match(v.changes[0].name, /off/)
+  await ok(owner.put(`/api/rota/venues/${V}/weeks/2026-12-28/entries`, { entries: [] }))
+})
+
+test('a checklist with notes already keeps them: Pepper\'s notes are left out (review fix)', async () => {
+  const due = (await ok(owner.get(`/api/checklists/due?venue_id=${V}&date=${today}`))).filter(d => !d.not_required)
+  const inst = await ok(owner.get(`/api/checklists/instance?template_id=${due[0].template.id}&date=${today}`))
+  await ok(owner.put('/api/checklists/instance', {
+    template_id: due[0].template.id, date: today, notes: 'Ours',
+    items: inst.items.map(it => ({ template_item_id: it.id, checked: !!inst.item_values?.[it.id]?.checked })),
+  }))
+  const r = await tool(A.owner, { form: 'checklist', venue: venueName, checklist: due[0].template.name, values: { notes: 'Pepper notes' } })
+  assert.equal(r.form_card.values, undefined)
+  assert.match(r.message, /notes \(the checklist has notes already/)
+})
+

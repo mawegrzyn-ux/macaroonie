@@ -1000,13 +1000,16 @@ export function Section() {
       <P>
         The panels: <Mono>CookingChecksPanel</Mono> lists Pepper&apos;s checks (<Mono>pepper-cooking</Mono>); each opens{' '}
         <Mono>CookingEntryModal</Mono> with <Mono>target.proposed</Mono>, which saves nothing until OK or a change
-        (closing untouched saves nothing). <Mono>ChecklistRunPanel</Mono> shows Pepper&apos;s ticks checked and
-        marked; OK saves, a tap unticks. <Mono>DayView</Mono> (the cash-up) shows Pepper&apos;s amounts in their boxes
+        (closing untouched saves nothing). <Mono>ChecklistRunPanel</Mono> marks Pepper&apos;s tasks without ticking
+        them; OK or the person&apos;s own tick saves. Notes are sent only when the checklist has none. <Mono>DayView</Mono> (the cash-up) shows Pepper&apos;s amounts in their boxes
         but keeps them out of the state, the figures and every save until OK or typing (<Mono>amountBox()</Mono>).{' '}
-        <Mono>WeekWagesEditor</Mono> puts the pay into its draft once (Save saves). <Mono>AvailabilityModal</Mono>{' '}
+        <Mono>WeekWagesEditor</Mono> puts the pay into its draft once, by the same{' '}
+        <Mono>totalPatch()</Mono> / <Mono>paidPatch()</Mono> as typing (Save saves); a row with no amount said isn&apos;t
+        sent. <Mono>AvailabilityModal</Mono>{' '}
         marks the dishes (<Mono>sold-out-row</Mono>, <Mono>data-pepper</Mono>) and reports a line per change through{' '}
-        <Mono>SoldOutWindow</Mono> in <Mono>FormSheet.jsx</Mono>. <Mono>RotaGrid</Mono> puts the entries into its
-        draft once, not into the week&apos;s draft cache, marks the cells (<Mono>pepper-rota</Mono>) and reports
+        <Mono>SoldOutWindow</Mono> in <Mono>FormSheet.jsx</Mono>. <Mono>RotaGrid</Mono> clears the named people&apos;s entries on the card&apos;s{' '}
+        <Mono>day</Mono> (so a take-off with no entry left is placed) and puts Pepper&apos;s in, once, not into the
+        week&apos;s draft cache, rings the cells (<Mono>pepper-rota</Mono>, no OK: Save rota is the only save) and reports
         &ldquo;Rota for (day) saved: ...&rdquo; on Save. Those two forms had no saved line before.
       </P>
       <P>

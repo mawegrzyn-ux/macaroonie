@@ -183,14 +183,15 @@ export function Section() {
       <P>
         The Today forms take what you say too. <strong>Cooking checks</strong>: the dishes and core
         temperatures you said are listed at the top; open each, check it and press OK to save it.{' '}
-        <strong>A checklist</strong>: the tasks you said are done show ticked and marked, saved when you press
-        OK. <strong>The cash-up</strong>: the amounts you said go in their lines, marked, but count in neither
-        the totals nor a Submit until you press OK beside each one or type over it.{' '}
-        <strong>The wages</strong>: each person&apos;s total and cash paid go into the week, marked, until you press
-        Save. <strong>Sold out</strong>: the dishes you named are marked with the button Pepper picked (today or
+        <strong>A checklist</strong>: the tasks you said are done are marked; press OK or tick the box to save
+        each tick. <strong>The cash-up</strong>: the amounts you said go in their lines, marked, but count in neither
+        the totals nor a Submit until you press OK beside each one or type over it (a note at the top says
+        so).{' '}
+        <strong>The wages</strong>: each person&apos;s total and cash paid go into the week, marked. OK there only
+        says you have checked the row: nothing is kept until you press Save. <strong>Sold out</strong>: the dishes you named are marked with the button Pepper picked (today or
         until back on); OK marks them. <strong>The rota for a day</strong>: Pepper works out the change the way
-        it does when it changes the rota itself, lists it above the grid and marks the cells; nothing changes
-        until you press Save rota. Cash-up amounts and pay are like temperatures: Pepper puts them in only when
+        it does when it changes the rota itself, lists it above the grid and marks the cells (taking someone off
+        clears their day); nothing changes until you press Save rota. Cash-up amounts and pay are like temperatures: Pepper puts them in only when
         you said the number yourself, in digits (&ldquo;eighty&rdquo; is left for you to type).
       </P>
       <P>

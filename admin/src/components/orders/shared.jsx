@@ -820,13 +820,13 @@ export function AvailabilityModal({ venueId, onClose }) {
                       <div className="flex gap-1 shrink-0">
                         {i.sold_out ? (
                           <button onClick={() => set.mutate({ itemId: i.id, sold_out: false, name: i.name })}
-                            className="min-h-[44px] px-3 rounded-md border text-sm font-medium touch-manipulation">Back on</button>
+                            className="min-h-[48px] px-3 rounded-md border text-sm font-medium touch-manipulation">Back on</button>
                         ) : (
                           <>
                             <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'today', name: i.name })} aria-pressed={p?.until === 'today' || undefined}
-                              className={cn('min-h-[44px] px-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium touch-manipulation', p?.until === 'today' && 'ring-2 ring-violet-500')}>Today</button>
+                              className={cn('min-h-[48px] px-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium touch-manipulation', p?.until === 'today' && 'ring-2 ring-violet-500')}>Today</button>
                             <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'indefinite', name: i.name })} aria-pressed={p?.until === 'indefinite' || undefined}
-                              className={cn('min-h-[44px] px-3 rounded-md border text-sm touch-manipulation', p?.until === 'indefinite' && 'ring-2 ring-violet-500')}>Until back on</button>
+                              className={cn('min-h-[48px] px-3 rounded-md border text-sm touch-manipulation', p?.until === 'indefinite' && 'ring-2 ring-violet-500')}>Until back on</button>
                           </>
                         )}
                       </div>

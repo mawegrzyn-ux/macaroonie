@@ -1326,7 +1326,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
           onBlur={() => triggerSave(buildPayload())}
           className={filledClass(fill, pepperKey(kind, id), !!p)}
         />
-        <FilledMark fill={fill} k={pepperKey(kind, id)} has={!!p} className="mt-1" onAccept={() => acceptAmount(kind, id)} />
+        <FilledMark fill={fill} k={pepperKey(kind, id)} has={!!p} className="mt-1 flex-wrap" onAccept={() => acceptAmount(kind, id)} />
       </>
     )
   }
@@ -1537,6 +1537,11 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
       <CashReadOnly.Provider value={!canUse}>
       <div className="p-4 space-y-4 pb-32">
         {!canUse && <ReadOnlyNotice what="this day" />}
+        {(fill?.values?.amounts ?? []).some(a => pepperAmount(a.kind, a.id)) && (
+          <p className="text-sm text-violet-800 bg-violet-50 border border-violet-300 rounded-xl px-3 py-2" data-testid="pepper-cash-note">
+            Pepper&apos;s amounts are marked. They aren&apos;t in the totals or saved until you press OK beside each one, or type over it.
+          </p>
+        )}
 
         {hideHeader && (
           <div className="flex flex-wrap justify-end gap-2 empty:hidden">

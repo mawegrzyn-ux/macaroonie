@@ -171,7 +171,7 @@ export function Section() {
         submitted count shows <em>Stock count to approve</em> to whoever may approve it.
       </P>
       <P>
-        A count told to Pepper takes only the numbers you said in that message, in digits (&ldquo;3 kg of
+        A count told to Pepper in its chat takes only the numbers you said in that message, in digits (&ldquo;3 kg of
         basmati&rdquo;); if one is missing or in words, Pepper asks you for it rather than working it out.
         &ldquo;We&apos;ve run out&rdquo; counts as none.
       </P>

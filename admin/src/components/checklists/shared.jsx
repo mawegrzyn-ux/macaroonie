@@ -109,8 +109,8 @@ export function ChecklistRunPanel({ template, date, onClose, hideHeader = false,
     },
   })
 
-  // Pepper's ticks (open_form's checklist values): shown ticked and marked,
-  // saved when the person presses OK (or taps the box, which unticks it).
+  // Pepper's ticks (open_form's checklist values): the task is marked, not
+  // ticked, until the person presses OK or ticks it themselves (both save).
   const pepperTicks = new Set((fill?.values?.ticked ?? []).map(t => t.id))
   const pepperTick = id => pepperTicks.has(id) && !checks[id] && fill.filled('ticked:' + id)
 
@@ -118,8 +118,8 @@ export function ChecklistRunPanel({ template, date, onClose, hideHeader = false,
   const pepperNotes = !readOnly && fill?.values?.notes && fill.filled('notes') && !notes ? fill.values.notes : null
 
   function toggleCheck(itemId, checked) {
-    // Tapping a box Pepper ticked unticks it: the mark goes, nothing is saved.
-    if (pepperTick(itemId)) { fill.clear('ticked:' + itemId); return }
+    // Ticking a task Pepper marked is the person's own tick: the mark goes and it saves.
+    if (pepperTick(itemId)) fill.clear('ticked:' + itemId)
     const nextChecks = { ...checks, [itemId]: checked }
     setChecks(nextChecks)
     save.mutate({ checksOverride: nextChecks })
@@ -209,7 +209,7 @@ export function ChecklistRunPanel({ template, date, onClose, hideHeader = false,
               return (
                 <li key={it.id} className={cn('flex flex-wrap items-center gap-x-2', filledClass(fill, 'ticked:' + it.id, mine))}>
                   <label className={cn('flex-1 flex items-start gap-3 px-3 py-3 touch-manipulation min-h-[48px]', readOnly ? 'cursor-default' : 'cursor-pointer')}>
-                    <input type="checkbox" checked={!!checks[it.id] || mine} disabled={readOnly}
+                    <input type="checkbox" checked={!!checks[it.id]} disabled={readOnly}
                       onChange={e => toggleCheck(it.id, e.target.checked)}
                       className="mt-0.5 w-5 h-5 shrink-0 touch-manipulation" />
                     <span className="text-sm leading-snug">{it.label}</span>

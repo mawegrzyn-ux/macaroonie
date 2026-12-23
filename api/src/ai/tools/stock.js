@@ -835,7 +835,7 @@ async function receivePlan(ctx, input) {
 
 /** A count's lines: each item found by name, code or barcode, its quantity in units it is counted in. */
 // "We're out of limes": a count of 0 said in words.
-const NONE_LEFT = /\b(none|nothing|zero|out of|run out|ran out|no more|all gone)\b/i
+const NONE_LEFT = /\b(none|nothing left|zero|run out|ran out|no more|all gone|(?:are|is|re|were|was|completely|totally) out of)\b/i
 
 /**
  * Only the person's own numbers (pepper.count-words-check, 23 Dec 2026): in

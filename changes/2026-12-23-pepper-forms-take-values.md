@@ -2,7 +2,7 @@
 
 - Ask Pepper to open the cooking checks, a checklist, the cash-up, the wages, sold out or the rota for a day with what you've just told it, and the form opens with those values in, each marked "Filled by Pepper" for you to check.
 - Cooking checks: the dishes and temperatures you said are listed at the top of the form; open each, check it, press OK to save it.
-- A checklist: the tasks you said are done show ticked and marked; OK saves them.
+- A checklist: the tasks you said are done are marked; OK, or ticking the box, saves each one.
 - The cash-up: the amounts you said go in their lines, but count in neither the totals nor Submit until you press OK beside each one or type over it.
 - The wages: each person's total and cash paid go into the week; Save keeps them.
 - Sold out: the dishes you named are marked with the button Pepper picked; OK marks them sold out.

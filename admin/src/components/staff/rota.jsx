@@ -27,10 +27,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO, subWeeks } from 'date-fns'
-import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, ChevronDown, Eraser, UserMinus, UserPlus } from 'lucide-react'
+import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, ChevronDown, Eraser, UserMinus, UserPlus, Sparkles } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useFormFill, FilledMark, FILLED_CLASS } from '@/components/forms/fill'
+import { useFormFill, FILLED_CLASS } from '@/components/forms/fill'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import { tipsLeftText } from '@shared/tipPots.js'
 import {
@@ -318,7 +318,8 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
     if (!pepper || !canEdit || pepperPlaced.current || draft == null || removedDraft == null) return
     pepperPlaced.current = true
     const who = new Set(pepper.staff_ids ?? [])
-    const days = new Set(pepper.entries.map(e => e.work_date))
+    // The form's day, also when a change takes someone off and leaves no entry.
+    const days = new Set([pepper.day ?? selectedDay, ...pepper.entries.map(e => e.work_date)].filter(Boolean))
     // Straight into the grid, not the week's draft cache: closed unsaved, the Rota page doesn't keep it.
     setDraftRaw(prev => [
       ...(prev ?? []).filter(e => !(who.has(e.staff_id) && days.has(e.work_date))),
@@ -328,7 +329,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pepper, canEdit, draft == null, removedDraft == null, mode])
   const pepperCell = (staffId, d) => !!pepper && canEdit && fill.filled('changes') && (pepper.staff_ids ?? []).includes(staffId) &&
-    (d === selectedDay || pepper.entries.some(e => e.work_date === d))
+    (d === (pepper.day ?? selectedDay) || pepper.entries.some(e => e.work_date === d))
 
   const save = useMutation({
     // A draft kept from before a leaving date / period was set may still
@@ -480,8 +481,9 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
           <ul className="text-sm text-violet-900 list-disc pl-5">
             {(pepper.changes ?? []).map((c, i) => <li key={i}>{c.name}</li>)}
           </ul>
-          <p className="text-xs text-violet-800">In the grid below, not saved yet: check the marked cells, then Save rota.</p>
-          <FilledMark fill={fill} k="changes" />
+          <p className="text-xs text-violet-800 flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" /> Filled by Pepper, not saved yet: check the marked cells, then press Save rota.
+          </p>
         </div>
       )}
       {otherModeCount > 0 && (
@@ -576,6 +578,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                             <button type="button" disabled={!canEdit} onClick={() => toggle(st.id, d, s.id)}
                               aria-pressed={!!status} aria-label={`${st.name} ${format(parseISO(d), 'EEE')} ${s.name} ${status ? STATUS_BY_KEY[status].name : 'off'}`}
                               className={cn(cellW, 'h-11 rounded-md font-semibold touch-manipulation transition-colors',
+                                pepperCell(st.id, d) && 'ring-2 ring-violet-500 ring-offset-1',
                                 label.length > 3 ? 'text-[10px]' : 'text-xs',
                                 status ? STATUS_CLS[status] : 'bg-muted/40 text-muted-foreground/60',
                                 canEdit ? (!status && 'hover:bg-muted') : 'cursor-default')}>
@@ -594,6 +597,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                           <td key={d} className={cn('border-l p-0.5 align-top', pepperCell(st.id, d) && FILLED_CLASS)} data-pepper={pepperCell(st.id, d) ? 'yes' : undefined}>
                             <button type="button" disabled={!canEdit} onClick={() => setEditingCell({ staff: st, date: d })}
                               className={cn('w-full min-w-[92px] min-h-[44px] rounded-md px-1.5 py-1 text-xs tabular-nums text-left touch-manipulation',
+                                pepperCell(st.id, d) && 'ring-2 ring-violet-500 ring-offset-1',
                                 tone ? STATUS_SOFT[tone] : 'text-muted-foreground/60',
                                 canEdit ? 'hover:bg-muted' : 'cursor-default')}>
                               {periods.length

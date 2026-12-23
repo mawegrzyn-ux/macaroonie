@@ -214,6 +214,10 @@ test('count_stock takes only the numbers the person said this message, in digits
   const none = await pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 0 }] }, { run: false, said: 'we have run out of basmati' })
   assert.ok(none.card.lines.some(l => /^Basmati rice: 0/.test(l)), none.card.lines.join(' | '))
   await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 0 }] }, { run: false, said: 'count the basmati' }), /basmati 0/)
+  await assert.rejects(pepper(A.owner, 'count_stock', { venue: 'Stockton', counts: [{ item: 'basmati', qty: 0 }] }, { run: false, said: 'basmati, 3 out of 4 shelves checked' }), /basmati 0/,
+    '"3 out of 4" is not "out of" stock')
+  const { saidNumbers } = await import('../src/ai/tools/util.js')
+  assert.deepEqual(saidNumbers('10,000 cups and 1,5 kg'), [10000, 1.5], 'thousands commas are one number; a lone comma is a decimal')
   // The staff connector carries no words of the person's: not checked there.
   const { getApp } = await import('./support/app.mjs')
   const { makeContext } = await import('../src/ai/context.js')

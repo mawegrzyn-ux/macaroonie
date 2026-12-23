@@ -1369,8 +1369,11 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
 
+  // A new reading being created: a second persist() before it comes back
+  // (OK, then the close button) would create it twice.
+  const creatingRef = useRef(false)
   function persist(rawTemp, rawNote) {
-    if (pendingRef.current) return
+    if (pendingRef.current || creatingRef.current) return
     if (rawTemp === '') return
     const coreTemp = Number(rawTemp)
     if (Number.isNaN(coreTemp)) return
@@ -1379,6 +1382,7 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
       return
     }
     if (target.custom && !customName.trim()) return
+    creatingRef.current = true
     onCreate({
       venue_id: venueId,
       check_date: date,
@@ -1388,7 +1392,7 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
       dish_name: target.custom ? customName.trim() : null,
       core_temp_c: coreTemp,
       corrective_action: rawNote.trim() || null,
-    }, id => setCheckId(id))
+    }, id => { creatingRef.current = false; if (id) setCheckId(id) })
   }
 
   function scheduleSave(rawTemp, rawNote) {
@@ -1796,6 +1800,8 @@ export function CookingChecksPanel({ venueId, date }) {
               // Pepper's reading is saved: its line in the list goes.
               if (entryTarget.proposed) fill?.clear('checks:' + entryTarget.proposed.key)
             },
+            // A failed create lets the pop-up try again (its own error shows above).
+            onError: () => cb(null),
           })}
           onUpdate={(id, body) => updateCheck.mutate({ id, ...body })}
           onDelete={canDelete ? id => deleteCheck.mutate(id) : null}

@@ -209,6 +209,21 @@ export function WeekWagesEditor({
     return { value: wk, label: `w/c ${format(parseISO(wk), 'd MMM yyyy')}${i === 0 ? ' (last week)' : ''}` }
   }), [weekStart])
 
+  // Typing a total makes the row a fixed amount (hours x rate no longer apply)
+  // and refills Bank from the person's pay method. Pepper's pay is placed by the same rules.
+  function totalPatch(r, v) {
+    const staff = r.staff_id ? staffById[r.staff_id] : null
+    const patch = { total: v, entry_type: 'fixed', hours: '', rate: '' }
+    if (staff) {
+      const { bank } = splitPay(parseNum(v), staff.pay_method, staff.bank_amount)
+      patch.bank_amount = bank > 0 ? bank.toFixed(2) : ''
+    }
+    return patch
+  }
+  function paidPatch(r, v) {
+    return { cash_amount: v, paid_date: parseNum(v) > 0 ? (r.paid_date || payDay) : null }
+  }
+
   // Pepper's pay in a form sheet it filled (open_form's wages values): put into
   // the unsaved draft once, when the week has loaded, each row marked until
   // the person changes it or presses OK. Nothing is saved until Save.
@@ -229,18 +244,10 @@ export function WeekWagesEditor({
         next = [...next, toRow(wageEntryForStaff(member))]
         idx = next.length - 1
       }
-      const r = next[idx]
-      const patch = {}
-      if (p.total != null) {
-        Object.assign(patch, { total: String(p.total), entry_type: 'fixed', hours: '', rate: '' })
-        const member = staffById[p.staff_id]
-        if (member) {
-          const { bank } = splitPay(p.total, member.pay_method, member.bank_amount)
-          patch.bank_amount = bank > 0 ? bank.toFixed(2) : ''
-        }
-      }
-      if (p.paid != null) Object.assign(patch, { cash_amount: String(p.paid), paid_date: p.paid > 0 ? (r.paid_date || payDay) : null })
-      next[idx] = { ...r, ...patch }
+      let r = next[idx]
+      if (p.total != null) r = { ...r, ...totalPatch(r, String(p.total)) }
+      if (p.paid != null) r = { ...r, ...paidPatch(r, String(p.paid)) }
+      next[idx] = r
     }
     setDraft(next)
   }, [fill, readOnly, wagesData, config, draft, baseRows, staffById, payDay])
@@ -251,23 +258,8 @@ export function WeekWagesEditor({
     edit(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)))
   }
 
-  // Typing a total makes the row a fixed amount (hours x rate no longer apply)
-  // and refills Bank from the person's pay method.
-  function setTotal(idx, v) {
-    const r = rows[idx]
-    const staff = r.staff_id ? staffById[r.staff_id] : null
-    const patch = { total: v, entry_type: 'fixed', hours: '', rate: '' }
-    if (staff) {
-      const { bank } = splitPay(parseNum(v), staff.pay_method, staff.bank_amount)
-      patch.bank_amount = bank > 0 ? bank.toFixed(2) : ''
-    }
-    update(idx, patch)
-  }
-  function setPaid(idx, v) {
-    const r = rows[idx]
-    const paid = parseNum(v) > 0
-    update(idx, { cash_amount: v, paid_date: paid ? (r.paid_date || payDay) : null })
-  }
+  function setTotal(idx, v) { update(idx, totalPatch(rows[idx], v)) }
+  function setPaid(idx, v) { update(idx, paidPatch(rows[idx], v)) }
   const cashDueStr = r => (cashDueOf(r) > 0 ? cashDueOf(r).toFixed(2) : '')
   function payInFull(idx) {
     const r = rows[idx]
