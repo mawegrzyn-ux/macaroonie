@@ -131,11 +131,17 @@ Questions put to the owner with no answer yet, and the work that stops until the
   1015 px. Say which to build.
 - **Inventory and food cost, waiting on the owner** (the wave plan is in the session that built
   waves 1 to 3; the remaining waves are in In flight):
-  - which of the eight "idea" stories to build: `inventory.yield-from-pepper-marked`,
-    `matrix-own-venues`, `partial-accept-memory`, `count-undo`, `speed-at-scale`,
-    `quick-order-layouts`, `basket-more`, `receipt-split` (asked 22 Dec, no answer yet; the other question, merge each wave when green, was answered yes on 23 Dec);
-  - price creep alerts stay at standard prices: alerts on what was paid need a group setting naming
-    the basis they follow (`docs/claude/outstanding/stock.md` item 531);
+  - answered on 23 Dec (relayed by the roadmap session, session_01N2DW333qJQDiQd2vhFU15s): of the
+    eight "idea" stories build five, each in its wave: `inventory.partial-accept-memory` with
+    allergens (wave 3b, built), `matrix-own-venues` and `yield-from-pepper-marked` with recipes
+    (wave 4), `count-undo` with counts (wave 6), `receipt-split` with invoices and expenses (wave
+    9); leave `speed-at-scale`, `quick-order-layouts` and `basket-more` for later. A small idea
+    that would hold its wave up moves to the next wave, said in the pull request;
+  - answered on 23 Dec: price creep alerts get a group setting for the basis they follow
+    (`inventory.alerts-basis-decision`, `docs/claude/outstanding/stock.md` item 531), list prices
+    the default, built in wave 5 with margins and prices;
+  - answered on 23 Dec: the waves stay one after another (waves 6 to 9 are not run side by side
+    yet);
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -166,7 +172,10 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   kitchen and franchisor recipes. Its numbers: outstanding 533 to 559; migrations take the next
   number above main's highest (wave 3b: 397, beside the Pepper session's 396). Wave 3b (meal deal
   and stock-item allergen checks, allergen reports by venue; estimate row IF4, outstanding 533) is
-  on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), then wave 4.
+  on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), with
+  `inventory.partial-accept-memory`; then wave 4 with `matrix-own-venues` and
+  `yield-from-pepper-marked`; wave 5 adds the alerts' basis setting, wave 6 `count-undo`, wave 9
+  `receipt-split`.
   Its three wave branches hold only merged work (their worktrees in this container may remain).
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
