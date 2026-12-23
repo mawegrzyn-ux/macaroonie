@@ -133,8 +133,7 @@ export default function MobileCashUp() {
       {weekData?.submit_mode === 'weekly' && (
         <div className="flex items-center justify-between gap-2 rounded-lg border bg-background p-2.5" data-testid="mobile-cash-weekly">
           <p className="text-xs text-muted-foreground">This venue submits the whole week in one go.</p>
-          <WeekSubmitButton venueId={venueId} weekStart={weekStart} days={weekData?.days}
-            settings={{ submit_mode: 'weekly' }} />
+          <WeekSubmitButton venueId={venueId} weekStart={weekStart} />
         </div>
       )}
 

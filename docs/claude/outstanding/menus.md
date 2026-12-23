@@ -59,3 +59,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - `plainChars()` cleans invisible characters, no-break spaces and odd line breaks; it leaves typographic quotes and dashes in (the spec's guard rail 13 says it removes typographic quotes). They are fine in a design's words, which are data, not code.
 - A dish or section name in the design that isn't in this menu is not checked: Pepper is told to name only the menu's, and the dish blocks print from the menu anyway.
 - The design's Save still trusts `LayoutBody` alone for what a block's `ref` points at (a section or dish id of another menu draws nothing): not new with Pepper, whose answer never changes a `ref`.
+
+**757. A typed price doesn't count until the box loses the cursor, and Publish before saving reads as done** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- In the menu editor (`admin/src/pages/Menus.jsx`) a price typed into a dish counts only once the box loses the cursor: until then the top bar still says "Saved" and the row shows the old price, and Enter does nothing. A careful person who sees "Saved" and leaves loses the price.
+- Pressing Publish with unsaved changes shows a green "Live, nothing waiting" directly above "You have unsaved changes. Save them first: publishing uses the saved menu.", and the window has no Save button: close, save, open it again.
+- The Publish button's state ("Live, nothing waiting", "1 change not live") is a hover tooltip only. The only way into a menu from the list is a 37 by 28 px text link.
+- The menu editor's half of item 743 (a dish's bin deleting at one tap, fixed 23 Dec 2026, with what is left) is recorded with it in `docs/claude/outstanding/bookings.md`.

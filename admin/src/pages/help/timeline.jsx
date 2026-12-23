@@ -126,12 +126,14 @@ export function Section() {
 
       <H3>Drag to reschedule (desktop)</H3>
       <P>
-        Click and drag any booking tile to move it. Release to confirm. The booking is updated
-        immediately and broadcast to all other logged-in users.
+        Click and drag any booking tile to move it. While you drag, the black label above the tile says
+        what letting go will save: the time and the table, for example
+        <strong> 19:00 to 20:30 · T3</strong>. Release to save it. Everyone else sees the change straight
+        away. No email goes to the guest.
       </P>
       <div className="space-y-2 mb-4">
         {[
-          ['Same row, new time', 'Drag left or right — the booking moves to the new time, keeping its current table and duration.'],
+          ['Same row, new time', 'Drag left or right — the booking moves to the new time in steps of 15 minutes, keeping its current table and duration.'],
           ['Different table row, same or new time', 'Drag up or down (with or without a horizontal shift) — the system automatically finds the best table arrangement for the booking\'s party size anchored to the table you drop onto. See smart allocation below.'],
         ].map(([label, desc]) => (
           <div key={label} className="flex gap-3 items-start border rounded-lg px-3 py-2.5 text-sm">
@@ -140,6 +142,22 @@ export function Section() {
           </div>
         ))}
       </div>
+      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
+        <li><strong>Only changing the table?</strong> A small wobble sideways keeps the time, wherever the tile is on the screen.</li>
+        <li><strong>Need a time that is off the screen?</strong> Drag the tile sideways to the left or right edge of the grid and hold it there: the grid scrolls until you move back from the edge.</li>
+        <li><strong>T3 + more</strong> on the label means the party is too big for T3 alone, so T3 will be joined to other tables (see smart allocation below).</li>
+      </ul>
+
+      <H3>Undo a move</H3>
+      <P>
+        After a move, a line at the bottom of the Timeline says what was saved, for example
+        <strong> Moved Alex Smith to T3, 19:00 to 20:30.</strong> It also names anyone who was moved to
+        make room. Tap <strong>Undo</strong> to put the booking back on its old table and time, and
+        everyone who made room back on theirs. The line stays for 30 seconds, or until you close it,
+        move another booking or change the day. If the booking has been changed since, Undo leaves it as it is. If someone else has the old table by then, Undo never moves
+        them: a red line says why it could not put everything back. A move that can&apos;t be saved says why in a red line too, and the
+        booking stays where it was.
+      </P>
 
       <H3>Smart allocation on cross-table drop</H3>
       <P>
@@ -205,7 +223,8 @@ export function Section() {
       <H3>Hold to drag (mobile / touch screen)</H3>
       <P>
         On a touch device, tap a booking tile to open the detail drawer. To drag it, press and hold
-        for <strong>0.25 seconds</strong> until the tile activates, then drag to the new position.
+        for <strong>0.25 seconds</strong> until the tile activates, then drag to the new position. The
+        label above the tile and Undo work the same as with a mouse.
         A short tap always opens the drawer — a long press starts the drag.
       </P>
 

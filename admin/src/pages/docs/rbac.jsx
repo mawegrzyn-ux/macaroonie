@@ -33,7 +33,13 @@ export function Section() {
         <Mono>MODULE_GROUPS</Mono> in <Mono>modules.js</Mono> bundles tightly-coupled
         modules under one master switch. The Modules tab in <Mono>/access</Mono> toggles
         GROUPS, not individual modules — so disabling Bookings hides every booking-related
-        nav entry at once.
+        nav entry at once. Switching a group off asks first, inline in its row;{' '}
+        <Mono>switchAsk()</Mono> in <Mono>admin/src/lib/accessAsks.js</Mono> (pure) says when and in what
+        words. The switch reaches every route behind <Mono>requirePermission()</Mono>, reads too, the
+        tills&apos; <Mono>/pos-api</Mono> (403 <Mono>pos_off</Mono>) and the screens&apos;{' '}
+        <Mono>/screen-api</Mono> (403 <Mono>screens_off</Mono>); the guests&apos; routes (widget, ordering,
+        the website) don&apos;t read it. A new reader of <Mono>tenant_modules</Mono> outside the office
+        changes those words too.
       </P>
       <DataTable
         head={['Group', 'Modules in the group']}

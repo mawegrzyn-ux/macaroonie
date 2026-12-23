@@ -217,3 +217,45 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - An expired request's link still opens (it says the link has expired); a staff member can ask again on the same booking.
 - Fix round (23 Dec 2026): a fee charge left `charging` with no answer from Stripe waits for staff to press Charge again (it repeats the same call, never charging twice); nothing retries it by itself. A charge still `processing` is settled by the webhook only if the platform's Connect endpoint (or the own endpoint) sends `payment_intent.succeeded` for it.
 - A booking closed by a path other than the staff status route or the guest's cancel (Pepper's change_booking, a delete) has its open links closed by the minute sweep, not at once; a payment in that minute is refunded.
+
+**740. A drag on the Timeline moved a booking by hours** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
+- ~~A booking dragged one row down near the grid's edge, with a 3 px wobble, went from 19:00 to 23:15: the grid scrolled under the pointer and the scroll counted as time.~~ `components/bookings/timelineDrag.js`: the time is kept until the pointer itself has gone 16 px sideways, the tile says what letting go saves, and a line says what moved, with Undo.
+- Left: `/relocate` never finds a combination when its tables have no section (`api/src/routes/bookings.js`: postgres.js gives the text 'NULL' for a null inside an array, so the section check fails and staff read "No table combination is configured").
+- Left: Undo is several requests, so one refused part way leaves the earlier ones (the page refreshes and says why); it isn't offered when someone moved to make room isn't in that day's list. A tile can be dragged past midnight and the label doesn't say it is the next day. Changing a booking's length by its edge has no message and no Undo.
+
+**741. Nothing confirms a new booking, and step two forgets the time** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- After Confirm in the office's New booking window (`admin/src/components/bookings/NewBookingModal.jsx`) the window closes and that is all. On the same day the row appears in the list with no mark; for another day the page looks exactly as it did before, because the list still shows today. Say what was booked (name, covers, day, time, table) where the person is looking, with the way to it.
+- Step two, Guest details, shows the date as `2026-12-24` and nothing else: no time, table or venue to read back to the caller.
+- Tapping an empty cell on the Timeline opens New booking and at once a second window on top of it, Manual allocation.
+
+**742. Walk In beside Continue made a seated booking for a later time at one tap** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
+- ~~With 21:30 picked in the morning, one tap on Walk In booked and seated it.~~ A walk-in more than 30 minutes from now, either way, asks first in the window (`walkInAsk.js`), in New booking and in Manual allocation; one for now is still one tap.
+
+**743. The Cancelled status cancelled at one tap; so did a dish's bin in the menu editor** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
+- ~~The booking panel's Cancelled chip and the list's status menu cancelled at once, and emailed the guest.~~ Both ask, saying whether the guest is emailed, what happens to a deposit and that the table is free (`statusAsk()` in `statuses.js`). The other statuses stay one tap: they email nobody and go back at one tap.
+- ~~A dish's bin, in its row and its panel, a footer note's bin, and Detach on an option group with prices of the dish's own acted at once.~~ They ask (`components/menus/removeAsk.js`).
+- Left, one tap still (menus): a combo step's choice (`ComboEditor.jsx`) and a tax exception (`TaxBox.jsx`), which can hold settings someone would have to set again; Detach while the option group library hasn't loaded, when every group reads as deleted.
+
+**744. The table chooser adds the tapped table instead of moving the booking** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- In the booking panel's table edit (`admin/src/components/bookings/TablePicker.jsx`), tapping another table keeps the old one chosen and offers "Save past the limits" for the pair ("T1 + T3 isn't one of the venue's combinations: it is added to them"); the old table has to be tapped off as well. A plain move should be one tap, and joining tables the deliberate act.
+- The tiles show neither the seats nor whether the table is free at that time.
+- In the time form End doesn't follow Start: Start changed from 23:15 to 19:00 left End at 00:45 until Save.
+
+**745. Closing a day says nothing about the bookings already on it, and a closed day has no label** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- A schedule exception that closes a date saves without a word when bookings are already taken for it; they stay Confirmed. Say how many there are and offer the list.
+- The Timeline greys a closed day's rows with the same grey as outside opening hours and names no closure; the Bookings list shows nothing. Another signed-in browser that had the day open still drew it as open 15 seconds after the closure was saved, until a reload.
+- For View only, Schedule's switches, pencils, "+ Add sitting" and "New exception" look live and do nothing; the notice is at the top only and has scrolled away by the exceptions.
+- Closing one date is called a "Schedule exception", at the foot of the page (1,244 px down an 800 px screen), and its form opens below the fold.
+
+**746. Schedule's weekly day switch closed that day every week at one tap** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
+- ~~Pressed on a test venue: one tap on Monday's switch took guests from 38 times on a Monday to none, every week, under a line that read as the way to close one date.~~ Switching a day off asks first, on the week and inside an exception (`scheduleAsk.js`); the intro says how one date is closed.
+- ~~Switching a day on inside an exception closed it to guests with nothing said (39 times to none on the test venue).~~ It asks, and opens the new sitting's form. Left: a day given its own times can't go back to "uses base schedule" without deleting the exception.
+- Left: the bin on a sitting deletes it at one tap, on the week and in exceptions (read in the code, not pressed).
+
+**747. A guest who books by phone with no email never becomes a customer** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- A staff booking with no email makes no customer record and nothing says so: Customers finds neither the name nor the number, so a host can't keep a note on a regular who books by phone. Decide the rule (a customer by phone number).
+- The phone search wants the exact digits: "0770 090 0111" doesn't find 07700900111.
+- Customers for a role that can't edit shows no Edit button and no View only line. At 1280 px the admin's search box is 54 px wide beside Newsletter, Import CSV and Add customer.
+
+**754. Booking rules shows nothing after Save on four of its five buttons** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
+- `admin/src/pages/Rules.jsx`: four of the five sections give no sign that Save worked (no "Saved", no tick, no change in the button). One pattern for every Save comes with the redesign's kit (a Save that says Saved beside it, and marks unsaved changes).

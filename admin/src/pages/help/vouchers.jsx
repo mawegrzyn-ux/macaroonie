@@ -456,8 +456,8 @@ export function Section() {
         back to the Designs list. Reloading the page or closing the browser tab asks too.
       </P>
       <InfoBox type="warn">
-        The sidebar, your browser&apos;s Back button and the search (Ctrl K) don&apos;t ask: leaving a design, the
-        Settings tab or the card designer that way drops changes not saved. Press Save first.
+        The sidebar and the search (Ctrl K) ask too. Your browser&apos;s Back button doesn&apos;t: leaving a design,
+        the Settings tab or the card designer that way drops changes not saved. Press Save first.
       </InfoBox>
 
       <H3>Designing the voucher card</H3>

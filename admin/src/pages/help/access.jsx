@@ -20,9 +20,21 @@ export function Section() {
 
       <H3>Modules tab — turn product areas on or off</H3>
       <P>
-        Each toggle controls a group of related features. Disabling a group hides every
-        nav entry it contains for everyone in your tenant — including owners — and the
-        API rejects mutations on those routes. Easy to turn back on.
+        Each switch turns a whole area on or off for everyone, owners included. While an area is
+        off, its pages leave the menu and nobody can change anything in it. Nothing is deleted:
+        switch it back on and it is all there.
+      </P>
+      <P>
+        Switching an area <strong>off</strong> asks first, under its name: <strong>Yes, switch it
+        off</strong> does it, <strong>Keep it on</strong> leaves everything as it was. Switching one
+        back <strong>on</strong> is one tap. Only an owner can use the switches; everyone else sees
+        them greyed out, with a View only bar at the top.
+      </P>
+      <P>
+        The switches are about your team&apos;s pages, not your guests: with Bookings or Online
+        ordering off, guests can still book and order online, and with Website CMS off the website
+        stays up. Two reach further: <strong>Till (POS)</strong> cuts off the tills, kiosks and kitchen
+        screens as well, and <strong>Menu screens</strong> the screens on the wall. The question says so.
       </P>
       <DataTable
         head={['Group', 'Includes', 'When to disable']}
