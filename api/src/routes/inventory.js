@@ -69,6 +69,7 @@ import { unitChoices, unitNameProblem } from '../../../shared/costing.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { markUsageDirty } from '../services/stockUsageSvc.js'
 import { ALLERGEN_KEYS, allergenListProblem, SOURCE_MAX } from '../../../shared/allergenCheck.js'
 import { energyProblem, KCAL_MAX_100G, KCAL_MAX_EACH, KCAL_SOURCE_MAX } from '../../../shared/calorieCheck.js'
 
@@ -389,7 +390,7 @@ const toNum = v => {
   return Number.isFinite(n) ? n : NaN
 }
 
-async function runImport(tx, tenantId, rows, by, changed = null, energyChanged = null) {
+async function runImport(tx, tenantId, rows, by, changed = null, energyChanged = null, yieldChanged = null) {
   const out = { rows: rows.length, items_created: 0, items_matched: 0, categories_created: 0, suppliers_created: 0,
                 quotes_created: 0, quotes_updated: 0, prices_changed: 0, barcodes_set: 0, custom_set: 0, sizes_set: 0,
                 errors: [], notes: [], required_missing: [] }
@@ -494,6 +495,7 @@ async function runImport(tx, tenantId, rows, by, changed = null, energyChanged =
         Object.assign(item, set)
         out.sizes_set++
         if (set.kcal_per_100g !== undefined || set.kcal_each !== undefined) energyChanged?.push(item.id)
+        if (set.yield_pct !== undefined) yieldChanged?.push(item.id)
       }
       if (itemCode.code && itemCode.code !== item.barcode) {
         await tx`UPDATE inv_items SET barcode = ${itemCode.code}, updated_at = now() WHERE id = ${item.id} AND tenant_id = ${tenantId}`
@@ -977,6 +979,8 @@ export default async function inventoryRoutes(app) {
       await writeCustom(tx, req.tenantId, 'purchasing.items', item.id, await customValues(tx, req.tenantId, 'purchasing.items', custom))
       // Its energy changed: the calorie checks of the dishes using it (phase 8b).
       if (energyMoved) await allergensChanged(tx, req, { kind: 'item', itemIds: [item.id] })
+      // Its yield moved: what sales took of it is worked out again (inventory.usage-marks-more).
+      if (fields.yield_pct !== undefined && Number(fields.yield_pct) !== Number(item.yield_pct)) await markUsageDirty(tx, req.tenantId)
       return (await loadItems(tx, req.tenantId, [item.id]))[0]
     })
   })
@@ -1072,8 +1076,9 @@ export default async function inventoryRoutes(app) {
         INSERT INTO inv_item_units (tenant_id, item_id, name, base_qty)
         VALUES (${req.tenantId}, ${item.id}, ${b.name}, ${b.base_qty})`
       await touchItem(tx, req.tenantId, item.id)
-      // A size for a unit a recipe line gave it in: what goes in is known now (calories, phase 8b).
+      // A size for a unit a recipe line gave it in: what goes in is known now (calories, phase 8b; usage from sales).
       await allergensChanged(tx, req, { kind: 'item', itemIds: [item.id] })
+      await markUsageDirty(tx, req.tenantId)
       return (await loadItems(tx, req.tenantId, [item.id]))[0]
     })
   })
@@ -1103,7 +1108,10 @@ export default async function inventoryRoutes(app) {
            WHERE id = ${item.id} AND tenant_id = ${req.tenantId}`
       }
       await touchItem(tx, req.tenantId, item.id)
-      if (b.base_qty !== undefined && Number(b.base_qty) !== Number(unit.base_qty)) await allergensChanged(tx, req, { kind: 'item', itemIds: [item.id] })
+      if (b.base_qty !== undefined && Number(b.base_qty) !== Number(unit.base_qty)) {
+        await allergensChanged(tx, req, { kind: 'item', itemIds: [item.id] })
+        await markUsageDirty(tx, req.tenantId)
+      }
       return (await loadItems(tx, req.tenantId, [item.id]))[0]
     })
   })
@@ -1393,10 +1401,13 @@ export default async function inventoryRoutes(app) {
       await withTenant(req.tenantId, async tx => {
         const changed = []
         const energyChanged = []
-        result = await runImport(tx, req.tenantId, rows, req.user?.email ?? null, changed, energyChanged)
+        const yieldChanged = []
+        result = await runImport(tx, req.tenantId, rows, req.user?.email ?? null, changed, energyChanged, yieldChanged)
         if (b.dry_run) throw new DryRun()
         // Energy set by the import: the calorie checks of the dishes using those items.
         if (energyChanged.length) await allergensChanged(tx, req, { kind: 'item', itemIds: energyChanged })
+        // A yield set by the import: what sales took off stock is worked out again (inventory.usage-marks-more).
+        if (yieldChanged.length) await markUsageDirty(tx, req.tenantId)
         // The prices and packs the import set: price creep (never for a dry run, which is rolled back).
         if (changed.length) {
           await priceChanged(tx, req, { quoteIds: changed, source: 'import' })

@@ -20,11 +20,30 @@ import { format, addDays, parseISO } from 'date-fns'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { FoodCostWeek, useSeesFoodCost } from '@/components/stock/FoodCostWeek'
+import { FoodCostWeek, useFoodCostWeek, useSeesFoodCost } from '@/components/stock/FoodCostWeek'
 import { pounds, qty } from '@/components/stock/shared'
 
 const pct = n => (n == null ? '–' : (Math.round(n * 10) / 10).toFixed(1) + '%')
 const penceMoney = p => (p == null ? '–' : pounds(Number(p) / 100))
+
+/**
+ * The week a stock widget shows (inventory.dashboard-trading-week): the
+ * dashboard's, and while the dashboard is on today the venue's own trading
+ * week, which is still last week between midnight and its day start on a
+ * Monday. null while that is being asked.
+ */
+function useStockWeek(venueId, ctx) {
+  const api = useApi()
+  const onToday = ctx.date === format(new Date(), 'yyyy-MM-dd')
+  const { data, error } = useQuery({
+    queryKey: ['stock-trading-week', venueId, ctx.date],
+    queryFn: () => api.get(`/stock/venues/${venueId}/week`),
+    enabled: !!venueId && onToday,
+    staleTime: 60_000,
+  })
+  if (!onToday || error) return ctx.weekStart
+  return data?.week_start || null
+}
 const weekWords = start => format(parseISO(start), 'd MMM') + ' to ' + format(addDays(parseISO(start), 6), 'd MMM')
 
 function Note({ children, testid }) {
@@ -49,22 +68,18 @@ function More({ to, children }) {
 
 function FoodCostWidget({ venueId, ctx }) {
   const sees = useSeesFoodCost()
-  const api = useApi()
-  const { data } = useQuery({
-    queryKey: ['stock-food-cost-week', venueId, ctx.weekStart],
-    queryFn: () => api.get(`/stock/venues/${venueId}/food-cost/week?start=${ctx.weekStart}`),
-    enabled: sees && !!venueId,
-    staleTime: 60_000,
-  })
+  const week = useStockWeek(venueId, ctx)
+  const { data } = useFoodCostWeek(venueId, week, sees)
   if (!sees) return <Note testid="widget-food-cost-hidden">Food cost % is a share of sales: it needs Till reports view as well as Costing view.</Note>
+  if (!week) return <Loading />
   return (
     <div className="space-y-3" data-testid="widget-food-cost">
-      <p className="text-xs text-muted-foreground">Week of {weekWords(ctx.weekStart)}</p>
-      <FoodCostWeek venueId={venueId} weekStart={ctx.weekStart} compact />
+      <p className="text-xs text-muted-foreground">Week of {weekWords(week)}</p>
+      <FoodCostWeek venueId={venueId} weekStart={week} compact />
       {data?.recent?.length > 0 && (
         <div className="border rounded-xl overflow-hidden">
           <div className="section-head px-3 py-2 text-xs font-semibold grid grid-cols-[1fr_auto_auto] gap-3">
-            <span>Closed periods</span><span className="w-14 text-right">Actual</span><span className="w-14 text-right">Theory</span>
+            <span>Closed periods, food</span><span className="w-14 text-right">Actual</span><span className="w-14 text-right">Theory</span>
           </div>
           <div className="divide-y">
             {data.recent.map(p => (
@@ -85,18 +100,19 @@ function FoodCostWidget({ venueId, ctx }) {
 
 function WasteWidget({ venueId, ctx }) {
   const api = useApi()
-  const to = format(addDays(parseISO(ctx.weekStart), 6), 'yyyy-MM-dd')
+  const week = useStockWeek(venueId, ctx)
+  const to = week && format(addDays(parseISO(week), 6), 'yyyy-MM-dd')
   const { data, isLoading, error } = useQuery({
-    queryKey: ['stock-waste-summary', venueId, ctx.weekStart, 'reason'],
-    queryFn: () => api.get(`/stock/venues/${venueId}/waste/summary?from=${ctx.weekStart}&to=${to}&by=reason`),
-    enabled: !!venueId,
+    queryKey: ['stock-waste-summary', venueId, week, 'reason'],
+    queryFn: () => api.get(`/stock/venues/${venueId}/waste/summary?from=${week}&to=${to}&by=reason`),
+    enabled: !!venueId && !!week,
   })
-  if (isLoading) return <Loading />
+  if (isLoading || !week) return <Loading />
   if (error) return <Failed error={error} />
   return (
     <div className="space-y-2" data-testid="widget-waste">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Week of {weekWords(ctx.weekStart)} · {data.entries} {data.entries === 1 ? 'entry' : 'entries'}{data.till_voids ? ', ' + data.till_voids + ' till voids' : ''}</p>
+        <p className="text-xs text-muted-foreground">Week of {weekWords(week)} · {data.entries} {data.entries === 1 ? 'entry' : 'entries'}{data.till_voids ? ', ' + data.till_voids + ' till voids' : ''}</p>
         {data.sees_values && <span className="text-sm font-semibold tabular-nums" data-testid="widget-waste-total">{pounds(data.value)}</span>}
       </div>
       {data.rows.length === 0
@@ -162,12 +178,13 @@ function VarianceWidget({ venueId }) {
 
 function MarginsWidget({ venueId, ctx }) {
   const api = useApi()
+  const week = useStockWeek(venueId, ctx)
   const { data, isLoading, error } = useQuery({
-    queryKey: ['stock-margins-by-menu', venueId, ctx.weekStart],
-    queryFn: () => api.get(`/stock/venues/${venueId}/margins-by-menu?start=${ctx.weekStart}`),
-    enabled: !!venueId,
+    queryKey: ['stock-margins-by-menu', venueId, week],
+    queryFn: () => api.get(`/stock/venues/${venueId}/margins-by-menu?start=${week}`),
+    enabled: !!venueId && !!week,
   })
-  if (isLoading) return <Loading />
+  if (isLoading || !week) return <Loading />
   if (error) return <Failed error={error} />
   const sales = data.sees_sales
   return (
@@ -187,7 +204,7 @@ function MarginsWidget({ venueId, ctx }) {
               {data.menus.map(m => (
                 <div key={m.menu_id || 'none'} className={cn('px-3 py-2 text-sm grid gap-3 items-center', sales ? 'grid-cols-[1fr_auto_auto_auto]' : 'grid-cols-[1fr_auto_auto]')}
                   data-testid="widget-margins-menu" data-menu={m.menu || 'none'}>
-                  <span className="min-w-0 truncate">{m.menu || 'Not on a menu now'}{m.uncosted_qty > 0 && <span className="block text-xs text-muted-foreground">{Math.round(m.uncosted_qty)} sold without a full recipe</span>}</span>
+                  <span className="min-w-0 truncate">{m.menu || 'Not on a menu now'}{m.uncosted_qty > 0 && <span className="block text-xs text-muted-foreground">{Math.round(m.uncosted_qty)} sold without a full recipe{sales ? ', left out of GP and cost %' : ''}</span>}</span>
                   {sales && <span className="w-20 text-right tabular-nums">{penceMoney(m.net_pence)}</span>}
                   <span className="w-20 text-right tabular-nums">{sales ? penceMoney(m.gp_pence) : penceMoney(m.cost_pence)}</span>
                   <span className="w-14 text-right tabular-nums">{sales ? pct(m.cost_pct) : Math.round(m.qty)}</span>

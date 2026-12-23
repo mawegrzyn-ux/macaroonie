@@ -34,12 +34,18 @@
 //   - Closed periods never change (D9; phase 6a, migration 312): a day
 //     inside a closed period (isDayClosed(), from the venue's closed periods
 //     read once per run) is never worked out again. When its sales change
-//     after all (a late sale), what it would be now less what was kept is
-//     kept apart (keepLateUsage(): stock_usage_late) and lands in the next
-//     open period, marked. A closed day is compared, and its late sales worked
+//     after all (a late sale), the lines sold now less the lines it was kept
+//     with (its mark's `sold`, migration 405) are worked out by themselves and
+//     kept apart (keepLateUsage(): stock_usage_late, and its dishes beside the
+//     day's own in dish_cost_days with late_id), landing in the next open
+//     period, marked: a recipe changed since the day was closed is never in
+//     them. A closed day is compared, and its late sales worked
 //     out, under the refunds setting it was kept with (its mark says it), so
 //     switching the setting never makes late sales of days whose sales are
 //     the same.
+//   - Each item's quantity is also kept by what used it, food, drinks or retail
+//     goods (kinds; shared/drinks.js: a dish is a drink by its menu section), so
+//     food cost % and drink cost % can be told apart (migration 405).
 //   - Costs are pounds per base unit at the day's last sale: the weighted average
 //     paid at the venue carried through its ledger, else the last paid (costLookup()),
 //     else the standard price (chooseQuote()); none is a gap, the dish is
@@ -54,6 +60,8 @@
 //   keptRefunds(fingerprint, fallback)   the refunds setting a day's mark was worked out with
 //   workDays(tx, tenantId, venueId, days, { settings, now })   the days worked out, nothing written
 //   computeDays(tx, tenantId, venueId, days, { fingerprints, now })
+//   soldKey(line)         a sold line as the day's mark keeps it (what it is, never when)
+//   changedLines(was, now)   the lines sold now and not then, and those then and not now (qty below zero)
 //   keepLateUsage(tx, tenantId, venueId, days, { fingerprints })   closed days' late sales
 //   runVenueUsage(tx, tenantId, venueId, { days, force, now })
 //   claimVenue(tx, tenantId, venueId) / releaseVenue(...)   a manual Recompute's lease
@@ -65,7 +73,7 @@ import { isCombo } from '../../../shared/combos.js'
 import { loadSoldLines, loadPickMix, coverageCtx, SOLD_FROM, gloriaDayRows } from './recipeCoverageSvc.js'
 import { costLookup, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
 import { closedRanges, dayInRanges, landingPeriod } from './stockVarianceSvc.js'
-import { isFoodSale } from '../../../shared/variance.js'
+import { isDrinkSection, drinkSections, saleKind } from '../../../shared/drinks.js'
 
 export const USAGE_DAYS = 14
 export const RECOMPUTE_MAX_DAYS = 31
@@ -111,6 +119,10 @@ export async function markUsageDirty(tx, tenantId, { venueIds = null, from = nul
     SELECT v.id, v.tenant_id, COALESCE(${from}::date, current_date - ${USAGE_DAYS}::int), now()
       FROM venues v
      WHERE v.tenant_id = ${tenantId} ${ids ? tx`AND v.id = ANY(${ids}::uuid[])` : tx``}
+       -- Only a group the job works for (sweepStockUsage()'s test), or a venue it has worked before:
+       -- a menu or an item saved by a group with no recipes starts nothing.
+       AND (EXISTS (SELECT 1 FROM recipes r WHERE r.tenant_id = v.tenant_id)
+            OR EXISTS (SELECT 1 FROM stock_usage_venues u WHERE u.venue_id = v.id AND u.tenant_id = v.tenant_id))
     ON CONFLICT (venue_id) DO UPDATE
        SET dirty_from = LEAST(COALESCE(stock_usage_venues.dirty_from, EXCLUDED.dirty_from), EXCLUDED.dirty_from),
            dirty_at = now()
@@ -127,14 +139,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
  * recipeLinks.js, recipeOptions.js call it), before the answer goes out, so
  * the next run works the open days out again. A change for one venue (a body
  * naming venue_id) marks that venue; anything else every venue of the group.
- * skip: paths whose writes change no recipe (a preview). Never fails the change.
+ * skip: paths whose writes change no recipe (a preview). only: just these
+ * (['PATCH /:id', ...], as the plugin registers them: routes/menus.js, where a
+ * menu's venue says nothing about where its dishes sell, so every venue is
+ * marked). Never fails the change.
  */
-export function marksUsageOnChange(app, { skip = [] } = {}) {
+export function marksUsageOnChange(app, { skip = [], only = null } = {}) {
   app.addHook('onSend', async (req, reply, payload) => {
     if (req.method === 'GET' || req.method === 'HEAD' || reply.statusCode >= 300 || !req.tenantId) return payload
     const path = String(req.routeOptions?.url || req.url || '')
     if (skip.some(s => path.endsWith(s))) return payload
-    const venue = typeof req.body?.venue_id === 'string' && UUID.test(req.body.venue_id) ? [req.body.venue_id] : null
+    if (only && !only.some(o => { const [method, end] = o.split(' '); return method === req.method && path === app.prefix + (end === '/' ? '' : end) })) return payload
+    const venue = !only && typeof req.body?.venue_id === 'string' && UUID.test(req.body.venue_id) ? [req.body.venue_id] : null
     await withTenant(req.tenantId, tx => markUsageDirty(tx, req.tenantId, { venueIds: venue }))
       .catch(err => req.log?.warn?.({ err: err?.message }, 'Usage not marked for recomputing'))
     return payload
@@ -231,8 +247,11 @@ export function keptRefunds(fingerprint, fallback = false) {
 }
 
 async function loadSettings(tx, tenantId) {
-  const [s] = await tx`SELECT refunds_return_stock FROM stock_settings WHERE tenant_id = ${tenantId}`
-  return { refunds: !!s?.refunds_return_stock }
+  const [[s], [c]] = await Promise.all([
+    tx`SELECT refunds_return_stock FROM stock_settings WHERE tenant_id = ${tenantId}`,
+    tx`SELECT drink_sections FROM costing_settings WHERE tenant_id = ${tenantId}`,
+  ])
+  return { refunds: !!s?.refunds_return_stock, drinks: drinkSections(c?.drink_sections) }
 }
 
 /**
@@ -291,20 +310,68 @@ const NO_DISH = {
 }
 const NO_COST = name => ({ reason: 'no_cost', text: name + ' has no price here: nothing paid at this venue and no supplier price', fix: 'Add a supplier price for ' + name + ' on the Inventory page, or book a delivery in.' })
 
+// ── The lines a day was worked out from (inventory.late-sales-apart) ──
+
+const optOf = o => ({
+  ...(o.option_id ? { option_id: o.option_id } : { group: o.group ?? null, label: o.label ?? null }),
+  ...(o.prefix ? { prefix: o.prefix } : {}), ...(o.qty != null && Number(o.qty) !== 1 ? { qty: Number(o.qty) } : {}),
+})
+const pickOf = p => ({
+  ...(p.step_id ? { step_id: p.step_id } : {}), item_id: p.item_id || p.dish_id || null,
+  ...(Array.isArray(p.options) ? { options: p.options.filter(Boolean).map(optOf) } : {}),
+  ...(!Array.isArray(p.options) && Array.isArray(p.modifiers) ? { modifiers: p.modifiers.filter(m => m?.option_id).map(optOf) } : {}),
+})
+
+/**
+ * A sold line (loadSoldLines()) as its day's mark keeps it: what was sold,
+ * where and for how much, its options and picks, and nothing about when (a
+ * line saved again unchanged is the same line).
+ */
+export function soldKey(l) {
+  return {
+    channel: l.channel, dish_id: l.dish_id ?? null, name: l.name ?? null, qty: round4(l.qty || 0),
+    sales_pence: Math.round(Number(l.sales_pence) || 0), net_pence: Math.round(Number(l.net_pence) || 0),
+    revenue_stream_id: l.revenue_stream_id ?? null, order_type_id: l.order_type_id ?? null,
+    options: (l.options || []).filter(Boolean).map(optOf), picks: Array.isArray(l.picks) ? l.picks.filter(Boolean).map(pickOf) : null,
+    mapping: l.mapping ?? null,
+  }
+}
+
+/**
+ * What changed between the lines a day was kept with (soldKey()s, from jsonb:
+ * its keys in any order) and the ones sold now: those only now as they are,
+ * those only then with their quantity and money below zero. Lines alike are
+ * told apart by how many there are.
+ */
+export function changedLines(was = [], now = []) {
+  const key = l => JSON.stringify(soldKey(l))
+  const left = new Map()
+  for (const l of was || []) { const k = key(l); left.set(k, [...(left.get(k) || []), l]) }
+  const added = []
+  for (const l of now || []) {
+    const same = left.get(key(l))
+    if (same?.length) same.pop()
+    else added.push(l)
+  }
+  const gone = [...left.values()].flat().map(l => ({ ...l, qty: -l.qty, sales_pence: -l.sales_pence, net_pence: -l.net_pence }))
+  return { added, gone }
+}
+
 /**
  * Work these days out at one venue from their sales, writing nothing:
  * { usageRows, dishRows, counts (day -> { lines, uncosted }), lastAt (day ->
  * the day's last sale), lines (the sold lines read), settings }. computeDays()
- * writes what it gives; a closed day's late sales are what it gives less what
- * was kept (keepLateUsage()).
+ * writes what it gives. sold: these lines instead of the days' own (a closed
+ * day's late ones, keepLateUsage()); costAt: Map day -> the moment its items
+ * are costed at, else the day's last sale.
  */
-export async function workDays(tx, tenantId, venueId, days, { settings = null, now = new Date() } = {}) {
+export async function workDays(tx, tenantId, venueId, days, { settings = null, now = new Date(), sold: given = null, costAt = null } = {}) {
   const set = settings || await loadSettings(tx, tenantId)
   const want = new Set(days)
   const from = days.reduce((a, b) => (a < b ? a : b))
   const to = days.reduce((a, b) => (a > b ? a : b))
   const [sold, { ctxFor }, moments] = await Promise.all([
-    loadSoldLines(tx, tenantId, { venueId, from, to, refunds: set.refunds }),
+    given || loadSoldLines(tx, tenantId, { venueId, from, to, refunds: set.refunds }),
     coverageCtx(tx, tenantId),
     countMoments(tx, tenantId, venueId, from, to),
   ])
@@ -369,25 +436,31 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
     const split = splitOf.get(l.day)
     const before = split != null && t.getTime() <= split
     if (before && (!beforeAt.has(l.day) || t > beforeAt.get(l.day))) beforeAt.set(l.day, t)
+    const dish = l.dish_id ? ctx.dishes.get(l.dish_id) : null
+    // Food, a drink or retail goods (shared/drinks.js), for the dish's sales and for what it took off alike.
+    const drink = !!dish && isDrinkSection({ id: dish.section_id, title: dish.section, menu: dish.menu }, set.drinks)
+    const kind = saleKind({ item_type: dish?.item_type ?? null, left_out: leftOut, drink })
     for (const i of u?.items || []) {
       const k = l.day + '|' + i.item_id
-      const row = usage.get(k) || usage.set(k, { day: l.day, item_id: i.item_id, qty: 0, before: 0, channels: {} }).get(k)
+      const row = usage.get(k) || usage.set(k, { day: l.day, item_id: i.item_id, qty: 0, before: 0, channels: {}, kinds: {} }).get(k)
       row.qty += i.qty_base
+      if (kind) row.kinds[kind] = round4((row.kinds[kind] || 0) + i.qty_base)
       if (before) row.before += i.qty_base
       row.channels[l.channel] = round4((row.channels[l.channel] || 0) + i.qty_base)
     }
-    const dish = l.dish_id ? ctx.dishes.get(l.dish_id) : null
     const key = [l.day, l.channel, l.dish_id || 'name:' + String(l.name).toLowerCase(), scope.revenue_stream_id, scope.order_type_id].join('|')
     const d = dishes.get(key) || dishes.set(key, {
       day: l.day, channel: l.channel, dish_id: l.dish_id ?? null, name: dish?.name || l.name || 'A dish',
       section_id: dish?.section_id ?? null, section: dish?.section ?? null, item_type: dish?.item_type ?? null,
+      menu_id: dish?.menu_id ?? null, menu: dish?.menu ?? null, drink,
       revenue_stream_id: scope.revenue_stream_id, order_type_id: scope.order_type_id,
       recipe_id: u?.recipe?.id ?? null, recipe_name: u?.recipe?.name ?? null,
-      qty: 0, sales_pence: 0, net_pence: 0, items: new Map(), uncosted_qty: 0, typical_qty: 0, left_out: leftOut, gaps: [],
+      qty: 0, sales_pence: 0, net_pence: 0, before_net: 0, items: new Map(), uncosted_qty: 0, typical_qty: 0, left_out: leftOut, gaps: [],
     }).get(key)
     d.qty += Number(l.qty) || 0
     d.sales_pence += Number(l.sales_pence) || 0
     d.net_pence += Number(l.net_pence) || 0
+    if (before) d.before_net += Number(l.net_pence) || 0
     if (!d.recipe_id && u?.recipe) { d.recipe_id = u.recipe.id; d.recipe_name = u.recipe.name }
     for (const i of u?.items || []) d.items.set(i.item_id, (d.items.get(i.item_id) || 0) + i.qty_base)
     if (gaps.length && !leftOut) d.uncosted_qty += Number(l.qty) || 0
@@ -397,13 +470,14 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
 
   // What each item cost at the day's last sale: the average paid there, else the last paid, else the standard price.
   const itemIds = [...new Set([...usage.values()].map(r => r.item_id))]
-  const latest = lastAt.size ? new Date(Math.max(...[...lastAt.values()].map(d => d.getTime()))) : now
+  const costingAt = day => costAt?.get(day) || lastAt.get(day) || now
+  const latest = lastAt.size ? new Date(Math.max(...[...lastAt.keys()].map(d => new Date(costingAt(d)).getTime()))) : now
   const paid = itemIds.length ? await costLookup(tx, tenantId, [venueId], itemIds, latest, { how: true }) : () => null
   const costs = new Map() // day|item -> { per_base, how }
   const costOf = (day, itemId) => {
     const k = day + '|' + itemId
     if (!costs.has(k)) {
-      const p = paid(venueId, itemId, lastAt.get(day) || now)
+      const p = paid(venueId, itemId, costingAt(day))
       if (p) costs.set(k, p)
       else {
         const item = ctx.items?.get ? ctx.items.get(itemId) : ctx.items?.[itemId]
@@ -417,7 +491,7 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
     const c = costOf(r.day, r.item_id)
     return {
       tenant_id: tenantId, venue_id: venueId, day: r.day, item_id: r.item_id, qty_base: r.qty,
-      cost_per_base: c?.per_base ?? null, cost_how: c?.how ?? null, channels: r.channels, at: lastAt.get(r.day) || now,
+      cost_per_base: c?.per_base ?? null, cost_how: c?.how ?? null, channels: r.channels, kinds: r.kinds, at: lastAt.get(r.day) || now,
       // Wave 6: what sold before a count taken mid-trading, at the last sale before it (null: no split).
       before_qty: splitOf.has(r.day) && round4(r.before) !== 0 ? round4(r.before) : null,
       before_at: splitOf.has(r.day) && round4(r.before) !== 0 ? beforeAt.get(r.day) : null,
@@ -443,14 +517,25 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
     if (missing && !d.left_out) d.uncosted_qty = d.qty
     return {
       tenant_id: tenantId, venue_id: venueId, day: d.day, channel: d.channel, dish_id: d.dish_id, name: String(d.name).slice(0, 300),
-      section_id: d.section_id, section: d.section, item_type: d.item_type, revenue_stream_id: d.revenue_stream_id, order_type_id: d.order_type_id,
+      section_id: d.section_id, section: d.section, item_type: d.item_type, menu_id: d.menu_id, menu: d.menu, drink: d.drink,
+      before_net_pence: Math.round(d.before_net), revenue_stream_id: d.revenue_stream_id, order_type_id: d.order_type_id,
       recipe_id: d.recipe_id, recipe_name: d.recipe_name, qty: round4(d.qty), sales_pence: Math.round(d.sales_pence),
       // The theoretical cost of the items that had a price; null when none had one (nothing could be costed), never 0.
       net_pence: Math.round(d.net_pence), cost: priced ? round6(cost) : null, uncosted_qty: round4(d.uncosted_qty),
       typical_qty: round4(d.typical_qty), left_out: d.left_out, gaps: d.gaps,
     }
   })
-  return { usageRows, dishRows, counts, lastAt, lines, settings: set }
+  return { usageRows, dishRows, counts, lastAt, beforeAt, lines, settings: set }
+}
+
+/** Write a day's dish rows, or a late batch's (late_id). */
+async function insertDishRows(tx, dishRows, lateId = null) {
+  for (let i = 0; i < dishRows.length; i += 500) {
+    const chunk = dishRows.slice(i, i + 500).map(r => ({ ...r, late_id: lateId, gaps: tx.json(r.gaps) }))
+    await tx`INSERT INTO dish_cost_days ${tx(chunk, 'tenant_id', 'venue_id', 'day', 'channel', 'dish_id', 'name', 'section_id', 'section', 'item_type',
+      'menu_id', 'menu', 'drink', 'before_net_pence', 'late_id',
+      'revenue_stream_id', 'order_type_id', 'recipe_id', 'recipe_name', 'qty', 'sales_pence', 'net_pence', 'cost', 'uncosted_qty', 'typical_qty', 'left_out', 'gaps')}`
+  }
 }
 
 /**
@@ -463,30 +548,29 @@ export async function computeDays(tx, tenantId, venueId, days, { fingerprints = 
   if (!days.length) return { days: 0, lines: 0, items: 0, dishes: 0 }
   const from = days.reduce((a, b) => (a < b ? a : b))
   const to = days.reduce((a, b) => (a > b ? a : b))
-  const { usageRows, dishRows, counts, lastAt, lines, settings: set } = await workDays(tx, tenantId, venueId, days, { settings, now })
+  const { usageRows, dishRows, counts, lastAt, beforeAt, lines, settings: set } = await workDays(tx, tenantId, venueId, days, { settings, now })
 
   // Replaced whole: the days' rows go and come back in this one transaction.
   await tx`DELETE FROM stock_usage_days WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[])`
   await tx`DELETE FROM dish_cost_days WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[])`
   for (let i = 0; i < usageRows.length; i += 500) {
-    const chunk = usageRows.slice(i, i + 500).map(r => ({ ...r, channels: tx.json(r.channels) }))
-    await tx`INSERT INTO stock_usage_days ${tx(chunk, 'tenant_id', 'venue_id', 'day', 'item_id', 'qty_base', 'cost_per_base', 'cost_how', 'channels', 'at', 'before_qty', 'before_at')}`
+    const chunk = usageRows.slice(i, i + 500).map(r => ({ ...r, channels: tx.json(r.channels), kinds: tx.json(r.kinds) }))
+    await tx`INSERT INTO stock_usage_days ${tx(chunk, 'tenant_id', 'venue_id', 'day', 'item_id', 'qty_base', 'cost_per_base', 'cost_how', 'channels', 'kinds', 'at', 'before_qty', 'before_at')}`
   }
-  for (let i = 0; i < dishRows.length; i += 500) {
-    const chunk = dishRows.slice(i, i + 500).map(r => ({ ...r, gaps: tx.json(r.gaps) }))
-    await tx`INSERT INTO dish_cost_days ${tx(chunk, 'tenant_id', 'venue_id', 'day', 'channel', 'dish_id', 'name', 'section_id', 'section', 'item_type',
-      'revenue_stream_id', 'order_type_id', 'recipe_id', 'recipe_name', 'qty', 'sales_pence', 'net_pence', 'cost', 'uncosted_qty', 'typical_qty', 'left_out', 'gaps')}`
-  }
+  await insertDishRows(tx, dishRows)
   const fps = fingerprints || await dayFingerprints(tx, tenantId, venueId, from, to, { refunds: set.refunds })
+  const soldOf = new Map(days.map(d => [d, []]))
+  for (const l of lines) soldOf.get(l.day)?.push(soldKey(l))
   const marks = days.map(day => ({
     tenant_id: tenantId, venue_id: venueId, day, fingerprint: fps.get(day) || '{}',
     lines: counts.get(day)?.lines || 0, uncosted_lines: counts.get(day)?.uncosted || 0, last_sale_at: lastAt.get(day) || null,
+    before_at: beforeAt.get(day) || null, sold: tx.json(soldOf.get(day)),
   }))
   await tx`
-    INSERT INTO stock_usage_marks ${tx(marks, 'tenant_id', 'venue_id', 'day', 'fingerprint', 'lines', 'uncosted_lines', 'last_sale_at')}
+    INSERT INTO stock_usage_marks ${tx(marks, 'tenant_id', 'venue_id', 'day', 'fingerprint', 'lines', 'uncosted_lines', 'last_sale_at', 'before_at', 'sold')}
     ON CONFLICT (tenant_id, venue_id, day) DO UPDATE
        SET fingerprint = EXCLUDED.fingerprint, lines = EXCLUDED.lines, uncosted_lines = EXCLUDED.uncosted_lines,
-           last_sale_at = EXCLUDED.last_sale_at, computed_at = now()`
+           last_sale_at = EXCLUDED.last_sale_at, before_at = EXCLUDED.before_at, sold = EXCLUDED.sold, computed_at = now()`
   return { days: days.length, lines: lines.length, items: usageRows.length, dishes: dishRows.length }
 }
 
@@ -538,73 +622,77 @@ export async function runVenueUsage(tx, tenantId, venueId, { days = null, force 
 }
 
 /**
- * Late sales on closed days (D9; phase 6a, migration 312): each day worked
- * out now, less what was kept for it and what landed late before, kept
- * apart in stock_usage_late (the items, and what it adds to net sales, net
- * food sales and theoretical cost), landing in the first open period after
- * the closed one (landingPeriod()), else the period running since the
- * latest full count. The day's own rows never change; its mark takes the
- * new fingerprint (so the same sales aren't kept twice) and keeps its last
- * sale (the day's place on the ledger, inside the closed period).
+ * Late sales on closed days (D9; phase 6a, migration 312; found line by line
+ * since migration 405, inventory.late-sales-apart): the lines sold now that
+ * the day wasn't kept with (and, taken back, those it was kept with that are
+ * gone or changed), worked out by themselves and kept apart in
+ * stock_usage_late (the items, and what they add to net sales, net food and
+ * drink sales and theoretical cost) with their dishes in dish_cost_days
+ * (late_id), landing in the first open period after the closed one
+ * (landingPeriod()), else the period running since the latest full count. The
+ * lines the day was kept with are left alone, so a recipe, link or option rule
+ * changed since is never in the late figures. The day's own rows never change;
+ * its mark takes the new fingerprint and lines (so the same sales aren't kept
+ * twice) and keeps its last sale (the day's place on the ledger, inside the
+ * closed period). A day kept before its lines were (sold null) starts keeping
+ * them now: what it was kept with can't be told, so nothing is late yet.
  * -> { days, batches }
  */
 export async function keepLateUsage(tx, tenantId, venueId, days, { fingerprints = null, settings = null, now = new Date() } = {}) {
   if (!days.length) return { days: 0, batches: 0 }
-  const work = await workDays(tx, tenantId, venueId, days, { settings, now })
-  const [kept, keptDishes, before, beforeSales, marks] = await Promise.all([
-    tx`SELECT day::text AS day, item_id, qty_base::float8 AS qty FROM stock_usage_days
-        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[])`,
-    tx`SELECT day::text AS day, item_type, left_out, sum(net_pence)::float8 AS net, sum(cost)::float8 AS cost FROM dish_cost_days
-        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[]) GROUP BY 1, 2, 3`,
-    tx`SELECT l.day::text AS day, li.item_id, sum(li.qty_base)::float8 AS qty FROM stock_usage_late l
-         JOIN stock_usage_late_items li ON li.late_id = l.id AND li.tenant_id = l.tenant_id
-        WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND l.day = ANY(${days}::date[]) GROUP BY 1, 2`,
-    tx`SELECT day::text AS day, sum(net_pence)::float8 AS net, sum(net_food_pence)::float8 AS food, sum(lines)::int AS lines, sum(COALESCE(cost, 0))::float8 AS cost
-         FROM stock_usage_late WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[]) GROUP BY 1`,
-    tx`SELECT day::text AS day, lines, last_sale_at FROM stock_usage_marks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[])`,
+  const set = settings || await loadSettings(tx, tenantId)
+  const from = days.reduce((a, b) => (a < b ? a : b))
+  const to = days.reduce((a, b) => (a > b ? a : b))
+  const [sold, marks] = await Promise.all([
+    loadSoldLines(tx, tenantId, { venueId, from, to, refunds: set.refunds }),
+    tx`SELECT day::text AS day, lines, last_sale_at, sold FROM stock_usage_marks WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day = ANY(${days}::date[])`,
   ])
-  const key = (d, i) => d + '|' + i
-  const had = new Map()
-  for (const r of [...kept, ...before]) had.set(key(r.day, r.item_id), (had.get(key(r.day, r.item_id)) || 0) + r.qty)
   const markOf = new Map(marks.map(m => [m.day, m]))
+  const nowOf = new Map(days.map(d => [d, []]))
+  for (const l of sold) nowOf.get(l.day)?.push(l)
+  const atOf = new Map() // day -> its place on the ledger: its last sale when it was kept
+  const changes = new Map() // day -> { added, gone }
+  for (const day of days) {
+    const mark = markOf.get(day)
+    const last = nowOf.get(day).reduce((t, l) => (l.at && (!t || new Date(l.at) > t) ? new Date(l.at) : t), null)
+    atOf.set(day, mark?.last_sale_at || last || now)
+    if (mark && mark.sold == null) continue
+    const c = changedLines(mark?.sold, nowOf.get(day))
+    if (c.added.length || c.gone.length) changes.set(day, c)
+  }
+  const late = [...changes].flatMap(([day, c]) => [...c.added, ...c.gone].map(l => ({ ...l, day, at: atOf.get(day), venue_id: venueId })))
+  const work = late.length ? await workDays(tx, tenantId, venueId, [...changes.keys()], { settings: set, now, sold: late, costAt: atOf }) : { usageRows: [], dishRows: [] }
   const sumOf = (rows, f) => rows.reduce((t, r) => t + (Number(f(r)) || 0), 0)
   let batches = 0
   for (const day of days) {
-    const items = new Map()
-    for (const r of work.usageRows.filter(x => x.day === day)) items.set(r.item_id, { qty: r.qty_base, cost_per_base: r.cost_per_base })
-    for (const k of had.keys()) {
-      const [d, itemId] = k.split('|')
-      if (d === day && !items.has(itemId)) items.set(itemId, { qty: 0, cost_per_base: null })
-    }
-    const diffs = [...items.entries()]
-      .map(([itemId, v]) => ({ item_id: itemId, qty_base: round4(v.qty - (had.get(key(day, itemId)) || 0)), cost_per_base: v.cost_per_base }))
-      .filter(x => x.qty_base !== 0)
-    const dishNow = work.dishRows.filter(r => r.day === day)
-    const prev = beforeSales.find(r => r.day === day) || { net: 0, food: 0, lines: 0, cost: 0 }
-    const keptDay = keptDishes.filter(r => r.day === day)
-    const net = Math.round(sumOf(dishNow, r => r.net_pence) - sumOf(keptDay, r => r.net) - prev.net)
-    const food = Math.round(sumOf(dishNow.filter(isFoodSale), r => r.net_pence) - sumOf(keptDay.filter(isFoodSale), r => r.net) - prev.food)
-    const cost = round6(sumOf(dishNow, r => r.cost) - sumOf(keptDay, r => r.cost) - prev.cost)
+    const c = changes.get(day)
+    const items = work.usageRows.filter(r => r.day === day)
+    // A line changed for one just like it (another option) leaves a dish at nothing: not a row.
+    const dishes = work.dishRows.filter(r => r.day === day && (r.qty || r.sales_pence || r.net_pence || r.cost))
     const mark = markOf.get(day)
-    const linesNow = work.counts.get(day)?.lines || 0
-    const at = mark?.last_sale_at || work.lastAt.get(day) || now
-    if (diffs.length || net || food) {
+    if (items.length || dishes.length) {
       const land = await landingPeriod(tx, tenantId, venueId, day)
+      const net = kind => sumOf(dishes.filter(r => !kind || saleKind(r) === kind), r => r.net_pence)
       const [batch] = await tx`
-        INSERT INTO stock_usage_late (tenant_id, venue_id, day, closed_period_id, period_id, at, lines, net_pence, net_food_pence, cost)
-        VALUES (${tenantId}, ${venueId}, ${day}, ${land.closed_period_id}, ${land.period_id}, ${at},
-                ${linesNow - (mark?.lines || 0) - (prev.lines || 0)}, ${net}, ${food}, ${cost})
+        INSERT INTO stock_usage_late (tenant_id, venue_id, day, closed_period_id, period_id, at, lines, net_pence, net_food_pence, net_drink_pence, cost)
+        VALUES (${tenantId}, ${venueId}, ${day}, ${land.closed_period_id}, ${land.period_id}, ${atOf.get(day)},
+                ${c.added.length - c.gone.length}, ${net()}, ${net('food')}, ${net('drink')}, ${round6(sumOf(dishes, r => r.cost))})
         RETURNING id`
-      if (diffs.length) {
-        await tx`INSERT INTO stock_usage_late_items ${tx(diffs.map(x => ({ ...x, tenant_id: tenantId, late_id: batch.id })), 'tenant_id', 'late_id', 'item_id', 'qty_base', 'cost_per_base')}`
+      if (items.length) {
+        await tx`INSERT INTO stock_usage_late_items ${tx(items.map(x => ({
+          tenant_id: tenantId, late_id: batch.id, item_id: x.item_id, qty_base: x.qty_base, cost_per_base: x.cost_per_base, kinds: tx.json(x.kinds),
+        })), 'tenant_id', 'late_id', 'item_id', 'qty_base', 'cost_per_base', 'kinds')}`
       }
+      // Its dishes beside the day's own (nothing of them before a count: the whole batch sits at the day's last sale).
+      await insertDishRows(tx, dishes.map(r => ({ ...r, before_net_pence: 0 })), batch.id)
       batches++
     }
     const fp = (fingerprints || new Map()).get(day) || '{}'
     await tx`
-      INSERT INTO stock_usage_marks (tenant_id, venue_id, day, fingerprint, lines, uncosted_lines, last_sale_at)
-      VALUES (${tenantId}, ${venueId}, ${day}, ${fp}, ${mark?.lines ?? 0}, 0, ${mark?.last_sale_at || work.lastAt.get(day) || null})
-      ON CONFLICT (tenant_id, venue_id, day) DO UPDATE SET fingerprint = EXCLUDED.fingerprint`
+      INSERT INTO stock_usage_marks (tenant_id, venue_id, day, fingerprint, lines, uncosted_lines, last_sale_at, sold)
+      VALUES (${tenantId}, ${venueId}, ${day}, ${fp}, ${mark?.lines ?? 0}, 0, ${mark?.last_sale_at || (nowOf.get(day).length ? atOf.get(day) : null)},
+              ${tx.json(nowOf.get(day).map(soldKey))})
+      ON CONFLICT (tenant_id, venue_id, day) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, sold = EXCLUDED.sold`
   }
   return { days: days.length, batches }
 }

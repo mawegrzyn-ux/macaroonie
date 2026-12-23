@@ -802,14 +802,26 @@ async function summary(ctx, v, s) {
   const tool = (list, name) => list.find(t => t.name === name)
   const can = module => (s.levels[module] || 'none') !== 'none'
   const out = {}
-  const [bookings, staff, local, sales] = await Promise.allSettled([
+  const [bookings, staff, local, sales, cost] = await Promise.allSettled([
     can('bookings') ? tool(staffTools, 'day_overview').run(ctx, { venue_id: v.id, date: s.date }) : null,
     can('rota') ? tool(rotaTools, 'whos_working').run(ctx, { venue: v.id, date: s.date }) : null,
     can('local_info')
       ? callApi(ctx, 'GET', `/api/local-info/items?venue_id=${v.id}&from=${s.date}&to=${addDays(s.date, WEEK_DAYS - 1)}`)
       : null,
     can('pos_reports') ? daySales(ctx, v, s.date) : null,
+    // Theoretical food cost of the week the day is in (inventory.sold-margins-more): Costing and Till
+    // reports view, as the route asks. Today is left for the route to place: the venue's trading week.
+    can('costing') && can('pos_reports')
+      ? callApi(ctx, 'GET', `/api/stock/venues/${v.id}/food-cost/week?brief=1${s.date === s.today ? '' : '&start=' + s.date}`)
+      : null,
   ])
+  if (cost.status === 'fulfilled' && cost.value?.theoretical?.theoretical_pct != null) {
+    const c = cost.value
+    out.food_cost = {
+      week_start: c.week_start, theoretical_pct: c.theoretical.theoretical_pct, drink_pct: c.drink?.theoretical?.theoretical_pct ?? null,
+      reads_low: c.theoretical.uncosted_units > 0 || c.theoretical.left_out_units > 0,
+    }
+  }
   if (sales.status === 'fulfilled' && sales.value) out.sales = sales.value
   if (bookings.status === 'fulfilled' && bookings.value) {
     const d = bookings.value

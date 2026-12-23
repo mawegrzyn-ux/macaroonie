@@ -113,13 +113,24 @@ function FoodCost({ data }) {
   )
   // Actual food cost only once every item sales used has an actual: until then it would be a few items against all of them.
   const partial = fc.complete === false
+  const dc = data.drink_cost
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2" data-testid="variance-food-cost">
         {tile('Actual food cost', pct(fc.actual_pct), partial ? 'not known yet' : fc.actual_value != null ? pounds(fc.actual_value) + ' used' : null, 'variance-actual-pct')}
         {tile('Theoretical', pct(fc.theoretical_pct), fc.theoretical_value != null ? pounds(fc.theoretical_value) + ' by recipes' : null, 'variance-theoretical-pct')}
         {tile('Gap', pts(fc.gap_pts), null, 'variance-gap')}
-        {tile('Net food sales', fc.net_food_pence == null ? '–' : pounds(fc.net_food_pence / 100), data.late_food_pence ? pounds(data.late_food_pence / 100) + ' of it late' : null, 'variance-net')}
+        {tile('Net food sales', fc.net_food_pence == null ? '–' : pounds(fc.net_food_pence / 100), data.late_food_pence ? pounds(data.late_food_pence / 100) + ' of sales reached here late' : null, 'variance-net')}
+      </div>
+      {dc && (
+        <div className="flex flex-wrap gap-2" data-testid="variance-drink-cost">
+          {tile('Actual drink cost', pct(dc.actual_pct), dc.complete === false ? 'not known yet' : dc.actual_value != null ? pounds(dc.actual_value) + ' used' : null, 'variance-drink-actual-pct')}
+          {tile('Theoretical', pct(dc.theoretical_pct), dc.theoretical_value != null ? pounds(dc.theoretical_value) + ' by recipes' : null)}
+          {tile('Gap', pts(dc.gap_pts), null)}
+          {tile('Net drink sales', dc.net_drink_pence == null ? '–' : pounds(dc.net_drink_pence / 100), null)}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
         {data.band?.unexplained_pct != null && tile('Unexplained', pts(data.band.unexplained_pct), data.band.over ? 'over the ' + data.band.band_pct + ' point band' : 'inside the ' + data.band.band_pct + ' point band', 'variance-band')}
       </div>
       {partial && (
@@ -161,7 +172,7 @@ function ItemList({ data, onOpen }) {
             <span className="mt-0.5 block text-xs text-muted-foreground">
               Used {qty(r.actual, r.base_unit)} · sales took {qty(r.theoretical, r.base_unit)} · waste {qty(r.waste, r.base_unit)}
               {r.adjusted ? ' · adjusted ' + signed(r.adjusted, r.base_unit) : ''}
-              {r.share_pct != null ? ' · ' + pts(r.share_pct) + ' of food sales' : ''}
+              {r.share_pct != null ? ' · ' + pts(r.share_pct) + ' of food and drink sales' : ''}
             </span>
           </button>
         ))}

@@ -240,6 +240,13 @@ export function Glance({ d, linkFor }) {
     const by = only ? (only.key === 'macaroonie' ? '' : ' on ' + only.label) : ' (' + sales.sources.map(x => x.label + ' ' + fmt(x.net_pence)).join(' · ') + ')'
     chips.push({ key: 'sales', Icon: BarChart3, text: fmt(sales.total_pence) + (d.is_today ? ' sales so far' : ' sales') + by, to: '/reports' })
   }
+  // The week's theoretical food cost (summary.food_cost: by the recipes of what sold, never what was counted).
+  const cost = d.summary?.food_cost
+  if (cost) {
+    const pc = n => (Math.round(n * 10) / 10).toFixed(1) + '%'
+    chips.push({ key: 'food_cost', Icon: BadgePercent, to: '/menu-margins?tab=sold',
+      text: 'Food cost ' + pc(cost.theoretical_pct) + (cost.drink_pct != null ? ', drinks ' + pc(cost.drink_pct) : '') + ' by the recipes this week' + (cost.reads_low ? ' (reads low: some sales have no recipe)' : '') })
+  }
   if (!chips.length) return null
   return (
     <div className="flex flex-wrap gap-2 mt-4" data-testid="today-glance">

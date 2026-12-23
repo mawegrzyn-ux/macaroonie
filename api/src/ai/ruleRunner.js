@@ -13,7 +13,8 @@
 //                    and a supplier price change            (services/priceCreepSvc.js, phase 7b:
 //                    the purchasing routes' price creep hook, the same keepCrossings(), so once)
 //   variance_over_band POST /api/stock/periods/:id/close     (routes/stockVariance.js, phase 6b)
-//   waste_logged     POST /api/stock/venues/:id/waste       (routes/stockWaste.js, phase 6b)
+//   waste_logged     POST /api/stock/venues/:id/waste, an undo and a reversal (routes/stockWaste.js),
+//                    and the till's voids marked wasted     (services/stockWasteEvents.js, jobs/stock-voids.js)
 //
 //   fireRulesLater(app, tenantId, event, log)   the same, not waited for (routes)
 //   fireRules(app, tenantId, event, log)

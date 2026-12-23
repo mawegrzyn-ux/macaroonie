@@ -43,7 +43,7 @@ function ConditionInput({ id, def, value, onChange }) {
     return (
       <select id={id} className={field} value={v}
         onChange={e => onChange(e.target.value === '' ? undefined : def.type === 'yesno' ? e.target.value === 'yes' : e.target.value)}>
-        <option value="">Any</option>
+        <option value="">{def.any || 'Any'}</option>
         {Object.entries(opts).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
     )

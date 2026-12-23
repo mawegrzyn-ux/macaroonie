@@ -129,6 +129,13 @@ function varianceWords(venue, v) {
         theoretical: pctText(fc.theoretical_pct),
         net_food_sales: fc.net_food_pence == null ? null : pounds(fc.net_food_pence / 100),
       },
+      ...(v.drink_cost ? {
+        drink_cost: {
+          ...(v.drink_cost.complete === false ? { actual: 'not known yet' } : { actual: pctText(v.drink_cost.actual_pct), gap: ptsText(v.drink_cost.gap_pts) }),
+          theoretical: pctText(v.drink_cost.theoretical_pct),
+          net_drink_sales: v.drink_cost.net_drink_pence == null ? null : pounds(v.drink_cost.net_drink_pence / 100),
+        },
+      } : {}),
       ...(v.band?.unexplained_pct != null ? { unexplained_of_food_sales: ptsText(v.band.unexplained_pct), over_the_band: !!v.band.over } : {}),
     } : { food_cost: 'Food cost % needs Costing view and Till reports view.' }),
     ...(v.totals?.unexplained_value != null ? { unexplained_total: pounds(v.totals.unexplained_value), waste_total: pounds(v.totals.waste_value) } : {}),

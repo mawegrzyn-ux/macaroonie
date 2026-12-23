@@ -15,7 +15,9 @@
 //   weekFigures(tx, tenantId, venueId, start)     Cash Recon's week line and the food cost widget:
 //                                                 theoretical from the week's sales, actual from the
 //                                                 stock period covering the week (else the latest
-//                                                 closed one, named), the recent closed periods
+//                                                 closed one, named), an estimate for the week from
+//                                                 the counts around it (weekEstimates()), food and
+//                                                 drinks apart, the recent closed periods
 //   venueOverTarget(tx, tenantId, venueId, pre)   the venue's dishes over their cost target now
 //   menuMarginsWeek(tx, tenantId, venueId, from, to)   sold margins by menu (the widget)
 //   setupGaps(tx, tenantId, venueId, { modules }) Home's set-up gaps for stock and costing (GAP_MODULES)
@@ -32,11 +34,12 @@
 //                                                 notices it first; lockCostTargets() before it
 
 import { systemSql, withTenant } from '../config/db.js'
-import { daysFoodCost, weekFoodCost, overTarget, targetCrossings, marginsByMenu, overviewWords } from '../../../shared/foodCost.js'
+import { daysFoodCost, weekFoodCost, weekEstimate, itemWeek, overTarget, targetCrossings, marginsByMenu, overviewWords } from '../../../shared/foodCost.js'
 import { menuMargins } from '../../../shared/costing.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
-import { PERIOD_COLS, periodFigures, periodDays, currentPeriod, toReview } from './stockVarianceSvc.js'
-import { DAY_STARTS_AT, venueDay, venueTradingDay } from './stockSvc.js'
+import { keyIntervals } from '../../../shared/variance.js'
+import { PERIOD_COLS, periodFigures, periodDays, currentPeriod, toReview, pricesAt, usualKinds } from './stockVarianceSvc.js'
+import { DAY_STARTS_AT, venueDay, venueTradingDay, loadStockMoves } from './stockSvc.js'
 import { loadDishCosting, loadCostingSettings, menusFor } from './dishCostSvc.js'
 import { loadRecipes } from './costingSvc.js'
 import { loadTaxRates } from './taxSvc.js'
@@ -86,10 +89,64 @@ async function venueOf(tx, tenantId, venueId) {
   return v || null
 }
 
-/** A period's food cost as it stands: frozen when closed, else worked out now. */
-async function periodFoodCost(tx, tenantId, p) {
-  if (p.status === 'closed' && p.figures) return p.figures.food_cost || null
-  return (await periodFigures(tx, tenantId, p)).food_cost
+/** A period's food and drink cost as they stand: frozen when closed, else worked out now. */
+async function periodCosts(tx, tenantId, p) {
+  const f = p.status === 'closed' && p.figures ? p.figures : await periodFigures(tx, tenantId, p)
+  return { food_cost: f.food_cost || null, drink_cost: f.drink_cost || null }
+}
+
+/**
+ * A week's estimated actual food and drink cost from the counts around it
+ * (weekEstimate() in shared/foodCost.js, inventory.weekly-actual-cost): each
+ * item's losses between its counts from the one before the last count at the
+ * week's start to the first at its end or after (keyIntervals()), a closed
+ * period's as they were frozen, with the week's waste and what sales took of it.
+ * -> { food, drink } (each null when nothing can be said)
+ */
+async function weekEstimates(tx, tenantId, venueId, { start, end, from, to, now, week, drink }) {
+  const until = new Date(Math.min(new Date(to).getTime(), now.getTime()))
+  if (!(until > new Date(from))) return { food: null, drink: null }
+  const [moves, closed, [full]] = await Promise.all([
+    loadStockMoves(tx, tenantId, { venueIds: [venueId], to: now }),
+    tx`SELECT from_at, to_at, figures->'rows' AS rows FROM stock_periods
+        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'closed'
+          AND to_at > ${from}::timestamptz - interval '62 days' AND from_at < ${to} ORDER BY from_at`,
+    tx`SELECT max(counted_at) AS at FROM stock_counts WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'approved' AND kind = 'full'`,
+  ])
+  const byItem = new Map()
+  for (const m of moves) (byItem.get(m.item_id) || byItem.set(m.item_id, []).get(m.item_id)).push(m)
+  const frozen = closed.map(p => ({ from: new Date(p.from_at), to: new Date(p.to_at), rows: new Map((p.rows || []).map(r => [r.item_id, r])) }))
+  const items = []
+  for (const [itemId, list] of byItem) {
+    const w = itemWeek(list, { from, to: until, startDay: start, endDay: end })
+    const counts = list.filter(m => m.kind === 'count').map(m => new Date(m.at))
+    let intervals = []
+    if (counts.length > 1) {
+      const before = counts.filter(c => c <= new Date(from))
+      const after = counts.find(c => c >= until)
+      intervals = keyIntervals({ moves: list, from: before.at(-2) ?? before.at(-1) ?? counts[0], to: after ?? counts.at(-1) })
+        .map(x => ({ from: x.from, to: x.to, unexplained: x.unexplained, period: !!full?.at && new Date(x.to) <= new Date(full.at) }))
+        // A closed period's figures stand as they were frozen, whatever its documents say since.
+        .filter(x => !frozen.some(p => new Date(x.from) >= p.from && new Date(x.to) <= p.to))
+    }
+    for (const p of frozen) {
+      const r = p.rows.get(itemId)
+      if (r?.unexplained != null) intervals.push({ from: p.from, to: p.to, unexplained: r.unexplained, period: true })
+    }
+    intervals.sort((x, y) => new Date(x.from) - new Date(y.from))
+    if (intervals.length || w.theoretical || w.explained) items.push({ item_id: itemId, ...w, intervals })
+  }
+  const ids = items.map(i => i.item_id)
+  const [prices, usual] = await Promise.all([
+    pricesAt(tx, tenantId, venueId, ids, until),
+    usualKinds(tx, tenantId, items.filter(i => !Object.values(i.kinds).some(Boolean)).map(i => i.item_id)),
+  ])
+  for (const i of items) {
+    i.price = prices.get(i.item_id)?.per_base ?? null
+    i.usual_kinds = usual.get(i.item_id) || null
+  }
+  const of = w => weekEstimate({ week: w, items, from, to: until })
+  return { food: of(week), drink: of(drink) }
 }
 
 /** The days a stored period holds: a closed one's frozen days, an open one's worked out (periodDays()). */
@@ -103,25 +160,28 @@ async function heldDays(tx, tenantId, p) {
  * week's trading days' sales (dish_cost_days, daysFoodCost()), and actual
  * only from a stock period: the stored one whose trading days hold all seven
  * (placed as variance places them: each day at its last sale), else the
- * latest closed period. -> { venue_id, week_start, week_end, currency,
- * theoretical, actual, lines, recent: [closed periods' food cost] }
+ * latest closed period. estimate: with an estimated actual for the week itself
+ * (weekEstimates(); it reads the venue's whole ledger, so the Overview's tile,
+ * a row for every venue, goes without). -> { venue_id, week_start, week_end,
+ * currency, theoretical, estimate, actual, drink, lines, recent: [closed periods' food cost] }
  */
-export async function weekFigures(tx, tenantId, venueId, start) {
+export async function weekFigures(tx, tenantId, venueId, start, { estimate = true, now = new Date() } = {}) {
   const end = addDays(start, 6)
   const v = await venueOf(tx, tenantId, venueId)
   const tz = v?.timezone || 'Europe/London'
   const dayStart = v?.day_starts_at || DAY_STARTS_AT
   const [rows, [win]] = await Promise.all([
     tx`
-      SELECT d.day::text AS day, d.item_type, d.left_out, sum(d.net_pence)::float8 AS net_pence, sum(d.cost)::float8 AS cost,
+      SELECT d.day::text AS day, d.item_type, d.left_out, d.drink, sum(d.net_pence)::float8 AS net_pence, sum(d.cost)::float8 AS cost,
              sum(d.qty)::float8 AS qty, sum(d.uncosted_qty)::float8 AS uncosted_qty
         FROM dish_cost_days d
        WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.day BETWEEN ${start}::date AND ${end}::date
-       GROUP BY d.day, d.item_type, d.left_out`,
+       GROUP BY d.day, d.item_type, d.left_out, d.drink`,
     tx`SELECT ((${start}::date + ${dayStart}::time)::timestamp AT TIME ZONE ${tz}) AS from_at,
               ((${end}::date + 1 + ${dayStart}::time)::timestamp AT TIME ZONE ${tz}) AS to_at`,
   ])
   const week = daysFoodCost(rows)
+  const drink = daysFoodCost(rows, 'drink')
   // Stored periods overlapping the week; the newest whose days hold all seven covers it.
   const around = await tx`
     SELECT ${tx.unsafe(PERIOD_COLS)} FROM stock_periods
@@ -129,21 +189,28 @@ export async function weekFigures(tx, tenantId, venueId, start) {
      ORDER BY to_at DESC`
   let period = null
   let covers = false
+  let own = false
   for (const p of around) {
     const days = await heldDays(tx, tenantId, p)
-    if (days.from && days.to && days.from <= start && days.to >= end) { period = p; covers = true; break }
+    if (days.from && days.to && days.from <= start && days.to >= end) { period = p; covers = true; own = days.from === start && days.to === end; break }
   }
   const closed = await tx`
     SELECT ${tx.unsafe(PERIOD_COLS)} FROM stock_periods
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'closed'
      ORDER BY to_at DESC LIMIT ${RECENT_PERIODS}`
   if (!period) period = closed[0] || null
-  const fc = period ? await periodFoodCost(tx, tenantId, period) : null
-  const line = weekFoodCost({ week, period: period ? { ...period, food_cost: fc } : null, covers, currency: v?.currency || 'GBP' })
+  const costs = period ? await periodCosts(tx, tenantId, period) : null
+  // Counted at both ends of this very week: nothing to estimate.
+  const counted = own && costs?.food_cost?.complete
+  const guess = estimate && !counted && (week.theoretical_value != null || drink.theoretical_value != null)
+    ? await weekEstimates(tx, tenantId, venueId, { start, end, from: win.from_at, to: win.to_at, now, week, drink }) : null
+  const line = weekFoodCost({ week, drink, period: period ? { ...period, ...costs } : null, covers, own, estimate: guess, currency: v?.currency || 'GBP' })
   const recent = closed.map(p => {
     const f = p.figures?.food_cost || {}
+    const d = p.figures?.drink_cost || null
     const complete = !!f.complete && f.actual_pct != null
     return {
+      ...(d ? { drink: { actual_pct: d.complete ? d.actual_pct ?? null : null, theoretical_pct: d.theoretical_pct ?? null, complete: !!d.complete && d.actual_pct != null } } : {}),
       id: p.id, from_at: p.from_at, to_at: p.to_at,
       actual_pct: complete ? f.actual_pct : null, theoretical_pct: f.theoretical_pct ?? null, gap_pts: complete ? f.gap_pts ?? null : null,
       complete, net_food_pence: f.net_food_pence ?? null,
@@ -187,19 +254,23 @@ export async function venueOverTarget(tx, tenantId, venueId, pre = {}) {
 /**
  * Sold margins by menu at a venue over some trading days (the margin by menu
  * widget): dish_cost_days by dish, each dish's menu through its section
- * (menu_sections, the draft's ids), soldMargins() per menu (marginsByMenu()).
+ * (menu_sections, the draft's ids), else the menu it was on when it sold (kept
+ * on the row since migration 405), so one taken off since stays under its menu;
+ * soldMargins() per menu (marginsByMenu()).
  */
 export async function menuMarginsWeek(tx, tenantId, venueId, from, to) {
   const [rows, settings] = await Promise.all([
     tx`
-      SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, m.id AS menu_id, m.name AS menu,
+      SELECT d.dish_id, d.name, d.section_id, d.section, d.left_out, (d.cost IS NULL) AS no_cost, (d.uncosted_qty = 0) AS whole,
+             COALESCE(m.id, d.menu_id) AS menu_id, COALESCE(m.name, was.name, d.menu) AS menu,
              sum(d.qty)::float8 AS qty, sum(d.sales_pence)::float8 AS sales_pence, sum(d.net_pence)::float8 AS net_pence,
              sum(d.cost)::float8 AS cost, sum(d.uncosted_qty)::float8 AS uncosted_qty, sum(d.typical_qty)::float8 AS typical_qty
         FROM dish_cost_days d
         LEFT JOIN menu_sections s ON s.id = d.section_id AND s.tenant_id = d.tenant_id
         LEFT JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+        LEFT JOIN menus was ON was.id = d.menu_id AND was.tenant_id = d.tenant_id
        WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.day BETWEEN ${from}::date AND ${to}::date
-       GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, m.id, m.name`,
+       GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, 6, 7, 8, 9`,
     loadCostingSettings(tx, tenantId),
   ])
   return marginsByMenu(rows, settings)
@@ -302,7 +373,7 @@ export async function stockOverview(tx, tenantId, access, { now = new Date() } =
       has_period: !!(await currentPeriod(tx, tenantId, v.id)),
     }
     if (access.sees_sales) {
-      const w = await weekFigures(tx, tenantId, v.id, start)
+      const w = await weekFigures(tx, tenantId, v.id, start, { estimate: false, now })
       row.theoretical_pct = w.theoretical.theoretical_pct
       row.actual = w.actual ? { pct: w.actual.pct, theoretical_pct: w.actual.theoretical_pct, covers: w.actual.covers, words: w.actual.period.words } : null
     }
