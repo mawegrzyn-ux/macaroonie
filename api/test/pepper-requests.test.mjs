@@ -60,7 +60,7 @@ test('a chat turn keeps one row per model call: where, what for, model, tokens, 
   assert.deepEqual([Number(month.requests), Number(month.input_tokens)], [2, 5400])
 })
 
-// Tool search hit rate (outstanding 51, migration 400).
+// Tool search hit rate (outstanding 51, migration 397).
 const search = (id, query, found) => [
   { type: 'server_tool_use', id, name: 'tool_search_tool_bm25', input: { query } },
   { type: 'tool_search_tool_result', tool_use_id: id, content: { type: 'tool_search_tool_search_result', tool_references: found.map(tool_name => ({ type: 'tool_reference', tool_name })) } },

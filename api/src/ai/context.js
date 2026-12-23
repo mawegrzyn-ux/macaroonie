@@ -282,7 +282,7 @@ export const searchesIn = usage => Math.max(0, Number(usage?.server_tool_use?.we
  *  model request and is also kept on its own (ai_requests, migration 271):
  *  `use` says what it was for (USES), `ms` how long the call took,
  *  `toolSearches` and `toolSearchHits` the chat's tool searches and those
- *  that found a tool then called (migration 400, toolSearchCounts()). */
+ *  that found a tool then called (migration 397, toolSearchCounts()). */
 export async function addUsage(tenantId, channel, { requests = 1, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, searches = 0, model = null, person = null, use = 'other', ms = null, toolSearches = 0, toolSearchHits = 0 } = {}) {
   if (!tenantId) return
   const month = usageMonth()

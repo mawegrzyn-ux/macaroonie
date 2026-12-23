@@ -96,7 +96,7 @@ Built (0b): `ai_requests`, one row per model call with what it was for, the mode
 - No median or percentiles: the report engine has sum, average, smallest, largest and counts, so "median response time" is the average and the longest for now.
 - The cost is at the list prices in `PRICES` when the row was written: a price change later doesn't change old rows, and discounts (batch, an Anthropic agreement) aren't known. The time is the model call's only, not the whole chat turn (tools and the database are left out).
 - The staff and guest connectors' calls (`addUsage()` with no model) aren't model requests and aren't kept: the model there is the other app's.
-- Tool search hit rate: recorded since migration 400 (23 Dec 2026), per reply (`toolSearchCounts()`); see item 621 for its limits. The median time is in `pepper.requests` now (`median_time`).
+- Tool search hit rate: recorded since migration 397 (23 Dec 2026), per reply (`toolSearchCounts()`); see item 621 for its limits. The median time is in `pepper.requests` now (`median_time`).
 
 Built (0c): the evaluation set in `api/eval/` (27 tasks, harness, `npm run eval [-- --live]`), proven in CI against the stand-in model. Not done:
 - **Second live run, after step 3's fixes: 23 Nov 2026, 27 of 27 passed, $0.06, 147 s, 73 requests** (`live-2026-11-23T18-54-06-756Z.json`). One trial per task: run `--trials 3` before trusting a pass rate.
@@ -324,9 +324,9 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - update_staff_member: custom fields' lines ("Label: was to new", from `customPlan()` in `api/src/ai/tools/util.js`, shared by every tool with custom fields) stay plain lines, not Now and After. Changing `customPlan()`'s words to the arrow would move them on every card that uses it; not done in this step.
 - copy_rota_week replaces a whole week: its card still says from and onto which week with a count, no per-person Now and After.
 - update_customer and update_dish still say "from → to" in their lines; `splitArrows()` would move them too.
-- change_prices on a long menu: Now and After are cut to the card's line limit (`cut()`, and 20 lines a column in `cardFor()`); the person sees "... and N more" in each.
+- change_prices and set_rota on a long list: Now and After are cut to 20 lines each (`capSides()`, the limit `cardFor()` keeps), the last saying "... and N more". The rest are saved but not shown on the card.
 
-**621. Tool search hit rate, its limits (23 Dec 2026, migration 400)**
+**621. Tool search hit rate, its limits (23 Dec 2026, migration 397)**
 
 - Counted per reply: a search is a hit only when the same reply calls a tool it found. A tool found in one request and called in a later request of the turn (after a pause_turn, say) counts as a miss.
 - A search that found the right tool which Pepper then rightly didn't call (it asked a question first) counts as a miss: the rate is a floor, not the share of good searches.
@@ -338,4 +338,4 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 - A chat deleted (or past its retention) takes its cards with it, so older months hold fewer cards than were shown.
 - The answer comes from the card's status and `result`: a card cancelled by anything other than Cancel or a late Confirm would read as Turned down (none does today).
 - The For review page itself doesn't show the median age; the report does.
-- This step had no separate review round (four XS stories, about 45 minutes of build); the tests and the browser check are the evidence.
+- One reviewer read the diff (23 Dec 2026): 3 findings (Now and After cut to 20 lines with no word of it, `splitArrows()` cutting a value holding ": ", a card being confirmed read as Approved but not counted), all fixed in one round.

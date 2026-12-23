@@ -514,7 +514,7 @@ const WEB_SEARCH = { type: 'web_search_20250305', name: 'web_search', max_uses: 
 
 /**
  * A reply's tool searches and their hits (the tool search hit rate,
- * migration 400): each server_tool_use of the tool search is a search, and a
+ * migration 397): each server_tool_use of the tool search is a search, and a
  * hit when its result (the tool_search_tool_result for that search) names a
  * tool the same reply then calls (a tool_use after it). A search whose tool
  * is called only in a later request of the turn isn't counted as a hit: the

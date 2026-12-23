@@ -32,6 +32,8 @@ const CLASS_LABELS = { reversible: 'Can be undone', consequential: 'Check before
 const EDITED = "(jsonb_array_length(CASE WHEN jsonb_typeof({t}.card->'edited') = 'array' THEN {t}.card->'edited' ELSE '[]'::jsonb END) > 0)"
 // Cancel stores no result; a card confirmed too late is cancelled with { error: 'expired' } (chat.js).
 const NOT_EXPIRED_NOTE = "COALESCE({t}.result->>'error', '') <> 'expired'"
+// Confirmed: done, failed, or still running its change (decided, not settled).
+const APPROVED = "({t}.status IN ('done', 'failed') OR ({t}.status = 'pending' AND {t}.decided_at IS NOT NULL))"
 // Still waiting For review: unanswered and not past its time (routes/ai.js GET /review).
 const WAITING = "({t}.status = 'pending' AND {t}.decided_at IS NULL AND {t}.expires_at > now())"
 const CARD_ANSWER = '(CASE WHEN {t}.undone_at IS NOT NULL THEN \'undone\'' +
@@ -267,9 +269,9 @@ export const subjects = [
     },
     measures: {
       cards: count({ label: 'Cards' }),
-      approved: count({ label: 'Approved', where: "{t}.status IN ('done', 'failed')", about: 'Confirmed, whether or not the change then went through (an Undo after still counts).' }),
+      approved: count({ label: 'Approved', where: APPROVED, about: 'Confirmed, whether or not the change then went through (an Undo after still counts).' }),
       edited_count: count({ label: 'Changed on the card', where: EDITED }),
-      approved_unchanged: count({ label: 'Approved as made', where: "{t}.status IN ('done', 'failed') AND NOT " + EDITED }),
+      approved_unchanged: count({ label: 'Approved as made', where: APPROVED + ' AND NOT ' + EDITED }),
       rejected: count({ label: 'Turned down', where: "{t}.status = 'cancelled' AND " + NOT_EXPIRED_NOTE }),
       expired: count({ label: 'Expired', where: "(({t}.status = 'cancelled' AND NOT " + NOT_EXPIRED_NOTE + ") OR ({t}.status = 'pending' AND {t}.expires_at <= now()))" }),
       undone_count: count({ label: 'Undone', where: '{t}.undone_at IS NOT NULL' }),

@@ -118,23 +118,37 @@ export const pence = (p, currency) => money(p == null ? null : Number(p) / 100, 
 
 export const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
+// The most lines a card's Now or After column holds (cardFor() in chat.js keeps 20).
+export const MAX_SIDE_LINES = 20
+
 /**
  * A card's lines of the form "Label: from → to" as its Now and After columns
- * ("Label: from", "Label: to"); every other line stays a plain line (rest).
- * The label is everything up to the last ": " before the arrow, so "From w/c
- * 12 Oct: Pay: £10 → £11" keeps its week on both sides.
+ * ("Label: from", "Label: to"); every other line stays a plain line (rest),
+ * and so does every line in `keep` (custom fields' lines, whose values are
+ * the group's own words). The label ends at the first ": ", after a leading
+ * "From w/c ...: " when there is one, so "From w/c 12 Oct: Pay: £10 → £11"
+ * keeps its week on both sides and an old value holding ": " stays whole.
+ * Both columns are cut to MAX_SIDE_LINES (capSides()).
  */
-export function splitArrows(lines) {
+export function splitArrows(lines, { keep = [] } = {}) {
+  const kept = new Set(keep)
   const before = [], after = [], rest = []
   for (const l of lines) {
     const parts = String(l).split(' → ')
-    const cut = parts.length === 2 ? parts[0].lastIndexOf(': ') : -1
+    const from = /^From [^:]*: /.exec(parts[0])?.[0].length ?? 0
+    const cut = parts.length === 2 && !kept.has(l) ? parts[0].indexOf(': ', from) : -1
     if (cut < 0) { rest.push(l); continue }
     const label = parts[0].slice(0, cut + 2)
     before.push(parts[0])
     after.push(label + parts[1])
   }
-  return { before, after, rest }
+  return { ...capSides(before, after), rest }
+}
+
+/** Now and After cut to MAX_SIDE_LINES each, the last line saying how many more there are. */
+export function capSides(before, after, max = MAX_SIDE_LINES) {
+  const cap = list => (list.length > max ? [...list.slice(0, max - 1), '... and ' + (list.length - max + 1) + ' more'] : list)
+  return { before: cap(before), after: cap(after) }
 }
 
 /** Does a call carry allergen data: an allergens list (allergens,

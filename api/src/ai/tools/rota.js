@@ -38,7 +38,7 @@ import { span } from '../../services/rotaCalc.js'
 import { tipsLeftText } from '../../../../shared/tipPots.js'
 import {
   DateStr, TimeStr, VenueText, venueFor, venueToday, longDate, shortDate, mondayOf, addDays,
-  money, plural, pickByName, audited, CustomIn, customPlan, splitArrows,
+  money, plural, pickByName, audited, CustomIn, customPlan, splitArrows, capSides,
 } from './util.js'
 
 const hhmm = t => (t ? String(t).slice(0, 5) : null)
@@ -531,8 +531,7 @@ export const rotaTools = [
       return {
         title: 'Change the rota?',
         lines: [plan.venue.name + ', week of ' + weekText(plan.monday)],
-        before: plan.before,
-        after: plan.after,
+        ...capSides(plan.before, plan.after),
         ...(plan.warnings.length ? { warningTitle: 'Check', warnings: plan.warnings } : {}),
         confirmLabel: 'Save rota',
       }
@@ -968,7 +967,7 @@ export const rotaTools = [
         if (moved.length) warnings.push(...await impactWarnings(ctx, p, impact))
       }
       // "Name: A → B", "Pay: £10 → £11" go in Now and After; the rest stay lines.
-      const ba = splitArrows(lines)
+      const ba = splitArrows(lines, { keep: p.customLines })
       return {
         title: 'Change ' + p.person.name + '?',
         lines: ba.rest,

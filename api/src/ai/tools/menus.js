@@ -52,7 +52,7 @@ import { ToolError, callApi, audit, requireStaffPermission, staffPermissionLevel
 import { menuSaveBody } from '../../routes/menus.js'
 import { stepRule } from '../../../../shared/combos.js'
 import { changedPrice } from '../../../../shared/scenarios.js'
-import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant, touchesAllergens } from './util.js'
+import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant, touchesAllergens, capSides } from './util.js'
 import { norm, sameName, money, findTag, dishTags, dishOptions, matchDish } from './dishSearch.js'
 
 // Dishes per create_menu / add_dishes call. A whole menu read from a photo is
@@ -1177,8 +1177,7 @@ export const menuTools = [
       return {
         title: 'Change the prices of ' + plural(p.changes.length, 'dish', 'dishes') + ' on ' + menuLabel(p.menu) + '?',
         lines: [changeWords(input)],
-        before: cut(p.before),
-        after: cut(p.after),
+        ...capSides(p.before, p.after),
         ...warn(p.skipped.length ? ['No dish price, so not changed: ' + p.skipped.slice(0, 15).join(', ') + (p.skipped.length > 15 ? ' and more' : '')] : []),
         confirmLabel: 'Change prices',
       }

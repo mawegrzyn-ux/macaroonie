@@ -1036,7 +1036,7 @@ export function Section() {
         models; starter <Mono>pepper_cost_by_model</Mono>. Tests: <Mono>api/test/pepper-requests.test.mjs</Mono>.
       </P>
       <P>
-        Tool search hit rate (migration 400, 23 Dec 2026): <Mono>ai_requests.tool_searches</Mono> and{' '}
+        Tool search hit rate (migration 397, 23 Dec 2026): <Mono>ai_requests.tool_searches</Mono> and{' '}
         <Mono>tool_search_hits</Mono>. <Mono>toolSearchCounts(content)</Mono> (<Mono>ai/chat.js</Mono>) counts a
         reply&apos;s <Mono>server_tool_use</Mono> blocks of <Mono>tool_search_tool_bm25</Mono>, and a hit when that
         search&apos;s <Mono>tool_search_tool_result</Mono> names a tool a later <Mono>tool_use</Mono> of the same reply
@@ -1153,7 +1153,9 @@ export function Section() {
         <Mono>set_rota</Mono> (<Mono>rotaPlan()</Mono>: each person and day a change touches, as the week had it and as
         it will be), <Mono>update_booking_rules</Mono>, <Mono>update_staff_member</Mono> and{' '}
         <Mono>set_staff_leaving</Mono>. Lines of the form &quot;Label: from &rarr; to&quot; become Now and After through{' '}
-        <Mono>splitArrows()</Mono> (<Mono>ai/tools/util.js</Mono>); custom fields&apos; lines stay lines.
+        <Mono>splitArrows()</Mono> (<Mono>ai/tools/util.js</Mono>: the label ends at the first colon, after a leading From
+        week; custom fields&apos; lines stay lines). Both columns are cut to 20 lines, the last saying how many more
+        (<Mono>capSides()</Mono>).
       </P>
       <P>
         Pepper&apos;s cards report: subject <Mono>pepper.cards</Mono> (<Mono>reports/catalogue/pepper.js</Mono>, Manage on{' '}

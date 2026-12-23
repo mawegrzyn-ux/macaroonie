@@ -1,4 +1,4 @@
--- 400_pepper_tool_search_counts.sql
+-- 397_pepper_tool_search_counts.sql
 --
 -- Pepper-first step 0 follow-up (outstanding 51, 23 Dec 2026): the tool
 -- search hit rate. Each model request of the staff chat (ai_requests,

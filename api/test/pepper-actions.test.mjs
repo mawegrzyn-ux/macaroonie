@@ -18,6 +18,7 @@ const { fillTenant } = await import('./support/fixtures.mjs')
 const { MONDAY } = await import('./support/fixtures/parts.mjs')
 const { VOICE_CONFIRM_TOOLS } = await import('../src/ai/chat.js')
 const { audienceTools } = await import('../src/ai/tools/index.js')
+const { splitArrows, capSides } = await import('../src/ai/tools/util.js')
 
 let ids, owner, V, venueName, bob
 const text = s => [{ type: 'text', text: s }]
@@ -65,6 +66,19 @@ async function liveDish() {
 test('only reversible checks can ever be confirmed by voice', () => {
   const tools = audienceTools('staff')
   for (const name of VOICE_CONFIRM_TOOLS) assert.equal(tools.find(t => t.name === name).class, 'reversible', name)
+})
+
+test('splitArrows(): the label ends at the first colon, after a From week; kept lines and long lists', () => {
+  assert.deepEqual(splitArrows(['Jo, Ware', 'Role: Chef: Head → Waiter', 'From w/c 12 Oct 2026: Pay: £10.00 an hour → £11.00 an hour', 'Shoe size: 9 → 10', 'From w/c 12 Oct 2026; earlier weeks keep pay £9.00.'], { keep: ['Shoe size: 9 → 10'] }), {
+    before: ['Role: Chef: Head', 'From w/c 12 Oct 2026: Pay: £10.00 an hour'],
+    after: ['Role: Waiter', 'From w/c 12 Oct 2026: Pay: £11.00 an hour'],
+    rest: ['Jo, Ware', 'Shoe size: 9 → 10', 'From w/c 12 Oct 2026; earlier weeks keep pay £9.00.'],
+  })
+  const many = Array.from({ length: 25 }, (_, i) => 'Dish ' + i + ': £1.00')
+  const capped = capSides(many, many)
+  assert.equal(capped.before.length, 20)
+  assert.equal(capped.before.at(-1), '... and 6 more', 'the last line says how many are left out')
+  assert.deepEqual(capSides(many.slice(0, 20), many.slice(0, 20)).before, many.slice(0, 20), 'twenty fit')
 })
 
 test('prices, supplier prices, the rota, booking rules and staff details show Now and After', async () => {
