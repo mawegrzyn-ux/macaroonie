@@ -1,7 +1,7 @@
 // src/hooks/useRealtimeBookings.js
 // Connects to the venue's bookings room (/ws?venue=&topic=bookings) and
 // refetches the booking queries on booking.created | booking.updated |
-// booking.deleted, and the day's hours on schedule.changed (a day closed or
+// booking.deleted, and the day's hours on booking.hours (a day closed or
 // given other times on the Booking hours page).
 //
 // It reconnects 3 s after a close (the server closes at the token's expiry
@@ -54,7 +54,7 @@ export function useRealtimeBookings(venueId) {
               queryClient.invalidateQueries({ queryKey: ['bookings', venueId] })
               queryClient.invalidateQueries({ queryKey: ['bookings'] })
             }
-            if (msg.type === 'schedule.changed') {
+            if (msg.type === 'booking.hours') {
               for (const key of ['sittings-for-date', 'slots-overlay', 'schedule', 'exceptions']) {
                 queryClient.invalidateQueries({ queryKey: [key, venueId] })
               }

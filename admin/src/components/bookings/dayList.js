@@ -6,7 +6,7 @@
 
 import { venueTime } from './venueTime.js'
 import { guestsText } from './bookingText.js'
-import { phoneHas, phoneSearch } from '@shared/phone.js'
+import { phoneHas, phoneSearch } from '../../../../shared/phone.js'
 
 const EXPECTED = new Set(['unconfirmed', 'confirmed', 'reconfirmed'])
 const HERE = new Set(['arrived', 'seated'])

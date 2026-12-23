@@ -19,6 +19,7 @@ import { useApi } from '@/lib/api'
 import { saveFile } from '@/lib/officeApp'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
+import { useRealtimeBookings } from '@/hooks/useRealtimeBookings'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { useLinked } from '@/lib/linked'
@@ -82,6 +83,7 @@ export default function Bookings() {
   const today = venueToday(tz)
   const date = selectedDate ?? today
   usePepperPage({ venueId, date })
+  useRealtimeBookings(venueId)      // a booking made or changed elsewhere shows by itself
 
   const { data: rules } = useQuery({ queryKey: ['rules', venueId], queryFn: () => api.get(`/venues/${venueId}/rules`), enabled: !!venueId })
   const { data: tables } = useVenueTables(venueId)

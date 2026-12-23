@@ -24,7 +24,6 @@ import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
 import { Ask, Btn, Check, Drawer, ErrorNote, Field, IconBtn, Note, inputCls } from '@/components/kit'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { statusChoices, statusAsk, nextStatus, STATUS_ACTIONS } from '@/components/bookings/statuses'
-import AskFirst from '@/components/bookings/AskFirst'
 import { safeZone, venueDay, venueTime, venueToday } from '@/components/bookings/venueTime'
 import { allergyIn, guestsText, movedPlace, placeText } from '@/components/bookings/bookingText'
 import {
@@ -201,7 +200,8 @@ function Status({ booking, rules, tz, canManage, onDone }) {
         </div>
       )}
       {question && (
-        <AskFirst ask={question} testid="drawer-status-ask" onYes={() => { setAsked(null); set.mutate(asked) }} onNo={() => setAsked(null)} />
+        <Ask title={question.title} text={question.text} yes={question.yes} no={question.no} testid="drawer-status-ask"
+          onYes={() => { setAsked(null); set.mutate(asked) }} onNo={() => setAsked(null)} />
       )}
       <ErrorNote error={set.error} />
     </div>

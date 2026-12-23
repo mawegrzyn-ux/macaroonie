@@ -32,30 +32,10 @@ import { EMAIL_RE, useVenueCombinations, useVenueTables } from '@/components/boo
 import { useLimits } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
 import { staffTimes } from '@/components/bookings/staffGrid'
-import { venueClock, venueDay, venueInstantIso, venueTime, venueToday } from '@/components/bookings/venueTime'
+import { nextQuarter, venueDay, venueInstantIso, venueTime, venueToday, walkInNow } from '@/components/bookings/venueTime'
 
 export const LEAST = 1
 export const MOST = 99
-
-const hhmm = mins => String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0')
-const minutesNow = tz => { const [h, m] = venueTime(new Date(), tz).split(':').map(Number); return h * 60 + m }
-
-/** The next quarter hour on the venue's clock ('' past the last one of the day). */
-export function nextQuarter(tz) {
-  const q = (Math.floor(minutesNow(tz) / 15) + 1) * 15
-  return q < 24 * 60 ? hhmm(q) : ''
-}
-
-/**
- * A walk-in's moment: the venue's day and its clock rounded down to 5
- * minutes, both read from the same instant (so a window open over midnight
- * never pairs the new day with the old time).
- */
-export function walkInNow(tz) {
-  const c = venueClock(new Date(), tz)
-  const [h, m] = c.time.split(':').map(Number)
-  return { day: c.date, time: hhmm(Math.floor((h * 60 + m) / 5) * 5) }
-}
 
 const NO_GUEST = { name: '', phone: '', email: '', notes: '' }
 

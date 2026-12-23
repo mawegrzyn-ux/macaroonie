@@ -82,10 +82,11 @@ export default async function schedulesRoutes(app) {
   // The venue in the URL must be the caller's tenant's (middleware/venue.js).
   app.addHook('preHandler', requireOwnVenue('venueId'))
   // A change tells the open Timeline and Bookings pages (useRealtimeBookings.js):
-  // one left open drew a closed day as open until it was reloaded.
+  // one left open drew a closed day as open until it was reloaded. Named booking.*
+  // so that it goes to the venue's bookings room (config/ws.js staffRoom()).
   app.addHook('onResponse', async (req, reply) => {
     if (req.method === 'GET' || reply.statusCode >= 300 || !req.params?.venueId) return
-    broadcast(req.params.venueId, { type: 'schedule.changed', data: { venue_id: req.params.venueId } })
+    broadcast(req.params.venueId, { type: 'booking.hours', data: { venue_id: req.params.venueId } })
   })
 
   // ── GET full schedule for a venue ────────────────────────

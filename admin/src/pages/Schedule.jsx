@@ -12,7 +12,6 @@ import { PlainForm } from '@/components/forms/PlainForm'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import AskFirst from '@/components/bookings/AskFirst'
 import { dayOffAsk, exceptionDayAsk } from '@/components/bookings/scheduleAsk'
 import {
   WEEK, byDate, datesText, hhmm, hoursSentence, sittingBody, sittingForm, sittingProblem, sittingText, takenText,
@@ -22,7 +21,7 @@ import { cn, DAYS, INTERVALS } from '@/lib/utils'
 import { usePageVenue } from '@/components/layout/venue'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import {
-  Btn, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, Section, Switch, btnCls, inputCls,
+  Ask, Btn, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, Section, Switch, btnCls, inputCls,
 } from '@/components/kit'
 import { pageLink } from '@shared/nav/links.js'
 
@@ -232,7 +231,7 @@ function DayCard({ dow, template, venueId, exceptions, today, canManage }) {
       </div>
       <ErrorNote error={save.error || copy.error} />
       {asking && offAsk && (
-        <AskFirst ask={offAsk} testid={'day-off-ask-' + dow}
+        <Ask title={offAsk.title} text={offAsk.text} yes={offAsk.yes} no={offAsk.no} testid={'day-off-ask-' + dow}
           onYes={() => { setAsking(false); save.mutate({ is_open: false }) }} onNo={() => setAsking(false)} />
       )}
       {isOpen && (
@@ -350,7 +349,7 @@ function SpecialDayHours({ exc, dow, template, venueId, canManage }) {
       </div>
       <ErrorNote error={save.error} />
       {asking && ask && (
-        <AskFirst ask={ask} testid={'exception-day-ask-' + dow}
+        <Ask title={ask.title} text={ask.text} yes={ask.yes} no={ask.no} testid={'exception-day-ask-' + dow}
           onYes={() => { setAsking(false); save.mutate() }} onNo={() => setAsking(false)} />
       )}
       {isOpen && (
