@@ -646,6 +646,10 @@ export const CHANGE_KINDS = {
   option_rule: 'An option\'s rule changed',
   item: 'An inventory item changed',
   supplier: 'A supplier switched off or on, or deleted',
+  // inventory.allergen-hooks-more: a menu saved (a dish added, its options or its declaration
+  // changed: the Menus page, the allergen matrix, Pepper's menu tools) and a new venue.
+  menu: 'A menu saved',
+  venue: 'A venue added',
 }
 export const CHANGE_KIND_KEYS = Object.keys(CHANGE_KINDS)
 
@@ -735,4 +739,29 @@ export function dishesToCheck(change = {}, ctx = {}) {
     for (const d of dishes.values()) if (offeredOptions(d, ctx).some(o => optionIds.has(o.option_id))) out.add(d.id)
   }
   return new Set([...out].filter(id => dishes.has(id)))
+}
+
+/**
+ * What of each dish on a menu (loadMenuFull()'s shape) can move its allergen
+ * or calorie check: its kind and type, the option groups and own options it
+ * offers, a meal deal's steps, its declared allergens and dietary tags and its
+ * calories (inventory.allergen-hooks-more). -> Map dish id -> key; two saves
+ * whose keys differ for a dish changed something its check reads.
+ */
+export function menuDishKeys(menu) {
+  const out = new Map()
+  for (const s of menu?.sections || []) {
+    for (const i of s.items || []) {
+      out.set(i.id, JSON.stringify([
+        i.kind ?? null, i.item_type ?? null, i.variant_groups ?? [], i.variants ?? [], i.combo ?? null,
+        i.allergen_levels ?? {}, i.dietary ?? [], i.calories ?? null,
+      ]))
+    }
+  }
+  return out
+}
+
+/** The dishes whose keys differ between two menuDishKeys() maps, new ones included. */
+export function changedDishes(before, after) {
+  return [...after.keys()].filter(id => before.get(id) !== after.get(id))
 }

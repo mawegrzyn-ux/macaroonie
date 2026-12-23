@@ -517,6 +517,8 @@ const AllergenMatrixBody = z.object({
     // tag id -> level; a tag left out = the dish doesn't have it.
     levels:  z.record(z.string().uuid(), AllergenLevel),
   })).max(2000),
+  // false = an allergen check's own Accept: the checks aren't worked out again here (inventory.allergen-hooks-more).
+  recheck: z.boolean().optional(),
   // true = after saving, publish allergens and dietary tags of every menu
   // (publishAllergens()): nothing else the drafts change goes live.
   publish: z.boolean().optional(),
@@ -1095,7 +1097,29 @@ export async function forgetMenu(tx, tenantId, menuId) {
 
 // ── Plugin ───────────────────────────────────────────────────
 
+/**
+ * A save of a menu's draft (inventory.allergen-hooks-more): the dishes whose options, kind,
+ * declared allergens, dietary tags or calories it changed (menuDishKeys()) have their allergen
+ * and calorie checks worked out again by recipes' hook, in the save's transaction (a failure is
+ * logged, the save stands). Pepper's menu tools save through these routes, so they are covered.
+ */
+async function savedWithChecks(tx, req, menuId, write) {
+  const { menuDishKeys, changedDishes } = await import('../../../shared/allergenCheck.js')
+  const before = menuDishKeys(await loadMenuFull(tx, menuId, req.tenantId))
+  await write()
+  const after = await loadMenuFull(tx, menuId, req.tenantId)
+  const dishIds = changedDishes(before, menuDishKeys(after))
+  if (dishIds.length) {
+    const { allergensChanged } = await import('../services/allergenCheckSvc.js')
+    await allergensChanged(tx, req, { kind: 'menu', dishIds, words: 'The menu ' + (after?.name || '') + ' was saved' })
+  }
+  return after
+}
+
 export default async function menusRoutes(app) {
+  // An allergen check a menu save opens again tells the group's rules once answered (inventory.allergen-notices).
+  const { firesRuleEvents } = await import('../services/allergenCheckSvc.js')
+  firesRuleEvents(app)
 
   // ════════════════════════════════════════════════════════════
   //   PUBLIC (unauthenticated) read — for website + print routes
@@ -1292,8 +1316,7 @@ export default async function menusRoutes(app) {
       const version = await loadMenuVersion(tx, req.params.id, req.tenantId, { releaseId: req.params.releaseId })
       if (!version) throw httpError(404, 'Publish not found')
       const body = await restorableBody(tx, req.tenantId, version)
-      await writeMenu(tx, req.tenantId, req.params.id, body)
-      return loadMenuFull(tx, req.params.id, req.tenantId)
+      return savedWithChecks(tx, req, req.params.id, () => writeMenu(tx, req.tenantId, req.params.id, body))
     })
   })
 
@@ -1518,10 +1541,7 @@ export default async function menusRoutes(app) {
 
   app.patch('/:id', { preHandler: PERM.manage}, async (req) => {
     const body = MenuFullBody.parse(req.body)
-    return withTenant(req.tenantId, async tx => {
-      await writeMenu(tx, req.tenantId, req.params.id, body)
-      return loadMenuFull(tx, req.params.id, req.tenantId)
-    })
+    return withTenant(req.tenantId, tx => savedWithChecks(tx, req, req.params.id, () => writeMenu(tx, req.tenantId, req.params.id, body)))
   })
 
   // (The whole-tree write, shared by PATCH and restore.)
@@ -1607,6 +1627,28 @@ export default async function menusRoutes(app) {
     return result
   })
 
+  // One dish's calories on the draft (inventory.one-dish-calories): writes menu_items.calories only,
+  // never the rest of the tree (no whole-tree PATCH), so an edit made on the Menus page meanwhile
+  // stands. Used by Accept on a calorie check; never publishes.
+  app.put('/:id/items/:itemId/calories', { preHandler: requirePermission('menus', 'manage') }, async (req) => {
+    const uuidOk = v => z.string().uuid().safeParse(v).success
+    if (!uuidOk(req.params.id) || !uuidOk(req.params.itemId)) throw httpError(404, 'Dish not found')
+    const body = z.object({ calories: z.number().int().min(0).max(100000).nullable() }).strict().parse(req.body || {})
+    return withTenant(req.tenantId, async tx => {
+      const [dish] = await tx`
+        UPDATE menu_items i SET calories = ${body.calories}
+          FROM menu_sections s
+         WHERE i.id = ${req.params.itemId} AND i.tenant_id = ${req.tenantId}
+           AND s.id = i.section_id AND s.tenant_id = i.tenant_id AND s.menu_id = ${req.params.id}
+        RETURNING i.id, i.name, i.calories`
+      if (!dish) throw httpError(404, 'Dish not found')
+      await tx`UPDATE menus SET updated_at = now() WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      const { allergensChanged } = await import('../services/allergenCheckSvc.js')
+      await allergensChanged(tx, req, { kind: 'menu', dishIds: [dish.id], words: dish.name + '\'s calories saved' })
+      return { id: dish.id, name: dish.name, calories: dish.calories }
+    })
+  })
+
   app.put('/:id/allergens', { preHandler: requirePermission('menus', 'manage') }, async (req) => {
     if (!z.string().uuid().safeParse(req.params.id).success) throw httpError(404, 'Menu not found')
     const body = AllergenMatrixBody.parse(req.body)
@@ -1644,6 +1686,12 @@ export default async function menusRoutes(app) {
           await tx`INSERT INTO menu_item_dietary ${tx(rows, 'item_id', 'tag_id', 'tenant_id', 'level')} ON CONFLICT DO NOTHING`
         }
         await tx`UPDATE menus SET updated_at = now() WHERE id = ${menu.id}`
+        // The dishes whose declaration was saved: their checks worked out again (inventory.allergen-hooks-more),
+        // unless the save is an allergen check's own Accept (recheck: false), which records its decision itself.
+        if (body.recheck !== false) {
+          const { allergensChanged } = await import('../services/allergenCheckSvc.js')
+          await allergensChanged(tx, req, { kind: 'menu', dishIds: itemIds, words: 'Allergens saved on the allergen matrix' })
+        }
       }
       const matrix = await loadAllergenMatrix(tx, menu.id, req.tenantId)
       if (!body.publish) return matrix

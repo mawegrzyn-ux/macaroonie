@@ -58,7 +58,7 @@
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { marksUsageOnChange } from '../services/stockUsageSvc.js'
-import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import { requireAuth, requirePermission, requireAnyPermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { access, lockRecipes } from './recipes.js'
@@ -205,6 +205,8 @@ function soldAt(menu, scope, streams) {
 
 export default async function recipeLinkRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  // An allergen check this route's change opens again tells the group's rules once answered.
+  firesRuleEvents(app)
   // A link set, cleared or made: usage from sales works the open days out again (phase 5).
   marksUsageOnChange(app)
 

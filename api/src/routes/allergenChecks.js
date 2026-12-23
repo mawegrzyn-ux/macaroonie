@@ -40,10 +40,10 @@
 // menu_items.calories, shared/calorieCheck.js), decided the same way:
 //   POST /dishes/:dishId/calories/accept    { fingerprint }: the suggested figure
 //                                  into the menu's draft, through the menus
-//                                  area's own save (GET then PATCH
-//                                  /api/menus/:id with menuSaveBody(), every
-//                                  field as it came: the only route that
-//                                  writes menu_items.calories), as the person
+//                                  area's own one-dish route (PUT
+//                                  /api/menus/:id/items/:itemId/calories,
+//                                  inventory.one-dish-calories: nothing else
+//                                  on the draft is written), as the person
 //                                                  Recipes manage + Menus manage
 //   POST /dishes/:dishId/calories/dismiss   { fingerprint, note }
 //   POST /dishes/:dishId/calories/reopen
@@ -59,12 +59,11 @@ import { requireAuth, requirePermission, permissionLevels } from '../middleware/
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { makeContext, callApi, staffAuthOf, staffPrincipalOf, ToolError } from '../ai/context.js'
-import { checkRows, loadAllergenCtx, loadRecipeSuggestion, checksToReview, caloriesToReview } from '../services/allergenCheckSvc.js'
+import { checkRows, loadAllergenCtx, loadRecipeSuggestion, checksToReview, caloriesToReview, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import {
   acceptedLevels, checkCounts, checkState, fingerprint, checkFingerprint, hasReview, unknownSubstitutes, ALLERGEN_KEYS, NOTE_MAX, ALLERGEN_LABELS,
 } from '../../../shared/allergenCheck.js'
 import { calorieFingerprint, CALORIE_TOLERANCE } from '../../../shared/calorieCheck.js'
-import { menuSaveBody } from '../../../shared/menuSave.js'
 
 const uuid = z.string().uuid()
 const ListQuery = z.object({ venue_id: uuid.optional() })
@@ -135,6 +134,8 @@ const venueNamesOf = bundle => Object.fromEntries(bundle.venues.map(v => [v.id, 
 
 export default async function allergenCheckRoutes(app) {
   app.addHook('preHandler', requireAuth)
+  // An allergen check this route's change opens again tells the group's rules once answered.
+  firesRuleEvents(app)
   const canView = requirePermission('recipes', 'view')
   const canManage = requirePermission('recipes', 'manage')
 
@@ -219,7 +220,7 @@ export default async function allergenCheckRoutes(app) {
       else delete levels[tag.id]
     }
     try {
-      await callApi(staffCtx(req), 'PUT', '/api/menus/' + row.menu_id + '/allergens', { body: { items: [{ item_id: dishId, levels }] } })
+      await callApi(staffCtx(req), 'PUT', '/api/menus/' + row.menu_id + '/allergens', { body: { items: [{ item_id: dishId, levels }], recheck: false } })
     } catch (err) { throw asHttp(err) }
     // Kept as accepted (who, when, what), then worked out again on the changed draft: what wasn't accepted stays open.
     const view = await withTenant(req.tenantId, async tx => {
@@ -315,15 +316,13 @@ export default async function allergenCheckRoutes(app) {
     if (!c.complete || c.suggested == null) {
       throw httpError(422, 'Not every ingredient\'s energy is known, so there is no figure to accept: put them in first', { code: 'incomplete' })
     }
-    // The menu's draft as it is, every field kept (menuSaveBody()), with this dish's calories changed (rule 13).
-    let full
-    try { full = await callApi(staffCtx(req), 'GET', '/api/menus/' + row.menu_id) } catch (err) { throw asHttp(err) }
-    const dish = (full.sections || []).flatMap(s => s.items || []).find(i => i.id === dishId)
-    if (!dish) throw httpError(409, 'The dish isn\'t on its menu\'s draft any more: reload the check', { code: 'changed' })
-    dish.calories = c.suggested
+    // This dish's calories only (inventory.one-dish-calories): the rest of the menu's draft is never written.
     try {
-      await callApi(staffCtx(req), 'PATCH', '/api/menus/' + row.menu_id, { body: menuSaveBody(full) })
-    } catch (err) { throw asHttp(err) }
+      await callApi(staffCtx(req), 'PUT', '/api/menus/' + row.menu_id + '/items/' + dishId + '/calories', { body: { calories: c.suggested } })
+    } catch (err) {
+      if (err?.status === 404) throw httpError(409, 'The dish isn\'t on its menu\'s draft any more: reload the check', { code: 'changed' })
+      throw asHttp(err)
+    }
     const view = await withTenant(req.tenantId, async tx => {
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'allergen_checks:' + req.tenantId}))`
       await tx`

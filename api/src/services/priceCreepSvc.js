@@ -204,9 +204,11 @@ export async function priceChanged(tx, req, change = {}) {
 /** Once per route plugin that calls priceChanged(): its rule events go to the group's rules after a successful answer. */
 export function firesCostAlerts(app) {
   app.addHook('onResponse', async (req, reply) => {
-    const events = req.costEvents
+    // Price creep's events, and the allergen hook's (allergen_check_opened) on the same request.
+    const events = [...(req.costEvents || []), ...(req.ruleEvents || [])]
     req.costEvents = null
-    if (!events?.length || reply.statusCode >= 400 || !req.tenantId) return
+    req.ruleEvents = null
+    if (!events.length || reply.statusCode >= 400 || !req.tenantId) return
     for (const e of events) fireRulesLater(app, req.tenantId, e, req.log)
   })
 }

@@ -248,6 +248,10 @@ const OverridesBody = z.object({
 })
 
 export default async function storeOpeningRoutes(app) {
+  // An allergen check a new location opens again tells the group's rules once answered (inventory.allergen-notices).
+  const { firesRuleEvents } = await import('../services/allergenCheckSvc.js')
+  firesRuleEvents(app)
+
   app.addHook('preHandler', requireAuth)
 
   app.get('/', { preHandler: canView }, async req => {
@@ -413,6 +417,9 @@ export default async function storeOpeningRoutes(app) {
         tenantId: req.tenantId, plan, by: req.user?.email || req.user?.sub || null,
         allowed: acc.allowed, allowedModule: acc.allowedModule, today,
       })
+      // Allergen checks with the new venue among their scopes, once its prices and menus are copied.
+      const { venueAdded } = await import('../services/allergenCheckSvc.js')
+      await venueAdded(tx, req, venue.id)
       const template = plan.template_venue_id ? await venueSummary(tx, req.tenantId, plan.template_venue_id) : null
       const finalPlan = { ...plan, venue: { ...plan.venue, slug: venue.slug } }
       const followups = buildFollowups({ plan: finalPlan, results, template, brief: o.ai?.brief, venueName: venue.name })

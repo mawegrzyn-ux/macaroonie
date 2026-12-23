@@ -123,6 +123,18 @@ export const TRIGGERS = {
     needs: ['stock'],
     money_needs: ['costing'],
   },
+  // inventory.allergen-notices: a change (a supplier product, a recipe, a menu save, a new venue...)
+  // opened a dish's allergen check again (allergensChanged() in services/allergenCheckSvc.js), once
+  // per dish, venue and change.
+  allergen_check_opened: {
+    label: 'An allergen check opens again',
+    conditions: {
+      dish: { type: 'text', label: 'Dish name has' },
+      menu: { type: 'text', label: 'Menu name has' },
+    },
+    fields: ['venue', 'dish', 'menu', 'change', 'differences'],
+    needs: ['recipes'],
+  },
 }
 export const TRIGGER_KEYS = Object.keys(TRIGGERS)
 
@@ -243,6 +255,10 @@ export function matches(rule, event) {
       if (c.venue_band != null && c.venue_band !== !!event.over_band) return false
       if (c.pounds_over != null && !(event.unexplained_value != null && event.unexplained_value > c.pounds_over)) return false
       if (c.flagged_at_least != null && !(event.flagged >= c.flagged_at_least)) return false
+      return true
+    case 'allergen_check_opened':
+      if (c.dish && !lower(event.dish).includes(lower(c.dish))) return false
+      if (c.menu && !lower(event.menu).includes(lower(c.menu))) return false
       return true
     case 'waste_logged':
       if (c.over != null && !(event.value_num != null && event.value_num > c.over)) return false
