@@ -28,6 +28,7 @@ import {
   TYPE_LABELS, HOLD_TYPE_LABELS, timeLabel, HoldStationModal, HoldCaptureTimeModal,
   CookingSessionsSettings,
 } from '@/components/foodSafety/shared'
+import { Btn, inputCls, IconBtn } from '@/components/kit'
 
 const EQUIPMENT_DEFAULTS = {
   fridge:    { target: 5,   min: -2,  max: 8 },
@@ -79,10 +80,9 @@ function SectionHead({ hint, onAdd }) {
   return (
     <div className="flex items-start justify-between gap-3 mb-3">
       <p className="text-sm text-muted-foreground">{hint}</p>
-      <button type="button" onClick={onAdd}
-        className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-lg px-4 min-h-[44px] text-sm font-medium touch-manipulation shrink-0">
+      <Btn kind="main" onClick={onAdd}>
         <Plus className="w-4 h-4" /> Add
-      </button>
+      </Btn>
     </div>
   )
 }
@@ -91,21 +91,17 @@ function RowActions({ confirming, busy, removeLabel = 'Remove', onEdit, onRemove
   if (confirming) {
     return (
       <div className="flex items-center gap-1.5 shrink-0">
-        <button type="button" onClick={onConfirm} disabled={busy}
-          className="text-xs font-medium rounded-md px-3 min-h-[40px] bg-destructive text-destructive-foreground touch-manipulation disabled:opacity-50">
+        <Btn kind="danger" onClick={onConfirm} disabled={busy}>
           Yes, {removeLabel.toLowerCase()}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="text-xs rounded-md px-3 min-h-[40px] border touch-manipulation">Cancel</button>
+        </Btn>
+        <Btn onClick={onCancel}>Cancel</Btn>
       </div>
     )
   }
   return (
     <div className="flex items-center gap-1 shrink-0">
-      <button type="button" onClick={onEdit}
-        className="text-xs text-primary rounded-md px-2 min-h-[40px] hover:bg-accent touch-manipulation">Edit</button>
-      <button type="button" onClick={onRemove}
-        className="text-xs text-red-600 rounded-md px-2 min-h-[40px] hover:bg-accent touch-manipulation">{removeLabel}</button>
+      <Btn kind="quiet" onClick={onEdit}>Edit</Btn>
+      <Btn kind="quiet" onClick={onRemove}>{removeLabel}</Btn>
     </div>
   )
 }
@@ -237,11 +233,11 @@ function EquipmentModal({ initial, venueId, onClose, onSave, isSaving, error }) 
       <form onSubmit={submit} className="space-y-3">
         <Field label="Name *">
           <input value={name} onChange={e => setName(e.target.value)} required autoFocus
-            className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" placeholder="Walk-in fridge 1" />
+            className={inputCls} placeholder="Walk-in fridge 1" />
         </Field>
         <Field label="Type">
           <select value={type} onChange={e => applyType(e.target.value)}
-            className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
+            className={inputCls}>
             {Object.entries(TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Field>
@@ -249,17 +245,17 @@ function EquipmentModal({ initial, venueId, onClose, onSave, isSaving, error }) 
           {[['Target °C', target, setTarget], ['Min °C', min, setMin], ['Max °C', max, setMax]].map(([l, v, set]) => (
             <Field key={l} label={l} small>
               <input type="number" step="0.1" value={v ?? ''} onChange={e => set(e.target.value)}
-                className="w-full border rounded px-2 py-2 text-sm bg-background min-h-[44px]" />
+                className={inputCls} />
             </Field>
           ))}
         </div>
         <Field label="Location">
           <input value={location} onChange={e => setLocation(e.target.value)}
-            className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" placeholder="Kitchen / Prep" />
+            className={inputCls} placeholder="Kitchen / Prep" />
         </Field>
         <Field label="Notes">
           <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-            className="w-full border rounded px-3 py-2 text-sm bg-background resize-none" />
+            className={cn(inputCls, 'h-auto py-2.5 resize-none')} />
         </Field>
         <FormButtons isSaving={isSaving} disabled={!name.trim()} onClose={onClose} error={error} />
       </form>
@@ -379,11 +375,11 @@ function CaptureTimeModal({ initial, venueId, onClose, onSave, isSaving, error }
       <form onSubmit={submit} className="space-y-3">
         <Field label="Label *">
           <input value={label} onChange={e => setLabel(e.target.value)} required autoFocus placeholder="e.g. Morning check"
-            className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+            className={inputCls} />
         </Field>
         <Field label="Time *">
           <input type="time" value={time} onChange={e => setTime(e.target.value)} required
-            className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+            className={inputCls} />
         </Field>
         <FormButtons isSaving={isSaving} disabled={!label.trim()} onClose={onClose} error={error} />
       </form>
@@ -448,10 +444,9 @@ function CookingItemsSettings({ venueId }) {
         </div>
         {saveSource.error && <p className="text-sm text-destructive mt-2">{saveSource.error.body?.error || saveSource.error.message}</p>}
         <div className="flex justify-end mt-3">
-          <button type="button" onClick={() => saveSource.mutate()} disabled={!dirty || saveSource.isPending}
-            className="px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium min-h-[44px] touch-manipulation disabled:opacity-50">
+          <Btn kind="main" onClick={() => saveSource.mutate()} disabled={!dirty || saveSource.isPending}>
             {saveSource.isPending ? 'Saving…' : 'Save'}
-          </button>
+          </Btn>
         </div>
       </div>
 
@@ -498,11 +493,11 @@ function CookingItemModal({ initial, venueId, categories, onClose, onSave, isSav
       <form onSubmit={submit} className="space-y-3">
         <Field label="Name *">
           <input value={name} onChange={e => setName(e.target.value)} required autoFocus placeholder="e.g. Chicken breast"
-            className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+            className={inputCls} />
         </Field>
         <Field label="Category (tab)">
           <input value={category} onChange={e => setCategory(e.target.value)} list="fs-cooking-categories"
-            placeholder="e.g. Meat" className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+            placeholder="e.g. Meat" className={inputCls} />
           <datalist id="fs-cooking-categories">
             {categories.map(c => <option key={c} value={c} />)}
           </datalist>
@@ -521,8 +516,7 @@ function FormModal({ title, onClose, narrow, children }) {
       <div className={`bg-background rounded-xl shadow-xl w-full ${narrow ? 'max-w-sm' : 'max-w-md'} max-h-[85vh] overflow-y-auto p-6`}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-semibold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close"
-            className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent touch-manipulation"><X className="w-4 h-4" /></button>
+          <IconBtn icon={X} label="Close" onClick={onClose} />
         </div>
         {children}
       </div>
@@ -544,11 +538,10 @@ function FormButtons({ isSaving, disabled, onClose, error }) {
     <>
       {error && <p className="text-sm text-destructive">{error.body?.error || error.message}</p>}
       <div className="flex gap-2 pt-2">
-        <button type="submit" disabled={isSaving || disabled}
-          className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation">
+        <Btn kind="main" type="submit" disabled={isSaving || disabled} className="flex-1">
           {isSaving ? 'Saving…' : 'Save'}
-        </button>
-        <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px] touch-manipulation">Cancel</button>
+        </Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
       </div>
     </>
   )

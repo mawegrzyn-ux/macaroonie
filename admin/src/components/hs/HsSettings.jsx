@@ -19,6 +19,7 @@ import { Settings2, X, Loader2, DoorClosed } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { SETUP_SECTIONS, HsSetupSection } from '@/components/hs/HsSetup'
+import { IconBtn, inputCls, Check, Btn } from '@/components/kit'
 
 export function useHsDay(venueId, date) {
   const api = useApi()
@@ -84,9 +85,7 @@ function HsSettingsModal({ access, initialVenueId, initialSection, onClose }) {
       <div className="bg-background rounded-xl shadow-xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-b shrink-0">
           <h2 className="text-lg font-semibold">H&amp;S settings</h2>
-          <button type="button" onClick={onClose} className="w-11 h-11 flex items-center justify-center rounded hover:bg-accent touch-manipulation" aria-label="Close">
-            <X className="w-4 h-4" />
-          </button>
+          <IconBtn icon={X} label="Close" onClick={onClose} />
         </div>
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
           <nav className="shrink-0 md:w-52 border-b md:border-b-0 md:border-r p-2 flex md:flex-col gap-1 overflow-x-auto">
@@ -109,7 +108,7 @@ function HsSettingsModal({ access, initialVenueId, initialSection, onClose }) {
                   <h3 className="font-semibold">{sections.find(s => s.key === section)?.label}</h3>
                   {venues.length > 1 && (
                     <select value={venueId} onChange={e => setPicked(e.target.value)} aria-label="Venue"
-                      className="border rounded-lg px-3 text-sm bg-background min-h-[44px] touch-manipulation">
+                      className={cn(inputCls, 'w-auto')}>
                       {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
                     </select>
                   )}
@@ -147,31 +146,15 @@ function GeneralSettings({ onClose }) {
   return (
     <div className="max-w-xl">
       <h3 className="font-semibold mb-4">General</h3>
-      <label className="flex items-start gap-3 cursor-pointer touch-manipulation">
-        <input type="checkbox" checked={value} onChange={e => setFollow(e.target.checked)}
-          className="mt-1 w-5 h-5 shrink-0" />
-        <span>
-          <span className="block text-sm font-medium">Follow restaurant opening days</span>
-          <span className="block text-sm text-muted-foreground mt-1">
-            On days a venue is closed, food safety checks (fridges and freezers, hot/cold
-            holding, cooking) and daily checklists aren&apos;t expected, and the Overview shows
-            the day as Closed. Weekly and monthly checklists are still due. Opening days come
-            from each venue&apos;s booking hours (Venues, Booking hours), including closures and
-            special dates. A venue with no schedule counts as open every day. Applies to all
-            venues.
-          </span>
-        </span>
-      </label>
+      <Check checked={value} onChange={v => setFollow(v)} label="Follow restaurant opening days" hint="On days a venue is closed, food safety checks (fridges and freezers, hot/cold holding, cooking) and daily checklists aren't expected, and the Overview shows the day as Closed. Weekly and monthly checklists are still due. Opening days come from each venue's booking hours (Venues, Booking hours), including closures and special dates. A venue with no schedule counts as open every day. Applies to all venues." />
 
       {save.error && <p className="text-sm text-destructive mt-3">{save.error.message}</p>}
 
       <div className="flex justify-end gap-2 mt-6">
-        <button type="button" onClick={onClose}
-          className="px-4 py-2 rounded-lg border text-sm min-h-[44px] touch-manipulation">Close</button>
-        <button type="button" onClick={() => save.mutate()} disabled={!dirty || save.isPending}
-          className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium min-h-[44px] touch-manipulation disabled:opacity-50">
+        <Btn onClick={onClose}>Close</Btn>
+        <Btn kind="main" onClick={() => save.mutate()} disabled={!dirty || save.isPending}>
           {save.isPending ? 'Saving…' : save.isSuccess && !dirty ? 'Saved' : 'Save'}
-        </button>
+        </Btn>
       </div>
     </div>
   )

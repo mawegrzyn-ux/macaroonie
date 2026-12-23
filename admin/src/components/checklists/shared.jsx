@@ -7,11 +7,12 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { X, Check, CheckCheck } from 'lucide-react'
+import { Check, CheckCheck } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
+import { Btn, ErrorNote, Note, errorText, inputCls } from '@/components/kit'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 
 const NOTES_AUTOSAVE_DEBOUNCE_MS = 800
@@ -31,15 +32,14 @@ export function periodLabel(frequency, periodStart) {
 // task is ticked (and back to in progress when one is unticked). "Tick
 // all" ticks every task in one save. Self-contained data fetching so it can
 // be dropped into a modal (Checklists page) or a dashboard card (H&S
-// Dashboard) without prop drilling. `onClose`, if given, shows a close
-// button.
+// Dashboard) without prop drilling. The host draws the checklist's name.
 //
 // `hideHeader` moves the Tick all action out of this component: the parent
 // (the dashboard widget card's own title bar) gets
 // `onStateChange({ isCompleted, isPending, tickAll, untickAll })` and
 // renders a compact action there. Without `hideHeader`, the Tick all
 // button sits above the list and `onStateChange` is unused.
-export function ChecklistRunPanel({ template, date, onClose, hideHeader = false, onStateChange }) {
+export function ChecklistRunPanel({ template, date, hideHeader = false, onStateChange }) {
   const api = useApi()
   const qc = useQueryClient()
   // Checklists = View: ticks and notes are shown, nothing can be changed.
@@ -164,43 +164,25 @@ export function ChecklistRunPanel({ template, date, onClose, hideHeader = false,
 
   return (
     <>
-      {!hideHeader && (
-        <div className="flex items-center justify-between mb-1">
-          <h2 className="text-lg font-semibold">{template.name}</h2>
-          {onClose && (
-            <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-          )}
-        </div>
-      )}
       <div className="flex items-center justify-between gap-3 mb-4">
-        <p className="text-xs text-muted-foreground">
-          {periodLabel(template.frequency, data?.period_start ?? date)}
-          {totalCount > 0 && <> · {checkedCount}/{totalCount} done</>}
+        <p className="text-sm text-muted-foreground">
+          {periodLabel(template.frequency, data?.period_start ?? date)}{totalCount > 0 && ', ' + checkedCount + ' of ' + totalCount + ' ticked'}
         </p>
         {!hideHeader && !readOnly && totalCount > 0 && !isCompleted && (
-          <button type="button" onClick={() => setAll(true)} disabled={save.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-3 min-h-[44px] text-sm font-medium hover:bg-accent disabled:opacity-50 touch-manipulation shrink-0">
-            <CheckCheck className="w-4 h-4" /> Tick all
-          </button>
+<Btn onClick={() => setAll(true)} disabled={save.isPending}><CheckCheck className="w-4 h-4" /> Tick all</Btn>
         )}
       </div>
 
       {isLoading ? (
-        <p className="text-sm text-muted-foreground py-6 text-center">Loading…</p>
+        <p className="text-sm text-muted-foreground py-6">Loading…</p>
       ) : (
         <>
           {isCompleted && (
-            <div className="mb-3 flex items-center justify-between gap-3 text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-md px-3 py-2">
-              <span className="inline-flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5" />
-                {data?.instance?.status === 'completed' ? (
-                  <>
-                    Completed by {data.instance.completed_by || 'someone'}
-                    {data.instance.completed_at && <> · {format(new Date(data.instance.completed_at), 'd MMM, HH:mm')}</>}
-                  </>
-                ) : 'All done'}
-              </span>
-            </div>
+            <Note tone="done" className="mb-3">
+              {data?.instance?.status === 'completed'
+                ? 'Done by ' + (data.instance.completed_by || 'someone') + (data.instance.completed_at ? ', ' + format(new Date(data.instance.completed_at), 'd MMM, HH:mm') : '') + '.'
+                : 'All done.'}
+            </Note>
           )}
 
           <ul className="border rounded-lg divide-y mb-3">
@@ -233,11 +215,9 @@ export function ChecklistRunPanel({ template, date, onClose, hideHeader = false,
             onChange={e => { if (pepperNotes) fill.clear('notes'); handleNotesChange(e.target.value) }}
             onBlur={readOnly || pepperNotes ? undefined : flushNotes}
             rows={2}
-            className={cn('w-full border rounded px-3 py-2 text-sm bg-background resize-none mb-4', filledClass(fill, 'notes', !!pepperNotes))} />
+            className={cn(inputCls, 'h-auto py-2.5 resize-none mb-4', filledClass(fill, 'notes', !!pepperNotes))} />
 
-          {save.error && (
-            <p className="text-sm text-destructive">{save.error.body?.error || save.error.message}</p>
-          )}
+          {save.error && <ErrorNote error={'Not saved. ' + errorText(save.error)} />}
         </>
       )}
     </>
@@ -261,30 +241,26 @@ export function ChecklistHeaderAction({ state }) {
 
   if (!state.isCompleted) {
     return (
-      <button type="button" onClick={state.tickAll} disabled={state.isPending}
-        className="shrink-0 inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-md bg-primary text-primary-foreground disabled:opacity-50 min-h-[36px] touch-manipulation">
+      <Btn kind="main" onClick={state.tickAll} disabled={state.isPending}>
         <CheckCheck className="w-3.5 h-3.5" /> Tick all
-      </button>
+      </Btn>
     )
   }
   if (confirmUntick) {
     return (
       <div className="flex items-center gap-1 shrink-0">
-        <button type="button" onClick={() => { state.untickAll(); setConfirmUntick(false) }} disabled={state.isPending}
-          className="text-xs font-medium px-2 py-1.5 rounded-md bg-amber-600 text-white disabled:opacity-50 min-h-[36px] touch-manipulation">
+        <Btn kind="quiet" onClick={() => { state.untickAll(); setConfirmUntick(false) }} disabled={state.isPending}>
           Untick all
-        </button>
-        <button type="button" onClick={() => setConfirmUntick(false)}
-          className="text-xs font-medium px-2 py-1.5 rounded-md border min-h-[36px] touch-manipulation">
+        </Btn>
+        <Btn onClick={() => setConfirmUntick(false)}>
           Cancel
-        </button>
+        </Btn>
       </div>
     )
   }
   return (
-    <button type="button" onClick={() => setConfirmUntick(true)} title="Tap to untick all"
-      className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50 rounded-md px-1.5 py-1.5 min-h-[36px] shrink-0 touch-manipulation">
+    <Btn kind="quiet" onClick={() => setConfirmUntick(true)} title="Tap to untick all">
       <Check className="w-3.5 h-3.5" /> All done
-    </button>
+    </Btn>
   )
 }

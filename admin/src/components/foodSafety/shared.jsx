@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { useFormFill, FilledMark, PepperMark, FILLED_CLASS, filledClass } from '@/components/forms/fill'
+import { Btn, IconBtn, inputCls } from '@/components/kit'
 
 const AUTOSAVE_DEBOUNCE_MS = 600
 
@@ -93,21 +94,18 @@ export function TempKeypadModal({ label, initialValue, onConfirm, onClose }) {
         </div>
         <div className="grid grid-cols-3 gap-2">
           {keys.map(k => (
-            <button key={k} type="button" onClick={() => press(k)}
-              className="h-14 rounded-xl text-xl font-medium border hover:bg-accent active:scale-95 transition-all touch-manipulation select-none">
+            <Btn key={k} onClick={() => press(k)}>
               {k}
-            </button>
+            </Btn>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-2 mt-2">
-          <button type="button" onClick={backspace}
-            className="h-14 rounded-xl text-xl font-medium border text-destructive hover:bg-destructive/10 active:scale-95 transition-all touch-manipulation">
+          <Btn onClick={backspace}>
             ⌫
-          </button>
-          <button type="button" onClick={confirm}
-            className="h-14 rounded-xl text-base font-medium border bg-primary text-primary-foreground border-primary active:scale-95 transition-all touch-manipulation">
+          </Btn>
+          <Btn kind="main" onClick={confirm}>
             Confirm
-          </button>
+          </Btn>
         </div>
       </div>
     </div>
@@ -229,11 +227,7 @@ export function TempCell({ equipment, captureTime, existingLog, onSave, isSaving
   return (
     <div className="flex flex-col items-start gap-1">
     <div className="flex items-center gap-1">
-      <button type="button" onClick={() => bump(-0.5)}
-        className="w-10 h-10 shrink-0 rounded-lg border flex items-center justify-center hover:bg-accent touch-manipulation"
-        aria-label={`Decrease ${equipment.name} temperature`}>
-        <Minus className="w-4 h-4" />
-      </button>
+      <IconBtn icon={Minus} label={`Decrease ${equipment.name} temperature`} onClick={() => bump(-0.5)} />
       {/* Some touch devices (confirmed on at least one Linux/Chrome tablet
           build) never bring up their on-screen keyboard for a text/number
           input — a platform limitation outside this app's control. Route
@@ -249,13 +243,9 @@ export function TempCell({ equipment, captureTime, existingLog, onSave, isSaving
           onBlur={flushSave}
           onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
           title={cellTitle}
-          className={cellClass} />
+          className={cn(inputCls, 'w-auto', cellClass)} />
       )}
-      <button type="button" onClick={() => bump(0.5)}
-        className="w-10 h-10 shrink-0 rounded-lg border flex items-center justify-center hover:bg-accent touch-manipulation"
-        aria-label={`Increase ${equipment.name} temperature`}>
-        <Plus className="w-4 h-4" />
-      </button>
+      <IconBtn icon={Plus} label={`Increase ${equipment.name} temperature`} onClick={() => bump(0.5)} />
       {showKeypad && (
         <TempKeypadModal
           label={`${equipment.name}${captureTime ? ` — ${captureTime.label || timeLabel(captureTime.time_of_day)}` : ''}`}
@@ -434,7 +424,7 @@ export function DeliveryModal({ venueId, onClose, onSave, isSaving, fill = null 
           <div>
             <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Vendor * <FilledMark fill={fill} k="supplier" has={has('supplier')} /></label>
             <input value={vendor} onChange={e => edit('supplier', setVendor)(e.target.value)} required
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]', filledClass(fill, 'supplier', has('supplier')))} placeholder="Supplier name" />
+              className={cn(inputCls, filledClass(fill, 'supplier', has('supplier')))} placeholder="Supplier name" />
           </div>
           <div className="space-y-2 border rounded p-3">
             <p className="text-xs font-medium text-muted-foreground uppercase">Quality ticks</p>
@@ -447,7 +437,7 @@ export function DeliveryModal({ venueId, onClose, onSave, isSaving, fill = null 
             <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Product temp °C <FilledMark fill={fill} k="product_temp" has={has('product_temp')} /></label>
             <input type="number" step="0.1" value={prodTemp}
               onChange={e => edit('product_temp', setProdTemp, x => (x === '' ? null : Number(x)))(e.target.value)}
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]', filledClass(fill, 'product_temp', has('product_temp')))} />
+              className={cn(inputCls, filledClass(fill, 'product_temp', has('product_temp')))} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className={cn('flex items-center gap-2 text-sm cursor-pointer rounded px-1', filledClass(fill, 'accepted', has('accepted')))}>
@@ -459,19 +449,18 @@ export function DeliveryModal({ venueId, onClose, onSave, isSaving, fill = null 
           <div>
             <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Corrective action <FilledMark fill={fill} k="corrective_action" has={has('corrective_action')} /></label>
             <input value={action} onChange={e => edit('corrective_action', setAction)(e.target.value)}
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]', filledClass(fill, 'corrective_action', has('corrective_action')))} />
+              className={cn(inputCls, filledClass(fill, 'corrective_action', has('corrective_action')))} />
           </div>
           <div>
             <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Notes <FilledMark fill={fill} k="notes" has={has('notes')} /></label>
             <textarea value={notes} onChange={e => edit('notes', setNotes)(e.target.value)} rows={2}
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background resize-none', filledClass(fill, 'notes', has('notes')))} />
+              className={cn(inputCls, 'h-auto py-2.5 resize-none', filledClass(fill, 'notes', has('notes')))} />
           </div>
           <div className="flex gap-2 pt-2">
-            <button type="submit" disabled={isSaving || !vendor.trim()}
-              className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
+            <Btn kind="main" type="submit" disabled={isSaving || !vendor.trim()} className="flex-1">
               {isSaving ? 'Saving…' : 'Save check'}
-            </button>
-            <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px]">Cancel</button>
+            </Btn>
+            <Btn onClick={onClose}>Cancel</Btn>
           </div>
         </form>
       </div>
@@ -522,10 +511,9 @@ export function DeliveryChecksPanel({ venueId, date, emptyState }) {
       <div className="flex justify-between items-center mb-3 gap-2">
         <p className="text-xs text-muted-foreground">{deliveries.length} logged today</p>
         {!readOnly && (
-          <button type="button" onClick={() => setShowModal(true)}
-            className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-lg px-3 py-2 text-xs font-medium min-h-[36px] touch-manipulation">
+          <Btn kind="main" onClick={() => setShowModal(true)}>
             <Plus className="w-3.5 h-3.5" /> New check
-          </button>
+          </Btn>
         )}
       </div>
 
@@ -701,9 +689,9 @@ export function DeliveryChecksBoard({ venueId, date }) {
               : isEditing ? `Editing — ${form.vendor_name || 'delivery'}` : 'New delivery check'}
           </h3>
           {isEditing && !readOnly && (
-            <button type="button" onClick={() => setForm(emptyDeliveryForm(date))} className="text-xs text-muted-foreground hover:underline touch-manipulation">
+            <Btn kind="quiet" onClick={() => setForm(emptyDeliveryForm(date))}>
               Cancel edit
-            </button>
+            </Btn>
           )}
         </div>
         <ReadOnlyFieldset disabled={readOnly} className="space-y-3">
@@ -712,13 +700,13 @@ export function DeliveryChecksBoard({ venueId, date }) {
             <label className="block text-sm font-medium mb-1">Date *</label>
             <input type="date" value={form.delivery_date} required
               onChange={e => setForm(f => ({ ...f, delivery_date: e.target.value }))}
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+              className={inputCls} />
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Vendor *</label>
             <input value={form.vendor_name} required placeholder="Supplier name"
               onChange={e => setForm(f => ({ ...f, vendor_name: e.target.value }))}
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+              className={inputCls} />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2 border rounded p-3">
@@ -732,7 +720,7 @@ export function DeliveryChecksBoard({ venueId, date }) {
             <label className="block text-sm font-medium mb-1">Product temp °C</label>
             <input type="number" step="0.1" value={form.product_temp_c}
               onChange={e => setForm(f => ({ ...f, product_temp_c: e.target.value }))}
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+              className={inputCls} />
           </div>
           <div className="pb-2.5">
             <DeliveryTick label="Accepted" value={form.accepted} onChange={v => setForm(f => ({ ...f, accepted: v }))} />
@@ -742,20 +730,19 @@ export function DeliveryChecksBoard({ venueId, date }) {
           <label className="block text-sm font-medium mb-1">Corrective action</label>
           <input value={form.corrective_action}
             onChange={e => setForm(f => ({ ...f, corrective_action: e.target.value }))}
-            className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+            className={inputCls} />
         </div>
         <div>
           <label className="block text-sm font-medium mb-1">Notes</label>
           <textarea value={form.notes} rows={2}
             onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-            className="w-full border rounded px-3 py-2 text-sm bg-background resize-none" />
+            className={cn(inputCls, 'h-auto py-2.5 resize-none')} />
         </div>
         </ReadOnlyFieldset>
         {!readOnly && (
-          <button type="submit" disabled={isSaving || !form.vendor_name.trim()}
-            className="w-full bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation">
+          <Btn kind="main" type="submit" disabled={isSaving || !form.vendor_name.trim()} className="w-full">
             {isSaving ? 'Saving…' : isEditing ? 'Save changes' : 'Log delivery'}
-          </button>
+          </Btn>
         )}
       </form>
 
@@ -850,13 +837,13 @@ export function HoldStationModal({ initial, venueId, onClose, onSave, isSaving }
           <div>
             <label className="block text-sm font-medium mb-1">Name *</label>
             <input value={name} onChange={e => setName(e.target.value)} required autoFocus
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]"
+              className={inputCls}
               placeholder="Bain-marie 1 / Salad bar" />
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Type</label>
             <select value={holdType} onChange={e => applyType(e.target.value)}
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
+              className={inputCls}>
               {Object.entries(HOLD_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </div>
@@ -864,36 +851,35 @@ export function HoldStationModal({ initial, venueId, onClose, onSave, isSaving }
             <div>
               <label className="block text-xs font-medium mb-1">Target °C</label>
               <input type="number" step="0.1" value={target ?? ''} onChange={e => setTarget(e.target.value)}
-                className="w-full border rounded px-2 py-2 text-sm bg-background min-h-[44px]" />
+                className={inputCls} />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Min °C</label>
               <input type="number" step="0.1" value={min ?? ''} onChange={e => setMin(e.target.value)}
-                className="w-full border rounded px-2 py-2 text-sm bg-background min-h-[44px]" />
+                className={inputCls} />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Max °C</label>
               <input type="number" step="0.1" value={max ?? ''} onChange={e => setMax(e.target.value)}
-                className="w-full border rounded px-2 py-2 text-sm bg-background min-h-[44px]" />
+                className={inputCls} />
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Location</label>
             <input value={location} onChange={e => setLocation(e.target.value)}
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]"
+              className={inputCls}
               placeholder="Kitchen / Front counter" />
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Notes</label>
             <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2}
-              className="w-full border rounded px-3 py-2 text-sm bg-background resize-none" />
+              className={cn(inputCls, 'h-auto py-2.5 resize-none')} />
           </div>
           <div className="flex gap-2 pt-2">
-            <button type="submit" disabled={isSaving || !name.trim()}
-              className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
+            <Btn kind="main" type="submit" disabled={isSaving || !name.trim()} className="flex-1">
               {isSaving ? 'Saving…' : 'Save'}
-            </button>
-            <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px]">Cancel</button>
+            </Btn>
+            <Btn onClick={onClose}>Cancel</Btn>
           </div>
         </form>
       </div>
@@ -923,19 +909,18 @@ export function HoldCaptureTimeModal({ initial, venueId, onClose, onSave, isSavi
             <label className="block text-sm font-medium mb-1">Label *</label>
             <input value={label} onChange={e => setLabel(e.target.value)} required
               placeholder="e.g. Lunch service"
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" autoFocus />
+              className={inputCls} autoFocus />
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">Time *</label>
             <input type="time" value={time} onChange={e => setTime(e.target.value)} required
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+              className={inputCls} />
           </div>
           <div className="flex gap-2 pt-2">
-            <button type="submit" disabled={isSaving || !label.trim()}
-              className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
+            <Btn kind="main" type="submit" disabled={isSaving || !label.trim()} className="flex-1">
               {isSaving ? 'Saving…' : 'Save'}
-            </button>
-            <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px]">Cancel</button>
+            </Btn>
+            <Btn onClick={onClose}>Cancel</Btn>
           </div>
         </form>
       </div>
@@ -1014,11 +999,7 @@ function HoldCell({ station, captureTime, existingLog, onSave, isSaving, readOnl
   return (
     <div className="flex flex-col items-start gap-1">
     <div className="flex items-center gap-1">
-      <button type="button" onClick={() => bump(-0.5)}
-        className="w-10 h-10 shrink-0 rounded-lg border flex items-center justify-center hover:bg-accent touch-manipulation"
-        aria-label={`Decrease ${station.name} temperature`}>
-        <Minus className="w-4 h-4" />
-      </button>
+      <IconBtn icon={Minus} label={`Decrease ${station.name} temperature`} onClick={() => bump(-0.5)} />
       {/* See TempCell's comment — same custom keypad fallback for touch
           devices whose on-screen keyboard doesn't reliably appear. */}
       {IS_TOUCH ? (
@@ -1031,13 +1012,9 @@ function HoldCell({ station, captureTime, existingLog, onSave, isSaving, readOnl
           onBlur={flushSave}
           onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
           title={cellTitle}
-          className={cellClass} />
+          className={cn(inputCls, 'w-auto', cellClass)} />
       )}
-      <button type="button" onClick={() => bump(0.5)}
-        className="w-10 h-10 shrink-0 rounded-lg border flex items-center justify-center hover:bg-accent touch-manipulation"
-        aria-label={`Increase ${station.name} temperature`}>
-        <Plus className="w-4 h-4" />
-      </button>
+      <IconBtn icon={Plus} label={`Increase ${station.name} temperature`} onClick={() => bump(0.5)} />
       {showKeypad && (
         <TempKeypadModal
           label={`${station.name}${captureTime ? ` — ${captureTime.label || timeLabel(captureTime.time_of_day)}` : ''}`}
@@ -1186,26 +1163,25 @@ function CookingSessionForm({ initial, onCancel, onSave, isSaving }) {
         <label className="block text-xs font-medium mb-1">Label *</label>
         <input value={label} onChange={e => setLabel(e.target.value)} required autoFocus
           placeholder="e.g. Lunch service"
-          className="w-full border rounded px-2 py-1.5 text-sm bg-background min-h-[40px]" />
+          className={inputCls} />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div>
           <label className="block text-xs font-medium mb-1">Time (optional)</label>
           <input type="time" value={time} onChange={e => setTime(e.target.value)}
-            className="w-full border rounded px-2 py-1.5 text-sm bg-background min-h-[40px]" />
+            className={inputCls} />
         </div>
         <div>
           <label className="block text-xs font-medium mb-1">Items required</label>
           <input type="number" min={1} value={count} onChange={e => setCount(e.target.value)}
-            className="w-full border rounded px-2 py-1.5 text-sm bg-background min-h-[40px]" />
+            className={inputCls} />
         </div>
       </div>
       <div className="flex gap-2 pt-1">
-        <button type="submit" disabled={isSaving || !label.trim()}
-          className="flex-1 bg-primary text-primary-foreground rounded px-3 py-2 text-sm font-medium min-h-[40px] disabled:opacity-50">
+        <Btn kind="main" type="submit" disabled={isSaving || !label.trim()} className="flex-1">
           {isSaving ? 'Saving…' : 'Save'}
-        </button>
-        <button type="button" onClick={onCancel} className="px-3 py-2 border rounded text-sm min-h-[40px]">Cancel</button>
+        </Btn>
+        <Btn onClick={onCancel}>Cancel</Btn>
       </div>
     </form>
   )
@@ -1229,17 +1205,15 @@ function SortableSessionRow({ session: s, confirming, removing, onEdit, onRemove
       </span>
       {confirming ? (
         <>
-          <button type="button" onClick={onConfirmRemove} disabled={removing}
-            className="text-xs font-medium rounded px-2 min-h-[36px] bg-destructive text-destructive-foreground touch-manipulation disabled:opacity-50">
+          <Btn kind="danger" onClick={onConfirmRemove} disabled={removing}>
             Yes, remove
-          </button>
-          <button type="button" onClick={onCancelRemove}
-            className="text-xs rounded px-2 min-h-[36px] border touch-manipulation">Cancel</button>
+          </Btn>
+          <Btn onClick={onCancelRemove}>Cancel</Btn>
         </>
       ) : (
         <>
-          <button type="button" onClick={onEdit} className="text-xs text-primary hover:underline px-1 min-h-[36px] touch-manipulation">Edit</button>
-          <button type="button" onClick={onRemove} className="text-xs text-red-600 hover:underline px-1 min-h-[36px] touch-manipulation">Remove</button>
+          <Btn kind="quiet" onClick={onEdit}>Edit</Btn>
+          <Btn kind="quiet" onClick={onRemove}>Remove</Btn>
         </>
       )}
     </li>
@@ -1325,10 +1299,9 @@ export function CookingSessionsSettings({ venueId }) {
               : patch.mutate({ id: form.id, ...body })}
           />
         ) : (
-          <button type="button" onClick={() => setForm('new')}
-            className="inline-flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] touch-manipulation">
+          <Btn kind="main" onClick={() => setForm('new')}>
             <Plus className="w-4 h-4" /> Add session
-          </button>
+          </Btn>
         )}
       </div>
     </div>
@@ -1461,35 +1434,26 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
               <label className="block text-sm font-medium mb-1">Dish name *</label>
               <input value={customName} onChange={e => setCustomName(e.target.value)}
                 onBlur={() => { if (!checkId) persist(temp, note) }} required autoFocus
-                className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
+                className={inputCls} />
             </div>
           )}
           <div>
             <label className="block text-sm font-medium mb-2 text-center">Core temperature °C</label>
             <div className="flex items-center justify-center gap-3">
-              <button type="button" onClick={() => bump(-1)}
-                className="w-12 h-12 shrink-0 rounded-lg border flex items-center justify-center hover:bg-accent touch-manipulation"
-                aria-label="Decrease temperature">
-                <Minus className="w-5 h-5" />
-              </button>
+              <IconBtn icon={Minus} label="Decrease temperature" onClick={() => bump(-1)} />
               {/* See TempCell's comment — same custom keypad fallback for
                   touch devices whose on-screen keyboard doesn't reliably appear. */}
               {IS_TOUCH ? (
-                <button type="button" onClick={() => setShowKeypad(true)} data-testid="cooking-temp"
-                  className={cn('w-24 text-center text-xl font-semibold border rounded-lg px-2 py-2 bg-background min-h-[48px] touch-manipulation', pepperPending && FILLED_CLASS)}>
+                <Btn onClick={() => setShowKeypad(true)} data-testid="cooking-temp" className={cn('w-24 text-center', pepperPending && FILLED_CLASS)}>
                   {temp !== '' ? temp : '—'}
-                </button>
+                </Btn>
               ) : (
                 <input type="number" step="0.1" inputMode="decimal" value={temp}
                   onChange={e => { touch(); setTemp(e.target.value); scheduleSave(e.target.value, note) }}
                   onBlur={flushSave} data-testid="cooking-temp"
-                  className={cn('w-24 text-center text-xl font-semibold border rounded-lg px-2 py-2 bg-background min-h-[48px]', pepperPending && FILLED_CLASS)} />
+                  className={cn(inputCls, 'w-24 text-center', pepperPending && FILLED_CLASS)} />
               )}
-              <button type="button" onClick={() => bump(1)}
-                className="w-12 h-12 shrink-0 rounded-lg border flex items-center justify-center hover:bg-accent touch-manipulation"
-                aria-label="Increase temperature">
-                <Plus className="w-5 h-5" />
-              </button>
+              <IconBtn icon={Plus} label="Increase temperature" onClick={() => bump(1)} />
             </div>
             <p className="text-xs text-muted-foreground text-center mt-1">SFBB target: ≥75°C for 30 seconds (or FSA equivalents)</p>
             {pepperPending && (
@@ -1519,29 +1483,25 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
               onChange={e => { touch(); setNote(e.target.value); scheduleSave(temp, e.target.value) }}
               onBlur={flushSave} rows={2}
               placeholder="e.g. Returned to heat for a further 5 minutes"
-              className="w-full border rounded px-3 py-2 text-sm bg-background resize-none" />
+              className={cn(inputCls, 'h-auto py-2.5 resize-none')} />
           </div>
-          <button type="button" onClick={close}
-            className="w-full bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50" disabled={isSaving}>
+          <Btn kind="main" onClick={close} disabled={isSaving} className="w-full">
             {isSaving ? 'Saving…' : 'Done'}
-          </button>
+          </Btn>
           {checkId && onDelete && (
             confirmDelete ? (
               <div className="flex gap-2">
-                <button type="button" onClick={() => onDelete(checkId)} disabled={isDeleting}
-                  className="flex-1 bg-destructive text-destructive-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
+                <Btn kind="danger" onClick={() => onDelete(checkId)} disabled={isDeleting} className="flex-1">
                   {isDeleting ? 'Deleting…' : 'Confirm delete'}
-                </button>
-                <button type="button" onClick={() => setConfirmDelete(false)}
-                  className="flex-1 border rounded px-4 py-2 text-sm font-medium min-h-[44px]">
+                </Btn>
+                <Btn onClick={() => setConfirmDelete(false)} className="flex-1">
                   Cancel
-                </button>
+                </Btn>
               </div>
             ) : (
-              <button type="button" onClick={() => setConfirmDelete(true)}
-                className="w-full text-destructive text-sm font-medium py-2 min-h-[44px] hover:bg-destructive/5 rounded flex items-center justify-center gap-1.5">
+              <Btn kind="quiet" onClick={() => setConfirmDelete(true)} className="w-full">
                 <Trash2 className="w-3.5 h-3.5" /> Delete this reading
-              </button>
+              </Btn>
             )
           )}
         </div>
@@ -1713,26 +1673,23 @@ export function CookingChecksPanel({ venueId, date }) {
                 const countToday = checks.filter(c =>
                   item.kind === 'own' ? c.cooking_item_id === item.id : c.menu_item_id === item.id).length
                 return (
-                  <button key={item.id} type="button"
-                    onClick={() => setEntryTarget({ itemId: item.id, itemName: item.name, kind: item.kind })}
-                    className="relative border rounded-lg px-2 py-4 min-h-[72px] text-sm font-medium text-center flex items-center justify-center bg-muted/60 hover:bg-accent hover:border-primary/40 touch-manipulation">
+                  <Btn key={item.id} onClick={() => setEntryTarget({ itemId: item.id, itemName: item.name, kind: item.kind })} className="relative text-center">
                     {item.name}
                     {countToday > 0 && (
                       <span className="absolute top-1 right-1 text-[10px] font-semibold bg-primary text-primary-foreground rounded-full w-4 h-4 flex items-center justify-center">
                         {countToday}
                       </span>
                     )}
-                  </button>
+                  </Btn>
                 )
               })}
             </div>
           </>
         )}
 
-        <button type="button" onClick={() => setEntryTarget({ custom: true })}
-          className="text-xs text-primary hover:underline">
+        <Btn kind="quiet" onClick={() => setEntryTarget({ custom: true })}>
           + Log a dish not on the list
-        </button>
+        </Btn>
       </div>
       )}
 
@@ -1947,14 +1904,12 @@ export function EndOfDayReview({ venueId, date }) {
             <label className="block text-sm font-medium mb-1">Corrective action *</label>
             <textarea value={action} onChange={e => setAction(e.target.value)} rows={3} autoFocus
               placeholder="e.g. Adjusted thermostat, moved stock to backup unit, called engineer"
-              className="w-full border rounded px-3 py-2 text-sm bg-background resize-none mb-4" />
+              className={cn(inputCls, 'h-auto py-2.5 resize-none mb-4')} />
             <div className="flex gap-2">
-              <button type="button" disabled={!action.trim() || patch.isPending} onClick={confirmAndNext}
-                className="flex-1 bg-red-600 text-white rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
+              <Btn kind="danger" disabled={!action.trim() || patch.isPending} onClick={confirmAndNext} className="flex-1">
                 {patch.isPending ? 'Saving…' : isLast ? 'Confirm & finish' : 'Confirm & next'}
-              </button>
-              <button type="button" onClick={() => setOpen(false)} disabled={patch.isPending}
-                className="px-4 py-2 border rounded text-sm min-h-[44px]">Do this later</button>
+              </Btn>
+              <Btn onClick={() => setOpen(false)} disabled={patch.isPending}>Do this later</Btn>
             </div>
           </div>
         </div>
@@ -2028,14 +1983,12 @@ export function CorrectiveActionsPanel({ venueId, date }) {
                 if (mine) { fill?.clear('action'); fill?.change('action', e.target.value); fill?.change('reading', item.name) }
               }}
               placeholder="e.g. Adjusted thermostat, moved stock to backup unit, called engineer"
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background resize-none', filledClass(fill, 'action', mine))} />
+              className={cn(inputCls, 'h-auto py-2.5 resize-none', filledClass(fill, 'action', mine))} />
             {!readOnly && (
               <div className="flex justify-end">
-                <button type="button" disabled={!text.trim() || patch.isPending}
-                  onClick={() => { fill?.clear('action'); patch.mutate({ item, text: text.trim() }) }}
-                  className="bg-primary text-primary-foreground rounded px-4 min-h-[48px] text-sm font-medium disabled:opacity-50 touch-manipulation">
+                <Btn kind="main" disabled={!text.trim() || patch.isPending} onClick={() => { fill?.clear('action'); patch.mutate({ item, text: text.trim() }) }}>
                   {patch.isPending && patch.variables?.item.key === item.key ? 'Saving…' : 'Save'}
-                </button>
+                </Btn>
               </div>
             )}
           </div>
