@@ -132,7 +132,7 @@ test('a refused save says why', async () => {
   const res = await owner.put(`${C}/daily/2026-11-02`, { income: [{ source_id: till.id, gross_amount: 999 }] })
   assert.equal(res.status, 422)
   assert.equal(res.json.error, DAY_SUBMITTED)
-  assert.equal(saveFailedWords({ status: res.status, body: res.json }), 'Save failed. This day is submitted. Unsubmit it to change it.')
+  assert.equal(saveFailedWords({ status: res.status, body: res.json }), 'Save failed. ' + DAY_SUBMITTED)
   assert.equal(saveFailedWords({ status: 502, body: null }), 'Save failed. The server gave no reason. Try again.')
   assert.equal(saveFailedWords(new TypeError('Failed to fetch')), 'Save failed. Check the connection and try again.')
 })

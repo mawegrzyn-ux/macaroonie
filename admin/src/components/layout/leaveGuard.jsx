@@ -11,7 +11,8 @@
 //
 // Not asked: the browser's Back and Forward (BrowserRouter has no blocker),
 // other links inside a page, and the phone pages (no provider there: moves go
-// at once). A reload, a closed tab and Sign out get the browser's own question.
+// at once). A reload and a closed tab get the browser's own question. Another
+// restaurant and signing out are asked about here first (goNow()).
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'

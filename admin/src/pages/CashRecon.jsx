@@ -34,7 +34,7 @@ import { splitPay } from '@shared/payMethod.js'
 import { reconSetup, cashDay, cashWeek, isSales, weekSubmitPlan, DAY_SUBMITTED } from '@shared/cashRecon.js'
 import {
   submitWeekQuestion, unsubmitWeekQuestion, submittedWords, unsubmittedWords,
-  DAY_SUBMITTED_ASK, saveFailedWords,
+  DAY_SUBMITTED_YOURS, saveFailedWords,
 } from '@/components/cashRecon/submitWords'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
@@ -1585,7 +1585,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
         {canUse && isSubmitted && (
           <p className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2 text-sm" data-testid="cash-day-locked">
             <Lock className="w-4 h-4 shrink-0" />
-            <span>{canUnsubmit ? DAY_SUBMITTED : DAY_SUBMITTED_ASK}</span>
+            <span>{canUnsubmit ? DAY_SUBMITTED_YOURS : DAY_SUBMITTED}</span>
           </p>
         )}
 

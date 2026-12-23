@@ -22,6 +22,7 @@ import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
 import {
   CHANNELS, CHANNEL_LABELS, USES, USE_LABELS, cleanRow, channelLabel, timesLabel, menuTimesProblems, menuTimesWarnings,
 } from '@shared/menuTimes.js'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 const ICONS = { web: Globe, kiosk: Monitor, till: ShoppingCart }
@@ -136,6 +137,7 @@ export default function MenuTimes() {
   const warnings = menuTimesWarnings(rows, names, today)
   const problemOf = (menuId, ch) => problems.find(p => p.menu_id === menuId && p.channel === ch)?.message || null
   const dirty = draft && JSON.stringify(draft.map(bodyOf)) !== JSON.stringify(saved.map(bodyOf))
+  useUnsavedWork(canManage && !!dirty)
 
   const setRow = (menuId, patch) => setDraft(d => d.map(r => (r.menu_id === menuId ? cleanRow({ ...r, ...patch }) : r)))
   const setCell = (menuId, ch, cell) => setRow(menuId, { [ch]: cell })

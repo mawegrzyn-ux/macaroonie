@@ -366,7 +366,7 @@ export function Section() {
         <li>On the phone the first tap on an amber time names who will move; tap <strong>Tap again to move them and hold it</strong> to go ahead. In the office, pick the time (it names them again) and press Continue, or Walk In for a walk-in.</li>
         <li>The other bookings are moved at once and the time is held. The guest form then says who moved: <strong>Moved for this time: Smith (4) to T6, Lee (2) to T7. They stay moved if you cancel.</strong></li>
         <li>They stay moved even if you then cancel the new booking.</li>
-        <li>A Walk In on an amber time in the office books the walk-in at once and then shows who moved, with <strong>Done</strong> to close. If the walk-in is refused, the reason shows in red with who was moved (they stay moved), and the time is let go.</li>
+        <li>A Walk In on an amber time in the office books the walk-in (it asks first when the time is more than half an hour away) and then shows who moved, with <strong>Done</strong> to close. If the walk-in is refused, the reason shows in red with who was moved (they stay moved), and the time is let go.</li>
         <li>If the time has come free since the list was shown (someone cancelled), nobody is moved and the time is simply held.</li>
         <li>If the time has gone since the list was shown, it says No longer free, pick another time, and the times reload.</li>
         <li>A time is offered only when everyone in the way can move to another table at the same time. So never when someone there has arrived or is seated, a booking there is locked, or a time on those tables is being held for someone. You see fewer amber times than before.</li>

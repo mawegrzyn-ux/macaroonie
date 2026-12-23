@@ -4,3 +4,4 @@
 - Access: the switches are easier to tap, and anyone who isn't an owner sees them greyed out with a View only bar at the top.
 - Team: picking another role asks first, and says in how many areas the person will be able to do more or less. Deactivate asks first too.
 - Team: the line under the role list when you invite someone, and the Role permissions table, now say what the role can really change, use and see, for your own roles as well, with a link to the full list on Access. They used to describe an Operator as bookings only.
+- The question opens in view, also for a row at the bottom of the screen.

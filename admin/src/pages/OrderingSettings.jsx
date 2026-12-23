@@ -14,6 +14,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
 import StripeAccountCard, { useStripeAccount } from '@/components/orders/StripeAccountCard'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -86,6 +87,7 @@ export default function OrderingSettings() {
 
   const venue = venues.find(v => v.id === venueId)
   const dirty = f && q.data && JSON.stringify(f) !== JSON.stringify(q.data.settings)
+  useUnsavedWork(canManage && !!dirty)
   const siteHost = site?.custom_domain && site?.custom_domain_verified ? site.custom_domain
     : site?.subdomain_slug ? `${site.subdomain_slug}.macaroonie.com` : null
   const orderUrl = siteHost && venue ? `https://${siteHost}/${venues.length > 1 ? `locations/${venue.slug}/order` : 'order'}` : null
