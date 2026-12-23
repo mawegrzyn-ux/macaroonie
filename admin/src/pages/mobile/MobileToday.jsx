@@ -14,7 +14,8 @@ import { RefreshCw, Loader2, Sparkles, ChevronRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { readVenue, keepVenue, greeting, firstName, Glance, WeekAhead, TaskBoard, FormSheet, Note } from '@/pages/Home'
+import { readVenue, keepVenue, greeting, firstName, Glance, WeekAhead, TaskBoard, FormSheet } from '@/pages/Home'
+import { ErrorNote, Note } from '@/components/kit'
 import { useTodayFeed, opsLink } from '@/mobile/today'
 import CaptureButton from '@/components/ai/CaptureButton'
 
@@ -78,8 +79,8 @@ export default function MobileToday() {
           <Loader2 className="w-4 h-4 animate-spin" /> Loading today's tasks
         </div>
       )}
-      {feed.error && feed.error.status !== 404 && <Note tone="red">Couldn't load today's tasks: {feed.error.message}</Note>}
-      {feed.error?.status === 404 && !venueId && <Note tone="amber">{feed.error.message}.</Note>}
+      {feed.error?.status !== 404 && <ErrorNote error={feed.error} />}
+      {feed.error?.status === 404 && !venueId && <Note>{feed.error.message}.</Note>}
 
       {d && <TaskBoard d={d} onForm={t => setForm({ ...t.action, task: t })} linkFor={opsLink} />}
 

@@ -10,9 +10,10 @@
 // every five minutes: by site, never by person.
 
 import { useQuery } from '@tanstack/react-query'
-import { Building2, ChevronRight, CheckCircle2 } from 'lucide-react'
+import { ChevronRight, CheckCircle2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { Section } from '@/components/kit'
 
 const TONE = {
   red: 'bg-red-50 border-red-300 text-red-900',
@@ -35,23 +36,19 @@ export default function Sites({ current, onPick, enabled }) {
   if (!enabled || !q.data || q.data.sites.length < 2) return null
   const { sites, today, week } = q.data
   return (
-    <section className="rounded-lg border bg-background overflow-hidden" data-testid="home-sites">
-      <div className="section-head px-4 py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Building2 className="w-4 h-4 shrink-0" />
-        <h2 className="font-semibold">Your sites</h2>
-        <span className="ml-auto text-xs opacity-90" data-testid="sites-group">
-          Done in time: today {pct(today)} · this week {pct(week)}
-        </span>
-      </div>
-      <ul className="divide-y">
+    <Section title="Your venues" testid="home-sites" bodyClass="p-0"
+      hint="How much was done in time: tasks finished before they went late, out of those due. Tap a venue to see its day."
+      actions={<span className="text-sm" data-testid="sites-group">Together {pct(today)} today, {pct(week)} this week</span>}>
+      <ul className="divide-y bg-background">
         {sites.map((s, i) => (
           <li key={s.venue_id}>
+            {/* kit-ok: a whole venue that opens its day */}
             <button type="button" onClick={() => onPick(s.venue_id)} data-testid="site" data-venue={s.venue_id} data-rank={i + 1}
               aria-current={s.venue_id === current ? 'true' : undefined}
               className={cn('w-full text-left flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 min-h-[56px] hover:bg-accent touch-manipulation',
-                s.venue_id === current && 'bg-primary/5')}>
+                s.venue_id === current && 'bg-accent')}>
               <span className="min-w-[8rem] flex-1">
-                <span className="block font-medium" data-testid="site-name">{s.name}</span>
+                <span className="block text-sm font-semibold" data-testid="site-name">{s.name}</span>
                 <span className="flex flex-wrap gap-1.5 mt-1" data-testid="site-reasons">
                   {s.reasons.length ? s.reasons.map(r => (
                     <span key={r.key} data-testid="site-reason" data-key={r.key}
@@ -71,9 +68,6 @@ export default function Sites({ current, onPick, enabled }) {
           </li>
         ))}
       </ul>
-      <p className="px-4 py-2 border-t text-xs text-muted-foreground">
-        Done in time: tasks finished before they went late, out of those due. Updated every few minutes. Tap a site to see its day.
-      </p>
-    </section>
+    </Section>
   )
 }
