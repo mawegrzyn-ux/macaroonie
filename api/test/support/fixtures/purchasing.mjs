@@ -60,6 +60,13 @@ export async function fill(ctx) {
         // The split-off order hasn't been sent: another of the supplier's products goes on it.
         if (split?.new_po && oilQuote) {
           await step('purchase order add item', () => put(`/api/purchasing/pos/${split.new_po.id}/lines`, { add: [{ quote_id: oilQuote.id, qty: 2 }] }))
+          // One of them from another supplier instead (inventory wave 8), told by hand: only what is new is queued.
+          const other = await step('another supplier', () => post('/api/suppliers', { name: mark + ' Second Co', send_method: 'print' }))
+          if (other) {
+            await step('their price', () => post(`/api/inventory/items/${oil.id}/quotes`, { supplier_id: other.id, pack_name: 'Tin', pack_qty: 5, pack_unit: 'l', price: 10 }))
+            const line = (await step('split order', () => get(`/api/purchasing/pos/${split.new_po.id}`)))?.lines?.find(l => l.item_id === oil.id)
+            if (line) await step('part to another supplier', () => post(`/api/purchasing/pos/${split.new_po.id}/move`, { supplier_id: other.id, delivery_date: later(23), lines: [{ id: line.id, qty: 1 }] }))
+          }
         }
         // Booked in with a line that wasn't ordered (migration 197), whose
         // invoice price then goes into the price list as a new supplier price.

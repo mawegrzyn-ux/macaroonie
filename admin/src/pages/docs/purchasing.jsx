@@ -39,7 +39,8 @@ export function Section() {
           ['supply_orders / supply_order_lines', 'A venue filling in a list: draft, requested (waiting for approval, migration 180) or submitted. requested_by / requested_at, requested_lines ({ item_id: { qty, quote_id } }: what was asked for), supplier_options ({ supplier_id: { delivery_date, notes } } wanted), returned_by / returned_at / return_note (last sent back), split_from, added_to_po_ids uuid[] (open purchase orders its lines were added to when placed, migration 233). Lines keep qty in packs of quote_id (null = the resolved choice).'],
           ['purchase_orders', 'One per supplier per submitted order. number (per tenant, PO-00012), status to_send | sent | received | cancelled, delivery_date, totals, sent_at/by/via/to, send_error, received_at/by, is_generated; requested_by (who asked, when it went through approval), amended_at / amended_by (changed after sending: a split), split_from (migration 180); supplier_ref (the supplier\'s own order reference, migration 233, indexed on lower()); sent_via email | print | excel | pdf | phone | website | other.'],
           ['purchase_order_lines', 'Copies of name, category, storage, product_name, pack label, pack_base_qty, price, VAT at ordering time; qty; received_qty, receive_status, receive_note. Migration 197: invoice_id, invoice_name, invoice_code, invoice_pack, invoice_price (per pack ex VAT), invoice_vat_rate (what the invoice said); added_on_receipt (arrived but not ordered: qty 0, the qty CHECK allows 0 only for these); pack_spec { name, count, qty, unit } (the pack as invoiced, for adding it to the price list).'],
-          ['purchasing_settings', 'One row per tenant (migration 238, forced RLS; no row = defaults): receive_without_order off | anyone | approvers, updated_by / updated_at.'],
+          ['purchasing_settings', 'One row per tenant (migration 238, forced RLS; no row = defaults): receive_without_order off | anyone | approvers, place_up_to (migration 408), updated_by / updated_at.'],
+          ['purchase_order_emails', 'One row for each time an order was asked to be emailed (migration 408, forced RLS): status waiting | sending | sent | failed | unsure | dropped, asked_by / _at, claimed_at, finished_at, sent_to, error.'],
           ['purchase_orders.no_order', 'Migration 238: made when a delivery was booked in without an order. Received from the start, never sent; its lines are what arrived (qty = received_qty), its totals at the prices paid, delivery_date the day it arrived.'],
           ['purchase_invoices', 'An invoice read by Pepper while booking in (migration 197, forced RLS; po_id NULL with venue_id + supplier_id for a delivery without an order until it is saved, migration 238): po_id, files [{ name, url, media_type, bytes }] (storage kind invoices), supplier_name, invoice_number, invoice_date, prices_include_vat, subtotal, vat, delivery_charge, total, lines (jsonb, toInvoice() output), notes, read_by / read_at, applied_by / applied_at (set when a receive uses it).'],
           ['fs_delivery_checks.purchase_order_id', 'The H&S delivery check written by receiving (unique per PO).'],
@@ -124,11 +125,11 @@ export function Section() {
         then the next delivery day (venue override first). The Place order window offers the next four
         delivery days as one-tap choices (<Mono>deliveryDateChoices()</Mono> in{' '}
         <Mono>shared/procurement.js</Mono>, starting from <Mono>next_delivery</Mono>) next to the date
-        button for any other date from today on. After the transaction commits, suppliers
-        with <Mono>send_method = email</Mono> are emailed (<Mono>emailPo()</Mono>); a failure is kept
+        button for any other date from today on. Suppliers
+        with <Mono>send_method = email</Mono> get theirs in the background (Order emails, below); a failure is kept
         in <Mono>send_error</Mono> and the PO stays <Mono>to_send</Mono>. <Mono>orderLines()</Mono>{' '}
-        (lines with a quantity, each with its quote, grouped by supplier) and <Mono>emailNew()</Mono>{' '}
-        (email after commit) are shared by submit, request and split.
+        (lines with a quantity, each with its quote, grouped by supplier) and <Mono>askForEmails()</Mono>{' '}
+        (a row for each email, in the transaction) are shared by submit, request and split.
       </P>
       <H3>Approval (migration 180)</H3>
       <P>
@@ -154,7 +155,8 @@ export function Section() {
         <Mono>can_delete</Mono> on every order the API returns; the admin shows only those. On a shared device
         with nobody switched in (<Mono>accessOf()</Mono>&apos;s <Mono>pinNext</Mono>, core&apos;s{' '}
         <Mono>nobodySwitchedIn()</Mono>) <Mono>can_withdraw</Mono> is offered on a request to anyone who orders,
-        since the next PIN may be the person who asked; the withdraw is made with that PIN and judged on them.{' '}
+        when the request was sent from that device (<Mono>supply_orders.requested_device_id</Mono>, core&apos;s{' '}
+        <Mono>askingDevice()</Mono>); the withdraw is made with that PIN and judged on them.{' '}
         <Mono>RequestPanel</Mono> shows Take it back beside an approver account&apos;s Send back there too, and{' '}
         <Mono>ReviewModal</Mono> follows the order as read now both ways (Place order or Send for approval).{' '}
         <Mono>GET /orders?status=requested</Mono> lists them oldest first; <Mono>/meta</Mono> has{' '}
@@ -163,6 +165,18 @@ export function Section() {
         <Mono>/split</Mono> need approval; <Mono>PATCH /pos/:id</Mono> (date, notes),{' '}
         <Mono>/send</Mono>, <Mono>/mark-sent</Mono> and <Mono>/receive</Mono> take Purchasing or
         Purchasing approval (manage).
+      </P>
+      <H3>Placing without approval, up to a value (migration 408)</H3>
+      <P>
+        <Mono>purchasing_settings.place_up_to</Mono> (ex VAT, delivery charges apart; null, the default: nobody).{' '}
+        <Mono>mayPlace()</Mono> in <Mono>routes/purchasing.js</Mono>: Purchasing Manage without approval places a
+        draft whose value (<Mono>orderValue()</Mono>, after minimums and steps) is not over it.{' '}
+        <Mono>POST /orders/:id/submit</Mono> works it out again and counts an open purchase order it would add to
+        (403 <Mono>needs_approval</Mono>, no amounts in the words). <Mono>PUT /settings</Mono> leaves it alone when
+        the field is missing, and refuses a change to it (403) without Purchasing approval. A notice (<Mono>tellPeople()</Mono> in <Mono>services/notices.js</Mono>, after the
+        reply, never awaited) goes to the venue&apos;s approvers when a request comes in, and to the person who
+        asked when it is placed or sent back; quiet hours are theirs.{' '}
+        <Mono>GET /venues/:venueId/orders-due</Mono> lists the suppliers to order from today for Today&apos;s tasks.
       </P>
       <H3>Splitting (migration 180)</H3>
       <P>
@@ -181,13 +195,57 @@ export function Section() {
         <Mono>requested_by</Mono>, the lines' copied prices, <Mono>split_from</Mono>) and takes the
         quantities off the original (a line moved in full is deleted); both totals are recalculated. A{' '}
         <Mono>sent</Mono> original goes back to <Mono>to_send</Mono> with <Mono>amended_at</Mono> /{' '}
-        <Mono>amended_by</Mono>, and when the supplier takes email both are emailed after commit
+        <Mono>amended_by</Mono>, and when the supplier takes email both are emailed in the background
         (<Mono>results</Mono>). <Mono>poChangeNotes()</Mono> puts "Amended ... replaces any earlier copy"
-        and "Split off PO-..." on the HTML, PDF and Excel copies; <Mono>emailPo()</Mono>'s subject says
+        and "Split off PO-..." on the HTML, PDF and Excel copies; <Mono>sendPoEmail()</Mono>'s subject says
         Amended order. <Mono>GET /pos/:id</Mono> adds <Mono>delivery_choices</Mono>,{' '}
         <Mono>split_from_po</Mono> and <Mono>split_into</Mono>.
       </P>
+      <H3>Moving part to another supplier (inventory wave 8)</H3>
+      <P>
+        <Mono>GET /pos/:id/other-suppliers</Mono> (who else sells its lines at the venue, with their price, pack and
+        delivery days) and <Mono>POST /pos/:id/move</Mono>{' '}
+        <Mono>{'{ supplier_id, lines: [{ id, qty }], delivery_date, notes?, agreed?, agreed_with?, separate?, tell_first? }'}</Mono>,
+        both Purchasing approval. The packs are converted (<Mono>convertQty()</Mono>, up to the new supplier&apos;s minimum; <Mono>leftProblem()</Mono> judges what stays), the new order takes the
+        supplier&apos;s own prices and notes, <Mono>split_from</Mono> joins the two, and the first goes back to{' '}
+        <Mono>to_send</Mono> as amended when its supplier had it. It is emailed only with <Mono>tell_first</Mono>.
+        409 <Mono>po_exists</Mono> as in placing, 422 for the whole order. The amended copy lists what changed since
+        the copy the supplier has (<Mono>sinceSent()</Mono> on <Mono>purchase_orders.sent_details</Mono>).
+      </P>
+      <H3>Order emails (migration 408)</H3>
+      <P>
+        <Mono>services/poEmailSvc.js</Mono>. Each time someone asks for an order to be emailed,{' '}
+        <Mono>queuePoEmail()</Mono> writes a <Mono>purchase_order_emails</Mono> row in the same transaction (one open
+        row an order: a second tap gets 409 <Mono>email_on_its_way</Mono>), and <Mono>kickPoEmails()</Mono> puts a{' '}
+        <Mono>po_email</Mono> job on the notification queue after the commit, not awaited.{' '}
+        <Mono>runPoEmail()</Mono> claims the row (<Mono>waiting</Mono> to <Mono>sending</Mono>) and commits before it
+        sends: a row is claimed once, so a job run twice, two workers or the sweep can&apos;t email it again.
+      </P>
+      <DataTable
+        head={['Status', 'When']}
+        rows={[
+          ['sent', 'The provider took it; the order is marked sent in the same transaction.'],
+          ['late', 'Not stored: what the API answers for one still waiting after LATE_MINUTES (3), emailStatus(). Shown as not gone yet, and Today lists the order.'],
+          ['failed', 'It surely didn\'t go (it never connected, the sign-in or the message was refused; nodemailer\'s command CONN alone proves nothing: neverLeft()), or it waited over two hours. send_error says why.'],
+          ['unsure', 'Cut off after the message may have left, or its process died (claimed over 10 minutes ago). Never sent again by itself.'],
+          ['dropped', 'Marked sent by hand or cancelled before it went.'],
+        ]}
+      />
+      <P>
+        <Mono>jobs/supplier-emails.js</Mono> sweeps every minute, from its queue and from a plain timer in each process (the queue&apos;s repeat needs Redis): rows Redis never got, and stuck ones. Lines, day,
+        split, cancel and mark sent answer 409 <Mono>email_sending</Mono> while a row is <Mono>sending</Mono>.{' '}
+        <Mono>GET /pos/:id</Mono> has <Mono>email</Mono>, the list <Mono>email_status</Mono>. Tests:{' '}
+        <Mono>purchasing-wave8.test.mjs</Mono> (<Mono>sendPoEmails()</Mono> in <Mono>test/support/poEmails.mjs</Mono>{' '}
+        runs the queue for a test).
+      </P>
       <H3>Sending and documents</H3>
+      <P>
+        <Mono>sent_details</Mono> keeps the account, phone, slot and lines the supplier was sent;{' '}
+        <Mono>loadPo()</Mono> shows them over today&apos;s settings once an order is sent. The files take{' '}
+        <Mono>{'{ prices }'}</Mono>: <Mono>GET /pos/:id/file</Mono> leaves money out for someone without Purchasing
+        setup view, the emailed copy always has it. <Mono>ref_also_on</Mono> lists the supplier&apos;s other orders
+        with the same reference; <Mono>similarOrders()</Mono> (shared) compares an order with those coming.
+      </P>
       <P>
         <Mono>poFile(tenantId, poId, format)</Mono> renders the same document as HTML (print, through a
         hidden iframe in the admin), Excel (<Mono>xlsx</Mono> package) or PDF (<Mono>services/pdfDoc.js</Mono>,

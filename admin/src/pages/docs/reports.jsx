@@ -272,7 +272,7 @@ export function Section() {
         (the Overview tiles, Pepper&apos;s hs_status and the day briefing count the same way). Orders sent late
         (migration 247): <Mono>purchase_orders.first_sent_at</Mono>, <Mono>deadline_at</Mono> and{' '}
         <Mono>sent_late</Mono>, judged once when an order first goes (<Mono>judgeFirstSend()</Mono>, called by
-        Mark as sent and <Mono>emailPo()</Mono> in their transactions, by <Mono>sendLateness()</Mono>:{' '}
+        Mark as sent and <Mono>markPoEmailed()</Mono> in their transactions, by <Mono>sendLateness()</Mono>:{' '}
         <Mono>orderDeadline()</Mono> and <Mono>deadlinePassed()</Mono> with the supplier&apos;s settings for the
         venue at that moment). A resend never moves it; a delivery booked in without an order is never judged;
         orders sent before 247 are judged when the API starts with today&apos;s settings

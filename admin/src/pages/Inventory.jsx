@@ -521,7 +521,7 @@ function QuoteRow({ q, item, canEdit, today, canMark, onStockChanged, isDefault,
       <div className="flex items-start gap-2">
         <button type="button" onClick={onStar} disabled={!canEdit} aria-label={isDefault ? 'Company choice' : 'Make company choice'}
           title={isDefault ? 'Company choice' : 'Make company choice'}
-          className="w-11 h-11 -ml-2 shrink-0 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation disabled:hover:bg-transparent">
+          className="w-12 h-12 -ml-2 shrink-0 flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation disabled:hover:bg-transparent">
           <Star className={cn('w-5 h-5', isDefault ? 'fill-amber-400 text-amber-500' : 'text-muted-foreground')} />
         </button>
         <div className="flex-1 min-w-0">

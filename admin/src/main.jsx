@@ -131,6 +131,16 @@ function Moved({ to }) {
   return <Navigate to={to(params) + search} replace />
 }
 
+// The phone app's own host has no office pages. A notice carries the office's
+// address of what it is about: a page the phone has too opens there with its
+// ?query (an order to approve), anything else is the phone's home.
+const ON_PHONE = { '/purchasing': '/mobile/purchasing' }
+function ToPhonePage() {
+  const { pathname, search } = useLocation()
+  const to = ON_PHONE[pathname]
+  return <Navigate to={to ? to + search : '/mobile'} replace />
+}
+
 const Placeholder = ({ title }) => (
   <div className="flex items-center justify-center h-full">
     <p className="text-muted-foreground text-sm">{title} — coming soon</p>
@@ -168,7 +178,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
               </Route>
               <Route path="link/:code" element={<LinkRedirect />} />
               {/* ops.<domain> is the phone app only, installer.<domain> the installer only (lib/hosts.js) */}
-              <Route element={IS_INSTALLER_HOST ? <Navigate to="/install" replace /> : IS_OPS_HOST ? <Navigate to="/mobile" replace /> : <AppShell />}>
+              <Route element={IS_INSTALLER_HOST ? <Navigate to="/install" replace /> : IS_OPS_HOST ? <ToPhonePage /> : <AppShell />}>
                 {routesIn('office')}
                 <Route path="pos/kiosks/designs/:id" element={<Moved to={p => '/pos/kiosk-designs/' + p.id} />} />
                 <Route path="pos/printing/designs/:id" element={<Moved to={p => '/pos/print-designs/' + p.id} />} />

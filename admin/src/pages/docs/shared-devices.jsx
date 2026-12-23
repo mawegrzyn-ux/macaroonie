@@ -141,7 +141,9 @@ export function Section() {
         read first (the order form&apos;s <Mono>reload()</Mono>), or the read, of the row as it was, can land last.
         On the server <Mono>nobodySwitchedIn(req)</Mono> is a read from a shared device with no person: what it
         shows is for whoever gives their PIN next, so a flag that depends on who they are is offered and
-        judged on the change (an order&apos;s <Mono>can_withdraw</Mono>). <Mono>components/SharedDevice.jsx</Mono>:{' '}
+        judged on the change (an order&apos;s <Mono>can_withdraw</Mono>); <Mono>askingDevice(req)</Mono> is the device
+        such a read comes from, for a flag kept to one device. <Mono>components/SharedDevice.jsx</Mono> (its pill
+        moves up while a page has a <Mono>[data-bottom-bar]</Mono>):{' '}
         <Mono>SharedDeviceLayer</Mono> (AppShell and MobileShell: the Who is this? names and PIN pad; the pill
         with Lock only in the office, <Mono>pill={'{false}'}</Mono> on the phone, whose header menu shows the
         person with <Mono>useSharedLock()</Mono> and <Mono>askWhoNow()</Mono>), <Mono>SharedDeviceSettings</Mono> and <Mono>OfficePinSettings</Mono> (Settings, and the
