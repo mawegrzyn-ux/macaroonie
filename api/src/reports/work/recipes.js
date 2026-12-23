@@ -200,6 +200,9 @@ export const RECIPE_WORKS = {
       ['price_pence', 'int'], ['net_pence', 'int'], ['vat_rate', 'numeric'],
       ['cost', 'numeric'], ['cost_low', 'numeric'], ['cost_high', 'numeric'], ['gp_pence', 'int'], ['cost_pct', 'numeric'],
       ['band', 'text'], ['target_pct', 'numeric'], ['coverage', 'text'], ['gaps', 'int'],
+      // inventory.margins-basis-more: the same dish at what was paid there (last paid, average paid).
+      ['cost_last', 'numeric'], ['gp_last_pence', 'int'], ['cost_pct_last', 'numeric'],
+      ['cost_average', 'numeric'], ['gp_average_pence', 'int'], ['cost_pct_average', 'numeric'],
     ],
     async fill(tx, { tenantId, venueIds }) {
       // Loaded when a run asks for it: the menu and dish loaders reach the menus' own files.
@@ -217,11 +220,23 @@ export const RECIPE_WORKS = {
       ])
       const rows = []
       for (const { id: venueId } of venues) {
+        // One ctx (at a venue it holds what was paid there too), looked at on each basis.
         const ctx = await loadDishCosting(tx, tenantId, venueId, { recipes })
+        const on = basis => ({ ...ctx, basis, _memo: new Map() })
+        const last = on('last')
+        const average = on('average')
         for (const menu of menus.filter(m => !m.venue_id || m.venue_id === venueId)) {
           for (const t of types) {
-            for (const r of menuMargins(menu, { venue_id: venueId, revenue_stream_id: null, order_type_id: t.id }, ctx, { rates, settings, withOptions: false })) {
+            const scope = { venue_id: venueId, revenue_stream_id: null, order_type_id: t.id }
+            const paid = c => new Map(menuMargins(menu, scope, c, { rates, settings, withOptions: false }).map(r => [r.dish_id, r]))
+            const [byLast, byAverage] = [paid(last), paid(average)]
+            const pctOf = r => (!r ? null : r.kind === 'deal' ? r.cost_pct_max : r.cost_pct)
+            for (const r of menuMargins(menu, scope, ctx, { rates, settings, withOptions: false })) {
+              const l = byLast.get(r.dish_id)
+              const a = byAverage.get(r.dish_id)
               rows.push({
+                cost_last: l?.cost ?? null, gp_last_pence: l?.gp_pence ?? null, cost_pct_last: pctOf(l),
+                cost_average: a?.cost ?? null, gp_average_pence: a?.gp_pence ?? null, cost_pct_average: pctOf(a),
                 tenant_id: tenantId, id: [r.dish_id, venueId, t.id].join('|'), venue_id: venueId, menu_id: menu.id, dish_id: r.dish_id,
                 order_type_id: t.id, dish: r.name, menu: menu.name, section: r.section, kind: r.kind, order_type: t.name,
                 recipe: r.recipe?.name ?? null, why: r.why, has_recipe: !!r.recipe,

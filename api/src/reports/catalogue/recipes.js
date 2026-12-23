@@ -345,7 +345,7 @@ export const subjects = [
     one: 'dish at a venue and order type',
     area: 'recipes',
     module: COSTING,
-    about: 'Every dish on your live menus at each venue and order type: its menu price (VAT included), the price net of VAT for that order type, what it costs at the venue\'s standard supplier prices (the recipe its links pick there, times the portions), the gross profit and the cost %, banded against your targets. A meal deal shows the least and the most its picks can cost. Not by period: it is today\'s prices.',
+    about: 'Every dish on your live menus at each venue and order type: its menu price (VAT included), the price net of VAT for that order type, what it costs at the venue\'s standard supplier prices (the recipe its links pick there, times the portions), the gross profit and the cost %, banded against your targets (a dish\'s own target first, then its section\'s, then yours), and the same at what was last paid and the average paid at the venue. A meal deal shows the least and the most its picks can cost. Not by period: it is today\'s prices.',
     from: { work: 'dish_margins', tables: DISH_MARGIN_TABLES },
     idType: 'text',
     venue: 'venue_id',
@@ -373,6 +373,13 @@ export const subjects = [
       target_pct: percent('target_pct', { label: 'Target cost %' }),
       coverage: choice('coverage', DISH_COVERAGE, { label: 'Costed' }),
       gaps: number('gaps', { label: 'Gaps', decimals: 0 }),
+      // inventory.margins-basis-more: what was paid at the venue (its stock ledger), beside the standard prices.
+      cost_last: pounds('cost_last', { label: 'Dish cost at last paid', adds: false, needs: COSTING, synonyms: ['last paid cost'], about: 'One serving at the latest price paid at the venue (or what came in by transfer). Empty where nothing was paid for an ingredient there.' }),
+      gp_last: money('gp_last_pence', { label: 'Gross profit at last paid', adds: false, needs: COSTING }),
+      cost_pct_last: percent('cost_pct_last', { label: 'Cost % at last paid', needs: COSTING }),
+      cost_average: pounds('cost_average', { label: 'Dish cost at average paid', adds: false, needs: COSTING, synonyms: ['average paid cost'], about: 'One serving at the weighted average paid for what the venue holds, carried through its stock.' }),
+      gp_average: money('gp_average_pence', { label: 'Gross profit at average paid', adds: false, needs: COSTING }),
+      cost_pct_average: percent('cost_pct_average', { label: 'Cost % at average paid', needs: COSTING }),
     },
     measures: {
       dishes: count({ label: 'Dishes at venues and order types' }),

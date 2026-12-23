@@ -30,7 +30,7 @@
 import { systemSql, withSystem } from '../config/db.js'
 import { loadRecipes, loadCosting } from './costingSvc.js'
 import { loadMenuVersions } from './menuReleases.js'
-import { dishMap, DEFAULT_TARGET_PCT, DEFAULT_LIMIT_PCT } from '../../../shared/costing.js'
+import { dishMap, ruleThings, DEFAULT_TARGET_PCT, DEFAULT_LIMIT_PCT } from '../../../shared/costing.js'
 
 export const MISSING_DAYS = 30
 
@@ -52,7 +52,7 @@ export async function loadLinks(tx, tenantId, { dishIds = null, recipeId = null 
 export async function loadOptionRules(tx, tenantId, { optionId = null, dishId = null } = {}) {
   return tx`
     SELECT r.id, r.option_id, r.dish_id, r.option_label, r.action, r.item_id, r.sub_recipe_id, r.swap_item_id,
-           r.qty::float8 AS qty, r.unit, r.factor::float8 AS factor, r.recipe_id, r.note, r.missing_since,
+           r.qty::float8 AS qty, r.unit, r.factor::float8 AS factor, r.recipe_id, r.note, r.also, r.missing_since,
            r.created_by, r.created_at, r.updated_at
       FROM recipe_option_rules r
      WHERE r.tenant_id = ${tenantId}
@@ -88,11 +88,13 @@ export async function loadScopes(tx, tenantId) {
 /** The group's cost % targets, with a section's own: the defaults when none are saved. */
 export async function loadCostingSettings(tx, tenantId) {
   const [row] = await tx`
-    SELECT target_pct::float8 AS target_pct, limit_pct::float8 AS limit_pct, sections, updated_by, updated_at
+    SELECT target_pct::float8 AS target_pct, limit_pct::float8 AS limit_pct, sections, dishes, alerts_basis, updated_by, updated_at
       FROM costing_settings WHERE tenant_id = ${tenantId}`
+  // dishes: a dish's own target (inventory.margins-charges-targets); alerts_basis: the prices the price alerts,
+  // the cost targets sweep and Today follow (inventory.alerts-basis-decision; migration 401).
   return row
-    ? { ...row, sections: Array.isArray(row.sections) ? row.sections : [], saved: true }
-    : { target_pct: DEFAULT_TARGET_PCT, limit_pct: DEFAULT_LIMIT_PCT, sections: [], updated_by: null, updated_at: null, saved: false }
+    ? { ...row, sections: Array.isArray(row.sections) ? row.sections : [], dishes: Array.isArray(row.dishes) ? row.dishes : [], saved: true }
+    : { target_pct: DEFAULT_TARGET_PCT, limit_pct: DEFAULT_LIMIT_PCT, sections: [], dishes: [], alerts_basis: 'standard', updated_by: null, updated_at: null, saved: false }
 }
 
 /** Inventory items with a barcode, by barcode (a goods dish with the same barcode is offered a recipe of it). */
@@ -121,7 +123,7 @@ export async function loadDishCosting(tx, tenantId, venueId = null, { basis = 's
     loadScopes(tx, tenantId),
     goodsIndex(tx, tenantId),
   ])
-  const itemIds = [...rules.flatMap(r => [r.item_id, r.swap_item_id]).filter(Boolean), ...more]
+  const itemIds = [...rules.flatMap(r => ruleThings(r).map(t => t.item_id)).filter(Boolean), ...more]
   const base = await loadCosting(tx, tenantId, venueId, { basis, recipes: all, itemIds })
   return { ...base, links, rules, options, names: scopes.names, scopes, goods, dishes: dishMap(menus) }
 }

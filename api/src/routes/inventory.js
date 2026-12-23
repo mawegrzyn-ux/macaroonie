@@ -67,7 +67,7 @@ import { CustomInput, customValues, writeCustom, loadDefinitions } from '../serv
 import { barcodeProblem, cleanBarcode } from '../../../shared/catalogue.js'
 import { unitChoices, unitNameProblem } from '../../../shared/costing.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
-import { priceChanged, firesCostAlerts } from '../services/priceCreepSvc.js'
+import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 import { allergensChanged } from '../services/allergenCheckSvc.js'
 import { ALLERGEN_KEYS, allergenListProblem, SOURCE_MAX } from '../../../shared/allergenCheck.js'
 import { energyProblem, KCAL_MAX_100G, KCAL_MAX_EACH, KCAL_SOURCE_MAX } from '../../../shared/calorieCheck.js'
@@ -1173,6 +1173,9 @@ export default async function inventoryRoutes(app) {
         const taken = await codeTaken(tx, req.tenantId, supplierId, v.supplier_code, { except: q.id })
         if (taken) throw codeTakenError(taken)
       }
+      // A price switched off or on changes which price each venue orders on: read what it is now first (inventory wave 5).
+      const activeMoved = v.is_active !== q.is_active
+      const snap = activeMoved ? await creepBefore(tx, req.tenantId, { source: 'price_off', itemIds: [q.item_id] }) : null
       await tx`
         UPDATE inv_quotes SET ${tx({ ...v, ...(b.supplier_id ? { supplier_id: b.supplier_id } : {}) })}, updated_at = now()
          WHERE id = ${q.id} AND tenant_id = ${req.tenantId}
@@ -1182,10 +1185,9 @@ export default async function inventoryRoutes(app) {
       // A new price or pack size is a row of price history (migration 315: with the pack), then price creep.
       const priceMoved = Math.abs(v.price - q.price) > 1e-9
       const packMoved = Math.abs(Number(v.pack_base_qty) - Number(q.pack_base_qty)) > 1e-6
-      if (priceMoved || packMoved) {
-        await recordPrice(tx, req.tenantId, q.id, null, v.price, req.user?.email ?? null, 'manual', v.pack_base_qty)
-        await priceChanged(tx, req, { quoteIds: [q.id], source: 'manual' })
-      }
+      if (priceMoved || packMoved) await recordPrice(tx, req.tenantId, q.id, null, v.price, req.user?.email ?? null, 'manual', v.pack_base_qty)
+      if (snap) await priceChanged(tx, req, { before: snap, itemIds: [q.item_id], source: 'price_off' })
+      else if (priceMoved || packMoved) await priceChanged(tx, req, { quoteIds: [q.id], source: 'manual' })
       // Which product a venue uses (the cheapest, switched off or on, another supplier) or what it is called (phase 8b).
       const productMoved = priceMoved || packMoved || v.is_active !== q.is_active || supplierId !== q.supplier_id
         || norm(v.product_name) !== norm(q.product_name) || codeMoves
@@ -1204,7 +1206,10 @@ export default async function inventoryRoutes(app) {
       throw httpError(409, `This price is on an open order at ${venues.join(', ')}. Switch it off instead: the order then asks for another price.`,
         { code: 'on_open_order' })
     }
+    const snap = await creepBefore(tx, req.tenantId, { source: 'price_off', itemIds: [q.item_id] })
     await tx`DELETE FROM inv_quotes WHERE id = ${q.id} AND tenant_id = ${req.tenantId}`
+    // Another price a venue orders on (or none): price creep (inventory wave 5).
+    await priceChanged(tx, req, { before: snap, itemIds: [q.item_id], source: 'price_off' })
     // Another product (or none) for the item now: the allergen checks of the dishes using it (phase 8b).
     await allergensChanged(tx, req, { kind: 'quote', itemIds: [q.item_id] })
     return (await loadItems(tx, req.tenantId, [q.item_id]))[0]
@@ -1300,6 +1305,7 @@ export default async function inventoryRoutes(app) {
         const [q] = await tx`SELECT id FROM inv_quotes WHERE id = ${b.quote_id} AND item_id = ${item.id} AND tenant_id = ${req.tenantId}`
         if (!q) throw httpError(404, 'Quote not found for this item')
       }
+      const snap = await creepBefore(tx, req.tenantId, { source: 'usual_supplier', itemIds: [item.id] })
       await tx`
         DELETE FROM inv_preferred
          WHERE item_id = ${item.id} AND tenant_id = ${req.tenantId}
@@ -1311,8 +1317,9 @@ export default async function inventoryRoutes(app) {
           VALUES (${req.tenantId}, ${item.id}, ${b.venue_id}, ${b.quote_id})
         `
       }
-      // The usual supplier switched: the product the venue's dishes use (phase 8b). Price creep isn't told
-      // (it compares prices with their history; the hourly cost targets sweep sees the crossing).
+      // The usual supplier switched: the price each venue orders on, so price creep (inventory wave 5, against
+      // the snapshot read before it), and the product the venue's dishes use (phase 8b).
+      await priceChanged(tx, req, { before: snap, itemIds: [item.id], venueIds: b.venue_id ? [b.venue_id] : null, source: 'usual_supplier' })
       await allergensChanged(tx, req, { kind: 'preferred', itemIds: [item.id], venueIds: b.venue_id ? [b.venue_id] : [] })
       return (await loadItems(tx, req.tenantId, [item.id]))[0]
     })

@@ -48,7 +48,7 @@ import { loadTaxRates } from '../services/taxSvc.js'
 import { makeContext, callApi, staffAuthOf, staffPrincipalOf, ToolError } from '../ai/context.js'
 import { pickMix, scopeText, BASIS_KEYS } from '../../../shared/costing.js'
 // inventory.margins-paid-basis: a scenario looked at on standard, last paid or average paid costs (not stored).
-const BasisQuery = z.object({ basis: z.enum(BASIS_KEYS).default('standard') })
+const BasisQuery = z.object({ basis: z.enum(BASIS_KEYS).optional() })
 import { isCombo } from '../../../shared/combos.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { menuSaveBody } from '../../../shared/menuSave.js'
@@ -77,8 +77,10 @@ export const ScenarioBody = z.object({
   mix_days: z.number().int().min(1).max(93),
   changes: z.array(Change).max(MAX_CHANGES),
   notes: z.string().max(1000).nullable(),
+  // inventory.margins-basis-more: the costs it is looked at on, kept with it (it opens at its own).
+  basis: z.enum(BASIS_KEYS),
 }).strict()
-const PreviewBody = ScenarioBody.extend({ name: z.string().trim().max(120).optional(), notes: z.string().max(1000).nullable().optional() })
+const PreviewBody = ScenarioBody.extend({ name: z.string().trim().max(120).optional(), notes: z.string().max(1000).nullable().optional(), basis: z.enum(BASIS_KEYS).optional() })
 const PushBody = z.object({ stamp: z.string().min(1).max(80) }).strict()
 
 const canView = requirePermission('costing', 'view')
@@ -86,7 +88,7 @@ const canManage = requirePermission('costing', 'manage')
 // Push prices changes a menu: Menus manage as well (the menus routes check it again, as the person).
 const canPush = [canManage, requirePermission('menus', 'manage')]
 const who = req => req.user?.email ?? req.user?.sub ?? null
-const COLS = 'id, name, menu_id, venue_id, revenue_stream_id, order_type_id, mix_days, changes, notes, created_by, updated_by, pushed_at, pushed_by, created_at, updated_at'
+const COLS = 'id, name, menu_id, venue_id, revenue_stream_id, order_type_id, mix_days, changes, notes, basis, last_push, created_by, updated_by, pushed_at, pushed_by, created_at, updated_at'
 
 /** A change kept as it means: the ids its target needs, rounding for prices only. */
 const clean = c => ({
@@ -166,7 +168,7 @@ export async function scenarioView(tx, tenantId, s, { sales = true, scopes = nul
          ${scope.revenue_stream_id ? tx`AND d.revenue_stream_id = ${scope.revenue_stream_id}` : tx``}
          ${scope.order_type_id ? tx`AND d.order_type_id = ${scope.order_type_id}` : tx``}
        GROUP BY d.dish_id` : [],
-    dealIds.length ? loadPickMix(tx, tenantId, dealIds, { from: range.from, to: range.to }) : [],
+    dealIds.length ? loadPickMix(tx, tenantId, dealIds, { from: range.from, to: range.to, venueIds: scope.venue_id ? [scope.venue_id] : null }) : [],
   ])
   ctx.pickMix = pickMix(picks)
   const units = Object.fromEntries(sold.map(r => [r.dish_id, r.qty]))
@@ -225,7 +227,7 @@ export default async function costScenarioRoutes(app) {
     const sales = await salesFor(req)
     return withTenant(req.tenantId, async tx => {
       const { scopes, names, changes } = await checkBody(tx, req.tenantId, b)
-      return { ...(await scenarioView(tx, req.tenantId, { ...b, changes }, { sales, scopes, names, basis })), sees_sales: sales }
+      return { ...(await scenarioView(tx, req.tenantId, { ...b, changes }, { sales, scopes, names, basis: basis || b.basis || 'standard' })), sees_sales: sales }
     })
   })
 
@@ -235,7 +237,7 @@ export default async function costScenarioRoutes(app) {
     const sales = await salesFor(req)
     return withTenant(req.tenantId, async tx => {
       const s = await oneScenario(tx, req.tenantId, id)
-      return { scenario: s, ...(await scenarioView(tx, req.tenantId, s, { sales, basis })), sees_sales: sales }
+      return { scenario: s, ...(await scenarioView(tx, req.tenantId, s, { sales, basis: basis || s.basis || 'standard' })), sees_sales: sales }
     })
   })
 
@@ -247,9 +249,9 @@ export default async function costScenarioRoutes(app) {
     const s = await withTenant(req.tenantId, async tx => {
       const { changes } = await checkBody(tx, req.tenantId, b)
       const [row] = await tx`
-        INSERT INTO cost_scenarios (tenant_id, name, menu_id, venue_id, revenue_stream_id, order_type_id, mix_days, changes, notes, created_by, updated_by)
+        INSERT INTO cost_scenarios (tenant_id, name, menu_id, venue_id, revenue_stream_id, order_type_id, mix_days, changes, notes, basis, created_by, updated_by)
         VALUES (${req.tenantId}, ${b.name}, ${b.menu_id}, ${b.venue_id}, ${b.revenue_stream_id}, ${b.order_type_id}, ${b.mix_days},
-                ${tx.json(changes)}, ${b.notes}, ${who(req)}, ${who(req)})
+                ${tx.json(changes)}, ${b.notes}, ${b.basis}, ${who(req)}, ${who(req)})
         RETURNING ${tx.unsafe(COLS)}`
       return row
     })
@@ -265,7 +267,7 @@ export default async function costScenarioRoutes(app) {
       const [s] = await tx`
         UPDATE cost_scenarios SET name = ${b.name}, menu_id = ${b.menu_id}, venue_id = ${b.venue_id}, revenue_stream_id = ${b.revenue_stream_id},
                order_type_id = ${b.order_type_id}, mix_days = ${b.mix_days}, changes = ${tx.json(changes)}, notes = ${b.notes},
-               updated_by = ${who(req)}, updated_at = now()
+               basis = ${b.basis}, updated_by = ${who(req)}, updated_at = now()
          WHERE id = ${id} AND tenant_id = ${req.tenantId}
         RETURNING ${tx.unsafe(COLS)}`
       return s
@@ -277,9 +279,9 @@ export default async function costScenarioRoutes(app) {
     const copy = await withTenant(req.tenantId, async tx => {
       const s = await oneScenario(tx, req.tenantId, id)
       const [row] = await tx`
-        INSERT INTO cost_scenarios (tenant_id, name, menu_id, venue_id, revenue_stream_id, order_type_id, mix_days, changes, notes, created_by, updated_by)
+        INSERT INTO cost_scenarios (tenant_id, name, menu_id, venue_id, revenue_stream_id, order_type_id, mix_days, changes, notes, basis, created_by, updated_by)
         VALUES (${req.tenantId}, ${(s.name + ' (copy)').slice(0, 120)}, ${s.menu_id}, ${s.venue_id}, ${s.revenue_stream_id}, ${s.order_type_id},
-                ${s.mix_days}, ${tx.json(s.changes)}, ${s.notes}, ${who(req)}, ${who(req)})
+                ${s.mix_days}, ${tx.json(s.changes)}, ${s.notes}, ${s.basis}, ${who(req)}, ${who(req)})
         RETURNING ${tx.unsafe(COLS)}`
       return row
     })

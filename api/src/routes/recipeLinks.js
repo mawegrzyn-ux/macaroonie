@@ -62,20 +62,21 @@ import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.
 import { requireAuth, requirePermission, requireAnyPermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { access, lockRecipes } from './recipes.js'
-import { loadRecipes, loadCostItems, loadCosting } from '../services/costingSvc.js'
+import { loadRecipes, loadCostItems, loadCosting, loadPaidMany } from '../services/costingSvc.js'
 import {
   loadLinks, loadDishCosting, loadScopes, loadCostingSettings, menusFor, dishIdsOnMenus, goodsIndex,
 } from '../services/dishCostSvc.js'
 import { loadTaxRates } from '../services/taxSvc.js'
 import {
   recipeFor, recipeCost, dishCost, dishMargin, marginSteps, explain, scopeText, sameScope, ruleText,
-  offeredOptions, dishMap,
+  offeredOptions, dishMap, BASIS_KEYS,
 } from '../../../shared/costing.js'
 import { matchIndex, matchThing } from '../../../shared/itemMatch.js'
 import { isCombo, menuCtx } from '../../../shared/combos.js'
 import { itemChoices, variantRules } from '../../../shared/orderPricing.js'
 
 const uuid = z.string().uuid()
+const MatrixQuery = z.object({ basis: z.enum(BASIS_KEYS).default('standard') })
 const Portions = z.number().positive().max(1000)
 const CellBody = z.object({
   venue_id:          uuid.nullable().optional(),
@@ -293,6 +294,8 @@ export default async function recipeLinkRoutes(app) {
   // ── The matrix ──────────────────────────────────────────────
   app.get('/dishes/:dishId', { preHandler: canView }, async req => {
     const a = await access(req)
+    // inventory.margins-basis-more: the matrix's costs on standard, last paid or average paid (a view, not saved).
+    const { basis } = MatrixQuery.parse(req.query || {})
     return withTenant(req.tenantId, async tx => {
       const dishId = uuid.safeParse(req.params.dishId).success ? req.params.dishId : null
       if (!dishId) throw httpError(404, 'Dish not found')
@@ -316,6 +319,11 @@ export default async function recipeLinkRoutes(app) {
       const cols = [{ key: 'any', order_type_id: null, name: 'Any order type' },
         ...types.filter(t => t.is_active || mine.some(l => l.order_type_id === t.id)).map(t => ({ key: 't:' + t.id, order_type_id: t.id, name: t.name }))]
       const names = Object.fromEntries([...rows.map(r => [r.key, r.name]), ...cols.map(c => [c.key, c.name])])
+      if (basis !== 'standard') {
+        // What was paid at each venue row, through its stock ledger (loadPaidMany()); "Every venue" is the group's receipts.
+        ctx.basis = basis
+        ctx.paid = await loadPaidMany(tx, req.tenantId, rows.filter(r => r.venue_id).map(r => r.venue_id).filter((v, i, l) => l.indexOf(v) === i), [...ctx.items.keys()])
+      }
       const cells = {}
       const memo = new Map()
       for (const r of rows) {
@@ -354,7 +362,7 @@ export default async function recipeLinkRoutes(app) {
           section_id: section.id, section: section.title, kind, item_type: dish.item_type, sku: item.sku || null, barcode: item.barcode || null,
           price_pence: item.price_pence ?? null,
         },
-        rows, cols, cells,
+        rows, cols, cells, basis,
         links: mine.map(l => ({ ...l, where: scopeText(l, ctx.names), recipe_name: ctx.recipes.get(l.recipe_id)?.name ?? null, cell: cellKey(l) })),
         options: kind === 'deal' || kind === 'service' ? [] : dishOptions(item, ctx),
         deal: deal ? { min: a.costs ? deal.min : undefined, max: a.costs ? deal.max : undefined, coverage: deal.coverage, gaps: deal.gaps.length, parts: deal.parts.map(p => ({ step: p.step, choices: p.choices, costed: p.costed })) } : null,

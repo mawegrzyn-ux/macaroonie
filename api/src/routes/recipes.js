@@ -61,7 +61,8 @@
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { marksUsageOnChange } from '../services/stockUsageSvc.js'
-import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.js'
+import { allergensChanged } from '../services/allergenCheckSvc.js'
+import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
@@ -414,8 +415,8 @@ export async function makeDrafts(tx, tenantId, b, by = null) {
 
 export default async function recipeRoutes(app) {
   app.addHook('preHandler', requireAuth)
-  // An allergen check this route's change opens again tells the group's rules once answered.
-  firesRuleEvents(app)
+  // An allergen check this route opens again, and a price alert a recipe saved makes, tell the group's rules once answered.
+  firesCostAlerts(app)
   // A recipe saved, copied, switched off or deleted: usage from sales works the open days out again (phase 5).
   marksUsageOnChange(app, { skip: ['/preview'] })
 
@@ -594,8 +595,11 @@ export default async function recipeRoutes(app) {
       await lockRecipes(tx, req.tenantId)
       const all = await loadRecipes(tx, req.tenantId)
       await checkRecipe(tx, req.tenantId, r.id, b, all)
+      // The recipe as it was, for price creep (inventory.cost-alerts-more): a dearer recipe can take a dish over.
+      const snap = await creepBefore(tx, req.tenantId, { source: 'recipe', recipeIds: [r.id] })
       await tx`UPDATE recipes SET ${tx(recipeValues(b))}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
       await writeLines(tx, req.tenantId, r.id, b.lines)
+      await priceChanged(tx, req, { before: snap, recipeIds: [r.id], itemIds: b.lines.map(l => l.item_id).filter(Boolean), source: 'recipe' })
       // Its lines (or whether it is a checked draft) changed: the allergen and calorie checks of the dishes using it (phase 8b).
       await allergensChanged(tx, req, { kind: 'recipe', recipeIds: [r.id] })
       return oneView(tx, req, r.id, { venueId: q.venue_id, basis: q.basis })
@@ -666,7 +670,9 @@ export default async function recipeRoutes(app) {
     const b = ActiveBody.parse(req.body || {})
     return withTenant(req.tenantId, async tx => {
       const r = await ownRecipe(tx, req.tenantId, req.params.recipeId)
+      const snap = await creepBefore(tx, req.tenantId, { source: 'recipe', recipeIds: [r.id] })
       await tx`UPDATE recipes SET is_active = ${b.is_active}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
+      await priceChanged(tx, req, { before: snap, recipeIds: [r.id], source: 'recipe' })
       await allergensChanged(tx, req, { kind: 'recipe', recipeIds: [r.id] })
       return { id: r.id, is_active: b.is_active }
     })

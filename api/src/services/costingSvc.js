@@ -146,14 +146,21 @@ export async function loadReceipts(tx, tenantId, itemIds, venueId = null) {
  * last, last_from, last_at } or null (nothing paid there). Stock's service
  * is loaded when asked for: it reads this file's loaders too.
  */
-export async function loadPaid(tx, tenantId, venueId, itemIds) {
+export function loadPaid(tx, tenantId, venueId, itemIds) {
+  return loadPaidMany(tx, tenantId, [venueId], itemIds)
+}
+
+/** loadPaid() for several venues at once (inventory wave 5: price alerts on a paid basis), one Map. */
+export async function loadPaidMany(tx, tenantId, venueIds, itemIds) {
   const out = new Map()
-  if (!itemIds.length) return out
+  if (!itemIds.length || !venueIds.length) return out
   const { costLookup } = await import('./stockSvc.js')
-  const read = await costLookup(tx, tenantId, [venueId], itemIds, null, { how: true })
-  for (const id of itemIds) {
-    const p = read(venueId, id, null)
-    out.set(venueId + '|' + id, p ? { average: p.how === 'average' ? p.per_base : null, last: p.last ?? null, last_from: p.last_from ?? null, last_at: p.last_at ?? null } : null)
+  const read = await costLookup(tx, tenantId, venueIds, itemIds, null, { how: true })
+  for (const venueId of venueIds) {
+    for (const id of itemIds) {
+      const p = read(venueId, id, null)
+      out.set(venueId + '|' + id, p ? { average: p.how === 'average' ? p.per_base : null, last: p.last ?? null, last_from: p.last_from ?? null, last_at: p.last_at ?? null } : null)
+    }
   }
   return out
 }

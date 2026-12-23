@@ -30,6 +30,7 @@ export const lateOrder = 150
 export const kinds = {
   recipeId: ['recipes'], unitId: ['inv_item_units'],
   dishId: ['menu_items'], recipeLinkId: ['recipe_links'], optionRuleId: ['recipe_option_rules'], optionId: ['menu_variant_options'],
+  alertId: ['cost_alerts'],
 }
 
 const blankRule = { option_id: null, dish_id: null, option_label: null, item_id: null, sub_recipe_id: null, swap_item_id: null, qty: null, unit: null, factor: null, recipe_id: null, note: null }
@@ -98,6 +99,7 @@ export async function fill(ctx) {
   const section = ctx.made.menuSection
   await step('costing settings', () => put('/api/menu-margins/settings', {
     target_pct: 28, limit_pct: 33, sections: section ? [{ section_id: section.id, target_pct: 25, limit_pct: 30 }] : [],
+    dishes: menuDish ? [{ dish_id: menuDish.id, target_pct: 27, limit_pct: 32 }] : [], alerts_basis: 'standard',
   }))
   // Phase 7b: price creep. The cheese ten times dearer takes the menu's dish over its limit (a cost alert);
   // then the price is put back, so later files see the costs as they were.
@@ -107,6 +109,12 @@ export async function fill(ctx) {
     const alerts = await step('cost alerts', () => get('/api/cost-alerts?venue_id=' + V))
     await step('cost alerts summary', () => get('/api/cost-alerts/summary?venue_id=' + V))
     if (alerts?.alerts?.[0]) await step('cost alert seen', () => post('/api/cost-alerts/seen', { ids: [alerts.alerts[0].id] }))
+    // Inventory wave 5 (migration 401): a snooze and a note on an alert.
+    if (alerts?.alerts?.[0]) {
+      const later = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)
+      await step('cost alert snooze', () => post('/api/cost-alerts/' + alerts.alerts[0].id + '/snooze', { until: later }))
+      await step('cost alert note', () => put('/api/cost-alerts/' + alerts.alerts[0].id + '/note', { note: mark + ' supplier asked' }))
+    }
     await step('why cost changed', () => get('/api/cost-alerts/why?dish_id=' + menuDish.id + '&venue_id=' + V))
     await step('price creep put back', () => patch('/api/inventory/quotes/' + quote.id, { price: 40 }))
   }
@@ -170,7 +178,7 @@ export async function fillLate(ctx) {
   if (!menu) return
   const scenarioBody = {
     name: mark + ' Spring prices', menu_id: menu.id, venue_id: V, revenue_stream_id: stream?.id ?? null, order_type_id: made.orderType?.id ?? null,
-    mix_days: 28, notes: mark + ' what if',
+    mix_days: 28, notes: mark + ' what if', basis: 'standard',
     changes: [
       { what: 'price', applies: 'dish', section_id: null, dish_id: menuDish.id, how: 'percent', value: 5, round_to: 10, round: 'up' },
       ...(section ? [{ what: 'cost', applies: 'section', section_id: section.id, dish_id: null, how: 'amount', value: 0.1, round_to: null, round: null }] : []),

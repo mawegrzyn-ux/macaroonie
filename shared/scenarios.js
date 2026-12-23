@@ -293,7 +293,7 @@ export function scenarioFigures(menu, scope, ctx, { rates = [], settings = null,
     const { i, s, row, deal, priceBefore, priceAfter, ap, costBefore, costAfter } = w
     const sec = bySection.get(s.id) || bySection.set(s.id, { b: sideSums(), a: sideSums(), units: 0, left_out_units: 0 }).get(s.id)
     {
-      const t = thresholdsFor(settings, s.id)
+      const t = thresholdsFor(settings, s.id, i.id)
       const side = (price, cost) => {
         const m = margin({ gross_pence: price ?? 0, vat_rate: row.vat_rate, cost })
         return {
