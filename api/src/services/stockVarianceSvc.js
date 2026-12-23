@@ -122,6 +122,49 @@ export async function periodsForCount(tx, tenantId, count) {
   return { periods: made, note: null }
 }
 
+/**
+ * Why an approved count's approval can't be undone (wave 6, inventory.count-undo), or null: a closed
+ * period it opens or closes (its figures are frozen on this count: reopen it first).
+ */
+export async function undoApprovalProblem(tx, tenantId, count) {
+  const [closed] = await tx`
+    SELECT id FROM stock_periods
+     WHERE tenant_id = ${tenantId} AND venue_id = ${count.venue_id} AND status = 'closed'
+       AND (opening_count_id = ${count.id} OR closing_count_id = ${count.id}) LIMIT 1`
+  if (closed) return { code: 'period_closed', period_id: closed.id, message: 'A closed stock period starts or ends with this count: reopen it on the Variance tab first' }
+  return null
+}
+
+/**
+ * An approval undone: the open periods this full count opened or closed go, and the full counts
+ * either side of it (still approved) make one period again (periodsForCount() of the earlier one),
+ * which takes their late sales. A key count made none. -> the period made, or null.
+ */
+export async function unmakePeriods(tx, tenantId, count) {
+  if (count.kind !== 'full') return null
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${'stock_periods:' + count.venue_id}))`
+  const gone = await tx`
+    DELETE FROM stock_periods
+     WHERE tenant_id = ${tenantId} AND venue_id = ${count.venue_id} AND status = 'open'
+       AND (opening_count_id = ${count.id} OR closing_count_id = ${count.id})
+    RETURNING id`
+  const goneIds = gone.map(p => p.id)
+  if (goneIds.length) await tx`UPDATE stock_usage_late SET period_id = NULL WHERE tenant_id = ${tenantId} AND period_id = ANY(${goneIds}::uuid[])`
+  const [prev] = await tx`
+    SELECT id, venue_id, kind, counted_at FROM stock_counts
+     WHERE tenant_id = ${tenantId} AND venue_id = ${count.venue_id} AND status = 'approved' AND kind = 'full'
+       AND id <> ${count.id} AND counted_at < ${count.counted_at}
+     ORDER BY counted_at DESC, created_at DESC LIMIT 1`
+  if (!prev) return null
+  const made = await periodsForCount(tx, tenantId, prev)
+  const p = made.periods.find(x => x.opening_count_id === prev.id) || null
+  // Late sales of the periods that went land in the one that joins them up.
+  if (p && goneIds.length) {
+    await tx`UPDATE stock_usage_late SET period_id = ${p.id} WHERE tenant_id = ${tenantId} AND venue_id = ${count.venue_id} AND period_id IS NULL AND closed_period_id IS NOT NULL`
+  }
+  return p
+}
+
 /** The closed periods' trading days at a venue: [{ id, days_from, days_to }] (usage from sales leaves them alone). */
 export async function closedRanges(tx, tenantId, venueId) {
   return tx`

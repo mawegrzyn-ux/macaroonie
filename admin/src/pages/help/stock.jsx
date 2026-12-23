@@ -147,6 +147,15 @@ export function Section() {
           ['Stock manage', 'Approve counts, send them back, adjust stock, and set up areas, key-item lists and the settings.'],
         ]}
       />
+      <H3>Undoing an approval</H3>
+      <P>
+        Approved a count by mistake (the walk-in wasn&apos;t counted, the wrong venue)? Someone with Stock manage opens
+        it on the Counts tab and taps <strong>Undo the approval</strong>, says why and confirms. The count waits for
+        approval again, on hand goes back to what it was without it, and the stock periods it started or ended join up
+        again. Fix it with <strong>Back to counting</strong>, or approve it again. Each undo is kept on the count with
+        who and why. While a closed stock period starts or ends with the count, reopen that period on the Variance tab
+        first.
+      </P>
       <H3>A second person and blind counts</H3>
       <P>
         Two settings on the Settings tab, for the whole group. <strong>A second person approves</strong>: whoever
