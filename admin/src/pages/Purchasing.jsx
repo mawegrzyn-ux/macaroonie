@@ -1,29 +1,45 @@
 // src/pages/Purchasing.jsx
 //
-// Purchasing for the restaurant (/purchasing, module purchasing): order
-// from the venue's order lists, then send, print and book in the purchase
-// orders. Everything is in components/purchasing/ordering.jsx, shared with
-// /mobile/purchasing. Settings (Purchasing setup manage) is here only:
-// components/purchasing/noOrder.jsx.
+// Supplier orders (/purchasing, module purchasing; somebody with only Purchasing
+// approval or Purchasing setup gets in too): order from the venue's order lists, send
+// the orders, book the deliveries in, send goods back. One venue, the one of the bar at
+// the top. Everything is in components/purchasing/ordering.jsx (PurchasingApp), shared
+// with /mobile/purchasing. The open tab, or the open order, says the page's name and
+// sentence and puts its tools in the header (OrdersHead in components/purchasing/head.jsx).
+// Settings (Purchasing setup manage) is here only: components/purchasing/noOrder.jsx.
 
-import { ShoppingCart } from 'lucide-react'
-import { PageHeader, useVenues, useVenueChoice } from '@/components/staff/shared'
+import { useMemo, useState } from 'react'
+import { useVenues, useVenueChoice } from '@/components/staff/shared'
+import { inRole } from '@/components/InRole'
+import { usePermission } from '@/hooks/usePermission'
+import { PageHeader, ViewOnly } from '@/components/kit'
+import { OrdersHeadPlaces } from '@/components/purchasing/head'
 import { PurchasingApp } from '@/components/purchasing/ordering'
-import { PurchasingSettingsButton } from '@/components/purchasing/noOrder'
-import { usePurchasingMeta } from '@/components/purchasing/shared'
 
-export default function Purchasing() {
+function SupplierOrders() {
+  const perm = usePermission('purchasing')
+  const approve = usePermission('purchasing_approve')
   const { data: venues = [] } = useVenues()
   const [venueId] = useVenueChoice(venues)
-  const { data: meta } = usePurchasingMeta()
+  const [title, setTitle] = useState(null)
+  const [says, setSays] = useState(null)
+  const [tools, setTools] = useState(null)
+  const places = useMemo(() => ({ title, says, tools }), [title, says, tools])
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={ShoppingCart} title="Purchasing">
-        <PurchasingSettingsButton meta={meta} />
+    <div className="h-full flex flex-col overflow-hidden" data-testid="supplier-orders-page">
+      <PageHeader title={<span ref={setTitle} />} says={<span ref={setSays} className="block min-h-[1.4em]" data-testid="orders-says" />}>
+        {!approve.canManage && <ViewOnly perm={perm} level="canUse" />}
+        <span ref={setTools} className="flex flex-wrap items-center gap-2 empty:hidden" />
       </PageHeader>
-      <div className="flex-1 overflow-y-auto">
-        <PurchasingApp key={venueId} venueId={venueId} />
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-5xl">
+          <OrdersHeadPlaces.Provider value={places}>
+            <PurchasingApp key={venueId} venueId={venueId} />
+          </OrdersHeadPlaces.Provider>
+        </div>
       </div>
     </div>
   )
 }
+
+export default inRole('purchasing', 'Supplier orders', SupplierOrders, { also: ['purchasing_approve', 'purchasing_setup'] })
