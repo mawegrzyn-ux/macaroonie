@@ -16,6 +16,7 @@
 //   scanner.scan()      the camera's barcode scanner              -> Promise<string|null>
 //   camera.permission() asks for the camera once                  -> Promise<boolean>
 //   share.take(), share.onShared(fn)  what was shared to the app (below)
+//   files.save({ name, type, dataBase64 })  a download, saved or sent through the phone's share sheet (saveFile())
 //   platform            'android' | 'ios' (step 6d: the iPhone build)
 //
 // OfficeAuthProvider stands in for Auth0Provider there: it fills Auth0's own
@@ -78,6 +79,59 @@ export async function scanBarcode() {
   return s?.scan ? s.scan() : null
 }
 export const canScan = () => !!officeBridge()?.scanner?.scan
+
+// Downloads (23 Dec 2026): the app's web view can't save a file the page
+// made (a blob: address), so inside the app a download is handed to the app
+// (MacaroonieOffice.files.save, office-app/saveCore.js), which opens the
+// phone's share sheet to save it to the phone's files or Drive, or send it.
+// Builds of the app before this have no files part: canSaveInApp() is false
+// there, and a page says to download in the browser where it can.
+export const canSaveInApp = () => typeof officeBridge()?.files?.save === 'function'
+
+/** The app's own words when it refused a file (too big, a phone that can't share): saveFile()'s error carries them. */
+export const appSaid = err => (err?.fromApp && typeof err.message === 'string' && err.message) || null
+
+/** A Blob's bytes as base64 (no data: prefix). */
+function blobBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result || '').replace(/^data:[^,]*,/, ''))
+    r.onerror = () => reject(r.error || new Error('Couldn\'t read the file.'))
+    r.readAsDataURL(blob)
+  })
+}
+
+/**
+ * Saves a file the page made (a refusal by the app rejects with
+ * { fromApp: true, message }: appSaid()): in a browser the usual download (a link with
+ * `download`, the address let go of a little later); in the Office app, the
+ * app's share sheet. `appType`: the type the app is told when the Blob's own
+ * type is there only to stop a browser opening it (a slide deck's .html).
+ * Rejects when the app refused it (its message says why).
+ */
+export async function saveFile(blob, name, { appType } = {}) {
+  if (canSaveInApp()) {
+    const dataBase64 = await blobBase64(blob)
+    try {
+      await officeBridge().files.save({ name, type: appType || blob.type || '', dataBase64 })
+    } catch (err) {
+      // The app's message is a sentence for the person (office-app/saveCore.js).
+      const e = new Error(err?.message || 'The app couldn\'t save the file.')
+      e.fromApp = true
+      throw e
+    }
+    return
+  }
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  // Some browsers start the save after this tick: let go of the blob later.
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}
 
 // A photo input's capture attribute (photoCapture()): in a browser the
 // camera opens straight away. Inside the app it does so only once the app

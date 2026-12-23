@@ -27,7 +27,7 @@ import { Download, Maximize2, X, Image as ImageIcon, ChevronLeft, ChevronRight, 
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { useApi } from '@/lib/api'
-import { inOfficeApp } from '@/lib/officeApp'
+import { inOfficeApp, canSaveInApp, saveFile, appSaid } from '@/lib/officeApp'
 import { usePermission } from '@/hooks/usePermission'
 import { Go } from '@/components/forms/FormSheet'
 import ReportChart, { useBrandColour } from '@/components/reports/ReportChart'
@@ -49,16 +49,8 @@ export default function ArtifactCard({ item, linkFor = null, onKeep = null }) {
 
 // ── Downloads ──────────────────────────────────────────────
 
-function save(blob, name) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 2000)
-}
+// A browser's download, or the Office app's share sheet (lib/officeApp.jsx).
+const save = (blob, name, how) => saveFile(blob, name, how)
 
 // A spreadsheet opens a CSV as UTF-8 when it starts with a byte order mark.
 const saveCsv = (text, stem) => save(new Blob(['\uFEFF' + text], { type: 'text/csv;charset=utf-8' }), stem + '.csv')
@@ -82,7 +74,7 @@ async function savePng(svg, stem) {
     const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'))
     // A very big drawing can be too much for the browser's canvas (iPad Safari).
     if (!blob) throw new Error('too big')
-    save(blob, stem + '.png')
+    await save(blob, stem + '.png')
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -90,13 +82,16 @@ async function savePng(svg, stem) {
 
 /** A made picture's own file; when its address can't be read from here, it opens in a new tab to save. */
 async function savePicture(p) {
+  let blob = null
   try {
     const res = await fetch(p.url)
     if (!res.ok) throw new Error('not found')
-    save(await res.blob(), p.filename || 'picture.png')
+    blob = await res.blob()
   } catch {
     window.open(p.url, '_blank', 'noopener')
+    return
   }
+  await save(blob, p.filename || 'picture.png')
 }
 
 // ── The frame every card shares ────────────────────────────
@@ -108,7 +103,7 @@ function Downloads({ list, testid }) {
   const [failed, setFailed] = useState(null)
   const run = async d => {
     setBusy(d.label); setFailed(null)
-    try { await d.run() } catch { setFailed(d.label) } finally { setBusy(null) }
+    try { await d.run() } catch (err) { setFailed(appSaid(err) ? { label: d.label, said: appSaid(err) } : d.label) } finally { setBusy(null) }
   }
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid={testid}>
@@ -121,7 +116,7 @@ function Downloads({ list, testid }) {
       ))}
       {failed && (
         <span role="status" className="text-sm text-destructive" data-testid="artifact-download-failed">
-          {failed === 'PNG' ? 'Couldn\'t make the PNG: it may be too big for this browser. Try SVG.' : 'Couldn\'t download it. Try again.'}
+          {failed?.said || (failed === 'PNG' ? 'Couldn\'t make the PNG: it may be too big for this browser. Try SVG.' : 'Couldn\'t download it. Try again.')}
         </span>
       )}
     </div>
@@ -607,6 +602,7 @@ const deckWord = deck => (deck?.kind === 'handout' ? 'handout' : 'deck')
  */
 function deckProblem(err, deck, doing = 'loaded') {
   const word = deckWord(deck)
+  if (appSaid(err)) return appSaid(err)
   if (err?.status === 404) return 'This ' + word + ' is no longer kept.'
   const said = typeof err?.body?.error === 'string' ? err.body.error.trim() : ''
   if (said && err.status < 500) return /[.!?]$/.test(said) ? said : said + '.'
@@ -737,19 +733,20 @@ function SlideBar({ at, count, ready, onStep, compact }) {
 
 /**
  * Download .html: the file version, fetched on press and saved as an
- * octet-stream Blob, never opened here. The Office app's web view has no
- * download handler (outstanding 131), so there it says where to download
+ * octet-stream Blob, never opened here. In the Office app it goes to the
+ * app's share sheet as an HTML file (saveFile()); a build of the app from
+ * before 23 Dec 2026 can't save files, so there it says where to download
  * instead; `quiet` leaves that note out (full screen, the card has it).
  */
 function DeckDownload({ deck, quiet = false }) {
   const api = useApi()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(null)
-  if (inOfficeApp()) {
+  if (inOfficeApp() && !canSaveInApp()) {
     if (quiet) return null
     return (
       <p className="text-sm text-muted-foreground" data-testid="deck-office-note">
-        To download this {deck.kind === 'handout' ? 'handout' : 'deck'}, open Macaroonie in your browser.
+        To download this {deck.kind === 'handout' ? 'handout' : 'deck'}, update the Macaroonie Office app, or open Macaroonie in your browser.
       </p>
     )
   }
@@ -758,7 +755,7 @@ function DeckDownload({ deck, quiet = false }) {
     try {
       const res = await api.get('/ai/decks/' + deck.id + '?as=file')
       if (typeof res?.html !== 'string' || !res.html) throw new Error('empty')
-      save(new Blob([res.html], { type: 'application/octet-stream' }), deckStem(deck) + '.html')
+      await save(new Blob([res.html], { type: 'application/octet-stream' }), deckStem(deck) + '.html', { appType: 'text/html' })
     } catch (err) {
       setFailed(deckProblem(err, deck, 'downloaded'))
     } finally {

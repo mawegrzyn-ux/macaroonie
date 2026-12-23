@@ -30,6 +30,10 @@ export const CALLS = {
   // text } | { kind: 'refused', message } | null. Older builds have no
   // share part: the page feature-detects MacaroonieOffice.share.
   'share.take':          s => (s.share ? s.share.take() : null),
+  // A file the page made (a download), handed to the app to save or send
+  // through the phone's share sheet (saveCore.js; 23 Dec 2026). Builds before
+  // this have no files part: the page feature-detects MacaroonieOffice.files.
+  'files.save':          (s, a) => s.files.save(a),
 }
 
 /** platform: 'android' | 'ios' (React Native's Platform.OS), shown to the page as MacaroonieOffice.platform. */
@@ -87,6 +91,7 @@ export function bridgeScript(version, platform = 'android') {
     },
     scanner: { scan: function () { return call('scan'); } },
     camera: { permission: function () { return call('camera.permission'); } },
+    files: { save: function (o) { o = o || {}; return call('files.save', { name: o.name, type: o.type, dataBase64: o.dataBase64 }); } },
     share: {
       take: function () { return call('share.take'); },
       onShared: function (fn) {
@@ -106,7 +111,7 @@ export const sharedScript = () => 'window.__macaOffice && window.__macaOffice.sh
 export const eventScript = (id, name, value) => `window.__macaOffice && window.__macaOffice.event(${js(id)}, ${js(name)}, ${js(value)}); true;`
 
 /**
- * The app's side. services: { auth, push, speech, scanner, camera, share } (speech.listen
+ * The app's side. services: { auth, push, speech, scanner, camera, share, files } (speech.listen
  * takes { lang, continuous, hints, onText, onEnd, onError } and returns stop();
  * hints: the venue's own words, cleanHints());
  * run(script)

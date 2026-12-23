@@ -629,12 +629,30 @@ export function Section() {
       <InfoBox type="info">
         Making a picture needs Manage on the Media library. Each picture is charged to your
         group by the image maker, so Pepper always asks first and never makes one by itself.
-        One person can ask for 10 pictures in 10 minutes, and a group for 100 a day. The
+        One person can ask for 10 pictures in 10 minutes, and the whole group for 100 in a day,
+        unless someone who manages Pepper changes these (below). The
         shapes are square, wide and tall; Grok makes them from the words only, so its shape
         can differ. If no maker is set up, or one turns your group&apos;s key down, ask
         Macaroonie support. Pepper can&apos;t change part of a picture yet: ask for a new one
         with different words, or one made from it (below).
       </InfoBox>
+      <H3>How many pictures your group can make</H3>
+      <P>
+        On the Pepper page, open <strong>Settings</strong>. Under{' '}
+        <strong>Fair use and privacy</strong>, <strong>Pictures each person can ask for</strong>{' '}
+        sets how many one person can ask for in any 10 minutes (5, 10, 20 or 50), and{' '}
+        <strong>Pictures for the whole group</strong> how many everyone together can ask for in
+        any 24 hours (25 to 1,000). Press <strong>Save</strong>. You need Manage on Pepper to
+        change them. When someone reaches a limit, Pepper says so and the image maker isn&apos;t
+        asked, so nothing is charged.
+      </P>
+      <P>
+        Under <strong>This month</strong>, <strong>Pictures</strong> shows how many your image
+        makers made this month and about what they cost at the makers&apos; list prices. Your
+        group&apos;s own account with each maker is what is charged, so pictures don&apos;t use
+        the chat allowance. The cost is an estimate: check the maker&apos;s own bill for the
+        real figure.
+      </P>
       <H3>Making a picture from one you have</H3>
       <P>
         Pepper can work from pictures you already have: your logo to put on a box, a dish to
@@ -694,6 +712,16 @@ export function Section() {
         for another period or other venues can&apos;t be kept from its card yet: ask Pepper to
         answer the question again, then keep that card.
       </P>
+      <H3>Finding an earlier chat</H3>
+      <P>
+        Open <strong>Earlier chats</strong> and type in <strong>Find a chat by its name</strong>.
+        It finds the chats whose name has every word you type, in any order, also chats older
+        than the ones the list shows. A chat you never named is found by the words of its first
+        message, which is its name. Tap the cross, or press Escape, to see the whole list again.
+        If nothing matches, the list says <strong>No chat has a name with those words.</strong>{' '}
+        It shows the newest 30 that match: add a word to narrow it. The search looks at names
+        only, not at what was said in the chat.
+      </P>
       <H3>Naming and exporting a chat</H3>
       <P>
         A chat is named after its first message until you give it a name of your own. Open{' '}
@@ -703,7 +731,9 @@ export function Section() {
         the list.
       </P>
       <P>
-        To keep a copy, tap the download arrow next to the chat. It saves as a Markdown file
+        To keep a copy, tap the download arrow next to the chat. In the Macaroonie Office app
+        your phone&apos;s share menu opens, so you can save the file to the phone or Drive, or
+        send it. It saves as a Markdown file
         named after the chat and the day, for example{' '}
         <Mono>pepper-sales-last-week-2026-12-05.md</Mono>. The file has the chat&apos;s name, when
         it was exported (in UTC), and what you and Pepper said, in order:

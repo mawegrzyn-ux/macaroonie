@@ -168,8 +168,42 @@ test('pictures are counted in Postgres per person and per group; an account the 
             SELECT ${ids.a}, 'someone-else', 'gemini', 'm', 'limit test', true, now() - interval '2 hours' FROM generate_series(1, 100)`
   const groupFull = await owner.post('/api/ai/images', { prompt: 'A bowl of noodles from above' })
   assert.equal(groupFull.status, 429)
-  assert.match(groupFull.json.error, /100 pictures today/)
-  await sql`DELETE FROM ai_images WHERE tenant_id = ${ids.a} AND prompt = 'limit test'`
+  assert.match(groupFull.json.error, /100 pictures in the last day/)
+
+  // The limits are the group's settings (migration 396), set by a manager of Pepper.
+  const settings = await ok(owner.get('/api/ai/settings'))
+  assert.equal(settings.settings.pictures_per_person, 10)
+  assert.equal(settings.settings.pictures_per_day, 100)
+  assert.equal((await owner.patch('/api/ai/settings', { pictures_per_day: 0 })).status, 400)
+  assert.equal((await owner.patch('/api/ai/settings', { pictures_per_day: 1001 })).status, 400)
+  assert.equal((await owner.patch('/api/ai/settings', { pictures_per_person: 2.5 })).status, 400)
+  assert.equal((await as(A.viewer, ids.a).patch('/api/ai/settings', { pictures_per_day: 500 })).status, 403)
+  const raised = await ok(owner.patch('/api/ai/settings', { pictures_per_day: 500, pictures_per_person: 20 }))
+  assert.equal(raised.settings.pictures_per_day, 500)
+  assert.equal(raised.settings.pictures_per_person, 20)
+  // ten more for the admin now pass; the eleventh to twentieth too.
+  const usageBefore = (await ok(owner.get('/api/ai/settings'))).usage
+  const made = await admin.post('/api/ai/images', { prompt: 'A bowl of noodles from above' })
+  assert.equal(made.status, 201, made.body)
+  await ok(owner.patch('/api/ai/settings', { pictures_per_person: 11 }))
+  const eleven = await admin.post('/api/ai/images', { prompt: 'A bowl of noodles from above' })
+  assert.equal(eleven.status, 429)
+  assert.match(eleven.json.error, /11 pictures in the last 10 minutes, the most your group allows/)
+  await ok(owner.patch('/api/ai/settings', { pictures_per_day: 50 }))
+  const lower = await owner.post('/api/ai/images', { prompt: 'A bowl of noodles from above' })
+  assert.equal(lower.status, 429)
+  assert.match(lower.json.error, /50 pictures in the last day/)
+  // Group B's limits are its own.
+  assert.equal((await ok(ownerB.get('/api/ai/settings'))).settings.pictures_per_day, 100)
+
+  // A picture made is counted in the usage, with its cost, and never in the chat allowance.
+  const usage = (await ok(owner.get('/api/ai/settings'))).usage
+  assert.equal(usage.pictures, usageBefore.pictures + 1)
+  assert.equal(usage.picture_units - usageBefore.picture_units, 9750, 'Gemini: $0.039 a picture at $4 per million units')
+  assert.equal(usage.chat_units, usageBefore.chat_units, 'not in the chat allowance')
+  assert.ok(usage.picture_cost > 0)
+  await ok(owner.patch('/api/ai/settings', { pictures_per_day: 100, pictures_per_person: 10 }))
+  await sql`DELETE FROM ai_images WHERE tenant_id = ${ids.a} AND prompt IN ('limit test', 'A bowl of noodles from above')`
 })
 
 test('only people who can change the Media library make pictures, and only with their own group\'s keys', async () => {

@@ -5,6 +5,7 @@
 //
 //   chatMarkdown({ title, items, exportedAt, origin })  -> the file's text
 //   chatExportName(title, exportedAt)                   -> pepper-<title>-<yyyy-mm-dd>.md
+//   chatSearchWords(q)                                  -> the words Earlier chats' search looks for
 //
 // Every card is written as text: a table as a Markdown table, a chart as its
 // figures, a diagram as its boxes and arrows, a slide deck or handout as its
@@ -35,6 +36,15 @@ const whenOf = d => d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.get
 /** A chat's name as kept: one line, at most TITLE_MAX characters; '' when there is none. */
 export function cleanTitle(text) {
   return String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX).trim()
+}
+
+/** The words a search of Earlier chats looks for in the chats' names
+ *  (GET /api/ai/conversations?q=): one line, at most TITLE_MAX characters
+ *  and SEARCH_WORDS_MAX words, case ignored; [] finds every chat. */
+export const SEARCH_WORDS_MAX = 6
+export function chatSearchWords(q) {
+  const line = typeof q === 'string' ? cleanTitle(q).toLowerCase() : ''
+  return line ? [...new Set(line.split(' '))].slice(0, SEARCH_WORDS_MAX) : []
 }
 
 /** The export's file name: pepper-<the chat's name>-<the day>.md. */

@@ -1,7 +1,7 @@
 // A Pepper chat as a Markdown file (shared/chatExport.js).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chatMarkdown, chatExportName, cleanTitle, TITLE_MAX } from '../chatExport.js'
+import { chatMarkdown, chatExportName, cleanTitle, chatSearchWords, SEARCH_WORDS_MAX, TITLE_MAX } from '../chatExport.js'
 
 const AT = new Date('2026-12-05T16:10:00Z')
 const ORIGIN = 'https://thai-house.macaroonie.com'
@@ -92,4 +92,15 @@ test('a slide deck or handout: its name and version; the deck itself stays in th
   assert.match(md, /\*\*Handout: Closing checklist\*\* \(version 1; open the chat to view or download it\)/)
   assert.match(md, /\*\*Slide deck: One\*\* \(version 1, 1 slide;/)
   assert.ok(!md.includes('7f0c1f7e'), 'no deck id in the file')
+})
+
+test('a search of Earlier chats: the words of one line, lower case, each once, six at most', () => {
+  assert.deepEqual(chatSearchWords('  Soho\n  COVERS soho '), ['soho', 'covers'])
+  assert.deepEqual(chatSearchWords(''), [])
+  assert.deepEqual(chatSearchWords('   '), [])
+  assert.deepEqual(chatSearchWords(undefined), [])
+  assert.deepEqual(chatSearchWords(['soho']), [], 'only a string is read (?q=a&q=b)')
+  assert.equal(chatSearchWords('a b c d e f g h').length, SEARCH_WORDS_MAX)
+  assert.ok(chatSearchWords('x'.repeat(300)).every(w => w.length <= TITLE_MAX))
+  assert.deepEqual(chatSearchWords('50% off_'), ['50%', 'off_'], 'kept as typed: the route makes them literal')
 })
