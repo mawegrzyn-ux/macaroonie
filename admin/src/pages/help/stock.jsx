@@ -76,10 +76,11 @@ export function Section() {
       <P>
         A day is worked out again by itself when its sales change (a till that syncs late, an order cancelled,
         another till&apos;s line mapped), and every open day of the last two weeks is worked out again when a recipe,
-        a dish&apos;s link or an option rule is saved. Someone with Stock manage can press <strong>Recompute these
+        a dish&apos;s link or an option rule is saved, when an inventory item&apos;s yield or the size of one of its
+        units changes, and when a menu is saved. Someone with Stock manage can press <strong>Recompute these
         days</strong> (asked first) to work the days picked out again now, for example after fixing a recipe for an
-        older day. A day&apos;s sales are taken off at its last sale, so count before opening or after closing: a
-        count in the middle of trading has that whole day&apos;s sales taken off after it.
+        older day. A day&apos;s sales are taken off at its last sale; a count taken in the middle of trading splits them
+        (Counting while the restaurant is open).
       </P>
       <H3>Storage areas</H3>
       <P>
@@ -392,12 +393,13 @@ export function Section() {
         ]}
       />
       <P>
-        Items are listed by pounds of unexplained loss, biggest first, each with its share of the venue&apos;s food
-        sales (<em>0.8 pts of food sales</em>), and the ones over the band are marked <strong>Flagged</strong>
+        Items are listed by pounds of unexplained loss, biggest first, each with its share of the venue&apos;s food and drink
+        sales (<em>0.8 pts of food and drink sales</em>), and the ones over the band are marked <strong>Flagged</strong>
         (<strong>Over</strong> when more was found than expected). <strong>Only flagged</strong> narrows the list. At
         the top, <strong>Food cost</strong> shows the actual food cost % (what was used, over net food sales) beside
         the theoretical (what sales took), the gap between them in points, and whether the unexplained loss is over
-        the venue band. Net food sales are food and drink, VAT out: retail goods and services are left out.
+        the venue band. <strong>Drink cost</strong> has a row of its own when drinks were sold or used (Food cost and
+        drink cost apart, below).
         Pounds need Costing view; the food cost % and shares of sales need Till reports view as well, in reports
         too (an item&apos;s share of food sales needs both, and whether a period was over the band needs Till
         reports view).
@@ -429,6 +431,8 @@ export function Section() {
         are closed too, so usage from sales never works them out again: a sale that reaches a closed day late (a
         till or hub that synced the next morning) counts in the next open period instead, marked <em>late sales in
         it</em>, which makes that period look a little better and the closed one a little worse.
+        Only the sales that came late are in it: a recipe changed since the period was closed is not. They are also in the day&apos;s own
+        dish figures (the Sold tab on Menu margins, the Dish sales report and the week&apos;s food cost).
         <strong> Reopen</strong> needs a note saying why; it works the period&apos;s days out again from the sales,
         late ones in them, and its figures follow the documents until it is closed again. A period can&apos;t be
         reopened while a later period at the venue is closed: reopen that one first. While usage from sales is being
@@ -437,8 +441,9 @@ export function Section() {
         days keep the setting they were closed with, so switching it makes no late sales.
       </P>
       <InfoBox type="info">
-        A day&apos;s sales count at the day&apos;s last sale. Count before opening or after closing: a count taken in
-        the middle of trading has that whole day&apos;s sales after it.
+        A day&apos;s sales count at the day&apos;s last sale. A full count taken in the middle of trading splits that
+        day in two: what sold before the count belongs to the period it ends, what sold after to the next, for the
+        sales and for what they used alike.
       </InfoBox>
       <H3>Reviewing flagged items</H3>
       <P>
@@ -452,7 +457,7 @@ export function Section() {
       <H3>The variance band</H3>
       <P>
         Settings has the <strong>Variance band</strong> (Stock manage): a venue is over the band when its
-        unexplained loss in a period is more than a number of points of its net food sales (1 by default), and an
+        unexplained loss in a period is more than a number of points of its net food and drink sales (1 by default), and an
         item is flagged when its unexplained loss, or gain, is over a share of what sales took (3%) and over a sum in
         pounds (£50).
       </P>
@@ -466,16 +471,51 @@ export function Section() {
         cost there either, and the actual food cost % over several periods counts only the sales of the periods
         that have one.
       </P>
+      <H3>Food cost and drink cost apart</H3>
+      <P>
+        <strong>Food cost %</strong> is what food used over what food sold for, and <strong>drink cost %</strong> the
+        same for drinks. Retail goods are in neither, on either side: not their sales, nor the stock they took. A
+        dish counts as a drink when it sits in a menu section that holds drinks. The first guess comes from the
+        section&apos;s name (<em>Wine</em>, <em>Hot drinks</em>, <em>Cocktails</em>), else its menu&apos;s name.
+        Someone with Costing manage puts it right at the bottom of <strong>Menu margins</strong>, in the{' '}
+        <strong>Drinks</strong> card: tick the sections that are drinks and press <strong>Save</strong>. The last two
+        weeks are worked out again within minutes; a closed period keeps what it was closed with.
+      </P>
+      <P>
+        A meal deal counts where its own section does, the drink in it included. An inventory item needs no setting:
+        what it cost is shared by what the dishes that used it were, so lemons used half in curries and half in
+        cocktails are half food, half drink. An item nothing sold has used lately counts as food.
+      </P>
       <H3>Food cost week by week</H3>
       <P>
         The <strong>Food cost</strong> widget on a dashboard (Add widget, Stock and costing) shows it a week at a time
         (for people with Costing view and Till reports view). Cash Recon shows the cash only, not food cost. <strong>Theoretical, this week</strong> is what the week&apos;s sales should have used
         by their recipes, as a share of its net food sales; dishes sold without a full recipe make it read low, and so
         do open items and dishes no longer on a menu (their sales count, with nothing to cost them by): the card says
-        how many of each. <strong>Actual</strong> needs a full count at both ends, and a week rarely starts and
-        ends on a count, so the week never gets an actual of its own: the card shows the actual of the stock period
+        how many of each. <strong>Counted</strong> needs a full count at both ends, and a week rarely starts and
+        ends on a count: the card shows the actual of the stock period
         that covers the whole week (and says it is the period&apos;s figure, not the week&apos;s), else the latest
-        closed period, named with its dates. With neither, it says actual needs a full count at both ends.
+        closed period, named with its dates. With neither, it says it needs a full count at both ends. Drinks have
+        the same figures under food.
+      </P>
+      <H3>A week between counts: the estimate</H3>
+      <P>
+        Most weeks fall between counts, so the card also gives an <strong>Estimate, this week</strong>, in a dashed
+        box and with <em>about</em> before the figure: it is never a counted figure. It starts from the week&apos;s theoretical cost,
+        adds waste and takes off stock adjustments, and adds the week&apos;s part of the losses your counts found,
+        spread evenly over the days between them. The line under it says each part in pounds and what it rests on:
+      </P>
+      <DataTable
+        head={['It rests on', 'When', 'How firm it is']}
+        rows={[
+          ['A stock period', 'The week lies between two full counts', 'Firm on the total, but how the loss fell week by week isn\'t known'],
+          ['Key-item counts', 'Some items were counted around the week since the last full count', 'As firm as the share of what sales used that was counted, which it says; the rest is taken at the recipes'],
+          ['The running period', 'Nothing has been counted since the week began', 'The least firm: the losses of the last counts are carried on (for up to 62 days). A key-item count makes it firmer'],
+        ]}
+      />
+      <P>
+        An item that has never been counted twice adds only its waste, so counting your dearest items every week does
+        most of the work. With no item counted twice there is no estimate, and the card says so.
       </P>
       <H3>On dashboards and the Overview</H3>
       <P>
@@ -484,12 +524,20 @@ export function Section() {
       <DataTable
         head={['Widget', 'Shows', 'Needs']}
         rows={[
-          ['Food cost % actual and theoretical', 'The week\'s food cost card, and the latest closed periods\' actual against theoretical', 'Costing view and Till reports view'],
+          ['Food cost % actual and theoretical', 'The week\'s food and drink cost with its estimate, and the latest closed periods\' actual against theoretical', 'Costing view and Till reports view'],
           ['Waste this week by reason', 'The dashboard week\'s waste by reason, till voids included', 'Stock view (values with Costing view)'],
           ['Top variance items', 'The newest stock period\'s flagged items and biggest unexplained losses', 'Stock view (pounds with Costing view)'],
-          ['Margin by menu', 'What sold in the week by menu: net sales, gross profit and cost % at what was paid', 'Costing view (sales with Till reports view)'],
+          ['Margin by menu', 'What sold in the week by menu: net sales, gross profit and cost % at what was paid (a dish taken off since stays under the menu it sold on)', 'Costing view (sales with Till reports view)'],
         ]}
       />
+      <P>
+        While the dashboard is on today, these widgets show the venue&apos;s trading week: between midnight and the day
+        start on a Monday that is still last week, and each widget names its week.
+      </P>
+      <P>
+        Today shows the week&apos;s theoretical food cost (and drinks) among the day&apos;s figures at the top, to people with
+        Costing view and Till reports view. It opens the Sold tab.
+      </P>
       <P>
         The Overview has a <strong>Stock</strong> tile (Customise layout, Add tile): each venue in a line with what
         waits (counts to approve, transfers to receive, flagged items to review), when it was last fully counted and,
@@ -507,7 +555,8 @@ export function Section() {
         Stock&apos;s Settings), best sellers with no recipe (Recipes, opening the Recipes page on what isn&apos;t costed),
         and inventory items used in recipes with no supplier price (Purchasing setup, opening Inventory). An item counts
         as having no price when it has no supplier price that is switched on from a supplier that is switched on, and
-        no delivery booked in: the same test Menu margins costs by.
+        no delivery booked in: the same test Menu margins costs by. Someone who manages Purchasing setup is offered it
+        even when they can&apos;t open Purchasing, the page Inventory sits under in the menu.
       </P>
       <H3>Rules on food cost and waste</H3>
       <P>
@@ -518,7 +567,11 @@ export function Section() {
         target to over the limit). A rule with a percentage of its own (<em>over 35%</em>) tells once as the dish passes
         that figure, whether that is the step that takes it over the target or a price rise after it, and not again
         while it stays above. A period tells when it is closed with its unexplained loss over the venue&apos;s band
-        or with flagged items. Costs and shares of sales are left out of a notice for people who can&apos;t see them, and
+        or with flagged items. Both can be about <strong>one item</strong>: <em>When a period closes with chicken over £20,
+        tell the owner</em> looks at the chicken&apos;s own loss, flagged or not (with no amount, it tells when the item is
+        flagged), and <em>When salmon is wasted, tell the chef</em> also hears of a wasted dish with salmon in it.
+        Waste is logged waste and dishes voided on the till as wasted (within ten minutes). An undo or a
+        reversal is only told by a rule that asks for one (<strong>How it came</strong>). Costs and shares of sales are left out of a notice for people who can&apos;t see them, and
         can&apos;t go into an H&amp;S action at all (everyone who reads the action log would see them). Making a rule on a
         dish&apos;s cost needs Costing view; on waste, Stock view (and Costing view to use an amount); on a period, Stock
         view (and Costing view and Till reports view to use an amount, or to put the unexplained loss in its text: the

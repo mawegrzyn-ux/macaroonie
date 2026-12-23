@@ -110,3 +110,39 @@ export function allergenKey(tags, sections, notice) {
     removable,
   }
 }
+
+// ── The codes a published menu holds ───────────────────────────
+// A release keeps the codes of the day it was published; tags change after.
+
+/**
+ * The tag a code means now: { code: tag }. A tag's own code first, then a code
+ * a tag had before (old_codes: its code was changed, or it is the tag another
+ * was joined to), then a standard allergen's key.
+ */
+export function tagsByAnyCode(tags) {
+  const by = Object.create(null)
+  for (const t of tags) if (t.standard_key) by[t.standard_key] = t
+  for (const t of tags) for (const c of t.old_codes || []) by[c] = t
+  for (const t of tags) by[t.code] = t
+  return by
+}
+
+/** The allergen levels, weakest first: two allergens made one keep the stronger. */
+export const WEAKEST_FIRST = ['removable', 'may_contain', 'contains']
+
+/**
+ * A dish of a published menu with its tags under the codes they have now. Two
+ * codes that are one tag now keep the stronger level. A code no tag knows
+ * stays as it is. byCode: tagsByAnyCode(tags).
+ */
+export function withCodesNow(dish, byCode) {
+  const codes = dish.dietary || []
+  if (codes.every(c => !byCode[c] || byCode[c].code === c)) return dish
+  const levels = new Map()
+  for (const c of codes) {
+    const now = byCode[c]?.code ?? c
+    const level = byCode[c]?.kind === 'dietary' ? 'contains' : (dish.allergen_levels || {})[c] || 'contains'
+    if (!levels.has(now) || WEAKEST_FIRST.indexOf(level) > WEAKEST_FIRST.indexOf(levels.get(now))) levels.set(now, level)
+  }
+  return { ...dish, dietary: [...levels.keys()], allergen_levels: Object.fromEntries([...levels].filter(([, l]) => l !== 'contains')) }
+}

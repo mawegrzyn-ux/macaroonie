@@ -86,6 +86,18 @@ export function Section() {
           ['admin/src/components/hs/HsSetup.jsx', 'A venue\'s set-up as sections of the H&S settings window (HsSettings.jsx): SETUP_SECTIONS is Fridges and freezers, Hot and cold holding, Cooking. setupSectionFor() takes a list\'s own key (capture_times, hold_capture_times, cooking_sessions, cooking_items) to its section. Fridge and holding check times stay two lists (/capture-times, /hold-capture-times). useList() is every list\'s add, change, remove and order; a change invalidates every fs-* query key, so an open check page follows.'],
         ]}
       />
+      <H3>In range or not</H3>
+      <P>
+        <Mono>withinRange(temp, min, max)</Mono> (<Mono>services/readingRange.js</Mono>) is the
+        one check for fridge, freezer and hold readings: the routes, the test data and the old
+        workbook's import call it. It makes both sides numbers, because Postgres sends a numeric
+        column as text. The answer is stored on the row (<Mono>is_within_range</Mono>) when the
+        reading is logged. <Mono>PATCH /temp-logs/:id</Mono> and <Mono>PATCH /holds/:id</Mono>{' '}
+        judge it again only when they send <Mono>temperature_c</Mono>; an action or a note leaves
+        the mark as it was, also when the unit's limits have changed since. A cooking check is in
+        range from 75°C. A temperature sent again also sets who took it and when, and a fridge&apos;s fires
+        its rules as <Mono>POST</Mono> does.
+      </P>
       <H3>How a reading saves</H3>
       <P>
         A box starts at <Mono>min_temp_c</Mono>, the low end of the safe range, when there is no reading, so the steppers

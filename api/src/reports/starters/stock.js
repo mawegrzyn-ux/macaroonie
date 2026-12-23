@@ -63,11 +63,12 @@ export const starters = [
   starter({
     key: 'stock_theoretical_food_cost_week',
     name: 'Theoretical food cost by week',
-    about: 'Week by week at each venue: net sales, the theoretical cost of what was sold (each dish\'s recipe, at what was paid for its items then) and the theoretical food cost %, with the units that couldn\'t be costed beside it (a dish with no recipe makes the % read low). Usage from sales keeps the last 14 days worked out; older days are there once they were. Actual against theoretical comes with variance (phase 6).',
+    about: 'Week by week at each venue, food only (drinks and retail goods are left out): net sales, the theoretical cost of what was sold (each dish\'s recipe, at what was paid for its items then) and the theoretical food cost %, with the units that couldn\'t be costed beside it (the % is over the sales that could be). Usage from sales keeps the last 14 days worked out; older days are there once they were.',
     period: { relative: 'last_n_days', n: 56 },
     spec: {
       subject: 'stock.dish_sales',
       rows: [{ field: 'date', bucket: 'week' }],
+      filters: [{ field: 'kind', op: 'is', value: 'food' }],
       values: m('net_sales', 'theoretical_cost', 'theoretical_cost_pct', 'uncosted'),
       sort: [{ by: 'date:week', dir: 'asc' }],
       drill: { down: ['venue.name', 'section', 'dish'] },

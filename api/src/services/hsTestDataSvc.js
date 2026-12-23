@@ -32,6 +32,7 @@ import { periodStartFor } from '../utils/checklistPeriod.js'
 import { openDatesOrNull } from './openDays.js'
 import { zonedToUtc } from './orderSvc.js'
 import { loadCookingPicker } from './cookingItems.js'
+import { withinRange } from './readingRange.js'
 import { loadItemQuotes, loadPreferred, loadSuppliersForVenue, sendLateness } from './purchasingSvc.js'
 import { chooseQuote, packLabel, quotePrice, packsToPar, fitQty, orderTotals } from '../../../shared/procurement.js'
 
@@ -107,12 +108,6 @@ function addDays(dateStr, n) {
 /** A UTC instant for a venue-local date + HH:MM, moved by `jitterMins`. */
 function at(dateStr, time, tz, jitterMins = 0) {
   return new Date(zonedToUtc(dateStr, time, tz).getTime() + Math.round(jitterMins) * 60_000)
-}
-
-function withinRange(temp, min, max) {
-  if (min != null && temp < min) return false
-  if (max != null && temp > max) return false
-  return true
 }
 
 /**

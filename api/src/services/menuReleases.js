@@ -33,6 +33,7 @@ import { tillsMayNeedConfig } from './posNotify.js'
 import { loadMenuFull, loadAllergenNotice } from '../routes/menus.js'
 import { releaseContent, contentKey, diffMenus, withShownGroupNames, withDraftTags } from '../../../shared/menuDiff.js'
 import { resolveItemTypes, groupWord } from '../../../shared/catalogue.js'
+import { tagsByAnyCode, withCodesNow } from '../../../shared/menuTags.js'
 
 export const VERSIONS = ['live', 'draft']
 const MAX_AHEAD_DAYS = 400
@@ -91,7 +92,37 @@ async function tenantExtras(tx, tenantId, menuIds) {
   return { tags, notice, byMenu: new Map(rows.map(r => [r.id, r])) }
 }
 
-function withExtras(content, extras, release) {
+/**
+ * The menus guests see now, or that are set to go live, whose dishes have this
+ * tag: [{ name, dishes: [names] }]. Deleting the tag would take it off them.
+ */
+export async function menusShowingTag(tx, tenantId, tagId) {
+  const { tags } = await tenantExtras(tx, tenantId, [])
+  const byCode = tagsByAnyCode(tags)
+  const rows = [...await liveRows(tx, tenantId), ...await tx`
+    SELECT id, menu_id, goes_live_at FROM menu_releases
+     WHERE tenant_id = ${tenantId} AND cancelled_at IS NULL AND goes_live_at > now()`]
+  const contents = await contentsFor(tx, tenantId, rows)
+  const by = new Map()
+  for (const r of rows) {
+    const menu = contents.get(r.id)
+    for (const s of menu?.sections || []) for (const i of s.items || []) {
+      if (!(i.dietary || []).some(c => byCode[c]?.id === tagId)) continue
+      if (!by.has(r.menu_id)) by.set(r.menu_id, { name: menu.name, dishes: new Set() })
+      by.get(r.menu_id).dishes.add(i.name)
+    }
+  }
+  return [...by.values()].map(m => ({ name: m.name, dishes: [...m.dishes] }))
+}
+
+/** Release content with every dish's tags under the codes they have now (shared/menuTags.js withCodesNow()). */
+function codesNow(content, tags) {
+  const byCode = tagsByAnyCode(tags)
+  return { ...content, sections: (content.sections || []).map(s => ({ ...s, items: (s.items || []).map(i => withCodesNow(i, byCode)) })) }
+}
+
+function withExtras(stored, extras, release) {
+  const content = codesNow(stored, extras.tags)
   // A deep-ish copy: callers filter sections and items in place.
   const menu = {
     ...content,
@@ -238,6 +269,7 @@ const ALLERGEN_NOTE = 'Allergens and dietary tags only'
  * when their draft has any tags (nothing of theirs can go live yet).
  */
 async function allergenPlan(tx, tenantId, menus, now) {
+  const { tags } = await tenantExtras(tx, tenantId, [])
   const plans = []
   const unpublished = []
   for (const m of menus) {
@@ -252,7 +284,7 @@ async function allergenPlan(tx, tenantId, menus, now) {
     }
     const liveContent = (await contentsFor(tx, tenantId, [live])).get(live.id)
     if (!liveContent) continue
-    const { content, dishes } = withDraftTags(liveContent, draft)
+    const { content, dishes } = withDraftTags(codesNow(liveContent, tags), draft)
     const scheduledRows = await tx`
       SELECT id, goes_live_at, note, published_by FROM menu_releases
        WHERE tenant_id = ${tenantId} AND menu_id = ${m.id} AND cancelled_at IS NULL AND goes_live_at > ${now}
@@ -262,7 +294,7 @@ async function allergenPlan(tx, tenantId, menus, now) {
     for (const r of scheduledRows) {
       const snap = contents.get(r.id)
       if (!snap) continue
-      const patched = withDraftTags(snap, draft)
+      const patched = withDraftTags(codesNow(snap, tags), draft)
       if (patched.dishes.length) scheduled.push({ row: r, content: patched.content, dishes: patched.dishes })
     }
     if (dishes.length || scheduled.length) plans.push({ menu: m, content, dishes, scheduled })
@@ -397,11 +429,14 @@ export async function menuStatuses(tx, tenantId, menuIds) {
   for (const id of menuIds) {
     const draft = await loadMenuFull(tx, id, tenantId)
     const l = liveBy.get(id)
+    let changed = !l || !draft || l.content_hash !== contentHash(releaseContent(draft))
+    // A tag whose code changed since is no change to the menu: publishStatus() says the same.
+    if (changed && l && draft) changed = contentKey(await loadMenuVersion(tx, id, tenantId)) !== contentKey(draft)
     out[id] = {
       live_at: l?.goes_live_at ?? null,
       scheduled_at: schedBy.get(id)?.next_at ?? null,
       scheduled_count: schedBy.get(id)?.n ?? 0,
-      changed: !l || !draft || l.content_hash !== contentHash(releaseContent(draft)),
+      changed,
     }
   }
   return out

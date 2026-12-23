@@ -743,6 +743,59 @@ export function Section() {
         late sales and runs <Mono>periodsForCount()</Mono> for the full count before it, which joins up to the next one
         and takes them.
       </P>
+      <H3>Wave 7: usage, variance and food cost (migration 405)</H3>
+      <P>
+        <strong>Late sales by themselves.</strong> <Mono>stock_usage_marks.sold</Mono> keeps the lines a day was worked
+        out from (<Mono>soldKey()</Mono>: what was sold, never when). On a closed day <Mono>keepLateUsage()</Mono>{' '}
+        compares them with the lines now (<Mono>changedLines()</Mono>) and works only the difference out
+        (<Mono>workDays()</Mono>&apos;s <Mono>sold</Mono>), lines gone since with their quantity below zero, so a
+        recipe changed since is never in it. Its dishes go into <Mono>dish_cost_days</Mono> with{' '}
+        <Mono>late_id</Mono> (cascading from <Mono>stock_usage_late</Mono>): the Sold tab, Dish sales, margins by menu
+        and the week read them; <Mono>foodSales()</Mono>, <Mono>itemFacts()</Mono> and the Usage tab leave them out.
+        A mark with <Mono>sold</Mono> null (before the migration) starts keeping its lines with nothing late.
+      </P>
+      <P>
+        <strong>Food and drink.</strong> <Mono>shared/drinks.js</Mono> (public): <Mono>isDrinkSection()</Mono>{' '}
+        (<Mono>costing_settings.drink_sections</Mono>, only the ticks that differ from the name, else{' '}
+        <Mono>looksLikeDrinks()</Mono>), <Mono>saleKind(row)</Mono> food | drink | goods | null,{' '}
+        <Mono>kindShares()</Mono>. <Mono>dish_cost_days.drink</Mono>, <Mono>stock_usage_days.kinds</Mono> and{' '}
+        <Mono>stock_usage_late_items.kinds</Mono> hold it as worked out; usage moves carry <Mono>kinds</Mono>,{' '}
+        <Mono>itemVariance()</Mono> sums them, and <Mono>periodVariance({'{ net_food_pence, net_drink_pence }'})</Mono>{' '}
+        gives <Mono>food_cost</Mono> and <Mono>drink_cost</Mono> (null with no drinks) over each item&apos;s share. The
+        band and <Mono>share_pct</Mono> are over both. <Mono>GET</Mono> and <Mono>PUT /api/menu-margins/drinks</Mono>{' '}
+        <Mono>{'{ sections: [{ section_id, drink }] }'}</Mono> (every section; Costing view, manage) marks usage when it changes.
+      </P>
+      <P>
+        <strong>A count in the middle of trading.</strong> <Mono>dish_cost_days.before_net_pence</Mono> and{' '}
+        <Mono>stock_usage_marks.before_at</Mono> let <Mono>foodSales()</Mono> split a day&apos;s net sales at the count as{' '}
+        <Mono>usageMoves()</Mono> splits its usage.
+      </P>
+      <P>
+        <strong>The week&apos;s estimate.</strong> <Mono>weekEstimate()</Mono> in <Mono>shared/foodCost.js</Mono>:
+        theoretical + waste less adjustments + losses, each count interval&apos;s unexplained loss spread over its time,
+        the tail after the last count at its rate. <Mono>basis</Mono> is <Mono>period</Mono>, <Mono>key_counts</Mono> or{' '}
+        <Mono>running</Mono> (<Mono>ESTIMATE_BASES</Mono>). <Mono>weekEstimates()</Mono> in{' '}
+        <Mono>services/stockFoodCostSvc.js</Mono> gathers it (<Mono>keyIntervals()</Mono>, a closed period&apos;s frozen
+        rows). <Mono>GET /food-cost/week</Mono> returns <Mono>estimate</Mono> beside <Mono>actual</Mono>, never in its
+        place, and <Mono>drink</Mono>; <Mono>brief=1</Mono> skips the estimate, as the Overview does.{' '}
+        <Mono>actual.own</Mono>: the period is this very week. <Mono>GET /venues/:venueId/week</Mono> is the
+        venue&apos;s trading week (Stock or Costing view), which the widgets ask for while the dashboard is on today.
+      </P>
+      <P>
+        <strong>The rest.</strong> <Mono>costedPart(row)</Mono> in <Mono>shared/costing.js</Mono> is the one rule for how
+        much of a sold row was costed (<Mono>soldMargins()</Mono>, <Mono>engineer()</Mono>);{' '}
+        <Mono>soldMargins()</Mono> gives <Mono>order_types</Mono>, <Mono>streams</Mono>,{' '}
+        <Mono>costed_net_pence</Mono> and <Mono>costed_share_pct</Mono>. <Mono>marksUsageOnChange(app, {'{ only }'})</Mono>{' '}
+        is on the menu routes, <Mono>markUsageDirty()</Mono> in the inventory routes (yield, unit size, import), for
+        groups with recipes only. <Mono>dish_cost_days.menu_id</Mono> and <Mono>menu</Mono> keep the menu a dish sold on.
+        Rules: <Mono>variance_over_band</Mono> and <Mono>waste_logged</Mono> take <Mono>item</Mono>, the latter{' '}
+        <Mono>source</Mono> (<Mono>WASTE_SOURCES</Mono>); <Mono>eventFor(rule, event)</Mono> fills{' '}
+        <Mono>{'{item}'}</Mono>; <Mono>services/stockWasteEvents.js</Mono> makes the events, and{' '}
+        <Mono>tellVoidWaste()</Mono> tells the till&apos;s voids once (<Mono>stock_void_waste.told_at</Mono>), after the
+        sweep in <Mono>jobs/stock-voids.js</Mono>. Home: <Mono>strandedLinksFor()</Mono> in{' '}
+        <Mono>services/navTree.js</Mono>. Tests: <Mono>api/test/stock-wave7.test.mjs</Mono>,{' '}
+        <Mono>shared/test/drinks.test.mjs</Mono>, <Mono>shared/test/foodCost.test.mjs</Mono>.
+      </P>
     </section>
   )
 }

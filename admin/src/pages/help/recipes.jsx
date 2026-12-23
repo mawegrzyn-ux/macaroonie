@@ -225,8 +225,10 @@ export function Section() {
         cost (what its recipe took off stock, with the options and meal deal picks each sale had, at what you paid for
         the items then), GP and cost %, and totals at the top. It comes from usage from sales, worked out every few
         minutes (the Stock page&apos;s Usage tab). A dish with units that couldn&apos;t be costed says how many and
-        isn&apos;t coloured until every unit is; the total&apos;s cost % reads low while some dishes have no recipe.
-        Tap a dish to open it on the Recipes page. <strong>By section</strong> sums each section. Net sales, GP and
+        isn&apos;t coloured until every unit is. GP and cost % are worked out over the sales that could be costed, and while
+        some dishes have no recipe the top says how much of your sales that is (<em>£2,000.00 of £2,250.00 net</em>).
+        Tap a dish to open it on the Recipes page. <strong>By section</strong> sums each section, <strong>By order type</strong> and <strong>By revenue
+        stream</strong> compare eat in with takeaway, or the bar with the restaurant. A sale that reached a closed day late is in its day here. Net sales, GP and
         cost % are the till&apos;s figures, so they need till reports view as well as Costing view: without it the tab
         shows the units and the theoretical cost only. A dish none of whose items has a price shows no cost (a dash),
         never £0.00.
@@ -238,7 +240,8 @@ export function Section() {
         at 30% and 35%. People with Costing manage change them in the <strong>Cost targets</strong> card at the
         bottom of Menu margins, and can give a menu section its own (drinks often run lower) or one dish its own
         (a dish&apos;s own beats its section&apos;s), then <strong>Save</strong>. The same card says which prices the
-        price alerts follow (see Price creep). Targets of a section or dish no longer on any menu are cleared
+        price alerts follow (see Price creep). The <strong>Drinks</strong> card under it says which menu sections are drinks, for drink cost %
+        (Stock, Food cost and drink cost apart). Targets of a section or dish no longer on any menu are cleared
         overnight.
       </P>
       <H3>How much of what you sell is costed</H3>

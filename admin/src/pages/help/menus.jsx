@@ -459,7 +459,20 @@ export function Section() {
         it was turned into that allergen, so dishes kept their badge. If you end up with two tags
         for the same thing, open the one you don&apos;t want, tap{' '}
         <strong>Its short code, or join it to another tag</strong> and pick the one to keep: every
-        dish moves onto it and the old one is deleted.
+        dish moves onto it and the old one is deleted. A dish that had both keeps the stronger setting:
+        Contains before May contain, May contain before Can be left out.
+      </P>
+      <P>
+        You can change an allergen&apos;s code, or join two allergens, while menus are live: guests,
+        the till, the kiosk and the menu screens go on showing it on the same dishes, and there is
+        nothing to publish again. A code one tag had can&apos;t be given to another afterwards,
+        because menus published before still use it.
+      </P>
+      <P>
+        <strong>When an allergen can&apos;t be deleted.</strong> An allergen that is on a menu guests
+        see now, or on one set to go live, stays until it is off them, and so does one you try to
+        join to a dietary tag. The page names the menus. Take the allergen off those dishes in
+        Allergens by dish, publish, then delete it; or join it to another allergen.
       </P>
       <P>
         <strong>Keeping a tag off menus.</strong> Open a tag and set <strong>On your menus</strong> to{' '}

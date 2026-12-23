@@ -16,6 +16,7 @@ import { httpError } from '../middleware/error.js'
 import { ITEM_SOURCES, loadCookingPicker } from '../services/cookingItems.js'
 import { loadMenuVersions } from '../services/menuReleases.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
+import { withinRange } from '../services/readingRange.js'
 
 const EQUIPMENT_TYPES = ['fridge', 'freezer', 'hot_hold', 'cold_hold', 'other']
 
@@ -25,15 +26,6 @@ const DEFAULT_TEMPS = {
   hot_hold:  { target: 63,  min: 63,  max: 100 },
   cold_hold: { target: 5,   min: -2,  max: 8 },
   other:     { target: null, min: null, max: null },
-}
-
-// The stored temperature and limits arrive as strings (Postgres numeric), and
-// "12.0" < "8.0" as text: count them as numbers.
-function withinRange(temp, min, max) {
-  if (temp == null) return null
-  if (min != null && Number(temp) < Number(min)) return false
-  if (max != null && Number(temp) > Number(max)) return false
-  return true
 }
 
 // A temperature taken again is judged again, and carries who took it and when
@@ -480,7 +472,7 @@ export default async function foodSafetyRoutes(app) {
     `)
     if (!existing) throw httpError(404, 'Temp log not found')
 
-    const updates = { ...body, ...takenAgain(req, body.temperature_c, existing) }
+    const updates = { ...takenAgain(req, body.temperature_c, existing), ...body }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
@@ -814,13 +806,13 @@ export default async function foodSafetyRoutes(app) {
     if (!fields.length) throw httpError(400, 'No fields to update')
 
     const [existing] = await withTenant(req.tenantId, tx => tx`
-      SELECT h.temperature_c, s.min_temp_c, s.max_temp_c
+      SELECT s.min_temp_c, s.max_temp_c
         FROM fs_hold_checks h JOIN fs_hold_stations s ON s.id = h.station_id
        WHERE h.id = ${req.params.id} AND h.tenant_id = ${req.tenantId}
     `)
     if (!existing) throw httpError(404, 'Hold check not found')
 
-    const updates = { ...body, ...takenAgain(req, body.temperature_c, existing) }
+    const updates = { ...takenAgain(req, body.temperature_c, existing), ...body }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
