@@ -806,8 +806,8 @@ export function Section() {
       <P>
         When a guest has an allergy, flag the whole order: More → <strong>Allergy</strong>, or the{' '}
         <strong>Allergy</strong> button in a Buttons zone of a till layout (Store tech → Till layouts). Tap
-        the allergens to keep out and the diets to keep to (the menu&apos;s own, from Menus → Allergens &amp;
-        dietary), type a note for the kitchen if needed (Coeliac: no shared fryer) and <strong>Save</strong>.
+        the allergens to keep out and the diets to keep to (the menu&apos;s own, from Menus → Allergen and
+        diet tags), type a note for the kitchen if needed (Coeliac: no shared fryer) and <strong>Save</strong>.
         A dish with its own allergy note keeps it too (tap the dish on the order).
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">

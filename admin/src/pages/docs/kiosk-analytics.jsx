@@ -14,7 +14,7 @@ export function Section() {
       <P>
         Migrations 208 and 401. Each kiosk records every guest visit as a stream of events with enough in it to play the
         visit back, step by step, on the kiosk app itself; the API sums each visit up on arrival and the admin
-        page (Store tech → Kiosk reports, <Mono>/pos/kiosk-analytics</Mono>, Till reports view) reports on
+        page (Money → Kiosk reports, <Mono>/pos/kiosk-analytics</Mono>, Till reports view) reports on
         them and plays them back. The rules live once in <Mono>shared/kioskJourney.js</Mono>, used by the
         kiosk, the API and the admin.
       </P>

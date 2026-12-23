@@ -94,7 +94,7 @@ export default function StaffRoles() {
       </PageHeader>
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-2xl mx-auto p-4 space-y-3">
-          {!canManage && <ReadOnlyNotice what="the roles" />}
+          {!canManage && <ReadOnlyNotice what="the job roles" />}
           <p className="text-xs text-muted-foreground">
             Roles are shared by every venue. The multiplier scales the tip points a person earns per shift;
             a change to it applies from the week you pick, and earlier weeks keep the one they had (Rota setup lists the changes).

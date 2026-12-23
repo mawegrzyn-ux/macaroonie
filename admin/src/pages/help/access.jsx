@@ -1,17 +1,17 @@
 // src/pages/help/access.jsx
-// The Help page's "Modules & Roles" section. Help.jsx gathers every file in this
+// The Help page's "Roles and access" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'access'
-export const label = 'Modules & Roles'
+export const label = 'Roles and access'
 export const order = 460
 
 // ── ACCESS (modules + roles) ─────────────────────
 export function Section() {
   return (
     <section id="access" data-help="">
-      <H2>Modules &amp; Roles</H2>
+      <H2>Roles and access</H2>
       <P>
         The <strong>Roles and access</strong> page (in the menu, owner-only) controls two layers of
         access for your tenant: which features are turned on at all, and who can do
@@ -141,8 +141,8 @@ export function Section() {
         Owner. Logins and Roles and access themselves stay Owner only.
       </P>
       <P>
-        The built-in roles start from sensible defaults: an Operator manages bookings, Cash
-        Recon, the rota, online orders and H&amp;S checks, and can view customers, venues,
+        The built-in roles start from sensible defaults: an Operator manages bookings, the
+        cash-up, the rota, online orders and H&amp;S checks, and can view customers, venues,
         tables, the schedule and menus; a Viewer can view bookings, customers, menus and the
         H&amp;S pages. Change any of these in the role&apos;s matrix.
       </P>

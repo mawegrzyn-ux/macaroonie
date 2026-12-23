@@ -193,8 +193,8 @@ export function Section() {
         till's receipts count once they come in, on the trading day they fall on, refunds apart. Online
         orders match the Online orders page's Report and
         Transactions tabs: an order sits on the day it was for, rejected and cancelled orders are
-        listed but not counted, and a GloriaFood order sits on the trading day its Till to cash-up
-        puts it on. Bookings sit on the day they are for, at the venue's own time, and Bookings and
+        listed but not counted, and a GloriaFood order sits on the trading day its GloriaFood link
+        (Cash-up settings) puts it on. Bookings sit on the day they are for, at the venue's own time, and Bookings and
         Guests leave out cancelled bookings and no-shows, as the Bookings page does. A deposit sits
         on the day it was paid. Times are shown at the venue's own time.
       </P>
@@ -248,7 +248,7 @@ export function Section() {
         head={['What a report can be about', 'Needs', 'As it is counted']}
         rows={[
           ['Pepper\'s use by month: requests, units, tokens and web searches, by where (its chat, AI apps on the staff connector, the website chat, guest AI apps)', 'Pepper (AI assistant)', 'As the month\'s figures on the Pepper page\'s Settings tab.'],
-          ['Pepper\'s use by person and day', 'Manage on Pepper (AI assistant)', 'As the people on the Settings tab, by email: requests and the units each person\'s daily share counts. Their name and role come from the team, with Team access; someone no longer on the team has none.'],
+          ['Pepper\'s use by person and day', 'Manage on Pepper (AI assistant)', 'As the people on the Settings tab, by email: requests and the units each person\'s daily share counts. Their name and role come from the team, with Logins access; someone no longer on the team has none.'],
           ['Pepper\'s changes', 'Manage on Pepper (AI assistant)', 'As the Activity tab: what each change was, where it was made, who asked (A guest for the website chat), whether it went through, and the booking it was about. What was asked and the answer aren\'t reported.'],
           ['Pepper\'s chats', 'Manage on Pepper (AI assistant)', 'Every chat on the day it started: who started it, which model it ran on, whether it was closed and why, and how many changes it made. Titles and what was said aren\'t reported; chats idle past your retention are deleted, so older days hold fewer.'],
           ['Logins', 'Logins', 'As the Logins page lists everyone with a sign-in: their role, whether they are active, when they last signed in and who invited them.'],
@@ -488,7 +488,7 @@ export function Section() {
         ones need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
         menus, Website CMS for reviews, Local info, Till reports for card machine payments,
         Store tech for printed tickets, Menu screens for screens offline, Logins for team
-        sign-ins, Issue log for issues, and Pepper (AI assistant) for Pepper&apos;s use by month
+        sign-ins, Reported problems for issues, and Pepper (AI assistant) for Pepper&apos;s use by month
         (Manage on it for use by person and for Pepper&apos;s changes). A figure
         your role can't see is left out of the report with a note saying so, and so are the
         figures a starter takes from another area (the weather, bookings, the rota) when your

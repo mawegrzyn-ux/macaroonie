@@ -18,7 +18,7 @@
 //   screens_status       menu screens: online, what they show, last seen     screens, view
 //   reload_screen        make a screen load again                            screens, manage
 //   email_log            booking emails sent, failed or waiting              email_templates, view
-//   report_issue         log a problem with the app (issue log)              issue_log, manage
+//   report_issue         log a problem with the app (Report a problem)       issue_log, manage
 //   list_issues          the restaurant's logged issues                      issue_log, view
 //   request_feature      ask for something new (feature requests)            feature_requests, manage
 //
@@ -125,7 +125,7 @@ export const promptLines = [
 // the page editor): the chat sends people there rather than changing pages.
 export const promptNotes = [
   'Website pages: building or changing a page of the website (adding, moving or taking out sections, writing their ' +
-    'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page, where ' +
+    'words, pictures, colours, fonts or spacing, or making a new page) is done in the website\'s page editor, where ' +
     ASSISTANT_NAME + ' helps on the page itself: tell the person to open the page in Website, Page builder, and press Build with ' +
     ASSISTANT_NAME + '; for a new page, Page builder, All pages, New page, with what the page is for under Build it with ' + ASSISTANT_NAME + '. ' +
     'It needs Manage on Website: someone without it asks a person who has it. ' +
@@ -599,7 +599,7 @@ export const siteTools = [
     section: 'support',
     title: 'Report an issue',
     description:
-      'Logs a problem with the app in the issue log for the platform team: what happened, how many people it affects (impact) ' +
+      'Logs a problem with the app under Report a problem for the platform team: what happened, how many people it affects (impact) ' +
       'and how soon it needs fixing (urgency); its priority (P1-P4) follows from those.',
     input: z.object({
       title: z.string().trim().min(1).max(300),
@@ -622,14 +622,14 @@ export const siteTools = [
       await requireStaffPermission(ctx, 'issue_log', 'manage')
       return audited(ctx, 'report_issue', input, async () => {
         const row = await callApi(ctx, 'POST', '/api/issues', { body: input })
-        return { issue_id: row.id, priority: PRIORITY[row.priority] || row.priority, message: 'Logged. The platform team sees it in the issue log.' }
+        return { issue_id: row.id, priority: PRIORITY[row.priority] || row.priority, message: 'Logged. The platform team sees it under Report a problem.' }
       })
     },
   },
 
   {
     name: 'list_issues',
-    activity: 'Looked at the issue log',
+    activity: 'Looked at the problems reported',
     section: 'support',
     title: 'Logged issues',
     description: 'The restaurant\'s logged issues: title, priority, status and the resolution notes.',

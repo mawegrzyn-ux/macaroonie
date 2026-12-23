@@ -567,7 +567,7 @@ export default function Schedule() {
           <p className="text-muted-foreground text-sm">Loading…</p>
         ) : (
           <ReadOnlyFieldset disabled={!canManage} className="space-y-3 max-w-2xl">
-            {!canManage && <ReadOnlyNotice what="the schedule" />}
+            {!canManage && <ReadOnlyNotice what="the booking hours" />}
             <p className="text-sm text-muted-foreground mb-4">
               Your usual week. A day&apos;s switch opens or closes that day every week: to close one
               date, add an exception under Schedule exceptions, below the week. Tap a sitting to set

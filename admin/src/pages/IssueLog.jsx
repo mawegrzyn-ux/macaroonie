@@ -381,7 +381,7 @@ export default function IssueLog() {
             </button>
           )}
         </div>
-        {!canManage && <ReadOnlyNotice what="the issue log" className="mb-4" />}
+        {!canManage && <ReadOnlyNotice what="the problems reported" className="mb-4" />}
 
         {isPlatformAdmin && (
           <div className="flex items-center gap-1 rounded-md border p-0.5 w-fit mb-3">

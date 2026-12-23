@@ -36,7 +36,7 @@ export function Section() {
         Station kinds (<Mono>STATION_KINDS</Mono>): <Mono>prep</Mono> makes dishes, <Mono>expo</Mono>{' '}
         checks whole orders, <Mono>runner</Mono> takes them out, <Mono>board</Mono> is an order ready board
         (nothing to bump, never on a kitchen screen), <Mono>balance</Mono> a Splitter (called Balance box before migration 200), <Mono>sleeper</Mono> a Sleeper (migration 200) and <Mono>printer</Mono> a
-        kitchen printer (migration 191: prints a dish once for each way into it, see Kitchen printers below and Till (POS) → What prints where; nothing to bump,
+        kitchen printer (migration 191: prints a dish once for each way into it, see Kitchen printers below and Till (POS) → Printing; nothing to bump,
         never on a kitchen screen, links out allowed; a venue with only printer boxes still has a kitchen,{' '}
         <Mono>KITCHEN_KINDS</Mono> in <Mono>services/kitchenSvc.js</Mono>). The flow is links{' '}
         <Mono>{'{ from: stationId | null (Orders in), to, targets: [{ kind, id }], exclude }'}</Mono>; targets are

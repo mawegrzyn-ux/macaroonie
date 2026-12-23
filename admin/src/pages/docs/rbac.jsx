@@ -1,17 +1,17 @@
 // src/pages/docs/rbac.jsx
-// The Docs page's "RBAC: Modules & Roles" section. Docs.jsx gathers every file in this
+// The Docs page's "RBAC: Roles and access" section. Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, DataTable } from './parts.jsx'
 
 export const id = 'rbac'
-export const label = 'RBAC: Modules & Roles'
+export const label = 'RBAC: Roles and access'
 export const order = 90
 
 // ── RBAC: MODULES & ROLES ────────────────────
 export function Section() {
   return (
     <section id="rbac" data-doc="">
-      <H2>RBAC: Modules &amp; Roles</H2>
+      <H2>RBAC: Roles and access</H2>
       <P>
         Two layers of access control, introduced by migration 038. The model in
         <Mono>api/src/config/modules.js</Mono> is the single source of truth for

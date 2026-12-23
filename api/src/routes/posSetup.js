@@ -2539,7 +2539,7 @@ export default async function posSetupRoutes(app) {
   app.post('/venues/:venueId/days/:dayId/fill-recon', { preHandler: canReportsManage }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const dayId = UUID.parse(req.params.dayId)
-    if (!permissionAtLeast(await permissionLevel(req, 'cash_recon'), 'use')) throw httpError(403, 'Filling the cash-up needs Use on Cash-up')
+    if (!permissionAtLeast(await permissionLevel(req, 'cash_recon'), 'use')) throw httpError(403, 'Your role can\'t fill the cash-up: it needs Use on Cash-up')
     await withTenant(req.tenantId, tx => ownVenue(tx, req.tenantId, venueId))
     return fillReconFromDay(req.tenantId, venueId, dayId, by(req))
   })

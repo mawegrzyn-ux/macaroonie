@@ -1468,7 +1468,7 @@ function TimingPanel({ s, d, set, canManage }) {
           </div>
         </Field>
       )}
-      <Toggle label="Record guests' visits" hint="Each visit is kept for Store tech > Kiosk reports: the screens, dishes and buttons a guest touched and how long each took, so a visit can be played back. Nothing a guest types is kept (only how long their name or number was)."
+      <Toggle label="Record guests' visits" hint="Each visit is kept for Money > Kiosk reports: the screens, dishes and buttons a guest touched and how long each took, so a visit can be played back. Nothing a guest types is kept (only how long their name or number was)."
         checked={h.record_journeys} onChange={v => set('behaviour', { record_journeys: v })} />
     </>
   )

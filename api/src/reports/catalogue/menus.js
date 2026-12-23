@@ -183,7 +183,7 @@ export const subjects = [
       code: text('code', { about: 'The short code the badge shows.' }),
       kind: choice('kind', { allergen: 'Allergen', dietary: 'Dietary tag' }, { label: 'Allergen or dietary tag' }),
       standard: choice('standard_key', ALLERGENS, { label: 'Standard allergen', empty: 'Your own', about: 'Which of the 14 UK allergens it is, when it is one.' }),
-      on_menus: yesno('show_on_menu', { label: 'Shown on menus', about: 'Off: kept for the allergen matrix and lookup, left off every menu guests see.' }),
+      on_menus: yesno('show_on_menu', { label: 'Shown on menus', about: 'Off: kept for Allergens by dish and the Allergy check, left off every menu guests see.' }),
       in_key: yesno('in_key', { label: 'In the allergen key' }),
     },
     measures: {
@@ -206,7 +206,7 @@ export const subjects = [
     one: 'dish tag',
     area: 'menus',
     module: 'menus',
-    about: 'Which dishes carry which allergens and dietary tags, as the allergen matrix shows them: for an allergen, whether the dish contains it, may contain it or has it as something that can be left out.',
+    about: 'Which dishes carry which allergens and dietary tags, as Allergens by dish shows them: for an allergen, whether the dish contains it, may contain it or has it as something that can be left out.',
     from: 'menu_item_dietary',
     id: pair('item_id', 'tag_id'),
     idType: 'text',

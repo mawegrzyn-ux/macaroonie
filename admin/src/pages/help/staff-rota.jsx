@@ -75,8 +75,8 @@ export function Section() {
         from w/c 21 Sep 2026: pay type, paid per, rate and own rate for Lunch.&quot;). It checks first
         and says what it will do: what each week goes back
         to, with its unit (&quot;w/c 21 Sep to w/c 5 Oct 2026: Pay: £70.00 a shift → £11.00 an
-        hour.&quot;), how many weeks already on the rota change, and wages already filled into Cash
-        Recon that keep their old figures; then <strong>Yes, remove</strong> does it, or{' '}
+        hour.&quot;), how many weeks already on the rota change, and wages already filled into the
+        cash-up that keep their old figures; then <strong>Yes, remove</strong> does it, or{' '}
         <strong>Cancel</strong>. The weeks it covered go back to what they had before it (role or pay
         you were changing but hadn&apos;t saved goes back to how it is now). A later change of the rate
         alone stays, and is read in the pay type the weeks go back to: the box shows it, for example
@@ -323,8 +323,8 @@ export function Section() {
         rule if there is one. It checks first and says what it will do, a line for each thing that
         changes from the first week it really changes, for example &quot;From w/c 30 Nov 2026: Tip
         rounding: no rounding → £0.50, until the change from w/c 7 Dec 2026.&quot;, with how many weeks
-        already on the rota change (and this week, when it does), wages already filled into Cash
-        Recon, and any source left feeding no pot and from when; tap <strong>Yes, remove</strong> to
+        already on the rota change (and this week, when it does), wages already filled into the
+        cash-up, and any source left feeding no pot and from when; tap <strong>Yes, remove</strong> to
         go ahead, or <strong>Cancel</strong>. A source never goes back into a tip pot that is off:
         removing a change of the pot a source feeds leaves it feeding no pot from the first week the
         pot it goes back to is off, and the line names that pot, for example &quot;From w/c 14 Sep
@@ -559,16 +559,16 @@ export function Section() {
         the table says from when (&quot;Worked out with the rules in force that week&quot;). Cash-up&apos;s
         own wage list uses each person&apos;s pay as it is set this week: starting a wage week by hand
         fills it in that way, adding a person to a week&apos;s list does too, and typing a Total there
-        refills Bank from how the person is paid this week. So for an earlier week use Fill Cash
-        Recon wages here, and check Bank after typing a Total.
+        refills Bank from how the person is paid this week. So for an earlier week use Fill cash-up
+        wages here, and check Bank after typing a Total.
       </P>
       <H3>Tip pots</H3>
       <P>
         Set up in Rota setup, then <strong>Tip pots</strong>. A pot has a name and collects money
         from two places: the cash-up <strong>service charge and tips sources</strong> you tick
         for it (a source can only be in one pot in any week; sources are listed by venue), and any{' '}
-        <strong>manual lines</strong> you add (for example a cash tips jar that is not in Cash
-        Recon). Each pot is shared one of three ways:
+        <strong>manual lines</strong> you add (for example a cash tips jar that is not in the
+        cash-up). Each pot is shared one of three ways:
       </P>
       <DataTable
         head={['Sharing', 'What happens']}

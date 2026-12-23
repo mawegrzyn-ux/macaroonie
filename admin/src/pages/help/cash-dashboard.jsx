@@ -16,8 +16,8 @@ export function Section() {
         The <strong>Cash dashboard</strong> page (in the menu, next to Cash-up) lets you
         lay out your cash reconciliation on one screen, the same way the H&amp;S Dashboard
         works for checks. Create named dashboards (tabs), then tap <strong>Edit layout</strong>{' '}
-        to add, reorder, resize or remove widgets. Every figure is the same one the Cash
-        Recon pages show, so the dashboard never disagrees with them. Like every dashboard, it
+        to add, reorder, resize or remove widgets. Every figure is the same one the
+        cash-up shows, so the dashboard never disagrees with them. Like every dashboard, it
         can also hold H&amp;S, menu and rota widgets (see Dashboards).
       </P>
       <P>

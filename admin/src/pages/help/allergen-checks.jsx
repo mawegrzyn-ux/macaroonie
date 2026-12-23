@@ -134,7 +134,7 @@ export function Section() {
         prices go with it), a product substituted on a delivery, a recipe saved, which recipe a dish uses, or an
         option&apos;s rule. Only the dishes that use what changed are looked at again, through their prep recipes and the
         options that add it. Saving a menu does too, for the dishes the save changed (a dish added, its options, its declared
-        allergens or dietary tags, its calories), whether on the Menus page, the allergen matrix or by Pepper; and so does
+        allergens or dietary tags, its calories), whether on the Menus page, Allergens by dish or by Pepper; and so does
         adding a venue, for the dishes on the menus it sells. A copy of a menu keeps its dishes&apos; accepted and dismissed
         checks.
       </P>

@@ -27,7 +27,7 @@ export default function MenuDietaryTags() {
             Badges shown next to dishes, shared across all your menus. Tap one to edit it.
           </p>
         </div>
-        {!canManage && <ReadOnlyNotice what="the allergens and dietary tags" />}
+        {!canManage && <ReadOnlyNotice what="the allergen and diet tags" />}
         <ReadOnlyFieldset disabled={!canManage}><DietaryTagsManager /></ReadOnlyFieldset>
       </div>
     </div>

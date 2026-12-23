@@ -266,7 +266,7 @@ page is for, in the words used on the floor, and no two pages sound alike:
 | Documentation | Developer notes |
 
 Page titles, Help, the search and Pepper use the new names; the search finds each page first by its
-old name too (its record's `asks`). A name a group typed itself in the menu stays. Still to come,
+old name too (its record's `asks`; Roles finds Roles and access, then Job roles). A name a group typed itself in the menu stays. Still to come,
 once the recipes and purchasing pages are quiet: Purchasing as Supplier orders, Inventory as Items and
 prices.
 

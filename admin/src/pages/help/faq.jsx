@@ -115,7 +115,7 @@ export function Section() {
           },
           {
             q: 'I can see fewer slots than expected — some late slots are missing.',
-            a: 'This was fixed in migration 020. Previously the system only showed slots where the entire booking would finish before the last order time. Now any slot that starts at or before the last order time is shown. If you still see fewer slots than expected after applying migration 020, check that the sitting\'s end time (Last order) is set correctly in the Schedule.',
+            a: 'This was fixed in migration 020. Previously the system only showed slots where the entire booking would finish before the last order time. Now any slot that starts at or before the last order time is shown. If you still see fewer slots than expected after applying migration 020, check that the sitting\'s end time (Last order) is set correctly on the Booking hours page.',
           },
           {
             q: 'The booking modal shows a warning about running past last orders or doors close.',

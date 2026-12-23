@@ -183,7 +183,7 @@ export const subjects = [
     one: 'issue',
     area: 'shared',
     module: 'issue_log',
-    about: 'Every issue the group logged on Report a problem, on the day it was logged: what kind, its impact, urgency and priority, and where it got to.',
+    about: 'Every problem the group reported (Report a problem), on the day it was logged: what kind, its impact, urgency and priority, and where it got to.',
     from: 'issue_log',
     name: 'title',
     date: { sql: DAY, bound: '{t}.created_at', label: 'Day logged' },

@@ -115,7 +115,7 @@ export default function OrderingSettings() {
 
         {f && q.data && (
           <div className="space-y-4">
-            {!canManage && <ReadOnlyNotice what="ordering setup" />}
+            {!canManage && <ReadOnlyNotice what="online ordering setup" />}
             <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
               <Section title="Online ordering">
                 <Toggle label="Take online orders for collection" checked={f.is_enabled} onChange={v => set('is_enabled', v)}

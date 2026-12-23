@@ -270,8 +270,8 @@ export function Section() {
       <P>
         What the rota holds in a week is <Mono>weekData()</Mono>: rota_entries, rota_week_staff (pay
         override, taken off the week, taps), tip moves (giver or receiver), pot line amounts,
-        manual shares, payees and pay adjustments; <Mono>carryWeeks()</Mono>, the week after a Cash
-        Recon wage row left part paid (<Mono>partPaid()</Mono>: some cash paid, less than the total
+        manual shares, payees and pay adjustments; <Mono>carryWeeks()</Mono>, the week after a
+        cash-up wage row left part paid (<Mono>partPaid()</Mono>: some cash paid, less than the total
         paid in all, so the rest carries into that rota week&apos;s pay, as owedRows in rotaWeeks.js
         reads it); and <Mono>potScWeeks()</Mono>, the weeks of non-zero cash_sc_entries for a source
         that feeds a pot now or fed one under a source.pot change. With a person&apos;s changes only
@@ -467,8 +467,8 @@ export function Section() {
         (by venue; wageWeeksText() splits the Mondays into runs of weeks in a row, a run of three or
         more as a range, shorter runs week by week, the year once when every week is in it, and the
         number of weeks when a run was put as a range: &apos;Ware (w/c 19 Oct to w/c 2 Nov, w/c 16 Nov
-        and w/c 23 Nov 2026, 5 weeks)&apos;, as wage_weeks can skip a week such as one typed into Cash
-        Recon by hand; the words sit in the editor&apos;s scrolling body with no scroll box of their own), the tip moves
+        and w/c 23 Nov 2026, 5 weeks)&apos;, as wage_weeks can skip a week such as one typed into the
+        cash-up by hand; the words sit in the editor&apos;s scrolling body with no scroll box of their own), the tip moves
         and taps note for changes outside <Mono>PAY_ONLY</Mono> and <Mono>PAYOUT</Mono>, the carried
         tips note for those also outside <Mono>ROUNDING</Mono>, and each change it replaces (a
         week&apos;s replaced pay rows are one note with the unit: &apos;It replaces the switch to fixed pay,

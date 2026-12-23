@@ -1593,8 +1593,8 @@ export function Section() {
         ]}
       />
       <P>
-        Every change broadcasts <Mono>pos.config</Mono> (a company change to every venue). Admin: Store tech →
-        Printing (<Mono>components/pos/PrintingSection.jsx</Mono>: what prints where), Store tech → Receipt
+        Every change broadcasts <Mono>pos.config</Mono> (a company change to every venue). Admin: Store tech → What
+        prints where (<Mono>components/pos/PrintingSection.jsx</Mono>: what prints where), Store tech → Receipt
         &amp; ticket designer (<Mono>/pos/print-designs</Mono>, <Mono>PrintDesignsSection</Mono> in the same
         file, since migration 241: the designs) and the designer{' '}
         <Mono>pages/PrintDesigner.jsx</Mono> (<Mono>/pos/print-designs/:id</Mono>): parts in a sortable list,
@@ -1936,8 +1936,8 @@ export function Section() {
         as sales: the dish it covers is sold at nothing, and its VAT is on the day it is sold, so without it the
         dish voucher&apos;s money would never be income). <Mono>-refunds</Mono> leaves a voucher sale&apos;s refund
         to them (refunds.amount less vouchers.refunded.amount), so it is never taken off twice. A takings channel can take{' '}
-        <Mono>gift_voucher</Mono> (the settings route takes any of <Mono>TENDER_KEYS</Mono>); Store tech&apos;s Cash
-        Recon link offers it as Gift vouchers taken beside the venue&apos;s tenders, and{' '}
+        <Mono>gift_voucher</Mono> (the settings route takes any of <Mono>TENDER_KEYS</Mono>); Store tech&apos;s Till
+        to cash-up offers it as Gift vouchers taken beside the venue&apos;s tenders, and{' '}
         <Mono>reconLinks()</Mono> names the terms Money vouchers sold, Item vouchers sold and Gift voucher. Website and office sales never
         reach a till day. Tests: <Mono>shared/pos/test/voucherFigures.test.mjs</Mono>, the X and Z lines in{' '}
         <Mono>shared/pos/test/tickets.test.mjs</Mono>, and section 7&apos;s three examples through the till&apos;s

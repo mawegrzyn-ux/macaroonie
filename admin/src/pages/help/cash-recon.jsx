@@ -277,7 +277,7 @@ export function Section() {
         rows={[
           ['1. Connect the account', 'On the Sales imports page (Money > Sales imports) tap Connect a till and paste a Loyverse access token (Loyverse Back Office > Integrations > Access tokens). It is checked with Loyverse before it is saved, stored encrypted and never shown again.'],
           ['2. Link the store', 'On the same page tap Link a venue: choose the venue, its Loyverse store and when its trading day starts (sales before that time count on the day before; e.g. 04:00 if you trade past midnight).'],
-          ['3. Open the Loyverse tab', 'Back in Cash-up settings > Loyverse, the venue shows its store and day start, with a link to change them on Integrations.'],
+          ['3. Open the Loyverse tab', 'Back in Cash-up settings > Loyverse, the venue shows its store and day start, with a link to change them on Sales imports.'],
           ['4. Map the lines', 'Each income source, service charge source and payment channel gets a list of Loyverse figures. Tap Add, choose Add (+) or Subtract (-), then a figure. The line is filled with the sum. Tap + or - on a figure to flip it, or x to remove it. Lines with nothing mapped are never changed.'],
           ['5. Save', 'Nothing is kept until you tap Save. Match payment types by name maps each payment channel to the Loyverse payment type with the same name in one go.'],
         ]}
