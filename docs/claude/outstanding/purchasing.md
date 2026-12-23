@@ -65,10 +65,8 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **The office's floating shared-device pill sits over the right end of the order form's bottom bar** (seen in the review fixes' browser check at 1280 and 1015 px): its Review & place or Send for approval is covered there; the same action is in the form's top bar. Fixed 23 Dec 2026: the pill moves up while a page has a `[data-bottom-bar]`.
 - **Stop-gap that needed no code**: before this shipped, the owner could set the Supervisor role's Purchasing back to Manage (Access, Roles), which also lets the role send purchase orders and book deliveries in.
 
-**758. After Mark as sent the red "Not emailed" line stays, and raw mail errors are shown** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
-- Purchasing (`admin/src/components/purchasing/ordering.jsx` and the order's page): when emailing a purchase order fails, "Order placed" with its green tick sits above "To send" and a red line of the mail server's raw error; after "Mark as sent" the red line stays on the order.
-- The search box on an empty order only filters the order's own lines, so typing an item's name there finds nothing; adding is "Add item". One act has three names: "Something else", "Other items" and "Other".
-- The empty venue's hint "Set them up under Purchasing, Order lists." is plain text, not a link.
+**758. After Mark as sent the red "Not emailed" line stays, and raw mail errors are shown** *(done 23 Dec 2026, Counter step 13; noted by the office UX deep dive)*
+- An order whose email failed says why in a sentence, with Open it to send it, and nothing once it was marked sent, booked in or cancelled. Finding an item, Order other items and the link to Order lists are put right with it.
 
 
 **539. Purchasing: what the delivery calendar (wave 8) left for later** *(inventory.delivery-calendar, 23 Dec 2026, migration 407)*

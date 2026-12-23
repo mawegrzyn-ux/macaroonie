@@ -129,6 +129,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **A line typed with no signal is kept in memory only**: closing the app or reloading the page loses it (the browser asks first). Keeping it on the device would need a store of its own (`components/stock/countLines.js`).
 - **Not counted on On hand counts every item in use in the group**, also those the venue never keeps: a full count covers only what the venue has (`countScope()`), so the figure never reaches none there.
 - **The estimate on the food cost card** (`weekEstimate()`) carries the last counts' losses on by the day: two full counts minutes apart (a test, a second try) make it thousands of percent. A shortest period, or a cap, is the API's.
+- **"Par" is still on an item's page in Stock and in the hint of Settings** ("An item's usual amount is its par"); the ordering pages say usual amount since Counter step 13. Our own public site (`api/src/platformSite/{evaluate,features}.js`) still says purchasing, purchase orders and pars.
 - **Some server words still say submitted, lost in transit, theoretical and unexplained**: Pepper's tools (`api/src/ai/tools/stock.js`), `shared/foodCost.js`, the refusals in `routes/stockCounts.js` and `routes/stockTransfers.js`, and the report catalogue's labels with the starter Transfers in transit. The pages, Home and Why it may be say sent in, on its way, by the recipes and not explained.
 
 **769. A part of a transfer received again after a lost answer counts twice** *(noted 23 Dec 2026, Counter step 12; there before the redraw)*
