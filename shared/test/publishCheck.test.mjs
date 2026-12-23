@@ -2,10 +2,13 @@
 // builder step S2): errors (broken links, test pages) and warnings (empty
 // data blocks, missing alt text, descriptions, repeated anchors, contrast,
 // misspelt name placeholders such as {brnad}), and files no longer stored
-// (a version brought back from History, website S3 part 2).
+// (a version brought back from History, website S3 part 2). Pages inside
+// pages (migration 378): links to nested addresses, a moved page's old
+// address (moved_link, the header's and footer's links too) and a page
+// inside a page that isn't published (parent_draft).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { checkSite, brokenLink, emptyBlock, anchorsOf, eachShownBlock, TEST_PAGE_WORDS, fileAddresses, fileKind, filesWords, MAX_FILE_LOOKUPS } from '../publishCheck.js'
+import { checkSite, brokenLink, movedLink, emptyBlock, anchorsOf, eachShownBlock, TEST_PAGE_WORDS, fileAddresses, fileKind, filesWords, MAX_FILE_LOOKUPS } from '../publishCheck.js'
 import { siteColours } from '../blockStyle.js'
 
 const COLOURS = siteColours({ theme: { colors: { primary: '#630812', accent: '#f4a7b9', background: '#ffffff', text: '#1a1a1a' } } })
@@ -244,4 +247,107 @@ test('files no longer stored: a warning on the block or page that shows them, th
 
   const none = checkSite(site({ homeBlocks, units: [home(homeBlocks)] }))
   assert.equal(none.warnings.filter(w => w.code === 'missing_file').length, 0, 'no missingFiles given: nothing looked up, nothing said')
+})
+
+// A small tree: menus > lunch > kids at the top level; about at the top; a
+// location's events > brunch. drinks moved inside menus (it was /p/drinks).
+const TREE = {
+  tenantPages: [
+    { id: 'menus', slug: 'menus', path: 'menus', kind: 'page', blocks: [blk('mh', 'text', { anchor_id: 'today' })] },
+    { id: 'lunch', slug: 'lunch', path: 'menus/lunch', parent_id: 'menus', kind: 'page', blocks: [blk('lh', 'text', { anchor_id: 'set' })] },
+    { id: 'kids', slug: 'kids', path: 'menus/lunch/kids', parent_id: 'lunch', kind: 'page', blocks: [] },
+    { id: 'drinks', slug: 'drinks', path: 'menus/drinks', parent_id: 'menus', kind: 'page', blocks: [] },
+    { id: 'about', slug: 'about', path: 'about', kind: 'page', blocks: [] },
+    { id: 'deal', slug: 'deal', path: 'deal', kind: 'modal', blocks: [] },
+    { id: 'ord', slug: 'order', path: 'order', kind: 'page', system_key: 'order', blocks: [] },
+  ],
+  venuePages: {
+    soho: [
+      { id: 'ev', slug: 'events', path: 'events', kind: 'page', blocks: [] },
+      { id: 'br', slug: 'brunch', path: 'events/brunch', parent_id: 'ev', kind: 'page', blocks: [] },
+    ],
+  },
+}
+
+test('links to pages inside pages: at their path; an old address forwards (not broken, but a warning); 4 parts or an unknown page are broken', () => {
+  const s = site(TREE)
+  const unit = s.units[0]
+  const ok = ['/p/menus', '/p/menus/lunch', '/p/menus/lunch/', '/p/menus/lunch#set', '/p/menus/lunch/kids', '/p/menus/drinks',
+    '/locations/soho/p/events/brunch', '/p/menus/lunch?x=1', '/p/deal']
+  for (const href of ok) {
+    assert.equal(brokenLink(href, unit, s), null, href)
+    assert.equal(movedLink(href, unit, s), null, href + ' is at its own address')
+  }
+  const moved = {
+    '/p/drinks': '/p/menus/drinks',
+    '/p/lunch': '/p/menus/lunch',
+    '/p/lunch#set': '/p/menus/lunch',
+    '/p/about/lunch': '/p/menus/lunch',
+    '/p/menus/kids': '/p/menus/lunch/kids',
+    '/locations/soho/p/brunch': '/locations/soho/p/events/brunch',
+  }
+  for (const [href, now] of Object.entries(moved)) {
+    assert.equal(brokenLink(href, unit, s), null, href + ' forwards, so it is not broken')
+    assert.equal(movedLink(href, unit, s), now, href)
+  }
+  assert.match(brokenLink('/p/lunch#nope', unit, s) || '', /#nope, which no block on that page has/, 'the anchor is looked for on the page it forwards to')
+  const bad = ['/p/menus/lunch/kids/more', '/p/menus/nothing', '/p/Menus', '/p/menus%2Flunch', '/p/menus//lunch', '/locations/soho/p/events/nothing']
+  for (const href of bad) assert.match(brokenLink(href, unit, s) || '', /isn't on the published site/, href)
+  assert.match(brokenLink('/p/order', unit, s) || '', /isn't on the published site/, 'a built-in page\'s slug under /p/ as before')
+  assert.equal(movedLink('/p/menus/order', unit, s), null, 'nor forwards to a built-in page')
+  for (const href of ['https://example.com/p/lunch', '#modal/deal', '//cdn/p/lunch', '/menu']) assert.equal(movedLink(href, unit, s), null, href)
+})
+
+test('the check: a moved page\'s old address is a warning on the block, and on the header and footer; never an error', () => {
+  const blocks = [blk('t', 'text', { html: '<p><a href="/p/drinks?from=home">Drinks</a> <a href="/p/menus/lunch">Lunch</a></p>' })]
+  const s = { ...site({ ...TREE, homeBlocks: blocks, units: [home(blocks)] }),
+    header: { links: [{ label: 'Kids', url: '/p/kids' }, { label: 'About', url: '/p/about' }], cta: { text: 'Book', url: '/p/lunch' } },
+    footer: { columns: [{ items: [{ label: 'Brunch', url: '/locations/soho/p/brunch' }] }], copyright_text: '{year}' },
+  }
+  const r = checkSite(s)
+  assert.deepEqual(r.errors.filter(e => e.code === 'broken_link'), [])
+  const moved = r.warnings.filter(w => w.code === 'moved_link')
+  assert.deepEqual(moved.map(w => [w.place.section, w.block_id, w.block_type]).sort(), [
+    ['tenant-footer', null, 'footer'], ['tenant-header', null, 'header'], ['tenant-header', null, 'header'], ['tenant-page', 't', 'text'],
+  ])
+  assert.equal(moved.find(w => w.block_id === 't').text,
+    'has a link that goes to /p/drinks, which now lives at /p/menus/drinks: the old address forwards there, but change the link')
+  assert.ok(moved.some(w => w.place.label === 'Header' && /goes to \/p\/kids, which now lives at \/p\/menus\/lunch\/kids/.test(w.text)))
+  assert.ok(moved.some(w => w.place.label === 'Footer' && /\/locations\/soho\/p\/events\/brunch/.test(w.text)))
+  const none = checkSite({ ...site({ ...TREE, homeBlocks: [], units: [home([])] }), header: { links: [{ url: '/p/missing' }] } })
+  assert.deepEqual([...none.errors, ...none.warnings].filter(x => x.place.section === 'tenant-header'), [], 'the header\'s broken links are not looked for')
+})
+
+test('a published page inside a page that isn\'t published: a warning naming the page and its address', () => {
+  const unit = (id, parent_id, path, extra = {}) => ({
+    place: { label: 'Page "' + id + '"', section: 'tenant-pages', venue_id: null, page_id: id },
+    kind: 'page', title: id, slug: id, description: 'd', path, parent_id, blocks: [], ctx: { colours: COLOURS }, venue_slug: null, ...extra,
+  })
+  const live = [
+    { id: 'menus', slug: 'menus', path: 'menus', kind: 'page', blocks: [] },
+    { id: 'lunch', slug: 'lunch', path: 'menus/lunch', parent_id: 'menus', kind: 'page', blocks: [] },
+    { id: 'wine', slug: 'wine', path: 'drinks/wine', parent_id: 'drinks', kind: 'page', blocks: [] },
+    { id: 'gin', slug: 'gin', path: 'bar/gin', parent_id: 'bar', kind: 'page', blocks: [] },
+  ]
+  const s = {
+    ...site({
+      tenantPages: live,
+      venuePages: { soho: [{ id: 'kids', slug: 'kids', path: 'events/kids', parent_id: 'ev', kind: 'page', blocks: [] }] },
+      units: [
+        home([]), unit('menus', null, '/p/menus'), unit('lunch', 'menus', '/p/menus/lunch'), unit('wine', 'drinks', '/p/drinks/wine'),
+        unit('gin', 'bar', '/p/bar/gin'),
+        unit('kids', 'ev', '/locations/soho/p/events/kids', { venue_slug: 'soho', place: { label: 'Soho: page "kids"', section: 'pages', venue_id: 'v', page_id: 'kids' } }),
+      ],
+    }),
+    tenantDrafts: [{ id: 'drinks', slug: 'drinks', path: 'drinks', title: 'Drinks', kind: 'page' }],
+    venueDrafts: { soho: [{ id: 'ev', slug: 'events', path: 'events', title: 'Events', kind: 'page' }] },
+  }
+  const found = checkSite(s).warnings.filter(w => w.code === 'parent_draft')
+  assert.deepEqual(found.map(w => w.place.page_id).sort(), ['gin', 'kids', 'wine'], 'lunch sits inside a published page')
+  assert.equal(found.find(w => w.place.page_id === 'wine').text,
+    'lives inside "Drinks", which isn\'t published: /p/drinks shows Page not found while this page is live')
+  assert.match(found.find(w => w.place.page_id === 'kids').text, /inside "Events", .*\/locations\/soho\/p\/events shows Page not found/)
+  assert.equal(found.find(w => w.place.page_id === 'gin').text,
+    'lives inside a page that isn\'t published: /p/bar shows Page not found while this page is live', 'a copy holds no drafts: the address from its own')
+  assert.ok(!checkSite(s).errors.some(e => e.code === 'parent_draft'), 'a warning only')
 })

@@ -43,6 +43,19 @@ export function Section() {
         way, or with a time zone of its own, and either lands on the same slot. A date or time
         that doesn't exist, such as 30 February, is refused.
       </P>
+      <P>
+        The widget only books the times it lists. A website or app that sends a time of its own
+        is refused when it isn't one of your booking times: a day you are closed, a time outside
+        your sittings or between them (03:00, 19:07), or a day past how far ahead guests can
+        book. A table or a set of joined tables it names must be one of this restaurant&apos;s,
+        switched on, and seat the party, or the guest is told no tables are available for that
+        time.
+      </P>
+      <P>
+        If the time a guest picked was taken while they were typing their details, they see why
+        under the button. <strong>&larr; Time</strong> then loads the times again, without the one
+        that was just refused, so they pick from what is free now.
+      </P>
 
       <H3>Hold timer</H3>
       <P>

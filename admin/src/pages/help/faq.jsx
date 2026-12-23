@@ -63,7 +63,7 @@ export function Section() {
           },
           {
             q: 'A booking appeared in the Unallocated row after a drag.',
-            a: 'This means a booking was displaced when smart allocation moved the dragged booking onto its table, and no other free table was available at that time. The displaced booking is still confirmed — it just has no physical table. Drag it out of the Unallocated row and drop it onto a suitable table row to re-assign it. The smart-allocation engine will run again from the new target table.',
+            a: 'This means a booking was displaced when smart allocation moved the dragged booking onto its table, and no other free table or joined tables suiting its party were free for its whole time (plus the gap after a booking set in Booking Rules). The displaced booking is still confirmed — it just has no physical table. Drag it out of the Unallocated row and drop it onto a suitable table row to re-assign it. The smart-allocation engine will run again from the new target table.',
           },
           {
             q: 'How do I control which tables the system combines when I drag a large-party booking?',

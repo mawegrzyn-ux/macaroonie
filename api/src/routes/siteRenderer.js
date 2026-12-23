@@ -13,8 +13,9 @@
 //   GET /locations/:venueSlug/menu — venue menu list
 //   GET /locations/:venueSlug/menu/:id — single menu PDF viewer
 //   GET /menu                      — tenant-level menu hub (302 to the sole venue's menu when N=1)
-//   GET /p/:pageSlug               — tenant-level custom CMS page
-//   GET /locations/:venueSlug/p/:pageSlug — venue-level custom CMS page
+//   GET /p/*                       — tenant-level custom CMS page, at its path
+//                                    (/p/menus/lunch: pages inside pages, migration 378)
+//   GET /locations/:venueSlug/p/*  — venue-level custom CMS page, the same way
 //   GET /sitemap.xml, /robots.txt
 //   GET /v/:token, /v/:token/print — the guest's gift voucher (services/voucherPage.js)
 //   GET /vouchers                  — the gift voucher shop (the built-in page, or stand-alone)
@@ -56,7 +57,8 @@ import { env }            from '../config/env.js'
 import {
   ORDER_PAGE_KEY, DEFAULT_ORDER_PAGE, LOYALTY_PAGE_KEY, DEFAULT_LOYALTY_PAGE, VOUCHERS_PAGE_KEY, DEFAULT_VOUCHERS_PAGE,
 } from '../services/systemPages.js'
-import { pagePath, SYSTEM_PAGES, isLegalPage } from '../../../shared/sitePages.js'
+import { pagePath, locationPagePath, SYSTEM_PAGES, isLegalPage } from '../../../shared/sitePages.js'
+import { pathSlugs, findPageAt } from '../../../shared/pageTree.js'
 import { fillNames, copyrightLine, companyLine } from '../../../shared/businessNames.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { serveLoyaltyApp } from '../services/loyaltyPage.js'
@@ -127,8 +129,8 @@ const PREVIEW_ROUTES = {
   '/locations/:venueSlug/order': 'page',
   '/loyalty': 'page',
   '/vouchers': 'page',
-  '/p/:pageSlug': 'page',
-  '/locations/:venueSlug/p/:pageSlug': 'page',
+  '/p/*': 'page',
+  '/locations/:venueSlug/p/*': 'page',
   '/order/status/:token': 'unavailable',
   '/v/:token': 'unavailable',
   '/v/:token/print': 'unavailable',
@@ -460,7 +462,9 @@ export default async function siteRendererRoutes(app) {
     columnsLayout, columnsClass, columnsCss, blockStyle, blockClass, blockCssClass, designFonts, blockBaseCss, siteColours, onColour, whiteWords, INK, BAND, UNSTYLED_BLOCKS, blockShown,
     faqAnswerLines, faqPageSchema, siteLanguage, galleryOverlay, galleryOverlayLook, galleryIconSvg, GALLERY_BREAKS,
     // The names (it.names, siteDataSvc.js): the footer's lines, the legal pages.
-    copyrightLine, companyLine, isLegalPage, fillPageNames }
+    copyrightLine, companyLine, isLegalPage, fillPageNames,
+    // A page's address (the footer's legal links, the cookie banner's policy link).
+    pagePath }
 
   // The group's own fonts (brand fonts, migration 377): every face's
   // @font-face rule in the page's head (shared/head.eta; a browser fetches
@@ -889,34 +893,58 @@ export default async function siteRendererRoutes(app) {
     return renderOrder(req, reply, bundle, { orderView: 'status', orderToken: req.params.token })
   })
 
+  // ── Pages at their path (/p/menus/lunch: pages inside pages, migration 378) ──
+  // The path is read from the raw address (req.raw.url, before decoding,
+  // its query cut off), so an encoded slash or any % is no page's address.
+  // pathSlugs() then findPageAt() (shared/pageTree.js) among one scope's
+  // pages: the page at that path is drawn; a page that moved (no page at
+  // that path, one with its last slug) 302s to its address with the query
+  // kept, and is drawn instead where that address is the one asked for (so
+  // a copy whose pages carry no path can't loop); else Page not found.
+  const rawUrlOf = req => String(req.raw?.url ?? req.url ?? '')
+  const rawPathOf = req => rawUrlOf(req).split('?')[0]
+  const queryOf = req => { const u = rawUrlOf(req), i = u.indexOf('?'); return i < 0 ? '' : u.slice(i) }
+  const pageAt = (req, pattern, pages) => {
+    const m = pattern.exec(rawPathOf(req))
+    return m ? findPageAt(pages, pathSlugs(m[1])) : null
+  }
+  const drawPage = (req, reply, bundle, page) => renderSite(reply, 'page', {
+    ...baseCtx(req, bundle),
+    page: { kind: 'custom', ...page },
+  })
+
   // ── Tenant custom page ─────────────────────────────────
-  app.get('/p/:pageSlug', async (req, reply) => {
+  app.get('/p/*', async (req, reply) => {
     if (!req.siteHost) return reply.callNotFound()
     const bundle = await loadOrRender404(req, reply)
     if (!bundle) return
-    const page = bundle.pages.find(p => p.slug === req.params.pageSlug)
-    if (!page) return renderNotFound(reply, 'Page not found')
+    const found = pageAt(req, /^\/p\/(.*)$/, bundle.pages)
+    if (!found) return renderNotFound(reply, 'Page not found')
+    const { page, moved } = found
+    if (moved) {
+      const to = pagePath(page)
+      if (to !== rawPathOf(req)) return reply.redirect(to + queryOf(req), 302)
+    }
     // The built-in pages live at their own address (/order, /loyalty, /vouchers).
     if (page.system_key && SYSTEM_PAGES[page.system_key]) return reply.redirect(SYSTEM_PAGES[page.system_key].path, 302)
-    return renderSite(reply, 'page', {
-      ...baseCtx(req, bundle),
-      page: { kind: 'custom', ...page },
-    })
+    return drawPage(req, reply, bundle, page)
   })
 
   // ── Venue custom page ──────────────────────────────────
-  app.get('/locations/:venueSlug/p/:pageSlug', async (req, reply) => {
+  app.get('/locations/:venueSlug/p/*', async (req, reply) => {
     if (!req.siteHost) return reply.callNotFound()
     const tenantBundle = await loadOrRender404(req, reply)
     if (!tenantBundle) return
     const bundle = await loadLocationBundle(tenantBundle, req.params.venueSlug)
     if (!bundle) return renderNotFound(reply, 'Location not found')
-    const page = (bundle.location_pages || []).find(p => p.slug === req.params.pageSlug)
-    if (!page) return renderNotFound(reply, 'Page not found')
-    return renderSite(reply, 'page', {
-      ...baseCtx(req, bundle),
-      page: { kind: 'custom', ...page },
-    })
+    const found = pageAt(req, /^\/locations\/[^/]+\/p\/(.*)$/, bundle.location_pages || [])
+    if (!found) return renderNotFound(reply, 'Page not found')
+    const { page, moved } = found
+    if (moved) {
+      const to = locationPagePath(bundle.venue.slug, page)
+      if (to !== rawPathOf(req)) return reply.redirect(to + queryOf(req), 302)
+    }
+    return drawPage(req, reply, bundle, page)
   })
 
   // ── Sitemap / robots ───────────────────────────────────

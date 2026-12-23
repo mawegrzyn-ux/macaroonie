@@ -115,6 +115,16 @@ export function Section() {
         <li>The amber box names a party outside what one table seats (6 people at T4, which seats 2 to 4) or over what joined tables seat together (9 people at T4 + T6, which seats 8), and several tables that aren&apos;t one of the venue&apos;s combinations: they are added as one when you save, or the venue&apos;s own combination is used when it has those exact tables.</li>
       </ul>
       <P>
+        A single table (and dragging a booking to another table on the Timeline) moves whoever is in
+        the way to make room, the same way a time freed by moving others does: each goes to the
+        smallest free table that suits their party, free for their whole time plus the gap after a
+        booking you set in Booking Rules, else to joined tables that suit them, else to the orange
+        Unallocated row for you to seat. Nobody is moved off a table where a guest has arrived or is
+        seated, where a booking is locked, or where someone is booking online at that moment: the
+        change is refused with the reason and nothing moves. If the bookings in the way change while
+        you save, nothing is moved and it asks you to try again.
+      </P>
+      <P>
         The <strong>Save</strong> button for the override appears at the top of the drawer panel,
         next to the × close button — so it is always visible without scrolling.
       </P>
@@ -297,7 +307,7 @@ export function Section() {
           ['Guest', 'The name, phone, email and the guest\'s own notes (allergies, occasion; up to 1000 characters). Leave the email empty for no email. The name can\'t be empty. A new email on a booking still to come ticks Send the booking confirmation to the new address; otherwise, after a new name, phone or email, Email the guest the new details (off) sends the change. A change to the notes alone sends no email and offers no tick; your emails show the notes only where their design uses them.'],
           ['Time', 'The day, the time (to the minute) and the covers. The booking keeps its table and its length, and any time can be picked, as in the office. If the table is taken at the new time it says That table is taken then and nothing changes, the covers included: a new time and new covers are saved together or not at all. The amber box names the limits the new time or covers go past, and Save reads Save past the limits. Email the guest the new details is ticked: untick it to send nothing. When the booking moves to another day, the list goes to that day.'],
           ['Ends', 'The end time, on the restaurant\'s clock. An end at or before the start time is the next day (a booking past midnight), and the panel says so with the booking\'s length. If the table is taken before then it says The table is taken before then. Email the guest the new details is ticked: untick it to send nothing.'],
-          ['Table', 'The restaurant\'s tables by section, the booking\'s own picked. A table someone else has then shows who and when (Ann 19:00), also a booking from the day before that runs past midnight. Pick one table and a box says before you save who would be moved to another table to make room (Saving moves: Bob (2) T2 to T1), or No one else moves. When the table is too small for the party on its own, the booking goes to a set of joined tables with it that fits, and the box says so first (Goes to T1 + T2); Save then moves them, as when you drag a booking on the Timeline, and the panel lists who moved (Moved: Bob to T5). Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A locked booking in the way stops the change, with the reason. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],
+          ['Table', 'The restaurant\'s tables by section, the booking\'s own picked. A table someone else has then shows who and when (Ann 19:00), also a booking from the day before that runs past midnight. Pick one table and a box says before you save who would be moved to another table to make room (Saving moves: Bob (2) T2 to T1), or No one else moves. When the table is too small for the party on its own, the booking goes to a set of joined tables with it that fits, and the box says so first (Goes to T1 + T2); Save then moves them, as when you drag a booking on the Timeline, and the panel lists who moved (Moved: Bob to T5). Save moves only the people the box listed: if that has changed meanwhile (someone sat down or was moved), nothing changes, it says Who is in the way has changed: check who moves and save again, and the box is checked again. Tick two or more and Join tables puts the booking on them together, if they are all free then. Unallocated takes it off any table. A guest who has arrived or is seated there, a locked booking, or someone booking that table online at that moment stops the change, with the reason: nobody is moved. The amber box says when the party is outside what you picked seats, or when the tables aren\'t one of the restaurant\'s combinations (they are added as one). Email the guest the new details is off unless you tick it.'],
           ['Notes', 'The staff notes. The guest\'s own notes show above them: change those under Guest.'],
         ]}
       />
@@ -350,6 +360,9 @@ export function Section() {
         <li>If the time has gone since the list was shown, it says No longer free, pick another time, and the times reload.</li>
         <li>A time is offered only when everyone in the way can move to another table at the same time. So never when someone there has arrived or is seated, a booking there is locked, or a time on those tables is being held for someone. You see fewer amber times than before.</li>
         <li>If the bookings in the way change as you tap (one is seated, moved or changed), or a table they would move to is being booked at that moment, nobody moves and it says The other bookings can no longer be moved: pick the time again, and the times reload. On your website the guest is told no tables are available for that time.</li>
+        <li>A moved booking keeps the gap after a booking you set in Booking Rules: it only goes to a table that is free for its whole time plus that gap, as a new booking does.</li>
+        <li>Moves only ever free joined tables that seat the party. A set of joined tables that is switched off, belongs to another restaurant or is the wrong size for the party is refused before anyone moves, with words that say which.</li>
+        <li>If two people change the same bookings at the same moment, one of them may see Someone else changed this at the same moment. Please try again. Nothing was saved: do it again.</li>
       </ul>
 
       <H3>Walk-ins</H3>

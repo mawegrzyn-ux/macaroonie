@@ -27,8 +27,10 @@
 //     breaks. The online order checkout and the gift voucher shop send it
 //     back, and a sale whose words changed asks the guest to tick again.
 //   privacyPagePath(tx, tenantId)     the group's privacy page as the live
-//     site serves it ('/p/<slug>'), or null: the one look-up of it (decision
-//     12). It reads what GET /p/:pageSlug reads (siteDataSvc.js
+//     site serves it ('/p/<path>': it may sit inside another page, migration
+//     378; a page without a path is at its slug, as shared/sitePages.js
+//     pathOf() reads it), or null: the one look-up of it (decision 12). It
+//     reads what GET /p/* reads (siteDataSvc.js
 //     loadTenantBundle()): the tenant_pages of the copy the live site
 //     serves (its History row, website_publishes, tenant_site.live_publish_id;
 //     migration 340), only while the site is switched on
@@ -89,7 +91,7 @@ export const wordsFingerprint = (...texts) =>
 
 export async function privacyPagePath(tx, tenantId) {
   const [row] = await tx`
-    SELECT '/p/' || (pg->>'slug') AS path
+    SELECT '/p/' || COALESCE(pg->>'path', pg->>'slug') AS path
       FROM tenant_site ts
       JOIN website_publishes wp ON wp.id = ts.live_publish_id AND wp.tenant_id = ts.tenant_id
      CROSS JOIN LATERAL jsonb_array_elements(COALESCE(wp.snapshot->'tenant_pages', '[]'::jsonb))

@@ -104,7 +104,7 @@ const footerBg = /^#[0-9a-fA-F]{6}$/.test(d.bg_colour || '') ? d.bg_colour
       <% if (showLegal && legalPages.length) { %>
         <span class="legal">
           <% legalPages.forEach(function(p){ %>
-            <a href="<%= p.kind === 'modal' ? ('#modal/' + p.slug) : ('/p/' + p.slug) %>"><%= p.title %></a>
+            <a href="<%= p.kind === 'modal' ? ('#modal/' + p.slug) : it.siteBlocks.pagePath(p) %>"><%= p.title %></a>
           <% }) %>
         </span>
       <% } %>
