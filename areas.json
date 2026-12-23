@@ -1636,6 +1636,7 @@
     "api/test/shell-leave-guard.test.mjs"
    ],
    "public": [
+    "admin/src/components/layout/leaveRule.js",
         "admin/src/components/kit/**",
     "admin/src/components/FileDropArea.jsx",
     "admin/src/components/MobileSuggestModal.jsx",
@@ -2335,6 +2336,8 @@
     "admin/src/pages/docs/business-names.jsx"
    ],
    "public": [
+    "admin/src/components/media/mediaWords.js",
+    "admin/src/components/website-builder/editors/parts.jsx",
     "admin/src/components/website/brand.jsx",
     "admin/src/components/website/brandWords.js",
     "admin/src/components/ColourPicker.jsx",
