@@ -10,10 +10,14 @@
 // - Several tables that are not exactly one of the venue's combinations:
 //   "T4 + T6 isn't one of the venue's combinations: it is added to them"
 //   (the server's comboForTables() adds it on save).
-// - The party outside the place's seats (a table's, or the matched
-//   combination's, min_covers to max_covers): "6 people at T4, which seats 2 to 4";
-//   for tables joined anew, a party over their seats added up ("9 people at
-//   T4 + T6, which seats 8"; under them is not named: the join is new).
+// - The party outside the place's seats: for one table, outside its
+//   min_covers to max_covers ("6 people at T4, which seats 2 to 4"); for
+//   several tables, over their seats only (the matched combination's
+//   max_covers, or a new join's seats added up: "9 people at T4 + T6, which
+//   seats 8"). A combination's min_covers is not named: it keeps the guest
+//   allocator off joined tables for small parties, and the joins the server
+//   makes (comboForTables()) store one below their seats, so it would name an
+//   ordinary party at tables staff joined on purpose (outstanding 183).
 // The Unallocated row, or a table the lists don't have, gives no line.
 
 /** Floor order: the Tables page's sort order, then the label. */
@@ -50,7 +54,7 @@ export function pickerLines(picked, covers, tables = [], combinations = []) {
       (c.members ?? []).map(m => m.table_id).sort().join(',') === key)
     const combo = matches.find(c => c.is_active) ?? matches[0]
     const names = chosen.map(t => t.label).join(' + ')
-    if (combo) place = { name: names, min: combo.min_covers, max: combo.max_covers }
+    if (combo) place = { name: names, min: null, max: combo.max_covers }
     else {
       lines.push(`${names} isn't one of the venue's combinations: it is added to them`)
       const seats = chosen.reduce((sum, t) => sum + Number(t.max_covers ?? 0), 0)

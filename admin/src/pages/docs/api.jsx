@@ -56,7 +56,7 @@ export function Section() {
           ['PATCH', '/:id/guest', 'operator', 'Edit guest name, email, phone, covers.'],
           ['PATCH', '/:id/tables', 'operator', 'Reassign table or combination. Pass table_ids[] for ad-hoc multi-table; auto-creates combination if no exact match exists.'],
           ['PATCH', '/:id/notes', 'any', 'Update internal operator notes.'],
-          ['POST', '/admin-override', 'operator', 'Create booking directly — bypasses slot resolver, capacity, booking-window, and cutoff checks. Accepts table_ids[] (empty = unallocated row, one = single table, many = auto-creates combination). Fires confirmation email + WS broadcast.'],
+          ['POST', '/admin-override', 'operator', 'Create booking directly — no guest limit is checked (slot grid, capacity, booking window, cutoff); the screens name them first through GET /limits. Body: venue_id, date (YYYY-MM-DD) and time (HH:MM) on the venue\'s own clock (venues.timezone; no instant is taken), covers, table_ids[] (empty = unallocated row, one = single table, several = one of the venue\'s combinations, made when none matches), guest_name (optional with walk_in), guest_email, guest_phone, guest_notes, status, walk_in (source walk_in, named Walk In when no name is given). Queues the confirmation email when the booking has an email, and broadcasts over WS.'],
         ]}
       />
 
