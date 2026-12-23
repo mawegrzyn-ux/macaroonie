@@ -29,6 +29,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { addDays, mondayOf } from '@shared/reports/period.js'
+import { IconBtn, Btn } from '@/components/kit'
 
 const thisMonday = () => mondayOf(format(new Date(), 'yyyy-MM-dd'))
 const TABS = [{ value: 'week', label: 'Week' }, { value: 'accuracy', label: 'Accuracy' }, { value: 'settings', label: 'Settings' }]
@@ -83,20 +84,13 @@ export default function Forecast() {
   const weekBar = (
     <div className="flex flex-wrap items-center gap-1.5 min-w-0" data-testid="fc-week-bar">
       <span className="flex items-center gap-1.5 min-w-0">
-      <button type="button" onClick={() => go({ week: addDays(week, -7) })} aria-label="Previous week"
-        className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg border hover:bg-muted touch-manipulation">
-        <ChevronLeft className="w-5 h-5" />
-      </button>
+      <IconBtn icon={ChevronLeft} label="Previous week" onClick={() => go({ week: addDays(week, -7) })} />
       <DateButton value={week} onChange={d => go({ week: mondayOf(d) })} label="Week"
         text={weekText(week)} className="h-12 min-w-0" />
-      <button type="button" onClick={() => go({ week: addDays(week, 7) })} aria-label="Next week"
-        className="w-12 h-12 shrink-0 flex items-center justify-center rounded-lg border hover:bg-muted touch-manipulation">
-        <ChevronRight className="w-5 h-5" />
-      </button>
+      <IconBtn icon={ChevronRight} label="Next week" onClick={() => go({ week: addDays(week, 7) })} />
       </span>
       {week !== thisMonday() && (
-        <button type="button" onClick={() => go({ week: thisMonday() })}
-          className="h-12 px-3 rounded-lg border text-sm hover:bg-muted touch-manipulation">This week</button>
+        <Btn onClick={() => go({ week: thisMonday() })}>This week</Btn>
       )}
     </div>
   )
@@ -116,12 +110,9 @@ export default function Forecast() {
           <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2" role="alert" data-testid="fc-leave">
             <p className="text-sm text-amber-900">This week has figures that aren't saved. Save them before you move on?</p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={saveAndLeave}
-                className="h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation">Save and go</button>
-              <button type="button" onClick={() => leave('discard')}
-                className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Discard them</button>
-              <button type="button" onClick={() => setPending(null)}
-                className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Stay here</button>
+              <Btn kind="main" onClick={saveAndLeave}>Save and go</Btn>
+              <Btn onClick={() => leave('discard')}>Discard them</Btn>
+              <Btn onClick={() => setPending(null)}>Stay here</Btn>
             </div>
           </div>
         )}

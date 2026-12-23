@@ -384,8 +384,8 @@ const SOURCES = {
       if (toSubmit.length && s.date >= monday && monday <= s.today) {
         tasks.push({
           key: 'cash_week:' + lastMonday, area: 'cash', kind: 'cash_week', compliance: false,
-          title: 'Submit last week\'s cash-up',
-          detail: plural(toSubmit.length, 'day') + ' to submit, week of ' + shortDate(lastMonday),
+          title: 'Send in last week\'s cash-up',
+          detail: plural(toSubmit.length, 'day') + ' to send in, week of ' + shortDate(lastMonday),
           due: null, group: s.date > monday ? 'late' : 'now',
           action: { path: '/cash-recon', label: 'Open the week', ref: { week: lastMonday } },
         })
@@ -409,7 +409,7 @@ const SOURCES = {
         tasks.push({
           key: 'cash_up:' + day, area: 'cash', kind: 'cash_up', compliance: false,
           title: s.date === s.today ? 'Today\'s cash-up' : 'Cash-up for ' + weekday(day),
-          detail: started ? 'Started, not submitted' : weekly ? 'Not started (the week is submitted on Monday)' : 'Not started',
+          detail: started ? 'Started, not sent in' : weekly ? 'Not started (the week is sent in on Monday)' : 'Not started',
           due, group: past ? 'late' : due ? groupFor(due, s.now) : 'later',
           action,
         })

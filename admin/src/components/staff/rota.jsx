@@ -41,6 +41,7 @@ import {
 import {
   buildRotaSheet, printRota, saveRotaImage, visibleRotaDates, isClosedDay, ENTRY_STATUSES, STATUS_BY_KEY, statusOf,
 } from '@/components/staff/rotaExport'
+import { Btn, IconBtn } from '@/components/kit'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 
@@ -468,14 +469,12 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   }
   const exportButtons = staff.length > 0 && (
     <div className="flex items-center gap-2">
-      <button type="button" onClick={exportPrint}
-        className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+      <Btn onClick={exportPrint}>
         <Printer className="w-4 h-4" /> Print / PDF
-      </button>
-      <button type="button" onClick={exportImage}
-        className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+      </Btn>
+      <Btn onClick={exportImage}>
         <ImageDown className="w-4 h-4" /> {IS_TOUCH ? 'Share image' : 'Save image'}
-      </button>
+      </Btn>
     </div>
   )
 
@@ -533,9 +532,9 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                     className={cn('border-l px-1 py-1.5 font-medium text-center whitespace-nowrap',
                       d === today && 'text-primary', d === selectedDay && onSelectDay && 'bg-primary/10')}>
                     {onSelectDay ? (
-                      <button type="button" onClick={() => onSelectDay(d)} className="min-h-[36px] w-full touch-manipulation">
+                      <Btn kind="quiet" onClick={() => onSelectDay(d)} className="w-full">
                         {format(parseISO(d), 'EEE d')}
-                      </button>
+                      </Btn>
                     ) : format(parseISO(d), 'EEE d')}
                     {isClosedDay(week, d) && <span className="block text-[10px] font-normal text-muted-foreground">Closed</span>}
                   </th>
@@ -569,11 +568,7 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                           )}
                         </div>
                         {canEdit && (
-                          <button type="button" onClick={() => setConfirmRemove(st.id)}
-                            aria-label={`Take ${st.name} off this week's rota`} title="Take off this week's rota"
-                            className="w-11 h-11 shrink-0 rounded-lg border flex items-center justify-center text-muted-foreground touch-manipulation hover:text-destructive hover:bg-destructive/10">
-                            <UserMinus className="w-4 h-4" />
-                          </button>
+                          <IconBtn icon={UserMinus} label={`Take ${st.name} off this week's rota`} danger onClick={() => setConfirmRemove(st.id)} />
                         )}
                         {canEdit && <ModeButton value={modeFor(st.id)} onChange={v => setMode(st.id, v)} name={st.name} />}
                       </div>
@@ -656,12 +651,10 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
         <div className="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2">
           <span className="text-xs font-medium text-muted-foreground mr-1">Off this week's rota</span>
           {offStaff.map(s => canEdit ? (
-            <button key={s.id} type="button" onClick={() => putBack(s.id)}
-              aria-label={`Put ${s.name} back on this week's rota`}
-              className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+            <Btn key={s.id} onClick={() => putBack(s.id)} aria-label={`Put ${s.name} back on this week's rota`}>
               <UserPlus className="w-4 h-4 text-muted-foreground" /> {s.name}
               <span className="text-xs text-muted-foreground">Put back</span>
-            </button>
+            </Btn>
           ) : (
             <span key={s.id} className="text-sm rounded-lg bg-muted px-2.5 py-1">{s.name}</span>
           ))}
@@ -717,10 +710,8 @@ function RemoveConfirm({ name, count, onRemove, onCancel }) {
         {count > 0 && <span className="text-muted-foreground"> Their {count} entr{count === 1 ? 'y' : 'ies'} this week {count === 1 ? 'is' : 'are'} cleared.</span>}
       </p>
       <div className="flex gap-1.5">
-        <button type="button" onClick={onRemove}
-          className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation">Take off</button>
-        <button type="button" onClick={onCancel}
-          className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Cancel</button>
+        <Btn kind="danger" onClick={onRemove}>Take off</Btn>
+        <Btn onClick={onCancel}>Cancel</Btn>
       </div>
     </div>
   )
@@ -748,29 +739,24 @@ function RotaToolbar({ venueId, weekStart, dirty, saving, onSave, onDiscard, onC
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" onClick={onSave} disabled={!dirty || saving}
-        className="h-11 px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save rota
-      </button>
+      <Btn kind="main" busy={saving} onClick={onSave} disabled={!dirty || saving}>
+        {!saving && <Check className="w-4 h-4" />} Save rota
+      </Btn>
       {/* Clearing only empties the draft; nothing is removed until Save. */}
       {!confirmClear ? (
-        <button type="button" onClick={() => setConfirmClear(true)} disabled={!hasEntries}
-          className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50 flex items-center gap-1.5">
+        <Btn onClick={() => setConfirmClear(true)} disabled={!hasEntries}>
           <Eraser className="w-4 h-4" /> Clear rota
-        </button>
+        </Btn>
       ) : (
         <span className="inline-flex items-center gap-1">
           <span className="text-xs text-muted-foreground">Clear everyone this week?</span>
-          <button type="button" onClick={() => { onClear(); setConfirmClear(false) }}
-            className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation">Yes, clear</button>
-          <button type="button" onClick={() => setConfirmClear(false)}
-            className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Cancel</button>
+          <Btn kind="danger" onClick={() => { onClear(); setConfirmClear(false) }}>Yes, clear</Btn>
+          <Btn onClick={() => setConfirmClear(false)}>Cancel</Btn>
         </span>
       )}
       {dirty && (
         <>
-          <button type="button" onClick={onDiscard}
-            className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Discard changes</button>
+          <Btn onClick={onDiscard}>Discard changes</Btn>
           <span className="text-xs text-amber-700 font-medium">Unsaved changes</span>
         </>
       )}
@@ -783,18 +769,15 @@ function RotaToolbar({ venueId, weekStart, dirty, saving, onSave, onDiscard, onC
         {weeks.map(w => <option key={w} value={w}>w/c {format(parseISO(w), 'd MMM yyyy')}</option>)}
       </select>
       {copyFrom && !confirming && (
-        <button type="button" onClick={() => (hasEntries ? setConfirming(true) : copy.mutate())} disabled={copy.isPending}
-          className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+        <Btn onClick={() => (hasEntries ? setConfirming(true) : copy.mutate())} disabled={copy.isPending}>
           <Copy className="w-4 h-4" /> Copy
-        </button>
+        </Btn>
       )}
       {confirming && (
         <span className="inline-flex items-center gap-1">
           <span className="text-xs text-muted-foreground">Replace this week?</span>
-          <button type="button" onClick={() => copy.mutate()} disabled={copy.isPending}
-            className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation">Yes, replace</button>
-          <button type="button" onClick={() => setConfirming(false)}
-            className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Cancel</button>
+          <Btn kind="danger" onClick={() => copy.mutate()} disabled={copy.isPending}>Yes, replace</Btn>
+          <Btn onClick={() => setConfirming(false)}>Cancel</Btn>
         </span>
       )}
       {dirty && <span className="w-full text-[11px] text-muted-foreground text-right">Save or discard before copying another week.</span>}
@@ -824,13 +807,11 @@ function PeriodEditor({ staff, date, step, shifts, initial, defaultStatus = 'on'
   return (
     <Modal title={`${staff.name}, ${format(parseISO(date), 'EEEE d MMM')}`} onClose={onClose}
       footer={<>
-        <button type="button" onClick={() => onApply(periods)} disabled={!!problem}
-          className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
+        <Btn kind="main" onClick={() => onApply(periods)} disabled={!!problem} className="flex-1">
           Done
-        </button>
+        </Btn>
         {periods.length > 0 && (
-          <button type="button" onClick={() => setPeriods([])}
-            className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Clear day</button>
+          <Btn onClick={() => setPeriods([])}>Clear day</Btn>
         )}
       </>}>
       {shifts.length > 0 && (
@@ -838,11 +819,9 @@ function PeriodEditor({ staff, date, step, shifts, initial, defaultStatus = 'on'
           <p className="text-xs font-medium text-muted-foreground mb-1.5">Add a shift's times</p>
           <div className="flex flex-wrap gap-1.5">
             {shifts.map(s => (
-              <button key={s.id} type="button"
-                onClick={() => setPeriods(ps => [...ps, { start_time: hhmm(s.start_time), end_time: hhmm(s.end_time), status: defaultStatus }])}
-                className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">
+              <Btn key={s.id} onClick={() => setPeriods(ps => [...ps, { start_time: hhmm(s.start_time), end_time: hhmm(s.end_time), status: defaultStatus }])}>
                 {s.name} <span className="text-xs text-muted-foreground tabular-nums">{hhmm(s.start_time)}–{hhmm(s.end_time)}</span>
-              </button>
+              </Btn>
             ))}
           </div>
         </div>
@@ -862,16 +841,12 @@ function PeriodEditor({ staff, date, step, shifts, initial, defaultStatus = 'on'
               className={cn('h-11 rounded-lg border px-2 text-xs font-semibold touch-manipulation', STATUS_SOFT[statusOf(p)])}>
               {ENTRY_STATUSES.map(s => <option key={s.key} value={s.key}>{s.label} · {s.name}</option>)}
             </select>
-            <button type="button" onClick={() => setPeriods(ps => ps.filter((_, j) => j !== i))} aria-label="Remove period"
-              className="w-11 h-11 ml-auto flex items-center justify-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation">
-              <Trash2 className="w-4 h-4" />
-            </button>
+            <IconBtn icon={Trash2} label="Remove period" danger onClick={() => setPeriods(ps => ps.filter((_, j) => j !== i))} className="ml-auto" />
           </div>
         ))}
-        <button type="button" onClick={addBlank}
-          className="h-11 px-3 rounded-lg border border-dashed text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+        <Btn onClick={addBlank}>
           <Plus className="w-4 h-4" /> Add period
-        </button>
+        </Btn>
         <p className="text-[11px] text-muted-foreground">An end time at or before the start runs past midnight.</p>
       </div>
       {problem && <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{problem}</p>}
@@ -1003,11 +978,8 @@ function AdjustmentLine({ a, canEdit, busy, onSave, onDelete }) {
           <input className={inputCls} value={note} placeholder="Note" aria-label="Note" onChange={e => setNote(e.target.value)} />
         </div>
         <div className="flex gap-2">
-          <button type="button" disabled={busy || !(Number(amount) > 0)}
-            onClick={() => onSave({ amount: Number(amount), note: note.trim() || null }, () => setEditing(false))}
-            className="h-11 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">Save</button>
-          <button type="button" onClick={() => { setEditing(false); setAmount(String(a.amount)); setNote(a.note ?? '') }}
-            className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+          <Btn kind="main" disabled={busy || !(Number(amount) > 0)} onClick={() => onSave({ amount: Number(amount), note: note.trim() || null }, () => setEditing(false))}>Save</Btn>
+          <Btn onClick={() => { setEditing(false); setAmount(String(a.amount)); setNote(a.note ?? '') }}>Cancel</Btn>
         </div>
       </div>
     )
@@ -1107,10 +1079,9 @@ function PayAdjustModal({ venueId, weekStart, row, canEdit, setPay, onClose }) {
             <input className={inputCls} value={note} placeholder="Note (optional)" aria-label="Note" onChange={e => setNote(e.target.value)} />
           </div>
           <p className="text-[11px] text-muted-foreground">{hint}</p>
-          <button type="button" onClick={() => add.mutate()} disabled={busy || !(Number(amount) > 0)}
-            className="h-11 w-full rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-            {add.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Add {ADJ_KINDS.find(k => k.value === kind).label.toLowerCase()}
-          </button>
+          <Btn kind="main" busy={add.isPending} onClick={() => add.mutate()} disabled={busy || !(Number(amount) > 0)} className="w-full">
+            {!add.isPending && <Plus className="w-4 h-4" />} Add {ADJ_KINDS.find(k => k.value === kind).label.toLowerCase()}
+          </Btn>
         </div>
       )}
       <ErrorNote error={add.error || patch.error || del.error} />
@@ -1126,11 +1097,9 @@ function MoneyEdit({ value, onSave, onClear, saving, placeholder }) {
       <input className="h-10 w-24 rounded-lg border bg-background px-2 text-sm text-right tabular-nums touch-manipulation"
         inputMode="decimal" value={v} placeholder={placeholder} autoFocus
         onChange={e => setV(e.target.value.replace(/[^0-9.]/g, ''))} />
-      <button type="button" onClick={() => onSave(v === '' ? null : Number(v))} disabled={saving}
-        className="h-10 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-medium touch-manipulation disabled:opacity-50">Save</button>
+      <Btn kind="main" onClick={() => onSave(v === '' ? null : Number(v))} disabled={saving}>Save</Btn>
       {onClear && (
-        <button type="button" onClick={onClear} disabled={saving}
-          className="h-10 px-2 rounded-lg border text-xs touch-manipulation hover:bg-muted">Use calculated</button>
+        <Btn onClick={onClear} disabled={saving}>Use calculated</Btn>
       )}
     </span>
   )
@@ -1245,8 +1214,7 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
                       const has = (r.adjustments?.length ?? 0) > 0 || r.carried_owed > 0
                       if (!has && !canEdit) return <span className="text-muted-foreground">—</span>
                       return (
-                        <button type="button" onClick={() => setAdjusting(r.staff_id)}
-                          className="min-h-[44px] px-2 rounded-lg touch-manipulation hover:bg-muted text-right">
+                        <Btn kind="quiet" onClick={() => setAdjusting(r.staff_id)} className="text-right">
                           {has ? (
                             <>
                               <span className={cn('block tabular-nums', net < 0 ? 'text-red-700' : net > 0 ? 'text-green-700' : '')}>{net === 0 ? fmt(0) : signed(net)}</span>
@@ -1263,7 +1231,7 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
                           ) : (
                             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Plus className="w-3.5 h-3.5" /> Add</span>
                           )}
-                        </button>
+                        </Btn>
                       )
                     })()}
                   </td>
@@ -1306,19 +1274,16 @@ export function RotaPayTable({ venueId, weekStart, canEdit, showSplit = 'auto' }
       {canEdit && rows.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {!confirmFill ? (
-            <button type="button" onClick={() => setConfirmFill(true)}
-              className="h-11 px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted flex items-center gap-1.5">
+            <Btn onClick={() => setConfirmFill(true)}>
               <Wallet className="w-4 h-4" /> Fill cash-up wages
-            </button>
+            </Btn>
           ) : (
             <>
               <span className="text-xs text-muted-foreground">Write {rows.length} people's pay into this week's wages?</span>
-              <button type="button" onClick={() => fill.mutate()} disabled={fill.isPending}
-                className="h-11 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-                {fill.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Yes, fill wages
-              </button>
-              <button type="button" onClick={() => setConfirmFill(false)}
-                className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+              <Btn kind="main" busy={fill.isPending} onClick={() => fill.mutate()} disabled={fill.isPending}>
+                 Yes, fill wages
+              </Btn>
+              <Btn onClick={() => setConfirmFill(false)}>Cancel</Btn>
             </>
           )}
           {fill.isSuccess && <span className="text-xs text-green-700">Wages updated: {fill.data.updated} changed, {fill.data.added} added.</span>}
@@ -1384,10 +1349,9 @@ function PotPayout({ pot, data, canEdit, onPickPayees }) {
         )}
       </div>
       {canEdit && (
-        <button type="button" onClick={() => onPickPayees(pot)}
-          className="h-10 px-3 rounded-lg border text-xs font-medium touch-manipulation hover:bg-muted">
+        <Btn onClick={() => onPickPayees(pot)}>
           {pot.no_payees ? 'Pick people' : 'Change'}
-        </button>
+        </Btn>
       )}
     </div>
   )
@@ -1409,11 +1373,10 @@ function PayeesModal({ pot, data, base, setPay, onClose }) {
   return (
     <Modal title={`Who is ${pot.name} paid to?`} onClose={onClose}
       footer={<>
-        <button type="button" onClick={() => save.mutate()} disabled={save.isPending}
-          className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </button>
-        <button type="button" onClick={onClose} className="h-11 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+        <Btn kind="main" busy={save.isPending} onClick={() => save.mutate()} disabled={save.isPending} className="flex-1">
+           Save
+        </Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
       </>}>
       <p className="text-xs text-muted-foreground">
         The whole pot ({fmt(pot.total)}) is paid {pot.payout_method === 'bank' ? 'by bank transfer' : 'in cash'} to the people
@@ -1556,10 +1519,8 @@ function PotCard({ pot, data, canEdit, base, setPay, onEditManual, onPickPayees 
         })}
         {canEdit && dirty && (
           <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setDraft(saved)}
-              className="h-10 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Discard</button>
-            <button type="button" onClick={() => saveLines.mutate()} disabled={saveLines.isPending || !!lineProblem}
-              className="h-10 px-4 rounded-lg bg-primary text-primary-foreground text-xs font-medium touch-manipulation disabled:opacity-50">Save amounts</button>
+            <Btn onClick={() => setDraft(saved)}>Discard</Btn>
+            <Btn kind="main" onClick={() => saveLines.mutate()} disabled={saveLines.isPending || !!lineProblem}>Save amounts</Btn>
           </div>
         )}
         {canEdit && dirty && lineProblem && (
@@ -1605,8 +1566,7 @@ function PotCard({ pot, data, canEdit, base, setPay, onEditManual, onPickPayees 
                 {pot.difference > 0 && ` (${fmt(pot.difference)} more than the pot)`}
               </span>
               {canEdit && (
-                <button type="button" onClick={() => onEditManual(pot)}
-                  className="h-10 px-3 rounded-lg border text-xs font-medium touch-manipulation hover:bg-muted">Share amounts</button>
+                <Btn onClick={() => onEditManual(pot)}>Share amounts</Btn>
               )}
             </div>
           )}
@@ -1653,12 +1613,10 @@ function ManualShareModal({ pot, data, base, setPay, onClose }) {
   return (
     <Modal title={`Share ${pot.name}`} onClose={onClose}
       footer={<>
-        <button type="button" onClick={() => save.mutate()} disabled={save.isPending}
-          className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </button>
-        <button type="button" onClick={splitEvenly}
-          className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Split evenly</button>
+        <Btn kind="main" busy={save.isPending} onClick={() => save.mutate()} disabled={save.isPending} className="flex-1">
+           Save
+        </Btn>
+        <Btn onClick={splitEvenly}>Split evenly</Btn>
       </>}>
       <div className={cn('rounded-lg px-3 py-2 text-sm', left === 0 ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-800')}>
         Pot {fmt(pot.total)} · shared {fmt(total)} · {left >= 0 ? `${fmt(left)} left` : `${fmt(-left)} over`}
@@ -1782,11 +1740,10 @@ function TipMoveModal({ data, base, setPay, hasPoints, onClose }) {
   return (
     <Modal title={isMove ? 'Move tips' : action === 'add' ? 'Add to tips' : 'Take out of tips'} onClose={onClose}
       footer={<>
-        <button type="button" onClick={() => save.mutate()} disabled={!!problem || save.isPending}
-          className="flex-1 h-11 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center justify-center gap-1.5">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+        <Btn kind="main" busy={save.isPending} onClick={() => save.mutate()} disabled={!!problem || save.isPending} className="flex-1">
+          
           {verb} {sum > 0 ? show(sum) : ''}
-        </button>
+        </Btn>
       </>}>
       <Segmented value={action} options={MOVE_ACTIONS} className="w-full [&>button]:flex-1"
         onChange={a => { setAction(a); setFrom(''); setTo([]) }} />
@@ -1855,8 +1812,7 @@ function TipMoveModal({ data, base, setPay, hasPoints, onClose }) {
                 <input className={cn(inputCls, 'flex-1')} inputMode="decimal" placeholder="0.00"
                   value={total} onChange={e => setTotal(moneyInput(e.target.value))} />
                 {isMove && (
-                  <button type="button" onClick={() => setTotal(String(available))}
-                    className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">All</button>
+                  <Btn onClick={() => setTotal(String(available))}>All</Btn>
                 )}
               </div>
             </label>
@@ -1890,8 +1846,7 @@ function TipMoveModal({ data, base, setPay, hasPoints, onClose }) {
             </div>
           </div>
           {split === 'percent' && (
-            <button type="button" onClick={() => setPcts(Object.fromEntries(to.map((id, i) => [id, String(splitEvenly(100, to.length)[i])])))}
-              className="h-10 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Split % evenly</button>
+            <Btn onClick={() => setPcts(Object.fromEntries(to.map((id, i) => [id, String(splitEvenly(100, to.length)[i])])))}>Split % evenly</Btn>
           )}
         </>}
 
@@ -2016,17 +1971,11 @@ function PointsCells({ row, totalPoints, spare, canEdit, busy, onNudge }) {
   if (!canEdit) return <td className="px-2 py-1.5 text-right">{points}</td>
   return <>
     <td className="pl-2 py-1.5 w-11">
-      <button type="button" aria-label={`Take half a point off ${row.name} into spare points`}
-        disabled={busy || row.points < POINTS_STEP} onClick={() => onNudge(row.staff_id, 'minus')} className={STEP_BTN}>
-        <Minus className="w-4 h-4" />
-      </button>
+      <IconBtn icon={Minus} label={`Take half a point off ${row.name} into spare points`} disabled={busy || row.points < POINTS_STEP} onClick={() => onNudge(row.staff_id, 'minus')} className="disabled:pointer-events-none" />
     </td>
     <td className="px-2 py-1.5 text-right">{points}</td>
     <td className="pr-2 py-1.5 w-11">
-      <button type="button" aria-label={`Give ${row.name} half a point from spare points`}
-        disabled={busy || spare < POINTS_STEP} onClick={() => onNudge(row.staff_id, 'plus')} className={STEP_BTN}>
-        <Plus className="w-4 h-4" />
-      </button>
+      <IconBtn icon={Plus} label={`Give ${row.name} half a point from spare points`} disabled={busy || spare < POINTS_STEP} onClick={() => onNudge(row.staff_id, 'plus')} className="disabled:pointer-events-none" />
     </td>
   </>
 }
@@ -2183,26 +2132,22 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
             </p>
           </div>
           {canEdit && hasNudges && !confirmHandBack && (
-            <button type="button" onClick={() => setConfirmHandBack('money')}
-              className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+            <Btn onClick={() => setConfirmHandBack('money')}>
               <RotateCcw className="w-4 h-4" /> {hasPointNudges ? 'Undo £ taps' : 'Undo all'}
-            </button>
+            </Btn>
           )}
           {canEdit && hasPointNudges && !confirmHandBack && (
-            <button type="button" onClick={() => setConfirmHandBack('points')}
-              className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+            <Btn onClick={() => setConfirmHandBack('points')}>
               <RotateCcw className="w-4 h-4" /> Undo point taps
-            </button>
+            </Btn>
           )}
           {confirmHandBack && (
             <>
               <span className="text-xs text-muted-foreground">
                 {confirmHandBack === 'points' ? 'Put everyone\'s points back as they were before the +/− taps?' : 'Put this week\'s £ +/− back as they were?'}
               </span>
-              <button type="button" onClick={() => handBack.mutate(confirmHandBack)} disabled={handBack.isPending}
-                className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation">Yes, undo</button>
-              <button type="button" onClick={() => setConfirmHandBack(null)}
-                className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Cancel</button>
+              <Btn kind="danger" onClick={() => handBack.mutate(confirmHandBack)} disabled={handBack.isPending}>Yes, undo</Btn>
+              <Btn onClick={() => setConfirmHandBack(null)}>Cancel</Btn>
             </>
           )}
           {(nudge.error || pointsNudge.error || handBack.error) && (
@@ -2317,10 +2262,9 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-sm font-semibold flex-1">Tip moves and adjustments{moves.length > 0 ? ` (${moves.length})` : ''}</p>
             {canEdit && data.rows.length > 0 && (
-              <button type="button" onClick={() => setMoveOpen(true)}
-                className="h-11 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
+              <Btn kind="main" onClick={() => setMoveOpen(true)}>
                 <Plus className="w-4 h-4" /> New
-              </button>
+              </Btn>
             )}
           </div>
           {moves.length === 0 ? (
@@ -2333,26 +2277,22 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
           {canEdit && moves.length > 1 && (
             <div className="flex flex-wrap items-center gap-2">
               {!confirmReset && hasPointMoves && (
-                <button type="button" onClick={() => setConfirmReset('points')}
-                  className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+                <Btn onClick={() => setConfirmReset('points')}>
                   <RotateCcw className="w-4 h-4" /> Undo all point entries
-                </button>
+                </Btn>
               )}
               {!confirmReset && moves.some(m => m.kind === 'money') && (
-                <button type="button" onClick={() => setConfirmReset('money')}
-                  className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+                <Btn onClick={() => setConfirmReset('money')}>
                   <RotateCcw className="w-4 h-4" /> Undo all £ entries
-                </button>
+                </Btn>
               )}
               {confirmReset && (
                 <>
                   <span className="text-xs text-muted-foreground">
                     {confirmReset === 'points' ? 'Delete every point move and adjustment this week?' : 'Delete every £ move and adjustment this week?'}
                   </span>
-                  <button type="button" onClick={() => reset.mutate(confirmReset)} disabled={reset.isPending}
-                    className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation">Yes, undo</button>
-                  <button type="button" onClick={() => setConfirmReset(null)}
-                    className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Cancel</button>
+                  <Btn kind="danger" onClick={() => reset.mutate(confirmReset)} disabled={reset.isPending}>Yes, undo</Btn>
+                  <Btn onClick={() => setConfirmReset(null)}>Cancel</Btn>
                 </>
               )}
             </div>

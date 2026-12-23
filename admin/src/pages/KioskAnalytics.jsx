@@ -26,6 +26,7 @@ import {
   frameAt, journeySteps, journeyLength, OUTCOME_LABELS, SCREEN_LABELS, OUTCOMES,
 } from '@shared/kioskJourney.js'
 import { PageHeader, usePosVenue, ErrorNote, Btn, Segmented, money } from '@/components/pos/shared'
+import { inputCls } from '@/components/kit'
 
 const isoDate = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
 const dayLabel = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -304,7 +305,7 @@ function Visits({ venueId, query, onOpen }) {
   return (
     <div className="space-y-3" data-testid="ka-visits-list">
       <div className="flex flex-wrap items-center gap-2">
-        <select value={outcome} onChange={e => { setOutcome(e.target.value); setPages(1) }} className={selectCls} aria-label="How the visit ended" data-testid="ka-outcome-filter">
+        <select value={outcome} onChange={e => { setOutcome(e.target.value); setPages(1) }} className={cn(inputCls, 'w-auto')} aria-label="How the visit ended" data-testid="ka-outcome-filter">
           <option value="">Every visit</option>
           {OUTCOMES.map(k => <option key={k} value={k}>{OUTCOME_LABELS[k]}</option>)}
         </select>
@@ -657,13 +658,13 @@ export default function KioskAnalytics() {
                 <DateBox label="From" value={from} onChange={v => { setRange(''); setFrom(v); if (v > to) setTo(v) }} />
                 <DateBox label="To" value={to} onChange={v => { setRange(''); setTo(v); if (v < from) setFrom(v) }} />
                 {(data?.devices?.length || 0) > 1 && (
-                  <select value={deviceId} onChange={e => setDeviceId(e.target.value)} className={selectCls} aria-label="Kiosk" data-testid="ka-device-filter">
+                  <select value={deviceId} onChange={e => setDeviceId(e.target.value)} className={cn(inputCls, 'w-auto')} aria-label="Kiosk" data-testid="ka-device-filter">
                     <option value="">Every kiosk</option>
                     {data.devices.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
                 )}
                 {(data?.designs?.length || 0) > 1 && (
-                  <select value={designId} onChange={e => setDesignId(e.target.value)} className={selectCls} aria-label="Design" data-testid="ka-design-filter">
+                  <select value={designId} onChange={e => setDesignId(e.target.value)} className={cn(inputCls, 'w-auto')} aria-label="Design" data-testid="ka-design-filter">
                     <option value="">Every design</option>
                     {data.designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>

@@ -33,7 +33,8 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { useVenues } from '@/components/staff/shared'
-import { Card, DAY_STARTS, inputCls, btnPrimary, btnOutline, btnDanger } from '@/components/cashRecon/reconShared'
+import { Card, DAY_STARTS, inputCls, btnOutline } from '@/components/cashRecon/reconShared'
+import { Btn } from '@/components/kit'
 
 const ago = at => at ? formatDistanceToNow(new Date(at), { addSuffix: true }) : 'never'
 const day = d => d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : ''
@@ -67,9 +68,9 @@ export default function Integrations() {
           <Plug className="w-5 h-5 text-muted-foreground" />
           <h1 className="text-xl font-bold flex-1">Sales imports</h1>
           {canSetup && !adding && (
-            <button type="button" onClick={() => setAdding(true)} className={btnPrimary}>
+            <Btn kind="main" onClick={() => setAdding(true)}>
               <Plus className="w-4 h-4" /> Connect a till
-            </button>
+            </Btn>
           )}
         </div>
       </div>
@@ -101,7 +102,7 @@ export default function Integrations() {
                 <WebhookShown result={signIn.result?.webhook} system="square" />
               </>
             )}
-            {signIn.state !== 'busy' && <button type="button" onClick={signIn.clear} className={cn(btnOutline, 'w-fit')}>Close</button>}
+            {signIn.state !== 'busy' && <Btn onClick={signIn.clear} className="w-fit">Close</Btn>}
           </Card>
         )}
         {adding && <ConnectForm onDone={() => setAdding(false)} />}
@@ -203,7 +204,7 @@ function ConnectForm({ onDone }) {
     return (
       <Card title="Connected">
         <WebhookShown result={made.webhook} system={system} />
-        <button type="button" onClick={onDone} className={cn(btnPrimary, 'w-fit')}>Done</button>
+        <Btn kind="main" onClick={onDone} className="w-fit">Done</Btn>
       </Card>
     )
   }
@@ -226,9 +227,9 @@ function ConnectForm({ onDone }) {
       {system === 'square' && oauth?.available && (
         <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
           <p className="text-sm">Sign in to Square and allow Macaroonie to read your items and orders. You come back here when it&apos;s done.</p>
-          <button type="button" onClick={signIn} disabled={busy} className={cn(btnPrimary, 'w-fit')}>
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />} Sign in with Square
-          </button>
+          <Btn kind="main" busy={busy} onClick={signIn} disabled={busy} className="w-fit">
+             Sign in with Square
+          </Btn>
           <p className="text-xs text-muted-foreground">Or paste an access token below.</p>
         </div>
       )}
@@ -263,10 +264,10 @@ function ConnectForm({ onDone }) {
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className={btnOutline}>Cancel</button>
-        <button type="button" onClick={save} disabled={!name.trim() || token.trim().length < 8 || busy} className={btnPrimary}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Check and connect
-        </button>
+        <Btn onClick={onDone}>Cancel</Btn>
+        <Btn kind="main" busy={busy} onClick={save} disabled={!name.trim() || token.trim().length < 8 || busy}>
+           Check and connect
+        </Btn>
       </div>
     </Card>
   )
@@ -292,10 +293,9 @@ function WebhookShown({ result, system = 'loyverse' }) {
       {result.url && (
         <div className="flex flex-wrap items-center gap-2">
           <code className="text-xs break-all flex-1 min-w-[200px] rounded-lg border bg-background px-2 py-2">{result.url}</code>
-          <button type="button" className={btnOutline}
-            onClick={() => { navigator.clipboard?.writeText(result.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }).catch(() => {}) }}>
+          <Btn onClick={() => { navigator.clipboard?.writeText(result.url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) }).catch(() => {}) }}>
             {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? 'Copied' : 'Copy'}
-          </button>
+          </Btn>
         </div>
       )}
     </div>
@@ -344,10 +344,9 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
     <Card
       title={<span className="flex items-center gap-2 flex-wrap">{c.system_label}: {c.name} <StatusPill conn={c} /></span>}
       action={canManage && c.status !== 'paused' && (
-        <button type="button" disabled={!!busy} className={cn(btnOutline, 'bg-background')}
-          onClick={() => run('sync', async () => { await api.post(`/integrations/connections/${c.id}/sync`, {}); setNote({ text: 'Sync queued: it runs in the background.' }); refresh() })}>
-          {busy === 'sync' ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Sync now
-        </button>
+        <Btn busy={busy === 'sync'} disabled={!!busy} onClick={() => run('sync', async () => { await api.post(`/integrations/connections/${c.id}/sync`, {}); setNote({ text: 'Sync queued: it runs in the background.' }); refresh() })}>
+          {!(busy === 'sync') && <RefreshCw className="w-4 h-4" />} Sync now
+        </Btn>
       )}
     >
       <div className="grid gap-2 sm:grid-cols-2 text-sm">
@@ -403,15 +402,14 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
             {c.webhook.last_at && <span className="text-muted-foreground"> · last call {ago(c.webhook.last_at)}</span>}
           </span>
           {canSetup && square && c.webhook.set && (
-            <button type="button" disabled={!!busy} className={btnOutline} onClick={() => { setSigKey(''); setMode('signature') }}>
+            <Btn disabled={!!busy} onClick={() => { setSigKey(''); setMode('signature') }}>
               Signature key
-            </button>
+            </Btn>
           )}
           {canSetup && (
-            <button type="button" disabled={!!busy} className={btnOutline}
-              onClick={() => run('webhook', async () => { setWebhook(await api.post(`/integrations/connections/${c.id}/webhook`, {})); refresh() })}>
-              {busy === 'webhook' && <Loader2 className="w-4 h-4 animate-spin" />} New webhook address
-            </button>
+            <Btn busy={busy === 'webhook'} disabled={!!busy} onClick={() => run('webhook', async () => { setWebhook(await api.post(`/integrations/connections/${c.id}/webhook`, {})); refresh() })}>
+               New webhook address
+            </Btn>
           )}
         </div>
         {webhook && <WebhookShown result={webhook} system={c.system} />}
@@ -424,17 +422,15 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
             </label>
             <p className="text-xs text-muted-foreground">With it, a call to the address must carry Square&apos;s signature. Kept sealed, never shown again.</p>
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
+              <Btn onClick={() => setMode(null)}>Cancel</Btn>
               {c.webhook.signed && (
-                <button type="button" className={btnOutline} disabled={!!busy}
-                  onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: null }); setMode(null); refresh() })}>
+                <Btn disabled={!!busy} onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: null }); setMode(null); refresh() })}>
                   Remove key
-                </button>
+                </Btn>
               )}
-              <button type="button" className={btnPrimary} disabled={sigKey.trim().length < 8 || !!busy}
-                onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: sigKey.trim() }); setMode(null); setNote({ text: 'Signature key saved.' }); refresh() })}>
+              <Btn kind="main" disabled={sigKey.trim().length < 8 || !!busy} onClick={() => run('sig', async () => { await api.patch(`/square/connections/${c.id}`, { signature_key: sigKey.trim() }); setMode(null); setNote({ text: 'Signature key saved.' }); refresh() })}>
                 Save key
-              </button>
+              </Btn>
             </div>
           </div>
         )}
@@ -446,22 +442,20 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
 
       {canSetup && !mode && (
         <div className="flex flex-wrap gap-2 pt-1">
-          <button type="button" className={btnOutline} onClick={() => setMode('link')}><Link2 className="w-4 h-4" /> Link a venue</button>
-          <button type="button" disabled={!!busy} className={btnOutline}
-            onClick={() => run('check', async () => {
+          <Btn onClick={() => setMode('link')}><Link2 className="w-4 h-4" /> Link a venue</Btn>
+          <Btn busy={busy === 'check'} disabled={!!busy} onClick={() => run('check', async () => {
               const r = await api.post(`/${c.system}/connections/${c.id}/test`)
               setNote(r.ok ? { text: 'The token works.' } : { error: true, text: r.error })
               refresh()
             })}>
-            {busy === 'check' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Check token
-          </button>
-          <button type="button" className={btnOutline} onClick={() => { setName(c.name); setMode('rename') }}><Pencil className="w-4 h-4" /> Rename</button>
-          <button type="button" className={btnOutline} onClick={() => { setToken(''); setMode('token') }}>Replace token</button>
-          <button type="button" disabled={!!busy} className={btnOutline}
-            onClick={() => run('pause', async () => { await api.patch(`/integrations/connections/${c.id}`, { status: c.status === 'paused' ? 'active' : 'paused' }); refresh() })}>
+            {!(busy === 'check') && <Check className="w-4 h-4" />} Check token
+          </Btn>
+          <Btn onClick={() => { setName(c.name); setMode('rename') }}><Pencil className="w-4 h-4" /> Rename</Btn>
+          <Btn onClick={() => { setToken(''); setMode('token') }}>Replace token</Btn>
+          <Btn disabled={!!busy} onClick={() => run('pause', async () => { await api.patch(`/integrations/connections/${c.id}`, { status: c.status === 'paused' ? 'active' : 'paused' }); refresh() })}>
             {c.status === 'paused' ? <><Play className="w-4 h-4" /> Resume</> : <><Pause className="w-4 h-4" /> Pause</>}
-          </button>
-          <button type="button" className={cn(btnOutline, 'text-destructive')} onClick={() => setMode('remove')}><Trash2 className="w-4 h-4" /> Disconnect</button>
+          </Btn>
+          <Btn onClick={() => setMode('remove')}><Trash2 className="w-4 h-4" /> Disconnect</Btn>
         </div>
       )}
 
@@ -469,11 +463,10 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
       {mode === 'rename' && (
         <div className="flex flex-wrap gap-2">
           <input value={name} onChange={e => setName(e.target.value)} className={cn(inputCls, 'flex-1 min-w-[200px]')} />
-          <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-          <button type="button" className={btnPrimary} disabled={!name.trim() || !!busy}
-            onClick={() => run('rename', async () => { await api.patch(`/integrations/connections/${c.id}`, { name: name.trim() }); setMode(null); refresh() })}>
+          <Btn onClick={() => setMode(null)}>Cancel</Btn>
+          <Btn kind="main" disabled={!name.trim() || !!busy} onClick={() => run('rename', async () => { await api.patch(`/integrations/connections/${c.id}`, { name: name.trim() }); setMode(null); refresh() })}>
             Save
-          </button>
+          </Btn>
         </div>
       )}
       {mode === 'token' && (
@@ -486,11 +479,10 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
             <p className="text-xs text-muted-foreground">A pasted token takes the place of the Square sign-in for this account.</p>
           )}
           <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnPrimary} disabled={token.trim().length < 8 || !!busy}
-              onClick={() => run('token', async () => { await api.patch(`/${c.system}/connections/${c.id}`, { access_token: token.trim() }); setMode(null); refresh() })}>
-              {busy === 'token' && <Loader2 className="w-4 h-4 animate-spin" />} Check and replace
-            </button>
+            <Btn onClick={() => setMode(null)}>Cancel</Btn>
+            <Btn kind="main" busy={busy === 'token'} disabled={token.trim().length < 8 || !!busy} onClick={() => run('token', async () => { await api.patch(`/${c.system}/connections/${c.id}`, { access_token: token.trim() }); setMode(null); refresh() })}>
+               Check and replace
+            </Btn>
           </div>
         </div>
       )}
@@ -503,11 +495,10 @@ function ConnectionCard({ conn: c, canManage, canSetup }) {
             {square && c.auth_kind === 'oauth' ? ' Macaroonie\'s access to the Square account is given back.' : ''}
           </p>
           <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnDanger} disabled={!!busy}
-              onClick={() => run('remove', async () => { await api.delete(`/integrations/connections/${c.id}`); setMode(null); refresh() })}>
+            <Btn onClick={() => setMode(null)}>Cancel</Btn>
+            <Btn kind="danger" disabled={!!busy} onClick={() => run('remove', async () => { await api.delete(`/integrations/connections/${c.id}`); setMode(null); refresh() })}>
               Yes, disconnect
-            </button>
+            </Btn>
           </div>
         </div>
       )}
@@ -574,21 +565,20 @@ function VenueRow({ conn: c, v, canManage, canSetup, onChanged }) {
       {!mode && (canManage || canSetup) && (
         <div className="flex flex-wrap gap-2">
           {canManage && c.status !== 'paused' && (
-            <button type="button" className={btnOutline} onClick={() => setMode('history')}><History className="w-4 h-4" /> Fetch history</button>
+            <Btn onClick={() => setMode('history')}><History className="w-4 h-4" /> Fetch history</Btn>
           )}
-          {canSetup && <button type="button" className={btnOutline} onClick={() => setMode('edit')}><Pencil className="w-4 h-4" /> Change {c.system === 'square' ? 'location' : 'store'} or day start</button>}
-          {canSetup && <button type="button" className={cn(btnOutline, 'text-destructive')} onClick={() => setMode('unlink')}>Unlink</button>}
+          {canSetup && <Btn onClick={() => setMode('edit')}><Pencil className="w-4 h-4" /> Change {c.system === 'square' ? 'location' : 'store'} or day start</Btn>}
+          {canSetup && <Btn onClick={() => setMode('unlink')}>Unlink</Btn>}
         </div>
       )}
       {mode === 'history' && (
         <div className="rounded-xl border bg-muted/30 p-3 space-y-2">
           <p className="text-sm">Fetch the last 13 months of {v.venue_name}&apos;s receipts again? Receipts already kept are updated, not doubled. It runs in the background.</p>
           <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnPrimary} disabled={busy}
-              onClick={() => run(() => api.post(`/integrations/connections/${c.id}/venues/${v.venue_id}/history`, {}))}>
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, fetch
-            </button>
+            <Btn onClick={() => setMode(null)}>Cancel</Btn>
+            <Btn kind="main" busy={busy} disabled={busy} onClick={() => run(() => api.post(`/integrations/connections/${c.id}/venues/${v.venue_id}/history`, {}))}>
+               Yes, fetch
+            </Btn>
           </div>
         </div>
       )}
@@ -597,11 +587,10 @@ function VenueRow({ conn: c, v, canManage, canSetup, onChanged }) {
         <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 space-y-2">
           <p className="text-sm">Unlink {v.venue_name} from {c.system_label}?{c.system === 'loyverse' ? ' Its cash-up mapping goes;' : ''} the receipts already kept stay.</p>
           <div className="flex justify-end gap-2">
-            <button type="button" className={btnOutline} onClick={() => setMode(null)}>Cancel</button>
-            <button type="button" className={btnDanger} disabled={busy}
-              onClick={() => run(() => api.delete(`/integrations/connections/${c.id}/venues/${v.venue_id}`))}>
+            <Btn onClick={() => setMode(null)}>Cancel</Btn>
+            <Btn kind="danger" disabled={busy} onClick={() => run(() => api.delete(`/integrations/connections/${c.id}/venues/${v.venue_id}`))}>
               Yes, unlink
-            </button>
+            </Btn>
           </div>
         </div>
       )}
@@ -669,10 +658,10 @@ function LinkForm({ conn: c, venue = null, onDone }) {
       {storesError && <p className="text-sm text-destructive">{storesError.message}</p>}
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
-        <button type="button" className={btnOutline} onClick={onDone}>Cancel</button>
-        <button type="button" className={btnPrimary} disabled={!venueId || !storeId || busy} onClick={save}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </button>
+        <Btn onClick={onDone}>Cancel</Btn>
+        <Btn kind="main" busy={busy} disabled={!venueId || !storeId || busy} onClick={save}>
+           Save
+        </Btn>
       </div>
     </div>
   )

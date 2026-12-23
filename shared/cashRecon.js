@@ -162,7 +162,7 @@ export function cashWeek(days, cashWages = 0) {
 }
 
 /** Why a submitted day's figures are refused: the day PUT's 422, and the line above the day view's locked boxes. */
-export const DAY_SUBMITTED = 'This day is submitted. An owner or admin can unsubmit it to change it.'
+export const DAY_SUBMITTED = 'This day is sent in. An owner or admin can open it again to change it.'
 
 const ENTERED = ['income', 'other_in', 'income_left_out', 'takings', 'service_charges', 'expenses', 'card_expenses']
 

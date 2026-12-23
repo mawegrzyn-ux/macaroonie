@@ -18,7 +18,7 @@ import { format, parseISO } from 'date-fns'
 import { Trash2, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { DateButton, ErrorNote, Field, IconBtn, inputCls } from '@/components/kit'
+import { DateButton, ErrorNote, Field, IconBtn, inputCls, Btn } from '@/components/kit'
 import { addDays as addYmd, mondayOf } from '@shared/reports/period.js'
 import { PAY_METHODS } from '@shared/payMethod.js'
 import { potSwitchSteps } from '@shared/tipPots.js'
@@ -953,13 +953,11 @@ export function RuleSaveConfirm({ rs, names, yesFrom = 'Yes, change from', yesEv
     <div ref={ref} className="w-full rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2" data-testid="rule-confirm">
       <ImpactWords week={week} impact={impact} names={names} />
       <div ref={buttonsRef} className="flex flex-wrap gap-2">
-        <button type="button" onClick={rs.confirm} disabled={rs.busy}
-          className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-          {rs.busy && <Loader2 className="w-4 h-4 animate-spin" />}
+        <Btn kind="danger" busy={rs.busy} onClick={rs.confirm} disabled={rs.busy}>
+          
           {rs.asksEvery ? yesEvery : `${yesFrom} ${shortWeek(week)}`}
-        </button>
-        <button type="button" onClick={rs.cancel} disabled={rs.busy}
-          className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">Cancel</button>
+        </Btn>
+        <Btn onClick={rs.cancel} disabled={rs.busy}>Cancel</Btn>
       </div>
     </div>
   )
@@ -1006,10 +1004,9 @@ export function RuleSaveButtons({ rs, week, dated, disabled, label = 'Save', gro
         {every ? `${label} for every week` : dated ? `${label} from ${shortWeek(from)}` : label}
       </button>
       {dated && !every && (
-        <button type="button" onClick={() => rs.saveEveryWeek()} disabled={off}
-          className="h-12 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+        <Btn onClick={() => rs.saveEveryWeek()} disabled={off}>
           {label} for every week
-        </button>
+        </Btn>
       )}
     </>
   )
@@ -1158,15 +1155,13 @@ export function RuleDelete({ words, send, onDone, onCancel, thisWeek, names, del
         {blocked && <p className="text-xs font-medium text-red-900" data-testid="rule-delete-blocked">{blocked}</p>}
         <div className="flex flex-wrap gap-2">
           {yes && (
-            <button type="button" onClick={go} disabled={busy || !reply}
-              className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-              {(busy || !reply) && <Loader2 className="w-4 h-4 animate-spin" />} {yes}
-            </button>
+            <Btn kind="danger" busy={busy || !reply} onClick={go} disabled={busy || !reply}>
+               {yes}
+            </Btn>
           )}
-          <button type="button" onClick={onCancel} disabled={busy}
-            className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+          <Btn onClick={onCancel} disabled={busy}>
             {switchOff && !planned ? 'Close' : 'Cancel'}
-          </button>
+          </Btn>
         </div>
       </div>
       <ErrorNote error={error} />
@@ -1286,15 +1281,13 @@ function RemoveConfirm({ entry, rows, names, onDone, onCancel }) {
         {t?.blocked && <p className="text-xs font-medium text-red-900" data-testid="rule-remove-blocked">{t.blocked}</p>}
         <div className="flex flex-wrap gap-2">
           {reply && !t.blocked && (
-            <button type="button" onClick={yes} disabled={busy}
-              className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, remove
-            </button>
+            <Btn kind="danger" busy={busy} onClick={yes} disabled={busy}>
+               Yes, remove
+            </Btn>
           )}
-          <button type="button" onClick={onCancel} disabled={busy}
-            className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+          <Btn onClick={onCancel} disabled={busy}>
             {t?.blocked ? 'Close' : 'Cancel'}
-          </button>
+          </Btn>
         </div>
       </div>
       <ErrorNote error={error} />
@@ -1351,11 +1344,9 @@ export function RuleChangeList({ changes, names, canRemove, onRemoved, empty = '
               )}
             </div>
             {canRemove && !potSwitch && asking !== e.key && (
-              <button type="button" onClick={() => setAsking(e.key)}
-                aria-label={`Remove the ${e.pay ? 'pay ' : ''}change from ${wcText(c.from_week)}`}
-                className="h-12 px-3 shrink-0 rounded-lg border text-xs font-medium text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation">
+              <Btn onClick={() => setAsking(e.key)} aria-label={`Remove the ${e.pay ? 'pay ' : ''}change from ${wcText(c.from_week)}`}>
                 Remove
-              </button>
+              </Btn>
             )}
             {canRemove && !potSwitch && asking === e.key && (
               <RemoveConfirm entry={e} rows={all} names={names} onCancel={() => setAsking(null)}

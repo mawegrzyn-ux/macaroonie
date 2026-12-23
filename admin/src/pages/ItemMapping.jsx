@@ -31,8 +31,9 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { Modal } from '@/components/staff/shared'
-import { Card, inputCls, btnPrimary, btnOutline, btnDanger } from '@/components/cashRecon/reconShared'
+import { Card, inputCls, btnOutline } from '@/components/cashRecon/reconShared'
 import { Suggestions, PepperProposals, PatternEditor, patternWords, CreateMissing, CopyFromVenue } from '@/components/cashRecon/MappingTools'
+import { Btn, IconBtn } from '@/components/kit'
 
 const pence = p => (p < 0 ? '-' : '') + '£' + (Math.abs(Number(p) || 0) / 100).toFixed(2)
 const dayLabel = d => (d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : '')
@@ -336,9 +337,9 @@ function Rules({ data, canManage, venueId, onEdit, onNew }) {
     <Card title={'Rules (' + rules.length + ')'}>
       {canManage && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={btnOutline} onClick={() => onNew('combination')}><Plus className="w-4 h-4" /> Combination</button>
-          <button type="button" className={btnOutline} onClick={() => onNew('axis')}><Layers className="w-4 h-4" /> Option axis</button>
-          <button type="button" className={btnOutline} onClick={() => onNew('pattern')} data-testid="new-pattern"><Wand2 className="w-4 h-4" /> Pattern</button>
+          <Btn onClick={() => onNew('combination')}><Plus className="w-4 h-4" /> Combination</Btn>
+          <Btn onClick={() => onNew('axis')}><Layers className="w-4 h-4" /> Option axis</Btn>
+          <Btn onClick={() => onNew('pattern')} data-testid="new-pattern"><Wand2 className="w-4 h-4" /> Pattern</Btn>
         </div>
       )}
       {!rules.length && <p className="text-sm text-muted-foreground">No rules yet. Tap an item in the catalogue to map it.</p>}
@@ -389,7 +390,7 @@ function DishPicker({ dishes, value, onPick, placeholder = 'Search dishes', disa
           <Check className="w-4 h-4 text-primary" />
           <span className="flex-1 text-sm font-medium truncate">{chosen.name}</span>
           <span className="text-xs text-muted-foreground">{chosen.price_pence != null ? pence(chosen.price_pence) : ''}</span>
-          {!disabled && <button type="button" onClick={() => onPick(null)} className="h-12 w-12 -mr-3 flex items-center justify-center touch-manipulation" aria-label="Clear"><X className="w-4 h-4" /></button>}
+          {!disabled && <IconBtn icon={X} label="Clear" onClick={() => onPick(null)} className="-mr-3" />}
         </div>
       )}
       {!disabled && (
@@ -442,7 +443,7 @@ function OptionPicker({ groups, dishGroupIds, value, onChange, disabled, single 
         </div>
       ))}
       {dishGroupIds && !more && groups.length > shown.length && (
-        <button type="button" className={btnOutline} onClick={() => setMore(true)} disabled={disabled}>More option groups</button>
+        <Btn onClick={() => setMore(true)} disabled={disabled}>More option groups</Btn>
       )}
       {!groups.length && <p className="text-sm text-muted-foreground">No option groups yet.</p>}
     </div>
@@ -539,24 +540,24 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
   return (
     <Modal title={(r.id ? (ro ? 'Rule' : 'Change rule') : 'New rule') + (thingName ? ': ' + thingName : '')} onClose={onClose}
       footer={<>
-        <button type="button" className={btnOutline} onClick={runPreview} disabled={!!busy}>
-          {busy === 'preview' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />} Preview
-        </button>
-        {canManage && <button type="button" className={btnPrimary} onClick={save} disabled={!!busy} data-testid="rule-save">
-          {busy === 'save' && <Loader2 className="w-4 h-4 animate-spin" />} Save rule
-        </button>}
+        <Btn busy={busy === 'preview'} onClick={runPreview} disabled={!!busy}>
+          {!(busy === 'preview') && <Eye className="w-4 h-4" />} Preview
+        </Btn>
+        {canManage && <Btn kind="main" busy={busy === 'save'} onClick={save} disabled={!!busy} data-testid="rule-save">
+           Save rule
+        </Btn>}
         {canManage && r.id && !confirmDelete && (
-          <button type="button" className={cn(btnOutline, 'ml-auto text-destructive')} onClick={() => setConfirmDelete(true)} disabled={!!busy}>
+          <Btn onClick={() => setConfirmDelete(true)} disabled={!!busy} className="ml-auto">
             <Trash2 className="w-4 h-4" /> Delete
-          </button>
+          </Btn>
         )}
         {confirmDelete && (
           <span className="ml-auto flex flex-wrap items-center gap-2">
             <span className="text-sm">Delete this rule?</span>
-            <button type="button" className={btnOutline} onClick={() => setConfirmDelete(false)}>Keep it</button>
-            <button type="button" className={btnDanger} onClick={remove} disabled={!!busy} data-testid="rule-delete-confirm">
-              {busy === 'delete' && <Loader2 className="w-4 h-4 animate-spin" />} Yes, delete
-            </button>
+            <Btn onClick={() => setConfirmDelete(false)}>Keep it</Btn>
+            <Btn kind="danger" busy={busy === 'delete'} onClick={remove} disabled={!!busy} data-testid="rule-delete-confirm">
+               Yes, delete
+            </Btn>
           </span>
         )}
       </>}>
@@ -676,7 +677,7 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
                   {r.target_item_ids.map(id => (
                     <div key={id} className="flex items-center gap-2 rounded-xl border px-3 min-h-[48px]">
                       <span className="flex-1 text-sm">{dishes.find(d => d.id === id)?.name || 'A dish'}</span>
-                      {!ro && <button type="button" className="h-12 w-12 -mr-3 flex items-center justify-center touch-manipulation" aria-label="Remove" onClick={() => set({ target_item_ids: r.target_item_ids.filter(x => x !== id) })}><X className="w-4 h-4" /></button>}
+                      {!ro && <IconBtn icon={X} label="Remove" onClick={() => set({ target_item_ids: r.target_item_ids.filter(x => x !== id) })} className="-mr-3" />}
                     </div>
                   ))}
                   {!ro && <BundleAdd dishes={plain.filter(d => d.id !== r.target_item_id && !r.target_item_ids.includes(d.id))} onAdd={id => set({ target_item_ids: [...r.target_item_ids, id] })} />}
@@ -715,7 +716,7 @@ function RuleEditor({ draft, data, menu, connectionId, venueId, canManage, onClo
 
 function BundleAdd({ dishes, onAdd }) {
   const [open, setOpen] = useState(false)
-  if (!open) return <button type="button" className={btnOutline} onClick={() => setOpen(true)}><Plus className="w-4 h-4" /> Add a dish</button>
+  if (!open) return <Btn onClick={() => setOpen(true)}><Plus className="w-4 h-4" /> Add a dish</Btn>
   return <DishPicker dishes={dishes} value={null} onPick={id => { if (id) onAdd(id); setOpen(false) }} />
 }
 

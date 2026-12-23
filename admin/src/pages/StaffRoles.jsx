@@ -13,11 +13,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Plus, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
   useRotaSetup, PageHeader, SortableRows, Modal, Field, inputCls, ConfirmDelete, ErrorNote,
   RuleWeekField, useRuleSave, RuleSaveButtons, ruleNames,
 } from '@/components/staff/shared'
+import { Btn } from '@/components/kit'
 
 // The name and Active (offered in the pickers) apply to every week; the
 // multiplier from a week, sent only when it changed. Any edit closes an
@@ -86,10 +87,9 @@ export default function StaffRoles() {
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={BadgeCheck} title="Job roles">
         {canManage && (
-          <button type="button" onClick={() => setEditing('new')}
-            className="h-12 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
+          <Btn kind="main" onClick={() => setEditing('new')}>
             <Plus className="w-4 h-4" /> Add role
-          </button>
+          </Btn>
         )}
       </PageHeader>
       <div className="flex-1 overflow-y-auto">

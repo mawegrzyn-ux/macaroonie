@@ -30,7 +30,7 @@ import { format } from 'date-fns'
 import { UsersRound, Plus, Loader2, LogOut, CalendarOff, ChevronDown, History } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { PlainForm } from '@/components/forms/PlainForm'
 import { CustomFieldsCard } from '@/components/forms/CustomFields'
 import { cn } from '@/lib/utils'
@@ -42,6 +42,7 @@ import {
   DateButton, fmtDay, addDay, staffStanding,
   wcText, RuleWeekField, useRuleSave, RuleSaveButtons, RuleChangeList, ruleNames, DeleteButton, useIntoView,
 } from '@/components/staff/shared'
+import { Btn } from '@/components/kit'
 
 const todayStr = () => format(new Date(), 'yyyy-MM-dd')
 
@@ -64,12 +65,10 @@ function ClearConfirm({ text, confirmLabel, onConfirm, onCancel, busy }) {
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
       <p className="text-xs text-amber-900">{text}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={onConfirm} disabled={busy}
-          className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-xs font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-          {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {confirmLabel}
-        </button>
-        <button type="button" onClick={onCancel}
-          className="h-11 px-3 rounded-lg border text-xs touch-manipulation hover:bg-muted">Cancel</button>
+        <Btn kind="danger" busy={busy} onClick={onConfirm} disabled={busy}>
+           {confirmLabel}
+        </Btn>
+        <Btn onClick={onCancel}>Cancel</Btn>
       </div>
     </div>
   )
@@ -137,10 +136,8 @@ function LeavingSection({ venueId, person }) {
               text={`${person.name} goes back on the rota from ${fmtDay(addDay(person.left_on))}. Rota entries taken off when the date was set are not put back.`} />
           ) : (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={startEdit}
-                className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Change date</button>
-              <button type="button" onClick={() => setAskClear(true)}
-                className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Clear leaving date</button>
+              <Btn onClick={startEdit}>Change date</Btn>
+              <Btn onClick={() => setAskClear(true)}>Clear leaving date</Btn>
             </div>
           )}
         </div>
@@ -149,8 +146,7 @@ function LeavingSection({ venueId, person }) {
           <p className="text-xs text-muted-foreground">
             For someone who has resigned or been let go. They stay on the rota up to their last working day, and earlier weeks keep showing them.
           </p>
-          <button type="button" onClick={startEdit}
-            className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Set a leaving date</button>
+          <Btn onClick={startEdit}>Set a leaving date</Btn>
         </div>
       ))}
       {open && (
@@ -166,12 +162,10 @@ function LeavingSection({ venueId, person }) {
               text={`This takes ${entriesText(pending.entries)} after ${fmtDay(date)} off the rota. Clearing the date later doesn't put them back.`} />
           ) : (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => check.mutate()} disabled={!date || busy}
-                className="h-11 px-3 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save leaving date
-              </button>
-              <button type="button" onClick={() => { setOpen(false); check.reset(); apply.reset() }}
-                className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+              <Btn kind="main" busy={busy} onClick={() => check.mutate()} disabled={!date || busy}>
+                 Save leaving date
+              </Btn>
+              <Btn onClick={() => { setOpen(false); check.reset(); apply.reset() }}>Cancel</Btn>
             </div>
           )}
         </div>
@@ -251,11 +245,10 @@ function OffPeriodsSection({ venueId, person }) {
       {current.length > 0 && <div className="rounded-lg border divide-y">{current.map(row)}</div>}
       {past.length > 0 && (
         <div className="space-y-2">
-          <button type="button" onClick={() => setShowPast(v => !v)}
-            className="h-11 px-2 -ml-2 rounded-lg text-xs text-muted-foreground touch-manipulation hover:bg-muted flex items-center gap-1">
+          <Btn kind="quiet" onClick={() => setShowPast(v => !v)} className="-ml-2">
             <ChevronDown className={cn('w-4 h-4 transition-transform', showPast && 'rotate-180')} />
             {showPast ? 'Hide' : 'Show'} {past.length} past period{past.length === 1 ? '' : 's'}
-          </button>
+          </Btn>
           {showPast && <div className="rounded-lg border divide-y">{past.map(row)}</div>}
         </div>
       )}
@@ -278,20 +271,17 @@ function OffPeriodsSection({ venueId, person }) {
               text={`This takes ${entriesText(pending.entries)} between ${fmtDay(from)} and ${fmtDay(to)} off the rota. Removing the period later doesn't put them back.`} />
           ) : (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => check.mutate()} disabled={bad || busy}
-                className="h-11 px-3 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-                {busy && <Loader2 className="w-4 h-4 animate-spin" />} Add period
-              </button>
-              <button type="button" onClick={() => { setOpen(false); setPending(null); check.reset(); add.reset() }}
-                className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+              <Btn kind="main" busy={busy} onClick={() => check.mutate()} disabled={bad || busy}>
+                 Add period
+              </Btn>
+              <Btn onClick={() => { setOpen(false); setPending(null); check.reset(); add.reset() }}>Cancel</Btn>
             </div>
           )}
         </div>
       ) : (
-        <button type="button" onClick={() => { setFrom(today); setTo(today); setNote(''); setDone(null); check.reset(); add.reset(); setOpen(true) }}
-          className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted flex items-center gap-1.5">
+        <Btn onClick={() => { setFrom(today); setTo(today); setNote(''); setDone(null); check.reset(); add.reset(); setOpen(true) }}>
           <Plus className="w-4 h-4" /> Add a period off the rota
-        </button>
+        </Btn>
       )}
       {done && <p className="text-xs text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">{done}</p>}
       <ErrorNote error={check.error || add.error || remove.error} />
@@ -403,14 +393,12 @@ function StaffDelete({ name, busy, onYes, onCancel }) {
         inactive instead, so the weeks they are in keep them.
       </p>
       <div ref={buttonsRef} className="flex flex-wrap gap-2">
-        <button type="button" onClick={onYes} disabled={busy}
-          className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Yes, delete
-        </button>
-        <button type="button" onClick={onCancel} disabled={busy}
-          className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+        <Btn kind="danger" busy={busy} onClick={onYes} disabled={busy}>
+           Yes, delete
+        </Btn>
+        <Btn onClick={onCancel} disabled={busy}>
           Cancel
-        </button>
+        </Btn>
       </div>
     </div>
   )
@@ -648,10 +636,9 @@ export default function Staff() {
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader icon={UsersRound} title="Staff">
         {canManage && (
-          <button type="button" onClick={() => setEditing('new')} disabled={!venueId}
-            className="h-10 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
+          <Btn kind="main" onClick={() => setEditing('new')} disabled={!venueId}>
             <Plus className="w-4 h-4" /> Add staff
-          </button>
+          </Btn>
         )}
       </PageHeader>
 
@@ -678,11 +665,10 @@ export default function Staff() {
           )}
           {left.length > 0 && (
             <div className="space-y-2 pt-2">
-              <button type="button" onClick={() => setShowLeft(v => !v)} aria-expanded={showLeft}
-                className="h-11 px-2 -ml-2 rounded-lg text-sm font-medium touch-manipulation hover:bg-muted flex items-center gap-1.5">
+              <Btn kind="quiet" onClick={() => setShowLeft(v => !v)} aria-expanded={showLeft} className="-ml-2">
                 <ChevronDown className={cn('w-4 h-4 transition-transform', showLeft && 'rotate-180')} />
                 Left ({left.length})
-              </button>
+              </Btn>
               {showLeft && (
                 <>
                   <p className="text-xs text-muted-foreground">

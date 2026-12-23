@@ -55,6 +55,7 @@ import { PepperDay } from './PepperDay'
 import { PepperNotes, PepperReview, verdictsByDay, reviewChannels, VERDICT_CLS } from './PepperNotes'
 import { useWeekLocal, HeadWeather, LocalMark, PaceChip, paceOf, headWords, missingWords } from './dayHead'
 import { keptWork } from '@/components/layout/leaveGuard'
+import { inputCls, Btn } from '@/components/kit'
 
 // ── The draft cache ─────────────────────────────────────────
 
@@ -363,8 +364,7 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
         aria-label={`${channel === 'all' ? 'Your forecast' : model.channelLabel(channel)} ${p.span === 'week' ? 'for the week' : format(parseISO(p.day), 'EEEE d MMMM')}${p.span === 'part' ? ', ' + model.partName(p.part_id) : ''}`}
         data-testid="fc-input" data-day={p.day} data-part={p.part_id || (p.span === 'part' ? 'rest' : '')} data-channel={channel}
         placeholder={model.symbol}
-        className={cn('h-12 w-full min-w-0 rounded-lg border bg-background px-2 text-right text-sm tabular-nums touch-manipulation',
-          'focus:outline-none focus:ring-2 focus:ring-primary/40', wrong && 'border-red-500 ring-1 ring-red-500')} />
+        className={cn(inputCls, 'min-w-0 text-right tabular-nums', wrong && 'border-red-500 ring-1 ring-red-500')} />
     )
   }
 
@@ -479,11 +479,9 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
           const f = figureOf(col)
           return (
             <td key={col} className={cellCls(col, data, model)} data-day={col}>
-              <button type="button" onClick={() => setDetail(col)} data-testid="fc-pepper" data-day={col} data-pence={f?.pence ?? ''}
-                aria-label={`Pepper's figure for ${format(parseISO(col), 'EEEE d MMMM')}: open the day`}
-                className="w-full min-h-[48px] pl-1 pr-0 rounded-lg text-right tabular-nums text-violet-700 dark:text-violet-300 hover:bg-muted touch-manipulation">
+              <Btn kind="quiet" onClick={() => setDetail(col)} data-testid="fc-pepper" data-day={col} data-pence={f?.pence ?? ''} aria-label={`Pepper's figure for ${format(parseISO(col), 'EEEE d MMMM')}: open the day`} className="w-full text-right tabular-nums">
                 {f == null || f.pence == null ? <span className="text-muted-foreground">-</span> : f.closed ? <span className="text-xs">Closed</span> : money(f.pence)}
-              </button>
+              </Btn>
             </td>
           )
         })}
@@ -652,15 +650,13 @@ export function ForecastWeek({ venueId, week, canUse, canManage, saveRef, onTab 
         <div className="border-t px-4 py-3 flex flex-wrap items-center gap-2">
           {canUse && (
             <>
-              <button type="button" onClick={save} disabled={!dirty || saving || bad.length > 0} data-testid="fc-save"
-                className="h-12 px-5 inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
+              <Btn kind="main" onClick={save} disabled={!dirty || saving || bad.length > 0} data-testid="fc-save">
                 <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save'}
-              </button>
+              </Btn>
               {dirty && (
-                <button type="button" onClick={discard} data-testid="fc-discard"
-                  className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border text-sm touch-manipulation hover:bg-muted">
+                <Btn onClick={discard} data-testid="fc-discard">
                   <RotateCcw className="w-4 h-4" /> Discard
-                </button>
+                </Btn>
               )}
             </>
           )}
@@ -714,16 +710,14 @@ function PepperLine({ data, canUse, allStarted, proposing, onPropose, onTake, no
       {canUse && (
         <div className="flex flex-wrap items-center gap-2">
           {data.proposal?.can_propose && (
-            <button type="button" onClick={onPropose} disabled={proposing} data-testid="fc-propose"
-              className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+            <Btn onClick={onPropose} disabled={proposing} data-testid="fc-propose">
               <Sparkles className="w-4 h-4" /> {proposing ? 'Pepper is working...' : "Make Pepper's figures"}
-            </button>
+            </Btn>
           )}
           {p && !allStarted && (
-            <button type="button" onClick={onTake} data-testid="fc-take"
-              className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted">
+            <Btn onClick={onTake} data-testid="fc-take">
               <ArrowDownToLine className="w-4 h-4" /> Take Pepper's figures
-            </button>
+            </Btn>
           )}
         </div>
       )}

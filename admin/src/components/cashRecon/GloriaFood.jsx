@@ -32,10 +32,8 @@ import {
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { TOTAL_KINDS, REF_KINDS, termLabel, IMPORT_COLUMNS } from '@shared/gloriafood.js'
-import {
-  DAY_STARTS, money, useReconLinkPerms, Card, inputCls, btn, btnPrimary, btnOutline, btnDanger,
-  MappingGroups, SummaryRow, ReconFillModal,
-} from './reconShared'
+import { DAY_STARTS, money, useReconLinkPerms, Card, inputCls, btn, btnPrimary, MappingGroups, SummaryRow, ReconFillModal } from './reconShared'
+import { Btn, IconBtn } from '@/components/kit'
 
 export function useGloriaFoodLink(venueId) {
   const api = useApi()
@@ -257,15 +255,15 @@ function VenueLinkCards({ venueId, config, canSetup }) {
         {link && canSetup && (
           <div className="flex flex-wrap gap-2">
             {link.method === 'poll' && (
-              <button type="button" onClick={checkNow} disabled={checking} className={btnOutline}>
-                {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} Check for orders now
-              </button>
+              <Btn busy={checking} onClick={checkNow} disabled={checking}>
+                {!checking && <RefreshCw className="w-4 h-4" />} Check for orders now
+              </Btn>
             )}
             {link.method === 'push' && confirm !== 'url' && (
-              <button type="button" onClick={() => setConfirm('url')} className={btnOutline}><Link2 className="w-4 h-4" /> New address</button>
+              <Btn onClick={() => setConfirm('url')}><Link2 className="w-4 h-4" /> New address</Btn>
             )}
             {link.restaurant && confirm !== 'restaurant' && (
-              <button type="button" onClick={() => setConfirm('restaurant')} className={btnOutline}>Use a different restaurant</button>
+              <Btn onClick={() => setConfirm('restaurant')}>Use a different restaurant</Btn>
             )}
           </div>
         )}
@@ -336,7 +334,7 @@ function VenueLinkCards({ venueId, config, canSetup }) {
       {canSetup && (
         <div className="sticky bottom-0 z-10 -mx-4 px-4 py-3 bg-background border-t flex flex-wrap items-center gap-2">
           {link && confirm !== 'unlink' && (
-            <button type="button" onClick={() => setConfirm('unlink')} className={cn(btnOutline, 'text-destructive')}>Unlink venue</button>
+            <Btn onClick={() => setConfirm('unlink')}>Unlink venue</Btn>
           )}
           {confirm === 'unlink' && (
             <ConfirmRow text="Unlink this venue from GloriaFood? Orders stop arriving and the mapping is removed. Orders already received are kept."
@@ -349,10 +347,10 @@ function VenueLinkCards({ venueId, config, canSetup }) {
           )}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
             {note && <span className={cn('text-sm', note.error ? 'text-destructive' : 'text-green-700')}>{!note.error && <Check className="w-4 h-4 inline -mt-0.5 mr-1" />}{note.text}</span>}
-            {dirty && <button type="button" onClick={() => setDraft(base)} className={btnOutline}>Discard</button>}
-            <button type="button" onClick={save} disabled={(!dirty && !!link) || saving || needsKey} className={btnPrimary}>
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />} {link ? 'Save' : 'Link this venue'}
-            </button>
+            {dirty && <Btn onClick={() => setDraft(base)}>Discard</Btn>}
+            <Btn kind="main" busy={saving} onClick={save} disabled={(!dirty && !!link) || saving || needsKey}>
+               {link ? 'Save' : 'Link this venue'}
+            </Btn>
           </div>
         </div>
       )}
@@ -374,8 +372,8 @@ function ConfirmRow({ text, yes, busy, onYes, onNo }) {
     <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 space-y-2 w-full">
       <p className="text-sm">{text}</p>
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onNo} className={btnOutline}>Cancel</button>
-        <button type="button" onClick={onYes} disabled={busy} className={btnDanger}>{yes}</button>
+        <Btn onClick={onNo}>Cancel</Btn>
+        <Btn kind="danger" onClick={onYes} disabled={busy}>{yes}</Btn>
       </div>
     </div>
   )
@@ -389,9 +387,9 @@ function PushUrl({ url }) {
   return (
     <div className="flex gap-2">
       <input readOnly value={url} onFocus={e => e.target.select()} className={cn(inputCls, 'font-mono text-sm min-w-0')} aria-label="Address for GloriaFood" />
-      <button type="button" onClick={copy} className={cn(btnOutline, 'shrink-0 bg-background')}>
+      <Btn onClick={copy}>
         {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? 'Copied' : 'Copy'}
-      </button>
+      </Btn>
     </div>
   )
 }
@@ -504,10 +502,9 @@ function ImportPastOrders({ venueId, canSetup }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => api.download('/gloriafood/import-template', 'gloriafood-orders-template.csv')}
-            className={btnOutline}>
+          <Btn onClick={() => api.download('/gloriafood/import-template', 'gloriafood-orders-template.csv')}>
             <Download className="w-4 h-4" /> Template
-          </button>
+          </Btn>
           {canSetup && (
             <label className={cn(btnPrimary, 'relative cursor-pointer', busy && 'opacity-50 pointer-events-none')}>
               {busy === 'read' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
@@ -586,10 +583,10 @@ function ImportPastOrders({ venueId, canSetup }) {
             )}
 
             <div className="flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => { setPreview(null); setFile(null) }} className={btnOutline} disabled={!!busy}>Cancel</button>
-              <button type="button" onClick={runImport} disabled={!toImport || !!busy} className={btnPrimary}>
-                {busy === 'import' && <Loader2 className="w-4 h-4 animate-spin" />} Import {plural(toImport, 'order', 'orders')}
-              </button>
+              <Btn onClick={() => { setPreview(null); setFile(null) }} disabled={!!busy}>Cancel</Btn>
+              <Btn kind="main" busy={busy === 'import'} onClick={runImport} disabled={!toImport || !!busy}>
+                 Import {plural(toImport, 'order', 'orders')}
+              </Btn>
             </div>
           </div>
         )}
@@ -600,9 +597,9 @@ function ImportPastOrders({ venueId, canSetup }) {
               text={`Remove the ${plural(imported.count, 'imported order', 'imported orders')}? Orders GloriaFood sent directly stay. Cash-up days already filled keep their figures until you fill them again.`}
               yes="Yes, remove" busy={busy === 'remove'} onNo={() => setConfirmRemove(false)} onYes={remove} />
           ) : (
-            <button type="button" onClick={() => setConfirmRemove(true)} className={cn(btnOutline, 'text-destructive')}>
+            <Btn onClick={() => setConfirmRemove(true)}>
               Remove imported orders
-            </button>
+            </Btn>
           )
         )}
       </div>
@@ -667,7 +664,7 @@ function TermPicker({ fieldName, seen, onPick, onClose }) {
         <div className="p-4 border-b space-y-3">
           <div className="flex items-center justify-between gap-2">
             <span className="font-semibold">Add to {fieldName}</span>
-            <button type="button" onClick={onClose} aria-label="Close" className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-muted touch-manipulation"><X className="w-5 h-5" /></button>
+            <IconBtn icon={X} label="Close" onClick={onClose} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             {[[1, 'Add (+)'], [-1, 'Subtract (−)']].map(([v, label]) => (
@@ -854,10 +851,7 @@ function GloriaFoodDayOrders({ venueId, date: startDate, onClose }) {
               </p>
             )}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close"
-            className="w-11 h-11 rounded-xl flex items-center justify-center touch-manipulation hover:bg-black/5 shrink-0">
-            <X className="w-5 h-5" />
-          </button>
+          <IconBtn icon={X} label="Close" onClick={onClose} />
         </div>
 
         <div className="px-4 py-2 border-b flex items-center gap-2">

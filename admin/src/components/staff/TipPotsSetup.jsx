@@ -39,6 +39,7 @@ import {
   wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery, listText, NO_POT_TEXT,
 } from '@/components/staff/shared'
 import { cleanSurcharges } from '@shared/tipPots.js'
+import { Btn, IconBtn } from '@/components/kit'
 
 export const POT_DISTRIBUTIONS = [
   { value: 'points', label: 'By points', hint: 'Shared by each person\'s tip points (shift points x role multiplier).' },
@@ -146,8 +147,7 @@ function PotLines({ pot }) {
             {!l.is_active ? (
               <>
                 <span className="text-[11px] text-muted-foreground shrink-0">Off</span>
-                <button type="button" onClick={() => switchOn.mutate(l.id)} disabled={switchOn.isPending}
-                  className="h-12 px-3 shrink-0 rounded-lg border text-xs font-medium touch-manipulation hover:bg-muted disabled:opacity-50">Switch on</button>
+                <Btn onClick={() => switchOn.mutate(l.id)} disabled={switchOn.isPending}>Switch on</Btn>
               </>
             ) : l.has_amounts ? (
               <ConfirmDelete big text="Switch off" onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending}
@@ -163,10 +163,9 @@ function PotLines({ pot }) {
         <Segmented value={kind} options={LINE_KINDS} onChange={setKind} />
         <input className={cn(inputCls, 'flex-1 min-w-[160px]')} placeholder={kind === 'percent' ? 'e.g. Card fees' : 'e.g. Cash tips jar'} value={name} maxLength={100}
           aria-label="New manual line name" onChange={e => setName(e.target.value)} />
-        <button type="button" onClick={() => add.mutate()} disabled={!name.trim() || add.isPending}
-          className="h-11 px-4 shrink-0 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 flex items-center gap-1.5">
+        <Btn onClick={() => add.mutate()} disabled={!name.trim() || add.isPending}>
           <Plus className="w-4 h-4" /> Add line
-        </button>
+        </Btn>
       </div>
       {pot.lines.some(l => l.has_amounts) && (
         <p className="text-[11px] text-muted-foreground">
@@ -330,11 +329,7 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
                       onChange={e => setFee(f.id, { pct: e.target.value.replace(/[^0-9.]/g, '') })} />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none">%</span>
                   </div>
-                  <button type="button" onClick={() => { setFees(list => list.filter(x => x.id !== f.id)); rs.cancel() }}
-                    aria-label={`Remove ${f.name || 'fee'}`}
-                    className="h-12 w-12 shrink-0 rounded-lg border flex items-center justify-center touch-manipulation hover:bg-muted">
-                    <X className="w-4 h-4" />
-                  </button>
+                  <IconBtn icon={X} label={`Remove ${f.name || 'fee'}`} onClick={() => { setFees(list => list.filter(x => x.id !== f.id)); rs.cancel() }} />
                 </div>
               )
             }} />
@@ -346,10 +341,9 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
           </p>
         )}
         {fees.length < 10 && (
-          <button type="button" onClick={() => setFees(list => [...list, { id: newFeeId(), name: '', pct: '' }])}
-            className="h-11 px-4 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted flex items-center gap-1.5">
+          <Btn onClick={() => setFees(list => [...list, { id: newFeeId(), name: '', pct: '' }])}>
             <Plus className="w-4 h-4" /> Add fee
-          </button>
+          </Btn>
         )}
       </div>
 
@@ -466,10 +460,9 @@ export function TipPotsSection({ pots, names, thisWeek }) {
       <section className="space-y-3">
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-semibold flex-1">Tip pots</h2>
-          <button type="button" onClick={() => setEditing('new')}
-            className="h-12 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
+          <Btn kind="main" onClick={() => setEditing('new')}>
             <Plus className="w-4 h-4" /> Add tip pot
-          </button>
+          </Btn>
         </div>
         <p className="text-xs text-muted-foreground">
           A pot collects service charges and tips from Cash-up plus any manual lines, and is shared by points, shared by hand, or kept by the house.

@@ -31,6 +31,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { PepperDay } from './PepperDay'
 import { DayMark, markWords } from './DayMark'
 import { moneyWords } from '@shared/channelSales.js'
+import { Btn } from '@/components/kit'
 
 const PERIODS = [{ value: 4, label: '4 weeks' }, { value: 8, label: '8 weeks' }, { value: 12, label: '12 weeks' }]
 const shortDay = d => format(parseISO(d), 'EEE d MMM')
@@ -314,8 +315,7 @@ function MissDetail({ venueId, miss, canManage, onClose }) {
       return (
         <div className="fixed inset-x-4 bottom-4 z-50 flex items-start gap-2 rounded-lg border bg-background p-2 shadow-lg" role="alert" data-testid="fc-acc-miss-error">
           <div className="min-w-0 flex-1"><ErrorNote error={q.error} /></div>
-          <button type="button" onClick={onClose} data-testid="fc-acc-miss-error-close"
-            className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Close</button>
+          <Btn onClick={onClose} data-testid="fc-acc-miss-error-close">Close</Btn>
         </div>
       )
     }

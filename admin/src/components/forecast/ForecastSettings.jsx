@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Segmented, SortableRows, TimeSelect, ConfirmDelete, ErrorNote, inputCls } from '@/components/staff/shared'
 import { FORECAST_LEVELS, STARTING_PARTS, partsProblem } from '@shared/channelSales.js'
+import { Btn } from '@/components/kit'
 
 export function ForecastSettings({ venueId, venues, canManage }) {
   const api = useApi()
@@ -84,10 +85,9 @@ function useSaveSettings(venueId) {
 function SaveRow({ onSave, dirty, saving, saved, error, testid }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" onClick={onSave} disabled={!dirty || saving} data-testid={testid}
-        className="h-12 px-5 inline-flex items-center gap-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
+      <Btn kind="main" onClick={onSave} disabled={!dirty || saving} data-testid={testid}>
         <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save'}
-      </button>
+      </Btn>
       {saved && !dirty && <span className="text-sm text-green-700" role="status">Saved</span>}
       {error && <div className="basis-full"><ErrorNote error={error} /></div>}
     </div>
@@ -177,10 +177,9 @@ function PartsSection({ venueId, data, canManage }) {
         <p className="text-sm text-muted-foreground">No parts of the day yet: the whole day is one.</p>
       )}
       {canManage && (
-        <button type="button" onClick={() => change([...list, blankPart()])} disabled={list.length >= 24} data-testid="fc-part-add"
-          className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+        <Btn onClick={() => change([...list, blankPart()])} disabled={list.length >= 24} data-testid="fc-part-add">
           <Plus className="w-4 h-4" /> Add a part
-        </button>
+        </Btn>
       )}
       {problem && dirty && <p className="text-sm text-red-700" data-testid="fc-parts-problem">{problem}</p>}
       {state.archived.length > 0 && (
@@ -264,16 +263,13 @@ function CopySection({ venueId, others }) {
       {asking ? (
         <div className="flex flex-wrap items-center gap-2" role="alert">
           <span className="basis-full text-sm">Replace the forecast settings of {others.map(v => v.name).join(', ')}?</span>
-          <button type="button" onClick={copy} data-testid="fc-copy-yes"
-            className="h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation">Yes, use these settings</button>
-          <button type="button" onClick={() => setAsking(false)}
-            className="h-12 px-4 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
+          <Btn kind="main" onClick={copy} data-testid="fc-copy-yes">Yes, use these settings</Btn>
+          <Btn onClick={() => setAsking(false)}>Cancel</Btn>
         </div>
       ) : (
-        <button type="button" onClick={() => setAsking(true)} disabled={state.saving} data-testid="fc-copy-ask"
-          className="h-12 px-4 inline-flex items-center gap-2 rounded-lg border text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
+        <Btn onClick={() => setAsking(true)} disabled={state.saving} data-testid="fc-copy-ask">
           <Copy className="w-4 h-4" /> {state.saving ? 'Copying...' : 'Use for every venue'}
-        </button>
+        </Btn>
       )}
       {state.done != null && <p className="text-sm text-green-700" role="status">Copied to {state.done === 1 ? 'one venue' : state.done + ' venues'}.</p>}
       <ErrorNote error={state.error} />

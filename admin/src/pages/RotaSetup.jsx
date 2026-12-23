@@ -25,6 +25,7 @@ import {
   RuleChangeList, ruleNames, ruleValue,
 } from '@/components/staff/shared'
 import { TipPotsSection } from '@/components/staff/TipPotsSetup'
+import { Btn } from '@/components/kit'
 
 const MODES = [
   { value: 'day_parts', label: 'Day parts' },
@@ -106,10 +107,9 @@ function SettingsCard({ settings }) {
           Switching mode does not delete anything, but saving a week in the new mode replaces that week's entries from the other mode.
         </p>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={() => save.mutate()} disabled={!dirty || save.isPending}
-            className="h-12 px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 flex items-center gap-1.5">
-            {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-          </button>
+          <Btn kind="main" busy={save.isPending} onClick={() => save.mutate()} disabled={!dirty || save.isPending}>
+             Save
+          </Btn>
           {save.isSuccess && !dirty && <span className="text-xs text-green-700">Saved</span>}
         </div>
         <ErrorNote error={save.error} />
@@ -180,8 +180,7 @@ function TipRoundingCard({ settings, changes, thisWeek }) {
               </button>
             ))}
             {roundTo !== '' && (
-              <button type="button" onClick={() => editRound('')}
-                className="h-12 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">No rounding</button>
+              <Btn onClick={() => editRound('')}>No rounding</Btn>
             )}
           </div>
         </Field>
@@ -374,10 +373,9 @@ export default function RotaSetup() {
                 <div className="flex items-center gap-3">
                   <h2 className="text-sm font-semibold flex-1">Day parts / shifts</h2>
                   {canManage && (
-                    <button type="button" onClick={() => setEditing('new')}
-                      className="h-12 px-3 rounded-xl bg-primary text-primary-foreground text-sm font-medium touch-manipulation flex items-center gap-1.5">
+                    <Btn kind="main" onClick={() => setEditing('new')}>
                       <Plus className="w-4 h-4" /> Add shift
-                    </button>
+                    </Btn>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">

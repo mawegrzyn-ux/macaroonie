@@ -20,7 +20,7 @@ import { format, parseISO } from 'date-fns'
 import { Loader2, Plus, X, Check, AlertTriangle, RefreshCw, Lock } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Section, btnCls } from '@/components/kit'
+import { Section, btnCls, Btn, IconBtn } from '@/components/kit'
 
 export const GROUPS = [
   { key: 'income',  label: 'Income',                 configKey: 'income_sources',   empty: 'No active income sources.' },
@@ -68,18 +68,13 @@ export function TermChip({ term, label, onFlip, onRemove, readOnly }) {
       {readOnly
         ? <span className="px-3 flex items-center font-bold">{neg ? '−' : '+'}</span>
         : (
-          <button type="button" onClick={onFlip}
-            aria-label={neg ? 'Subtracted, tap to add' : 'Added, tap to subtract'}
-            className="w-12 min-h-[48px] text-lg font-bold touch-manipulation hover:bg-black/5 border-r border-black/10">
+          <Btn kind="quiet" onClick={onFlip} aria-label={neg ? 'Subtracted, tap to add' : 'Added, tap to subtract'}>
             {neg ? '−' : '+'}
-          </button>
+          </Btn>
         )}
       <span className="px-2 py-1 flex items-center">{label}</span>
       {!readOnly && (
-        <button type="button" onClick={onRemove} aria-label="Remove"
-          className="w-12 min-h-[48px] flex items-center justify-center touch-manipulation hover:bg-black/5">
-          <X className="w-4 h-4" />
-        </button>
+        <IconBtn icon={X} label="Remove" onClick={onRemove} />
       )}
     </span>
   )
@@ -118,9 +113,9 @@ export function MappingGroups({ config, mappings, termLabel, onChange, onAdd, re
                       onRemove={() => onChange(g.key, f.id, terms.filter((_, j) => j !== i))} />
                   ))}
                   {!readOnly && (
-                    <button type="button" onClick={() => onAdd(g.key, f)} className={cn(btnOutline, 'border-dashed')}>
+                    <Btn onClick={() => onAdd(g.key, f)}>
                       <Plus className="w-4 h-4" /> Add
-                    </button>
+                    </Btn>
                   )}
                 </div>
               </div>
@@ -207,12 +202,8 @@ export function ReconFillModal({ source, venueId, dates, onClose, onApplied, ter
               {data ? subtitle(data) : `Reading ${source.name}…`}
             </div>
           </div>
-          <button type="button" onClick={() => refetch()} disabled={isFetching || applying} aria-label="Read again"
-            className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-muted touch-manipulation disabled:opacity-40">
-            <RefreshCw className={cn('w-5 h-5', isFetching && 'animate-spin')} />
-          </button>
-          <button type="button" onClick={onClose} disabled={applying} aria-label="Close"
-            className="w-12 h-12 flex items-center justify-center rounded-xl hover:bg-muted touch-manipulation"><X className="w-5 h-5" /></button>
+          <IconBtn icon={RefreshCw} label="Read again" onClick={() => refetch()} disabled={isFetching || applying} />
+          <IconBtn icon={X} label="Close" onClick={onClose} disabled={applying} />
         </div>
 
         <div className="overflow-auto flex-1">
@@ -303,14 +294,14 @@ export function ReconFillModal({ source, venueId, dates, onClose, onApplied, ter
             </div>
           )}
           {result ? (
-            <button type="button" onClick={onClose} className={btnPrimary}>Done</button>
+            <Btn kind="main" onClick={onClose}>Done</Btn>
           ) : (
             <>
-              <button type="button" onClick={onClose} disabled={applying} className={btnOutline}>Cancel</button>
-              <button type="button" onClick={apply} disabled={applying || !picked?.size || !fields.length} className={btnPrimary}>
-                {applying && <Loader2 className="w-4 h-4 animate-spin" />}
+              <Btn onClick={onClose} disabled={applying}>Cancel</Btn>
+              <Btn kind="main" busy={applying} onClick={apply} disabled={applying || !picked?.size || !fields.length}>
+                
                 {picked?.size ? `Fill ${picked.size} ${picked.size === 1 ? 'day' : 'days'}` : 'Fill'}
-              </button>
+              </Btn>
             </>
           )}
         </div>
