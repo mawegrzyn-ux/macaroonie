@@ -164,11 +164,46 @@ export function Section() {
       </InfoBox>
       <H3>The count day</H3>
       <P>
-        On the Settings tab, give each venue a <strong>count day</strong> (say Monday) and whether it is a full or a
-        key items count. On that day Home and the phone&apos;s Today show <em>Stock count due</em> until that
-        day&apos;s count is submitted: a full count, or for a key items day a count of its list (a full count does
-        too). A few items counted on their own, or told to Pepper, don&apos;t count as the day&apos;s count. A
-        submitted count shows <em>Stock count to approve</em> to whoever may approve it.
+        On the Settings tab, <strong>Count days and pars</strong> sets the venue&apos;s count rota: for each day of
+        the week, no count, a full count, or a key-item list&apos;s count (Monday a full count, Thursday the proteins).
+        On a count day Home and the phone&apos;s Today show <em>Stock count due</em> until that day&apos;s count is
+        submitted: a full count, or for a key items day a count of its list (a full count does too). A few items
+        counted on their own, or told to Pepper, don&apos;t count as the day&apos;s count. A submitted count shows
+        <em> Stock count to approve</em> to whoever may approve it.
+      </P>
+      <P>
+        A count day nobody counted doesn&apos;t disappear at midnight: the next days show <em>Stock count
+        missed</em>, in the late group, until a count that covers it is submitted (a full count covers any day, a key
+        items count its own list&apos;s). Today looks back a week.
+      </P>
+      <P>
+        A key-item list is the group&apos;s, counted at any venue, or one venue&apos;s own: open a list and switch
+        on <strong>Only for</strong> this venue. Another venue doesn&apos;t see a venue&apos;s own list, can&apos;t
+        count it, and its count days that used it are taken off. A key items count keeps its list as it was when the
+        count started: an item added to the list while counting waits for the next count.
+      </P>
+      <H3>Counting while the restaurant is open</H3>
+      <P>
+        A count is for its moment (when it was started, or the time you give). Two things used to be counted twice
+        when that moment fell in the middle of a busy day, and no longer are:
+      </P>
+      <DataTable
+        head={['What happens', 'How the count reads it']}
+        rows={[
+          ['Sales on the day of the count', 'What sold before the count\'s moment is inside the count (the shelf was already short of it), and only what sold after comes off after it. The item\'s history shows the day\'s sales in two parts, before and after the count.'],
+          ['A delivery booked in while the count is being taken', 'When an item is counted after the delivery was booked in, the delivery was on the shelf when it was counted: it sits inside the count (its history says booked in while counting). An item counted before the delivery was booked in has the delivery after the count, as before.'],
+        ]}
+      />
+      <P>
+        Sales are split by the usage job, every few minutes: right after a count, on hand can take a few minutes to
+        show the split. Counting before opening or after closing is still the simplest.
+      </P>
+      <H3>Who counted</H3>
+      <P>
+        A count keeps the person who started it, counted each item, submitted and approved it, not only their sign-in
+        email: someone whose email changes is still the one who counted, so with the second person setting on they still
+        can&apos;t approve their own count. On a shared tablet, staff with a <strong>till PIN</strong> can now count:
+        start a count, count items, finish an area and submit it. Approving it still needs an office PIN (Stock manage).
       </P>
       <P>
         A count told to Pepper in its chat takes only the numbers you said in that message, in digits (&ldquo;3 kg of
@@ -177,7 +212,7 @@ export function Section() {
       </P>
       <H3>Ordering up to par</H3>
       <P>
-        The same card (<strong>Count day and pars</strong>) says how the venue&apos;s order lists read their pars.
+        The same card (<strong>Count days and pars</strong>) says how the venue&apos;s order lists read their pars.
         <strong> Order up to par</strong>: Fill to par and each line&apos;s Par button order the par less what is on hand
         and what is already on order (orders placed and not yet received), in whole packs. <strong>Order the
         par</strong>: the par is ordered as it is. Left on its own it is up to par once the venue has an approved count,
@@ -206,6 +241,12 @@ export function Section() {
         worth: a batch or a dish is broken into its ingredients by its recipe, so 2 burgers take off 2 patties, 2 buns
         and the sauce in them. A dish taken away or delivered can have a recipe of its own: pick the order type and the
         right recipe is used. Tap <strong>Log waste</strong>. Logging waste needs Stock use.
+      </P>
+      <P>
+        A dish with options shows them under <strong>What was on it</strong>: tap the ones it had (extra egg, with
+        chicken) and what they add comes off too. For a meal deal, add <strong>the dishes that were in it</strong>,
+        each with its own options; without them a deal takes nothing off. Pepper takes them in words too: &ldquo;we
+        binned a pad thai with extra egg&rdquo;.
       </P>
       <InfoBox type="warn">
         When the recipe can&apos;t say what is in something, the line says so: a dish with no recipe linked takes
@@ -263,6 +304,28 @@ export function Section() {
         it in like a delivery. When the sending venue has paid nothing for it yet, it has no value at either venue. On a shared tablet a person can only send from, and
         receive at, the tablet&apos;s own venue.
       </P>
+      <H3>A transfer that arrives in parts, changed or sent by mistake</H3>
+      <P>
+        When only part of a transfer has arrived, type in what came and tap <strong>Part arrived: the rest is still
+        coming</strong>: what came is in this venue&apos;s stock at once, and the transfer stays on its way with what
+        is still to come beside each item. When the rest arrives, open it again and tap <strong>Receive it: nothing
+        more is coming</strong>; whatever never came is then lost in transit at the sending venue.
+      </P>
+      <P>
+        Until anything of it has arrived, the sending venue can <strong>Change it</strong>: where it goes, the items
+        and how much. It keeps its number and the time it was sent. <strong>Cancel the transfer</strong> asks which:
+        <em> the stock comes back here</em> (it went and came back: it is back from the moment you cancel), or
+        <em> it was a mistake: it never left</em>, which takes it off both venues&apos; stock as if it was never
+        entered, so a count at the sending venue in between keeps its figure. Once part of it has arrived, cancelling
+        brings back only what hadn&apos;t.
+      </P>
+      <P>
+        The sending venue hears about it on Home and the phone&apos;s Today for two days after it arrives
+        (<em>Transfer 12 arrived at Leeds</em>, with how many items were short). A transfer still on its way after a
+        day shows as late at both venues: <em>Transfer to Leeds not received yet</em> at the sender, the receiving
+        card in the late group at the other. On the phone, the <strong>Transfers</strong> tile (and Today&apos;s
+        transfer cards) open the same tab in one column.
+      </P>
       <H3>Waste on the phone</H3>
       <P>
         In the Macaroonie Office app or on the phone, the <strong>Waste</strong> tile opens the same form in one
@@ -277,7 +340,7 @@ export function Section() {
         saved when you confirm (approved at once if you may approve counts, else it waits for approval). A count told
         to Pepper is a few items only, never the count day&apos;s count. Pepper can also start a key items count from one of your lists.
         Reports have Stock on hand, Stock moves, Stock counts, Count lines (expected, counted, the difference and
-        its value) and Stock adjustments, and the starter <strong>Last count&apos;s differences</strong>. In Stock
+        its value) and Stock adjustments (each with its value at what the item cost then, with Costing view), and the starter <strong>Last count&apos;s differences</strong>. In Stock
         moves a delivery&apos;s value is <strong>Paid</strong>, at its supplier&apos;s price, for people who see
         purchasing prices. A count&apos;s row opens it on the Stock page at its venue.
       </P>

@@ -358,11 +358,11 @@ test('order up to par: the par less what is on hand and already on order; the ve
   assert.equal(b.stock.used_7d, 6, 'sales used 6 patties this week')
   assert.equal(b.par_packs, Math.ceil((300 - oh - 30) / 10), 'boxes of 10 up to par')
   // The venue orders the par as it is.
-  await ok(owner.put(`/api/stock/venues/${soho}/settings`, { count_weekday: null, count_kind: 'full', key_list_id: null, par_mode: 'order' }))
+  await ok(owner.put(`/api/stock/venues/${soho}/settings`, { rota: [], par_mode: 'order' }))
   const asIs = await ok(owner.get('/api/purchasing/orders/' + draft.id))
   assert.equal(asIs.par_mode, 'order')
   assert.equal(asIs.items.find(i => i.item_id === beef.id).par_packs, 30)
-  await ok(owner.put(`/api/stock/venues/${soho}/settings`, { count_weekday: null, count_kind: 'full', key_list_id: null, par_mode: null }))
+  await ok(owner.put(`/api/stock/venues/${soho}/settings`, { rota: [], par_mode: null }))
   // Pepper fills to par the same way.
   const { card } = await pepper(A.owner, 'update_order', { venue_id: soho, list: 'Burger bits', fill_to_par: true }, { run: false })
   assert.match(JSON.stringify(card), /Beef patty/)

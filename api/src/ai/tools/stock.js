@@ -546,7 +546,9 @@ export const tools = [
       '(3 burgers), how much in the person\'s units, and why, by one of the group\'s waste reasons (Dropped or spilt, ' +
       'Out of date, Made too much, Sent back by a guest...). "We dropped a tray of 12 chicken thighs" is the item Chicken ' +
       'thighs, qty 12 (or 1 tray when the item has a tray unit), reason Dropped or spilt. what: item, batch or dish when ' +
-      'a name could be either; order_type for a dish taken away or delivered (its recipe can differ). A batch or a dish ' +
+      'a name could be either; order_type for a dish taken away or delivered (its recipe can differ). options: what was ' +
+      'on a dish, by the option\'s name ("with chicken", "extra egg": Chicken, Extra egg); for a meal deal, dishes: the ' +
+      'dishes that were in it, each with its own options. A batch or a dish ' +
       'is broken into its items by its recipe; the card shows what it takes off stock and anything the recipe can\'t say. ' +
       'Never log a dish voided on the till as wasted: the till counts it already. Undo on the card takes it back for 10 ' +
       'minutes; after that it is undone on the Stock page\'s Waste tab on its trading day, or reversed by someone with ' +
@@ -559,6 +561,11 @@ export const tools = [
       unit: z.string().trim().min(1).max(80).optional().describe('An item\'s unit (kg, g, each, tray, case); a batch\'s (l, kg); leave out for dishes'),
       reason: z.string().trim().min(1).max(60).describe('One of the group\'s waste reasons, by name'),
       order_type: z.string().trim().min(1).max(60).optional().describe('A dish\'s order type: Take out, Delivery'),
+      options: z.array(z.string().trim().min(1).max(80)).max(20).optional().describe('A dish\'s options by name, as the person said them'),
+      dishes: z.array(z.object({
+        dish: z.string().trim().min(1).max(200),
+        options: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+      })).max(10).optional().describe('A meal deal\'s dishes that were in it, each with its options'),
       note: z.string().trim().max(500).optional(),
     }),
     confirm: true,
@@ -766,11 +773,26 @@ async function wastePlan(ctx, input) {
     unit = c.key
   } else if (thing.kind === 'batch') unit = input.unit || thing.unit
   const type = thing.kind === 'dish' && input.order_type ? pickByName(p.order_types, input.order_type, t => t.name, 'order type') : null
+  // Wave 6 (inventory.waste-options): a dish's options and a meal deal's dishes, by their names.
+  if ((input.options?.length || input.dishes?.length) && thing.kind !== 'dish') throw new ToolError('Options and a meal deal\'s dishes go with a dish only.', 422)
+  if (input.options?.length && thing.deal) throw new ToolError(thing.name + ' is a meal deal: say the dishes that were in it, each with its options.', 422)
+  if (input.dishes?.length && !thing.deal) throw new ToolError(thing.name + ' isn\'t a meal deal: give its options instead.', 422)
+  const optionsOf = (dish, said) => (said || []).map(w => {
+    const all = (dish.choices || []).flatMap(c => c.options)
+    if (!all.length) throw new ToolError(dish.name + ' has no options to pick.', 422)
+    return { option_id: pickByName(all, w, o => o.label, 'option of ' + dish.name).id }
+  })
+  const options = thing.kind === 'dish' && !thing.deal ? optionsOf(thing, input.options) : []
+  const picks = thing.deal ? (input.dishes || []).map(d => {
+    const dish = pickByName(lists.dish.filter(x => !x.deal), d.dish, x => x.name, 'dish')
+    return { dish_id: dish.id, options: optionsOf(dish, d.options) }
+  }) : []
   return {
     venue, thing, reason,
     body: {
       what: WHAT_ROUTE[thing.kind], [thing.kind === 'item' ? 'item_id' : thing.kind === 'batch' ? 'recipe_id' : 'dish_id']: thing.id,
       qty: input.qty, ...(unit ? { unit } : {}), ...(type ? { order_type_id: type.id } : {}), reason_id: reason.id, ...(input.note ? { note: input.note } : {}),
+      ...(options.length ? { options } : {}), ...(picks.length ? { picks } : {}),
     },
   }
 }

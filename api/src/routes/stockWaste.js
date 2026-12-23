@@ -56,6 +56,7 @@ import {
 import { itemsOf } from '../../../shared/stockItems.js'
 import { recipeUnit, recipeUnitChoices, inRecipeUnit } from '../../../shared/costing.js'
 import { isCombo } from '../../../shared/combos.js'
+import { itemChoices } from '../../../shared/orderPricing.js'
 import {
   loadCountItems, loadWasteReasons, ensureWasteReasons, venueDay, wasteCtx, loadWastedVoids, itemCostsAt,
 } from '../services/stockSvc.js'
@@ -100,7 +101,10 @@ export const ReasonSaveBody = ReasonBody.extend({ is_active: z.boolean() }).stri
 // a prep batch or a dish, by its id), how much (an item in one of its units, a batch in a
 // unit of what the recipe makes, a dish in dishes), the scope a dish's recipe is picked at
 // (the venue's own, a revenue stream there, an order type), the reason, a note, and the
-// moment (now, or up to COUNT_BACK_DAYS back).
+// moment (now, or up to COUNT_BACK_DAYS back). Wave 6 (inventory.waste-options): a dish's
+// options (each one of the dish's own choices) and a meal deal's dishes (each a dish on a menu,
+// with its options), as the till's voids carry them.
+const WasteOption = z.object({ option_id: z.string().trim().min(1).max(200), qty: z.number().int().min(1).max(20).optional() }).strict()
 export const WasteBody = z.object({
   what: z.enum(['item', 'recipe', 'dish']),
   item_id: Id.nullable().optional(),
@@ -113,7 +117,22 @@ export const WasteBody = z.object({
   reason_id: Id,
   note: z.string().trim().max(500).nullable().optional(),
   wasted_at: z.string().datetime({ offset: true }).optional(),
+  options: z.array(WasteOption).max(30).optional(),
+  picks: z.array(z.object({ dish_id: Id, options: z.array(WasteOption).max(30).optional() }).strict()).max(20).optional(),
 }).strict()
+
+/** A dish's options as the cost engine takes them, each one of the dish's own choices (422 otherwise). */
+function dishOptions(dish, given) {
+  if (!given?.length) return []
+  const known = new Map(itemChoices(dish, {}).flatMap(c => c.options.map(o => [String(o.id), o.label])))
+  return given.map(o => {
+    if (!known.has(String(o.option_id))) throw httpError(422, 'That option isn\'t one of ' + dish.name + '\'s', { code: 'option' })
+    return { option_id: o.option_id, qty: o.qty || 1, label: known.get(String(o.option_id)) }
+  })
+}
+
+/** "Pad Thai (Chicken, extra egg)": a dish with the options picked, for the entry's name. */
+const withOptions = (name, options) => (options.length ? name + ' (' + options.map(o => (o.qty > 1 ? o.qty + ' x ' : '') + o.label).join(', ') + ')' : name)
 
 const r2 = n => (n == null ? null : Math.round(n * 100) / 100)
 const r4 = n => Math.round(Number(n) * 10000) / 10000
@@ -194,10 +213,23 @@ async function planWaste(tx, tenantId, venueId, b, ctxOf) {
     if (!t) throw httpError(404, 'Order type not found')
   }
   const scope = { venue_id: venueId, revenue_stream_id: b.revenue_stream_id || null, order_type_id: b.order_type_id || null }
-  const parts = itemsOf({ dish_id: dish.id, qty: b.qty, scope }, ctx)
+  const deal = isCombo(dish)
+  if (b.options?.length && deal) throw httpError(422, dish.name + ' is a meal deal: give each dish in it its options', { code: 'option' })
+  if (b.picks?.length && !deal) throw httpError(422, dish.name + ' isn\'t a meal deal', { code: 'picks' })
+  const options = deal ? [] : dishOptions(dish, b.options)
+  const picks = (b.picks || []).map(p => {
+    const d = ctx.dishes.get(p.dish_id)
+    if (!d) throw httpError(404, 'Dish not found on a menu')
+    if (isCombo(d)) throw httpError(422, 'A meal deal can\'t be in another', { code: 'picks' })
+    const opts = dishOptions(d, p.options)
+    return { dish_id: d.id, name: d.name, options: opts }
+  })
+  const parts = itemsOf({ dish_id: dish.id, qty: b.qty, scope, options, picks: deal ? picks : null }, ctx)
+  const shown = deal && picks.length ? dish.name + ': ' + picks.map(p => withOptions(p.name, p.options)).join(', ') : withOptions(dish.name, options)
   return {
     ...base, dish_id: dish.id, revenue_stream_id: scope.revenue_stream_id, order_type_id: scope.order_type_id,
-    name: dish.name, qty: r4(b.qty), unit: 'each', qty_base: r4(b.qty), typed: r4(b.qty) + ' x ' + dish.name, ...parts,
+    name: shown.slice(0, 200), qty: r4(b.qty), unit: 'each', qty_base: r4(b.qty), typed: r4(b.qty) + ' x ' + shown, ...parts,
+    options: options.length ? options : null, picks: picks.length ? picks : null,
   }
 }
 
@@ -218,7 +250,7 @@ async function pricedItems(tx, tenantId, venueId, items, at) {
 }
 
 // An entry's columns; its trading day as text (a date column arrives as a Date: rule 9).
-const COLS = ['id', 'venue_id', 'wasted_at', 'day', 'what', 'item_id', 'recipe_id', 'dish_id', 'revenue_stream_id', 'order_type_id', 'name', 'qty', 'unit', 'qty_base', 'reason_id', 'reason', 'reason_kind', 'value', 'gaps', 'note', 'photo_url', 'wasted_by', 'undone_at', 'undone_by', 'reverses_id', 'created_at']
+const COLS = ['id', 'venue_id', 'wasted_at', 'day', 'what', 'item_id', 'recipe_id', 'dish_id', 'revenue_stream_id', 'order_type_id', 'name', 'qty', 'unit', 'qty_base', 'reason_id', 'reason', 'reason_kind', 'value', 'gaps', 'note', 'photo_url', 'wasted_by', 'undone_at', 'undone_by', 'reverses_id', 'created_at', 'options', 'picks']
 const colsOf = (t = '') => COLS.map(c => (c === 'day' ? t + 'day::text AS day' : t + c)).join(', ')
 const ENTRY_COLS = colsOf()
 
@@ -271,7 +303,7 @@ function entryView(e, { access, ids, today }) {
     item_id: e.item_id, recipe_id: e.recipe_id, dish_id: e.dish_id, revenue_stream_id: e.revenue_stream_id, order_type_id: e.order_type_id,
     name: e.name, qty: Number(e.qty), unit: e.unit, qty_base: Number(e.qty_base),
     reason_id: e.reason_id, reason: e.reason, reason_kind: e.reason_kind, kind_label: WASTE_KINDS[e.reason_kind]?.label,
-    gaps: e.gaps || [], note: e.note, photo_url: e.photo_url, by: e.wasted_by,
+    gaps: e.gaps || [], note: e.note, photo_url: e.photo_url, by: e.wasted_by, options: e.options || [], picks: e.picks || [],
     undone_at: e.undone_at, undone_by: e.undone_by, reverses_id: e.reverses_id, reversed: !!e.reversed,
     items: (e.items || []).map(i => ({ item_id: i.item_id, name: i.name, base_unit: i.base_unit, qty_base: Number(i.qty_base), ...(values ? { value: i.value ?? null } : {}) })),
     // The value covers the items with a price paid; `unvalued` says how many had none yet (it is partial then).
@@ -388,7 +420,9 @@ export default async function stockWasteRoutes(app) {
     for (const d of ctx.dishes.values()) {
       if (seen.has(d.id) || (d.item_type || 'food') === 'service') continue
       seen.add(d.id)
-      dishes.push({ id: d.id, name: d.name, menu: d.menu, section: d.section, deal: isCombo(d) })
+      // Wave 6: a dish's choices to log with it (options); a deal's dishes are picked from this list.
+      const choices = isCombo(d) ? [] : itemChoices(d, {}).map(c => ({ key: c.key, name: c.name, options: c.options.map(o => ({ id: o.id, label: o.label })) }))
+      dishes.push({ id: d.id, name: d.name, menu: d.menu, section: d.section, deal: isCombo(d), choices })
     }
     dishes.sort((a, b) => a.name.localeCompare(b.name) || String(a.menu).localeCompare(String(b.menu)))
     const recipes = [...ctx.recipes.values()].filter(r => r.kind === 'prep' && r.is_active !== false)
@@ -414,7 +448,7 @@ export default async function stockWasteRoutes(app) {
       const priced = await pricedItems(tx, req.tenantId, req.params.venueId, p.items, at)
       return {
         what: p.what, name: p.name, typed: p.typed, qty: p.qty, unit: p.unit, reason: reason.name, reason_kind: reason.kind,
-        recipe: p.recipe, gaps: p.gaps, day: await venueDay(tx, req.tenantId, req.params.venueId, at),
+        recipe: p.recipe, gaps: p.gaps, day: await venueDay(tx, req.tenantId, req.params.venueId, at), options: p.options || [], picks: p.picks || [],
         items: priced.items.map(({ cost_per_base, value, ...i }) => (access.sees_values ? { ...i, value } : i)),
         ...(access.sees_values ? { value: priced.value, unvalued: priced.unvalued } : {}),
       }
@@ -437,10 +471,10 @@ export default async function stockWasteRoutes(app) {
       const priced = await pricedItems(tx, req.tenantId, venueId, p.items, at)
       const [w] = await tx`
         INSERT INTO stock_waste (tenant_id, venue_id, wasted_at, day, what, item_id, recipe_id, dish_id, revenue_stream_id, order_type_id,
-                                 name, qty, unit, qty_base, reason_id, reason, reason_kind, value, gaps, note, wasted_by)
+                                 name, qty, unit, qty_base, reason_id, reason, reason_kind, value, gaps, note, wasted_by, options, picks)
         VALUES (${req.tenantId}, ${venueId}, ${at}, ${day}, ${p.what}, ${p.item_id}, ${p.recipe_id}, ${p.dish_id}, ${p.revenue_stream_id}, ${p.order_type_id},
                 ${p.name.slice(0, 200)}, ${p.qty}, ${String(p.unit).slice(0, 80)}, ${p.qty_base}, ${reason.id}, ${reason.name}, ${reason.kind},
-                ${priced.value}, ${tx.json(p.gaps)}, ${b.note || null}, ${by})
+                ${priced.value}, ${tx.json(p.gaps)}, ${b.note || null}, ${by}, ${p.options ? tx.json(p.options) : null}, ${p.picks ? tx.json(p.picks) : null})
         RETURNING ${tx.unsafe(ENTRY_COLS)}`
       if (priced.items.length) {
         await tx`INSERT INTO stock_waste_items ${tx(priced.items.map(i => ({
@@ -545,10 +579,11 @@ export default async function stockWasteRoutes(app) {
       // added on top of a count since, which already found the stock without the waste in it.
       const [r] = await tx`
         INSERT INTO stock_waste (tenant_id, venue_id, wasted_at, day, what, item_id, recipe_id, dish_id, revenue_stream_id, order_type_id,
-                                 name, qty, unit, qty_base, reason_id, reason, reason_kind, value, gaps, note, wasted_by, reverses_id)
+                                 name, qty, unit, qty_base, reason_id, reason, reason_kind, value, gaps, note, wasted_by, reverses_id, options, picks)
         VALUES (${req.tenantId}, ${e.venue_id}, ${e.wasted_at}, ${e.day}, ${e.what}, ${e.item_id}, ${e.recipe_id}, ${e.dish_id}, ${e.revenue_stream_id}, ${e.order_type_id},
                 ${e.name}, ${-Number(e.qty)}, ${e.unit}, ${-Number(e.qty_base)}, ${e.reason_id}, ${e.reason}, ${e.reason_kind},
-                ${e.value == null ? null : -Number(e.value)}, ${tx.json(e.gaps || [])}, ${'Reverses the entry logged ' + new Date(e.created_at).toISOString().slice(0, 16).replace('T', ' ')}, ${by}, ${e.id})
+                ${e.value == null ? null : -Number(e.value)}, ${tx.json(e.gaps || [])}, ${'Reverses the entry logged ' + new Date(e.created_at).toISOString().slice(0, 16).replace('T', ' ')}, ${by}, ${e.id},
+                ${e.options ? tx.json(e.options) : null}, ${e.picks ? tx.json(e.picks) : null})
         RETURNING ${tx.unsafe(ENTRY_COLS)}`
       await tx`
         INSERT INTO stock_waste_items (tenant_id, waste_id, item_id, qty_base, cost_per_base)

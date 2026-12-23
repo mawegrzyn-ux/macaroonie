@@ -67,7 +67,7 @@ const KIND_ICON = {
   orders_to_approve: ClipboardList, cash_up: Wallet, cash_week: Wallet, wages_to_pay: Users, online_orders: ShoppingBag,
   report_alert: BarChart3, failed_email: MailWarning, review_to_check: MessageSquare, screen_offline: Monitor,
   device_offline: MonitorSmartphone, sold_out: Ban, rota_not_ready: CalendarRange,
-  stock_count_due: Boxes, stock_count_to_approve: Boxes, stock_transfer_to_receive: Truck, stock_variance_to_review: Boxes,
+  stock_count_due: Boxes, stock_count_missed: Boxes, stock_count_to_approve: Boxes, stock_transfer_to_receive: Truck, stock_transfer_in_transit: Truck, stock_transfer_arrived: Truck, stock_variance_to_review: Boxes,
   dishes_over_target: BadgePercent, allergen_checks_to_review: ShieldAlert,
   // Inventory phase 9b: a credit note still not in two weeks after goods went back to the supplier.
   credit_overdue: ReceiptText,
