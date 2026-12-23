@@ -701,7 +701,7 @@ days. Pepper's own record (the last line of the table) is F4's.
   'last_year')` in `shared/reports/period.js`), so the page and Pepper say "the same weekday last year"
   where they mean this one (decision D10).
 - **The holiday rule is new** (not found anywhere: `shared/`, `api/src`, `admin/src` and `migrations` were
-  searched). `holidaysFor(year)` in `shared/salesForecast.js` gives:
+  searched). `holidaysFor(year)` (in `shared/holidays.js` since 23 Dec 2026, exported on by `shared/salesForecast.js`) gives:
   - bank holidays of England and Wales: New Year's Day, Good Friday, Easter Monday (Easter by the
     computus), the first and last Mondays of May, the last Monday of August, Christmas Day and Boxing Day,
     with their substitute days;

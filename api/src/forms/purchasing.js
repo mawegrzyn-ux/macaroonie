@@ -31,6 +31,7 @@ export const forms = {
       delivery_days: 'The days they deliver (a list of weekdays): set on the supplier\'s page',
       is_active: 'A new supplier is switched on',
       ref_required: 'Whether sending needs their order reference: set on the supplier\'s page',
+      no_bank_holidays: 'Whether they stop for bank holidays: set on the supplier\'s page',
     },
   },
 }
