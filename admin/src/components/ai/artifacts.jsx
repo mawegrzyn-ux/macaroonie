@@ -14,24 +14,34 @@
 // shows it only ever as a sandboxed srcdoc frame (DeckFrame), with full
 // screen and Download .html.
 //
-//   <ArtifactCard item={{ type: 'picture' | 'table' | 'chart' | 'diagram' | 'deck', ... }} linkFor />
+// A table or chart of an ask_data or run_report answer (item.keep, 23 Dec
+// 2026) has Save as a report and Add to a dashboard under it (KeepBar): the
+// server builds the report again from the answer stored with the card
+// (POST /api/ai/conversations/:id/cards/:toolUseId/keep) and the chat keeps
+// what was done (item.kept), so the bar shows it after a reload.
+//
+//   <ArtifactCard item={{ type: 'picture' | 'table' | 'chart' | 'diagram' | 'deck', ... }} linkFor onKeep />
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Download, Maximize2, X, Image as ImageIcon, ChevronLeft, ChevronRight, Loader2, Presentation, RotateCw } from 'lucide-react'
+import { Download, Maximize2, X, Image as ImageIcon, ChevronLeft, ChevronRight, Loader2, Presentation, RotateCw, FileBarChart, LayoutDashboard, Check } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { useApi } from '@/lib/api'
 import { inOfficeApp } from '@/lib/officeApp'
+import { usePermission } from '@/hooks/usePermission'
 import { Go } from '@/components/forms/FormSheet'
 import ReportChart, { useBrandColour } from '@/components/reports/ReportChart'
 import { chartModel, drawChart } from '@shared/reports/chart.js'
 import { tableCell, tableCsv, chartResult, chartTable, fileStem } from '@shared/chatArtifacts.js'
 import { diagramSvg } from '@shared/diagram.js'
 
-export default function ArtifactCard({ item, linkFor = null }) {
+export default function ArtifactCard({ item, linkFor = null, onKeep = null }) {
+  const keep = item?.keep && item.tool_use_id && onKeep
+    ? <KeepBar item={item} onKeep={onKeep} linkFor={linkFor} />
+    : null
   if (item?.type === 'picture') return <PictureCard picture={item.picture} linkFor={linkFor} />
-  if (item?.type === 'table') return <TableCard table={item.table} />
-  if (item?.type === 'chart') return <ChartCard chart={item.chart} />
+  if (item?.type === 'table') return <TableCard table={item.table} keep={keep} />
+  if (item?.type === 'chart') return <ChartCard chart={item.chart} keep={keep} />
   if (item?.type === 'diagram') return <DiagramCard diagram={item.diagram} />
   if (item?.type === 'deck') return <DeckCard deck={item.deck} />
   return null
@@ -293,14 +303,15 @@ function TableView({ table, tall = false }) {
   )
 }
 
-function TableCard({ table }) {
+function TableCard({ table, keep = null }) {
   const [full, setFull] = useState(false)
   if (!table?.columns?.length) return null
   const stem = fileStem(table.title, 'table')
   const downloads = <Downloads testid="table-downloads" list={[{ label: 'CSV', run: () => saveCsv(tableCsv(table), stem) }]} />
   return (
     <>
-      <Frame kind="Table" title={table.title} note={table.note} cut={table.cut} onOpen={() => setFull(true)} downloads={downloads} testid="chat-table-card">
+      <Frame kind="Table" title={table.title} note={table.note} cut={table.cut} onOpen={() => setFull(true)} testid="chat-table-card"
+        downloads={<>{downloads}{keep}</>}>
         <TableView table={table} />
       </Frame>
       {full && <FullSize title={table.title} onClose={() => setFull(false)} downloads={downloads}><TableView table={table} tall /></FullSize>}
@@ -310,7 +321,7 @@ function TableCard({ table }) {
 
 // ── A chart ────────────────────────────────────────────────
 
-function ChartCard({ chart }) {
+function ChartCard({ chart, keep = null }) {
   const [full, setFull] = useState(false)
   const [figures, setFigures] = useState(false)
   const brand = useBrandColour()
@@ -338,20 +349,184 @@ function ChartCard({ chart }) {
     <>
       <Frame kind="Chart" title={chart.title} note={chart.note} cut={chart.cut} onOpen={() => setFull(true)} testid="chat-chart-card"
         downloads={(
-          <div className="flex flex-wrap gap-2">
-            {model.ok && (
-              <button type="button" onClick={() => setFigures(v => !v)} aria-expanded={figures} className={BTN} data-testid="chart-figures">
-                {figures ? 'Hide the figures' : 'Show the figures'}
-              </button>
-            )}
-            {downloads}
-          </div>
+          <>
+            <div className="flex flex-wrap gap-2">
+              {model.ok && (
+                <button type="button" onClick={() => setFigures(v => !v)} aria-expanded={figures} className={BTN} data-testid="chart-figures">
+                  {figures ? 'Hide the figures' : 'Show the figures'}
+                </button>
+              )}
+              {downloads}
+            </div>
+            {keep}
+          </>
         )}>
         {body(false)}
       </Frame>
       {full && <FullSize title={chart.title} onClose={() => setFull(false)} downloads={downloads}>{body(true)}</FullSize>}
     </>
   )
+}
+
+// ── Keeping a table or chart as a report ───────────────────
+
+const PRIMARY = 'min-h-[48px] px-4 rounded-md bg-primary text-primary-foreground text-sm font-medium inline-flex items-center gap-1.5 touch-manipulation disabled:opacity-50'
+const FIELD = 'min-h-[48px] w-full rounded-md border bg-background px-3 text-sm touch-manipulation'
+
+/**
+ * Save as a report and Add to a dashboard, under a table or chart card whose
+ * figures came from a report answer (item.keep). The server builds the report
+ * again from that answer; nothing here sends figures. Each choice opens its
+ * own small panel with its own button (Standard Design Rule 5).
+ */
+function KeepBar({ item, onKeep, linkFor }) {
+  const api = useApi()
+  const reports = usePermission('reports')
+  const boards = usePermission('custom_dashboard')
+  const kept = item.kept || null
+  const existing = item.keep.kind === 'report'
+  const report = kept?.report || (existing && item.keep.report ? { id: item.keep.report, name: item.keep.name } : null)
+  const [open, setOpen] = useState(null)          // 'report' | 'dashboard'
+  const [name, setName] = useState(item.keep.name || '')
+  const [venue, setVenue] = useState('')
+  const [board, setBoard] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const venues = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), enabled: open === 'dashboard' })
+  const list = useQuery({
+    queryKey: ['keep-dashboards', venue],
+    queryFn: () => api.get('/custom-dashboards/dashboards?venue_id=' + encodeURIComponent(venue)),
+    enabled: open === 'dashboard' && !!venue,
+  })
+  useEffect(() => {
+    if (!venue && venues.data?.length === 1) setVenue(venues.data[0].id)
+  }, [venues.data, venue])
+  useEffect(() => { setBoard('') }, [venue])
+
+  const canSave = reports.canUse
+  const canBoard = boards.canManage && reports.canView
+  if (!canSave && !canBoard) return null
+
+  const go = async body => {
+    setBusy(true); setError(null)
+    try {
+      await onKeep(item.tool_use_id, body)
+      setOpen(null)
+    } catch (err) {
+      setError(keepProblem(err))
+    } finally { setBusy(false) }
+  }
+  const toggle = which => { setError(null); setOpen(o => (o === which ? null : which)) }
+  const reportLink = report ? '/reports/' + encodeURIComponent(report.id) : null
+  const onBoards = kept?.dashboards || []
+
+  return (
+    <div className="space-y-2 border-t pt-3" data-testid="keep-bar">
+      {(report || onBoards.length > 0) && (
+        <div className="text-sm space-y-1" role="status" data-testid="keep-done">
+          {report && !existing && (
+            <p className="flex items-start gap-1.5"><Check className="w-4 h-4 mt-0.5 shrink-0 text-primary" />
+              <span className="min-w-0 break-words">Saved as the report <span className="font-medium">{report.name}</span>. It reads the data again each time it is opened.</span>
+            </p>
+          )}
+          {onBoards.map((d, i) => (
+            <p key={d.id + '-' + i} className="flex items-start gap-1.5"><Check className="w-4 h-4 mt-0.5 shrink-0 text-primary" />
+              <span className="min-w-0 break-words">On the dashboard <span className="font-medium">{d.name}</span>{d.venue ? ' at ' + d.venue : ''}.</span>
+            </p>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {reportLink && (
+          <Go to={reportLink} linkFor={linkFor} className={BTN} data-testid="keep-open-report">
+            <FileBarChart className="w-4 h-4" /> Open the report
+          </Go>
+        )}
+        {!report && !existing && canSave && (
+          <button type="button" className={BTN} onClick={() => toggle('report')} aria-expanded={open === 'report'} data-testid="keep-report">
+            <FileBarChart className="w-4 h-4" /> Save as a report
+          </button>
+        )}
+        {canBoard && (
+          <button type="button" className={BTN} onClick={() => toggle('dashboard')} aria-expanded={open === 'dashboard'} data-testid="keep-dashboard">
+            <LayoutDashboard className="w-4 h-4" /> Add to a dashboard
+          </button>
+        )}
+      </div>
+
+      {open === 'report' && (
+        <div className="rounded-md border bg-muted/30 p-3 space-y-2" data-testid="keep-report-panel">
+          <label className="block text-sm font-medium" htmlFor={'keep-name-' + item.tool_use_id}>Name of the report</label>
+          <input id={'keep-name-' + item.tool_use_id} value={name} maxLength={120} onChange={e => setName(e.target.value)}
+            className={FIELD} data-testid="keep-name" />
+          <p className="text-xs text-muted-foreground">The report is made from the same question, so it shows the latest figures each time. It is yours until you share it.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={PRIMARY} disabled={busy || !name.trim()} onClick={() => go({ action: 'report', name: name.trim() })} data-testid="keep-report-save">
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save the report
+            </button>
+            <button type="button" className={BTN} onClick={() => setOpen(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {open === 'dashboard' && (
+        <div className="rounded-md border bg-muted/30 p-3 space-y-2" data-testid="keep-dashboard-panel">
+          {!report && !existing && (
+            <>
+              <label className="block text-sm font-medium" htmlFor={'keep-dname-' + item.tool_use_id}>Name of the report</label>
+              <input id={'keep-dname-' + item.tool_use_id} value={name} maxLength={120} onChange={e => setName(e.target.value)}
+                className={FIELD} data-testid="keep-dashboard-name" />
+              <p className="text-xs text-muted-foreground">It is saved as a report first: the dashboard shows the report, with the latest figures.</p>
+            </>
+          )}
+          {(venues.data?.length || 0) > 1 && (
+            <>
+              <label className="block text-sm font-medium" htmlFor={'keep-venue-' + item.tool_use_id}>Venue</label>
+              <select id={'keep-venue-' + item.tool_use_id} value={venue} onChange={e => setVenue(e.target.value)} className={FIELD} data-testid="keep-venue">
+                <option value="">Pick a venue</option>
+                {venues.data.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select>
+            </>
+          )}
+          {venue && (
+            list.isLoading
+              ? <p className="text-sm text-muted-foreground">Loading the dashboards…</p>
+              : (list.data?.length
+                ? (
+                  <>
+                    <label className="block text-sm font-medium" htmlFor={'keep-board-' + item.tool_use_id}>Dashboard</label>
+                    <select id={'keep-board-' + item.tool_use_id} value={board} onChange={e => setBoard(e.target.value)} className={FIELD} data-testid="keep-board">
+                      <option value="">Pick a dashboard</option>
+                      {list.data.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </>
+                )
+                : (
+                  <p className="text-sm text-muted-foreground" data-testid="keep-no-boards">
+                    This venue has no dashboards yet. Make one on the <Go to="/dashboards" linkFor={linkFor} className="underline">Dashboards page</Go>, then come back to this card.
+                  </p>
+                ))
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={PRIMARY} disabled={busy || !board || (!report && !existing && !name.trim())}
+              onClick={() => go({ action: 'dashboard', dashboard_id: board, ...(!report && !existing ? { name: name.trim() } : {}) })} data-testid="keep-dashboard-save">
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Add it
+            </button>
+            <button type="button" className={BTN} onClick={() => setOpen(null)}>Cancel</button>
+          </div>
+          <p className="text-xs text-muted-foreground">People who open the dashboard see the report only once it is shared with them (on the report's page).</p>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-destructive" data-testid="keep-error">{error}</p>}
+    </div>
+  )
+}
+
+/** A refusal in words: the API's own sentence, else the connection. */
+function keepProblem(err) {
+  const m = String(err?.message || '')
+  if (!m || /^HTTP \d|Failed to fetch|Load failed|NetworkError/i.test(m)) return 'Couldn\'t reach the server. Check the connection and try again.'
+  return /[.!?]$/.test(m) ? m : m + '.'
 }
 
 // ── A diagram ──────────────────────────────────────────────
