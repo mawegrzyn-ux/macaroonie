@@ -14,12 +14,12 @@ export const ROTA_DASHBOARD_CONFIG = {
   apiBase:      '/rota-dashboards',
   keyPrefix:    'rota',
   moduleKey:    'rota_dashboard',
-  title:        'Rota Dashboard',
+  title:        'Rota dashboard',
+  says:         'Who is on, pay and tips on one screen.',
   icon:         CalendarDays,
   primaryGroup: 'rota',
   defaultNav:   'week',
-  emptyText:    "No rota dashboards yet. Create one to lay out the rota, who's on, pay and tips.",
-  emptyWidgetsText: "No widgets on this dashboard yet. Add the rota grid, who's on, pay, tips, or any other widget.",
+  emptyText:    'Put the week\'s rota, who is on, pay and tips on one screen.',
 }
 
 export default function RotaDashboard() {

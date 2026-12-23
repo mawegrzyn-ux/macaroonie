@@ -18,13 +18,12 @@ export const CASH_DASHBOARD_CONFIG = {
   apiBase:      '/cash-dashboards',
   keyPrefix:    'cash',
   moduleKey:    'cash_dashboard',
-  title:        'Cash Dashboard',
+  title:        'Cash dashboard',
+  says:         'The week\'s money on one screen.',
   icon:         Wallet,
   primaryGroup: 'cash',
   defaultNav:   'week',
-  // Same rule as the Cash Recon page: always show the venue picker.
-  emptyText:   'No cash dashboards yet. Create one to lay out the week grid, balances, wages and petty cash.',
-  emptyWidgetsText: 'No widgets on this dashboard yet. Add the reconciliation grid, a balance, the days of the week, or any other widget.',
+  emptyText:    'Put the week, the balances, wages paid and petty cash on one screen.',
 }
 
 export default function CashDashboard() {
