@@ -241,7 +241,11 @@ export function Section() {
         confirmation goes to it instead of the modification. Whether an address is new and whether the
         guest can be emailed (an address, not closed, arrived or seated, still ahead) is{' '}
         <Mono>isNewEmail()</Mono> and <Mono>canEmailGuest()</Mono> in <Mono>shared/bookingEmail.js</Mono>:
-        the route, Pepper&apos;s update_guest_details card and the screens&apos; ticks read that one rule.
+        the route, Pepper&apos;s update_guest_details card and the screens&apos; ticks read that one rule,
+        and since bookings wave 5 (23 Dec 2026) the email worker too, when the job runs: a confirmation
+        or modification for a booking that has started or is arrived or seated is skipped and logged{' '}
+        <Mono>skipped / booking_started</Mono> (Email System), so a tick hidden on the screen and a job
+        queued some other way agree.
         Any change of <Mono>starts_at</Mono> clears <Mono>reminder_sent_at</Mono> in the same
         UPDATE and calls <Mono>rescheduleReminder(tenantId, before, after)</Mono> after the commit
         (Email System). Every queue call is fire and forget.

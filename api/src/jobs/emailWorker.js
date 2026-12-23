@@ -12,7 +12,9 @@
 //   1. Loads the booking, venue, customer, the venue's email settings and the
 //      site inside one tenant transaction, and decides whether to skip it (a
 //      booking with no email, or a closed one for any type but
-//      'cancellation', is skipped with no email_log row)
+//      'cancellation', is skipped with no email_log row; a confirmation or
+//      modification for a booking that has started, or is arrived or seated,
+//      is skipped with a 'skipped' row, reason booking_started)
 //   2. Builds the email there: the kind 'booking.' + type, its fields from
 //      fieldsFor() and details from detailsFor() (shared/emails/bookings.js),
 //      the design the venue uses (its own, the group's, else the built-in),
@@ -31,6 +33,7 @@ import { sql, withTenant } from '../config/db.js'
 import { sendEmail } from '../services/emailSvc.js'
 import { guestManageOrigin, buildGuestEmail, renderGuestEmail, mailFrom } from '../services/guestEmails.js'
 import { CLOSED }          from '../services/guestBookingSvc.js'
+import { canEmailGuest }   from '../../../shared/bookingEmail.js'
 import { fieldsFor, detailsFor } from '../../../shared/emails/bookings.js'
 
 // Moved to services/guestEmails.js (the email designer's PR 1); kept here
@@ -47,10 +50,18 @@ export { guestManageOrigin }
 // any other job still waiting, is dropped, and a booking set back to
 // confirmed before then is still reminded. A reminder made for another start
 // is skipped: the booking moved since (its new start has a job of its own,
-// rescheduleReminder()).
-function skipFor(booking, type, startsAt) {
+// rescheduleReminder()). A confirmation or a change email for a booking that
+// has started, or whose guest has arrived or is seated, is skipped too (items
+// 182 and 185): the guest is there, or the time has gone. That is
+// canEmailGuest() (shared/bookingEmail.js), the rule the staff ticks and
+// Pepper's cards use, judged here when the job runs, so it holds for every
+// path that queues one. Its cancellation still goes.
+function skipFor(booking, type, startsAt, now = Date.now()) {
   if (!booking.guest_email) return { reason: 'no_email', words: 'No email' }
   if (type !== 'cancellation' && CLOSED.includes(booking.status)) return { reason: 'booking_closed', words: 'Booking is ' + booking.status }
+  if ((type === 'confirmation' || type === 'modification') && !canEmailGuest(booking, { now })) {
+    return { reason: 'booking_started', words: ['arrived', 'seated'].includes(booking.status) ? 'Guest is ' + booking.status : 'Booking has started', log: true }
+  }
   if (type === 'reminder' && booking.reminder_sent_at) return { reason: 'already_sent', words: 'Reminder already sent' }
   if (type === 'reminder' && !(startsAt && new Date(startsAt).getTime() === new Date(booking.starts_at).getTime())) {
     return { reason: 'moved', words: 'Booking moved since its reminder was made' }
@@ -120,6 +131,12 @@ export async function processEmailJob(job) {
   }
   if (data.skip) {
     job.log(`${data.skip.words} for booking ${bookingId} — skipping ${type}`)
+    // A booking that has started is logged as skipped (migration 395), so
+    // the Sent emails list says why no email went: status 'skipped', the
+    // subject in words ('Not sent: guest is seated'), error the reason code.
+    if (data.skip.log) {
+      await logEmail(tenantId, bookingId, type, data.booking.guest_email, 'Not sent: ' + data.skip.words.toLowerCase(), null, null, 'skipped', data.skip.reason)
+    }
     return { status: 'skipped', reason: data.skip.reason }
   }
 

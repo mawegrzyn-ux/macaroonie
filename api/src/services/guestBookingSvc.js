@@ -24,6 +24,8 @@ import { venueSlots } from '../routes/slots.js'
 import { rescheduleReminder } from './holdBooking.js'
 import { zonedInstant, localDateTime, addDays } from '../../../shared/localInfo.js'
 import { CLOSED_STATUSES } from '../../../shared/bookingEmail.js'
+import { mergeLocationConfig } from '../../../shared/siteConfig.js'
+import { siteColours } from '../../../shared/blockStyle.js'
 
 // A fragment per query (postgres.js fragments are built inline). No group
 // name here: a page that shows one reads it through loadBusinessNames()
@@ -36,9 +38,6 @@ const bookingSelect = () => sql`
          v.slug      AS venue_slug,
          v.timezone  AS venue_timezone,
          tbl.label   AS table_label,
-         ts.primary_colour,
-         ts.logo_url,
-         ts.subdomain_slug,
          ves.allow_guest_modify,
          ves.allow_guest_cancel,
          ves.cancel_cutoff_hours
@@ -46,7 +45,6 @@ const bookingSelect = () => sql`
     JOIN tenants t ON t.id = b.tenant_id AND t.is_active = true
     JOIN venues  v ON v.id = b.venue_id  AND v.is_active = true
     LEFT JOIN tables tbl ON tbl.id = b.table_id
-    LEFT JOIN tenant_site ts ON ts.tenant_id = t.id
     LEFT JOIN venue_email_settings ves ON ves.venue_id = v.id AND ves.tenant_id = t.id
 `
 
@@ -62,6 +60,37 @@ export async function loadBookingById(id) {
   if (!id) return null
   const [row] = await systemSql`${bookingSelect()} WHERE b.id = ${id} LIMIT 1`
   return row ?? null
+}
+
+/**
+ * The look a guest booking page is drawn with (the manage page; item 135):
+ * { logo_url, primary } as the live website shows the booking's location,
+ * read from the published copy (tenant_site.live_publish_id's
+ * website_publishes snapshot, as siteDataSvc.js draws the live site), never
+ * the draft. The location's own Brand & theme where it has one, else the
+ * group's: mergeLocationConfig() (shared/siteConfig.js), the website's one
+ * rule for it, and siteColours() (shared/blockStyle.js), its primary colour.
+ * A group that has never published has no published look: no logo and the
+ * default colour. tx is a withTenant() or system mode transaction; venueId
+ * is the booking's venue (the caller's own, checked by its token or id).
+ * Any guest booking page (a deposit's pay page too) calls this.
+ */
+export async function guestPageLook(tx, tenantId, venueId) {
+  const [row] = await tx`
+    SELECT wp.snapshot->'tenant_site' AS site,
+           wp.snapshot->'venue_configs'->${String(venueId)} AS venue
+      FROM tenant_site ts
+      JOIN website_publishes wp ON wp.id = ts.live_publish_id AND wp.tenant_id = ts.tenant_id
+     WHERE ts.tenant_id = ${tenantId}
+     LIMIT 1
+  `
+  const config = mergeLocationConfig(row?.site || {}, row?.venue || null)
+  const primary = siteColours(config).primary
+  return {
+    logo_url: typeof config.logo_url === 'string' && config.logo_url ? config.logo_url : null,
+    // A colour goes into the page's CSS: a hex code only, else the default.
+    primary: /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(primary)) ? primary : siteColours({}).primary,
+  }
 }
 
 /** A booking in one of these statuses is closed: no changes, no more emails but its cancellation. */
