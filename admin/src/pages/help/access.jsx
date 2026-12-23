@@ -44,7 +44,7 @@ export function Section() {
 
       <H3>Roles and what they can do</H3>
       <P>
-        Every group has four roles: Owner, Admin, Operator and Viewer. You can change what they can do, but not delete them.
+        Every group has four roles: Owner, Admin, Operator and Viewer. You can change what they can do, but not delete them. Owners always manage Logins, so there is always someone who can change a role.
         Tap <strong>New role</strong> for one of your own, such as Host. Tap a role to open it: its name and description are first,
         then every page under its area, each set to <strong>None</strong>, <strong>View</strong>, <strong>Use</strong> (on some) or{' '}
         <strong>Manage</strong>. <strong>Find a page</strong> finds one by its name or by what it lets someone

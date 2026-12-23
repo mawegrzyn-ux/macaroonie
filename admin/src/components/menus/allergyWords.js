@@ -44,6 +44,7 @@ export const nothingRecorded = (levels, tags) => !tags.some(t => isAllergen(t) &
  */
 export const needsCheck = (item, tags) => !!item.lost || (item.combo ? item.combo.gaps : nothingRecorded(item.levels, tags))
 
+const COMBO_GAPS = 'Some of its dishes have nothing recorded: check them.'
 const LOST = 'An allergen or diet recorded on it isn\'t in your list any more: check it.'
 
 /**
@@ -62,13 +63,20 @@ export function recordedWords(item, tags) {
       contains.length && (combo ? 'Some of its dishes contain ' : 'Contains ') + list(contains) + '.',
       may.length && (combo ? 'Some may contain ' : 'May contain ') + list(may) + '.',
       without.length && (combo ? 'Some contain ' : 'Contains ') + list(without) + ', which can be left out.',
-      combo?.gaps && 'Some of its dishes have nothing recorded: check them.',
+      combo?.gaps && COMBO_GAPS,
       item.lost && LOST,
     ].filter(Boolean).join(' ') || 'No allergens recorded: check before you serve it.',
     options: item.options ? "Its options aren't checked: ask the kitchen." : '',
     diets: diets.length ? 'Marked ' + list(diets) + '.' : '',
   }
 }
+
+/**
+ * What to say beside the tags of a dish that something is missing from: a combo
+ * with a dish nobody recorded, or an allergen that isn't among the tags any
+ * more. The tags alone would read as the whole story. '' when they are.
+ */
+export const missingWords = item => [item.combo?.gaps && COMBO_GAPS, item.lost && LOST].filter(Boolean).join(' ')
 
 /**
  * How a dish stands for a guest. picks: { tag id: 'not' (can't have it, or

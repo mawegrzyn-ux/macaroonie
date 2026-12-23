@@ -3179,9 +3179,12 @@ function AllergenRow({ row, onChange, onRemove }) {
 function AllergensSection({ config }) {
   const api = useApi()
   const qc  = useQueryClient()
+  // The venue's own: without venue_id the save is refused and the read is empty.
+  const venueId = config.venue_id
   const { data = NOT_LOADED } = useQuery({
-    queryKey: ['website-allergens'],
-    queryFn:  () => api.get('/website/allergens'),
+    queryKey: ['website-allergens', venueId],
+    queryFn:  () => api.get(`/website/allergens?venue_id=${venueId}`),
+    enabled:  !!venueId,
   })
   const initial = useMemo(() => ({
     info_type:       data.info_type || 'document',
@@ -3193,8 +3196,8 @@ function AllergensSection({ config }) {
   const dirty = JSON.stringify(state) !== JSON.stringify(initial)
 
   const save = useMutation({
-    mutationFn: () => api.post('/website/allergens', state),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['website-allergens'] }),
+    mutationFn: () => api.post(`/website/allergens?venue_id=${venueId}`, state),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['website-allergens', venueId] }),
   })
 
   return (

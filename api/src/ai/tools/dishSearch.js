@@ -8,6 +8,7 @@
 //   norm(), sameName()        names compared without case, accents or marks
 //   findTag(tags, text, kind) the tag a name means (allergen | dietary)
 //   dishTags(tags, item)      a dish's allergens (with their level) and dietary tags, in words
+//   allergensKnown(tags, item) can anyone go by what is recorded on a dish?
 //   dishOptions(item)         a dish's option groups with their prices, in words
 //   matchDish(item, section, menu, filters)
 //                             does a dish match: search words over its name,
@@ -31,6 +32,7 @@
 // options).
 
 import { itemType, needsAllergens } from '../../../../shared/catalogue.js'
+import { dishLevels } from '../../../../shared/kiosk.js'
 
 export const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()
@@ -75,6 +77,17 @@ export function dishTags(tags, item) {
     else dietary.push(tagName(tags, code))
   }
   return { allergens, dietary }
+}
+
+/**
+ * Can anyone go by what is recorded on a dish? Not when no allergen is
+ * recorded on it (a diet says nothing about allergens), nor when a code on it
+ * names no tag any more: something was recorded, and nobody can say what. A
+ * dish like that is never an answer to "free from".
+ */
+export function allergensKnown(tags, item) {
+  const found = Object.keys(dishLevels(item)).map(code => tags.find(t => t.code === code))
+  return found.every(Boolean) && found.some(t => t.kind === 'allergen')
 }
 
 /** Groups attached to a loaded dish (each option has this dish's price), in words. */

@@ -474,7 +474,7 @@ test('the delete-account page: the app and the company, the two ways to ask, wha
     return r
   }
   assert.ok(row('Notifications')[2].startsWith('Not deleted with your account') && row('Notifications')[2].includes('until you remove it or ask us by email'), 'push codes outlive the account until removed or asked')
-  for (const words of ['<strong>Turn off here</strong>', 'the bin (<strong>Remove this device</strong>)', 'then <strong>Yes, remove</strong>']) assert.ok(row('Notifications')[2].includes(words), 'removing a code: ' + words)
+  for (const words of ['<strong>Turn off here</strong>', 'the bin (<strong>Remove this device</strong>)', 'then <strong>Yes, remove it</strong>']) assert.ok(row('Notifications')[2].includes(words), 'removing a code: ' + words)
   assert.ok(row('Your settings in the office')[2].startsWith('Not deleted with your account'), 'settings outlive the account')
   assert.ok(row('Pepper:')[2].includes('one never opened stays until you ask us by email'), 'a capture never opened stays')
   assert.ok(row('The record of Pepper')[2].includes('is not deleted with your account'), 'who asked stays on Pepper\'s actions')
