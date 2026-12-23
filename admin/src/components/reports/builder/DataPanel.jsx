@@ -35,14 +35,14 @@ import {
 import { searchTree } from '@shared/reports/build.js'
 import { AGG_LABELS } from '@shared/reports/spec.js'
 import { isShared } from '@shared/reports/also.js'
-import { inputCls } from '@/components/staff/shared'
+import { Btn, IconBtn, inputCls } from '@/components/kit'
+import { lowerFirst } from '@/components/reports/builderWords'
 import { cn } from '@/lib/utils'
 
 const ICONS = {
   text: Type, number: Hash, money: PoundSterling, percent: Percent, date: Calendar, moment: Calendar,
   time: Clock, duration: Clock, yesno: ToggleLeft, choice: List, id: Link2,
 }
-const lowerFirst = s => (s && /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
 
 /**
  * What tapping a field offers, for the report's kind and the shelf asked
@@ -56,17 +56,17 @@ export function actionsFor(node, spec, mode = null, also = null) {
     const out = []
     if (!mode || mode === 'values') {
       for (const v of node.uses.values) {
-        out.push({ key: 'value:' + (v.measure ? 'figure' : v.agg), label: v.measure ? 'Add as a value' : AGG_LABELS[v.agg], act: { type: 'value', node, value: { ...v, from: also.key } } })
+        out.push({ key: 'value:' + (v.measure ? 'figure' : v.agg), label: v.measure ? 'Add the figure' : AGG_LABELS[v.agg], act: { type: 'value', node, value: { ...v, from: also.key } } })
       }
     }
     if ((!mode || mode === 'filters') && node.uses.filter && node.uses.filter !== 'venues' && !isShared({ field: node.path })) {
-      out.push({ key: 'filter', label: 'Filter', act: { type: 'filter', node, also: also.key } })
+      out.push({ key: 'filter', label: 'Count only some', act: { type: 'filter', node, also: also.key } })
     }
     return out
   }
   // What a tapped row opens into (a summary's): asked for by its own shelves only.
   if (mode === 'drill') {
-    return spec.kind !== 'list' && node.uses.group ? [{ key: 'drill', label: 'Break down by', act: { type: 'drill', node, ref: { field: node.path } } }] : []
+    return spec.kind !== 'list' && node.uses.group ? [{ key: 'drill', label: 'Split a tapped row by it', act: { type: 'drill', node, ref: { field: node.path } } }] : []
   }
   if (mode === 'drillrows') {
     return spec.kind !== 'list' && node.uses.column ? [{ key: 'drillrow', label: 'Show as a column', act: { type: 'drillrow', node } }] : []
@@ -76,16 +76,16 @@ export function actionsFor(node, spec, mode = null, also = null) {
   if (spec.kind === 'list') {
     if (node.uses.column && want('rows')) out.push({ key: 'row', label: 'Add as a column', act: { type: 'row', node, ref: { field: node.path } } })
   } else {
-    if (node.uses.group && want('rows')) out.push({ key: 'row', label: 'Group by', act: { type: 'row', node, ref: { field: node.path } } })
+    if (node.uses.group && want('rows')) out.push({ key: 'row', label: 'A row for each', act: { type: 'row', node, ref: { field: node.path } } })
     // A table across can't have figures from other subjects.
-    if (node.uses.group && want('columns') && !(spec.also || []).length) out.push({ key: 'column', label: 'Across the top', act: { type: 'column', node, ref: { field: node.path } } })
+    if (node.uses.group && want('columns') && !(spec.also || []).length) out.push({ key: 'column', label: 'A column for each', act: { type: 'column', node, ref: { field: node.path } } })
     if (want('values')) {
       for (const v of node.uses.values) {
-        out.push({ key: 'value:' + (v.measure ? 'figure' : v.agg), label: v.measure ? 'Add as a value' : AGG_LABELS[v.agg], act: { type: 'value', node, value: v } })
+        out.push({ key: 'value:' + (v.measure ? 'figure' : v.agg), label: v.measure ? 'Add the figure' : AGG_LABELS[v.agg], act: { type: 'value', node, value: v } })
       }
     }
   }
-  if (node.uses.filter && want('filters')) out.push({ key: 'filter', label: 'Filter', act: { type: 'filter', node } })
+  if (node.uses.filter && want('filters')) out.push({ key: 'filter', label: 'Count only some', act: { type: 'filter', node } })
   return out
 }
 
@@ -118,8 +118,9 @@ export function usedPaths(spec, mode = null, also = null) {
 function Grip({ node, also }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: 'node:' + (also ? also.key + ':' : '') + node.path, data: { node, also } })
   return (
-    <button type="button" ref={setNodeRef} {...attributes} {...listeners} aria-label={'Drag ' + node.full + ' onto a shelf'} data-testid="data-grip"
-      className={cn('w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground/60 cursor-grab active:cursor-grabbing touch-none', isDragging && 'opacity-40')}>
+    // kit-ok: the drag handle
+    <button type="button" ref={setNodeRef} {...attributes} {...listeners} aria-label={'Drag ' + node.full + ' into the report'} data-testid="data-grip"
+      className={cn('w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-none', isDragging && 'opacity-40')}>
       <GripVertical className="w-4 h-4" />
     </button>
   )
@@ -134,14 +135,15 @@ function NodeRow({ node, spec, mode, also, used, open, onToggle, onAct, drag, su
     <div data-testid="data-node" data-path={node.path} data-open={open ? '1' : '0'}>
       <div className="flex items-stretch">
         {drag && <Grip node={node} also={also} />}
+        {/* kit-ok: the whole row is one tap target */}
         <button type="button" onClick={tap} aria-expanded={actions.length > 1 ? open : undefined} data-testid="data-node-button"
           className={cn('flex-1 min-w-0 flex items-center gap-2 min-h-[48px] py-1.5 pr-2 text-left rounded-lg touch-manipulation hover:bg-muted', !drag && 'pl-2', open && 'bg-muted')}>
           <Icon className="w-4 h-4 text-muted-foreground shrink-0" />
           <span className="min-w-0 flex-1">
             <span className="block text-sm leading-tight break-words">{name || node.label}</span>
             {(sub || node.pii) && (
-              <span className="block text-[11px] text-muted-foreground leading-tight mt-0.5 break-words">
-                {[sub, node.pii ? 'Personal details' : ''].filter(Boolean).join(' · ')}
+              <span className="block text-xs text-muted-foreground leading-tight mt-0.5 break-words">
+                {[sub, node.pii ? 'Personal details' : ''].filter(Boolean).join('. ')}
               </span>
             )}
           </span>
@@ -150,16 +152,13 @@ function NodeRow({ node, spec, mode, also, used, open, onToggle, onAct, drag, su
       </div>
       {open && actions.length > 1 && (
         <div className={cn('pb-2 pr-2 space-y-2', drag ? 'pl-14' : 'pl-8')} data-testid="data-node-actions">
-          {node.about && <p className="text-[11px] text-muted-foreground leading-snug">{node.about}</p>}
+          {node.about && <p className="text-xs text-muted-foreground leading-snug">{node.about}</p>}
           {node.trail.length > 0 && (
-            <p className="text-[11px] text-muted-foreground leading-snug" data-testid="data-linked">How this is linked: {[from, ...node.trail].join(' › ')}</p>
+            <p className="text-xs text-muted-foreground leading-snug" data-testid="data-linked">Comes from {[from, ...node.trail].join(', then ')}.</p>
           )}
           <div className="flex flex-wrap gap-1.5">
             {actions.map(a => (
-              <button key={a.key} type="button" onClick={() => onAct(a.act)} data-testid="data-action" data-action={a.key}
-                className="min-h-[48px] px-3 rounded-lg border bg-background text-xs font-medium touch-manipulation hover:bg-muted">
-                {a.label}
-              </button>
+              <Btn key={a.key} onClick={() => onAct(a.act)} data-testid="data-action" data-action={a.key} className="px-3">{a.label}</Btn>
             ))}
           </div>
         </div>
@@ -203,12 +202,13 @@ export default function DataPanel({ tree, spec, mode = null, also = null, onAct,
     const open = openFolders.has(f.path)
     return (
       <div key={f.path} data-testid="data-folder" data-path={f.path} data-open={open ? '1' : '0'}>
+        {/* kit-ok: the whole row is one tap target */}
         <button type="button" onClick={() => toggleFolder(f.path)} aria-expanded={open}
           className="w-full flex items-center gap-2 min-h-[48px] px-2 py-1.5 text-left rounded-lg touch-manipulation hover:bg-muted">
           {open ? <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" /> : <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />}
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium leading-tight break-words">{f.label}</span>
-            <span className="block text-[11px] text-muted-foreground leading-tight mt-0.5 line-clamp-2">
+            <span className="block text-xs text-muted-foreground leading-tight mt-0.5 line-clamp-2">
               {f.many ? 'Several for each ' + (tree.subject.one || 'row') + ': what adds up' : f.about || 'One for each ' + (tree.subject.one || 'row')}
             </span>
           </span>
@@ -234,13 +234,10 @@ export default function DataPanel({ tree, spec, mode = null, also = null, onAct,
       <div className="p-2 shrink-0">
         <div className="relative">
           <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find a field" aria-label="Find a field" autoFocus={autoFocus}
-            data-testid="data-search" className={cn(inputCls, 'h-12 pl-9 pr-12')} />
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={mode === 'values' ? 'Find a figure' : 'Search'} aria-label={mode === 'values' ? 'Find a figure' : 'Search what can be in the report'} autoFocus={autoFocus}
+            data-testid="data-search" className={cn(inputCls, 'pl-9 pr-12')} />
           {q && (
-            <button type="button" onClick={() => setQ('')} aria-label="Clear the search"
-              className="absolute right-0 top-0 w-12 h-12 flex items-center justify-center text-muted-foreground touch-manipulation">
-              <X className="w-4 h-4" />
-            </button>
+            <IconBtn icon={X} label="Clear the search" onClick={() => setQ('')} className="absolute right-0 top-0" />
           )}
         </div>
       </div>
@@ -248,43 +245,43 @@ export default function DataPanel({ tree, spec, mode = null, also = null, onAct,
       <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-3" data-testid="data-list">
         {found && (
           <>
-            {found.filter(shows).map(n => row(n, { name: n.full, sub: n.trail.length ? n.trail.join(' › ') : tree.subject.label }))}
-            {!found.some(shows) && <p className="px-2 py-3 text-sm text-muted-foreground" data-testid="data-none">Nothing matches “{q.trim()}”.</p>}
+            {found.filter(shows).map(n => row(n, { name: n.full, sub: n.trail.length ? 'From ' + n.trail.map(lowerFirst).join(', ') : '' }))}
+            {!found.some(shows) && <p className="px-2 py-3 text-sm text-muted-foreground" data-testid="data-none">Nothing is called &ldquo;{q.trim()}&rdquo;. Try another word.</p>}
           </>
         )}
 
         {!found && (
           <>
             {list && !mode && tree.figures.length > 0 && (
-              <p className="px-2 pb-2 text-[11px] text-muted-foreground leading-snug" data-testid="data-list-hint">
-                A list shows one row for each {tree.subject.one || 'row'}. To add figures up, make it a summary in Set up.
+              <p className="px-2 pb-2 text-xs text-muted-foreground leading-snug" data-testid="data-list-hint">
+                A list shows one row for each {tree.subject.one || 'row'}. To add figures up, choose Summary.
               </p>
             )}
             {also && !mode && (
-              <p className="px-2 pb-2 text-[11px] text-muted-foreground leading-snug" data-testid="data-also-hint">
-                Figures from {lowerFirst(also.label)} sit beside the report&apos;s own, lined up by its rows. The report&apos;s period and venues apply to them; filters here pick which of its rows count.
+              <p className="px-2 pb-2 text-xs text-muted-foreground leading-snug" data-testid="data-also-hint">
+                Figures from {lowerFirst(also.label)} sit beside the report&apos;s own, on the row they belong to. The report&apos;s days and venues apply to them too.
               </p>
             )}
             {figures.length > 0 && (
               <section data-testid="data-figures">
-                <h3 className="px-2 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Figures</h3>
+                <h3 className="px-2 pt-1 pb-1 text-sm font-extrabold">Figures</h3>
                 {figures.map(n => row(n))}
               </section>
             )}
             {fields.length > 0 && (
               <section data-testid="data-fields">
-                <h3 className="px-2 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{tree.subject.label}</h3>
+                <h3 className="px-2 pt-3 pb-1 text-sm font-extrabold">{tree.subject.label}</h3>
                 {fields.map(n => row(n))}
               </section>
             )}
             {folders.length > 0 && (
               <section data-testid="data-folders">
-                <h3 className="px-2 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Linked</h3>
+                <h3 className="px-2 pt-3 pb-1 text-sm font-extrabold">What it belongs to</h3>
                 {folders.map(f => folder(f, 0))}
               </section>
             )}
             {!figures.length && !fields.length && !folders.length && (
-              <p className="px-2 py-3 text-sm text-muted-foreground" data-testid="data-none">Nothing here can go there.</p>
+              <p className="px-2 py-3 text-sm text-muted-foreground" data-testid="data-none">There is nothing here to add.</p>
             )}
           </>
         )}

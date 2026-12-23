@@ -2,10 +2,10 @@
 //
 // The report builder's three small windows (docs/REPORTS.md 9): a grouping
 // or list column, a value, and a filter. Each keeps what is typed to itself
-// and hands back a whole new definition when Apply is pressed, through the
-// edits in shared/reports/build.js. Nothing changes until then. A value can
-// be a figure of another subject of the report, and a filter one of that
-// subject's own (docs/REPORTS.md 7.1).
+// and hands back a whole new definition when its main button is pressed,
+// through the edits in shared/reports/build.js. Nothing changes until then. A
+// value can be a figure of another subject of the report, and a filter one of
+// that subject's own (docs/REPORTS.md 7.1).
 
 import { useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -21,31 +21,29 @@ import { rowId, valueSubject, OP_LABELS, LIMITS } from '@shared/reports/spec.js'
 import { resolvePath, pathLabel } from '@shared/reports/paths.js'
 import { parseExpr, exprProblem, exprRefs, ExprError, MAX_EXPR_LENGTH } from '@shared/reports/expr.js'
 import { useApi } from '@/lib/api'
-import { Modal, Field, Segmented, inputCls } from '@/components/staff/shared'
+import { Btn, Check, Field, Modal, Note, Pick, Segmented, inputCls } from '@/components/kit'
+import { isWhenOrWhere, lowerFirst } from '@/components/reports/builderWords'
 import ValueInput from '@/components/reports/ValueInput'
 import { cn } from '@/lib/utils'
 
-const primary = 'h-12 px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50'
-const plain = 'h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50'
-const danger = 'inline-flex items-center gap-2 h-12 px-4 rounded-lg border border-red-200 bg-background text-sm text-red-700 touch-manipulation hover:bg-red-50'
-const lowerFirst = s => (s && /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
+const quiet = 'text-sm text-muted-foreground'
 
-function Toggle({ checked, onChange, label, hint, testId, disabled }) {
+// What every one of these windows ends with: the main button, Cancel, then what else it does.
+function Foot({ main, onMain, disabled, testid, onClose, children, onRemove, removeTestid }) {
   return (
-    <label className={cn('flex items-start gap-3 min-h-[48px] py-1.5 touch-manipulation', disabled ? 'opacity-50' : 'cursor-pointer')}>
-      <input type="checkbox" checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)} data-testid={testId} className="w-5 h-5 mt-0.5 shrink-0" />
-      <span className="min-w-0">
-        <span className="block text-sm">{label}</span>
-        {hint && <span className="block text-[11px] text-muted-foreground mt-0.5">{hint}</span>}
-      </span>
-    </label>
+    <>
+      <Btn kind="main" onClick={onMain} disabled={disabled} data-testid={testid}>{main}</Btn>
+      <Btn onClick={onClose}>Cancel</Btn>
+      {children}
+      {onRemove && <Btn kind="quiet" onClick={onRemove} data-testid={removeTestid} className="text-red-700"><Trash2 className="w-4 h-4" /> Take it off</Btn>}
+    </>
   )
 }
 
 function Linked({ catalogue, subject, path }) {
   const trail = linkTrail(catalogue, subject, path)
   if (!trail.length) return null
-  return <p className="text-[11px] text-muted-foreground" data-testid="how-linked">How this is linked: {trail.join(' › ')}</p>
+  return <p className={quiet} data-testid="how-linked">Comes from {trail.join(', then ')}.</p>
 }
 
 // ── A grouping, or a list's column ───────────────────────────
@@ -77,45 +75,36 @@ export function RowWindow({ catalogue, spec, where, id, onApply, onClose }) {
     }
     onApply(next)
   }
-  const title = list ? 'Column' : where === 'columns' ? 'Across the top' : 'Grouping'
+  const title = list ? 'Column' : where === 'columns' ? 'A column for each' : 'A row for each'
 
   return (
     <Modal title={title + ': ' + rowName(catalogue, spec.subject, entry)} onClose={onClose}
       footer={(
-        <>
-          <button type="button" onClick={apply} disabled={clash} data-testid="row-apply" className={primary}>Apply</button>
+        <Foot main="Done" onMain={apply} disabled={clash} testid="row-apply" onClose={onClose}
+          onRemove={() => onApply(where === 'rows' ? removeRow(spec, id) : removeColumn(spec, id))} removeTestid="row-remove">
           {!list && where === 'rows' && room.columns > 0 && (
-            <button type="button" onClick={() => onApply(addColumn(spec, entry))} data-testid="row-to-columns" className={plain}>Move across the top</button>
+            <Btn onClick={() => onApply(addColumn(spec, entry))} data-testid="row-to-columns">Put it across the top</Btn>
           )}
           {!list && where === 'columns' && (
-            <button type="button" onClick={() => onApply(addRow(spec, entry))} data-testid="row-to-rows" className={plain}>Move down to the rows</button>
+            <Btn onClick={() => onApply(addRow(spec, entry))} data-testid="row-to-rows">Make it a row for each</Btn>
           )}
-          <button type="button" onClick={() => onApply(where === 'rows' ? removeRow(spec, id) : removeColumn(spec, id))} data-testid="row-remove" className={danger}>
-            <Trash2 className="w-4 h-4" /> Take it off
-          </button>
-        </>
+        </Foot>
       )}>
-      <Field label="Heading" hint="Leave it empty to use its own name.">
-        <input type="text" value={label} onChange={e => setLabel(e.target.value)} maxLength={LIMITS.label} placeholder={own} data-testid="row-label" className={cn(inputCls, 'h-12')} />
-      </Field>
       {buckets.length > 0 && (
-        <Field label="Group its days by" group>
-          <div className="flex flex-wrap gap-2">
-            {buckets.map(b => (
-              <button key={b} type="button" onClick={() => setBucket(b)} aria-pressed={bucket === b} data-testid="row-bucket" data-bucket={b}
-                className={cn('min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation', bucket === b ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                {BUCKET_LABELS[b]}
-              </button>
-            ))}
-          </div>
+        <Field label="Put its days together by" group>
+          <Segmented value={bucket} onChange={setBucket} label="Put its days together by"
+            options={buckets.map(b => ({ value: b, label: BUCKET_LABELS[b], testid: 'row-bucket' }))} />
         </Field>
       )}
-      {clash && <p className="text-xs text-red-700" role="alert">The report is already grouped that way.</p>}
+      <Field label="Heading" hint="Leave it empty to use its own name.">
+        <input type="text" value={label} onChange={e => setLabel(e.target.value)} maxLength={LIMITS.label} placeholder={own} data-testid="row-label" className={inputCls} />
+      </Field>
+      {clash && <p className="text-sm text-red-700" role="alert">The report has a row or a column for each of those already.</p>}
       {canSubtotal && (
-        <Toggle checked={subtotal} onChange={setSubtotal} testId="row-subtotal" label={'A subtotal after each ' + own.toLowerCase()} />
+        <Check checked={subtotal} onChange={setSubtotal} testid="row-subtotal" label={'A total after each ' + own.toLowerCase()} />
       )}
       {where === 'rows' && spec.kind === 'summary' && !!spec.limit && spec.rows.length > 1 && (
-        <p className="text-[11px] text-muted-foreground">Subtotals aren't shown with a top or bottom few: the rows shown wouldn't add up to them.</p>
+        <p className={quiet}>With only the top or bottom few there is no total after each: the rows shown wouldn&apos;t add up to it.</p>
       )}
       <Linked catalogue={catalogue} subject={spec.subject} path={entry.field} />
     </Modal>
@@ -124,7 +113,7 @@ export function RowWindow({ catalogue, spec, where, id, onApply, onClose }) {
 
 // ── A value ──────────────────────────────────────────────────
 
-const FORMAT_NAMES = { number: 'A number', money: 'Money', percent: 'A percentage', duration: 'Time taken' }
+const FORMAT_NAMES = { number: 'A number', money: 'Money', percent: 'A percentage', duration: 'A length of time' }
 
 // Why a calculation can't be worked out, as a sentence, or null (the rules
 // reportProblems() in shared/reports/spec.js applies to every calculation).
@@ -159,7 +148,7 @@ export function ValueWindow({ catalogue, spec, valueKey, onApply, onClose }) {
   const others = spec.values.filter(v => v.key !== valueKey && !v.calc)
   const problem = isCalc ? calcProblem(calc, spec, valueKey) : null
   const readers = valueKey ? valueReaders(spec, valueKey) : []
-  const own = value ? valueName(catalogue, spec, { ...value, label: '' }) : 'Calculation'
+  const own = value ? valueName(catalogue, spec, { ...value, label: '' }) : 'Worked-out figure'
   // A figure of another subject of the report: its paths are that subject's.
   const subjectKey = value ? valueSubject(spec, value) : spec.subject
   const other = value?.from ? (spec.also || []).find(a => a.key === value.from) : null
@@ -187,80 +176,69 @@ export function ValueWindow({ catalogue, spec, valueKey, onApply, onClose }) {
   }
 
   return (
-    <Modal title={valueKey ? 'Value: ' + valueName(catalogue, spec, value) : 'A calculation'} onClose={onClose}
+    <Modal title={valueKey ? 'Figure: ' + valueName(catalogue, spec, value) : 'Work a figure out'} onClose={onClose}
       footer={(
-        <>
-          <button type="button" onClick={apply} disabled={!!problem || full} data-testid="value-apply" className={primary}>{valueKey ? 'Apply' : 'Add it'}</button>
-          {valueKey && (
-            <button type="button" onClick={() => onApply(removeValue(spec, valueKey))} data-testid="value-remove" className={danger}>
-              <Trash2 className="w-4 h-4" /> Take it off
-            </button>
-          )}
-        </>
+        <Foot main={valueKey ? 'Done' : 'Add it'} onMain={apply} disabled={!!problem || full} testid="value-apply" onClose={onClose}
+          onRemove={valueKey ? () => onApply(removeValue(spec, valueKey)) : null} removeTestid="value-remove" />
       )}>
       {value && !isCalc && (
-        <p className="text-xs text-muted-foreground" data-testid="value-what">
+        <p className={quiet} data-testid="value-what">
           {valueKindText(value)}{value.measure || value.field ? ': ' + pathLabel(catalogue, subjectKey, value.measure || value.field) : ''}
-          {other && <span className="block mt-0.5" data-testid="value-also">From {lowerFirst(other.label || catalogue.subjects[other.subject]?.label || other.subject)}, lined up by the report&apos;s rows</span>}
+          {other && <span className="block mt-0.5" data-testid="value-also">From {lowerFirst(other.label || catalogue.subjects[other.subject]?.label || other.subject)}, on the row it belongs to</span>}
         </p>
       )}
 
       {isCalc && (
         <>
-          <Field label="The calculation" hint="Use the values' short names with + - * / and brackets. total(x) is x for the whole report, so net_sales / total(net_sales) is each row's share.">
+          <Field label="How it is worked out" hint="Use the figures' short names with + - * / and brackets. total(x) is x for the whole report, so net_sales / total(net_sales) is each row's share.">
             <textarea ref={box} value={calc} onChange={e => { setCalc(e.target.value); setTouched(true) }} rows={3} maxLength={MAX_EXPR_LENGTH}
-              spellCheck={false} autoCapitalize="off" autoCorrect="off" data-testid="value-calc"
-              className="w-full rounded-lg border bg-background px-3 py-2 text-sm font-mono touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
+              spellCheck={false} autoCapitalize="off" autoCorrect="off" data-testid="value-calc" className={cn(inputCls, 'h-auto py-2 font-mono')} />
           </Field>
           {others.length > 0 ? (
-            <div role="group" aria-label="The report's values">
-              <p className="text-[11px] text-muted-foreground mb-1.5">Tap a value to put it in</p>
+            <div role="group" aria-label="The report's figures">
+              <p className={cn(quiet, 'mb-1.5')}>Tap a figure to put it in</p>
               <div className="flex flex-wrap gap-2">
                 {others.map(v => (
-                  <button key={v.key} type="button" onClick={() => insert(v.key)} data-testid="value-calc-chip" data-key={v.key}
-                    className="min-h-[48px] px-3 py-1 rounded-lg border bg-background text-left touch-manipulation hover:bg-muted">
-                    <span className="block text-xs leading-tight">{valueName(catalogue, spec, v)}</span>
-                    <span className="block text-[11px] font-mono text-muted-foreground leading-tight">{v.key}</span>
-                  </button>
+                  <Btn key={v.key} onClick={() => insert(v.key)} data-testid="value-calc-chip" data-key={v.key} className="h-auto min-h-[48px] py-1 px-3 flex-col items-start gap-0 text-left">
+                    <span className="block leading-tight">{valueName(catalogue, spec, v)}</span>
+                    <span className="block text-xs font-mono font-normal text-muted-foreground leading-tight">{v.key}</span>
+                  </Btn>
                 ))}
               </div>
             </div>
-          ) : <p className="text-xs text-amber-800">Add a value to the report first: a calculation works on the report's other values.</p>}
-          <p className="text-[11px] text-muted-foreground">
-            Also: round(x, 2), abs(x), min(a, b), max(a, b), if(test, a, b), running(x) for a running total, rank(x) for a row's place
+          ) : <p className="text-sm text-amber-800">Add a figure to the report first: this one is made from the others.</p>}
+          <p className={quiet}>
+            Also: round(x, 2), abs(x), min(a, b), max(a, b), if(test, a, b), running(x) for a running total, rank(x) for a row&apos;s place
             {spec.compare ? ', and change(x) or previous(x) for the period compared with.' : '.'}
           </p>
-          {touched && problem && <p className="text-xs text-red-700" role="alert" data-testid="value-calc-problem">{problem}</p>}
-          {full && <p className="text-xs text-red-700" role="alert">A report takes {LIMITS.values} values at most.</p>}
+          {touched && problem && <p className="text-sm text-red-700" role="alert" data-testid="value-calc-problem">{problem}</p>}
+          {full && <p className="text-sm text-red-700" role="alert">A report takes {LIMITS.values} figures at most.</p>}
         </>
       )}
 
       <Field label="Heading" hint={isCalc ? 'What the column is called.' : 'Leave it empty to use its own name.'}>
-        <input type="text" value={label} onChange={e => setLabel(e.target.value)} maxLength={LIMITS.label} placeholder={own} data-testid="value-label" className={cn(inputCls, 'h-12')} />
+        <input type="text" value={label} onChange={e => setLabel(e.target.value)} maxLength={LIMITS.label} placeholder={own} data-testid="value-label" className={inputCls} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Show it as">
-          <select value={format} onChange={e => setFormat(e.target.value)} data-testid="value-format" className={cn(inputCls, 'h-12')}>
-            <option value="">{isCalc ? 'A number' : 'As it comes'}</option>
-            {Object.entries(FORMAT_NAMES).filter(([k]) => !(isCalc && k === 'number')).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
-          </select>
+          <Pick value={format} onChange={setFormat} data-testid="value-format" className="w-full"
+            options={[{ value: '', label: isCalc ? 'A number' : 'As it comes' },
+              ...Object.entries(FORMAT_NAMES).filter(([k]) => !(isCalc && k === 'number')).map(([value, name]) => ({ value, label: name }))]} />
         </Field>
         <Field label="Decimal places">
-          <select value={decimals} onChange={e => setDecimals(e.target.value)} data-testid="value-decimals" className={cn(inputCls, 'h-12')}>
-            <option value="">As usual</option>
-            {[0, 1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}
-          </select>
+          <Pick value={decimals} onChange={setDecimals} data-testid="value-decimals" className="w-full"
+            options={[{ value: '', label: 'As usual' }, ...[0, 1, 2, 3, 4].map(n => ({ value: n, label: String(n) }))]} />
         </Field>
       </div>
       {!isCalc && (
-        <Toggle checked={hidden} onChange={setHidden} testId="value-hidden" label="Only for calculations" hint="It is worked out but not shown as a column." />
+        <Check checked={hidden} onChange={setHidden} testid="value-hidden" label="Only to work others out" hint="It is counted but not shown as a column." />
       )}
       {valueKey && !isCalc && (
-        <p className="text-[11px] text-muted-foreground">Its short name in calculations: <span className="font-mono">{valueKey}</span></p>
+        <p className={quiet}>Its short name when working others out: <span className="font-mono">{valueKey}</span></p>
       )}
       {readers.length > 0 && (
-        <p className="text-[11px] text-amber-800" data-testid="value-readers">
-          Used by {readers.map(v => valueName(catalogue, spec, v)).join(', ')}. Taking it off stops {readers.length === 1 ? 'that calculation' : 'those calculations'} working.
+        <p className="text-sm text-amber-800" data-testid="value-readers">
+          Used by {readers.map(v => valueName(catalogue, spec, v)).join(', ')}. Taking it off stops {readers.length === 1 ? 'that figure' : 'those figures'} working.
         </p>
       )}
       {value && !isCalc && <Linked catalogue={catalogue} subject={subjectKey} path={value.measure || value.field} />}
@@ -361,56 +339,49 @@ export function FilterWindow({ catalogue, spec, index = null, path: newPath = nu
     ? updateAlso(spec, other.key, { filters: list.filter((_, n) => n !== index) })
     : removeFilter(spec, index))
   const otherName = other ? other.label || catalogue.subjects[other.subject]?.label || other.subject : ''
+  // The report's own days, rather than which of its rows count.
+  const days = !other && isWhenOrWhere(spec, old || { field: path, op }, catalogue)
 
   return (
-    <Modal title={'Filter: ' + label} onClose={onClose}
+    <Modal title={(days ? 'Which days: ' : 'Count only some: ') + label} onClose={onClose}
       footer={(
-        <>
-          <button type="button" onClick={apply} disabled={!ok || full || noAsk} data-testid="filter-apply" className={primary}>{index == null ? 'Add the filter' : 'Apply'}</button>
-          {index != null && (
-            <button type="button" onClick={remove} data-testid="filter-remove" className={danger}>
-              <Trash2 className="w-4 h-4" /> Take it off
-            </button>
-          )}
-        </>
+        <Foot main={index == null ? 'Add it' : 'Done'} onMain={apply} disabled={!ok || full || noAsk} testid="filter-apply" onClose={onClose}
+          onRemove={index != null ? remove : null} removeTestid="filter-remove" />
       )}>
       {other && (
-        <p className="text-xs text-muted-foreground" data-testid="filter-also">
+        <p className={quiet} data-testid="filter-also">
           This picks which of {lowerFirst(otherName)}&apos;s rows count. The report&apos;s own rows aren&apos;t changed.
         </p>
       )}
       {timed && (
-        <Field label="Filter by" group>
-          <Segmented value={bucket} onChange={pickBucket} className="[&>button]:h-12"
-            options={PARTS.filter(p => p.value !== 'hour' || type === 'moment')} />
+        <Field label="Go by" group>
+          <Segmented value={bucket} onChange={pickBucket} label="Go by" options={PARTS.filter(p => p.value !== 'hour' || type === 'moment')} />
         </Field>
       )}
       <Field label={label}>
-        <select value={op} onChange={e => pickOp(e.target.value)} data-testid="filter-op" className={cn(inputCls, 'h-12')}>
-          {ops.map(o => <option key={o} value={o}>{OP_LABELS[o]}</option>)}
-        </select>
+        <Pick value={op} onChange={pickOp} data-testid="filter-op" className="w-full" options={ops.map(o => ({ value: o, label: OP_LABELS[o] }))} />
       </Field>
       {shape !== 'none' && (
         <div data-testid="filter-value">
           <ValueInput kind={kind} shape={shape} type={type} labels={def.labels} value={value} onChange={setValue} label={label} suggestions={offers} today={today} />
-          {type === 'percent' && <p className="text-[11px] text-muted-foreground mt-1.5">Typed as a percentage: 20 is 20%.</p>}
-          {type === 'duration' && <p className="text-[11px] text-muted-foreground mt-1.5">Typed in minutes.</p>}
+          {type === 'percent' && <p className={cn(quiet, 'mt-1.5')}>Typed as a percentage: 20 is 20%.</p>}
+          {type === 'duration' && <p className={cn(quiet, 'mt-1.5')}>Typed in minutes.</p>}
         </div>
       )}
       {shape !== 'none' && !other && (
-        <div className="rounded-lg border p-3 space-y-2">
-          <Toggle checked={ask} onChange={setAsk} testId="filter-ask" label="Ask each time the report is opened"
-            hint={shape === 'period' ? 'Whoever opens it can pick another period. What is set here is what it starts with.' : 'Whoever opens it can pick something else. What is set here is what it starts with; leave it empty to start with everything.'} />
+        <div className="space-y-2">
+          <Check checked={ask} onChange={setAsk} testid="filter-ask" label="Ask each time the report is opened"
+            hint={shape === 'period' ? 'Whoever opens it can pick other days. What is set here is what it opens with.' : 'Whoever opens it can pick something else. What is set here is what it opens with. Leave it empty to open with everything.'} />
           {ask && (
-            <Field label="Call the choice" hint="Leave it empty to use the field's name.">
-              <input type="text" value={askLabel} onChange={e => setAskLabel(e.target.value)} maxLength={LIMITS.label} placeholder={label} data-testid="filter-ask-label" className={cn(inputCls, 'h-12')} />
+            <Field label="What to call the choice" hint="Leave it empty to use its own name.">
+              <input type="text" value={askLabel} onChange={e => setAskLabel(e.target.value)} maxLength={LIMITS.label} placeholder={label} data-testid="filter-ask-label" className={inputCls} />
             </Field>
           )}
         </div>
       )}
-      {full && <p className="text-xs text-red-700" role="alert">A report takes {LIMITS.filters} filters at most.</p>}
-      {noAsk && <p className="text-xs text-red-700" role="alert">A report asks for {LIMITS.params} things at most. Take one off, or set this filter's value here.</p>}
-      {def.about && <p className="text-[11px] text-muted-foreground">{def.about}</p>}
+      {full && <p className="text-sm text-red-700" role="alert">A report can be narrowed down {LIMITS.filters} ways at most.</p>}
+      {noAsk && <Note tone="late">A report asks for {LIMITS.params} things at most. Take one off, or untick Ask each time.</Note>}
+      {def.about && <p className={quiet}>{def.about}</p>}
       <Linked catalogue={catalogue} subject={subjectKey} path={path} />
     </Modal>
   )

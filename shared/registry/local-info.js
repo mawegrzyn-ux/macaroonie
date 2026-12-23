@@ -9,7 +9,7 @@ export const objects = [
     actions: ['add_local_event', 'delete_local_info'],
   },
   {
-    key: 'local.captures', label: 'Local info capture', plural: 'Local info captures', words: ['capture', 'forecast search'],
+    key: 'local.captures', label: 'Local info look-up', plural: 'Local info look-ups', words: ['look-up', 'capture', 'forecast search'],
     table: 'local_info_sources', subjects: ['local.captures'],
     page: '/local-info',
     actions: ['run_local_capture'],

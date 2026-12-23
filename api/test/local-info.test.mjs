@@ -481,7 +481,7 @@ test('an icon per capture (migration 350): saved, checked, dropped for weather, 
   // Weather takes none: a new one, a change to one, and a capture turned into one with an icon.
   const wx = await owner.post(SRC(V2), { kind: 'weather', place: 'Hertford', icon: 'storm' })
   assert.equal(wx.status, 422)
-  assert.match(wx.json.error, /weather capture has no icon/)
+  assert.match(wx.json.error, /Weather has no icon of its own/)
   const wxS = (await ok(owner.post(SRC(V2), { kind: 'weather', place: 'Hertford', enabled: false, icon: null }))).source
   assert.equal(wxS.icon, null)
   assert.equal((await owner.patch('/api/local-info/sources/' + wxS.id, { icon: 'storm' })).status, 422)

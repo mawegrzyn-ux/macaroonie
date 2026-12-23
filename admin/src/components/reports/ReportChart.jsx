@@ -29,6 +29,7 @@ import { ChevronRight, Info } from 'lucide-react'
 import { drawChart, chartTip, chartMark } from '@shared/reports/chart.js'
 import { drillChoices, markTarget } from '@/components/reports/drill'
 import { useApi } from '@/lib/api'
+import { Btn } from '@/components/kit'
 import { cn } from '@/lib/utils'
 
 const NONE = new Set()
@@ -219,12 +220,11 @@ export default function ReportChart({ result, model, onOpen = null, hiddenRef = 
           {legend.map(l => (
             <li key={l.key}>
               {l.toggle ? (
-                <button type="button" onClick={() => toggle(l.key)} aria-pressed={!l.hidden} data-testid="chart-legend-item" data-key={l.key} data-hidden={l.hidden ? '1' : '0'}
+                <Btn kind="quiet" onClick={() => toggle(l.key)} aria-pressed={!l.hidden} aria-label={l.label} data-testid="chart-legend-item" data-key={l.key} data-hidden={l.hidden ? '1' : '0'}
                   title={l.hidden ? 'Show ' + l.label : 'Hide ' + l.label}
-                  className={cn('inline-flex items-center gap-2 min-h-[36px] touch:min-h-[48px] px-2 rounded-lg text-xs text-left touch-manipulation hover:bg-muted',
-                    l.hidden && 'text-muted-foreground line-through')}>
+                  className={cn('h-auto min-h-[48px] max-w-full shrink px-2 text-xs font-normal text-left', l.hidden && 'text-muted-foreground line-through')}>
                   <Swatch item={l} /><span className="break-words">{l.label}</span>
-                </button>
+                </Btn>
               ) : (
                 <span className="inline-flex items-center gap-2 min-h-[28px] px-2 text-xs" data-testid="chart-legend-item" data-key={l.key}>
                   <Swatch item={l} /><span className="break-words">{l.label}</span>
@@ -277,11 +277,10 @@ export default function ReportChart({ result, model, onOpen = null, hiddenRef = 
                   </dl>
                 )}
                 {active.held && opens && (
-                  <button type="button" onClick={open} data-testid="chart-open"
-                    className="mt-2 w-full min-h-[40px] touch:min-h-[48px] inline-flex items-center justify-between gap-2 px-3 rounded-lg border bg-background text-sm font-medium text-left touch-manipulation hover:bg-muted">
+                  <Btn onClick={open} data-testid="chart-open" className="mt-2 h-12 w-full justify-between px-3 text-left">
                     {choices.length === 1 ? choices[0].label : 'Open it up'}
                     <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-                  </button>
+                  </Btn>
                 )}
               </div>
             )}

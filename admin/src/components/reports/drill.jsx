@@ -27,10 +27,11 @@
 // finger lands. `label`, `by` and `of` are only words for the trail;
 // drillBody() leaves them out of what is sent.
 
-import { ChevronRight, Rows3, ListTree } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Rows3, ListTree } from 'lucide-react'
 import { formatValue } from '@shared/reports/format.js'
 import { rowId } from '@shared/reports/spec.js'
-import { Modal } from '@/components/staff/shared'
+import { Btn, Modal } from '@/components/kit'
+import { ActionList, ActionRow } from '@/components/reports/shared'
 import { cn } from '@/lib/utils'
 
 const lowerFirst = s => (s && /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
@@ -130,7 +131,7 @@ export function tapTarget(result, row, colIndex = null) {
     for (const a of col.at) at.push({ field: a.field, ...(a.bucket ? { bucket: a.bucket } : {}), value: a.value ?? null })
     words.push(col.group)
   }
-  return { at, label: words.join(' · ') || 'Everything', figures: figuresOf(result, row.cells, col?.at ? colIndex : null), value: figureOf(result, col) }
+  return { at, label: words.join(', ') || 'Everything', figures: figuresOf(result, row.cells, col?.at ? colIndex : null), value: figureOf(result, col) }
 }
 
 /** The same for the Total row: everything, or everything under one column of a table across. */
@@ -171,10 +172,10 @@ export const stepOf = (target, choice) => ({
 export function DrillWindow({ result, target, onPick, onClose }) {
   const choices = drillChoices(result, target)
   return (
-    <Modal title={target.label} onClose={onClose}>
+    <Modal title={target.label} onClose={onClose} dirty={false}>
       <div data-testid="drill-window">
         {target.figures?.length > 0 && (
-          <dl className="rounded-lg border bg-muted/40 px-3 py-2 mb-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm" data-testid="drill-figures">
+          <dl className="rounded-xl bg-muted px-4 py-3 mb-4 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm" data-testid="drill-figures">
             {target.figures.map((f, i) => (
               <div key={i} className="contents">
                 <dt className="text-muted-foreground min-w-0 break-words">{f.label}</dt>
@@ -183,19 +184,11 @@ export function DrillWindow({ result, target, onPick, onClose }) {
             ))}
           </dl>
         )}
-        <div className="space-y-2">
+        <ActionList title="Open it up">
           {choices.map(c => (
-            <button key={c.key} type="button" onClick={() => onPick(c)} data-testid="drill-choice" data-to={c.key}
-              className="w-full min-h-[56px] flex items-center gap-3 px-3 py-2 rounded-lg border bg-background text-left touch-manipulation hover:bg-muted">
-              {c.to === 'rows' ? <Rows3 className="w-4 h-4 text-muted-foreground shrink-0" /> : <ListTree className="w-4 h-4 text-muted-foreground shrink-0" />}
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm font-medium leading-tight">{c.label}</span>
-                <span className="block text-xs text-muted-foreground leading-tight mt-0.5">{c.sub}</span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
-            </button>
+            <ActionRow key={c.key} icon={c.to === 'rows' ? Rows3 : ListTree} title={c.label} hint={c.sub} onClick={() => onPick(c)} data-testid="drill-choice" data-to={c.key} />
           ))}
-        </div>
+        </ActionList>
       </div>
     </Modal>
   )
@@ -210,19 +203,16 @@ export function DrillWindow({ result, target, onPick, onClose }) {
  */
 export function DrillTrail({ steps, onGo, disabled = false, className }) {
   if (!steps?.length) return null
-  const crumb = 'min-h-[48px] min-w-[48px] px-3 py-1.5 rounded-lg text-left touch-manipulation'
+  const crumb = 'h-auto min-h-[48px] min-w-[48px] shrink flex-col items-start justify-center gap-0.5 px-3 py-1.5 text-left'
   return (
-    <nav aria-label="Where you are in the report" className={cn('flex flex-wrap items-center gap-1 rounded-xl border bg-background px-1.5 py-1', className)} data-testid="drill-trail">
-      <button type="button" onClick={() => onGo(0)} disabled={disabled} data-testid="drill-crumb" data-step="0"
-        className={cn(crumb, 'text-sm font-medium text-primary text-center hover:bg-muted disabled:opacity-50')}>
-        All
-      </button>
+    <nav aria-label="Where you are in the report" className={cn('flex flex-wrap items-center gap-1', className)} data-testid="drill-trail">
+      <Btn onClick={() => onGo(0)} disabled={disabled} data-testid="drill-crumb" data-step="0"><ChevronLeft className="w-4 h-4" /> All</Btn>
       {steps.map((s, i) => {
         const last = i === steps.length - 1
         const words = (
           <>
-            <span className="block text-sm font-medium leading-tight break-words">{s.label}</span>
-            <span className="block text-[11px] text-muted-foreground leading-tight mt-0.5">
+            <span className="block text-sm font-semibold leading-tight break-words">{s.label}</span>
+            <span className="block text-xs font-normal text-muted-foreground leading-tight">
               {s.to === 'rows' ? lowerFirst(s.by) + (s.of ? ' behind ' + s.of : '') : 'by ' + lowerFirst(s.by)}
             </span>
           </>
@@ -231,12 +221,9 @@ export function DrillTrail({ steps, onGo, disabled = false, className }) {
           <span key={i} className="flex items-center gap-1 min-w-0">
             <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
             {last ? (
-              <span className={crumb} aria-current="step" data-testid="drill-crumb" data-step={i + 1} data-current="1">{words}</span>
+              <span className={cn('inline-flex min-w-0', crumb)} aria-current="step" data-testid="drill-crumb" data-step={i + 1} data-current="1">{words}</span>
             ) : (
-              <button type="button" onClick={() => onGo(i + 1)} disabled={disabled} data-testid="drill-crumb" data-step={i + 1}
-                className={cn(crumb, 'hover:bg-muted disabled:opacity-50 [&>span:first-child]:text-primary')}>
-                {words}
-              </button>
+              <Btn onClick={() => onGo(i + 1)} disabled={disabled} data-testid="drill-crumb" data-step={i + 1} className={crumb}>{words}</Btn>
             )}
           </span>
         )

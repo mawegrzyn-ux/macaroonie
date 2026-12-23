@@ -14,10 +14,11 @@
 
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Lock, ExternalLink } from 'lucide-react'
+import { ExternalLink, Loader2 } from 'lucide-react'
 import { shownResult } from '@shared/reports/page.js'
 import { useApi } from '@/lib/api'
 import { useVenues } from '@/components/staff/shared'
+import { Btn, Note, btnCls } from '@/components/kit'
 import ResultCard from '@/components/reports/ResultCard'
 import PeriodPicker from '@/components/reports/PeriodPicker'
 import VenuesPicker from '@/components/reports/VenuesPicker'
@@ -32,9 +33,9 @@ export const pageChoiceOf = (spec, choice) => ({
 function Words({ block }) {
   return (
     <section className="max-w-3xl" data-testid="page-text" data-block={block.id}>
-      {block.title && <h2 className="text-base font-semibold">{block.title}</h2>}
+      {block.title && <h2 className="text-lg font-extrabold">{block.title}</h2>}
       {block.text && block.text.split(/\n{2,}/).map((para, i) => (
-        <p key={i} className="text-sm whitespace-pre-line mt-1">{para}</p>
+        <p key={i} className="text-base whitespace-pre-line mt-1">{para}</p>
       ))}
     </section>
   )
@@ -55,28 +56,24 @@ function ReportBlock({ page, block, about, choice }) {
   return (
     <section className="space-y-2" data-testid="page-report" data-block={block.id}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold flex-1 min-w-[10rem]">{title}</h2>
+        <h2 className="text-lg font-extrabold flex-1 min-w-[10rem]">{title}</h2>
         {about && !about.missing && (
-          <Link to={reportPath(block.ref)} data-testid="page-report-open"
-            className="inline-flex items-center gap-1.5 h-12 px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation">
+          <Link to={reportPath(block.ref)} data-testid="page-report-open" className={btnCls('quiet')}>
             <ExternalLink className="w-4 h-4" /> Open the report
           </Link>
         )}
       </div>
       {(!about || about.missing) && (
-        <p className="text-sm text-muted-foreground rounded-xl border bg-background px-4 py-3" data-testid="page-report-gone">
+        <p className="text-sm text-muted-foreground rounded-xl bg-muted px-4 py-3" data-testid="page-report-gone">
           This report isn't here any more, or isn't shared with you.
         </p>
       )}
       {about && !about.missing && !about.runs && (
-        <p className="text-sm text-amber-900 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex gap-2" data-testid="page-report-needs">
-          <Lock className="w-4 h-4 mt-0.5 shrink-0" />
-          {about.needs ? 'This report needs ' + about.needs + ', which your role doesn\'t have.' : 'Your role can\'t run this report.'}
-        </p>
+        <Note testid="page-report-needs">{about.needs ? 'This report needs ' + about.needs + ', which your role doesn\'t have.' : 'Your role can\'t open this report.'}</Note>
       )}
       {about?.problem && <Problems error={{ message: about.problem }} title="This report can't be shown" />}
       <Problems error={q.error} title="This report can't be shown" />
-      {q.isLoading && runs && <p className="text-sm text-muted-foreground">Working it out…</p>}
+      {q.isLoading && runs && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Working it out" />}
       {q.data && !q.error && (
         <ResultCard result={shownResult(q.data, block.show)} fetching={q.isFetching} stale={q.isPlaceholderData}
           onRefresh={() => q.refetch()} more="Open the report for all of them." />
@@ -96,16 +93,13 @@ export default function PageBody({ report, choice, onChoice }) {
           {spec.period && <PeriodPicker value={asked.period} onChange={v => onChoice({ ...choice, period: v })} />}
           {spec.venues != null && venues.length > 1 && <VenuesPicker venues={venues} value={asked.venues} onChange={v => onChoice({ ...choice, venues: v })} />}
           {(choice.period || choice.venues != null) && (
-            <button type="button" onClick={() => onChoice({ period: null, venues: null })} data-testid="page-choices-reset"
-              className="h-12 px-3 rounded-lg text-sm text-muted-foreground touch-manipulation hover:bg-muted">
-              Back to the page's usual choices
-            </button>
+            <Btn kind="quiet" onClick={() => onChoice({ period: null, venues: null })} data-testid="page-choices-reset">Back to the page&apos;s usual choices</Btn>
           )}
         </div>
       )}
       {spec.blocks.map(b => b.type === 'text' ? <Words key={b.id} block={b} />
         : b.type === 'break' ? (
-          <div key={b.id} className="flex items-center gap-3 text-[11px] text-muted-foreground" data-testid="page-break" aria-hidden="true">
+          <div key={b.id} className="flex items-center gap-3 text-xs text-muted-foreground" data-testid="page-break" aria-hidden="true">
             <span className="flex-1 border-t border-dashed" /> A new sheet when printed <span className="flex-1 border-t border-dashed" />
           </div>
         ) : <ReportBlock key={b.id} page={report} block={b} about={report.reports?.[b.ref]} choice={asked} />)}

@@ -338,6 +338,7 @@
     "admin/src/pages/help/overview.jsx",
     "admin/src/pages/mobile/MobileDashboard.jsx",
     "api/src/routes/dashboardTiles.js",
+    "api/test/dashboards-words.test.mjs",
     "api/src/routes/hsDashboards.js",
     "api/src/services/hsStatus.js",
     "api/src/services/roles.js",
@@ -349,6 +350,8 @@
     "office-app/auth.js"
    ],
    "public": [
+    "admin/src/components/dashboards/LayoutCard.jsx",
+    "admin/src/components/dashboards/dashboardWords.js",
     "admin/src/lib/dashboardGrid.js",
     "api/src/services/hsStatus.js",
     "api/src/services/roles.js",

@@ -28,6 +28,7 @@ import {
   setParamDefault, setSort, setLimit, limitOf, setTotals, setCompare, compareProblem, setKind, paramInputs, usedParams,
   rowName, valueName, sortChoices, addDrillLevel, setDrillRows, drillLevels, drillRoom,
 } from '../../shared/reports/build.js'
+import { QUESTIONS, questionReport, questionsFor } from '../../admin/src/components/reports/builderWords.js'
 
 let ids, run, t, view, d1, d2, d3
 const TODAY = { relative: 'today' }
@@ -614,4 +615,19 @@ test('which figures add up through a list of rows is one rule, for plain figures
       assert.equal(!!seen.measures[name].across, worksAcross(subject, m, LEVELS), key + '.' + name)
     }
   }
+})
+
+test('every question a new report can start from is one the catalogue answers', async () => {
+  for (const q of QUESTIONS) {
+    const spec = questionReport(view, q)
+    assert.ok(spec, q.ask + ' has a report')
+    assert.deepEqual(reportProblems(spec), [], q.ask)
+    assert.equal(spec.rows.length, q.rows.length, q.ask + ' keeps all its rows')
+    assert.equal(spec.values.length, q.values.length, q.ask + ' keeps all its figures')
+    const res = await run(spec)
+    assert.ok(Array.isArray(res.rows), q.ask + ' runs')
+  }
+  assert.equal(questionsFor(view).length, 8)
+  // Somebody whose role sees no part of a question isn't offered it.
+  assert.deepEqual(questionsFor(catalogueView({})).map(q => q.key), [])
 })

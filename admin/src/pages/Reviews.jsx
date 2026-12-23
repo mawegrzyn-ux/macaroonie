@@ -543,7 +543,7 @@ export default function Reviews() {
           <Filter className="w-4 h-4 text-muted-foreground" />
           <select className="border rounded px-2 py-1.5 text-sm bg-background"
             value={venueId} onChange={e => setVenueId(e.target.value)}>
-            <option value="">All venues</option>
+            <option value="">Every venue</option>
             {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
           <select className="border rounded px-2 py-1.5 text-sm bg-background"

@@ -145,8 +145,8 @@ export function Section() {
         evening.
       </P>
       <P>
-        The forecast comes from the venue&apos;s Weather capture; the news from its other captures and the
-        events your team types in, including those saved for every venue (Local info → Captures, Add an
+        The forecast and the news come from what Pepper looks up for the venue, and from the events your
+        team types in, including those saved for every venue (Local info, What Pepper looks up and Add an
         event). The card shows for people whose role can see Local info. When nothing is held for the week,
         people who can manage Local info get a line pointing at it and everyone else sees nothing. On the
         phone, the Today page shows the same card under the greeting.

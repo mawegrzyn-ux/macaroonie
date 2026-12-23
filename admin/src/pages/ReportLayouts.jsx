@@ -13,202 +13,207 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Plus, Star, Eye, LayoutTemplate } from 'lucide-react'
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
+import { ArrowLeft, ChevronRight, Eye, LayoutTemplate, Loader2, Plus } from 'lucide-react'
 import {
   normaliseLayout, BUILT_IN, layoutWords, PAPER_SIZES, PAPER_LABELS, WAYS, WAY_LABELS, MARGINS, MARGIN_LABELS,
   DENSITIES, DENSITY_LABELS, NEGATIVES, NEGATIVE_LABELS, HEADER_PARTS, HEADER_LABELS, LAYOUT_LIMITS,
 } from '@shared/reports/layout.js'
 import { useApi } from '@/lib/api'
-import { Field, Segmented, inputCls, ConfirmDelete } from '@/components/staff/shared'
+import { usePermission } from '@/hooks/usePermission'
+import { inRole } from '@/components/InRole'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { Btn, Check, Chip, ConfirmDelete, EmptyPage, Field, Note, PageHeader, Pick, SaveRow, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
 import { useLayouts } from '@/components/reports/LayoutPick'
-import { Problems, retryUnlessRefused } from '@/components/reports/shared'
+import { layoutSays, layoutsSentence } from '@/components/reports/builderWords'
+import { Problems, reasons, retryUnlessRefused } from '@/components/reports/shared'
 import { cn } from '@/lib/utils'
 
-const btn = 'inline-flex items-center gap-2 h-12 px-3 rounded-lg border bg-background text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 shrink-0'
-const primaryBtn = 'inline-flex items-center gap-2 h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0'
-const checkRow = 'flex items-center gap-3 min-h-[48px] touch-manipulation'
-const box = 'w-5 h-5 accent-[hsl(var(--primary))]'
+const quiet = 'text-sm text-muted-foreground'
+const page = 'flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10'
+const picks = (values, labels) => values.map(v => ({ value: v, label: labels[v] }))
 
-function Check({ checked, onChange, children, testid, disabled }) {
-  return (
-    <label className={checkRow}>
-      <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} disabled={disabled} className={box} data-testid={testid} />
-      <span className="text-sm">{children}</span>
-    </label>
-  )
-}
-
-function Editor({ layout, canManage, reports, onDone }) {
+function Editor({ layout, perm, canManage, reports, onDone }) {
   const api = useApi()
   const qc = useQueryClient()
+  const leave = useLeaveQuestion()
   const [name, setName] = useState(layout?.name || '')
   const [isDefault, setDefault] = useState(!!layout?.is_default)
   const [s, setS] = useState(() => normaliseLayout(layout?.settings || BUILT_IN))
-  const [state, setState] = useState({ busy: false, error: null })
+  const body = { name: name.trim(), settings: s, is_default: isDefault }
+  const [start] = useState(() => JSON.stringify(body))
+  const dirty = canManage && JSON.stringify(body) !== start
   const set = (part, patch) => setS(x => normaliseLayout({ ...x, [part]: { ...x[part], ...patch } }))
   const runnable = reports.filter(r => r.runs && r.report_kind !== 'page')
-  const [previewRef, setPreviewRef] = useState(() => runnable[0]?.id || '')
-  const [preview, setPreview] = useState({ busy: false, url: null, error: null })
+  const [picked, setPicked] = useState(null)
+  // The first report until one is picked (the list may come after the layout).
+  const previewRef = picked || runnable[0]?.id || ''
+  const [preview, setPreview] = useState({ busy: false, url: null, error: null, of: null })
   const showPreview = async () => {
-    setPreview({ busy: true, url: null, error: null })
+    const of = JSON.stringify([previewRef, s])
+    setPreview({ busy: true, url: null, error: null, of })
     try {
       const out = await api.post('/reports/' + encodeURIComponent(previewRef) + '/print-link', { layout: s, preview: true })
-      setPreview({ busy: false, url: out.path, error: null })
+      setPreview({ busy: false, url: out.path, error: null, of })
     } catch (error) {
-      setPreview({ busy: false, url: null, error })
+      setPreview({ busy: false, url: null, error, of })
     }
   }
-  const save = async () => {
-    setState({ busy: true, error: null })
-    try {
-      const body = { name: name.trim(), settings: s, is_default: isDefault }
-      if (layout) await api.put('/reports/layouts/' + layout.id, body)
-      else await api.post('/reports/layouts', body)
-      qc.invalidateQueries({ queryKey: ['report-layouts'] })
-      setState({ busy: false, error: null })
-      onDone()
-    } catch (error) {
-      setState({ busy: false, error })
-    }
-  }
-  const remove = async () => {
-    setState({ busy: true, error: null })
-    try {
-      await api.delete('/reports/layouts/' + layout.id)
-      qc.invalidateQueries({ queryKey: ['report-layouts'] })
-      onDone()
-    } catch (error) {
-      setState({ busy: false, error })
-    }
-  }
+  const done = said => { qc.invalidateQueries({ queryKey: ['report-layouts'] }); onDone(said) }
+  const save = useMutation({
+    mutationFn: () => (layout ? api.put('/reports/layouts/' + layout.id, body) : api.post('/reports/layouts', body)),
+    onSuccess: () => done(name.trim() + ' is saved.'),
+  })
+  const remove = useMutation({ mutationFn: () => api.delete('/reports/layouts/' + layout.id), onSuccess: () => done(layout.name + ' is deleted.') })
   const locked = !canManage
+  // Every reason the server gave, beside the button.
+  const saving = { isPending: save.isPending, isSuccess: save.isSuccess, error: save.error ? { message: reasons(save.error).join('. ') } : null }
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]" data-testid="layout-editor">
-      <fieldset disabled={locked} className="rounded-xl border bg-background p-4 space-y-4 min-w-0">
-        <Field label="Name">
-          <input value={name} onChange={e => setName(e.target.value)} maxLength={LAYOUT_LIMITS.name} placeholder="Board pack" className={cn(inputCls, 'h-12')} data-testid="layout-name" />
-        </Field>
-        <Check checked={isDefault} onChange={setDefault} testid="layout-default">The group's default: reports print with it unless they pick another</Check>
-        <h3 className="text-sm font-semibold pt-2">Paper</h3>
-        <Field label="Paper size" group><Segmented value={s.page.size} testid="layout-size" onChange={v => set('page', { size: v })} options={PAPER_SIZES.map(v => ({ value: v, label: PAPER_LABELS[v] }))} /></Field>
-        <Field label="Which way round" group><Segmented value={s.page.way} testid="layout-way" onChange={v => set('page', { way: v })} options={WAYS.map(v => ({ value: v, label: WAY_LABELS[v] }))} /></Field>
-        <Field label="Margins" group><Segmented value={s.page.margin} testid="layout-margin" onChange={v => set('page', { margin: v })} options={MARGINS.map(v => ({ value: v, label: MARGIN_LABELS[v] }))} /></Field>
-        <h3 className="text-sm font-semibold pt-2">The top of the first sheet</h3>
-        {HEADER_PARTS.map(k => (
-          <Check key={k} checked={s.header[k]} onChange={v => set('header', { [k]: v })} testid={'layout-header-' + k}>{HEADER_LABELS[k]}</Check>
-        ))}
-        <h3 className="text-sm font-semibold pt-2">The foot of every sheet</h3>
-        <Check checked={s.footer.numbers} onChange={v => set('footer', { numbers: v })} testid="layout-numbers">Page numbers</Check>
-        <Field label="Words (optional)">
-          <input value={s.footer.text} onChange={e => setS(x => ({ ...x, footer: { ...x.footer, text: e.target.value } }))} maxLength={LAYOUT_LIMITS.footer}
-            placeholder="Confidential: for the management team" className={cn(inputCls, 'h-12')} data-testid="layout-footer" />
-        </Field>
-        <h3 className="text-sm font-semibold pt-2">Style</h3>
-        <Check checked={s.style.brand} onChange={v => set('style', { brand: v })} testid="layout-brand">Headings in the brand's colour</Check>
-        <Check checked={s.style.stripes} onChange={v => set('style', { stripes: v })} testid="layout-stripes">Striped rows</Check>
-        <Field label="Rows" group><Segmented value={s.style.density} testid="layout-density" onChange={v => set('style', { density: v })} options={DENSITIES.map(v => ({ value: v, label: DENSITY_LABELS[v] }))} /></Field>
-        <Field label="Negative figures">
-          <select value={s.style.negatives} onChange={e => set('style', { negatives: e.target.value })} className={cn(inputCls, 'h-12')} data-testid="layout-negatives">
-            {NEGATIVES.map(v => <option key={v} value={v}>{NEGATIVE_LABELS[v]}</option>)}
-          </select>
-        </Field>
-        <h3 className="text-sm font-semibold pt-2">Front page</h3>
-        <Check checked={s.front.on} onChange={v => set('front', { on: v })} testid="layout-front">A front page with the report's name and period</Check>
-        {s.front.on && (
-          <Field label="A paragraph for the front page (optional)">
-            <textarea value={s.front.text} onChange={e => setS(x => ({ ...x, front: { ...x.front, text: e.target.value } }))} maxLength={LAYOUT_LIMITS.front} rows={4}
-              className={cn(inputCls, 'h-auto py-2')} data-testid="layout-front-text" />
-          </Field>
-        )}
-        <p className="text-[11px] text-muted-foreground" data-testid="layout-words">{layoutWords(s)}</p>
-        <Problems error={state.error} title="The layout wasn't saved" />
-        {!locked && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button type="button" onClick={save} disabled={state.busy || !name.trim()} data-testid="layout-save" className={primaryBtn}>{state.busy ? 'Saving…' : 'Save'}</button>
-            <button type="button" onClick={onDone} className={btn} data-testid="layout-cancel">Cancel</button>
-            {layout && <ConfirmDelete big label="Delete this layout" confirmLabel="Yes, delete it" onConfirm={remove} disabled={state.busy} />}
+    <div className="flex flex-col h-full overflow-hidden" data-testid="layout-editor">
+      <PageHeader title={layout ? layout.name : 'New layout'} says={<span data-testid="layout-words">{layoutSays(layoutWords(s))}.</span>}>
+        <ViewOnly perm={perm} />
+        <Btn onClick={() => leave(() => onDone())} disabled={save.isPending} data-testid="layout-cancel"><ArrowLeft className="w-4 h-4" /> All layouts</Btn>
+      </PageHeader>
+      <div className={page}>
+        <div className="grid gap-4 max-w-6xl items-start lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)]">
+          <div className="space-y-4 min-w-0">
+            <fieldset disabled={locked || save.isPending} className="space-y-4 min-w-0">
+              <Section>
+                <Field label="Name">
+                  <input value={name} onChange={e => setName(e.target.value)} maxLength={LAYOUT_LIMITS.name} placeholder="e.g. Board pack" className={inputCls} data-testid="layout-name" />
+                </Field>
+                <Check checked={isDefault} onChange={setDefault} testid="layout-default" label="Use it for every report" hint="Reports print with it unless they pick another." />
+              </Section>
+              <Section title="Paper">
+                <Field label="Size" group><Segmented value={s.page.size} testid="layout-size" label="Paper size" onChange={v => set('page', { size: v })} options={picks(PAPER_SIZES, PAPER_LABELS)} /></Field>
+                <Field label="Which way round" group><Segmented value={s.page.way} testid="layout-way" label="Which way round" onChange={v => set('page', { way: v })} options={picks(WAYS, WAY_LABELS)} /></Field>
+                <Field label="Margins" group><Segmented value={s.page.margin} testid="layout-margin" label="Margins" onChange={v => set('page', { margin: v })} options={picks(MARGINS, MARGIN_LABELS)} /></Field>
+              </Section>
+              <Section title="At the top of the first sheet" bodyClass="p-4 space-y-0">
+                {HEADER_PARTS.map(k => (
+                  <Check key={k} checked={s.header[k]} onChange={v => set('header', { [k]: v })} testid={'layout-header-' + k} label={HEADER_LABELS[k]} />
+                ))}
+              </Section>
+              <Section title="At the foot of every sheet">
+                <Check checked={s.footer.numbers} onChange={v => set('footer', { numbers: v })} testid="layout-numbers" label="Page numbers" />
+                <Field label="Words of your own (optional)">
+                  <input value={s.footer.text} onChange={e => setS(x => ({ ...x, footer: { ...x.footer, text: e.target.value } }))} maxLength={LAYOUT_LIMITS.footer}
+                    placeholder="e.g. Confidential: for the management team" className={inputCls} data-testid="layout-footer" />
+                </Field>
+              </Section>
+              <Section title="The table">
+                <div>
+                  <Check checked={s.style.brand} onChange={v => set('style', { brand: v })} testid="layout-brand" label="Headings in your brand's colour" />
+                  <Check checked={s.style.stripes} onChange={v => set('style', { stripes: v })} testid="layout-stripes" label="Every other row shaded" />
+                </div>
+                <Field label="Rows" group><Segmented value={s.style.density} testid="layout-density" label="Rows" onChange={v => set('style', { density: v })} options={picks(DENSITIES, DENSITY_LABELS)} /></Field>
+                <Field label="Figures below zero">
+                  <Pick value={s.style.negatives} onChange={v => set('style', { negatives: v })} className="w-full" data-testid="layout-negatives" options={picks(NEGATIVES, NEGATIVE_LABELS)} />
+                </Field>
+              </Section>
+              <Section title="Front page">
+                <Check checked={s.front.on} onChange={v => set('front', { on: v })} testid="layout-front" label="A front page with the report's name and period" />
+                {s.front.on && (
+                  <Field label="A paragraph for it (optional)">
+                    <textarea value={s.front.text} onChange={e => setS(x => ({ ...x, front: { ...x.front, text: e.target.value } }))} maxLength={LAYOUT_LIMITS.front} rows={4}
+                      className={cn(inputCls, 'h-auto py-2')} data-testid="layout-front-text" />
+                  </Field>
+                )}
+              </Section>
+            </fieldset>
+            {!locked && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <SaveRow dirty={dirty} mutation={saving} onSave={() => save.mutate()} disabled={!name.trim() || remove.isPending} label="Save the layout" testid="layout-save"
+                    refused={!name.trim() ? <span className="text-amber-800">Give it a name to save it</span> : null} />
+                  {layout && <ConfirmDelete big label="Delete this layout" confirmLabel="Yes, delete it" message="Reports that use it go back to the usual one." onConfirm={() => remove.mutate()} disabled={save.isPending || remove.isPending} />}
+                </div>
+                <Problems error={remove.error} title="The layout wasn't deleted" />
+              </>
+            )}
           </div>
-        )}
-      </fieldset>
 
-      <div className="rounded-xl border bg-background p-4 space-y-3 min-w-0" data-testid="layout-preview">
-        <h3 className="text-sm font-semibold">Preview with real figures</h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <select value={previewRef} onChange={e => setPreviewRef(e.target.value)} className={cn(inputCls, 'h-12 flex-1 min-w-[12rem]')} data-testid="layout-preview-report">
-            {runnable.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
-          <button type="button" onClick={showPreview} disabled={!canManage || !previewRef || preview.busy} data-testid="layout-preview-show" className={btn}>
-            <Eye className="w-4 h-4" /> {preview.busy ? 'Making it…' : preview.url ? 'Show it again' : 'Show the preview'}
-          </button>
+          <Section title="How it prints, with your figures" testid="layout-preview" className="min-w-0 lg:sticky lg:top-0">
+            {canManage ? (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Pick value={previewRef} onChange={setPicked} label="The report to try it on" className="flex-1 min-w-[12rem]" data-testid="layout-preview-report"
+                    options={runnable.map(r => ({ value: r.id, label: r.name }))} />
+                  <Btn onClick={showPreview} busy={preview.busy} disabled={!previewRef} data-testid="layout-preview-show">
+                    {!preview.busy && <Eye className="w-4 h-4" />} {preview.url ? 'Show it again' : 'Show it'}
+                  </Btn>
+                </div>
+                <Problems error={preview.error} title="It can't be shown" />
+                {preview.url && preview.of !== JSON.stringify([previewRef, s]) && <p className="text-sm text-amber-800" data-testid="layout-preview-old">You have changed something since: Show it again to see it.</p>}
+                {preview.url
+                  ? <iframe src={preview.url} title="How the layout prints" data-testid="layout-preview-frame" className="w-full h-[70vh] rounded-lg border bg-white" />
+                  : <p className={quiet}>Pick a report and see it as it would print with this layout. Nothing is saved.</p>}
+              </>
+            ) : <p className={quiet}>Trying a layout out needs Manage on Reports.</p>}
+          </Section>
         </div>
-        {!canManage && <p className="text-[11px] text-muted-foreground">Trying a layout out needs Manage on Reports.</p>}
-        <Problems error={preview.error} title="The preview wasn't made" />
-        {preview.url && (
-          <iframe src={preview.url} title="Preview of the layout" data-testid="layout-preview-frame"
-            className="w-full h-[70vh] rounded-lg border bg-white" />
-        )}
-        <p className="text-[11px] text-muted-foreground">The preview is the print page as it would print now. A change shows after Show it again.</p>
       </div>
     </div>
   )
 }
 
-export default function ReportLayouts() {
+function ReportLayouts() {
   const api = useApi()
+  const perm = usePermission('reports')
   const q = useLayouts()
   const reportsQ = useQuery({ queryKey: ['reports'], queryFn: () => api.get('/reports'), retry: retryUnlessRefused })
   const reports = useMemo(() => [...(reportsQ.data?.reports || []), ...(reportsQ.data?.starters || [])], [reportsQ.data])
   const [open, setOpen] = useState(null)   // 'new' | layout id
+  const [said, setSaid] = useState(null)   // what the last save or delete did, until another layout is opened
   const layouts = q.data?.layouts || []
   const canManage = !!q.data?.can_manage
   const editing = open === 'new' ? null : layouts.find(l => l.id === open)
   useEffect(() => { if (open && open !== 'new' && q.data && !editing) setOpen(null) }, [open, q.data, editing])
+  const full = layouts.length >= (q.data?.limit || 20)
+  const add = <Btn kind="main" onClick={() => setOpen('new')} disabled={full} data-testid="layout-new"><Plus className="w-4 h-4" /> New layout</Btn>
+
+  if (open && (open === 'new' || editing)) return <Editor key={open} layout={editing} perm={perm} canManage={canManage} reports={reports} onDone={words => { setSaid(words || null); setOpen(null) }} />
   return (
     <div className="flex flex-col h-full overflow-hidden" data-testid="report-layouts-page">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b shrink-0 min-h-[56px] bg-background">
-        <Link to="/reports" aria-label="Back to Reports" title="Back to Reports"
-          className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation shrink-0">
-          <ChevronLeft className="w-5 h-5" />
-        </Link>
-        <h1 className="font-semibold text-sm flex-1 min-w-[8rem]">Report layouts</h1>
-        {canManage && !open && (
-          <button type="button" onClick={() => setOpen('new')} disabled={layouts.length >= (q.data?.limit || 20)} data-testid="layout-new" className={primaryBtn}>
-            <Plus className="w-4 h-4" /> New layout
-          </button>
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-4 sm:p-6 space-y-4">
+      <PageHeader title="Report layouts" says={q.data ? layoutsSentence(layouts) : ' '}>
+        <ViewOnly perm={perm} />
+        <Link to="/reports" className={btnCls()}><ArrowLeft className="w-4 h-4" /> Reports</Link>
+        {canManage && layouts.length > 0 && add}
+      </PageHeader>
+      <div className={page}>
+        <div className="max-w-4xl space-y-4">
           <Problems error={q.error || reportsQ.error} />
-          {!open && (
-            <>
-              <p className="text-sm text-muted-foreground max-w-3xl">How reports look on paper and in a PDF: the paper, the top of the first sheet, the foot of every sheet, the style and a front page. A report prints with the group's default unless it picks another.</p>
-              <div className="space-y-2 max-w-3xl" data-testid="layout-list">
-                {!layouts.length && q.data && (
-                  <p className="text-sm text-muted-foreground rounded-xl border bg-background px-4 py-3" data-testid="layout-none">No layouts yet: reports print as they come.</p>
-                )}
-                {layouts.map(l => (
-                  <button key={l.id} type="button" onClick={() => setOpen(l.id)} data-testid="layout-row" data-id={l.id}
-                    className="w-full text-left flex items-start gap-3 min-h-[56px] px-4 py-3 rounded-xl border bg-background touch-manipulation hover:bg-muted">
-                    <LayoutTemplate className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />
-                    <span className="flex-1">
-                      <span className="flex items-center gap-2 text-sm font-medium">
-                        {l.name}
-                        {l.is_default && <span className="inline-flex items-center gap-1 text-[11px] font-medium text-primary" data-testid="layout-is-default"><Star className="w-3 h-3" /> Default</span>}
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground">{l.words}</span>
+          {said && <div role="status"><Note tone="done" testid="layout-said">{said}</Note></div>}
+          {q.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
+          {q.data && !layouts.length && (
+            <EmptyPage icon={LayoutTemplate} title="Make printed reports look like yours" testid="layout-none"
+              text={'A layout says how reports look on paper and as a PDF: the paper, the heading, the foot, the colours and a front page.' + (canManage ? '' : ' Someone with Manage on Reports can make one.')}>
+              {canManage && add}
+            </EmptyPage>
+          )}
+          {layouts.length > 0 && (
+            <div className="space-y-2" data-testid="layout-list">
+              {layouts.map(l => (
+                // kit-ok: the whole row opens the layout
+                <button key={l.id} type="button" onClick={() => setOpen(l.id)} data-testid="layout-row" data-id={l.id}
+                  className="w-full text-left flex items-center gap-3 min-h-[64px] px-4 py-3 rounded-xl bg-muted touch-manipulation hover:bg-accent">
+                  <span className="flex-1 min-w-0">
+                    <span className="flex flex-wrap items-center gap-2 text-base font-semibold">
+                      {l.name}
+                      {l.is_default && <Chip tone="info" testid="layout-is-default">Used for every report</Chip>}
                     </span>
-                  </button>
-                ))}
-              </div>
-            </>
+                    <span className={cn('block', quiet)}>{layoutSays(l.words)}</span>
+                  </span>
+                  <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
+                </button>
+              ))}
+            </div>
           )}
-          {open && (open === 'new' || editing) && (
-            <Editor key={open} layout={editing} canManage={canManage} reports={reports} onDone={() => setOpen(null)} />
-          )}
+          {canManage && full && <p className={quiet}>A group keeps {q.data.limit || 20} layouts at most. Delete one to make another.</p>}
         </div>
       </div>
     </div>
   )
 }
+
+export default inRole('reports', 'Reports', ReportLayouts)

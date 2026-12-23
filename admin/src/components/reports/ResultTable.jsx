@@ -141,6 +141,8 @@ export default function ResultTable({ result, className, onTap = null, onOpen = 
                 onClick={tap ? e => onTap(tapTarget(result, row, colAt(e))) : href ? e => openRow(e, row, href) : undefined}
                 className={cn(strong && 'font-semibold', live && 'group cursor-pointer touch:h-12')}>
                 {columns.map((col, i) => {
+                  // bg-card, not bg-background: on the office's tile a pinned cell in that takes the
+                  // tile's grey (index.css) and the row is two colours.
                   const text = textOf(row, i)
                   // In a table across, a figure under one of the columns is its own way in.
                   const figure = tap && matrix && !!col.at && row.cells[i] != null
@@ -148,7 +150,7 @@ export default function ResultTable({ result, className, onTap = null, onOpen = 
                     <td key={i}
                       className={cn(
                         'border-b', figure ? 'p-0' : 'px-3 py-2', live ? 'align-top touch:align-middle' : 'align-top',
-                        strong ? 'bg-muted' : 'bg-background', live && !strong && 'group-hover:bg-muted',
+                        strong ? 'bg-muted' : 'bg-card', live && !strong && 'group-hover:bg-muted',
                         align[i] ? 'text-right tabular-nums whitespace-nowrap' : 'text-left',
                         i === 0 && firstIsRow && 'sticky left-0 z-10',
                         i === 0 && firstWraps ? 'min-w-[7rem] max-w-[45vw] sm:max-w-[16rem] break-words' : !align[i] && 'whitespace-nowrap',
@@ -156,12 +158,14 @@ export default function ResultTable({ result, className, onTap = null, onOpen = 
                         row.kind === 'rest' && 'italic',
                       )}>
                       {figure ? (
+                        // kit-ok: the whole cell of the table is the tap target
                         <button type="button" data-testid="report-cell-open"
                           onClick={e => { e.stopPropagation(); onTap(tapTarget(result, row, i)) }}
                           className={cn(openCls, 'w-full inline-flex items-center px-3 py-2 touch:min-h-[48px] touch:min-w-[48px] touch-manipulation hover:bg-muted', align[i] ? 'justify-end' : 'justify-start')}>
                           {text}
                         </button>
                       ) : i === at ? (
+                        // kit-ok: the row is the tap target; this is its name, for the keyboard
                         <button type="button" data-testid="report-row-open" className={cn(openCls, 'touch-manipulation', align[i] ? 'text-right' : 'text-left')}>
                           {text || '(none)'}
                         </button>
@@ -182,8 +186,10 @@ export default function ResultTable({ result, className, onTap = null, onOpen = 
           })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="px-3 py-10 text-center text-sm text-muted-foreground bg-background" data-testid="report-empty">
-                Nothing to show for these choices.
+              {/* On the left and no wider than a phone, so it is on screen however wide the columns are. */}
+              <td colSpan={columns.length} className="px-4 py-8 text-sm bg-background" data-testid="report-empty">
+                <span className="block max-w-[70vw] font-semibold">Nothing to show for these choices.</span>
+                {meta.period && <span className="block max-w-[70vw] text-muted-foreground">There is nothing in these dates. Try a longer period.</span>}
               </td>
             </tr>
           )}
@@ -205,12 +211,14 @@ export default function ResultTable({ result, className, onTap = null, onOpen = 
                       (col.role === 'compare' || col.role === 'change') && 'font-normal text-muted-foreground',
                     )}>
                     {figure ? (
+                      // kit-ok: the whole cell of the table is the tap target
                       <button type="button" data-testid="report-cell-open"
                         onClick={e => { e.stopPropagation(); onTap(totalTarget(result, i)) }}
                         className={cn(openCls, 'w-full inline-flex items-center px-3 py-2 touch:min-h-[48px] touch:min-w-[48px] touch-manipulation', align[i] ? 'justify-end' : 'justify-start')}>
                         {text}
                       </button>
                     ) : canTap && i === 0 ? (
+                      // kit-ok: the row is the tap target; this is its name, for the keyboard
                       <button type="button" data-testid="report-row-open" className={cn(openCls, 'touch-manipulation', align[i] ? 'text-right' : 'text-left')}>{text || 'Total'}</button>
                     ) : text}
                   </td>

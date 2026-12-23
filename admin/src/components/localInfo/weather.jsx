@@ -10,6 +10,7 @@
 import { useState } from 'react'
 import { Sun, CloudSun, Cloud, CloudFog, CloudDrizzle, CloudRain, CloudSnow, CloudLightning, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Btn, Chip } from '@/components/kit'
 import { weatherText, weatherSummary, hourText } from '@shared/localInfo.js'
 
 // Open-Meteo's WMO weather codes as a picture.
@@ -54,10 +55,10 @@ export function HourStrip({ hours, from = null, testId = 'weather-hours' }) {
           <li key={x.h} title={hourWords(x)} data-testid="weather-hour" data-hour={x.h} data-recorded={x.recorded ? '1' : '0'}
             className={cn('w-14 shrink-0 rounded-md border px-1 py-1.5 flex flex-col items-center gap-1 text-center',
               x.recorded ? 'bg-muted/70 border-transparent' : 'bg-background border-dashed')}>
-            <span className="text-[11px] font-medium leading-none">{hourText(x.h)}</span>
+            <span className="text-xs font-medium leading-none">{hourText(x.h)}</span>
             <WeatherIcon code={x.weather_code} className="w-5 h-5 text-muted-foreground" />
             <span className="text-sm font-semibold leading-none">{deg(x.temp)}</span>
-            <span className="text-[11px] leading-none text-sky-800 min-h-[11px]">{rainLine(x)}</span>
+            <span className="text-xs leading-none text-sky-800 min-h-[0.75rem]">{rainLine(x)}</span>
             <span className="sr-only">{hourWords(x)}</span>
           </li>
         ))}
@@ -69,7 +70,7 @@ export function HourStrip({ hours, from = null, testId = 'weather-hours' }) {
 /** What the strip's two looks mean. */
 export function HourLegend() {
   return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="inline-flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-muted" /> Recorded</span>
       <span className="inline-flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm border border-dashed border-muted-foreground/60" /> Forecast (% is the chance of rain)</span>
     </p>
@@ -85,9 +86,7 @@ export function hoursFrom(hours) {
 /** A captured weather day is a forecast until it is over, then recorded. */
 export function WeatherTag({ item }) {
   if (item.kind !== 'weather' || !item.source_id || !item.data) return null
-  return item.data.recorded
-    ? <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800" data-testid="weather-tag">Recorded</span>
-    : <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground" data-testid="weather-tag">Forecast</span>
+  return <Chip tone={item.data.recorded ? 'done' : 'plain'} testid="weather-tag">{item.data.recorded ? 'Recorded' : 'Forecast'}</Chip>
 }
 
 /** Under a captured weather day's row: what was forecast for it, and its hours. */
@@ -102,11 +101,10 @@ export function WeatherMore({ item }) {
         <p className="text-xs text-muted-foreground" data-testid="weather-forecast-was">Forecast was: {weatherSummary(d.forecast)}</p>
       )}
       {hours.length > 0 && (
-        <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} data-testid="weather-hours-toggle"
-          className="inline-flex items-center gap-1.5 min-h-[48px] px-2.5 -ml-2.5 rounded-lg text-xs font-medium text-primary hover:bg-muted touch-manipulation">
-          <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+        <Btn kind="quiet" onClick={() => setOpen(v => !v)} aria-expanded={open} data-testid="weather-hours-toggle" className="min-h-[48px] -ml-3 text-primary">
+          <ChevronDown className={cn('w-4 h-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
           {open ? 'Hide the hours' : 'By the hour'}
-        </button>
+        </Btn>
       )}
       {open && (
         <div className="space-y-1.5 pb-1">
