@@ -631,9 +631,11 @@ export function Section() {
         <Mono>DELIVERY_TEMP_MAX</Mono> 8 / -15°C), accepted, corrective action. <Mono>stamp</Mono> is what the form
         was opened on (<Mono>GET /pos/:id</Mono> gives it: <Mono>bookedStamp()</Mono>, made from the lines, what was booked in
         and the check): 409 <Mono>booked_in</Mono> or <Mono>changed_meanwhile</Mono> when somebody booked it in, corrected it
-        or changed the order since, and theirs stays. Without a stamp it corrects what is there. It upserts the
+        or changed the order since, and theirs stays (<Mono>own</Mono> when the caller did: a last try whose answer was lost). Without a stamp it corrects what is there. A delivery without an order has nothing to stamp: after a try with no answer the form looks for what it sent first (<Mono>madeAlready()</Mono> in <Mono>components/purchasing/receiveAgain.js</Mono>). It upserts the
         venue's <Mono>fs_delivery_checks</Mono> row by <Mono>purchase_order_id</Mono> (a correction changes the
-        answers and keeps the day, the time and who took it in, unless <Mono>received_date</Mono> is sent): vendor, items
+        answers, keeps the day, the time and who took it in, unless <Mono>received_date</Mono> is sent, and adds
+        Corrected by, who and when, to the notes; when nothing had arrived before it, the correction is when the goods
+        came, and the check is its): vendor, items
         (name, qty received, pack, category, ordered, status, temp_c by storage),{' '}
         <Mono>product_temp_c</Mono> = chilled else frozen, <Mono>temp_ok</Mono>, and a notes summary, so
         the Food safety page, the H&S status tiles and the AI tools see it like any other delivery.

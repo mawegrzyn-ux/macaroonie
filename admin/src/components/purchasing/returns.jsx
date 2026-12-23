@@ -93,7 +93,8 @@ export function PoReturns({ po }) {
   const [starting, setStarting] = useState(null)
   const [openId, setOpenId] = useState(null)
   if (isLoading) return null
-  if (error) return <ErrorNote error={error} />
+  // Read again and failed: what is there stays, with a return being typed over it.
+  if (error && !data) return <ErrorNote error={error} />
   if (!data || (!data.returns.length && !data.can_start)) return null
   const ready = data.can_start ? data.lines.filter(l => l.prefill && l.left > 0) : []
   const left = data.lines.filter(l => l.left > 0)

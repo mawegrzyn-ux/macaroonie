@@ -278,7 +278,7 @@ export function Section() {
         and frozen goods (chilled at or below 8°C, frozen at or below -15°C), and whether you accepted it.
         If anything failed, say what was done about it. Saving writes the venue's delivery check for
         Food safety, so it doesn't need typing in twice. <strong>Correct the delivery</strong> (in the three-dot
-        menu of a received order) updates it; the check stays on the day the goods came. If somebody else books the
+        menu of a received order) updates it; the check stays on the day the goods came, and its notes say who corrected it and when. If somebody else books the
         delivery in or corrects it while you have it open, yours isn't saved over theirs: tap{' '}
         <strong>See what is there now</strong>, and correct it from there if something is still wrong.
       </P>

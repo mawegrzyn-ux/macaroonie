@@ -944,7 +944,7 @@ async function planOrder(ctx, input) {
     const shown = input.planned_lines && new Map(input.planned_lines.map(l => [l.item_id, l.qty]))
     for (const e of eff.values()) {
       if (e.qty > 0 || !e.quote || e.item.par_base == null || e.item.is_active === false) continue
-      if (shown) { e.qty = shown.get(e.item.item_id) ?? 0; continue }
+      if (shown) { e.shown = shown.get(e.item.item_id) ?? 0; continue }
       // Up to par (phase 5): what is on hand and on order comes off, as on the order form. The form's par_mode is
       // 'order' for someone without Stock view, so this fills the same figure order_form shows as par (par_packs).
       const p = packsToPar(e.item.par_base, e.quote, parStock(order.par_mode, e.item.stock))
@@ -973,6 +973,8 @@ async function planOrder(ctx, input) {
     else if (e.switched) e.qty = from ? convertQty(e.qty, from, e.quote) : e.qty
     else throw new ToolError('Give a quantity for ' + e.item.name + '.', 422)
   }
+  // The card's figure is in packs of the price it showed, so it goes on after a switch of supplier or pack, never through one.
+  for (const e of eff.values()) if (e.shown !== undefined) e.qty = e.shown
   const all = [...eff.values()]
   // A line with a quantity is saved on the price the card shows (the API
   // pins it), so nothing moves between the card and Confirm.
@@ -2387,7 +2389,8 @@ export const purchasingTools = [
         lines,
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Place order',
-        pin: { planned_lines: linesOf(groups), ...(Object.keys(planned).length ? { planned_delivery: planned } : {}) },
+        // The order too: placed by somebody else meanwhile, it is refused, never filled in and ordered once more.
+        pin: { order_id: p.order.id, planned_lines: linesOf(groups), ...(Object.keys(planned).length ? { planned_delivery: planned } : {}) },
       }
     },
     async run(ctx, input) {
@@ -2850,7 +2853,8 @@ export const purchasingTools = [
       return audited(ctx, 'receive_delivery', input, async () => {
         await callApi(ctx, 'POST', '/api/purchasing/pos/' + p.d.id + '/receive', {
           body: {
-            received_date: p.date,
+            // Without a day the route knows it: the check's own when correcting, else today.
+            ...(input.date ? { received_date: input.date } : {}),
             ...(input.opened_on ? { stamp: input.opened_on } : {}),
             notes: input.notes ?? null,
             lines: p.lines.map(l => ({ id: l.line.id, received_qty: l.received, status: l.status, note: l.note ?? null })),
@@ -3671,8 +3675,9 @@ async function receivePlan(ctx, input) {
     ...(d.status === 'received' ? ['Already booked in: this replaces what was recorded.'] : []),
     ...(problem && !input.corrective_action ? ['Add what was done about it (a corrective action).'] : []),
   ]
-  // A correction keeps the day of the check it corrects.
-  const date = input.date || d.delivery_check?.delivery_date || venueToday(venue)
+  // A correction keeps the day of the check it corrects, but one of a delivery nothing had come of yet.
+  const came = poLines.some(l => Number(l.received_qty) > 0)
+  const date = input.date || (came && d.delivery_check?.delivery_date) || venueToday(venue)
   if (date > venueToday(venue)) throw new ToolError('That date is in the future.', 422)
   return { d, lines, chilled, frozen, failed, problem, warnings, date }
 }
