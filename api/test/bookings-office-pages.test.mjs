@@ -9,6 +9,7 @@
 //   6  745: why a day is closed, the bookings still on a closure, and the push to open pages
 //   7  747: a guest who books by phone is a customer, once, and is found however the number is typed
 //   8  a customer's visits, in the list
+//   9  740: a big party moved to a small table finds the join, also when its tables have no section
 //
 // Clock rule: the pure rules take their "now"; server days are counted from the
 // venue's today when the file starts.
@@ -246,4 +247,26 @@ test('8: a customer\'s visits are the bookings they came to, and the ones before
   assert.deepEqual([row.visits, row.visit_count], [6, 5])
   const one = await ok(owner.get('/api/customers/' + c.id), 'detail')
   assert.deepEqual([one.bookings.length, one.bookings[0].venue_timezone], [4, TZ])
+})
+
+test('9: 740: a big party moved to a small table takes its join, with or without sections', async () => {
+  const D = plus(today, 25)
+  const mk = (label, extra = {}) => ok(owner.post(`/api/venues/${V.id}/tables`, { label, min_covers: 1, max_covers: 4, ...extra }), label)
+  const big = await mk('Zop Big', { max_covers: 8 })
+  const move = async (from, to) => owner.patch(`/api/bookings/${from.id}/relocate`, { target_table_id: to.id, starts_at: from.starts_at })
+  // No section on either table.
+  const [a, b] = [await mk('ZopA'), await mk('ZopB')]
+  const join = await ok(owner.post(`/api/venues/${V.id}/combinations`, { name: 'ZopA + ZopB', min_covers: 5, max_covers: 8, table_ids: [a.id, b.id] }), 'join')
+  const one = await book(D, '12:00', 'Zop Six', { covers: 6, table_ids: [big.id] })
+  const r = await move(one, a)
+  assert.equal(r.status, 200, r.body)
+  assert.equal(r.json.moved.combination_id, join.id)
+  // Two sections, and the rule that keeps them apart: refused, in words that say what to do.
+  const [s1, s2] = [await ok(owner.post(`/api/venues/${V.id}/sections`, { name: 'Zop In' })), await ok(owner.post(`/api/venues/${V.id}/sections`, { name: 'Zop Out' }))]
+  const [c, d] = [await mk('ZopC', { section_id: s1.id, sort_order: 90 }), await mk('ZopD', { section_id: s2.id, sort_order: 91 })]
+  await ok(owner.post(`/api/venues/${V.id}/combinations`, { name: 'ZopC + ZopD', min_covers: 5, max_covers: 8, table_ids: [c.id, d.id] }), 'join across')
+  const two = await book(D, '18:00', 'Zop Seven', { covers: 7, table_ids: [big.id] })
+  const no = await move(two, c)
+  assert.equal(no.status, 422, no.body)
+  assert.match(no.json.error, /too small for them.*Tables that join/)
 })

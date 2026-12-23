@@ -1093,8 +1093,10 @@ export default async function bookingsRoutes(app) {
       if (!allocationTableIds) {
         const combos = await tx`
           SELECT c.id, c.max_covers,
-                 array_agg(m.table_id   ORDER BY t2.sort_order, t2.label) AS table_ids,
-                 array_agg(t2.section_id ORDER BY t2.sort_order, t2.label) AS section_ids
+                 array_agg(m.table_id ORDER BY t2.sort_order, t2.label) AS table_ids,
+                 -- Worked out here: postgres.js reads a null inside an array as the text
+                 -- 'NULL', so tables with no section never matched each other (740).
+                 bool_or(t2.section_id IS DISTINCT FROM ${targetTable.section_id}::uuid) AS crosses
             FROM table_combinations c
             JOIN table_combination_members m ON m.combination_id = c.id
             JOIN tables t2                   ON t2.id = m.table_id
@@ -1113,7 +1115,7 @@ export default async function bookingsRoutes(app) {
         `
         for (const combo of combos) {
           // Cross-section rule still applies to pre-configured combos
-          if (!crossSection && combo.section_ids.some(s => s !== targetTable.section_id)) continue
+          if (!crossSection && combo.crosses) continue
           // Disallowed pairs: skip if any member pair is blocked
           if (hasDisallowedPair(combo.table_ids)) continue
           // Non-adjacent rule is NOT applied here — this combo was explicitly configured
@@ -1199,8 +1201,8 @@ export default async function bookingsRoutes(app) {
           // valid allocation — surface a clear error rather than silently booking
           // onto a table that can't hold the party.
           throw httpError(422,
-            'No table combination is configured for the required tables. ' +
-            'Go to Tables → Table combinations and create one first, then try again.'
+            'That table is too small for them, and no tables that join with it have enough seats. ' +
+            'Add them on the Tables page, under Tables that join, then try again.'
           )
         }
       }

@@ -27,11 +27,11 @@ export function Section() {
           },
           {
             q: 'Bookings are not appearing on the Timeline after they are confirmed.',
-            a: 'Click the refresh button in the Timeline toolbar. If bookings still do not appear, log out and log back in — Auth0 tokens expire after a period of inactivity, which prevents data from loading. This is not a data loss issue; the bookings are saved correctly in the database.',
+            a: 'Press View at the top of the Timeline, then Refresh. If they still don\'t show, check the venue in the bar at the top and the day, then sign out and in again. The bookings themselves are safe.',
           },
           {
             q: 'How do I block off a specific date (bank holiday, private event)?',
-            a: 'Go to Booking hours → click the calendar/override icon on the day → Add date override → mark it as Closed (or add custom sittings with reduced hours). The override applies to all tables at that venue for that date.',
+            a: 'On Booking hours press Close a day, give it a name and its dates, and save. For shorter hours on a date, choose special hours in the same form and add its times. If guests are already booked on it, the card says how many and takes you to them.',
           },
           {
             q: 'Can the same table be booked twice in one day?',
@@ -59,95 +59,71 @@ export function Section() {
           },
           {
             q: 'I dragged a booking to a different table but it ended up on unexpected tables.',
-            a: 'Smart allocation picks the best arrangement anchored to the table you dropped on. If the target table alone cannot seat the party, the system looks for a combination that includes that table, then falls back to adjacent tables by sort order. To get predictable results, (1) configure combinations for the table groupings you want, and (2) set your table sort order to match the physical floor plan — Tables → Reorder.',
+            a: 'Macaroonie uses the table you dropped on. When it is too small for the party it takes one of your Tables that join with it in, and then the tables next to it in the list. So add the joins you use on the Tables page, and drag the tables there into the order they stand in.',
           },
           {
             q: 'A booking appeared in the Unallocated row after a drag.',
-            a: 'This means a booking was displaced when smart allocation moved the dragged booking onto its table, and no other free table or joined tables suiting its party were free for its whole time (plus the gap after a booking set in Booking Rules). The displaced booking is still confirmed — it just has no physical table. Drag it out of the Unallocated row and drop it onto a suitable table row to re-assign it. The smart-allocation engine will run again from the new target table.',
+            a: 'A booking was moved to make room for the one you dragged, and no other free table or joined tables suited its party for its whole time (plus the gap after a booking set in Booking rules). It is still confirmed, it just has no table. Drag it to a table, or open it and pick one.',
           },
           {
             q: 'How do I control which tables the system combines when I drag a large-party booking?',
-            a: 'Two ways: (1) Create explicit table combinations on the Tables page — the system always prefers configured combinations over ad-hoc adjacency. (2) Set your table sort order (Tables → Reorder) so that tables you want combined are adjacent in the list — the adjacency expansion follows sort order, so physically adjacent tables should be neighbours in the list.',
+            a: 'On the Tables page. Tables that join are used first. After those, tables that follow each other in the list count as next to each other, so drag them into the order they stand in. Never join keeps two tables apart.',
           },
           {
             q: 'I set the table order but the Timeline still shows the old order.',
-            a: 'The Timeline fetches the table list when it loads. Click the Refresh button in the Timeline toolbar, or navigate away and back, to pick up the new sort order.',
+            a: 'The Timeline fetches the table list when it loads. Press View, then Refresh, or go to another page and back, to pick up the new sort order.',
           },
           {
-            q: 'Dragging a booking to a different table returns it to where it was with no error.',
-            a: 'The most common cause is that migration 010 (allocation_rules) has not been applied to the database. Run: psql $DATABASE_URL -f migrations/010_allocation_rules.sql. Without this migration, the /relocate endpoint fails silently because the allow_cross_section_combo column and disallowed_table_pairs table do not exist.',
+            q: 'I dragged a big party to a small table and a red line says no tables that join are big enough.',
+            a: 'The table is too small for them on its own, and it isn\'t in any of your Tables that join with enough seats. On the Tables page, under Tables that join, add the tables you would push together, then drag it again.',
           },
           {
-            q: 'The drag snapped back and the Timeline shows a red banner saying "No table combination is configured".',
-            a: 'The smart-allocation engine found the right table set (via adjacency expansion) but no pre-configured combination exists for those tables. Go to Tables → Table combinations → Add combination, create a combination for those tables, then try the drag again.',
-          },
-          {
-            q: 'I created a new booking for 5 covers but it only shows on one table in the Timeline.',
-            a: 'The booking was probably confirmed via the free-booking path before the combination_id fix was deployed. The booking hold had a combination_id but the older confirm code did not copy it to the booking record. Open the booking in the drawer, click Override, re-select the correct tables, and save to fix the assignment.',
-          },
-          {
-            q: 'Slot caps I entered are not showing when I reopen the sitting.',
-            a: 'This was a known bug (now fixed) where PostgreSQL returned slot_time as HH:MM:SS but the frontend expected HH:MM, so saved values would not display on reload. After updating to the latest version, saved caps should display correctly.',
-          },
-          {
-            q: 'I want to prevent certain tables from being combined by the smart-allocation engine.',
-            a: 'Go to Tables → scroll to Disallowed pairs → select the two tables and click Add. The engine will never combine that pair, regardless of party size or adjacency. Note: this only restricts the engine — operators can still manually assign any table combination via the booking drawer Override.',
+            q: 'Two tables must never be joined.',
+            a: 'On the Tables page, under Never join, press Add and tap the two tables. Macaroonie never joins them for a booking by itself. Staff can still put one booking on both.',
           },
           {
             q: 'Guests can\'t see late slots in the widget but they appear in the admin timeline.',
-            a: 'Check the Doors close time on that day in the Booking hours page. If it\'s set, the widget hides slots at or after that time. Either remove the Doors close time, move it later, or enable \'Allow widget bookings past doors-close time\' in Rules → Opening hours enforcement.',
+            a: 'Check the Doors close time on that day in the Booking hours page. If it\'s set, the widget hides slots at or after that time. Take the Doors close time off, move it later, or tick Guests can book online after doors close in Booking rules.',
           },
           {
-            q: 'A paid booking via the widget didn\'t show the guest\'s notes / appeared as single table instead of combination.',
-            a: 'This was a bug in the Stripe webhook — fixed. The webhook now correctly copies both combination_id and guest_notes from the hold into the booking. If you have affected historical bookings, you\'ll need to manually update them via the drawer.',
+            q: 'I closed a day but guests can still book it.',
+            a: 'Check the dates on its card, on the right of Booking hours. If two cover the same date, the one with the higher priority number wins, then the one with fewer days.',
           },
           {
-            q: 'The Manual allocation button does not appear.',
-            a: 'It is always visible on the slot selection step of the New booking modal, next to the Continue button. If you do not see it, check that you are on the Timeline page (not the Bookings list) and that the modal has fully loaded.',
+            q: 'The Timeline is grey where I expect the venue to be open.',
+            a: 'No booking times cover that part of the day. On the Booking hours page, check that the day is switched on and has times then.',
           },
           {
-            q: 'I created a schedule exception but slots still show normally.',
-            a: 'Check that the exception\'s date range covers today\'s date and that the priority is set correctly. If two exceptions overlap the same date, the one with the higher priority number wins. Also verify migration 014 and 015 have been run on your database.',
+            q: 'Guests see fewer times than I expect.',
+            a: 'Check the day on Booking hours: the last booking time of each sitting, how far apart the times are, and Guests by time, where 0 takes a time off. In Booking rules, look at how long before a time online booking closes. A time with no table free for that party isn\'t shown either.',
           },
           {
-            q: 'Grey columns appear where I expect the venue to be open.',
-            a: 'Grey columns mean the slot query returned no available slots for that time. This usually means no sitting covers that time in your schedule. Check your sittings on the Booking hours page and ensure the day is toggled open.',
-          },
-          {
-            q: 'I can see fewer slots than expected — some late slots are missing.',
-            a: 'This was fixed in migration 020. Previously the system only showed slots where the entire booking would finish before the last order time. Now any slot that starts at or before the last order time is shown. If you still see fewer slots than expected after applying migration 020, check that the sitting\'s end time (Last order) is set correctly on the Booking hours page.',
-          },
-          {
-            q: 'The booking modal shows a warning about running past last orders or doors close.',
-            a: 'This is informational only — the booking can still be confirmed. The amber warning means the booking end time falls after the sitting\'s last order time. The red warning means it falls after the sitting\'s doors close time. Both warnings are shown to help you plan staffing, but neither blocks the booking.',
+            q: 'New booking says it ends after the last booking time, or after the doors close.',
+            a: 'It is only a note, so you can plan for it. The booking can still be made.',
           },
           {
             q: 'A guest\'s booking is running longer than expected — how do I update the end time?',
-            a: 'Open the booking in the drawer (tap the tile on the Timeline). In the Date & time section, tap the End time button. A time picker appears — select the new end time and tap Save end time in the drawer header. The Timeline updates immediately. On a tablet, the native OS time picker opens automatically.',
+            a: 'Tap the booking, tap the row with its time, change the end and press Save. On the Timeline you can also drag the right edge of its tile.',
           },
           {
             q: 'I want to change the brand colour / make the portal look different.',
             a: 'Go to Settings, Your group\'s look. Pick a colour, or type its code, choose whether the menu down the left takes it or is dark, and tap Save the look. Everyone in your group\'s office sees it. You need Manage on Settings.',
           },
           {
-            q: 'The + New booking button has disappeared from the toolbar.',
-            a: 'The + New booking button moved from the toolbar to a round floating button at the bottom-right corner of the Timeline canvas. You can also click any empty cell on the canvas to start a manual booking at that time.',
-          },
-          {
-            q: 'The venue selector / refresh / fullscreen controls are gone from the Timeline toolbar.',
-            a: 'The venue is in the bar at the top of every page. Refresh, Full screen and View (how the Timeline is drawn) are at the top right of the Timeline.',
+            q: 'Where are the venue list, Refresh and Full screen on the Timeline?',
+            a: 'The venue is in the bar at the top of every page. Refresh and Full screen are under View, at the top of the Timeline.',
           },
           {
             q: 'How do I hide cancelled and no-show bookings from the Timeline?',
             a: 'On the Timeline, tap View at the top right and switch on Hide finished and cancelled. Cancelled, no-show and checked-out bookings go from the grid; switch it off to show them. It stays as you left it on this device.',
           },
           {
-            q: 'How do I edit the start time and end time of a booking from the drawer?',
-            a: 'In the booking drawer, tap either the start time pill or the end time pill in the Date & time section. Both open the same unified editor showing the date, start time, and end time together. Change whichever values you need, then tap the save button in the drawer header. To close without saving, tap the start pill again.',
+            q: 'How do I change when a booking starts or ends?',
+            a: 'Tap the booking, then the row with its day and time. Change what you need and press Save. The end moves with the start until you type another one. Cancel leaves it as it was.',
           },
           {
-            q: 'Can I type a number directly into the covers field in the booking drawer?',
-            a: 'Yes. In the booking drawer, tap the covers number in the Guest details section — it becomes a direct-entry field. You can also use the + and − buttons. The value saves when you tap the save button in the drawer header.',
+            q: 'How do I change how many guests are coming?',
+            a: 'Tap the booking, then the row with its day and time: the minus and plus are under the times. In New booking, tap 1 to 8, or type a bigger number in the box beside them.',
           },
           {
             q: 'How do I change the colour of a specific booking status on the Timeline?',
@@ -210,9 +186,9 @@ export function Section() {
         <div className="space-y-1.5 border rounded-xl px-4 py-3">
           <p className="text-sm font-semibold">Can I assign a booking to no table (Unallocated)?</p>
           <p className="text-sm text-muted-foreground">
-            Yes. Open the booking drawer, click <strong>Override</strong> in the table section, and
-            select <strong>Unallocated</strong> at the top of the table list. The booking moves to
-            the orange Unallocated row on the Timeline where it can be dragged to a real table later.
+            Yes. Open the booking, tap the row with its table and pick <strong>Unallocated</strong> under the
+            tables. It goes to the row at the top of the Timeline, <strong>No table yet</strong>, to drag to a
+            table later. In New booking it is under <strong>Choose the table</strong>.
           </p>
         </div>
       </div>
