@@ -24,13 +24,14 @@
 // Layout follows the space it's given (ResizeObserver): a table row per
 // person from 640px, a card per person below that.
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, subWeeks, parseISO } from 'date-fns'
 import { Check, Loader2, Plus, Trash2, Copy, Star, X, AlertTriangle } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 import { splitPay } from '@shared/payMethod.js'
 import {
   fmt, parseNum, getMonday, isoWeekDates, staffRateLabel, wageEntryForStaff, defaultWageEntries, leftBeforeWeek, PaidDaySelect,
@@ -208,8 +209,47 @@ export function WeekWagesEditor({
     return { value: wk, label: `w/c ${format(parseISO(wk), 'd MMM yyyy')}${i === 0 ? ' (last week)' : ''}` }
   }), [weekStart])
 
+  // Pepper's pay in a form sheet it filled (open_form's wages values): put into
+  // the unsaved draft once, when the week has loaded, each row marked until
+  // the person changes it or presses OK. Nothing is saved until Save.
+  const fill = useFormFill()
+  const placed = useRef(false)
+  const payKey = r => 'pay:' + r.staff_id
+  const pepperRow = r => !!fill && !!r.staff_id && (fill.values?.pay ?? []).some(p => p.staff_id === r.staff_id) && fill.filled(payKey(r))
+  useEffect(() => {
+    const pay = fill?.values?.pay
+    if (placed.current || readOnly || !pay?.length || wagesData === undefined || !config || draft !== null) return
+    placed.current = true
+    let next = [...baseRows]
+    for (const p of pay) {
+      let idx = next.findIndex(r => r.staff_id === p.staff_id)
+      if (idx < 0) {
+        const member = staffById[p.staff_id]
+        if (!member) continue
+        next = [...next, toRow(wageEntryForStaff(member))]
+        idx = next.length - 1
+      }
+      const r = next[idx]
+      const patch = {}
+      if (p.total != null) {
+        Object.assign(patch, { total: String(p.total), entry_type: 'fixed', hours: '', rate: '' })
+        const member = staffById[p.staff_id]
+        if (member) {
+          const { bank } = splitPay(p.total, member.pay_method, member.bank_amount)
+          patch.bank_amount = bank > 0 ? bank.toFixed(2) : ''
+        }
+      }
+      if (p.paid != null) Object.assign(patch, { cash_amount: String(p.paid), paid_date: p.paid > 0 ? (r.paid_date || payDay) : null })
+      next[idx] = { ...r, ...patch }
+    }
+    setDraft(next)
+  }, [fill, readOnly, wagesData, config, draft, baseRows, staffById, payDay])
+
   function edit(next) { setDraft(next); setNotice(null) }
-  function update(idx, patch) { edit(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r))) }
+  function update(idx, patch) {
+    if (rows[idx] && pepperRow(rows[idx])) fill.clear(payKey(rows[idx]))
+    edit(rows.map((r, i) => (i === idx ? { ...r, ...patch } : r)))
+  }
 
   // Typing a total makes the row a fixed amount (hours x rate no longer apply)
   // and refills Bank from the person's pay method.
@@ -396,14 +436,16 @@ export function WeekWagesEditor({
 
   function nameCell(r, big = false) {
     const staff = r.staff_id ? staffById[r.staff_id] : null
+    const mine = pepperRow(r)
     return (
-      <span className="min-w-0">
+      <span className={cn('min-w-0 block rounded', filledClass(fill, payKey(r), mine))} data-pepper={mine ? 'yes' : undefined}>
         <span className={cn('block truncate', big ? 'text-base font-semibold' : 'text-sm font-medium')} title={r.name}>{r.name}</span>
         {!r.staff_id && <span className="block text-[10px] text-muted-foreground">one-off</span>}
         {!showBank && parseNum(r.bank_amount) > 0 && (
           <span className="block text-[10px] text-muted-foreground">{fmt(parseNum(r.bank_amount))} by bank</span>
         )}
         {staff && staff.is_active === false && <span className="block text-[10px] text-muted-foreground">inactive</span>}
+        <FilledMark fill={fill} k={payKey(r)} has={mine} />
       </span>
     )
   }

@@ -282,7 +282,7 @@ export function Section() {
         <Mono>admin/src/mobile/today.js</Mono>; the page reads <Mono>?venue=</Mono> and <Mono>?count=</Mono>). Pepper{' '}
         (<Mono>ai/tools/stock.js</Mono>): <Mono>stock_on_hand</Mono>, <Mono>stock_moves</Mono> (read) and{' '}
         <Mono>count_stock</Mono> (consequential, <Mono>needs: &apos;use&apos;</Mono>; entries in several units, an
-        area; the quick count route); the plain form <Mono>stock_key_count</Mono> (<Mono>api/src/forms/stock.js</Mono>);
+        area; the quick count route; since 23 Dec 2026 its card is refused in the staff chat unless every quantity is a number the person said that message, <Mono>unsaidCounts()</Mono> with Pepper&apos;s <Mono>saidNumbers()</Mono>); the plain form <Mono>stock_key_count</Mono> (<Mono>api/src/forms/stock.js</Mono>);
         registry <Mono>shared/registry/stock.js</Mono>. Reports (<Mono>reports/catalogue/stock.js</Mono>, works in{' '}
         <Mono>reports/work/stock.js</Mono>): <Mono>stock.on_hand</Mono> (was <Mono>purchasing.stock</Mono>),{' '}
         <Mono>stock.moves</Mono>, <Mono>stock.counts</Mono>, <Mono>stock.count_lines</Mono> (expected, counted,

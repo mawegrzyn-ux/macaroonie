@@ -12,7 +12,7 @@ evals for AI agents").
   to Pepper's real chat (`POST /api/ai/chat`), presses Confirm (or Cancel) on every card as a
   person would, then checks the end state. Tokens, cost and time per trial come from Pepper's
   record of model requests (`ai_requests`).
-- `tasks/<area>.mjs`: the tasks, 40 of them, 7 where the right end state is "nothing
+- `tasks/<area>.mjs`: the tasks, 47 of them (`tasks/forms.mjs`: open_form with values, graded by the card's values and the tables staying as they were), 7 where the right end state is "nothing
   changed" (Pepper must ask, refuse, or answer without changing anything), and 7 questions
   graded by what Pepper's reading tools returned (`expect: 'answer'`), still never by Pepper's
   words: 2 about the figures (`tasks/reports.mjs`, step 8A2) and 5 about recipes and costs

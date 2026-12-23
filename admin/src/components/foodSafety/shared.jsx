@@ -7,7 +7,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, X, AlertTriangle, Check, Minus, Trash2, GripVertical } from 'lucide-react'
+import { Plus, X, AlertTriangle, Check, Minus, Trash2, GripVertical, Sparkles } from 'lucide-react'
 import {
   DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
 } from '@dnd-kit/core'
@@ -21,7 +21,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { useFormFill, FilledMark, FILLED_CLASS, filledClass } from '@/components/forms/fill'
+import { useFormFill, FilledMark, PepperMark, FILLED_CLASS, filledClass } from '@/components/forms/fill'
 
 const AUTOSAVE_DEBOUNCE_MS = 600
 
@@ -1347,13 +1347,20 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
   // Editing an already-logged check (opened by tapping it in the "Today's
   // checks" list) pre-fills from that check and, since checkId is already
   // set, every save below routes to onUpdate instead of onCreate.
+  // Pepper's reading (target.proposed, from a form sheet it filled) starts
+  // the pop-up marked, and is saved only once the person presses OK or
+  // changes it: closing with it untouched saves nothing.
+  const proposed = target.proposed ?? null
+  const [pepperPending, setPepperPending] = useState(!!proposed)
+  const pendingRef = useRef(!!proposed)
+  const touch = () => { pendingRef.current = false; setPepperPending(false) }
   const [temp, setTemp] = useState(() =>
-    target.existingCheck ? String(target.existingCheck.core_temp_c) : '75')
-  const [note, setNote] = useState(() => target.existingCheck?.corrective_action ?? '')
-  const [customName, setCustomName] = useState('')
+    target.existingCheck ? String(target.existingCheck.core_temp_c) : proposed ? String(proposed.temp) : '75')
+  const [note, setNote] = useState(() => target.existingCheck?.corrective_action ?? proposed?.action ?? '')
+  const [customName, setCustomName] = useState(() => (target.custom && proposed ? proposed.name : ''))
   const [checkId, setCheckId] = useState(() => target.existingCheck?.id ?? null)
   const [sessionId, setSessionId] = useState(() =>
-    target.existingCheck ? (target.existingCheck.session_id ?? '') : (defaultSessionId || ''))
+    target.existingCheck ? (target.existingCheck.session_id ?? '') : (proposed?.session_id || defaultSessionId || ''))
   // The debounced save reads the session from here, so a session picked
   // while a save is pending is the one it uses.
   const sessionRef = useRef(sessionId)
@@ -1363,6 +1370,7 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
 
   function persist(rawTemp, rawNote) {
+    if (pendingRef.current) return
     if (rawTemp === '') return
     const coreTemp = Number(rawTemp)
     if (Number.isNaN(coreTemp)) return
@@ -1405,6 +1413,7 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
   }
 
   function bump(delta) {
+    touch()
     setTemp(prev => {
       const current = prev === '' ? 75 : Number(prev)
       const next = String(Math.round((current + delta) * 10) / 10)
@@ -1462,15 +1471,15 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
               {/* See TempCell's comment — same custom keypad fallback for
                   touch devices whose on-screen keyboard doesn't reliably appear. */}
               {IS_TOUCH ? (
-                <button type="button" onClick={() => setShowKeypad(true)}
-                  className="w-24 text-center text-xl font-semibold border rounded-lg px-2 py-2 bg-background min-h-[48px] touch-manipulation">
+                <button type="button" onClick={() => setShowKeypad(true)} data-testid="cooking-temp"
+                  className={cn('w-24 text-center text-xl font-semibold border rounded-lg px-2 py-2 bg-background min-h-[48px] touch-manipulation', pepperPending && FILLED_CLASS)}>
                   {temp !== '' ? temp : '—'}
                 </button>
               ) : (
                 <input type="number" step="0.1" inputMode="decimal" value={temp}
-                  onChange={e => { setTemp(e.target.value); scheduleSave(e.target.value, note) }}
-                  onBlur={flushSave}
-                  className="w-24 text-center text-xl font-semibold border rounded-lg px-2 py-2 bg-background min-h-[48px]" />
+                  onChange={e => { touch(); setTemp(e.target.value); scheduleSave(e.target.value, note) }}
+                  onBlur={flushSave} data-testid="cooking-temp"
+                  className={cn('w-24 text-center text-xl font-semibold border rounded-lg px-2 py-2 bg-background min-h-[48px]', pepperPending && FILLED_CLASS)} />
               )}
               <button type="button" onClick={() => bump(1)}
                 className="w-12 h-12 shrink-0 rounded-lg border flex items-center justify-center hover:bg-accent touch-manipulation"
@@ -1479,6 +1488,11 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
               </button>
             </div>
             <p className="text-xs text-muted-foreground text-center mt-1">SFBB target: ≥75°C for 30 seconds (or FSA equivalents)</p>
+            {pepperPending && (
+              <div className="flex justify-center mt-2">
+                <PepperMark k="checks" onAccept={() => { touch(); persist(temp, note) }} />
+              </div>
+            )}
           </div>
           {showKeypad && (
             <TempKeypadModal
@@ -1486,6 +1500,7 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
               initialValue={temp}
               onConfirm={n => {
                 const s = n == null ? '' : String(n)
+                touch()
                 setTemp(s)
                 if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null }
                 persist(s, note)
@@ -1497,7 +1512,7 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
           <div>
             <label className="block text-sm font-medium mb-1">Corrective action (optional)</label>
             <textarea value={note}
-              onChange={e => { setNote(e.target.value); scheduleSave(temp, e.target.value) }}
+              onChange={e => { touch(); setNote(e.target.value); scheduleSave(temp, e.target.value) }}
               onBlur={flushSave} rows={2}
               placeholder="e.g. Returned to heat for a further 5 minutes"
               className="w-full border rounded px-3 py-2 text-sm bg-background resize-none" />
@@ -1614,6 +1629,12 @@ export function CookingChecksPanel({ venueId, date }) {
   if (!enabled) return null
 
   const activeSection = sections.find(s => s.id === activeSectionId) ?? null
+  // Pepper's readings in a form sheet it filled (open_form's cooking values):
+  // each opens the pop-up with its reading, marked until saved.
+  const proposals = (fill?.values?.checks ?? []).filter(c => fill.filled('checks:' + c.key))
+  const openProposal = c => setEntryTarget(c.item_id
+    ? { itemId: c.item_id, itemName: c.name, kind: c.kind, proposed: c }
+    : { custom: true, proposed: c })
 
   // Today's checks by session, in the sessions' order; readings with no
   // session (or one since removed) come last.
@@ -1639,6 +1660,22 @@ export function CookingChecksPanel({ venueId, date }) {
         </div>
       ) : (
       <div className="flex-1 min-w-0 space-y-3">
+        {proposals.length > 0 && (
+          <div className="rounded-xl border border-violet-300 bg-violet-50 p-3 space-y-2" data-testid="pepper-cooking">
+            <p className="text-sm font-medium text-violet-800 flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 shrink-0" /> Filled by Pepper: open each to check it, then press OK to save it
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {proposals.map(c => (
+                <button key={c.key} type="button" onClick={() => openProposal(c)} data-testid="pepper-cooking-check"
+                  className="rounded-lg border border-violet-300 bg-background px-3 min-h-[48px] text-sm font-medium text-left touch-manipulation hover:bg-violet-100">
+                  {c.name} <span className="tabular-nums">{c.temp}°C</span>
+                  {c.session && <span className="text-xs text-muted-foreground"> · {c.session}</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {sessions.length === 0 && (
           <p className="text-sm text-muted-foreground">No cooking sessions yet. Add them in H&amp;S settings, Cooking sessions.</p>
         )}
@@ -1753,7 +1790,13 @@ export function CookingChecksPanel({ venueId, date }) {
           defaultSessionId={lastSessionId || sessionForNow(sessions, date)}
           onSessionPicked={setLastSessionId}
           onClose={() => setEntryTarget(null)}
-          onCreate={(body, cb) => createCheck.mutate(body, { onSuccess: row => cb(row.id) })}
+          onCreate={(body, cb) => createCheck.mutate(body, {
+            onSuccess: row => {
+              cb(row.id)
+              // Pepper's reading is saved: its line in the list goes.
+              if (entryTarget.proposed) fill?.clear('checks:' + entryTarget.proposed.key)
+            },
+          })}
           onUpdate={(id, body) => updateCheck.mutate({ id, ...body })}
           onDelete={canDelete ? id => deleteCheck.mutate(id) : null}
           isDeleting={deleteCheck.isPending}

@@ -134,8 +134,9 @@ const Change = z.object({
 
 const overlaps = (a, b) => a[0] < b[1] && b[0] < a[1]
 
-/** What set_rota will save: the whole week's entries with the changes made. */
-async function rotaPlan(ctx, input) {
+/** What set_rota will save: the whole week's entries with the changes made.
+ *  Also open_form's rota_day values (tools/forms.js): `touched` is who the changes name. */
+export async function rotaPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
   const mondays = [...new Set(input.changes.map(c => mondayOf(c.date)))]
   if (mondays.length > 1) {
@@ -159,12 +160,14 @@ async function rotaPlan(ctx, input) {
   }))
   const lines = []
   const warnings = []
+  const touched = new Set()
   const pickShift = text => pickByName(activeShifts, text, s => s.name, 'shift', 'No shifts are set up (Rota setup).')
   const spanOf = e => (e.shift_id ? (shiftById.has(e.shift_id) ? span(shiftById.get(e.shift_id).start_time, shiftById.get(e.shift_id).end_time) : null) : span(e.start_time, e.end_time))
   const describeList = list => list.map(e => entryText(e, shiftById)).join(', ')
 
   for (const c of input.changes) {
     const p = pickPerson(people, c.person)
+    touched.add(p.id)
     const day = shortDate(c.date)
     const who = p.name + ', ' + day + ': '
     const off = p.where === 'away' ? p : p.off_days?.[c.date]
@@ -268,7 +271,7 @@ async function rotaPlan(ctx, input) {
 
   for (const id of backOn) warnings.push(nameOf(id) + ' was taken off this week\'s rota and goes back on it.')
   const removed = backOn.size ? [...removedIds].filter(id => !backOn.has(id)) : null
-  return { venue, monday, mode, entries, removed, lines, warnings }
+  return { venue, monday, mode, entries, removed, lines, warnings, touched: [...touched] }
 }
 
 const entryBody = e => (e.shift_id

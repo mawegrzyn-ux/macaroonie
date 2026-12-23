@@ -170,6 +170,11 @@ export function Section() {
         too). A few items counted on their own, or told to Pepper, don&apos;t count as the day&apos;s count. A
         submitted count shows <em>Stock count to approve</em> to whoever may approve it.
       </P>
+      <P>
+        A count told to Pepper takes only the numbers you said in that message, in digits (&ldquo;3 kg of
+        basmati&rdquo;); if one is missing or in words, Pepper asks you for it rather than working it out.
+        &ldquo;We&apos;ve run out&rdquo; counts as none.
+      </P>
       <H3>Ordering up to par</H3>
       <P>
         The same card (<strong>Count day and pars</strong>) says how the venue&apos;s order lists read their pars.

@@ -27,7 +27,8 @@ import { z } from 'zod'
 import { ToolError, isStaff, callApi, staffPermissionLevel, levelAtLeast } from '../context.js'
 import { officeOrigin } from '../../services/platformHost.js'
 import { MODULES } from '../../config/modules.js'
-import { DateStr, TimeStr, VenueText, venueFor, venueToday, mondayOf, longDate, pickByName, pickCheckTime, reference, tenantVenueList } from './util.js'
+import { DateStr, TimeStr, VenueText, venueFor, venueToday, mondayOf, longDate, pickByName, pickCheckTime, reference, tenantVenueList, saidNumbers, isSaid } from './util.js'
+import { rotaPlan } from './rota.js'
 import { FORMS, FORM_KEYS, FILLABLE_FORMS, fieldsLine } from '../../../../shared/forms.js'
 import { PLAIN_FORMS, plainFields, customObjectOf } from '../../forms/index.js'
 import { withTenant } from '../../config/db.js'
@@ -71,16 +72,8 @@ function fieldSchema(f) {
   }
 }
 
-/** The numbers in the person's own words ("fridge 2 is 6", "minus 18"). */
-export function saidNumbers(text) {
-  const out = []
-  for (const m of String(text || '').matchAll(/(minus\s+|-)?(\d+(?:[.,]\d+)?)/gi)) {
-    const n = Number(m[2].replace(',', '.'))
-    out.push(m[1] ? -n : n)
-  }
-  return out
-}
-const isSaid = (n, said) => said.some(s => Math.abs(s - n) < 1e-9)
+// The numbers in the person's own words: one rule with count_stock (tools/util.js).
+export { saidNumbers }
 
 /**
  * Pepper's values checked against a form's declared fields: unknown fields
@@ -162,9 +155,139 @@ async function placeReadings(ctx, venue, date, rows, fridge, left) {
   return out
 }
 
+/** A name picked from rows, or the reason it wasn't, put in `left` (null). */
+function pickOr(rows, text, nameOf, what, left, none) {
+  try {
+    return pickByName(rows, text, nameOf, what, none)
+  } catch (err) {
+    if (!(err instanceof ToolError)) throw err
+    left.push(text + ' (' + err.message + ')')
+    return null
+  }
+}
+
+/** Each row's key once: a second row for the same thing is left out. */
+function firstOnly(rows, keyOf, nameOf, left) {
+  const seen = new Set()
+  return rows.filter(r => {
+    const k = keyOf(r)
+    if (seen.has(k)) { left.push(nameOf(r) + ' (given twice; the first is kept)'); return false }
+    seen.add(k)
+    return true
+  })
+}
+
 // Per form: the values turned into what the sheet places (names to the
 // venue's own rows). A form without one passes its checked values on as they are.
 const PLACE = {
+  // A dish by its name on the venue's cooking list; one not on it is logged
+  // by name, as the panel's "Log a dish not on the list" does.
+  cooking: async (ctx, venue, date, v, left) => {
+    const [picker, sessions] = await Promise.all([
+      callApi(ctx, 'GET', `/api/food-safety/cooking/items?venue_id=${venue.id}`),
+      callApi(ctx, 'GET', `/api/food-safety/cooking-sessions?venue_id=${venue.id}`),
+    ])
+    const items = []
+    for (const sec of picker?.sections || []) for (const it of sec.items || []) if (!items.some(x => x.id === it.id)) items.push(it)
+    const checks = []
+    for (const [i, c] of (v.checks || []).entries()) {
+      let item = null
+      try {
+        item = pickByName(items, c.dish, it => it.name, 'dish on the cooking list')
+      } catch (err) {
+        if (!(err instanceof ToolError)) throw err
+        if (err.status !== 404) { left.push(c.dish + ' (' + err.message + ')'); continue }
+      }
+      const session = c.session ? pickOr(sessions || [], c.session, s => s.label, 'cooking session', left, 'No cooking sessions are set up.') : null
+      checks.push({
+        key: String(i), name: item ? item.name : c.dish, item_id: item?.id ?? null, kind: item?.kind ?? null,
+        temp: c.temp, session_id: session?.id ?? null, session: session?.label ?? null,
+        ...(c.action ? { action: c.action } : {}),
+      })
+    }
+    return checks.length ? { checks } : {}
+  },
+  // The checklist's tasks by their words; the notes as said.
+  checklist: async (ctx, venue, date, v, left, { template }) => {
+    const out = {}
+    if (v.ticked?.length) {
+      const inst = await callApi(ctx, 'GET', `/api/checklists/instance?template_id=${template.id}&date=${date}`)
+      const items = inst?.items || []
+      const picked = v.ticked.map(t => pickOr(items, t.item, it => it.label, 'task on ' + template.name, left)).filter(Boolean)
+      const ticked = firstOnly(picked, it => it.id, it => it.label, left)
+        .filter(it => {
+          if (!inst?.item_values?.[it.id]?.checked) return true
+          left.push(it.label + ' (already ticked)')
+          return false
+        })
+        .map(it => ({ id: it.id, name: it.label }))
+      if (ticked.length) out.ticked = ticked
+    }
+    if (v.notes) out.notes = v.notes
+    return out
+  },
+  // An amount by the name of its line: an income source, a service charge or a takings channel.
+  cash_up: async (ctx, venue, date, v, left) => {
+    const config = await callApi(ctx, 'GET', `/api/venues/${venue.id}/cash-recon/config`)
+    const lines = [
+      ...(config?.income_sources || []).filter(r => r.is_active).map(r => ({ kind: 'income', id: r.id, name: r.name })),
+      ...(config?.sc_sources || []).filter(r => r.is_active).map(r => ({ kind: 'sc', id: r.id, name: r.name })),
+      ...(config?.payment_channels || []).filter(r => r.is_active).map(r => ({ kind: 'takings', id: r.id, name: r.name })),
+    ]
+    const picked = []
+    for (const a of v.amounts || []) {
+      const line = pickOr(lines, a.line, l => l.name, 'cash-up line', left, 'No cash-up lines are set up (Cash Recon settings).')
+      if (line) picked.push({ kind: line.kind, id: line.id, name: line.name, amount: a.amount, ...(a.notes ? { notes: a.notes } : {}) })
+    }
+    const amounts = firstOnly(picked, a => a.kind + ':' + a.id, a => a.name, left)
+    return amounts.length ? { amounts } : {}
+  },
+  // Pay by the staff member's name, among the venue's active staff.
+  wages: async (ctx, venue, date, v, left) => {
+    const config = await callApi(ctx, 'GET', `/api/venues/${venue.id}/cash-recon/config`)
+    const staff = (config?.staff || []).filter(s => s.is_active)
+    const picked = []
+    for (const p of v.pay || []) {
+      const st = pickOr(staff, p.name, s => s.name, 'staff member', left, 'No active staff at this venue.')
+      if (st) picked.push({ staff_id: st.id, name: st.name, ...(p.total != null ? { total: p.total } : {}), ...(p.paid != null ? { paid: p.paid } : {}) })
+    }
+    const pay = firstOnly(picked, p => p.staff_id, p => p.name, left)
+    return pay.length ? { pay } : {}
+  },
+  // Dishes on the venue's online menus; one already sold out is left out.
+  sold_out: async (ctx, venue, date, v, left) => {
+    const av = await callApi(ctx, 'GET', `/api/orders/availability/${venue.id}`)
+    const items = []
+    for (const m of av?.menus || []) for (const sec of m.sections || []) for (const it of sec.items || []) if (!items.some(x => x.id === it.id)) items.push(it)
+    const picked = []
+    for (const d of v.dishes || []) {
+      const it = pickOr(items, d.name, x => x.name, 'dish on the online menus', left, 'No menus are set up for online ordering.')
+      if (!it) continue
+      if (it.sold_out) { left.push(it.name + ' (already sold out)'); continue }
+      picked.push({ id: it.id, name: it.name, until: d.until || 'today' })
+    }
+    const dishes = firstOnly(picked, d => d.id, d => d.name, left)
+    return dishes.length ? { dishes } : {}
+  },
+  // The rota's changes worked out as set_rota works them out (tools/rota.js
+  // rotaPlan()), on the form's day: the sheet places each named person's
+  // entries that day into its grid, unsaved, and the person saves the rota.
+  rota_day: async (ctx, venue, date, v, left) => {
+    const changes = (v.changes || []).map(c => ({ ...c, status: c.status || 'on', date }))
+    if (!changes.length) return {}
+    const plan = await rotaPlan(ctx, { venue: venue.id, changes })
+    left.push(...plan.warnings)
+    if (!plan.lines.length) return {}
+    const touched = new Set(plan.touched)
+    const entries = plan.entries.filter(e => e.work_date === date && touched.has(e.staff_id))
+      .map(e => (e.shift_id
+        ? { staff_id: e.staff_id, work_date: e.work_date, shift_id: e.shift_id, status: e.status }
+        : { staff_id: e.staff_id, work_date: e.work_date, start_time: e.start_time, end_time: e.end_time, status: e.status }))
+    return {
+      changes: plan.lines.map(line => ({ name: line })), staff_ids: [...touched], entries,
+      ...(plan.removed ? { back_on: plan.touched.filter(id => !plan.removed.includes(id)) } : {}),
+    }
+  },
   temps: async (ctx, venue, date, v, left) => {
     const readings = await placeReadings(ctx, venue, date, v.readings || [], true, left)
     return readings.length ? { readings } : {}
@@ -258,7 +381,9 @@ export const formTools = [
       'values (optional): what the person said or a document they gave states, placed in the form for them to check ' +
       '(each marked as filled by you): ' + VALUES_HELP + '; supplier and staff_member also take custom { name: value } ' +
       'for the group\'s own fields (what_can_i_do names them). Never put in a value they didn\'t give: a measured value ' +
-      '(a temperature) only when they said the number themselves; names as they said them. Fields left out stay empty. ' +
+      '(a temperature, a cash-up amount, pay) only when they said the number themselves, in digits; names as they said ' +
+      'them (a dish, a checklist task, a cash-up line, a staff member, a shift). rota_day\'s changes are worked out as ' +
+      'set_rota\'s are and placed in the grid unsaved. Fields left out stay empty. ' +
       'Reply in one short line; the card says the rest.',
     input: z.object({
       form:      z.enum(FORM_KEYS),
@@ -320,7 +445,7 @@ export const formTools = [
       }
       const left = [...checked.left]
       const values = readOnly || !Object.keys(checked.values).length ? {}
-        : PLACE[input.form] ? await PLACE[input.form](ctx, venue, date, checked.values, left) : checked.values
+        : PLACE[input.form] ? await PLACE[input.form](ctx, venue, date, checked.values, left, { template }) : checked.values
       if (readOnly && Object.keys(checked.values).length) left.push('every value (this person can only read this form)')
       const filled = Object.keys(values)
       // A plain form's labels come from its route's schema (shared/forms.js has none): the card names them.
@@ -334,7 +459,7 @@ export const formTools = [
           ...(labels ? { labels } : {}),
         },
         message: 'A card for "' + title + '" with an Open button is in the chat' + (readOnly ? ' (read only for this person)' : '') + '.' +
-          (filled.length ? ' Your values are in the form, marked for the person to check: ' + filled.join(', ') + '.' : '') +
+          (filled.length ? ' Your values are in the form, marked for the person to check: ' + filled.filter(k => f.plain || f.fields[k]).join(', ') + '.' : '') +
           (left.length ? ' Left out: ' + left.join('; ') + '.' : ''),
       }
     },

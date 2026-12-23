@@ -35,6 +35,7 @@ import { reconSetup, cashDay, cashWeek, isSales } from '@shared/cashRecon.js'
 import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { photoCapture } from '../lib/officeApp'
+import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -1288,6 +1289,48 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
     setExpenses(daily.expenses ?? [])
   }, [daily])
 
+  // Pepper's amounts in a form sheet it filled (open_form's cash_up values,
+  // components/forms/fill.jsx): shown in their boxes and marked, but kept out
+  // of every save and of the figures until the person presses OK (or types
+  // over one), so a Submit never sends an amount nobody checked.
+  const fill = useFormFill()
+  const [saveSoon, setSaveSoon] = useState(0)
+  const pepperKey = (kind, id) => 'amounts:' + kind + ':' + id
+  const pepperAmount = (kind, id) => {
+    if (!fill || !canUse) return null
+    const a = (fill.values?.amounts ?? []).find(x => x.kind === kind && x.id === id)
+    return a && fill.filled(pepperKey(kind, id)) ? a : null
+  }
+  const setterOf = kind => (kind === 'income' ? setIncomeValues : kind === 'sc' ? setScValues : setTakingsValues)
+  const notesSetterOf = kind => (kind === 'income' ? setIncomeNotes : kind === 'sc' ? setScNotes : setTakingsNotes)
+  function acceptAmount(kind, id) {
+    const a = pepperAmount(kind, id)
+    if (!a) return
+    setterOf(kind)(p => ({ ...p, [id]: String(a.amount) }))
+    if (a.notes) notesSetterOf(kind)(p => ({ ...p, [id]: p[id] ? p[id] : a.notes }))
+    setSaveSoon(n => n + 1)
+  }
+  // An accepted amount is saved once its state is in (the payload reads it).
+  useEffect(() => {
+    if (saveSoon) triggerSave(buildPayload())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveSoon])
+  /** An amount box, with Pepper's amount in it while it waits for OK. */
+  function amountBox(kind, id, values, setValues) {
+    const p = pepperAmount(kind, id)
+    return (
+      <>
+        <AmountInput
+          value={p ? String(p.amount) : (values[id] ?? '')}
+          onChange={v => { if (p) fill.clear(pepperKey(kind, id)); setValues(prev => ({ ...prev, [id]: v })) }}
+          onBlur={() => triggerSave(buildPayload())}
+          className={filledClass(fill, pepperKey(kind, id), !!p)}
+        />
+        <FilledMark fill={fill} k={pepperKey(kind, id)} has={!!p} className="mt-1" onAccept={() => acceptAmount(kind, id)} />
+      </>
+    )
+  }
+
   const activeSources   = useMemo(() => (config?.income_sources    ?? []).filter(s => s.is_active), [config])
   const activeSc        = useMemo(() => (config?.sc_sources        ?? []).filter(s => s.is_active), [config])
   const activeChannels  = useMemo(() => (config?.payment_channels  ?? []).filter(s => s.is_active), [config])
@@ -1575,11 +1618,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                     }}
                   />
                   <div className="w-28 shrink-0">
-                    <AmountInput
-                      value={incomeValues[source.id] ?? ''}
-                      onChange={v => setIncomeValues(p => ({ ...p, [source.id]: v }))}
-                      onBlur={() => triggerSave(buildPayload())}
-                    />
+                    {amountBox('income', source.id, incomeValues, setIncomeValues)}
                   </div>
                 </div>
               )
@@ -1618,11 +1657,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                   }}
                 />
                 <div className="w-28 shrink-0">
-                  <AmountInput
-                    value={scValues[source.id] ?? ''}
-                    onChange={v => setScValues(p => ({ ...p, [source.id]: v }))}
-                    onBlur={() => triggerSave(buildPayload())}
-                  />
+                  {amountBox('sc', source.id, scValues, setScValues)}
                 </div>
               </div>
             ))}
@@ -1663,11 +1698,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
                   }}
                 />
                 <div className="w-28 shrink-0">
-                  <AmountInput
-                    value={takingsValues[channel.id] ?? ''}
-                    onChange={v => setTakingsValues(p => ({ ...p, [channel.id]: v }))}
-                    onBlur={() => triggerSave(buildPayload())}
-                  />
+                  {amountBox('takings', channel.id, takingsValues, setTakingsValues)}
                 </div>
               </div>
             ))}

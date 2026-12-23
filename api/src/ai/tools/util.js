@@ -305,3 +305,28 @@ export async function customPlan(ctx, objectKey, raw, { create = false, current 
   }
   return { values, lines }
 }
+
+// ── The person's own numbers (measured values) ─────────────
+
+/**
+ * The numbers in the person's own words this turn ("fridge 2 is 6", "minus
+ * 18", "£1,250.50"): open_form's measured values and count_stock's counts are
+ * kept only when their number is one of these (ctx.said, set by chat.js
+ * turn()). Digits only: "six" or "a dozen" is not a number here. A figure
+ * with thousands commas ("1,250") counts both as 1250 and as the decimal
+ * comma reading (1.25), so either one the model meant is found.
+ */
+export function saidNumbers(text) {
+  const out = []
+  for (const m of String(text || '').matchAll(/(minus\s+|-)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)/gi)) {
+    const sign = m[1] ? -1 : 1
+    const raw = m[2]
+    if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw)) out.push(sign * Number(raw.replace(/,/g, '')))
+    if (!/,\d{3},/.test(raw) && !(/\.\d+$/.test(raw) && raw.includes(','))) out.push(sign * Number(raw.replace(',', '.')))
+  }
+  return out.filter(n => Number.isFinite(n))
+}
+
+/** Is n one of the said numbers (saidNumbers())? */
+export const isSaid = (n, said) => said.some(s => Math.abs(s - n) < 1e-9)
+
