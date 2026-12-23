@@ -154,7 +154,7 @@ export function Section() {
         <strong> Moved Alex Smith to T3, 19:00 to 20:30.</strong> It also names anyone who was moved to
         make room. Tap <strong>Undo</strong> to put the booking back on its old table and time, and
         everyone who made room back on theirs. The line stays for 30 seconds, or until you close it,
-        move another booking or change the day. If someone else has the old table by then, Undo never moves
+        move another booking or change the day. If the booking has been changed since, Undo leaves it as it is. If someone else has the old table by then, Undo never moves
         them: a red line says why it could not put everything back. A move that can&apos;t be saved says why in a red line too, and the
         booking stays where it was.
       </P>

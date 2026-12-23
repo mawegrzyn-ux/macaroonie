@@ -10,7 +10,7 @@
 //     question would leave the page open with the change made
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LEAVE_QUESTION, goer, holdLeave, leavesPage, plainClick } from '../../admin/src/components/layout/leaveRule.js'
+import { LEAVE_QUESTION, goer, keptText, holdLeave, leavesPage, plainClick } from '../../admin/src/components/layout/leaveRule.js'
 import { leaveGuarded } from '../../shared/signIn.js'
 
 const at = (pathname, search = '', hash = '') => ({ pathname, search, hash, state: null, key: 'k' })
@@ -89,4 +89,8 @@ test('once the answer is to go, no page can hold the window back, so another res
   let went = false
   goNow(() => { went = true; assert.equal(leaveGuarded(win), false, 'and nothing stops the move') })
   assert.equal(went, true)
+})
+
+test('work kept from another week is named when the whole page goes', () => {
+  assert.equal(keptText(['The rota']), 'The rota has changes that aren\'t saved, from a week you looked at before. If you leave now, they\'re lost.')
 })

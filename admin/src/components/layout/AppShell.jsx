@@ -271,7 +271,7 @@ export default function AppShell() {
 
   // Another restaurant, and signing out: asked about here, before anything
   // changes, never by the browser once it has (goNow()).
-  const askThenGo = go => { if (!leave.ask(() => goNow(go))) goNow(go) }
+  const askThenGo = go => { if (!leave.ask(() => goNow(go), { everything: true })) goNow(go) }
   function handleLogout() {
     askThenGo(() => {
       try { localStorage.removeItem('maca_auth0_org_hint') } catch {}
