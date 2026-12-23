@@ -2,7 +2,11 @@
 // the guest email designer (the email designer's spec 2.6, 3.8 and 5.3).
 //
 // Four kinds, one per booking_email job type: booking.confirmation,
-// .reminder, .modification and .cancellation, each per venue. Their fields
+// .reminder, .modification and .cancellation, each per venue. A fifth,
+// booking.deposit_request (bookings wave 4, 23 Dec 2026), is the
+// pay-your-deposit (or hold-your-card) link staff send after booking: sent
+// by sendRequestEmail() in api/src/services/depositRequestSvc.js with
+// requestFieldsFor() and requestDetailsFor(). Their fields
 // were MERGE_FIELDS in api/src/services/emailSvc.js, typed here; their
 // built-in designs carry the words of the old HTML templates
 // (emailTemplateDefaults.js). The sender, processEmailJob() in
@@ -91,6 +95,57 @@ const DETAIL_OPTIONS = [
   { key: 'show_notes', label: 'Show the guest\'s notes', default: false },
 ]
 
+// ── The deposit link (booking.deposit_request) ─────────────────
+const REQUEST_FIELDS_OWN = [
+  ...OWN_FIELDS,
+  { key: 'pay_link', label: 'Pay your deposit link', type: 'link', example: 'https://thaigarden.macaroonie.com/manage/pay/abc-123', group: 'Deposit' },
+  { key: 'deposit_amount', label: 'Deposit (or no-show fee)', type: 'text', example: '£40.00', group: 'Deposit' },
+  { key: 'deposit_ask', label: 'What is asked', type: 'text', example: 'a deposit of £40.00', group: 'Deposit' },
+  { key: 'pay_by', label: 'Pay by', type: 'text', example: 'Friday 15 May at 18:00', group: 'Deposit', maybe_empty: true },
+]
+const REQUEST_FIELDS = kindFields(REQUEST_FIELDS_OWN, { venue: true })
+
+/**
+ * A deposit link's field values: the booking's (fieldsFor()) and the
+ * request's. request: { kind: 'deposit' | 'card_hold', amount_pence,
+ * currency, pay_by }; link: the guest's pay page (its token is in it).
+ */
+export function requestFieldsFor({ booking, venue, customer, manageBaseUrl, request, link }) {
+  const f = fieldsFor({ booking, venue, customer, manageBaseUrl })
+  let timeZone = 'UTC'
+  try { if (venue?.timezone) { new Intl.DateTimeFormat('en-GB', { timeZone: venue.timezone }); timeZone = venue.timezone } } catch { timeZone = 'UTC' }
+  let amount
+  try {
+    amount = new Intl.NumberFormat('en-GB', { style: 'currency', currency: request.currency || 'GBP' }).format(request.amount_pence / 100)
+  } catch {
+    amount = (request.amount_pence / 100).toFixed(2)
+  }
+  const payBy = request.pay_by
+    ? new Date(request.pay_by).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone }) + ' at ' +
+      new Date(request.pay_by).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone })
+    : ''
+  return {
+    ...f,
+    pay_link: link,
+    deposit_amount: amount,
+    deposit_ask: request.kind === 'card_hold' ? 'a card to hold your table (nothing is charged now)' : 'a deposit of ' + amount,
+    pay_by: payBy,
+  }
+}
+
+/** The details block's parts for a deposit link: the booking's rows, then what is asked and by when. */
+export function requestDetailsFor(f, kind = 'deposit') {
+  const [rows] = detailsFor(f)
+  return [{
+    type: 'rows',
+    rows: [
+      ...rows.rows,
+      { label: kind === 'card_hold' ? 'No-show fee' : 'Deposit', value: f.deposit_amount },
+      { label: 'Pay by', value: f.pay_by },
+    ],
+  }]
+}
+
 const MANAGE = { key: 'manage_link', why: 'Guests can\'t change or cancel without the manage link: add a button or a link to {manage_link}.' }
 
 const sampleFields = Object.fromEntries(OWN_FIELDS.map(f => [f.key, f.example]))
@@ -154,6 +209,27 @@ export const kinds = [
       manage('View or manage your booking'),
       note('Need to change the date, time, or number of guests? Use the link above.'),
     ]),
+  }),
+  // The deposit link: the button is the pay page (its own link, never stored).
+  kind('deposit_request', 'Deposit request', {
+    subject: 'Please confirm your booking at {venue_name}',
+    preheader: 'We ask for {deposit_ask} to hold your table on {booking_date}.',
+    design: makeDesign('bd', [
+      heading('One more step, {guest_name}'),
+      line('To hold your table at {venue_name}, we ask for {deposit_ask}.'),
+      details,
+      { type: 'button', data: { label: 'Pay your deposit', link: '{pay_link}', style: 'filled', colour: 'primary', align: 'center', full_width: false } },
+      note('Please pay by {pay_by}.'),
+      note('The link is yours alone: please don\'t share it.'),
+    ]),
+  }, {
+    fields: REQUEST_FIELDS,
+    recommends: [{ key: 'pay_link', why: 'Guests can\'t pay without the link: add a button or a link to {pay_link}.' }],
+    sample: (() => {
+      const own = Object.fromEntries(REQUEST_FIELDS_OWN.map(x => [x.key, x.example]))
+      const fields = { ...own, venue_name: 'Covent Garden', venue_address: '42 Long Acre, London WC2E 9LG', venue_phone: '+44 20 7946 0958', venue_email: 'hello@example.com' }
+      return { fields, details: requestDetailsFor(fields) }
+    })(),
   }),
   // A cancelled booking can't be changed: no manage link is asked for.
   kind('cancellation', 'Booking cancelled', {

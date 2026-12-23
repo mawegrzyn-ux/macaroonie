@@ -858,17 +858,17 @@ const _accentEffective = _btnBg || it.accent
       }
       function payBusy(on, label) {
         var p = payEls();
-        if (p.btn) { p.btn.disabled = !!on || !state.payReady; p.btn.textContent = label || ('Pay ' + money(state.pay.amount_pence, state.pay.currency)); }
+        if (p.btn) { p.btn.disabled = !!on || !state.payReady; p.btn.textContent = label || payLabel(state.pay); }
         if (p.back) p.back.disabled = !!on;
       }
 
       // Paid (Stripe.js said so): the server reads it back from Stripe and books it.
       function finishDeposit(tries) {
-        var pi = state.pay && state.pay.payment_intent;
+        var pi = state.pay && (state.pay.payment_intent || state.pay.setup_intent);
         if (!pi || !state.hold) return;
         payBusy(true, 'Booking your table\u2026');
         api('/venues/' + state.venue.id + '/holds/' + state.hold.id + '/deposit/confirm', {
-          method: 'POST', body: JSON.stringify({ payment_intent: pi }),
+          method: 'POST', body: JSON.stringify(state.pay.setup_intent ? { setup_intent: pi } : { payment_intent: pi }),
         })
           .then(function(b){
             if (b && b.status === 'pending') {
@@ -900,27 +900,70 @@ const _accentEffective = _btnBg || it.accent
           });
       }
 
+      // A card hold (wave 4): its button and its words.
+      function payLabel(p) {
+        return p && p.mode === 'setup' ? 'Save my card' : 'Pay ' + money(p.amount_pence, p.currency);
+      }
+      // The guest agreed to the card hold's words: the form for the card.
+      function agreeCardHold() {
+        var box = document.getElementById('rpay-agree');
+        if (!box || !box.checked || !state.hold) return;
+        payBusy(true, 'Loading\u2026');
+        api('/venues/' + state.venue.id + '/holds/' + state.hold.id + '/deposit', {
+          method: 'POST', body: JSON.stringify({ agreed: true, guest_notes: state.details.notes || null }),
+        }).then(function(pay){
+          state.pay = pay;
+          if (pay.saved) return finishDeposit(0);
+          var old = document.getElementById('rpay');
+          if (old) old.remove();
+          render();
+        }).catch(function(e){ payError(e.message); state.payReady = true; payBusy(false, 'Agree and add my card'); });
+      }
+      function renderAgree(root, p) {
+        state.payReady = false;
+        root.appendChild(el('div', { id: 'rpay', 'data-testid': 'rw-agree' },
+          el('p', { class: 'rstep' }, 'Hold your table with a card'),
+          el('div', { class: 'rsummary' },
+            el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, 'When'),    el('span', {}, fmtFullDate(state.date) + ' at ' + state.slot.slot_time)),
+            el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, 'Guests'),  el('span', {}, String(state.covers))),
+            el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, 'No-show fee'), el('span', {}, money(p.amount_pence, p.currency))),
+          ),
+          el('p', { class: 'rdeposit', 'data-testid': 'rw-policy' }, p.policy),
+          el('label', { class: 'rfield', style: 'display:flex;gap:10px;align-items:flex-start;min-height:48px;cursor:pointer' },
+            el('input', { type: 'checkbox', id: 'rpay-agree', 'data-testid': 'rw-agree-box', style: 'width:22px;height:22px;flex:none;margin-top:2px',
+              onchange: function(){ state.payReady = this.checked; payBusy(false, 'Agree and add my card'); } }),
+            el('span', {}, 'I agree, and to my card being kept for it.'),
+          ),
+          el('p', { class: 'rerr', id: 'rpay-err', role: 'alert', style: 'display:none' }),
+          el('div', { class: 'rnav' },
+            el('button', { class: 'rbtn secondary', id: 'rpay-back', onclick: function(){ releaseHold(); goto(4); } }, '\u2190 Details'),
+            el('button', { class: 'rbtn', id: 'rpay-btn', 'data-testid': 'rw-agree-btn', disabled: true, onclick: agreeCardHold }, 'Agree and add my card'),
+          ),
+        ));
+      }
+
       function renderPay(root) {
         var p = state.pay;
+        if (p && p.needs_agreement) return renderAgree(root, p);
         var d = depositOf(state.venue) || {};
         state.payReady = false;
         var until = '';
         try { until = new Date(p.expires_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }); } catch (e) {}
         var box = el('div', { id: 'rpay', 'data-testid': 'rw-pay' },
-          el('p', { class: 'rstep' }, 'Pay the deposit'),
+          el('p', { class: 'rstep' }, p.mode === 'setup' ? 'Your card' : 'Pay the deposit'),
           el('div', { class: 'rsummary' },
             el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, 'When'),    el('span', {}, fmtFullDate(state.date) + ' at ' + state.slot.slot_time)),
             el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, 'Guests'),  el('span', {}, String(state.covers))),
-            el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, 'Deposit'), el('span', { 'data-testid': 'rw-pay-amount' }, money(p.amount_pence, p.currency))),
+            el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, p.mode === 'setup' ? 'No-show fee' : 'Deposit'), el('span', { 'data-testid': 'rw-pay-amount' }, money(p.amount_pence, p.currency))),
           ),
           until ? el('p', { class: 'rsub', style: 'margin:10px 0 0;font-size:13px' }, 'We\'re holding your table until ' + until + '.') : null,
           el('p', { class: 'rerr', id: 'rpay-err', role: 'alert', style: 'display:none' }),
           el('div', { id: 'rpay-el', style: 'min-height:120px;margin-top:14px' }, el('p', { class: 'rsub' }, 'Loading the card form\u2026')),
           el('p', { class: 'rsub', id: 'rpay-note', style: 'display:none;margin-top:10px' }),
-          el('p', { class: 'rsub', style: 'margin-top:10px;font-size:13px' }, depositRuleText(d)),
+          el('p', { class: 'rsub', style: 'margin-top:10px;font-size:13px' }, p.mode === 'setup' ? p.policy : depositRuleText(d)),
           el('div', { class: 'rnav' },
             el('button', { class: 'rbtn secondary', id: 'rpay-back', onclick: function(){ releaseHold(); goto(4); } }, '\u2190 Details'),
-            el('button', { class: 'rbtn', id: 'rpay-btn', 'data-testid': 'rw-pay-btn', disabled: true, onclick: payNow }, 'Pay ' + money(p.amount_pence, p.currency)),
+            el('button', { class: 'rbtn', id: 'rpay-btn', 'data-testid': 'rw-pay-btn', disabled: true, onclick: payNow }, payLabel(p)),
           ),
           el('p', { class: 'rsub', style: 'margin-top:10px;font-size:12px' }, 'Paid securely through Stripe. Your card details never reach this website.'),
         );
@@ -962,7 +1005,8 @@ const _accentEffective = _btnBg || it.accent
         if (!stripeNow || stripeNow.pay !== state.pay) return;
         payError(null);
         payBusy(true, 'Paying\u2026');
-        stripeNow.stripe.confirmPayment({ elements: stripeNow.elements, redirect: 'if_required' })
+        var confirmIt = state.pay.mode === 'setup' ? stripeNow.stripe.confirmSetup : stripeNow.stripe.confirmPayment;
+        confirmIt.call(stripeNow.stripe, { elements: stripeNow.elements, redirect: 'if_required' })
           .then(function(res){
             if (res && res.error) {
               payError(res.error.message || 'The payment didn\'t go through. Please try again.');
@@ -1263,6 +1307,12 @@ const _accentEffective = _btnBg || it.accent
           } else if (quote.failed) {
             root.appendChild(el('p', { class: 'rerr', 'data-testid': 'rw-deposit-failed' },
               'We couldn\'t check the deposit for this booking. Please go back and pick the time again.'));
+          } else if (quote.pence > 0 && quote.collect === 'card_hold') {
+            // A card hold (wave 4): nothing is charged now; the words come first.
+            root.appendChild(el('div', { class: 'rdeposit', 'data-testid': 'rw-card-hold' },
+              el('strong', {}, 'A card holds your table'),
+              el('p', { class: 'rsub' }, quote.policy),
+            ));
           } else if (quote.pence > 0) {
             root.appendChild(el('div', { class: 'rdeposit', 'data-testid': 'rw-deposit' },
               el('strong', {}, 'Deposit ' + depositLine(quote)),
@@ -1311,7 +1361,7 @@ const _accentEffective = _btnBg || it.accent
               createHoldThenConfirm();
             },
           }, state.loading ? (dep ? 'Holding your table\u2026' : 'Booking…')
-             : dep ? (quote && quote.pence ? 'Continue to payment \u00b7 ' + money(quote.pence, quote.currency) : 'Continue')
+             : dep ? (quote && quote.pence ? (quote.collect === 'card_hold' ? 'Continue to card details' : 'Continue to payment \u00b7 ' + money(quote.pence, quote.currency)) : 'Continue')
              : 'Confirm booking'),
         ));
       }
@@ -1347,6 +1397,9 @@ const _accentEffective = _btnBg || it.accent
           el('div', { class: 'rline' }, el('span', { class: 'rlbl' }, 'Guests'), el('span', {}, String(state.covers))),
           b.deposit_pence
             ? el('div', { class: 'rline', 'data-testid': 'rw-paid' }, el('span', { class: 'rlbl' }, 'Deposit paid'), el('span', {}, money(b.deposit_pence, b.deposit_currency)))
+            : null,
+          b.card_held
+            ? el('div', { class: 'rline', 'data-testid': 'rw-card-held' }, el('span', { class: 'rlbl' }, 'Card held'), el('span', {}, 'nothing charged'))
             : null,
         ));
         if (b.guest_email) {

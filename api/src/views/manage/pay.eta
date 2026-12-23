@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title><% if (it.kind === 'card_hold') { %>Hold your table<% } else { %>Pay your deposit<% } %> &ndash; <%= it.venueName %></title>
+  <meta name="robots" content="noindex, nofollow"/>
+  <style>
+    :root { --primary: #630812; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; color: #1a1a1a; line-height: 1.5; }
+    .page { max-width: 520px; margin: 0 auto; padding: 24px 16px; }
+    .header { text-align: center; padding: 20px 0 16px; }
+    .header h1 { font-size: 18px; margin: 0; }
+    .header .venue { color: #666; font-size: 14px; margin: 4px 0 0; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); margin-bottom: 16px; }
+    .card h2 { font-size: 16px; margin: 0 0 12px; color: var(--primary); }
+    .row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f0f0f0; font-size: 15px; }
+    .row:last-child { border-bottom: none; }
+    .row .label { color: #777; }
+    .row .value { font-weight: 600; text-align: right; }
+    .note { font-size: 14px; color: #555; margin: 10px 0 0; }
+    .policy { font-size: 14px; background: #fff7ed; border: 1px solid #fed7aa; color: #7c2d12; border-radius: 8px; padding: 12px; margin: 0 0 12px; }
+    .agree { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; min-height: 48px; padding: 6px 0; cursor: pointer; touch-action: manipulation; }
+    .agree input { width: 24px; height: 24px; margin: 2px 0 0; flex: none; }
+    .msg { padding: 12px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; text-align: center; margin-bottom: 16px; }
+    .msg-ok { background: #d1fae5; color: #065f46; }
+    .msg-info { background: #e0e7ff; color: #3730a3; }
+    .msg-err { background: #fee2e2; color: #991b1b; }
+    .btn { display: block; width: 100%; min-height: 48px; padding: 14px; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; background: var(--primary); color: #fff; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .btn[disabled] { opacity: 0.45; cursor: default; }
+    #pay-el { margin: 12px 0; min-height: 0; }
+    .footer { text-align: center; font-size: 12px; color: #999; padding: 16px 0; }
+    .footer a { color: #888; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="header">
+    <h1><%= it.siteName || it.venueName %></h1>
+    <p class="venue"><%= it.venueName %></p>
+  </div>
+
+  <% if (it.closed) { %>
+    <div class="msg <%= it.closed.status === 'paid' || it.closed.status === 'card_held' ? 'msg-ok' : 'msg-info' %>" data-testid="pay-closed"><%= it.closed.message %></div>
+  <% } %>
+  <div class="msg msg-ok" id="pay-done" data-testid="pay-done" style="display:none"></div>
+
+  <div class="card">
+    <h2>Your booking</h2>
+    <div class="row"><span class="label">Name</span><span class="value"><%= it.guestName %></span></div>
+    <div class="row"><span class="label">Date</span><span class="value"><%= it.date %></span></div>
+    <div class="row"><span class="label">Time</span><span class="value"><%= it.time %></span></div>
+    <div class="row"><span class="label">Guests</span><span class="value"><%= it.covers %></span></div>
+    <div class="row"><span class="label"><% if (it.kind === 'card_hold') { %>No-show fee<% } else { %>Deposit<% } %></span><span class="value" data-testid="pay-amount"><%= it.amount %></span></div>
+    <% if (it.payBy) { %>
+      <div class="row"><span class="label">Pay by</span><span class="value"><%= it.payBy %></span></div>
+    <% } %>
+  </div>
+
+  <% if (!it.closed) { %>
+    <div class="card" id="pay-card">
+      <% if (it.kind === 'card_hold') { %>
+        <h2>Hold your table with a card</h2>
+        <p class="policy" data-testid="pay-policy"><%= it.policy %></p>
+        <label class="agree"><input type="checkbox" id="pay-agree" data-testid="pay-agree"/> <span>I agree to this, and to my card being kept for it.</span></label>
+      <% } else { %>
+        <h2>Pay your deposit</h2>
+        <p class="note" data-testid="pay-refund"><%= it.refundWords %></p>
+      <% } %>
+      <div id="pay-el"></div>
+      <p class="msg msg-err" id="pay-err" role="alert" style="display:none"></p>
+      <button class="btn" id="pay-btn" data-testid="pay-btn"<% if (it.kind === 'card_hold') { %> disabled<% } %>><% if (it.kind === 'card_hold') { %>Continue to card details<% } else { %>Continue to payment<% } %></button>
+      <p class="note" style="font-size:12px">Paid securely through Stripe. Your card details never reach this website.</p>
+    </div>
+  <% } %>
+
+  <p class="note" style="text-align:center"><a href="<%= it.manageLink %>">View or change your booking</a></p>
+  <div class="footer">
+    <p><%= it.venueName %></p>
+    <p>Powered by <a href="https://<%= it.rootDomain %>">Macaroonie</a></p>
+  </div>
+</div>
+<% if (!it.closed) { %>
+<script>
+  (function () {
+    var TOKEN = <%~ JSON.stringify(it.token) %>;
+    var KIND = <%~ JSON.stringify(it.kind) %>;
+    var AMOUNT = <%~ JSON.stringify(it.amount) %>;
+    var BASE = '/manage/pay/' + encodeURIComponent(TOKEN);
+    var btn = document.getElementById('pay-btn');
+    var agree = document.getElementById('pay-agree');
+    var errEl = document.getElementById('pay-err');
+    var stage = 'start';
+    var now = null;
+    var lastIntent = null;
+
+    function error(msg) { errEl.textContent = msg || ''; errEl.style.display = msg ? '' : 'none'; }
+    function busy(on, label) { btn.disabled = !!on; if (label) btn.textContent = label; }
+    function post(path, body) {
+      return fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+        .then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            if (!res.ok && res.status !== 202) { var e = new Error((data && data.error) || 'Something went wrong. Please try again.'); e.data = data; throw e; }
+            data.httpStatus = res.status;
+            return data;
+          });
+        });
+    }
+    function done(message) {
+      var d = document.getElementById('pay-done');
+      d.textContent = message;
+      d.style.display = '';
+      var card = document.getElementById('pay-card');
+      if (card) card.style.display = 'none';
+    }
+    function loadStripeJs() {
+      if (window.Stripe) return Promise.resolve(window.Stripe);
+      return new Promise(function (resolve, reject) {
+        var sc = document.createElement('script');
+        sc.src = 'https://js.stripe.com/v3/';
+        sc.onload = function () { window.Stripe ? resolve(window.Stripe) : reject(new Error('The card form could not be loaded.')); };
+        sc.onerror = function () { reject(new Error('The card form could not be loaded. Check your connection and try again.')); };
+        document.head.appendChild(sc);
+      });
+    }
+
+    if (agree) agree.addEventListener('change', function () { if (stage === 'start') btn.disabled = !agree.checked; });
+
+    // Paid or saved (Stripe.js said so): the server reads it back from Stripe.
+    function finish(intent, tries) {
+      lastIntent = intent;
+      busy(true, 'Checking with your bank\u2026');
+      post('/confirm', { intent: intent }).then(function (r) {
+        if (r.httpStatus === 202) {
+          if (tries < 15) return setTimeout(function () { finish(intent, tries + 1); }, 2000);
+          return done('Your payment is still being checked. We\'ll email the restaurant as soon as it comes through.');
+        }
+        done(r.status === 'card_held' ? 'Your card is saved with your booking. Nothing has been charged. Thank you!' : 'Your deposit of ' + AMOUNT + ' is paid. Thank you!');
+      }).catch(function (e) {
+        if (e.data && e.data.refunded) return done(e.message);
+        error(e.message);
+        stage = 'paid';
+        busy(false, 'Check again');
+      });
+    }
+
+    function start() {
+      error(null);
+      busy(true, 'Loading\u2026');
+      post('/start', { agreed: !!(agree && agree.checked) }).then(function (p) {
+        if (p.status === 'paying' || p.status === 'saving') return finish(p.payment_intent || p.setup_intent, 0);
+        if (p.status) return done(p.message);
+        if (agree) agree.disabled = true;
+        return loadStripeJs().then(function (Stripe) {
+          var stripe = p.account ? Stripe(p.publishable_key, { stripeAccount: p.account }) : Stripe(p.publishable_key);
+          var elements = stripe.elements({ clientSecret: p.client_secret, appearance: { theme: 'stripe', variables: { colorPrimary: '#630812', borderRadius: '8px' } } });
+          var pe = elements.create('payment', { layout: 'tabs' });
+          pe.mount('#pay-el');
+          now = { stripe: stripe, elements: elements, pay: p };
+          stage = 'card';
+          busy(true, p.mode === 'setup' ? 'Save my card' : 'Pay ' + AMOUNT);
+          pe.on('ready', function () { busy(false); });
+          pe.on('loaderror', function (ev) { error((ev && ev.error && ev.error.message) || 'The card form could not be loaded.'); });
+        });
+      }).catch(function (e) { error(e.message); busy(false, KIND === 'card_hold' ? 'Continue to card details' : 'Continue to payment'); });
+    }
+
+    function pay() {
+      error(null);
+      busy(true, 'Please wait\u2026');
+      var p = now.pay;
+      var call = p.mode === 'setup'
+        ? now.stripe.confirmSetup({ elements: now.elements, redirect: 'if_required' })
+        : now.stripe.confirmPayment({ elements: now.elements, redirect: 'if_required' });
+      call.then(function (res) {
+        if (res && res.error) { error(res.error.message || 'That didn\'t go through. Please try again.'); busy(false, p.mode === 'setup' ? 'Save my card' : 'Pay ' + AMOUNT); return; }
+        stage = 'paid';
+        finish(p.intent, 0);
+      }).catch(function (e) { error(e.message); busy(false); });
+    }
+
+    btn.addEventListener('click', function () {
+      if (stage === 'start') return start();
+      if (stage === 'card') return pay();
+      if (stage === 'paid' && lastIntent) return finish(lastIntent, 0);
+    });
+  })();
+</script>
+<% } %>
+</body>
+</html>

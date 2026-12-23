@@ -127,3 +127,22 @@ test('card policy words and the late cancel', () => {
   assert.equal(lateCancel(null, start, '2026-12-24T18:59:00Z'), false, 'no window: never')
   assert.equal(lateCancel(24, start, null), false)
 })
+
+test('the deposit link email (booking.deposit_request): the ask, the amount, pay by on the venue\'s clock', async () => {
+  const { requestFieldsFor, requestDetailsFor, kinds } = await import('../emails/bookings.js')
+  const base = { booking: { id: 'abcd1234-0000', starts_at: '2026-12-28T19:00:00Z', covers: 4, manage_token: 'tok' }, venue: { name: 'Soho', timezone: 'Europe/London' }, manageBaseUrl: 'https://zqx.example', link: 'https://zqx.example/manage/pay/abc' }
+  const f = requestFieldsFor({ ...base, request: { kind: 'deposit', amount_pence: 4000, currency: 'GBP', pay_by: '2026-12-27T18:00:00Z' } })
+  assert.equal(f.pay_link, 'https://zqx.example/manage/pay/abc')
+  assert.equal(f.deposit_amount, '£40.00')
+  assert.equal(f.deposit_ask, 'a deposit of £40.00')
+  assert.equal(f.pay_by, 'Sunday 27 December at 18:00')
+  const rows = requestDetailsFor(f)[0].rows
+  assert.deepEqual(rows.slice(-2), [{ label: 'Deposit', value: '£40.00' }, { label: 'Pay by', value: 'Sunday 27 December at 18:00' }])
+  const card = requestFieldsFor({ ...base, request: { kind: 'card_hold', amount_pence: 2000, currency: 'GBP', pay_by: null } })
+  assert.match(card.deposit_ask, /nothing is charged now/)
+  assert.equal(card.pay_by, '')
+  assert.equal(requestDetailsFor(card, 'card_hold')[0].rows.at(-2).label, 'No-show fee')
+  const kind = kinds.find(k => k.id === 'booking.deposit_request')
+  assert.ok(kind.builtIn.design.blocks.some(b => b.type === 'button' && b.data.link === '{pay_link}'), 'the pay button')
+  assert.ok(kind.fields.some(x => x.key === 'pay_link' && x.type === 'link'))
+})

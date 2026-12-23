@@ -30,6 +30,9 @@ export const decisions = {
     'Secrets and keys': ['venue_email_settings'],
     'Working state that changes from minute to minute': ['booking_holds', 'table_occupancy'],
     'Reached only through the row they belong to': ['table_combination_members'],
+    // Wave 4 (migration 391): what a booking asked the guest for (a pay link,
+    // a card hold); the money itself is the payments subject.
+    'What a booking asked for, its money in the payments subject': ['deposit_requests'],
     'No longer written (booking emails are in email_log, reported as bookings.emails)': ['notification_log'],
   },
 }

@@ -108,8 +108,8 @@ test('bands are saved whole with the rule, checked, and given back in order', as
 
 test('the widget is quoted by party size and the hold asks exactly that', async () => {
   const q = (covers, time = '19:00') => call('GET', `/widget-api/venues/${W}/deposit?time=${time}&covers=${covers}`)
-  assert.deepEqual((await q(2)).json, { pence: 0, each_pence: 0, type: null, currency: 'GBP', refund_hours_before: null })
-  assert.deepEqual((await q(4)).json, { pence: 4000, each_pence: 1000, type: 'per_cover', currency: 'GBP', refund_hours_before: 24 })
+  assert.deepEqual((await q(2)).json, { pence: 0, each_pence: 0, type: null, currency: 'GBP', refund_hours_before: null, collect: 'charge', policy: null })
+  assert.deepEqual((await q(4)).json, { pence: 4000, each_pence: 1000, type: 'per_cover', currency: 'GBP', refund_hours_before: 24, collect: 'charge', policy: null })
   assert.equal((await q(8)).json.pence, 5000)
   assert.equal((await q(2, '7pm')).status, 400, 'HH:MM only')
 

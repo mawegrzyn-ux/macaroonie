@@ -73,25 +73,25 @@ function Band({ band, index, problems, onChange, onRemove, currency }) {
         >
           <GripVertical className="w-4 h-4" />
         </button>
-        <div className="flex-1 grid grid-cols-2 sm:grid-cols-6 gap-2">
+        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-2">
           <label className="text-xs text-muted-foreground">Guests from
             <input type="number" inputMode="numeric" min="1" value={band.min_covers} onChange={set('min_covers')} className={box} data-testid="band-min" />
           </label>
           <label className="text-xs text-muted-foreground">to (empty: any)
             <input type="number" inputMode="numeric" min="1" value={band.max_covers} onChange={set('max_covers')} className={box} data-testid="band-max" />
           </label>
+          <label className="text-xs text-muted-foreground">Asks
+            <select value={band.type} onChange={set('type')} className={box} data-testid="band-type">
+              <option value="none">Nothing</option>
+              <option value="fixed">Per booking</option>
+              <option value="per_cover">Per guest</option>
+            </select>
+          </label>
           <label className="text-xs text-muted-foreground">Times from
             <input type="time" value={band.from_time} onChange={set('from_time')} className={box} data-testid="band-from" />
           </label>
           <label className="text-xs text-muted-foreground">until
             <input type="time" value={band.until_time} onChange={set('until_time')} className={box} data-testid="band-until" />
-          </label>
-          <label className="text-xs text-muted-foreground">Asks
-            <select value={band.type} onChange={set('type')} className={box} data-testid="band-type">
-              <option value="none">Nothing</option>
-              <option value="fixed">An amount a booking</option>
-              <option value="per_cover">An amount a guest</option>
-            </select>
           </label>
           <label className="text-xs text-muted-foreground">Amount
             <input type="number" step="0.01" inputMode="decimal" value={band.type === 'none' ? '' : band.amount}

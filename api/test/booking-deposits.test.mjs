@@ -87,7 +87,7 @@ test('the deposit rule: fixed or per guest; refunded until N hours before', () =
 test('a deposit venue: guests can\'t book until the group\'s Stripe account takes payments', async () => {
   await ok(owner.post(`/api/venues/${W}/deposit-rules`, { requires_deposit: true, deposit_type: 'per_cover', deposit_amount: 5, currency: 'GBP', refund_hours_before: 24 }))
   const v = await call('GET', `/widget-api/venues/${W}`)
-  assert.deepEqual(v.json.deposit, { required: true, online: false, type: 'per_cover', amount_pence: 500, currency: 'GBP', refund_hours_before: 24, banded: false })
+  assert.deepEqual(v.json.deposit, { required: true, online: false, type: 'per_cover', amount_pence: 500, currency: 'GBP', refund_hours_before: 24, banded: false, collect: 'charge', cancel_charge_hours: null })
   const page = await call('GET', `/reservations/${W}`)
   assert.equal(page.status, 200)
   assert.match(page.body, /"deposit":\{"required":true,"online":false/, 'the widget page knows')

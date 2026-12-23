@@ -379,6 +379,9 @@ export default async function venuesRoutes(app) {
     deposit_amount:      z.number().positive().nullable().optional(),
     currency:            z.string().length(3).optional(),
     refund_hours_before: z.number().int().min(0).nullable().optional(),
+    // Charge a deposit, or hold a card for a no-show fee (wave 4, migration 391).
+    collect:             z.enum(['charge', 'card_hold']).optional(),
+    cancel_charge_hours: z.number().int().min(1).max(720).nullable().optional(),
     // Bands by party size and sitting (shared/deposits.js), checked in order.
     bands:               z.array(z.object({
       min_covers: z.number().int(),
@@ -500,7 +503,7 @@ export default async function venuesRoutes(app) {
     const [rules] = await withTenant(req.tenantId, tx => tx`
       INSERT INTO deposit_rules
         (venue_id, tenant_id, requires_deposit, deposit_type,
-         deposit_amount, currency, refund_hours_before, bands)
+         deposit_amount, currency, refund_hours_before, bands, collect, cancel_charge_hours)
       VALUES
         (${req.params.id}, ${req.tenantId},
          ${body.requires_deposit    ?? false},
@@ -508,7 +511,9 @@ export default async function venuesRoutes(app) {
          ${body.deposit_amount      ?? null},
          ${body.currency            ?? 'GBP'},
          ${body.refund_hours_before ?? null},
-         ${tx.json(bands)})
+         ${tx.json(bands)},
+         ${body.collect ?? 'charge'},
+         ${body.cancel_charge_hours ?? null})
       ON CONFLICT (venue_id) DO UPDATE
          SET requires_deposit    = EXCLUDED.requires_deposit,
              deposit_type        = EXCLUDED.deposit_type,
@@ -516,6 +521,8 @@ export default async function venuesRoutes(app) {
              currency            = EXCLUDED.currency,
              refund_hours_before = EXCLUDED.refund_hours_before,
              bands               = EXCLUDED.bands,
+             collect             = EXCLUDED.collect,
+             cancel_charge_hours = EXCLUDED.cancel_charge_hours,
              updated_at          = now()
       RETURNING *
     `)
@@ -542,15 +549,22 @@ export default async function venuesRoutes(app) {
       }
     }
 
-    const [rules] = await withTenant(req.tenantId, tx => tx`
-      UPDATE deposit_rules
-         SET ${fields.length ? tx`${tx(body, ...fields)},` : tx``}
-             bands = ${bands === undefined ? tx`bands` : tx`${tx.json(bands)}`},
-             updated_at = now()
-       WHERE venue_id  = ${req.params.id}
-         AND tenant_id = ${req.tenantId}
-      RETURNING *
-    `)
+    // postgres.js reads the set helper only right after SET, so the bands
+    // (jsonb) are written by a statement of their own.
+    const [rules] = await withTenant(req.tenantId, async tx => {
+      if (fields.length) {
+        await tx`
+          UPDATE deposit_rules SET ${tx(body, ...fields)}, updated_at = now()
+           WHERE venue_id = ${req.params.id} AND tenant_id = ${req.tenantId}
+        `
+      }
+      return tx`
+        UPDATE deposit_rules
+           SET bands = ${bands === undefined ? tx`bands` : tx`${tx.json(bands)}`}, updated_at = now()
+         WHERE venue_id = ${req.params.id} AND tenant_id = ${req.tenantId}
+        RETURNING *
+      `
+    })
     if (!rules) throw httpError(404, 'Deposit rules not found — POST to create them first')
     return rules
   })
