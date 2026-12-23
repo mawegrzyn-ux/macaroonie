@@ -27,18 +27,20 @@
 //              in its legend (their keys), for the same reason
 
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw, Info, MousePointerClick, Table2, ChevronDown, ChevronUp } from 'lucide-react'
+import { RefreshCw, Info, MousePointerClick, ChevronDown, ChevronUp } from 'lucide-react'
 import { chartModel } from '@shared/reports/chart.js'
 import ResultTable from '@/components/reports/ResultTable'
 import ReportChart from '@/components/reports/ReportChart'
 import { drillHint } from '@/components/reports/drill'
 import { openHint } from '@/components/reports/open'
+import { resultLine } from '@/components/reports/reportWords'
+import { Btn } from '@/components/kit'
 import { cn } from '@/lib/utils'
 
-const hhmm = iso => {
-  const d = iso ? new Date(iso) : null
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''
-}
+// A line about the figures: what was left out, what a tap does.
+const Line = ({ icon: Icon, as: Tag = 'p', children, ...rest }) => (
+  <Tag {...rest} className="flex gap-2 text-xs text-muted-foreground"><Icon className="w-4 h-4 mt-px shrink-0" /><span className="min-w-0">{children}</span></Tag>
+)
 
 export default function ResultCard({ result, fetching = false, stale = false, onRefresh, more = '', onTap = null, onOpen = null, startAt = null, scrollerRef = null, tableRef = null, hiddenRef = null, className }) {
   // What the chart draws, when the report has one (null: a table only).
@@ -57,42 +59,30 @@ export default function ResultCard({ result, fetching = false, stale = false, on
   // A result on its way out stands for other steps than the page is at: its rows wait.
   const tap = onTap && !stale ? onTap : null
   const open = onOpen && !stale ? onOpen : null
-  const hint = onTap ? drillHint(result) : null
+  const hint = onTap && result.rows?.length ? drillHint(result) : null
   const openWords = onOpen ? openHint(result) : null
   const shownRows = result.rows?.length ?? 0
   const allRows = meta.row_count ?? shownRows
-  const asOf = hhmm(meta.cached_at || meta.generated_at)
   const cut = result.kind === 'list' && meta.truncated
   return (
     <div className={cn('rounded-xl border bg-background', stale && 'opacity-60', className)} data-testid="report-result" aria-busy={fetching}>
-      <div className="px-4 py-2 section-head rounded-t-xl flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="px-4 py-3 section-head rounded-t-xl flex flex-wrap items-center gap-x-4 gap-y-1">
         <div className="flex-1 min-w-[10rem]">
-          <p className="text-sm font-semibold leading-tight" data-testid="report-period">{meta.period?.text || 'Every date'}</p>
-          <p className="text-[11px] text-muted-foreground leading-tight mt-0.5" data-testid="report-count">
-            {allRows.toLocaleString('en-GB')} {allRows === 1 ? 'row' : 'rows'}
-            {meta.compare?.text ? ' · compared with ' + meta.compare.text : ''}
-            {asOf ? ' · as of ' + asOf : ''}
-          </p>
+          <p className="text-sm font-semibold leading-tight office:text-base office:font-bold" data-testid="report-period">{meta.period?.text || 'Every date'}</p>
+          <p className="text-xs text-muted-foreground mt-0.5" data-testid="report-count">{resultLine(result)}</p>
         </div>
         {onRefresh && (
-          <button type="button" onClick={onRefresh} disabled={fetching} data-testid="report-refresh"
-            className="inline-flex items-center gap-2 h-12 px-3 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted disabled:opacity-50">
-            <RefreshCw className={cn('w-4 h-4', fetching && 'animate-spin')} />
-            Refresh
-          </button>
+          <Btn onClick={onRefresh} disabled={fetching} data-testid="report-refresh" className="h-12">
+            <RefreshCw className={cn('w-4 h-4', fetching && 'animate-spin')} /> Refresh
+          </Btn>
         )}
       </div>
 
       {(meta.notes?.length > 0 || cut) && (
-        <ul className="px-4 py-2 border-b space-y-1" data-testid="report-notes">
-          {(meta.notes || []).map((n, i) => (
-            <li key={i} className="flex gap-2 text-xs text-muted-foreground"><Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />{n}</li>
-          ))}
+        <ul className="px-4 pb-3 pt-1 space-y-1 border-b" data-testid="report-notes">
+          {(meta.notes || []).map((n, i) => <Line key={i} as="li" icon={Info}>{n}</Line>)}
           {cut && (
-            <li className="flex gap-2 text-xs text-muted-foreground">
-              <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-              The first {shownRows.toLocaleString('en-GB')} of {allRows.toLocaleString('en-GB')} rows are shown.{more ? ' ' + more : ''}
-            </li>
+            <Line as="li" icon={Info}>The first {shownRows.toLocaleString('en-GB')} of {allRows.toLocaleString('en-GB')} rows are shown.{more ? ' ' + more : ''}</Line>
           )}
         </ul>
       )}
@@ -100,24 +90,19 @@ export default function ResultCard({ result, fetching = false, stale = false, on
       {model && <ReportChart result={result} model={model} onOpen={tap} hiddenRef={hiddenRef} />}
 
       {drawn && (
-        <button type="button" onClick={() => setTableFor({ key: viewKey, open: !tableOpen })} aria-expanded={tableOpen} data-testid="report-table-toggle"
-          className={cn('w-full min-h-[48px] px-4 flex items-center gap-2 text-sm text-left touch-manipulation hover:bg-muted', tableOpen ? 'border-b' : 'rounded-b-xl')}>
-          <Table2 className="w-4 h-4 text-muted-foreground shrink-0" />
-          <span className="flex-1">{tableOpen ? 'Hide the table' : 'Show the table'}</span>
-          {tableOpen ? <ChevronUp className="w-4 h-4 text-muted-foreground shrink-0" /> : <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />}
-        </button>
+        <div className={cn('px-1 py-1', tableOpen && 'border-b')}>
+          <Btn kind="quiet" onClick={() => setTableFor({ key: viewKey, open: !tableOpen })} aria-expanded={tableOpen} data-testid="report-table-toggle" className="h-12">
+            {tableOpen ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+            {tableOpen ? 'Hide the table' : 'Show the table'}
+          </Btn>
+        </div>
       )}
 
-      {tableOpen && hint && (
-        <p className="px-4 py-2 border-b flex gap-2 text-xs text-muted-foreground" data-testid="report-drill-hint">
-          <MousePointerClick className="w-3.5 h-3.5 mt-0.5 shrink-0" />{hint}
-        </p>
-      )}
-
-      {tableOpen && openWords && (
-        <p className="px-4 py-2 border-b flex gap-2 text-xs text-muted-foreground" data-testid="report-open-hint">
-          <MousePointerClick className="w-3.5 h-3.5 mt-0.5 shrink-0" />{openWords}
-        </p>
+      {tableOpen && (hint || openWords) && (
+        <div className="px-4 py-2 space-y-1 border-b">
+          {hint && <Line icon={MousePointerClick} data-testid="report-drill-hint">{hint}</Line>}
+          {openWords && <Line icon={MousePointerClick} data-testid="report-open-hint">{openWords}</Line>}
+        </div>
       )}
 
       {tableOpen && <ResultTable result={result} onTap={tap} onOpen={open} startAt={startAt} scrollerRef={scrollerRef} />}

@@ -160,7 +160,7 @@ test('refusals: the past, days the wrong way round, a venue and the group, other
   assert.equal((await owner.post(DEL, { venue_id: BV })).status, 404, 'another group\'s venue')
   r = await owner.post(DEL, { source_id: BS })
   assert.equal(r.status, 404)
-  assert.match(r.json.error, /Capture not found/)
+  assert.match(r.json.error, /That look-up is gone/)
   assert.equal((await owner.post(DEL, { kinds: ['parties'] })).status, 400)
   assert.equal((await owner.post(DEL, { from: 'tomorrow' })).status, 400)
   assert.equal((await owner.post(DEL, { words: 'x'.repeat(101) })).status, 400)

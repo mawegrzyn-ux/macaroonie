@@ -116,7 +116,7 @@ export function Section() {
           ['Food safety and H&S (food_safety, checklists, hs_action_log)', 'safety.days (each venue\'s H&S day as the Overview judges it, worked out for each run), safety.fridges, safety.fridge_checks, safety.hold_stations, safety.hold_checks, safety.cooking_sessions, safety.cooking_items, safety.cooking_checks, safety.delivery_checks; safety.checklist_templates, safety.checklist_tasks, safety.checklists, safety.checklist_ticks; safety.action_categories, safety.actions'],
           ['Cash-up (cash_recon)', 'cash.days and cash.weeks (worked out for each run by Cash-up\'s own rule), cash.income, cash.takings, cash.service_charges, cash.expenses, cash.wages, cash.reports, cash.wage_lists, and to group by: cash.income_sources, cash.payment_channels, cash.sc_sources, cash.expense_categories'],
           ['Staff and rota (rota; pay rota_pay, points and tips rota_tips, the wage list beside the rota cash_recon, people, roles, time off and tip pots staff)', 'rota.staff_weeks, rota.weeks, rota.days, rota.pot_weeks, rota.tip_shares (worked out for each run by the Rota page\'s own rules), rota.entries, rota.pay_adjustments, rota.tip_moves, rota.shifts, and staff.people, staff.roles, staff.time_off, rota.tip_pots'],
-          ['Local info (local_info)', 'local.weather (the weather at each venue, one row a day from the Local info weather capture: recorded once the day is over, else the latest forecast, with what was forecast beside it), local.weather_hours (22 Nov 2026: one row an hour of the same day row, unnesting data.hours: hour 00-23 as a choice, recorded or forecast with its chance of rain, the forecast kept beside a recorded hour; the starter Weather by the hour), local.items (every other Local info item, captured or typed; hidden ones left out, a group-wide one only with every venue; how many staff flagged each relevant or not; since migration 249 entries only, with how many other reports of the same event are in each and whether one was kept apart), local.captures (how often each runs, when it last ran, its problem, since migration 248 whether it learns from staff flags and what it learned, and since 249 a problem putting the same events together)'],
+          ['Local info (local_info)', 'local.weather (the weather at each venue, one row a day from the Local info weather look-up: recorded once the day is over, else the latest forecast, with what was forecast beside it), local.weather_hours (22 Nov 2026: one row an hour of the same day row, unnesting data.hours: hour 00-23 as a choice, recorded or forecast with its chance of rain, the forecast kept beside a recorded hour; the starter Weather by the hour), local.items (every other Local info item, captured or typed; hidden ones left out, a group-wide one only with every venue; how many staff flagged each relevant or not; since migration 249 entries only, with how many other reports of the same event are in each and whether one was kept apart), local.captures (how often each runs, when it last ran, its problem, since migration 248 whether it learns from staff flags and what it learned, and since 249 a problem putting the same events together)'],
           ['Menus (menus)', 'menu.releases (each publish and its state: Live, Earlier, Scheduled, Cancelled, by liveRows()\'s rule), menu.option_groups, menu.options, menu.tags, menu.dish_tags (the allergen matrix\'s levels), menu.dish_option_groups, menu.dish_option_prices, menu.dish_own_options, menu.tax_rates (the usual rate). Everything but releases is the draft the Menus pages edit'],
           ['Website and reviews (website)', 'website.reviews (as the Reviews page holds them, checked or in the To check inbox), website.pages (the draft, each with its address worked out as pagePath() does), website.media, website.media_categories'],
           ['Pepper (ai_assistant; use by person, changes and chats Manage on it)', 'pepper.usage (ai_usage, a row a UTC month and channel: requests, units, tokens, web searches; the Settings tab\'s figures), pepper.people (ai_usage_people, each person\'s UTC day: the units their daily share counts; Person links to group.team with team), pepper.actions (ai_actions: what each change was in ACTION_LABELS\' words, where, who asked, whether it went through, cleared; input and result never read), pepper.chats (ai_conversations: where, who started it, model, closed and why, its changes; title, system_prompt and guest_key never read)'],
@@ -527,7 +527,7 @@ export function Section() {
 
       <H3>Past runs and kept files (phase 4a, migration 250)</H3>
       <P>
-        A file can be kept on the server to download later, from the report&apos;s page (More → Keep a CSV
+        A file can be kept on the server to download later, from the report&apos;s page (Download → Keep a CSV
         file / Keep an Excel file) or by Pepper (<Mono>export_report</Mono>), and every run, download, print
         and kept file is listed on Past runs (<Mono>/reports/runs</Mono>, <Mono>pages/ReportRuns.jsx</Mono>).
         Table <Mono>report_files</Mono> (forced RLS): its run (<Mono>run_id</Mono>), who made it, the
@@ -578,8 +578,8 @@ export function Section() {
         The viewer&apos;s More (<Mono>pages/ReportView.jsx</Mono>) is on every report now: Past runs of this
         report (<Mono>more-runs</Mono>, to <Mono>/reports/runs?report=</Mono>) is for anyone who can open the
         report, Keep a file (<Mono>more-keep</Mono>, <Mono>more-keep-csv</Mono>, <Mono>more-keep-xlsx</Mono>)
-        needs Use and a report the role can run, and the button&apos;s <Mono>aria-label</Mono> lists what the
-        window holds (More: past runs, keep a file, copy, rename, share, delete). After keeping, a note
+        needs Use and a report the role can run, and is in the Download window
+        (<Mono>report-download</Mono>), beside the files to download now. After keeping, a note
         (<Mono>report-kept</Mono>) gives the file&apos;s name, how long it is kept and{' '}
         <Mono>report-kept-open</Mono> (Open Past runs, on that file).
       </P>
@@ -665,9 +665,14 @@ export function Section() {
         <Mono>dry_run</Mono>. Pepper&apos;s tools (<Mono>api/src/ai/tools/reportSchedules.js</Mono>):{' '}
         <Mono>schedule_report</Mono>, <Mono>change_schedule</Mono>, <Mono>pause_schedule</Mono> and{' '}
         <Mono>send_report</Mono>, each behind a Confirm card made from the route&apos;s dry run. Admin:{' '}
-        <Mono>components/reports/ScheduleWindow.jsx</Mono> (the schedule and send windows),{' '}
+        <Mono>components/reports/ScheduleWindow.jsx</Mono> (the schedule and send windows: who gets what and
+        when in one sentence at the top, <Mono>sched-sentence</Mono>, then When, Who gets it and What they
+        get, the rest in <Mono>Fold</Mono>s <Mono>fold-sched-choices|condition|email|today|push</Mono>),{' '}
         <Mono>pages/ReportSchedules.jsx</Mono> (<Mono>/reports/schedules</Mono>), the viewer&apos;s More,
-        and Past runs&apos; Sent by a schedule, Skipped by a schedule and Emailed.
+        and Past runs&apos; Sent by a schedule, Skipped by a schedule and Emailed. The words of both pages
+        and the window are <Mono>components/reports/scheduleWords.js</Mono> (<Mono>scheduleSentence()</Mono>,{' '}
+        <Mono>savedSentence()</Mono>, <Mono>schedulesSentence()</Mono>, <Mono>whenText()</Mono>,{' '}
+        <Mono>runsSentence()</Mono>, <Mono>sentHead()</Mono>, <Mono>fileSays()</Mono>).
       </P>
       <P>
         <strong>Tests and limits.</strong> <Mono>shared/test/reportSchedule.test.mjs</Mono> (13),{' '}
@@ -712,7 +717,7 @@ export function Section() {
         &quot;t.body&quot;&gt;</Mono>. <Mono>deliver()</Mono> posts <Mono>resultJson()</Mono> (1,000 rows) after the
         emails; a push-only schedule has no recipients; a failed post is tried again like a failed email.
         Owners and admins with Manage only (<Mono>can_push</Mono> on <Mono>/reports/recipients</Mono>); a report
-        showing people&apos;s details needs <Mono>personal_outside</Mono>. Admin: the Post to a web address part of{' '}
+        showing people&apos;s details needs <Mono>personal_outside</Mono>. Admin: the Send the figures to another app part of{' '}
         <Mono>ScheduleWindow.jsx</Mono> (<Mono>sched-push-url</Mono>, <Mono>sched-secret</Mono>). Tests:{' '}
         <Mono>api/test/reports-data-links.test.mjs</Mono> (6).
       </P>
@@ -756,7 +761,7 @@ export function Section() {
         venue&apos;s day, the report still runnable by the person (<Mono>runsFor()</Mono>) and the venue in its
         scope (<Mono>venueScope()</Mono>). <Mono>services/opsToday.js</Mono> source <Mono>report_alerts</Mono>{' '}
         (area module <Mono>reports</Mono>): a <Mono>report_alert</Mono> task in Now, opening the report.
-        Admin: the On Today part of <Mono>ScheduleWindow.jsx</Mono> (<Mono>sched-today</Mono>,{' '}
+        Admin: the A task on Today part of <Mono>ScheduleWindow.jsx</Mono> (<Mono>sched-today</Mono>,{' '}
         <Mono>sched-today-only</Mono>), <Mono>KIND_ICON</Mono> in{' '}
         <Mono>Home.jsx</Mono>. Tests: <Mono>api/test/reports-phase5.test.mjs</Mono> (4), the
         report search test in <Mono>shared/test/navSearch.test.mjs</Mono>.
@@ -885,35 +890,44 @@ export function Section() {
       </P>
       <P>
         <Mono>pages/ReportBuilder.jsx</Mono> (its own chunk): <Mono>/reports/new</Mono> is{' '}
-        <Mono>SubjectPicker</Mono> (subjects with <Mono>base</Mono>, by area),{' '}
+        <Mono>SubjectPicker</Mono> (What do you want to know?: the questions a report can start from,{' '}
+        <Mono>questionsFor()</Mono> in <Mono>components/reports/builderWords.js</Mono>, each handed to the
+        builder as <Mono>state.draft</Mono> made with the builder&apos;s own edits; then the subjects with{' '}
+        <Mono>base</Mono>, searched by <Mono>findSubjects()</Mono> and folded by area),{' '}
         <Mono>/reports/new?subject=&lt;key&gt;</Mono> a new report, <Mono>/reports/new?from=&lt;id&gt;</Mono>{' '}
         a copy of a starter or of a report the person can&apos;t change (a starter&apos;s key is kept as{' '}
         <Mono>starter_key</Mono>), <Mono>/reports/:id/edit</Mono> a saved report (someone who may not change
         it gets a copy instead; with View on Reports the builder&apos;s addresses lead back to Reports, or
-        from a report&apos;s edit address to the report). <Mono>Builder</Mono> lays the
-        three parts side by side from 860 px of the page&apos;s own room (<Mono>useWidth()</Mono>,{' '}
-        <Mono>WIDE</Mono>; the Data panel open to begin with from <Mono>ROOMY</Mono> 1000), else as three
-        tabs. One <Mono>DndContext</Mono> (pointer distance 6, touch delay 180, keyboard;{' '}
+        from a report&apos;s edit address to the report). <Mono>Builder</Mono> has{' '}
+        <Mono>SetUp</Mono> and the preview side by side from 860 px of the page&apos;s own room
+        (<Mono>useWidth()</Mono>, <Mono>WIDE</Mono>), the Data panel beside them once asked for
+        (<Mono>builder-data-show</Mono>), else the three as parts to switch between. One <Mono>DndContext</Mono> (pointer distance 6, touch delay 180, keyboard;{' '}
         <Mono>collide()</Mono>: the entry under the pointer, else the shelf): fields drag from the Data panel
-        only side by side; entries drag into order within Rows, Across the top and Values, and between Rows
-        and Across the top, at any width.{' '}
+        only side by side, onto a line or a closed fold that holds one (<Mono>ShelfFold</Mono>, drop id{' '}
+        <Mono>fold:&lt;shelf&gt;</Mono>); entries drag into order within the rows, the columns across the
+        top and the figures, and between the first two, at any width.{' '}
         <Mono>act()</Mono> answers a tap in the Data panel with <Mono>{'{ ok, text }'}</Mono>,{' '}
         <Mono>dropNode()</Mono> / <Mono>onDragEnd()</Mono> a drop, <Mono>switchKind()</Mono> keeps what a
         summary and a list each had while the page is open (<Mono>stash</Mono>). The preview is{' '}
         <Mono>POST /reports/preview</Mono> with 200 rows, 600 ms after the last change, the result before
-        kept dimmed meanwhile; the choices above it change the parameters&apos; defaults. <Mono>save()</Mono>{' '}
-        is <Mono>PUT /reports/:id</Mono>, or <Mono>POST /reports</Mono> for a new report and for Save as
-        (<Mono>SaveAsWindow</Mono>); Save waits for a name and for a definition with no problems. Back and
-        View ask before leaving with changes not saved, and <Mono>beforeunload</Mono> covers closing the
-        tab. Messages said for a moment (<Mono>say()</Mono>, the Data panel&apos;s own) are overlays, so
+        kept dimmed meanwhile, with <Mono>describeReport()</Mono>&apos;s sentence over it
+        (<Mono>builder-says</Mono>); the days and venues in Set up change the parameters&apos; defaults.{' '}
+        <Mono>save()</Mono> is <Mono>PUT /reports/:id</Mono>, or <Mono>POST /reports</Mono> for a new report
+        and for Save as a copy (<Mono>SaveAsWindow</Mono>); Save asks for a name when there is none
+        (<Mono>DetailsWindow</Mono>, with <Mono>suggestName()</Mono> filled in) and waits for a definition
+        with no problems. A change made while a save is under way stays, not saved yet. Back and Open the
+        report ask in the page before leaving with changes not saved, and <Mono>useUnsavedWork()</Mono> has
+        the office ask for every other way out. Messages said for a moment (<Mono>say()</Mono>, the Data panel&apos;s own) are overlays, so
         nothing moves under a drag.
       </P>
       <DataTable
         head={['File (components/reports/)', 'What is in it']}
         rows={[
           ['builder/DataPanel.jsx', 'The Data panel: search, Figures / the subject\'s fields / Linked folders, actionsFor(node, spec, mode) (what a tap offers; one choice acts at once), usedPaths() (ticked when in the report), grips with useDraggable. mode = a shelf\'s Add window.'],
-          ['builder/SetUp.jsx', 'Kind of report, Rows / Columns, Across the top, Values + Calculation, Filters, Sort (three levels), Show (every row, top, bottom, everything else), Totals, Compare with. accepts(node, shelf, spec) says whether a dragged field may land on a shelf; Shelf / Entry (sortable); WordsBox and CountBox keep what is typed while they have the focus.'],
-          ['builder/Windows.jsx', 'RowWindow (heading, bucket, subtotal, across the top, take off), ValueWindow (heading, format, decimals, Only for calculations, a calculation checked by calcProblem()), FilterWindow (operator, value, Ask each time, the values found in the data through /reports/preview).'],
+          ['builder/SetUp.jsx', 'The report a line at a time: Summary or List, Show these figures (shelf values), With a row for each (rows), For these days and venues (WhenPart: the period and venues filters, isWhenOrWhere()), Counting (the other filters); then the folds: chart, sort, limit, totals, columns, compare, calc, also, drill (a list: open). accepts(node, shelf, spec) says whether a dragged field may land on a shelf; Line / Entry (sortable) / Item; WordsBox and CountBox keep what is typed while they have the focus.'],
+          ['builder/Fold.jsx, builder/once.js', 'Fold (a rare setting with a line that says how it stands; stays open for as long as the page is), ShelfFold (takes a drop while closed and opens); takeOff() (the second tap of a double tap on a row\'s cross takes nothing more off).'],
+          ['builderWords.js', 'The page\'s words, no React (api/test/reports-builder-words.test.mjs): QUESTIONS / questionReport(), findSubjects(), suggestName(), saveSays(), plainly() (the shared rules\' sentences in this page\'s words) and what each fold says (sortSays(), limitSays(), chartSays() and the rest).'],
+          ['builder/Windows.jsx', 'RowWindow (bucket, heading, a total after each, across the top, take off), ValueWindow (heading, format, decimals, Only to work others out, a worked-out figure checked by calcProblem()), FilterWindow (operator, value, Ask each time, the values found in the data through /reports/preview).'],
           ['ValueInput.jsx', 'A filter\'s value by kind (filterValueKind(): text, choice, number, yes / no, day, day of the week, hour, period) and shape (one, two or many values). NumberBox sends NaN for something typed that isn\'t a number.'],
           ['ParamInputs.jsx', 'The choices a report asks for: the viewer\'s (for the visit) and the builder\'s (what it starts with). showsInputs().'],
           ['ResultCard.jsx, shared.jsx', 'The result\'s bar, notes and table, one drawing for the viewer and the preview; Problems (a refusal with its reasons), reasons(), editPath(), customisePath().'],
@@ -921,14 +935,15 @@ export function Section() {
       />
       <P>
         Test ids: <Mono>report-builder</Mono> (<Mono>data-layout</Mono> wide | tabs, <Mono>data-dirty</Mono>),{' '}
-        <Mono>builder-name</Mono>, <Mono>builder-save</Mono>, <Mono>builder-save-note</Mono>,{' '}
+        <Mono>builder-name</Mono> (in <Mono>builder-name-window</Mono>, opened by <Mono>builder-details</Mono>{' '}
+        or Save; <Mono>builder-details-done</Mono>), <Mono>builder-save</Mono>, <Mono>builder-save-note</Mono>,{' '}
         <Mono>builder-save-as</Mono>, <Mono>builder-view</Mono>, <Mono>builder-leave</Mono>,{' '}
         <Mono>builder-tab-data|setup|preview</Mono>, <Mono>builder-preview</Mono> (<Mono>data-waiting</Mono>),{' '}
         <Mono>builder-problems</Mono>, <Mono>builder-starts</Mono>, <Mono>builder-said</Mono>;{' '}
         <Mono>data-panel</Mono>, <Mono>data-search</Mono>, <Mono>data-node</Mono>, <Mono>data-node-button</Mono>,{' '}
         <Mono>data-action</Mono>, <Mono>data-grip</Mono>, <Mono>data-said</Mono>;{' '}
         <Mono>shelf-rows|columns|values|filters</Mono>, <Mono>shelf-entry</Mono>, <Mono>shelf-open</Mono>,{' '}
-        <Mono>shelf-remove</Mono>, <Mono>shelf-grip</Mono>, <Mono>shelf-add-&lt;shelf&gt;</Mono>,{' '}
+        <Mono>shelf-remove</Mono>, <Mono>shelf-grip</Mono>, <Mono>shelf-add-&lt;shelf&gt;</Mono>, <Mono>fold-&lt;id&gt;</Mono>,{' '}
         <Mono>shelf-add-calc</Mono>, <Mono>setup-kind</Mono>, <Mono>setup-sort</Mono>, <Mono>setup-limit</Mono>,{' '}
         <Mono>setup-totals</Mono>, <Mono>setup-compare</Mono>; <Mono>row-apply</Mono>, <Mono>value-apply</Mono>,{' '}
         <Mono>filter-apply</Mono>; in the viewer <Mono>report-edit</Mono>, <Mono>report-customise</Mono>,{' '}
@@ -1328,7 +1343,7 @@ row.open  = { id: '01J...', venue: '8f0c...' }      // only when every value is 
         (<Mono>SaveWindow</Mono>: name and description filled in, <Mono>POST /api/reports</Mono>, then the
         report replaces the page), Change it, Open in the builder (<Mono>/reports/new?subject=</Mono> with{' '}
         <Mono>state.draft</Mono>; the builder&apos;s Back goes back to the answer), Ask in other words and Start
-        again. The answer lives in the page&apos;s own history entry (<Mono>location.state.smart</Mono>, written
+        again (which asks first). The answer lives in the page&apos;s own history entry (<Mono>location.state.smart</Mono>, written
         with <Mono>replace</Mono>): a reload and Back keep it, and saving replaces the page so one answer
         can&apos;t be saved twice.
       </P>
@@ -1467,11 +1482,16 @@ row.open  = { id: '01J...', venue: '8f0c...' }      // only when every value is 
 
       <H3>Admin pages</H3>
       <P>
-        <Mono>pages/Reports.jsx</Mono> (<Mono>/reports</Mono>, Home menu after Dashboards: search, area
-        buttons, Starred / Your reports / From your team / Starter reports by area, stars, New report with
-        Use) and <Mono>pages/ReportView.jsx</Mono> (<Mono>/reports/:id</Mono>: the period, venues and any
-        other choice the report asks for, for this visit only, through <Mono>ParamInputs</Mono>; the
-        result with its chart, notes, Refresh; Print; CSV and Excel with Use, for the choices showing; Edit for a report the
+        <Mono>pages/Reports.jsx</Mono> (<Mono>/reports</Mono>, Home menu after Dashboards: a box that finds
+        a report by what somebody wants to know, <Mono>findReports()</Mono> in{' '}
+        <Mono>components/reports/reportWords.js</Mono>, also the phone&apos;s; Starred / Your reports / From
+        your team; the starters as the areas they are about, one area&apos;s at <Mono>?area=</Mono> and the
+        words typed at <Mono>?q=</Mono>, so Back comes back to the same list; stars, New report with
+        Use) and <Mono>pages/ReportView.jsx</Mono> (<Mono>/reports/:id</Mono>, made afresh for each id: the
+        period, venues and any other choice the report asks for, for this visit only, through{' '}
+        <Mono>ParamInputs</Mono>; the result with its chart, notes, Refresh; Print; with Use, Download
+        (<Mono>DownloadWindow</Mono>: Excel, PDF and CSV for the choices showing, and keeping one on Past
+        runs); Edit for a report the
         person may change, else Customise with Use; More: Make a copy (<Mono>POST /:id/copy</Mono>, then
         the copy opens), Name and details (<Mono>RenameWindow</Mono>, a <Mono>PUT</Mono> of the name and
         description), Share (<Mono>ShareWindow</Mono>, <Mono>PATCH /:id/sharing</Mono>, with Manage) and
@@ -1479,8 +1499,8 @@ row.open  = { id: '01J...', venue: '8f0c...' }      // only when every value is 
         <Mono>ResultTable</Mono> (one drawing for list, summary and matrix; sticky headings, first column
         and totals), <Mono>ResultCard</Mono>, <Mono>ReportChart</Mono>, <Mono>PeriodPicker</Mono> (named periods and two dates from{' '}
         <Mono>shared/reports/period.js</Mono>), <Mono>VenuesPicker</Mono>, <Mono>ParamInputs</Mono>,{' '}
-        <Mono>ValueInput</Mono>, <Mono>shared.jsx</Mono> (<Mono>StarButton</Mono>, <Mono>reportPath()</Mono>,{' '}
-        <Mono>Problems</Mono>, <Mono>retryUnlessRefused</Mono>: the pages&apos; queries don&apos;t try a
+        <Mono>ValueInput</Mono>, <Mono>shared.jsx</Mono> (<Mono>StarButton</Mono>, <Mono>ChoiceButton</Mono>,{' '}
+        <Mono>ActionRow</Mono>, <Mono>reportPath()</Mono>, <Mono>Problems</Mono>, <Mono>retryUnlessRefused</Mono>: the pages&apos; queries don&apos;t try a
         refusal again, so no access or no such report shows at once). Someone with Manage sees other
         people&apos;s private reports under From your team, marked Not shared. The three pages load as
         their own chunks. <Mono>admin/tailwind.config.js</Mono> has a <Mono>touch:</Mono> variant
@@ -1493,8 +1513,8 @@ row.open  = { id: '01J...', venue: '8f0c...' }      // only when every value is 
         <Mono>all</Mono>, <Mono>has</Mono>) are said in words and can be taken off, never made or edited on
         screen; tags aren&apos;t edited; the Data panel walks two links deep (a deeper path a starter uses
         still shows and runs); a top or bottom few ranks by a value that is shown; the question before
-        leaving covers the builder&apos;s own Back and View and closing the tab, not the app&apos;s menu or
-        the browser&apos;s Back; sharing needs Manage; Save as never carries a starter&apos;s key; the
+        leaving covers the builder&apos;s own buttons, the office&apos;s menu and closing the tab, not
+        the browser&apos;s Back; sharing needs Manage; Save as a copy never carries a starter&apos;s key; the
         values a text filter offers are the 60 most common in the report&apos;s period. Limits of the
         engine: a filter naming a parameter the report doesn&apos;t have is dropped by{' '}
         <Mono>normaliseReport()</Mono> without a word; everything else shows only when the definition gives{' '}

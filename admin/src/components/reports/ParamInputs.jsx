@@ -15,10 +15,12 @@
 import { useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import { paramWords, filterValueOk, blankValue as blank } from '@shared/reports/build.js'
-import { Modal } from '@/components/staff/shared'
+import { Btn, Modal } from '@/components/kit'
 import PeriodPicker from '@/components/reports/PeriodPicker'
 import VenuesPicker from '@/components/reports/VenuesPicker'
 import ValueInput from '@/components/reports/ValueInput'
+import { ChoiceButton } from '@/components/reports/shared'
+import { capital } from '@/components/reports/reportWords'
 
 // A filter that asks each time: a button saying what it is set to, and a
 // window to change it. Nothing picked means every row.
@@ -34,32 +36,18 @@ function ValueChoice({ catalogue, input, value, onChange, currency }) {
   const ok = blank(draft) || filterValueOk(type, input.bucket, input.op, draft)
   return (
     <>
-      <button type="button" onClick={show} aria-label={input.label + ': ' + words} data-testid="value-choice-button" data-key={input.key}
-        className="inline-flex items-center gap-2 min-h-[48px] px-3 py-1.5 rounded-lg border bg-background text-sm text-left touch-manipulation hover:bg-muted max-w-full">
-        <SlidersHorizontal className="w-4 h-4 text-muted-foreground shrink-0" />
-        <span className="min-w-0">
-          <span className="block text-[11px] leading-tight text-muted-foreground">{input.label}</span>
-          <span className="block font-medium leading-tight break-words">{words}</span>
-        </span>
-      </button>
+      <ChoiceButton icon={SlidersHorizontal} label={input.label} words={capital(words)} onClick={show} data-testid="value-choice-button" data-key={input.key} />
       {open && (
-        <Modal title={input.label} onClose={() => setOpen(false)}
+        <Modal title={input.label} onClose={() => setOpen(false)} dirty={JSON.stringify(draft) !== JSON.stringify(value)}
           footer={(
             <>
-              <button type="button" disabled={!ok} onClick={() => { onChange(blank(draft) ? null : draft); setOpen(false) }} data-testid="value-choice-apply"
-                className="h-12 px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
-                Show
-              </button>
-              {!blank(value) && (
-                <button type="button" onClick={() => { onChange(null); setOpen(false) }} data-testid="value-choice-clear"
-                  className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted">
-                  Show everything
-                </button>
-              )}
+              <Btn kind="main" disabled={!ok} onClick={() => { onChange(blank(draft) ? null : draft); setOpen(false) }} data-testid="value-choice-apply">Show</Btn>
+              {!blank(value) && <Btn onClick={() => { onChange(null); setOpen(false) }} data-testid="value-choice-clear">Show everything</Btn>}
+              <Btn kind="quiet" onClick={() => setOpen(false)}>Cancel</Btn>
             </>
           )}>
           <ValueInput kind={input.kind} shape={input.shape} type={type} labels={input.field?.labels} value={draft} onChange={setDraft} label={input.label} />
-          <p className="text-[11px] text-muted-foreground">Leave it empty to show everything.</p>
+          <p className="text-sm text-muted-foreground">Leave it empty to show everything.</p>
         </Modal>
       )}
     </>

@@ -1,11 +1,14 @@
 // src/components/localInfo/shared.jsx
 //
 // Local info pieces shared by the page (pages/LocalInfo.jsx) and the
-// dashboard widget (migration 240): the severity colours, an item drawn as a
-// row, items grouped by day, and the widget itself (the days
-// around the dashboard's selected day, ahead or looking back, with kinds the
-// widget's options hide). The rules (which items sit on a day, their order)
-// are shared/localInfo.js, the same the API uses.
+// dashboards' Local info card (migration 240): the severity colours, an item
+// drawn as a row, items grouped by day, and the card itself (LocalInfoWidget:
+// the days around the dashboard's selected day, ahead or looking back, with
+// the kinds its options hide). The rules (which items sit on a day, their
+// order) are shared/localInfo.js, the same the API uses; a day's name is
+// localInfoWords.js. `today` is the venue's day where the page knows it, else
+// this device's: never the UTC day, which is still yesterday after midnight
+// in summer.
 //
 // What a capture found carries Relevant / Not relevant flags (migration 248):
 // each person's own, tapped again to take it off, with everyone's counts.
@@ -26,17 +29,21 @@
 // a weather day its condition, anything else its capture's icon, else its
 // kind's. Re-exported here for the pages outside this area (Home's week).
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { EyeOff, ExternalLink, Loader2, ThumbsUp, ThumbsDown, ChevronDown, Layers, MessageSquarePlus, Pencil } from 'lucide-react'
+import { ExternalLink, Loader2, ThumbsUp, ThumbsDown, ChevronDown, Layers, MessageSquarePlus, Pencil } from 'lucide-react'
 import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { KIND_LABELS, addDays, itemOnDay, sortDayItems, FLAG_NOTE_MAX, cleanFlagNote, iconFor } from '@shared/localInfo.js'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Ask, Btn, Chip, ErrorNote, btnCls, inputCls } from '@/components/kit'
+import { answersNow } from '@/components/kit/rules'
+import { addDays, itemOnDay, sortDayItems, FLAG_NOTE_MAX, cleanFlagNote, iconFor } from '@shared/localInfo.js'
 import { webLink } from '@shared/links.js'
 import { WeatherTag, WeatherMore } from './weather'
 import { LocalInfoIcon } from './icons'
+import { dayName, rangeWords } from './localInfoWords'
 
 export { LocalInfoIcon, IconByKey } from './icons'
 
@@ -50,16 +57,24 @@ export const SEV_CHIP = {
   info:    'bg-muted text-foreground border-transparent',
 }
 
-export const dayText = d => {
-  const today = new Date().toISOString().slice(0, 10)
-  if (d === today) return 'Today'
-  if (d === addDays(today, 1)) return 'Tomorrow'
-  return format(new Date(d + 'T12:00:00'), 'EEE d MMM')
-}
+/** Today on this device, 'YYYY-MM-DD'. */
+export const deviceToday = () => format(new Date(), 'yyyy-MM-dd')
 
-const rangeText = it => it.ends_on && it.ends_on !== it.starts_on
-  ? dayText(it.starts_on) + ' to ' + dayText(it.ends_on)
-  : dayText(it.starts_on)
+export const dayText = (d, today = deviceToday()) => dayName(d, today)
+
+/**
+ * For a button whose tap turns it into its opposite, takes its row away or
+ * adds something: the second tap of a double tap does nothing (a mutation's
+ * isPending comes a moment too late to stop it: the event was added twice). tap(fn) wraps an onClick;
+ * hold() starts the wait again, for when the row has only now gone.
+ */
+export function useOneTap() {
+  const at = useRef(0)
+  return useMemo(() => ({
+    tap: fn => () => { if (answersNow(at.current, Date.now())) { at.current = Date.now(); fn() } },
+    hold: () => { at.current = Date.now() },
+  }), [])
+}
 
 /** The items between two days ('YYYY-MM-DD', both included). */
 export function useLocalInfoItems({ venueId, from, to, includeHidden = false, enabled = true }) {
@@ -71,8 +86,6 @@ export function useLocalInfoItems({ venueId, from, to, includeHidden = false, en
     enabled: enabled && !!from && !!to,
   })
 }
-
-const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 
 /**
  * The person's own flag on a captured item: { id, relevant: true | false |
@@ -101,69 +114,75 @@ export function useItemFlag() {
  * anyone who can see Local info: a flag says what was useful, it changes
  * nothing on the calendar. Typed-in events have none.
  */
-export function FlagButtons({ item, compact = false }) {
+export function FlagButtons({ item, compact = false, onHolds }) {
   const flag = useItemFlag()
+  const { tap: once } = useOneTap()
   // The note box: closed, or open with what is being typed. It opens by
   // itself when a flag is put on, so the reason can be said there and then.
   const [draft, setDraft] = useState(null)
   const fb = item.feedback
+  const typed = cleanFlagNote(draft || '')
+  // A note typed and not saved: leaving asks, and so does the window it is in.
+  const holds = !!fb && fb.mine !== null && draft !== null && typed !== (fb.mine_note || '')
+  useUnsavedWork(holds)
+  const tell = useRef(onHolds)
+  tell.current = onHolds
+  useEffect(() => {
+    if (!holds) return undefined
+    tell.current?.(item.id, true)
+    return () => tell.current?.(item.id, false)
+  }, [holds, item.id])
   if (!item.source_id || !fb) return null
   const mine = fb.mine === true ? 'yes' : fb.mine === false ? 'no' : ''
   const tap = want => {
     const off = fb.mine === want
     flag.mutate({ id: item.id, relevant: off ? null : want }, { onSuccess: () => setDraft(off ? null : '') })
   }
-  const typed = cleanFlagNote(draft || '')
   const saveNote = () => flag.mutate({ id: item.id, relevant: fb.mine, note: typed }, { onSuccess: () => setDraft(null) })
   const notes = (fb.notes || []).filter(n => !n.mine)
   const shown = notes.slice(0, compact ? 2 : 5)
   const button = (want, Icon, label, count, on) => (
-    <button type="button" onClick={() => tap(want)} disabled={flag.isPending}
-      aria-pressed={fb.mine === want} title={label}
+    <Btn onClick={once(() => tap(want))} disabled={flag.isPending} aria-pressed={fb.mine === want} title={label}
       aria-label={label + (count ? ' (' + count + ' so far)' : '')}
       data-testid={want ? 'li-flag-yes' : 'li-flag-no'} data-count={count || 0}
-      className={cn('inline-flex items-center justify-center gap-1 min-h-[48px] min-w-[48px] px-2.5 rounded-lg border text-xs font-medium touch-manipulation disabled:opacity-60',
-        fb.mine === want ? on : 'bg-background text-muted-foreground hover:bg-muted')}>
+      className={cn('min-h-[48px] min-w-[48px] px-3', fb.mine === want ? on : 'text-muted-foreground')}>
       <Icon className="w-4 h-4 shrink-0" />
       {!compact && <span className="hidden sm:inline">{label}</span>}
       {count > 0 && <span className="tabular-nums">{count}</span>}
-    </button>
+    </Btn>
   )
   return (
-    <div className="mt-1.5" data-testid="li-flags" data-mine={mine}>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {button(true, ThumbsUp, 'Relevant', fb.relevant, 'bg-emerald-50 border-emerald-300 text-emerald-800')}
-        {button(false, ThumbsDown, 'Not relevant', fb.not_relevant, 'bg-rose-50 border-rose-300 text-rose-800')}
+    <div className="mt-2" data-testid="li-flags" data-mine={mine}>
+      <div className="flex flex-wrap items-center gap-2">
+        {button(true, ThumbsUp, 'Relevant', fb.relevant, 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-50 office:hover:bg-emerald-50')}
+        {button(false, ThumbsDown, 'Not relevant', fb.not_relevant, 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-50 office:hover:bg-rose-50')}
         {fb.mine !== null && draft === null && (
-          <button type="button" onClick={() => setDraft(fb.mine_note || '')} disabled={flag.isPending}
-            data-testid="li-why-open" title={fb.mine_note ? 'Change your note' : 'Say why'}
-            className="inline-flex items-center justify-center gap-1 min-h-[48px] min-w-[48px] px-2.5 rounded-lg border bg-background text-xs font-medium text-muted-foreground hover:bg-muted touch-manipulation disabled:opacity-60">
+          <Btn kind="quiet" onClick={() => setDraft(fb.mine_note || '')} disabled={flag.isPending} data-testid="li-why-open"
+            title={fb.mine_note ? 'Change your note' : 'Say why'} className="min-h-[48px] min-w-[48px] text-muted-foreground">
             {fb.mine_note ? <Pencil className="w-4 h-4 shrink-0" /> : <MessageSquarePlus className="w-4 h-4 shrink-0" />}
             <span className={compact ? 'sr-only' : ''}>{fb.mine_note ? 'Change your note' : 'Say why'}</span>
-          </button>
+          </Btn>
         )}
         {flag.isPending && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
-        {flag.error && <span className="text-xs text-destructive" role="alert" data-testid="li-flag-error">{errText(flag.error)}</span>}
       </div>
+      {flag.error && <div className="mt-2" data-testid="li-flag-error"><ErrorNote error={flag.error} /></div>}
       {fb.mine !== null && draft !== null && (
-        <form className="mt-1.5 flex flex-wrap items-start gap-1.5" data-testid="li-why-form"
+        <form className="mt-2 flex flex-wrap items-start gap-2" data-testid="li-why-form"
           onSubmit={e => { e.preventDefault(); if (!flag.isPending) saveNote() }}>
           <div className="flex-[1_1_12rem] min-w-0">
             <input type="text" value={draft} onChange={e => setDraft(e.target.value.slice(0, FLAG_NOTE_MAX))} maxLength={FLAG_NOTE_MAX}
-              autoFocus={!IS_TOUCH} data-testid="li-why-input"
+              readOnly={flag.isPending} autoFocus={!IS_TOUCH} data-testid="li-why-input"
               aria-label={fb.mine ? 'Why it is relevant' : 'Why it isn\u2019t relevant'}
               placeholder={fb.mine ? 'Why is it relevant? (optional)' : 'Why isn\u2019t it relevant? (optional)'}
-              className="w-full h-12 px-3 rounded-lg border bg-background text-sm touch-manipulation" />
-            <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums" data-testid="li-why-count">{typed.length} of {FLAG_NOTE_MAX}</p>
+              className={cn(inputCls, 'min-h-[48px]')} />
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums" data-testid="li-why-count">{typed.length} of {FLAG_NOTE_MAX} characters</p>
           </div>
-          <button type="submit" disabled={flag.isPending || typed === (fb.mine_note || '')} data-testid="li-why-save"
-            className="h-12 min-w-[48px] px-3 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
+          <Btn type="submit" disabled={flag.isPending || typed === (fb.mine_note || '')} data-testid="li-why-save" className="min-h-[48px]">
             {typed || !fb.mine_note ? 'Save note' : 'Take the note off'}
-          </button>
-          <button type="button" onClick={() => setDraft(null)} disabled={flag.isPending} data-testid="li-why-cancel"
-            className="h-12 min-w-[48px] px-3 rounded-lg border bg-background text-sm touch-manipulation disabled:opacity-50">
+          </Btn>
+          <Btn kind="quiet" onClick={() => setDraft(null)} disabled={flag.isPending} data-testid="li-why-cancel" className="min-h-[48px]">
             {fb.mine_note ? 'Cancel' : 'No note'}
-          </button>
+          </Btn>
         </form>
       )}
       {fb.mine !== null && fb.mine_note && draft === null && (
@@ -172,7 +191,7 @@ export function FlagButtons({ item, compact = false }) {
         </p>
       )}
       {shown.length > 0 && (
-        <ul className="mt-1 space-y-0.5" data-testid="li-why-list" data-count={notes.length}>
+        <ul className="mt-1 space-y-1" data-testid="li-why-list" data-count={notes.length}>
           {shown.map((n, i) => (
             <li key={i} className="flex items-start gap-1.5 text-xs text-muted-foreground break-words" data-testid="li-why-item" data-relevant={n.relevant ? '1' : '0'}>
               {n.relevant
@@ -181,7 +200,7 @@ export function FlagButtons({ item, compact = false }) {
               <span className="min-w-0"><span className="font-medium text-foreground">{n.by || 'Someone'}:</span> {n.note}</span>
             </li>
           ))}
-          {notes.length > shown.length && <li className="text-[11px] text-muted-foreground" data-testid="li-why-more">and {notes.length - shown.length} more</li>}
+          {notes.length > shown.length && <li className="text-xs text-muted-foreground" data-testid="li-why-more">and {notes.length - shown.length} more</li>}
         </ul>
       )}
     </div>
@@ -211,7 +230,7 @@ const otherReports = n => n + (n === 1 ? ' other report' : ' other reports')
  * and (opened) each report with its source. Someone who can manage Local
  * info can say one isn't the same; the widget only says how many.
  */
-function AlsoReported({ item, compact, canSeparate }) {
+function AlsoReported({ item, compact, canSeparate, today }) {
   const [open, setOpen] = useState(false)
   const [asking, setAsking] = useState(null)
   const separate = useSeparateItem()
@@ -226,99 +245,101 @@ function AlsoReported({ item, compact, canSeparate }) {
   }
   return (
     <div className="mt-1" data-testid="li-also" data-count={also.length}>
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="li-also-toggle"
-        className="inline-flex items-center gap-1.5 min-h-[48px] px-2.5 -ml-2.5 rounded-lg text-xs font-medium text-muted-foreground hover:bg-muted touch-manipulation">
-        <Layers className="w-3.5 h-3.5" /> {otherReports(also.length)} of this
-        <ChevronDown className={cn('w-3.5 h-3.5 transition-transform', open && 'rotate-180')} />
-      </button>
+      <Btn kind="quiet" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="li-also-toggle" className="-ml-3 text-muted-foreground">
+        <Layers className="w-4 h-4" /> {otherReports(also.length)} of this
+        <ChevronDown className={cn('w-4 h-4 transition-transform', open && 'rotate-180')} />
+      </Btn>
       {open && (
-        <div className="mt-1 space-y-1.5 border-l-2 border-muted pl-3" data-testid="li-also-list">
-          <p className="text-[11px] text-muted-foreground">Pepper found the same {item.kind === 'traffic' ? 'news' : item.kind === 'incidents' ? 'incident' : 'event'} under these names too.</p>
+        <div className="mt-1 space-y-3 border-l-2 border-muted pl-3" data-testid="li-also-list">
+          <p className="text-xs text-muted-foreground">Pepper found the same {item.kind === 'traffic' ? 'news' : item.kind === 'incidents' ? 'incident' : 'event'} under these names too.</p>
           {also.map(a => (
             <div key={a.id} className="text-xs" data-testid="li-also-item" data-id={a.id}>
-              <p className="font-medium flex items-start gap-1.5">
-                <LocalInfoIcon item={a} className="w-3.5 h-3.5 mt-px shrink-0 text-muted-foreground" />
+              <p className="text-sm font-medium flex items-start gap-1.5">
+                <LocalInfoIcon item={a} className="w-4 h-4 mt-0.5 shrink-0 text-muted-foreground" />
                 <span className="min-w-0">{a.title}</span>
               </p>
               {a.details && <p className="text-muted-foreground line-clamp-2">{a.details}</p>}
               <p className="text-muted-foreground">
-                {[rangeText(a), a.time_text, a.place].filter(Boolean).join(' · ')}
-                {webLink(a.url) && (
-                  <a href={webLink(a.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2 ml-2">
-                    Source <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+                {[rangeWords(a, today), a.time_text, a.place].filter(Boolean).join(', ')}
+                <SourceLink url={a.url} />
               </p>
               {canSeparate && (asking === a.id ? (
-                <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                  <span className="font-medium" data-testid="li-also-sure">Show it as its own entry? It won't be put together with others again.</span>
-                  <button type="button" data-testid="li-also-separate-yes" disabled={separate.isPending}
-                    onClick={() => separate.mutate(a.id, { onSuccess: () => setAsking(null) })}
-                    className="inline-flex items-center gap-1.5 min-h-[48px] px-3 rounded-lg bg-primary text-primary-foreground text-xs font-semibold touch-manipulation disabled:opacity-50">
-                    {separate.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Yes, on its own
-                  </button>
-                  <button type="button" data-testid="li-also-separate-no" onClick={() => setAsking(null)}
-                    className="inline-flex items-center min-h-[48px] px-3 rounded-lg border bg-background text-xs font-medium touch-manipulation hover:bg-muted">
-                    Keep together
-                  </button>
+                <div className="mt-1" data-testid="li-also-sure">
+                  <Ask title="Show it as its own entry?" text="It won't be put together with others again." danger={false}
+                    yes="Yes, on its own" no="Keep together" busy={separate.isPending} testid="li-also-separate"
+                    onYes={() => separate.mutate(a.id, { onSuccess: () => setAsking(null) })} onNo={() => setAsking(null)} />
                 </div>
               ) : (
-                <button type="button" data-testid="li-also-separate" onClick={() => { separate.reset(); setAsking(a.id) }}
-                  className="inline-flex items-center min-h-[48px] px-2.5 -ml-2.5 rounded-lg text-xs font-medium text-primary hover:bg-muted touch-manipulation">
+                <Btn kind="quiet" data-testid="li-also-separate" onClick={() => { separate.reset(); setAsking(a.id) }} className="-ml-3 text-primary">
                   Not the same
-                </button>
+                </Btn>
               ))}
             </div>
           ))}
-          {separate.error && <p className="text-xs text-destructive" role="alert" data-testid="li-also-error">{errText(separate.error)}</p>}
+          {separate.error && <div data-testid="li-also-error"><ErrorNote error={separate.error} /></div>}
         </div>
       )}
     </div>
   )
 }
 
-/** One item: its icon, title, how loud, the details and where it came from. */
-export function ItemRow({ item, venueNames = {}, actions = null, compact = false, canSeparate = false }) {
-  const where = item.venue_id ? (venueNames[item.venue_id] || null) : 'Every venue'
+/** Where it was found, when that is a web address that may be opened. */
+function SourceLink({ url }) {
+  const to = webLink(url)
+  if (!to) return null
   return (
-    <div className={cn('flex items-start gap-3 rounded-lg border bg-background', compact ? 'p-2.5' : 'p-3', item.hidden && 'opacity-60')}
+    <a href={to} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary underline underline-offset-2 ml-2 py-1 touch-manipulation">
+      Source <ExternalLink className="w-3.5 h-3.5" />
+    </a>
+  )
+}
+
+/**
+ * One item: its icon, title, how loud, the details and where it came from.
+ * `onDay`: the day it is shown under, which a one-day entry then doesn't say
+ * again.
+ */
+export function ItemRow({ item, venueNames = {}, actions = null, compact = false, canSeparate = false, today = deviceToday(), onDay, onHolds }) {
+  const where = item.venue_id ? (venueNames[item.venue_id] || null) : 'every venue'
+  const small = compact ? 'text-xs' : 'text-sm'
+  // A weather day's details start with its title: said once, as the title.
+  const whole = item.kind === 'weather' && !!item.details && item.details.startsWith(item.title)
+  const days = onDay && item.starts_on === onDay && (!item.ends_on || item.ends_on === onDay) ? null : rangeWords(item, today)
+  const meta = [days, item.time_text, whole ? null : item.place, where].filter(Boolean).join(', ')
+  return (
+    <div className={cn('flex flex-wrap sm:flex-nowrap items-start gap-3 rounded-lg border bg-background', compact ? 'p-2.5' : 'p-3', item.hidden && 'opacity-60')}
       data-testid="li-item" data-kind={item.kind} data-severity={item.severity} data-hidden={item.hidden ? '1' : '0'}>
-      <span className={cn('mt-0.5 inline-flex items-center justify-center w-8 h-8 rounded-full shrink-0 border', SEV_CHIP[item.severity] || SEV_CHIP.info)}
+      <span className={cn('mt-0.5 inline-flex items-center justify-center w-9 h-9 rounded-full shrink-0 border', SEV_CHIP[item.severity] || SEV_CHIP.info)}
         data-testid="li-item-icon" data-icon={item.kind === 'weather' ? 'weather' : iconFor(item)}>
-        <LocalInfoIcon item={item} className="w-4 h-4" />
+        <LocalInfoIcon item={item} className="w-5 h-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="text-sm font-medium">{item.title}</span>
-          {item.severity !== 'info' && (
-            <span className={cn('text-[11px] px-1.5 py-0.5 rounded border font-medium', SEV_CHIP[item.severity])}>
-              {item.severity === 'warning' ? 'Warning' : 'Worth knowing'}
-            </span>
-          )}
-          {item.hidden && <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground"><EyeOff className="w-3 h-3" />Hidden</span>}
-          {!item.source_id && <span className="text-[11px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">Typed in</span>}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-sm font-semibold break-words min-w-0">{whole ? item.details : item.title}</span>
+          {item.severity === 'warning' && <Chip tone="late">Warning</Chip>}
+          {item.severity === 'notice' && <Chip tone="due">Worth knowing</Chip>}
+          {item.hidden && <Chip>Hidden</Chip>}
+          {!item.source_id && <Chip tone="info">Typed in</Chip>}
           <WeatherTag item={item} />
         </div>
-        {item.details && <p className="text-xs text-muted-foreground mt-0.5 whitespace-pre-wrap">{item.details}</p>}
+        {item.details && !whole && <p className={cn(small, 'text-muted-foreground mt-0.5 whitespace-pre-wrap break-words')}>{item.details}</p>}
         <WeatherMore item={item} />
-        <p className="text-xs text-muted-foreground mt-0.5">
-          {[rangeText(item), item.time_text, item.place, where].filter(Boolean).join(' · ')}
-          {webLink(item.url) && (
-            <a href={webLink(item.url)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2 ml-2">
-              Source <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
-        </p>
-        <AlsoReported item={item} compact={compact} canSeparate={canSeparate} />
-        <FlagButtons item={item} compact={compact} />
+        {(meta || webLink(item.url)) && (
+          <p className={cn(small, 'text-muted-foreground mt-0.5 break-words first-letter:uppercase')}>
+            {meta}
+            <SourceLink url={item.url} />
+          </p>
+        )}
+        <AlsoReported item={item} compact={compact} canSeparate={canSeparate} today={today} />
+        <FlagButtons item={item} compact={compact} onHolds={onHolds} />
       </div>
-      {actions && <div className="shrink-0 flex flex-col sm:flex-row gap-1">{actions}</div>}
+      {actions && <div className="shrink-0 ml-auto flex flex-wrap justify-end gap-1">{actions}</div>}
     </div>
   )
 }
 
-/** Items grouped under their days, in reading order (shared sortDayItems). */
-export function DayGroups({ items, from, to, venueNames, renderActions, emptyText = 'Nothing held for these days.', compact = false, canSeparate = false }) {
+/** Items grouped under their days, in reading order (shared sortDayItems). `empty` takes the place of the one line when there are none. */
+export function DayGroups({ items, from, to, venueNames, renderActions, emptyText = 'Nothing is known for these days.', empty, compact = false, canSeparate = false, today = deviceToday() }) {
   const days = useMemo(() => {
     const out = []
     // Each item once, under its first visible day (a multi-day one says "to <day>").
@@ -329,14 +350,14 @@ export function DayGroups({ items, from, to, venueNames, renderActions, emptyTex
     }
     return out
   }, [items, from, to])
-  if (!days.length) return <p className="text-sm text-muted-foreground py-4 text-center">{emptyText}</p>
+  if (!days.length) return empty ?? <p className="text-sm text-muted-foreground py-2">{emptyText}</p>
   return (
-    <div className="space-y-4">
+    <div className={compact ? 'space-y-4' : 'space-y-6'}>
       {days.map(day => (
         <div key={day.date} data-testid="li-day" data-date={day.date}>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{dayText(day.date)}</h3>
-          <div className="space-y-1.5">
-            {day.items.map(it => <ItemRow key={it.id} item={it} venueNames={venueNames} compact={compact} canSeparate={canSeparate} actions={renderActions?.(it)} />)}
+          <h3 className={cn('font-extrabold mb-2', compact ? 'text-sm' : 'text-base')}>{dayName(day.date, today)}</h3>
+          <div className="space-y-2">
+            {day.items.map(it => <ItemRow key={it.id} item={it} venueNames={venueNames} compact={compact} canSeparate={canSeparate} actions={renderActions?.(it)} today={today} onDay={day.date} />)}
           </div>
         </div>
       ))}
@@ -345,24 +366,25 @@ export function DayGroups({ items, from, to, venueNames, renderActions, emptyTex
 }
 
 /**
- * The dashboard widget: the week from the selected day (or the week up to it
- * with Look back on), for the dashboard's venue. Options hide kinds.
+ * The dashboards' Local info card: the week from the selected day (or the
+ * week up to it with Look back on), for the dashboard's venue. Options hide
+ * kinds.
  */
 export function LocalInfoWidget({ widget, venueId, ctx }) {
   const s = widget.settings || {}
-  const date = ctx?.date || new Date().toISOString().slice(0, 10)
+  const date = ctx?.date || deviceToday()
   const from = s.look_back ? addDays(date, -7) : date
   const to = s.look_back ? date : addDays(date, 7)
-  const { data, isLoading } = useLocalInfoItems({ venueId, from, to })
+  const { data, isLoading, error } = useLocalInfoItems({ venueId, from, to })
   const items = (data?.items || []).filter(it => !s['hide_' + it.kind])
-  if (isLoading) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+  if (isLoading) return <Loader2 className="w-5 h-5 my-4 animate-spin text-muted-foreground" aria-label="Loading" />
   return (
     <div className="space-y-3" data-testid="li-widget" data-from={from} data-to={to}>
-      <DayGroups items={items} from={from} to={to} compact
-        emptyText={s.look_back ? 'Nothing held for the past week.' : 'Nothing held for the week ahead.'} />
-      <Link to="/local-info" className="inline-flex items-center min-h-[36px] text-xs text-primary underline underline-offset-2 touch-manipulation">
-        Open Local info
-      </Link>
+      {error && !data ? <ErrorNote error={error} /> : (
+        <DayGroups items={items} from={from} to={to} compact
+          emptyText={s.look_back ? 'Nothing is known for the past week.' : 'Nothing is known for the week ahead.'} />
+      )}
+      <Link to="/local-info" className={btnCls('plain', 'h-12')}>Open Local info</Link>
     </div>
   )
 }

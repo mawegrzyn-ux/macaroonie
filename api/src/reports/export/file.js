@@ -54,10 +54,10 @@ export async function venuesText(p, spec, params) {
   const param = spec.params.find(x => x.type === 'venues')
   if (!param) return null
   const ids = params[param.key]
-  if (!Array.isArray(ids) || !ids.length) return 'All venues'
+  if (!Array.isArray(ids) || !ids.length) return 'Every venue'
   const rows = await withTenant(p.tenantId, tx => tx`
     SELECT name FROM venues WHERE tenant_id = ${p.tenantId} AND id = ANY(${ids}::uuid[]) ORDER BY name`)
-  return rows.length ? rows.map(r => r.name).join(', ') : 'All venues'
+  return rows.length ? rows.map(r => r.name).join(', ') : 'Every venue'
 }
 
 /** Checks a file asks for before anything is run or recorded. Throws. */

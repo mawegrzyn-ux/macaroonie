@@ -139,7 +139,7 @@ function cleanSite(site) {
 // list, or null for the kind's own. Weather takes none.
 function checkIcon(kind, icon) {
   if (icon == null) return null
-  if (kind === 'weather') throw httpError(422, 'A weather capture has no icon: each day shows its own weather.')
+  if (kind === 'weather') throw httpError(422, 'Weather has no icon of its own: each day shows its own weather.')
   if (!isCaptureIcon(icon)) throw httpError(422, 'Pick one of the icons in the list, or Default.')
   return icon
 }
@@ -190,9 +190,9 @@ const SOURCE_COLS = `id, venue_id, kind, icon, enabled, frequency, every_hours, 
   created_at, updated_at`
 
 async function loadSource(tx, tenantId, id) {
-  if (!UUID.safeParse(id).success) throw httpError(404, 'Capture not found')
+  if (!UUID.safeParse(id).success) throw httpError(404, 'That look-up is gone')
   const [row] = await tx`SELECT * FROM local_info_sources WHERE id = ${id} AND tenant_id = ${tenantId}`
-  if (!row) throw httpError(404, 'Capture not found')
+  if (!row) throw httpError(404, 'That look-up is gone')
   return row
 }
 
@@ -240,7 +240,7 @@ export default async function localInfoRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const venue = await ownVenue(tx, req.tenantId, req.params.venueId)
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM local_info_sources WHERE tenant_id = ${req.tenantId} AND venue_id = ${venue.id}`
-      if (n >= MAX_SOURCES) throw httpError(422, `A venue can have at most ${MAX_SOURCES} captures`)
+      if (n >= MAX_SOURCES) throw httpError(422, `Pepper can look up at most ${MAX_SOURCES} things for a venue`)
       const [row] = await tx`
         INSERT INTO local_info_sources (tenant_id, venue_id, kind, icon, enabled, frequency, every_hours, place, site, query, learn_auto, next_run_at)
         VALUES (${req.tenantId}, ${venue.id}, ${b.kind}, ${icon}, ${b.enabled ?? true}, ${b.frequency},
@@ -302,7 +302,7 @@ export default async function localInfoRoutes(app) {
   app.post('/sources/:id/run', { preHandler: canManage }, async req => {
     await withTenant(req.tenantId, tx => loadSource(tx, req.tenantId, req.params.id))
     const claimed = await claimSource(req.tenantId, req.params.id)
-    if (!claimed) throw httpError(409, 'This capture is already running. Give it a minute.')
+    if (!claimed) throw httpError(409, 'Pepper is already looking this up. Give it a minute.')
     runClaimed(claimed, req.log).catch(err => req.log.warn({ err }, 'local info run-now failed'))
     return { started: true }
   })
@@ -312,7 +312,7 @@ export default async function localInfoRoutes(app) {
   app.post('/sources/:id/learn', { preHandler: canManage }, async req => {
     const row = await withTenant(req.tenantId, tx => loadSource(tx, req.tenantId, req.params.id))
     if (row.kind === 'weather') throw httpError(422, 'A weather forecast has no search to tune: flags on it are only shown.')
-    if (row.learn_auto === false) throw httpError(422, 'Learning from flags is off for this capture: switch it on in Edit first.')
+    if (row.learn_auto === false) throw httpError(422, 'Learning from flags is off for this one: switch it on under Change first.')
     await pepperOn(req.tenantId)
     const out = await learnNow(req.tenantId, row.id, { sub: req.user?.sub, email: req.user?.email })
     return out
@@ -369,7 +369,7 @@ export default async function localInfoRoutes(app) {
       if (before.merged_into) throw httpError(422, MERGED_COPY)
       const edits = Object.keys(b).filter(k => k !== 'hidden')
       if (before.source_id && edits.length) {
-        throw httpError(422, 'A captured item can\'t be edited — hide it, or change the capture')
+        throw httpError(422, 'Pepper found this one, so it can\'t be changed. Hide it, or change what Pepper looks up.')
       }
       const next = {
         kind: b.kind ?? before.kind,
@@ -405,7 +405,7 @@ export default async function localInfoRoutes(app) {
   app.put('/items/:id/feedback', { preHandler: canView }, async req => {
     const b = Feedback.parse(req.body)
     const sub = req.user?.sub
-    if (!sub) throw httpError(403, 'Sign in to flag what a capture found')
+    if (!sub) throw httpError(403, 'Sign in to flag what Pepper found')
     // undefined: nothing said about the note; null: no note.
     const note = b.note === undefined ? undefined : (cleanFlagNote(b.note) || null)
     if (note && note.length > FLAG_NOTE_MAX) throw httpError(422, 'Keep the note to ' + FLAG_NOTE_MAX + ' characters')
@@ -414,7 +414,7 @@ export default async function localInfoRoutes(app) {
       if (!UUID.safeParse(req.params.id).success) throw httpError(404, 'Item not found')
       const [item] = await tx`SELECT id, source_id, kind, merged_into FROM local_info_items WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       if (!item) throw httpError(404, 'Item not found')
-      if (!item.source_id) throw httpError(422, 'Only what a capture found takes a flag: a typed-in event is the group\'s own')
+      if (!item.source_id) throw httpError(422, 'Only what Pepper found takes a flag: an event you typed in is your own.')
       if (item.merged_into) throw httpError(422, MERGED_COPY)
       const changed = b.relevant === null
         ? await tx`DELETE FROM local_info_feedback WHERE tenant_id = ${req.tenantId} AND item_id = ${item.id} AND user_sub = ${sub} RETURNING item_id`
@@ -450,7 +450,7 @@ export default async function localInfoRoutes(app) {
     if (!UUID.safeParse(req.params.id).success) throw httpError(404, 'Item not found')
     const [before] = await tx`SELECT id, source_id FROM local_info_items WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
     if (!before) throw httpError(404, 'Item not found')
-    if (before.source_id) throw httpError(422, 'A captured item can\'t be deleted — hide it instead')
+    if (before.source_id) throw httpError(422, 'Pepper found this one, so it can\'t be deleted. Hide it instead.')
     await tx`DELETE FROM local_info_items WHERE id = ${before.id} AND tenant_id = ${req.tenantId}`
     return { ok: true }
   }))

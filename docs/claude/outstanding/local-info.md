@@ -23,7 +23,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The cell's mode (titles, icons with counts, icons alone) follows the measured cell width: 112 px and 60 px. Tried in Chromium at 1280, 1015, 820 and 420 px only.
 
 **209. Local info sales on the calendar — limits** *(16 Dec 2026, no migration)*
-- The calendar's today circle is still the browser's UTC date (`today()` in `pages/LocalInfo.jsx`), while the sales' "so far" day is each venue's trading day (`venueTradingDay()`): between midnight and the venue's day start (04:00), or in a zone far from UTC, the circle sits on the day after the one showing sales so far.
+- The calendar's today circle is the venue's own calendar day (since 23 Dec 2026; it was the UTC date), while the sales' "so far" day is each venue's trading day (`venueTradingDay()`): between midnight and the venue's day start (04:00) the circle sits on the day after the one showing sales so far.
 - Days to come show no figure until the Forecast page brings forecasts (F2: the route and `CellSales` gain them, `LocalInfo.jsx` doesn't change). The list view shows no sales.
 - Kept out, as the design says (`docs/FORECAST.md` 2.5): sales on the `local_info` dashboard widget, on Today's week ahead and in Pepper's `local_info` tool.
 - The Sales switch hides the cells' figures only (the day window keeps them) and is per browser (localStorage), not per person.

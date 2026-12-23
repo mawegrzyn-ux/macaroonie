@@ -1,26 +1,29 @@
 // src/components/reports/builder/SetUp.jsx
 //
-// The report builder's Set up panel (docs/REPORTS.md 9): what kind of report
-// it is, then its shelves (rows, across the top, values, filters), how it is
-// sorted, cut to a top few, totalled and compared, the chart drawn above its
-// table (docs/REPORTS.md 12), and what a tapped row opens into
-// (docs/REPORTS.md 8): the fields it can be broken down by, and the columns
-// of the rows behind it. A summary can put figures from other subjects
-// beside its own (docs/REPORTS.md 7.1): each is a card under Figures from
-// other subjects, with its name, its figures and its own filters.
+// The report as somebody says it (docs/REPORTS.md 9), a line at a time:
+// show these figures, with a row for each of something, for these days and
+// venues, counting everything or only some. Then what is needed less often,
+// each folded with a line that says what it is set to (builderWords.js): the
+// chart above the table (docs/REPORTS.md 12), the order, a top few, totals;
+// columns across the top, comparing, worked-out figures, figures from other
+// subjects beside the report's own (docs/REPORTS.md 7.1), and what a tapped
+// row opens into (docs/REPORTS.md 8).
 //
 // Every change goes through an edit in shared/reports/build.js and comes
-// back as a whole definition (onChange). The shelves are drop targets of the
-// page's drag context: a field dragged from the Data panel lands on one, and
-// a shelf's own entries drag into order by their grips.
+// back as a whole definition (onChange). The parts that hold fields are drop
+// targets of the page's drag context (its shelves): a field dragged from the
+// Data panel lands on one, and a shelf's own entries drag into order by
+// their grips.
 //
 //   onOpen   ({ what: 'row', where, id } | { what: 'value', key } |
-//             { what: 'calc' } | { what: 'filter', index, also? } |
+//             { what: 'calc' } | { what: 'filter', index?, path?, also? } |
 //             { what: 'also' }) opens a window
 //   onAdd    (shelf, also?) opens the Data panel for that shelf ('rows',
 //            'columns', 'values', 'filters', 'drill', 'drillrows'); with
 //            `also` (another subject's key) its figures or its own filters
 //   onKind   ('summary' | 'list')
+//   inputs   what the report asks for when it is opened (paramInputs()), with
+//            `starts`, what each starts with, and onStart(key, value)
 //   dragNode the Data panel field being dragged (shelves that can't take it dim)
 //   dragAlso the other subject it is a field of, when it is one ({ key, label })
 //   overShelf the shelf the drag is over
@@ -29,7 +32,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, X, Plus, Calculator, Undo2 } from 'lucide-react'
+import { CalendarDays, GripVertical, X, Plus, Calculator, Undo2 } from 'lucide-react'
 import {
   rowName, valueName, valueKindText, filterParts, sortChoices, limitOf, setLimit, setSort, setTotals, setCompare,
   compareProblem, removeRow, removeColumn, removeValue, removeFilter, roomLeft, BUCKET_LABELS,
@@ -39,11 +42,18 @@ import {
 import { normaliseReport, rowId, COMPARE_WITH, COMPARE_LABELS, LIMITS } from '@shared/reports/spec.js'
 import { resolvePath, pathLabel } from '@shared/reports/paths.js'
 import { matchRows } from '@shared/reports/also.js'
-import { Segmented, inputCls } from '@/components/staff/shared'
+import { Btn, Check, Field, IconBtn, Pick, Segmented, inputCls } from '@/components/kit'
+import ParamInputs from '@/components/reports/ParamInputs'
+import { Fold, ShelfFold } from '@/components/reports/builder/Fold'
+import { takeOff } from '@/components/reports/builder/once'
+import {
+  alsoSays, calcSays, chartSays, columnsSays, compareSays, isWhenOrWhere, limitSays, lowerFirst, orderWords, plainly, sortSays, tapSays, totalsSays,
+} from '@/components/reports/builderWords'
 import { cn } from '@/lib/utils'
 
-const lowerFirst = s => (s && /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
 const SORT_LEVELS = 3
+const quiet = 'text-sm text-muted-foreground'
+const wide = 'flex w-full [&>button]:flex-1'
 
 /**
  * Whether a Data panel field can be dropped on a shelf of this report. A
@@ -75,7 +85,7 @@ function WordsBox({ value, onChange, label, placeholder, maxLength, testId }) {
     <input type="text" value={text} aria-label={label} placeholder={placeholder} maxLength={maxLength} data-testid={testId}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onChange={e => { setText(e.target.value); onChange(e.target.value) }}
-      className={cn(inputCls, 'h-12')} />
+      className={inputCls} />
   )
 }
 
@@ -93,25 +103,81 @@ function CountBox({ value, onChange, min = 1, max, label, testId }) {
         const n = Number(t)
         if (t !== '' && n >= min && n <= max) onChange(n)
       }}
-      className={cn(inputCls, 'h-12 w-20 tabular-nums')} />
+      className={cn(inputCls, 'w-20 tabular-nums')} />
   )
 }
 
-function Heading({ children, extra }) {
+// ── The entries ──────────────────────────────────────────────
+
+// One thing in the report: tap it to change it (onOpen), the cross takes it
+// off. `children` are its own controls, between the two.
+function Item({ grip = null, label, sub, onOpen, onRemove, removeLabel, children, nodeRef, style, dragging, ids = {}, subId, ...rest }) {
+  const words = (
+    <>
+      <span className="block text-sm leading-tight break-words" data-testid={ids.name}>{label}</span>
+      {sub && <span className="block text-xs text-muted-foreground leading-tight mt-0.5 break-words" data-testid={subId}>{sub}</span>}
+    </>
+  )
   return (
-    <div className="flex items-center gap-2 min-h-[28px]">
-      <h3 className="flex-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{children}</h3>
-      {extra}
-    </div>
+    <li ref={nodeRef} style={style} {...rest} className={cn('flex items-stretch rounded-lg border bg-background', dragging && 'relative z-10 shadow-md opacity-80')}>
+      {grip}
+      {onOpen ? (
+        // kit-ok: the entry itself is the tap target
+        <button type="button" onClick={onOpen} data-testid={ids.open || 'shelf-open'}
+          className={cn('flex-1 min-w-0 min-h-[52px] py-1.5 text-left touch-manipulation hover:bg-muted', !grip && 'pl-3 rounded-l-lg')}>{words}</button>
+      ) : <div className={cn('flex-1 min-w-0 min-h-[52px] py-1.5 flex flex-col justify-center', !grip && 'pl-3')}>{words}</div>}
+      {children}
+      {onRemove && <IconBtn icon={X} label={removeLabel} onClick={takeOff(onRemove)} data-testid={ids.remove || 'shelf-remove'} className="self-center" />}
+    </li>
   )
 }
 
-const addBtn = 'inline-flex items-center gap-1 h-12 px-3 rounded-lg border bg-background text-xs font-medium touch-manipulation hover:bg-muted disabled:opacity-50'
-const tick = 'flex items-center gap-3 min-h-[48px] cursor-pointer touch-manipulation'
+// The same, in an order: dragged by its grip.
+function Entry({ id, kind, label, ...rest }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <Item nodeRef={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} dragging={isDragging} label={label}
+      removeLabel={'Take ' + label + ' off'} data-testid="shelf-entry" data-id={id} data-kind={kind} {...rest}
+      grip={(
+        // kit-ok: the drag handle
+        <button type="button" {...attributes} {...listeners} aria-label={'Drag ' + label + ' to another place'} data-testid="shelf-grip"
+          className="w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-none">
+          <GripVertical className="w-4 h-4" />
+        </button>
+      )} />
+  )
+}
 
-// The chart drawn above the report's table: which kind, and what it draws.
-// viewOptions() (shared/reports/build.js) says what there is to choose for
-// the report as it stands; every choice is a setView().
+// Entries in a list, dragged into order when `ids` are given.
+function Entries({ ids, children }) {
+  if (!ids) return <ul className="space-y-1.5">{children}</ul>
+  return (
+    <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+      <ul className="space-y-1.5">{children}</ul>
+    </SortableContext>
+  )
+}
+
+// A line of the report: its first words, what it holds and how to add more.
+// `shelf` makes it a place to drop a field on; `bare` when it is in a fold already.
+function Line({ shelf, title, hint, empty, children, add, over, dimmed, testid, bare = false }) {
+  const { setNodeRef } = useDroppable({ id: 'shelf:' + shelf, disabled: !shelf })
+  return (
+    <section ref={setNodeRef} data-testid={testid || 'shelf-' + shelf} data-over={over ? '1' : '0'}
+      className={cn('rounded-xl space-y-2', !bare && 'bg-muted p-3', over && 'ring-2 ring-foreground', dimmed && 'opacity-40')}>
+      {title && <h2 className="text-sm font-extrabold">{title}</h2>}
+      {hint && <p className={quiet}>{hint}</p>}
+      {children}
+      {empty && <p className={quiet} data-testid="shelf-empty">{empty}</p>}
+      {add}
+    </section>
+  )
+}
+
+const AddBtn = ({ children, ...rest }) => <Btn {...rest}><Plus className="w-4 h-4" /> {children}</Btn>
+
+// ── The folded parts ─────────────────────────────────────────
+
 // What a row opens in the app (docs/REPORTS.md 8): a list's rows, or the
 // rows a summary's tapped row lists. Only pages the person can open are
 // offered, and each person who opens the report gets only what their own
@@ -122,22 +188,24 @@ function OpenPart({ catalogue, spec, onChange }) {
   const list = spec.kind === 'list'
   const what = lowerFirst(catalogue.subjects[spec.subject]?.label || 'rows')
   return (
-    <section className="rounded-xl border bg-muted/40 p-2 space-y-2" data-testid="setup-open">
-      <Heading>{list ? 'Tap a row: open it' : 'Rows a tapped row lists: open'}</Heading>
-      <select value={value} onChange={e => onChange(setOpen(spec, e.target.value))} aria-label={list ? 'What a tapped row opens' : 'What a listed row opens'}
-        data-testid="open-choice" className={cn(inputCls, 'h-12')}>
-        {choices.map(c => <option key={c.value || 'usual'} value={c.value}>{c.label}</option>)}
-      </select>
-      <p className="text-[11px] text-muted-foreground leading-snug" data-testid="open-hint">
+    <div className="space-y-1" data-testid="setup-open">
+      <Field label={list ? 'Tapping a row opens' : 'Tapping one of the rows listed opens'}>
+        <Pick value={value} onChange={v => onChange(setOpen(spec, v))} data-testid="open-choice" className="w-full"
+          options={choices.map(c => ({ value: c.value, label: c.label }))} />
+      </Field>
+      <p className={quiet} data-testid="open-hint">
         {value === 'none' || (!value && !usual)
           ? (list ? 'Tapping a row does nothing.' : 'The rows a tapped row lists don\'t open anything.')
           : (list ? 'A tapped row opens on its own page in the app, for people whose role can open that page.'
             : 'When a tapped row lists the ' + what + ' behind it, each of those opens on its own page in the app, for people whose role can open that page.')}
       </p>
-    </section>
+    </div>
   )
 }
 
+// The chart drawn above the report's table: which kind, and what it draws.
+// viewOptions() (shared/reports/build.js) says what there is to choose for
+// the report as it stands; every choice is a setView().
 function ChartPart({ catalogue, spec, onChange }) {
   const o = viewOptions(catalogue, spec)
   // A kind that doesn't fit the report says why when tapped, and changes nothing.
@@ -147,7 +215,8 @@ function ChartPart({ catalogue, spec, onChange }) {
   const last = useRef(null)
   useEffect(() => { if (spec.view && spec.view.kind !== 'table') last.current = spec.view }, [spec.view])
 
-  const pickKind = k => {
+  const pickKind = kind => {
+    const k = o.kinds.find(x => x.kind === kind)
     if (!k.ok) { setSaid(k); return }
     setSaid(null)
     if (k.kind === o.kind) return
@@ -159,159 +228,71 @@ function ChartPart({ catalogue, spec, onChange }) {
     const next = order(on ? [...o.ys, key] : o.ys.filter(k => k !== key))
     if (next.length) onChange(setView(spec, { y: next }))
   }
-  const bars = o.values.filter(v => v.key !== o.line)
+  const picks = o.values.map(v => ({ value: v.key, label: v.label }))
+  const ticks = values => (
+    <div data-testid="chart-values">
+      {values.map(v => (
+        <Check key={v.key} checked={o.ys.includes(v.key)} disabled={o.ys.length === 1 && o.ys[0] === v.key} label={v.label}
+          onChange={on => tickValue(v.key, on)} testid="chart-value" />
+      ))}
+    </div>
+  )
 
   return (
-    <section className="rounded-xl border bg-muted/40 p-2 space-y-2" data-testid="setup-chart">
-      <Heading>Chart</Heading>
-      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Shown as" data-testid="chart-kinds">
-        {o.kinds.map(k => (
-          <button key={k.kind} type="button" onClick={() => pickKind(k)} aria-pressed={k.kind === o.kind} aria-disabled={!k.ok}
-            data-testid="chart-kind" data-kind={k.kind} data-ok={k.ok ? '1' : '0'}
-            className={cn('min-h-[48px] px-2 py-1 rounded-lg border text-xs font-medium leading-tight touch-manipulation',
-              k.kind === o.kind ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted',
-              !k.ok && k.kind !== o.kind && 'text-muted-foreground/70')}>
-            {k.kind === 'table' ? 'Table only' : k.label}
-          </button>
-        ))}
-      </div>
-      {said && <p className="text-[11px] text-muted-foreground leading-snug" data-testid="chart-why" data-kind={said.kind}>{said.why}.</p>}
-      {o.why && <p className="text-[11px] text-amber-800 leading-snug" data-testid="chart-unfit">{o.why}. Until then the report shows its table.</p>}
+    <div className="space-y-3" data-testid="setup-chart">
+      <Segmented value={o.kind} onChange={pickKind} label="Shown as" testid="chart-kinds" className="flex"
+        options={o.kinds.map(k => ({
+          value: k.kind, testid: 'chart-kind',
+          label: <span className={cn(!k.ok && k.kind !== o.kind && 'text-muted-foreground line-through decoration-1')}>{k.kind === 'table' ? 'Table only' : k.label}</span>,
+        }))} />
+      {said && <p className={quiet} data-testid="chart-why" data-kind={said.kind}>{plainly(said.why)}.</p>}
+      {o.why && <p className="text-sm text-amber-800" data-testid="chart-unfit">{plainly(o.why)}. Until then the report shows its table.</p>}
 
       {o.kind !== 'table' && !o.why && (
         <>
-          {o.pick === 'many' && (
-            <div data-testid="chart-values">
-              <p className="text-[11px] text-muted-foreground">{o.kind === 'figures' ? 'Figures to show' : 'Values to draw'}</p>
-              {o.values.map(v => (
-                <label key={v.key} className={tick}>
-                  <input type="checkbox" checked={o.ys.includes(v.key)} disabled={o.ys.length === 1 && o.ys[0] === v.key}
-                    onChange={e => tickValue(v.key, e.target.checked)} data-testid="chart-value" data-key={v.key} className="w-5 h-5 shrink-0" />
-                  <span className="text-sm min-w-0 break-words">{v.label}</span>
-                </label>
-              ))}
-            </div>
-          )}
+          {o.pick === 'many' && <Field label="Figures to draw" group>{ticks(o.values)}</Field>}
           {o.pick === 'one' && (
-            <label className="block">
-              <span className="block text-[11px] text-muted-foreground mb-1">Value to draw</span>
-              <select value={o.ys[0] || ''} onChange={e => onChange(setView(spec, { y: [e.target.value] }))} data-testid="chart-value-one" className={cn(inputCls, 'h-12')}>
-                {o.values.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
-              </select>
-            </label>
+            <Field label="Figure to draw">
+              <Pick value={o.ys[0] || ''} onChange={v => onChange(setView(spec, { y: [v] }))} data-testid="chart-value-one" className="w-full" options={picks} />
+            </Field>
           )}
           {o.pick === 'combo' && (
             <>
-              <label className="block">
-                <span className="block text-[11px] text-muted-foreground mb-1">The line</span>
-                <select value={o.line || ''} onChange={e => onChange(setView(spec, { line: e.target.value, y: o.ys.filter(k => k !== e.target.value) }))}
-                  data-testid="chart-line" className={cn(inputCls, 'h-12')}>
-                  {o.values.map(v => <option key={v.key} value={v.key}>{v.label}</option>)}
-                </select>
-              </label>
-              <div data-testid="chart-values">
-                <p className="text-[11px] text-muted-foreground">The bars</p>
-                {bars.map(v => (
-                  <label key={v.key} className={tick}>
-                    <input type="checkbox" checked={o.ys.includes(v.key)} disabled={o.ys.length === 1 && o.ys[0] === v.key}
-                      onChange={e => tickValue(v.key, e.target.checked)} data-testid="chart-value" data-key={v.key} className="w-5 h-5 shrink-0" />
-                    <span className="text-sm min-w-0 break-words">{v.label}</span>
-                  </label>
-                ))}
-              </div>
+              <Field label="The line">
+                <Pick value={o.line || ''} onChange={v => onChange(setView(spec, { line: v, y: o.ys.filter(k => k !== v) }))}
+                  data-testid="chart-line" className="w-full" options={picks} />
+              </Field>
+              <Field label="The bars" group>{ticks(o.values.filter(v => v.key !== o.line))}</Field>
             </>
           )}
           {o.xs.length > 0 && (
-            <label className="block">
-              <span className="block text-[11px] text-muted-foreground mb-1">{o.xLabel}</span>
-              <select value={o.x || ''} onChange={e => onChange(setView(spec, { x: e.target.value }))} data-testid="chart-x" className={cn(inputCls, 'h-12')}>
-                {o.xs.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
-              </select>
-            </label>
+            <Field label={o.xLabel}>
+              <Pick value={o.x || ''} onChange={v => onChange(setView(spec, { x: v }))} data-testid="chart-x" className="w-full"
+                options={o.xs.map(x => ({ value: x.id, label: x.label }))} />
+            </Field>
           )}
           <div>
             {o.stack && (
-              <label className={tick}>
-                <input type="checkbox" checked={o.stacked} onChange={e => onChange(setView(spec, { stacked: e.target.checked }))} data-testid="chart-stacked" className="w-5 h-5 shrink-0" />
-                <span className="text-sm">
-                  {o.kind === 'area' ? 'Stack the areas on each other' : 'Stack the bars on each other'}
-                  {o.kind === 'area' && <span className="block text-[11px] text-muted-foreground" data-testid="chart-stacked-hint">For values that add up to a whole. Left off, they are drawn as lines.</span>}
-                </span>
-              </label>
+              <Check checked={o.stacked} onChange={v => onChange(setView(spec, { stacked: v }))} testid="chart-stacked"
+                label={o.kind === 'area' ? 'Stack the areas on each other' : 'Stack the bars on each other'}
+                hint={o.kind === 'area' ? <span data-testid="chart-stacked-hint">For figures that add up to a whole. Left off, they are drawn as lines.</span> : null} />
             )}
             {o.sideways && (
-              <label className={tick}>
-                <input type="checkbox" checked={o.sidewaysOn} onChange={e => onChange(setView(spec, { sideways: e.target.checked }))} data-testid="chart-sideways" className="w-5 h-5 shrink-0" />
-                <span className="text-sm">Bars go sideways (for long names)</span>
-              </label>
+              <Check checked={o.sidewaysOn} onChange={v => onChange(setView(spec, { sideways: v }))} testid="chart-sideways" label="Bars go sideways, for long names" />
             )}
-            <label className={tick}>
-              <input type="checkbox" checked={o.tableBelow} onChange={e => onChange(setView(spec, { table_below: e.target.checked }))} data-testid="chart-table-below" className="w-5 h-5 shrink-0" />
-              <span className="text-sm">Show the table under the chart</span>
-            </label>
+            <Check checked={o.tableBelow} onChange={v => onChange(setView(spec, { table_below: v }))} testid="chart-table-below" label="Show the table under the chart" />
           </div>
         </>
       )}
-    </section>
-  )
-}
-
-// One entry of a shelf that has an order: a grip, the entry (opens its
-// window) and a button to take it off.
-function Entry({ id, label, sub, onOpen, onRemove, kind }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
-  return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} data-testid="shelf-entry" data-id={id} data-kind={kind}
-      className={cn('flex items-stretch rounded-lg border bg-background', isDragging && 'relative z-10 shadow-md opacity-80')}>
-      <button type="button" {...attributes} {...listeners} aria-label={'Drag ' + label + ' to another place'} data-testid="shelf-grip"
-        className="w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground/70 cursor-grab active:cursor-grabbing touch-none">
-        <GripVertical className="w-4 h-4" />
-      </button>
-      <button type="button" onClick={onOpen} data-testid="shelf-open"
-        className="flex-1 min-w-0 min-h-[48px] py-1.5 text-left touch-manipulation hover:bg-muted">
-        <span className="block text-sm leading-tight break-words">{label}</span>
-        {sub && <span className="block text-[11px] text-muted-foreground leading-tight mt-0.5 break-words">{sub}</span>}
-      </button>
-      <button type="button" onClick={onRemove} aria-label={'Take ' + label + ' off'} data-testid="shelf-remove"
-        className="w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground rounded-r-lg touch-manipulation hover:bg-muted hover:text-foreground">
-        <X className="w-4 h-4" />
-      </button>
-    </li>
-  )
-}
-
-// One entry of a drill-down shelf: a grip, what it is (with how its days are
-// grouped, for a day or a time) and a button to take it off. There is
-// nothing more to set, so the entry itself isn't a button.
-function DrillEntry({ id, label, sub, kind, buckets = [], bucket = 'day', onBucket, onRemove }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
-  return (
-    <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} data-testid="shelf-entry" data-id={id} data-kind={kind}
-      className={cn('flex items-stretch rounded-lg border bg-background', isDragging && 'relative z-10 shadow-md opacity-80')}>
-      <button type="button" {...attributes} {...listeners} aria-label={'Drag ' + label + ' to another place'} data-testid="shelf-grip"
-        className="w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground/70 cursor-grab active:cursor-grabbing touch-none">
-        <GripVertical className="w-4 h-4" />
-      </button>
-      <div className="flex-1 min-w-0 min-h-[48px] py-1.5 flex flex-col justify-center">
-        <span className="block text-sm leading-tight break-words" data-testid="drill-entry-name">{label}</span>
-        {sub && <span className="block text-[11px] text-muted-foreground leading-tight mt-0.5 break-words" data-testid="drill-entry-sub">{sub}</span>}
-      </div>
-      {buckets.length > 0 && (
-        <select value={bucket} onChange={e => onBucket(e.target.value)} aria-label={'Group ' + label + ' by'} data-testid="drill-bucket"
-          className={cn(inputCls, 'h-12 w-[6.5rem] shrink-0 self-center px-2 text-xs')}>
-          {buckets.map(b => <option key={b} value={b}>{BUCKET_LABELS[b]}</option>)}
-        </select>
-      )}
-      <button type="button" onClick={onRemove} aria-label={'Take ' + label + ' off'} data-testid="shelf-remove"
-        className="w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground rounded-r-lg touch-manipulation hover:bg-muted hover:text-foreground">
-        <X className="w-4 h-4" />
-      </button>
-    </li>
+    </div>
   )
 }
 
 // The name another subject of the report goes by: its own, else its subject's.
 export const alsoName = (catalogue, a) => (a ? a.label || catalogue.subjects[a.subject]?.label || a.subject : '')
+
+// A filter in words, its label strong: "Status is Closed".
+const FilterWords = ({ p }) => <>{p.label && <span className="font-medium">{p.label}</span>}{p.label ? p.sep : ''}{p.rest}</>
 
 // One of the report's other subjects: its name, its figures, its own
 // filters, and why it can't be lined up when the report's rows don't suit it.
@@ -330,20 +311,21 @@ function AlsoCard({ catalogue, spec, a, onChange, onOpen, onAdd, venues, currenc
     onChange(normaliseReport({ ...next, params: next.params.filter(p => used.has(p.key)) }))
   }
   return (
-    <div className="rounded-lg border bg-background p-2 space-y-2" data-testid="also-card" data-key={a.key} data-subject={a.subject}>
-      <WordsBox value={a.label || ''} label={'What ' + (subject?.label || a.subject) + ' is called in the report'} placeholder={subject?.label || a.subject}
-        maxLength={LIMITS.label} testId="also-name" onChange={text => onChange(updateAlso(spec, a.key, { label: text }))} />
-      {a.label && subject && <p className="text-[11px] text-muted-foreground leading-snug">From {lowerFirst(subject.label)}</p>}
+    <div className="rounded-lg border bg-background p-3 space-y-2" data-testid="also-card" data-key={a.key} data-subject={a.subject}>
+      <Field label="Called in the report" hint={a.label && subject ? 'From ' + lowerFirst(subject.label) + '.' : null}>
+        <WordsBox value={a.label || ''} label={'What ' + (subject?.label || a.subject) + ' is called in the report'} placeholder={subject?.label || a.subject}
+          maxLength={LIMITS.label} testId="also-name" onChange={text => onChange(updateAlso(spec, a.key, { label: text }))} />
+      </Field>
       {!subject?.base && (
-        <p className="text-[11px] text-amber-800 leading-snug" role="status" data-testid="also-hidden">
+        <p className="text-sm text-amber-800" role="status" data-testid="also-hidden">
           Your role can&apos;t see {lowerFirst(subject?.label || a.subject)}, so its figures are left out.
         </p>
       )}
       {values.length > 0
-        ? <p className="text-[11px] text-muted-foreground leading-snug" data-testid="also-values">On Values: {values.map(v => valueName(catalogue, spec, v)).join(', ')}</p>
-        : <p className="text-[11px] text-amber-800 leading-snug" data-testid="also-no-values">Add a figure from it, or take it out.</p>}
+        ? <p className={quiet} data-testid="also-values">Shows {values.map(v => valueName(catalogue, spec, v)).join(', ')}.</p>
+        : <p className="text-sm text-amber-800" data-testid="also-no-values">Add a figure from it, or take it out.</p>}
       {!lined.ok && (
-        <p className="text-[11px] text-amber-800 leading-snug" role="status" data-testid="also-unlined">
+        <p className="text-sm text-amber-800" role="status" data-testid="also-unlined">
           {lined.missing[0].why} Its figures are left out, and the report can&apos;t be saved like this: change the rows, or take it out.
         </p>
       )}
@@ -354,41 +336,23 @@ function AlsoCard({ catalogue, spec, a, onChange, onOpen, onAdd, venues, currenc
             const found = f.field ? resolvePath(catalogue, a.subject, f.field) : null
             // A plain filter on a field with a value set here opens its window.
             const opens = !!found?.ok && found.kind === 'field' && !f.param
-            const words = (
-              <span className="block text-sm leading-tight break-words">
-                {p.label && <span className="font-medium">{p.label}</span>}{p.label ? p.sep : ''}{p.rest}
-              </span>
-            )
             return (
-              <li key={i} className="flex items-stretch rounded-lg border bg-background" data-testid="also-filter" data-index={i}>
-                {opens ? (
-                  <button type="button" onClick={() => onOpen({ what: 'filter', index: i, also: a.key })} data-testid="also-filter-open"
-                    className="flex-1 min-w-0 min-h-[48px] px-3 py-1.5 text-left rounded-l-lg touch-manipulation hover:bg-muted">{words}</button>
-                ) : <div className="flex-1 min-w-0 min-h-[48px] px-3 py-1.5 flex flex-col justify-center">{words}</div>}
-                <button type="button" onClick={() => dropFilter(i)} aria-label={'Take the filter off: ' + p.label + p.sep + p.rest} data-testid="also-filter-remove"
-                  className="w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground rounded-r-lg touch-manipulation hover:bg-muted hover:text-foreground">
-                  <X className="w-4 h-4" />
-                </button>
-              </li>
+              <Item key={i} data-testid="also-filter" data-index={i} label={<FilterWords p={p} />} ids={{ open: 'also-filter-open', remove: 'also-filter-remove' }}
+                onOpen={opens ? () => onOpen({ what: 'filter', index: i, also: a.key }) : null}
+                onRemove={() => dropFilter(i)} removeLabel={'Count them all again: ' + p.label + p.sep + p.rest} />
             )
           })}
         </ul>
       )}
       {readers.length > 0 && (
-        <p className="text-[11px] text-muted-foreground leading-snug" data-testid="also-readers">
-          Used by {readers.map(v => valueName(catalogue, spec, v)).join(', ')}: taking it out stops {readers.length === 1 ? 'that calculation' : 'those calculations'} working.
+        <p className={quiet} data-testid="also-readers">
+          Used by {readers.map(v => valueName(catalogue, spec, v)).join(', ')}: taking it out stops {readers.length === 1 ? 'that figure' : 'those figures'} working.
         </p>
       )}
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => onAdd('values', a.key)} disabled={room.values <= 0 || !subject?.base} data-testid="also-add-value" className={addBtn}>
-          <Plus className="w-3.5 h-3.5" /> Figure
-        </button>
-        <button type="button" onClick={() => onAdd('filters', a.key)} disabled={a.filters.length >= LIMITS.filters || !subject?.base} data-testid="also-add-filter" className={addBtn}>
-          <Plus className="w-3.5 h-3.5" /> Filter
-        </button>
-        <button type="button" onClick={() => onChange(removeAlso(spec, a.key))} data-testid="also-remove" className={cn(addBtn, 'text-red-700')}>
-          <X className="w-3.5 h-3.5" /> Take it out
-        </button>
+      <div className="flex flex-wrap gap-2">
+        <AddBtn onClick={() => onAdd('values', a.key)} disabled={room.values <= 0 || !subject?.base} data-testid="also-add-value">Add a figure</AddBtn>
+        <AddBtn onClick={() => onAdd('filters', a.key)} disabled={a.filters.length >= LIMITS.filters || !subject?.base} data-testid="also-add-filter">Count only some</AddBtn>
+        <Btn kind="quiet" onClick={takeOff(() => onChange(removeAlso(spec, a.key)))} data-testid="also-remove" className="text-red-700"><X className="w-4 h-4" /> Take it out</Btn>
       </div>
     </div>
   )
@@ -398,65 +362,92 @@ function AlsoCard({ catalogue, spec, a, onChange, onOpen, onAdd, venues, currenc
 function AlsoPart({ catalogue, spec, onChange, onOpen, onAdd, venues, currency }) {
   if (spec.kind === 'matrix') {
     return (
-      <section className="rounded-xl border bg-muted/40 p-2 space-y-1" data-testid="setup-also">
-        <Heading>Figures from other subjects</Heading>
-        <p className="text-[11px] text-muted-foreground leading-snug" data-testid="also-matrix">
-          A table across can&apos;t have figures from other subjects. Move what is across the top down to the rows to add some.
-        </p>
-      </section>
+      <p className={quiet} data-testid="also-matrix">
+        A report with columns across the top can&apos;t have figures from other subjects. Take those columns off to add some.
+      </p>
     )
   }
   const also = spec.also || []
   return (
-    <section className="rounded-xl border bg-muted/40 p-2 space-y-2" data-testid="setup-also">
-      <Heading extra={(
-        <button type="button" onClick={() => onOpen({ what: 'also' })} disabled={roomLeft(spec).also <= 0} data-testid="also-add" className={addBtn}>
-          <Plus className="w-3.5 h-3.5" /> Add
-        </button>
-      )}>Figures from other subjects</Heading>
-      <p className="text-[11px] text-muted-foreground leading-snug">
+    <div className="space-y-3" data-testid="setup-also">
+      <p className={quiet}>
         {also.length
-          ? 'Lined up by the report\'s rows. The report\'s period and venues apply to them too.'
+          ? 'They sit beside the report\'s own figures, on the row they belong to. The report\'s days and venues apply to them too.'
           : 'Put another subject\'s figures beside these: the hours on the rota beside sales, or the weather. Up to ' + LIMITS.also + '.'}
       </p>
       {also.map(a => (
         <AlsoCard key={a.key} catalogue={catalogue} spec={spec} a={a} onChange={onChange} onOpen={onOpen} onAdd={onAdd} venues={venues} currency={currency} />
       ))}
-    </section>
+      <AddBtn onClick={() => onOpen({ what: 'also' })} disabled={roomLeft(spec).also <= 0} data-testid="also-add">Add another subject</AddBtn>
+    </div>
   )
 }
 
-// A shelf: a drop target with its entries and an Add button.
-function Shelf({ shelf, title, hint, empty, ids, children, onAdd, addLabel = 'Add', full, extra, foot, over, dimmed }) {
-  const { setNodeRef } = useDroppable({ id: 'shelf:' + shelf })
+// The days and the venues: what the report starts with, and how each is asked for.
+function WhenPart({ catalogue, spec, filters, inputs, starts, onStart, onChange, onOpen, onVenues, venues, today, currency }) {
+  const subject = catalogue.subjects[spec.subject]
+  const twoOf = type => inputs.filter(i => i.type === type).length > 1
+  const dated = filters.some(x => x.f.field === 'date' || x.f.op === 'in_period')
+  const placed = filters.some(x => x.f.field !== 'date' && x.f.op !== 'in_period')
+  const noDays = !!subject?.dated && !dated
+  const noVenues = !!onVenues && !placed && venues.length > 1
+  if (!filters.length && !noDays && !noVenues) return null
+  const asks = filters.some(x => x.f.param && (x.f.op === 'in_period' || venues.length > 1))
   return (
-    <section ref={setNodeRef} data-testid={'shelf-' + shelf} data-over={over ? '1' : '0'}
-      className={cn('rounded-xl border p-2 space-y-2 transition-colors', over ? 'border-primary bg-primary/5' : 'bg-muted/40', dimmed && 'opacity-40')}>
-      <Heading extra={(
-        <span className="flex items-center gap-1.5">
-          {extra}
-          <button type="button" onClick={onAdd} disabled={full} data-testid={'shelf-add-' + shelf} className={addBtn}>
-            <Plus className="w-3.5 h-3.5" /> {addLabel}
-          </button>
-        </span>
-      )}>{title}</Heading>
-      {hint && <p className="text-[11px] text-muted-foreground leading-snug">{hint}</p>}
-      {ids ? (
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          <ul className="space-y-1.5">{children}</ul>
-        </SortableContext>
-      ) : <ul className="space-y-1.5">{children}</ul>}
-      {empty && <p className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground" data-testid="shelf-empty">{empty}</p>}
-      {foot}
-    </section>
+    <Line title={subject?.dated ? (venues.length > 1 && (placed || noVenues) ? 'For these days and venues' : 'For these days') : 'For these venues'} testid="setup-when"
+      hint={asks ? 'What it opens with. Whoever opens it can pick others.' : null}
+      empty={noDays ? 'Every day there is.' : null}
+      add={(noDays || noVenues) && (
+        <div className="flex flex-wrap gap-2">
+          {noDays && <Btn onClick={() => onOpen({ what: 'filter', path: 'date' })} data-testid="when-add-days"><CalendarDays className="w-4 h-4" /> Choose the days</Btn>}
+          {noVenues && <AddBtn onClick={onVenues} data-testid="when-add-venues">Ask which venues</AddBtn>}
+        </div>
+      )}>
+      {filters.length > 0 && (
+        <ul className="space-y-2" data-testid="builder-starts">
+          {filters.map(({ f, i }) => {
+            const input = f.param ? inputs.find(x => x.key === f.param) : null
+            const p = filterParts(catalogue, spec.subject, f, { params: spec.params, venues, currency })
+            const words = p.label + p.sep + p.rest
+            const found = resolvePath(catalogue, spec.subject, f.field)
+            const open = found.ok && found.kind === 'field' ? () => onOpen({ what: 'filter', index: i }) : null
+            const drop = () => onChange(removeFilter(spec, i))
+            // Asked each time: its own button says what it starts with.
+            if (input && (input.type === 'period' || venues.length > 1)) {
+              return (
+                <li key={i} data-testid="shelf-entry" data-kind="filter" data-index={i}>
+                  <span className="flex items-center gap-1">
+                    <span className="flex-1 min-w-0 flex">
+                      <ParamInputs catalogue={catalogue} inputs={[twoOf(input.type) ? { ...input, named: true } : input]} values={starts} venues={venues} today={today} currency={currency} onChange={onStart} />
+                    </span>
+                    <IconBtn icon={X} label={input.type === 'period' ? 'Take the days off: every day counts' : 'Take the venues off: every venue counts'} onClick={takeOff(drop)} data-testid="shelf-remove" />
+                  </span>
+                  {open && <Btn kind="quiet" onClick={open} data-testid="shelf-open" className="-ml-2 font-normal text-muted-foreground underline underline-offset-2">Always these days, or ask?</Btn>}
+                </li>
+              )
+            }
+            return (
+              <Item key={i} data-testid="shelf-entry" data-kind="filter" data-index={i} label={<FilterWords p={p} />}
+                sub={f.param ? null : 'Always, whoever opens it'} onOpen={open} onRemove={drop} removeLabel={'Take this off: ' + words} />
+            )
+          })}
+        </ul>
+      )}
+    </Line>
   )
 }
 
-export default function SetUp({ catalogue, spec, onChange, onOpen, onAdd, onKind, venues = [], currency, dragNode = null, dragAlso = null, overShelf = null, className }) {
+// ── The panel ────────────────────────────────────────────────
+
+export default function SetUp({
+  catalogue, spec, onChange, onOpen, onAdd, onKind, onVenues = null, venues = [], currency, today, inputs = [], starts = {}, onStart, foot = null,
+  dragNode = null, dragAlso = null, overShelf = null, className,
+}) {
   const subject = catalogue.subjects[spec.subject]
   const list = spec.kind === 'list'
   const room = roomLeft(spec)
   const one = subject?.one || 'row'
+  const what = lowerFirst(subject?.label || 'rows')
   const dim = shelf => !!dragNode && !accepts(dragNode, shelf, spec, dragAlso)
 
   // The line under a grouping: what it is when its heading doesn't say (a
@@ -469,17 +460,23 @@ export default function SetUp({ catalogue, spec, onChange, onOpen, onAdd, onKind
     const own = pathLabel(catalogue, spec.subject, r.field)
     const parts = []
     if (r.label || (by && bucket !== 'day')) parts.push(by ? own + ', ' + by : own)
-    else if (by) parts.push('By day')
-    if (spec.totals.subtotals.includes(rowId(r))) parts.push('Subtotal after each')
-    return parts.join(' · ')
+    else if (by) parts.push('Day by day')
+    if (spec.totals.subtotals.includes(rowId(r))) parts.push(parts.length ? 'with a total after each' : 'With a total after each')
+    return parts.join(', ')
   }
-  // A figure of another subject of the report says whose it is.
+  // A figure of another subject of the report says whose it is; one with a name of its own, what it is.
   const valueSub = v => [
     v.from ? 'From ' + lowerFirst(alsoName(catalogue, (spec.also || []).find(a => a.key === v.from))) : '',
-    v.calc ? v.calc : valueKindText(v), v.hidden ? 'Not shown' : '',
-  ].filter(Boolean).join(' · ')
+    v.calc ? v.calc : v.measure && !v.label ? '' : v.label ? valueName(catalogue, spec, { ...v, label: '' }) : valueKindText(v),
+    v.hidden ? 'Not shown, only used to work others out' : '',
+  ].filter(Boolean).join('. ')
 
-  // ── Sort ──
+  // ── Filters: the days and venues have a line of their own ──
+  const filters = spec.filters.map((f, i) => ({ f, i }))
+  const when = filters.filter(({ f }) => isWhenOrWhere(spec, f, catalogue))
+  const only = filters.filter(x => !when.includes(x))
+
+  // ── Order ──
   const choices = sortChoices(catalogue, spec)
   const labelOfSort = by => choices.find(c => c.by === by)?.label || pathLabel(catalogue, spec.subject, by)
   const sort = spec.sort.slice(0, SORT_LEVELS)
@@ -503,230 +500,235 @@ export default function SetUp({ catalogue, spec, onChange, onOpen, onAdd, onKind
   const drillRows = spec.drill?.rows || []
   const grouped = new Set([...spec.rows, ...spec.columns].map(rowId))
   const usual = subject?.list || []            // the usual columns of a list of these, for this role
-  const what = lowerFirst(subject?.label || 'rows')
   const columnName = path => pathLabel(catalogue, spec.subject, path)
 
-  return (
-    <div className={cn('p-3 space-y-3', className)} data-testid="setup">
-      <section className="space-y-1.5" data-testid="setup-kind">
-        <Heading>Kind of report</Heading>
-        <Segmented value={list ? 'list' : 'summary'} onChange={onKind} className="w-full [&>button]:h-12 [&>button]:flex-1"
-          options={[{ value: 'summary', label: 'Summary' }, { value: 'list', label: 'List' }]} />
-        <p className="text-[11px] text-muted-foreground leading-snug">
-          {list ? 'One row for each ' + one + ', with the columns you pick.' : 'Figures added up, by whatever you group them by.'}
-        </p>
-      </section>
-
-      <Shelf shelf="rows" title={list ? 'Columns' : 'Rows'} onAdd={() => onAdd('rows')} full={room.rows <= 0}
-        hint={list ? 'Left to right, in this order.' : 'What each row is: a day, a dish, a server.'}
-        empty={!spec.rows.length ? (list ? 'No columns yet. Add one, or drag a field here.' : 'Not grouped: one row with the totals. Add a grouping, or drag a field here.') : null}
-        ids={spec.rows.map(r => 'row:' + rowId(r))} over={overShelf === 'rows'} dimmed={dim('rows')}>
+  const rowsLine = (
+    <Line shelf="rows" title={list ? 'Show these columns' : 'With a row for each'} over={overShelf === 'rows'} dimmed={dim('rows')}
+      empty={!spec.rows.length ? (list ? 'No columns yet.' : 'Nothing: the report is one row with the totals.') : null}
+      add={<AddBtn onClick={() => onAdd('rows')} disabled={room.rows <= 0} data-testid="shelf-add-rows">{list ? 'Add a column' : spec.rows.length ? 'Split it further' : 'Split it by something'}</AddBtn>}>
+      <Entries ids={spec.rows.map(r => 'row:' + rowId(r))}>
         {spec.rows.map(r => (
           <Entry key={rowId(r)} id={'row:' + rowId(r)} kind="row" label={rowName(catalogue, spec.subject, r)} sub={rowSub(r)}
             onOpen={() => onOpen({ what: 'row', where: 'rows', id: rowId(r) })} onRemove={() => onChange(removeRow(spec, rowId(r)))} />
         ))}
-      </Shelf>
+      </Entries>
+    </Line>
+  )
 
-      {!list && (
-        <Shelf shelf="columns" title="Across the top" onAdd={() => onAdd('columns')} full={room.columns <= 0 || (spec.also || []).length > 0}
-          hint={spec.columns.length ? 'Each one becomes a set of columns.' : null}
-          empty={spec.columns.length ? null : (spec.also || []).length
-            ? 'Nothing across the top: a report with figures from other subjects can\'t have anything there.'
-            : 'Nothing across the top. Put a grouping here to compare side by side (two at most).'}
-          ids={spec.columns.map(r => 'col:' + rowId(r))} over={overShelf === 'columns'} dimmed={dim('columns')}>
-          {spec.columns.map(r => (
-            <Entry key={rowId(r)} id={'col:' + rowId(r)} kind="column" label={rowName(catalogue, spec.subject, r)} sub={rowSub(r)}
-              onOpen={() => onOpen({ what: 'row', where: 'columns', id: rowId(r) })} onRemove={() => onChange(removeColumn(spec, rowId(r)))} />
-          ))}
-        </Shelf>
-      )}
-
-      {!list && (
-        <Shelf shelf="values" title="Values" onAdd={() => onAdd('values')} full={room.values <= 0}
-          hint="What is added up in each row."
-          empty={!spec.values.length ? 'No values yet. Add a figure, or drag one here.' : null}
-          ids={spec.values.map(v => 'val:' + v.key)} over={overShelf === 'values'} dimmed={dim('values')}
-          extra={(
-            <button type="button" onClick={() => onOpen({ what: 'calc' })} disabled={room.values <= 0} data-testid="shelf-add-calc" className={addBtn}
-              title="A value worked out from the others">
-              <Calculator className="w-3.5 h-3.5" /> Calculation
-            </button>
-          )}>
-          {spec.values.map(v => (
-            <Entry key={v.key} id={'val:' + v.key} kind={v.calc ? 'calc' : 'value'} label={valueName(catalogue, spec, v)} sub={valueSub(v)}
-              onOpen={() => onOpen({ what: 'value', key: v.key })} onRemove={() => onChange(removeValue(spec, v.key))} />
-          ))}
-        </Shelf>
-      )}
-
-      <Shelf shelf="filters" title="Filters" onAdd={() => onAdd('filters')} full={room.filters <= 0}
-        hint={'Which ' + lowerFirst(subject?.label || 'rows') + ' count.'}
-        empty={!spec.filters.length ? 'No filters: everything counts.' : null}
-        over={overShelf === 'filters'} dimmed={dim('filters')}>
-        {spec.filters.map((f, i) => {
-          const p = filterParts(catalogue, spec.subject, f, { params: spec.params, venues, currency })
-          const found = f.field ? resolvePath(catalogue, spec.subject, f.field) : null
-          // A plain filter on a field opens its window; the venues filter and
-          // filters made of several parts are read here and taken off here.
-          const opens = !!found?.ok && found.kind === 'field'
-          const words = (
-            <>
-              <span className="block text-sm leading-tight break-words">
-                {p.label && <span className="font-medium">{p.label}</span>}{p.label ? p.sep : ''}{p.rest}
-              </span>
-              {f.param && <span className="block text-[11px] text-muted-foreground leading-tight mt-0.5">Asked each time the report is opened</span>}
-            </>
-          )
-          return (
-            <li key={i} className="flex items-stretch rounded-lg border bg-background" data-testid="shelf-entry" data-kind="filter" data-index={i}>
-              {opens ? (
-                <button type="button" onClick={() => onOpen({ what: 'filter', index: i })} data-testid="shelf-open"
-                  className="flex-1 min-w-0 min-h-[48px] px-3 py-1.5 text-left rounded-l-lg touch-manipulation hover:bg-muted">{words}</button>
-              ) : <div className="flex-1 min-w-0 min-h-[48px] px-3 py-1.5 flex flex-col justify-center">{words}</div>}
-              <button type="button" onClick={() => onChange(removeFilter(spec, i))} aria-label={'Take the filter off: ' + p.label + p.sep + p.rest} data-testid="shelf-remove"
-                className="w-12 min-h-[48px] shrink-0 flex items-center justify-center text-muted-foreground rounded-r-lg touch-manipulation hover:bg-muted hover:text-foreground">
-                <X className="w-4 h-4" />
-              </button>
-            </li>
-          )
-        })}
-      </Shelf>
-
-      {!list && <AlsoPart catalogue={catalogue} spec={spec} onChange={onChange} onOpen={onOpen} onAdd={onAdd} venues={venues} currency={currency} />}
-
-      <section className="rounded-xl border bg-muted/40 p-2 space-y-2" data-testid="setup-sort">
-        <Heading extra={sort.length < SORT_LEVELS && sort.length < choices.length && (
-          <button type="button" onClick={addSort} data-testid="sort-add" className={addBtn}><Plus className="w-3.5 h-3.5" /> {sort.length ? 'Then by' : 'Add'}</button>
-        )}>Sort</Heading>
-        {!sort.length && <p className="text-[11px] text-muted-foreground leading-snug">{list ? 'As the rows come: newest first where they have a date.' : 'In the order of the first grouping.'}</p>}
-        {sort.map((s, i) => (
-          <div key={s.by} className="flex items-center gap-1.5" data-testid="sort-level">
-            <select value={s.by} onChange={e => setSortAt(i, { by: e.target.value })} aria-label={i ? 'Then sort by' : 'Sort by'} data-testid="sort-by"
-              className={cn(inputCls, 'h-12 flex-1 min-w-0 px-2')}>
-              {!choices.some(c => c.by === s.by) && <option value={s.by}>{labelOfSort(s.by)}</option>}
-              {freeChoices(i).map(c => <option key={c.by} value={c.by}>{c.label}</option>)}
-            </select>
-            <select value={s.dir} onChange={e => setSortAt(i, { dir: e.target.value })} aria-label="Which way" data-testid="sort-dir"
-              className={cn(inputCls, 'h-12 w-[6.5rem] shrink-0 px-2')}>
-              <option value="asc">Low to high</option>
-              <option value="desc">High to low</option>
-            </select>
-            <button type="button" onClick={() => onChange(setSort(spec, spec.sort.filter((_, n) => n !== i)))} aria-label={'Stop sorting by ' + labelOfSort(s.by)} data-testid="sort-remove"
-              className="w-12 h-12 shrink-0 flex items-center justify-center text-muted-foreground rounded-lg touch-manipulation hover:bg-muted">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        ))}
+  return (
+    <div className={cn('p-3 space-y-3', className)} data-testid="setup">
+      <section className="space-y-1.5" data-testid="setup-kind">
+        <Segmented value={list ? 'list' : 'summary'} onChange={onKind} label="Kind of report" className={wide}
+          options={[{ value: 'summary', label: 'Summary' }, { value: 'list', label: 'List' }]} />
+        <p className={quiet}>{list ? 'One row for each ' + one + ', with the columns you pick.' : 'Figures added up: by day, by dish, by anything.'}</p>
       </section>
 
       {!list && (
-        <section className="rounded-xl border bg-muted/40 p-2 space-y-2" data-testid="setup-limit">
-          <Heading>Show</Heading>
-          <Segmented value={limit ? limit.which : 'all'} onChange={pickLimit} disabled={!canLimit} className="w-full [&>button]:h-12 [&>button]:flex-1"
-            options={[{ value: 'all', label: 'Every row' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom' }]} />
-          {!canLimit && <p className="text-[11px] text-muted-foreground leading-snug">The top or bottom few need a grouping and a value to rank them by.</p>}
-          {limit && (
-            <>
-              <div className="flex items-center gap-1.5">
-                <CountBox value={limit.n} max={LIMITS.top} label="How many rows" testId="limit-n" onChange={n => onChange(setLimit(spec, { ...limit, n }))} />
-                <span className="text-xs text-muted-foreground shrink-0">by</span>
-                <select value={limit.by || ''} onChange={e => onChange(setLimit(spec, { ...limit, by: e.target.value }))} aria-label="Ranked by" data-testid="limit-by"
-                  className={cn(inputCls, 'h-12 flex-1 min-w-0 px-2')}>
-                  {shown.map(v => <option key={v.key} value={v.key}>{valueName(catalogue, spec, v)}</option>)}
-                </select>
-              </div>
-              <label className="flex items-center gap-3 min-h-[48px] cursor-pointer touch-manipulation">
-                <input type="checkbox" checked={!!limit.rest} data-testid="limit-rest" className="w-5 h-5 shrink-0"
-                  onChange={e => onChange(setLimit(spec, { ...limit, rest: e.target.checked ? 'Everything else' : '' }))} />
-                <span className="text-sm">A row for everything else</span>
-              </label>
-              {limit.rest && (
-                <WordsBox value={limit.rest} label="What everything else is called" placeholder="Everything else" maxLength={LIMITS.label} testId="limit-rest-name"
-                  onChange={text => { if (text.trim()) onChange(setLimit(spec, { ...limit, rest: text })) }} />
-              )}
-              <p className="text-[11px] text-muted-foreground leading-snug">
-                The {limit.n} {limit.which === 'top' ? 'highest' : 'lowest'} are kept; they come in the order set under Sort.
-              </p>
-            </>
-          )}
-        </section>
+        <Line shelf="values" title="Show these figures" over={overShelf === 'values'} dimmed={dim('values')}
+          empty={!spec.values.length ? 'No figures yet.' : null}
+          add={<AddBtn onClick={() => onAdd('values')} disabled={room.values <= 0} data-testid="shelf-add-values">Add a figure</AddBtn>}>
+          <Entries ids={spec.values.map(v => 'val:' + v.key)}>
+            {spec.values.map(v => (
+              <Entry key={v.key} id={'val:' + v.key} kind={v.calc ? 'calc' : 'value'} label={valueName(catalogue, spec, v)} sub={valueSub(v)}
+                onOpen={() => onOpen({ what: 'value', key: v.key })} onRemove={() => onChange(removeValue(spec, v.key))} />
+            ))}
+          </Entries>
+        </Line>
       )}
+      {rowsLine}
 
-      <section className="rounded-xl border bg-muted/40 p-2 space-y-1" data-testid="setup-totals">
-        <Heading>Totals</Heading>
-        <label className="flex items-center gap-3 min-h-[48px] cursor-pointer touch-manipulation">
-          <input type="checkbox" checked={spec.totals.grand} onChange={e => onChange(setTotals(spec, { grand: e.target.checked }))} data-testid="totals-grand" className="w-5 h-5 shrink-0" />
-          <span className="text-sm">A total row at the bottom</span>
-        </label>
-        {!list && spec.rows.length > 1 && !spec.limit && (
-          <p className="text-[11px] text-muted-foreground leading-snug">For a subtotal after each group, tap a grouping in Rows.</p>
-        )}
-      </section>
+      <WhenPart catalogue={catalogue} spec={spec} filters={when} inputs={inputs} starts={starts} onStart={onStart} onChange={onChange} onOpen={onOpen}
+        onVenues={onVenues} venues={venues} today={today} currency={currency} />
 
-      {!list && (
-        <section className="rounded-xl border bg-muted/40 p-2 space-y-2" data-testid="setup-compare">
-          <Heading>Compare with</Heading>
-          <select value={spec.compare?.with || ''} onChange={e => onChange(setCompare(spec, e.target.value || null))} disabled={!!compareWhy && !spec.compare}
-            aria-label="Compare with" data-testid="compare-with" className={cn(inputCls, 'h-12 disabled:opacity-50')}>
-            <option value="">Nothing</option>
-            {COMPARE_WITH.map(k => <option key={k} value={k}>{COMPARE_LABELS[k]}</option>)}
-          </select>
-          {compareWhy && <p className={cn('text-[11px] leading-snug', spec.compare ? 'text-amber-800' : 'text-muted-foreground')} data-testid="compare-why">{compareWhy}.</p>}
-          {!compareWhy && spec.compare && <p className="text-[11px] text-muted-foreground leading-snug">Each value gets the earlier period beside it and the change.</p>}
-        </section>
-      )}
-
-      {!list && <ChartPart catalogue={catalogue} spec={spec} onChange={onChange} />}
-
-      {list && <OpenPart catalogue={catalogue} spec={spec} onChange={onChange} />}
-
-      {!list && (
-        <div className="space-y-3" data-testid="setup-drill">
-          <Shelf shelf="drill" title="Tap a row: break it down by" onAdd={() => onAdd('drill')} full={drillRoom(spec) <= 0}
-            hint={down.length ? 'A tapped row shows the same figures by one of these. Each can be used once on the way down.' : null}
-            empty={!down.length ? 'Nothing yet. Add a field (a dish, a server, the hour) and a row of the report can be tapped to see its figures by it.' : null}
-            ids={down.map(x => 'drill:' + rowId(x))} over={overShelf === 'drill'} dimmed={dim('drill')}>
-            {down.map(x => {
-              const id = rowId(x)
-              const buckets = pathUses(catalogue, spec.subject, x.field).buckets || []
+      <Line shelf="filters" title={only.length ? 'Counting only' : 'Counting'} over={overShelf === 'filters'} dimmed={dim('filters')}
+        empty={!only.length ? 'All of the ' + what + '.' : null}
+        add={<AddBtn onClick={() => onAdd('filters')} disabled={room.filters <= 0} data-testid="shelf-add-filters">{only.length ? 'Narrow it down more' : 'Count only some'}</AddBtn>}>
+        {only.length > 0 && (
+          <Entries>
+            {only.map(({ f, i }) => {
+              const p = filterParts(catalogue, spec.subject, f, { params: spec.params, venues, currency })
+              const found = f.field ? resolvePath(catalogue, spec.subject, f.field) : null
+              // A plain filter on a field opens its window; filters made of
+              // several parts are read here and taken off here.
               return (
-                <DrillEntry key={id} id={'drill:' + id} kind="drill" label={rowName(catalogue, spec.subject, x)}
-                  sub={grouped.has(id) ? 'The report is grouped by this already' : ''}
-                  buckets={buckets} bucket={x.bucket || 'day'} onBucket={bucket => onChange(updateDrillLevel(spec, id, { bucket }))}
-                  onRemove={() => onChange(removeDrillLevel(spec, id))} />
+                <Item key={i} data-testid="shelf-entry" data-kind="filter" data-index={i} label={<FilterWords p={p} />}
+                  sub={f.param ? 'Asked each time the report is opened' : null}
+                  onOpen={found?.ok && found.kind === 'field' ? () => onOpen({ what: 'filter', index: i }) : null}
+                  onRemove={() => onChange(removeFilter(spec, i))} removeLabel={'Take this off: ' + p.label + p.sep + p.rest} />
               )
             })}
-          </Shelf>
+          </Entries>
+        )}
+      </Line>
 
-          {drillRows.length ? (
-            <Shelf shelf="drillrows" title="Tap a row: show the rows" onAdd={() => onAdd('drillrows')} full={drillRows.length >= LIMITS.drill_rows}
-              hint={'The ' + what + ' behind a tapped row are listed with these columns, left to right.'}
-              ids={drillRows.map(path => 'drillrow:' + path)} over={overShelf === 'drillrows'} dimmed={dim('drillrows')}
-              foot={usual.length > 0 && (
-                <button type="button" onClick={() => onChange(setDrillRows(spec, []))} data-testid="drill-rows-usual" className={cn(addBtn, 'w-full justify-center')}>
-                  <Undo2 className="w-3.5 h-3.5" /> Back to the usual columns
-                </button>
-              )}>
-              {drillRows.map(path => (
-                <DrillEntry key={path} id={'drillrow:' + path} kind="drillrow" label={columnName(path)}
-                  onRemove={() => onChange(setDrillRows(spec, drillRows.filter(x => x !== path)))} />
-              ))}
-            </Shelf>
-          ) : (
-            // None chosen: the usual columns of a list of these. Choose starts from them.
-            <Shelf shelf="drillrows" title="Tap a row: show the rows" addLabel={usual.length ? 'Choose' : 'Add'}
-              onAdd={() => (usual.length ? onChange(setDrillRows(spec, usual)) : onAdd('drillrows'))}
-              over={overShelf === 'drillrows'} dimmed={dim('drillrows')}>
-              <li className="rounded-lg border border-dashed px-3 py-3 text-xs text-muted-foreground leading-snug" data-testid="drill-rows-usual-note">
-                {usual.length
-                  ? <>The {what} behind a tapped row are listed with their usual columns: {usual.map(columnName).join(', ')}. Choose to pick your own.</>
-                  : <>Your role can&apos;t see the usual columns of {what}, so a tapped row doesn&apos;t list them. Add the columns it should have.</>}
-              </li>
-            </Shelf>
+      <h2 className="text-sm font-extrabold px-1 pt-2">How it looks</h2>
+      {!list && <Fold id="chart" title="Chart" says={chartSays(catalogue, spec)}><ChartPart catalogue={catalogue} spec={spec} onChange={onChange} /></Fold>}
+
+      <Fold id="sort" title="Order" says={sortSays(catalogue, spec)}>
+        <div className="space-y-3" data-testid="setup-sort">
+          {!sort.length && <p className={quiet}>{sortSays(catalogue, spec)}.</p>}
+          {sort.map((s, i) => {
+            const ways = orderWords(catalogue, spec, s.by)
+            return (
+              <div key={s.by} className="space-y-1.5" data-testid="sort-level">
+                <div className="flex items-center gap-1">
+                  <Pick value={s.by} onChange={v => setSortAt(i, { by: v })} label={i ? 'Then in order of' : 'In order of'} data-testid="sort-by" className="flex-1 min-w-0">
+                    {!choices.some(c => c.by === s.by) && <option value={s.by}>{labelOfSort(s.by)}</option>}
+                    {freeChoices(i).map(c => <option key={c.by} value={c.by}>{c.label}</option>)}
+                  </Pick>
+                  <IconBtn icon={X} label={'Stop putting it in order of ' + labelOfSort(s.by)} onClick={takeOff(() => onChange(setSort(spec, spec.sort.filter((_, n) => n !== i))))} data-testid="sort-remove" />
+                </div>
+                <Pick value={s.dir} onChange={v => setSortAt(i, { dir: v })} label="Which way" data-testid="sort-dir" className="w-full"
+                  options={[{ value: 'asc', label: ways.asc }, { value: 'desc', label: ways.desc }]} />
+              </div>
+            )
+          })}
+          {sort.length < SORT_LEVELS && sort.length < choices.length && (
+            <AddBtn onClick={addSort} data-testid="sort-add">{sort.length ? 'Then by something else' : 'Choose the order'}</AddBtn>
           )}
-          <OpenPart catalogue={catalogue} spec={spec} onChange={onChange} />
         </div>
+      </Fold>
+
+      {!list && (
+        <Fold id="limit" title="How many rows" says={limitSays(catalogue, spec)}>
+          <div className="space-y-3" data-testid="setup-limit">
+            <Segmented value={limit ? limit.which : 'all'} onChange={pickLimit} disabled={!canLimit} label="How many rows" className={wide}
+              options={[{ value: 'all', label: 'Every row' }, { value: 'top', label: 'Top few' }, { value: 'bottom', label: 'Bottom few' }]} />
+            {!canLimit && <p className={quiet}>The top or bottom few need a row for each of something, and a figure to go by.</p>}
+            {limit && (
+              <>
+                <div className="flex items-center gap-2">
+                  <CountBox value={limit.n} max={LIMITS.top} label="How many rows" testId="limit-n" onChange={n => onChange(setLimit(spec, { ...limit, n }))} />
+                  <span className="text-sm shrink-0">by</span>
+                  <Pick value={limit.by || ''} onChange={v => onChange(setLimit(spec, { ...limit, by: v }))} label="Ranked by" data-testid="limit-by" className="flex-1 min-w-0"
+                    options={shown.map(v => ({ value: v.key, label: valueName(catalogue, spec, v) }))} />
+                </div>
+                <Check checked={!!limit.rest} testid="limit-rest" label="A last row for everything else"
+                  onChange={v => onChange(setLimit(spec, { ...limit, rest: v ? 'Everything else' : '' }))} />
+                {limit.rest && (
+                  <WordsBox value={limit.rest} label="What everything else is called" placeholder="Everything else" maxLength={LIMITS.label} testId="limit-rest-name"
+                    onChange={text => { if (text.trim()) onChange(setLimit(spec, { ...limit, rest: text })) }} />
+                )}
+                <p className={quiet}>The {limit.n} {limit.which === 'top' ? 'highest' : 'lowest'} are kept, and shown in the order set under Order.</p>
+              </>
+            )}
+          </div>
+        </Fold>
       )}
+
+      <Fold id="totals" title="Totals" says={totalsSays(catalogue, spec)}>
+        <div className="space-y-1" data-testid="setup-totals">
+          <Check checked={spec.totals.grand} onChange={v => onChange(setTotals(spec, { grand: v }))} testid="totals-grand" label="A total row at the bottom" />
+          {!list && spec.rows.length > 1 && !spec.limit && (
+            <p className={quiet}>For a total after each {lowerFirst(rowName(catalogue, spec.subject, spec.rows[0]))}, tap it under With a row for each.</p>
+          )}
+        </div>
+      </Fold>
+
+      {(!list || openChoices(catalogue, spec).choices.length > 0) && <h2 className="text-sm font-extrabold px-1 pt-2">If you need more</h2>}
+      {!list && (
+        <>
+          <ShelfFold id="columns" shelf="columns" title="Columns across the top" says={columnsSays(catalogue, spec)} added={spec.columns.length}
+            over={overShelf === 'columns'} dimmed={dim('columns')}>
+            <Line bare shelf="columns" over={overShelf === 'columns'}
+              hint={(spec.also || []).length ? 'Not with figures from other subjects.' : 'A column for each of something, to compare side by side: dishes down, venues across. Two at most.'}
+              add={<AddBtn onClick={() => onAdd('columns')} disabled={room.columns <= 0 || (spec.also || []).length > 0} data-testid="shelf-add-columns">Add a column for each</AddBtn>}>
+              {spec.columns.length > 0 && (
+                <Entries ids={spec.columns.map(r => 'col:' + rowId(r))}>
+                  {spec.columns.map(r => (
+                    <Entry key={rowId(r)} id={'col:' + rowId(r)} kind="column" label={rowName(catalogue, spec.subject, r)} sub={rowSub(r)}
+                      onOpen={() => onOpen({ what: 'row', where: 'columns', id: rowId(r) })} onRemove={() => onChange(removeColumn(spec, rowId(r)))} />
+                  ))}
+                </Entries>
+              )}
+            </Line>
+          </ShelfFold>
+
+          <Fold id="compare" title="Compare with before" says={compareSays(catalogue, spec)}>
+            <div className="space-y-2" data-testid="setup-compare">
+              <Pick value={spec.compare?.with || ''} onChange={v => onChange(setCompare(spec, v || null))} disabled={!!compareWhy && !spec.compare}
+                label="Compare with" data-testid="compare-with" className="w-full"
+                options={[{ value: '', label: 'Nothing' }, ...COMPARE_WITH.map(k => ({ value: k, label: COMPARE_LABELS[k] }))]} />
+              {compareWhy
+                ? <p className={spec.compare ? 'text-sm text-amber-800' : quiet} data-testid="compare-why">{plainly(compareWhy)}.</p>
+                : <p className={quiet}>Each figure gets the earlier one beside it, and the change.</p>}
+            </div>
+          </Fold>
+
+          <Fold id="calc" title="Worked-out figures" says={calcSays(catalogue, spec)}>
+            <p className={quiet}>A figure made from the others: a share of the total, one divided by another, a running total. It then sits with the figures above.</p>
+            <Btn onClick={() => onOpen({ what: 'calc' })} disabled={room.values <= 0} data-testid="shelf-add-calc"><Calculator className="w-4 h-4" /> Work one out</Btn>
+          </Fold>
+
+          <Fold id="also" title="Figures from other subjects" says={alsoSays(catalogue, spec)}>
+            <AlsoPart catalogue={catalogue} spec={spec} onChange={onChange} onOpen={onOpen} onAdd={onAdd} venues={venues} currency={currency} />
+          </Fold>
+
+          <ShelfFold id="drill" shelf="drill" title="Tapping a row" says={tapSays(catalogue, spec)} added={down.length}
+            over={overShelf === 'drill'} dimmed={dim('drill')}>
+            <div className="space-y-4" data-testid="setup-drill">
+              <Line bare shelf="drill" title="Split a tapped row by" over={overShelf === 'drill'} dimmed={dim('drill')}
+                hint={down.length ? 'Whoever taps a row picks one of these to see its figures by.' : 'Nothing yet. With a dish, a server or the hour here, a row can be tapped to see its figures by it.'}
+                add={<AddBtn onClick={() => onAdd('drill')} disabled={drillRoom(spec) <= 0} data-testid="shelf-add-drill">Add one</AddBtn>}>
+                {down.length > 0 && (
+                  <Entries ids={down.map(x => 'drill:' + rowId(x))}>
+                    {down.map(x => {
+                      const id = rowId(x)
+                      const buckets = pathUses(catalogue, spec.subject, x.field).buckets || []
+                      const label = rowName(catalogue, spec.subject, x)
+                      return (
+                        <Entry key={id} id={'drill:' + id} kind="drill" label={label} ids={{ name: 'drill-entry-name' }} subId="drill-entry-sub"
+                          sub={grouped.has(id) ? 'The report has a row for each already' : ''} onRemove={() => onChange(removeDrillLevel(spec, id))}>
+                          {buckets.length > 0 && (
+                            <Pick value={x.bucket || 'day'} onChange={bucket => onChange(updateDrillLevel(spec, id, { bucket }))} label={'Group ' + label + ' by'} data-testid="drill-bucket"
+                              className="w-[6.5rem] shrink-0 self-center px-2" options={buckets.map(b => ({ value: b, label: BUCKET_LABELS[b] }))} />
+                          )}
+                        </Entry>
+                      )
+                    })}
+                  </Entries>
+                )}
+              </Line>
+
+              {drillRows.length ? (
+                <Line bare shelf="drillrows" title={'List the ' + what + ' with'} over={overShelf === 'drillrows'} dimmed={dim('drillrows')}
+                  add={(
+                    <div className="flex flex-wrap gap-2">
+                      <AddBtn onClick={() => onAdd('drillrows')} disabled={drillRows.length >= LIMITS.drill_rows} data-testid="shelf-add-drillrows">Add a column</AddBtn>
+                      {usual.length > 0 && <Btn kind="quiet" onClick={() => onChange(setDrillRows(spec, []))} data-testid="drill-rows-usual"><Undo2 className="w-4 h-4" /> Back to the usual columns</Btn>}
+                    </div>
+                  )}>
+                  <Entries ids={drillRows.map(path => 'drillrow:' + path)}>
+                    {drillRows.map(path => (
+                      <Entry key={path} id={'drillrow:' + path} kind="drillrow" label={columnName(path)} ids={{ name: 'drill-entry-name' }}
+                        onRemove={() => onChange(setDrillRows(spec, drillRows.filter(x => x !== path)))} />
+                    ))}
+                  </Entries>
+                </Line>
+              ) : (
+                // None chosen: the usual columns of a list of these. Choose starts from them.
+                <Line bare shelf="drillrows" title={'List the ' + what + ' behind it'} over={overShelf === 'drillrows'} dimmed={dim('drillrows')}
+                  add={(
+                    <Btn onClick={() => (usual.length ? onChange(setDrillRows(spec, usual)) : onAdd('drillrows'))} data-testid="shelf-add-drillrows">
+                      {usual.length ? 'Choose the columns' : 'Add a column'}
+                    </Btn>
+                  )}>
+                  <p className={quiet} data-testid="drill-rows-usual-note">
+                    {usual.length
+                      ? 'With their usual columns: ' + usual.map(columnName).join(', ') + '.'
+                      : 'Your role can\'t see the usual columns, so nothing is listed. Add the columns it should have.'}
+                  </p>
+                </Line>
+              )}
+              <OpenPart catalogue={catalogue} spec={spec} onChange={onChange} />
+            </div>
+          </ShelfFold>
+        </>
+      )}
+      {list && openChoices(catalogue, spec).choices.length > 0 && (
+        <Fold id="open" title="Tapping a row" says={tapSays(catalogue, spec)}><OpenPart catalogue={catalogue} spec={spec} onChange={onChange} /></Fold>
+      )}
+      {foot}
     </div>
   )
 }

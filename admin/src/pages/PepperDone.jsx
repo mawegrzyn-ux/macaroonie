@@ -64,7 +64,7 @@ export default function PepperDone({ embedded = false }) {
         <div className="rounded-lg border bg-background p-3 flex flex-wrap items-center gap-2" data-testid="done-filters">
           <select value={venueId} onChange={e => setVenueId(e.target.value)} aria-label="Venue"
             className="min-h-[48px] rounded-md border bg-background px-3 text-sm touch-manipulation" data-testid="done-venue">
-            <option value="">All venues</option>
+            <option value="">Every venue</option>
             {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
           <div className="flex flex-wrap items-center gap-1">
