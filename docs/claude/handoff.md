@@ -8,8 +8,11 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 23 Dec 2026 at about 11:35Z, after the Pepper and kiosk work the owner asked for that
-morning was merged, each piece on their "merge when green" with every check green on the merged head:
+Last written: 23 Dec 2026 at about 13:45Z, after inventory wave 5 (margins and prices, with the
+paid-price alerts and the alerts' basis setting) was merged on the owner's "merge when green": #697,
+merged 13:06Z as ca74170, migration 402, outstanding item 535. Its own handoff notes never reached
+`main` (the wave 5 session's push of its handoff branch was refused), so the session that builds
+wave 6 wrote this one. Before that, on 23 Dec:
 - Pepper, four sessions side by side: #685 (search in Earlier chats, picture limits, Office app
   downloads; migration 396), #687 (Now and After on more cards, the cards report; migration 397),
   #686 and #692 (a chart or table saved as a report or a dashboard tile; ten more evaluation tasks)
@@ -165,10 +168,14 @@ Questions put to the owner with no answer yet, and the work that stops until the
     with recipes (wave 4, built in #691), `count-undo` with counts (wave 6), `receipt-split` with
     invoices and expenses (wave 9). The owner confirmed on 23 Dec, relayed by the session that
     started wave 3b: "Keep the ideas, merge #688": the three built stay; leave `speed-at-scale`, `quick-order-layouts` and `basket-more` for later. A small idea
-    that would hold its wave up moves to the next wave, said in the pull request;
+    that would hold its wave up moves to the next wave, said in the pull request. As relayed to wave 6
+    (23 Dec, from the session that built waves 1 to 3), the owner kept only the three built, so
+    `count-undo` is not built in wave 6;
   - answered on 23 Dec: price creep alerts get a group setting for the basis they follow
     (`inventory.alerts-basis-decision`, `docs/claude/outstanding/stock.md` item 531), list prices
     the default, built in wave 5 with margins and prices;
+  - answered on 23 Dec, after wave 5 merged: "keep the paid-price alerts, start wave 6". The
+    alerts on prices paid that #697 built stay as they are;
   - answered on 23 Dec: the waves stay one after another (waves 6 to 9 are not run side by side
     yet);
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
@@ -200,22 +207,22 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   before and after go to the owner after the look and the shell.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
   `docs/claude/estimates.md`.
-- **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3, and
-  _01N2DW322hosRtqVcm4M2YPp, waves 3b and 4): merged waves 1 to 4 on 23 Dec: #678, #682, #683,
-  #688 (wave 3b: meal deal and stock-item allergen checks, allergen reports by venue,
-  `inventory.partial-accept-memory`, migration 399; merged 10:15Z as d160e61) and #691 (wave 4,
-  recipe editing and reading, with `matrix-own-venues` and `yield-from-pepper-marked`, migration
-  400; merged 10:43Z as e8bc8d9), both merged in the owner's name after this session's merge was
-  refused by auto mode. Estimate rows IF1 to IF5; outstanding items 530 to 534. Being built since
-  10:47Z in session_01N2DW2zjvV5FMW2yfJvaYty (branch claude/inventory-margins-w5): 5, margins and
-  prices, with the price alerts' basis setting
-  (`inventory.alerts-basis-decision`, list prices the default). Not started, in this order:
-  6, counts, waste and transfers,
-  with `count-undo`; 7, usage, variance and food cost; 8, ordering from suppliers; 9, catalogue,
-  invoices and returns, with `receipt-split`; 10, Pepper for stock and costing; 11, production and
-  labels; 12, venues per person, central kitchen and franchisor recipes. Its numbers: outstanding
-  535 to 559; a migration takes the next number above main's highest when its branch starts
-  (main's highest is 401 after #689), checked again before pushing. Its wave branches are removed.
+- **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3;
+  _01N2DW322hosRtqVcm4M2YPp, waves 3b and 4; _01N2DW2zjvV5FMW2yfJvaYty, wave 5): merged waves 1 to
+  5 on 23 Dec: #678, #682, #683, #688 (wave 3b, migration 399), #691 (wave 4, migration 400) and
+  #697 (wave 5, margins and prices with the alerts' basis setting, list prices the default, and the
+  paid-price alerts, which the owner keeps; migration 402; merged 13:06Z as ca74170; outstanding
+  item 535). Estimate rows IF1 to IF5 and wave 5's. Being built since 13:33Z in
+  session_01N2DW2zS1TbkQE2SpwTffyr (branch claude/inventory-w6): 6, counts, waste and transfers
+  (`count-moment`, `count-lists-rota`, `stock-person`, `stock-report-values`,
+  `new-venue-stock-setup`, `waste-options`, `transfers-more`, `transfer-notices`); the owner kept
+  only partial-accept-memory, matrix-own-venues and yield-from-pepper-marked of the ideas, so
+  `count-undo` is not built. Not started, in this order: 7, usage, variance and food cost; 8,
+  ordering from suppliers; 9, catalogue, invoices and returns, with `receipt-split`; 10, Pepper for
+  stock and costing; 11, production and labels; 12, venues per person, central kitchen and
+  franchisor recipes. Its numbers: outstanding 536 to 559; a migration takes the next number above
+  main's highest when its branch starts (main's highest is 402 after #697, which `core` also used
+  for `402_core_role_underneath.sql`), checked again before pushing.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.
