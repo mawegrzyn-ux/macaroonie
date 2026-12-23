@@ -40,7 +40,7 @@ import {
 } from '@dnd-kit/sortable'
 import { restrictToVerticalAxis, restrictToParentElement } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
-import { AlertTriangle, ChevronDown, ChevronRight, Copy, GripVertical, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, GripVertical, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useApi } from '@/lib/api'
 import {
@@ -49,9 +49,12 @@ import {
 } from '@shared/combos.js'
 import { variantOptionId } from '@shared/orderPricing.js'
 import { DISPLAY_LABELS } from '@shared/kiosk.js'
+import { Fold } from './Fold'
 import { OptionPicture } from './VariantGroupsManager'
 import { Field, Input, PriceInput, formatPrice, PickScale } from './shared'
-import { IconBtn, Btn, inputCls } from '@/components/kit'
+
+const upTo = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({ value: from + i, label: String(from + i) }))
+import { Btn, Check, ConfirmDelete, ErrorNote, IconBtn, Modal, Note, Pick, Segmented, btnCls, inputCls } from '@/components/kit'
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
   const r = Math.random() * 16 | 0
@@ -130,68 +133,41 @@ export function ComboBox({ item, section, sections, variantGroups = [], readOnly
   const setCombo = patch => onChange({ combo: { mode: combo.mode || 'manual', steps, ...patch } })
 
   return (
-    <div className="rounded-md border p-3 space-y-3" data-testid="combo-box">
-      <div className="grid grid-cols-2 gap-1.5">
-        {[['dish', 'Dish'], ['combo', 'Combo']].map(([k, label]) => (
-          <button key={k} type="button" aria-pressed={(item.kind || 'dish') === k}
-            onClick={() => onChange(k === 'combo' ? { kind: 'combo', combo: item.combo || { mode: 'manual', steps: [] } } : { kind: 'dish' })}
-            className={cn('text-sm rounded-md border min-h-[44px] touch-manipulation', (item.kind || 'dish') === k ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-accent')}>
-            {label}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-3" data-testid="combo-box">
+      <Segmented value={isCombo ? 'combo' : 'dish'} label="What it is"
+        onChange={k => onChange(k === 'combo' ? { kind: 'combo', combo: item.combo || { mode: 'manual', steps: [] } } : { kind: 'dish' })}
+        options={[{ value: 'dish', label: 'A dish' }, { value: 'combo', label: 'A combo' }]} />
       {isCombo && (
         <>
-          <p className="text-[11px] text-muted-foreground">
-            A combo's price is the Price above (it can be £0). Guests and staff go through its steps; a choice's extra charge
-            and its dish's own extras add to the price. Menus and screens show the description and the price, with "from" when choices can cost more.
+          <p className="text-sm text-muted-foreground">
+            One price for a few things picked in steps: a main, a side, a drink. Its price is the Price above.
           </p>
-          <Field label="How it's used">
-            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="How it's used">
-              {[['manual', 'Manual'], ['auto', 'Automatic']].map(([k, label]) => (
-                <button key={k} type="button" aria-pressed={(combo.mode || 'manual') === k}
-                  onClick={() => setCombo({ mode: k })}
-                  className={cn('text-sm rounded-md border min-h-[44px] touch-manipulation', (combo.mode || 'manual') === k ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-accent')}>
-                  {label}
-                </button>
+          {steps.length > 0 && (
+            <ol className="rounded-xl divide-y bg-background overflow-hidden" data-testid="combo-summary">
+              {steps.map((s, i) => (
+                <li key={s.id} className="px-3 py-2 text-sm">
+                  <span className="font-semibold">{i + 1}. {s.name || 'Choice ' + (i + 1)}</span>
+                  <span className="text-muted-foreground">, {stepRule({ min: s.min ?? 1, max: s.max ?? 1 }).toLowerCase()}{s.when ? ', only sometimes' : ''}</span>
+                  <span className="block text-muted-foreground truncate">{(s.options || []).map(o => optionLabel(o, index)).join(', ') || 'Nothing to pick yet'}</span>
+                </li>
               ))}
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {combo.mode === 'auto'
-                ? 'Chosen with its button, and also applied by itself when an order has its dishes as separate items (on the till and online), whenever that makes the order cheaper. The items stay as they were entered.'
-                : 'Only when it is chosen: its own button, or "Make it a combo" on a dish already on a till order.'}
-            </p>
-          </Field>
-          <div className="space-y-1" data-testid="combo-summary">
-            {steps.length === 0 && <p className="text-xs text-muted-foreground">No steps yet.</p>}
-            {steps.map((s, i) => (
-              <div key={s.id} className="text-xs flex gap-2">
-                <span className="font-medium w-5 text-right shrink-0">{i + 1}.</span>
-                <span className="flex-1 min-w-0">
-                  <span className="font-medium">{s.name || 'Choice ' + (i + 1)}</span>
-                  <span className="text-muted-foreground"> · {stepRule({ min: s.min ?? 1, max: s.max ?? 1 })}{s.when ? ' · only sometimes' : ''}</span>
-                  <span className="block text-muted-foreground truncate">{(s.options || []).map(o => optionLabel(o, index)).join(', ') || 'No choices'}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-          {from && (
-            <p className="text-xs" data-testid="combo-from">
-              Shown as <span className="font-semibold">{from.varies ? 'from ' : ''}{formatPrice(from.pence)}</span>
-            </p>
+            </ol>
           )}
-          {problems.length > 0 && (
-            <ul className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md p-2 space-y-0.5" data-testid="combo-problems">
-              {problems.map(p => <li key={p} className="flex gap-1"><AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />{p}</li>)}
-            </ul>
-          )}
+          {problems.length > 0 && <Note testid="combo-problems">{problems.map(p => <span key={p} className="block">{p}</span>)}</Note>}
           {/* The dish panel is a disabled fieldset when read only, which would
-              disable a <button>: View steps is a div with the button role. */}
-          <div role="button" tabIndex={0} onClick={() => setOpen(true)}
+              disable a <button>: this is a div with the button role. */}
+          <div role="button" tabIndex={0} onClick={() => setOpen(true)} data-testid="combo-steps-open"
             onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(true) } }}
-            className="w-full text-sm border rounded-md min-h-[44px] bg-background hover:bg-accent touch-manipulation font-medium flex items-center justify-center cursor-pointer">
-            {readOnly ? 'View steps' : 'Edit steps'}
+            className={btnCls(steps.length || readOnly ? 'plain' : 'next', 'w-full cursor-pointer select-none')}>
+            {readOnly ? 'Look at the steps' : steps.length ? 'Change the steps' : 'Add the steps'}
           </div>
+          {from && steps.length > 0 && <p className="text-sm" data-testid="combo-from">Menus show it as <b>{from.varies ? 'from ' : ''}{formatPrice(from.pence)}</b>.</p>}
+          <Field label="When it is used" hint={combo.mode === 'auto'
+            ? 'It has its button, and an order that holds its dishes one by one gets it too, on the till and online, whenever that costs the guest less.'
+            : 'When someone picks it: its own button, or Make it a combo on a dish already on a till order.'}>
+            <Segmented value={combo.mode === 'auto' ? 'auto' : 'manual'} label="When it is used" onChange={k => setCombo({ mode: k })}
+              options={[{ value: 'manual', label: 'When it is picked' }, { value: 'auto', label: 'By itself too' }]} />
+          </Field>
         </>
       )}
       {/* Outside the dish panel (a disabled fieldset when read only). */}
@@ -214,8 +190,9 @@ function useDnd() {
 
 function Grip({ handle, label }) {
   return (
+    // kit-ok: the grip of a card that opens, which SortableRows can't hold
     <button type="button" ref={handle.setActivatorNodeRef} {...handle.attributes} {...handle.listeners} aria-label={label}
-      className="w-10 min-h-[44px] flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none text-muted-foreground hover:text-foreground">
+      className="w-11 min-h-[48px] flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing touch-none text-muted-foreground hover:text-foreground">
       <GripVertical className="w-4 h-4" />
     </button>
   )
@@ -234,7 +211,6 @@ function Sortable({ id, disabled, children }) {
 export function ComboStepsModal({ item, index, library = [], readOnly, onChange, onClose }) {
   const steps = item.combo?.steps || []
   const [openId, setOpenId] = useState(steps[0]?.id || null)
-  const [confirmDel, setConfirmDel] = useState(null)
   const sensors = useDnd()
   const setStep = (i, patch) => onChange(steps.map((s, j) => (j === i ? { ...s, ...patch } : s)))
   const add = () => { const s = emptyStep(); onChange([...steps, s]); setOpenId(s.id) }
@@ -242,7 +218,6 @@ export function ComboStepsModal({ item, index, library = [], readOnly, onChange,
     const gone = steps[i].id
     // Conditions on the removed step go with it.
     onChange(steps.filter((_, j) => j !== i).map(s => (s.when?.step_id === gone ? { ...s, when: null } : s)))
-    setConfirmDel(null)
   }
   const onDragEnd = ({ active, over }) => {
     if (!over || active.id === over.id) return
@@ -253,51 +228,35 @@ export function ComboStepsModal({ item, index, library = [], readOnly, onChange,
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-3xl flex flex-col max-h-[85vh]" role="dialog" aria-label={'Steps of ' + (item.name || 'combo')}>
-        <div className="flex items-center gap-2 px-5 py-3 section-head shrink-0">
-          <div className="flex-1 min-w-0">
-            <h2 className="text-sm font-semibold truncate">Steps: {item.name || 'Combo'}</h2>
-            <p className="text-xs text-muted-foreground">In order. Drag the grip to move a step.</p>
-          </div>
-          <IconBtn icon={X} label="Close" onClick={onClose} />
-        </div>
-        {/* The scroll is on a div: a fieldset can't scroll in Chromium. */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
-        <fieldset disabled={readOnly} className="p-5 space-y-3 m-0 border-0 min-w-0">
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
-            <SortableContext items={steps.map(s => s.id)} strategy={verticalListSortingStrategy}>
-              <div className="space-y-3">
-                {steps.map((s, i) => (
-                  <Sortable key={s.id} id={s.id} disabled={readOnly}>
-                    {handle => (
-                      <StepCard step={s} index={i} steps={steps} itemIndex={index} library={library} readOnly={readOnly} handle={handle}
-                        open={readOnly || openId === s.id} onToggle={() => setOpenId(openId === s.id ? null : s.id)}
-                        confirmDel={confirmDel === s.id} onAskDel={() => setConfirmDel(s.id)} onCancelDel={() => setConfirmDel(null)}
-                        onRemove={() => remove(i)} onChange={patch => setStep(i, patch)} selfId={item.id} />
-                    )}
-                  </Sortable>
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
-          {!readOnly && steps.length < 12 && (
-            <Btn onClick={add}>
-              <Plus className="w-4 h-4" /> Add a step
-            </Btn>
-          )}
-        </fieldset>
-        </div>
-        <div className="px-5 py-3 border-t flex items-center gap-3 shrink-0">
-          <p className="text-[11px] text-muted-foreground flex-1">Changes are kept in this menu. Save the menu to keep them.</p>
-          <Btn kind="main" onClick={onClose}>Done</Btn>
-        </div>
-      </div>
-    </div>
+    <Modal wide title={'The steps of ' + (item.name || 'this combo')} onClose={onClose} dirty={false} testid="combo-steps"
+      footer={<>
+        <Btn kind="main" onClick={onClose}>Done</Btn>
+        {!readOnly && <span className="flex-1 self-center text-sm text-muted-foreground">Save the menu afterwards to keep them.</span>}
+      </>}>
+      <fieldset disabled={readOnly} className="space-y-3 min-w-0">
+        {!steps.length && <p className="text-sm text-muted-foreground">Each step is one thing the guest picks: the main, then the side, then the drink.</p>}
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
+          <SortableContext items={steps.map(s => s.id)} strategy={verticalListSortingStrategy}>
+            <div className="space-y-3">
+              {steps.map((s, i) => (
+                <Sortable key={s.id} id={s.id} disabled={readOnly}>
+                  {handle => (
+                    <StepCard step={s} index={i} steps={steps} itemIndex={index} library={library} readOnly={readOnly} handle={handle}
+                      open={readOnly || openId === s.id} onToggle={() => setOpenId(openId === s.id ? null : s.id)}
+                      onRemove={() => remove(i)} onChange={patch => setStep(i, patch)} selfId={item.id} />
+                  )}
+                </Sortable>
+              ))}
+            </div>
+          </SortableContext>
+        </DndContext>
+        {!readOnly && steps.length < 12 && <Btn kind={steps.length ? 'plain' : 'next'} onClick={add} data-testid="combo-step-add"><Plus className="w-4 h-4" /> {steps.length ? 'Another step' : 'Add the first step'}</Btn>}
+      </fieldset>
+    </Modal>
   )
 }
 
-function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, open, onToggle, confirmDel, onAskDel, onCancelDel, onRemove, onChange, selfId }) {
+function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, open, onToggle, onRemove, onChange, selfId }) {
   const options = step.options || []
   const min = step.min ?? 1
   const max = step.max ?? 1
@@ -316,126 +275,51 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
   const sectionsLeft = Object.values(itemIndex.sectionsById).filter(sec => !options.some(o => o.type === 'section' && o.section_id === sec.id))
 
   return (
-    <div className="border rounded-lg bg-background" data-testid="combo-step">
-      <div className="flex items-center gap-1 pr-2">
+    <div className="rounded-xl bg-muted" data-testid="combo-step">
+      <div className="flex items-center gap-1 px-1">
         {!readOnly && <Grip handle={handle} label={'Drag to move ' + (step.name || 'step')} />}
-        <button type="button" onClick={onToggle} className="flex-1 min-w-0 flex items-center gap-2 text-left min-h-[48px] px-1">
-          {open ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
-          <span className="text-sm font-semibold truncate">{index + 1}. {step.name || 'New step'}</span>
-          <span className="text-xs text-muted-foreground shrink-0">{stepRule({ min, max })} · {choices.length} choice{choices.length === 1 ? '' : 's'}</span>
-        </button>
-        {!readOnly && (confirmDel ? (
-          <span className="flex items-center gap-1 text-xs">
-            <Btn kind="danger" onClick={onRemove}>Remove step</Btn>
-            <Btn onClick={onCancelDel}>Keep</Btn>
+        {/* kit-ok: a heading that opens its part */}
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-2 text-left min-h-[56px] px-1 touch-manipulation">
+          <span className="flex-1 min-w-0">
+            <span className="block text-base font-extrabold break-words">{index + 1}. {step.name || 'New step'}</span>
+            <span className="block text-sm text-muted-foreground">{stepRule({ min, max })}{choices.length ? ' from ' + choices.length : ', nothing to pick yet'}</span>
           </span>
-        ) : (
-          <IconBtn icon={Trash2} label="Remove step" danger onClick={onAskDel} />
-        ))}
+          {open ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
+        </button>
+        {!readOnly && <ConfirmDelete label={'Remove ' + (step.name || 'step')} confirmLabel="Yes, remove it" onConfirm={onRemove} />}
       </div>
       {open && (
-        <div className="px-4 pb-4 space-y-3 border-t pt-3">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="Step name">
-              <Input value={step.name} maxLength={60} onChange={e => onChange({ name: e.target.value })} placeholder="e.g. Choose your side" />
+        <div className="px-4 pb-4 space-y-4">
+          <div className="flex flex-wrap gap-4">
+            <Field label="Name" className="flex-1 min-w-[14rem]">
+              <Input value={step.name} maxLength={60} onChange={e => onChange({ name: e.target.value })} placeholder="e.g. Choose your side" aria-label="Step name" />
             </Field>
-            <Field label="How many">
+            <Field label="How many are picked">
               <div className="flex items-center gap-2 text-sm">
-                <select value={min} aria-label="At least" onChange={e => { const v = Number(e.target.value); onChange({ min: v, max: Math.max(v, max), ...(v > 0 ? { ask: 'always' } : {}) }) }}
-                  className={cn(inputCls, 'w-auto')}>
-                  {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-                <span>to</span>
-                <select value={max} aria-label="At most" onChange={e => { const v = Number(e.target.value); onChange({ max: v, min: Math.min(v, min) }) }}
-                  className={cn(inputCls, 'w-auto')}>
-                  {Array.from({ length: 10 }, (_, n) => <option key={n + 1} value={n + 1}>{n + 1}</option>)}
-                </select>
-                <span className="text-muted-foreground text-xs">{min === 0 ? 'optional' : ''}</span>
+                At least
+                <Pick value={min} label="At least" options={upTo(0, 10)} onChange={x => { const v = Number(x); onChange({ min: v, max: Math.max(v, max), ...(v > 0 ? { ask: 'always' } : {}) }) }} />
+                at most
+                <Pick value={max} label="At most" options={upTo(1, 10)} onChange={x => { const v = Number(x); onChange({ max: v, min: Math.min(v, min) }) }} />
               </div>
             </Field>
           </div>
-          <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1">
-            <Check checked={!!step.repeat} onChange={v => onChange({ repeat: v })} label="The same choice more than once" hint="e.g. 2 x Cola" />
-            <Check checked={step.auto !== false} onChange={v => onChange({ auto: v })} label="Pick it by itself when there's one choice" hint="The step is filled in and skipped" />
-            {min === 0 && (
-              <Check checked={step.ask === 'button'} onChange={v => onChange({ ask: v ? 'button' : 'always' })}
-                label="Don't open it: show a button" hint={'"+ ' + (step.name || 'step') + '" opens it'} />
-            )}
-          </div>
-          <Field label="On a kiosk, the choices show as">
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="How a kiosk shows the choices">
-              {[[null, 'As the kiosk design says'], ...STEP_DISPLAYS.map(k => [k, DISPLAY_LABELS[k]])].map(([k, l]) => (
-                <button key={k || 'design'} type="button" aria-pressed={(step.display || null) === k} data-testid="combo-step-display" data-display={k || ''}
-                  onClick={() => onChange({ display: k })}
-                  className={cn('text-xs rounded-md border px-3 min-h-[40px] touch-manipulation',
-                    (step.display || null) === k ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                  {l}
-                </button>
-              ))}
-            </div>
-            <div className="mt-2 space-y-1.5" role="group" aria-label="Picks on the meal's photo">
-              <p className="text-xs">Picks on the meal's photo (kiosks)</p>
-              <div className="flex flex-wrap gap-2">
-                {[[null, 'No'], ['split', 'Split the photo'], ['corner', 'Small in the corner']].map(([k, l]) => (
-                  <button key={k || 'off'} type="button" aria-pressed={(step.pick_photo || null) === k} data-testid="combo-step-pick-photo" data-value={k || ''}
-                    onClick={() => onChange({ pick_photo: k })}
-                    className={cn('text-xs rounded-md border px-3 min-h-[40px] touch-manipulation',
-                      (step.pick_photo || null) === k ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-              {step.pick_photo === 'corner' && (
-                <PickScale value={step.pick_scale ?? null} onChange={v => onChange({ pick_scale: v })} testid="combo-step-pick-scale" />
-              )}
-              <p className="text-[11px] text-muted-foreground">Split: one pick's picture in place of the photo, several side by side with a torn edge (with the other split steps). Corner: small in the photo's corner, at its Size in the corner. Each choice's On meal picture is used (else its tile picture, or the dish's own photo).</p>
-            </div>
-          </Field>
-          {earlier.length > 0 && (
-            <Field label="When it shows">
-              <select value={step.when?.step_id || ''} aria-label="When it shows"
-                onChange={e => onChange({ when: e.target.value ? { step_id: e.target.value, option_ids: [] } : null })}
-                className={inputCls}>
-                <option value="">Always</option>
-                {earlier.map((s, k) => <option key={s.id} value={s.id}>Only after step {k + 1}: {s.name || 'Choice ' + (k + 1)}</option>)}
-              </select>
-              {cond && (
-                <div className="mt-2">
-                  <p className="text-[11px] text-muted-foreground mb-1">…when one of these is picked there (none ticked = anything):</p>
-                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Picked in that step">
-                    {(cond.options || []).map(o => {
-                      const on = step.when.option_ids.includes(o.id)
-                      return (
-                        <button key={o.id} type="button" aria-pressed={on}
-                          onClick={() => onChange({ when: { ...step.when, option_ids: on ? step.when.option_ids.filter(x => x !== o.id) : [...step.when.option_ids, o.id] } })}
-                          className={cn('text-xs rounded-full border px-3 min-h-[36px] touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background')}>
-                          {optionLabel(o, itemIndex)}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-            </Field>
-          )}
-
           <div>
-            <p className="text-xs font-medium mb-1">Choices and extra charges</p>
+            <p className="text-sm font-medium mb-1">What can be picked, and what it adds to the price</p>
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} modifiers={[restrictToVerticalAxis, restrictToParentElement]}>
               <SortableContext items={options.map(o => o.id)} strategy={verticalListSortingStrategy}>
-                <div className="space-y-1.5">
+                <div className="rounded-xl border divide-y overflow-hidden bg-background empty:hidden">
                   {options.map((o, j) => (
                     <Sortable key={o.id} id={o.id} disabled={readOnly}>
                       {h => (
-                        <div className="flex items-start gap-1 border rounded-md bg-muted/30 pr-1" data-testid="combo-choice">
+                        <div className="flex items-start gap-1 bg-background py-1.5 pr-1" data-testid="combo-choice">
                           {!readOnly && <Grip handle={h} label={'Drag to move ' + optionLabel(o, itemIndex)} />}
                           <div className="flex-1 min-w-0 py-1.5 space-y-1">
                             {o.type === 'custom' ? (
                               <div className="flex items-start gap-2">
-                                <OptionPicture caption="Tile" url={o.image_url} onChange={url => setOption(j, { image_url: url })} scope="menu:item"
+                                <OptionPicture caption="On its tile" url={o.image_url} onChange={url => setOption(j, { image_url: url })} scope="menu:item"
                                   disabled={readOnly} label="picture on the choice's tile" testId="combo-choice-image" />
-                                <OptionPicture caption="On meal" url={o.photo_url} onChange={url => setOption(j, { photo_url: url })} scope="menu:item"
-                                  disabled={readOnly} label="picture on the meal's photo" testId="combo-choice-photo" />
+                                <OptionPicture caption="On the combo" url={o.photo_url} onChange={url => setOption(j, { photo_url: url })} scope="menu:item"
+                                  disabled={readOnly} label="picture on the combo's photo" testId="combo-choice-photo" />
                                 <div className="flex-1 min-w-0 space-y-1.5">
                                   <div className="grid grid-cols-2 gap-1.5">
                                     <Input value={o.label || ''} maxLength={80} onChange={e => setOption(j, { label: e.target.value })} placeholder="Name, e.g. Surprise toy" aria-label="Choice name" />
@@ -448,21 +332,21 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
                             ) : (
                               <div className="flex items-center gap-2">
                                 {o.type === 'item' && (
-                                  <OptionPicture caption="On meal" url={o.photo_url} onChange={url => setOption(j, { photo_url: url })} scope="menu:item"
-                                    disabled={readOnly} label="picture on the meal's photo (none = the dish's photo)" testId="combo-choice-photo" />
+                                  <OptionPicture caption="On the combo" url={o.photo_url} onChange={url => setOption(j, { photo_url: url })} scope="menu:item"
+                                    disabled={readOnly} label="picture on the combo's photo (none = the dish's photo)" testId="combo-choice-photo" />
                                 )}
                                 <div className="min-w-0 flex-1">
-                                  <p className={cn('text-sm truncate min-h-[36px] flex items-center min-w-0', o.type === 'item' && !itemIndex.itemsById[o.item_id] && 'text-amber-700')}>
+                                  <p className={cn('text-base font-semibold min-h-[48px] flex flex-wrap items-center gap-x-2 min-w-0 break-words', o.type === 'item' && !itemIndex.itemsById[o.item_id] && 'text-amber-700')}>
                                     {optionLabel(o, itemIndex)}
-                                    {o.type === 'section' && <span className="ml-2 text-[11px] text-muted-foreground">({(itemIndex.sectionItems[o.section_id] || []).filter(id => itemIndex.itemsById[id]?.kind !== 'combo').length} dishes)</span>}
+                                    {o.type === 'section' && <span className="text-sm font-normal text-muted-foreground">{(itemIndex.sectionItems[o.section_id] || []).filter(id => itemIndex.itemsById[id]?.kind !== 'combo').length} dishes</span>}
                                   </p>
                                   <DealOptionsButton option={o} groups={groupsOfChoice(o, itemIndex, library)} library={library} onOpen={() => setDealFor(o.id)} />
                                 </div>
                               </div>
                             )}
                           </div>
-                          <PriceInput pence={o.price_pence || null} onChange={p => setOption(j, { price_pence: p || 0 })} placeholder="+£0.00"
-                            className="w-24 font-mono mt-1.5" aria-label={'Extra charge for ' + optionLabel(o, itemIndex)} />
+                          <PriceInput pence={o.price_pence || null} onChange={p => setOption(j, { price_pence: p || 0 })} placeholder="+ 0.00"
+                            className="w-24 tabular-nums" aria-label={'Extra charge for ' + optionLabel(o, itemIndex)} />
                           {!readOnly && (
                             <IconBtn icon={X} label={'Remove ' + optionLabel(o, itemIndex)} onClick={() => onChange({ options: options.filter((_, k) => k !== j) })} className="mt-0.5" />
                           )}
@@ -473,29 +357,62 @@ function StepCard({ step, index, steps, itemIndex, library, readOnly, handle, op
                 </div>
               </SortableContext>
             </DndContext>
-            {options.length === 0 && <p className="text-[11px] text-amber-700">Add at least one choice.</p>}
             {!readOnly && (
               <div className="flex flex-wrap gap-2 mt-2">
                 <Btn onClick={() => setPicker(true)}>
-                  <Plus className="w-4 h-4" /> Dishes
+                  <Plus className="w-4 h-4" /> Dishes from this menu
                 </Btn>
                 {sectionsLeft.length > 0 && (
-                  <select value="" aria-label="Add a whole section"
-                    onChange={e => { if (e.target.value) onChange({ options: [...options, { id: newId(), type: 'section', section_id: e.target.value, price_pence: 0 }] }) }}
-                    className={cn(inputCls, 'w-auto')}>
-                    <option value="">+ A whole section…</option>
-                    {sectionsLeft.map(sec => <option key={sec.id} value={sec.id}>{sec.title || 'Untitled'}</option>)}
-                  </select>
+                  <Pick value="" label="Add a whole section" onChange={v => { if (v) onChange({ options: [...options, { id: newId(), type: 'section', section_id: v, price_pence: 0 }] }) }}
+                    options={[{ value: '', label: 'A whole section' }, ...sectionsLeft.map(sec => ({ value: sec.id, label: sec.title || 'No name' }))]} />
                 )}
                 <Btn onClick={() => onChange({ options: [...options, { id: newId(), type: 'custom', label: '', kitchen_name: '', price_pence: 0 }] })}>
-                  <Plus className="w-4 h-4" /> New choice
+                  <Plus className="w-4 h-4" /> Something not on the menu
                 </Btn>
               </div>
             )}
-            <p className="text-[11px] text-muted-foreground mt-1">
-              A whole section offers every dish in it, now and later. A new choice isn't a dish on the menu: it goes to the kitchen with the combo.
-            </p>
+            <p className="text-sm text-muted-foreground mt-1">A whole section offers every dish in it, now and later.</p>
           </div>
+          {earlier.length > 0 && (
+            <Field label="When it is asked">
+              <Pick value={step.when?.step_id || ''} label="When it shows" className="max-w-full" onChange={v => onChange({ when: v ? { step_id: v, option_ids: [] } : null })}
+                options={[{ value: '', label: 'Always' }, ...earlier.map((s, k) => ({ value: s.id, label: 'Only after step ' + (k + 1) + ', ' + (s.name || 'Choice ' + (k + 1)) }))]} />
+              {cond && (
+                <div className="mt-2" role="group" aria-label="Picked in that step">
+                  <p className="text-sm text-muted-foreground">When one of these is picked there. None ticked: whatever is picked.</p>
+                  <div className="grid sm:grid-cols-2 gap-x-6">
+                    {(cond.options || []).map(o => {
+                      const on = step.when.option_ids.includes(o.id)
+                      return <Check key={o.id} checked={on} label={optionLabel(o, itemIndex)}
+                        onChange={() => onChange({ when: { ...step.when, option_ids: on ? step.when.option_ids.filter(x => x !== o.id) : [...step.when.option_ids, o.id] } })} />
+                    })}
+                  </div>
+                </div>
+              )}
+            </Field>
+          )}
+          <div>
+            <Check checked={!!step.repeat} onChange={v => onChange({ repeat: v })} label="The same thing can be picked more than once" hint="Like 2 x Cola." />
+            <Check checked={step.auto !== false} onChange={v => onChange({ auto: v })} label="With one thing to pick, pick it and move on" />
+            {min === 0 && (
+              <Check checked={step.ask === 'button'} onChange={v => onChange({ ask: v ? 'button' : 'always' })}
+                label="Wait behind a button, don't open by itself" hint={'"+ ' + (step.name || 'step') + '" opens it.'} />
+            )}
+          </div>
+          <Fold id="combo-kiosk" title="On kiosks" says={step.display || step.pick_photo ? 'Set for this step' : 'As the kiosk design says'} testid="combo-step-kiosk">
+            <Field label="How the choices show">
+              <Segmented className="flex-wrap" value={step.display || null} label="How a kiosk shows the choices" onChange={k => onChange({ display: k })}
+                options={[[null, 'As the design says'], ...STEP_DISPLAYS.map(k => [k, DISPLAY_LABELS[k]])].map(([k, l]) => ({ value: k, label: l, testid: 'combo-step-display' }))} />
+            </Field>
+            <Field label="Picks on the combo's photo" hint={step.pick_photo === 'split' ? 'The picks take the photo\'s place: one fills it, several stand side by side.'
+              : step.pick_photo === 'corner' ? 'Each pick\'s picture sits small on the photo.' : 'The combo\'s photo stays as it is.'}>
+              <Segmented value={step.pick_photo || null} label="Picks on the combo's photo" onChange={k => onChange({ pick_photo: k })}
+                options={[[null, 'No'], ['split', 'Split the photo'], ['corner', 'Small in the corner']].map(([k, l]) => ({ value: k, label: l, testid: 'combo-step-pick-photo' }))} />
+            </Field>
+            {step.pick_photo === 'corner' && (
+              <PickScale value={step.pick_scale ?? null} onChange={v => onChange({ pick_scale: v })} testid="combo-step-pick-scale" />
+            )}
+          </Fold>
         </div>
       )}
       {picker && createPortal(
@@ -553,8 +470,8 @@ function groupsOfChoice(o, itemIndex, library) {
   return [...out.values()]
 }
 
-/** "Lemon pepper, BBQ, Atomic +£0.50 · choose 1" (charges only for options that add to the price). */
-const askedText = c => c.options.map(o => o.label + (c.mode === 'extra' && o.price_pence > 0 ? ' +' + formatPrice(o.price_pence) : '')).join(', ') + ' · ' + stepRule(c).toLowerCase()
+/** "Lemon pepper, BBQ, Atomic +£0.50. Choose 1" (charges only for options that add to the price). */
+const askedText = c => c.options.map(o => o.label + (c.mode === 'extra' && o.price_pence > 0 ? ' +' + formatPrice(o.price_pence) : '')).join(', ') + '. ' + stepRule(c)
 
 /** The deal's own charges, for the summary: "Atomic +£0.50, Garlic free", or "3 charges". */
 function pricesText(ch, asked) {
@@ -582,7 +499,7 @@ function dealGroup(group, change, library) {
   })[0] || null
 }
 
-/** "Flavour: 3 of 4 · Dip: not asked · Sauce: Meal sauce instead", or '' when the deal changes nothing. */
+/** "Flavour: 3 of 4. Dip: not asked. Sauce: Meal sauce instead", or '' when the deal changes nothing. */
 function dealSummary(o, groups, library) {
   const out = []
   for (const g of groups) {
@@ -599,7 +516,7 @@ function dealSummary(o, groups, library) {
     else if (ch.min == null && ch.max == null) out.push(g.name + ': ' + (priced || stepRule(asked).toLowerCase()))
     else out.push(g.name + ': ' + stepRule(asked).toLowerCase() + charges)
   }
-  return out.join(' · ')
+  return out.join('. ')
 }
 
 // The dish panel is a disabled fieldset for View users, which would disable
@@ -610,17 +527,17 @@ function DealOptionsButton({ option, groups, library, onOpen }) {
   return (
     <div role="button" tabIndex={0} onClick={onOpen} data-testid="combo-choice-options" data-changed={summary ? '1' : undefined}
       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }}
-      className="mt-0.5 mb-1 inline-flex items-start gap-1.5 text-xs rounded-md border px-2 py-1.5 min-h-[36px] bg-background hover:bg-accent cursor-pointer touch-manipulation max-w-full">
-      <SlidersHorizontal className="w-3.5 h-3.5 mt-[1px] shrink-0" />
+      className="mb-1 inline-flex items-start gap-2 text-sm rounded-lg border px-3 py-2 min-h-[48px] bg-background hover:bg-muted cursor-pointer touch-manipulation max-w-full">
+      <SlidersHorizontal className="w-4 h-4 mt-0.5 shrink-0" />
       <span className="min-w-0">
-        <span className="font-medium">Options in this deal</span>
+        <span className="font-medium">Its options in this combo</span>
         <span className={cn('block', summary ? 'text-foreground' : 'text-muted-foreground')}>{summary || 'As on the dish'}</span>
       </span>
     </div>
   )
 }
 
-const DEAL_MODES = [['all', 'As on the dish'], ['off', 'Leave out'], ['only', 'Only some'], ['swap', 'Another group']]
+const DEAL_MODES = [['all', 'As on the dish'], ['off', 'Don\'t ask'], ['only', 'Only some'], ['swap', 'Another group']].map(([value, label]) => ({ value, label }))
 
 /**
  * Options in this deal: each option group the choice's dishes have, asked
@@ -646,36 +563,24 @@ function DealOptionsModal({ option, title, groups, library, readOnly, onChange, 
     },
   })
   return (
-    <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-2xl flex flex-col max-h-[85vh]" role="dialog" aria-label={'Options in this deal: ' + title} data-testid="deal-options">
-        <div className="flex items-center gap-2 px-5 py-3 section-head shrink-0">
-          <div className="flex-1 min-w-0">
-            <h2 className="text-sm font-semibold truncate">Options in this deal: {title}</h2>
-            <p className="text-xs text-muted-foreground">
-              What this dish asks inside the deal, one group at a time, and what its options cost extra. It stays the menu's dish: the kitchen, stock, allergens and photos follow it.
-            </p>
-          </div>
-          <IconBtn icon={X} label="Close" onClick={onClose} />
-        </div>
-        {/* The scroll is on a div: a fieldset can't scroll in Chromium. */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          <fieldset disabled={readOnly} className="p-5 space-y-3 m-0 border-0 min-w-0">
-            {groups.map(g => (
-              <DealGroupRow key={g.key} group={g} change={changes[g.key] || null} library={library}
-                copying={copy.isPending && copy.variables === g.key} onCopy={() => copy.mutate(g.key)}
-                onChange={next => setGroup(g.key, next)} />
-            ))}
-            {copy.isError && <p className="text-xs text-destructive">{copy.error?.message || 'The group could not be copied.'}</p>}
-          </fieldset>
-        </div>
-        <div className="px-5 py-3 border-t flex items-center gap-3 shrink-0">
-          <p className="text-[11px] text-muted-foreground flex-1">
-            Change a copy's options and prices on <a href="/menus/variant-groups" target="_blank" rel="noreferrer" className="underline">Dish options</a> (opens a new tab). Save the menu to keep these.
-          </p>
-          <Btn kind="main" onClick={onClose}>Done</Btn>
-        </div>
-      </div>
-    </div>
+    <Modal wide title={title + ' in this combo'} onClose={onClose} dirty={false} testid="deal-options"
+      footer={<>
+        <Btn kind="main" onClick={onClose}>Done</Btn>
+        {!readOnly && <span className="flex-1 self-center text-sm text-muted-foreground">Save the menu afterwards to keep them.</span>}
+      </>}>
+      <p className="text-sm text-muted-foreground">
+        What this dish asks inside the combo, and what its options cost extra. A copied group&apos;s own options are changed in{' '}
+        <a href="/menus/variant-groups" target="_blank" rel="noreferrer" className="underline">Dish options</a>, which opens beside this.
+      </p>
+      <fieldset disabled={readOnly} className="space-y-3 min-w-0">
+        {groups.map(g => (
+          <DealGroupRow key={g.key} group={g} change={changes[g.key] || null} library={library}
+            copying={copy.isPending && copy.variables === g.key} onCopy={() => copy.mutate(g.key)}
+            onChange={next => setGroup(g.key, next)} />
+        ))}
+        <ErrorNote error={copy.error} />
+      </fieldset>
+    </Modal>
   )
 }
 
@@ -704,87 +609,59 @@ function DealGroupRow({ group, change, library, copying, onCopy, onChange }) {
   const base = use === 'swap' && swapTo ? libraryChoice(swapTo) : group
   const ids = change?.option_ids || []
   return (
-    <div className="border rounded-lg p-3 space-y-2.5" data-testid="deal-group" data-key={group.key} data-use={mode}>
-      <div className="flex items-baseline gap-2 flex-wrap">
-        <p className="text-sm font-semibold">{group.name}</p>
-        <p className="text-xs text-muted-foreground">On the dish: {askedText(group)}</p>
+    <div className="rounded-xl bg-muted p-4 space-y-3" data-testid="deal-group" data-key={group.key} data-use={mode}>
+      <div>
+        <p className="text-base font-extrabold">{group.name}</p>
+        <p className="text-sm text-muted-foreground">On the dish: {askedText(group)}</p>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label={'How the deal asks ' + group.name}>
-        {DEAL_MODES.map(([k, l]) => (
-          <button key={k} type="button" aria-pressed={mode === k} onClick={() => pick(k)} data-mode={k}
-            className={cn('text-xs rounded-md border px-2 min-h-[44px] touch-manipulation', mode === k ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-accent')}>
-            {l}
-          </button>
-        ))}
-      </div>
+      <Segmented value={mode} label={'How the combo asks ' + group.name} onChange={pick} options={DEAL_MODES} />
       {mode === 'only' && (
-        <div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={'Options of ' + group.name + ' in the deal'}>
+        <Field label="Which ones" hint="At least one stays.">
+          <div className="grid sm:grid-cols-2 gap-x-6" role="group" aria-label={'Options of ' + group.name + ' in the combo'}>
             {group.options.map(o => {
               const on = ids.includes(o.id)
-              const last = on && ids.length === 1
-              return (
-                <button key={o.id} type="button" aria-pressed={on} disabled={last} data-testid="deal-option"
-                  title={last ? 'Keep at least one, or choose Leave out' : undefined}
-                  onClick={() => onChange({ ...change, option_ids: on ? ids.filter(x => x !== o.id) : group.options.map(x => x.id).filter(x => x === o.id || ids.includes(x)) })}
-                  className={cn('text-xs rounded-full border px-3 min-h-[40px] touch-manipulation disabled:opacity-100 disabled:cursor-not-allowed',
-                    on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-accent line-through text-muted-foreground')}>
-                  {o.label}
-                </button>
-              )
+              return <Check key={o.id} checked={on} disabled={on && ids.length === 1} testid="deal-option" label={o.label}
+                onChange={() => onChange({ ...change, option_ids: on ? ids.filter(x => x !== o.id) : group.options.map(x => x.id).filter(x => x === o.id || ids.includes(x)) })} />
             })}
           </div>
-          <p className="text-[11px] text-muted-foreground mt-1">Tap to leave an option out of the deal; at least one stays.</p>
-        </div>
+        </Field>
       )}
       {mode === 'swap' && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <select value={change?.group_id || ''} aria-label={'Group the deal asks instead of ' + group.name} data-testid="deal-swap"
-              onChange={e => { if (e.target.value) { setWaiting(false); onChange({ use: 'swap', group_id: e.target.value, ...limits, ...(e.target.value === change?.group_id && change?.prices ? { prices: change.prices } : {}) }) } }}
-              className={cn(inputCls, 'min-w-[12rem] max-w-full w-auto')}>
-              <option value="">Choose a group…</option>
-              {others.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-              {change?.group_id && !swapTo && <option value={change.group_id}>A group that's gone</option>}
-            </select>
+            <Pick value={change?.group_id || ''} label={'Group the combo asks instead of ' + group.name} data-testid="deal-swap" className="max-w-full"
+              onChange={v => { if (v) { setWaiting(false); onChange({ use: 'swap', group_id: v, ...limits, ...(v === change?.group_id && change?.prices ? { prices: change.prices } : {}) }) } }}
+              options={[{ value: '', label: 'Choose a group' }, ...others.map(g => ({ value: g.id, label: g.name })), ...(change?.group_id && !swapTo ? [{ value: change.group_id, label: 'A group that is gone' }] : [])]} />
             {group.key !== 'variants' && (
-              <Btn busy={copying} onClick={onCopy} disabled={copying} data-testid="deal-copy">
-                {!copying && <Copy className="w-3.5 h-3.5" />} Make a copy of {group.name} for this deal
-              </Btn>
+              <Btn busy={copying} onClick={onCopy} data-testid="deal-copy">{!copying && <Copy className="w-4 h-4" />} Copy {group.name} for this combo</Btn>
             )}
           </div>
-          {change?.group_id && !swapTo && <p className="text-[11px] text-amber-700">That group was deleted: the deal leaves {group.name} out until you choose another.</p>}
+          {change?.group_id && !swapTo && <Note>That group was deleted: the combo leaves {group.name} out until you choose another.</Note>}
         </div>
       )}
       {mode !== 'off' && !(mode === 'swap' && use !== 'swap') && (
-        <div className="flex items-center gap-2 text-xs flex-wrap">
-          <span>How many</span>
-          <select value={change?.min ?? ''} aria-label={'At least, ' + group.name} onChange={e => setLimit('min', e.target.value)} data-testid="deal-min"
-            className={cn(inputCls, 'w-auto')}>
-            <option value="">As the group ({base.min})</option>
-            {Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-          <span>to</span>
-          <select value={change?.max ?? ''} aria-label={'At most, ' + group.name} onChange={e => setLimit('max', e.target.value)} data-testid="deal-max"
-            className={cn(inputCls, 'w-auto')}>
-            <option value="">As the group ({base.max})</option>
-            {Array.from({ length: 10 }, (_, n) => <option key={n + 1} value={n + 1}>{n + 1}</option>)}
-          </select>
+        <div className="flex items-center gap-2 text-sm flex-wrap">
+          At least
+          <Pick value={change?.min ?? ''} label={'At least, ' + group.name} data-testid="deal-min" onChange={v => setLimit('min', v)}
+            options={[{ value: '', label: 'As the group, ' + base.min }, ...upTo(0, 10)]} />
+          at most
+          <Pick value={change?.max ?? ''} label={'At most, ' + group.name} data-testid="deal-max" onChange={v => setLimit('max', v)}
+            options={[{ value: '', label: 'As the group, ' + base.max }, ...upTo(1, 10)]} />
         </div>
       )}
       {plain && (
         <DealPrices group={plain} prices={change?.prices || {}}
           onChange={prices => onChange({ ...(change || {}), use, prices })} />
       )}
-      <p className="text-xs" data-testid="deal-asked" data-fixed={asked?.fixed ? '1' : undefined}>
+      <p className="text-sm" data-testid="deal-asked" data-fixed={asked?.fixed ? '1' : undefined}>
         {mode === 'swap' && use !== 'swap' ? <span className="text-muted-foreground">Choose the group to ask instead.</span>
-          : asked?.fixed ? <><span className="font-medium">In the deal:</span> {asked.name !== group.name ? asked.name + ': ' : ''}always {fixedText(asked)}. Guests aren't asked: it's picked for them.</>
-          : asked ? <><span className="font-medium">In the deal:</span> {asked.name !== group.name ? asked.name + ': ' : ''}{askedText(asked)}</>
-            : <span className="text-muted-foreground">Not asked in the deal.</span>}
+          : asked?.fixed ? <><span className="font-medium">In the combo:</span> {asked.name !== group.name ? asked.name + ': ' : ''}always {fixedText(asked)}. Guests aren't asked: it's picked for them.</>
+          : asked ? <><span className="font-medium">In the combo:</span> {asked.name !== group.name ? asked.name + ': ' : ''}{askedText(asked)}</>
+            : <span className="text-muted-foreground">Not asked in the combo.</span>}
       </p>
       {asked && !asked.fixed && asked.options.length === 1 && asked.min === 0 && (
-        <p className="text-[11px] text-muted-foreground" data-testid="deal-one-optional">
-          One option left, and the group is optional, so guests are still asked whether they want it. Set How many to at least 1 to always include it without asking.
+        <p className="text-sm text-muted-foreground" data-testid="deal-one-optional">
+          One option is left and nobody has to pick it, so guests are still asked. Set at least 1 to put it in without asking.
         </p>
       )}
     </div>
@@ -813,10 +690,10 @@ function DealPrices({ group, prices, onChange }) {
     <div data-testid="deal-prices" data-open={open ? '1' : undefined}>
       <div role="button" tabIndex={0} aria-expanded={open} onClick={toggle} data-testid="deal-prices-toggle"
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() } }}
-        className="inline-flex items-center gap-1.5 text-xs font-medium rounded-md px-2 -mx-2 min-h-[40px] hover:bg-accent cursor-pointer touch-manipulation">
-        {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-        Extra charges in the deal
-        <span className="font-normal text-muted-foreground">{set.length ? '· ' + set.length + ' set' : '· as on the dish'}</span>
+        className="inline-flex items-center gap-1.5 text-sm font-medium min-h-[48px] cursor-pointer select-none touch-manipulation">
+        {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        What they add to the price
+        <span className="font-normal text-muted-foreground">{set.length ? set.length + ' set' : 'as on the dish'}</span>
       </div>
       {open && (
         <div className="mt-1 space-y-1.5">
@@ -825,29 +702,20 @@ function DealPrices({ group, prices, onChange }) {
               const own = extra && o.price_pence > 0 ? '+' + formatPrice(o.price_pence) : '+£0.00'
               return (
                 <label key={o.id} className="flex items-center gap-2 min-h-[44px] min-w-0" data-testid="deal-price" data-option={o.id}>
-                  <span className="flex-1 min-w-0 truncate text-sm">{o.label}</span>
+                  <span className="flex-1 min-w-0 break-words text-sm">{o.label}</span>
                   <PriceInput pence={prices[o.id] ?? null} onChange={p => put(o.id, p)} placeholder={own}
-                    className="w-24 font-mono" aria-label={'Extra charge in the deal for ' + o.label} />
+                    className="w-24 tabular-nums" aria-label={'Extra charge in the combo for ' + o.label} />
                 </label>
               )
             })}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Charged on top of the deal&apos;s price when the option is picked; 0.00 makes it free in the deal. Empty is as on the dish
-            {extra ? ' (its own extra charge, shown in the box).' : ': these options set the dish\'s own price, which the deal\'s price replaces, so they cost nothing extra.'}
+          <p className="text-sm text-muted-foreground">
+            Added to the combo&apos;s price when it is picked. 0.00 makes it free. Empty is as on the dish
+            {extra ? ', the amount shown grey in the box.' : ', which adds nothing: the combo\'s price takes the place of the dish\'s.'}
           </p>
         </div>
       )}
     </div>
-  )
-}
-
-function Check({ checked, onChange, label, hint }) {
-  return (
-    <label className="flex items-start gap-2 text-sm min-h-[44px] touch-manipulation py-1">
-      <input type="checkbox" className="mt-1 w-4 h-4" checked={checked} onChange={e => onChange(e.target.checked)} />
-      <span>{label}{hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}</span>
-    </label>
   )
 }
 
@@ -861,41 +729,21 @@ function DishPicker({ dishes, chosen, onToggle, onClose }) {
     g.items.push(d)
   }
   return (
-    <div className="fixed inset-0 z-[60] bg-black/40 flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg flex flex-col max-h-[85vh]" role="dialog" aria-label="Choose dishes">
-        <div className="px-4 py-3 section-head flex items-center gap-2 shrink-0">
-          <p className="text-sm font-semibold flex-1">Dishes from this menu</p>
-          <IconBtn icon={X} label="Close" onClick={onClose} />
-        </div>
-        <div className="px-4 pt-3 shrink-0">
-          <div className="relative">
-            <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search dishes" className="pl-8 min-h-[44px]" autoFocus={!navigator.maxTouchPoints} />
+    <Modal title="Which dishes?" onClose={onClose} dirty={false} testid="combo-dishes"
+      footer={<Btn kind="main" onClick={onClose}>{chosen.size ? 'Use ' + chosen.size + (chosen.size === 1 ? ' dish' : ' dishes') : 'Done'}</Btn>}>
+      <label className="relative block">
+        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a dish" aria-label="Find a dish" className={cn(inputCls, 'pl-9')} autoFocus={!navigator.maxTouchPoints} />
+      </label>
+      {bySection.map(g => (
+        <div key={g.id}>
+          <p className="text-sm font-extrabold">{g.title || 'No name'}</p>
+          <div className="grid sm:grid-cols-2 gap-x-6">
+            {g.items.map(d => <Check key={d.id} checked={chosen.has(d.id)} onChange={v => onToggle(d.id, v)} label={d.name || 'No name'} />)}
           </div>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
-          {bySection.map(g => (
-            <div key={g.id}>
-              <p className="text-[11px] uppercase font-semibold text-muted-foreground tracking-wide mb-1">{g.title || 'Untitled section'}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {g.items.map(d => {
-                  const on = chosen.has(d.id)
-                  return (
-                    <button key={d.id} type="button" aria-pressed={on} onClick={() => onToggle(d.id, !on)}
-                      className={cn('text-sm rounded-full border px-3 min-h-[40px] touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-accent')}>
-                      {d.name || 'Untitled'}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
-          {!bySection.length && <p className="text-sm text-muted-foreground">No dishes match.</p>}
-        </div>
-        <div className="px-4 py-3 border-t flex justify-end shrink-0">
-          <Btn kind="main" onClick={onClose}>Done</Btn>
-        </div>
-      </div>
-    </div>
+      ))}
+      {!bySection.length && <p className="text-sm text-muted-foreground">{dishes.length ? 'No dish matches that.' : 'This menu has no dishes yet.'}</p>}
+    </Modal>
   )
 }

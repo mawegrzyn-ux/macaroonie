@@ -22,7 +22,7 @@ import { useState, useEffect, useMemo, createContext, useContext } from 'react'
 import { useSearchParams, useNavigate, Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, ArrowUpDown, Pencil, Plus, Trash2, Loader2, X, ChevronDown, ChevronRight, Printer, Image as ImageIcon, Layers, GripVertical,
+  ArrowLeft, ArrowUpDown, Pencil, Plus, Trash2, Loader2, X, ChevronDown, ChevronRight, Printer, Layers, GripVertical, Minus,
   Copy, Settings as SettingsIcon, LayoutTemplate, Leaf, EyeOff, List,
 } from 'lucide-react'
 import {
@@ -39,8 +39,7 @@ import { useUnsavedWork, useLeaveQuestion, useShellLeave } from '@/components/la
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { cn } from '@/lib/utils'
-import { MediaLibraryModal } from '@/components/media/MediaLibrary'
-import { FileDropArea } from '@/components/FileDropArea'
+import { PicturePick } from '@/components/media/PicturePick'
 import { uploadMedia } from '@/lib/fileDrop'
 import { RichTextEditor } from '@/components/RichTextEditor'
 import { Card, Field, Input, TextArea, formatPrice, PriceInput } from '@/components/menus/shared'
@@ -740,12 +739,11 @@ function MinQtyInput({ value, onChange }) {
     const next = (n || 1) + d
     onChange(next <= 1 ? null : Math.min(99, next))
   }
-  const btn = 'w-11 h-11 inline-flex items-center justify-center border rounded-md text-lg touch-manipulation disabled:opacity-40'
   return (
     <div className="inline-flex items-center gap-2">
-      <button type="button" className={btn} onClick={() => step(-1)} disabled={!n} aria-label="One less">&minus;</button>
+      <IconBtn icon={Minus} label="One less" onClick={() => step(-1)} disabled={!n} className="border bg-background" />
       <span className="min-w-[64px] text-center text-sm font-medium" aria-live="polite">{n ? n : 'None'}</span>
-      <button type="button" className={btn} onClick={() => step(1)} disabled={n >= 99} aria-label="One more">+</button>
+      <IconBtn icon={Plus} label="One more" onClick={() => step(1)} disabled={n >= 99} className="border bg-background" />
     </div>
   )
 }
@@ -770,7 +768,7 @@ function SectionDrawer({ section, menuTax, menuType = 'food', courses, onChange,
         <Field label="Name"><Input value={section.title} onChange={e => onChange({ title: e.target.value })} placeholder="e.g. Starters" /></Field>
         <Field label="A line under it"><Input value={section.subtitle || ''} onChange={e => onChange({ subtitle: e.target.value })} placeholder="e.g. All served with rice" /></Field>
         <Field label="Picture" hint="Small, beside the name.">
-          <SectionImagePicker url={section.image_url || null} onChange={image_url => onChange({ image_url })} disabled={readOnly} />
+          <span className="mr-3"><PicturePick url={section.image_url || null} onChange={image_url => onChange({ image_url })} disabled={readOnly} scope="menu:section" label="picture for this section" /></span>
         </Field>
         <Field label="Where it shows" hint={SECTION_VISIBILITY.find(o => o.key === (section.visibility || 'show')).hint}>
           <Segmented value={section.visibility || 'show'} onChange={visibility => onChange({ visibility })} disabled={readOnly} label="Where it shows" options={SECTION_VISIBILITY.map(o => ({ value: o.key, label: o.label }))} />
@@ -810,7 +808,7 @@ function ItemRow({ item, selected, onSelect }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: readOnly })
   const groups = (item.variant_groups || []).length, own = (item.variants || []).length, tags = (item.dietary || []).length
   const says = [
-    groups + own > 0 && (groups ? groups + (groups === 1 ? ' option group' : ' option groups') : own + ' options'),
+    groups + own > 0 && (groups ? groups + (groups === 1 ? ' option group' : ' option groups') : own + (own === 1 ? ' option' : ' options')),
     tags > 0 && tags + (tags === 1 ? ' allergen or diet tag' : ' allergen and diet tags'),
     item.min_order_qty > 1 && 'at least ' + item.min_order_qty + ' online',
   ].filter(Boolean).join(', ')
@@ -837,92 +835,6 @@ function ItemRow({ item, selected, onSelect }) {
         <span className="text-sm font-semibold tabular-nums shrink-0 w-16 text-right">{formatPrice(item.price_pence)}</span>
       </button>
     </div>
-  )
-}
-
-// Compact icon-style picker for a section's category image — deliberately
-// small (fits inline in the section header bar) since the image is meant
-// to render no bigger than the heading font next to it on the live site,
-// not as a hero-sized photo like a dish's ItemImagePicker.
-// A picture dropped from the computer onto a dish or section picture:
-// uploaded to the Media library (same scope as the picker) and used.
-function useDroppedPicture(scope, onChange) {
-  const api = useApi()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
-  async function onFiles(files) {
-    setBusy(true); setError(null)
-    try {
-      const item = await uploadMedia(api, files[0], scope)
-      onChange(item.url)
-    } catch (e) {
-      setError(e?.body?.error || e.message || 'Upload failed')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { busy, error, onFiles, onRefused: setError }
-}
-
-function SectionImagePicker({ url, onChange, disabled }) {
-  const [open, setOpen] = useState(false)
-  const drop = useDroppedPicture('menu:section', onChange)
-  return (
-    <>
-      <FileDropArea onFiles={drop.onFiles} onRefused={drop.onRefused} disabled={disabled || drop.busy} label={null} className="shrink-0">
-        <Btn busy={drop.busy} onClick={() => setOpen(true)} title="Category icon/image (optional): pick one, or drop a picture here">
-          {url
-              ? <img src={url} alt="" draggable={false} className="w-full h-full object-cover" />
-              : <ImageIcon className="w-4 h-4 text-muted-foreground" />}
-        </Btn>
-        {url && (
-          <button type="button" onClick={() => onChange(null)}
-            className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-background border text-destructive flex items-center justify-center shadow-sm"
-            title="Remove image">
-            <X className="w-2.5 h-2.5" />
-          </button>
-        )}
-        {drop.error && <p className="absolute left-0 top-full mt-1 w-48 z-10 text-[11px] leading-tight text-destructive bg-background">{drop.error}</p>}
-      </FileDropArea>
-      <MediaLibraryModal
-        open={open}
-        onClose={() => setOpen(false)}
-        mode="picker"
-        scope="menu:section"
-        onPick={(pickedUrl) => { onChange(pickedUrl); setOpen(false) }}
-      />
-    </>
-  )
-}
-
-function ItemImagePicker({ url, onChange, disabled }) {
-  const [open, setOpen] = useState(false)
-  const drop = useDroppedPicture('menu:item', onChange)
-  return (
-    <>
-      <FileDropArea onFiles={drop.onFiles} onRefused={drop.onRefused} disabled={disabled || drop.busy} label="Drop" className="shrink-0">
-        <Btn busy={drop.busy} onClick={() => setOpen(true)} title="Pick a photo, or drop one here" className="w-16">
-          {url
-              ? <img src={url} alt="" draggable={false} className="w-full h-full object-cover" />
-              : <ImageIcon className="w-5 h-5 text-muted-foreground" />}
-        </Btn>
-        {url && (
-          <button type="button" onClick={() => onChange(null)}
-            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-background border text-destructive flex items-center justify-center shadow-sm"
-            title="Remove image">
-            <X className="w-3 h-3" />
-          </button>
-        )}
-        {drop.error && <p className="text-[11px] text-destructive w-16 mt-1 leading-tight">{drop.error}</p>}
-      </FileDropArea>
-      <MediaLibraryModal
-        open={open}
-        onClose={() => setOpen(false)}
-        mode="picker"
-        scope="menu:item"
-        onPick={(pickedUrl) => { onChange(pickedUrl); setOpen(false) }}
-      />
-    </>
   )
 }
 
@@ -1234,8 +1146,8 @@ function AllergenPicker({ tags, item, onSet }) {
   if (!tags.length) {
     return (
       <div>
-        <p className="text-xs font-medium mb-1.5">Allergens</p>
-        <p className="text-[11px] text-muted-foreground">No allergens yet — add the 14 standard ones on Menus &gt; Allergen and diet tags.</p>
+        <p className="text-sm font-semibold mb-1.5">Allergens</p>
+        <p className="text-sm text-muted-foreground">No allergens yet. Add the 14 on Allergen and diet tags.</p>
       </div>
     )
   }
@@ -1243,16 +1155,17 @@ function AllergenPicker({ tags, item, onSet }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2 mb-1.5">
-        <p className="text-xs font-medium">Allergens</p>
-        <p className="text-[11px] text-muted-foreground">{set.length ? `${set.length} set` : 'None set'}</p>
+        <p className="text-sm font-semibold">Allergens</p>
+        <p className="text-sm text-muted-foreground">{set.length ? 'Tap again for may contain, or can be made without' : 'None set. Tap the ones it has'}</p>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         {tags.map(t => {
           const level = levelOf(item, t.code)
           return (
+            // kit-ok: one tap steps through four levels, drawn as the badge guests see
             <button key={t.id} type="button" onClick={() => onSet(t.code, NEXT_LEVEL[level || 'none'])}
               aria-label={`${t.label}: ${level ? LEVEL_LABELS[level] : 'not in this dish'}`}
-              className={cn('flex items-center gap-2 rounded-md border px-1.5 min-h-[44px] text-left touch-manipulation',
+              className={cn('flex items-center gap-2 rounded-lg border bg-background px-2 min-h-[52px] text-left touch-manipulation',
                 !level && 'text-muted-foreground hover:bg-accent',
                 level === 'contains' && 'border-foreground/60 bg-foreground/5',
                 level === 'may_contain' && 'border-dashed border-foreground/60',
@@ -1261,8 +1174,8 @@ function AllergenPicker({ tags, item, onSet }) {
                 ? <LevelChip tag={t} level={level} className="min-w-[1.75rem] h-7 text-[11px]" />
                 : <span className="inline-flex items-center justify-center rounded text-[11px] font-bold min-w-[1.75rem] h-7 px-1 shrink-0 border border-muted-foreground/30">{t.glyph}</span>}
               <span className="min-w-0 leading-tight">
-                <span className={cn('block text-xs truncate', level && 'font-medium text-foreground')}>{t.label}</span>
-                <span className="flex items-center gap-1 text-[10px]">
+                <span className={cn('block text-sm truncate', level && 'font-semibold text-foreground')}>{t.label}</span>
+                <span className="flex items-center gap-1 text-xs">
                   {level ? LEVEL_LABELS[level] : 'No'}
                   {t.show_on_menu === false && <EyeOff className="w-3 h-3 shrink-0" aria-label="Not shown on menus" />}
                 </span>
@@ -1388,7 +1301,7 @@ function ItemDrawer({ item, section, menuTax, menuType = 'food', sections = [], 
       <div className="flex-1 min-h-0 overflow-y-auto">
       <ReadOnlyFieldset disabled={readOnly} className="px-4 pt-4 pb-24 space-y-4">
         <div className="flex items-start gap-3">
-          <ItemImagePicker url={item.image_url || null} onChange={(image_url) => onChange({ image_url })} disabled={readOnly} />
+          <span className="mr-3"><PicturePick url={item.image_url || null} onChange={image_url => onChange({ image_url })} disabled={readOnly} scope="menu:item" label="photo of the dish" /></span>
           <div className="flex-1 min-w-0 space-y-3">
             <Field label="Name"><Input value={item.name} onChange={e => onChange({ name: e.target.value })} placeholder="e.g. Pad Thai" /></Field>
             <div className="grid grid-cols-2 gap-3">

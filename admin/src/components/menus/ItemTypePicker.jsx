@@ -3,31 +3,20 @@
 // section or dish can follow the level above ("Same as ...") or set its own,
 // the most specific winning, as tax does.
 import { ITEM_TYPES, TYPE_LABELS } from '@shared/catalogue.js'
-import { inputCls } from '@/components/kit'
+import { Chip, Field, Pick } from '@/components/kit'
 
 export function ItemTypePicker({ value, onChange, inherit = null, inheritLabel = '', readOnly = false, title, hint }) {
   const own = ITEM_TYPES.includes(value) ? value : ''
   return (
-    <label className="block space-y-1">
-      <span className="text-xs font-medium">{title}</span>
-      <select value={own} disabled={readOnly} data-testid="item-type"
-        onChange={e => onChange(e.target.value || null)}
-        className={inputCls}>
-        {inherit && <option value="">{inheritLabel} ({TYPE_LABELS[inherit]})</option>}
-        {ITEM_TYPES.map(t => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
-      </select>
-      {hint && <span className="block text-[11px] text-muted-foreground">{hint}</span>}
-    </label>
+    <Field label={title} hint={hint}>
+      <Pick value={own} disabled={readOnly} label={title} data-testid="item-type" className="w-full" onChange={v => onChange(v || null)}
+        options={[...(inherit ? [{ value: '', label: inheritLabel + ', ' + TYPE_LABELS[inherit] }] : []), ...ITEM_TYPES.map(t => ({ value: t, label: TYPE_LABELS[t] }))]} />
+    </Field>
   )
 }
 
 /** A small label for a section or dish whose own type isn't food, or null. */
 export function ItemTypeBadge({ type }) {
   if (!type || type === 'food') return null
-  return (
-    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 shrink-0" data-testid="item-type-badge"
-      title={'Sold as ' + TYPE_LABELS[type].toLowerCase()}>
-      {type === 'goods' ? 'Retail' : 'Service'}
-    </span>
-  )
+  return <Chip tone="info" testid="item-type-badge">{type === 'goods' ? 'Retail' : 'Service'}</Chip>
 }

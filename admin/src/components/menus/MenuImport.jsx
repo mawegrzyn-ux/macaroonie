@@ -15,16 +15,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Camera, ChevronDown, FileText, Loader2, Plus, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react'
+import { Camera, ChevronDown, ChevronRight, FileText, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { FileDropArea } from '@/components/FileDropArea'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { prepareFile, sizeText } from '@/components/ai/attachments'
-import { Field, Input, TextArea, Btn, PriceInput } from '@/components/menus/shared'
+import { Input, TextArea, PriceInput } from '@/components/menus/shared'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { photoCapture } from '../../lib/officeApp'
-import { IconBtn, inputCls } from '@/components/kit'
+import { Btn, Field, IconBtn, Modal, Note, Pick } from '@/components/kit'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif,image/heic,application/pdf,.pdf'
@@ -80,13 +80,13 @@ function DishRow({ d, onChange, onRemove }) {
           <PriceInput pence={d.price != null ? Math.round(d.price * 100) : null} aria-label={'Price of ' + d.name}
             onChange={p => onChange({ price: p == null ? undefined : p / 100 })} className="w-24 shrink-0" placeholder="Price" />
         )}
-        <IconBtn icon={ChevronDown} label={more ? 'Less' : 'Description'} onClick={() => setMore(m => !m)} aria-expanded={more} />
+        <IconBtn icon={more ? ChevronDown : ChevronRight} label={(more ? 'Fold ' : 'Describe ') + (d.name || 'this dish')} onClick={() => setMore(m => !m)} aria-expanded={more} />
         <IconBtn icon={Trash2} label={'Remove ' + d.name} danger onClick={onRemove} />
       </div>
       {(more || d.description) && (more
         ? <TextArea rows={2} value={d.description || ''} onChange={e => onChange({ description: e.target.value || undefined })} aria-label={'Description of ' + d.name} />
-        : <p className="text-xs text-muted-foreground line-clamp-2">{d.description}</p>)}
-      {extras.length > 0 && <p className="text-[11px] text-muted-foreground">{extras.join(' · ')}</p>}
+        : <p className="text-sm text-muted-foreground line-clamp-2">{d.description}</p>)}
+      {extras.length > 0 && <p className="text-sm text-muted-foreground">{extras.join(', ')}</p>}
     </li>
   )
 }
@@ -174,10 +174,10 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
 
   if (!canAi && ai) {
     return (
-      <div className={cn('rounded-lg border bg-muted/30 p-4 text-sm', className)} data-testid="mi-no-ai">
+      <div className={cn('rounded-xl bg-muted p-4 text-sm', className)} data-testid="mi-no-ai">
         Reading a menu from a file needs {ASSISTANT_NAME}, which isn&apos;t available
-        {ai.configured === false ? ' on this server' : !ai.enabled ? ' (switched off for your group, ' + ASSISTANT_NAME + ' > Settings)' : ' to your role'}.
-        You can still make the menu by hand on the Menus page.
+        {ai.configured === false ? ' here' : !ai.enabled ? ': it is switched off for your group, in ' + ASSISTANT_NAME + '\'s settings' : ' in your role'}.
+        You can still make the menu by hand on Menus.
       </div>
     )
   }
@@ -187,12 +187,10 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
       <div className={cn('space-y-3', className)} data-testid="mi-done">
         <p className="text-sm">
           <strong>{result.name}</strong> is made with {result.dishes} {result.dishes === 1 ? 'dish' : 'dishes'} in {result.sections} {result.sections === 1 ? 'section' : 'sections'}.
-          It&apos;s a draft: check it on the Menus page, add photos, then publish it.
+          Guests don&apos;t see it yet: check it on Menus, add photos, then publish it.
         </p>
         {(result.new_option_groups?.length > 0 || result.warnings?.length > 0) && (
-          <ul className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 space-y-1">
-            {(result.warnings || []).map((w, i) => <li key={i}>{w}</li>)}
-          </ul>
+          <Note>{(result.warnings || []).map((w, i) => <span key={i} className="block">{w}</span>)}</Note>
         )}
       </div>
     )
@@ -202,12 +200,12 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
     return (
       <div className={cn('space-y-3', className)} data-testid="mi-files">
         <FileDropArea onFiles={add} onRefused={setError} disabled={reading} kinds={['image', 'pdf']} label="Drop to add">
-          <div className="rounded-lg border border-dashed bg-muted/20 p-3">
+          <div className="rounded-xl border-2 border-dashed bg-muted p-3">
             {files.length === 0 ? (
               <div className="h-28 flex flex-col items-center justify-center text-center text-sm text-muted-foreground gap-1">
                 <FileText className="w-6 h-6" />
-                <span>Drop photos or a PDF of the menu here</span>
-                <span className="text-xs">Several pages are fine: add them in order.</span>
+                <span className="text-base font-semibold text-foreground">Photos or a PDF of your menu</span>
+                <span>Drop them here or choose them below. Several pages are fine, in order.</span>
               </div>
             ) : (
               <ul className="grid grid-cols-3 sm:grid-cols-5 gap-2" data-testid="mi-file-list">
@@ -216,11 +214,8 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
                     {f.preview
                       ? <img src={f.preview} alt={'Page ' + (i + 1)} className="w-full h-full object-cover" draggable={false} />
                       : <span className="text-xs text-center px-1 break-all"><FileText className="w-5 h-5 mx-auto mb-1" />{f.file.name}</span>}
-                    <span className="absolute left-1 bottom-1 text-[10px] bg-background/90 rounded px-1">{i + 1} · {sizeText(f.file.size)}</span>
-                    <button type="button" onClick={() => setFiles(fs => fs.filter(x => x.key !== f.key))} aria-label={'Remove ' + f.file.name} disabled={reading}
-                      className="absolute top-1 right-1 w-8 h-8 rounded-full bg-background/90 border flex items-center justify-center touch-manipulation">
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                    <span className="absolute left-1 bottom-1 text-xs bg-background/90 rounded px-1">{i + 1}, {sizeText(f.file.size)}</span>
+                    <IconBtn icon={X} label={'Remove ' + f.file.name} disabled={reading} onClick={() => setFiles(fs => fs.filter(x => x.key !== f.key))} className="absolute top-1 right-1 bg-background/90" />
                   </li>
                 ))}
               </ul>
@@ -232,21 +227,21 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
         <input ref={camRef} type="file" accept="image/*" capture={photoCapture()} className="sr-only"
           onChange={e => { const l = [...(e.target.files || [])]; e.target.value = ''; add(l) }} />
         <div className="flex flex-wrap gap-2 relative">
-          <Btn variant="secondary" onClick={() => fileRef.current?.click()} disabled={reading}><Upload className="w-4 h-4" /> Choose files</Btn>
-          {IS_TOUCH && <Btn variant="secondary" onClick={() => camRef.current?.click()} disabled={reading}><Camera className="w-4 h-4" /> Take a photo</Btn>}
+          <Btn kind={files.length ? 'plain' : 'next'} onClick={() => fileRef.current?.click()} disabled={reading}><Upload className="w-4 h-4" /> {files.length ? 'Add more' : 'Choose files'}</Btn>
+          {IS_TOUCH && <Btn onClick={() => camRef.current?.click()} disabled={reading}><Camera className="w-4 h-4" /> Take a photo</Btn>}
         </div>
-        <Field label="Anything to know? (optional)" hint="e.g. Only the dinner pages; prices are for eat in.">
+        <Field label={'Anything ' + ASSISTANT_NAME + ' should know?'} hint="Only the dinner pages, say, or that the prices are for eating in.">
           <Input value={hint} onChange={e => setHint(e.target.value.slice(0, 1000))} disabled={reading} data-testid="mi-hint" />
         </Field>
-        {error && <p className="text-sm text-destructive" role="alert" data-testid="mi-error">{error}</p>}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {onCancel && <Btn variant="secondary" onClick={onCancel} disabled={reading}>Cancel</Btn>}
-          <Btn onClick={read} disabled={!files.length || reading} data-testid="mi-read">
-            {reading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {reading ? ASSISTANT_NAME + ' is reading the menu… ' + elapsed + 's' : 'Read the menu with ' + ASSISTANT_NAME}
+        {error && <Note tone="late" testid="mi-error"><span role="alert">{error}</span></Note>}
+        <div className="flex flex-wrap items-center gap-2">
+          <Btn kind="main" onClick={read} busy={reading} disabled={!files.length} data-testid="mi-read">
+            {!reading && <Sparkles className="w-4 h-4" />}
+            {reading ? ASSISTANT_NAME + ' is reading it, ' + elapsed + ' s' : 'Read the menu'}
           </Btn>
+          {onCancel && <Btn onClick={onCancel} disabled={reading}>Cancel</Btn>}
+          {reading && <p className="text-sm text-muted-foreground">A long menu takes a minute or two.</p>}
         </div>
-        {reading && <p className="text-xs text-muted-foreground text-right">A long menu takes a minute or two.</p>}
       </div>
     )
   }
@@ -255,60 +250,50 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
     <div className={cn('space-y-4', className)} data-testid="mi-review">
       <p className="text-sm">
         {ASSISTANT_NAME} read {counts.dishes} {counts.dishes === 1 ? 'dish' : 'dishes'} in {counts.sections} {counts.sections === 1 ? 'section' : 'sections'}.
-        Check the names and prices, remove anything that isn&apos;t right, then make the menu.
+        Check the names and prices, take out what isn&apos;t right, then make the menu.
         {counts.unpriced > 0 && <> <span className="text-amber-800">{counts.unpriced} without a price.</span></>}
       </p>
       {draft.notes && (
-        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 flex gap-2" data-testid="mi-notes">
-          <TriangleAlert className="w-4 h-4 shrink-0" />{draft.notes}
-        </p>
+        <Note testid="mi-notes">{draft.notes}</Note>
       )}
       <div className="grid sm:grid-cols-2 gap-3">
         <Field label="Menu name"><Input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} data-testid="mi-name" /></Field>
         {!hideVenue && (
           <Field label="For">
-            <select value={draft.venue_id} onChange={e => setDraft(d => ({ ...d, venue_id: e.target.value }))}
-              className={inputCls} data-testid="mi-venue">
-              <option value="">All venues</option>
-              {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
+            <Pick value={draft.venue_id} label="For" className="w-full" data-testid="mi-venue" onChange={v => setDraft(d => ({ ...d, venue_id: v }))}
+              options={[{ value: '', label: 'Every venue' }, ...venues.map(v => ({ value: v.id, label: v.name }))]} />
           </Field>
         )}
-        <Field label="Tagline (optional)"><Input value={draft.tagline || ''} onChange={e => setDraft(d => ({ ...d, tagline: e.target.value }))} /></Field>
-        <Field label="Served (optional)"><Input value={draft.service_times || ''} onChange={e => setDraft(d => ({ ...d, service_times: e.target.value }))} placeholder="e.g. Mon-Sat 5-10pm" /></Field>
+        <Field label="A line under its name"><Input value={draft.tagline || ''} onChange={e => setDraft(d => ({ ...d, tagline: e.target.value }))} /></Field>
+        <Field label="When it is served"><Input value={draft.service_times || ''} onChange={e => setDraft(d => ({ ...d, service_times: e.target.value }))} placeholder="e.g. Mon-Sat 5-10pm" /></Field>
       </div>
       <div className="space-y-3">
         {draft.sections.map(s => (
-          <div key={s.key} className="border rounded-lg" data-testid="mi-section">
-            <div className="flex items-center gap-2 px-3 py-2 section-head">
+          <div key={s.key} className="rounded-xl bg-muted" data-testid="mi-section">
+            <div className="flex items-center gap-2 px-3 py-2">
               <Input value={s.section} onChange={e => setSection(s.key, { section: e.target.value })} aria-label="Section title" className="flex-1 min-w-0 font-medium" />
-              <span className="text-xs text-muted-foreground shrink-0">{s.dishes.length}</span>
-              <IconBtn icon={ChevronDown} label={s.open ? 'Fold' : 'Open'} onClick={() => setSection(s.key, { open: !s.open })} aria-expanded={s.open} />
+              <span className="text-sm text-muted-foreground shrink-0">{s.dishes.length} {s.dishes.length === 1 ? 'dish' : 'dishes'}</span>
+              <IconBtn icon={s.open ? ChevronDown : ChevronRight} label={(s.open ? 'Fold ' : 'Open ') + s.section} onClick={() => setSection(s.key, { open: !s.open })} aria-expanded={s.open} />
               <IconBtn icon={Trash2} label={'Remove the section ' + s.section} danger onClick={() => setDraft(d => ({ ...d, sections: d.sections.filter(x => x.key !== s.key) }))} />
             </div>
             {s.open && (
-              <ul className="divide-y px-3">
+              <ul className="divide-y px-3 bg-background border-x border-b rounded-b-xl">
                 {s.dishes.map(d => (
                   <DishRow key={d.key} d={d} onChange={patch => setDish(s.key, d.key, patch)}
                     onRemove={() => setSection(s.key, { dishes: s.dishes.filter(x => x.key !== d.key) })} />
                 ))}
                 <li className="py-2">
-                  <button type="button" onClick={() => setSection(s.key, { dishes: [...s.dishes, { key: key(), name: '', allergens: [], dietary: [], options: [] }] })}
-                    className="min-h-[44px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 touch-manipulation">
-                    <Plus className="w-4 h-4" /> Add a dish
-                  </button>
+                  <Btn onClick={() => setSection(s.key, { dishes: [...s.dishes, { key: key(), name: '', allergens: [], dietary: [], options: [] }] })}><Plus className="w-4 h-4" /> Add a dish</Btn>
                 </li>
               </ul>
             )}
           </div>
         ))}
       </div>
-      {error && <p className="text-sm text-destructive" role="alert" data-testid="mi-error">{error}</p>}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Btn variant="secondary" onClick={() => { setDraft(null); setError(null) }} disabled={making}>Read other files</Btn>
-        <Btn onClick={make} disabled={making || !draft.name.trim() || !counts.dishes} data-testid="mi-make">
-          {making && <Loader2 className="w-4 h-4 animate-spin" />} Make the menu
-        </Btn>
+      {error && <Note tone="late" testid="mi-error"><span role="alert">{error}</span></Note>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Btn kind="main" onClick={make} busy={making} disabled={!draft.name.trim() || !counts.dishes} data-testid="mi-make">Make the menu</Btn>
+        <Btn onClick={() => { setDraft(null); setError(null) }} disabled={making}>Read other files</Btn>
       </div>
     </div>
   )
@@ -317,23 +302,12 @@ export function MenuImport({ venues = [], venueId = null, hideVenue = false, onC
 export function MenuImportModal({ onClose, onCreated, ...props }) {
   const [done, setDone] = useState(null)
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="New menu from a photo or PDF">
-      <div className="w-full sm:max-w-3xl bg-background rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col max-h-[92vh] sm:max-h-[90vh]">
-        <div className="flex items-center gap-3 px-4 py-3 border-b">
-          <Sparkles className="w-4 h-4 text-primary shrink-0" />
-          <h2 className="text-sm font-semibold flex-1">New menu from a photo or PDF</h2>
-          <IconBtn icon={X} label="Close" onClick={onClose} className="-mr-2" />
-        </div>
-        <div className="flex-1 overflow-y-auto max-h-[85vh] p-4">
-          <MenuImport {...props} onCancel={onClose} onCreated={r => setDone(r)} />
-          {done && (
-            <div className="flex justify-end gap-2 mt-3">
-              <Btn variant="secondary" onClick={onClose}>Close</Btn>
-              <Btn onClick={() => onCreated?.(done)} data-testid="mi-open">Open the menu</Btn>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    <Modal wide title="New menu from a photo or PDF" onClose={onClose} dirty={done ? false : undefined}
+      footer={done && <>
+        <Btn kind="main" onClick={() => onCreated?.(done)} data-testid="mi-open">Open the menu</Btn>
+        <Btn onClick={onClose}>Close</Btn>
+      </>}>
+      <MenuImport {...props} onCancel={onClose} onCreated={r => setDone(r)} />
+    </Modal>
   )
 }
