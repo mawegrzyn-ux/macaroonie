@@ -286,8 +286,10 @@ export const searchesIn = usage => Math.max(0, Number(usage?.server_tool_use?.we
  *  (staff only: `person` = { sub, email }). `model` is the one that answered,
  *  `searches` the web searches the response made. A call with a `model` is a
  *  model request and is also kept on its own (ai_requests, migration 271):
- *  `use` says what it was for (USES), `ms` how long the call took. */
-export async function addUsage(tenantId, channel, { requests = 1, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, searches = 0, model = null, person = null, use = 'other', ms = null, pictures = 0, pictureUsd = 0 } = {}) {
+ *  `use` says what it was for (USES), `ms` how long the call took,
+ *  `toolSearches` and `toolSearchHits` the chat's tool searches and those
+ *  that found a tool then called (migration 397, toolSearchCounts()). */
+export async function addUsage(tenantId, channel, { requests = 1, input = 0, output = 0, cacheRead = 0, cacheWrite = 0, searches = 0, model = null, person = null, use = 'other', ms = null, pictures = 0, pictureUsd = 0, toolSearches = 0, toolSearchHits = 0 } = {}) {
   if (!tenantId) return
   const month = usageMonth()
   const tokens = { input, output, cacheRead, cacheWrite, searches }
@@ -298,9 +300,11 @@ export async function addUsage(tenantId, channel, { requests = 1, input = 0, out
     await withTenant(tenantId, async tx => {
       if (model) {
         await tx`
-          INSERT INTO ai_requests (tenant_id, channel, use, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, web_searches, units, cost_usd, ms)
+          INSERT INTO ai_requests (tenant_id, channel, use, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, web_searches, units, cost_usd, ms,
+                                   tool_searches, tool_search_hits)
           VALUES (${tenantId}, ${channel}, ${USES.includes(use) ? use : 'other'}, ${String(model).slice(0, 100)}, ${input}, ${output}, ${cacheRead}, ${cacheWrite},
-                  ${searches}, ${units}, ${usageCost(tokens, model)}, ${Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : null})
+                  ${searches}, ${units}, ${usageCost(tokens, model)}, ${Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : null},
+                  ${Math.max(0, Math.round(Number(toolSearches) || 0))}, ${Math.max(0, Math.round(Number(toolSearchHits) || 0))})
         `
       }
       await tx`

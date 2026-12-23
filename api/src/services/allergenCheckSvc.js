@@ -48,11 +48,12 @@
 
 import { loadDishCosting, menusFor } from './dishCostSvc.js'
 import { dishMap } from '../../../shared/costing.js'
+import { menuCtx } from '../../../shared/combos.js'
 import {
-  dishScopes, scopeSuggestion, declaredOf, dishCheck, checkFingerprint, nextCheck, recipeSuggestion, checksDish, gapAt, ALLERGEN_KEYS,
+  dishResults, declaredOf, dishCheck, checkFingerprint, nextCheck, recipeSuggestion, checksDish, gapAt, ALLERGEN_KEYS,
   dishesToCheck, changeWords, changeMarks, substituteKnown, SUBSTITUTE_DAYS, CHANGE_KIND_KEYS, differenceText,
 } from '../../../shared/allergenCheck.js'
-import { dishEnergy, recipeEnergy, calorieCheck, calorieFingerprint, nextCalorieCheck, withinTolerance, calorieMoved } from '../../../shared/calorieCheck.js'
+import { dishEnergy, recipeEnergy, calorieCheck, calorieFingerprint, calorieWords, nextCalorieCheck, withinTolerance, calorieMoved } from '../../../shared/calorieCheck.js'
 
 const GAPS_KEPT = 30
 
@@ -107,7 +108,11 @@ export async function loadAllergenCtx(tx, tenantId) {
     tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY created_at, name`,
     loadSubstitutes(tx, tenantId),
   ])
-  const ctx = await loadDishCosting(tx, tenantId, null, { menus: draft })
+  // inventory.allergen-checks-wider: the stock items dishes are sold as (a dish's barcode), so their products are read.
+  const barcodes = [...new Set(draft.flatMap(m => (m.sections || []).flatMap(s => (s.items || []).map(i => i.barcode))).filter(Boolean))]
+  const sold = barcodes.length
+    ? await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND barcode = ANY(${barcodes}::text[])` : []
+  const ctx = await loadDishCosting(tx, tenantId, null, { menus: draft, itemIds: sold.map(r => r.id) })
   return { ctx: { ...ctx, substitutes }, draft, live: dishMap(live), tags, venues }
 }
 
@@ -118,25 +123,32 @@ const sameDeclared = (a, b) => ALLERGEN_KEYS.every(k => (a?.[k] || null) === (b?
  * menu_id, menu, section, venue_ids, check (dishCheck()), live_declared
  * (null: not live yet), published (the live declaration is the draft's) }].
  * A menu for one venue is checked at that venue; one for every venue at each
- * active venue. A meal deal (its allergens are its dishes') and goods and
+ * active venue. A meal deal is checked from its steps' dishes
+ * (inventory.allergen-checks-wider, dealSuggestion()); goods and
  * services (no allergens) aren't checked.
  */
-export function workOut(bundle, { dishIds = null } = {}) {
+export function workOut(bundle, { dishIds = null, perVenue = false } = {}) {
   const { ctx, draft, live, tags, venues } = bundle
   const all = venues.map(v => v.id)
   const want = dishIds ? new Set(dishIds) : null
   const out = []
   for (const menu of draft) {
     const venueIds = menu.venue_id ? all.filter(v => v === menu.venue_id) : all
+    let mctx = null
     for (const s of menu.sections || []) {
       for (const i of s.items || []) {
         if (want && !want.has(i.id)) continue
         const dish = ctx.dishes.get(i.id)
         if (!checksDish(dish)) continue
-        const scopes = dishScopes(dish, ctx, venueIds)
-        const results = scopes.map(scope => scopeSuggestion(dish.id, scope, ctx))
+        // A meal deal's choices are its own menu's dishes and sections (inventory.allergen-checks-wider).
+        mctx ||= menuCtx(menu)
+        const { scopes, results } = dishResults(dish, ctx, venueIds, mctx)
         const declared = declaredOf(dish, tags)
         const check = dishCheck(dish, results, declared, ctx.names)
+        // inventory.allergen-reports: the same check at each venue on its own (its scopes there only).
+        const venues = perVenue
+          ? venueIds.map(v => ({ venue_id: v, check: dishCheck(dish, results.filter(r => r.scope.venue_id === v), declared, ctx.names) }))
+          : undefined
         const liveDish = live.get(dish.id)
         const liveDeclared = liveDish ? declaredOf(liveDish, tags) : null
         // Phase 8b: one serving's calories at the same scopes, against the dish's declared figure.
@@ -144,7 +156,7 @@ export function workOut(bundle, { dishIds = null } = {}) {
         const liveKcal = liveDish ? liveDish.calories ?? null : undefined
         out.push({
           dish_id: dish.id, dish: dish.name, menu_id: menu.id, menu: menu.name, section: s.title ?? null, venue_ids: venueIds,
-          check, live_declared: liveDeclared, published: !!liveDeclared && sameDeclared(liveDeclared, declared),
+          check, ...(venues ? { venues } : {}), kind: dish.kind === 'combo' ? 'deal' : 'dish', live_declared: liveDeclared, published: !!liveDeclared && sameDeclared(liveDeclared, declared),
           calories, live_kcal: liveKcal === undefined ? null : liveKcal, kcal_live: liveKcal !== undefined,
           kcal_published: liveKcal !== undefined && (liveKcal ?? null) === (dish.calories ?? null),
         })
@@ -179,7 +191,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
   if (!rows.length) return []
   await tx`SELECT pg_advisory_xact_lock(hashtext(${'allergen_checks:' + tenantId}))`
   const stored = await tx`
-    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, changed_at, change
+    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, changed_at, change, left_unticked
       FROM allergen_checks WHERE tenant_id = ${tenantId} AND dish_id = ANY(${rows.map(r => r.dish_id)}::uuid[])`
   const byDish = new Map(stored.map(s => [s.dish_id, s]))
   const mark = cause ? { change: String(cause).slice(0, 500), changed_at: new Date() } : null
@@ -200,7 +212,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
     if (n.op === 'none') { out.push({ ...r, id: null, status: null, decided_by: null, decided_at: null, note: null, history: [] }); continue }
     if (n.op === 'delete') {
       await tx`DELETE FROM allergen_checks WHERE id = ${s.id} AND tenant_id = ${tenantId}`
-      out.push({ ...r, id: null, status: null, decided_by: null, decided_at: null, note: null, history: s.history || [] })
+      out.push({ ...r, id: null, status: null, decided_by: null, decided_at: null, note: null, history: s.history || [], left_unticked: [] })
       continue
     }
     if (n.op === 'insert') {
@@ -228,7 +240,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
              ${marked ? tx`, changed_at = now(), change = ${mark.change}` : tx``}
        WHERE id = ${s.id} AND tenant_id = ${tenantId}`
     out.push({
-      ...r, id: s.id, status: n.status, ...keep, history, reopened: n.reopened, accepted: n.status === 'accepted' ? s.differences || [] : null,
+      ...r, id: s.id, status: n.status, ...keep, history, reopened: n.reopened, left_unticked: s.left_unticked || [], accepted: n.status === 'accepted' ? s.differences || [] : null,
       change: marked ? mark.change : s.change ?? null, changed_at: marked ? mark.changed_at : s.changed_at ?? null, marked,
     })
   }
@@ -266,6 +278,8 @@ export async function storeCalorieChecks(tx, tenantId, rows, { cause = null } = 
       menu_id: r.menu_id, dish: r.dish, menu: r.menu, section: r.section, kind: d?.kind ?? null,
       suggested_kcal: d ? d.suggested ?? null : c.suggested, min_kcal: c.min, max_kcal: c.max, declared_kcal: c.declared,
       fingerprint: fp, complete: c.complete, gaps: c.gaps.length, scopes: tx.json(calorieGroupsKept(c.groups)),
+      // inventory.allergen-reports (migration 399): the words the tab says, for the report.
+      difference: d ? calorieWords(d) || null : null,
     }
     const venues = r.venue_ids || []
     const blank = { id: null, status: null, decided_by: null, decided_at: null, note: null, decided_kcal: null, history: [], change: null, changed_at: null }
@@ -322,9 +336,9 @@ async function calorieKept(tx, tenantId, rows) {
 }
 
 /** The list's rows: worked out now and (store) kept, the allergen check and (phase 8b) the calorie check. */
-export async function checkRows(tx, tenantId, { dishIds = null, store = true, bundle = null } = {}) {
+export async function checkRows(tx, tenantId, { dishIds = null, store = true, bundle = null, perVenue = false } = {}) {
   const b = bundle || await loadAllergenCtx(tx, tenantId)
-  const rows = workOut(b, { dishIds })
+  const rows = workOut(b, { dishIds, perVenue })
   if (store) {
     const kept = await storeChecks(tx, tenantId, rows)
     await storeCalorieChecks(tx, tenantId, kept)
@@ -332,7 +346,7 @@ export async function checkRows(tx, tenantId, { dishIds = null, store = true, bu
   }
   // Read only (a report run): the stored decisions, as nextCheck() would keep them.
   const stored = rows.length ? await tx`
-    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history FROM allergen_checks
+    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, left_unticked FROM allergen_checks
      WHERE tenant_id = ${tenantId} AND dish_id = ANY(${rows.map(r => r.dish_id)}::uuid[])` : []
   const byDish = new Map(stored.map(s => [s.dish_id, s]))
   const out = rows.map(r => {
@@ -341,7 +355,7 @@ export async function checkRows(tx, tenantId, { dishIds = null, store = true, bu
     const kept = s && (n.op === 'update' && !n.reopened)
     return {
       ...r, id: s?.id ?? null, status: n.status, decided_by: kept ? s.decided_by : null, decided_at: kept ? s.decided_at : null, note: kept ? s.note : null,
-      history: s?.history || [], accepted: n.status === 'accepted' ? s.differences || [] : null,
+      history: s?.history || [], accepted: n.status === 'accepted' ? s.differences || [] : null, left_unticked: s?.left_unticked || [],
     }
   })
   return { bundle: b, rows: await calorieKept(tx, tenantId, out) }
@@ -420,7 +434,7 @@ async function recheck(tx, tenantId, change) {
   const want = { itemIds, recipeIds: change.recipeIds || [], dishIds: change.dishIds || [], optionIds: change.optionIds || [] }
   if (!want.itemIds.length && !want.recipeIds.length && !want.dishIds.length && !want.optionIds.length) return { worked: [], marked: [] }
   const bundle = await loadAllergenCtx(tx, tenantId)
-  const dishIds = dishesToCheck(want, bundle.ctx)
+  const dishIds = dishesToCheck(want, bundle.ctx, bundle.draft)
   if (!dishIds.size) return { worked: [], marked: [] }
   // What changed, in words, with the names it is about.
   let cause = change.words || null
