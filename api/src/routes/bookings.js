@@ -18,7 +18,8 @@ import { notificationQueue } from '../jobs/queues.js'
 import { broadcastBooking, withoutToken } from '../services/broadcastSvc.js'
 import { linkCustomer } from './customers.js'
 import {
-  assertAllocationFree, assertPlaceAtVenue, ensureUnallocatedTable, combinationIsFree, canWidgetDisplace, planDisplaceCombo, tryDisplaceCombo,
+  assertAllocationFree, assertPlaceAtVenue, ensureUnallocatedTable, combinationIsFree, tableIsFree, canWidgetDisplace, planDisplaceCombo, tryDisplaceCombo,
+  planMoves, carryOutMoves,
 } from '../services/occupancySvc.js'
 import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
@@ -927,49 +928,66 @@ export default async function bookingsRoutes(app) {
   })
 
   // ── PATCH /bookings/:id/relocate ─────────────────────────────
-  // Smart drag-to-table from the timeline.
+  // Smart drag-to-table from the timeline, and the one-table pick of the
+  // phone's and the drawer's Table editors.
   //
   // Algorithm:
   //   1. Try single table if target alone fits covers
   //   2. Try smallest combination that contains target table and fits covers
+  //      (min_covers to max_covers)
   //   3. Fall back to physically-adjacent tables (expand outward by sort_order)
-  //   4. Verify a pre-configured combination exists (never auto-create)
+  //   4. Verify a pre-configured combination of the venue exists (never auto-create)
   //   5. If manual_mode: skip conflict resolution, move directly (overlaps allowed)
-  //   6. Otherwise find conflicts; for each:
-  //      a. Try to move to a free single table
-  //      b. Try to move to a fully-free existing combination
-  //      c. Chain-displacement: try a combination whose occupants can each move to a
-  //         free individual table (one extra cascade level, e.g. T8+T9 where T8 has
-  //         a 2-person that can go to T11 once the primary frees it)
-  //      d. If nothing works → assign to venue's Unallocated table (auto-created)
-  //   7. Execute all moves atomically; broadcast every change
+  //   6. Otherwise make room through the moves engine (occupancySvc.js, wave 2,
+  //      outstanding 176): planMoves() frees the table or combination, this
+  //      booking left out of every busy check; each booking in the way goes to
+  //      the smallest free table that fits, else a free combination, else the
+  //      Unallocated row. Nobody is moved off a table where a party is in
+  //      (arrived, seated), a booking is locked, another venue's booking or a
+  //      live hold sits (422, or 409 for a hold, naming why);
+  //      carryOutMoves() then moves exactly the plan under the table locks and
+  //      checks every place free again (buffer and fit), else 409
+  //      moves_changed and nothing is written.
+  //   7. Broadcast every change after the commit
   //
   // Returns: { moved: Booking, displaced: Booking[] }
   //
-  // dry_run (the phone's Table editor, R15): everything above runs, then a
-  // DryRun is thrown so the transaction rolls back (no broadcast, email or
-  // reminder), and the answer is what would happen:
-  // { moved: { table }, displaced: [{ id, guest_name, covers, from, to }] }.
+  // dry_run (the phone's Table editor, R15): the plan, without table locks
+  // and without moving anyone; a DryRun is thrown so the transaction rolls
+  // back (no broadcast, email or reminder), and the answer is what would
+  // happen: { moved: { table }, displaced: [{ id, guest_name, covers, from, to }] }.
+  // expect_displaced: the ids a dry run listed; a real run that would move
+  // any other set of bookings is 409 moves_changed (outstanding 176).
   app.patch('/:id/relocate', { preHandler: PERM.manage}, async (req) => {
     const body = z.object({
-      target_table_id: z.string().uuid(),
-      starts_at:       z.string().datetime().optional(),
-      manual_mode:     z.boolean().optional(),
-      notify:          Notify,
-      dry_run:         z.boolean().optional(),
+      target_table_id:  z.string().uuid(),
+      starts_at:        z.string().datetime().optional(),
+      manual_mode:      z.boolean().optional(),
+      notify:           Notify,
+      dry_run:          z.boolean().optional(),
+      expect_displaced: z.array(z.string().uuid()).max(100).optional(),
     }).parse(req.body)
     let before = null
 
-    // The would-be answer of a dry run, made inside the transaction.
-    async function dryRun(tx, moved, moves) {
+    // The would-be answer of a dry run, made inside the transaction from the
+    // engine's plan (planMoves() displacements).
+    async function dryRun(tx, moved, displacements) {
       const name = await placeNames(tx, req.tenantId, moved.venue_id)
       return new DryRun({
         moved: { table: name(moved.table_id, moved.combination_id) },
-        displaced: moves.map(({ from, row }) => ({
-          id: row.id, guest_name: row.guest_name, covers: row.covers,
-          from: name(from.table_id, from.combination_id), to: name(row.table_id, row.combination_id),
+        displaced: displacements.map(d => ({
+          id: d.bookingId, guest_name: d.guestName, covers: d.covers,
+          from: name(d.fromTableId, d.fromComboId), to: name(d.newTableId, d.newComboId),
         })),
       })
+    }
+    // Why the room can't be made, in words staff can act on.
+    function blockedAnswer({ kind, guest_name: who, status }) {
+      const name = who ? `"${who}"` : 'A booking'
+      if (kind === 'hold') return httpError(409, 'Someone is booking that table at this moment: pick another table or try again in a few minutes', { code: 'held' })
+      if (kind === 'in') return httpError(422, `${name} on the target table ${status === 'seated' ? 'is seated' : 'has arrived'}, so they can't be moved: pick another table.`)
+      if (kind === 'elsewhere') return httpError(422, 'A booking of another venue is on the target table, so it can\'t be moved: pick another table.')
+      return httpError(422, `${name} on the target table has table locking enabled — unlock it first before moving this booking.`)
     }
 
     const result = await withTenant(req.tenantId, async tx => {
@@ -1059,6 +1077,7 @@ export default async function bookingsRoutes(app) {
            WHERE c.tenant_id  = ${req.tenantId}
              AND c.venue_id   = ${booking.venue_id}
              AND c.is_active  = true
+             AND c.min_covers <= ${booking.covers}
              AND c.max_covers >= ${booking.covers}
              AND EXISTS (
                    SELECT 1 FROM table_combination_members
@@ -1140,6 +1159,7 @@ export default async function bookingsRoutes(app) {
         const [existing] = await tx`
           SELECT c.id FROM table_combinations c
            WHERE c.tenant_id = ${req.tenantId}
+             AND c.venue_id  = ${booking.venue_id}
              AND c.is_active = true
              AND (SELECT COUNT(*) FROM table_combination_members m WHERE m.combination_id = c.id) = ${sorted.length}
              AND (SELECT COUNT(*) FROM table_combination_members m
@@ -1193,305 +1213,26 @@ export default async function bookingsRoutes(app) {
         return { moved, displaced: [] }
       }
 
-      // ── 6. Find conflicts at the new time for all allocated tables ─
-      const conflicts = await tx`
-        SELECT b.id, b.table_id, b.combination_id, b.covers,
-               b.starts_at, b.ends_at, b.guest_name, b.table_locked
-          FROM bookings b
-         WHERE b.tenant_id = ${req.tenantId}
-           AND b.status NOT IN ('cancelled', 'no_show', 'checked_out')
-           AND b.id     != ${req.params.id}
-           AND b.starts_at < ${newEnd.toISOString()}
-           AND b.ends_at   > ${newStart.toISOString()}
-           AND (
-                 b.table_id = ANY(${allocationTableIds}::uuid[])
-                 OR (b.combination_id IS NOT NULL AND EXISTS (
-                       SELECT 1 FROM table_combination_members m
-                        WHERE m.combination_id = b.combination_id
-                          AND m.table_id = ANY(${allocationTableIds}::uuid[])
-                     ))
-               )
-      `
-
-      // ── 6b. Reject immediately if any conflict has table_locked = true ──
-      const locked = conflicts.find(c => c.table_locked)
-      if (locked) {
-        const name = locked.guest_name ? `"${locked.guest_name}"` : 'A booking'
-        throw httpError(422, `${name} on the target table has table locking enabled — unlock it first before moving this booking.`)
+      // ── 6. Make room through the moves engine (wave 2) ───────
+      // The place is the table or the combination chosen above. A real run
+      // takes its table locks first (as every writer does), then writes this
+      // booking's new place and times, so its old place is free for the
+      // bookings in the way and its new one is the place being freed; then
+      // planMoves() plans who moves where, leaving this booking out of every
+      // busy check, and carryOutMoves() carries out exactly that plan under
+      // the landing tables' locks, checking every place free again (with the
+      // buffer and the fit), or 409 moves_changed. A dry run takes no table
+      // lock and moves nobody: it answers the plan.
+      const place = allocationComboId ? { combinationId: allocationComboId } : { tableId: canonicalTableId }
+      if (allocationComboId) {
+        await assertPlaceAtVenue(tx, {
+          tenantId: req.tenantId, venueId: booking.venue_id, combinationId: allocationComboId, covers: booking.covers,
+        })
       }
-
-      // ── 7. Resolve each conflict — free table, free combo, or unallocated ─
-      // usedTableIds tracks all tables committed in this transaction so we
-      // don't move two conflicts to the same table or overlapping combinations.
-      const usedTableIds = new Set(allocationTableIds)
-      const resolutions  = []
-
-      for (const conflict of conflicts) {
-        const usedArr = [...usedTableIds]
-
-        // 6a. Try smallest free single table that fits.
-        // Exclude both the conflict booking AND the primary booking being moved
-        // (req.params.id) — the primary is vacating its table in this transaction,
-        // so that table must be treated as free when finding a home for the conflict.
-        const excludeIds = [conflict.id, req.params.id]
-        const [freeTable] = await tx`
-          SELECT t.id FROM tables t
-           WHERE t.venue_id       = ${booking.venue_id}
-             AND t.tenant_id      = ${req.tenantId}
-             AND t.is_active      = true
-             AND t.is_unallocated = false
-             AND t.max_covers     >= ${conflict.covers}
-             AND t.id != ALL(${usedArr}::uuid[])
-             AND NOT EXISTS (
-                   -- Check both direct table_id bookings AND combination bookings
-                   -- where this table is a member (e.g. T2 occupied via T1+T2 combo).
-                   SELECT 1 FROM bookings b2
-                    WHERE b2.tenant_id = ${req.tenantId}
-                      AND b2.id != ALL(${excludeIds}::uuid[])
-                      AND b2.status NOT IN ('cancelled', 'no_show', 'checked_out')
-                      AND b2.starts_at < ${conflict.ends_at}
-                      AND b2.ends_at   > ${conflict.starts_at}
-                      AND (
-                            b2.table_id = t.id
-                            OR (b2.combination_id IS NOT NULL AND EXISTS (
-                                  SELECT 1 FROM table_combination_members m
-                                   WHERE m.combination_id = b2.combination_id
-                                     AND m.table_id = t.id
-                                ))
-                          )
-                 )
-           ORDER BY t.max_covers ASC
-           LIMIT 1
-        `
-        if (freeTable) {
-          usedTableIds.add(freeTable.id)
-          resolutions.push({ conflict, newTableId: freeTable.id, comboId: null, unallocated: false })
-          continue
-        }
-
-        // 6b. No single table — try smallest free combination that fits
-        const [freeCombo] = await tx`
-          SELECT c.id,
-                 (SELECT array_agg(m2.table_id)
-                    FROM table_combination_members m2
-                   WHERE m2.combination_id = c.id) AS member_table_ids
-            FROM table_combinations c
-           WHERE c.tenant_id  = ${req.tenantId}
-             AND c.venue_id   = ${booking.venue_id}
-             AND c.is_active  = true
-             AND c.max_covers >= ${conflict.covers}
-             -- None of the combination's member tables are already claimed
-             AND NOT EXISTS (
-                   SELECT 1 FROM table_combination_members m2
-                    WHERE m2.combination_id = c.id
-                      AND m2.table_id = ANY(${usedArr}::uuid[])
-                 )
-             -- None of the combination's member tables have a conflicting booking.
-             -- Exclude both the conflict and the primary booking being moved (its
-             -- table is vacating in this transaction so must be treated as free).
-             -- Check BOTH direct table_id bookings AND combination bookings where
-             -- the member table is used (e.g. T2 occupied via a T1+T2 combo booking).
-             AND NOT EXISTS (
-                   SELECT 1 FROM table_combination_members m3
-                    WHERE m3.combination_id = c.id
-                      AND EXISTS (
-                            SELECT 1 FROM bookings b2
-                             WHERE b2.tenant_id = ${req.tenantId}
-                               AND b2.status NOT IN ('cancelled', 'no_show', 'checked_out')
-                               AND b2.id != ALL(${excludeIds}::uuid[])
-                               AND b2.starts_at < ${conflict.ends_at}
-                               AND b2.ends_at   > ${conflict.starts_at}
-                               AND (
-                                     b2.table_id = m3.table_id
-                                     OR (b2.combination_id IS NOT NULL AND EXISTS (
-                                           SELECT 1 FROM table_combination_members m4
-                                            WHERE m4.combination_id = b2.combination_id
-                                              AND m4.table_id = m3.table_id
-                                         ))
-                                   )
-                          )
-                 )
-           ORDER BY c.max_covers ASC
-           LIMIT 1
-        `
-        if (freeCombo) {
-          for (const tid of freeCombo.member_table_ids) usedTableIds.add(tid)
-          resolutions.push({ conflict, newTableId: null, comboId: freeCombo.id, unallocated: false })
-        } else {
-          // 6c. Chain-displacement: find a combo where every occupant can be moved
-          //     to a free individual table (one extra cascade level).
-          //     E.g. T8+T9 for a 4-person, but T8 has a 2-person that can move to T11.
-          //     alreadyMovingIds treats primary + all planned conflicts as vacating,
-          //     so their original tables appear free to the sub-resolution search.
-          const alreadyMovingIds = [req.params.id, conflict.id, ...resolutions.map(r => r.conflict.id)]
-
-          const potCombos = await tx`
-            SELECT c.id, c.max_covers,
-                   array_agg(m.table_id ORDER BY t3.sort_order, t3.label) AS member_table_ids
-              FROM table_combinations c
-              JOIN table_combination_members m ON m.combination_id = c.id
-              JOIN tables t3 ON t3.id = m.table_id
-             WHERE c.tenant_id  = ${req.tenantId}
-               AND c.venue_id   = ${booking.venue_id}
-               AND c.is_active  = true
-               AND c.max_covers >= ${conflict.covers}
-               AND NOT EXISTS (
-                     SELECT 1 FROM table_combination_members m2
-                      WHERE m2.combination_id = c.id
-                        AND m2.table_id = ANY(${usedArr}::uuid[])
-                   )
-             GROUP BY c.id, c.max_covers
-             ORDER BY c.max_covers ASC
-          `
-
-          let chainResolved = false
-          for (const potCombo of potCombos) {
-            const memberIds = potCombo.member_table_ids
-
-            const occupants = await tx`
-              SELECT b.id, b.table_id, b.combination_id, b.covers,
-                     b.starts_at, b.ends_at, b.table_locked
-                FROM bookings b
-               WHERE b.tenant_id = ${req.tenantId}
-                 AND b.status NOT IN ('cancelled', 'no_show', 'checked_out')
-                 AND b.id != ALL(${alreadyMovingIds}::uuid[])
-                 AND b.starts_at < ${conflict.ends_at}
-                 AND b.ends_at   > ${conflict.starts_at}
-                 AND (
-                       b.table_id = ANY(${memberIds}::uuid[])
-                       OR (b.combination_id IS NOT NULL AND EXISTS (
-                             SELECT 1 FROM table_combination_members m5
-                              WHERE m5.combination_id = b.combination_id
-                                AND m5.table_id = ANY(${memberIds}::uuid[])
-                           ))
-                     )
-            `
-
-            if (occupants.length === 0) continue  // caught by freeCombo above
-
-            const tentativeUsed = new Set([...usedTableIds, ...memberIds])
-            const subResolutions = []
-            let allCanMove = true
-
-            for (const occupant of occupants) {
-              if (occupant.table_locked) { allCanMove = false; break }
-              const tentativeUsedArr = [...tentativeUsed]
-              const subExcluded = [...alreadyMovingIds, occupant.id]
-
-              const [subFree] = await tx`
-                SELECT t.id FROM tables t
-                 WHERE t.venue_id       = ${booking.venue_id}
-                   AND t.tenant_id      = ${req.tenantId}
-                   AND t.is_active      = true
-                   AND t.is_unallocated = false
-                   AND t.max_covers     >= ${occupant.covers}
-                   AND t.id != ALL(${tentativeUsedArr}::uuid[])
-                   AND NOT EXISTS (
-                         SELECT 1 FROM bookings b2
-                          WHERE b2.tenant_id = ${req.tenantId}
-                            AND b2.id != ALL(${subExcluded}::uuid[])
-                            AND b2.status NOT IN ('cancelled', 'no_show', 'checked_out')
-                            AND b2.starts_at < ${occupant.ends_at}
-                            AND b2.ends_at   > ${occupant.starts_at}
-                            AND (
-                                  b2.table_id = t.id
-                                  OR (b2.combination_id IS NOT NULL AND EXISTS (
-                                        SELECT 1 FROM table_combination_members m6
-                                         WHERE m6.combination_id = b2.combination_id
-                                           AND m6.table_id = t.id
-                                      ))
-                                )
-                       )
-                 ORDER BY t.max_covers ASC
-                 LIMIT 1
-              `
-
-              if (!subFree) { allCanMove = false; break }
-              tentativeUsed.add(subFree.id)
-              subResolutions.push({ conflict: occupant, newTableId: subFree.id, comboId: null, unallocated: false })
-            }
-
-            if (allCanMove) {
-              for (const tid of memberIds) usedTableIds.add(tid)
-              for (const sr of subResolutions) usedTableIds.add(sr.newTableId)
-              resolutions.push({ conflict, newTableId: null, comboId: potCombo.id, unallocated: false })
-              resolutions.push(...subResolutions)
-              chainResolved = true
-              break
-            }
-          }
-
-          if (!chainResolved) {
-            // 6d. Nothing works — send to Unallocated
-            resolutions.push({ conflict, newTableId: null, comboId: null, unallocated: true })
-          }
-        }
+      if (!body.dry_run) {
+        if (allocationComboId) await combinationIsFree(tx, allocationComboId, newStart, newEnd, { lock: true })
+        else await tableIsFree(tx, canonicalTableId, newStart, newEnd, { lock: true })
       }
-
-      // ── 8. Get or create Unallocated table if needed ─────────
-      let unallocatedTableId = null
-      if (resolutions.some(r => r.unallocated)) {
-        const [existing] = await tx`
-          SELECT id FROM tables
-           WHERE venue_id       = ${booking.venue_id}
-             AND tenant_id      = ${req.tenantId}
-             AND is_unallocated = true
-           LIMIT 1
-        `
-        if (existing) {
-          unallocatedTableId = existing.id
-        } else {
-          const [created] = await tx`
-            INSERT INTO tables
-              (venue_id, tenant_id, label, min_covers, max_covers,
-               is_active, is_unallocated, sort_order)
-            VALUES
-              (${booking.venue_id}, ${req.tenantId}, 'Unallocated',
-               1, 9999, true, true, -999)
-            RETURNING id
-          `
-          unallocatedTableId = created.id
-        }
-      }
-
-      // ── 9. Execute all moves ─────────────────────────────────
-      const displaced = []
-      const moves = []   // where each displaced booking was, for a dry run
-      for (const { conflict, newTableId, comboId, unallocated } of resolutions) {
-        let destTableId, destComboId
-
-        if (unallocated) {
-          destTableId = unallocatedTableId
-          destComboId = null
-        } else if (comboId) {
-          // Resolve canonical table_id for the destination combination
-          const [firstMember] = await tx`
-            SELECT m.table_id FROM table_combination_members m
-              JOIN tables t ON t.id = m.table_id
-             WHERE m.combination_id = ${comboId}
-             ORDER BY t.sort_order, t.label LIMIT 1
-          `
-          destTableId = firstMember.table_id
-          destComboId = comboId
-        } else {
-          destTableId = newTableId
-          destComboId = null
-        }
-
-        const [updated] = await tx`
-          UPDATE bookings
-             SET table_id       = ${destTableId},
-                 combination_id = ${destComboId},
-                 updated_at     = now()
-           WHERE id        = ${conflict.id}
-             AND tenant_id = ${req.tenantId}
-          RETURNING *
-        `
-        displaced.push(updated)
-        moves.push({ from: conflict, row: updated })
-      }
-
-      // Move the primary booking
       const [moved] = await tx`
         UPDATE bookings
            SET table_id       = ${canonicalTableId},
@@ -1504,8 +1245,21 @@ export default async function bookingsRoutes(app) {
            AND tenant_id = ${req.tenantId}
         RETURNING *
       `
-      if (body.dry_run) throw await dryRun(tx, moved, moves)
-      return { moved, displaced }
+      const plan = await planMoves(tx, booking.venue_id, place, newStart, newEnd, {
+        covers: booking.covers, excludeBookingId: booking.id, unallocated: true,
+      })
+      if (!plan) throw httpError(422, 'No suitable table arrangement found for this booking size')
+      if (plan.blocked) throw blockedAnswer(plan.blocked)
+      if (body.dry_run) throw await dryRun(tx, moved, plan.displacements)
+      const done = await carryOutMoves(tx, booking.venue_id, plan, newStart, newEnd, {
+        excludeBookingId: booking.id, expected: body.expect_displaced ?? null,
+      }).catch(e => {
+        if (e.code === 'moves_changed') {
+          throw httpError(409, 'Who is in the way has changed: check who moves and save again', { code: 'moves_changed' })
+        }
+        throw e
+      })
+      return { moved, displaced: done.displaced }
     }).catch(e => { if (e instanceof DryRun) return e; throw e })
     if (result instanceof DryRun) return result.answer
 

@@ -320,14 +320,17 @@ export function Section() {
 
       <H3>Dry run: PATCH /bookings/:id/relocate with dry_run</H3>
       <P>
-        <Mono>dry_run: true</Mono> runs the relocate as it would run inside its transaction (the cascade,
-        the checks, the refusals), then throws a <Mono>DryRun</Mono> error carrying{' '}
+        <Mono>dry_run: true</Mono> runs the relocate as it would run inside its transaction (the place, the
+        moves engine&apos;s plan, the checks, the refusals) but takes no table lock and moves nobody (wave 2:
+        it answers <Mono>planMoves()</Mono>&apos;s plan), then throws a <Mono>DryRun</Mono> error carrying{' '}
         <Mono>{'{ moved: { table }, displaced: [{ id, guest_name, covers, from, to }] }'}</Mono> (places named
         by <Mono>placeNames()</Mono>). A <Mono>.catch()</Mono> on <Mono>withTenant()</Mono> keeps a{' '}
         <Mono>DryRun</Mono> and throws anything else, and the route answers its answer: everything is rolled
         back, and nothing is broadcast, queued (no email, no reminder) or written. A refusal answers as the
         real call would. The phone&apos;s Table editor runs it on each pick of one table; the drawer does
-        not yet.
+        not yet. Its Save sends the listed ids as <Mono>expect_displaced</Mono>: a real run whose plan moves
+        any other set of bookings answers 409 <Mono>moves_changed</Mono> (&quot;Who is in the way has
+        changed: check who moves and save again&quot;), and the editor runs the dry run again.
       </P>
 
       <H3>The office New booking (NewBookingModal.jsx)</H3>

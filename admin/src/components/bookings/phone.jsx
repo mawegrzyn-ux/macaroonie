@@ -643,7 +643,8 @@ function EndsEditor({ booking, tz, onSaved, onCancel }) {
  * a drag on the timeline, and listed on the sheet after); each pick of one
  * table runs it first with dry_run, and the box says who would move, and
  * where the booking goes when the table is too small for it alone, before
- * Save. Two or more are joined with PATCH /tables; Unallocated goes to PATCH
+ * Save; Save sends the box's list (expect_displaced), so it moves only those
+ * or is refused (409) and the box is checked again. Two or more are joined with PATCH /tables; Unallocated goes to PATCH
  * /tables too.
  */
 function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
@@ -685,8 +686,16 @@ function TableEditor({ booking, tz, tables = [], onSaved, onCancel }) {
       if (toUnalloc) {
         onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids, ...tell }))
       } else if (ids.length === 1) {
-        const res = await api.patch(`/bookings/${booking.id}/relocate`, { target_table_id: ids[0], starts_at: booking.starts_at, ...tell })
-        onSaved(res.moved, { displaced: res.displaced ?? [] })
+        // Save moves only who the box listed: when that has changed the
+        // server answers 409 moves_changed, and the box is checked again.
+        const listed = dry.data?.displaced ? { expect_displaced: dry.data.displaced.map(d => d.id) } : {}
+        try {
+          const res = await api.patch(`/bookings/${booking.id}/relocate`, { target_table_id: ids[0], starts_at: booking.starts_at, ...listed, ...tell })
+          onSaved(res.moved, { displaced: res.displaced ?? [] })
+        } catch (e) {
+          if (e.status === 409) dry.refetch()
+          throw e
+        }
       } else {
         try {
           onSaved(await api.patch(`/bookings/${booking.id}/tables`, { table_ids: ids, ...tell }))
