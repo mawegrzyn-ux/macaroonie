@@ -123,7 +123,7 @@ export function Section() {
       <P>
         <Mono>POST /orders</Mono> reuses an open draft for the same venue and list. Lines save through{' '}
         <Mono>PUT /orders/:id/lines</Mono> (autosave, changed lines only; leaving <Mono>quote_id</Mono>{' '}
-        out keeps the stored one). The form&apos;s <Mono>useAutosave()</Mono> sends one save at a time, keeps the
+        out keeps the stored one). The form&apos;s <Mono>useOrderSaver()</Mono> sends one save at a time, keeps the
         lines of one that failed, and its <Mono>flush()</Mono> says whether all is saved: Review, Suggest, a
         basket and splitting stop on false, since the server reads the saved lines. <Mono>POST /orders/:id/submit</Mono> groups the lines with a quantity
         by their supplier, rounds each up with <Mono>fitQty()</Mono> (minimum and step), and creates one
