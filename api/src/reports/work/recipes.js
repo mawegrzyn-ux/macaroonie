@@ -176,9 +176,10 @@ export const RECIPE_WORKS = {
       const asked = periods !== undefined ? periods : ranges
       const span = asked?.length ? asked[0] : last
       // inventory.engineering-more: each venue engineered on its own (its own sales, its own sections' averages).
+      // Every venue with sales in the span, switched off since or not (review fix).
       const venues = venueIds
         ? (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${venueIds}::uuid[]) ORDER BY created_at`)
-        : (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY created_at`)
+        : (await tx`SELECT DISTINCT venue_id AS id FROM dish_cost_days WHERE tenant_id = ${tenantId} AND day BETWEEN ${span.from}::date AND ${span.to}::date`)
       const rows = []
       for (const { id: venueId } of venues) {
        const e = await engineeringFor(tx, tenantId, { venueIds: [venueId], from: span.from, to: span.to })

@@ -184,7 +184,7 @@ test('an automatic deal found among separate dishes: they count in their own sec
 test('inventory.engineering-more: an unsold dish on the menu joins its section; GP counts the costed units of a partly costed row', () => {
   const rows = [
     { dish_id: 'a', name: 'Burger', section_id: 's', section: 'Mains', qty: 10, net_pence: 10000, cost: 3, uncosted_qty: 0 },
-    // 4 sold, 1 of them with an option nobody costed: 3 costed at £0.90 against 3 / 4 of £40 net.
+    // 4 sold, 1 of them with an option nobody costed: 3 of 4 units count, 3 / 4 of £40 net and of £0.90.
     { dish_id: 'b', name: 'Salad', section_id: 's', section: 'Mains', qty: 4, net_pence: 4000, cost: 0.9, uncosted_qty: 1 },
   ]
   const e = engineer(rows, { onMenu: [{ dish_id: 'c', name: 'Soup', section_id: 's' }, { dish_id: 'd', name: 'Elsewhere', section_id: 'other' }] })
@@ -195,7 +195,7 @@ test('inventory.engineering-more: an unsold dish on the menu joins its section; 
   assert.equal(salad.costed_units, 3)
   assert.equal(salad.uncosted_units, 1)
   assert.equal(salad.net_pence, 3000)
-  assert.equal(salad.gp_pence, 2910)
+  assert.ok(Math.abs(salad.gp_pence - 2932.5) <= 1, String(salad.gp_pence))
   const soup = s.dishes.find(d => d.dish_id === 'c')
   assert.deepEqual([soup.units, soup.unsold, soup.class], [0, true, 'unsold'])
   assert.equal(s.classes.unsold, 1)

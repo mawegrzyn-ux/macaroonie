@@ -104,8 +104,9 @@ const sums = () => ({ qty: 0, costed_qty: 0, net_pence: 0, cost: 0, uncosted_qty
 
 // One row into a dish's (or section's) sums: its units always; its net and
 // cost for the units that were costed (inventory.engineering-more: a row with
-// some units not costed counts its costed ones, at their share of its net;
-// its cost is already theirs alone, as dish_cost_days keeps it).
+// some units not costed counts its costed ones, its net and its cost both at
+// their share by units: dish_cost_days' cost holds what the uncosted units'
+// recipes could be costed for too, review fix).
 function into(s, r) {
   const qty = num(r.qty)
   s.qty += qty
@@ -116,7 +117,7 @@ function into(s, r) {
   if (costed > 0) {
     s.costed_qty += costed
     s.net_pence += Math.round(num(r.net_pence) * costed / qty)
-    s.cost += num(r.cost)
+    s.cost += num(r.cost) * costed / qty
   }
 }
 

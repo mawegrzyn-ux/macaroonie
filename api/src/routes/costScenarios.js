@@ -375,17 +375,22 @@ export default async function costScenarioRoutes(app) {
     }
     // The whole tree goes back with every field (rule 13); the menus route checks Menus manage again, as the person.
     const pushed = []
+    // What this push wrote and what was there before: Undo puts it back (inventory.push-prices-more). Kept even
+    // when a later menu's save fails, so the menus already pushed can be undone (review fix).
+    const keep = () => withTenant(req.tenantId, tx => tx`
+      UPDATE cost_scenarios SET pushed_at = now(), pushed_by = ${who(req)}, last_push = ${tx.json({ menus: pushed })}
+       WHERE id = ${id} AND tenant_id = ${req.tenantId}`)
     for (const m of menus) {
       if (!m.prices.length) continue
       try {
         await callApi(staffCtx(req), 'PATCH', '/api/menus/' + m.menu.id, { body: menuSaveBody(m.plan.full) })
-      } catch (err) { throw asHttp(err) }
+      } catch (err) {
+        if (pushed.length) await keep()
+        throw asHttp(err)
+      }
       pushed.push({ menu_id: m.menu.id, menu: m.menu.name, prices: m.prices })
     }
-    // What this push wrote and what was there before: Undo puts it back (inventory.push-prices-more).
-    await withTenant(req.tenantId, tx => tx`
-      UPDATE cost_scenarios SET pushed_at = now(), pushed_by = ${who(req)}, last_push = ${tx.json({ menus: pushed })}
-       WHERE id = ${id} AND tenant_id = ${req.tenantId}`)
+    await keep()
     return {
       pushed: prices.length, prices, menu: { id: s.menu_id }, menus: pushed.map(m => ({ id: m.menu_id, name: m.menu, prices: m.prices.length })),
       message: 'The new prices are in the ' + (pushed.length === 1 ? 'menu\'s draft' : pushed.length + ' menus\' drafts') + '. Nothing is live until the menu is published.',

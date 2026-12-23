@@ -126,11 +126,15 @@ export async function creepBefore(tx, tenantId, { source, itemIds = [], recipeId
   const settings = await loadCostingSettings(tx, tenantId)
   const basis = settings.alerts_basis || 'standard'
   if (!creepFollows(source, basis)) return { skip: true, basis }
-  const items = [...new Set((itemIds || []).filter(Boolean))]
   const recs = [...new Set((recipeIds || []).filter(Boolean))]
-  const [quotes, preferred, recipes, paid] = await Promise.all([
+  // The lock before anything is read, as the sweep and the price hook take it: a price change committed
+  // between this snapshot and priceCreep() would otherwise be alerted twice (review fix, wave 5).
+  await lockCostTargets(tx, tenantId)
+  const recipes = recs.length ? await loadRecipes(tx, tenantId, recs) : new Map()
+  // The items the recipes used before the change too: one a save takes out must still be priced "before".
+  const items = [...new Set([...(itemIds || []), ...lineItemIds(recipes)].filter(Boolean))]
+  const [quotes, preferred, paid] = await Promise.all([
     loadItemQuotes(tx, tenantId, items), loadPreferred(tx, tenantId, items),
-    recs.length ? loadRecipes(tx, tenantId, recs) : new Map(),
     basis !== 'standard' && items.length && venueIds?.length ? loadPaidMany(tx, tenantId, venueIds, items) : new Map(),
   ])
   return { basis, itemIds: items, recipeIds: recs, venueIds: venueIds || null, quotes, preferred, recipes, paid }

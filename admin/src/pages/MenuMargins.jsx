@@ -376,12 +376,13 @@ function TargetsCard({ settings, sections, dishes = [], canManage }) {
     dishes: (s.dishes || []).map(x => ({ dish_id: x.dish_id, target_pct: x.target_pct, limit_pct: x.limit_pct })),
     alerts_basis: s.alerts_basis || 'standard',
   })
+  const savedNames = Object.fromEntries((settings?.dishes || []).filter(x => x.name).map(x => [x.dish_id, x.name + (x.menu ? ' (' + x.menu + ')' : '')]))
   const [d, setD] = useState(() => from(settings))
   useEffect(() => { setD(from(settings)) }, [settings?.updated_at, settings?.target_pct, settings?.limit_pct])
   const dirty = JSON.stringify(d) !== JSON.stringify(from(settings))
   const [adding, setAdding] = useState('')
   const [addingDish, setAddingDish] = useState('')
-  const dishName = id => dishes.find(x => x.dish_id === id)?.name || 'A dish of another menu'
+  const dishName = id => dishes.find(x => x.dish_id === id)?.name || savedNames[id] || 'A dish of another menu'
   const freeDishes = dishes.filter(x => x.dish_id && !d.dishes.some(y => y.dish_id === x.dish_id))
   const setDish = (i, patch) => setD(x => ({ ...x, dishes: x.dishes.map((s, j) => (j === i ? { ...s, ...patch } : s)) }))
   const save = useMutation({

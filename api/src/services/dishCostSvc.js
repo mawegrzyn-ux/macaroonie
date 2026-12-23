@@ -238,14 +238,25 @@ export async function sweepTenantLinks(tx, tenantId) {
     DELETE FROM calorie_checks WHERE tenant_id = ${tenantId} AND NOT (dish_id = ANY(${[...on]}::uuid[])) RETURNING id`).length
   // inventory.option-rules-more: rules of a library option that is deleted (its id is plain) go, and the cost
   // targets of sections and dishes on no menu are taken out of the settings (the targets save keeps the rest).
+  // An option or section a live release still offers is kept until no menu has it (review fix: the library and
+  // the menu tables are the draft; what is sold is the live release).
+  const liveMenus = await loadMenuVersions(tx, tenantId, { version: 'live' })
+  const liveOptions = new Set()
+  const liveSections = new Set()
+  for (const m of liveMenus) for (const s of m.sections || []) {
+    liveSections.add(s.id)
+    for (const i of s.items || []) for (const g of i.variant_groups || []) for (const o of g.options || []) if (o.option_id ?? o.id) liveOptions.add(o.option_id ?? o.id)
+  }
   out.orphan_rules = (await tx`
     DELETE FROM recipe_option_rules r WHERE r.tenant_id = ${tenantId} AND r.option_id IS NOT NULL
+       AND NOT (r.option_id = ANY(${[...liveOptions]}::uuid[]))
        AND NOT EXISTS (SELECT 1 FROM menu_variant_options o WHERE o.id = r.option_id AND o.tenant_id = r.tenant_id)
     RETURNING id`).length
   const [set] = await tx`SELECT sections, dishes FROM costing_settings WHERE tenant_id = ${tenantId}`
   if (set) {
     const secIds = (Array.isArray(set.sections) ? set.sections : []).map(x => x.section_id)
     const live = secIds.length ? new Set((await tx`SELECT id FROM menu_sections WHERE tenant_id = ${tenantId} AND id = ANY(${secIds}::uuid[])`).map(r => r.id)) : new Set()
+    for (const id of secIds) if (liveSections.has(id)) live.add(id)
     const sections = (set.sections || []).filter(x => live.has(x.section_id))
     const dishes = (Array.isArray(set.dishes) ? set.dishes : []).filter(x => on.has(x.dish_id))
     out.targets = (set.sections || []).length - sections.length + (set.dishes || []).length - dishes.length

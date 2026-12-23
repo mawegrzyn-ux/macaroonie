@@ -254,4 +254,26 @@ test('an option rule that adds more than one thing is saved, priced and refused 
   // Costed: the platter £3.00, with Loaded 30 g cheese (£0.24) and 100 g chicken (£0.60).
   const cost = await ok(owner.get(`/api/recipe-links/dishes/${platter}/cost?venue_id=${soho}&options=` + encodeURIComponent(JSON.stringify([{ option_id: 'v:Loaded' }]))))
   assert.match(JSON.stringify(cost), /3\.84/)
+  // The one-off option taken off again (its price would be the platter's from price).
+  const back = await ok(owner.get('/api/menus/' + menu.id))
+  back.sections[0].items.find(i => i.id === platter).variants = []
+  await ok(owner.patch('/api/menus/' + menu.id, back))
+  await ok(owner.post(`/api/menus/${menu.id}/publish`, {}))
+})
+
+test('review fix: a recipe save that swaps an ingredient costs before with the one taken out', async () => {
+  await clearAlerts()
+  const r = await ok(owner.get('/api/recipes/' + platterR.id))
+  const body = {
+    name: r.name, kind: r.kind, category: r.category ?? null, code: r.code ?? null, status: r.status, portions: r.portions, yield_qty: r.yield_qty ?? null, yield_unit: r.yield_unit ?? null,
+    loss_pct: r.loss_pct ?? 0, is_active: true, method: r.method ?? null, photo_url: r.photo_url ?? null, shelf_life_hours: r.shelf_life_hours ?? null, notes: r.notes ?? null, variant_of: r.variant_of ?? null,
+    lines: [{ item_id: cheese.id, sub_recipe_id: null, qty: 500, unit: 'g', yield_pct: null, note: null }],
+  }
+  // 500 g chicken (£3.00, 30%) swapped for 500 g cheddar (£4.00, 40%): crossed from 30%, never from an uncosted 0%.
+  await ok(owner.put('/api/recipes/' + platterR.id, body))
+  const rows = (await alertsOf(platter)).filter(x => x.source === 'recipe')
+  const m = await ok(owner.get(`/api/menu-margins?menu_id=${menu.id}&venue_id=${soho}`))
+  assert.ok(rows.length >= 1, JSON.stringify(m.rows.map(x => [x.name, x.cost, x.cost_pct, x.band, x.price_pence])))
+  assert.deepEqual([rows[0].old_cost_pct, rows[0].new_cost_pct, rows[0].direction], [30, 40, 'up'])
+  await ok(owner.put('/api/recipes/' + platterR.id, { ...body, lines: [{ ...body.lines[0], item_id: chicken.id }] }))
 })

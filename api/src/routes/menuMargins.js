@@ -77,6 +77,17 @@ export const SettingsBody = z.object({
   alerts_basis: z.enum(ALERT_BASIS_KEYS),
 }).strict()
 
+/** Draft dishes by id with their menu's name: Map id -> { name, menu }. */
+async function dishNames(tx, tenantId, ids) {
+  if (!ids.length) return new Map()
+  const rows = await tx`
+    SELECT i.id, i.name, m.name AS menu FROM menu_items i
+      JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
+      JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
+     WHERE i.tenant_id = ${tenantId} AND i.id = ANY(${ids}::uuid[])`
+  return new Map(rows.map(r => [r.id, { name: r.name, menu: r.menu }]))
+}
+
 const canView = requirePermission('costing', 'view')
 
 /** The days a Sold or Engineering read covers: the query's, else the last `days` up to yesterday; refused past SOLD_MAX_DAYS. */
@@ -116,7 +127,9 @@ export default async function menuMarginRoutes(app) {
       const scopes = await loadScopes(tx, req.tenantId)
       const offered = await choices(tx, req.tenantId, scopes)
       const settings = await loadCostingSettings(tx, req.tenantId)
-      const out = { choices: offered, settings }
+      // A dish's own target names its dish (the Cost targets card lists those of other menus too).
+      const named = await dishNames(tx, req.tenantId, settings.dishes.map(d => d.dish_id))
+      const out = { choices: offered, settings: { ...settings, dishes: settings.dishes.map(d => ({ ...d, name: named.get(d.dish_id)?.name ?? null, menu: named.get(d.dish_id)?.menu ?? null })) } }
       if (!q.menu_id) return out
       if (!offered.menus.some(m => m.id === q.menu_id)) throw httpError(404, 'Menu not found')
       const venue = q.venue_id ? scopes.venues.find(v => v.id === q.venue_id) : null
@@ -222,13 +235,8 @@ export default async function menuMarginRoutes(app) {
     const names = ids.length ? await tx`
       SELECT s.id, s.title, m.name AS menu FROM menu_sections s JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
        WHERE s.tenant_id = ${req.tenantId} AND s.id = ANY(${ids}::uuid[])` : []
-    const dishIds = settings.dishes.map(d => d.dish_id)
-    const dishNames = dishIds.length ? await tx`
-      SELECT i.id, i.name, m.name AS menu FROM menu_items i
-        JOIN menu_sections s ON s.id = i.section_id AND s.tenant_id = i.tenant_id
-        JOIN menus m ON m.id = s.menu_id AND m.tenant_id = s.tenant_id
-       WHERE i.tenant_id = ${req.tenantId} AND i.id = ANY(${dishIds}::uuid[])` : []
-    const dishOf = id => dishNames.find(n => n.id === id)
+    const named = await dishNames(tx, req.tenantId, settings.dishes.map(d => d.dish_id))
+    const dishOf = id => named.get(id)
     return {
       ...settings,
       sections: settings.sections.map(s => ({ ...s, ...(names.find(n => n.id === s.section_id) ? { title: names.find(n => n.id === s.section_id).title, menu: names.find(n => n.id === s.section_id).menu } : { title: null, menu: null }) })),

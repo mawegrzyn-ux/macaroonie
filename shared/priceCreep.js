@@ -57,7 +57,7 @@ export const CREEP_SOURCES = {
   invoice: 'An invoice\'s prices applied',
   // inventory.cost-alerts-more (23 Dec 2026, migration 401)
   usual_supplier: 'A usual supplier switched',
-  price_off: 'A supplier price switched off or deleted',
+  price_off: 'A supplier price switched off, on or deleted',
   recipe: 'A recipe saved',
   // inventory.alerts-basis-decision: on a paid basis
   delivery: 'A delivery booked in',
