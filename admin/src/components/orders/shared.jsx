@@ -28,6 +28,7 @@ import {
 import { useApi, onSignedInAgain } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn } from '@/lib/utils'
+import { useFormFill, PepperMark, FILLED_CLASS } from '@/components/forms/fill'
 import { formatPence } from '@shared/orderPricing.js'
 import { countParts } from '@shared/combos.js'
 import { needsSignIn } from '@shared/signIn.js'
@@ -775,11 +776,24 @@ function eventLabel(e, cur) {
 export function AvailabilityModal({ venueId, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
+  // In a form sheet Pepper filled (open_form's sold_out values,
+  // components/forms/fill.jsx): its dishes are marked with the button it
+  // chose until the person presses OK (which marks them) or another button.
+  // Each change is a line of what was saved, for the chat's card.
+  const fill = useFormFill()
   const q = useQuery({ queryKey: ['order-availability', venueId], queryFn: () => api.get(`/orders/availability/${venueId}`) })
   const set = useMutation({
     mutationFn: ({ itemId, sold_out }) => api.put(`/orders/availability/${venueId}/${itemId}`, { sold_out }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['order-availability', venueId] }),
+    onSuccess: (_, { itemId, sold_out, name }) => {
+      qc.invalidateQueries({ queryKey: ['order-availability', venueId] })
+      if (fill?.filled('dishes:' + itemId)) fill.clear('dishes:' + itemId)
+      fill?.saved((name || 'A dish') + (sold_out === 'today' ? ' sold out today' : sold_out ? ' sold out until back on' : ' back on'), 'dish:' + itemId)
+    },
   })
+  const pepperOf = i => {
+    const d = (fill?.values?.dishes ?? []).find(x => x.id === i.id)
+    return d && !i.sold_out && fill.filled('dishes:' + i.id) ? d : null
+  }
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
       <div className="bg-background rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
@@ -797,24 +811,32 @@ export function AvailabilityModal({ venueId, onClose }) {
               {m.sections.map(s => (
                 <div key={s.id} className="mb-3">
                   <div className="text-xs uppercase tracking-wide text-muted-foreground mb-1">{s.title}</div>
-                  {s.items.map(i => (
-                    <div key={i.id} className="flex items-center justify-between gap-2 py-1.5 border-b last:border-0">
+                  {s.items.map(i => {
+                    const p = pepperOf(i)
+                    return (
+                    <div key={i.id} className={cn('flex flex-wrap items-center justify-between gap-2 py-1.5 border-b last:border-0', p && FILLED_CLASS + ' rounded-md px-2')}
+                      data-testid="sold-out-row" data-pepper={p ? p.until : undefined}>
                       <span className={cn('text-sm', i.sold_out && 'line-through text-muted-foreground')}>{i.name}</span>
                       <div className="flex gap-1 shrink-0">
                         {i.sold_out ? (
-                          <button onClick={() => set.mutate({ itemId: i.id, sold_out: false })}
-                            className="min-h-[44px] px-3 rounded-md border text-sm font-medium touch-manipulation">Back on</button>
+                          <button onClick={() => set.mutate({ itemId: i.id, sold_out: false, name: i.name })}
+                            className="min-h-[48px] px-3 rounded-md border text-sm font-medium touch-manipulation">Back on</button>
                         ) : (
                           <>
-                            <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'today' })}
-                              className="min-h-[44px] px-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium touch-manipulation">Today</button>
-                            <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'indefinite' })}
-                              className="min-h-[44px] px-3 rounded-md border text-sm touch-manipulation">Until back on</button>
+                            <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'today', name: i.name })} aria-pressed={p?.until === 'today' || undefined}
+                              className={cn('min-h-[48px] px-3 rounded-md bg-destructive/10 text-destructive text-sm font-medium touch-manipulation', p?.until === 'today' && 'ring-2 ring-violet-500')}>Today</button>
+                            <button onClick={() => set.mutate({ itemId: i.id, sold_out: 'indefinite', name: i.name })} aria-pressed={p?.until === 'indefinite' || undefined}
+                              className={cn('min-h-[48px] px-3 rounded-md border text-sm touch-manipulation', p?.until === 'indefinite' && 'ring-2 ring-violet-500')}>Until back on</button>
                           </>
                         )}
                       </div>
+                      {p && (
+                        <PepperMark k={'dishes:' + i.id} className="w-full justify-end"
+                          onAccept={() => set.mutate({ itemId: i.id, sold_out: p.until, name: i.name })} />
+                      )}
                     </div>
-                  ))}
+                    )
+                  })}
                 </div>
               ))}
             </div>

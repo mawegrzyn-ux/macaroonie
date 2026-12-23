@@ -48,7 +48,7 @@
 
 import { z } from 'zod'
 import { callApi, staffPermissionLevel, levelAtLeast, ToolError } from '../context.js'
-import { VenueText, venueFor, pickByName, plural, audited, localParts, longDate } from './util.js'
+import { VenueText, venueFor, pickByName, plural, audited, localParts, longDate, saidNumbers, isSaid } from './util.js'
 import { formatBase, UNITS } from '../../../../shared/procurement.js'
 import { entriesToBase, entriesText, unitChoice, signedBase, lostInTransit, asSentEntry, WASTE_KINDS } from '../../../../shared/stock.js'
 import { pounds } from '../../../../shared/costing.js'
@@ -500,6 +500,7 @@ export const tools = [
     }),
     confirm: true,
     async describe(ctx, input) {
+      unsaidCounts(ctx, input)
       const p = await countPlan(ctx, input)
       const warnings = []
       if (!p.approves) warnings.push('This count waits for someone who approves counts before on hand changes.')
@@ -833,6 +834,30 @@ async function receivePlan(ctx, input) {
 }
 
 /** A count's lines: each item found by name, code or barcode, its quantity in units it is counted in. */
+// "We're out of limes": a count of 0 said in words.
+const NONE_LEFT = /\b(none|nothing left|zero|run out|ran out|no more|all gone|(?:are|is|re|were|was|completely|totally) out of)\b/i
+
+/**
+ * Only the person's own numbers (pepper.count-words-check, 23 Dec 2026): in
+ * the staff chat every quantity on a count is one the person said this turn,
+ * in digits, the rule open_form's measured values follow (tools/util.js
+ * saidNumbers()); a 0 also when they said there is none left. Checked when the
+ * card is made (describe), never at Confirm, which has no words of its own.
+ * The staff connector carries no person's words, so it isn't checked there.
+ */
+function unsaidCounts(ctx, input) {
+  if (ctx.channel !== 'staff_chat') return
+  const said = saidNumbers(ctx.said)
+  const none = NONE_LEFT.test(ctx.said || '')
+  const unsaid = input.counts.flatMap(c => (c.entries?.length ? c.entries : c.qty != null ? [{ qty: c.qty, unit: c.unit }] : [])
+    .filter(e => !isSaid(e.qty, said) && !(e.qty === 0 && none))
+    .map(e => c.item + ' ' + e.qty + (e.unit ? ' ' + e.unit : '')))
+  if (unsaid.length) {
+    throw new ToolError('Not in the person\'s own words this message: ' + unsaid.join(', ') + '. A count is only what they ' +
+      'said, in digits: ask them for the number rather than working it out.', 422)
+  }
+}
+
 async function countPlan(ctx, input) {
   if (!levelAtLeast(await levelOf(ctx), 'use')) throw new ToolError('You don\'t have permission to count stock. Ask an owner or admin.', 403)
   const venue = await venueFor(ctx, input.venue)

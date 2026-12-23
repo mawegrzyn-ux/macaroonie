@@ -27,9 +27,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO, subWeeks } from 'date-fns'
-import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, ChevronDown, Eraser, UserMinus, UserPlus } from 'lucide-react'
+import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, ChevronDown, Eraser, UserMinus, UserPlus, Sparkles } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useFormFill, FILLED_CLASS } from '@/components/forms/fill'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import { tipsLeftText } from '@shared/tipPots.js'
 import {
@@ -306,6 +307,30 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   const offById = useMemo(() => new Map((week?.staff ?? []).map(s => [s.id, s.off_days ?? {}])), [week])
   const offOn = (staffId, d) => offById.get(staffId)?.[d] ?? null
 
+  // Pepper's changes in a form sheet it filled (open_form's rota_day values,
+  // worked out on the server as set_rota works them out): the named people's
+  // entries that day go into the unsaved draft once, their cells marked until
+  // OK or Save. Nothing is saved until Save rota.
+  const fill = useFormFill()
+  const pepper = fill?.values?.entries ? fill.values : null
+  const pepperPlaced = useRef(false)
+  useEffect(() => {
+    if (!pepper || !canEdit || pepperPlaced.current || draft == null || removedDraft == null) return
+    pepperPlaced.current = true
+    const who = new Set(pepper.staff_ids ?? [])
+    // The form's day, also when a change takes someone off and leaves no entry.
+    const days = new Set([pepper.day ?? selectedDay, ...pepper.entries.map(e => e.work_date)].filter(Boolean))
+    // Straight into the grid, not the week's draft cache: closed unsaved, the Rota page doesn't keep it.
+    setDraftRaw(prev => [
+      ...(prev ?? []).filter(e => !(who.has(e.staff_id) && days.has(e.work_date))),
+      ...pepper.entries.filter(e => (mode === 'day_parts' ? !!e.shift_id : !e.shift_id)),
+    ])
+    if (pepper.back_on?.length) setRemovedRaw(prev => (prev ?? []).filter(id => !pepper.back_on.includes(id)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pepper, canEdit, draft == null, removedDraft == null, mode])
+  const pepperCell = (staffId, d) => !!pepper && canEdit && fill.filled('changes') && (pepper.staff_ids ?? []).includes(staffId) &&
+    (d === (pepper.day ?? selectedDay) || pepper.entries.some(e => e.work_date === d))
+
   const save = useMutation({
     // A draft kept from before a leaving date / period was set may still
     // hold entries on those days; they can't be saved, so they're dropped.
@@ -313,6 +338,18 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
       entries: entries.filter(e => !offOn(e.staff_id, e.work_date)).map(clean), removed_staff_ids: removedIds,
     }),
     onSuccess: () => {
+      // In a form sheet: what was saved, for the chat's card (components/forms/fill.jsx).
+      if (fill) {
+        fill.clear('changes')
+        const names = new Map((week?.staff ?? []).map(st => [st.id, st.name]))
+        const day = selectedDay ? entries.filter(e => e.work_date === selectedDay && !offOn(e.staff_id, e.work_date)) : []
+        fill.saved(selectedDay
+          ? 'Rota for ' + format(parseISO(selectedDay), 'EEE d MMM') + ' saved: ' + (day.length
+            ? day.map(e => (names.get(e.staff_id) ?? 'Someone') + ' ' + (e.shift_id ? (shiftById[e.shift_id]?.name ?? 'shift') : hhmm(e.start_time) + '-' + hhmm(e.end_time)) +
+              (statusOf(e) === 'on' ? '' : ' (' + STATUS_BY_KEY[statusOf(e)].name.toLowerCase() + ')')).join(', ')
+            : 'nobody on')
+          : 'Rota saved for the week of ' + format(parseISO(weekStart), 'd MMM'), 'rota')
+      }
       draftCache.delete(`${cacheKey}|${mode}`)
       draftCache.delete(`${cacheKey}|removed`)
       qc.invalidateQueries({ queryKey: ['rota-week', venueId, weekStart] })
@@ -439,6 +476,16 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
         <div className="flex justify-end">{exportButtons}</div>
       )}
       <ErrorNote error={save.error || exportError} />
+      {pepper && canEdit && fill.filled('changes') && (
+        <div className="rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 space-y-1" data-testid="pepper-rota">
+          <ul className="text-sm text-violet-900 list-disc pl-5">
+            {(pepper.changes ?? []).map((c, i) => <li key={i}>{c.name}</li>)}
+          </ul>
+          <p className="text-xs text-violet-800 flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" /> Filled by Pepper, not saved yet: check the marked cells, then press Save rota.
+          </p>
+        </div>
+      )}
       {otherModeCount > 0 && (
         <p className="flex items-start gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-px" />
@@ -527,10 +574,11 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                         const status = cellStatus.get(`${st.id}|${d}|${s.id}`)
                         const label = status ? STATUS_BY_KEY[status].label : 'OFF'
                         return (
-                          <td key={`${d}${s.id}`} className={cn('p-0.5 text-center', i === 0 && 'border-l')}>
+                          <td key={`${d}${s.id}`} className={cn('p-0.5 text-center', i === 0 && 'border-l', pepperCell(st.id, d) && FILLED_CLASS)} data-pepper={pepperCell(st.id, d) ? 'yes' : undefined}>
                             <button type="button" disabled={!canEdit} onClick={() => toggle(st.id, d, s.id)}
                               aria-pressed={!!status} aria-label={`${st.name} ${format(parseISO(d), 'EEE')} ${s.name} ${status ? STATUS_BY_KEY[status].name : 'off'}`}
                               className={cn(cellW, 'h-11 rounded-md font-semibold touch-manipulation transition-colors',
+                                pepperCell(st.id, d) && 'ring-2 ring-violet-500 ring-offset-1',
                                 label.length > 3 ? 'text-[10px]' : 'text-xs',
                                 status ? STATUS_CLS[status] : 'bg-muted/40 text-muted-foreground/60',
                                 canEdit ? (!status && 'hover:bg-muted') : 'cursor-default')}>
@@ -546,9 +594,10 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
                         const periods = periodsByCell[`${st.id}|${d}`] ?? []
                         const tone = periods.some(p => statusOf(p) === 'on') ? 'on' : (periods[0] ? statusOf(periods[0]) : null)
                         return (
-                          <td key={d} className="border-l p-0.5 align-top">
+                          <td key={d} className={cn('border-l p-0.5 align-top', pepperCell(st.id, d) && FILLED_CLASS)} data-pepper={pepperCell(st.id, d) ? 'yes' : undefined}>
                             <button type="button" disabled={!canEdit} onClick={() => setEditingCell({ staff: st, date: d })}
                               className={cn('w-full min-w-[92px] min-h-[44px] rounded-md px-1.5 py-1 text-xs tabular-nums text-left touch-manipulation',
+                                pepperCell(st.id, d) && 'ring-2 ring-violet-500 ring-offset-1',
                                 tone ? STATUS_SOFT[tone] : 'text-muted-foreground/60',
                                 canEdit ? 'hover:bg-muted' : 'cursor-default')}>
                               {periods.length
