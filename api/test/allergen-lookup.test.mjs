@@ -7,6 +7,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp, sql } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
+import { withTenant } from '../src/config/db.js'
 import { menuSaveBody } from '../src/routes/menus.js'
 import { toolAllowed, audienceTools } from '../src/ai/tools/index.js'
 import { WIDGET_MODULE } from '../src/routes/hsDashboards.js'
@@ -177,7 +178,8 @@ test('a tag whose code changes, or that is joined to another, keeps its dishes o
   await ok(owner.patch('/api/menus/dietary/' + nuts.id, { code: 'zqx-nut' }))
   await ok(owner.post(`/api/menus/dietary/${nuts.id}/merge`, { into_id: zqx.id }))
   assert.equal(pad(await live()).levels[zqx.id], 'contains', 'read as the tag it was joined to')
-  // Deleted for good: something was recorded that nobody can name now.
-  await owner.delete('/api/menus/dietary/' + zqx.id)
+  // Guests see it, so it can't be deleted. One deleted before that rule: something was recorded that nobody can name now.
+  assert.equal((await owner.delete('/api/menus/dietary/' + zqx.id)).status, 409)
+  await withTenant(ids.a, tx => tx`DELETE FROM menu_dietary_tags WHERE id = ${zqx.id}`)
   assert.equal(pad(await live()).lost, true)
 })

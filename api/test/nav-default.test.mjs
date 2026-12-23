@@ -43,7 +43,7 @@ const SQL_403 = fs.readFileSync(new URL('../../migrations/403_shell_plain_names.
 const NAMES_403 = [...SQL_403.matchAll(/\('(\/[^']+)', '([^']+)', '([^']+)'\)/g)].map(m => m.slice(1, 4))
 const named = (route, label) => NAMES_403.find(([r, was]) => r === route && was === label)?.[2] || label
 // Migration 406: Translations is Menu translations, as its page says.
-const SQL_406 = fs.readFileSync(new URL('../../migrations/406_menus_translations_name.sql', import.meta.url), 'utf8')
+const SQL_406 = fs.readFileSync(new URL('../../migrations/407_menus_translations_name.sql', import.meta.url), 'utf8')
 // The list (and so the parent) a route's link sits in.
 const siblingsOf = (nodes, r) => {
   for (const n of nodes) {
