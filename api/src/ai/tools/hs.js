@@ -882,19 +882,18 @@ async function loadChecklist(ctx, checklistId, date) {
   return { template: res.template, venue, date: day, items, instance: res.instance, values, ticked }
 }
 
-/** Which tasks a tick / untick changes, and the ticks after it. */
-/** Saves a checklist's ticks after a tickPlan(): the whole day's items (rule 13). */
+/** Saves what a tickPlan() changes: only those tasks, so a tick somebody else makes at the same moment stays. */
 function saveTicks(ctx, c, plan) {
   return callApi(ctx, 'PUT', '/api/checklists/instance', {
     body: {
       template_id: c.template.id,
       date: c.date,
-      items: c.items.map(i => ({ template_item_id: i.id, checked: plan.next.has(i.id), notes: c.values[i.id]?.notes ?? null })),
-      notes: c.instance?.notes ?? null,
+      items: plan.changed.map(i => ({ template_item_id: i.id, checked: plan.next.has(i.id) })),
     },
   })
 }
 
+/** Which tasks a tick / untick changes, and the ticks after it. */
 function tickPlan(c, { tasks = [], all, untick }) {
   if (!c.items.length) throw new ToolError(c.template.name + ' has no tasks yet.', 422)
   if (!all && !tasks.length) throw new ToolError('Say which tasks, or set all.', 422)

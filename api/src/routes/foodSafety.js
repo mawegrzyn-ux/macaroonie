@@ -28,6 +28,11 @@ const DEFAULT_TEMPS = {
   other:     { target: null, min: null, max: null },
 }
 
+// A temperature taken again is judged again, and carries who took it and when
+// as a new reading does. A note on what was done changes none of the three.
+const takenAgain = (req, temp, { min_temp_c: min, max_temp_c: max }) => (temp === undefined ? {}
+  : { is_within_range: withinRange(temp, min, max), recorded_by: whoDid(req), recorded_at: new Date(), mark_corrected_at: null })
+
 const EquipmentBody = z.object({
   venue_id:       z.string().uuid(),
   name:           z.string().min(1).max(200),
@@ -198,6 +203,13 @@ function applyEquipmentDefaults(body) {
 }
 
 export default async function foodSafetyRoutes(app) {
+  // The group's rules on fridge readings (step 8B2), after a temperature is saved: never waited for.
+  const fridgeRead = (req, row, { venue, equipment, day }) => fireRulesLater(app, req.tenantId, {
+    trigger: 'fridge_reading', key: row.id + ':' + Number(row.temperature_c), day,
+    venue_id: row.venue_id, venue, equipment,
+    temperature: Number(row.temperature_c), in_range: !!row.is_within_range, date: day,
+  }, req.log)
+
   app.addHook('preHandler', requireAuth)
 
   // ── Equipment ─────────────────────────────────────────────
@@ -439,12 +451,7 @@ export default async function foodSafetyRoutes(app) {
         recorded_at       = now()
       RETURNING *
     `)
-    // The group's rules on readings (step 8B2), after the reading is saved: never waited for.
-    fireRulesLater(app, req.tenantId, {
-      trigger: 'fridge_reading', key: row.id + ':' + body.temperature_c, day: logDate,
-      venue_id: body.venue_id, venue: eq.venue_name, equipment: eq.name,
-      temperature: Number(body.temperature_c), in_range: !!inRange, date: logDate,
-    }, req.log)
+    fridgeRead(req, row, { venue: eq.venue_name, equipment: eq.name, day: logDate })
     return row
   })
 
@@ -460,16 +467,13 @@ export default async function foodSafetyRoutes(app) {
     if (!fields.length) throw httpError(400, 'No fields to update')
 
     const [existing] = await withTenant(req.tenantId, tx => tx`
-      SELECT e.min_temp_c, e.max_temp_c
-        FROM fs_temp_logs l JOIN fs_equipment e ON e.id = l.equipment_id
+      SELECT l.temperature_c, l.log_date::text AS day, e.min_temp_c, e.max_temp_c, e.name AS equipment, v.name AS venue
+        FROM fs_temp_logs l JOIN fs_equipment e ON e.id = l.equipment_id JOIN venues v ON v.id = l.venue_id
        WHERE l.id = ${req.params.id} AND l.tenant_id = ${req.tenantId}
     `)
     if (!existing) throw httpError(404, 'Temp log not found')
 
-    // Judged again only when the temperature is put right: writing what was done, or a note, leaves
-    // the mark the reading was given (its limits may have changed since).
-    const updates = body.temperature_c === undefined ? body
-      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c), mark_corrected_at: null }
+    const updates = { ...takenAgain(req, body.temperature_c, existing), ...body }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`
@@ -479,6 +483,7 @@ export default async function foodSafetyRoutes(app) {
        RETURNING *
     `)
     if (!row) throw httpError(404, 'Temp log not found')
+    if (body.temperature_c !== undefined) fridgeRead(req, row, existing)
     return row
   })
 
@@ -809,10 +814,7 @@ export default async function foodSafetyRoutes(app) {
     `)
     if (!existing) throw httpError(404, 'Hold check not found')
 
-    // Judged again only when the temperature is put right: writing what was done, or a note, leaves
-    // the mark the reading was given (its limits may have changed since).
-    const updates = body.temperature_c === undefined ? body
-      : { ...body, is_within_range: withinRange(body.temperature_c, existing.min_temp_c, existing.max_temp_c), mark_corrected_at: null }
+    const updates = { ...takenAgain(req, body.temperature_c, existing), ...body }
     const updateFields = Object.keys(updates)
 
     const [row] = await withTenant(req.tenantId, tx => tx`

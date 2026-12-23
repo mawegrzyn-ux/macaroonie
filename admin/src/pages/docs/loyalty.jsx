@@ -18,9 +18,28 @@ export function Section() {
         once in <Mono>shared/loyalty.js</Mono> (used by the API, the till, the kiosk, the guest ordering page and
         the admin); the service is <Mono>api/src/services/loyaltySvc.js</Mono>, the wallet cards{' '}
         <Mono>api/src/services/walletSvc.js</Mono>. Admin: <Mono>pages/Loyalty.jsx</Mono> (<Mono>/loyalty</Mono>,
-        tabs Overview, Programme, Rewards, Stamp cards, Members, Wallet), Platform → Wallet
+        see The office page, below), Platform → Wallet
         (<Mono>components/platform/WalletCard.jsx</Mono>).
       </P>
+      <H3>The office page (pages/Loyalty.jsx)</H3>
+      <P>
+        Redrawn 23 Dec 2026 (Counter step 7, <Mono>docs/OFFICE_UI.md</Mono>). Tabs in the address:{' '}
+        <Mono>?tab=members</Mono> (where it opens for someone with Loyalty members; <Mono>&amp;member=&lt;id&gt;</Mono>{' '}
+        opens one), <Mono>overview</Mono>, <Mono>rewards</Mono>, <Mono>stamps</Mono> and <Mono>programme</Mono>{' '}
+        (Settings); <Mono>?tab=wallet</Mono> is Settings&apos; last part. Each part is its own file in{' '}
+        <Mono>components/loyalty/</Mono>:
+      </P>
+      <DataTable
+        head={['File', 'What it holds']}
+        rows={[
+          ['Members.jsx, MemberPage.jsx', 'The find box, the filters and the CSV behind one button, Add a member; one member: points and rewards in windows, what they hold, history, details, closing, a new card code, erasure. The list stays mounted (hidden) under an open member, so the search is still there on the way back.'],
+          ['Overview.jsx', 'The figures, what needs sorting out (toSortOut()), where guests find their card, what is on.'],
+          ['Rewards.jsx, StampCards.jsx', 'The lists and the windows that make or change one.'],
+          ['Settings.jsx', 'The programme, Where it works, Joining (WordsBox) and The card: one draft and one SaveRow for PUT /programme, kept while moving between the parts. A refused joining word opens Joining.'],
+          ['CardLooks.jsx, Wallets.jsx, WalletForms.jsx', 'The card\'s colours and the looks; whose Apple and Google accounts sign the cards (each saves on its own); the two account forms, shared with Platform.'],
+          ['loyaltyWords.js', 'The page in words, with no React: loyaltySentence() (GET /programme), loyaltyFigures(), toSortOut(), rewardLine(), stampCardLine(), memberState(), ledgerLine(). Test: api/test/loyalty-office-pages.test.mjs.'],
+        ]}
+      />
       <H3>Tenant programmes and the network programme</H3>
       <P>
         A programme is a <Mono>loyalty_programmes</Mono> row with a scope: <Mono>tenant</Mono> (one per tenant,
@@ -351,7 +370,7 @@ export function Section() {
         <Mono>PATCH /me {'{ theme }'}</Mono> picks one (422 when not offered) and marks the wallet for an update;{' '}
         <Mono>memberSummary()</Mono> gives <Mono>card_theme</Mono>; the export includes it; <Mono>mountLoyalty()</Mono>{' '}
         sets the card&apos;s <Mono>--mloy-card-*</Mono> from it and offers the looks in Settings. Admin: Loyalty →
-        Programme → <Mono>CardLooks</Mono>. <Mono>pushWalletUpdates()</Mono> sends an
+        Settings → The card (<Mono>CardLooks</Mono> in <Mono>components/loyalty/CardLooks.jsx</Mono>). <Mono>pushWalletUpdates()</Mono> sends an
         APNs push (HTTP/2, the pass certificate) to the devices of members whose{' '}
         <Mono>wallet_updated_at</Mono> is after <Mono>wallet_pushed_at</Mono>, and patches their Google object.
         Env (only changed for stand-in servers): <Mono>APPLE_APNS_URL</Mono>, <Mono>GOOGLE_WALLET_API_URL</Mono>,{' '}

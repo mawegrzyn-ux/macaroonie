@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
+import { numberTyped } from './rules'
 import { cn, openPicker } from '@/lib/utils'
 
 /** The classes of a one-line box, a list and, with h-auto py-2, a text area. */
@@ -44,11 +45,9 @@ export function NumberBox({ value, onChange, decimals = 0, min = 0, max = 1e9, c
     <input inputMode={decimals ? 'decimal' : 'numeric'} value={text} aria-label={ariaLabel} placeholder={placeholder}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onChange={e => {
-        const t = e.target.value.replace(decimals ? /[^0-9.]/g : /[^0-9]/g, '')
-        setText(t)
-        if (t === '') return onChange(null)
-        const n = Number(t)
-        if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, decimals ? Math.round(n * 10 ** decimals) / 10 ** decimals : Math.round(n))))
+        const t = numberTyped(e.target.value, { decimals, min, max })
+        setText(t.text)
+        if (t.value !== undefined) onChange(t.value)
       }}
       className={cn(inputCls, 'w-24 tabular-nums', className)} />
   )

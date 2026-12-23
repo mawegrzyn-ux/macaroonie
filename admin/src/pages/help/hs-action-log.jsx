@@ -13,35 +13,30 @@ export function Section() {
     <section id="hs-action-log" data-help="">
       <H2>H&amp;S Action Log</H2>
       <P>
-        The <strong>Action log</strong> page (in the menu) is a general facilities and
-        compliance to-do list per venue — repairs, records, training, cleaning, or anything
-        else that needs tracking with a due date and an owner. Unlike Food safety and
-        Checklists, it isn't tied to a specific day; items stay open until someone marks
-        them complete.
+        The <strong>Action log</strong> page is each venue&apos;s list of jobs to see to: repairs, records to renew,
+        training, deep cleans. A job isn&apos;t tied to a day: it stays until someone ticks it off. The line under the
+        page&apos;s name says how many there are to do, how many are late and how many are due today.
       </P>
-      <H3>Adding an action</H3>
+      <H3>Adding a job</H3>
       <P>
-        Click <strong>Add</strong> and fill in the task, an optional category, priority,
-        who it's assigned to, when it was raised, and a due date. You can attach a photo
-        (picked from or uploaded to your Media library) and add notes as things progress.
+        Tap <strong>Add a job</strong> and say what needs doing. You can also say how important it is (Low, Medium, High
+        or Urgent), the day to do it by, who will do it, its category and any details, and add a photo. Tap a job to
+        change it or to note how it is going.
+      </P>
+      <H3>Ticking off and finding jobs</H3>
+      <P>
+        Tick the box beside a job when it is done: it moves to <strong>Done</strong>, and who ticked it and when is
+        kept. Untick it there to bring it back. <strong>To do</strong>, <strong>Done</strong> and <strong>All</strong> and the category
+        list choose what you see. A job says <strong>Late</strong> once its day has gone, and <strong>Due today</strong> on
+        the day itself.
       </P>
       <H3>Categories</H3>
       <P>
-        Ships with four categories — <strong>Repairs</strong>, <strong>Records</strong>,
-        <strong> Training</strong>, <strong>Cleaning</strong> — matching the original
-        paper/spreadsheet log. Click the gear icon to add your own, rename, reorder, or
-        retire ones you don't use.
-      </P>
-      <H3>Filters and completing</H3>
-      <P>
-        The <strong>Open / Completed / All</strong> tabs and the category dropdown filter
-        the list. Tick the checkbox on the left of any item to mark it complete — this
-        records who completed it and when, same as a checklist. Overdue items (a due date in
-        the past, still open) are flagged in red.
+        There are four to start with: Repairs, Records, Training and Cleaning. People with Manage can tap{' '}
+        <strong>Categories</strong> at the top to add, rename, delete or drag them into order. Deleting a job needs Manage too.
       </P>
       <InfoBox type="tip">
-        The Action Log is also available as a widget on the H&amp;S Dashboard, so it can sit
-        alongside your checklists and temperature checks on one screen.
+        The action log can also be a widget on the H&amp;S Dashboard, beside your checklists and temperature checks.
       </InfoBox>
     </section>
   )

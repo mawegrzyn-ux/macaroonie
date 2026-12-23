@@ -15,14 +15,16 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { BookOpenText, BookOpen, Loader2, Pencil, Plus, Printer, Search, ArrowRight } from 'lucide-react'
+import { BookOpenText, ChevronRight, Loader2, Plus, Search } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { PageHeader } from '@/components/staff/shared'
+import { inRole } from '@/components/InRole'
+import { printSentence } from '@/components/menus/menuWords'
+import { Chip, EmptyPage, ErrorNote, PageHeader, Section, ViewOnly, btnCls, inputCls } from '@/components/kit'
 import { normalizeLayout } from '@shared/menuLayout.js'
 
-// "A4 landscape · 2 pages · folded"
+// "A4 landscape, 2 pages, folded"
 export function designSummary(layout) {
   const l = normalizeLayout(layout)
   const pages = l.pages.length
@@ -30,7 +32,7 @@ export function designSummary(layout) {
     `${l.paper_size} ${l.orientation}`,
     `${pages} page${pages === 1 ? '' : 's'}`,
     l.fold !== 'none' ? 'folded' : null,
-  ].filter(Boolean).join(' · ')
+  ].filter(Boolean).join(', ')
 }
 
 const day = iso => {
@@ -38,11 +40,10 @@ const day = iso => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-const BTN = 'inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3 rounded-lg text-sm font-medium touch-manipulation shrink-0'
-
-export default function MenuPrintDesigns() {
+function MenuPrintDesigns() {
   const api = useApi()
-  const { canManage } = usePermission('menus')
+  const perm = usePermission('menus')
+  const { canManage } = perm
   const [q, setQ] = useState('')
 
   const menus = useQuery({ queryKey: ['menus'], queryFn: () => api.get('/menus') })
@@ -64,84 +65,58 @@ export default function MenuPrintDesigns() {
     return (byMenu.get(m.id) || []).some(d => d.name.toLowerCase().includes(words))
   })
   const loading = menus.isLoading || designs.isLoading
-  const failed = menus.isError || designs.isError
+  const all = menus.data || []
 
   return (
     <div className="flex flex-col h-full overflow-hidden" data-testid="menu-print-designs">
-      <PageHeader icon={BookOpenText} title="Menu print designer" />
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-4xl mx-auto p-4 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Printed menus placed by hand: sections, dishes, pictures and notes on the page, with as many designs for a menu as you
-            need. A menu with no design prints in the automatic layout.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="relative flex-1 min-w-[12rem]">
+      <PageHeader title="Menu print designer" says={loading ? ' ' : printSentence(all, (designs.data || []).length)}><ViewOnly perm={perm} /></PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          <ErrorNote error={menus.error || designs.error} />
+          {loading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />}
+          {menus.data && designs.data && !all.length && (
+            <EmptyPage icon={BookOpenText} title="No menus yet" text="Make a menu first, then design how it prints." testid="mpd-empty">
+              <Link to="/menus" className={btnCls('main')}>Open Menus</Link>
+            </EmptyPage>
+          )}
+          {all.length > 3 && (
+            <label className="relative block max-w-md">
               <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input value={q} onChange={e => setQ(e.target.value)} placeholder="Find a menu or a design" aria-label="Find a menu or a design"
-                data-testid="mpd-search"
-                className="w-full h-12 rounded-lg border bg-background pl-9 pr-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
+                data-testid="mpd-search" className={cn(inputCls, 'pl-9')} />
             </label>
-            <Link to="/menus" data-testid="mpd-menus-link" className={cn(BTN, 'border bg-background hover:bg-muted')}>
-              <BookOpen className="w-4 h-4" /> Menus <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-
-          {loading ? (
-            <div className="flex items-center justify-center py-12 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>
-          ) : failed ? (
-            <p className="text-sm text-destructive" data-testid="mpd-error">The menus couldn't be loaded. Reload the page to try again.</p>
-          ) : !(menus.data || []).length ? (
-            <div className="rounded-xl border bg-background p-8 text-center space-y-3" data-testid="mpd-empty">
-              <p className="text-sm text-muted-foreground">There are no menus yet. Make a menu first, then design how it prints.</p>
-              <Link to="/menus" className={cn(BTN, 'bg-primary text-primary-foreground hover:bg-primary/90')}>Open Menus</Link>
-            </div>
-          ) : !shown.length ? (
-            <p className="text-sm text-muted-foreground py-6 text-center" data-testid="mpd-none">No menu or design matches "{q.trim()}".</p>
-          ) : shown.map(m => {
+          )}
+          {all.length > 0 && !loading && !shown.length && <p className="text-sm text-muted-foreground py-6" data-testid="mpd-none">No menu or design matches &quot;{q.trim()}&quot;.</p>}
+          {!loading && shown.map(m => {
             const list = byMenu.get(m.id) || []
             const to = '/menus/print-designs/' + m.id
+            const prints = list.find(d => d.id === m.print_design_id)
             return (
-              <section key={m.id} className="rounded-xl border bg-background overflow-hidden" data-testid="mpd-menu" data-menu={m.id}>
-                <div className="px-4 py-3 section-head flex flex-wrap items-center gap-3">
-                  <div className="flex-1 min-w-[10rem]">
-                    <h2 className="text-sm font-semibold truncate" data-testid="mpd-menu-name">{m.name}</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5" data-testid="mpd-menu-prints">
-                      {m.venue_name || 'Every venue'} · {m.print_design_id
-                        ? 'Prints with ' + (list.find(d => d.id === m.print_design_id)?.name || 'a design')
-                        : 'Prints in the automatic layout'}
-                    </p>
-                  </div>
-                  <Link to={to} data-testid="mpd-open-menu" className={cn(BTN, list.length ? 'border bg-background hover:bg-muted' : 'bg-primary text-primary-foreground hover:bg-primary/90')}>
-                    {list.length
-                      ? <><Pencil className="w-4 h-4" /> {canManage ? 'Open the designer' : 'Open'}</>
-                      : <><Plus className="w-4 h-4" /> {canManage ? 'Start a design' : 'Open'}</>}
-                  </Link>
-                </div>
-                {list.length === 0 ? (
-                  <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="mpd-no-designs">No design yet.</p>
-                ) : (
-                  <ul className="divide-y">
-                    {list.map(d => (
-                      <li key={d.id} data-testid="mpd-design" data-design={d.id}>
-                        <Link to={to + '?design=' + d.id}
-                          className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 min-h-[56px] py-2 hover:bg-muted/50 touch-manipulation">
-                          <span className="text-sm font-medium min-w-[8rem] flex-1 truncate" data-testid="mpd-design-name">{d.name}</span>
-                          {m.print_design_id === d.id && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800" data-testid="mpd-printing">
-                              <Printer className="w-3 h-3" /> Printing
+              <div key={m.id} data-testid="mpd-menu" data-menu={m.id}>
+                <Section title={<span data-testid="mpd-menu-name">{m.name}</span>}
+                  hint={<span data-testid="mpd-menu-prints">{(m.venue_name || 'Every venue') + '. ' + (prints ? 'Prints with ' + prints.name + '.' : 'Prints in the automatic layout.')}</span>}
+                  bodyClass={list.length ? undefined : 'p-0'}
+                  actions={(canManage || list.length > 0) && <Link to={to} data-testid="mpd-open-menu" className={btnCls('plain')}>
+                    {!list.length && <Plus className="w-4 h-4" />}{!canManage ? 'Look at them' : list.length ? 'Open the designer' : 'Start a design'}
+                  </Link>}>
+                  {list.length > 0 && (
+                    <ul className="rounded-xl divide-y overflow-hidden bg-background">
+                      {list.map(d => (
+                        <li key={d.id} data-testid="mpd-design" data-design={d.id}>
+                          <Link to={to + '?design=' + d.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 min-h-[64px] py-2 hover:bg-accent touch-manipulation">
+                            <span className="flex-1 basis-48 min-w-0">
+                              <span className="text-base font-semibold flex flex-wrap items-center gap-2"><span data-testid="mpd-design-name">{d.name}</span>
+                                {m.print_design_id === d.id && <Chip tone="done" testid="mpd-printing">Prints with this</Chip>}</span>
+                              <span className="block text-sm text-muted-foreground"><span data-testid="mpd-design-summary">{designSummary(d.layout)}</span>{d.updated_at ? '. Changed ' + day(d.updated_at) : ''}</span>
                             </span>
-                          )}
-                          <span className="text-xs text-muted-foreground" data-testid="mpd-design-summary">{designSummary(d.layout)}</span>
-                          <span className="text-xs text-muted-foreground">{d.updated_at ? 'Changed ' + day(d.updated_at) : ''}</span>
-                          <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" aria-hidden="true" />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+                            <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" aria-hidden="true" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Section>
+              </div>
             )
           })}
         </div>
@@ -149,3 +124,5 @@ export default function MenuPrintDesigns() {
     </div>
   )
 }
+
+export default inRole('menus', 'Menu print designer', MenuPrintDesigns)

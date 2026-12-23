@@ -2,7 +2,7 @@
 // /menus/dietary-tags. Two lists (migration 145):
 //   Allergens     the 14 standard allergens plus any of the tenant's own;
 //                 a dish has each at a level (contains / may contain /
-//                 can be removed), set in the dish panel or the Allergen
+//                 can be left out), set in the dish panel or the Allergen
 //                 matrix
 //   Dietary tags  vegan, gluten-free, spicy...: a dish has it or not
 // Each list drags to reorder (that's the order badges show in). Add and
@@ -14,19 +14,22 @@
 
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Trash2, Loader2, Pencil, ShieldCheck, Merge, EyeOff, Check } from 'lucide-react'
+import { Check as Tick, ChevronRight, EyeOff, Loader2, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Modal, SortableRows } from '@/components/staff/shared'
 import { STANDARD_ALLERGENS, noticeOf } from '@shared/menuTags.js'
-import { Card, Field, Input, TextArea, Btn } from './shared'
 import { Swatch, useThemeColours } from '@/components/ColourPicker'
+import {
+  Ask, Btn, Chip, ConfirmDelete, ErrorNote, Field, Modal, Note, PageHeader, SaveRow, Section, Segmented, SortableRows, ViewOnly, inputCls,
+} from '@/components/kit'
+import { Fold } from './Fold'
+import { tagsSentence } from './menuWords'
 
 const EMPTY = { code: '', label: '', glyph: '', colour: '#7a1a26', show_on_menu: true }
 const SWATCHES = ['#7a1a26', '#b91c1c', '#c2410c', '#a16207', '#4d7c0f', '#15803d', '#0f766e', '#1d4ed8', '#6d28d9', '#374151']
 const slug = (v) => v.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 16)
 
-export const KIND_LABELS = { allergen: 'Allergen', dietary: 'Dietary tag' }
+export const KIND_LABELS = { allergen: 'Allergen', dietary: 'Diet tag' }
 
 /** Every tag of the tenant, dietary tags first (the order dishes show them in). */
 export function useMenuTags() {
@@ -37,23 +40,20 @@ export function useMenuTags() {
   })
 }
 
-function refreshTags(qc) {
-  qc.invalidateQueries({ queryKey: ['dietary-tags'] })
-  qc.invalidateQueries({ queryKey: ['menu'] })
-  qc.invalidateQueries({ queryKey: ['allergen-matrix'] })
-  qc.invalidateQueries({ queryKey: ['allergen-notice'] })
-}
+const refreshTags = qc => Promise.all(['dietary-tags', 'menu', 'allergen-matrix', 'allergen-notice'].map(k => qc.invalidateQueries({ queryKey: [k] })))
 
-export function DietaryTagsManager() {
+export function DietaryTagsManager({ perm }) {
   const api = useApi()
   const qc  = useQueryClient()
-  const { data: tags = [], isLoading } = useMenuTags()
+  const { canManage } = perm
+  const { data: tags = [], isLoading, isSuccess, error } = useMenuTags()
   const [editing, setEditing] = useState(null)   // null | { kind } (new) | tag row
 
   const allergens = tags.filter(t => t.kind === 'allergen')
   const dietary   = tags.filter(t => t.kind !== 'allergen')
   const haveKeys  = new Set(tags.map(t => t.standard_key).filter(Boolean))
   const missing   = STANDARD_ALLERGENS.filter(a => !haveKeys.has(a.key))
+  const none      = missing.length === STANDARD_ALLERGENS.length
 
   const reorder = useMutation({
     mutationFn: (ids) => api.patch('/menus/dietary/reorder', { ids }),
@@ -64,72 +64,63 @@ export function DietaryTagsManager() {
     onSuccess:  () => refreshTags(qc),
   })
 
-  if (isLoading) {
+  const row = (t) => {
+    const words = (
+      <>
+        <TagChip tag={t} size="h-9 min-w-9 text-sm" />
+        <span className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold">
+          <span className="break-words min-w-0">{t.label}</span>
+          {t.show_on_menu === false && <Chip><EyeOff className="w-3.5 h-3.5" /> Left off menus</Chip>}
+          {t.kind === 'allergen' && !t.standard_key && <Chip>Your own</Chip>}
+        </span>
+      </>
+    )
+    if (!canManage) return <div className="flex items-center gap-3 min-h-[48px] px-2" data-testid="tag-row" data-tag={t.label}>{words}</div>
     return (
-      <div className="flex items-center justify-center py-12 text-muted-foreground">
-        <Loader2 className="w-5 h-5 animate-spin" />
-      </div>
+      // kit-ok: a whole row that opens
+      <button type="button" onClick={() => setEditing(t)} data-testid="tag-row" data-tag={t.label}
+        className="w-full flex items-center gap-3 px-2 min-h-[48px] text-left rounded-lg hover:bg-muted touch-manipulation">
+        {words}
+        <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" aria-hidden="true" />
+      </button>
     )
   }
 
-  const row = (t) => (
-    <button type="button" onClick={() => setEditing(t)}
-      className="w-full flex items-center gap-3 px-1 py-1 text-sm text-left min-h-[44px] rounded-md hover:bg-accent touch-manipulation">
-      <TagChip tag={t} />
-      <span className="font-medium flex-1 min-w-0 truncate">{t.label}</span>
-      {t.show_on_menu === false && (
-        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 shrink-0"
-          title="Not shown on the website, printed menus or online ordering; still on Allergens by dish and the Allergy check">
-          <EyeOff className="w-3.5 h-3.5" /> Not on menus
-        </span>
-      )}
-      {t.standard_key && (
-        <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted-foreground" title="One of the 14 allergens UK law says you must declare">
-          <ShieldCheck className="w-3.5 h-3.5" /> Standard
-        </span>
-      )}
-      <code className="text-xs text-muted-foreground">{t.code}</code>
-      <Pencil className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-    </button>
-  )
-
   return (
-    <div className="space-y-5">
-      <Card title="Allergens"
-        description="Set per dish as Contains, May contain or Can be removed. On menus all three show the badge; Can be removed adds a small asterisk."
-        action={<div className="shrink-0 whitespace-nowrap"><Btn variant="secondary" onClick={() => setEditing({ kind: 'allergen' })}><Plus className="w-3.5 h-3.5" /> Add allergen</Btn></div>}>
-        {missing.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-sm dark:bg-amber-950/30 dark:text-amber-200">
-            <span className="flex-1 min-w-[12rem]">
-              {missing.length === STANDARD_ALLERGENS.length
-                ? 'The 14 standard allergens are not set up yet.'
-                : `Missing ${missing.length} of the 14 standard allergens: ${missing.map(a => a.label).join(', ')}.`}
-            </span>
-            <Btn onClick={() => addStandard.mutate()} disabled={addStandard.isPending}>
-              {addStandard.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Add {missing.length === STANDARD_ALLERGENS.length ? 'all 14' : 'missing'}
-            </Btn>
-          </div>
-        )}
-        {allergens.length > 0
-          ? <SortableRows items={allergens} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
-          : <p className="text-sm text-muted-foreground text-center py-4">No allergens yet.</p>}
-      </Card>
-
-      <Card title="Dietary tags"
-        description="Vegan, gluten-free, spicy and the like: a dish has the tag or it doesn't."
-        action={<div className="shrink-0 whitespace-nowrap"><Btn variant="secondary" onClick={() => setEditing({ kind: 'dietary' })}><Plus className="w-3.5 h-3.5" /> Add tag</Btn></div>}>
-        {dietary.length > 0
-          ? <SortableRows items={dietary} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
-          : <p className="text-sm text-muted-foreground text-center py-4">No dietary tags yet.</p>}
-      </Card>
-      <p className="text-xs text-muted-foreground">Drag the grips to change the order the badges show in. On menus, dietary tags come before allergens.</p>
-      {(reorder.error || addStandard.error) && (
-        <p className="text-xs text-destructive">{(reorder.error || addStandard.error).message}</p>
-      )}
-
-      <AllergenNoticeCard tags={tags} />
-
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Allergen and diet tags" says={isSuccess ? tagsSentence(allergens.length, dietary.length, missing.length) : ' '}><ViewOnly perm={perm} /></PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-5xl space-y-6">
+          <ErrorNote error={error || reorder.error || addStandard.error} />
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />}
+          {isSuccess && <>
+            {missing.length > 0 && (
+              <Note testid="tags-missing">
+                <span className="flex flex-wrap items-center gap-3">
+                  <span className="flex-1 basis-64">{none ? 'The 14 allergens you must be able to tell guests about aren\'t here yet.' : 'Missing, of the 14 you must be able to tell guests about: ' + missing.map(a => a.label).join(', ') + '.'}</span>
+                  {canManage && <Btn kind={none ? 'main' : 'plain'} className="text-foreground" busy={addStandard.isPending} onClick={() => addStandard.mutate()}>{none ? 'Add all 14' : 'Add ' + (missing.length === 1 ? 'it' : 'them')}</Btn>}
+                </span>
+              </Note>
+            )}
+            <div className="grid lg:grid-cols-2 gap-6 items-start">
+              <Section title="Allergens" hint="A dish contains it, may contain it, or it can be left out."
+                actions={canManage && <Btn onClick={() => setEditing({ kind: 'allergen' })}><Plus className="w-4 h-4" /> Add an allergen</Btn>}>
+                {allergens.length > 0
+                  ? <SortableRows items={allergens} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
+                  : <p className="text-sm text-muted-foreground">No allergens yet.</p>}
+              </Section>
+              <Section title="Diet tags" hint="Vegan, gluten-free, spicy: a dish has it or it doesn't."
+                actions={canManage && <Btn onClick={() => setEditing({ kind: 'dietary' })}><Plus className="w-4 h-4" /> Add a diet tag</Btn>}>
+                {dietary.length > 0
+                  ? <SortableRows items={dietary} locked={!canManage} onReorder={ids => reorder.mutate(ids)} renderItem={row} />
+                  : <p className="text-sm text-muted-foreground">No diet tags yet.</p>}
+                <p className="text-sm text-muted-foreground">Menus show the badges in this order, diet tags first.{canManage && ' Drag to change it.'}</p>
+              </Section>
+            </div>
+            <AllergenNoticeCard tags={tags} canManage={canManage} />
+          </>}
+        </div>
+      </div>
       {editing && (
         <TagModal tag={editing.id ? editing : null} kind={editing.kind || 'dietary'} tags={tags}
           onClose={() => setEditing(null)} />
@@ -141,12 +132,12 @@ export function DietaryTagsManager() {
 // ── Allergen notice ─────────────────────────────────────────
 // The notice under menus: title, text, the key (ticked tags, only the
 // ones a menu uses or all of them), the note explaining the asterisk and
-// a line for online ordering only. One draft, explicit Save / Discard.
+// a line for online ordering only. One draft, one Save.
 // The key ticks are kept as changes on top of each tag's in_key, so a tag
 // added while the draft is open keeps its own setting.
 const NOTICE_FIELDS = ['title', 'body', 'removable_note', 'ordering_text', 'used_only']
 
-function AllergenNoticeCard({ tags }) {
+function AllergenNoticeCard({ tags, canManage }) {
   const api = useApi()
   const qc  = useQueryClient()
   const { data: notice, isLoading } = useQuery({
@@ -176,125 +167,94 @@ function AllergenNoticeCard({ tags }) {
       ...Object.fromEntries(NOTICE_FIELDS.map(k => [k, form[k]])),
       key_tag_ids: tags.filter(inKey).map(t => t.id),
     }),
-    onSuccess: () => { setDraft(null); refreshTags(qc) },
+    // The saved notice is read again before the draft goes, so the words don't
+    // flick back. What was typed while it saved stays.
+    onSuccess: async (_, sent) => { await refreshTags(qc); setDraft(d => (d === sent ? null : d)) },
   })
 
   const keyTags = shown.filter(inKey)
   const groups = [
-    ['Dietary tags', tags.filter(t => t.kind !== 'allergen')],
+    ['Diet tags', tags.filter(t => t.kind !== 'allergen')],
     ['Allergens', tags.filter(t => t.kind === 'allergen')],
   ].filter(([, list]) => list.length)
 
   return (
-    <Card title="Allergen notice"
-      description="Shown under your menus: on printed menus (where the menu has an Allergies & Diet footer note), the dietary list, the website Menu block and online ordering.">
-      {isLoading ? (
-        <div className="flex items-center justify-center py-6 text-muted-foreground"><Loader2 className="w-5 h-5 animate-spin" /></div>
-      ) : (
-        <>
-          <Field label="Title" hint="Leave blank for no title.">
-            <Input value={form.title} maxLength={100} onChange={e => set('title', e.target.value)} placeholder="Allergies & Diet" />
-          </Field>
-          <Field label="Text">
-            <TextArea value={form.body} rows={3} maxLength={1000} onChange={e => set('body', e.target.value)}
-              placeholder="Please tell us about any allergies or dietary needs before you order." />
-          </Field>
-
-          <Field label="Tags in the key">
-            <div className="space-y-3">
-              {groups.map(([label, list]) => {
-                const toggleable = list.filter(t => t.show_on_menu !== false)
-                return (
-                  <div key={label}>
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide flex-1">{label}</span>
-                      <button type="button" onClick={() => setKey(Object.fromEntries(toggleable.map(t => [t.id, true])))}
-                        className="text-xs text-primary px-2 min-h-[36px] rounded-md hover:bg-accent touch-manipulation">All</button>
-                      <button type="button" onClick={() => setKey(Object.fromEntries(toggleable.map(t => [t.id, false])))}
-                        className="text-xs text-primary px-2 min-h-[36px] rounded-md hover:bg-accent touch-manipulation">None</button>
+    <Section title="The allergy notice under your menus" testid="allergy-notice"
+      hint="On the website, online ordering, the dietary list, and printed menus with an Allergies & Diet note at the foot.">
+      {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" /> : (
+        <div className="grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6 items-start">
+          <fieldset disabled={!canManage} className="min-w-0 space-y-4">
+            <Field label="Title" hint="Empty for no title.">
+              <input value={form.title} maxLength={100} onChange={e => set('title', e.target.value)} placeholder="Allergies & Diet" className={inputCls} />
+            </Field>
+            <Field label="What it says">
+              <textarea value={form.body} rows={3} maxLength={1000} onChange={e => set('body', e.target.value)} className={cn(inputCls, 'h-auto py-2')}
+                placeholder="Please tell us about any allergies or dietary needs before you order." />
+            </Field>
+            <Field group label="Badges it explains" hint="Tap one to put it in or leave it out.">
+              <div className="space-y-3">
+                {groups.map(([label, list]) => {
+                  const can = list.filter(t => t.show_on_menu !== false)
+                  return (
+                    <div key={label} className="space-y-1.5">
+                      <div className="flex items-center gap-1">
+                        <span className="text-sm text-muted-foreground flex-1">{label}</span>
+                        <Btn kind="quiet" onClick={() => setKey(Object.fromEntries(can.map(t => [t.id, true])))} aria-label={'All ' + label}>All</Btn>
+                        <Btn kind="quiet" onClick={() => setKey(Object.fromEntries(can.map(t => [t.id, false])))} aria-label={'No ' + label}>None</Btn>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {can.map(t => {
+                          const on = inKey(t)
+                          return (
+                            // kit-ok: a badge that is on or off, drawn as guests see it
+                            <button key={t.id} type="button" aria-pressed={on} onClick={() => setKey({ [t.id]: !on })}
+                              className={cn('inline-flex items-center gap-2 rounded-lg border pl-2 pr-3 min-h-[48px] text-sm touch-manipulation bg-background',
+                                on ? 'border-foreground font-semibold' : 'text-muted-foreground opacity-70')}>
+                              <TagChip tag={t} size="h-7 min-w-7" />{t.label}{on && <Tick className="w-4 h-4" />}
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {list.map(t => {
-                        const hidden = t.show_on_menu === false
-                        const on = !hidden && inKey(t)
-                        return (
-                          <button key={t.id} type="button" disabled={hidden} aria-pressed={on}
-                            onClick={() => setKey({ [t.id]: !inKey(t) })}
-                            title={hidden ? 'Hidden on menus, so never in the key' : undefined}
-                            className={cn('inline-flex items-center gap-2 rounded-md border pl-1.5 pr-2.5 min-h-[44px] text-sm touch-manipulation',
-                              on ? 'border-primary bg-primary/10 font-medium' : 'bg-background text-muted-foreground',
-                              hidden && 'opacity-50 cursor-not-allowed')}>
-                            <TagChip tag={t} size="h-7 min-w-7" />
-                            {t.label}
-                            {hidden
-                              ? <EyeOff className="w-3.5 h-3.5" />
-                              : on && <Check className="w-3.5 h-3.5 text-primary" />}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })}
-              {groups.length === 0 && <p className="text-sm text-muted-foreground">No tags yet.</p>}
-            </div>
-          </Field>
-
-          <Field label="Which ticked tags a menu lists">
-            <div className="inline-flex rounded-md border overflow-hidden">
-              {[[true, 'Only the ones its dishes use'], [false, 'All of them']].map(([v, label]) => (
-                <button key={label} type="button" onClick={() => set('used_only', v)}
-                  className={cn('px-3 min-h-[44px] text-sm touch-manipulation',
-                    form.used_only === v ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-accent')}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </Field>
-
-          <Field label="Asterisk note"
-            hint="Explains the * on a dish whose allergen can be removed. Shown whenever a dish on the menu has one.">
-            <Input value={form.removable_note} maxLength={100} onChange={e => set('removable_note', e.target.value)} />
-          </Field>
-          <Field label="Online ordering line"
-            hint="Shown under the notice on the online ordering page only, followed by the venue's phone number. Leave blank for none.">
-            <Input value={form.ordering_text} maxLength={300} onChange={e => set('ordering_text', e.target.value)} />
-          </Field>
-
-          <div>
-            <span className="text-xs font-medium block mb-1">Preview</span>
-            <div className="rounded-md border bg-background p-4 text-sm space-y-1.5">
-              {form.title && <p className="font-semibold">{form.title}</p>}
-              {form.body && <p className="text-muted-foreground whitespace-pre-line">{form.body}</p>}
+                  )
+                })}
+                {groups.length === 0 && <p className="text-sm text-muted-foreground">No tags yet.</p>}
+              </div>
+            </Field>
+            <Field group label="Each menu explains">
+              <Segmented value={form.used_only} label="Each menu explains" onChange={v => set('used_only', v)}
+                options={[{ value: true, label: 'Only the ones its dishes use' }, { value: false, label: 'All of them' }]} />
+            </Field>
+            <Field label="What the * means" hint="On a dish with an allergen that can be left out.">
+              <input value={form.removable_note} maxLength={100} onChange={e => set('removable_note', e.target.value)} className={inputCls} />
+            </Field>
+            <Field label="One more line, on online ordering only" hint="The venue's phone number follows it. Empty for none.">
+              <input value={form.ordering_text} maxLength={300} onChange={e => set('ordering_text', e.target.value)} className={inputCls} />
+            </Field>
+            {canManage && (
+              <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(draft)} disabled={!valid} testid="notice-save"
+                refused={dirty && !valid ? <span className="text-amber-800">Say what the * means.</span> : null}>
+                {dirty && <Btn onClick={() => setDraft(null)} disabled={save.isPending}>Undo the changes</Btn>}
+              </SaveRow>
+            )}
+          </fieldset>
+          <div className="lg:sticky lg:top-2 space-y-1">
+            <p className="text-sm font-medium">What guests see</p>
+            <div className="rounded-xl bg-background p-4 text-sm space-y-2">
+              {form.title && <p className="text-base font-semibold">{form.title}</p>}
+              {form.body && <p className="whitespace-pre-line">{form.body}</p>}
               <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
                 {keyTags.map(t => (
-                  <span key={t.id} className="inline-flex items-center gap-1.5">
-                    <TagChip tag={t} size="h-5 min-w-5 text-[10px]" /> {t.label}
-                  </span>
+                  <span key={t.id} className="inline-flex items-center gap-1.5"><TagChip tag={t} size="h-5 min-w-5 text-[10px]" /> {t.label}</span>
                 ))}
                 <span>* {form.removable_note || '...'}</span>
               </div>
-              {!form.title && !form.body && keyTags.length === 0 && (
-                <p className="text-xs text-muted-foreground">Only the asterisk note shows, when a dish has an allergen that can be removed.</p>
-              )}
-              {form.used_only && keyTags.length > 0 && (
-                <p className="text-[11px] text-muted-foreground pt-1">Each menu lists only the ones its dishes use.</p>
-              )}
             </div>
+            {form.used_only && keyTags.length > 0 && <p className="text-sm text-muted-foreground">Each menu shows only the badges its dishes use.</p>}
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Btn onClick={() => save.mutate()} disabled={!dirty || !valid || save.isPending}>
-              {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Save notice
-            </Btn>
-            {dirty && <Btn variant="secondary" onClick={() => setDraft(null)} disabled={save.isPending}>Discard</Btn>}
-            {!valid && <span className="text-xs text-destructive">The asterisk note can't be blank.</span>}
-            {save.error && <span className="text-xs text-destructive">{save.error.body?.error || save.error.message || 'Save failed'}</span>}
-          </div>
-        </>
+        </div>
       )}
-    </Card>
+    </Section>
   )
 }
 
@@ -312,93 +272,48 @@ function TagModal({ tag, kind: newKind, tags, onClose }) {
   const qc  = useQueryClient()
   const theme = useThemeColours()
   const isNew = !tag
-  const [form, setForm] = useState(isNew
+  const start = isNew
     ? { ...EMPTY, kind: newKind }
-    : { code: tag.code, label: tag.label, glyph: tag.glyph, colour: tag.colour, kind: tag.kind || 'dietary',
-        show_on_menu: tag.show_on_menu !== false })
-  // New tags get a code from the label until the code is typed by hand.
+    : { code: tag.code, label: tag.label, glyph: tag.glyph, colour: tag.colour, kind: tag.kind || 'dietary', show_on_menu: tag.show_on_menu !== false }
+  const [form, setForm] = useState(start)
+  // New tags get a code from the name until the code is typed by hand.
   const [codeTouched, setCodeTouched] = useState(!isNew)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const [mergeInto, setMergeInto] = useState('')
-  const [confirmMerge, setConfirmMerge] = useState(false)
+  const [asking, setAsking] = useState(false)
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
   const sameKind = tags.filter(t => t.kind === form.kind).length
+  const done = { onSuccess: () => { refreshTags(qc); onClose() } }
   const save = useMutation({
-    mutationFn: () => isNew
-      ? api.post('/menus/dietary', { ...form, sort_order: sameKind })
-      : api.patch(`/menus/dietary/${tag.id}`, form),
-    onSuccess: () => { refreshTags(qc); onClose() },
+    mutationFn: () => isNew ? api.post('/menus/dietary', { ...form, sort_order: sameKind }) : api.patch(`/menus/dietary/${tag.id}`, form), ...done,
   })
-  const del = useMutation({
-    mutationFn: () => api.delete(`/menus/dietary/${tag.id}`),
-    onSuccess: () => { refreshTags(qc); onClose() },
-  })
-  const merge = useMutation({
-    mutationFn: () => api.post(`/menus/dietary/${tag.id}/merge`, { into_id: mergeInto }),
-    onSuccess: () => { refreshTags(qc); onClose() },
-  })
+  const del = useMutation({ mutationFn: () => api.delete(`/menus/dietary/${tag.id}`), ...done })
+  const merge = useMutation({ mutationFn: () => api.post(`/menus/dietary/${tag.id}/merge`, { into_id: mergeInto }), ...done })
 
-  const saved = isNew ? null : { ...tag, kind: tag.kind || 'dietary', show_on_menu: tag.show_on_menu !== false }
-  const dirty = isNew || ['code', 'label', 'glyph', 'colour', 'kind', 'show_on_menu'].some(k => form[k] !== saved[k])
-  const valid = form.code && form.label && form.glyph
-  const error = save.error || del.error || merge.error
-  const mergeTarget = tags.find(t => t.id === mergeInto)
+  const dirty = ['code', 'label', 'glyph', 'colour', 'kind', 'show_on_menu'].some(k => form[k] !== start[k])
+  const valid = form.code && form.label.trim() && form.glyph.trim()
+  const target = tags.find(t => t.id === mergeInto)
   const others = isNew ? [] : tags.filter(t => t.id !== tag.id)
-  const noun = form.kind === 'allergen' ? 'allergen' : 'dietary tag'
+  const allergen = form.kind === 'allergen'
 
   return (
-    <Modal title={isNew ? `New ${noun}` : `Edit ${noun}`} onClose={onClose}
+    <Modal title={isNew ? (allergen ? 'New allergen' : 'New diet tag') : tag.label} onClose={onClose} dirty={dirty}
       footer={<>
-        <Btn onClick={() => save.mutate()} disabled={!valid || !dirty || save.isPending}>
-          {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-          {isNew ? 'Add' : 'Save'}
-        </Btn>
-        <Btn variant="secondary" onClick={onClose}>Cancel</Btn>
-        {!isNew && !confirmDelete && (
-          <button type="button" onClick={() => setConfirmDelete(true)}
-            className="ml-auto inline-flex items-center gap-1.5 text-sm text-destructive px-3 min-h-[44px] rounded-md hover:bg-destructive/10 touch-manipulation">
-            <Trash2 className="w-3.5 h-3.5" /> Delete
-          </button>
-        )}
+        <Btn kind="main" busy={save.isPending} disabled={!valid || !dirty} onClick={() => save.mutate()}>{isNew ? 'Add it' : 'Save'}</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+        {!isNew && <span className="ml-auto"><ConfirmDelete big text="Delete" confirmLabel="Yes, delete it" disabled={del.isPending} onConfirm={() => del.mutate()} message="It comes off every dish." /></span>}
       </>}>
-      <div className="flex items-center gap-3">
-        <TagChip tag={form} size="h-10 min-w-10 text-sm" />
-        <span className="text-sm text-muted-foreground">Preview</span>
-      </div>
-      <Field label="Type">
-        <div className="inline-flex rounded-md border overflow-hidden">
-          {['allergen', 'dietary'].map(k => (
-            <button key={k} type="button" onClick={() => set('kind', k)}
-              disabled={!!tag?.standard_key && k === 'dietary'}
-              className={cn('px-3 min-h-[44px] text-sm touch-manipulation disabled:opacity-40',
-                form.kind === k ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-accent')}>
-              {KIND_LABELS[k]}
-            </button>
-          ))}
-        </div>
-        <p className="text-[11px] text-muted-foreground mt-1">
-          {tag?.standard_key
-            ? 'One of the 14 standard allergens, so it stays an allergen.'
-            : form.kind === 'allergen'
-              ? 'Dishes get a level: contains, may contain or can be removed.'
-              : 'A dish has it or not. Turning an allergen into a dietary tag keeps it on every dish, as "has it".'}
-        </p>
-      </Field>
-      <Field label="Label" hint={form.kind === 'allergen' ? 'What guests see, e.g. Sesame' : 'What guests see, e.g. Gluten-free'}>
-        <Input value={form.label} autoFocus={isNew}
-          onChange={e => { set('label', e.target.value); if (!codeTouched) set('code', slug(e.target.value)) }} />
-      </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Glyph" hint="Short mark on the badge, e.g. GF or Se">
-          <Input value={form.glyph} maxLength={8} onChange={e => set('glyph', e.target.value)} />
+      <div className="flex items-end gap-3">
+        <span className="h-12 flex items-center"><TagChip tag={form} size="h-12 min-w-12 text-base" /></span>
+        <Field label="Name, as guests see it" className="flex-1">
+          <input value={form.label} autoFocus={isNew} placeholder={allergen ? 'e.g. Sesame' : 'e.g. Gluten-free'} className={inputCls}
+            onChange={e => { set('label', e.target.value); if (!codeTouched) set('code', slug(e.target.value)) }} />
         </Field>
-        <Field label="Code" hint="Short id, e.g. gf">
-          <Input value={form.code} maxLength={16}
-            onChange={e => { setCodeTouched(true); set('code', e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '')) }} />
+        <Field label="On the badge">
+          <input value={form.glyph} maxLength={8} placeholder={allergen ? 'Se' : 'GF'} onChange={e => set('glyph', e.target.value)} className={cn(inputCls, 'w-24')} />
         </Field>
       </div>
-      <Field label="Colour">
+      <Field group label="Colour">
         {theme.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 mb-2" role="group" aria-label="Website colours">
             {theme.map(s => (
@@ -407,78 +322,50 @@ function TagModal({ tag, kind: newKind, tags, onClose }) {
             ))}
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          {SWATCHES.map(c => (
-            <button key={c} type="button" onClick={() => set('colour', c)} title={c}
-              className={`w-9 h-9 rounded-md border-2 touch-manipulation ${form.colour?.toLowerCase() === c ? 'border-foreground' : 'border-transparent'}`}
-              style={{ background: c }} />
-          ))}
+        <div className="flex flex-wrap items-center gap-1">
+          {SWATCHES.map(c => <Swatch key={c} hex={c} label={c} size="lg" active={form.colour?.toLowerCase() === c} onClick={() => set('colour', c)} />)}
+          {/* kit-ok: the device's own colour picker */}
           <input type="color" value={form.colour} onChange={e => set('colour', e.target.value)}
-            className="w-11 h-9 border rounded cursor-pointer" title="Custom colour" aria-label="Custom colour" />
+            className="w-12 h-12 border rounded-lg cursor-pointer" title="Another colour" aria-label="Another colour" />
         </div>
       </Field>
-      <Field label="On menus">
-        <div className="inline-flex rounded-md border overflow-hidden">
-          {[[true, 'Show'], [false, 'Hide']].map(([v, label]) => (
-            <button key={label} type="button" onClick={() => set('show_on_menu', v)}
-              className={cn('px-4 min-h-[44px] text-sm touch-manipulation',
-                form.show_on_menu === v ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-accent')}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="text-[11px] text-muted-foreground mt-1">
-          Hide leaves the badge off the website, printed menus, the dietary list and online ordering. It stays in the
-          Allergens by dish, the allergy check and the menu editor, for example Gluten when dishes already show Gluten-free.
-        </p>
+      <Field group label="On your menus" hint={form.show_on_menu ? 'Guests see the badge beside the dish.'
+        : 'Guests don\'t see it on the website, printed menus or online ordering. The Allergy check and Allergens by dish still have it.'}>
+        <Segmented value={form.show_on_menu} label="On your menus" onChange={v => set('show_on_menu', v)}
+          options={[{ value: true, label: 'Shown' }, { value: false, label: 'Left off' }]} />
       </Field>
-
-      {!isNew && others.length > 0 && (
-        <div className="border-t pt-3 space-y-2">
-          <p className="text-xs font-medium inline-flex items-center gap-1.5"><Merge className="w-3.5 h-3.5" /> Merge into another tag</p>
-          <p className="text-[11px] text-muted-foreground">
-            Moves {tag.label} off every dish onto the tag you pick, then deletes {tag.label}. Use it when you have two tags for the same thing.
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={mergeInto} onChange={e => { setMergeInto(e.target.value); setConfirmMerge(false) }}
-              className="border rounded-md px-2 text-sm bg-background min-h-[44px] touch-manipulation flex-1 min-w-[10rem]">
-              <option value="">Pick a tag</option>
-              {['allergen', 'dietary'].map(k => (
-                <optgroup key={k} label={k === 'allergen' ? 'Allergens' : 'Dietary tags'}>
-                  {others.filter(t => t.kind === k).map(t => <option key={t.id} value={t.id}>{t.label} ({t.glyph})</option>)}
-                </optgroup>
-              ))}
-            </select>
-            {!confirmMerge
-              ? <Btn variant="secondary" disabled={!mergeInto} onClick={() => setConfirmMerge(true)}>Merge</Btn>
-              : (
-                <span className="inline-flex gap-2">
-                  <button type="button" onClick={() => merge.mutate()} disabled={merge.isPending}
-                    className="text-sm font-medium rounded-md px-3 min-h-[44px] bg-destructive text-destructive-foreground touch-manipulation">
-                    {merge.isPending ? 'Merging…' : `Yes, merge into ${mergeTarget?.label}`}
-                  </button>
-                  <button type="button" onClick={() => setConfirmMerge(false)}
-                    className="text-sm rounded-md px-3 min-h-[44px] border touch-manipulation">Cancel</button>
-                </span>
-              )}
-          </div>
-        </div>
-      )}
-
-      {confirmDelete && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 space-y-2">
-          <p className="text-sm">Delete <strong>{tag.label}</strong>? It is removed from every dish that uses it.</p>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => del.mutate()} disabled={del.isPending}
-              className="text-sm font-medium rounded-md px-3 min-h-[44px] bg-destructive text-destructive-foreground touch-manipulation">
-              {del.isPending ? 'Deleting…' : 'Yes, delete'}
-            </button>
-            <button type="button" onClick={() => setConfirmDelete(false)}
-              className="text-sm rounded-md px-3 min-h-[44px] border touch-manipulation">Cancel</button>
-          </div>
-        </div>
-      )}
-      {error && <p className="text-xs text-destructive">{error.body?.error || error.message || 'Save failed'}</p>}
+      <Field group label="What it is" hint={tag?.standard_key ? 'One of the 14 the law names, so it stays an allergen.'
+        : allergen ? 'A dish contains it, may contain it, or it can be left out.'
+          : 'A dish has it or not.' + (!isNew && start.kind === 'allergen' ? ' It stays on every dish that has it at any level.' : '')}>
+        <Segmented value={form.kind} label="What it is" onChange={k => set('kind', k)}
+          options={['allergen', 'dietary'].map(k => ({ value: k, label: KIND_LABELS[k], disabled: !!tag?.standard_key && k === 'dietary' }))} />
+      </Field>
+      <Fold id="tag-more" title={isNew ? 'Its short code' : 'Its short code, or join it to another tag'} says={form.code || 'Made from the name'}>
+        <Field label="Short code" hint="For files and links, e.g. gf. Letters, numbers, - and _.">
+          <input value={form.code} maxLength={16} className={cn(inputCls, 'w-48')}
+            onChange={e => { setCodeTouched(true); set('code', e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '')) }} />
+        </Field>
+        {others.length > 0 && !asking && (
+          <Field label="Two tags for the same thing?" hint={'Every dish with ' + tag.label + ' gets the one you pick, and ' + tag.label + ' is deleted.'}>
+            <span className="flex flex-wrap gap-2">
+              <select value={mergeInto} onChange={e => setMergeInto(e.target.value)} className={cn(inputCls, 'flex-1 min-w-[10rem]')} aria-label="Join it to">
+                <option value="">Pick the one to keep</option>
+                {['allergen', 'dietary'].map(k => (
+                  <optgroup key={k} label={k === 'allergen' ? 'Allergens' : 'Diet tags'}>
+                    {others.filter(t => t.kind === k).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+              <Btn disabled={!target} onClick={() => setAsking(true)}>Join them</Btn>
+            </span>
+          </Field>
+        )}
+        {asking && target && (
+          <Ask title={'Move every dish from ' + tag.label + ' to ' + target.label + '?'} text={tag.label + ' is deleted. This can\'t be undone.'} yes={'Yes, use ' + target.label}
+            busy={merge.isPending} onYes={() => merge.mutate()} onNo={() => setAsking(false)} />
+        )}
+      </Fold>
+      <ErrorNote error={save.error || del.error || merge.error} />
     </Modal>
   )
 }

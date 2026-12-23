@@ -638,7 +638,7 @@ async function ensureVenueConfig(tx, tenantId, venueId) {
 // Why a built-in page can't be unpublished, and what to switch off instead.
 const UNPUBLISH_WORDS = {
   order: 'The ordering page is always published. Pause or switch off online ordering in Online ordering setup instead.',
-  loyalty: 'The loyalty page is always published. It shows only while loyalty and its web app are switched on (Loyalty, Programme).',
+  loyalty: 'The loyalty page is always published. It shows only while loyalty and its web app are switched on (Loyalty, Settings).',
   vouchers: 'The gift vouchers page is always published. It shows only while gift vouchers are switched on (Gift vouchers, Settings).',
 }
 

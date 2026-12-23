@@ -1,36 +1,32 @@
 // components/orders/ScheduleEditor.jsx
 //
-// Date range + times-of-day editor shared by Menu times (pages/MenuTimes.jsx)
-// and Promotions. Rules and checks: shared/menuSchedule.js.
+// Date range + times-of-day editor shared by Menu times (pages/MenuTimes.jsx),
+// Promotions and the menu screens' playlists. Rules and checks:
+// shared/menuSchedule.js; the schedule in words: scheduleWords().
 
 import { useState } from 'react'
-import { Plus, Trash2, Clock, X, CalendarDays } from 'lucide-react'
-import { cn, openPicker } from '@/lib/utils'
-import { DAY_SHORT, isScheduled, scheduleLabel } from '@shared/menuSchedule.js'
+import { Plus, Trash2, Clock, X } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { DAY_SHORT, isScheduled } from '@shared/menuSchedule.js'
+import { Btn, DateButton, IconBtn, inputCls } from '@/components/kit'
+import { scheduleWords } from './promotionWords'
 
-// Date as a styled button over an invisible native date input (design rule 10).
-export function DateButton({ label, value, onChange }) {
-  const text = value ? new Date(value + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Any'
-  return (
-    <div className="flex items-center gap-1">
-      <label className="relative inline-flex items-center gap-2 min-h-[44px] px-3 border rounded-md text-sm bg-background touch-manipulation cursor-pointer">
-        <CalendarDays className="w-4 h-4 text-muted-foreground" />
-        <span className="text-muted-foreground">{label}</span>
-        <span className="font-medium">{text}</span>
-        <input type="date" value={value || ''} onChange={e => onChange(e.target.value || null)} onClick={openPicker} aria-label={label}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
-      </label>
-      {value && (
-        <button type="button" onClick={() => onChange(null)} aria-label={`Clear ${label.toLowerCase()} date`}
-          className="w-11 h-11 flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
-          <X className="w-4 h-4" />
-        </button>
-      )}
-    </div>
-  )
-}
+export { scheduleWords }
 
 const WEEK = [1, 2, 3, 4, 5, 6, 0]
+const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const todayHere = () => new Date().toLocaleDateString('en-CA')
+
+/** The first or last day: Any until one is picked, and a cross that takes it off again. */
+function Day({ label, value, onChange }) {
+  return (
+    <span className="inline-flex items-center">
+      <span className="text-sm mr-2">{label}</span>
+      <DateButton label={label} value={value} onChange={onChange} placeholder="Any day" />
+      {value && <IconBtn icon={X} label={`Clear ${label.toLowerCase()} date`} onClick={() => onChange(null)} />}
+    </span>
+  )
+}
 
 /**
  * Optional date range and time windows per day, in the shape of
@@ -55,66 +51,47 @@ export function ScheduleEditor({ value, onChange, className = '', alwaysLabel = 
   return (
     <div className={className}>
       {!alwaysOpen && (
-        <button type="button" onClick={() => setOpen(o => !o)}
-          className="inline-flex items-center gap-1.5 min-h-[40px] text-sm text-primary touch-manipulation">
-          <Clock className="w-4 h-4" />
-          {isScheduled(sched) ? scheduleLabel(sched) : alwaysLabel}
-          <span className="text-muted-foreground underline underline-offset-2">{open ? 'Done' : 'Set times and dates'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-2 text-sm font-medium"><Clock className="w-4 h-4 text-muted-foreground shrink-0" /> {scheduleWords(sched, todayHere(), alwaysLabel)}</span>
+          <Btn onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? 'Done' : isScheduled(sched) ? 'Change' : 'Set times and dates'}</Btn>
+        </div>
       )}
       {open && (
-        <div className={cn('rounded-lg border bg-muted/30 p-3 space-y-3', !alwaysOpen && 'mt-2')}>
-          <div>
-            <p className="text-xs font-medium text-muted-foreground mb-1">{datesLabel}</p>
-            <div className="flex flex-wrap gap-2">
-              <DateButton label="From" value={sched.from} onChange={v => put({ from: v })} />
-              <DateButton label="Until" value={sched.until} onChange={v => put({ until: v })} />
-            </div>
-          </div>
+        <div className={cn('space-y-4', !alwaysOpen && 'mt-3')}>
           <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">Times of day {times.length ? '' : '(none: all day)'}</p>
+            <p className="text-sm font-semibold">Days and times {times.length ? '' : <span className="font-normal text-muted-foreground">None set: all day, every day.</span>}</p>
             {times.map((t, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-2 rounded-md border bg-background p-2">
-                <div className="flex flex-wrap gap-1">
+              <div key={i} className="rounded-xl border bg-background p-3 space-y-3">
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Days">
                   {WEEK.map(d => {
                     const on = t.days.includes(d)
                     return (
-                      <button key={d} type="button" aria-pressed={on}
-                        onClick={() => setTime(i, { days: on ? t.days.filter(x => x !== d) : [...t.days, d] })}
-                        className={cn('w-11 h-11 rounded-md text-xs font-semibold touch-manipulation border',
-                          on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background text-muted-foreground')}>
-                        {DAY_SHORT[d]}
-                      </button>
+                      <Btn key={d} aria-pressed={on} aria-label={DAY_LONG[d]} className={cn('w-12 px-0', on && 'bg-foreground text-background border-foreground hover:bg-foreground office:hover:bg-foreground')}
+                        onClick={() => setTime(i, { days: on ? t.days.filter(x => x !== d) : [...t.days, d] })}>{DAY_SHORT[d]}</Btn>
                     )
                   })}
                 </div>
-                <div className="flex items-center gap-2">
-                  <input type="time" value={t.start} onChange={e => setTime(i, { start: e.target.value })} aria-label="Start"
-                    className="border rounded-md px-2 min-h-[44px] bg-background" />
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>From</span>
+                  <input type="time" value={t.start} onChange={e => setTime(i, { start: e.target.value })} aria-label="Start" className={cn(inputCls, 'w-32')} />
                   <span>to</span>
-                  <input type="time" value={t.end} onChange={e => setTime(i, { end: e.target.value })} aria-label="End"
-                    className="border rounded-md px-2 min-h-[44px] bg-background" />
-                  <button type="button" onClick={() => put({ times: times.filter((_, j) => j !== i) })} aria-label="Remove time"
-                    className="w-11 h-11 flex items-center justify-center rounded-md hover:bg-accent touch-manipulation">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <input type="time" value={t.end} onChange={e => setTime(i, { end: e.target.value })} aria-label="End" className={cn(inputCls, 'w-32')} />
+                  <IconBtn icon={Trash2} label="Remove time" onClick={() => put({ times: times.filter((_, j) => j !== i) })} />
                 </div>
               </div>
             ))}
-            <button type="button" onClick={addTime}
-              className="inline-flex items-center gap-1 min-h-[44px] px-3 border rounded-md text-sm bg-background touch-manipulation">
-              <Plus className="w-4 h-4" /> Add times
-            </button>
+            <Btn onClick={addTime}><Plus className="w-4 h-4" /> {times.length ? 'Add more times' : 'Add days and times'}</Btn>
           </div>
-          {isScheduled(sched) && (
-            <button type="button" onClick={() => onChange(null)}
-              className="text-sm text-muted-foreground underline underline-offset-2 min-h-[40px] touch-manipulation">
-              {resetLabel}
-            </button>
-          )}
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">{datesLabel}</p>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              <Day label="From" value={sched.from} onChange={v => put({ from: v })} />
+              <Day label="Until" value={sched.until} onChange={v => put({ until: v })} />
+            </div>
+          </div>
+          {resetLabel && isScheduled(sched) && <Btn kind="quiet" className="-ml-3" onClick={() => onChange(null)}>{resetLabel}</Btn>}
         </div>
       )}
     </div>
   )
 }
-

@@ -104,6 +104,17 @@ export function channelLabel(row, channel) {
   return scheduleLabel(t)
 }
 
+/**
+ * The places a venue has for its menus: the website while online ordering is
+ * on, kiosks and tills while it has any. byStream: a revenue stream there
+ * offers only some menus, and which till shows which isn't known from the menu
+ * times, so nothing is claimed for its kiosks and tills.
+ */
+export function venuePlaces({ online, kiosks, tills, byStream }) {
+  const has = { web: online, kiosk: !byStream && kiosks > 0, till: !byStream && tills > 0 }
+  return CHANNELS.filter(ch => has[ch])
+}
+
 /** "Mon–Fri 11:00–15:00" or "Any time": a schedule (null = any time). */
 export const timesLabel = t => (isScheduled(t) ? scheduleLabel(t) : 'Any time')
 

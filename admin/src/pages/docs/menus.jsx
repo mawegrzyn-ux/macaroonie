@@ -107,7 +107,7 @@ export function Section() {
         <Mono>{'{ src, scale, tiles }'}</Mono> and <Mono>CornerPicks</Mono> sets <Mono>data-tiles</Mono>, which kiosk.css
         keys on. Admin: <Mono>GroupLooks</Mono> in <Mono>KioskDesigner.jsx</Mono> (Choices: add a group, a select per
         part whose empty choice names the default, Group: or Design:), <Mono>LookRow</Mono> and the Recipe and
-        stock box in <Mono>VariantGroupsManager.jsx</Mono>. Tests: <Mono>shared/test/kiosk.test.mjs</Mono>,{' '}
+        stock part in <Mono>VariantGroupsManager.jsx</Mono>. Tests: <Mono>shared/test/kiosk.test.mjs</Mono>,{' '}
         <Mono>api/test/option-group-look.test.mjs</Mono>.
       </P>
       <H3>Copying dishes, sections and option groups</H3>
@@ -162,19 +162,20 @@ export function Section() {
         <Mono>admin/src/components/menus/removeAsk.js</Mono> decides it and words it (<Mono>dishAsk()</Mono>,{' '}
         <Mono>sectionAsk()</Mono>, <Mono>noteAsk()</Mono>, <Mono>groupAsk()</Mono>; each gives question, detail, yes
         and no, and ends with <Mono>WHEN</Mono>), and <Mono>RemoveAsk</Mono> in Menus.jsx draws it under the bin.
-        A dish, a section and a footer note always ask. <Mono>groupAsk()</Mono> gives null, no question, when the
-        dish has no prices of its own on the group. A picture's cross and Reset on an option's price don't ask.
+        A dish, a section and a footer note always ask. <Mono>groupAsk()</Mono> (Take off on an option group) gives
+        null, no question, when the dish has no prices of its own on the group. A picture's cross and Put back on an
+        option's price don't ask.
         Test: <Mono>api/test/menus-remove-asks.test.mjs</Mono>.
       </P>
       <P>
-        <strong>Phone layout.</strong> A dish row's name has <Mono>min-w-[7rem]</Mono> and a section heading's title{' '}
-        <Mono>min-w-[8rem]</Mono> in rows that wrap (<Mono>flex-wrap</Mono>), with the badges, price and buttons in one
-        group (<Mono>ml-auto</Mono>): where the row is too narrow for both (a phone, a tablet with a panel open), the
-        group goes onto a second line instead of squeezing the name to nothing (a dish row's group wraps too, when it
-        is wider than the row). The dish and section panels
+        <strong>Phone layout.</strong> A dish row&apos;s name and a section heading&apos;s title have{' '}
+        <Mono>min-w-[8rem]</Mono> in rows that wrap (<Mono>flex-wrap</Mono>): where the row is too narrow (a phone, a
+        tablet with a panel open), the badges and the price go onto a second line instead of squeezing the name to
+        nothing. The dish and section panels
         (<Mono>SIDE_PANEL</Mono>) sit beside the list from md up and are full-screen sheets below
-        (<Mono>max-md:fixed inset-0 z-50</Mono>). The top bar wraps, its buttons are icons only below sm
-        (<Mono>TOP_BTN</Mono>) and the top Save is hidden there (the bottom bar saves). The menus{' '}
+        (<Mono>max-md:fixed inset-0 z-50</Mono>). The top bar wraps, and its buttons keep their words at every width:
+        under 1280 px Print, Print allergens and Design the print are one Print button
+        (<Mono>menu-print-open</Mono>) with a window of the three. The menus{' '}
         <Mono>Card</Mono> (<Mono>components/menus/shared.jsx</Mono>) wraps its header button under the title and has
         less padding on a phone.
       </P>
@@ -186,7 +187,8 @@ export function Section() {
         points at the copy. <Mono>menu_translations</Mono> rows for the options (<Mono>option:&lt;id&gt;:label</Mono>,{' '}
         <Mono>:description</Mono>) and the scale words (<Mono>group:&lt;id&gt;:scale_low</Mono> / <Mono>scale_high</Mono>)
         are copied to the new ids; the name's isn't (the name changed). No dish is attached. The Dish options page
-        opens the copy in its editor (<Mono>VariantGroupsManager.jsx</Mono>). Tests:{' '}
+        opens the copy in its editor (<Mono>OptionGroupEditor</Mono> in <Mono>VariantGroupsManager.jsx</Mono>, whose{' '}
+        <Mono>groupProblem()</Mono> in <Mono>optionWords.js</Mono> says what stops a save). Tests:{' '}
         <Mono>api/test/variant-group-copy.test.mjs</Mono>; the sweep's fixtures copy a group.
       </P>
       <P>
@@ -217,7 +219,7 @@ export function Section() {
           ['publishMenu()', 'Snapshot the draft. at empty or within 30 seconds = now; at most 400 days ahead. 422 when the hash equals the live one. Immediate publishes set announced_at and the route calls announceMenus().'],
           ['announceDueReleases()', 'Run every minute by the hold sweep (jobs/hold-sweep.js): marks releases that went live since the last run as announced and calls announceMenus(): tillsMayNeedConfig() plus a menus.live broadcast on the menus:<tenantId> room for screens.'],
           ['Routes', 'GET /api/menus?status=1 (publish per menu: live_at, scheduled_at, scheduled_count, changed); GET /:id?version=live; GET /:id/publish (live, scheduled, in_sync, changes, history); POST /:id/publish { at?, note? } (manage); DELETE /:id/releases/:releaseId (cancel a future one, manage); POST /:id/releases/:releaseId/restore (copy a release into the draft with restorableBody() + writeMenu(), manage); POST /:id/preview-link { release_id? }; GET /:id/allergens?version=live.'],
-          ['Admin (components/menus/MenuPublish.jsx)', 'PublishButton, beside Save in the menu editor\'s top bar: a badge with the number of changes in GET /:id/publish (a dot when there is no live version, a clock when one is scheduled), filled while changes wait and the editor is saved; it opens PublishWindow (portal into document.body: the bar\'s backdrop blur would make a fixed window fixed to the bar), whose PublishContent is the old card: changes, Publish now / Schedule / Preview print / Discard changes, scheduled publishes, history. Both read the query [\'menu-publish\', id], which the editor\'s Save invalidates. PublishBadges on the Menus list.'],
+          ['Admin (components/menus/MenuPublish.jsx)', 'PublishButton, beside Save in the menu editor\'s top bar: a badge with the number of changes in GET /:id/publish (New when there is no live version, a clock when one is set to go live). It opens the Publish window (the kit\'s Modal): what is live, what changes for guests, Publish now or later, See it printed, Undo these changes, earlier versions; with changes not saved it offers Save changes first. Both read the query [\'menu-publish\', id], which the editor\'s Save invalidates. MenuChips (menuState() in menuWords.js) on the Menus list.'],
         ]}
       />
       <DataTable
@@ -258,7 +260,8 @@ export function Section() {
         rows={[
           ['menu_times', 'PK (venue_id, menu_id), tenant_id (forced RLS), times jsonb (the menu\'s own schedule, NULL = any time), web / kiosk / till jsonb cells { use: off | menu | always | own, times }, updated_at, updated_by. Menu or venue deleted: the rows go (foreign keys). No row: the menu is on the tills and kiosks at any time. The website\'s on / off is ordering_settings.menu_ids, so a stored web cell is never off (switched off, it keeps what it said for when it goes back online).'],
           ['Cells', "use menu = the menu's own times, always = any time on that channel, own = the cell's own times, off = not on that channel. channelTimes(row, channel) is the only reader: a schedule, null for any time, false for off."],
-          ['GET /api/menu-times/venues/:venueId', 'Menus view. { venue, menus, rows, ordering, streams, devices, warnings }: menus the venue can use (shared ones and its own, with own, is_published and live: a release already live), a row for each with the usual cells filled in (web.use off when the menu isn\'t online), whether online ordering is set up and on, the active revenue streams with their menu_ids, how many tills and kiosks the venue has ({ till, kiosk }), menuTimesWarnings().'],
+          ['GET /api/menu-times/venues/:venueId', 'Menus view. { venue, menus, rows, ordering, streams, devices, warnings }: menus the venue can use (shared ones and its own, with own, live: a release already live, and shown: that release is shown to guests), a row for each with the usual cells filled in (web.use off when the menu isn\'t online), whether online ordering is set up and on, the active revenue streams with their menu_ids, how many tills and kiosks the venue has ({ till, kiosk }), menuTimesWarnings().'],
+          ['GET /api/menu-times/menus/:menuId', 'Menus view. { venues: [{ id, name, places, row }] }: each venue that can use the menu, the places it has (venuePlaces() in shared/menuTimes.js: web while online ordering is on, kiosk and till while it has any and no revenue stream limits their menus) and the menu\'s row there. The Publish window says from it where the menu is live (liveWords() in menuWords.js).'],
           ['PUT /api/menu-times/venues/:venueId', "Menus manage. { rows: [{ menu_id, times, web, kiosk, till }] }, the rows sent only (others left alone). A menu the venue can't use 422, twice 400; menuTimesProblems() 422 with code menu_times and problems; a row that says nothing beyond the usual is deleted. The web cells rewrite ordering_settings.menu_ids (the menus already online that stay on in their order, then the new ones; at most 20). Broadcasts pos.config to the venue's tills and kiosks."],
           ['shared/menuTimes.js', 'CHANNELS, USES, cleanSchedule() / cleanCell() / cleanRow(), isDefaultRow(), channelTimes(), channelLabel(), timesLabel(), menusOnNow(menus, parts) (menus as { id, times } at venue-local parts), tillMenusShown(menus, parts, pick), nextStart(menus, parts), menuTimesProblems(rows, names) (what stops a save: a bad date range, a time with no days or ending before it starts, a schedule\'s own times overlapping), menuTimesWarnings(rows, names, today) (two menus on at once on a channel, from today on: notes only, both show).'],
           ['services/menuTimesSvc.js', 'loadMenuTimes(tx, tenantId, venueId) (stored rows, tidied), channelMenuTimes(tx, tenantId, venueId, channel) ({ menuId: times | false }, menus with no row left out: read it with ?? null), webSchedules(tx, venueId) (online ordering\'s schedules, see Web Ordering > Menu times online).'],
@@ -299,10 +302,13 @@ export function Section() {
       </P>
       <P>
         <strong>Admin</strong>: <Mono>MenuTimes.jsx</Mono> keeps the whole venue as a draft (the venue is the
-        office&apos;s, <Mono>usePageVenue()</Mono>), a table from md (<Mono>mt-table</Mono>) and cards below
-        (<Mono>mt-cards</Mono>), a select per cell (<Mono>mt-cell</Mono>, Own times opening the times window,
+        office&apos;s, <Mono>usePageVenue()</Mono>), a tile per menu at every width (<Mono>mt-row</Mono> in{' '}
+        <Mono>mt-table</Mono>), a list per place (<Mono>mt-cell</Mono>, Own times opening the times window,
         which is <Mono>ScheduleEditor</Mono> with <Mono>alwaysOpen</Mono>), problems that disable Save and notes
-        that don&apos;t, and one Save for the table. Online ordering setup&apos;s Menus card only lists{' '}
+        that don&apos;t, and one Save for the page (<Mono>mt-save-bar</Mono>). The draft is one venue&apos;s (<Mono>VenueTimes</Mono>
+        is keyed by it), and what is changed while a save is on its way stays (<Mono>useSavedDraft()</Mono> in{' '}
+        <Mono>src/hooks</Mono>, as in the menu editor and the Deliveroo page). What is on now, in words, is{' '}
+        <Mono>menuTimesSentence()</Mono> in <Mono>components/menus/menuTimesWords.js</Mono>. Online ordering setup&apos;s Menus card only lists{' '}
         <Mono>online_menus</Mono> with a link to Menu times.
       </P>
       <H3>Schema (relevant to this section)</H3>
@@ -428,7 +434,7 @@ export function Section() {
       <H3>Allergens and dietary tags (migration 145)</H3>
       <P>
         Every tag is a dietary tag (on a dish or not) or an allergen (on a dish at a level:
-        Contains, May contain, Can be removed). <Mono>shared/menuTags.js</Mono> holds the
+        Contains, May contain, Can be left out: the level <Mono>removable</Mono>). <Mono>shared/menuTags.js</Mono> holds the
         rules: <Mono>STANDARD_ALLERGENS</Mono> (the 14, also used by{' '}
         <Mono>ensureStandardAllergens()</Mono> in <Mono>services/menuSeeds.js</Mono>, called for
         new tenants in <Mono>POST /api/platform/tenants</Mono>, by the menu seed route and by the
@@ -451,8 +457,8 @@ export function Section() {
         API lists allergens first).
       </P>
       <P>
-        On menus May contain looks the same as Contains and Can be removed adds a small
-        asterisk inside the badge, with <Mono>* Can be removed on request</Mono> in the key.
+        On menus May contain looks the same as Contains and Can be left out adds a small
+        asterisk inside the badge, with the note&apos;s words (<Mono>REMOVABLE_NOTE</Mono> until a group types its own) in the key.
         Six places draw the badges and must stay in step: <Mono>menu_print.eta</Mono>,{' '}
         <Mono>menu_print_dietary.eta</Mono>, <Mono>shared/menuLayout.js</Mono> (designed print
         and designer canvas), <Mono>blocks/menu_inline.eta</Mono>, <Mono>MenuInlineCanvas</Mono>{' '}
@@ -463,8 +469,8 @@ export function Section() {
       <P>
         Staff tools show the levels apart with <Mono>LevelChip</Mono> (AllergenMatrix.jsx):
         filled = Contains, outlined on a pale tint = May contain, filled with an asterisk = Can
-        be removed. The dish panel in Menus.jsx (<Mono>AllergenPicker</Mono>) and the matrix
-        cycle an allergen No, Contains, May contain, Can be removed; dietary tags toggle.
+        be left out. The dish panel in Menus.jsx (<Mono>AllergenPicker</Mono>) and the matrix
+        cycle an allergen No, Contains, May contain, Can be left out; dietary tags toggle.
       </P>
       <P>
         Tags with <Mono>show_on_menu</Mono> off (migration 146) are dropped where guest data is
@@ -562,14 +568,17 @@ export function Section() {
       </P>
       <P>
         Every dish row in <Mono>AllergenLookup</Mono> is a button that expands to the description
-        and each tag by name, grouped Contains / May contain / Can be removed / Dietary (one open
-        at a time). Its free-from filter keeps dishes the allergen can be removed from, flagged
-        &quot;Ask for it without ...&quot;; May contain never counts as free from. Admin: <Mono>pages/MenuAllergenMatrix.jsx</Mono> (<Mono>/menus/allergens</Mono>, nav link
+        and each tag by name, grouped Contains / May contain / Can be left out / Dietary (one open
+        at a time). It asks and answers as the Allergy check page does, from{' '}
+        <Mono>components/menus/allergyWords.js</Mono>: <Mono>nextPick(tag, mode)</Mono> is what a tap asks (an
+        allergen: can&apos;t have it, then off; a diet: must be, must not be, then off),{' '}
+        <Mono>pickSays()</Mono> the words on the tile, <Mono>pickChip()</Mono> on the chip (&quot;No milk
+        recorded&quot;), <Mono>dishFit()</Mono> which dishes are left out and what the others say, and{' '}
+        <Mono>allergySentence()</Mono> the line above them. Admin: <Mono>pages/MenuAllergenMatrix.jsx</Mono> (<Mono>/menus/allergens</Mono>, nav link
         under Menus, seeded by the migration for existing tenants and by the standard menu (its record in{' '}
         <Mono>shared/nav/menus.js</Mono>)) renders <Mono>AllergenMatrixEditor</Mono>;{' '}
-        <Mono>AllergenLookup</Mono> is the read-only widget body (search, and a tag filter that
-        cycles any / contains / free from; sections with <Mono>visibility = &apos;hidden&apos;</Mono>{' '}
-        left out). The tags sit in <Mono>TagFilterModal</Mono>, a pop-up grid (allergens, then
+        <Mono>AllergenLookup</Mono> is the read-only widget body (search, and the tags to pick; sections
+        with <Mono>visibility = &apos;hidden&apos;</Mono> left out). The tags sit in <Mono>TagFilterModal</Mono>, a pop-up grid (allergens, then
         dietary) opened by the Allergens &amp; diet button; only the filters in use show in the
         widget, as chips that remove themselves. The pop-up is rendered inline, not in a portal,
         so it stays visible inside a dashboard in full screen. Both live in <Mono>components/menus/AllergenMatrix.jsx</Mono> and share{' '}
@@ -680,7 +689,7 @@ export function Section() {
           ['Filling', 'dishValues(): delivery_price = priceRule(dishPrice(dish), pct, round, mode); dishPrice() = price_pence, else the cheapest base-mode option or ad-hoc variant. tax_rate = dish.vat, worked out by the API with taxFor() for the settings\' order_type_id (default: the tenant\'s type named Delivery) and revenue_stream_id (deliveroo_settings, migration 170). allergens = the mapped codes of the dish\'s allergen tags (May contain / Can be removed per settings); an allergen tag with no code is an error, so the CSV can\'t silently drop it. buildRow(): override, then keep, then the menu value; an empty menu value never blanks Deliveroo\'s; columns outside FILL_FIELDS are never touched.'],
           ['Checks', 'rowProblems(): errors = what Deliveroo would refuse (no item_id or one Excel turned into 1.23E+15, delivery price not a positive amount with up to 2 decimals, VAT not 0/5/12.5/20, calories not a whole number, no_allergens with others, booleans not true/false); warnings = price change over 30%, unknown allergen or dietary code. The CSV download is disabled while any error is left.'],
           ['Routes (/api/deliveroo)', 'POST /read { file_name, data base64 } (menus view; CSV decoded as UTF-8, else Windows-1252; .xlsx/.xls via xlsx with formatted text; 8 MB file limit, bodyLimit 12 MB; 5000 rows). GET /venues/:venueId (view; settings with defaults, links, menus, menu_ids_used, dishes with dietary, allergen_levels, variant_groups, variants, vat and vat_name for the settings\' order type and stream, order_types, revenue_streams, tags). PUT /venues/:venueId/settings and PUT /venues/:venueId/links (menus manage; links upsert the items sent, delete the ones sent with nothing to remember, leave others alone; menu ids and dish ids are checked to be the tenant\'s). POST /xlsx { columns, rows, file_name } (view; every cell a text cell so Excel keeps ids and prices as typed). Every query filters tenant_id.'],
-          ['Page', 'Settings draft applies to the review live and is saved with Save settings (menus picked only change the dish list after saving). Save matches sends only rows whose effective link (auto matches included, so they become stable) differs from the saved one. CSV is built in the browser with toCsv() using the file\'s own eol / trailing newline; the API test checks a file read and written back unchanged is byte for byte the same. api.postBlob() (lib/api.js) downloads the .xlsx.'],
+          ['Page', 'pages/MenuDeliveroo.jsx, words in components/menus/deliverooWords.js. The rules (How it is filled in) are open until the venue has saved some or a file is open, then one line. Their draft applies to the review live and is saved with their Save (menus picked only change the dish list after saving). Save the matches sends only rows whose effective link (auto matches included, so they become stable) differs from the saved one; the leave question asks only for what was picked by hand (touched). CSV is built in the browser with toCsv() using the file\'s own eol / trailing newline; the API test checks a file read and written back unchanged is byte for byte the same. api.postBlob() (lib/api.js) downloads the .xlsx.'],
         ]}
       />
       <P>
@@ -693,8 +702,14 @@ export function Section() {
       </P>
       <H3>The Allergens page (migration 258)</H3>
       <P>
-        <Mono>pages/Allergens.jsx</Mono> (<Mono>/allergens</Mono>): <Mono>AllergenLookup</Mono> as a page, for the{' '}
-        <Mono>allergens</Mono> module (see RBAC: Allergy check). The live read (<Mono>?version=live</Mono>) takes
+        <Mono>pages/Allergens.jsx</Mono> (<Mono>/allergens</Mono>), for the{' '}
+        <Mono>allergens</Mono> module (see RBAC: Allergy check): tiles for what the guest can&apos;t have, and
+        the live menu&apos;s dishes grouped by <Mono>dishFit()</Mono> in{' '}
+        <Mono>components/menus/allergyWords.js</Mono> (clear, ask, unknown: no allergen recorded at all, no).
+        The small lookup on the dashboards and the phone stays <Mono>AllergenLookup</Mono>. The live read
+        gives a dish <Mono>options: true</Mono> when it has option groups or options of its own, and a combo when a
+        dish it can hold does: no allergen is recorded on an option, so <Mono>recordedWords()</Mono> says they
+        aren&apos;t checked. The live read (<Mono>?version=live</Mono>) takes
         Menus or Allergy check; the draft and every write stay Menus. Search words in{' '}
         <Mono>NAV_KEYWORDS</Mono> include allergy and free from.
       </P>

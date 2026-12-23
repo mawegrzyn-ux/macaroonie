@@ -13,10 +13,10 @@ export function Section() {
     <section id="menus" data-help="">
       <H2>Menus</H2>
       <P>
-        The <strong>Menus</strong> page (in the menu) is a structured menu builder —
-        sections (Starters, Curries, …) containing dishes, each with a price, optional
-        description and photo. Menus display on your website via the Booking widget's
-        menu block and can be opened as a printable PDF at any time.
+        The <strong>Menus</strong> page is where your menus are made: sections (Starters, Curries)
+        with dishes in them, each with a price and, if you like, a description and a photo. A menu
+        shows on your website in the website&apos;s menu block, is sold online, on the kiosks and on
+        the tills, and prints at any time.
       </P>
       <P>
         To give a dish (or a section) its photo, tap the picture box and pick one from Media, or
@@ -34,7 +34,7 @@ export function Section() {
         makes a whole menu from the menu you already have. Add photos of each page (in order) or a PDF:
         choose files, drop them on the box, or take a photo on a tablet or phone. Up to 10 files, photos up to
         5 MB each and PDFs up to 10 MB. Optionally say what to know ("only the dinner pages; prices are for eat
-        in"), then tap <strong>Read the menu with Pepper</strong>; a long menu takes a minute or two.
+        in"), then tap <strong>Read the menu</strong>; a long menu takes a minute or two.
       </P>
       <P>
         Pepper lists the sections and dishes it read with their prices, descriptions, allergens, dietary tags
@@ -56,61 +56,62 @@ export function Section() {
       </P>
       <P>
         The <strong>Publish</strong> button sits next to Save at the top of a menu. Its small
-        badge counts the saved changes that aren&apos;t live yet (a dot means the menu has never
-        been published, a clock that a publish is scheduled); while changes are waiting it is
-        the coloured button. Tap it to open the <strong>Publishing</strong> window: what is
-        live, and every change waiting to go live (prices in amber, dishes added in green,
-        removed in red). Then:
+        badge counts the saved changes that aren&apos;t live yet. Tap it to see{' '}
+        <strong>What changes for guests</strong>: every new price, dish added and dish removed.
+        With changes you haven&apos;t saved, it offers <strong>Save changes first</strong>. Then:
       </P>
       <DataTable
         head={['Button', 'What it does']}
         rows={[
-          ['Publish now', 'Asks you to confirm, then the changes go live straight away. Open tills update within a few seconds.'],
-          ['Schedule', 'Pick a date and time. The live menu stays as it is until then, and switches by itself at that time (within a minute). Use it for a planned price rise or a new season\'s menu. Changes you save after scheduling are not included: publish again for those.'],
-          ['Preview print', 'Prints the draft, so you can check it before guests see it. The link works for an hour.'],
-          ['Discard changes', 'Puts the live menu back into the editor and throws the unpublished changes away. Asks you to confirm first.'],
-          ['Cancel (scheduled)', 'Withdraws a scheduled publish before it goes live. The draft is not changed.'],
-          ['Publish history', 'Every publish, newest first. Preview prints an earlier version; Copy into editor puts it back into the draft (nothing goes live until you publish it).'],
+          ['Publish now', 'The changes go live straight away. Open tills update within a few seconds. It then says where the menu is on, from Menu times: a new menu is off for the website until you put it on there. Deliveroo is separate: it changes when you upload the file.'],
+          ['Publish later', 'Pick a date and time. The live menu stays as it is until then, and switches by itself at that time (within a minute). Use it for a planned price rise or a new season\'s menu. Changes you save after that are not in it: publish again for those. Cancel it takes it back before it goes live.'],
+          ['See it printed', 'Prints the draft, so you can check it before guests see it. The link works for an hour.'],
+          ['Undo these changes', 'Puts the live menu back into the editor and throws the unpublished changes away. Asks you to confirm first.'],
+          ['Earlier versions', 'Every publish, newest first. See it prints an earlier one; Go back to this puts it into the draft (nothing goes live until you publish it).'],
         ]}
       />
       <P>
-        Save your changes before publishing: the Publishing window asks you to while the menu has
-        unsaved changes. A brand-new menu isn&apos;t on the website, online ordering or the till
-        until its first publish. <strong>Shown to guests</strong> (in the menu&apos;s Settings)
-        is part of the draft too, so hiding a menu also takes effect when you publish.
+        A brand-new menu isn&apos;t on the website, online ordering or the till until its first
+        publish. <strong>Show it to guests</strong> (in the menu&apos;s Settings) is part of the draft
+        too, so hiding a menu also takes effect when you publish. A hidden menu is on no website
+        page and can&apos;t be ordered from online, whatever Menu times has for it. Tills and kiosks leave it out too,
+        unless a revenue stream names it.
       </P>
       <P>
-        On the Menus list, each menu shows <strong>LIVE</strong>,{' '}
-        <strong>LIVE · CHANGES NOT PUBLISHED</strong>, <strong>NOT PUBLISHED</strong> or{' '}
-        <strong>GOES LIVE</strong> with the time of a scheduled publish. Print and Dietary list
-        on the list print the live menu; in the menu editor they print the saved draft. Staging
-        websites show the draft too, so you can check a website change before publishing.
+        On the Menus list, each menu says <strong>Live</strong>, <strong>Changes not live</strong>,{' '}
+        <strong>Not live yet</strong> or <strong>Goes live</strong> with the time that is set, and{' '}
+        <strong>Hidden from guests</strong> when it is hidden. Print and Print allergens on the list
+        print the live menu; in the menu editor they print the saved draft. Staging websites show the
+        draft too, so you can check a website change before publishing.
       </P>
       <P>
         Some things are not part of a menu&apos;s publish and change straight away: the
-        allergen and dietary tag list (names, colours, badges), the allergen notice, option
-        groups themselves (Menus &rarr; Dish options), print designs and which one prints,
-        and dishes marked sold out for online ordering.
+        allergen and diet tags (names, colours, badges), the allergy notice, print designs and
+        which one prints, how an option group looks on kiosks (On kiosks, and its pictures), and
+        dishes marked sold out for online ordering. An option group&apos;s names and prices do wait:
+        change them on Menus &rarr; Dish options, then publish the menus that use the group.
       </P>
       <H3>Menu times</H3>
       <P>
         <strong>Menus &rarr; Menu times</strong> is the one place that says when each menu is on at a
         location, on the website (online ordering), the self-order kiosks and the tills. Pick the
-        location at the top. Each menu is a row; the columns are its <strong>Times</strong> and the three
+        venue at the top. The line under the page&apos;s name says what is on now, and where. Each menu is a
+        tile with its own times in words, and under them the three
         places, <strong>Website</strong>, <strong>Kiosks</strong> and <strong>Tills</strong>.
       </P>
       <DataTable
-        head={['Column', 'What it does']}
+        head={['On the tile', 'What it does']}
         rows={[
-          ['Times', "The menu's own times: Set times opens the days, the times of day (for example lunch Monday to Friday 11:00 to 15:00, with more rows for other days or hours) and dates (From and Until, to change menus on a day: the old menu Until 31 May, the new one From 1 June). None set: any time."],
+          ['Its times', "The menu's own times: Set its times (or Change its times) opens the days, the times of day (for example lunch Monday to Friday 11:00 to 15:00, with more rows for other days or hours) and dates (From and Until, to change menus on a day: the old menu Until 31 May, the new one From 1 June). None set: any time. Tap Use these times, then Save menu times."],
           ['Website, Kiosks, Tills', "Menu's times: that place follows the menu's own times. Any time: on there all day, whatever the times say (drinks, a menu the tills always need). Own times: different times for that place only (dinner on the kiosks from 18:00); Change times edits them. Off: not on there at all (Off in Website takes it off online ordering)."],
         ]}
       />
       <P>
         Several menus can be on at once: each place then shows them all (lunch and drinks, their sections
-        one after another). Menus on at the same time get a note under the table, not a refusal. A time that
+        one after another). Menus on at the same time get a note under the tiles, not a refusal. A time that
         ends before it starts, or a date range that ends before it begins, says what is wrong and Save waits
-        until it is fixed. <strong>Save</strong> saves the whole table; Discard puts it back. The website has
+        until it is fixed. <strong>Save menu times</strong> saves every menu on the page;{' '}
+        <strong>Undo changes</strong> puts them back as they were. The website has
         the change at once, and tills and kiosks that are online straight away (any that missed it, at their next
         check for changes: Store tech &rarr; Device updates).
       </P>
@@ -128,24 +129,23 @@ export function Section() {
       </P>
       <H3>Sections and dishes</H3>
       <P>
-        Click <strong>Add section</strong> to create a category, then <strong>Add
-        dish</strong> inside it. Every dish can have a single price, or — for dishes sold
-        in multiple sizes/proteins — one or more <strong>option groups</strong> (managed
-        separately under Menus → Dish options) attached with per-dish price overrides.
+        Tap <strong>Add a section</strong> (Starters, say), then <strong>Add a dish</strong> inside
+        it. A dish has one price, or, sold in sizes or proteins, one or more <strong>option
+        groups</strong> (made under Menus &rarr; Dish options) with prices of its own.
       </P>
       <P>
-        Tap a dish to edit it in the panel on the right. Tap a section's heading to edit the
-        section there too: its title, subtitle, small icon, <strong>Highlight</strong>, print
-        options and tax. The section heading shows badges for what is set
-        (Highlight, Tax, New page…).
+        Tap a dish to change it in the panel on the right. Tap a section&apos;s heading to change the
+        section there too: its name, a line under it, a small picture, <strong>Make it stand
+        out</strong>, printing, tax and the till. The heading says what is set. The parts you rarely
+        need (Ordering, Till and tax, More details) are closed, and each says what it is set to.
       </P>
       <P>
-        <strong>Deleting asks first.</strong> The bin on a dish&apos;s row, or in its panel, asks
-        &ldquo;Delete Pad Thai?&rdquo; with <strong>Yes, delete</strong> and <strong>Cancel</strong>.
-        A section&apos;s bin is in its panel and says how many dishes go with it; a footer note&apos;s
-        bin asks too. <strong>Detach</strong> on a dish&apos;s option group asks when you changed
-        prices for this dish, because they go with it. After Yes it comes off the draft straight
-        away; guests see the change only once you save the menu and publish it.
+        <strong>Deleting asks first</strong>: <strong>Delete</strong> at the foot of a dish&apos;s or
+        section&apos;s panel, with <strong>Yes, delete</strong> and <strong>Cancel</strong>. A section
+        says how many dishes go with it. <strong>Take off</strong> on a dish&apos;s option group asks
+        only when you changed prices for this dish, because they go with it; the group itself stays on
+        Dish options. After Yes it comes off the draft straight away; guests see the change only once
+        you save the menu and publish it.
       </P>
       <P>
         Deleting a whole menu also takes it off <strong>Online ordering setup</strong> (with its menu
@@ -156,14 +156,15 @@ export function Section() {
       <P>
         To change the order of dishes, drag a dish by its grip (the dotted handle on the left
         of the row) up or down. A dish stays in its own section; to move it to another
-        section, delete it and add it there. The small arrows still move a dish one place at
-        a time. Click <strong>Save changes</strong> to keep the new order.
+        section, delete it and add it there. To put the sections in another order, tap <strong>Change their order</strong> under the last one. Tap <strong>Save changes</strong> to keep the new order.
       </P>
       <P>
-        <strong>A dish&apos;s option groups</strong> (Dish options, at the bottom of its panel)
+        <strong>A dish&apos;s option groups</strong> (Options, in its panel)
         show as cards, closed at first: each says the group&apos;s name, how many options it has
         and how many prices you changed for this dish. Tap a group&apos;s name to open it and set
-        this dish&apos;s prices; tap it again to close it. A group you attach opens straight away.
+        this dish&apos;s prices; tap it again to close it. A price you changed says what it usually is,
+        with <strong>Put back</strong> beside it. To give the dish another group, pick it in{' '}
+        <strong>Add a group of options</strong>: it opens straight away.
         Drag a group by its grip to change the order: the till, kiosks and online ordering ask
         the groups in that order (flavour first, then dips). Save changes keeps the order;
         guests get it once the menu is published.
@@ -171,10 +172,10 @@ export function Section() {
       <P>
         <strong>Options on this dish only.</strong> Some dishes have options added to the dish
         itself rather than from an option group: the sample menus, menus made before option
-        groups, and some imports. The dish&apos;s row shows a small amber badge with how many,
-        and its panel lists them in an amber card above its option groups. Guests pick one, at
+        groups, and some imports. The dish&apos;s row says how many, and its panel lists them under{' '}
+        <strong>Options on this dish only</strong>, above its option groups. Guests pick one, at
         its price, before any group. They are kept when you save. They can&apos;t be changed
-        here; the card has two buttons:
+        here; there are two buttons:
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Turn into an option group</strong>: makes an option group with the same
@@ -183,7 +184,7 @@ export function Section() {
           &ldquo;Choose&rdquo;). It goes first among the dish&apos;s groups. When a group with the
           same options already exists, the button says <strong>Use the option group</strong> and
           the dish uses that group, keeping its own prices. A meal deal that changed these
-          options (Options in this deal) changes the group instead.</li>
+          options changes the group instead.</li>
         <li><strong>Remove</strong>: takes them off the dish, after asking. Guests then order it
           at its own price, so give it one if it has none.</li>
       </ul>
@@ -192,15 +193,14 @@ export function Section() {
         straight away (it stays on Dish options even if you don&apos;t save).
       </P>
       <P>
-        <strong>On a phone</strong> each dish&apos;s badges, price and buttons go on a second line
-        under its name, a dish&apos;s or section&apos;s panel opens over the whole screen (close it
-        with the cross), and the buttons along the top show only their icons. Save with the bar
-        at the bottom, which shows as soon as there is something to save.
+        <strong>On a tablet or a phone</strong> the bar at the top has one <strong>Print</strong>{' '}
+        button: tap it for Print, Print allergens and Design the print. Settings, Save and Publish stay
+        beside it. On a phone a dish&apos;s or section&apos;s panel opens over the whole screen: close
+        it with the cross.
       </P>
       <H3>Food, retail goods and services</H3>
       <P>
-        A menu can sell more than food. In the menu&apos;s <strong>Settings</strong>, <strong>What
-        this menu sells</strong> is <strong>Food and drink</strong> (every menu to start with),{' '}
+        A menu can sell more than food. In the menu&apos;s <strong>Settings</strong>, <strong>What it sells</strong> is <strong>Food and drink</strong> (every menu to start with),{' '}
         <strong>Retail goods</strong> (mugs, sauce bottles, gift cards) or{' '}
         <strong>Services</strong> (a cookery class, a private room). A section can sell something
         else than its menu, and a dish something else than its section: pick it in the
@@ -251,8 +251,7 @@ export function Section() {
         the Menus page marks it, and Pepper calls it that. The page, its title and the Menus link
         in the main menu say <strong>Menus</strong> when everything you sell is food,{' '}
         <strong>Catalogues</strong> when none of it is, and <strong>Menus &amp; catalogues</strong>{' '}
-        when you have both. To fix the word, pick it in <strong>Call them</strong> at the top of
-        the list. A Menus link you renamed yourself on the Side menu page keeps your name.
+        when you have both. To fix the word, pick it in <strong>What you call them</strong> under the list. A Menus link you renamed yourself on the Side menu page keeps your name.
       </P>
       <P>
         <strong>In reports:</strong> Menu dishes have <strong>Type</strong> (food and drink, retail
@@ -261,22 +260,19 @@ export function Section() {
       </P>
       <H3>Copying dishes, sections and options</H3>
       <P>
-        <strong>Copy a dish</strong>: tap the copy icon on its row, or <strong>Copy</strong> at
-        the top of its panel. The copy goes just after it, named &ldquo;(copy)&rdquo;, with
+        <strong>Copy a dish</strong>: tap <strong>Make a copy</strong> at the foot of its panel. The copy goes just after it, named &ldquo;(copy)&rdquo;, with
         everything the dish has: price, description, photo, options with this dish&apos;s own
         prices, allergens and tags, till, tax and online settings, a combo&apos;s steps. Its panel
         opens so you can rename it.
       </P>
       <P>
-        <strong>Copy a section</strong> (a category): tap the copy icon on the section&apos;s
-        heading, or <strong>Copy</strong> at the top of its panel. The copy goes just after it with
+        <strong>Copy a section</strong>: tap its heading, then <strong>Make a copy</strong> at the foot of its panel. The copy goes just after it with
         all its dishes, each keeping its own name; only the section is named &ldquo;(copy)&rdquo;.
         A meal deal in the section that offers a dish of the section, or the whole section,
         offers the copy&apos;s.
       </P>
       <P>
-        <strong>Copy options from another dish</strong>: in a dish&apos;s panel, under Dish
-        options, pick a dish from <strong>Copy options from another dish</strong> (only dishes
+        <strong>Copy options from another dish</strong>: in a dish&apos;s panel, under Options, pick a dish from <strong>Copy the options of another dish</strong> (only dishes
         with option groups are listed). Its groups come over with that dish&apos;s prices; a
         group this dish already has takes those prices too, and its other groups stay.
       </P>
@@ -293,74 +289,70 @@ export function Section() {
         Translations of its options come with it.
       </P>
       <P>
-        <strong>Where a section shows.</strong> In a section's panel, <strong>Where it
+        <strong>Where a section shows.</strong> In a section&apos;s panel, <strong>Where it
         shows</strong> has three choices. <strong>Everywhere</strong> is the usual.{' '}
-        <strong>Hide on website</strong> keeps the section on printed menus but leaves it off
-        your website and online ordering (so its dishes can't be ordered online), for example a
-        set menu you only hand out in the restaurant. <strong>Hide everywhere</strong> takes it
-        off printed menus too; it stays on this page so you can show it again later. The
-        section heading shows a <strong>Print only</strong> or <strong>Hidden</strong> badge.
+        <strong>Print only</strong> keeps the section on printed menus but leaves it off your
+        website and online ordering, for example a set menu you only hand out in the restaurant.{' '}
+        <strong>Hidden</strong> takes it off printed menus too; it stays on this page so you can
+        show it again later. The section heading says <strong>Print only</strong> or{' '}
+        <strong>Hidden</strong>.
       </P>
       <DataTable
         head={['Field', 'What it does']}
         rows={[
-          ['Calories', 'Optional kcal count shown next to the price on the website and printed menu. Leave blank for dishes you haven\'t calculated yet — nothing is required.'],
-          ['Category icon', 'A small image/icon next to a section\'s title (e.g. a little flame for "Spicy", a leaf for "Vegan Specials"). Upload something roughly square — 64×64 or 96×96 px works well — it always displays small, no bigger than the heading text next to it, regardless of the source size.'],
+          ['Calories', 'Optional kcal count shown next to the price on the website and printed menu. Leave it empty for dishes you haven\'t worked out yet.'],
+          ['Picture (a section)', 'A small picture next to a section\'s title (e.g. a little flame for "Spicy", a leaf for "Vegan Specials"). Upload something roughly square — 64×64 or 96×96 px works well — it always displays small, no bigger than the heading text next to it, regardless of the source size.'],
           ['House favourite', 'Highlights the dish with the featured styling.'],
-          ['Dietary tags', 'Small coloured badges (vegan, gluten-free, spicy, …) shown next to the dish name. Tap one in the dish panel to switch it on or off.'],
-          ['Allergens', 'One tile per allergen. Tap a tile to step through No, Contains, May contain and Can be removed. All three show the allergen\'s badge on the menu; Can be removed adds a small asterisk, explained by the allergen notice\'s asterisk note.'],
+          ['Diet', 'Small coloured badges (vegan, gluten-free, spicy) shown next to the dish name. Tap one in the dish panel to switch it on or off.'],
+          ['Allergens', 'One tile per allergen. Tap a tile to step through No, Contains, May contain and Can be left out. All three show the allergen\'s badge on the menu; Can be left out adds a small asterisk, explained in the allergy notice.'],
         ]}
       />
-      <H3>Option groups: more than once, and behind a button</H3>
+      <H3>Dish options</H3>
       <P>
-        On <strong>Menus &rarr; Dish options</strong>, two settings change how a group is picked
-        on the till and the ordering page. <strong>The same option more than once</strong> lets a
-        guest take an option twice or more (2 x Extra cheese): each tap adds one, a minus takes one
-        off, each one is charged and counts towards &ldquo;at most&rdquo;. <strong>Don&apos;t open
-        it by itself: show a button for it</strong> (only for optional groups, at least 0) keeps the
-        group closed behind a &ldquo;+ Extras&rdquo; button, so guests who don&apos;t want extras
-        aren&apos;t shown them. Tickets, the kitchen screen and receipts show repeats as
-        &ldquo;2 x Cheese&rdquo;.
+        <strong>Menus &rarr; Dish options</strong> lists your option groups: what a guest picks with a
+        dish, such as a protein, a size or a sauce. Make a group once and give it to any dish on any
+        menu. Each line says what can be picked, how many, and what the price does. Tap one to open
+        it, or <strong>New option group</strong>.
       </P>
-      <H3>Option group display names</H3>
+      <DataTable
+        head={['Part', 'What it does']}
+        rows={[
+          ['Name, for your team', 'For telling groups apart here and on the Menus page (Flavour x2).'],
+          ['What guests see', 'The heading over its options, such as Choose your flavours: on kiosks, the ordering page, the website, printed menus, menu screens and the tills. Empty shows the name for your team. A new one reaches guests when the menu is published; translate it on Menu translations.'],
+          ['What can be picked', 'Each option\'s name and price. Drag them into order. Picture, level and what it asks next opens the rest: two pictures and a line of words for kiosks, a level (0 to 5, like how hot it is), and another group to ask once it is picked (Steak, then Cooking).'],
+          ['How it is picked', 'At least and at most. At least 0 means nobody has to pick. An option\'s price is the dish\'s price (a protein, a size) or is added to the dish (extras).'],
+          ['The same option can be picked more than once', '2 x Extra cheese: each tap adds one, a minus takes one off, each one is charged and counts towards "at most". Tickets and receipts show 2 x Cheese.'],
+          ['Wait behind a button, don\'t open by itself', 'Only for a group nobody has to pick from. It waits behind a "+ Extras" button, so guests who don\'t want extras aren\'t shown them.'],
+          ['On the till', 'Offer No, Light, Extra and On the side, for toppings and sauces.'],
+          ['On kiosks', 'How this group looks on every kiosk. As the design says is the usual.'],
+          ['Recipe and stock', 'What a pick does to the dish: changes its recipe (Make it vegan, No bun), adds a side with a recipe of its own (a dip pot, fries), or adds to the recipe (extra cheese).'],
+        ]}
+      />
       <P>
-        A group&apos;s <strong>Group name</strong> is yours, for telling groups apart here and on the
-        Menus page (Flavour x2, Flavour x2 (copy)). Its <strong>Display name</strong> is what guests
-        see as the heading over its options, such as Choose your flavours: on kiosks, the ordering
-        page, the website, printed menus and menu screens, and on the tills. Leave it empty to show
-        the group name. The list says <strong>Guests see: ...</strong> for groups that have one. A
-        new or changed display name reaches a menu&apos;s guests when the menu is published (the menu
-        shows changes not published, like a rename); translate it on Menus → Translations.
-      </P>
-      <H3>Option group types for stock</H3>
-      <P>
-        Open a group on <strong>Menus &rarr; Dish options</strong>: <strong>Recipe and stock</strong>
-        says what its options do to the dish. <strong>Product modification</strong>: the dish changes a
-        lot, things go on and off its recipe (Make it vegan, No bun). <strong>Side addition</strong>: a
-        separate item with its own recipe (a dip pot, fries, a drink). <strong>Adds to the
-        recipe</strong>: something added to the dish&apos;s own recipe (extra cheese, a sauce on the
-        wings). <strong>Not set</strong> until you pick one. Nothing uses it yet: stock counts will, so
-        setting it now saves going through every group later. The list shows each group&apos;s type
-        under its name, and a copy of a group keeps it.
+        <strong>Save</strong> waits while something is missing and says what: a name, or an &ldquo;at
+        most&rdquo; lower than the &ldquo;at least&rdquo;. <strong>Delete this group</strong> asks
+        first: every dish that has it loses it.
       </P>
       <H3>Combos</H3>
       <P>
         A combo is a menu item like any other (in any section, with its own price, description and
         photo) that is put together in steps: for example Main, Side, Drink, then an optional sauce
-        pot. Open a dish and tap <strong>Combo</strong> at the top of its panel (Dish is the usual).
+        pot. Open a dish and, right under its name, set <strong>What it is</strong> to{' '}
+        <strong>A combo</strong> (A dish is the usual).
         The price is the combo&apos;s own price, and it can be £0 when every choice carries its own
-        price. Tap <strong>Edit steps</strong> to build it:
+        price. Tap <strong>Add the steps</strong> (later, <strong>Change the steps</strong>) to build it:
       </P>
       <DataTable
         head={['Setting', 'What it does']}
         rows={[
-          ['Step name', 'What the guest is choosing, e.g. "Choose your side". Steps go in order; drag the grip to move one.'],
-          ['How many', 'At least / at most. At least 0 makes the step optional.'],
-          ['The same choice more than once', 'e.g. 2 x Cola. Each one counts towards "at most".'],
-          ['Pick it by itself when there\'s one choice', 'A step with only one choice is filled in for the guest and skipped (its dish\'s own options are still asked).'],
-          ['Don\'t open it: show a button', 'Only for optional steps: the step waits behind a "+ Sauce pot" button.'],
-          ['When it shows', 'Always, or only when something is picked in an earlier step, e.g. Sauce pot only with Fries. Change that pick and the step (and what was chosen in it) goes.'],
-          ['Choices', '+ Dishes picks dishes from this menu; + A whole section offers every dish in a section (dishes added to it later too); + New choice is a choice typed in just for this combo (e.g. Surprise toy), with an optional kitchen name. Each choice can have an extra charge (e.g. Shake +£1.50).'],
+          ['Name', 'What the guest is choosing, e.g. "Choose your side". Steps go in order; drag the grip to move one.'],
+          ['How many are picked', 'At least and at most. At least 0 means nobody has to.'],
+          ['What can be picked', 'Dishes from this menu; A whole section offers every dish in it (dishes added later too); Something not on the menu is typed in just for this combo (e.g. Surprise toy), with a kitchen name if you like. It needs a name: with a price and no name, Save waits and says which combo. Each can add to the price (e.g. Shake 1.50).'],
+          ['When it is asked', 'Always, or only when something is picked in an earlier step, e.g. Sauce pot only with Fries. Change that pick and the step (and what was picked in it) goes.'],
+          ['The same thing can be picked more than once', 'e.g. 2 x Cola. Each one counts towards "at most".'],
+          ['With one thing to pick, pick it and move on', 'A step with only one choice is filled in for the guest and skipped (its dish\'s own options are still asked).'],
+          ['Wait behind a button, don\'t open by itself', 'Only for a step nobody has to pick from: it waits behind a "+ Sauce pot" button.'],
+          ['On kiosks', 'How the choices show, and whether the picks\' pictures go on the combo\'s photo.'],
         ]}
       />
       <P>
@@ -372,9 +364,7 @@ export function Section() {
         combo&apos;s choice.
       </P>
       <P>
-        <strong>Manual or Automatic.</strong> A manual combo is only used when it is chosen: its
-        own button, or <strong>Make it a combo</strong> on a dish already on a till order. An
-        automatic combo also applies by itself when an order has its dishes as separate items, on
+        <strong>When it is used.</strong> <strong>When it is picked</strong>: its own button, or <strong>Make it a combo</strong> on a dish already on a till order. <strong>By itself too</strong>: it also applies when an order has its dishes as separate items, on
         the till and online, whenever that makes the order cheaper. The items stay as they were
         entered; the check or basket shows them as &ldquo;In Burger meal&rdquo; and the saving as
         a line (&ldquo;Burger meal &minus;£3.50&rdquo;). It is checked again whenever the order
@@ -383,7 +373,7 @@ export function Section() {
       <P>
         On the website, printed menus and menu screens a combo shows like a dish: its name,
         description and price, with <strong>from</strong> when choices can cost more (the panel
-        shows &ldquo;Shown as from £11.00&rdquo;). The steps only appear when ordering, and on a
+        says &ldquo;Menus show it as from £11.00&rdquo;). The steps only appear when ordering, and on a
         menu screen set to <strong>How to order (steps)</strong>. The panel lists anything that
         stops a combo working, for example a step with no choices.
       </P>
@@ -394,26 +384,24 @@ export function Section() {
       </InfoBox>
       <H3>Options in a meal deal</H3>
       <P>
-        In <strong>Edit steps</strong>, each dish or section choice has{' '}
-        <strong>Options in this deal</strong> under its name: what that dish asks inside the deal,
+        In a combo&apos;s steps, each dish or section has <strong>Its options in this combo</strong> under its name: what that dish asks inside the deal,
         one option group at a time. The dish stays the menu&apos;s dish, so its kitchen stations,
         allergens, photo, sold out and (later) stock still follow it; only what the guest is asked
-        changes. The line under the button says what is changed (&ldquo;Flavour: 3 of 4, choose 1
-        to 2 · Dip: not asked&rdquo;), or <em>As on the dish</em>.
+        changes. The line under the button says what is changed (&ldquo;Flavour: 3 of 4, choose 1 to 2. Dip: not asked&rdquo;), or <em>As on the dish</em>.
       </P>
       <DataTable
         head={['For each group', 'What the deal asks']}
         rows={[
           ['As on the dish', 'What the dish asks on its own (the usual).'],
-          ['Leave out', 'Not asked in the deal, e.g. no dip question for the meal\'s wings.'],
-          ['Only some', 'Tap an option to leave it out of the deal, e.g. three of the four flavours. At least one stays.'],
-          ['Another group', 'A group from Dish options asked instead, e.g. Meal sauce (free ketchup, or mayo +20p) in place of the fries\' own sauces. Make a copy copies the dish\'s own group and asks the copy: change the copy\'s options and prices on Dish options (the link at the bottom opens it in a new tab), and the dish on its own keeps its group.'],
-          ['How many', 'At least and at most inside the deal, e.g. up to two flavours in the meal while the wings on their own take one. Leave it on As the group to keep the group\'s own.'],
-          ['Extra charges in the deal', 'Tap to open it: a box per option the deal asks, for what that option costs on top of the deal\'s price, e.g. Atomic +0.50 or Large +2.00 in the meal. Empty is as on the dish: an option that adds to the dish\'s price keeps its own charge (shown greyed in the box), and an option that sets the dish\'s price (a size, a flavour) costs nothing extra, because the deal\'s price replaces the dish\'s. 0.00 makes an option free in the deal, e.g. a sauce that costs 20p on its own.'],
+          ['Don\'t ask', 'Not asked in the deal, e.g. no dip question for the meal\'s wings.'],
+          ['Only some', 'Untick an option to leave it out of the deal, e.g. three of the four flavours. At least one stays.'],
+          ['Another group', 'A group from Dish options asked instead, e.g. Meal sauce (free ketchup, or mayo +20p) in place of the fries\' own sauces. Copy ... for this combo copies the dish\'s own group and asks the copy: change the copy\'s options and prices on Dish options (the link at the top opens it beside this), and the dish on its own keeps its group.'],
+          ['At least, at most', 'Inside the deal, e.g. up to two flavours in the meal while the wings on their own take one. Leave it on As the group to keep the group\'s own.'],
+          ['What they add to the price', 'Tap to open it: a box per option the deal asks, for what that option costs on top of the deal\'s price, e.g. Atomic +0.50 or Large +2.00 in the meal. Empty is as on the dish: an option that adds to the dish\'s price keeps its own charge (shown greyed in the box), and an option that sets the dish\'s price (a size, a flavour) costs nothing extra, because the deal\'s price replaces the dish\'s. 0.00 makes an option free in the deal, e.g. a sauce that costs 20p on its own.'],
         ]}
       />
       <P>
-        <strong>In the deal:</strong> under each group shows what will be asked. A choice offering a
+        <strong>In the combo:</strong> under each group shows what will be asked. A choice offering a
         whole section changes every dish in it that has that group. Prices follow what is asked: an
         option left out can&apos;t be picked, and another group charges its own prices. The changes
         belong to the combo: they are saved with the menu and go live when it is published, on the
@@ -427,8 +415,7 @@ export function Section() {
       <P>
         <strong>Extra charges.</strong> The deal&apos;s own charge for an option shows beside it on the
         kiosk, the till and online ordering (&ldquo;Atomic +£0.50&rdquo;), is added to the meal&apos;s
-        price when picked, and is on the line and the receipt. The window&apos;s <em>In the deal</em>{' '}
-        line lists the charges, and the line under the button names them (&ldquo;Flavour: 3 of 4, Atomic
+        price when picked, and is on the line and the receipt. The window&apos;s <em>In the combo</em>{' '} line lists the charges, and the line under the button names them (&ldquo;Flavour: 3 of 4, Atomic
         +£0.50&rdquo;). A menu that has any deal charge shows the meal as <strong>from</strong> its
         price. A step that picks itself (one choice) shows its choice&apos;s extra charge beside{' '}
         <em>Included</em> on the till and online, e.g. <em>Included · +£1.00</em>.
@@ -442,41 +429,41 @@ export function Section() {
         <em>always Lemon pepper. Guests aren&apos;t asked</em>, and the line under the button says{' '}
         <em>Flavour: always Lemon pepper</em>. A dish left with nothing to ask gets no page of its own
         on the kiosk. An optional group left with one option (a dip they might not want) is still
-        asked, as yes or no: set How many to at least 1 to always include it without asking (for a
+        asked, as yes or no: set at least 1 to always include it without asking (for a
         group that can be picked more than once, the same number at least and at most, e.g. 2 to 2 for
         two Ranch dips). An option that opens a question of its own (Steak, then how it&apos;s cooked)
         is still asked.
       </P>
-      <H3>Allergens and dietary tags</H3>
+      <H3>Allergen and diet tags</H3>
       <P>
         <strong>Menus &rarr; Allergen and diet tags</strong> has two lists.{' '}
-        <strong>Allergens</strong> starts with the 14 allergens UK law says you must declare
-        (celery, gluten, crustaceans, eggs, fish, lupin, milk, molluscs, mustard, nuts, peanuts,
-        sesame, soya and sulphites), marked <strong>Standard</strong>. If any are missing, an
-        amber bar offers to add them back. <strong>Dietary tags</strong> are the rest: vegan,
-        gluten-free, spicy and so on. Tap a tag to change its label, badge text, code, colour
-        or type, and drag the grips to change the order the badges show in (dietary tags come
-        before allergens on the menu).
+        <strong>Allergens</strong> starts with the 14 allergens UK law says you must be able to tell
+        guests about (celery, gluten, crustaceans, eggs, fish, lupin, milk, molluscs, mustard, nuts,
+        peanuts, sesame, soya and sulphites); one you added yourself says <strong>Your own</strong>.
+        If any of the 14 are missing, the page says which and offers to add them.{' '}
+        <strong>Diet tags</strong> are the rest: vegan, gluten-free, spicy and so on. Tap a tag to
+        change its name, the letters on its badge or its colour, and drag the grips to change the
+        order the badges show in (diet tags come before allergens on the menu).
       </P>
       <P>
-        A dish either has a dietary tag or not. An allergen has one of four settings for each
+        A dish either has a diet tag or not. An allergen has one of four settings for each
         dish: <strong>Contains</strong>, <strong>May contain</strong> (for example a risk of
-        cross-contact), <strong>Can be removed</strong> (the dish has it but the kitchen can
-        make it without), or no setting (the dish doesn&apos;t have it). On the website, the
+        cross-contact), <strong>Can be left out</strong> (the dish has it but the kitchen can
+        make it without), or No (the dish doesn&apos;t have it). On the website, the
         printed menu, the dietary list and online ordering the first three look the same, the
-        allergen&apos;s badge, except that Can be removed adds a small asterisk, explained by the
-        allergen notice (below).
+        allergen&apos;s badge, except that Can be left out adds a small asterisk, explained by the
+        allergy notice (below).
       </P>
       <P>
         If you had your own tag for an allergen before, for example &ldquo;N&rdquo; for nuts,
         it was turned into that allergen, so dishes kept their badge. If you end up with two tags
-        for the same thing, open the one you don&apos;t want and use <strong>Merge into another
-        tag</strong>: every dish moves onto the tag you pick and the old one is deleted. A dish that
-        had both keeps the stronger setting: Contains before May contain, May contain before Can be
-        removed. Which badges a key under a menu lists is set in the allergen notice (below).
+        for the same thing, open the one you don&apos;t want, tap{' '}
+        <strong>Its short code, or join it to another tag</strong> and pick the one to keep: every
+        dish moves onto it and the old one is deleted. A dish that had both keeps the stronger setting:
+        Contains before May contain, May contain before Can be left out.
       </P>
       <P>
-        You can change an allergen&apos;s code, or merge two allergens, while menus are live: guests,
+        You can change an allergen&apos;s code, or join two allergens, while menus are live: guests,
         the till, the kiosk and the menu screens go on showing it on the same dishes, and there is
         nothing to publish again. A code one tag had can&apos;t be given to another afterwards,
         because menus published before still use it.
@@ -484,67 +471,65 @@ export function Section() {
       <P>
         <strong>When an allergen can&apos;t be deleted.</strong> An allergen that is on a menu guests
         see now, or on one set to go live, stays until it is off them, and so does one you try to
-        merge into a dietary tag. The page names the menus. Take the allergen off those dishes in
-        Allergens by dish, publish, then delete it; or merge it into another allergen.
+        join to a dietary tag. The page names the menus. Take the allergen off those dishes in
+        Allergens by dish, publish, then delete it; or join it to another allergen.
       </P>
       <P>
-        <strong>Keeping a tag off menus.</strong> Open a tag and set <strong>On menus</strong> to{' '}
-        <strong>Hide</strong> when guests don&apos;t need its badge, for example the Gluten allergen
-        when your dishes already show a Gluten-free tag. A hidden tag is left off the website, printed
+        <strong>Keeping a tag off menus.</strong> Open a tag and set <strong>On your menus</strong> to{' '}
+        <strong>Left off</strong> when guests don&apos;t need its badge, for example the Gluten allergen
+        when your dishes already show a Gluten-free tag. It is then left off the website, printed
         menus and their keys, the dietary list and online ordering. You still set it on dishes as
         usual, and it still shows in the Allergens by dish page, the allergy check and the menu editor,
-        so staff can answer allergy questions. The list marks it <strong>Not on menus</strong>, and
-        the matrix and dish panel show a crossed-out eye next to it.
+        so staff can answer allergy questions. The list marks it <strong>Left off menus</strong>, and Allergens by dish and the dish panel show a crossed-out eye next to it.
       </P>
       <P>
-        <strong>The allergen notice.</strong> The <strong>Allergen notice</strong> card at the bottom
-        of the same page sets what guests read under your menus. One notice is used everywhere:
+        <strong>The allergy notice.</strong> <strong>The allergy notice under your menus</strong>, at the
+        foot of the same page, is what guests read. One notice is used everywhere, and what guests see
+        shows beside it as you type:
       </P>
       <DataTable
         head={['Setting', 'What it does']}
         rows={[
-          ['Title and Text', 'Your own words, for example "Allergies & Diet" and "Please tell us about any allergies before you order." Leave the title blank for none.'],
-          ['Tags in the key', 'Tap a badge to put it in the key under the notice, or take it out. All and None do a whole list at once. A tag hidden on menus is greyed out: it is never in the key.'],
-          ['Which ticked tags a menu lists', 'Only the ones its dishes use (each menu lists just the ticked badges that appear on it), or All of them (every ticked badge, whatever the menu).'],
-          ['Asterisk note', 'Explains the asterisk on a dish whose allergen can be removed, for example "Ask us to leave it out". Shown whenever a dish on the menu has one, so it can\'t be blank.'],
-          ['Online ordering line', 'An extra line shown only on the online ordering page, followed by the venue\'s phone number when it has one. Leave it blank for none.'],
+          ['Title, What it says', 'Your own words, for example "Allergies & Diet" and "Please tell us about any allergies before you order." An empty title shows none.'],
+          ['Badges it explains', 'Tap a badge to put it in the key under the notice, or leave it out. All and None do a whole list at once. A tag left off menus isn\'t offered.'],
+          ['Each menu explains', 'Only the ones its dishes use, or All of them, whatever the menu.'],
+          ['What the * means', 'The asterisk is on a dish that can be made without an allergen, for example "Ask us to leave it out". It can\'t be empty.'],
+          ['One more line, on online ordering only', 'Followed by the venue\'s phone number when it has one. Empty for none.'],
         ]}
       />
       <P>
-        The preview shows the notice as guests will see it. Click <strong>Save notice</strong> to
-        apply it, or <strong>Discard</strong> to go back. Where it shows:
+        <strong>Save</strong> applies it, <strong>Undo the changes</strong> goes back. Where it shows:
       </P>
       <DataTable
         head={['Where', 'How']}
         rows={[
-          ['Printed menus', 'Add an Allergies & Diet footer note to the menu (Footer callouts on the menu page). It prints the notice and its key; it no longer has words of its own. In the menu designer, the Footer notes block prints it the same way, and the Allergen key block prints only the key.'],
+          ['Printed menus', 'Add an Allergy notice note to the menu (Notes at the foot, on the menu\'s page). It prints the notice and its key; it no longer has words of its own. In the menu designer, the Footer notes block prints it the same way, and the Allergen key block prints only the key.'],
           ['Dietary list', 'At the bottom of the list. With "Only the ones its dishes use", the key follows the dishes you tick under Choose dishes.'],
           ['Website menu block', 'Under the menu, on by default. Untick "Show allergen notice" in the block settings to leave it off (the asterisk note still shows when a dish needs it).'],
           ['Online ordering', 'Under the menu, followed by the online ordering line.'],
         ]}
       />
       <InfoBox type="tip">
-        Every reading here saves as part of the whole menu — click <strong>Save</strong> at
-        the top of the page once you're done editing, same as any other admin form.
+        Dishes, sections and notes save as one menu: tap <strong>Save changes</strong> at the top when you
+        have finished.
       </InfoBox>
       <H3>Printing</H3>
       <P>
-        Every menu has a printable version at <strong>Open as printable PDF</strong> (also
-        linked from the bottom of the menu block on your website) — no extra setup, it
-        renders straight from the browser's print dialog. Columns, paper size and
-        orientation are configurable per menu.
+        Every menu has a printable version: <strong>Print</strong>, on the list or at the top of the
+        menu (also linked from the bottom of the menu on your website). It prints from the browser, on
+        the paper you choose.
       </P>
       <P>
-        <strong>Print layout.</strong> Under <strong>Settings</strong> on a menu you can also
-        set the <strong>font size</strong> (80% to 130%), the <strong>page margins</strong>,
-        what header later pages get (none, a one-line menu name, or the full header),
-        whether the <strong>footer repeats</strong> on every page (allergen key, notes and
-        footer line), <strong>page numbers</strong>, and <strong>Keep every section in one
-        piece</strong>, and <strong>Variant options per row</strong> (1, 2 or 3): with 2 or 3, a
-        dish's options such as Chicken, Prawns and Beef sit side by side with their prices,
-        which saves space on long menus. In each section's panel (tap its heading), choose whether it continues
-        after the previous section, <strong>starts in a new column</strong> or{' '}
-        <strong>starts on a new page</strong>, and whether to keep that section in one piece.
+        <strong>How it prints.</strong> Under <strong>Settings</strong> on a menu, <strong>Printing</strong>{' '}
+        has the paper and which way round, the columns, the <strong>size of the words</strong> (80% to
+        130%), the <strong>margins</strong>, what stands at the top of the later pages, whether the{' '}
+        <strong>foot repeats on every page</strong> (allergy notice, notes and the last line),{' '}
+        <strong>page numbers</strong>, <strong>Keep every section in one piece</strong>, and how many of{' '}
+        <strong>a dish&apos;s options</strong> go on a line (1, 2 or 3): with 2 or 3, options such as
+        Chicken, Prawns and Beef sit side by side with their prices, which saves space on long menus.
+        In a section&apos;s panel, <strong>Printing</strong> says whether it follows the section before
+        it, starts <strong>in a new column</strong> or <strong>on a new page</strong>, and whether to
+        keep it in one piece.
       </P>
       <P>
         <strong>Your name on the print.</strong> The header prints the menu&apos;s name and,
@@ -574,12 +559,12 @@ export function Section() {
         allergens as the first columns and the dietary tags after them. Pick the menu at the top
         and use the search box to find a dish by name. Tap an allergen box to step through{' '}
         <strong>Contains</strong> (the badge), <strong>May contain</strong> (the badge
-        outlined on a pale background), <strong>Can be removed</strong> (the badge with an
+        outlined on a pale background), <strong>Can be left out</strong> (the badge with an
         asterisk) and back to empty; the key above the table shows the three. Tap a dietary box
         to switch the tag on or off. Changed boxes get an amber outline, and
         nothing is stored until you tap <strong>Save</strong> (it says how many dishes you
-        changed). <strong>Discard</strong> puts everything back. You can&apos;t switch menu while
-        there are unsaved changes.
+        changed). <strong>Undo changes</strong> puts everything back. You can&apos;t switch menu while
+        there are unsaved changes, and leaving the page asks first.
       </P>
       <H3>Publishing allergen changes on their own</H3>
       <P>
@@ -614,8 +599,35 @@ export function Section() {
       </P>
       <H3>The Allergy check page and who can look things up</H3>
       <P>
-        <strong>Allergy check</strong> (main menu, under Service) looks a dish up over the menus guests
-        are served. It has its own permission, <strong>Allergy check</strong>, in
+        With a guest waiting, open <strong>Allergy check</strong> (main menu, under Service) and tap what
+        they can&apos;t have. The dishes of the menu guests are served sort themselves into up to four lists:
+      </P>
+      <DataTable
+        head={['List', 'What it means']}
+        rows={[
+          ['No peanuts recorded (or whatever you tapped)', "Other allergens are recorded on these dishes, but not this one."],
+          ['Only if the kitchen leaves something out', "It can be made without it. The dish says what to ask for: Ask for it without peanuts."],
+          ['Check first', "Nothing is recorded on these dishes at all, or on one inside a combo. They may have none, or nobody has filled them in. Each says what to check."],
+          ['Not for this guest', "It contains it or may contain it, and the dish says which."],
+        ]}
+      />
+      <P>
+        Under <strong>What do they need?</strong>, tap a diet once for dishes marked with it (Must be) and twice
+        for dishes not marked with it (Must not be). Search finds one dish and says what is recorded on it;
+        tap a dish with an arrow for its description. What you tapped stays when you pick another menu:{' '}
+        <strong>Next guest</strong> clears it. Sections hidden everywhere are left out.
+      </P>
+      <P>
+        Allergens are recorded on a dish, not on what a guest picks with it. A dish with choices (a sauce, a
+        protein), and a combo with a dish like that in it, says <strong>Its options aren&apos;t checked: ask the
+        kitchen</strong>, whatever list it is in.
+      </P>
+      <InfoBox type="warn">
+        The page never says a dish is safe. It only shows the tags recorded on each dish: check recipes and
+        suppliers before confirming an allergy.
+      </InfoBox>
+      <P>
+        Allergy check has its own permission, <strong>Allergy check</strong>, in
         Roles and access, so front-of-house staff can answer a guest&apos;s allergy question without
         access to Menus: every built-in role has it, and custom roles were given View. The same permission
         decides who sees the dashboard widget, the Overview tile, the phone&apos;s Allergy check tile and
@@ -623,32 +635,32 @@ export function Section() {
         by dish, which needs Menus.
       </P>
       <InfoBox type="tip">
-        Add an <strong>Allergy check</strong> widget to an H&amp;S dashboard, or the Allergen
-        lookup tile to the Overview, so front-of-house staff can answer allergy questions
-        without editing anything. Press <strong>Allergens &amp; diet</strong> to open every tag
-        as a grid: tap a tag once to list dishes that have it, twice to list dishes free from
-        it, and a third time to clear it, then press <strong>Show dishes</strong>. The filters
-        you picked stay under the search; tap one to remove it. Free from also lists dishes the
-        allergen can be removed from, marked &ldquo;Ask for it without&rdquo; that allergen;
-        dishes that may contain it are never listed as free from it. Sections hidden everywhere
-        are left out of the lookup. Tap a dish to see its tags written out in full, grouped
-        Contains, May contain, Can be removed and Dietary.
+        Add an <strong>Allergy check</strong> widget to an H&amp;S dashboard, or its tile to the
+        Overview, so front-of-house staff can answer allergy questions without editing anything.
+        It asks as the page does: tap <strong>Allergens &amp; diet</strong>, then what the guest
+        can&apos;t have (tap it again to take it off), and <strong>Show dishes</strong>. What you
+        tapped stays under the search, for example &ldquo;No milk recorded&rdquo;: tap one to take it
+        off, or <strong>Next guest</strong> to clear them all. Dishes with it, or that may contain it,
+        are left out of the list, and the line above it says how many there are to avoid. A dish the
+        kitchen can make without it says &ldquo;Ask for it without milk&rdquo;; one with nothing
+        recorded says &ldquo;Check first. No allergens recorded on it.&rdquo; Tap a dish to see its
+        tags written out in full, grouped Contains, May contain, Can be left out and Dietary.
       </InfoBox>
       <P>
         On a phone, open the Ops app (<strong>/mobile</strong>) and tap{' '}
         <strong>Allergy check</strong>. Pick the menu and search a dish; the menu and search box
-        stay at the top while you scroll. Tap <strong>Filter by allergen or diet</strong> to open
-        the tag buttons; once a filter is on, the button says which (for example
-        &ldquo;Free from Milk&rdquo;). Tap a dish to see its description and every tag by name.
-        The phone remembers the last menu you picked.
+        stay at the top while you scroll. Tap <strong>Allergens &amp; diet</strong> and tap what the
+        guest can&apos;t have: each one shows under the search (for example &ldquo;No milk
+        recorded&rdquo;) and stays when you pick another menu. Tap a dish to see its description and
+        every tag by name. The phone remembers the last menu you picked.
       </P>
       <H3>Dietary list</H3>
       <P>
-        Tap <strong>Dietary list</strong> next to <strong>Print</strong> (on the menus list or at
-        the top of a menu) for a simple sheet listing every dish in one column and its allergen
+        Tap <strong>Print allergens</strong> on the menus list, or at the top of a menu (under{' '}
+        <strong>Print</strong> on a tablet or a phone), for a simple sheet listing every dish in one column and its allergen
         and dietary badges, as icons only, in the second, grouped by section. A key under the
         list says what each icon used on it means, and what the asterisk means if a dish has an
-        allergen that can be removed. It prints portrait on the menu's paper size and runs onto
+        allergen that can be left out. It prints portrait on the menu's paper size and runs onto
         more pages when the menu is long. Sections set to hide everywhere are left out.
       </P>
       <P>
@@ -664,8 +676,8 @@ export function Section() {
       <P>
         For full control, open <strong>Menus → Menu print designer</strong>: it lists every menu
         with its designs, says which one prints, and opens the designer on the menu or design you
-        tap (the search box finds a menu or a design by name). Or open a menu and tap{' '}
-        <strong>Design print</strong> (save the menu first). The designer&apos;s back button goes
+        tap. Or open a menu and tap{' '}
+        <strong>Design the print</strong> (save the menu first). The designer&apos;s back button goes
         to wherever you came from. Tap <strong>Start designing</strong>. Each page is a grid, and you place
         everything on it yourself: the menu header, section titles, whole sections, single
         dishes, text, images, lines, the footer notes, the allergen key and page numbers.
@@ -701,7 +713,7 @@ export function Section() {
         off; an orange outline means two blocks overlap.
       </P>
       <P>
-        A section set to <strong>Hide everywhere</strong> doesn't print and isn't listed on
+        A section set to <strong>Hidden</strong> doesn't print and isn't listed on
         the left; a block you had already placed for it stays on the page with a note, and
         prints nothing.
       </P>
@@ -712,7 +724,8 @@ export function Section() {
         prints until you tap <strong>Use this design for printing</strong>. To delete a
         design, open it and use <strong>Delete this design</strong> at the bottom of the
         panel on the right; if it was the one used for printing, printing goes back to the
-        automatic layout. The Print layout settings above only apply to the automatic layout.
+        automatic layout. What a menu&apos;s Settings say under Printing only applies to the
+        automatic layout.
       </InfoBox>
       <H3>Writing a printed menu's words with Pepper</H3>
       <P>
@@ -786,54 +799,51 @@ export function Section() {
         head={['Step', 'What to do']}
         rows={[
           ['1. Get the file', 'In the Deliveroo Hub go to Menu, Menu Manager, Bulk management and download the menu file (a CSV). Keep that file: Deliveroo can\'t undo an upload.'],
-          ['2. Open it here', 'Tap the box under Deliveroo file and choose the CSV, or drop it on the box. A copy you saved from Excel (.xlsx) works too. The file stays in this browser tab only.'],
-          ['3. Check the settings', 'Under How the file is filled: which menus to match against, the price rule (menu price plus a %, rounded up or to the nearest 1p, 5p, 10p, 50p or £1), which columns to fill, and whether May contain and Can be removed allergens are listed. Tap Save settings.'],
-          ['4. Review the items', 'Each Deliveroo item shows the dish it is filled from, its price now and after, and the other columns that change. Fix what needs it (see below).'],
-          ['5. Save matches', 'Stores each item\'s dish, skips and your own values, so next time the same file (or a newer one) opens matched.'],
-          ['6. Download', 'CSV for Deliveroo is the file to upload, in the Hub under Menu, Menu Manager, Bulk management. Excel, to edit gives the same rows as a spreadsheet you can change and open here again.'],
+          ['2. Open it here', 'Tap the box on the page and choose the file, or drop it there. A copy you saved from Excel (.xlsx) works too. The file stays in this browser tab only.'],
+          ['3. How it is filled in', 'Tap Change: which menus the dishes come from, the price (the menu price plus a %, rounded up or to the nearest 1p, 5p, 10p, 50p or £1), what is filled in, and which allergens are sent. Tap Save. After the first time it is one line.'],
+          ['4. Match the items', 'Each Deliveroo item shows the dish it is filled from, its price now and before, and what else changes. To match shows the ones with no dish yet: tap It is ... for the closest name, or choose the dish.'],
+          ['5. Save the matches', 'Keeps each item\'s dish and your own values, so next time the same file (or a newer one) opens matched.'],
+          ['6. Download it', 'File for Deliveroo is the one to upload, in the Hub under Menu, Menu Manager, Bulk management. Excel, to edit gives the same rows as a spreadsheet you can change and open here again.'],
         ]}
       />
       <P>
-        Each item is matched to a dish by name. The badge says how: <strong>Auto match</strong>{' '}
+        Each item is matched to a dish by name. It says how: <strong>Matched by name</strong>{' '}
         (the names are the same, apart from things like &ldquo;Can&rdquo; or &ldquo;330ml&rdquo;
-        or a name in brackets), <strong>Matched</strong> (you chose it, or it was saved),{' '}
-        <strong>Check</strong> (close names; tap <strong>Use</strong> under it to take the closest,
-        or <strong>Choose dish</strong> to pick another), <strong>Not matched</strong>,{' '}
-        <strong>Left as is</strong> (you chose to leave it alone) and <strong>Dish gone</strong>{' '}
-        (the saved dish was deleted from the menu). An item with no dish is left exactly as
-        Deliveroo has it. Filter the list with <strong>Changes</strong>, <strong>To check</strong>{' '}
-        and <strong>Problems</strong>, or search by name.
+        or a name in brackets), <strong>To match</strong> (close names),{' '}
+        <strong>No dish yet</strong>, <strong>Left as it is</strong> (you chose to leave it alone) and{' '}
+        <strong>Its dish is gone</strong> (the saved dish was deleted from the menu). One you chose, or
+        saved before, says nothing. An item with no dish is left exactly as Deliveroo has it. Show only
+        those <strong>Changing</strong>, <strong>To match</strong> or with <strong>Problems</strong>, or
+        find one by name.
       </P>
       <DataTable
-        head={['Column', 'Filled with']}
+        head={['Filled in', 'With']}
         rows={[
-          ['Delivery price', 'The dish\'s menu price plus your %, rounded as set. A dish priced only by its options (e.g. Chicken, Prawn, Tofu) uses its cheapest option, and the review says which.'],
-          ['VAT rate', 'The dish\'s tax for the order type picked under How the file is filled (Delivery to start with), and the revenue stream if you pick one: see Tax, Order Types & Streams. Deliveroo takes 0, 5, 12.5 or 20.'],
+          ['Delivery price', 'The dish\'s menu price plus your %, rounded as set. A dish priced only by its options (e.g. Chicken, Prawn, Tofu) uses its cheapest option.'],
+          ['VAT rate', 'The dish\'s tax for the order type picked under How it is filled in (Delivery to start with), and the revenue stream if you pick one: see Tax, Order Types & Streams. Deliveroo takes 0, 5, 12.5 or 20.'],
           ['Description', 'The dish description.'],
-          ['Allergens', 'The dish\'s allergens, sent as Deliveroo\'s codes (see Allergen and dietary codes).'],
+          ['Allergens', 'The dish\'s allergens, sent as Deliveroo\'s codes.'],
           ['Calories', 'The dish\'s calories (kcal).'],
-          ['Name, In-store price, Dietary, Energy (kcal)', 'Off to start with; switch them on under Columns filled from the menu.'],
+          ['Name, In-store price, Dietary, Energy (kcal)', 'Off to start with; tick them under What is filled in from the menu.'],
         ]}
       />
       <P>
-        An empty value on your menu never clears what Deliveroo has: a dish with no description
-        leaves Deliveroo&apos;s description in place. Columns this page doesn&apos;t fill (PLU,
-        barcodes, nutrition, max quantity and so on) are written back exactly as they were, and
-        the item ids, order and columns stay the same.
+        Something empty on your menu never clears what Deliveroo has: a dish with no description
+        leaves Deliveroo&apos;s description in place. What this page doesn&apos;t fill in (PLU,
+        barcodes, nutrition, max quantity and so on) is written back exactly as it was, and
+        the item numbers, order and columns stay the same.
       </P>
       <P>
-        Tap an item&apos;s name or its changes to open it. For each column you can use{' '}
-        <strong>Our menu</strong>, keep <strong>Deliveroo&apos;s</strong> value, or{' '}
-        <strong>Type it</strong>. <strong>Change prices shown</strong> raises or lowers the
-        delivery price of every item in the list by a % (rounded) or sets one price for them
-        all, for example search &ldquo;can&rdquo; and set the cans to £2.50. Typed values stay
-        until you undo them, even if the menu changes.
+        Tap an item to open it. For each thing you can use <strong>Our menu</strong>, keep{' '}
+        <strong>Deliveroo&apos;s</strong>, or <strong>Type it</strong>. <strong>Change these
+        prices</strong> raises or lowers the delivery price of every item in the list by a % (rounded)
+        or sets one price for them all, for example find &ldquo;can&rdquo; and set the cans to £2.50.
+        Typed values stay until you undo them, even if the menu changes.
       </P>
       <InfoBox type="warn">
         Deliveroo has its own allergen codes, and lists nuts one by one (nuts_cashew,
-        nuts_almond and so on). Open <strong>Allergen and dietary codes</strong> to see what each
-        of your tags is sent as. A dish with an allergen that has no code is a problem, and the
-        CSV can&apos;t be downloaded until you give the allergen a code or keep Deliveroo&apos;s
+        nuts_almond and so on). Open <strong>Deliveroo&apos;s codes for them</strong>, under How it is filled in, to see what each
+        of your tags is sent as. A dish with an allergen that has no code is a problem, and the file can&apos;t be downloaded until you give the allergen a code or keep Deliveroo&apos;s
         value for that dish: otherwise Deliveroo would show the dish without that allergen.
         Check a few dishes on Deliveroo after uploading, and keep your own allergen
         information up to date.

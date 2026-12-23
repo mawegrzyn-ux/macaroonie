@@ -57,8 +57,9 @@ export function Section() {
         head={['File', 'Purpose']}
         rows={[
           ['api/src/routes/hsActionLog.js', 'All Action Log routes.'],
-          ['admin/src/components/hsActionLog/shared.jsx', 'HSActionLogPanel — the one implementation, reused by the standalone page and the H&S Dashboard\'s action_log widget. Also the category-management modal.'],
-          ['admin/src/pages/HSActionLog.jsx', 'Standalone page at /hs-action-log — just a venue picker + HSActionLogPanel.'],
+          ['admin/src/components/hsActionLog/shared.jsx', 'HSActionLogPanel: the one implementation, used by the page, the H&S Dashboard\'s action_log widget and the form sheet\'s hs_action form. Its windows: a job (EntryModal) and the categories.'],
+          ['admin/src/components/hsActionLog/actionWords.js', 'The log in words, no React (api/test/hs-office-pages.test.mjs): PRIORITIES (critical is shown as Urgent), isLate() (late once its day has gone), isToday(), actionsSentence().'],
+          ['admin/src/pages/HSActionLog.jsx', 'The page at /hs-action-log: the sentence under its name (from the open jobs) and HSActionLogPanel for the venue the office is on.'],
         ]}
       />
     </section>

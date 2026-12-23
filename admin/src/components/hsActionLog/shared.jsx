@@ -7,35 +7,22 @@
 // Dashboard's action_log widget — same convention as the other
 // food-safety/checklist shared panels.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, isPast, parseISO } from 'date-fns'
-import {
-  Plus, X, Check, Loader2, Pencil, Trash2, Settings, Paperclip, GripVertical,
-} from 'lucide-react'
-import {
-  DndContext, closestCenter, PointerSensor, TouchSensor, useSensor, useSensors,
-} from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable'
-import { CSS } from '@dnd-kit/utilities'
-import { MediaLibraryModal } from '@/components/media/MediaLibrary'
+import { Plus, Pencil, Loader2, Paperclip, X, Tags, ClipboardCheck } from 'lucide-react'
+import { format, parseISO } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { cn } from '@/lib/utils'
+import { ReadOnlyFieldset, ReadOnlyNotice } from '@/components/ReadOnlyNotice'
+import { MediaLibraryModal } from '@/components/media/MediaLibrary'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
+import {
+  Btn, Chip, ConfirmDelete, DateButton, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, Segmented, SortableRows, btnCls, inputCls,
+} from '@/components/kit'
+import { cn } from '@/lib/utils'
+import { PRIORITIES, isLate, isToday } from './actionWords'
 
-const PRIORITY_LABELS = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }
-const PRIORITY_COLOURS = {
-  low:      'bg-gray-100 text-gray-600',
-  medium:   'bg-blue-100 text-blue-700',
-  high:     'bg-amber-100 text-amber-700',
-  critical: 'bg-red-100 text-red-700',
-}
-
-function todayStr() {
-  return new Date().toISOString().slice(0, 10)
-}
+const todayStr = () => format(new Date(), 'yyyy-MM-dd')
 
 // ── Entry add/edit modal ─────────────────────────────────────────
 
@@ -43,7 +30,7 @@ function todayStr() {
 // starts from Pepper's values (task, details, category by name, priority,
 // assigned to, due date, notes), each marked until the person changes it or
 // presses OK; `day` is the sheet's day (the date raised).
-function EntryModal({ initial, venueId, categories, onClose, onSave, onDelete, isSaving, readOnly, fill = null, day = null }) {
+function EntryModal({ initial, venueId, categories, onClose, onSave, onDelete, isSaving, error, readOnly, fill = null, day = null }) {
   const v = (!initial && fill?.values) || {}
   const f = initial ? null : fill
   const has = key => v[key] !== undefined && v[key] !== null
@@ -66,10 +53,9 @@ function EntryModal({ initial, venueId, categories, onClose, onSave, onDelete, i
   const [attachmentMediaId, setAttachmentMediaId] = useState(initial?.attachment_media_id ?? null)
   const [attachmentUrl, setAttachmentUrl] = useState(initial?.attachment_url ?? null)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
 
   function submit(e) {
-    e.preventDefault()
+    e?.preventDefault()
     if (!task.trim()) return
     onSave({
       venue_id:            venueId,
@@ -85,224 +71,95 @@ function EntryModal({ initial, venueId, categories, onClose, onSave, onDelete, i
     })
   }
 
+  const label = (words, key, ok) => <span className="inline-flex flex-wrap items-center gap-2">{words} {mark(key, ok)}</span>
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b sticky top-0 bg-background">
-          <h2 className="text-lg font-semibold">{readOnly ? 'Action' : initial ? 'Edit action' : 'New action'}</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        <form onSubmit={submit} className="p-5 space-y-4">
-          <ReadOnlyFieldset disabled={readOnly} className="space-y-4">
-          <div>
-            <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Task * {mark('task')}</label>
-            <input value={task} onChange={e => edit('task', setTask)(e.target.value)} required autoFocus={!readOnly}
-              placeholder="e.g. Replace hinge on the kitchen door"
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px] touch-manipulation', tint('task'))} />
+    <Modal title={readOnly ? initial.task : initial ? 'Change this job' : 'Add a job'} onClose={onClose} testid="hs-action"
+      footer={readOnly ? <Btn onClick={onClose}>Close</Btn> : <>
+        <Btn kind="main" busy={isSaving} disabled={!task.trim()} onClick={submit} data-testid="hs-action-save">Save</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+        {initial && onDelete && <span className="ml-auto"><ConfirmDelete big label="Delete this job" onConfirm={() => onDelete(initial.id)} /></span>}
+      </>}>
+      <form onSubmit={submit} className="space-y-4">
+        <ReadOnlyFieldset disabled={readOnly} className="space-y-4">
+          <Field label={label('What needs doing', 'task')}>
+            <input value={task} onChange={e => edit('task', setTask)(e.target.value)} autoFocus={!readOnly}
+              placeholder="e.g. Mend the hinge on the kitchen door" className={cn(inputCls, tint('task'))} />
+          </Field>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label={label('How important', 'priority')}>
+              <Pick label="How important" value={priority} onChange={edit('priority', setPriority)} className={cn('w-full', tint('priority'))}
+                options={Object.entries(PRIORITIES).map(([value, p]) => ({ value, label: p.label }))} />
+            </Field>
+            <Field group label={label('Do it by', 'due_date')}>
+              <span className="flex items-center gap-1">
+                <DateButton label="Do it by" value={dueDate} onChange={edit('due_date', setDueDate)} placeholder="No date" className={cn('flex-1', tint('due_date'))} />
+                {dueDate && <IconBtn icon={X} label="No date" onClick={() => edit('due_date', setDueDate)('')} />}
+              </span>
+            </Field>
+            <Field label={label('Who will do it', 'assigned_to')}>
+              <input value={assignedTo} onChange={e => edit('assigned_to', setAssignedTo)(e.target.value)} placeholder="e.g. Mike" className={cn(inputCls, tint('assigned_to'))} />
+            </Field>
+            <Field label={label('Category', 'category', !!pepperCat)}>
+              <Pick label="Category" value={categoryId} onChange={edit('category', setCategoryId, id => categories.find(c => c.id === id)?.name ?? null)} className={cn('w-full', tint('category', !!pepperCat))}
+                options={[{ value: '', label: 'None' }, ...categories.map(c => ({ value: c.id, label: c.name }))]} />
+            </Field>
           </div>
-          <div>
-            <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Details {mark('details')}</label>
-            <textarea value={details} onChange={e => edit('details', setDetails)(e.target.value)} rows={2}
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background resize-none touch-manipulation', tint('details'))} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Category {mark('category', !!pepperCat)}</label>
-              <select value={categoryId} onChange={e => edit('category', setCategoryId, id => categories.find(c => c.id === id)?.name ?? null)(e.target.value)}
-                className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px] touch-manipulation', tint('category', !!pepperCat))}>
-                <option value="">None</option>
-                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Priority {mark('priority')}</label>
-              <select value={priority} onChange={e => edit('priority', setPriority)(e.target.value)}
-                className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px] touch-manipulation', tint('priority'))}>
-                {Object.entries(PRIORITY_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium mb-1">Date raised</label>
-              <input type="date" value={loggedDate} onChange={e => setLoggedDate(e.target.value)}
-                className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px] touch-manipulation" />
-            </div>
-            <div>
-              <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Due date {mark('due_date')}</label>
-              <input type="date" value={dueDate} onChange={e => edit('due_date', setDueDate)(e.target.value)}
-                className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px] touch-manipulation', tint('due_date'))} />
-            </div>
-          </div>
-          <div>
-            <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Assigned to {mark('assigned_to')}</label>
-            <input value={assignedTo} onChange={e => edit('assigned_to', setAssignedTo)(e.target.value)}
-              placeholder="e.g. Mike"
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px] touch-manipulation', tint('assigned_to'))} />
-          </div>
-          <div>
-            <label className="flex flex-wrap items-center gap-2 text-sm font-medium mb-1">Notes {mark('notes')}</label>
-            <textarea value={notes} onChange={e => edit('notes', setNotes)(e.target.value)} rows={2}
-              placeholder="Progress notes, what was ordered, who to chase, etc."
-              className={cn('w-full border rounded px-3 py-2 text-sm bg-background resize-none touch-manipulation', tint('notes'))} />
-          </div>
-          </ReadOnlyFieldset>
-          <div>
-            <label className="block text-sm font-medium mb-1">Attachment</label>
-            {readOnly ? (
-              attachmentUrl
-                ? <a href={attachmentUrl} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline truncate">View attachment</a>
-                : <p className="text-sm text-muted-foreground">None</p>
-            ) : attachmentUrl ? (
-              <div className="flex items-center gap-2">
-                <a href={attachmentUrl} target="_blank" rel="noreferrer" className="text-sm text-primary hover:underline truncate">
-                  View attachment
-                </a>
-                <button type="button" onClick={() => { setAttachmentMediaId(null); setAttachmentUrl(null) }}
-                  className="p-1.5 rounded hover:bg-accent text-muted-foreground touch-manipulation" title="Remove attachment">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button type="button" onClick={() => setPickerOpen(true)}
-                className="inline-flex items-center gap-1.5 border rounded-md px-3 py-2 text-sm hover:bg-accent min-h-[40px] touch-manipulation">
-                <Paperclip className="w-3.5 h-3.5" /> Attach photo
-              </button>
-            )}
-            <MediaLibraryModal open={pickerOpen} onClose={() => setPickerOpen(false)}
-              mode="picker" scope="hs_action_log"
-              onPick={(url, item) => { setAttachmentMediaId(item.id); setAttachmentUrl(url); setPickerOpen(false) }} />
-          </div>
-
-          {readOnly ? (
-            <div className="flex justify-end pt-2">
-              <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px] touch-manipulation">Close</button>
-            </div>
-          ) : (
-          <div className="flex items-center justify-between gap-2 pt-2">
-            {initial && onDelete && (
-              !confirmDelete ? (
-                <button type="button" onClick={() => setConfirmDelete(true)}
-                  className="p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded touch-manipulation" title="Delete">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              ) : (
-                <span className="flex items-center gap-1.5">
-                  <button type="button" onClick={() => onDelete(initial.id)}
-                    className="text-xs font-medium text-destructive px-2 py-1.5 rounded hover:bg-destructive/10 touch-manipulation">Confirm delete</button>
-                  <button type="button" onClick={() => setConfirmDelete(false)}
-                    className="text-xs text-muted-foreground px-2 py-1.5 touch-manipulation">Cancel</button>
-                </span>
-              )
-            )}
-            <div className="flex gap-2 ml-auto">
-              <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px] touch-manipulation">Cancel</button>
-              <button type="submit" disabled={isSaving || !task.trim()}
-                className="bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation">
-                {isSaving ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </div>
-          )}
-        </form>
-      </div>
-    </div>
+          <Field label={label('Details', 'details')}>
+            <textarea value={details} onChange={e => edit('details', setDetails)(e.target.value)} rows={2} className={cn(inputCls, 'h-auto py-2 resize-y', tint('details'))} />
+          </Field>
+          <Field label={label('Notes on how it is going', 'notes')}>
+            <textarea value={notes} onChange={e => edit('notes', setNotes)(e.target.value)} rows={2} placeholder="What was ordered, who to chase" className={cn(inputCls, 'h-auto py-2 resize-y', tint('notes'))} />
+          </Field>
+          <Field group label="Raised on">
+            <DateButton label="Raised on" value={loggedDate} onChange={v => v && setLoggedDate(v)} />
+          </Field>
+        </ReadOnlyFieldset>
+        <Field group label="Photo">
+          {attachmentUrl ? (
+            <span className="flex items-center gap-1">
+              <a href={attachmentUrl} target="_blank" rel="noreferrer" className={btnCls('plain')}><Paperclip className="w-4 h-4" /> See the photo</a>
+              {!readOnly && <IconBtn icon={X} label="Take the photo off" onClick={() => { setAttachmentMediaId(null); setAttachmentUrl(null) }} />}
+            </span>
+          ) : readOnly ? <p className="text-sm text-muted-foreground">None</p>
+            : <Btn onClick={() => setPickerOpen(true)}><Paperclip className="w-4 h-4" /> Add a photo</Btn>}
+        </Field>
+        <ErrorNote error={error} />
+      </form>
+      <MediaLibraryModal open={pickerOpen} onClose={() => setPickerOpen(false)} mode="picker" scope="hs_action_log"
+        onPick={(url, item) => { setAttachmentMediaId(item.id); setAttachmentUrl(url); setPickerOpen(false) }} />
+    </Modal>
   )
 }
 
 // ── Category management modal ────────────────────────────────────
 
-function SortableCategoryRow({ category, onRename, onDeactivate }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: category.id })
-  const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(category.name)
-
-  function save() {
-    const v = name.trim()
-    if (!v) return
-    onRename(category.id, v)
-    setEditing(false)
-  }
-
-  return (
-    <div ref={setNodeRef} style={style} className="flex items-center gap-2 py-2 border-b last:border-0">
-      <button {...attributes} {...listeners}
-        className="p-1.5 text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation shrink-0">
-        <GripVertical className="w-4 h-4" />
-      </button>
-      {editing ? (
-        <>
-          <input value={name} onChange={e => setName(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false) }}
-            autoFocus className="flex-1 border rounded px-2 py-1.5 text-sm min-h-[36px] touch-manipulation" />
-          <button type="button" onClick={save} className="p-2 text-primary touch-manipulation"><Check className="w-4 h-4" /></button>
-        </>
-      ) : (
-        <>
-          <span className="flex-1 text-sm">{category.name}</span>
-          <button type="button" onClick={() => setEditing(true)} className="p-2 text-muted-foreground hover:text-foreground touch-manipulation">
-            <Pencil className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={() => onDeactivate(category.id)} className="p-2 text-muted-foreground hover:text-destructive touch-manipulation">
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        </>
-      )}
-    </div>
-  )
-}
-
 function CategoriesModal({ categories, onClose, mutations }) {
-  const [newName, setNewName] = useState('')
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor),
-  )
-
-  function handleDragEnd({ active, over }) {
-    if (!over || active.id === over.id) return
-    const reordered = arrayMove(
-      categories,
-      categories.findIndex(c => c.id === active.id),
-      categories.findIndex(c => c.id === over.id),
-    )
-    mutations.reorder.mutate(reordered.map(c => c.id))
-  }
-
+  const [name, setName] = useState('')
+  const [editing, setEditing] = useState(null)   // { id, name }
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-sm max-h-[85vh] overflow-y-auto p-6" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Categories</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        {categories.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-4">No categories yet.</p>
+    <Modal title="Categories" onClose={onClose} dirty={!!name.trim() || !!editing}>
+      <p className="text-sm text-muted-foreground">Sort jobs by kind, for example Repairs, Cleaning or Training. Drag to put them in order. Changes save at once.</p>
+      {categories.length > 0 && (
+        <SortableRows items={categories} onReorder={ids => mutations.reorder.mutate(ids)} renderItem={c => editing?.id === c.id ? (
+          <form className="flex flex-wrap items-center gap-2 py-1" onSubmit={e => { e.preventDefault(); if (editing.name.trim()) mutations.rename.mutate({ id: c.id, name: editing.name.trim() }, { onSuccess: () => setEditing(null) }) }}>
+            <input value={editing.name} onChange={e => setEditing({ ...editing, name: e.target.value })} autoFocus aria-label="Category" className={cn(inputCls, 'flex-1 min-w-[10rem]')} />
+            <Btn type="submit" kind="main" disabled={!editing.name.trim()}>Save</Btn>
+            <Btn onClick={() => setEditing(null)}>Cancel</Btn>
+          </form>
         ) : (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-            <SortableContext items={categories.map(c => c.id)} strategy={verticalListSortingStrategy}>
-              <div className="mb-3">
-                {categories.map(c => (
-                  <SortableCategoryRow key={c.id} category={c}
-                    onRename={(id, name) => mutations.rename.mutate({ id, name })}
-                    onDeactivate={id => mutations.deactivate.mutate(id)} />
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
-        )}
-        <form onSubmit={e => { e.preventDefault(); if (!newName.trim()) return; mutations.create.mutate(newName.trim()); setNewName('') }}
-          className="flex gap-2">
-          <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="New category"
-            className="flex-1 border rounded px-3 py-2 text-sm min-h-[40px] touch-manipulation" />
-          <button type="submit" disabled={!newName.trim()}
-            className="bg-primary text-primary-foreground rounded px-3 py-2 text-sm font-medium min-h-[40px] disabled:opacity-50 touch-manipulation">
-            <Plus className="w-4 h-4" />
-          </button>
-        </form>
-      </div>
-    </div>
+          <div className="flex items-center gap-1">
+            <span className="flex-1 min-w-0 text-sm">{c.name}</span>
+            <IconBtn icon={Pencil} label={'Rename ' + c.name} onClick={() => setEditing({ id: c.id, name: c.name })} />
+            <ConfirmDelete label={'Delete ' + c.name} onConfirm={() => mutations.deactivate.mutate(c.id)} />
+          </div>
+        )} />
+      )}
+      <form onSubmit={e => { e.preventDefault(); if (name.trim()) mutations.create.mutate(name.trim(), { onSuccess: () => setName('') }) }} className="flex gap-2">
+        <input value={name} onChange={e => setName(e.target.value)} aria-label="A new category" placeholder="e.g. Repairs" className={cn(inputCls, 'flex-1')} />
+        <Btn type="submit" busy={mutations.create.isPending} disabled={!name.trim()}><Plus className="w-4 h-4" /> Add</Btn>
+      </form>
+      <ErrorNote error={Object.values(mutations).find(m => m.error)?.error} />
+    </Modal>
   )
 }
 
@@ -311,7 +168,8 @@ function CategoriesModal({ categories, onClose, mutations }) {
 // In a form sheet (the 'hs_action' form, Pepper-first step 3e) `startNew`
 // opens a new entry at once on the sheet's day, with Pepper's values (or a
 // draft's) in it.
-export function HSActionLogPanel({ venueId, startNew = false, day = null }) {
+// `quiet`: the page's header says View only.
+export function HSActionLogPanel({ venueId, startNew = false, day = null, quiet = false }) {
   const api = useApi()
   const qc = useQueryClient()
   // H&S Action Log = View: the list and each action can be read, nothing
@@ -334,7 +192,7 @@ export function HSActionLogPanel({ venueId, startNew = false, day = null }) {
     enabled,
   })
 
-  const { data: entries = [], isLoading } = useQuery({
+  const { data: entries = [], isLoading, error } = useQuery({
     queryKey: ['hs-action-log', venueId, status, categoryFilter],
     queryFn: () => api.get(`/hs-action-log/entries?venue_id=${venueId}&status=${status}${categoryFilter ? `&category_id=${categoryFilter}` : ''}`),
     enabled,
@@ -367,6 +225,11 @@ export function HSActionLogPanel({ venueId, startNew = false, day = null }) {
     reorder:    useMutation({ mutationFn: ids => api.patch('/hs-action-log/categories/reorder', { ids }), onSuccess: invalidateCategories }),
   }
 
+  // Each window starts with no answer from the one before it.
+  const openEntry = entry => {
+    for (const m of [createEntry, patchEntry, deleteEntry]) m.reset()
+    setEntryModal(entry)
+  }
   function handleSave(body) {
     if (entryModal === 'new') createEntry.mutate(body)
     else patchEntry.mutate({ id: entryModal.id, ...body })
@@ -381,88 +244,57 @@ export function HSActionLogPanel({ venueId, startNew = false, day = null }) {
 
   if (!enabled) return null
 
+  const today = todayStr()
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
-          {[['open', 'Open'], ['completed', 'Completed'], ['all', 'All']].map(([v, label]) => (
-            <button key={v} type="button" onClick={() => setStatus(v)}
-              className={cn(
-                'px-3 py-1.5 rounded-md text-sm font-medium whitespace-nowrap touch-manipulation',
-                status === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent',
-              )}>
-              {label}
-            </button>
-          ))}
-          <select value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}
-            className="border rounded px-2 py-1.5 text-sm bg-background min-h-[36px] touch-manipulation ml-1">
-            <option value="">All categories</option>
-            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </div>
-        {!readOnly && (
-          <div className="flex items-center gap-1">
-            {canManage && (
-              <button type="button" onClick={() => setCategoriesOpen(true)}
-                className="p-2 rounded hover:bg-accent text-muted-foreground touch-manipulation" title="Manage categories">
-                <Settings className="w-4 h-4" />
-              </button>
-            )}
-            <button type="button" onClick={() => setEntryModal('new')}
-              className="inline-flex items-center gap-1.5 bg-primary text-primary-foreground rounded-lg px-3 py-2 text-sm font-medium min-h-[40px] touch-manipulation">
-              <Plus className="w-4 h-4" /> Add
-            </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented value={status} onChange={setStatus} label="Which jobs" options={[{ value: 'open', label: 'To do' }, { value: 'completed', label: 'Done' }, { value: 'all', label: 'All' }]} />
+        {categories.length > 0 && (
+          <Pick label="Category" value={categoryFilter} onChange={setCategoryFilter} options={[{ value: '', label: 'Every category' }, ...categories.map(c => ({ value: c.id, label: c.name }))]} />
+        )}
+        <span className="flex-1" />
+        {canManage && <Btn kind="quiet" onClick={() => setCategoriesOpen(true)}><Tags className="w-4 h-4" /> Categories</Btn>}
+        {!readOnly && <Btn kind="main" onClick={() => openEntry('new')} data-testid="hs-action-add"><Plus className="w-4 h-4" /> Add a job</Btn>}
+      </div>
+      {readOnly && !quiet && <ReadOnlyNotice what="the action log" />}
+      <ErrorNote error={toggleComplete.error || error} />
+
+      {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
+        : entries.length === 0 ? (
+          <EmptyPage icon={ClipboardCheck} title={status === 'completed' ? 'Nothing done yet' : categoryFilter ? 'Nothing in this category' : 'Nothing needs doing'}
+            text={status === 'completed' ? 'Jobs you tick off are kept here.' : 'A broken hinge, a certificate to renew, a deep clean: add it here so it gets done and there is a record.'} />
+        ) : (
+          <div className="rounded-xl border bg-background divide-y overflow-hidden">
+            {entries.map(entry => {
+              const p = PRIORITIES[entry.priority]
+              const late = isLate(entry, today)
+              return (
+                <div key={entry.id} className="flex items-stretch" data-testid="hs-action-row">
+                  <label className={cn('w-14 shrink-0 flex items-center justify-center touch-manipulation', !readOnly && 'cursor-pointer')}>
+                    {/* kit-ok: the tick box of a row, 56 px to tap */}
+                    <input type="checkbox" checked={!!entry.is_completed} disabled={readOnly || toggleComplete.isPending} aria-label={'Done: ' + entry.task} className="w-6 h-6"
+                      onChange={() => toggleComplete.mutate({ id: entry.id, is_completed: !entry.is_completed })} />
+                  </label>
+                  {/* kit-ok: a whole row that opens a job */}
+                  <button type="button" onClick={() => openEntry(entry)} className="flex-1 min-w-0 min-h-[64px] flex flex-wrap items-center gap-x-3 gap-y-1 py-3 pr-4 text-left hover:bg-muted touch-manipulation">
+                    <span className="flex-1 min-w-[12rem]">
+                      <span className={cn('block text-sm font-semibold', entry.is_completed && 'line-through text-muted-foreground')}>
+                        {entry.task} {entry.attachment_url && <Paperclip className="inline w-3.5 h-3.5 text-muted-foreground" aria-label="has a photo" />}
+                      </span>
+                      <span className="block text-sm text-muted-foreground">
+                        {[entry.assigned_to && 'For ' + entry.assigned_to, entry.category_name, 'raised ' + format(parseISO(entry.logged_date), 'd MMM yyyy')].filter(Boolean).join(', ')}
+                      </span>
+                    </span>
+                    {entry.due_date && !entry.is_completed && (
+                      <Chip tone={late ? 'late' : isToday(entry, today) ? 'due' : 'plain'}>{late ? 'Late: due ' : isToday(entry, today) ? 'Due today' : 'By '}{!isToday(entry, today) && format(parseISO(entry.due_date), 'd MMM')}</Chip>
+                    )}
+                    {p && <Chip tone={p.tone}>{p.label}</Chip>}
+                  </button>
+                </div>
+              )
+            })}
           </div>
         )}
-      </div>
-      {readOnly && <ReadOnlyNotice what="the action log" />}
-
-      {isLoading ? (
-        <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-      ) : entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground text-center py-8 border rounded-xl">Nothing here.</p>
-      ) : (
-        <div className="border rounded-xl divide-y overflow-hidden">
-          {entries.map(entry => {
-            const overdue = entry.due_date && !entry.is_completed && isPast(parseISO(entry.due_date))
-            return (
-              <div key={entry.id} className="flex items-start gap-3 px-4 py-3 hover:bg-accent/30">
-                <button type="button" disabled={readOnly}
-                  onClick={() => toggleComplete.mutate({ id: entry.id, is_completed: !entry.is_completed })}
-                  className={cn(
-                    'w-6 h-6 mt-0.5 shrink-0 rounded-md border flex items-center justify-center touch-manipulation disabled:cursor-default',
-                    entry.is_completed ? 'bg-emerald-500 border-emerald-500 text-white' : 'hover:bg-accent disabled:hover:bg-transparent',
-                  )}>
-                  {entry.is_completed && <Check className="w-3.5 h-3.5" />}
-                </button>
-                <button type="button" onClick={() => setEntryModal(entry)} className="flex-1 min-w-0 text-left touch-manipulation">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className={cn('text-sm font-medium', entry.is_completed && 'line-through text-muted-foreground')}>
-                      {entry.task}
-                    </span>
-                    {entry.category_name && (
-                      <span className="text-[10px] rounded-full bg-muted px-2 py-0.5 text-muted-foreground">{entry.category_name}</span>
-                    )}
-                    <span className={cn('text-[10px] rounded-full px-2 py-0.5 font-medium', PRIORITY_COLOURS[entry.priority])}>
-                      {PRIORITY_LABELS[entry.priority]}
-                    </span>
-                    {entry.attachment_url && <Paperclip className="w-3 h-3 text-muted-foreground" />}
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {entry.assigned_to && <>Assigned to {entry.assigned_to} · </>}
-                    Raised {format(parseISO(entry.logged_date), 'd MMM yyyy')}
-                    {entry.due_date && (
-                      <span className={overdue ? 'text-destructive font-medium' : ''}>
-                        {' '}· Due {format(parseISO(entry.due_date), 'd MMM yyyy')}{overdue ? ' (overdue)' : ''}
-                      </span>
-                    )}
-                  </p>
-                </button>
-              </div>
-            )
-          })}
-        </div>
-      )}
 
       {entryModal && (
         <EntryModal
@@ -473,6 +305,7 @@ export function HSActionLogPanel({ venueId, startNew = false, day = null }) {
           onSave={handleSave}
           onDelete={canManage ? id => deleteEntry.mutate(id) : null}
           isSaving={createEntry.isPending || patchEntry.isPending}
+          error={createEntry.error || patchEntry.error || deleteEntry.error}
           readOnly={readOnly}
           fill={fill}
           day={day}

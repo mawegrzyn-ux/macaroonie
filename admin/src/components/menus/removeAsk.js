@@ -4,7 +4,7 @@
 // removals ask at all (design rule 6). Menus.jsx draws it with RemoveAsk.
 //
 // Always asks: a dish, a section with its dishes, a footer note.
-// Asks only when something typed goes too: Detach on a dish's option group.
+// Asks only when something typed goes too: Take off on a dish's option group.
 // Never asks (put back in a tap or two): a picture's cross (it stays in Media)
 // and Reset on one option's price.
 
@@ -41,14 +41,14 @@ export function noteAsk(note) {
 }
 
 /**
- * Detach on a dish's option group (mergeAttachedGroup()'s shape). Null, no
- * question, when the dish has no prices of its own on it (Attach group puts it
- * back) or the library no longer has it (it can't be saved on the dish).
+ * Take off on a dish's option group (mergeAttachedGroup()'s shape). Null, no
+ * question, when the dish has no prices of its own on it (Add a group of
+ * options puts it back) or the library no longer has it (it can't be saved on the dish).
  */
 export function groupAsk(group) {
   if (!group || group.missing) return null
   const n = (group.options || []).filter(o => o.overridden).length
   if (!n) return null
   const prices = n === 1 ? 'The price you changed for this dish goes' : 'The ' + n + ' prices you changed for this dish go'
-  return question('Detach ' + (named(group.name) || 'this group') + '?', prices + ' with it. ', 'Yes, detach')
+  return question('Take ' + (named(group.name) || 'this group') + ' off this dish?', prices + ' with it. ', 'Yes, take it off')
 }

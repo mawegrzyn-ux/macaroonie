@@ -733,7 +733,7 @@ export function Section() {
         the basket&apos;s <Mono>k-flow-line</Mono> / <Mono>k-flow-off</Mono>, <Mono>k-flow-charge</Mono> /{' '}
         <Mono>k-flow-charge-off</Mono> and <Mono>k-flow-left-off</Mono> / <Mono>k-flow-on</Mono> in{' '}
         <Mono>Checkout.jsx</Mono>; journeys record <Mono>flowsOff</Mono> and <Mono>prompt</Mono>. Prompt words are
-        translated as <Mono>TK.flow(id, &apos;title&apos; | &apos;message&apos;)</Mono> (Menus → Translations, Order
+        translated as <Mono>TK.flow(id, &apos;title&apos; | &apos;message&apos;)</Mono> (Menus → Menu translations, Order
         flows). A kiosk order opened on a till keeps the kiosk&apos;s flows (<Mono>orderOrigin()</Mono> in the
         till&apos;s <Mono>syncFlows()</Mono>).
       </P>

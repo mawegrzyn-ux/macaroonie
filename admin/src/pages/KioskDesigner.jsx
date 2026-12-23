@@ -638,7 +638,7 @@ function StartPanel({ s, d, set, setup, stream, canManage }) {
       <Field label="Each picture shows for (seconds)">
         <NumberBox value={d.start.media_secs} min={3} max={30} onChange={v => set('start', { media_secs: v })} ariaLabel="Seconds per picture" />
       </Field>
-      <Field label="Headline" hint="Leave empty for the kiosk's own words, which come in every language. Words you type are translated on Menus > Translations.">
+      <Field label="Headline" hint="Leave empty for the kiosk's own words, which come in every language. Words you type are translated on Menus > Menu translations.">
         <PepperBox path="headline" what="the headline">
           <input className={inputCls} maxLength={60} value={s.start.headline || ''} placeholder={uiText(src, 'order_here')}
             onChange={e => set('start', { headline: e.target.value })} data-testid="kd-headline" />
@@ -717,7 +717,7 @@ function LanguagesPanel({ d, set }) {
       </Field>
       <Note>
         Your dishes, options and the words you type show as written until they are translated.{' '}
-        <Link to="/menus/translations" className="underline font-medium text-foreground">Menus &gt; Translations</Link> lists them all, with an AI first draft.
+        <Link to="/menus/translations" className="underline font-medium text-foreground">Menus &gt; Menu translations</Link> lists them all, with an AI first draft.
       </Note>
     </>
   )
@@ -2140,7 +2140,7 @@ export default function KioskDesigner() {
               <p className="flex-1 py-2">
                 Saved. Some of the words {ASSISTANT_NAME} wrote have translations that still hold the old words:{' '}
                 <Link to="/menus/translations" className="inline-flex items-center min-h-[48px] text-primary underline underline-offset-2 touch-manipulation">
-                  update them on Menus &gt; Translations
+                  update them on Menus &gt; Menu translations
                 </Link>.
               </p>
               <button type="button" onClick={() => setStale(null)} aria-label="Close"

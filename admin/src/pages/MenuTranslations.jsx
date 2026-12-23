@@ -13,47 +13,45 @@
 // manage; reading is open.
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronDown, Languages, Loader2, Search, Sparkles, Square } from 'lucide-react'
+import { ChevronDown, ChevronRight, Loader2, Search, Sparkles, Square } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
-import { Card, Btn } from '@/components/menus/shared'
+import { useLeaveQuestion } from '@/components/layout/leaveGuard'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { inRole } from '@/components/InRole'
+import { translationSentence } from '@/components/menus/menuWords'
+import { Btn, Check, Chip, ErrorNote, Note, PageHeader, Pick, SaveRow, Segmented, ViewOnly, errorText, inputCls } from '@/components/kit'
 
-const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 const BIG = 250 // rows: with more, only the first group starts open
 
 const Row = memo(function Row({ s, value, hint, suggested, changed, onChange }) {
   const long = s.text.length > 60
   const Box = long ? 'textarea' : 'input'
   return (
-    <div className={cn('grid sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-1 px-4 py-2.5', !value && !hint && 'bg-amber-50/40')}
-      data-testid="tr-row" data-key={s.key}>
-      <div className="min-w-0">
-        <p className="text-sm break-words">{s.text}</p>
-        <p className="text-[11px] text-muted-foreground truncate">{s.context}</p>
+    <div className="grid sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 gap-y-1 px-4 py-2.5" data-testid="tr-row" data-key={s.key}>
+      <div className="min-w-0 self-center">
+        <p className="text-sm font-medium break-words">{s.text}</p>
+        <p className="text-xs text-muted-foreground truncate">{s.context}</p>
       </div>
-      <div className="min-w-0 flex items-start gap-2">
-        <Box value={value} onChange={e => onChange(s.key, e.target.value)} placeholder={hint || 'Not translated: shows as written'}
+      <div className="min-w-0 flex items-center gap-2">
+        <Box value={value} onChange={e => onChange(s.key, e.target.value)} placeholder={hint || 'Shows as written'}
           aria-label={'Translation of ' + s.text} rows={long ? 2 : undefined} maxLength={2000}
-          className={cn('w-full text-sm border rounded-md px-2 py-1.5 min-h-[40px] bg-background touch-manipulation',
-            suggested && 'border-amber-400 bg-amber-50', long && 'resize-y')} />
-        {(suggested || changed) && (
-          <span className={cn('shrink-0 mt-2 text-[10px] font-semibold uppercase tracking-wide', suggested ? 'text-amber-700' : 'text-primary')}>
-            {suggested ? 'Check' : 'Changed'}
-          </span>
-        )}
+          className={cn(inputCls, long && 'h-auto py-2 resize-y', suggested && 'border-amber-400 bg-amber-50')} />
+        {suggested ? <Chip tone="due">Check it</Chip> : changed && <Chip>Changed</Chip>}
       </div>
     </div>
   )
 })
 
-export default function MenuTranslations() {
+function MenuTranslations() {
   const api = useApi()
   const qc = useQueryClient()
-  const { canManage } = usePermission('menus')
+  const perm = usePermission('menus')
+  const { canManage } = perm
+  const leave = useLeaveQuestion()
   const [params, setParams] = useSearchParams()
   const wanted = params.get('lang') || ''
   const { data, isLoading, error } = useQuery({
@@ -66,7 +64,14 @@ export default function MenuTranslations() {
   // Edits for this language: key -> text ('' = remove). Suggested: filled by Claude, not edited yet.
   const [draft, setDraft] = useState({})
   const [suggested, setSuggested] = useState(() => new Set())
-  useEffect(() => { setDraft({}); setSuggested(new Set()) }, [lang])
+  const [ai, setAi] = useState(null) // { running, filled, left, error }: the suggestions being asked for
+  const asking = useRef(0) // which asking is on: another language, or leaving, ends it
+  useEffect(() => {
+    setDraft({})
+    setSuggested(new Set())
+    setAi(null)
+    return () => { asking.current++ }
+  }, [lang])
   const onChange = useCallback((key, text) => {
     setDraft(d => ({ ...d, [key]: text }))
     setSuggested(s => { if (!s.has(key)) return s; const n = new Set(s); n.delete(key); return n })
@@ -110,8 +115,8 @@ export default function MenuTranslations() {
   })
 
   const save = useMutation({
-    mutationFn: texts => api.put('/menus/translations', { lang, texts }),
-    onSuccess: (_, texts) => {
+    mutationFn: ({ lang, texts }) => api.put('/menus/translations', { lang, texts }),
+    onSuccess: (_, { wanted, texts }) => {
       // Show the saved words straight away, then reload.
       qc.setQueryData(['menu-translations', wanted], old => {
         if (!old) return old
@@ -119,16 +124,17 @@ export default function MenuTranslations() {
         for (const [k, v] of Object.entries(texts)) { if ((v || '').trim()) next[k] = v.trim(); else delete next[k] }
         return { ...old, texts: next }
       })
-      setDraft({})
+      // What was typed while it saved stays.
+      setDraft(d => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in texts) || texts[k] !== v)))
       setSuggested(new Set())
       qc.invalidateQueries({ queryKey: ['menu-translations'] })
     },
   })
 
   // Claude's first draft of the missing words, a batch at a time, into the draft.
-  const [ai, setAi] = useState(null) // { running, filled, left, error }
   const stop = useRef(false)
   async function suggest() {
+    const mine = ++asking.current
     stop.current = false
     setAi({ running: true, filled: 0, left: null, error: null })
     const skip = new Set(Object.entries(draft).filter(([, v]) => (v || '').trim()).map(([k]) => k))
@@ -136,6 +142,7 @@ export default function MenuTranslations() {
     try {
       for (let round = 0; round < 25 && !stop.current; round++) {
         const res = await api.post('/menus/translations/ai', { lang, source: data.source, skip: [...skip] })
+        if (mine !== asking.current) return // its words are for the language that was on the page
         const got = Object.entries(res.texts || {}).filter(([k, v]) => v && !skip.has(k))
         if (got.length) {
           setDraft(d => ({ ...d, ...Object.fromEntries(got) }))
@@ -148,116 +155,77 @@ export default function MenuTranslations() {
       }
       setAi(a => ({ ...a, running: false }))
     } catch (e) {
-      setAi({ running: false, filled, left: null, error: errText(e) })
+      if (mine === asking.current) setAi({ running: false, filled, left: null, error: errorText(e) })
     }
   }
 
-  function pickLang(code) {
-    if (dirty || code === lang) return
-    setParams({ lang: code }, { replace: true })
-  }
+  // Another language drops what is typed in this one, so it asks first.
+  const pickLang = code => { if (code !== lang) leave(() => setParams({ lang: code }, { replace: true })) }
 
   const langName = code => data?.languages?.find(l => l.code === code)?.name || code
   const missingCount = total - translated
+  const count = Object.keys(changes).length
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-4">
-        <div>
-          <Link to="/menus" className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
-            <ChevronLeft className="w-3.5 h-3.5" /> All menus
-          </Link>
-          <h1 className="text-xl font-semibold mt-1 flex items-center gap-2"><Languages className="w-5 h-5 text-primary" /> Translations</h1>
-          <p className="text-sm text-muted-foreground">
-            Self-order kiosks show your menu in the guest's language. Words without a translation show as written.
-            The kiosk's own words (Pay, Add to order...) and the 14 allergens already come in every language; type here only to change them.
-          </p>
-        </div>
-        {!canManage && <ReadOnlyNotice what="the translations" />}
-        {error && <p className="text-sm text-destructive">{errText(error)}</p>}
-        {isLoading || !data ? <p className="text-sm text-muted-foreground">Loading…</p> : (
-          <>
-            <Card title="Language" description={'Your menu is written in ' + langName(data.source) + (data.designs ? ' (set on each kiosk design).' : '.')}>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Translate into">
-                {data.languages.filter(l => l.code !== data.source).map(l => (
-                  <button key={l.code} type="button" onClick={() => pickLang(l.code)} aria-pressed={l.code === lang} disabled={dirty && l.code !== lang}
-                    data-testid="tr-lang" data-lang={l.code}
-                    className={cn('h-11 px-3 rounded-lg border text-sm inline-flex items-center gap-2 touch-manipulation disabled:opacity-50',
-                      l.code === lang ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                    {l.name}
-                    {l.on_a_kiosk && <span className={cn('w-2 h-2 rounded-full', l.code === lang ? 'bg-primary-foreground' : 'bg-green-600')} title="Offered on a kiosk" />}
-                  </button>
-                ))}
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Menu translations" says={data ? translationSentence(translated, total, langName(lang)) : ' '}>
+        <ViewOnly perm={perm} />
+        {canManage && data?.ai && (ai?.running
+          ? <Btn onClick={() => { stop.current = true }}><Square className="w-4 h-4" /> Stop, {ai.filled} so far</Btn>
+          : missingCount > 0 && <Btn kind="main" onClick={suggest} data-testid="tr-ai"><Sparkles className="w-4 h-4" /> Suggest the missing ones</Btn>)}
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-5xl space-y-5">
+          <ErrorNote error={error} />
+          {isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />}
+          {data && (
+            <>
+              <div className="space-y-2">
+                <Segmented className="flex-wrap" value={lang} label="Translate into" onChange={pickLang}
+                  options={data.languages.filter(l => l.code !== data.source).map(l => ({ value: l.code, label: l.name, testid: 'tr-lang' }))} />
+                <p className="text-sm text-muted-foreground">
+                  {'Kiosks show your menu in the guest\'s language. It is written in ' + langName(data.source) + '. ' + offered(data)}
+                </p>
               </div>
-              <p className="text-[11px] text-muted-foreground">
-                <span className="inline-block w-2 h-2 rounded-full bg-green-600 mr-1" />Offered on a kiosk (Store tech &gt; Kiosks &gt; a design &gt; Languages).
-                {dirty && ' Save or discard your changes to switch language.'}
-                {!data.designs && ' No kiosk designs yet: kiosks use English until a design picks other languages.'}
-              </p>
-            </Card>
-
-            <div className="sticky top-0 z-10 bg-page py-2 space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search words" aria-label="Search words"
-                    className="w-full h-11 rounded-lg border bg-background pl-9 pr-3 text-sm touch-manipulation" />
+              <div className="sticky top-0 z-10 bg-background py-2 space-y-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <label className="relative flex-1 min-w-[200px]">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Find a dish or a word" aria-label="Find a dish or a word" className={cn(inputCls, 'pl-9')} />
+                  </label>
+                  <Pick value={group} label="Part of the menu" onChange={setGroup} className="max-w-[220px]"
+                    options={[{ value: '', label: 'Everything' }, ...groups.map(g => ({ value: g.name, label: g.name }))]} />
+                  <Check checked={missingOnly} onChange={setMissingOnly} label="Only the missing ones" />
                 </div>
-                <label className="h-11 px-3 rounded-lg border bg-background text-sm inline-flex items-center gap-2 cursor-pointer touch-manipulation">
-                  <input type="checkbox" checked={missingOnly} onChange={e => setMissingOnly(e.target.checked)} className="w-4 h-4" />
-                  Only missing
-                </label>
-                <select value={group} onChange={e => setGroup(e.target.value)} aria-label="Group"
-                  className="h-11 rounded-lg border bg-background px-2 text-sm touch-manipulation max-w-[220px]">
-                  <option value="">Everything</option>
-                  {groups.map(g => <option key={g.name} value={g.name}>{g.name}</option>)}
-                </select>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm flex-1 min-w-[200px]" data-testid="tr-progress">
-                  <span className="font-semibold">{translated}</span> of {total} in {langName(lang)}
-                  {missingCount > 0 && <span className="text-muted-foreground"> · {missingCount} show as written</span>}
-                </p>
-                {canManage && data.ai && (
-                  ai?.running
-                    ? <Btn variant="secondary" onClick={() => { stop.current = true }}><Square className="w-3.5 h-3.5" /> Stop ({ai.filled} so far)</Btn>
-                    : <Btn variant="secondary" onClick={suggest} disabled={!missingCount} data-testid="tr-ai"><Sparkles className="w-3.5 h-3.5" /> Suggest the missing ones</Btn>
+                {canManage && (dirty || save.isPending || save.isSuccess || save.error) && (
+                  <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ lang, wanted, texts: changes })} disabled={!!ai?.running} label={count ? 'Save ' + count + (count === 1 ? ' change' : ' changes') : 'Save'} testid="tr-save">
+                    {dirty && <Btn onClick={() => { setDraft({}); setSuggested(new Set()) }}>Undo the changes</Btn>}
+                  </SaveRow>
                 )}
-                {canManage && dirty && <Btn variant="secondary" onClick={() => { setDraft({}); setSuggested(new Set()) }}>Discard</Btn>}
-                {canManage && (
-                  <Btn disabled={!dirty || save.isPending || ai?.running} onClick={() => save.mutate(changes)} data-testid="tr-save">
-                    {save.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    {dirty ? 'Save ' + Object.keys(changes).length + ' change' + (Object.keys(changes).length === 1 ? '' : 's') : 'Saved'}
-                  </Btn>
+                {ai && !ai.running && !ai.error && ai.filled > 0 && (
+                  <Note testid="tr-ai-note">
+                    {ai.filled + (ai.filled === 1 ? ' translation is' : ' translations are') + ' suggested, marked Check it. Read them, change any that are wrong, then Save.'}
+                    {ai.left ? ' ' + ai.left + ' more are left: tap Suggest again.' : ''}
+                  </Note>
                 )}
+                {ai?.error && <Note tone="late">{ai.error}</Note>}
               </div>
-              {ai && !ai.running && !ai.error && ai.filled > 0 && (
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="tr-ai-note">
-                  Claude suggested {ai.filled} translation{ai.filled === 1 ? '' : 's'}, marked Check. Read them, change any that are wrong, then Save.
-                  {ai.left ? ' ' + ai.left + ' more are left: press Suggest again.' : ''}
-                </p>
-              )}
-              {ai?.error && <p className="text-xs text-destructive">{ai.error}</p>}
-              {save.isError && <p className="text-xs text-destructive">{errText(save.error)}</p>}
-              {canManage && !data.ai && <p className="text-[11px] text-muted-foreground">AI suggestions need the assistant switched on (Platform page).</p>}
-            </div>
-
-            {!total && <p className="text-sm text-muted-foreground">Nothing to translate yet: add dishes on the Menus page.</p>}
-            <div className="space-y-3">
+              <div className="space-y-3">
                 {shown.map(g => {
-                  const gDone = g.rows.filter(done).length
                   const open = !isClosed(g.name)
+                  const gDone = g.rows.filter(done).length
                   return (
-                    <section key={g.name} className="rounded-xl border bg-background overflow-hidden" data-testid="tr-group">
+                    <section key={g.name} className="rounded-xl border overflow-hidden" data-testid="tr-group" data-group={g.name}>
+                      {/* kit-ok: a heading that opens its part */}
                       <button type="button" onClick={() => toggleGroup(g.name)} aria-expanded={open}
-                        className="w-full flex items-center gap-3 px-4 min-h-[48px] section-head text-left touch-manipulation">
-                        <span className="flex-1 min-w-0 text-sm font-semibold truncate">{g.name}</span>
-                        <span className={cn('text-xs shrink-0', gDone < g.rows.length ? 'text-amber-800' : 'text-green-700')}>{gDone} / {g.rows.length}</span>
-                        <ChevronDown className={cn('w-4 h-4 shrink-0 transition-transform', open && 'rotate-180')} />
+                        className="w-full flex items-center gap-3 px-4 min-h-[56px] text-left touch-manipulation">
+                        <span className="flex-1 min-w-0 text-base font-extrabold break-words">{g.name}</span>
+                        <span className="text-sm text-muted-foreground shrink-0">{gDone === g.rows.length ? 'All done' : g.rows.length - gDone + ' missing'}</span>
+                        {open ? <ChevronDown className="w-4 h-4 shrink-0" /> : <ChevronRight className="w-4 h-4 shrink-0" />}
                       </button>
                       {open && (
                         <ReadOnlyFieldset disabled={!canManage}>
-                          <div className="divide-y">
+                          <div className="divide-y bg-background">
                             {g.rows.map(s => (
                               <Row key={s.key} s={s} value={valueOf(s.key)} hint={data.builtin?.[s.key] || null}
                                 suggested={suggested.has(s.key)} changed={s.key in changes && !suggested.has(s.key)} onChange={onChange} />
@@ -268,11 +236,25 @@ export default function MenuTranslations() {
                     </section>
                   )
                 })}
-                {total > 0 && !shown.length && <p className="text-sm text-muted-foreground">Nothing matches.</p>}
-            </div>
-          </>
-        )}
+                {total > 0 && !shown.length && <p className="text-sm text-muted-foreground">{missingOnly && !q ? 'Nothing is missing here.' : 'Nothing matches.'}</p>}
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {'The kiosk\'s own words (Pay, Add to order) and the 14 allergens come in every language already: they show grey, and typing over one changes it.'}
+                {!data.ai && ' Suggestions need the assistant switched on for your group.'}
+              </p>
+            </>
+          )}
+        </div>
       </div>
     </div>
   )
 }
+
+// Which languages guests can choose now.
+function offered(data) {
+  const on = data.languages.filter(l => l.on_a_kiosk && l.code !== data.source).map(l => l.name)
+  if (!data.designs) return 'No kiosk has other languages yet: a kiosk design picks them.'
+  return on.length ? 'Guests can choose ' + on.join(', ') + ' now, picked on the kiosk designs.' : 'No kiosk design offers another language yet.'
+}
+
+export default inRole('menus', 'Menu translations', MenuTranslations)

@@ -22,7 +22,11 @@
 //                                                  status for that date
 //   GET    /instance?template_id=&date=
 //   PUT    /instance                               { template_id, date,
-//                                                    items, notes }
+//                                                    items, notes }: sets the
+//                                                  tasks sent and leaves the
+//                                                  rest, so two people on one
+//                                                  list never undo each other;
+//                                                  notes left out stay too
 //
 // There is no separate "complete" step: an instance is 'completed' as soon
 // as every active task is ticked (who/when = the save that ticked the last
@@ -379,60 +383,55 @@ export default async function checklistsRoutes(app) {
       const template = await loadTemplate(tx, req.tenantId, body.template_id)
       const periodStart = periodStartFor(template.frequency, body.date)
 
-      // Complete = every active task ticked. A save that keeps it complete
-      // keeps the original who/when.
       const active = await tx`
         SELECT id FROM checklist_template_items
          WHERE template_id = ${template.id} AND tenant_id = ${req.tenantId} AND is_active = true
       `
-      const ticked = new Set(body.items.filter(it => it.checked).map(it => it.template_item_id))
-      const complete = active.length > 0 && active.every(r => ticked.has(r.id))
-      const completedBy = whoDid(req)
+      const sent = new Map(body.items.map(it => [it.template_item_id, it]))
+      const known = new Set(active.map(r => r.id))
+      if ([...sent.keys()].some(id => !known.has(id))) throw httpError(404, 'That task is no longer on this checklist.')
 
-      const [instance] = await tx`
-        INSERT INTO checklist_instances
-          (tenant_id, venue_id, template_id, period_start, notes,
-           status, completed_by, completed_at)
-        VALUES
-          (${req.tenantId}, ${template.venue_id}, ${template.id}, ${periodStart}, ${body.notes ?? null},
-           ${complete ? 'completed' : 'in_progress'},
-           ${complete ? completedBy : null},
-           ${complete ? new Date() : null})
-        ON CONFLICT (template_id, period_start) DO UPDATE
-          SET notes        = EXCLUDED.notes,
-              status       = EXCLUDED.status,
-              completed_by = CASE
-                                WHEN NOT ${complete} THEN NULL
-                                WHEN checklist_instances.status = 'completed' THEN checklist_instances.completed_by
-                                ELSE EXCLUDED.completed_by
-                              END,
-              completed_at = CASE
-                                WHEN NOT ${complete} THEN NULL
-                                WHEN checklist_instances.status = 'completed' THEN checklist_instances.completed_at
-                                ELSE now()
-                              END,
-              updated_at   = now()
+      // Made or taken hold of first: a save made at the same moment waits
+      // here, and then reads the ticks this one kept.
+      const [held] = await tx`
+        INSERT INTO checklist_instances (tenant_id, venue_id, template_id, period_start, status)
+        VALUES (${req.tenantId}, ${template.venue_id}, ${template.id}, ${periodStart}, 'in_progress')
+        ON CONFLICT (template_id, period_start) DO UPDATE SET updated_at = now()
         RETURNING *
       `
+      const kept = new Map((await tx`
+        SELECT template_item_id, is_checked, notes FROM checklist_instance_items
+         WHERE instance_id = ${held.id} AND tenant_id = ${req.tenantId}
+      `).map(r => [r.template_item_id, r]))
 
+      // A row for every task there is now, ticked or not (the reports count both).
+      const rows = active.map(({ id }) => ({
+        tenant_id:        req.tenantId,
+        instance_id:      held.id,
+        template_item_id: id,
+        is_checked:       sent.get(id)?.checked ?? kept.get(id)?.is_checked ?? false,
+        notes:            (sent.get(id)?.notes === undefined ? kept.get(id)?.notes : sent.get(id).notes) ?? null,
+      }))
       await tx`
         DELETE FROM checklist_instance_items
-         WHERE instance_id = ${instance.id}
+         WHERE instance_id = ${held.id}
            AND tenant_id   = ${req.tenantId}
       `
+      if (rows.length) await tx`INSERT INTO checklist_instance_items ${tx(rows)}`
 
-      if (body.items.length > 0) {
-        await tx`
-          INSERT INTO checklist_instance_items ${tx(body.items.map(it => ({
-            tenant_id:        req.tenantId,
-            instance_id:      instance.id,
-            template_item_id: it.template_item_id,
-            is_checked:       it.checked,
-            notes:            it.notes ?? null,
-          })))}
-        `
-      }
-
+      // Complete = every active task ticked. A save that keeps it complete
+      // keeps the original who/when.
+      const complete = rows.length > 0 && rows.every(r => r.is_checked)
+      const already = complete && held.status === 'completed'
+      const [instance] = await tx`
+        UPDATE checklist_instances
+           SET notes        = ${body.notes === undefined ? held.notes : body.notes},
+               status       = ${complete ? 'completed' : 'in_progress'},
+               completed_by = ${already ? held.completed_by : complete ? whoDid(req) : null},
+               completed_at = ${already ? held.completed_at : complete ? new Date() : null}
+         WHERE id = ${held.id} AND tenant_id = ${req.tenantId}
+        RETURNING *
+      `
       return instance
     })
   })
