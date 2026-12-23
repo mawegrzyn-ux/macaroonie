@@ -73,8 +73,10 @@ test('a dish sold as a stock item is checked by that item\'s product; a meal dea
   assert.ok(d, 'the meal deal is listed')
   assert.equal(d.kind, 'deal')
   assert.equal(d.checkable, true)
-  // Crackers are a side a guest may skip: may contain, never contains. Gluten is declared as contains: stronger.
-  assert.deepEqual(d.differences.map(x => [x.allergen, x.kind]).sort(), [['crustaceans', 'missing_may'], ['gluten', 'stronger']])
+  // Crackers are a side a guest may skip: may contain, never contains. Gluten is declared as contains, which the
+  // crackers do contain: right as it is, never "stronger".
+  assert.deepEqual(d.differences.map(x => [x.allergen, x.kind]).sort(), [['crustaceans', 'missing_may']])
+  assert.equal(d.calories, null, 'a meal deal\'s calories aren\'t checked')
   assert.ok(d.differences.find(x => x.allergen === 'crustaceans').evidence.some(e => e.choice === 'Prawn crackers' && e.step === 'Side'))
 })
 

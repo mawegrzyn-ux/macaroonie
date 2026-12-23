@@ -534,7 +534,8 @@ export const subjects = [
     open: { page: '/recipes?tab=allergens&check=:id', module: 'recipes', id: 'dish_id' },
     // updated_at: any save of the row (worked out again, decided); Last worked out and Decided at say when.
     // venue_ids (phase 8b): where Today shows a check, the dish's menu's venues.
-    skip: ['menu_id', 'fingerprint', 'suggested', 'declared', 'scopes', 'history', 'updated_at', 'venue_ids'],
+    // left_unticked (inventory.partial-accept-memory): the tab's memory of differences left on purpose.
+    skip: ['menu_id', 'fingerprint', 'suggested', 'declared', 'scopes', 'history', 'updated_at', 'venue_ids', 'left_unticked'],
     fields: {
       dish: text('dish', { label: 'Dish', synonyms: ['menu item'] }),
       menu: text('menu', { label: 'Menu' }),

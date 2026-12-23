@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   dealSuggestion, dealScopes, dishResults, dishCheck, stockItemOf, dishesToCheck, evidenceWords, checksDish, dishItems,
+  leftOnPurpose, differenceKey, fingerprint,
 } from '../allergenCheck.js'
 import { dishMap } from '../costing.js'
 import { menuCtx } from '../combos.js'
@@ -103,9 +104,9 @@ test('a meal deal: what every choice of a step a guest must pick has, at the wea
   const egg = s.evidence.eggs.find(e => e.item_id === 'egg')
   assert.equal(egg.choice, 'Pad thai')
   assert.equal(egg.step, 'Main')
-  assert.equal(evidenceWords(egg), 'Egg in Pad thai (Main) (Brakes)', 'every main has eggs: each line at its own level')
+  assert.equal(evidenceWords(egg), 'Egg in Pad thai (Main; Brakes)', 'every main has eggs: each line at its own level')
   // A dish sold as its stock item isn't named twice.
-  assert.equal(evidenceWords(s.evidence.gluten[0]), 'Prawn crackers (Side) (Brakes), may contain')
+  assert.equal(evidenceWords(s.evidence.gluten[0]), 'Prawn crackers (Side; Brakes), may contain')
   // When both mains contain an allergen, the deal contains it.
   const both = { ...c, quotes: new Map([...quotes, ['tofu', [quote('q-tofu', 'tofu', { contains: ['soya', 'eggs'] })]]]) }
   assert.equal(dealSuggestion('d-deal', { venue_id: SOHO }, both, mctx).levels.eggs, 'contains')
@@ -115,8 +116,12 @@ test('a meal deal: what every choice of a step a guest must pick has, at the wea
   const check = dishCheck(c.dishes.get('d-deal'), results, { eggs: 'contains' }, names)
   assert.ok(check.checkable)
   // At take out pad thai is the tofu recipe, so every main has soya there: the deal contains it. Eggs is
-  // only may contain anywhere, so declaring it as contains is stronger than the recipes say.
-  assert.deepEqual(check.differences.map(d => [d.allergen, d.kind]).sort(), [['crustaceans', 'missing_may'], ['eggs', 'stronger'], ['gluten', 'missing_may'], ['peanuts', 'missing_may'], ['soya', 'missing']])
+  // may contain for the deal, but pad thai contains them: declaring contains is right, never "stronger".
+  assert.deepEqual(check.differences.map(d => [d.allergen, d.kind]).sort(), [['crustaceans', 'missing_may'], ['gluten', 'missing_may'], ['peanuts', 'missing_may'], ['soya', 'missing']])
+  assert.equal(check.differences.find(d => d.allergen === 'soya').text, 'Its dishes have soya; the meal deal does not say so')
+  // A deal that declares contains for what only a dish that may contain it holds is still stronger.
+  const mayOnly = dishCheck(c.dishes.get('d-deal'), results, { crustaceans: 'contains', gluten: 'contains', peanuts: 'contains', soya: 'contains', eggs: 'contains' }, names)
+  assert.deepEqual(mayOnly.differences.map(d => d.kind), [], 'crackers and pad thai contain each one: none is stronger')
 })
 
 test('a deal\'s typed-in choice is unknown, a goods choice holds none, and a deal with no dishes can\'t be checked', () => {
@@ -126,6 +131,7 @@ test('a deal\'s typed-in choice is unknown, a goods choice holds none, and a dea
   const reasons = s.gaps.map(g => g.reason).sort()
   assert.deepEqual(reasons, ['custom_choice', 'unknown'])
   assert.match(s.gaps.find(g => g.reason === 'custom_choice').text, /Chef's special is no dish/)
+  assert.ok(!s.gaps.some(g => /Curry: Curry/.test(g.text)), 'a gap naming its dish isn\'t prefixed again')
   const empty = dealSuggestion('d-empty', { venue_id: SOHO }, c, mctx)
   assert.equal(empty.recipe, null)
   assert.equal(empty.gaps[0].reason, 'no_picks')
@@ -137,4 +143,16 @@ test('a change reaches the dishes sold as an item and the deals holding a change
   assert.deepEqual([...dishesToCheck({ itemIds: ['crisps'] }, c, [menu])].sort(), ['d-crackers', 'd-deal'])
   assert.deepEqual([...dishesToCheck({ itemIds: ['peanut'] }, c, [menu])].sort(), ['d-deal', 'd-pad'])
   assert.deepEqual([...dishesToCheck({ itemIds: ['peanut'] }, c)].sort(), ['d-pad'], 'no menus given: no deals')
+})
+
+test('differences left unticked at an Accept are remembered while each stays the same', () => {
+  const sesame = { allergen: 'sesame', kind: 'missing_may', suggested: 'may_contain', declared: null }
+  const celery = { allergen: 'celery', kind: 'not_found', suggested: null, declared: 'contains' }
+  const left = [{ key: differenceKey(sesame), allergen: 'sesame', by: 'Sam', at: '2026-12-23T10:00:00Z' }, { key: differenceKey(celery), allergen: 'celery', by: 'Sam', at: null }]
+  assert.deepEqual([...leftOnPurpose([sesame, celery], left).keys()].sort(), ['celery', 'sesame'])
+  // Sesame now contains: a different difference, asked about afresh.
+  const stronger = { ...sesame, kind: 'missing', suggested: 'contains' }
+  assert.deepEqual([...leftOnPurpose([stronger, celery], left).keys()], ['celery'])
+  assert.equal(leftOnPurpose([sesame], left).get('sesame').by, 'Sam')
+  assert.equal(fingerprint([sesame]), differenceKey(sesame), 'the key is the fingerprint\'s own part')
 })

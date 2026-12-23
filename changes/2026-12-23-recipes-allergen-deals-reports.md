@@ -4,4 +4,5 @@
 - A dish with no recipe whose barcode is an inventory item's (a can of drink, a bag of prawn crackers) is checked by that item's supplier product.
 - New in Reports: Allergen checks by venue (each dish at each venue it is sold at, worked out when the report runs) and Allergens unknown by venue (what the check can't know at each venue, with how to fix it). The starter Items with unknown allergens now lists the check's own gaps by venue and dish, and needs Recipes view.
 - The Calorie checks report reads the same words the Allergens tab shows.
+- When you accept only some of a dish's allergen differences, the ones you left unticked are remembered: the check shows them unticked, with who left them and when.
 - Migration 397.

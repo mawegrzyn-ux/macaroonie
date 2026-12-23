@@ -63,6 +63,8 @@
 //                                  guest may skip) have is may contain (DEAL_RULE)
 //   dealScopes(deal, ctx, venueIds, mctx)   the scopes of every dish the deal can hold
 //   dishResults(dish, ctx, venueIds, mctx)  { scopes, results }: either kind of dish, the check's input
+//   differenceKey(d), leftOnPurpose(differences, left)   inventory.partial-accept-memory: the differences
+//                                  an Accept left unticked, remembered while each is the same
 
 import { STANDARD_ALLERGENS, LEVEL_LABELS } from './menuTags.js'
 import { usageOf, recipeUsage, offeredOptions, scopeText, needsCheck } from './costing.js'
@@ -387,6 +389,8 @@ const weaker = (a, b) => (rank(a) <= rank(b) ? a : b)
 export function dealSuggestion(dealId, scope = {}, ctx = {}, mctx = null) {
   const deal = get(ctx.dishes, dealId)
   const levels = {}
+  // The strongest level any choice holds: a deal that declares contains for what one of its dishes contains is right.
+  const ceiling = {}
   const evidence = {}
   const gaps = []
   let anyRecipe = false
@@ -408,11 +412,13 @@ export function dealSuggestion(dealId, scope = {}, ctx = {}, mctx = null) {
         continue
       }
       const d = get(ctx.dishes, c.item_id)
-      if (!d || !needsAllergens(d.item_type || 'food')) { per.push({ levels: {}, evidence: {} }); continue }
+      // Goods and services hold no allergens: known, as a choice with nothing in it.
+      if (!d || !needsAllergens(d.item_type || 'food')) { anyRecipe = true; per.push({ levels: {}, evidence: {} }); continue }
       const s = scopeSuggestion(c.item_id, scope, ctx)
       if (s.recipe) anyRecipe = true
       if (!s.complete) allComplete = false
-      for (const g of s.gaps) gaps.push(ITEM_GAPS.has(g.reason) ? { ...g, choice: d.name } : { ...g, choice: d.name, text: d.name + ': ' + g.text })
+      // A gap that names its dish already ("Curry has no recipe linked here") isn't prefixed again.
+      for (const g of s.gaps) gaps.push(ITEM_GAPS.has(g.reason) || String(g.text || '').startsWith(d.name) ? { ...g, choice: d.name } : { ...g, choice: d.name, text: d.name + ': ' + g.text })
       per.push({ name: d.name, levels: s.levels, evidence: s.evidence })
     }
     for (const key of ALLERGEN_KEYS) {
@@ -421,6 +427,7 @@ export function dealSuggestion(dealId, scope = {}, ctx = {}, mctx = null) {
       const every = must && having.length === per.length
       const lvl = every ? having.map(p => p.levels[key]).reduce(weaker) : 'may_contain'
       if (rank(lvl) > rank(levels[key])) levels[key] = lvl
+      for (const p of having) if (rank(p.levels[key]) > rank(ceiling[key])) ceiling[key] = p.levels[key]
       for (const p of having) {
         for (const e of p.evidence[key] || []) (evidence[key] ||= []).push({ ...e, via: [deal.name, ...(e.via || [])], step: step.name, choice: p.name, level: every ? e.level : 'may_contain' })
       }
@@ -428,7 +435,7 @@ export function dealSuggestion(dealId, scope = {}, ctx = {}, mctx = null) {
   }
   if (!choicesSeen) gaps.push({ reason: 'no_picks', text: 'No dishes are known for ' + (deal?.name || 'the meal deal'), fix: 'Give the meal deal\'s steps their dishes on the menu.' })
   const recipe = anyRecipe ? { id: null, name: deal.name, deal: true } : null
-  return { scope, recipe, levels, evidence, gaps, items: choicesSeen, complete: !!recipe && allComplete && !gaps.length }
+  return { scope, recipe, levels, ceiling, evidence, gaps, items: choicesSeen, complete: !!recipe && allComplete && !gaps.length }
 }
 
 /**
@@ -531,12 +538,13 @@ export function evidenceWords(e) {
   const via = (e.via || []).slice(1)
   // A meal deal's line (dealSuggestion()): the dish picked, and the step it is picked in.
   const where = e.choice
-    ? (e.choice !== e.item ? ' in ' + e.choice : '') + (e.option ? ' with ' + e.option : '') + (e.step ? ' (' + e.step + ')' : '')
+    ? (e.choice !== e.item ? ' in ' + e.choice : '') + (e.option ? ' with ' + e.option : '')
     : e.option ? ' with ' + e.option : via.length ? ' in ' + via.join(' in ') : ''
   const product = [e.supplier, e.product && e.product !== e.item ? e.product : null].filter(Boolean).join(': ')
   // Phase 8b: a product a delivery brought instead of the one ordered.
   const sub = e.substitute ? 'a substitute delivered' + (e.substitute.day ? ' ' + dayWords(e.substitute.day) : '') : ''
-  const said = [product, sub].filter(Boolean).join(', ')
+  // A meal deal's step goes in the same bracket as the product: "Peanuts in Pad thai (Main; Brakes)".
+  const said = [e.choice && e.step ? e.step + (product || sub ? ';' : '') : null, [product, sub].filter(Boolean).join(', ')].filter(Boolean).join(' ')
   return e.item + where + (said ? ' (' + said + ')' : '') + (e.level === 'may_contain' ? ', may contain' : '')
 }
 
@@ -553,6 +561,10 @@ export function dishCheck(dish, results = [], declared = {}, names = {}) {
   const withRecipe = results.filter(r => r.recipe)
   const suggested = {}
   for (const r of withRecipe) for (const [k, lvl] of Object.entries(r.levels)) if (rank(lvl) > rank(suggested[k])) suggested[k] = lvl
+  // A meal deal (dealSuggestion()): the strongest any of its dishes holds. Declaring that is never "stronger".
+  const deal = isCombo(dish)
+  const ceiling = {}
+  for (const r of withRecipe) for (const [k, lvl] of Object.entries(r.ceiling || {})) if (rank(lvl) > rank(ceiling[k])) ceiling[k] = lvl
   const complete = results.length > 0 && results.every(r => r.complete)
   const groups = groupScopes(results, names)
   // Each gap once, at every place it is: an unknown ingredient (the same product) named at all its venues.
@@ -584,7 +596,7 @@ export function dishCheck(dish, results = [], declared = {}, names = {}) {
       else if (s === 'may_contain' && !d) kind = 'missing_may'
       else if (s === 'contains' && d === 'may_contain') kind = 'weaker'
       else if (d && !s && complete) kind = 'not_found'
-      else if (d === 'contains' && s === 'may_contain' && complete) kind = 'stronger'
+      else if (d === 'contains' && s === 'may_contain' && complete && ceiling[key] !== 'contains') kind = 'stronger'
       if (!kind) continue
       const having = groups.filter(g => g.levels[key])
       // The same line through the same product at several scope groups is one line of evidence, with all their places.
@@ -604,7 +616,7 @@ export function dishCheck(dish, results = [], declared = {}, names = {}) {
       differences.push({
         allergen: key, label: label(key), kind, suggested: s, declared: d,
         where: having.flatMap(g => g.where), evidence,
-        text: differenceText(key, kind, s, d),
+        text: differenceText(key, kind, s, d, { deal }),
       })
     }
   }
@@ -612,8 +624,19 @@ export function dishCheck(dish, results = [], declared = {}, names = {}) {
 }
 
 /** A difference in words, as the page and Pepper say it. */
-export function differenceText(key, kind, s, d) {
+export function differenceText(key, kind, s, d, { deal = false } = {}) {
   const a = lowerLabel(key)
+  // A meal deal has no recipe of its own: its dishes have it.
+  if (deal) {
+    switch (kind) {
+      case 'missing': return 'Its dishes have ' + a + '; the meal deal does not say so'
+      case 'missing_may': return 'Its dishes may contain ' + a + '; the meal deal does not say so'
+      case 'weaker': return 'Its dishes have ' + a + '; the meal deal says only may contain'
+      case 'not_found': return 'The meal deal declares ' + a + (d && d !== 'contains' ? ' (' + levelWords(d) + ')' : '') + '; none of its dishes has it'
+      case 'stronger': return 'The meal deal says it contains ' + a + '; its dishes only may contain it'
+      default: return a
+    }
+  }
   switch (kind) {
     case 'missing': return 'The recipe has ' + a + '; the dish does not say so'
     case 'missing_may': return 'The recipe may contain ' + a + '; the dish does not say so'
@@ -656,7 +679,7 @@ const subKey = g => SUB_PREFIX + (g.reason === 'unknown'
  * none, it is the differences' alone.
  */
 export function fingerprint(differences = [], substitutes = []) {
-  const parts = differences.map(d => [d.allergen, d.kind, d.suggested || '', d.declared || ''].join(':'))
+  const parts = differences.map(differenceKey)
   return [...parts, ...new Set((substitutes || []).map(subKey))].sort().join('|')
 }
 
@@ -699,6 +722,23 @@ export function nextCheck(stored, check) {
   if (stored.status === 'open') return { op: 'update', status: 'open', reopened: false }
   if (stored.status === 'dismissed' && dismissalHolds(stored.fingerprint, checkFingerprint(check))) return { op: 'update', status: 'dismissed', reopened: false }
   return { op: 'update', status: 'open', reopened: true }
+}
+
+/** A difference's key: what it is (allergen, kind, levels), as a fingerprint holds it. */
+export const differenceKey = d => [d.allergen, d.kind, d.suggested || '', d.declared || ''].join(':')
+
+/**
+ * The differences left unticked on purpose at an Accept that took only some
+ * (inventory.partial-accept-memory): of those remembered ([{ key, allergen,
+ * by, at }]), the ones still there as they were (the same key), by allergen.
+ * A difference that has changed since (another level, another kind) is
+ * asked about afresh. -> Map allergen -> { by, at }.
+ */
+export function leftOnPurpose(differences = [], left = []) {
+  const now = new Set((differences || []).map(differenceKey))
+  const out = new Map()
+  for (const l of left || []) if (l?.key && now.has(l.key)) out.set(l.allergen, { by: l.by ?? null, at: l.at ?? null })
+  return out
 }
 
 /**

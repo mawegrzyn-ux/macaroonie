@@ -219,7 +219,14 @@ export function Section() {
         <Mono>calorie_checks.difference</Mono>: <Mono>storeCalorieChecks()</Mono> writes <Mono>calorieWords()</Mono> there and
         the Calorie checks subject reads it, no longer the words again in SQL. The tab shows <Mono>DEAL_RULE</Mono> on a
         deal&apos;s check (<Mono>checkView().kind</Mono>) and names a group&apos;s source (&quot;from the dishes it holds&quot;,
-        &quot;sold as it is bought&quot;); Pepper&apos;s <Mono>allergen_check</Mono> gives <Mono>meal_deal</Mono>. Tests:{' '}
+        &quot;sold as it is bought&quot;); Pepper&apos;s <Mono>allergen_check</Mono> gives <Mono>meal_deal</Mono>. A deal&apos;s
+        suggestion carries <Mono>ceiling</Mono> (the strongest any choice holds): <Mono>dishCheck()</Mono> never says
+        &quot;stronger&quot; where it is contains, and <Mono>differenceText(..., {'{ deal }'})</Mono> words it as the deal&apos;s
+        dishes. A deal has no calorie check (<Mono>checkView().calories</Mono> is null). inventory.partial-accept-memory:{' '}
+        <Mono>allergen_checks.left_unticked</Mono> (migration 397, <Mono>[{'{ key, allergen, by, at }'}]</Mono>) is written
+        by <Mono>POST /accept</Mono> with the differences not ticked; <Mono>checkView().left</Mono> is{' '}
+        <Mono>leftOnPurpose(differences, left_unticked)</Mono> (by <Mono>differenceKey()</Mono>, the fingerprint&apos;s own
+        part), and <Mono>CheckDetail</Mono> starts those unticked with who left them (<Mono>allergen-left</Mono>). Tests:{' '}
         <Mono>shared/test/allergenDeals.test.mjs</Mono>, <Mono>api/test/allergen-deals.test.mjs</Mono>.
       </P>
     </section>

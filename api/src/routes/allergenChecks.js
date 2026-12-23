@@ -61,7 +61,7 @@ import { httpError } from '../middleware/error.js'
 import { makeContext, callApi, staffAuthOf, staffPrincipalOf, ToolError } from '../ai/context.js'
 import { checkRows, loadAllergenCtx, loadRecipeSuggestion, checksToReview, caloriesToReview, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import {
-  acceptedLevels, checkCounts, checkState, fingerprint, checkFingerprint, hasReview, unknownSubstitutes, ALLERGEN_KEYS, NOTE_MAX, ALLERGEN_LABELS,
+  acceptedLevels, leftOnPurpose, differenceKey, checkCounts, checkState, fingerprint, checkFingerprint, hasReview, unknownSubstitutes, ALLERGEN_KEYS, NOTE_MAX, ALLERGEN_LABELS,
 } from '../../../shared/allergenCheck.js'
 import { calorieFingerprint, CALORIE_TOLERANCE } from '../../../shared/calorieCheck.js'
 
@@ -107,9 +107,12 @@ export function checkView(r, venueNames = {}) {
     // What was accepted into the declaration (an accepted check's record).
     accepted: r.status === 'accepted' ? r.accepted || [] : [],
     reopened: !!r.reopened,
+    // inventory.partial-accept-memory: differences an Accept left unticked on purpose, still as they were.
+    left: Object.fromEntries(leftOnPurpose(c.checkable ? c.differences : [], r.left_unticked || [])),
     // Phase 8b: what change opened it (or changed it) while open, until someone decides.
     change: r.status === 'open' ? r.change ?? null : null, changed_at: r.status === 'open' ? r.changed_at ?? null : null,
-    calories: calorieView(r),
+    // A meal deal's calories aren't checked (its figure depends on the picks).
+    calories: r.kind === 'deal' ? null : calorieView(r),
   }
   // What the list says of it (checkState(): never "agrees" while anything is unknown).
   return { ...view, state: checkState(view) }
@@ -228,11 +231,15 @@ export default async function allergenCheckRoutes(app) {
     const view = await withTenant(req.tenantId, async tx => {
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'allergen_checks:' + req.tenantId}))`
       const accepted = diffs.filter(d => change[d.allergen] !== undefined)
+      // inventory.partial-accept-memory: what the person saw and left unticked is remembered, with who and when.
+      const at = new Date().toISOString()
+      const left = diffs.filter(d => change[d.allergen] === undefined).map(d => ({ key: differenceKey(d), allergen: d.allergen, by: who(req), at }))
       const [had] = await tx`SELECT id FROM allergen_checks WHERE tenant_id = ${req.tenantId} AND dish_id = ${dishId}`
       if (had) {
         await tx`
           UPDATE allergen_checks SET status = 'accepted', decided_by = ${who(req)}, decided_at = now(), note = NULL,
-                 differences = ${tx.json(accepted)}, fingerprint = ${fingerprint(accepted)}, changed_at = NULL, change = NULL, updated_at = now()
+                 differences = ${tx.json(accepted)}, fingerprint = ${fingerprint(accepted)}, changed_at = NULL, change = NULL,
+                 left_unticked = ${tx.json(left)}, updated_at = now()
            WHERE id = ${had.id} AND tenant_id = ${req.tenantId}`
       }
       const { bundle, row: again } = await oneCheck(tx, req, dishId)

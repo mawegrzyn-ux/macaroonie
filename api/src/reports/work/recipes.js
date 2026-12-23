@@ -249,8 +249,8 @@ export const ALLERGEN_WORKS = {
       ['gaps', 'int'], ['unknown', 'text'], ['complete', 'boolean'], ['recipe', 'text'], ['decided_by', 'text'], ['note', 'text'],
     ],
     async fill(tx, { tenantId, venueIds }) {
-      const { ALLERGEN_LABELS, ALLERGEN_KEYS } = await import('../../../../shared/allergenCheck.js')
-      const words = levels => ALLERGEN_KEYS.filter(k => levels?.[k]).map(k => ALLERGEN_LABELS[k] + (levels[k] === 'may_contain' ? ' (may contain)' : levels[k] === 'removable' ? ' (can be removed)' : '')).join(', ') || null
+      const { ALLERGEN_LABELS, ALLERGEN_KEYS, levelWords } = await import('../../../../shared/allergenCheck.js')
+      const words = levels => ALLERGEN_KEYS.filter(k => levels?.[k]).map(k => ALLERGEN_LABELS[k] + (levels[k] === 'contains' ? '' : ' (' + levelWords(levels[k]) + ')')).join(', ') || null
       const { out } = await allergenVenueRows(tx, tenantId, venueIds)
       return out.map(({ r, venue_id, c }) => ({
         tenant_id: tenantId, id: r.dish_id + '|' + venue_id, venue_id, dish_id: r.dish_id, menu_id: r.menu_id,

@@ -96,9 +96,12 @@ export function Section() {
         aren&apos;t known: make it a dish to check it. A change to one of the deal&apos;s dishes works the deal out again too.
       </P>
       <P>
-        A dish with no recipe whose <strong>barcode</strong> is an inventory item&apos;s (a can of drink, a bag of prawn
-        crackers) is checked by that item&apos;s supplier product, as if it were the recipe&apos;s one line. Link a recipe
-        and the recipe is used instead. Retail goods and services declare no allergens, so they aren&apos;t checked.
+        A <strong>Food and drink</strong> dish with no recipe whose <strong>barcode</strong> is an inventory item&apos;s (a
+        can of drink or a bag of prawn crackers sold as it is bought) is checked by that item&apos;s supplier product, as if
+        it were the recipe&apos;s one line. Link a recipe and the recipe is used instead. Dishes typed as Retail goods or
+        Services declare no allergens, so they aren&apos;t checked: to check a packaged food, keep it typed as Food and drink.
+        A meal deal&apos;s calories aren&apos;t checked, since they depend on what is picked. A deal that declares
+        &quot;contains&quot; for an allergen one of its dishes contains is right, and isn&apos;t asked to weaken it.
       </P>
       <H3>Accept or dismiss</H3>
       <P>
@@ -106,8 +109,9 @@ export function Section() {
         <strong>Yes, change the draft</strong>. The dish&apos;s allergens change in the menu&apos;s <strong>draft</strong>,
         exactly as the Allergen matrix would save them; guests still see the old declaration until you publish the
         menu&apos;s allergens (Menus, Allergen matrix, Publish). The check shows &quot;draft not live yet&quot; until then.
-        Differences you didn&apos;t tick stay open: the check shows them again on their own, and accepting them is a new
-        Accept with its own Yes. Only what you ticked, of what differs when you tap Yes, is accepted. Without Menus manage
+        Differences you didn&apos;t tick stay open: the check shows them again on their own, unticked, saying who left them
+        unticked and when, so the next person sees they were looked at. Accepting them is a new Accept with its own Yes;
+        to keep the declaration as it is for good, Dismiss them with a note. Only what you ticked, of what differs when you tap Yes, is accepted. Without Menus manage
         the check says so in place of Accept and Dismiss.
       </P>
       <P>

@@ -191,7 +191,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
   if (!rows.length) return []
   await tx`SELECT pg_advisory_xact_lock(hashtext(${'allergen_checks:' + tenantId}))`
   const stored = await tx`
-    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, changed_at, change
+    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, changed_at, change, left_unticked
       FROM allergen_checks WHERE tenant_id = ${tenantId} AND dish_id = ANY(${rows.map(r => r.dish_id)}::uuid[])`
   const byDish = new Map(stored.map(s => [s.dish_id, s]))
   const mark = cause ? { change: String(cause).slice(0, 500), changed_at: new Date() } : null
@@ -212,7 +212,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
     if (n.op === 'none') { out.push({ ...r, id: null, status: null, decided_by: null, decided_at: null, note: null, history: [] }); continue }
     if (n.op === 'delete') {
       await tx`DELETE FROM allergen_checks WHERE id = ${s.id} AND tenant_id = ${tenantId}`
-      out.push({ ...r, id: null, status: null, decided_by: null, decided_at: null, note: null, history: s.history || [] })
+      out.push({ ...r, id: null, status: null, decided_by: null, decided_at: null, note: null, history: s.history || [], left_unticked: [] })
       continue
     }
     if (n.op === 'insert') {
@@ -240,7 +240,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
              ${marked ? tx`, changed_at = now(), change = ${mark.change}` : tx``}
        WHERE id = ${s.id} AND tenant_id = ${tenantId}`
     out.push({
-      ...r, id: s.id, status: n.status, ...keep, history, reopened: n.reopened, accepted: n.status === 'accepted' ? s.differences || [] : null,
+      ...r, id: s.id, status: n.status, ...keep, history, reopened: n.reopened, left_unticked: s.left_unticked || [], accepted: n.status === 'accepted' ? s.differences || [] : null,
       change: marked ? mark.change : s.change ?? null, changed_at: marked ? mark.changed_at : s.changed_at ?? null, marked,
     })
   }
@@ -346,7 +346,7 @@ export async function checkRows(tx, tenantId, { dishIds = null, store = true, bu
   }
   // Read only (a report run): the stored decisions, as nextCheck() would keep them.
   const stored = rows.length ? await tx`
-    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history FROM allergen_checks
+    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, left_unticked FROM allergen_checks
      WHERE tenant_id = ${tenantId} AND dish_id = ANY(${rows.map(r => r.dish_id)}::uuid[])` : []
   const byDish = new Map(stored.map(s => [s.dish_id, s]))
   const out = rows.map(r => {
@@ -355,7 +355,7 @@ export async function checkRows(tx, tenantId, { dishIds = null, store = true, bu
     const kept = s && (n.op === 'update' && !n.reopened)
     return {
       ...r, id: s?.id ?? null, status: n.status, decided_by: kept ? s.decided_by : null, decided_at: kept ? s.decided_at : null, note: kept ? s.note : null,
-      history: s?.history || [], accepted: n.status === 'accepted' ? s.differences || [] : null,
+      history: s?.history || [], accepted: n.status === 'accepted' ? s.differences || [] : null, left_unticked: s?.left_unticked || [],
     }
   })
   return { bundle: b, rows: await calorieKept(tx, tenantId, out) }

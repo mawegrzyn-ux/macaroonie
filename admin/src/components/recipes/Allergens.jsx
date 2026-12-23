@@ -203,7 +203,9 @@ export default function AllergenChecks({ canManage, openId, onOpen, onClose, sta
 function CheckDetail({ row, venueId, canManage, canDecide, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [picked, setPicked] = useState(() => new Set(row.differences.map(d => d.allergen)))
+  // inventory.partial-accept-memory: a difference an earlier Accept left unticked on purpose starts unticked.
+  const left = row.left || {}
+  const [picked, setPicked] = useState(() => new Set(row.differences.map(d => d.allergen).filter(k => !left[k])))
   // What is ticked, of the differences there are now: the count, the confirm and what is sent all read this.
   const chosen = pickedDifferences(row.differences, picked)
   const [confirming, setConfirming] = useState(false)
@@ -306,6 +308,11 @@ function CheckDetail({ row, venueId, canManage, canDecide, onClose }) {
                 )}
                 <div className="flex-1 min-w-0 space-y-1">
                   <p className="text-sm font-medium">{d.text}</p>
+                  {left[d.allergen] && (
+                    <p className="text-xs text-amber-800" data-testid="allergen-left">
+                      Left unticked{left[d.allergen].by ? ' by ' + left[d.allergen].by : ''}{left[d.allergen].at ? ' on ' + when(left[d.allergen].at) : ''} when the rest was accepted. Tick it to accept it now.
+                    </p>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     {DIFFERENCE_KINDS[d.kind]?.label}{d.kind !== 'not_found' && d.where.length ? ' · ' + d.where.join(', ') : ''}
                     {DIFFERENCE_KINDS[d.kind] && ' · accepting ' + (DIFFERENCE_KINDS[d.kind].suggest ? 'declares it as ' + (DIFFERENCE_KINDS[d.kind].suggest === 'may_contain' ? 'may contain' : 'contains') : 'takes it off')}

@@ -264,6 +264,10 @@ test('accepting writes the declaration into the menu\'s draft through the menus 
   assert.ok(!one.differences.some(d => d.allergen === 'soya'))
   assert.equal(one.history.at(-1).status, 'accepted')
   assert.equal(one.history.at(-1).by, 'a-owner@test.local')
+  // inventory.partial-accept-memory: what was left unticked is remembered, with who left it.
+  assert.deepEqual(Object.keys(one.left).sort(), one.differences.map(d => d.allergen).sort())
+  assert.equal(Object.values(one.left)[0].by, 'a-owner@test.local')
+  assert.deepEqual(Object.keys(rowOf(await checks(), padthai).left).sort(), Object.keys(one.left).sort(), 'and still on the next read')
   let dish = await draftDeclared(menu.id, padthai)
   assert.ok(dish.dietary.includes('soya'), 'the draft declares soya')
   assert.ok(dish.dietary.includes('celery'), 'nothing else changed yet')
@@ -278,6 +282,7 @@ test('accepting writes the declaration into the menu\'s draft through the menus 
   const all = await ok(owner.post(`/api/allergen-checks/dishes/${padthai}/accept`, { fingerprint: one.fingerprint, allergens: one.differences.map(d => d.allergen) }))
   assert.equal(all.status, 'accepted')
   assert.deepEqual(all.differences, [])
+  assert.deepEqual(all.left, {}, 'nothing left once everything is accepted')
   assert.deepEqual(all.accepted.map(d => d.allergen).sort(), ['celery', 'crustaceans', 'fish', 'molluscs', 'sesame'])
   assert.equal(all.decided_by, 'a-owner@test.local')
   assert.equal(all.published, false, 'the draft is not live yet')
