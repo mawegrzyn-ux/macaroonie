@@ -2,23 +2,28 @@
 //
 // Printed kitchen tickets and receipts (migration 190), on two Store tech pages
 // since migration 241:
-//   - Printing (/pos/printing, PrintingSection): which design prints where,
-//     for the whole company and for the venue picked at the top of Store tech
+//   - What prints where (/pos/printing, PrintingSection): on which printer
+//     each receipt and ticket comes out, and with which design, at every venue
+//     and at the one in the bar
 //   - Receipt & ticket designer (/pos/print-designs, PrintDesignsSection): the
 //     company's designs (new, copy, delete), each edited on its own page
 //     (pages/PrintDesigner.jsx, /pos/print-designs/:id)
 // shared/pos/ticketLayout.js.
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Copy, Pencil, Plus, Receipt, ChefHat, ScrollText, ReceiptText } from 'lucide-react'
+import { Copy, Loader2, Plus, ReceiptText } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { PRINT_USES, PRINT_AS, kindOfUse, printAsOf } from '@shared/pos/ticketLayout.js'
-import { Section, Field, Btn, ErrorNote, ConfirmDelete, PageLink, usePosVenues } from './shared'
-
-const KIND_NAMES = { kitchen: 'Kitchen ticket', receipt: 'Receipt' }
-const selectCls = 'h-11 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40'
+import { PRINT_USES, PRINT_AS, SAMPLES, kindOfUse, printAsOf, sampleTicket } from '@shared/pos/ticketLayout.js'
+import { kitchenTicket, kitchenSlips, receipt } from '@shared/pos/tickets.js'
+import { previewHtml, PREVIEW_CSS } from '@shared/pos/ticketHtml.js'
+import { Btn, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, PageLink, Pick, SaveRow, Section, btnCls } from '@/components/kit'
+import { usePosVenues } from './shared'
+import { TechPage } from './TechPage'
+import { useLiveSetup } from './deviceParts'
+import { printRows, printingSentence } from './deviceWords'
+import { printDesignGoes, printDesignsSentence, printsWhere } from './printDesignWords'
 
 export function usePrintDesigns(venueId) {
   const api = useApi()
@@ -28,164 +33,166 @@ export function usePrintDesigns(venueId) {
   })
 }
 
-// Store tech > Printing: what prints where.
-export default function PrintingSection({ venueId, canManage = true }) {
+// Store tech > What prints where: which printer each till's, kiosk's and
+// kitchen printer box's paper comes out of (printRows() in deviceWords.js; it
+// is changed in their own settings), then which design it prints with, at
+// every venue and at this one, saved together.
+function WhatPrintsWhere({ venueId, setup: read, canManage = true }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { venues } = usePosVenues()
-  const venueName = venues.find(v => v.id === venueId)?.name || 'This venue'
+  const { setup } = useLiveSetup(venueId, read)
   const { data, error } = usePrintDesigns(venueId)
-  const [err, setErr] = useState(null)
-  const refresh = () => qc.invalidateQueries({ queryKey: ['print-designs'] })
-
-  const setUse = useMutation({
-    mutationFn: body => api.put('/pos/print-design-uses', body),
-    onSuccess: () => { setErr(null); refresh() },
-    onError: e => setErr(e),
+  const rows = printRows(setup)
+  // What was picked here and isn't saved: { 'company:kitchen': design id or '' }.
+  const [picked, setPicked] = useState({})
+  const savedOf = (scope, use) => data?.uses?.[scope]?.[use] || ''
+  const valueOf = (scope, use) => picked[scope + ':' + use] ?? savedOf(scope, use)
+  const changes = Object.entries(picked).map(([k, id]) => [...k.split(':'), id]).filter(([scope, use, id]) => id !== savedOf(scope, use))
+  const save = useMutation({
+    // One at a time: what a failure leaves unsaved stays picked.
+    mutationFn: async list => {
+      try {
+        for (const [scope, use, id] of list) await api.put('/pos/print-design-uses', { venue_id: scope === 'venue' ? venueId : null, use, design_id: id || null })
+      } finally { await qc.invalidateQueries({ queryKey: ['print-designs'] }) }
+    },
   })
-
-  if (!data) return <ErrorNote error={error} />
-  const designs = data.designs || []
-  const ofKind = kind => designs.filter(d => d.kind === kind)
+  const designs = data?.designs || []
   const nameOf = id => designs.find(d => d.id === id)?.name
-  // What a use prints at the company level, in words.
-  const companyText = use => {
-    const id = data.uses.company?.[use]
-    if (id) return nameOf(id)
-    if (use === 'kiosk_receipt' && data.uses.company?.receipt) return 'Same as till receipts (' + nameOf(data.uses.company.receipt) + ')'
-    return 'Built-in layout'
-  }
+  // What a use prints at every venue, in words, with what is picked now.
+  const everywhere = use => nameOf(valueOf('company', use))
+    || (use === 'kiosk_receipt' && nameOf(valueOf('company', 'receipt'))) || 'the standard layout'
+  const pick = (scope, use) => ({
+    value: valueOf(scope, use), disabled: !canManage || save.isPending, className: 'w-full', 'data-testid': 'use-' + scope,
+    onChange: v => setPicked(p => ({ ...p, [scope + ':' + use]: v })),
+  })
+  const optionsOf = (use, none) => [{ value: '', label: none }, ...designs.filter(d => d.kind === kindOfUse(use)).map(d => ({ value: d.id, label: d.name }))]
 
   return (
-    <div className="space-y-4">
-      <Section title="What prints where"
-        hint="Pick a design for each kind of ticket for the whole company, and change it at this venue if it needs another. A venue left on the company's prints the company's.">
-        <div className="space-y-4" data-testid="print-uses">
-          {PRINT_USES.map(u => {
-            const options = ofKind(kindOfUse(u.key))
-            return (
-              <div key={u.key} className="rounded-lg border p-3 space-y-3" data-testid="print-use" data-use={u.key}>
-                <p className="text-sm font-semibold">{u.label}</p>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <Field label="Company">
-                    <select className={selectCls} value={data.uses.company?.[u.key] || ''} disabled={!canManage || setUse.isPending}
-                      onChange={e => setUse.mutate({ venue_id: null, use: u.key, design_id: e.target.value || null })} data-testid="use-company">
-                      <option value="">{u.key === 'kiosk_receipt' ? 'Same as till receipts' : 'Built-in layout'}</option>
-                      {options.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    </select>
+    <TechPage says={printingSentence(rows)}>
+      <Section title="On which printer" testid="print-places">
+        {!rows.length ? <p className="text-sm text-muted-foreground">Add a till or a printer first. Then this says where each receipt and ticket comes out.</p> : (
+          <ul className="rounded-xl border bg-background divide-y overflow-hidden">
+            {rows.map(r => (
+              <li key={r.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2" data-testid="print-place">
+                <p className="text-sm flex-1 min-w-[14rem]"><span className="font-semibold">{r.what}</span> {r.where}.{r.off && <span className="text-red-700"> It is switched off.</span>}</p>
+                {!r.ok && <Chip tone="late">Doesn't print</Chip>}
+                <Link to={r.to} className={btnCls('quiet')} aria-label={(canManage ? 'Change where ' : 'Open where ') + r.what.toLowerCase() + ' print'}>{canManage ? 'Change' : 'Open'}</Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-sm text-muted-foreground">A till's receipt printer is in its settings, and a kiosk's in its own. Kitchen tickets print where the kitchen flow sends dishes to a printer.</p>
+      </Section>
+      <Section title="With which design" hint="Choose for every venue, and change it here if this venue needs another.">
+        {!data && (error ? <ErrorNote error={error} /> : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />)}
+        {data && (
+          <div className="space-y-5" data-testid="print-uses">
+            {PRINT_USES.map(u => (
+              <div key={u.key} data-testid="print-use" data-use={u.key}>
+                <p className="text-base font-semibold mb-1">{u.label}</p>
+                <div className="grid sm:grid-cols-2 gap-x-4 gap-y-3">
+                  <Field label="Every venue">
+                    <Pick {...pick('company', u.key)} label={u.label + ' at every venue'} options={optionsOf(u.key, u.key === 'kiosk_receipt' ? 'The same as till receipts' : 'The standard layout')} />
                   </Field>
-                  <Field label={venueName}>
-                    <select className={selectCls} value={data.uses.venue?.[u.key] || ''} disabled={!canManage || setUse.isPending}
-                      onChange={e => setUse.mutate({ venue_id: venueId, use: u.key, design_id: e.target.value || null })} data-testid="use-venue">
-                      <option value="">Same as the company ({companyText(u.key)})</option>
-                      {options.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    </select>
+                  <Field label={setup.venue.name}>
+                    <Pick {...pick('venue', u.key)} label={u.label + ' at ' + setup.venue.name} options={optionsOf(u.key, 'The same as every venue: ' + everywhere(u.key))} />
                   </Field>
                 </div>
               </div>
-            )
-          })}
-        </div>
-        <ErrorNote error={err} />
+            ))}
+          </div>
+        )}
+        {data && canManage && <SaveRow dirty={!!changes.length} mutation={save} onSave={() => save.mutate(changes)} testid="print-uses-save" />}
       </Section>
-      <PageLink to="/pos/print-designs" icon={ScrollText} title="Receipt & ticket designer" label="Open the designer" testId="print-designer-link">
-        Make and change the designs picked above: what a kitchen ticket or a receipt shows, in which order and in which words.{' '}
-        {designs.length
-          ? designs.length + (designs.length === 1 ? ' design' : ' designs') + ' so far.'
-          : 'No designs yet: tickets print in the built-in layout.'}
+      <PageLink to="/pos/print-designs" title="Receipt & ticket designer" label="Open the designer" testId="print-designer-link">
+        What a receipt or a kitchen ticket shows, in which order and in which words. {designs.length ? designs.length + (designs.length === 1 ? ' design' : ' designs') + ' so far.' : 'No designs yet, so everything prints in the standard layout.'}
       </PageLink>
-    </div>
+    </TechPage>
   )
 }
 
-// Store tech > Receipt & ticket designer (/pos/print-designs): the company's
-// designs for kitchen tickets and receipts.
+export default function PrintingSection(props) {
+  return <WhatPrintsWhere key={props.venueId} {...props} />
+}
+
+// Store tech > Receipt & ticket designer (/pos/print-designs): the group's
+// designs for kitchen tickets and receipts, each with a picture of what it
+// prints. What it says: printDesignWords.js.
+const DESIGN_KINDS = [
+  { kind: 'kitchen', title: 'Kitchen tickets', hint: 'What a kitchen or a bar prints for an order, and in which order.', none: 'No designs yet, so kitchen tickets print the usual way.' },
+  { kind: 'receipt', title: 'Receipts and bills', hint: 'Your name and address, the dishes, totals, VAT, a logo and your own words. A venue can change the words.', none: 'No designs yet, so receipts and bills print the usual way.' },
+]
+
+/** A design's paper drawn small, with the first made-up order. */
+function PaperPicture({ design }) {
+  const html = useMemo(() => {
+    try {
+      const ticket = sampleTicket(design.kind, SAMPLES[design.kind][0].key, {}, new Date())
+      return previewHtml(design.kind === 'kitchen' ? kitchenTicket(kitchenSlips(ticket, design.layout)[0], design.layout) : receipt(ticket, design.layout), 42)
+    } catch { return '' }
+  }, [design])
+  return (
+    <span className="own-look w-[84px] h-[104px] shrink-0 rounded-md border bg-white overflow-hidden block" aria-hidden="true">
+      <span className="tk block pointer-events-none" style={{ width: 'calc(42ch + 20px)', transform: 'scale(0.235)', transformOrigin: '0 0' }} dangerouslySetInnerHTML={{ __html: html }} />
+    </span>
+  )
+}
+
 export function PrintDesignsSection({ venueId, canManage = true }) {
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { venues } = usePosVenues()
   const { data, error } = usePrintDesigns(venueId)
-  const [err, setErr] = useState(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['print-designs'] })
-
   const create = useMutation({
     mutationFn: body => api.post('/pos/print-designs', body),
     onSuccess: d => { refresh(); navigate('/pos/print-designs/' + d.id) },
-    onError: e => setErr(e),
   })
-  const remove = useMutation({
-    mutationFn: id => api.delete('/pos/print-designs/' + id),
-    onSuccess: () => { setErr(null); refresh() },
-    onError: e => setErr(e),
-  })
-
-  if (!data) return <ErrorNote error={error} />
-  const designs = data.designs || []
-  const ofKind = kind => designs.filter(d => d.kind === kind)
-  const where = d => {
-    const list = data.used_at?.[d.id] || []
-    if (!list.length) return 'Not used anywhere yet'
-    const at = u => (u.venue_id ? venues.find(v => v.id === u.venue_id)?.name || 'a venue' : 'company')
-    // A kitchen printer box with this as its own design (Kitchen screens > Stations).
-    return list.map(u => (u.use === 'station'
-      ? 'Printer box ' + u.station_name + ' (' + at(u) + ')'
-      : (PRINT_USES.find(x => x.key === u.use)?.label || u.use) + ' (' + at(u) + ')')).join(', ')
-  }
+  const remove = useMutation({ mutationFn: id => api.delete('/pos/print-designs/' + id), onSettled: refresh })
+  const designs = data?.designs || []
+  const venueName = id => venues.find(v => v.id === id)?.name
 
   return (
-    <div className="space-y-4">
-      {['kitchen', 'receipt'].map(kind => (
-        <Section key={kind} title={kind === 'kitchen' ? 'Kitchen ticket designs' : 'Receipt designs'}
-          hint={kind === 'kitchen'
-            ? 'What a kitchen or bar ticket shows and in which order: the station, the order title (table, order number, tent or name), details, the dishes, your own words.'
-            : 'What receipts and bills show: your name and address, a heading, the details, the dishes, totals, VAT, payments, a footer. A venue can change the words and hide parts of a design.'}
-          actions={canManage && (
-            <Btn variant="primary" disabled={create.isPending} onClick={() => create.mutate({ kind, name: 'New ' + KIND_NAMES[kind].toLowerCase() + ' design' })}
-              data-testid={'new-design-' + kind}>
-              <Plus className="w-4 h-4" /> New design
-            </Btn>
+    <TechPage says={data ? printDesignsSentence(designs, data.used_at) : ' '}>
+      <ErrorNote error={error || create.error} />
+      {!data && !error && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+      {data && DESIGN_KINDS.map(({ kind, title, hint, none }) => {
+        const list = designs.filter(d => d.kind === kind)
+        const name = kind === 'kitchen' ? 'New kitchen ticket design' : 'New receipt design'
+        return (
+          <Section key={kind} title={title} hint={hint} actions={canManage && (
+            <Btn busy={create.isPending && create.variables?.kind === kind && !create.variables?.copy_from} disabled={create.isPending} onClick={() => create.mutate({ kind, name })} data-testid={'new-design-' + kind}><Plus className="w-4 h-4" /> New design</Btn>
           )}>
-          {ofKind(kind).length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No designs yet: tickets print in the built-in layout. Start a design to change it.
-            </p>
-          )}
-          <div className="divide-y rounded-xl border" data-testid={'designs-' + kind}>
-            {ofKind(kind).map(d => (
-              <div key={d.id} className="flex flex-wrap items-center gap-3 px-3 py-2" data-testid="design-row">
-                <span className="w-11 h-11 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                  {kind === 'kitchen' ? <ChefHat className="w-4 h-4" /> : <Receipt className="w-4 h-4" />}
-                </span>
-                <div className="flex-1 min-w-[160px]">
-                  <p className="text-sm font-medium">{d.name}</p>
-                  {kind === 'kitchen' && <p className="text-xs text-muted-foreground" data-testid="design-print-as">{PRINT_AS.find(p => p.key === printAsOf(d.layout))?.label}</p>}
-                  <p className="text-xs text-muted-foreground">{where(d)}</p>
-                </div>
-                <Link to={'/pos/print-designs/' + d.id} title={(canManage ? 'Edit ' : 'Open ') + d.name}
-                  className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg text-sm font-medium border bg-background hover:bg-muted touch-manipulation">
-                  <Pencil className="w-4 h-4" /> {canManage ? 'Edit' : 'Open'}
-                </Link>
-                {canManage && (
-                  <>
-                    <Btn title={'Copy ' + d.name} disabled={create.isPending}
-                      onClick={() => create.mutate({ kind, name: (d.name + ' (copy)').slice(0, 80), copy_from: d.id })}>
-                      <Copy className="w-4 h-4" />
-                    </Btn>
-                    <ConfirmDelete label={'Delete ' + d.name}
-                      confirmLabel={(data.used_at?.[d.id] || []).length ? 'Yes, delete (places using it go back)' : 'Yes, delete'}
-                      onConfirm={() => remove.mutate(d.id)} />
-                  </>
-                )}
+            {!list.length ? <p className="text-sm text-muted-foreground">{none}</p> : (
+              <div className="divide-y rounded-xl border bg-background overflow-hidden" data-testid={'designs-' + kind}>
+                {list.map(d => (
+                  <div key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3" data-testid="design-row">
+                    <Link to={'/pos/print-designs/' + d.id} className="flex-1 min-w-[15rem] flex items-center gap-4 rounded-lg touch-manipulation">
+                      <PaperPicture design={d} />
+                      <span className="min-w-0">
+                        <span className="block text-base font-semibold break-words">{d.name}</span>
+                        <span className="block text-sm text-muted-foreground">{printsWhere(data.used_at?.[d.id], venueName)}</span>
+                        {kind === 'kitchen' && <span className="block text-sm text-muted-foreground" data-testid="design-print-as">{PRINT_AS.find(p => p.key === printAsOf(d.layout))?.label}</span>}
+                      </span>
+                    </Link>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Link to={'/pos/print-designs/' + d.id} title={(canManage ? 'Change ' : 'Open ') + d.name} className={btnCls('plain')}>{canManage ? 'Change' : 'Open'}</Link>
+                      {canManage && <IconBtn icon={Copy} label={'Copy ' + d.name} disabled={create.isPending} onClick={() => create.mutate({ kind, name: (d.name + ' (copy)').slice(0, 80), copy_from: d.id })} />}
+                      {canManage && <ConfirmDelete label={'Delete ' + d.name} confirmLabel="Yes, delete" message={printDesignGoes(data.used_at?.[d.id], venueName)} disabled={remove.isPending} onConfirm={() => remove.mutate(d.id)} />}
+                    </span>
+                    {remove.error && remove.variables === d.id && <div className="basis-full"><ErrorNote error={remove.error} /></div>}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </Section>
-      ))}
-      <ErrorNote error={err} />
+            )}
+          </Section>
+        )
+      })}
       <PageLink to="/pos/printing" icon={ReceiptText} title="What prints where" label="Choose which design prints" testId="printing-link">
-        Pick which design each kind of ticket prints with, for the company and for each venue.
+        Which design each kind of ticket prints with, at every venue and at each one.
       </PageLink>
-    </div>
+      <style>{PREVIEW_CSS}</style>
+    </TechPage>
   )
 }

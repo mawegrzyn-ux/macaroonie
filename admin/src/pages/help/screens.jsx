@@ -17,7 +17,7 @@ export function Section() {
         each with its own entry under Store tech in the menu: <strong>Menu screens</strong> (the
         screens themselves), <strong>Screen board designer</strong> (the boards they show),{' '}
         <strong>Screen playlists</strong> (boards that take turns) and <strong>Screen walls</strong>{' '}
-        (several screens showing one picture). A row of buttons at the top of each goes to the other
+        (several screens showing one picture). The tabs at the top of each go to the other
         three. Every screen shows a board, or a playlist of boards. Prices come from your <strong>published</strong>{' '}
         menus, so a price change appears on every screen when you publish the menu (now or at the
         time you scheduled). Dishes marked sold out (on the till or the Online orders board) show
@@ -34,60 +34,69 @@ export function Section() {
 
       <H3>Adding a screen</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>On the screen, open the screens address shown on <strong>Menu screens → Add a screen</strong> (screens.your-domain) in Chrome.</li>
-        <li>In Chrome&apos;s menu choose <strong>Install app</strong> (or <strong>Add to Home screen</strong>): it then opens full screen with no address bar. In Fully Kiosk, set the address as the Start URL.</li>
+        <li>In the admin, open <strong>Menu screens</strong>, pick the venue at the top of the page and press <strong>Add a menu screen</strong>. It shows the address to open (screens.your-domain).</li>
+        <li>Open that address on the screen, in Chrome. In Chrome&apos;s menu choose <strong>Install app</strong> (or <strong>Add to Home screen</strong>): it then opens full screen with no address bar. In Fully Kiosk, set the address as the Start URL.</li>
         <li>The screen shows a six-letter code and a QR code (both change every 15 minutes until they&apos;re used).</li>
-        <li>In the admin press <strong>Add screen</strong>, type the code, give the screen a name (e.g. Counter left), pick the location and what it shows. Or scan the QR code with your phone: it opens the installer app (see Installer app) to do the same there. The screen shows it within a few seconds.</li>
+        <li>Type the code in the Add a menu screen window and press <strong>Next: name it</strong>. Give the screen a name that says where it hangs (e.g. Counter left), and pick what it shows. Or scan the QR code with your phone: it opens the installer app (see Installer app) to do the same there. The screen shows it within a few seconds.</li>
       </ol>
       <P>
-        Each screen gets an ID (S1, S2 ...). <strong>Identify</strong> shows the name and ID on the
-        screen for 20 seconds, so you can tell which is which. <strong>Edit</strong> changes what it
-        shows, its size, and <strong>Mounted</strong>: turn the picture for a screen hung on its side
-        (for TVs that can&apos;t turn it themselves). <strong>New device for this screen</strong>{' '}
-        moves the screen to a new box or TV by its code; the old one stops. Removing a screen sends
-        it back to showing a code.
+        Each screen is a row: a small picture of what it shows now, whether it is working (or when it was
+        last seen), and which board or playlist it shows. Drag the rows into the order you like.{' '}
+        <strong>Which one is it?</strong> shows its name on the screen for 20 seconds, so you can tell which
+        is which. <strong>Settings</strong> changes what it shows, its name and size, and <strong>How it
+        hangs</strong>: turn the board for a screen hung on its side (for TVs that can&apos;t turn it
+        themselves).
+      </P>
+      <P>
+        At the foot of its settings, <strong>Load it again</strong> restarts the board on a screen that
+        looks stuck, <strong>Replace the device</strong> moves the screen to a new box or TV by its code (the
+        old one stops), and <strong>Take it off</strong> asks first, then sends it back to showing a code: its
+        name and settings go, and its place in a wall is left empty.
       </P>
       <P>
         On the screen itself, five quick taps (or five presses of OK on a TV remote) open its own
-        settings: its name and ID, the venue, what it is showing, whether it is online, Reload, and{' '}
+        settings: its name and its short name (S1, S2 ...), the venue, what it is showing, whether it is online, Reload, and{' '}
         <strong>Disconnect this screen</strong> (asked twice). A disconnected screen shows a new code and
-        is listed here as not paired, with its name and boards kept: <strong>New device for this
-        screen</strong> pairs it again.
-      </P>
-      <P>
-        The list shows which screens are online (a green dot), what each is showing now, and
-        when an offline screen was last seen.
+        is listed here as <strong>Not linked</strong>, with its name and boards kept: <strong>Link a
+        device</strong> on its row links it again.
       </P>
       <P>
         A screen that ever starts with nothing on it (black, no code and no board: a part of the screen
         program couldn&apos;t be loaded) tries again by itself every minute until it starts. While it is
-        like that it doesn&apos;t answer Reload from this page and shows as offline here; turning the
+        like that it doesn&apos;t answer Load it again from this page and shows here as last seen a while ago; turning the
         screen off and on, or reloading it on the device, starts it at once.
       </P>
       <P>
-        <strong>With several locations</strong>: boards and playlists are shared by every location
-        (one design for all; each screen shows its own location&apos;s sold out dishes and order
-        ready board), while screens and walls belong to a location. The <strong>Location</strong>{' '}
-        picker at the top of the Menu screens and Screen walls pages shows one location&apos;s screens and walls, or
-        every location&apos;s; it is remembered on this device, and a new screen or wall starts at the
-        location picked.
+        <strong>With several venues</strong>: boards and playlists are shared by every venue
+        (one design for all; each screen shows its own venue&apos;s sold out dishes and order
+        ready board), while screens and walls belong to a venue. Menu screens and Screen walls show those of
+        the venue picked at the top of the page, and a new screen or wall is made there. A screen&apos;s
+        settings can move it to another venue.
       </P>
 
       <H3>Designing a board</H3>
       <P>
         <strong>Screen board designer → New board</strong>: give it a name and the screen&apos;s size (Full HD
-        landscape or portrait, 4K, HD, or your own). The designer opens. Add blocks from the left
-        (tap +, or drag onto the board), drag them to move (press anywhere on a block, photos
-        included), drag the corner to resize; they snap to a grid (hold Alt to place freely,
-        arrow keys nudge). On a tablet, tap a block first, then drag it. The panel on the right
-        has the selected block&apos;s options; with nothing selected it has the board&apos;s
-        background, colours, fonts and price style. Save when you&apos;re done.
+        landscape or portrait, 4K, HD, or your own). The designer opens: the board fills the page, with one
+        panel beside it. <strong>Add a part</strong> lists what a board can hold and your menus&apos; sections
+        (tap +, or drag onto the board). Drag a part to move it (press anywhere on it, photos
+        included), drag its corner to resize it; parts snap to a grid (hold Alt to place freely,
+        arrow keys nudge). On a tablet, tap a part first, then drag it. Tap a part and the panel shows its
+        settings; press <strong>Done</strong> to go back. <strong>Board settings</strong> has the board&apos;s
+        name, size, background, colours, fonts and price style. What few boards need is folded away (Sizes
+        and colours, Movement, Place and size, Snapping).
       </P>
       <P>
-        <strong>Grid</strong>: the grid button at the top (next to the zoom buttons) shows lines
-        over the board where blocks snap, with every fifth line darker. Zoomed out, the lines
-        are drawn every few snap steps so they don&apos;t run together. The snap step is in the
-        board panel under Snap. Your choice is remembered on this device.
+        <strong>Undo</strong> and <strong>Redo</strong> at the top step back and forward through what you
+        changed since you opened the board (Ctrl Z and Ctrl Shift Z on a keyboard). Nothing is kept until{' '}
+        <strong>Save changes</strong>; <strong>Discard changes</strong> goes back to the last save, and leaving
+        with changes not saved asks first.
+      </P>
+      <P>
+        <strong>Grid</strong>: the grid button above the board (next to the zoom buttons) shows lines
+        over the board where parts snap, with every fifth line darker. Zoomed out, the lines
+        are drawn every few snap steps so they don&apos;t run together. The snap step is in
+        Board settings under Snapping. Your choice is remembered on this device.
       </P>
       <P>
         <strong>Colours</strong>: every colour shows your brand&apos;s colours first
@@ -97,35 +106,35 @@ export function Section() {
         means a custom colour.
       </P>
       <P>
-        <strong>Theme maker</strong> (board panel): the background, colours and fonts from a
+        <strong>Theme maker</strong> (Board settings, Start from your brand): the background, colours and fonts from a
         picture and a few words. A light theme gives the board a deep background with light words,
         which reads best from across the room. See Website Builder → Make a theme from a picture.
       </P>
       <P>
         <strong>Photos and videos from your computer</strong>: drag them straight onto the board.
-        Dropped on a picture (or video) block, they replace its picture; dropped anywhere else,
-        they become a new block there, the photo&apos;s own shape. They go into Media too, and the
+        Dropped on a picture (or video) part, they replace its picture; dropped anywhere else,
+        they become a new part there, the photo&apos;s own shape. They go into Media too, and the
         same file dropped twice is only kept once.
       </P>
       <DataTable
-        head={['Block', 'What it shows']}
+        head={['Part', 'What it shows']}
         rows={[
-          ['Menu list', 'A section of a menu (or dishes you pick), with prices, descriptions, options (Small £3 · Large £4), allergen tags and calories. 1 to 4 columns, sizes and colours, dotted line to the price. Menu sections in the left column add one in a tap.'],
+          ['Menu list', 'A section of a menu (or dishes you pick), with prices, descriptions, options (Small £3 · Large £4), allergen tags and calories. 1 to 4 columns, sizes and colours, dotted line to the price. The menu sections listed under Add a part add one in a tap.'],
           ['Featured dish', 'One dish, large, with its photo from the menu, description and price.'],
           ['Price', 'Just a dish\'s price (or one option\'s), to put on a photo or a designed background, so the price still updates.'],
           ['Heading / Text', 'Your own words, any font and size.'],
           ['Image', 'A photo, logo or picture from Media.'],
           ['Video', 'A video from Media (MP4 or WebM, up to 150 MB), playing on a loop, sound off unless you tick With sound. Each screen keeps a copy, so it plays without the internet. Use MP4 (H.264): it plays on every screen.'],
           ['Scrolling text', 'A line of text moving across the board, like a news ticker. Set its speed, gap and direction.'],
-          ['Box or line', 'A coloured panel behind other blocks, or a line (make it thin).'],
+          ['Box or line', 'A coloured panel behind other parts, or a line (make it thin).'],
           ['Clock', 'The venue\'s time, with the date if you like.'],
           ['Allergen key', 'What the tags on this board\'s dishes mean, from your allergen notice.'],
           ['Store status', 'The venue\'s tills, kitchen screens, kiosks, printers, card machines, menu screens and venue hub as a honeycomb, the same as Store tech → Device status: each a hexagon coloured and marked by whether it is working, with what needs attention and a key under it. For staff screens only (see below).'],
         ]}
       />
-      <H3>The Store status block: the kit on a back office screen</H3>
+      <H3>The Store status part: the kit on a back office screen</H3>
       <P>
-        The <strong>Store status</strong> block shows the venue&apos;s kit as the Device status page&apos;s honeycomb, on
+        The <strong>Store status</strong> part shows the venue&apos;s kit as the Device status page&apos;s honeycomb, on
         a menu screen: one hexagon per till, kitchen screen, kiosk, printer, card machine, menu screen and
         the venue hub, grouped by kind, green when working, amber when it needs a look, red when down, grey
         when not linked or not checked yet, each with its mark (a tick, an exclamation mark, a cross, a dash)
@@ -145,58 +154,60 @@ export function Section() {
         the time of its last answer.
       </P>
       <P>
-        <strong>In the previews</strong> (the board pictures in Board designer, a playlist&apos;s and a
-        wall&apos;s preview, the designer) the block shows a venue&apos;s real kit, as its screens do: a
+        <strong>In the previews</strong> (the board pictures on Screen board designer, a playlist&apos;s and a
+        wall&apos;s preview, the designer) the part shows a venue&apos;s real kit, as its screens do: a
         wall&apos;s own venue; for a playlist, the venue whose screens show it (with an <strong>As at</strong>{' '}
         pick when screens at several venues show it); in the designer, the venue picked in{' '}
-        <strong>As at</strong> (at the top, or under Preview in the board&apos;s panel; it starts on your only
-        venue, or on the one whose screens show the board); in Board designer, your only venue or the location
-        picked on Menu screens. Where there is no venue to show (or its kit couldn&apos;t be read just then), or
-        the block shows the tills and other kit and your role can&apos;t see them, it shows{' '}
+        <strong>As at</strong> (above the board; it starts on your only
+        venue, or on the one whose screens show the board); on Screen board designer, the venue picked at the
+        top of Menu screens. Where there is no venue to show (or its kit couldn&apos;t be read just then), or
+        the part shows the tills and other kit and your role can&apos;t see them, it shows{' '}
         <strong>example kit</strong> (Counter 1, Drive thru...) with a yellow <strong>Example kit</strong> tag
-        and a large EXAMPLE across it, so it never passes for the real thing; a block that shows only the menu
-        screens shows the venue&apos;s real ones. The words under a preview, and the block&apos;s panel in the
-        designer, say which it is. The Order status block&apos;s example numbers are marked the same way, the
+        and a large EXAMPLE across it, so it never passes for the real thing; a part that shows only the menu
+        screens shows the venue&apos;s real ones. The words under a preview, and the part&apos;s settings in the
+        designer, say which it is. The Order status part&apos;s example numbers are marked the same way, the
         tag above the Preparing and Ready titles. A screen never shows either.
       </P>
       <P>
-        In the block&apos;s panel: <strong>Which kit</strong> (tap kinds to show only those; none picked shows
-        all of it; with only some picked, the big hexagon is named for them, Tills and printers only, as it
-        counts only those), names on the hexagons, the venue&apos;s health first, what needs attention, the key,{' '}
-        <strong>Large</strong> or <strong>Compact</strong> hexagons (they always fit the block), the size of
+        In the part&apos;s settings: <strong>What it shows</strong> (tap kinds to show only those; none picked
+        shows all of it; with only some picked, the big hexagon is named for them, Tills and printers only, as
+        it counts only those), names on the hexagons, the venue&apos;s health first, what needs attention and
+        the key; and under <strong>Sizes and colours</strong>, <strong>Large</strong> or{' '}
+        <strong>Compact</strong> hexagons (they always fit the part), the size of
         the words under it and the colour of the group names. The words take the board&apos;s fonts and text
-        colour; on a dark board the block takes the dark look.
+        colour; on a dark board the part takes the dark look.
       </P>
       <InfoBox type="warn">
-        The Store status block names the venue&apos;s kit (Drive thru till, Kitchen printer), so put it only on
+        The Store status part names the venue&apos;s kit (Drive thru till, Kitchen printer), so put it only on
         boards for staff screens: the back office, the kitchen, the manager&apos;s office. Don&apos;t put it on a
-        board guests can see. A screen only gets the kit when one of its boards has the block, and it gets
+        board guests can see. A screen only gets the kit when one of its boards has the part, and it gets
         names and states only (no addresses or serial numbers).
       </InfoBox>
       <P>
-        The tills, kitchen screens, kiosks, printers, card machines and venue hub show only when the block was
+        The tills, kitchen screens, kiosks, printers, card machines and venue hub show only when the part was
         placed (or the board last saved) by someone with Store tech access, who can see them on the Device status page.
-        Placed by someone with Screens access only, the block shows the menu screens alone, and says so on the
-        block itself (Tills and other kit hidden: someone with Store tech access must save this board) and in
-        its panel; it shows the rest once someone with Store tech access saves the board. Editing a board
-        doesn&apos;t take that away from a block already on it. When someone with Store tech access opens such
-        a board, the designer draws the block as it will be once saved (all the kit), a yellow line under the
-        top bar says its screens show the menu screens only until then, and <strong>Save</strong> is ready to
-        press, with nothing else to change.
+        Placed by someone with Menu screens access only, the part shows the menu screens alone, and says so on
+        the board itself (Tills and other kit hidden: someone with Store tech access must save this board) and in
+        its settings; it shows the rest once someone with Store tech access saves the board. Changing a board
+        doesn&apos;t take that away from a part already on it. When someone with Store tech access opens such
+        a board, the designer draws the part as it will be once saved (all the kit), a yellow line under the
+        top bar says its screens show the menu screens only until then, and <strong>Save changes</strong> is
+        ready to press, with nothing else to change.
       </P>
       <P>
-        The designer shows the live prices. <strong>Draft prices</strong> shows the menus as saved
-        but not yet published, and <strong>As at</strong> shows a venue&apos;s sold out dishes and its
-        kit in Store status blocks, so you can check how the board will look there. A menu that has never been published
+        The designer shows the prices guests see now. <strong>Prices not live yet</strong>, above the board,
+        shows the menus as saved but not yet published, and <strong>As at</strong> beside it shows a
+        venue&apos;s sold out dishes and its
+        kit in Store status parts, so you can check how the board will look there. A menu that has never been published
         shows nothing on a board until you publish it. Sections set to <strong>Hide
         everywhere</strong> never show.
       </P>
       <P>
-        Sold out dishes are crossed out with <strong>Sold out</strong> (wording in the board
-        settings), or left out if you pick <strong>Leave out</strong> on the block.
+        Sold out dishes are crossed out with <strong>Sold out</strong> (wording in Board
+        settings, Prices and sold out), or left out if you pick <strong>Leave out</strong> on the part.
       </P>
       <P>
-        <strong>Combos on a board.</strong> A Menu list or Featured dish block has{' '}
+        <strong>Combos on a board.</strong> A Menu list or Featured dish part has{' '}
         <strong>Combos</strong>: <strong>Like the menu</strong> shows a combo as its name,
         description and price (&ldquo;from £11.00&rdquo; when choices can cost more);{' '}
         <strong>How to order (steps)</strong> also shows its steps numbered 1, 2, 3, each with
@@ -207,32 +218,32 @@ export function Section() {
 
       <H3>Animation</H3>
       <P>
-        Any block can <strong>come on</strong> with a movement (fade, rise up, drop down, from the
-        left or right, zoom, pop, wipe), taking the time you set and starting after a delay, so
-        blocks can arrive one after another. A block can also keep moving <strong>while on</strong>{' '}
+        Under <strong>Movement</strong>, any part can <strong>come on</strong> with a movement (fade, rise up,
+        drop down, from the left or right, zoom, pop, wipe), taking the time you set and starting after a delay, so
+        parts can arrive one after another. A part can also keep moving <strong>while on</strong>{' '}
         (pulse, float, swing, slow zoom, blink). Press <strong>Play</strong> at the top of the
         designer to watch the board as the screens will show it (videos play and scrolling text
-        moves too); press Stop to place blocks where they end up. In the board settings,{' '}
-        <strong>Play the animations again every</strong> replays the entrances, for a board that
+        moves too); press Stop to place parts where they end up. In Board settings, Movement,{' '}
+        <strong>Move the parts on again every</strong> replays the entrances, for a board that
         stays on for a long time.
       </P>
 
       <H3>Writing a board&apos;s words with Pepper</H3>
       <P>
-        Pepper can write the words on a board for you: headings, text blocks, scrolling text, the
-        title over a menu list and the two column titles of an Order status block. You say what you
+        Pepper can write the words on a board for you: headings, text, scrolling text, the
+        title over a menu list and the two column titles of an Order status part. You say what you
         want; Pepper writes it onto the board; you check it on the board and save it, or put your
         own words back.
       </P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
-          The <strong>Write with Pepper</strong> button (the sparkle, beside Save) opens a row under
-          the top bar for the whole board. Ask for less and Pepper changes less: &quot;only the
+          <strong>Write the words with Pepper</strong>, in the panel beside the board while no part is
+          picked, opens a row under the top bar for the whole board. Ask for less and Pepper changes less: &quot;only the
           scrolling text&quot; or &quot;shorter headings&quot; leaves the rest as it is.
         </li>
         <li>
-          <strong>Write this with Pepper</strong>, under a block&apos;s words (tap the block to open
-          it), writes that block alone. Once Pepper has written it, the button reads{' '}
+          <strong>Write this with Pepper</strong>, under a part&apos;s words (tap the part to open
+          it), writes that part alone. Once Pepper has written it, the button reads{' '}
           <strong>Write it again with Pepper</strong>.
         </li>
         <li>
@@ -242,13 +253,13 @@ export function Section() {
           spelling</strong> add their sentence to the box. Then press <strong>Write it</strong>.
         </li>
         <li>
-          An empty box stays empty unless it is the only box in the block you ask for, or you tick{' '}
+          An empty box stays empty unless it is the only box in the part you ask for, or you tick{' '}
           <strong>Also fill empty boxes</strong>. A menu list with no title of its own shows its
           section&apos;s name, and an Order status column with no title shows Preparing or Ready:
           those count as empty too.
         </li>
         <li>
-          While Pepper writes, the board can&apos;t be changed and Save is off. <strong>Stop
+          While Pepper writes, the board can&apos;t be changed or saved. <strong>Stop
           waiting</strong> gives it back to you: Pepper&apos;s answer is then not put in, but it
           still counts towards the AI allowance.
         </li>
@@ -261,14 +272,14 @@ export function Section() {
           <strong>Undo Pepper&apos;s words</strong> puts your words back. It works until you save,
           open another board, Pepper writes new words again or you close the line with its X. If you
           changed things after Pepper wrote, Undo takes those changes out too (the line says so).
-          Only <strong>Save</strong> saves, and a saved board shows on its screens straight away.
+          Only <strong>Save changes</strong> saves, and a saved board shows on its screens straight away.
         </li>
       </ul>
       <P>
         Pepper writes words, nothing else. It never changes the dishes, prices, descriptions or
         section names (they come from your menus), pictures, colours, fonts, sizes or places, and
-        it adds, removes and moves no block. It reads the dish names of each menu list as the
-        designer shows them (Live prices or Draft prices), so its words can name them.
+        it adds, removes and moves no part. It reads the dish names of each menu list as the
+        designer shows them (the menu guests see now, or the one not live yet), so its words can name them.
       </P>
       <P>
         Whatever Pepper writes, each box it changes is checked before you see it, and a box that
@@ -276,16 +287,16 @@ export function Section() {
         it may be, Pepper never adds a price, an amount, an address or a phone number that
         isn&apos;t already on the board, in a dish&apos;s name or in what you asked for, and never
         an allergen or diet word (vegan, gluten free and the like) that isn&apos;t already in that
-        box or in what you asked for. Pepper only guesses how many words fit a block from its size
+        box or in what you asked for. Pepper only guesses how many words fit a part from its size
         and font, so look at the board before you save.
       </P>
       <P>
-        The words have limits, the same when you type them: 500 characters for a heading, a text
-        block or scrolling text, 120 for a menu list&apos;s title and 40 for a column title.
+        The words have limits, the same when you type them: 500 characters for a heading,
+        text or scrolling text, 120 for a menu list&apos;s title and 40 for a column title.
       </P>
       <P>
         There is no Pepper button when Pepper is switched off or not set up for your group (Pepper
-        &gt; Settings), when your role has no Pepper access, or with only View on Menu Screens. Each
+        &gt; Settings), when your role has no Pepper access, or with only View on Menu screens. Each
         time you press Write it counts towards your group&apos;s AI allowance and your own daily
         share of it; in Reports, Pepper&apos;s model requests lists it under What for as Pepper in
         the menu screen designer.
@@ -294,16 +305,17 @@ export function Section() {
       <H3>Playlists and times of day</H3>
       <P>
         <strong>Screen playlists</strong>: a playlist is a list of boards that take turns, each for the seconds you
-        set (drag to reorder). <strong>Set times and dates</strong> on a board to show it only
+        set (drag to reorder). Each playlist says in a sentence what it does (Breakfast from 07:00 until 11:00,
+        then Lunch until 15:00). <strong>Set times and dates</strong> on a board to show it only
         then, for example a breakfast board 07:00 to 11:00 and a lunch board 11:00 to 15:00. A time
         ends just before its end time, so the lunch board takes over at exactly 11:00. Boards with
         no times show all the time. When nothing is on, the screen goes black. Times are the
         venue&apos;s time. Save the playlist, then pick it for a screen.
       </P>
       <P>
-        Each board <strong>comes on with</strong> a transition (cut, fade, slide in from either
+        Each board <strong>comes on with</strong> a movement (cut, fade, slide in from either
         side, slide up or down, zoom, wipe) at the speed you pick. A board with a video offers{' '}
-        <strong>Video length</strong> to show it for exactly as long as its video. The{' '}
+        <strong>As long as its video</strong> to show it for exactly that long. The{' '}
         <strong>Preview</strong> under the list plays the boards with their transitions (up to 5
         seconds each, so you can check quickly). Screens with the same playlist change boards at
         the same moment.
@@ -318,9 +330,9 @@ export function Section() {
         <li>Add each screen as usual (the Menu screens page).</li>
         <li><strong>Screen walls → New wall</strong>: name it and pick how many screens across and down.</li>
         <li>Under <strong>Which screen goes where</strong>, pick each screen as you look at the wall (left, right, top left ...).</li>
-        <li><strong>Gap between screens</strong>: how much of the picture hides behind the frames where two screens meet, so lines and text stay straight across (0 for frameless screens).</li>
-        <li>Press <strong>Make a board this size</strong> (the wall&apos;s size: two Full HD screens side by side make 3840 x 1080, plus the gap), then <strong>Design</strong> it. The designer shows dashed lines where the screens meet, so nothing important sits on a join.</li>
-        <li>Pick the board (or a playlist of wall-sized boards) under <strong>Shows</strong> and save the wall. The preview shows which part each screen gets.</li>
+        <li>Under <strong>Frames and venue</strong>, <strong>Hidden where two screens meet</strong> is how much of the picture hides behind the frames, so lines and text stay straight across (0 for frameless screens).</li>
+        <li>Under <strong>What it shows</strong>, press <strong>Make a board</strong>: it is the wall&apos;s size (two Full HD screens side by side make 3840 x 1080, plus what is hidden). Save the wall, then <strong>Design it</strong>. The designer shows dashed lines where the screens meet, so nothing important sits on a join.</li>
+        <li>Or pick a board (or a playlist of wall-sized boards) there and save the wall. The preview shows which part each screen gets.</li>
       </ol>
       <P>
         A screen on a wall shows the wall&apos;s board instead of its own; take it off the wall
@@ -340,8 +352,8 @@ export function Section() {
         that missed the change catches up within half a minute.
       </P>
       <InfoBox type="tip">
-        Changing a board or playlist reaches the screens within seconds. If a screen seems stuck,
-        <strong> Reload</strong> it from the list, or check it&apos;s online.
+        Changing a board or playlist reaches the screens within seconds. If a screen seems stuck, open its
+        settings and press <strong>Load it again</strong>, or check it&apos;s online.
       </InfoBox>
     </section>
   )

@@ -3,20 +3,25 @@
 // Store tech > Till roles (company-wide): what each role may do on the
 // till. Anything a role doesn't allow can still be done when someone whose
 // role has "Approve for others" types their PIN. The permission list is
-// shared/pos/permissions.js, the same one the till and the server check.
+// shared/pos/permissions.js, the same one the till and the server check;
+// its groups on this page are ROLE_GROUPS (tillWords.js).
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Pencil } from 'lucide-react'
+import { Pencil, Plus, ShieldCheck } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { POS_PERMISSIONS } from '@shared/pos/permissions.js'
-import { Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Btn, NumberBox, Toggle } from './shared'
+import { Btn, Check, EmptyPage, ErrorNote, Field, IconBtn, NumberBox, inputCls } from '@/components/kit'
+import { EditWindow, GoTo } from './shared'
+import { TechPage } from './TechPage'
+import { roleGroups, roleSays, rolesSentence } from './tillWords'
 
-function RoleModal({ venueId, role, onClose }) {
+function RoleModal({ role, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [name, setName] = useState(role?.name || '')
-  const [perms, setPerms] = useState(role?.permissions || { discount_max_pct: 0 })
+  const [start] = useState({ name: role?.name || '', perms: role?.permissions || { discount_max_pct: 0 } })
+  const [name, setName] = useState(start.name)
+  const [perms, setPerms] = useState(start.perms)
+  const set = patch => setPerms(p => ({ ...p, ...patch }))
   const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup'] })
   const save = useMutation({
     mutationFn: () => role
@@ -26,62 +31,74 @@ function RoleModal({ venueId, role, onClose }) {
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/pos/roles/${role.id}`), onSuccess: () => { refresh(); onClose() } })
   return (
-    <Modal title={role ? 'Edit ' + role.name : 'Add a till role'} onClose={onClose}
-      footer={<>
-        <Btn variant="primary" className="flex-1" disabled={!name.trim() || save.isPending} onClick={() => save.mutate()}>
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </Btn>
-        {role && <ConfirmDelete label="Delete role" onConfirm={() => remove.mutate()} disabled={remove.isPending} />}
-      </>}>
-      <Field label="Name"><input className={inputCls} value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="e.g. Supervisor" /></Field>
-      <Field label="Discounts up to (%)" hint="The biggest discount they can type in (Type a discount, below) without a manager. 0: none; 100: any. Discounts from the Discounts list say themselves whether they need a manager.">
-        <NumberBox value={perms.discount_max_pct ?? 0} max={100} onChange={v => setPerms(p => ({ ...p, discount_max_pct: v ?? 0 }))} ariaLabel="Discounts up to percent" />
-      </Field>
-      <div className="divide-y rounded-xl border px-3">
-        {POS_PERMISSIONS.map(p => (
-          <Toggle key={p.key} label={p.label} hint={p.hint} checked={!!perms[p.key]} onChange={v => setPerms(x => ({ ...x, [p.key]: v }))} />
-        ))}
-      </div>
-      <ErrorNote error={save.error || remove.error} />
-    </Modal>
+    <EditWindow title={role ? role.name : 'New till role'} isNew={!role} saveLabel={role ? 'Save changes' : 'Add the role'} onClose={onClose}
+      dirty={name !== start.name || JSON.stringify(perms) !== JSON.stringify(start.perms)} problem={name.trim() ? null : 'Give it a name.'}
+      save={save} onSave={() => save.mutate()}
+      remove={role && {
+        label: 'Delete it', title: 'Delete ' + role.name + '?', yes: 'Yes, delete it', mutation: remove,
+        text: 'A role someone has can\'t be deleted: give them another first, on Till staff and PINs.',
+      }}>
+      <Field label="Name"><input className={inputCls} value={name} maxLength={60} autoFocus={!role} onChange={e => setName(e.target.value)} placeholder="e.g. Supervisor" /></Field>
+      <p className="text-sm">Everyone signed in can take orders and payments. This role can also:</p>
+      {roleGroups().map(g => (
+        <fieldset key={g.key}>
+          <legend className="text-base font-extrabold">{g.title}</legend>
+          {g.items.map(p => p.key === 'open_discount' ? (
+            <div key={p.key}>
+              <Check label={p.label} checked={!!perms[p.key]} onChange={v => set({ [p.key]: v })}
+                hint="One that isn't on the Discounts list. Without it a manager types their PIN. The list says itself which of its discounts need a manager." />
+              {perms[p.key] && (
+                <div className="flex flex-wrap items-center gap-2 pl-8 pb-2 text-sm" role="group" aria-label="The biggest discount they can type">
+                  Up to <NumberBox value={perms.discount_max_pct ?? 0} max={100} onChange={v => set({ discount_max_pct: v ?? 0 })} ariaLabel="Discounts up to percent" className="w-20" /> % off
+                  {!perms.discount_max_pct && <span className="basis-full text-amber-800">At 0% they can type none. Say how much.</span>}
+                </div>
+              )}
+            </div>
+          ) : (
+            <Check key={p.key} label={p.label} hint={p.hint} checked={!!perms[p.key]} onChange={v => set({ [p.key]: v })} />
+          ))}
+        </fieldset>
+      ))}
+      <p className="text-sm text-muted-foreground">Tills change straight away for everyone with this role.</p>
+    </EditWindow>
   )
 }
 
-export default function RolesSection({ venueId, setup }) {
+export default function RolesSection({ setup, canManage = true }) {
   const api = useApi()
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null)
   const defaults = useMutation({ mutationFn: () => api.post('/pos/roles/defaults', {}), onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup'] }) })
-  const summary = r => {
-    const on = POS_PERMISSIONS.filter(p => r.permissions[p.key]).map(p => p.label.toLowerCase())
-    // A typed discount's limit belongs with Type a discount.
-    const on2 = on.map(w => (w === 'type a discount' && r.permissions.discount_max_pct ? 'type a discount up to ' + r.permissions.discount_max_pct + '%' : w))
-    return on2.join(', ') || 'Orders and payments only'
-  }
+  const { roles } = setup
   return (
-    <Section title="Till roles" hint="Shared by every venue. Something a role doesn't allow can still be done when a person allowed to approve types their PIN."
-      actions={<Btn variant="primary" onClick={() => setEditing('new')}><Plus className="w-4 h-4" /> Add</Btn>}>
-      {!setup.roles.length && (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm text-muted-foreground flex-1">No till roles yet.</p>
-          <Btn onClick={() => defaults.mutate()} disabled={defaults.isPending}>Add Server, Supervisor and Manager</Btn>
-        </div>
+    <TechPage says={rolesSentence(roles)}
+      tools={canManage && roles.length > 0 && <Btn kind="main" onClick={() => setEditing('new')}><Plus className="w-4 h-4" /> New role</Btn>}>
+      <ErrorNote error={defaults.error} />
+      {!roles.length && (
+        <EmptyPage icon={ShieldCheck} title="No till roles yet" text="A role says what someone may do on a till without a manager: take off sent items, refund, close the day.">
+          {canManage && <Btn kind="main" onClick={() => defaults.mutate()} busy={defaults.isPending}>Add Server, Supervisor and Manager</Btn>}
+          {canManage && <Btn onClick={() => setEditing('new')}>Add one of your own</Btn>}
+        </EmptyPage>
       )}
-      {!!setup.roles.length && (
+      {roles.length > 0 && (
         <div className="rounded-xl border divide-y">
-          {setup.roles.map(r => (
-            <div key={r.id} className="flex items-center gap-3 px-3 py-2">
+          {roles.map(r => (
+            <div key={r.id} className="flex items-center gap-3 px-4 py-2 min-h-[64px]" data-testid="role-row" data-name={r.name}>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium">{r.name}</p>
-                <p className="text-xs text-muted-foreground">{summary(r)}</p>
+                <p className="text-base font-semibold break-words">{r.name}</p>
+                <p className="text-sm text-muted-foreground">{roleSays(r.permissions)}</p>
               </div>
-              <Btn onClick={() => setEditing(r)} title={'Edit ' + r.name}><Pencil className="w-4 h-4" /></Btn>
+              {canManage && <IconBtn icon={Pencil} label={'Change ' + r.name} onClick={() => setEditing(r)} />}
             </div>
           ))}
         </div>
       )}
-      <ErrorNote error={defaults.error} />
-      {editing && <RoleModal venueId={venueId} role={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
-    </Section>
+      <p className="text-sm text-muted-foreground">
+        What a role doesn&apos;t allow can still be done when someone who can approve types their PIN.
+        Give people their role on <GoTo to="/pos/staff">Till staff and PINs</GoTo>.
+        What needs a manager whatever the role is on <GoTo to="/pos/receipts">Receipts and payments</GoTo>.
+      </p>
+      {editing && <RoleModal role={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+    </TechPage>
   )
 }

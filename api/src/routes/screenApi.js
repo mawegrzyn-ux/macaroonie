@@ -79,9 +79,9 @@ const lastSeen = new Map()
 
 async function requireScreen(req, reply) {
   const m = /^Screen ([0-9a-f-]{36})\.([A-Za-z0-9_-]{20,})$/i.exec(req.headers.authorization || '')
-  if (!m) return reply.code(401).send({ error: 'This screen isn\'t paired', code: 'not_paired' })
+  if (!m) return reply.code(401).send({ error: 'This screen isn\'t linked', code: 'not_paired' })
   const s = await verifyScreen(m[1], m[2])
-  if (!s) return reply.code(401).send({ error: 'This screen isn\'t paired (or was removed)', code: 'not_paired' })
+  if (!s) return reply.code(401).send({ error: 'This screen isn\'t linked (or was removed)', code: 'not_paired' })
   if (!s.screens_enabled) return reply.code(403).send({ error: 'Menu screens are switched off for this restaurant', code: 'screens_off' })
   req.screen = s
   req.tenantId = s.tenant_id

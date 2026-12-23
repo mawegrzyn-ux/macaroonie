@@ -893,7 +893,7 @@ Chrome, as an installed PWA.
   so Till 1 at a location can send to that location's bar station: decided by names, Till 1 at
   Ware goes to Ware's Bar and Till 1 at Hertford to Hertford's.
 - **Except links** (migration 204, 24 Oct 2026): a link's filter can be turned round
-  (`exclude`, All except these in the designer): the link takes every dish none of its entries
+  (`exclude`, All but some in the designer): the link takes every dish none of its entries
   names (Orders in > Wok, all except Drinks and Desserts). It ranks after every filter that names
   the dish and before links for every dish, so a link for every dish beside it takes what it leaves
   out; with nothing listed it is a link for every dish. In a shared flow an excepted name a
@@ -973,7 +973,7 @@ nothing changes for the devices.
 
 ### 9.4 The kitchen test bench (17 Oct 2026)
 
-Store tech > Kitchen screens > Test the kitchen opens every kitchen screen of a venue on one
+Store tech > Kitchen screens > Open the test kitchen opens every kitchen screen of a venue on one
 page, scaled down, with a pretend kitchen in the browser (`shared/pos/kitchenBench.js`,
 `pos/src/kitchen/Bench.jsx`). The screens are the real kitchen app in frames; the bench answers
 their `/pos-api` calls and pushes with the same rules the sequencer runs, so a flow can be tried

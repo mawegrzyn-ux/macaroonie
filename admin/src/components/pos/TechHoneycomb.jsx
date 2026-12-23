@@ -1,6 +1,6 @@
 // src/components/pos/TechHoneycomb.jsx
 //
-// The Tech board as a honeycomb (28 Nov 2026), loaded only when it is shown
+// Device status as a honeycomb (28 Nov 2026), loaded only when it is shown
 // (TechBoardSection.jsx, React.lazy): the hexagons drawn by shared/techHex.js
 // from the tile model of shared/techBoard.js, the same drawing the menu
 // screen Store status block uses. Each hexagon is a button (data-tile = the
@@ -11,33 +11,39 @@
 // is the full screen view for a back office TV or tablet: the Fullscreen API
 // on its own element, else a view over the whole window (iPhone and iPad
 // Safari have no Fullscreen API for elements), dark, the venue's name and
-// time, the platform's light, Escape or Close to leave. Both are dialogs:
-// the focus goes in when they open, Tab stays inside, and closing gives it
-// back (a tile's details to its hexagon in the same view, full screen to
-// the Full screen button).
+// time, the platform's light, Escape or Close to leave. The details are the
+// kit's drawer, drawn inside the full screen view when that is open: the
+// focus goes back to the hexagon it came from.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { X, ChevronRight, RefreshCw } from 'lucide-react'
+import { X, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { honeycomb, fitSize, honeycombParts, legendHtml, iconSvg, markSvg, TECH_HEX_CSS } from '@shared/techHex.js'
-import { TECH_KIND, TONE_LABELS, agoText } from '@shared/techBoard.js'
+import { Btn, Drawer, btnCls } from '@/components/kit'
+import { honeycomb, fitSize, honeycombParts, legendHtml, markSvg, TECH_HEX_CSS } from '@shared/techHex.js'
+import { TECH_KIND } from '@shared/techBoard.js'
+import { Facts, ToneMark } from './deviceParts'
+import { agoWords, boardSentence, tileFacts, tileNeeds, tileSays } from './deviceWords'
 
 // The admin's colours for the labels around the hexagons (the fills are the
 // states' own, shared/techHex.js HEX_COLOURS).
 const ADMIN_CSS = `
 .tech-hex { --hx-text: hsl(var(--foreground)); --hx-sub: hsl(var(--muted-foreground)); --hx-focus: hsl(var(--primary)); }
 .tech-hex.is-dark { --hx-text: #e5e7eb; --hx-sub: #a3aebf; --hx-focus: #93c5fd; color: #e5e7eb; }
-.tech-hex .hx-legend { font-size: 13px; }
-.tech-full .hx-legend { font-size: clamp(13px, 1.1vw, 20px); }
+.tech-hex .hx-legend { font-size: 14px; }
+.tech-full .hx-legend { font-size: clamp(14px, 1.1vw, 20px); }
+/* Nothing under 13 px, however many hexagons there are. */
+.tech-hex .hx-label { font-size: max(0.24em, 15px); max-height: none; }
+.tech-hex .hx-badge { font-size: max(0.82em, 13px); }
+.tech-hex .hx-name { font-size: max(0.2em, 13px); }
+.tech-hex .hx-word { font-size: max(0.18em, 13px); }
+.tech-hex .hx-seen { font-size: max(0.15em, 13px); max-width: 84%; }
+.tech-hex .hx-health .hx-title { font-size: max(0.18em, 15px); }
+.tech-hex .hx-health .hx-counts, .tech-hex .hx-health .hx-plat { font-size: max(0.13em, 13px); }
 `
 export function HexStyles() {
   return <style>{TECH_HEX_CSS + ADMIN_CSS}</style>
 }
-
-const cssEscape = s => (window.CSS?.escape ? window.CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'))
-/** The hexagon of this key inside root (the page's board or the full screen view, never the other). */
-export const tileIn = (root, key) => (root && key ? root.querySelector('[data-tile="' + cssEscape(key) + '"]') : null)
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]'
 /** Keep Tab inside root (a dialog): from the last to the first and back, and in from outside. */
@@ -77,15 +83,16 @@ export function Honeycomb({ model, now, selected, onOpen, fit = false, dark = fa
   const box = useBox(ref)
   const parts = useMemo(() => {
     if (!box.w || !model) return null
-    const narrow = box.w < 560
-    const base = narrow ? 54 : 66
+    const base = 78
     const layout = fit ? honeycomb(model, { aspect: box.w / Math.max(1, box.h) }) : honeycomb(model, { maxWidth: box.w / base })
-    const size = fit ? fitSize(layout, box.w, box.h, 230) : Math.min(narrow ? 76 : base, box.w / Math.max(1, layout.width))
+    const size = fit ? fitSize(layout, box.w, box.h, 230) : Math.min(base, box.w / Math.max(1, layout.width))
     return honeycombParts(model, layout, { size, now, selected, dark })
   }, [model, box.w, box.h, fit, now, selected, dark])
   const onClick = e => {
     const el = e.target.closest('[data-tile]')
-    if (el && ref.current?.contains(el)) onOpen(el.dataset.tile, el)
+    if (!el || !ref.current?.contains(el)) return
+    el.focus()   // Safari leaves a tapped button without it: the details give it back here
+    onOpen(el.dataset.tile)
   }
   return (
     <div ref={ref} onClick={onClick} data-testid="tech-hex"
@@ -94,6 +101,7 @@ export function Honeycomb({ model, now, selected, onOpen, fit = false, dark = fa
         <div className={parts.cls} style={parts.style}>
           {parts.labels.map(l => <div key={l.key} className="hx-label" data-group={l.key} style={l.style} dangerouslySetInnerHTML={{ __html: l.html }} />)}
           {parts.tiles.map(t => (
+            // kit-ok: a hexagon of the picture
             <button key={t.key} type="button" className={t.cls} data-tile={t.key} data-tone={t.tone} data-kind={t.kind || undefined} style={t.style}
               aria-label={t.label} aria-haspopup="dialog" aria-expanded={t.selected} dangerouslySetInnerHTML={{ __html: t.html }} />
           ))}
@@ -108,7 +116,8 @@ export function Legend({ model }) {
   return <div data-testid="tech-legend" dangerouslySetInnerHTML={{ __html: legendHtml(model) }} />
 }
 
-function Chip({ tone, children, className, style }) {
+/** A state in its hexagon's own colour, with its mark. */
+function ToneChip({ tone, children, className, style }) {
   const fill = { ok: 'bg-[#15803d] text-white', warn: 'bg-[#fbbf24] text-[#1c1917]', bad: 'bg-[#b91c1c] text-white', muted: 'bg-[#cbd5e1] text-[#1e293b]' }[tone]
   return (
     <span className={cn('inline-flex items-center gap-[0.4em] rounded-full px-[0.75em] py-[0.3em] text-sm font-semibold', fill, className)} style={style} data-tone={tone}>
@@ -118,108 +127,62 @@ function Chip({ tone, children, className, style }) {
   )
 }
 
-/**
- * A tile's details (or the venue's health, key 'health'), over the page or
- * inside the full screen view (inside). Escape or Close closes it and gives
- * the focus back to the hexagon that opened it, in the view it is in (the
- * nearest [data-tech-scope]: the page's board or the full screen view).
- */
-export function TileSheet({ openKey, model, now, onClose, onOpen, inside = false, dark = false }) {
-  const rootRef = useRef(null)
-  const dialogRef = useRef(null)
-  const closeRef = useRef(null)
-  const tile = openKey === 'health' ? null : model?.tiles.find(t => t.key === openKey)
-  const show = openKey === 'health' || !!tile
-  const close = useCallback(() => {
-    const scope = rootRef.current?.parentElement?.closest('[data-tech-scope]')
-    const key = openKey
-    onClose()
-    if (key && scope) requestAnimationFrame(() => tileIn(scope, key)?.focus())
-  }, [openKey, onClose])
-  useEffect(() => {
-    if (!show) return undefined
-    closeRef.current?.focus()
-    const onKey = e => {
-      if (e.key === 'Escape') { e.stopPropagation(); close() } else trapTab(e, dialogRef.current)
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [show, openKey, close])
-  if (!show) return null
-  const kind = tile ? TECH_KIND[tile.kind] : null
-  const h = model.health
-  return (
-    <div ref={rootRef} className={cn(inside ? 'absolute' : 'fixed', 'inset-0 z-[70] flex justify-end')} data-testid="tech-sheet">
-      <button type="button" tabIndex={-1} aria-label="Close" onClick={close} className="absolute inset-0 bg-black/40 cursor-default" />
-      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="tech-sheet-title"
-        className={cn('relative w-full sm:max-w-sm h-full overflow-y-auto shadow-2xl', dark ? 'bg-[#111827] text-[#e5e7eb]' : 'bg-background text-foreground')}>
-        <div className={cn('flex items-center gap-3 pl-4 pr-2 py-2', dark ? 'border-b border-white/10 bg-white/5' : 'section-head')}>
-          <span className="inline-flex w-6 h-6 shrink-0 [&>svg]:w-6 [&>svg]:h-6 [&>svg]:fill-none [&>svg]:stroke-current [&>svg]:[stroke-width:2]"
-            dangerouslySetInnerHTML={{ __html: iconSvg(tile ? tile.icon : 'health', 'hx-sicon') }} />
-          <div className="min-w-0 flex-1">
-            <h3 id="tech-sheet-title" className="font-semibold text-base break-words">{tile ? tile.name : 'The venue overall'}</h3>
-            <p className={cn('text-xs', dark ? 'text-[#a3aebf]' : 'text-muted-foreground')}>{kind ? kind.one : h.words}</p>
-          </div>
-          <button ref={closeRef} type="button" onClick={close} aria-label="Close the details"
-            className={cn('shrink-0 inline-flex items-center justify-center w-12 h-12 rounded-lg touch-manipulation', dark ? 'hover:bg-white/10' : 'hover:bg-muted')}>
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-        {tile ? (
-          <div className="p-4 space-y-4">
-            <div className="space-y-2">
-              <Chip tone={tile.tone}>{tile.word}</Chip>
-              <p className="text-sm break-words" data-testid="tech-sheet-status">{tile.status}</p>
-              {tile.detail && <p className={cn('text-sm break-words', dark ? 'text-[#a3aebf]' : 'text-muted-foreground')}>{tile.detail}</p>}
-            </div>
-            {tile.facts.length > 0 && (
-              <dl className={cn('rounded-lg border divide-y text-sm', dark ? 'border-white/15 divide-white/10 bg-transparent' : '')}>
-                {tile.facts.map(f => (
-                  <div key={f.label} className="flex gap-3 px-3 py-2">
-                    <dt className={cn('w-32 shrink-0', dark ? 'text-[#a3aebf]' : 'text-muted-foreground')}>{f.label}</dt>
-                    <dd className="min-w-0 flex-1 break-words font-medium">{f.value}</dd>
-                  </div>
+const COUNTS = [['ok', 'Working'], ['bad', 'Not working'], ['warn', 'Need a look'], ['muted', 'Not linked or not checked']]
+
+/** A tile's details, or the venue's health (key 'health'), in a drawer over the page or inside the full screen view. */
+export function TileSheet({ openKey, model, now, onClose, onOpen }) {
+  const health = openKey === 'health'
+  const tile = health ? null : model?.tiles.find(t => t.key === openKey)
+  if (!health && !tile) return null
+  if (health) {
+    const h = model.health
+    return (
+      <div data-testid="tech-sheet" className="text-foreground">
+        <Drawer title="The whole venue" onClose={onClose} dirty={false}>
+          <p className="text-sm">{boardSentence(model, now)}</p>
+          <ul className="grid grid-cols-2 gap-2 text-sm">
+            {COUNTS.map(([t, words]) => (
+              <li key={t} className="rounded-xl bg-muted px-4 py-3"><span className="block text-xl font-bold tabular-nums">{h.counts[t]}</span>{words}</li>
+            ))}
+          </ul>
+          {h.platform && <p className="flex items-center gap-2 text-sm font-semibold"><ToneMark tone={h.platform.tone} />{h.platform.text}.</p>}
+          {model.attention.length > 0 && (
+            <div>
+              <p className="text-base font-semibold mb-2">Needs a look</p>
+              <div className="rounded-xl border divide-y overflow-hidden">
+                {model.attention.map(t => (
+                  // kit-ok: a whole row that opens a device's details
+                  <button key={t.key} type="button" onClick={() => onOpen(t.key)} className="block w-full text-left min-h-[52px] px-4 py-2 text-sm bg-background touch-manipulation hover:bg-muted">
+                    <span className="font-semibold">{t.name}</span> {tileNeeds(t, now).does}.
+                  </button>
                 ))}
-              </dl>
-            )}
-            <Link to={tile.link} onClick={onClose} data-testid="tech-sheet-link"
-              className="flex items-center justify-between gap-2 min-h-[48px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation">
-              Open {kind.label} <ChevronRight className="w-4 h-4" />
-            </Link>
-          </div>
-        ) : (
-          <div className="p-4 space-y-4">
-            <Chip tone={h.tone}>{h.title}</Chip>
-            <ul className="grid grid-cols-2 gap-2 text-sm">
-              {['ok', 'bad', 'warn', 'muted'].map(t => (
-                <li key={t} className={cn('rounded-lg border px-3 py-2', dark && 'border-white/15 bg-transparent')}>
-                  <span className="block text-xl font-bold tabular-nums">{h.counts[t]}</span>{TONE_LABELS[t]}
-                </li>
-              ))}
-            </ul>
-            {h.platform && <p className="text-sm"><Chip tone={h.platform.tone} className="mr-2">Macaroonie {h.platform.word.toLowerCase()}</Chip></p>}
-            {h.platform && <p className={cn('text-sm', dark ? 'text-[#a3aebf]' : 'text-muted-foreground')}>{h.platform.text}</p>}
-            {model.attention.length > 0 && (
-              <div>
-                <p className="text-sm font-semibold mb-1">Needs attention</p>
-                <ul className="space-y-1">
-                  {model.attention.map(t => (
-                    <li key={t.key}>
-                      <button type="button" onClick={() => onOpen(t.key)}
-                        className={cn('w-full text-left min-h-[48px] px-3 rounded-lg border text-sm touch-manipulation', dark ? 'border-white/15 bg-transparent hover:bg-white/10' : 'hover:bg-muted')}>
-                        <span className="font-medium">{t.name}</span>: {t.status}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
               </div>
-            )}
+            </div>
+          )}
+        </Drawer>
+      </div>
+    )
+  }
+  const kind = TECH_KIND[tile.kind]
+  const need = tileNeeds(tile, now)
+  return (
+    <div data-testid="tech-sheet" className="text-foreground">
+      <Drawer title={tile.name} subtitle={kind.one} onClose={onClose} dirty={false}
+        footer={<><Link to={tile.link} onClick={onClose} data-testid="tech-sheet-link" className={btnCls('main')}>Open {kind.label}</Link><Btn onClick={onClose}>Close</Btn></>}>
+        <div className="flex gap-3">
+          <ToneMark tone={tile.tone} />
+          <div className="text-sm min-w-0 break-words">
+            <p className="font-semibold" data-testid="tech-sheet-status">{tileSays(tile, now)}</p>
+            {need && <p>{need.todo}</p>}
           </div>
-        )}
-      </section>
+        </div>
+        <Facts rows={tileFacts(tile, now).map(f => [f.label, f.value])} />
+      </Drawer>
     </div>
   )
 }
+
+const ON_DARK = 'border-white/30 bg-transparent text-white hover:bg-white/10 office:hover:bg-white/10'
 
 /** Today's time at the venue, HH:MM. */
 function clock(now, tz) {
@@ -267,30 +230,25 @@ export function FullBoard({ model, now, venueName, timezone, checkedAt, fetching
   }, [])
   const p = model?.health.platform
   return (
+    // kit-ok: the picture on a whole TV, not a window over the page
     <div ref={ref} className="tech-full tech-hex is-dark fixed inset-0 z-[60] flex flex-col overflow-hidden" style={{ background: '#0b1220', color: '#e5e7eb' }}
-      data-testid="tech-full" data-tech-scope="full" role="dialog" aria-modal="true" aria-label="Device status, full screen">
+      data-testid="tech-full" role="dialog" aria-modal="true" aria-label="Device status, full screen">
       <HexStyles />
       <header className="flex flex-wrap items-center gap-x-6 gap-y-2 px-[2vw] py-[1.2vh] border-b border-white/10">
         <div className="min-w-0">
           <h2 className="font-bold leading-tight" style={{ fontSize: 'clamp(20px, 2.2vw, 44px)' }}>{venueName || 'Device status'}</h2>
-          <p className="text-[#a3aebf]" style={{ fontSize: 'clamp(12px, 0.95vw, 18px)' }}>Checked {agoText(checkedAt, now)}; it checks again every 30 seconds.</p>
+          <p className="text-[#a3aebf]" style={{ fontSize: 'clamp(13px, 0.95vw, 18px)' }}>Checked {agoWords(checkedAt, now)}, and again every 30 seconds.</p>
         </div>
         <span className="font-bold tabular-nums" style={{ fontSize: 'clamp(22px, 2.6vw, 52px)' }} data-testid="tech-full-clock">{clock(time, timezone)}</span>
         {p && (
           <span className="inline-flex items-center gap-2 font-semibold" data-testid="tech-full-platform">
             {/* The chip's own size, so it grows on a TV as the rest of the header does. */}
-            <Chip tone={p.tone} style={{ fontSize: 'clamp(13px, 1.1vw, 22px)' }}>Macaroonie {p.word.toLowerCase()}</Chip>
+            <ToneChip tone={p.tone} style={{ fontSize: 'clamp(13px, 1.1vw, 22px)' }}>Macaroonie {p.word.toLowerCase()}</ToneChip>
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
-          <button type="button" onClick={onRefresh} disabled={fetching} aria-label="Check now"
-            className="inline-flex items-center justify-center w-12 h-12 rounded-lg border border-white/20 bg-transparent hover:bg-white/10 touch-manipulation disabled:opacity-50">
-            <RefreshCw className={cn('w-5 h-5', fetching && 'animate-spin')} />
-          </button>
-          <button ref={closeBtn} type="button" onClick={onClose} data-testid="tech-full-close"
-            className="inline-flex items-center gap-2 h-12 px-4 rounded-lg border border-white/20 bg-transparent hover:bg-white/10 text-sm font-medium touch-manipulation">
-            <X className="w-5 h-5" /> Close
-          </button>
+          <Btn onClick={onRefresh} disabled={fetching} title="Check now" className={cn(ON_DARK, 'w-12 px-0')}><RefreshCw className={cn('w-5 h-5', fetching && 'animate-spin')} /></Btn>
+          <Btn ref={closeBtn} onClick={onClose} data-testid="tech-full-close" className={ON_DARK}><X className="w-5 h-5" /> Close</Btn>
         </div>
       </header>
       {/* Not a <main>: the shell's own main holds the page. */}
@@ -301,24 +259,23 @@ export function FullBoard({ model, now, venueName, timezone, checkedAt, fetching
         {attention}
         <Legend model={model} />
       </footer>
-      <TileSheet openKey={openKey} model={model} now={now} inside dark onClose={closeSheet} onOpen={setOpenKey} />
+      <TileSheet openKey={openKey} model={model} now={now} onClose={closeSheet} onOpen={setOpenKey} />
     </div>
   )
 }
 
-/** The honeycomb on the page: hexagons, the key, and the sheet. */
-export default function HexBoard({ model, now, openKey, setOpenKey, closeSheet, dark }) {
+/** The honeycomb on the page: the hexagons and the key. */
+export default function HexBoard({ model, now, openKey, setOpenKey, dark }) {
   return (
-    <div className={cn('tech-hex rounded-lg border overflow-hidden', dark ? 'is-dark' : 'bg-background')}
-      style={dark ? { background: '#0f172a', borderColor: '#1e293b' } : undefined} data-testid="tech-hex-board" data-tech-scope="page" data-theme={dark ? 'dark' : 'light'}>
+    <div className={cn('tech-hex rounded-xl border overflow-hidden', dark ? 'is-dark' : 'bg-background')}
+      style={dark ? { background: '#0f172a', borderColor: '#1e293b' } : undefined} data-testid="tech-hex-board" data-theme={dark ? 'dark' : 'light'}>
       <HexStyles />
-      <div className="px-3 sm:px-4 pt-3 pb-4">
+      <div className="px-3 sm:px-4 pt-4 pb-4">
         <Honeycomb model={model} now={now} dark={dark} selected={openKey} onOpen={setOpenKey} />
       </div>
       <div className={cn('px-4 py-3 border-t', dark ? 'border-white/10' : '')}>
         <Legend model={model} />
       </div>
-      <TileSheet openKey={openKey} model={model} now={now} dark={dark} onClose={closeSheet} onOpen={setOpenKey} />
     </div>
   )
 }

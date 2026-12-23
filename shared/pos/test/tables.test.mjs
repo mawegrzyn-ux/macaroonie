@@ -111,7 +111,7 @@ test('join refuses: bad shapes, the main table, another venue\'s table, a tab, a
   assert.equal(v.run('check.tables_joined', { table_ids: [T4] }, { check_id: a }).code, 'invalid')
   const other = v.run('check.tables_joined', { table_ids: [uuid()] }, { check_id: a })
   assert.equal(other.code, 'table')
-  assert.match(other.error, /isn't one of this location's/)
+  assert.match(other.error, /isn't one of this venue's/)
 
   const tab = v.open(null, { tab_name: 'Smith' })
   assert.equal(v.run('check.tables_joined', { table_ids: [T5] }, { check_id: tab }).code, 'no_table')

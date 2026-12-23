@@ -27,9 +27,9 @@ export function Section() {
 
       <H3>Setting up (Store tech → Kiosks)</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Kiosk designs</strong> have their own page, Store tech → <strong>Kiosk designer</strong> (the Kiosks page has a card that opens it): <strong>New design</strong> opens the design editor (below). Designs are shared by every venue. A kiosk uses the design picked for it, or the first design. <strong>Copy</strong> makes a copy to try changes on; a design a kiosk uses can't be deleted.</li>
-        <li><strong>Add a kiosk</strong>: its name, its <strong>revenue stream</strong> (the stream's order types are the kiosk's Staying or going? buttons, and the stream decides whether it asks for a name or a tent number), its design, its <strong>card machine</strong> (see Card machines; none = guests pay at the counter) and the receipt printer.</li>
-        <li>On the screen, open the kiosk address (kiosk.macaroonie.com, shown on the tab) in Chrome: it shows a code. Type that code in the Add a kiosk window (or scan its QR code with a phone), and set the address as the kiosk browser's start page. For a screen guests can't leave, run Chrome in kiosk mode or use a kiosk browser (such as Fully Kiosk). <strong>New device</strong> on the kiosk's row moves it to another screen; the old one stops.</li>
+        <li>Make a design first, on Store tech → <strong>Kiosk designer</strong>: <strong>New design</strong> opens the design editor (below). Designs are shared by every venue. The page shows each design&apos;s start screen, which kiosks show it and when it was last changed. A kiosk shows the design picked for it, or the first design. The copy button makes a copy to try changes on; a design picked for a kiosk can&apos;t be deleted.</li>
+        <li>On the kiosk&apos;s screen, open the kiosk address (kiosk.macaroonie.com, shown in the Add a kiosk window) in Chrome: it shows a code. So that guests can&apos;t leave it, run Chrome in kiosk mode or use a kiosk browser (such as Fully Kiosk), with that address as its start page.</li>
+        <li>On Store tech → <strong>Kiosks</strong>, pick the venue at the top of the page and press <strong>Add a kiosk</strong>. Type the code the screen shows (or scan its QR code with a phone), press <strong>Next: name it</strong>, then give it its name, its design, its <strong>revenue stream</strong> (the stream&apos;s order types are the kiosk&apos;s Staying or going? buttons, and the stream decides whether it asks for a name or a tent number), its <strong>card machine</strong> (see Card machines; none = guests pay at the counter) and the receipt printer. <strong>Link the kiosk</strong> finishes it.</li>
       </ol>
       <P>
         A kiosk offers the menus of its revenue stream that are on now, by Menus &rarr; <strong>Menu times</strong>{' '}
@@ -43,7 +43,7 @@ export function Section() {
       <H3>Screens of another shape or size</H3>
       <P>
         Each design is made for one screen: a Full HD kiosk (1080 x 1920) unless you pick another in the
-        design&apos;s <strong>Screen</strong> card. A kiosk on a screen that isn&apos;t that shape or size still
+        design&apos;s <strong>Screen</strong> group. A kiosk on a screen that isn&apos;t that shape or size still
         looks as designed:
       </P>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
@@ -54,47 +54,68 @@ export function Section() {
       <P>
         The kiosk&apos;s staff panel (five quick taps in the top-left corner of its start screen) shows, on its{' '}
         <strong>Screen</strong> line, the screen&apos;s size as the browser counts it, the design&apos;s, the zoom and
-        where the bars are. In the design editor, <strong>Try on</strong> above the preview shows the design on a
+        where the bars are. In the design editor, <strong>See it on</strong> (Preview options, above the preview) shows the design on a
         Full HD kiosk, a 16:10 or 4:3 tablet, or a phone, as that screen would show it.
+      </P>
+
+      <H3>Looking after your kiosks</H3>
+      <P>
+        Each kiosk is a row on Store tech → Kiosks: whether it is working, its design, its revenue stream,
+        how guests pay, and anything that stops it (a design that takes cards with no card machine picked,
+        say). <strong>Settings</strong> on the row changes any of it, in four parts: the kiosk, what guests
+        see, paying and receipts, and the screen it is on. <strong>Replace the device</strong> moves the
+        kiosk to another screen by the code on that screen; the old one stops. <strong>Take it off</strong>{' '}
+        asks first: the screen goes back to showing a code, and its orders stay in the reports. A kiosk that
+        isn&apos;t linked has <strong>Link a device</strong> on its row.
       </P>
 
       <H3>The design editor</H3>
       <P>
-        Settings are on the left in cards you open and close; on the right is the kiosk itself, showing
-        your changes as you make them. Use it like the kiosk: nothing you order there is sent.{' '}
-        <strong>Start screen</strong> and <strong>Menu</strong> jump to those screens, <strong>Upright</strong>{' '}
-        and <strong>Wide</strong> turn the screen, <strong>Try on</strong> shows the design on another screen
-        (see Screens of another shape or size above; the preview is the design&apos;s own screen otherwise), and
-        the list next to them picks the revenue stream it orders as. Nothing is kept until <strong>Save</strong>; <strong>Discard</strong> goes back to the
-        last save, and leaving with changes not saved asks first. On a phone, Settings and Preview take
-        turns.
+        The settings are on the left and the kiosk itself is on the right, showing your changes as you make
+        them. Use it like the kiosk: nothing you order there is sent. The settings are in two lists:{' '}
+        <strong>What guests see</strong>, in the order they meet it, and <strong>Set once</strong>. Each group
+        says what it is set to; tap one to open it, and the one that was open closes. Settings few people
+        change are folded away inside their group.
       </P>
       <P>
-        <strong>Save as</strong> (beside Save) keeps what you see as a new design under a name you choose,
+        Above the preview, <strong>Start screen</strong>, <strong>Menu</strong> and <strong>Order
+        done</strong> jump to those screens. <strong>Preview options</strong> holds the rest:{' '}
+        <strong>Upright</strong> or <strong>Wide</strong>, <strong>See it on</strong> (the design on another
+        screen, see Screens of another shape or size above; otherwise the preview is the design&apos;s own
+        screen), the revenue stream it orders in, and which menu it shows.
+      </P>
+      <P>
+        Nothing is kept until <strong>Save changes</strong>, at the top. <strong>Undo</strong> and{' '}
+        <strong>Redo</strong> beside it step back and forward through what you changed since you opened the
+        design (Ctrl Z and Ctrl Shift Z on a keyboard), <strong>Discard changes</strong> goes back to the last
+        save, and leaving with changes not saved asks first. On a phone, Settings and Preview take turns.
+      </P>
+      <P>
+        <strong>Save as a new design</strong> (under the design&apos;s name) keeps what you see as a new design under a name you choose,
         and opens it. Changes you haven&apos;t saved go into the new design only: the design you started
         from stays as it was last saved, so the kiosks using it don&apos;t change. Use it to try another
         version (a summer look, say) without touching the one your kiosks show, then pick the new design
         for a kiosk in Store tech → Kiosks when it is ready. The new design isn&apos;t shared (a share link
-        stays with the design it was made for). <strong>Copy</strong> on the Kiosk designer page (the
+        stays with the design it was made for). The copy button on the Kiosk designer page (the
         list of designs) does the same from a saved design.
       </P>
       <InfoBox type="tip">
         The preview shows the menu as published, the same as the kiosks. A photo, price or dish you have saved
-        on the Menus page but not published yet only shows once you pick <strong>Menu with unpublished
-        changes</strong> in the list above the preview (or tap <strong>Show the changes</strong> in the note
+        on the Menus page but not published yet only shows once you pick <strong>The menu with changes not
+        live yet</strong> under Preview options (or tap <strong>Show the changes</strong> in the note
         that names the menus with such changes). Option group pictures (flavours, sauces) show straight away
-        either way. After changing a menu in another tab, tap <strong>Reload</strong> to see it.
+        either way. After changing a menu in another tab, tap <strong>Load the menu again</strong>, under Preview options, to see it.
       </InfoBox>
       <DataTable
-        head={['Card', 'What you set']}
+        head={['Group', 'What you set']}
         rows={[
-          ['Brand', 'Logo, colours (start from a set: Website colours (your website theme\'s), Fresh, Red and gold, Night, Ocean, Plain, then change any: each colour offers the website\'s colours as swatches, or a custom one), the bottom bar\'s and the side menu\'s own colours (see Bottom bar and side menu colours below), the fonts for headings and text, headings in capitals, rounded corners, and Text sizes: a slider each for Body text, Headings, Buttons and Prices, from 80% to 150% (buttons from 90%) in steps of 5, 100% being the kiosk\'s own size. Body text sets the size of everything else on the screen (dishes, choices, the order); headings, buttons and prices each have their own on top. The preview follows as you move them; nothing changes on the kiosks until Save. All back to 100% puts them back. Colours that are hard to read together are pointed out. Make a theme (at the top) fills all of these from a picture and a few words (see Website Builder, Make a theme from a picture).'],
-          ['Layout', 'The bar along the top (logo and language) on or off. Back and Start again with their words, or icons only. How pictures are drawn is set apart for dishes (Menu card) and for choices (Choices card). Top of a dish\'s page: the photo beside the words, or Photo on top, with the photo lined up left, centre or right and the name, description, price and allergens under it lined up left, centre or right (on a wide screen the photo is always above the words in its own column, and only the words\' line-up applies). A meal deal\'s pages follow it too: the deal\'s picture and words on its steps, and a picked dish\'s own photo and words on its options page. Shade behind the dish\'s photo (on unless you turn it off): a quiet shade behind the dish\'s photo on its page and in the order, so cut-out pictures (PNGs on a see-through background) sit on the same background whether one pick shows or several share the photo; off, the page\'s own background, even behind a split photo (a No frame photo gets the design\'s rounded corners while the shade shows). Build a meal deal\'s picture from the picks (on unless you turn it off): see A meal deal\'s picture below. The picture flies into the order (on unless you turn it off): see Adding to the order below.'],
+          ['Colours, logo and fonts', 'Logo, colours (start from a set: Website colours (your website theme\'s), Fresh, Red and gold, Night, Ocean, Plain, then change any: each colour offers the website\'s colours as swatches, or a custom one), the bottom bar\'s and the side menu\'s own colours (see Bottom bar and side menu colours below), the fonts for headings and text, headings in capitals, rounded corners, and Text sizes: a slider each for Body text, Headings, Buttons and Prices, from 80% to 150% (buttons from 90%) in steps of 5 (under Corners and text sizes, with the rounded corners), 100% being the kiosk\'s own size. Body text sets the size of everything else on the screen (dishes, choices, the order); headings, buttons and prices each have their own on top. The preview follows as you move them; nothing changes on the kiosks until you save. All back to 100% puts them back. Colours that are hard to read together are pointed out. Make a theme (at the top) fills all of these from a picture and a few words (see Website Builder, Make a theme from a picture).'],
+          ['Layout', 'The bar along the top (logo and language) on or off. Back and Start again with their words, or icons only. How pictures are drawn is set apart for dishes (under Menu) and for choices (under Choices). Top of a dish\'s page: the photo beside the words, or Photo on top, with the photo lined up left, centre or right and the name, description, price and allergens under it lined up left, centre or right (on a wide screen the photo is always above the words in its own column, and only the words\' line-up applies). A meal deal\'s pages follow it too: the deal\'s picture and words on its steps, and a picked dish\'s own photo and words on its options page. Shade behind the dish\'s photo (on unless you turn it off): a quiet shade behind the dish\'s photo on its page and in the order, so cut-out pictures (PNGs on a see-through background) sit on the same background whether one pick shows or several share the photo; off, the page\'s own background, even behind a split photo (a No frame photo gets the design\'s rounded corners while the shade shows). Build a meal deal\'s picture from the picks (on unless you turn it off): see A meal deal\'s picture below. The picture flies into the order (on unless you turn it off): see Adding to the order below.'],
           ['Screen', 'The screen the design is made for: Full HD kiosk (1080 x 1920), HD, a 16:10 or 4:3 tablet, QHD, 4K, or another size you type in (its width and height upright, in the pixels its browser counts: a phone or tablet reports fewer than it has, often half). The preview shows the design at this size. On a screen of another shape: Keep this shape (bars around the kiosk, black or the Page colour) or Fill the screen. See Screens of another shape or size above.'],
           ['Start screen', 'Pictures apart from the buttons or behind them; pictures and videos taking turns (drag to order, up to 8), each with a Fit (see Fitting pictures below); the headline and the question; each order type\'s words, icon or picture; the Allergens button.'],
           ['Languages', 'The language your menu is written in, and the languages guests can pick (flags on the start screen).'],
-          ['Menu', 'Dish pictures: how the menu\'s dishes, the section tiles, the dish\'s own photo and the basket are drawn: Cards (photo on a card), Round or Oval (the photo in a circle or an ellipse, the words under it, no card), Hexagons (they lock together like a honeycomb, and buttons, chips and cards across the kiosk take the hexagon look too), or No frame (the whole picture as it is, straight on the page: no card, corners or shadow; best with PNGs on a see-through background, such as cut-out food photos). A home page with banners (pictures or videos: see Video banners below) and featured tiles (each can open a section or a dish, and each has a Fit for its picture: see Fitting pictures below), the banners\' shape (Wide, Short, Tall, the picture\'s own or a width and height you set); sections down the side with pictures or words only, or none (the menu opens on a page of section tiles: drag them into order, give each a picture, words and a width); dishes per row; descriptions, calories, dietary badges and quick add; sections left off the kiosk.'],
-          ['Choices', 'How choices show where an option group or combo step doesn\'t pick its own: grid, list, slider or spin wheel. Choice pictures, set apart from the dishes\': Cards, Round, Oval, Hexagons or No frame (the whole picture with nothing behind it, the list and wheel thumbs too; a picked one glows in the button colour round its outline, with its name in that colour and the tick). Hexagon choices in a grid lock together like a honeycomb even when there are only a few (three make two over one, four make two over two); the list, slider and wheel show hexagon photos. Words only leaves the pictures out: each choice shows its name, level and price in the shape you picked (a card also shows the description), so hexagons become hexagons of words; the list and the wheel leave their small pictures out too, and a split photo still uses the pictures. Line up the choices: a grid or honeycomb of choices, with its heading, from the left or centred on the screen. When the choices appear: Just there, Fade in, Slide in from the side, Bubble up or Deal like cards; one after another each time a dish\'s page or a combo step opens (grids, honeycombs, lists and the slider; the wheel comes in whole; nothing moves for guests whose device asks for less motion). Picks on the dish\'s photo (for groups and steps with Split photo on): Split photo, or Small in the corner (see below). Option groups with their own look: groups this design shows another way (how they show, picture style, words only, how they come in); see How choices show below. The spin wheel\'s Spin button, and whether a spin picks the choice it stops on. The marks for levels: flames, stars or dots.'],
+          ['Menu', 'Dish pictures: how the menu\'s dishes, the section tiles, the dish\'s own photo and the basket are drawn: Cards (photo on a card), Round or Oval (the photo in a circle or an ellipse, the words under it, no card), Hexagons (they lock together like a honeycomb, and buttons, chips and cards across the kiosk take the hexagon look too), or No frame (the whole picture as it is, straight on the page: no card, corners or shadow; best with PNGs on a see-through background, such as cut-out food photos). A home page with banners (pictures or videos: see Video banners below) and featured tiles (each can open a section or a dish, and each has a Fit for its picture: see Fitting pictures below), the banners\' shape (Wide, Short, Tall, the picture\'s own or a width and height you set); sections down the side with pictures or words only, or none (the menu opens on a page of section tiles: drag them into order, give each a picture, words and a width); dishes per row; descriptions, calories, dietary badges and quick add; sections left off the kiosk (under Sections on the kiosk).'],
+          ['Choices', 'How choices show where an option group or combo step doesn\'t pick its own: grid, list, slider or spin wheel. Choice pictures, set apart from the dishes\': Cards, Round, Oval, Hexagons or No frame (the whole picture with nothing behind it, the list and wheel thumbs too; a picked one glows in the button colour round its outline, with its name in that colour and the tick). Hexagon choices in a grid lock together like a honeycomb even when there are only a few (three make two over one, four make two over two); the list, slider and wheel show hexagon photos. Words only leaves the pictures out: each choice shows its name, level and price in the shape you picked (a card also shows the description), so hexagons become hexagons of words; the list and the wheel leave their small pictures out too, and a split photo still uses the pictures. Line up the choices: a grid or honeycomb of choices, with its heading, from the left or centred on the screen. When the choices appear: Just there, Fade in, Slide in from the side, Bubble up or Deal like cards; one after another each time a dish\'s page or a combo step opens (grids, honeycombs, lists and the slider; the wheel comes in whole; nothing moves for guests whose device asks for less motion). Picks on the dish\'s photo (for groups and steps with Split photo on): Split photo, or Small in the corner (see below). Option groups shown another way: groups this design gives their own look (how they show, picture style, words only, how they come in); see How choices show below. The spin wheel\'s Spin button, and whether a spin picks the choice it stops on. The marks for levels: flames, stars or dots.'],
           ['Paying', 'By card, with a gift voucher (see Paying with a gift voucher below), at the counter (and whether the kitchen starts on a pay-at-counter order straight away or once it\'s paid), the note on the order done screen for orders paid at the counter, "Anything else?" dishes before paying, the number to type (a tent number, the usual, or a table number).'],
           ['Order done', 'The screen after paying: its heading, what shows big and the lines under it, for every order type or one type its own way, a message, the receipts on offer (printed, a QR code, by email) and how long it shows. See The order done screen and receipts below.'],
           ['Timing and access', 'When the kiosk starts again if nobody taps, how long "Still there?" waits, and the reach button, with optional pictures or videos (up to 4, taking turns like the start screen\'s) to fill the top of the screen while everything is brought down; without them the space shows your brand colour and the reach sign.'],
@@ -115,8 +136,8 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-1.5 text-sm text-muted-foreground mb-4">
         <li>
-          <strong>Write the kiosk&apos;s words with Pepper</strong>, at the top of the settings, rewrites
-          every box that has words in it. Ask for less and Pepper changes less: &quot;only the start
+          <strong>Write the words with Pepper</strong>, at the top of the settings, opens Pepper&apos;s box.
+          It rewrites every box that has words in it. Ask for less and Pepper changes less: &quot;only the start
           screen&quot; leaves the rest as it is.
         </li>
         <li>
@@ -126,8 +147,8 @@ export function Section() {
           one, it shows only as written: translate it on <strong>Menus → Menu translations</strong>.
         </li>
         <li>
-          The button with the sparkle beside a box (<strong>Write this with Pepper</strong>) writes that
-          box alone, empty or not. A section tile has one once the section is on the tiles list.
+          For one box only, keep Pepper&apos;s box open, open the group the words are in and tap <strong>Write
+          this with Pepper</strong> under them. It writes that box alone, empty or not. A section tile has one once the section is on the tiles list.
         </li>
         <li>
           Say what you want, up to 500 characters, for example &quot;words for a breakfast kiosk&quot;.
@@ -136,7 +157,7 @@ export function Section() {
           press <strong>Write it</strong>.
         </li>
         <li>
-          While Pepper writes, the design can&apos;t be changed and Save is off. <strong>Stop
+          While Pepper writes, the design can&apos;t be changed or saved. <strong>Stop
           waiting</strong> gives it back to you: Pepper&apos;s answer is then not put in, but it still
           counts towards the AI allowance.
         </li>
@@ -144,7 +165,7 @@ export function Section() {
           Pepper&apos;s words go into the design as changes not saved yet, and the preview shows them at
           once. A line under the top bar says which boxes Pepper wrote, with a note for any box it kept
           as it was and why. <strong>Undo Pepper&apos;s words</strong> puts your words back, until you
-          save, open another design or close the line. Only <strong>Save</strong> saves, and a save
+          save, open another design or close the line. Only <strong>Save changes</strong> saves, and a save
           changes every kiosk using the design straight away.
         </li>
         <li>
@@ -170,15 +191,15 @@ export function Section() {
       <H3>The order done screen and receipts</H3>
       <P>
         After paying, the kiosk shows a big number guests keep an eye on, and a few lines under it. You
-        design that screen in the design editor&apos;s <strong>Order done</strong> card, the same for every
+        design that screen in the design editor, under <strong>Order done</strong>, the same for every
         order type or each order type its own way (an eat-in order with a tent, a takeaway called by
         name).
       </P>
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
-        <li><strong>Big on the screen</strong>: <em>Automatic</em> (the usual) shows the <strong>tent number</strong> when the guest typed one (a tent they took from the stand and put on their table), and the order number when they didn&apos;t. Or always the order number, the tent (or table) number, or the customer&apos;s name. An order that hasn&apos;t got the one you picked (the name wasn&apos;t asked, the tent was skipped) shows its order number instead.</li>
+        <li><strong>Big on the screen</strong>: <em>As it suits</em> (the usual) shows the <strong>tent number</strong> when the guest typed one (a tent they took from the stand and put on their table), and the order number when they didn&apos;t. Or always the order number, the tent (or table) number, or the customer&apos;s name. An order that hasn&apos;t got the one you picked (the name wasn&apos;t asked, the tent was skipped) shows its order number instead.</li>
         <li><strong>Under it</strong>: tap the small lines to show, in this order: Order number, Tent number (or Table number), Customer name, Order type. The big one isn&apos;t repeated, and a line the order hasn&apos;t got is left out. With a tent big, the screen also says to put it on the table; with tents, the &ldquo;we&apos;ll call your number&rdquo; line isn&apos;t shown (the food comes to the table).</li>
         <li><strong>Message</strong>: words of your own under the rest, e.g. where to collect a takeaway. Translate them on Menus → Menu translations.</li>
-        <li><strong>Each order type</strong>: every order type the preview&apos;s revenue stream offers is listed with what that stream asks its guests (a name, a tent or table number: not asked, asked, or must be given; set in Store tech → Revenue streams). When the screen would show something the type&apos;s guests are never asked for, an amber note says so (the name, say, for a type that doesn&apos;t ask for one), and what shows instead. Turn on <strong>Its own way</strong> to give a type its own big value, lines or message; anything left <em>As for every type</em> follows the settings above it. <strong>Show</strong> puts an example order of that type on the preview (a name and a tent only where the type asks for them) and keeps it there while you change things; <strong>Order done</strong> above the preview does the same for the first type.</li>
+        <li><strong>Each order type</strong>: every order type the preview&apos;s revenue stream offers is listed with what that stream asks its guests (a name, a tent or table number: not asked, asked, or must be given; set in Store tech → Revenue streams). When the screen would show something the type&apos;s guests are never asked for, an amber note says so (the name, say, for a type that doesn&apos;t ask for one), and what shows instead. Tick <strong>Show it another way</strong> to give a type its own big value, lines or message; anything left <em>As for every type</em> follows the settings above it. <strong>Show</strong> puts an example order of that type on the preview (a name and a tent only where the type asks for them) and keeps it there while you change things; <strong>Order done</strong> above the preview does the same for the first type.</li>
         <li><strong>Receipts</strong>: printed on the kiosk&apos;s receipt printer (none, the guest can print one, or always); a <strong>QR code</strong> the guest scans with their phone to see the receipt; and <strong>Email the receipt</strong>, where the guest types their email address on the kiosk&apos;s keyboard. Paid by card, the receipt goes straight away; paying at the counter, it goes as soon as the till takes payment (the kiosk tells the guest so).</li>
         <li><strong>Shows for</strong>: how long the screen stays before the start screen comes back (5 to 120 seconds). It waits while a guest types an email address.</li>
       </ul>
@@ -224,13 +245,13 @@ export function Section() {
       <P>
         The bar along the bottom (Start again, the order&apos;s total, View order, and Back where a screen has
         one) and the sections down the side of the menu have colours of their own in the design&apos;s
-        <strong> Brand</strong> card, under the main colours: <strong>Bottom bar</strong>,
+        <strong> Colours, logo and fonts</strong>, under <strong>Bottom bar and side menu</strong>: <strong>Bottom bar</strong>,
         <strong> Bottom bar text</strong>, <strong>Side menu</strong> and <strong>Side menu text</strong>.
         Until you set them they follow the colours above, as before: the bottom bar in the Text colour and the
-        side menu in the Cards colour. Their words say <em>Automatic</em> until you set them: whichever of the
+        side menu in the Cards colour. Their words say <em>As it suits</em> until you set them: whichever of the
         Page and Text colours reads better on that bar, so picking a bar colour on its own is enough. Each
         colour box shows the colour in use; <strong>Reset</strong> (or clearing the code) makes a colour follow
-        again. The preview changes as you go; Save keeps it.
+        again. The preview changes as you go; saving keeps it.
       </P>
       <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
         <li>The bottom bar colour is on every bottom bar: the menu, the order, the name and table number, paying and the allergens screen. A dish&apos;s own page keeps its bar in the Cards colour.</li>
@@ -238,25 +259,25 @@ export function Section() {
         <li>The section picked down the side gets a tint of the Buttons colour on the side menu&apos;s own colour.</li>
         <li>A pair that is hard to read (red words on a red bar, say) is pointed out under the colours.</li>
         <li>Picking a colour set (Fresh, Night and the others) or a theme from the theme maker starts the bottom bar and side menu colours over: they follow the new colours.</li>
-        <li>A design without a side menu (Menu card, Sections down the side: None) keeps its side menu colours but doesn&apos;t show them.</li>
+        <li>A design without a side menu (Menu, Sections down the side: None) keeps its side menu colours but doesn&apos;t show them.</li>
       </ul>
 
       <H3>Fitting pictures: banners, featured tiles, start and reach pictures</H3>
       <P>
         Every home page banner and featured tile picture, every start screen picture or video and every reach
         picture has a <strong>Fit</strong> under it in the design editor. It says how the picture fills its
-        space. Tap it to open the choices; the preview changes as you go, and Save keeps it.
+        space. Tap it to open the choices; the preview changes as you go, and saving keeps it.
       </P>
       <DataTable
         head={['Fit', 'What it does']}
         rows={[
-          ['Automatic (the usual)', 'A photo fills the space; a picture with a see-through background (a cut-out PNG logo) shows whole, nothing cropped.'],
+          ['As it suits (the usual)', 'A photo fills the space; a picture with a see-through background (a cut-out PNG logo) shows whole, nothing cropped.'],
           ['Fill', 'Fills the space and crops what doesn\'t fit. Keep in view picks the part that must show: the top of a photo, its bottom right corner and so on.'],
           ['Whole picture', 'Shows all of it, nothing cropped. Place it picks where it sits (a corner, a side or the middle), Size how big it is (30 to 100% of the space) and Behind it the colour round it: none (the page shows through), or the design\'s Cards, Brand, Highlights or Text colour.'],
         ]}
       />
       <P>
-        <strong>Banner shape</strong> (Menu card, once there is a banner) sets the shape of every banner:
+        <strong>Banner shape</strong> (under Menu, once there is a banner) sets the shape of every banner:
         Wide (16 by 7, as before), Short (3 by 1, so more of the menu shows below), Tall (16 by 9),
         <strong> Picture&apos;s own shape</strong> (each banner as wide and high as its own picture or video, so a
         logo or a poster fits without cropping; banners of different shapes change height as they take
@@ -275,7 +296,7 @@ export function Section() {
 
       <H3>Video banners</H3>
       <P>
-        A home page banner can be a picture or a video. In the design editor (Menu card, Banners) pick
+        A home page banner can be a picture or a video. In the design editor (Menu, Banners) pick
         <strong> Picture</strong> or <strong>Video</strong> on the banner, then <strong>Pick a video</strong> from
         Media (MP4 is the safe choice). A video banner can also have a <strong>still picture</strong>: it shows
         while the video starts, and in its place when the video can&apos;t play (for example on a kiosk that has
@@ -303,22 +324,22 @@ export function Section() {
 
       <H3>Sharing a preview</H3>
       <P>
-        <strong>Share</strong> in the design editor's top bar makes a link to this design that anyone can open,
+        <strong>Share a preview</strong> in the design editor, under the design&apos;s name, makes a link to this design that anyone can open,
         with no sign-in: send it to a brand team, a franchise partner or a designer. It opens the kiosk at the
         size of the screen the design is made for, scaled to fit their screen, with <strong>Upright</strong>, <strong>Wide</strong>,{' '}
         <strong>Start again</strong> and <strong>Full screen</strong> (for trying it on a tablet). They see the
-        design as saved, with the menu and prices of the location you pick (and, where a location has more than
-        one, the revenue stream it orders as). Nothing is ordered or paid. The page around the kiosk says so
+        design as saved, with the menu and prices of the venue you pick (and, where a venue has more than
+        one, the revenue stream it orders in). Nothing is ordered or paid. The page around the kiosk says so
         (as the design editor does above its preview); opened on its own with Full screen, a thin dark band
         along the top of the kiosk says <em>Preview: orders aren&apos;t sent</em>, with the kiosk just below it,
         so it never covers a price or a button.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Copy link</strong>, <strong>Open</strong>, or the QR code for someone holding a phone or tablet. The dialog shows how many times the link was opened.</li>
-        <li>The line under the design&apos;s name shows your group&apos;s <strong>Brand name</strong> (Brand &amp; theme → Brand identity; your account name while it has none), then the location whose menu and prices it shows. A new Brand name shows the next time the link is opened, without publishing the website. A location&apos;s own Site name is for its web pages only, so the link keeps the Brand name.</li>
+        <li><strong>Copy the link</strong>, <strong>Open it</strong>, or the QR code for someone holding a phone or tablet. The window shows how many times the link was opened.</li>
+        <li>The line under the design&apos;s name shows your group&apos;s <strong>Brand name</strong> (Brand &amp; theme → Brand identity; your account name while it has none), then the venue whose menu and prices it shows. A new Brand name shows the next time the link is opened, without publishing the website. A venue&apos;s own Site name is for its web pages only, so the link keeps the Brand name.</li>
         <li>Each design has one link. Saving the design updates what the link shows; changes you haven't saved aren't in it.</li>
-        <li><strong>Menu</strong>: the published menu (what the kiosks show), or the menu with unpublished changes, to show a new menu before it goes live. The changes show on the link as soon as they are saved on the Menus page, unfinished ones too, and the page tells whoever opens it that it includes changes not published yet.</li>
-        <li><strong>Works until</strong> gives the link an end date (leave it empty for none). <strong>New link</strong> stops the old one for everyone and makes another; <strong>Stop sharing</strong> stops it.</li>
+        <li><strong>Showing</strong>: the published menu (what the kiosks show), or the menu with changes not live yet, to show a new menu before it goes live. The changes show on the link as soon as they are saved on the Menus page, unfinished ones too, and the page tells whoever opens it that it includes changes not published yet.</li>
+        <li><strong>Works until</strong> gives the link an end date (leave it empty for none). <strong>Make a new link</strong> stops the old one for everyone and makes another; <strong>Stop sharing</strong> stops it.</li>
         <li>Making, moving and stopping a link needs Manage on Store tech. Shared designs are marked <strong>Preview shared</strong> in Store tech → Kiosk designer.</li>
       </ul>
 
@@ -327,7 +348,7 @@ export function Section() {
         <li><strong>What guests see</strong> (Menus → Dish options, open a group): what guests see as the group's heading (kiosks, online ordering, the website, printed menus, menu screens) and the tills, such as Choose your flavours for a group you call Flavour x2 (copy). Empty: the group name. The group name stays for telling groups apart on the Menus pages. A dish's group headings change once its menu is published; translate the display name on Menus → Menu translations.</li>
         <li><strong>Menus → Dish options</strong>, open a group, <strong>Self-order kiosk</strong>: how its options show (grid, list, slider, spin wheel, or as the design says) and the words at the two ends of a scale (No spice ... Very spicy).</li>
         <li>A group can have its own look on every kiosk there too: <strong>Picture style</strong> (Cards, Round, Oval, Hexagons, No frame), <strong>Pictures or words</strong> (With pictures, Words only) and <strong>When the options appear</strong> (Just there, Fade in, Slide in from the side, Bubble up, Deal like cards). Each is <strong>As the kiosk design says</strong> until you pick one, so the flavours can come in as a honeycomb that bubbles up while the dips stay small round pictures. It works straight away (no publishing), and a small picture of a pick in the corner of the dish's photo takes the group's picture style too.</li>
-        <li>A kiosk design can change that again for its own kiosks: <strong>Choices → Option groups with their own look</strong> in the kiosk design (Store tech → Kiosk designer, edit a design). <strong>Add an option group</strong>, then for each: <strong>Shown as</strong>, <strong>Pictures</strong>, <strong>Words</strong> and <strong>Coming in</strong>. Each starts on its default, which says what the guest gets without it: <strong>Group: ...</strong> when the group picked one, else <strong>Design: ...</strong> (the design's settings for every choice). Pick another and the design shows the group that way, whatever the group says; the cross takes the group off the list. So the order is: the design's look for the group, then the group's own, then the design's for every choice, each part on its own. Combo steps aren't option groups: they keep the design's look (and their own Shown as).</li>
+        <li>A kiosk design can change that again for its own kiosks: <strong>Choices → Option groups shown another way</strong> in the kiosk design (Store tech → Kiosk designer, edit a design). <strong>Add an option group</strong>, then for each: <strong>Shown as</strong>, <strong>Pictures</strong>, <strong>Or words</strong> and <strong>Coming in</strong>. Each starts on its default, which says what the guest gets without it: <strong>As the group: ...</strong> when the group picked one, else <strong>As this design: ...</strong> (the design's settings for every choice). Pick another and the design shows the group that way, whatever the group says; the cross takes the group off the list. So the order is: the design's look for the group, then the group's own, then the design's for every choice, each part on its own. Combo steps aren't option groups: they keep the design's look (and their own Shown as).</li>
         <li>Each option can have two <strong>pictures</strong> (tap a square, or drop a picture on it): <strong>Tile</strong>, shown on the choice itself (a cut-out PNG works well), and <strong>On dish</strong>, shown on or in place of the dish's photo when the group has Split photo on (for example the wings made in that flavour). An option with no On dish picture uses its Tile picture there. Each option can also have a <strong>line of words</strong> under its name, and a <strong>level</strong> from 0 to 5 (shown as flames, and as the slider's scale). Drag options by their grip to change their order.</li>
         <li>A combo's steps (<strong>Change the steps</strong> on the combo) each have <strong>On kiosks</strong>. A new choice typed in for a combo can have a picture and words too; a dish shows its own photo and description.</li>
         <li><strong>Picks on the dish's photo</strong> (on each option group, and on each combo step): <strong>No</strong>, <strong>Split the photo</strong> or <strong>Small in the corner</strong>. The picks' pictures show on the dish's photo as the guest picks, on the dish page and on the order line. Each group decides, so 10 Wings can split its photo between the two flavours picked and show the dip small in the corner. <strong>Split the photo</strong>: one pick's picture takes the photo's place; two or more show side by side with a torn edge between them (three picks show the left third of the first picture, the middle of the second and the right third of the third). <strong>Small in the corner</strong>: each pick's picture small in the photo's bottom corner, on top of the photo (split or not), in the choices' picture style. <strong>Size in the corner</strong> (under it) sets how big: <strong>Automatic</strong> (about a quarter of the photo's width, smaller when several picks share the corner) or <strong>Set a size</strong>, from 10% to 70% of the photo's width with the slider or the - and + buttons; the small sketch shows the photo with the picture at that size. Each group and step has its own size, so the dip can be small while the drink is bigger; when the pictures don't fit side by side they shrink together. It uses each option's <strong>On dish</strong> picture (its Tile picture when it has none); on a combo step, each choice's <strong>On meal</strong> picture (else a typed-in choice's Tile picture, or a dish's own photo). Give every option an On dish picture of the same dish made that way, taken the same way, so the parts line up. An option group's setting and pictures work straight away; a combo step's need the menu published.</li>
@@ -344,7 +365,7 @@ export function Section() {
         <li><strong>A meal deal's picture</strong> (Layout: <strong>Build a meal deal's picture from the picks</strong>, on unless you turn it off): until the first pick, the deal's own photo; then the picture is put together from the picks, like a photo of the meal. The first step's pick stands big in the middle (wings, split by their flavours once picked) and stays there, and the other steps' picks stand beside it in the order picked: the first on the left, the second on the right, the third further left, the fourth further right, each smaller and a little further back. Steps set to <em>Small in the corner</em> (dips, sauces) stand in front of it, in the order picked. Each new pick pops in and the others slide over to make room. On a picked dish's own options page (its flavours) the big picture is that dish; when it's done, the meal's picture comes back with the dish popping in with its flavours. A choice's picture for the meal (On meal in the combo editor) is used when it has one, else the dish's photo or the typed-in choice's own picture; a choice with no picture is left out. Cut-out pictures (PNGs on a see-through background) look best: they stand in the picture as they are, while ordinary photos get a small frame. The order shows the meal the same way. On a wide screen the picture stays at the top of the side column while the steps scroll under it. Turned off: the deal's own photo, with each step's picks on it as the step says.</li>
         <li><strong>Adding to the order</strong> (Layout: <strong>The picture flies into the order</strong>, on unless you turn it off): when a guest taps Add to order, the dish&apos;s big picture (a meal deal&apos;s picture as it was put together) zooms out and flies into the order button at the bottom, which bounces as it lands. The same happens with + on the menu and with a dish added from "Anything else?" on the order page (it flies into Checkout). Changing a dish from the order (Update order) doesn&apos;t fly. Turned off, or on a screen set to reduce motion, the order button only bounces.</li>
         <li>The order page: change or take off dishes, "Anything else?", then the name or tent number if the stream asks, then pay. The order number shows at the end (with a receipt to print if you allow it).</li>
-        <li><strong>Tents</strong>: keep numbered tents (table stands) on a stand beside the kiosk or till. For an order type whose revenue stream asks for a tent, the kiosk says "Your tent number" and "Take a numbered tent from the stand", and the order number screen says "Put tent 12 on your table: we'll bring your order to you." The tent number goes to the kitchen screens, kitchen tickets and the order ready board. If your guests sit down first and type the number on their table instead, set <strong>Number to type</strong> to <em>Table number</em> in the design's Paying panel.</li>
+        <li><strong>Tents</strong>: keep numbered tents (table stands) on a stand beside the kiosk or till. For an order type whose revenue stream asks for a tent, the kiosk says "Your tent number" and "Take a numbered tent from the stand", and the order number screen says "Put tent 12 on your table: we'll bring your order to you." The tent number goes to the kitchen screens, kitchen tickets and the order ready board. If your guests sit down first and type the number on their table instead, set <strong>Number to type</strong> to <em>Table number</em> under Paying in the design.</li>
         <li>Nobody tapping for a while: "Still there?", then the kiosk starts again. The reach button brings everything down to the lower half of the screen; the top shows the design's reach pictures or videos if it has any, with a button at their foot to move the screen back up. A dish marked sold out on the till greys out on the kiosk straight away.</li>
         <li><strong>Paying by card</strong>: the kiosk sends the order&apos;s total to its card machine and waits ("Follow the instructions on the card reader"). Once the machine approves, the order goes to the till and the kitchen. Declined: Try again, or pay at the counter if the design allows it. Back from the card step cancels the payment on the machine. On a test card machine (and in previews) Approve and Decline buttons stand in for the card.</li>
         <li>Without the internet the kiosk stops taking new orders. A card order already paid when the internet goes is kept on the kiosk and sent when it's back; the guest gets the order number straight away (the kiosk numbers its own orders) to show at the counter.</li>
@@ -362,7 +383,7 @@ export function Section() {
         with a card for the rest. <strong>Gift voucher</strong> shows on How to pay when Gift vouchers are switched
         on (Gift vouchers → Settings), a money voucher design that is on sale (or retired) lets its vouchers be spent
         on kiosks at this venue (the design&apos;s Sold and spent), and the kiosk&apos;s design has{' '}
-        <strong>Pay with a gift voucher</strong> ticked in its Paying panel (on unless you turn it off). A voucher is
+        <strong>With a gift voucher</strong> ticked under Paying (on unless you turn it off). A voucher is
         never the only way to pay: the design keeps card or the counter beside it.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -378,7 +399,7 @@ export function Section() {
 
       <H3>Allergens and diets on the kiosk</H3>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>The <strong>Allergens</strong> button on the start screen (switch it off in the design's Start screen panel) opens a screen with your allergen notice at the top, then <strong>Allergens to avoid</strong> (the 14, plus any of your own) and <strong>Dietary choices</strong> (the diets your kiosk's dishes carry, such as Vegan) as big tick boxes. The notice's words are the ones on <strong>Menus → Allergen and diet tags</strong> (Allergen notice card), in the guest's language from Menus → Menu translations.</li>
+        <li>The <strong>Allergens</strong> button on the start screen (switch it off under Start screen in the design) opens a screen with your allergen notice at the top, then <strong>Allergens to avoid</strong> (the 14, plus any of your own) and <strong>Dietary choices</strong> (the diets your kiosk's dishes carry, such as Vegan) as big tick boxes. The notice's words are the ones on <strong>Menus → Allergen and diet tags</strong> (Allergen notice card), in the guest's language from Menus → Menu translations.</li>
         <li>As the guest ticks, the screen says how many dishes suit them: "12 of 40 dishes suit you" (sold out dishes aren't counted), or that none do and to ask your staff. It doesn't list the dishes.</li>
         <li><strong>See the menu</strong> asks Staying or going? when there is more than one order type, then opens the menu with the picks kept for the whole order. Start again (or the kiosk timing out) clears them.</li>
         <li>On the menu, a strip at the top says what is being marked and how many dishes suit, with <strong>Change</strong> back to the allergens screen. A dish to check gets a yellow <strong>!</strong> mark (and a yellow edge on cards), with why under its name and the guest's allergens highlighted: <em>Contains: Milk</em>, <em>May contain: Nuts</em>, <em>Can be removed: Eggs</em> (it still suits: the guest asks for it without), <em>Not marked: Vegan</em>. Dishes that suit have no mark. On hexagons only the mark shows.</li>

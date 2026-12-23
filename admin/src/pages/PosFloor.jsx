@@ -5,21 +5,24 @@
 // units. Tables come from the Tables page; here they're placed, sized,
 // shaped and turned, with walls, a bar, plants and labels around them.
 // Drag to move, the corner handle to resize, everything snaps to half a
-// unit. One explicit Save per area (PUT /pos/floor-areas/:id/layout).
+// unit. One explicit Save per area (PUT /pos/floor-areas/:id/layout), Undo
+// and Redo until then (shared/editHistory.js); a fresh copy from the server
+// never replaces work not saved.
 // The till draws the same plan (pos/src/screens/Floor.jsx): rotation 90 /
 // 270 swaps width and height, x / y is the top-left of what's drawn.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { LayoutPanelTop, Loader2, Plus, Pencil, RotateCw, Square, Circle, Trash2, Type, Minus, Sprout, GlassWater } from 'lucide-react'
+import { Circle, GlassWater, LayoutPanelTop, Loader2, Minus, Plus, Redo2, RotateCw, Settings2, Sprout, Square, Trash2, Type, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import {
-  PageHeader, usePosVenue, usePosSetup, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Btn, NumberBox,
-} from '@/components/pos/shared'
-import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { inRole } from '@/components/InRole'
+import { Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Note, NumberBox, Pick, Section, Segmented, Tabs, ViewOnly, WorkBar, inputCls } from '@/components/kit'
+import { EditWindow, GoTo, usePosSetup, usePosVenue } from '@/components/pos/shared'
+import { floorSentence, metres } from '@/components/pos/tillWords'
+import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { canRedo, canUndo, change, redo, sameValue, startHistory, undo } from '@shared/editHistory.js'
 
 const SNAP = 0.5
 const snap = v => Math.round(v / SNAP) * SNAP
@@ -42,13 +45,15 @@ function defaultSize(table) {
   if (c <= 6) return { w: 4, h: 3 }
   return { w: 6, h: 3 }
 }
+// The same sizes to pick from, in words.
+const SIZES = [2, 4, 6, 8].map(n => ({ value: String(n), label: n === 8 ? '8 or more' : String(n), ...defaultSize({ max_covers: n }) }))
 
 function overlaps(a, b) {
   const A = drawnSize(a), B = drawnSize(b)
   return a.x < b.x + B.w && b.x < a.x + A.w && a.y < b.y + B.h && b.y < a.y + A.h
 }
 
-/** First free spot for a new table on the area. */
+/** First free spot for a new table, or something round the tables, on the area. */
 function freeSpot(area, placed, size) {
   for (let y = 1; y + size.h <= area.height; y += 1) {
     for (let x = 1; x + size.w <= area.width; x += 1) {
@@ -75,12 +80,17 @@ function draftFor(area, setup) {
   }
 }
 
+// Two plans are the same whatever order their tables come in.
+const plain = d => ({ tables: [...d.tables].sort((a, b) => (a.id < b.id ? -1 : 1)), decor: d.decor.map(x => ({ ...x, text: x.text || null })) })
+const same = (a, b) => sameValue(plain(a), plain(b))
+
 function AreaModal({ venueId, setup, area, onClose, onSaved }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [form, setForm] = useState({
+  const [start] = useState({
     name: area?.name || '', width: area?.width ?? 24, height: area?.height ?? 16, revenue_stream_id: area?.revenue_stream_id || '',
   })
+  const [form, setForm] = useState(start)
   const set = patch => setForm(f => ({ ...f, ...patch }))
   const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
   const body = () => ({ name: form.name.trim(), width: form.width || 24, height: form.height || 16, revenue_stream_id: form.revenue_stream_id || null })
@@ -90,33 +100,31 @@ function AreaModal({ venueId, setup, area, onClose, onSaved }) {
   })
   const remove = useMutation({ mutationFn: () => api.delete(`/pos/floor-areas/${area.id}`), onSuccess: () => { refresh(); onSaved?.(null); onClose() } })
   return (
-    <Modal title={area ? 'Edit ' + area.name : 'Add an area'} onClose={onClose}
-      footer={<>
-        <Btn variant="primary" className="flex-1" disabled={!form.name.trim() || save.isPending} onClick={() => save.mutate()}>
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </Btn>
-        {area && <ConfirmDelete label="Delete area" onConfirm={() => remove.mutate()} disabled={remove.isPending} />}
-      </>}>
-      <Field label="Name"><input className={inputCls} value={form.name} maxLength={60} onChange={e => set({ name: e.target.value })} placeholder="e.g. Terrace" /></Field>
-      <div className="flex flex-wrap gap-4">
-        <Field label="Width (units)" hint="6 to 80"><NumberBox value={form.width} min={6} max={80} onChange={v => set({ width: v })} ariaLabel="Width" /></Field>
-        <Field label="Depth (units)" hint="4 to 60"><NumberBox value={form.height} min={4} max={60} onChange={v => set({ height: v })} ariaLabel="Depth" /></Field>
-      </div>
-      <p className="text-xs text-muted-foreground">A unit is roughly half a metre: a table for two is 2 x 2.</p>
-      <Field label="Revenue stream" hint="Checks opened on these tables start in it. Empty: the till's own.">
-        <select className={inputCls} value={form.revenue_stream_id} onChange={e => set({ revenue_stream_id: e.target.value })}>
-          <option value="">The till's revenue stream</option>
-          {setup.revenue_streams.filter(r => r.is_active).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
+    <EditWindow title={area ? area.name : 'New area'} isNew={!area} saveLabel={area ? 'Save changes' : 'Add the area'} onClose={onClose}
+      dirty={JSON.stringify(form) !== JSON.stringify(start)} problem={form.name.trim() ? null : 'Give it a name.'} save={save} onSave={() => save.mutate()}
+      remove={area && {
+        label: 'Delete this area', title: 'Delete ' + area.name + '?', yes: 'Yes, delete it', mutation: remove,
+        text: 'Its tables come off the plan, and its walls and labels go. The tables themselves stay.',
+      }}>
+      <Field label="Name"><input className={inputCls} value={form.name} maxLength={60} autoFocus={!area} onChange={e => set({ name: e.target.value })} placeholder="e.g. Terrace" /></Field>
+      <Field group label="How big the room is" hint={'About ' + metres(form.width || 24) + ' by ' + metres(form.height || 16) + '. A square is about half a metre, so a table for two is 2 by 2.'}>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <NumberBox value={form.width} min={6} max={80} onChange={v => set({ width: v })} ariaLabel="Width" className="w-20" /> squares wide and
+          <NumberBox value={form.height} min={4} max={60} onChange={v => set({ height: v })} ariaLabel="Depth" className="w-20" /> deep
+        </div>
       </Field>
-      {area && <p className="text-xs text-muted-foreground">Deleting an area takes its tables off the plan; the tables themselves stay.</p>}
-      <ErrorNote error={save.error || remove.error} />
-    </Modal>
+      <Field label="Revenue stream" hint="Checks opened on its tables count their sales here.">
+        <Pick value={form.revenue_stream_id} onChange={v => set({ revenue_stream_id: v })} className="w-full"
+          options={[{ value: '', label: 'The till\'s own' }, ...setup.revenue_streams.filter(r => r.is_active || r.id === form.revenue_stream_id).map(r => ({ value: r.id, label: r.name }))]} />
+      </Field>
+    </EditWindow>
   )
 }
 
 /** The plan: tables and decor that drag and resize on a snap grid. */
 function Plan({ area, draft, setDraft, selected, setSelected, labels, readOnly }) {
+  // Every drag is one step of Undo: its moves share a key.
+  const drags = useRef(0)
   const box = useRef(null)
   const [width, setWidth] = useState(800)
   const drag = useRef(null)
@@ -129,13 +137,14 @@ function Plan({ area, draft, setDraft, selected, setSelected, labels, readOnly }
   const scale = clamp(Math.floor(width / area.width), 10, 48)
 
   function update(kind, id, fn) {
-    setDraft(d => ({ ...d, [kind]: d[kind].map(x => (x.id === id ? fn(x) : x)) }))
+    setDraft(d => ({ ...d, [kind]: d[kind].map(x => (x.id === id ? fn(x) : x)) }), 'drag' + drags.current)
   }
   function start(e, kind, el, mode) {
     if (readOnly) return
     e.stopPropagation()
     e.currentTarget.setPointerCapture?.(e.pointerId)
     setSelected({ kind, id: el.id })
+    drags.current++
     drag.current = { kind, id: el.id, mode, sx: e.clientX, sy: e.clientY, orig: { ...el } }
   }
   function move(e) {
@@ -169,9 +178,9 @@ function Plan({ area, draft, setDraft, selected, setSelected, labels, readOnly }
         data-testid="floor-plan">
         {draft.decor.map(d => (
           <div key={d.id} onPointerDown={e => start(e, 'decor', d, 'move')}
-            className={cn('absolute flex items-center justify-center text-xs font-semibold text-muted-foreground touch-none', !readOnly && 'cursor-move',
+            className={cn('absolute flex items-center justify-center text-sm font-semibold text-muted-foreground touch-none', !readOnly && 'cursor-move',
               d.kind === 'wall' ? 'bg-slate-400' : d.kind === 'bar' ? 'bg-amber-100 border border-amber-300 rounded-lg' : d.kind === 'plant' ? 'bg-green-100 rounded-full' : 'border border-dashed',
-              sel('decor', d.id) && 'ring-2 ring-primary z-10')}
+              sel('decor', d.id) && 'ring-2 ring-foreground z-10')}
             style={{ left: d.x * scale, top: d.y * scale, width: d.w * scale, height: d.h * scale }}>
             {d.text}
             {sel('decor', d.id) && <Handle onPointerDown={e => start(e, 'decor', d, 'resize')} />}
@@ -182,7 +191,7 @@ function Plan({ area, draft, setDraft, selected, setSelected, labels, readOnly }
           return (
             <div key={t.id} onPointerDown={e => start(e, 'tables', t, 'move')} data-testid={'table-' + labels[t.id]}
               className={cn('absolute flex items-center justify-center bg-primary/10 border-2 border-primary/50 text-sm font-semibold touch-none', !readOnly && 'cursor-move',
-                t.shape === 'round' ? 'rounded-full' : 'rounded-xl', sel('tables', t.id) && 'ring-2 ring-primary ring-offset-2 z-10')}
+                t.shape === 'round' ? 'rounded-full' : 'rounded-xl', sel('tables', t.id) && 'ring-2 ring-foreground ring-offset-2 z-10')}
               style={{ left: t.x * scale, top: t.y * scale, width: s.w * scale, height: s.h * scale }}>
               {labels[t.id]}
               {sel('tables', t.id) && <Handle onPointerDown={e => start(e, 'tables', t, 'resize')} />}
@@ -194,37 +203,63 @@ function Plan({ area, draft, setDraft, selected, setSelected, labels, readOnly }
   )
 }
 
+// 48 px to take hold of, less to see.
 function Handle({ onPointerDown }) {
   return (
-    <span onPointerDown={onPointerDown} aria-label="Resize" role="button"
-      className="absolute -right-3 -bottom-3 w-7 h-7 rounded-full bg-primary border-2 border-white shadow cursor-nwse-resize touch-none" />
+    <span onPointerDown={onPointerDown} aria-label="Resize" role="button" className="absolute -right-6 -bottom-6 w-12 h-12 flex items-center justify-center cursor-nwse-resize touch-none">
+      <span className="w-6 h-6 rounded-full bg-foreground border-2 border-white shadow" />
+    </span>
   )
 }
 
-export default function PosFloor() {
+function PosFloor() {
   const api = useApi()
   const qc = useQueryClient()
+  const leave = useLeaveQuestion()
   const { venues, venueId, isLoading: venuesLoading } = usePosVenue()
   const { data: setup, isLoading, error } = usePosSetup(venueId)
-  const { canManage } = usePermission('pos_setup')
+  const perm = usePermission('pos_setup')
+  const { canManage } = perm
   const [areaId, setAreaId] = useState(null)
   const [editingArea, setEditingArea] = useState(null) // area | 'new' | null
   const [selected, setSelected] = useState(null)
-  const area = setup?.floor_areas.find(a => a.id === areaId) || setup?.floor_areas[0] || null
-  const saved = useMemo(() => (area && setup ? draftFor(area, setup) : { tables: [], decor: [] }), [area, setup])
-  const [draft, setDraft] = useState(saved)
-  useEffect(() => { setDraft(saved); setSelected(null) }, [saved])
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
+  const areas = setup?.floor_areas || []
+  const area = areas.find(a => a.id === areaId) || areas[0] || null
+  const fresh = useMemo(() => (area && setup ? draftFor(area, setup) : null), [area, setup])
+  // The plan being drawn: { id: its area, base: as the server has it, hist: as it is here with every step back,
+  // others: someone else changed the area under changes made here }.
+  const [plan, setPlan] = useState(null)
+  useEffect(() => {
+    if (!fresh) return setPlan(null)
+    setPlan(p => {
+      if (p?.id !== area.id) return { id: area.id, base: fresh, hist: startHistory(fresh) }
+      // A till seen again, a price: the setup came back and this area is as it was.
+      if (same(p.base, fresh)) return p
+      return same(p.hist.present, p.base) || same(p.hist.present, fresh) ? { ...p, base: fresh, hist: startHistory(fresh) } : { ...p, base: fresh, others: true }
+    })
+  }, [fresh, area?.id])
+  useEffect(() => setSelected(null), [area?.id])
+  const ready = !!plan && plan.id === area?.id
+  const draft = ready ? plan.hist.present : { tables: [], decor: [] }
+  const setDraft = (next, merge = null) => setPlan(p => (p ? { ...p, hist: change(p.hist, next, { merge }) } : p))
+  const step = fn => { setPlan(p => ({ ...p, hist: fn(p.hist) })); setSelected(null) }
+  const dirty = ready && !same(draft, plan.base)
   useUnsavedWork(canManage && dirty)
 
   const save = useMutation({
-    mutationFn: () => api.put(`/pos/floor-areas/${area.id}/layout`, draft),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
+    mutationFn: ({ id, sent }) => api.put(`/pos/floor-areas/${id}/layout`, sent),
+    onSuccess: (_, { id, sent }) => {
+      // What was saved is what the server has; what was moved meanwhile stays not saved.
+      setPlan(p => (p?.id === id ? { ...p, base: sent, others: false } : p))
+      qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
+    },
   })
+  const mine = save.variables?.id === area?.id
 
   const labels = Object.fromEntries((setup?.tables || []).map(t => [t.id, t.label]))
-  const areaName = id => setup?.floor_areas.find(a => a.id === id)?.name
+  const areaName = id => areas.find(a => a.id === id)?.name
   const offPlan = (setup?.tables || []).filter(t => !draft.tables.some(p => p.id === t.id))
+  const nowhere = offPlan.filter(t => !t.floor_area_id || t.floor_area_id === area?.id).length
   const selTable = selected?.kind === 'tables' ? draft.tables.find(t => t.id === selected.id) : null
   const selDecor = selected?.kind === 'decor' ? draft.decor.find(d => d.id === selected.id) : null
 
@@ -236,129 +271,131 @@ export default function PosFloor() {
   }
   function addDecor(kind) {
     const def = DECOR.find(d => d.kind === kind)
-    const el = fitInto(area, { id: newId(), kind, x: 1, y: 1, w: def.w, h: def.h, text: def.text || null })
+    const el = fitInto(area, { id: newId(), kind, ...freeSpot(area, [...draft.tables, ...draft.decor], { w: def.w, h: def.h }), w: def.w, h: def.h, text: def.text || null })
     setDraft(d => ({ ...d, decor: [...d.decor, el] }))
     setSelected({ kind: 'decor', id: el.id })
   }
-  const changeTable = patch => setDraft(d => ({ ...d, tables: d.tables.map(t => (t.id === selTable.id ? fitInto(area, { ...t, ...patch }) : t)) }))
-  const changeDecor = patch => setDraft(d => ({ ...d, decor: d.decor.map(x => (x.id === selDecor.id ? fitInto(area, { ...x, ...patch }) : x)) }))
+  const changeTable = (patch, merge) => setDraft(d => ({ ...d, tables: d.tables.map(t => (t.id === selTable.id ? fitInto(area, { ...t, ...patch }) : t)) }), merge && merge + selTable.id)
+  const changeDecor = (patch, merge) => setDraft(d => ({ ...d, decor: d.decor.map(x => (x.id === selDecor.id ? fitInto(area, { ...x, ...patch }) : x)) }), merge && merge + selDecor.id)
+  // A turned table's sides swap: what is typed is what is seen.
+  const wide = selTable && drawnSize(selTable)
+  const setSide = (side, v) => v && changeTable({ [(side === 'w') !== turned(selTable) ? 'w' : 'h']: snap(v) }, side)
+  // Another area, or a window that ends on one: what isn't saved here is asked about, then dropped.
+  const away = go => leave(() => { setPlan(p => (p ? { ...p, hist: startHistory(p.base) } : p)); go() })
+  const newArea = <Btn kind={areas.length ? 'plain' : 'main'} onClick={() => away(() => setEditingArea('new'))}><Plus className="w-4 h-4" /> {areas.length ? 'New area' : 'Add an area'}</Btn>
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={LayoutPanelTop} title="Floor plan">
-      </PageHeader>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-4 space-y-4 max-w-6xl mx-auto">
-          {!venuesLoading && !venues.length && <p className="text-sm text-muted-foreground">Add a venue first.</p>}
+    <div className="flex flex-col h-full overflow-hidden" data-testid="floor-designer" data-dirty={dirty ? '1' : '0'}>
+      <WorkBar className="flex-wrap gap-1.5 office:border-b-0" title={area && areas.length === 1 ? 'Floor plan: ' + area.name : 'Floor plan'}>
+        {canManage && ready && (
+          <span role="status" className="text-sm text-muted-foreground" data-testid="floor-saved">
+            {dirty ? <Chip tone="due">Not saved yet</Chip> : save.isSuccess && mine && 'Saved. The tills change straight away.'}
+          </span>
+        )}
+        <ViewOnly perm={perm} />
+        {canManage && ready && (
+          <>
+            <span className="inline-flex">
+              <IconBtn icon={Undo2} label="Undo" onClick={() => step(undo)} disabled={!canUndo(plan.hist)} />
+              <IconBtn icon={Redo2} label="Redo" onClick={() => step(redo)} disabled={!canRedo(plan.hist)} />
+            </span>
+            <span className="flex-1" />
+            {dirty && <Btn kind="quiet" onClick={() => { setDraft(plan.base); setSelected(null); save.reset() }} disabled={save.isPending}>Discard changes</Btn>}
+            <Btn kind={dirty ? 'main' : 'plain'} busy={save.isPending} disabled={!dirty} onClick={() => save.mutate({ id: area.id, sent: draft })}>{dirty ? 'Save changes' : 'Saved'}</Btn>
+          </>
+        )}
+      </WorkBar>
+      {save.error && mine && (
+        <div className="px-4 sm:px-6 pb-2 shrink-0"><p className="text-sm font-semibold text-red-700 mb-1">The plan wasn&apos;t saved</p><ErrorNote error={save.error} /></div>
+      )}
+      {plan?.others && dirty && <div className="px-4 sm:px-6 pb-2 shrink-0"><Note>Someone else changed {area.name} while you were working on it. Save changes puts yours in place of theirs. Discard changes shows you theirs.</Note></div>}
+      <div className="flex-1 min-h-0 overflow-y-auto min-[1000px]:overflow-hidden min-[1000px]:flex">
+        <div className="flex-1 min-w-0 min-[1000px]:overflow-y-auto px-4 sm:pl-6 pt-3 pb-6 space-y-3" style={{ scrollbarGutter: 'stable' }}>
+          {!venuesLoading && !venues.length && <p className="text-sm">Add a venue first.</p>}
           <ErrorNote error={error} />
-          {(isLoading || venuesLoading) && <div className="flex justify-center py-10"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>}
-          {setup && (
+          {(isLoading || venuesLoading) && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          {setup && !area && (
+            <div className="max-w-4xl">
+              <EmptyPage icon={LayoutPanelTop} title="No floor plan yet" text="Staff pick a table on the till from a map of the room. Add an area, like Restaurant or Terrace, then put its tables where they stand.">
+                {canManage && newArea}
+              </EmptyPage>
+            </div>
+          )}
+          {area && (
             <>
-              {!canManage && <ReadOnlyNotice what="the floor plan" />}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {setup.floor_areas.map(a => (
-                  <button key={a.id} type="button" disabled={dirty && a.id !== area?.id}
-                    title={dirty && a.id !== area?.id ? 'Save or discard this area first' : undefined}
-                    onClick={() => setAreaId(a.id)}
-                    className={cn('min-h-[44px] px-3 rounded-lg border text-sm font-medium touch-manipulation disabled:opacity-40',
-                      a.id === area?.id ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                    {a.name}
-                  </button>
-                ))}
-                {canManage && <Btn onClick={() => setEditingArea('new')} disabled={dirty}><Plus className="w-4 h-4" /> Add an area</Btn>}
-                {canManage && area && <Btn onClick={() => setEditingArea(area)} disabled={dirty} title={'Edit ' + area.name}><Pencil className="w-4 h-4" /></Btn>}
+              <div className="flex flex-wrap items-center gap-2">
+                {areas.length > 1 && <Tabs value={area.id} tabs={areas.map(a => ({ key: a.id, label: a.name }))} label="Areas" onChange={id => id !== area.id && away(() => setAreaId(id))} />}
+                {canManage && <Btn onClick={() => away(() => setEditingArea(area))}><Settings2 className="w-4 h-4" /> Name and size</Btn>}
+                {canManage && newArea}
               </div>
-
-              {!area && (
-                <div className="rounded-xl border bg-background p-6 text-sm text-muted-foreground">
-                  {canManage
-                    ? 'No floor areas yet. Add one (e.g. Restaurant) and place the venue\'s tables on it. Tables are added on the Tables page.'
-                    : 'No floor areas yet.'}
-                </div>
-              )}
-
-              {area && (
-                <div className="flex flex-col lg:flex-row gap-4 items-start">
-                  <div className="flex-1 min-w-0 w-full space-y-3">
-                    {canManage && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {DECOR.map(d => (
-                          <Btn key={d.kind} onClick={() => addDecor(d.kind)}><d.icon className="w-4 h-4" /> {d.label}</Btn>
-                        ))}
-                      </div>
-                    )}
-                    <Plan area={area} draft={draft} setDraft={setDraft} selected={selected} setSelected={setSelected} labels={labels} readOnly={!canManage} />
-                    {canManage && <div className="flex flex-wrap items-center gap-3">
-                      <Btn variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
-                        {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save {area.name}
-                      </Btn>
-                      {dirty && <Btn onClick={() => { setDraft(saved); setSelected(null) }}>Discard</Btn>}
-                      {!dirty && save.isSuccess && <span className="text-sm text-green-700">Saved. Tills update straight away.</span>}
-                      <ErrorNote error={save.error} />
-                    </div>}
-                  </div>
-
-                  {canManage && <aside className="w-full lg:w-72 shrink-0 space-y-4">
-                    {selTable && (
-                      <section className="rounded-xl border bg-background overflow-hidden">
-                        <div className="px-4 py-3 section-head"><h2 className="text-sm font-semibold">Table {labels[selTable.id]}</h2></div>
-                        <div className="p-4 space-y-3">
-                          <div className="flex gap-2">
-                            <Btn className={cn('flex-1', selTable.shape === 'rect' && 'ring-2 ring-primary')} onClick={() => changeTable({ shape: 'rect' })}><Square className="w-4 h-4" /> Square</Btn>
-                            <Btn className={cn('flex-1', selTable.shape === 'round' && 'ring-2 ring-primary')} onClick={() => changeTable({ shape: 'round' })}><Circle className="w-4 h-4" /> Round</Btn>
-                          </div>
-                          <Btn className="w-full" onClick={() => changeTable({ rotation: (selTable.rotation + 90) % 360 })}><RotateCw className="w-4 h-4" /> Turn ({selTable.rotation}°)</Btn>
-                          <div className="flex gap-3">
-                            <Field label="Width"><NumberBox value={selTable.w} decimals={1} min={1} max={20} onChange={v => v && changeTable({ w: snap(v) })} ariaLabel="Table width" className="w-20" /></Field>
-                            <Field label="Depth"><NumberBox value={selTable.h} decimals={1} min={1} max={20} onChange={v => v && changeTable({ h: snap(v) })} ariaLabel="Table depth" className="w-20" /></Field>
-                          </div>
-                          <Btn className="w-full" onClick={() => { setDraft(d => ({ ...d, tables: d.tables.filter(t => t.id !== selTable.id) })); setSelected(null) }}>
-                            <Trash2 className="w-4 h-4" /> Take off the plan
-                          </Btn>
-                        </div>
-                      </section>
-                    )}
-                    {selDecor && (
-                      <section className="rounded-xl border bg-background overflow-hidden">
-                        <div className="px-4 py-3 section-head"><h2 className="text-sm font-semibold">{DECOR.find(d => d.kind === selDecor.kind)?.label}</h2></div>
-                        <div className="p-4 space-y-3">
-                          {(selDecor.kind === 'label' || selDecor.kind === 'bar') && (
-                            <Field label="Text"><input className={inputCls} value={selDecor.text || ''} maxLength={40} onChange={e => changeDecor({ text: e.target.value })} /></Field>
-                          )}
-                          <div className="flex gap-3">
-                            <Field label="Width"><NumberBox value={selDecor.w} decimals={1} min={0.5} max={80} onChange={v => v && changeDecor({ w: snap(v) })} ariaLabel="Width" className="w-20" /></Field>
-                            <Field label="Depth"><NumberBox value={selDecor.h} decimals={1} min={0.5} max={60} onChange={v => v && changeDecor({ h: snap(v) })} ariaLabel="Depth" className="w-20" /></Field>
-                          </div>
-                          <Btn className="w-full" onClick={() => { setDraft(d => ({ ...d, decor: d.decor.filter(x => x.id !== selDecor.id) })); setSelected(null) }}>
-                            <Trash2 className="w-4 h-4" /> Remove
-                          </Btn>
-                        </div>
-                      </section>
-                    )}
-                    <section className="rounded-xl border bg-background overflow-hidden">
-                      <div className="px-4 py-3 section-head">
-                        <h2 className="text-sm font-semibold">Tables not on {area.name}</h2>
-                        <p className="text-xs text-muted-foreground">Tap one to put it on the plan.</p>
-                      </div>
-                      <div className="p-3 flex flex-wrap gap-2">
-                        {!offPlan.length && <p className="text-sm text-muted-foreground px-1">Every table is on this plan.</p>}
-                        {offPlan.map(t => (
-                          <button key={t.id} type="button" onClick={() => place(t)}
-                            className="min-h-[44px] px-3 rounded-lg border bg-background hover:bg-muted text-sm touch-manipulation text-left">
-                            <span className="font-semibold">{t.label}</span>
-                            <span className="block text-[11px] text-muted-foreground">
-                              {t.max_covers ? 'up to ' + t.max_covers : ''}{t.floor_area_id && t.floor_area_id !== area.id ? ' · on ' + areaName(t.floor_area_id) : ''}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </section>
-                  </aside>}
-                </div>
-              )}
+              {ready && <Plan area={area} draft={draft} setDraft={setDraft} selected={selected} setSelected={setSelected} labels={labels} readOnly={!canManage} />}
+              <p className="text-sm text-muted-foreground">
+                {floorSentence(area, draft.tables.length, nowhere)}
+                {canManage && ' Drag a table to move it, and the dot at its corner to change its size.'}
+              </p>
             </>
           )}
         </div>
+
+        {canManage && ready && (
+          <aside className="shrink-0 min-w-0 min-[1000px]:w-[340px] min-[1000px]:overflow-y-auto px-4 min-[1000px]:pl-2 sm:pr-6 pt-3 pb-10 space-y-4">
+            {selTable && (
+              <Section title={'Table ' + labels[selTable.id]}>
+                <Field group label="Shape">
+                  <Segmented value={selTable.shape} label="Shape" onChange={v => changeTable({ shape: v })} options={[{ value: 'rect', label: 'Square', icon: Square }, { value: 'round', label: 'Round', icon: Circle }]} />
+                </Field>
+                <Field group label="As big as a table for">
+                  <Segmented value={SIZES.find(z => z.w === selTable.w && z.h === selTable.h)?.value ?? null} label="As big as a table for" options={SIZES}
+                    onChange={v => { const z = SIZES.find(x => x.value === v); changeTable({ w: z.w, h: z.h }) }} />
+                </Field>
+                <Field group label="Or its own size" hint={'In squares: about ' + metres(wide.w) + ' by ' + metres(wide.h) + '.'}>
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <NumberBox value={wide.w} decimals={1} min={1} max={20} onChange={v => setSide('w', v)} ariaLabel="Table width" className="w-20" /> wide
+                    <NumberBox value={wide.h} decimals={1} min={1} max={20} onChange={v => setSide('h', v)} ariaLabel="Table depth" className="w-20" /> deep
+                  </div>
+                </Field>
+                <div className="flex flex-wrap gap-2">
+                  <Btn onClick={() => changeTable({ rotation: (selTable.rotation + 90) % 360 })}><RotateCw className="w-4 h-4" /> Turn it</Btn>
+                  <Btn onClick={() => { setDraft(d => ({ ...d, tables: d.tables.filter(t => t.id !== selTable.id) })); setSelected(null) }}><Trash2 className="w-4 h-4" /> Take off the plan</Btn>
+                </div>
+              </Section>
+            )}
+            {selDecor && (
+              <Section title={DECOR.find(d => d.kind === selDecor.kind)?.label}>
+                {(selDecor.kind === 'label' || selDecor.kind === 'bar') && (
+                  <Field label="Words on it"><input className={inputCls} value={selDecor.text || ''} maxLength={40} aria-label="Text" onChange={e => changeDecor({ text: e.target.value }, 'text')} /></Field>
+                )}
+                <Field group label="Size" hint={'In squares: about ' + metres(selDecor.w) + ' by ' + metres(selDecor.h) + '.'}>
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <NumberBox value={selDecor.w} decimals={1} min={0.5} max={80} onChange={v => v && changeDecor({ w: snap(v) }, 'w')} ariaLabel="Width" className="w-20" /> wide
+                    <NumberBox value={selDecor.h} decimals={1} min={0.5} max={60} onChange={v => v && changeDecor({ h: snap(v) }, 'h')} ariaLabel="Depth" className="w-20" /> deep
+                  </div>
+                </Field>
+                <Btn onClick={() => { setDraft(d => ({ ...d, decor: d.decor.filter(x => x.id !== selDecor.id) })); setSelected(null) }}><Trash2 className="w-4 h-4" /> Take off the plan</Btn>
+              </Section>
+            )}
+            <Section title="Tables to put on it" hint={offPlan.length ? 'Tap one, then drag it to its place.' : undefined}>
+              {!offPlan.length && <p className="text-sm">{setup.tables.length ? 'Every table is on this plan.' : 'This venue has no tables yet.'} Add tables on <GoTo to="/tables">Tables</GoTo>.</p>}
+              {offPlan.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {offPlan.map(t => {
+                    const says = [t.max_covers && 'up to ' + t.max_covers, t.floor_area_id && t.floor_area_id !== area.id && 'now on ' + areaName(t.floor_area_id)].filter(Boolean).join(', ')
+                    return (
+                      <Btn key={t.id} onClick={() => place(t)} className="h-auto min-h-[48px] py-1.5 text-left">
+                        <span className="min-w-0"><span className="block font-semibold break-words">{t.label}</span>{says && <span className="block font-normal text-muted-foreground">{says}</span>}</span>
+                      </Btn>
+                    )
+                  })}
+                </div>
+              )}
+            </Section>
+            <Section title="Around them" hint="So staff see which way round the room is.">
+              <div className="flex flex-wrap gap-2">
+                {DECOR.map(d => <Btn key={d.kind} onClick={() => addDecor(d.kind)}><d.icon className="w-4 h-4" /> {d.label}</Btn>)}
+              </div>
+            </Section>
+          </aside>
+        )}
       </div>
       {canManage && editingArea && setup && (
         <AreaModal venueId={venueId} setup={setup} area={editingArea === 'new' ? null : editingArea}
@@ -367,3 +404,5 @@ export default function PosFloor() {
     </div>
   )
 }
+
+export default inRole('pos_setup', 'Floor plan', PosFloor)

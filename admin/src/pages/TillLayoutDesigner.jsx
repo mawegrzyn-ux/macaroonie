@@ -91,27 +91,42 @@
 // The server decides the order and Pepper writes a line of reason per zone;
 // it goes in through the same hook, so one strip and one Undo at a time.
 // Its wait and its notes show in the card while Taps is on.
+//
+// How the page is laid out (Counter step 11, 23 Dec 2026): one row on top (the
+// name, whether it is saved, Undo and Redo, Save), the till's picture, and the
+// settings beside it. What shows on the picture is picked in tabs: the order
+// screen, a dish being added, each pop-up. The settings are the layout's, the
+// zone's when one is picked, or the button's when one is tapped in the
+// picture or in its zone's list; what is rarely needed is folded. A zone with
+// more buttons than fit has its pages as tabs under the picture. Dishes and
+// other buttons are added in a window with a search. Every change is a step
+// of shared/editHistory.js, and a fresh copy from the server never replaces
+// work not saved.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, Loader2, Save, PanelsTopLeft, Plus, Minus, Eye, EyeOff, AlertTriangle, Info, X,
-  AlignLeft, AlignCenter, AlignRight, AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
-  LayoutGrid, List, Smartphone, Tablet, Copy, Flame, Sparkles,
+  ArrowLeft, Loader2, Plus, Minus, AlertTriangle, Info, X, Search, AlignLeft, AlignCenter, AlignRight,
+  AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, LayoutGrid, List, Smartphone,
+  Tablet, Copy, Flame, Sparkles, EyeOff, ChevronRight,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice, ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { inRole } from '@/components/InRole'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import {
-  PageHeader, Section, Field, Btn, Toggle, Segmented, ErrorNote, ConfirmDelete, SortableRows, inputCls,
-  usePosVenue, usePosSetup, ColourPick, money,
-} from '@/components/pos/shared'
-import { usedByText } from '@/components/pos/TillLayoutsSection'
+  Btn, Check, Chip, ConfirmDelete, ErrorNote, Field, IconBtn, Modal, Note, PageHeader, Pick, Section, Segmented,
+  SortableRows, Tabs, inputCls,
+} from '@/components/kit'
+import { usePosVenue, usePosSetup, ColourPick, Fold, Picks, money } from '@/components/pos/shared'
+import { buttonsSays, layoutUsedBy, lookSays, many, placeSays } from '@/components/pos/tillWords'
+import { DishPickerModal } from '@/components/menus/DishPicker'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { AskRow, PepperStrip, usePepperProposal } from '@/components/ai/PepperAssist'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { canRedo, canUndo, change, redo, startHistory, undo } from '@shared/editHistory.js'
 import { layoutBoxes, wroteWords } from '@shared/pos/tillLayoutAssist.js'
 import { canReorder, isOrder, wroteOrder } from '@shared/pos/tillReorder.js'
 import {
@@ -127,6 +142,7 @@ import {
 import { chargeValueText } from '@shared/pos/charges.js'
 import { timesLabel } from '@shared/menuTimes.js'
 import { heatShare, heatColour, heatInk, TAPS_KEEP_DAYS } from '@shared/pos/tillTaps.js'
+import { DesignerBar } from '@/components/layout/designer'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 // Screens to preview on: the till's top bar takes 64 px, the layout the rest.
@@ -151,6 +167,9 @@ const TINTS = { check: '#e0e7ff', categories: '#dcfce7', menus: '#ffedd5', items
 const BACKGROUNDS = ['#f1f5f9', '#e2e8f0', '#fef3c7', '#dcfce7', '#e0f2fe', '#fce7f3', '#1f2a44', '#0f172a']
 const NEEDS_TARGET = { item: 'item_id', discount_preset: 'preset_id', tender: 'tender', charge: 'charge_id', open_popup: 'popup_id' }
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+// A picture's choices as the kit's: { key, label } to { value, label }.
+const asOptions = list => list.map(o => ({ value: o.key, label: o.label }))
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 function freshId(taken, base) {
   if (!taken.has(base)) return base
@@ -251,25 +270,36 @@ function useWindowHeight() {
   return h
 }
 
-export default function TillLayoutDesigner() {
+/** A layout from the server as the page edits it. */
+const freshOf = l => ({ name: l.name, layout: normaliseTillLayout(l.layout) })
+const typingIn = el => !!el?.closest?.('input, textarea, select, [contenteditable="true"]')
+
+function TillLayoutDesigner() {
   const { id } = useParams()
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { canManage } = usePermission('pos_setup')
+  const perm = usePermission('pos_setup')
+  const { canManage } = perm
   // Going by sales is for those who can see Till reports (the server checks it too).
   const { canView: canSales } = usePermission('pos_reports')
   const { venues, venueId } = usePosVenue({ keepsWork: true })
   const { data: setup } = usePosSetup(venueId)
   const { data: discounts = [] } = useQuery({ queryKey: ['pos-discounts'], queryFn: () => api.get('/pos/discounts') })
   const { data: saved, error, isLoading } = useQuery({ queryKey: ['till-layout', id], queryFn: () => api.get('/pos/till-layouts/' + id) })
-  const [draft, setDraft] = useState(null)
+  // The layout as it is here, with every step back and forward (shared/editHistory.js).
+  const [hist, setHist] = useState(null)
+  const draft = hist?.present || null
+  // Changes with one `merge` key close together are one step: typing a word, holding a + down.
+  const setDraft = useCallback((next, merge = null) => setHist(h => (h ? change(h, next, { merge }) : h)), [])
   const [selId, setSelId] = useState(null)
   // The button being edited in the selected zone: its page shows in the preview.
   const [selB, setSelB] = useState(null)
+  // The page of a zone's buttons the preview shows, when it has several: { zone, at }.
+  const [page, setPage] = useState(null)
   // Dish choices zones are outlines until this fills them (a dish being added).
   const [showChoices, setShowChoices] = useState(false)
-  const [leaving, setLeaving] = useState(false)
+  const [picking, setPicking] = useState(null)   // 'zone' | 'button': the window that adds one
   // The screen previewed on: one remembered for phone layouts, one for the rest.
   const [screenKeys, setScreenKeys] = useState(() => ({ false: storedScreen(false), true: storedScreen(true) }))
 
@@ -282,19 +312,38 @@ export default function TillLayoutDesigner() {
     enabled: heatOn,
   })
 
-  // Each load of the layout (the first, after a save, a refetch) has its own
-  // key: an answer from Pepper for an earlier load is never put in.
+  // Each load of the layout into the page (the first, or a fresh copy over
+  // nothing unsaved) has its own key: an answer from Pepper for an earlier
+  // load is never put in.
   const loads = useRef(0)
   const loaded = useRef(null)
   const [loadKey, setLoadKey] = useState(null)
+  // What the server has: { id, fresh }. Not saved yet = the draft differs from it.
+  const server = useRef(null)
+  const [base, setBase] = useState(null)
+  const [others, setOthers] = useState(false)   // someone else saved it under changes made here
+  const now = useRef(null)
+  now.current = draft
   useEffect(() => {
     if (!saved) return
-    setDraft({ name: saved.name, layout: normaliseTillLayout(saved.layout) })
+    const fresh = freshOf(saved)
+    const was = server.current?.id === id ? server.current.fresh : null
+    // Only who uses it changed, or this page's own save came back.
+    if (was && same(was, fresh)) return
+    const held = was && now.current && !same(now.current, was) && !same(now.current, fresh)
+    server.current = { id, fresh }
+    setBase(fresh)
+    setOthers(!!held)
+    if (held) return
+    setHist(startHistory(fresh))
     const key = id + '|' + ++loads.current
     loaded.current = key
     setLoadKey(key)
-  }, [saved])
-  useEffect(() => setSelB(null), [selId])
+  }, [saved, id])
+  useEffect(() => { setSelB(null); setPage(null) }, [selId])
+  // Other settings start at their top.
+  const side = useRef(null)
+  useEffect(() => { side.current?.scrollTo?.({ top: 0 }) }, [selId, selB])
 
   // Pepper writes the words: the answer goes into the draft, unsaved.
   const wide = useMedia('(min-width: 1015px)')
@@ -332,12 +381,16 @@ export default function TillLayoutDesigner() {
   })
 
   const save = useMutation({
-    mutationFn: () => api.put('/pos/till-layouts/' + id, { name: draft.name.trim() || saved.name, layout: draft.layout }),
-    onSuccess: (_, key) => {
-      qc.invalidateQueries({ queryKey: ['till-layout', id] })
+    mutationFn: ({ sent }) => api.put('/pos/till-layouts/' + id, { name: sent.name.trim() || base.name, layout: sent.layout }),
+    onSuccess: (out, { key }) => {
       qc.invalidateQueries({ queryKey: ['till-layouts'] })
       qc.invalidateQueries({ queryKey: ['pos-setup'] })
-      if (loaded.current !== key) return
+      if (loaded.current !== key) return qc.invalidateQueries({ queryKey: ['till-layout', id] })
+      // What was saved is what the server has now; what was changed meanwhile, and every step back, stays.
+      server.current = { id, fresh: freshOf(out) }
+      setBase(server.current.fresh)
+      setOthers(false)
+      qc.setQueryData(['till-layout', id], out)
       pepper.close()
       setNote(null)
     },
@@ -350,14 +403,28 @@ export default function TillLayoutDesigner() {
     return { sections, items }
   }, [setup])
 
-  const dirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify({ name: saved.name, layout: normaliseTillLayout(saved.layout) })
+  const dirty = !!draft && !!base && !same({ ...draft, name: draft.name.trim() || base.name }, base)
   useUnsavedWork(canManage && dirty)
+  // Nothing changes the draft while Pepper writes: the answer goes in only
+  // over the draft it was asked about.
+  const editable = canManage && !pepper.writing
+  // Undo and Redo by the keyboard, but not while typing: a box has its own.
+  useEffect(() => {
+    if (!editable) return undefined
+    const onKey = e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'z' || typingIn(e.target) || document.querySelector('[role="dialog"]')) return
+      e.preventDefault()
+      setHist(h => (h ? (e.shiftKey ? redo(h) : undo(h)) : h))
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [editable])
 
-  if (isLoading || !draft) {
+  if (isLoading || !draft || !base) {
     return (
       <div className="flex flex-col h-full">
-        <PageHeader icon={PanelsTopLeft} title="Till layout" />
-        <div className="p-6"><ErrorNote error={error} />{!error && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}</div>
+        <PageHeader title="Till layout"><Btn onClick={() => navigate('/pos/layouts')}><ArrowLeft className="w-4 h-4" /> Till layouts</Btn></PageHeader>
+        <div className="px-4 sm:px-6"><ErrorNote error={error} />{!error && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}</div>
       </div>
     )
   }
@@ -366,8 +433,9 @@ export default function TillLayoutDesigner() {
   const problems = layoutProblems(layout)
   const warnings = layoutWarnings(layout)
   const sel = layout.zones.find(z => z.id === selId) || null
-  const setLayout = fn => setDraft(d => ({ ...d, layout: normaliseTillLayout(fn(d.layout)) }))
-  const patchZone = (zid, patch) => setLayout(l => ({ ...l, zones: l.zones.map(z => (z.id === zid ? { ...z, ...patch } : z)) }))
+  const button = (sel?.buttons || []).find(b => b.id === selB) || null
+  const setLayout = (fn, merge) => setDraft(d => ({ ...d, layout: normaliseTillLayout(fn(d.layout)) }), merge)
+  const patchZone = (zid, patch) => setLayout(l => ({ ...l, zones: l.zones.map(z => (z.id === zid ? { ...z, ...patch } : z)) }), mergeKey(zid, patch))
   const addZone = type => {
     const taken = new Set(layout.zones.map(z => z.id))
     const zid = freshId(taken, ZONE_BASE[type])
@@ -405,65 +473,69 @@ export default function TillLayoutDesigner() {
     setScreenKeys(v => ({ ...v, [!!layout.phone]: k }))
     try { localStorage.setItem(screenStore(layout.phone), k) } catch { /* private mode */ }
   }
-  const back = () => (dirty ? setLeaving(true) : navigate('/pos/layouts'))
+  const venue = setup?.venue?.name || 'the venue'
   const tenders = setup?.settings?.tenders || []
   const charges = setup?.charges || []
-  const ctx = { setup, names, discounts, tenders, charges, layout, heat: heatOn ? taps.data || null : null }
-  // Nothing changes the draft while Pepper writes: the answer goes in only
-  // over the draft it was asked about.
-  const editable = canManage && !pepper.writing
+  const ctx = { setup, names, discounts, tenders, charges, layout, heat: heatOn ? taps.data || null : null, page }
   const canAsk = canManage && !!ai?.can_chat
   // A zone's ask waits in its own panel while that panel is open; anywhere
   // else, and for the whole layout, the strip shows the wait.
   // The reorder's wait and notes show in its card while Taps is on.
-  const waitHere = !!pepper.writing && !(pepper.writing.scope === 'zone' && pepper.writing.zoneId === sel?.id)
+  const waitHere = !!pepper.writing && !(pepper.writing.scope === 'zone' && pepper.writing.zoneId === sel?.id && !button)
     && !(pepper.writing.scope === 'reorder' && heatOn)
   const cardNote = heatOn && note?.from === 'reorder' ? note : null
   const bandNote = cardNote ? null : note
   const order = isOrder(pepper.done?.changed)
   const zonePepper = canAsk ? { pepper, ask: (zoneId, brief, fillEmpty) => pepper.ask('zone', { zoneId, brief, fillEmpty }) } : null
   const reorder = canAsk ? { pepper, sel, canSales, note: cardNote, ask: opts => pepper.ask('reorder', opts) } : null
+  // Back to what is saved, as one step like any other: Undo brings the changes back.
   const discard = () => {
-    setDraft({ name: saved.name, layout: normaliseTillLayout(saved.layout) })
+    setDraft(base)
     save.reset()
     pepper.close()
     setNote(null)
   }
 
+  // What the picture shows: the order screen, a dish being added, or a pop-up open.
+  const popups = layout.zones.filter(isPopup)
+  const choices = layout.zones.some(z => z.type === 'modifiers')
+  const shows = [
+    { key: 'screen', label: 'The order screen' },
+    ...(choices ? [{ key: 'adding', label: 'A dish being added' }] : []),
+    ...popups.map(z => ({ key: 'z:' + z.id, label: popupTitle(z) })),
+  ]
+  const showing = isPopup(sel) ? 'z:' + sel.id : showChoices || sel?.type === 'modifiers' ? 'adding' : 'screen'
+  const show = key => {
+    setShowChoices(key === 'adding')
+    if (key.startsWith('z:')) setSelId(key.slice(2))
+    else if (sel && floats(sel)) setSelId(null)
+  }
+  const pages = sel && GRID_ZONES.includes(sel.type) ? packCells(previewCells(sel, ctx).map(c => ({ w: c.w || 1, h: c.h || 1 })), sel).pages.length : 0
+  const pageAt = pages > 1 ? pageShown(sel, ctx, selB) : 0
+  const blocked = problems.length > 0
+  const step = fn => setHist(h => fn(h))
+
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={PanelsTopLeft} title={'Till layout: ' + saved.name}>
-        <Btn onClick={back} data-testid="tl-back"><ArrowLeft className="w-4 h-4" /> <span className="hidden sm:inline">Till layouts</span></Btn>
-        {canManage && (
-          <>
-            {canAsk && (
-              <Btn onClick={() => setAsking(a => !a)} aria-expanded={asking} data-testid="tl-pepper-open" title={'Write with ' + ASSISTANT_NAME}>
-                <Sparkles className="w-4 h-4" /> <span className="hidden sm:inline">{'Write with ' + ASSISTANT_NAME}</span>
-              </Btn>
-            )}
-            <Btn disabled={!dirty || save.isPending || !!pepper.writing} onClick={discard} data-testid="tl-discard">Discard</Btn>
-            <Btn variant="primary" disabled={!dirty || save.isPending || problems.length > 0 || !!pepper.writing} onClick={() => save.mutate(loadKey)} data-testid="tl-save"
-              title={pepper.writing ? ASSISTANT_NAME + ' is writing' : problems.length ? 'Fix the problems first' : undefined}>
-              {save.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {dirty ? 'Save' : 'Saved'}
-            </Btn>
-          </>
-        )}
-      </PageHeader>
-      {leaving && (
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b bg-amber-50 text-amber-900 text-sm" role="alert" data-testid="tl-leave">
-          <span className="flex-1 min-w-[200px]">Leave without saving your changes?</span>
-          <Btn variant="danger" onClick={() => navigate('/pos/layouts')}>Leave</Btn>
-          <Btn onClick={() => setLeaving(false)}>Stay</Btn>
+    <div className="flex flex-col h-full overflow-hidden" data-testid="tl-designer" data-dirty={dirty ? '1' : '0'}>
+      <DesignerBar name={draft.name.trim() || base.name} back="Back to Till layouts" onBack={() => navigate('/pos/layouts')} backTestid="tl-back" perm={perm}
+        dirty={dirty} save={save} saveOff={blocked || !!pepper.writing} saveTestid="tl-save" onSave={() => save.mutate({ sent: draft, key: loadKey })}
+        onDiscard={discard} discardTestid="tl-discard"
+        history={{ undo: () => step(undo), redo: () => step(redo), canUndo: editable && canUndo(hist), canRedo: editable && canRedo(hist) }}>
+        {canManage && (blocked && dirty ? <span className="text-sm text-red-700" data-testid="tl-blocked">Put what is in red right to save</span>
+          : save.isSuccess && !dirty && <span className="text-sm text-muted-foreground" role="status">The tills change straight away</span>)}
+      </DesignerBar>
+      {others && dirty && (
+        <div className="px-4 sm:px-6 pb-2 shrink-0">
+          <Note testid="tl-others">Someone else saved this layout while you were changing it. Save changes puts yours in place of theirs. Discard changes shows you theirs.</Note>
         </div>
       )}
       {((asking && canAsk) || bandNote || pepper.done || waitHere) && (
-        <div className="px-4 py-2 border-b bg-background space-y-2 shrink-0 max-h-[45vh] overflow-y-auto" data-testid="tl-pepper-band">
+        <div className="px-4 sm:px-6 pb-3 space-y-2 shrink-0 max-h-[45vh] overflow-y-auto" data-testid="tl-pepper-band">
           {asking && canAsk && (
             <div className="space-y-2" data-testid="tl-pepper-ask">
-              <p className="text-xs text-muted-foreground">
-                {ASSISTANT_NAME} writes the words on the buttons, the pop-ups&apos; names and the Label zones&apos; words.
-                What each button does, the zones and their places stay as they are. Dishes, tenders and charges are
-                named as {setup?.venue?.name || 'the venue picked'} has them. A button with no words of its own shows
+              <p className="text-sm text-muted-foreground">
+                {ASSISTANT_NAME} writes the words on the buttons, the pop-ups&apos; names and the Label zones&apos; words, and changes nothing else.
+                Dishes and ways to pay are named as {venue} has them. A button with no words of its own shows
                 the till&apos;s own; tick Also fill empty boxes for {ASSISTANT_NAME} to write those too.
               </p>
               <AskRow testId="tl-pepper-row" fillTick writing={pepper.writing?.scope === 'layout'} busy={!!pepper.writing}
@@ -478,121 +550,164 @@ export default function TillLayoutDesigner() {
           {bandNote && <PepperNote note={bandNote} testId="tl-pepper-note" />}
         </div>
       )}
-      {/* Room for the scrollbar always: the canvas sizes from the width, so a
-          scrollbar coming and going would resize it in a loop (a shake). */}
-      <div className="flex-1 overflow-y-auto" style={{ scrollbarGutter: 'stable' }} data-testid="tl-scroller">
-        <div className="p-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px] items-start max-w-[1600px] mx-auto">
-          <div className="space-y-3 min-w-0">
-            {!canManage && <ReadOnlyNotice what="till layouts" />}
-            <ErrorNote error={save.error} />
-            <div className="flex flex-wrap items-center gap-2">
-              <select value={screen.key} onChange={e => pickScreen(e.target.value)} aria-label="Screen to preview on" data-testid="tl-screen"
-                className="h-10 rounded-xl border bg-background px-3 text-sm touch-manipulation">
-                {screens.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-              </select>
-              <Btn onClick={() => setHeatOn(v => !v)} aria-pressed={heatOn} variant={heatOn ? 'primary' : 'default'} data-testid="tl-taps">
-                <Flame className="w-4 h-4" /> {heatOn ? 'Hide taps' : 'Taps'}
-              </Btn>
-              {layout.zones.some(z => z.type === 'modifiers') && (
-                <Btn onClick={() => setShowChoices(v => !v)} aria-pressed={showChoices} data-testid="tl-show-choices">
-                  {showChoices ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  {showChoices ? 'Back to the screen between dishes' : 'Show a dish being added'}
-                </Btn>
-              )}
-              <span className="text-xs text-muted-foreground">Dishes, discounts, tenders and charges from {setup?.venue?.name || 'the venue'}.</span>
+      <div className="flex-1 min-h-0 overflow-y-auto min-[1000px]:overflow-hidden min-[1000px]:flex" data-testid="tl-scroller">
+        {/* Room for the scrollbar always: the canvas sizes from the width, so a
+            scrollbar coming and going would resize it in a loop (a shake). */}
+        <div className="flex-1 min-w-0 min-[1000px]:overflow-y-auto px-4 sm:pl-6 pt-3 pb-6 space-y-3" style={{ scrollbarGutter: 'stable' }}>
+          {shows.length > 1 && <Tabs value={showing} tabs={shows} onChange={show} label="What the picture shows" testid="tl-shows" />}
+          <Notes problems={problems} max={2} onPick={setSelId} testid="tl-problems" />
+          <Canvas layout={layout} screen={screen} selId={selId} onSelect={setSelId} showChoices={showChoices}
+            onPickButton={bid => { setPage(null); setSelB(bid) }}
+            canEdit={editable} onMove={patchZone} ctx={ctx} focus={selB}
+            bad={new Set(problems.flatMap(p => p.zones))} />
+          {pages > 1 && (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="font-medium">{zoneName(sel, layout, names)} has {pages} pages</span>
+              <Tabs value={String(pageAt)} label={'Pages of ' + zoneName(sel, layout, names)} testid="tl-pages"
+                tabs={Array.from({ length: pages }, (_, i) => ({ key: String(i), label: 'Page ' + (i + 1) }))}
+                onChange={k => { setSelB(null); setPage({ zone: sel.id, at: Number(k) }) }} />
             </div>
-            <Canvas layout={layout} screen={screen} selId={selId} onSelect={setSelId} showChoices={showChoices}
-              canEdit={editable} onMove={patchZone} ctx={ctx} focus={selB}
-              bad={new Set(problems.flatMap(p => p.zones))} />
-            <p className="text-xs text-muted-foreground">
-              Tap a zone to change it. {canManage ? 'Drag it to move it, its corner to resize it. ' : ''}Dish choices zones (dashed blue) show on the till only while a dish is being added, and pop-ups (dashed purple: a Pop-up zone, or any zone shown as a pop-up) only when a button opens them, over the zones under them or the whole screen: tap a dashed zone's name to change it.
-            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Pick value={screen.key} onChange={pickScreen} label="Screen to preview on" data-testid="tl-screen" options={screens.map(s => ({ value: s.key, label: s.label }))} />
+            <Btn onClick={() => setHeatOn(v => !v)} aria-pressed={heatOn} data-testid="tl-taps"
+              className={cn(heatOn && 'bg-foreground text-background border-foreground hover:bg-foreground office:hover:bg-foreground')}>
+              <Flame className="w-4 h-4" /> {heatOn ? 'Hide the taps' : 'See what gets tapped'}
+            </Btn>
+            {canAsk && <Btn onClick={() => setAsking(a => !a)} aria-expanded={asking} data-testid="tl-pepper-open"><Sparkles className="w-4 h-4" /> {'Write with ' + ASSISTANT_NAME}</Btn>}
           </div>
+          <p className="text-sm text-muted-foreground">
+            {canManage ? 'Tap a zone to change it, drag it to move it, and drag its corner to make it bigger. Tap one of your own buttons twice to change just that one.' : 'Tap a zone to see how it is set.'}
+            {choices && ' Dashed blue shows only while a dish is being added.'}{popups.length > 0 && ' Dashed purple shows only when a button opens it.'}
+            {' '}Dishes, prices and ways to pay are {venue}&apos;s.
+          </p>
+        </div>
 
-          <div className="space-y-4 min-w-0 lg:sticky lg:top-0" data-testid="tl-panel">
-            {heatOn && <TapsPanel q={heatQ} setQ={setHeatQ} taps={taps} layout={layout} names={names} onPick={setSelId} reorder={reorder} />}
-            {sel
-              ? <ZonePanel zone={sel} ctx={ctx} canManage={editable} onBack={() => setSelId(null)} selB={selB} setSelB={setSelB}
-                  onChange={patch => patchZone(sel.id, patch)} onRemove={() => removeZone(sel.id)} onDuplicate={() => duplicate(sel.id)}
-                  onPatchZone={patchZone} onPick={setSelId} zonePepper={zonePepper} />
-              : (
-                <>
-                  <ReadOnlyFieldset disabled={!editable}>
-                    <Section title="Layout">
-                      <Field label="Name">
-                        <input className={inputCls} value={draft.name} maxLength={60} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} data-testid="tl-name" />
-                      </Field>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Stepper label="Cells across" value={layout.cols} min={LAYOUT_COLS.min} max={LAYOUT_COLS.max} testid="tl-cols"
-                          onChange={v => setLayout(l => ({ ...l, cols: v }))} />
-                        <Stepper label="Cells down" value={layout.rows} min={LAYOUT_ROWS.min} max={LAYOUT_ROWS.max} testid="tl-rows"
-                          onChange={v => setLayout(l => ({ ...l, rows: v }))} />
-                      </div>
-                      <p className="text-xs text-muted-foreground">The screen is split into this grid; each zone takes a block of its cells.</p>
-                      <Field group label="Made for">
-                        <div className="grid grid-cols-2 gap-2" data-testid="tl-made-for">
-                          {[{ phone: false, label: 'Tablet or screen', Icon: Tablet }, { phone: true, label: 'Phone', Icon: Smartphone }].map(o => (
-                            <button key={o.label} type="button" aria-pressed={layout.phone === o.phone} data-k={o.phone ? 'phone' : 'tablet'}
-                              onClick={() => setLayout(l => ({ ...l, phone: o.phone }))}
-                              className={cn('min-h-[48px] px-2 rounded-lg border text-sm touch-manipulation inline-flex items-center justify-center gap-2',
-                                layout.phone === o.phone ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                              <o.Icon className="w-4 h-4 shrink-0" aria-hidden="true" /> {o.label}
-                            </button>
-                          ))}
-                        </div>
-                      </Field>
-                      <p className="text-xs text-muted-foreground -mt-1" data-testid="tl-made-for-hint">
-                        {layout.phone
-                          ? 'A phone held upright. A till on a phone-sized screen draws this layout when it is the one picked for it; tablets and bigger screens can use it too. Keep few zones on screen: show the order (and anything else) as a pop-up, and lay dishes out as a list.'
-                          : 'Tablets and bigger screens. A till on a phone-sized screen doesn\'t draw it: it shows the built-in phone screen instead (or a layout made for a phone, when that is the one picked for it).'}
-                      </p>
-                      <Toggle label="The till's top bar on the order screen" checked={layout.top_bar !== false} onChange={v => setLayout(l => ({ ...l, top_bar: v }))} />
-                      <p className="text-xs text-muted-foreground -mt-1" data-testid="tl-top-bar-hint">
-                        {layout.top_bar !== false
-                          ? 'The bar with Floor, Counter, Closed, Reports, Till and sign out stays across the top.'
-                          : 'Off: the layout takes the whole screen. The till\'s pages, sign out and its details are in More (and on the counter\'s New order panel); the other pages keep the bar.'}
-                      </p>
-                      <Field group label="Behind the zones">
-                        <ColourPick custom swatches={BACKGROUNDS} value={layout.background} onChange={v => setLayout(l => ({ ...l, background: v }))} testid="tl-background" />
-                      </Field>
-                      <p className="text-xs text-muted-foreground -mt-1">
-                        The colour of the lines between the zones and of any cells no zone takes. None: the till's own grey lines.
-                      </p>
-                    </Section>
-                  </ReadOnlyFieldset>
-                  <Section title="Zones" hint="Tap one to change it.">
-                    <div className="space-y-1.5" data-testid="tl-zones">
-                      {layout.zones.map(z => (
-                        <button key={z.id} type="button" onClick={() => setSelId(z.id)} data-testid="tl-zone-row" data-zone-id={z.id}
-                          className="w-full min-h-[44px] flex items-center gap-2 px-3 rounded-lg border bg-background hover:bg-muted text-left touch-manipulation">
-                          <span className="w-3 h-3 rounded-sm shrink-0 border" style={{ background: z.background || TINTS[z.type] }} />
-                          <span className="text-sm font-medium flex-1 min-w-0 truncate">{zoneName(z, layout, names)}</span>
-                          <span className="text-xs text-muted-foreground tabular-nums">{z.w} x {z.h}</span>
-                        </button>
-                      ))}
+        <div ref={side} className="shrink-0 min-w-0 min-[1000px]:w-[340px] min-[1200px]:w-[400px] min-[1000px]:overflow-y-auto px-4 min-[1000px]:pl-2 sm:pr-6 pt-3 pb-10 space-y-4" data-testid="tl-panel">
+          {heatOn && <TapsPanel q={heatQ} setQ={setHeatQ} taps={taps} layout={layout} names={names} onPick={setSelId} reorder={reorder} />}
+          {button ? (
+            <ButtonPanel key={sel.id + button.id} zone={sel} b={button} ctx={ctx} canManage={editable} onBack={() => setSelB(null)}
+              onChange={buttons => patchZone(sel.id, { buttons })} />
+          ) : sel ? (
+            <ZonePanel zone={sel} ctx={ctx} canManage={editable} onBack={() => setSelId(null)} onButton={bid => { setPage(null); setSelB(bid) }} onAddButton={() => setPicking('button')}
+              onChange={patch => patchZone(sel.id, patch)} onRemove={() => removeZone(sel.id)} onDuplicate={() => duplicate(sel.id)}
+              onPatchZone={patchZone} onPick={setSelId} zonePepper={zonePepper} />
+          ) : (
+            <>
+              <Section title="What is on the screen" hint={canManage ? 'Tap a zone to change it.' : 'Tap a zone to see how it is set.'}>
+                <div className="space-y-2" data-testid="tl-zones">
+                  {layout.zones.map(z => (
+                    // kit-ok: the whole row is one tap target
+                    <button key={z.id} type="button" onClick={() => setSelId(z.id)} data-testid="tl-zone-row" data-zone-id={z.id}
+                      className="w-full min-h-[48px] flex items-center gap-3 px-3 py-1.5 rounded-lg border bg-background hover:bg-accent text-left touch-manipulation">
+                      <span className="w-4 h-4 rounded shrink-0 border" style={{ background: z.background || TINTS[z.type] }} />
+                      <span className="text-sm font-medium flex-1 min-w-0 break-words">{zoneName(z, layout, names)}</span>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+                    </button>
+                  ))}
+                </div>
+                {canManage && (layout.zones.length < MAX_ZONES
+                  ? <Btn onClick={() => setPicking('zone')} disabled={!editable} data-testid="tl-add-zone"><Plus className="w-4 h-4" /> Add a zone</Btn>
+                  : <p className="text-sm text-muted-foreground">A layout can have {MAX_ZONES} zones at most.</p>)}
+              </Section>
+              <ReadOnlyFieldset disabled={!editable} className="space-y-4">
+                <Section title="This layout">
+                  <Field label="Name">
+                    <input className={inputCls} value={draft.name} maxLength={60} onChange={e => { const name = e.target.value; setDraft(d => ({ ...d, name }), 'name') }} data-testid="tl-name" />
+                  </Field>
+                  <Field group label="Made for">
+                    <Segmented value={layout.phone ? 'phone' : 'tablet'} label="Made for" testid="tl-made-for" onChange={v => setLayout(l => ({ ...l, phone: v === 'phone' }))}
+                      options={[{ value: 'tablet', label: 'A tablet or screen', icon: Tablet }, { value: 'phone', label: 'A phone', icon: Smartphone }]} />
+                  </Field>
+                  <p className="text-sm text-muted-foreground" data-testid="tl-made-for-hint">
+                    {layout.phone
+                      ? 'For a phone held upright. Keep few zones on the screen: show the order as a pop-up, and the dishes as a list.'
+                      : 'A till on a phone doesn\'t show it. It shows the built-in phone screen, or the phone layout picked for it.'}
+                  </p>
+                  <Fold id="tl-grid" title="Grid, top bar and background" testid="tl-grid-fold"
+                    says={layout.cols + ' by ' + layout.rows + ' squares, ' + (layout.top_bar !== false ? 'with the till\'s top bar' : 'with no top bar')}>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Stepper label="Squares across" value={layout.cols} min={LAYOUT_COLS.min} max={LAYOUT_COLS.max} testid="tl-cols"
+                        onChange={v => setLayout(l => ({ ...l, cols: v }), 'cols')} />
+                      <Stepper label="Squares down" value={layout.rows} min={LAYOUT_ROWS.min} max={LAYOUT_ROWS.max} testid="tl-rows"
+                        onChange={v => setLayout(l => ({ ...l, rows: v }), 'rows')} />
                     </div>
-                    {canManage && (
-                      <label className="flex items-center gap-2">
-                        <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
-                        <select className={cn(inputCls, 'flex-1')} value="" disabled={layout.zones.length >= MAX_ZONES || !editable}
-                          onChange={e => e.target.value && addZone(e.target.value)} aria-label="Add a zone" data-testid="tl-add-zone">
-                          <option value="">Add a zone…</option>
-                          {ZONE_TYPES.map(t => {
-                            const full = layout.zones.filter(z => z.type === t.key).length >= t.max
-                            return <option key={t.key} value={t.key} disabled={full}>{t.label}{full ? (t.max === 1 ? ' (has one)' : ' (has ' + t.max + ')') : ''}</option>
-                          })}
-                        </select>
-                      </label>
-                    )}
-                  </Section>
-                  <Notes problems={problems} warnings={warnings} onPick={setSelId} />
-                  <p className="text-xs text-muted-foreground" data-testid="tl-used-by">{usedByText(saved.used_by, venues)}.</p>
-                </>
-              )}
-          </div>
+                    <p className="text-sm text-muted-foreground">The screen is split into these squares, and each zone takes a block of them.</p>
+                    <Check label="Show the till's top bar" checked={layout.top_bar !== false} onChange={v => setLayout(l => ({ ...l, top_bar: v }))} testid="tl-top-bar-check" />
+                    <p className="text-sm text-muted-foreground" data-testid="tl-top-bar-hint">
+                      {layout.top_bar !== false
+                        ? 'The bar with Floor, Counter, Closed, Reports, Till and sign out stays across the top.'
+                        : 'The layout takes the whole screen. Staff find the till\'s pages and sign out in More, and on a counter till\'s New order panel. The other pages keep the bar.'}
+                    </p>
+                    <Field group label="Colour behind the zones" hint="Of the lines between them and any empty squares. None: the till's own grey.">
+                      <ColourPick custom swatches={BACKGROUNDS} value={layout.background} onChange={v => setLayout(l => ({ ...l, background: v }), 'background')} testid="tl-background" />
+                    </Field>
+                  </Fold>
+                </Section>
+              </ReadOnlyFieldset>
+              <Notes problems={problems} warnings={warnings} onPick={setSelId} />
+              <p className="text-sm text-muted-foreground" data-testid="tl-used-by">{layoutUsedBy(saved?.used_by, venues)}.</p>
+            </>
+          )}
         </div>
       </div>
+      {picking === 'zone' && <AddZone layout={layout} onAdd={t => { setPicking(null); addZone(t) }} onClose={() => setPicking(null)} />}
+      {picking === 'button' && (sel?.type === 'buttons' || sel?.type === 'popup') && (
+        <AddButtons zone={sel} ctx={ctx} onClose={() => setPicking(null)}
+          onAdd={(action, target, open) => {
+            const nb = newButton(sel, action, target)
+            patchZone(sel.id, { buttons: [...sel.buttons, nb] })
+            if (open) { setPicking(null); setPage(null); setSelB(nb.id) }
+          }} />
+      )}
     </div>
+  )
+}
+
+export default inRole('pos_setup', 'Till layouts', TillLayoutDesigner)
+
+// The key changes to a zone share to be one step of Undo: the same settings of
+// the same zone. A button added, taken out or moved is a step of its own.
+const mergeKey = (zid, patch) => zid + ':' + Object.keys(patch).sort().join(',') + (patch.buttons ? ':' + patch.buttons.map(b => b.id).join('|') : '')
+
+/** A new button for a zone: its action, and what it points at. */
+function newButton(zone, action, target = null) {
+  const nb = { id: freshId(new Set(zone.buttons.map(x => x.id)), 'b' + (zone.buttons.length + 1)), action, w: 1, h: 1 }
+  if (NEEDS_TARGET[action]) nb[NEEDS_TARGET[action]] = target
+  return nb
+}
+
+/** The page of a zone's buttons the picture shows: the one holding the button being changed, else the one picked under it. */
+function pageShown(zone, ctx, selB) {
+  const cells = previewCells(zone, ctx)
+  const { pages } = packCells(cells.map(c => ({ w: c.w || 1, h: c.h || 1 })), zone)
+  const i = selB ? cells.findIndex(c => c.key === selB) : -1
+  const holds = i < 0 ? -1 : pages.findIndex(pg => pg.some(p => p.i === i))
+  return holds >= 0 ? holds : ctx.page?.zone === zone.id ? Math.min(ctx.page.at, pages.length - 1) : 0
+}
+
+/** The window that adds a zone: each kind, with what it is for. */
+function AddZone({ layout, onAdd, onClose }) {
+  return (
+    <Modal title="Add a zone" onClose={onClose} dirty={false} testid="tl-add-zone-window">
+      <div className="space-y-2">
+        {ZONE_TYPES.map(t => {
+          const n = layout.zones.filter(z => z.type === t.key).length
+          const full = n >= t.max
+          return (
+            // kit-ok: the whole row is one tap target
+            <button key={t.key} type="button" disabled={full} onClick={() => onAdd(t.key)} data-testid="tl-zone-type" data-type={t.key}
+              className="w-full min-h-[56px] flex items-start gap-3 px-3 py-2.5 rounded-lg border bg-background hover:bg-accent disabled:hover:bg-background disabled:opacity-60 text-left touch-manipulation">
+              <span className="w-4 h-4 mt-1 rounded shrink-0 border" style={{ background: TINTS[t.key] }} />
+              <span className="flex-1 min-w-0">
+                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">{t.label}{full && <Chip>{t.max === 1 ? 'It has one' : 'It has ' + t.max + ', the most there can be'}</Chip>}</span>
+                <span className="block text-sm text-muted-foreground">{t.hint}</span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </Modal>
   )
 }
 
@@ -609,44 +724,41 @@ function TapsPanel({ q, setQ, taps, layout, names, onPick, reorder = null }) {
   return (
     <>
     {reorder && <ReorderCard {...reorder} days0={q.days} layout={layout} names={names} />}
-    <Section title="Taps on this layout" hint="How often the tills tapped each button: the hotter, the more.">
+    <Section title="What gets tapped" hint="How often the tills tapped each button. The hotter its colour, the more.">
       <div className="space-y-3" data-testid="tl-taps-panel">
         <Segmented value={q.days} options={TAP_DAYS} onChange={v => setQ(x => ({ ...x, days: v }))} />
         <div className="grid gap-2 sm:grid-cols-2">
-          <select className={inputCls} value={q.device_id} onChange={e => setQ(x => ({ ...x, device_id: e.target.value }))} aria-label="Which till" data-testid="tl-taps-till">
-            <option value="">Every till</option>
-            {(d?.tills || []).map(t => <option key={t.id} value={t.id}>{t.name} ({t.venue})</option>)}
-          </select>
+          <Pick value={q.device_id} onChange={v => setQ(x => ({ ...x, device_id: v }))} label="Which till" className="w-full" data-testid="tl-taps-till"
+            options={[{ value: '', label: 'Every till' }, ...(d?.tills || []).map(t => ({ value: t.id, label: t.name + ' (' + t.venue + ')' }))]} />
           {d?.people && (
-            <select className={inputCls} value={q.staff_id} onChange={e => setQ(x => ({ ...x, staff_id: e.target.value }))} aria-label="Whose taps" data-testid="tl-taps-person">
-              <option value="">Everyone</option>
-              {d.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            <Pick value={q.staff_id} onChange={v => setQ(x => ({ ...x, staff_id: v }))} label="Whose taps" className="w-full" data-testid="tl-taps-person"
+              options={[{ value: '', label: 'Everyone' }, ...d.people.map(p => ({ value: p.id, label: p.name }))]} />
           )}
         </div>
-        {taps.isLoading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+        {taps.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         <ErrorNote error={taps.error} />
         {d && (
           <>
             <div className="flex items-center gap-2 text-sm">
               <span className="font-semibold tabular-nums" data-testid="tl-taps-total">{d.total.toLocaleString('en-GB')} taps</span>
               <span className="flex-1 h-2.5 rounded-full" style={{ background: 'linear-gradient(90deg, ' + heatColour(0.08) + ', ' + heatColour(0.5) + ', ' + heatColour(1) + ')' }} aria-hidden="true" />
-              <span className="text-xs text-muted-foreground">few to most</span>
+              <span className="text-sm text-muted-foreground">few to most</span>
             </div>
             {!d.total ? (
-              <p className="text-sm text-muted-foreground">No taps counted in these days. Tills count taps on this layout's buttons once they use it (the till app from 22 Nov 2026).</p>
+              <p className="text-sm text-muted-foreground">No taps in these days. Tills count them once they use this layout.</p>
             ) : (
               <ol className="divide-y rounded-lg border text-sm" data-testid="tl-taps-top">
                 {d.top.map((t, i) => {
                   const z = zoneOf(t.zone_id)
                   return (
                     <li key={t.zone_id + ':' + t.cell}>
+                      {/* kit-ok: the whole row is one tap target */}
                       <button type="button" onClick={() => z && onPick(z.id)} disabled={!z}
-                        className="w-full min-h-[44px] flex items-center gap-2 px-3 py-1.5 text-left hover:bg-muted touch-manipulation disabled:opacity-60">
-                        <span className="w-5 text-xs text-muted-foreground tabular-nums">{i + 1}</span>
+                        className="w-full min-h-[48px] flex items-center gap-2 px-3 py-1.5 text-left hover:bg-muted touch-manipulation disabled:opacity-60">
+                        <span className="w-5 text-sm text-muted-foreground tabular-nums">{i + 1}</span>
                         <span className="flex-1 min-w-0">
-                          <span className="block font-medium truncate">{t.label || 'A button'}</span>
-                          <span className="block text-xs text-muted-foreground truncate">{z ? zoneName(z, layout, names) : 'A zone since removed'}</span>
+                          <span className="block font-medium break-words">{t.label || 'A button'}</span>
+                          <span className="block text-sm text-muted-foreground break-words">{z ? zoneName(z, layout, names) : 'A zone since removed'}</span>
                         </span>
                         <span className="tabular-nums font-semibold">{t.taps.toLocaleString('en-GB')}</span>
                       </button>
@@ -655,9 +767,8 @@ function TapsPanel({ q, setQ, taps, layout, names, onPick, reorder = null }) {
                 })}
               </ol>
             )}
-            <p className="text-xs text-muted-foreground">
-              Counted on the tills per day, till and person: not what was ordered, and not when. Kept {TAPS_KEEP_DAYS} days.
-              The preview shows each zone's first page, and a Dishes zone the first category's dishes; the list has the rest.
+            <p className="text-sm text-muted-foreground">
+              Taps, not what was ordered. Kept for {TAPS_KEEP_DAYS} days.
               {d.people ? '' : ' Taps by person are for those who can see Till reports.'}
             </p>
           </>
@@ -676,7 +787,7 @@ const REORDER_BY = [{ value: 'taps', label: 'Taps' }, { value: 'sales', label: '
 /** A note from Pepper: an error, or what it found (a reorder's notes as a list). */
 function PepperNote({ note, testId }) {
   return (
-    <div className={cn('text-sm', note.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')} role="status" data-testid={testId}>
+    <div className={cn('text-sm', note.kind === 'error' ? 'text-red-700' : 'text-muted-foreground')} role="status" data-testid={testId}>
       {note.lines?.length > 1
         ? <ul className="list-disc ml-5 space-y-1">{note.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
         : <p>{note.text}</p>}
@@ -703,7 +814,7 @@ function ReorderCard({ pepper, sel, canSales, note, ask, days0, layout, names })
   const mine = pepper.writing?.scope === 'reorder'
   const busy = !!pepper.writing
   return (
-    <Section title="Put the most used first" hint="From every till's taps, not the till or person picked below.">
+    <Section title="Put the most used first" hint="From every till's taps, not only the till or person picked below.">
       <div className="space-y-3" data-testid="tl-reorder">
         <Field label="Which" group>
           <Segmented value={zone ? 'zone' : 'layout'} onChange={setWhich} disabled={busy} testid="tl-reorder-which"
@@ -717,12 +828,12 @@ function ReorderCard({ pepper, sel, canSales, note, ask, days0, layout, names })
             <Segmented value={going} options={REORDER_BY} onChange={setBy} disabled={busy} testid="tl-reorder-by" />
           </Field>
         )}
-        <p className="text-xs text-muted-foreground">
-          Only dish buttons move, and only among dish buttons of the same size; categories and menus picked in a zone move too.
-          Every other button keeps its place. {ASSISTANT_NAME} says why, zone by zone.
+        <p className="text-sm text-muted-foreground">
+          Dish buttons change places with dish buttons of the same size, and so do the categories and menus picked in a zone.
+          Every other button stays where it is. {ASSISTANT_NAME} says why, zone by zone.
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          <Btn variant="primary" className="h-12" disabled={busy} data-testid="tl-reorder-go"
+          <Btn kind="next" disabled={busy} data-testid="tl-reorder-go"
             onClick={() => ask({ zoneId: zone ? sel.id : null, days, by: going })}>
             <Sparkles className="w-4 h-4" /> Put in order
           </Btn>
@@ -731,7 +842,7 @@ function ReorderCard({ pepper, sel, canSales, note, ask, days0, layout, names })
               <span className="text-sm inline-flex items-center gap-1.5" role="status" data-testid="tl-reorder-writing">
                 <Loader2 className="w-4 h-4 animate-spin" />{ASSISTANT_NAME} is writing...
               </span>
-              <Btn className="h-12" onClick={pepper.stop} data-testid="tl-reorder-stop">Stop waiting</Btn>
+              <Btn onClick={pepper.stop} data-testid="tl-reorder-stop">Stop waiting</Btn>
             </>
           )}
         </div>
@@ -756,10 +867,9 @@ function ZonePepper({ zone, layout, pepper, ask }) {
   const again = (pepper.done?.changed || []).some(c => c.zone === zone.id && c.kind !== 'order')
   return (
     <div className="space-y-2" data-testid="tl-zone-pepper-box">
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open || mine} disabled={!!pepper.writing} data-testid="tl-zone-pepper"
-        className="min-h-[48px] px-3 rounded-md border text-sm inline-flex items-center gap-1.5 hover:bg-accent touch-manipulation disabled:opacity-50">
+      <Btn onClick={() => setOpen(o => !o)} aria-expanded={open || mine} disabled={!!pepper.writing} data-testid="tl-zone-pepper">
         <Sparkles className="w-4 h-4" />{(again ? 'Write it again with ' : 'Write this with ') + ASSISTANT_NAME}
-      </button>
+      </Btn>
       {(open || mine) && (
         <AskRow testId="tl-zone-pepper-row" writing={mine} busy={!!pepper.writing} fillTick={boxes.length > 1}
           placeholder="For example: shorter words that fit the buttons" onStop={pepper.stop}
@@ -769,20 +879,24 @@ function ZonePepper({ zone, layout, pepper, ask }) {
   )
 }
 
-/** What stops a save (red) and what is worth knowing (amber). */
-function Notes({ problems, warnings, onPick }) {
+/** What stops a save (red) and what is worth knowing (amber). `max`: the first few, over the picture. */
+function Notes({ problems, warnings = [], onPick, max = Infinity, testid = 'tl-notes' }) {
   if (!problems.length && !warnings.length) return null
+  const row = 'w-full min-h-[48px] text-left flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm touch-manipulation'
   return (
-    <div className="space-y-2" data-testid="tl-notes">
-      {problems.map((p, i) => (
+    <div className="space-y-2" data-testid={testid}>
+      {problems.slice(0, max).map((p, i) => (
+        // kit-ok: the whole note goes to its zone
         <button key={'p' + i} type="button" onClick={() => p.zones[0] && onPick(p.zones[0])} data-testid="tl-problem" data-code={p.code}
-          className="w-full text-left flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-sm touch-manipulation">
+          className={cn(row, 'border-red-200 bg-red-50 text-red-800')}>
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" /> {p.message}
         </button>
       ))}
+      {problems.length > max && <p className="text-sm text-red-700">And {many(problems.length - max, 'more thing')} to put right.</p>}
       {warnings.map((w, i) => (
+        // kit-ok: the whole note goes to its zone
         <button key={'w' + i} type="button" onClick={() => w.zones[0] && onPick(w.zones[0])} data-testid="tl-warning" data-code={w.code}
-          className="w-full text-left flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2 text-sm touch-manipulation">
+          className={cn(row, 'border-amber-200 bg-amber-50 text-amber-900')}>
           <Info className="w-4 h-4 shrink-0 mt-0.5" /> {w.message}
         </button>
       ))}
@@ -795,11 +909,9 @@ function Stepper({ label, value, min, max, step = 1, onChange, testid }) {
   return (
     <Field group label={label}>
       <div className="flex items-center gap-1" data-testid={testid}>
-        <button type="button" className="w-12 h-12 rounded-lg border bg-background hover:bg-muted flex items-center justify-center touch-manipulation disabled:opacity-40"
-          disabled={value <= min} onClick={() => onChange(clamp(value - step, min, max))} aria-label={label + ': less'}><Minus className="w-4 h-4" /></button>
-        <span className="w-10 text-center text-sm font-semibold tabular-nums" data-value={value}>{value}</span>
-        <button type="button" className="w-12 h-12 rounded-lg border bg-background hover:bg-muted flex items-center justify-center touch-manipulation disabled:opacity-40"
-          disabled={value >= max} onClick={() => onChange(clamp(value + step, min, max))} aria-label={label + ': more'}><Plus className="w-4 h-4" /></button>
+        <Btn className="w-12 px-0" disabled={value <= min} onClick={() => onChange(clamp(value - step, min, max))} aria-label={label + ': less'}><Minus className="w-4 h-4" /></Btn>
+        <span className="w-10 text-center text-base font-semibold tabular-nums" data-value={value}>{value}</span>
+        <Btn className="w-12 px-0" disabled={value >= max} onClick={() => onChange(clamp(value + step, min, max))} aria-label={label + ': more'}><Plus className="w-4 h-4" /></Btn>
       </div>
     </Field>
   )
@@ -822,11 +934,11 @@ function WordsInput({ value, onChange, ...rest }) {
 
 // ── The canvas ─────────────────────────────────────────────────────
 
-function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove, ctx, bad, focus = null }) {
+function Canvas({ layout, screen, selId, onSelect, onPickButton, showChoices, canEdit, onMove, ctx, bad, focus = null }) {
   const ref = useRef(null)
   const avail = useWidth(ref)
   // As wide as the column, but a tall screen (upright tablet) fits the window's height.
-  const fitH = Math.max(320, useWindowHeight() - 200)
+  const fitH = Math.max(320, useWindowHeight() - 270)
   const scale = avail ? Math.min(avail / screen.w, fitH / screen.h) : 0
   const width = Math.floor(screen.w * scale)
   const topBar = layout.top_bar !== false
@@ -838,9 +950,12 @@ function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove,
   const [ghost, setGhost] = useState(null)
   const ghostRef = useRef(null)
   const setG = g => { ghostRef.current = g; setGhost(g) }
+  // A press on a zone that was selected already: let go in the same place, it is a tap on the button there.
+  const tap = useRef(null)
 
   const start = (e, z, mode) => {
     e.stopPropagation()
+    tap.current = mode === 'move' && z.id === selId && z.buttons ? { x: e.clientX, y: e.clientY } : null
     onSelect(z.id)
     if (!canEdit) return
     e.preventDefault()
@@ -859,11 +974,18 @@ function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove,
       setG({ id: d.z.id, x: d.z.x, y: d.z.y, w: clamp(d.z.w + dx, 1, layout.cols - d.z.x), h: clamp(d.z.h + dy, 1, layout.rows - d.z.y) })
     }
   }
-  const end = () => {
+  const end = e => {
     const d = drag.current
     const g = ghostRef.current
+    const t = tap.current
     drag.current = null
+    tap.current = null
     setG(null)
+    if (t && e.type === 'pointerup' && Math.abs(e.clientX - t.x) < 8 && Math.abs(e.clientY - t.y) < 8) {
+      const cells = e.currentTarget.closest('[data-testid="tl-zone"]')?.querySelectorAll('[data-cell]') || []
+      const hit = [...cells].find(c => { const r = c.getBoundingClientRect(); return t.x >= r.left && t.x <= r.right && t.y >= r.top && t.y <= r.bottom })
+      if (hit) return onPickButton(hit.dataset.cell)
+    }
     if (d && g && (g.x !== d.z.x || g.y !== d.z.y || g.w !== d.z.w || g.h !== d.z.h)) onMove(d.z.id, { x: g.x, y: g.y, w: g.w, h: g.h })
   }
 
@@ -874,7 +996,7 @@ function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove,
   const drawn = [...layout.zones].sort((a, b) => (a.id === selId) - (b.id === selId))
   // A pop-up's tab: its name (the dashed purple outline says it is a pop-up);
   // a zone shown as a pop-up says which zone it is too.
-  const whole = z => (z.cover === 'screen' ? ' · whole screen' : '')
+  const whole = z => (z.cover === 'screen' ? ', the whole screen' : '')
   // Zones of a kind the layout has several of are numbered as in the zone list
   // and the warnings (Categories 2, Dishes 1).
   const nth = z => {
@@ -882,13 +1004,14 @@ function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove,
     return zoneLabel(z.type) + (same.length > 1 ? ' ' + (same.indexOf(z) + 1) : '')
   }
   const label = z => (z.type === 'popup' ? z.title + whole(z)
-    : z.type === 'modifiers' ? zoneLabel(z.type) + ' · ' + CHOICE_KINDS.find(k => k.key === z.kind)?.label + whole(z)
-      : isPopup(z) ? nth(z) + (z.title ? ': ' + z.title : '') + ' · pop-up' + whole(z)
+    : z.type === 'modifiers' ? zoneLabel(z.type) + ': ' + CHOICE_KINDS.find(k => k.key === z.kind)?.label + whole(z)
+      : isPopup(z) ? nth(z) + (z.title ? ': ' + z.title : '') + ' (pop-up)' + whole(z)
         : zoneName(z, layout, ctx.names))
   // Name tabs that would sit on the same corner stack, so each can be tapped:
   // pop-ups from the bottom left up, Dish choices from the top right down (a
   // phone layout's Order and Categories pop-ups often share their space).
   const TAB_STEP = 22
+  const tagFont = clamp(Math.round(21 * scale), 9, 12)
   const corner = o => (o.type === 'modifiers' ? (o.x + o.w) + ':' + o.y : o.x + ':' + (o.y + o.h))
   const placed = layout.zones.map(at)
   const tabOffset = z => {
@@ -953,13 +1076,13 @@ function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove,
                   // the tab keeps the tab's pointer (capture) as the zone fills.
                   <span onPointerDown={outline ? e => start(e, z0, 'move') : undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
                     data-testid="tl-zone-tab" data-type={z.type} data-zone-id={z.id}
-                    style={isPop ? { bottom: tabOffset(z) } : { top: tabOffset(z) }}
-                    className={cn('absolute z-10 rounded px-1.5 py-0.5 text-[10px] font-semibold border pointer-events-auto cursor-pointer max-w-[90%] truncate',
+                    style={{ fontSize: tagFont, ...(isPop ? { bottom: tabOffset(z) } : { top: tabOffset(z) }) }}
+                    className={cn('absolute z-10 rounded px-1.5 py-0.5 leading-4 font-semibold border pointer-events-auto cursor-pointer max-w-[90%] truncate',
                       isPop ? 'left-1 border-fuchsia-600 bg-fuchsia-50 text-fuchsia-800' : 'right-1 border-sky-600 bg-sky-50 text-sky-800')}>
                     {label(z)}
                   </span>
                 ) : (
-                  <span className="absolute left-1 top-1 z-10 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 pointer-events-none">{label(z)}</span>
+                  <span className="absolute left-1 top-1 z-10 rounded bg-white/90 px-1.5 leading-tight font-semibold text-slate-700 pointer-events-none" style={{ fontSize: tagFont }}>{label(z)}</span>
                 )}
                 {!outline && (
                   <div className="absolute inset-0 p-1 pt-6 pointer-events-none">
@@ -969,7 +1092,7 @@ function Canvas({ layout, screen, selId, onSelect, showChoices, canEdit, onMove,
                 {isSel && canEdit && (
                   <span onPointerDown={e => start(e, z0, 'size')} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
                     data-testid="tl-resize" aria-label={'Resize ' + zoneLabel(z.type)}
-                    className="absolute right-0 bottom-0 w-11 h-11 flex items-end justify-end cursor-nwse-resize touch-none">
+                    className="absolute right-0 bottom-0 w-12 h-12 flex items-end justify-end cursor-nwse-resize touch-none">
                     <span className="w-5 h-5 m-1 rounded-sm bg-primary border-2 border-white shadow" />
                   </span>
                 )}
@@ -1008,7 +1131,7 @@ function ZoneBodyPreview({ zone, scale, ctx, hasBar, focus = null }) {
   const font = Math.max(7, (zone.font || FONT.default) * scale)
   if (zone.type === 'check') return <CheckPreview scale={scale} zone={zone} />
   if (zone.type === 'label') return <LabelPreview zone={zone} scale={scale} />
-  if (zone.type === 'popup') return <GridPreview zone={zone} cells={previewCells(zone, ctx)} font={font} focus={focus} heat={heatFor(zone, ctx)} />
+  if (zone.type === 'popup') return <GridPreview zone={zone} cells={previewCells(zone, ctx)} font={font} focus={focus} heat={heatFor(zone, ctx)} page={ctx.page?.zone === zone.id ? ctx.page.at : 0} />
   if (zone.type === 'seats') {
     const seats = zone.parts !== 'courses'
     const courses = zone.parts !== 'seats'
@@ -1046,7 +1169,7 @@ function ZoneBodyPreview({ zone, scale, ctx, hasBar, focus = null }) {
       )}
       {zone.type === 'items' && zone.search && <div className="shrink-0 rounded border bg-white px-1 mb-0.5 text-slate-400" style={{ fontSize: Math.max(7, 12 * scale) }}>Find a dish</div>}
       {zone.type === 'modifiers' && hasBar && zone.show_name !== false && <div className="shrink-0 font-bold truncate" style={{ fontSize: Math.max(7, 16 * scale) }}>A dish's name</div>}
-      <div className="flex-1 min-h-0"><GridPreview zone={zone} cells={cells} font={font} focus={focus} heat={heatFor(zone, ctx)} /></div>
+      <div className="flex-1 min-h-0"><GridPreview zone={zone} cells={cells} font={font} focus={focus} heat={heatFor(zone, ctx)} page={ctx.page?.zone === zone.id ? ctx.page.at : 0} /></div>
       {zone.type === 'modifiers' && hasBar && (
         <div className="shrink-0 flex gap-0.5 mt-0.5" style={{ fontSize: Math.max(7, 12 * scale) }}>
           <span className="rounded border bg-white px-1">− 1 +</span>
@@ -1175,13 +1298,13 @@ function heatFor(zone, ctx) {
   return { cells: ctx.heat.zones?.[zone.id] || {}, max: ctx.heat.max || 0 }
 }
 
-function GridPreview({ zone, cells, font, focus = null, heat = null }) {
+function GridPreview({ zone, cells, font, focus = null, heat = null, page = 0 }) {
   const packed = packCells(cells.map(c => ({ w: c.w || 1, h: c.h || 1 })), zone)
   // The button being edited: the page that holds it, outlined; behind More, More is.
   const fi = focus ? cells.findIndex(c => c.key === focus) : -1
-  const at = fi < 0 ? 0 : Math.max(0, packed.pages.findIndex(pg => pg.some(p => p.i === fi)))
+  const at = fi < 0 ? clamp(page, 0, Math.max(0, packed.pages.length - 1)) : Math.max(0, packed.pages.findIndex(pg => pg.some(p => p.i === fi)))
   const inMore = fi >= 0 && packed.rest.includes(fi)
-  const page = (packed.pages[at] || []).filter(p => p.x < zone.cols && p.y < zone.rows)
+  const onPage = (packed.pages[at] || []).filter(p => p.x < zone.cols && p.y < zone.rows)
   const scrolls = zone.overflow === 'scroll' && (packed.rows > zone.rows || packed.cols > zone.cols)
   // Where the words sit on the buttons, as on the till (a list: a row each,
   // the words on the left and the second line on the right).
@@ -1190,12 +1313,12 @@ function GridPreview({ zone, cells, font, focus = null, heat = null }) {
   // The zone's buttons' border, and a category's dishes zone's own button colours.
   const border = buttonBorderStyle(zone)
   const look = categoryButtonStyle(zone)
-  if (!cells.length) return <div className="h-full flex items-center justify-center text-center opacity-60 text-[10px]">Nothing here yet</div>
+  if (!cells.length) return <div className="h-full flex items-center justify-center text-center opacity-60" style={{ fontSize: font }}>Nothing here yet</div>
   return (
     <div className="h-full flex flex-col min-h-0" style={{ fontSize: font, fontWeight: zone.bold === false ? 500 : 700 }} data-testid="tl-grid" data-view={list ? 'list' : 'grid'}
       data-pages={packed.pages.length} data-rest={packed.rest.length} data-hidden={packed.hidden} data-scrolls={scrolls ? '1' : '0'}>
       <div className="flex-1 min-h-0 grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${zone.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${zone.rows}, minmax(0, 1fr))` }}>
-        {page.map(p => {
+        {onPage.map(p => {
           const c = cells[p.i]
           return (
             <div key={c.key} className={cn('min-w-0 min-h-0 rounded-sm overflow-hidden leading-tight', list ? 'px-1' : 'px-0.5', c.head ? 'opacity-80' : 'border bg-white text-slate-900 flex flex-col')}
@@ -1209,7 +1332,7 @@ function GridPreview({ zone, cells, font, focus = null, heat = null }) {
                 ...(heat && !c.head ? heatLook(heat.cells[c.key] || 0, heat.max) : {}),
                 ...(p.i === fi ? { outline: '2px solid #0284c7', outlineOffset: '-2px' } : {}),
               }}
-              data-testid="tl-cell" data-focus={p.i === fi ? '1' : undefined} data-taps={heat && !c.head ? heat.cells[c.key] || 0 : undefined}>
+              data-testid="tl-cell" data-cell={zone.buttons ? c.key : undefined} data-focus={p.i === fi ? '1' : undefined} data-taps={heat && !c.head ? heat.cells[c.key] || 0 : undefined}>
               {heat && !c.head && (
                 <span className="self-end rounded bg-black/70 text-white px-1 tabular-nums leading-none py-px" style={{ fontSize: '0.7em' }} data-testid="tl-cell-taps">
                   {heat.cells[c.key] || 0}
@@ -1228,7 +1351,7 @@ function GridPreview({ zone, cells, font, focus = null, heat = null }) {
         )}
       </div>
       {(packed.pages.length > 1 || scrolls || packed.hidden > 0) && (
-        <div className="shrink-0 text-center text-[9px] font-semibold opacity-75 leading-tight">
+        <div className="shrink-0 text-center font-semibold opacity-75 leading-tight" style={{ fontSize: '0.75em' }}>
           {packed.pages.length > 1 ? '‹ ' + (at + 1) + ' / ' + packed.pages.length + ' ›' : scrolls ? (packed.cols > zone.cols ? 'scrolls across' : 'scrolls down') : packed.hidden + ' left out'}
         </div>
       )}
@@ -1278,35 +1401,35 @@ const AFTER_USE = {
   seats: 'After a seat or course is picked',
 }
 
-/** One of the two rows of Words on the buttons: three buttons, an icon and a word each. */
+/** Words on the buttons: across, or up and down. */
 function PlaceRow({ label, value, options, icons, onChange, testid }) {
   return (
-    <div className="flex items-center gap-2" data-testid={testid}>
-      <span className="w-20 shrink-0 text-xs text-muted-foreground">{label}</span>
-      <div className="flex-1 grid grid-cols-3 gap-1.5">
-        {options.map(o => {
-          const Icon = icons[o.key]
-          const on = value === o.key
-          return (
-            <button key={o.key} type="button" aria-pressed={on} data-k={o.key} onClick={() => onChange(o.key)}
-              className={cn('min-h-[48px] px-1.5 rounded-lg border text-sm touch-manipulation inline-flex items-center justify-center gap-1 min-w-0',
-                on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" /><span className="truncate">{o.label}</span>
-            </button>
-          )
-        })}
-      </div>
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="w-24 shrink-0">{label}</span>
+      <Segmented value={value} label={label} testid={testid} onChange={onChange} options={options.map(o => ({ value: o.key, label: o.label, icon: icons[o.key] }))} />
     </div>
   )
 }
 
-function ZonePanel({ zone, ctx, canManage, onBack, onChange, onRemove, onDuplicate = () => {}, onPatchZone = () => {}, onPick = () => {}, selB = null, setSelB = () => {}, zonePepper = null }) {
+/** A row that goes to another zone. Not a <button>: people with View (a disabled fieldset) can still go to it. */
+function GoRow({ onGo, children, className, ...rest }) {
+  return (
+    <div role="button" tabIndex={0} onClick={onGo} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onGo() } }} {...rest}
+      className={cn('w-full min-h-[48px] flex flex-wrap items-center gap-x-2 px-3 py-1.5 rounded-lg border bg-background hover:bg-accent text-left text-sm cursor-pointer touch-manipulation', className)}>
+      {children}<ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 ml-auto" />
+    </div>
+  )
+}
+
+const Says = ({ children, testid }) => <p className="text-sm text-muted-foreground" data-testid={testid}>{children}</p>
+
+function ZonePanel({ zone, ctx, canManage, onBack, onButton, onAddButton, onChange, onRemove, onDuplicate = () => {}, onPatchZone = () => {}, onPick = () => {}, zonePepper = null }) {
   const t = ZONE_TYPES.find(x => x.key === zone.type)
-  const { layout } = ctx
+  const { layout, names } = ctx
   // Zones a layout can have several of can be copied, while it has room for another.
-  const many = t.max > 1
+  const several = t.max > 1
   const ofKind = layout.zones.filter(z => z.type === zone.type).length
-  const full = many && (ofKind >= t.max || layout.zones.length >= MAX_ZONES)
+  const full = several && (ofKind >= t.max || layout.zones.length >= MAX_ZONES)
   // A pop-up's openers go with it when it is taken out (or shown always again).
   const pop = isPopup(zone)
   const openers = pop ? popupOpeners(layout, zone.id) : []
@@ -1321,83 +1444,78 @@ function ZonePanel({ zone, ctx, canManage, onBack, onChange, onRemove, onDuplica
   const setView = view => onChange(view === 'list'
     ? { view, rows: clamp(zone.h, ZONE_GRID.min, ZONE_GRID.max) }
     : { view, cols: zone.cols > 1 ? zone.cols : gridDefaults(zone.type).cols })
+  const popupOptions = <PopupOptions zone={zone} layout={layout} openers={openers} canManage={canManage} onChange={onChange} onPatchZone={onPatchZone} onPick={onPick} />
   return (
-    <Section title={t.label} hint={t.hint}
-      actions={(
-        <div className="flex flex-wrap gap-2">
-          {canManage && many && (
-            <Btn onClick={onDuplicate} disabled={full} data-testid="tl-duplicate" title="A copy of this zone, placed where it fits">
-              <Copy className="w-4 h-4" /> Duplicate
-            </Btn>
-          )}
-          <Btn onClick={onBack} data-testid="tl-zone-back"><ArrowLeft className="w-4 h-4" /> Layout</Btn>
-        </div>
-      )}>
-      {canManage && full && (
-        <p className="text-xs text-muted-foreground" data-testid="tl-duplicate-full">
-          {layout.zones.length >= MAX_ZONES
-            ? 'The layout has ' + MAX_ZONES + ' zones, the most it can take, so this one can\'t be copied.'
-            : 'The layout has ' + ofKind + ' ' + t.label + ' zones, the most it can take, so this one can\'t be copied.'}
-        </p>
-      )}
+    <Section title={zoneName(zone, layout, names)} hint={t.hint} actions={<Btn onClick={onBack} data-testid="tl-zone-back"><ArrowLeft className="w-4 h-4" /> The layout</Btn>}>
       {zonePepper && <ZonePepper key={zone.id} zone={zone} layout={layout} {...zonePepper} />}
       <ReadOnlyFieldset disabled={!canManage}>
-        <div className="space-y-4" data-testid="tl-zone-panel" data-zone-id={zone.id} data-type={zone.type}>
-          <div className="grid grid-cols-2 gap-3">
-            <Stepper label="From the left" value={zone.x} min={0} max={layout.cols - zone.w} onChange={v => onChange({ x: v })} testid="tl-x" />
-            <Stepper label="From the top" value={zone.y} min={0} max={layout.rows - zone.h} onChange={v => onChange({ y: v })} testid="tl-y" />
-            <Stepper label="Wide" value={zone.w} min={1} max={layout.cols - zone.x} onChange={v => onChange({ w: v })} testid="tl-w" />
-            <Stepper label="High" value={zone.h} min={1} max={layout.rows - zone.y} onChange={v => onChange({ h: v })} testid="tl-h" />
-          </div>
-          {zone.type === 'label' && <LabelZoneOptions zone={zone} onChange={onChange} />}
-          {pop && zone.cover === 'screen' && (
-            <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-whole-screen-note">
-              On the till it takes the whole screen while it is open. Its place here is only where its outline sits in the designer.
-            </p>
-          )}
-          {POPUP_ZONES.includes(zone.type) && (
+        <div className="space-y-5" data-testid="tl-zone-panel" data-zone-id={zone.id} data-type={zone.type}>
+          {/* What it holds. */}
+          {(zone.type === 'buttons' || zone.type === 'popup') && <ButtonsEditor zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} onButton={onButton} onAdd={onAddButton} />}
+          {zone.type === 'categories' && <CategoriesPicker zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} />}
+          {zone.type === 'categories' && <FollowedBy zone={zone} ctx={ctx} canManage={canManage} onPick={onPick} onPatchZone={onPatchZone} />}
+          {zone.type === 'menus' && <MenusZoneOptions zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} />}
+          {zone.type === 'items' && (
             <>
-              <Field group label="On the screen">
-                <div className="grid grid-cols-2 gap-2" data-testid="tl-show">
-                  {SHOWS.map(o => (
-                    <button key={o.key} type="button" aria-pressed={zone.show === o.key} data-k={o.key} onClick={() => zone.show !== o.key && setShow(o.key)}
-                      className={cn('min-h-[48px] px-2 rounded-lg border text-sm touch-manipulation', zone.show === o.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-              <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-show-hint">
-                {pop ? SHOW_HINTS[zone.type]
-                  : 'Always there, in its own space. As a pop-up it leaves the screen and shows only when a button opens it, over the zones under it or the whole screen: the way to fit a phone.'}
-              </p>
+              <FollowsPicker zone={zone} ctx={ctx} onChange={onChange} />
+              <div>
+                <Check label="Search box on top" checked={zone.search} onChange={v => onChange({ search: v })} />
+                <Check label="Prices on the buttons" checked={zone.price} onChange={v => onChange({ price: v })} />
+              </div>
+              <LeftOutDishes zone={zone} ctx={ctx} onChange={onChange} />
             </>
           )}
-          {pop && zone.type !== 'popup' && <PopupOptions zone={zone} layout={layout} openers={openers} canManage={canManage} onChange={onChange} onPatchZone={onPatchZone} onPick={onPick} />}
-          {GRID_ZONES.includes(zone.type) && (
+          {zone.type === 'category' && <CategoryZoneOptions zone={zone} ctx={ctx} onChange={onChange} />}
+          {zone.type === 'check' && <CheckZoneOptions zone={zone} layout={layout} onChange={onChange} />}
+          {zone.type === 'label' && <LabelZoneOptions zone={zone} onChange={onChange} />}
+          {zone.type === 'modifiers' && (
             <>
-              <Field group label="Laid out as">
-                <div className="grid grid-cols-2 gap-2" data-testid="tl-view">
-                  {VIEWS.map(o => {
-                    const Icon = o.key === 'list' ? List : LayoutGrid
-                    const on = (zone.view || 'grid') === o.key
-                    return (
-                      <button key={o.key} type="button" aria-pressed={on} data-k={o.key} onClick={() => !on && setView(o.key)}
-                        className={cn('min-h-[48px] px-2 rounded-lg border text-sm touch-manipulation inline-flex items-center justify-center gap-2', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" /> {o.label}
-                      </button>
-                    )
-                  })}
-                </div>
+              <Field group label="Which choices it shows" hint="Must pick: what a dish needs, like a size or a sauce. Optional: the extras. With a zone for each, the till splits them, and Add goes with the must-pick ones.">
+                <Segmented value={zone.kind} options={asOptions(CHOICE_KINDS)} label="Which choices it shows" onChange={v => onChange({ kind: v })} />
               </Field>
-              <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-view-hint">
-                {list ? LIST_HINTS[zone.type] || LIST_HINTS.buttons
-                  : 'Buttons side by side. A list is one button a row, its words on the left: easier on a narrow screen.'}
-              </p>
+              <Field group label="What it covers while a dish is being added">
+                <Segmented value={zone.cover} options={asOptions(COVERS)} label="What it covers" onChange={v => onChange({ cover: v })} />
+              </Field>
+              <ChoiceZoneOptions zone={zone} layout={layout} onChange={onChange} />
+            </>
+          )}
+          {zone.type === 'seats' && (
+            <>
+              <Field group label="What it shows" hint={zone.parts === 'seats' ? 'Staff pick only the seat. Dishes go to their usual course.'
+                : zone.parts === 'courses' ? 'Staff pick only the course. Dishes go to the whole table.'
+                  : 'Staff pick the seat and the course the next dish goes to.'}>
+                <Segmented value={zone.parts} options={asOptions(SEAT_PARTS)} label="What it shows" onChange={v => onChange({ parts: v })} testid="tl-seat-parts" />
+              </Field>
+              <Stepper label="Text size" value={zone.font} min={FONT.min} max={FONT.max} onChange={v => onChange({ font: v })} testid="tl-font" />
+            </>
+          )}
+
+          {zone.type === 'popup' && popupOptions}
+          {POPUP_ZONES.includes(zone.type) && (
+            <div className="space-y-3">
+              <Field group label="When it shows">
+                <Segmented value={zone.show} label="When it shows" testid="tl-show" onChange={v => zone.show !== v && setShow(v)}
+                  options={SHOWS.map(o => ({ value: o.key, label: o.key === 'popup' ? 'When a button opens it' : o.label }))} />
+              </Field>
+              <Says testid="tl-show-hint">
+                {pop ? SHOW_HINTS[zone.type]
+                  : 'Always there, in its own space. Opened by a button instead, it leaves the screen until it is wanted: the way to fit a phone.'}
+              </Says>
+              {pop && popupOptions}
+            </div>
+          )}
+
+          {/* How its buttons are drawn: how many fit is what sets their size. */}
+          {GRID_ZONES.includes(zone.type) && (
+            <Fold id="tl-buttons-look" title="Size of its buttons" says={buttonsSays(zone)} testid="tl-buttons-look">
+              <Field group label="Laid out as" hint={list ? LIST_HINTS[zone.type] || LIST_HINTS.buttons : 'Side by side. A list is one button a row, easier on a narrow screen.'}>
+                <Segmented value={zone.view || 'grid'} label="Laid out as" testid="tl-view" onChange={v => (zone.view || 'grid') !== v && setView(v)}
+                  options={VIEWS.map(o => ({ value: o.key, label: o.label, icon: o.key === 'list' ? List : LayoutGrid }))} />
+              </Field>
               {list ? (
                 <>
                   <Stepper label="Rows showing" value={zone.rows} min={ZONE_GRID.min} max={ZONE_GRID.max} onChange={v => onChange({ rows: v })} testid="tl-zone-rows" />
-                  <p className="text-xs text-muted-foreground -mt-2">The rows take their height from this: fewer makes them taller. On the till a row is never under 48 px, so a list that scrolls may show fewer.</p>
+                  <Says>Fewer rows makes them taller. A row on the till is never too small to tap, so a list that scrolls may show fewer.</Says>
                 </>
               ) : (
                 <>
@@ -1405,118 +1523,55 @@ function ZonePanel({ zone, ctx, canManage, onBack, onChange, onRemove, onDuplica
                     <Stepper label="Buttons across" value={zone.cols} min={ZONE_GRID.min} max={ZONE_GRID.max} onChange={v => onChange({ cols: v })} testid="tl-zone-cols" />
                     <Stepper label="Buttons down" value={zone.rows} min={ZONE_GRID.min} max={ZONE_GRID.max} onChange={v => onChange({ rows: v })} testid="tl-zone-rows" />
                   </div>
-                  <p className="text-xs text-muted-foreground -mt-2">The buttons take their size from these: fewer across and down makes them bigger.</p>
+                  <Says>Fewer across and down makes them bigger.</Says>
                 </>
               )}
               <div className="grid grid-cols-2 gap-3 items-end">
                 <Stepper label="Text size" value={zone.font} min={FONT.min} max={FONT.max} onChange={v => onChange({ font: v })} testid="tl-font" />
-                <Toggle label="Bold" checked={zone.bold} onChange={v => onChange({ bold: v })} />
+                <Check label="Bold" checked={zone.bold} onChange={v => onChange({ bold: v })} />
               </div>
               {!list && (
-                <>
-                  <Field group label="Words on the buttons">
-                    <div className="space-y-2">
-                      <PlaceRow label="Across" value={zone.align} options={ALIGNS} icons={ALIGN_ICONS} onChange={v => onChange({ align: v })} testid="tl-align" />
-                      <PlaceRow label="Up and down" value={zone.valign} options={VALIGNS} icons={VALIGN_ICONS} onChange={v => onChange({ valign: v })} testid="tl-valign" />
-                    </div>
-                  </Field>
-                  {PLACE_HINTS[zone.type] && <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-place-hint">{PLACE_HINTS[zone.type]}</p>}
-                </>
+                <Field group label="Where the words sit" hint={PLACE_HINTS[zone.type]}>
+                  <div className="space-y-2">
+                    <PlaceRow label="Across" value={zone.align} options={ALIGNS} icons={ALIGN_ICONS} onChange={v => onChange({ align: v })} testid="tl-align" />
+                    <PlaceRow label="Up and down" value={zone.valign} options={VALIGNS} icons={VALIGN_ICONS} onChange={v => onChange({ valign: v })} testid="tl-valign" />
+                  </div>
+                </Field>
               )}
-              <Field group label="When more than fits">
-                <div className="grid grid-cols-2 gap-2" data-testid="tl-overflow">
-                  {OVERFLOWS.map(o => (
-                    <button key={o.key} type="button" aria-pressed={zone.overflow === o.key} data-k={o.key} onClick={() => onChange({ overflow: o.key })}
-                      className={cn('min-h-[44px] px-3 rounded-lg border text-sm touch-manipulation', zone.overflow === o.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
+              <Field group label="When more than fits" hint={OVERFLOW_HINTS[zone.overflow]}>
+                <Segmented value={zone.overflow} options={asOptions(OVERFLOWS)} label="When more than fits" onChange={v => onChange({ overflow: v })} testid="tl-overflow" />
               </Field>
-              <p className="text-xs text-muted-foreground -mt-2">{OVERFLOW_HINTS[zone.overflow]}</p>
-            </>
+            </Fold>
           )}
-          {zone.type === 'categories' && <CategoriesPicker zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} />}
-          {zone.type === 'categories' && <FollowedBy zone={zone} ctx={ctx} canManage={canManage} onPick={onPick} onPatchZone={onPatchZone} />}
-          {zone.type === 'menus' && <MenusZoneOptions zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} />}
-          {zone.type === 'items' && (
-            <>
-              <FollowsPicker zone={zone} ctx={ctx} onChange={onChange} />
-              <div className="space-y-1">
-                <Toggle label="Search box on top" checked={zone.search} onChange={v => onChange({ search: v })} />
-                <Toggle label="Prices on the buttons" checked={zone.price} onChange={v => onChange({ price: v })} />
-              </div>
-              <LeftOutDishes zone={zone} ctx={ctx} onChange={onChange} />
-            </>
-          )}
-          {zone.type === 'category' && <CategoryZoneOptions zone={zone} ctx={ctx} onChange={onChange} />}
-          {zone.type === 'popup' && <PopupOptions zone={zone} layout={layout} openers={openers} canManage={canManage} onChange={onChange} onPatchZone={onPatchZone} onPick={onPick} />}
-          {(zone.type === 'buttons' || zone.type === 'popup') && <ButtonsEditor zone={zone} ctx={ctx} canManage={canManage} onChange={onChange} selB={selB} setSelB={setSelB} />}
-          {zone.type === 'modifiers' && (
-            <>
-              <Field group label="Shows">
-                <Segmented value={zone.kind} options={CHOICE_KINDS.map(k => ({ value: k.key, label: k.label }))} onChange={v => onChange({ kind: v })} />
-              </Field>
-              <p className="text-xs text-muted-foreground -mt-2">
-                Must pick: the choices a dish needs (a size, a sauce). Optional: the extras. With one zone for each, the till splits them; the Add button goes with the must-pick ones.
-              </p>
-              <Field group label="Draws over">
-                <Segmented value={zone.cover} options={COVERS.map(c => ({ value: c.key, label: c.label }))} onChange={v => onChange({ cover: v })} />
-              </Field>
-              <p className="text-xs text-muted-foreground -mt-2">
-                {zone.cover === 'screen' ? 'Over the whole screen while a dish is being added: every choice shows here.' : 'Over the zones under its own space while a dish is being added.'}
-              </p>
-              <ChoiceZoneOptions zone={zone} layout={layout} onChange={onChange} />
-            </>
-          )}
-          {zone.type === 'check' && <CheckZoneOptions zone={zone} layout={layout} onChange={onChange} />}
-          {zone.type === 'seats' && (
-            <>
-              <Field group label="Shows">
-                <div className="grid grid-cols-3 gap-1.5" data-testid="tl-seat-parts">
-                  {SEAT_PARTS.map(p => (
-                    <button key={p.key} type="button" aria-pressed={zone.parts === p.key} data-k={p.key} onClick={() => onChange({ parts: p.key })}
-                      className={cn('min-h-[48px] px-2 rounded-lg border text-sm touch-manipulation', zone.parts === p.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </Field>
-              <p className="text-xs text-muted-foreground -mt-2">
-                {zone.parts === 'seats' ? 'Dishes go to their usual course; staff pick only the seat.'
-                  : zone.parts === 'courses' ? 'Dishes go to the whole table (Shared); staff pick only the course.'
-                    : 'Staff pick the seat and the course the next dish goes to.'}
-              </p>
-              <Stepper label="Text size" value={zone.font} min={FONT.min} max={FONT.max} onChange={v => onChange({ font: v })} testid="tl-font" />
-            </>
-          )}
-          <LookOptions zone={zone} onChange={onChange} />
+          <Fold id="tl-place" title="Place and size" says={placeSays(zone)} testid="tl-place">
+            <div className="grid grid-cols-2 gap-3">
+              <Stepper label="From the left" value={zone.x} min={0} max={layout.cols - zone.w} onChange={v => onChange({ x: v })} testid="tl-x" />
+              <Stepper label="From the top" value={zone.y} min={0} max={layout.rows - zone.h} onChange={v => onChange({ y: v })} testid="tl-y" />
+              <Stepper label="Wide" value={zone.w} min={1} max={layout.cols - zone.x} onChange={v => onChange({ w: v })} testid="tl-w" />
+              <Stepper label="High" value={zone.h} min={1} max={layout.rows - zone.y} onChange={v => onChange({ h: v })} testid="tl-h" />
+            </div>
+            {pop && zone.cover === 'screen'
+              ? <Says testid="tl-whole-screen-note">On the till it takes the whole screen while it is open. Its place here is only where its outline sits in this picture.</Says>
+              : <Says>In squares of the layout&apos;s grid. Dragging it in the picture does the same.</Says>}
+          </Fold>
+          <Fold id="tl-look" title="Colours and lines" says={lookSays(zone)} testid="tl-look-fold"><LookOptions zone={zone} onChange={onChange} /></Fold>
         </div>
       </ReadOnlyFieldset>
       {canManage && (
-        <div className="pt-2 border-t">
-          <ConfirmDelete label={(zone.type === 'popup' ? 'Take out the pop-up' : 'Take out the ' + t.label + ' zone')
-              + (openers.length ? (openers.length === 1 ? ' and the button that opens it' : ' and the ' + openers.length + ' buttons that open it') : '')}
-            confirmLabel="Yes, take it out" onConfirm={onRemove} />
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {several && <Btn onClick={onDuplicate} disabled={full} data-testid="tl-duplicate"><Copy className="w-4 h-4" /> Copy this zone</Btn>}
+          <ConfirmDelete text="Take it out" label={'Take out ' + zoneName(zone, layout, names)} confirmLabel="Yes, take it out" onConfirm={onRemove}
+            message={openers.length ? (openers.length === 1 ? 'The button that opens it goes too.' : 'The ' + openers.length + ' buttons that open it go too.') : null} />
+          {full && (
+            <p className="basis-full text-sm text-muted-foreground" data-testid="tl-duplicate-full">
+              {layout.zones.length >= MAX_ZONES
+                ? 'It can\'t be copied: the layout has ' + MAX_ZONES + ' zones, the most it can take.'
+                : 'It can\'t be copied: the layout has ' + ofKind + ' of these, the most it can take.'}
+            </p>
+          )}
         </div>
       )}
     </Section>
-  )
-}
-
-/** A row of choices for a border's style (a zone's, or its buttons'). */
-function BorderChoice({ value, options, onChange, testid }) {
-  return (
-    // Four to a row at most where the panel is narrow, so no word is cut ("Standard").
-    <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(80px, 1fr))' }} data-testid={testid} data-value={value}>
-      {options.map(o => (
-        <button key={o.key} type="button" aria-pressed={value === o.key} data-k={o.key} onClick={() => onChange(o.key)}
-          className={cn('min-h-[48px] px-1 rounded-lg border text-sm touch-manipulation min-w-0 truncate',
-            value === o.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-          {o.label}
-        </button>
-      ))}
-    </div>
   )
 }
 
@@ -1530,48 +1585,29 @@ function LookOptions({ zone, onChange }) {
   const bb = zone.button_border || { style: 'standard', colour: null }
   const lined = s => s !== 'none' && s !== 'standard'
   return (
-    <div className="space-y-3 pt-3 border-t" data-testid="tl-look">
-      <h3 className="text-sm font-semibold">Look</h3>
+    <div className="space-y-4" data-testid="tl-look">
       {zone.type !== 'check' && (
-        <>
-          <Field group label="Background">
-            <ColourPick custom swatches={BACKGROUNDS} value={zone.background || null} onChange={v => onChange({ background: v })} testid="tl-zone-background" />
-          </Field>
-          <p className="text-xs text-muted-foreground -mt-2">
-            None: white. Words on a colour turn black or white so they read; buttons keep their own colours.
-          </p>
-        </>
+        <Field group label="Colour behind it" hint="None: white. Words on a colour turn black or white so they read; buttons keep their own colours.">
+          <ColourPick custom swatches={BACKGROUNDS} value={zone.background || null} onChange={v => onChange({ background: v })} testid="tl-zone-background" />
+        </Field>
       )}
-      <Field group label="Border">
-        <BorderChoice value={border.style} options={BORDER_STYLES} onChange={v => onChange({ border: { ...border, style: v } })} testid="tl-border" />
+      <Field group label="A line round it">
+        <Segmented value={border.style} options={asOptions(BORDER_STYLES)} label="A line round it" onChange={v => onChange({ border: { ...border, style: v } })} testid="tl-border" />
       </Field>
       {border.style !== 'none' && (
-        <>
-          <Field group label="Border colour">
-            <ColourPick custom value={border.colour} onChange={v => onChange({ border: { ...border, colour: v } })} testid="tl-border-colour" />
-          </Field>
-          <p className="text-xs text-muted-foreground -mt-2">None: the till's dark ink.</p>
-        </>
+        <Field group label="The line's colour" hint="None: the till's dark ink.">
+          <ColourPick custom value={border.colour} onChange={v => onChange({ border: { ...border, colour: v } })} testid="tl-border-colour" />
+        </Field>
       )}
       {buttons && (
-        <>
-          <Field group label="Buttons' border">
-            <BorderChoice value={bb.style} options={BUTTON_BORDERS} onChange={v => onChange({ button_border: { ...bb, style: v } })} testid="tl-button-border" />
-          </Field>
-          <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-button-border-hint">
-            {bb.style === 'standard' ? 'Each button keeps its own border.'
-              : bb.style === 'none' ? 'The buttons have no border.'
-                : 'Every button here gets this border.'}
-          </p>
-          {lined(bb.style) && (
-            <>
-              <Field group label="Buttons' border colour">
-                <ColourPick custom value={bb.colour} onChange={v => onChange({ button_border: { ...bb, colour: v } })} testid="tl-button-border-colour" />
-              </Field>
-              <p className="text-xs text-muted-foreground -mt-2">None: each button keeps its own border colour.</p>
-            </>
-          )}
-        </>
+        <Field group label="A line round its buttons" hint={bb.style === 'standard' ? 'Standard: each button keeps its own.' : bb.style === 'none' ? 'The buttons have no line.' : 'Every button here gets this line.'}>
+          <Segmented value={bb.style} options={asOptions(BUTTON_BORDERS)} label="A line round its buttons" onChange={v => onChange({ button_border: { ...bb, style: v } })} testid="tl-button-border" />
+        </Field>
+      )}
+      {buttons && lined(bb.style) && (
+        <Field group label="The colour of that line" hint="None: each button keeps its own.">
+          <ColourPick custom value={bb.colour} onChange={v => onChange({ button_border: { ...bb, colour: v } })} testid="tl-button-border-colour" />
+        </Field>
       )}
     </div>
   )
@@ -1593,21 +1629,17 @@ function WordsArea({ value, onChange, ...rest }) {
 /** A Label zone: its words, their size, weight, colour and where they sit. */
 function LabelZoneOptions({ zone, onChange }) {
   return (
-    <div className="space-y-3" data-testid="tl-label-options">
-      <Field label="Words">
+    <div className="space-y-4" data-testid="tl-label-options">
+      <Field label="Words" hint={'A new line starts a new line on the till. ' + zone.text.length + ' of ' + LABEL_TEXT_MAX + ' letters.'}>
         <WordsArea key={zone.id} value={zone.text} onChange={v => onChange({ text: v })} placeholder="A heading, an offer, a note for staff" data-testid="tl-label-text" />
       </Field>
-      <p className="text-xs text-muted-foreground -mt-2">
-        As typed on the till: a new line starts a new line. {zone.text.length} of {LABEL_TEXT_MAX} letters.
-      </p>
       <div className="grid grid-cols-2 gap-3 items-end">
         <Stepper label="Text size" value={zone.font} min={LABEL_FONT.min} max={LABEL_FONT.max} step={2} onChange={v => onChange({ font: v })} testid="tl-label-font" />
-        <Toggle label="Bold" checked={zone.bold} onChange={v => onChange({ bold: v })} testid="tl-label-bold" />
+        <Check label="Bold" checked={zone.bold} onChange={v => onChange({ bold: v })} testid="tl-label-bold" />
       </div>
-      <Field group label="Colour">
+      <Field group label="Colour of the words" hint="None: black, or white on a dark background.">
         <ColourPick custom value={zone.colour} onChange={v => onChange({ colour: v })} testid="tl-label-colour" />
       </Field>
-      <p className="text-xs text-muted-foreground -mt-2">None: black, or white on a dark background.</p>
       <Field group label="Where the words sit">
         <div className="space-y-2">
           <PlaceRow label="Across" value={zone.align} options={ALIGNS} icons={ALIGN_ICONS} onChange={v => onChange({ align: v })} testid="tl-label-align" />
@@ -1659,7 +1691,7 @@ function openersNote(openers, zone) {
  * covers (its own space or the whole screen), its look (border and shadow,
  * window controls), how it closes, and the buttons that open it (with a
  * quick way to add one to a Buttons zone). A Pop-up zone's own buttons are
- * edited below (ButtonsEditor).
+ * edited above (ButtonsEditor).
  */
 function PopupOptions({ zone, layout, openers, canManage, onChange, onPatchZone, onPick }) {
   const own = zone.type === 'popup'
@@ -1678,79 +1710,61 @@ function PopupOptions({ zone, layout, openers, canManage, onChange, onPatchZone,
     onPatchZone(target.id, { buttons: [...target.buttons, { id: bid, action: 'open_popup', popup_id: zone.id, w: 1, h: 1 }] })
   }
   return (
-    <div className="space-y-4" data-testid="tl-popup-options" data-type={zone.type}>
-      <Field label="Name" hint={(own ? '' : 'Empty: ' + usual + '. ') + 'On its window controls and on the buttons that open it (unless they have their own words).'}>
-        <WordsInput key={zone.id} value={zone.title || ''} placeholder={own ? undefined : usual} onChange={v => onChange({ title: v })} data-testid="tl-popup-title" />
-      </Field>
-      <Field group label="Covers">
-        <div data-testid="tl-popup-cover">
-          <Segmented value={zone.cover} options={COVERS.map(c => ({ value: c.key, label: c.label }))} onChange={v => onChange({ cover: v })} />
-        </div>
-      </Field>
-      <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-popup-cover-hint">
-        {whole
-          ? 'Takes over the whole screen while it is open. Nothing is outside it to tap, so it closes with its X' + (zone.type === 'check' ? '.' : ', or after it is used.')
-          : 'Opens over the cells it is placed on; the rest of the screen waits behind it.'}
-      </p>
-      <div className="space-y-1">
-        <p className="text-xs font-medium text-muted-foreground">Looks</p>
-        {!whole && <div data-testid="tl-popup-frame"><Toggle label="Border and shadow" checked={zone.frame} onChange={v => onChange({ frame: v })} /></div>}
-        <div data-testid="tl-popup-controls"><Toggle label="Window controls: its name and a close X" checked={zone.controls} onChange={v => onChange({ controls: v })} /></div>
-        {!whole && <p className="text-xs text-muted-foreground">{own ? 'Both off, its buttons sit on the screen as if they were part of it.' : 'Both off, it sits on the screen as if it were part of it.'}</p>}
-      </div>
-      <div className="space-y-1">
-        <p className="text-xs font-medium text-muted-foreground">Closes</p>
-        {!whole && <div data-testid="tl-popup-outside"><Toggle label="With a tap outside it" checked={zone.close_outside} onChange={v => onChange({ close_outside: v })} /></div>}
-        {zone.type !== 'check' && <div data-testid="tl-popup-after"><Toggle label={AFTER_USE[zone.type]} checked={zone.close_on_tap} onChange={v => onChange({ close_on_tap: v })} /></div>}
-        <p className="text-xs text-muted-foreground">
-          {own
-            ? <>While it is open the rest of the screen waits behind it. Add a <strong>Close the pop-up</strong> button below to close it by hand; a button that opens another pop-up shows that one instead.</>
-            : zone.type === 'check'
-              ? 'While it is open the rest of the screen waits behind it. It closes by itself when its order is paid, cancelled or left.'
-              : 'While it is open the rest of the screen waits behind it.'}
-        </p>
-        {stuck && <p className="text-xs rounded-lg border border-red-200 bg-red-50 text-red-800 px-3 py-2" data-testid="tl-popup-stuck">{stuck}</p>}
-      </div>
+    <div className="space-y-5" data-testid="tl-popup-options" data-type={zone.type}>
       <div className="space-y-2" data-testid="tl-popup-openers">
-        <p className="text-xs font-medium text-muted-foreground">Opened by</p>
+        <p className="text-sm font-medium">The buttons that open it</p>
         {openers.length
           ? openers.map(({ zone: z, button: b, left_out: out, shut, works }) => (
-            // Not a <button>: View users (a disabled fieldset) can still go to it.
-            <div key={z.id + ':' + b.id} role="button" tabIndex={0} onClick={() => onPick(z.id)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(z.id) } }}
-              data-testid="tl-popup-opener" data-zone-id={z.id} data-left-out={out ? '1' : '0'} data-shut={shut ? '1' : '0'} data-works={works ? '1' : '0'}
-              className={cn('w-full min-h-[48px] flex items-center gap-2 px-3 rounded-lg border bg-background hover:bg-muted text-left text-sm cursor-pointer touch-manipulation', !works && 'border-red-300')}>
-              <span className="flex-1 min-w-0 truncate">{b.label || popupTitle(zone)}</span>
-              {out && <span className="text-xs font-semibold text-red-700 shrink-0">doesn't fit</span>}
-              {shut && <span className="text-xs font-semibold text-red-700 shrink-0">can't be reached</span>}
-              <span className="text-xs text-muted-foreground shrink-0">in {zoneName(z, layout)}</span>
-            </div>
+            <GoRow key={z.id + ':' + b.id} onGo={() => onPick(z.id)} className={cn(!works && 'border-red-300')}
+              data-testid="tl-popup-opener" data-zone-id={z.id} data-left-out={out ? '1' : '0'} data-shut={shut ? '1' : '0'} data-works={works ? '1' : '0'}>
+              <span className="font-medium break-words">{b.label || popupTitle(zone)}</span>
+              <span className="text-muted-foreground">in {zoneName(z, layout)}</span>
+              {out && <Chip tone="late">doesn&apos;t fit</Chip>}
+              {shut && <Chip tone="late">can&apos;t be reached</Chip>}
+            </GoRow>
           ))
           : zone.type === 'check'
             // The order has to be reachable: without a button the layout can't be saved.
-            ? <p className="text-xs rounded-lg border border-red-200 bg-red-50 text-red-800 px-3 py-2" data-testid="tl-popup-no-opener">No button opens the order yet: add one, or the layout can't be saved.</p>
-            : <p className="text-sm text-muted-foreground" data-testid="tl-popup-no-opener">No button opens it yet.</p>}
+            ? <Note tone="late" testid="tl-popup-no-opener">No button opens the order yet. Add one, or the layout can&apos;t be saved.</Note>
+            : <Says testid="tl-popup-no-opener">No button opens it yet.</Says>}
         {/* A button that can't be tapped on the till opens nothing: say so where it was added. */}
-        {note && (
-          <p className={cn('text-xs rounded-lg border px-3 py-2', note.none ? 'border-red-200 bg-red-50 text-red-800' : 'border-amber-200 bg-amber-50 text-amber-900')}
-            data-testid="tl-popup-opener-out" data-why={note.why}>
-            {note.text}
-          </p>
-        )}
+        {note && <div data-why={note.why}><Note tone={note.none ? 'late' : 'due'} testid="tl-popup-opener-out">{note.text}</Note></div>}
         {canManage && holders.length > 0 && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Btn onClick={addOpener} data-testid="tl-popup-add-opener" className="h-auto min-h-[48px] py-1.5 text-left"><Plus className="w-4 h-4 shrink-0" /> {holders.length > 1 ? 'Add one to' : 'Add one to ' + zoneName(target, layout)}</Btn>
             {holders.length > 1 && (
-              <select className={cn(inputCls, 'flex-1 min-w-0')} value={target?.id || ''} onChange={e => setTo(e.target.value)} aria-label="Where the new button goes" data-testid="tl-popup-opener-zone">
-                {holders.map(z => <option key={z.id} value={z.id}>{zoneName(z, layout)}</option>)}
-              </select>
+              <Pick value={target?.id || ''} onChange={setTo} label="Where the new button goes" className="flex-1 min-w-[8rem]" data-testid="tl-popup-opener-zone"
+                options={holders.map(z => ({ value: z.id, label: zoneName(z, layout) }))} />
             )}
-            <Btn onClick={addOpener} data-testid="tl-popup-add-opener" className={holders.length > 1 ? 'shrink-0' : 'w-full'}>
-              <Plus className="w-4 h-4" /> {holders.length > 1 ? 'Add a button that opens it' : 'Add a button that opens it to ' + zoneName(target, layout)}
-            </Btn>
           </div>
         )}
-        {canManage && !holders.length && <p className="text-xs text-muted-foreground">Add a Buttons zone to put a button that opens it on the screen.</p>}
+        {canManage && !holders.length && <Says>Add a Buttons zone first: that is where the button that opens it goes.</Says>}
       </div>
+      <Field label="Its name" hint={(own ? '' : 'Empty: ' + usual + '. ') + 'On top of it, and on the buttons that open it unless they have words of their own.'}>
+        <WordsInput key={zone.id} value={zone.title || ''} placeholder={own ? undefined : usual} onChange={v => onChange({ title: v })} data-testid="tl-popup-title" />
+      </Field>
+      <div data-testid="tl-popup-cover">
+        <Field group label="What it covers while it is open" hint={whole
+          ? 'Nothing is outside it to tap, so it closes with its X' + (zone.type === 'check' ? '.' : ', or after it is used.')
+          : 'The squares it is placed on. The rest of the screen waits behind it.'}>
+          <Segmented value={zone.cover} options={asOptions(COVERS)} label="What it covers" onChange={v => onChange({ cover: v })} />
+        </Field>
+      </div>
+      <Fold id="tl-popup-more" title="How it looks and closes" testid="tl-popup-more"
+        says={[zone.controls ? 'With its name and an X' : 'No name and no X', !whole && zone.close_outside && 'closes with a tap outside it', zone.type !== 'check' && zone.close_on_tap && 'closes after it is used'].filter(Boolean).join(', ')}>
+        <div>
+          {!whole && <div data-testid="tl-popup-frame"><Check label="A line and a shadow round it" checked={zone.frame} onChange={v => onChange({ frame: v })} /></div>}
+          <div data-testid="tl-popup-controls"><Check label="Its name and a close X on top" checked={zone.controls} onChange={v => onChange({ controls: v })}
+            hint={whole ? undefined : 'With this and the line off, it sits on the screen as if it were part of it.'} /></div>
+          {!whole && <div data-testid="tl-popup-outside"><Check label="Closes with a tap outside it" checked={zone.close_outside} onChange={v => onChange({ close_outside: v })} /></div>}
+          {zone.type !== 'check' && <div data-testid="tl-popup-after"><Check label={'Closes a' + AFTER_USE[zone.type].slice(1)} checked={zone.close_on_tap} onChange={v => onChange({ close_on_tap: v })} /></div>}
+        </div>
+        <Says>
+          {own ? 'Add a Close the pop-up button to it to close it by hand. A button that opens another pop-up shows that one instead.'
+            : zone.type === 'check' ? 'It closes by itself when its order is paid, cancelled or left.' : 'While it is open the rest of the screen waits behind it.'}
+        </Says>
+      </Fold>
+      {stuck && <Note tone="late" testid="tl-popup-stuck">{stuck}</Note>}
     </div>
   )
 }
@@ -1760,25 +1774,22 @@ function ChoiceZoneOptions({ zone, layout, onChange }) {
   // The dish's name, description and Add bar are on the zone with the must-pick choices.
   const hasBar = choiceZones(layout).required?.id === zone.id
   return (
-    <div className="space-y-1" data-testid="tl-choice-options">
-      <p className="text-xs font-medium text-muted-foreground">Shows</p>
-      {hasBar && <Toggle label="The dish's name" checked={zone.show_name !== false} onChange={v => onChange({ show_name: v })} />}
-      {hasBar && <Toggle label="The dish's description" checked={zone.show_description !== false} onChange={v => onChange({ show_description: v })} />}
-      <Toggle label="Prices on the choices" checked={zone.show_prices !== false} onChange={v => onChange({ show_prices: v })} />
-      <p className="text-xs text-muted-foreground">{hasBar ? 'The Add button still shows the total.' : 'The dish\'s name and the Add button are on the Must pick zone.'}</p>
+    <div data-testid="tl-choice-options">
+      <p className="text-sm font-medium">Also on it</p>
+      {hasBar && <Check label="The dish's name" checked={zone.show_name !== false} onChange={v => onChange({ show_name: v })} />}
+      {hasBar && <Check label="The dish's description" checked={zone.show_description !== false} onChange={v => onChange({ show_description: v })} />}
+      <Check label="Prices on the choices" hint={hasBar ? 'The Add button always shows the total.' : 'The dish\'s name and the Add button are on the Must pick zone.'} checked={zone.show_prices !== false} onChange={v => onChange({ show_prices: v })} />
       {hasBar && (
         <>
           {/* The two can't go together: one adds on the first tap, the other waits for more. */}
-          <Toggle label="Add the dish on its last must-pick tap" checked={!!zone.auto_add} onChange={v => onChange({ auto_add: v, ...(v ? { split_picks: false } : {}) })} />
-          <p className="text-xs text-muted-foreground" data-testid="tl-auto-add-hint">
-            When a must-pick choice takes one pick (a size, a sauce) and nothing else is left to pick, tapping it puts the dish on the order: no Add tap. Optional choices tapped before it go on with it.
-          </p>
-          <div data-testid="tl-split-picks">
-            <Toggle label="More picks, more dishes" checked={!!zone.split_picks} onChange={v => onChange({ split_picks: v, ...(v ? { auto_add: false } : {}) })} />
+          <div data-testid="tl-auto-add-hint">
+            <Check label="Add the dish on its last must-pick tap" checked={!!zone.auto_add} onChange={v => onChange({ auto_add: v, ...(v ? { split_picks: false } : {}) })}
+              hint="When nothing else is left to pick, the dish goes on the order with no tap on Add. Extras tapped before it go with it." />
           </div>
-          <p className="text-xs text-muted-foreground" data-testid="tl-split-picks-hint">
-            A choice that takes one pick (a protein, a size) can take more, each one more dish: Pad Thai, Chicken and Prawn adds two Pad Thai, one of each. Tapping a choice again adds another; the minus takes one off. Turns off adding on the last tap.
-          </p>
+          <div data-testid="tl-split-picks">
+            <Check label="More picks, more dishes" checked={!!zone.split_picks} onChange={v => onChange({ split_picks: v, ...(v ? { auto_add: false } : {}) })}
+              hint="Pad Thai, then Chicken and Prawn, adds two Pad Thai, one of each. Tap a choice again for another; the minus takes one off. This turns the one above off." />
+          </div>
         </>
       )}
     </div>
@@ -1794,34 +1805,24 @@ function CheckZoneOptions({ zone, layout, onChange }) {
   const left = layoutWarnings(layout).filter(w => w.code === 'hidden_button')
   const toggle = key => onChange({ hide: zone.hide.includes(key) ? zone.hide.filter(k => k !== key) : [...zone.hide, key] })
   return (
-    <div className="space-y-4" data-testid="tl-check-options">
-      <Stepper label="Text size of the order" value={zone.font} min={FONT.min} max={FONT.max} onChange={v => onChange({ font: v })} testid="tl-check-font" />
-      <Field group label="Its own buttons">
-        <div className="grid grid-cols-3 gap-2" data-testid="tl-check-buttons">
-          {CHECK_BUTTONS.map(b => {
-            const on = !zone.hide.includes(b.key)
-            return (
-              <button key={b.key} type="button" aria-pressed={on} data-k={b.key} onClick={() => toggle(b.key)}
-                className={cn('min-h-[44px] px-2 rounded-lg border text-sm touch-manipulation', on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted text-muted-foreground line-through')}>
-                {b.label}
-              </button>
-            )
-          })}
+    <div className="space-y-5" data-testid="tl-check-options">
+      <Field group label="Its own buttons" hint="Tap one to leave it out. A Buttons zone can have it instead.">
+        <div data-testid="tl-check-buttons">
+          <Picks value={shown.map(b => b.key)} onToggle={toggle} label="The order's own buttons" options={CHECK_BUTTONS.map(b => ({ value: b.key, label: b.label, data: { 'data-k': b.key } }))} />
         </div>
       </Field>
-      <p className="text-xs text-muted-foreground -mt-2">Tap one to leave it out: a Buttons zone can do its job instead (Back, Cancel order, More, Send, Print bill and Pay are all button actions).</p>
-      {left.map(w => (
-        <p key={w.button} className="text-xs rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2" data-testid="tl-check-left-out" data-k={w.button}>{w.message}</p>
-      ))}
+      {left.map(w => <div key={w.button} data-k={w.button}><Note testid="tl-check-left-out">{w.message}</Note></div>)}
       {target && (
-        <div className="space-y-2" data-testid="tl-check-colours">
-          <Field group label="Colours">
-            <Segmented value={target.key} options={colourable.map(b => ({ value: b.key, label: b.label }))} onChange={setColourFor} />
+        <div className="space-y-3" data-testid="tl-check-colours">
+          <Field group label="Colour of its buttons" hint="None: the button's usual look.">
+            <div className="space-y-3">
+              <Segmented value={target.key} options={asOptions(colourable)} label="Which button" onChange={setColourFor} />
+              <ColourPick value={zone.colours?.[target.key] || null} onChange={v => onChange({ colours: { ...zone.colours, [target.key]: v } })} />
+            </div>
           </Field>
-          <ColourPick value={zone.colours?.[target.key] || null} onChange={v => onChange({ colours: { ...zone.colours, [target.key]: v } })} />
-          <p className="text-xs text-muted-foreground">None: the button's usual look.</p>
         </div>
       )}
+      <Stepper label="Text size of the order" value={zone.font} min={FONT.min} max={FONT.max} onChange={v => onChange({ font: v })} testid="tl-check-font" />
     </div>
   )
 }
@@ -1832,6 +1833,7 @@ const OVERFLOW_HINTS = {
   more: 'The last button becomes More: it opens a window with the rest.',
   hide: 'The rest isn\'t shown.',
 }
+const ALL_OR_PICK = [{ value: 'all', label: 'All the till has' }, { value: 'pick', label: 'Pick them' }]
 
 function CategoriesPicker({ zone, ctx, canManage, onChange }) {
   const { setup, names } = ctx
@@ -1842,37 +1844,31 @@ function CategoriesPicker({ zone, ctx, canManage, onChange }) {
   const menuName = mid => menus.find(m => m.id === mid)?.name || ''
   return (
     <div className="space-y-3" data-testid="tl-sections">
-      <Field group label="Which categories">
-        <Segmented value={picked ? 'pick' : 'all'} options={[{ value: 'all', label: 'All of the till\'s menus' }, { value: 'pick', label: 'Pick them' }]}
-          onChange={v => onChange({ sections: v === 'pick' ? sections.map(s => s.id) : null })} />
+      <Field group label="Which categories" hint={picked ? 'In this order on the till: drag to change it. One that isn\'t on a till\'s menus doesn\'t show there.' : 'Every section of the menus the till\'s revenue stream sells, in menu order.'}>
+        <Segmented value={picked ? 'pick' : 'all'} options={ALL_OR_PICK} label="Which categories"
+          onChange={v => (picked ? 'pick' : 'all') !== v && onChange({ sections: v === 'pick' ? sections.map(s => s.id) : null })} />
       </Field>
-      {!picked && <p className="text-xs text-muted-foreground">Every section of the menus the till's revenue stream offers, in menu order.</p>}
       {picked && (
         <>
-          <p className="text-xs text-muted-foreground">In this order on the till. Drag to change it. A section that isn't on a till's menus doesn't show there.</p>
           <SortableRows items={picked.map(sid => ({ id: sid }))} locked={!canManage} onReorder={ids => onChange({ sections: ids })}
             renderItem={r => (
-              <div className="flex items-center gap-2 min-h-[44px]" data-testid="tl-section" data-id={r.id}>
-                <span className="flex-1 min-w-0 text-sm truncate">
-                  {names.sections.get(r.id)?.title || 'A section on another venue\'s menus'}
-                  {names.sections.get(r.id) && <span className="text-xs text-muted-foreground"> · {menuName(names.sections.get(r.id).menu_id)}</span>}
+              <div className="flex items-center gap-2 min-h-[48px]" data-testid="tl-section" data-id={r.id}>
+                <span className="flex-1 min-w-0 text-sm break-words">
+                  {names.sections.get(r.id)?.title || 'A category on another venue\'s menus'}
+                  {names.sections.get(r.id) && menus.length > 1 && <span className="block text-muted-foreground">{menuName(names.sections.get(r.id).menu_id)}</span>}
                 </span>
-                <button type="button" onClick={() => onChange({ sections: picked.filter(x => x !== r.id) })} aria-label={'Take out ' + (names.sections.get(r.id)?.title || 'section')}
-                  className="w-11 h-11 rounded-lg border bg-background hover:bg-muted flex items-center justify-center touch-manipulation"><X className="w-4 h-4" /></button>
+                {canManage && <IconBtn icon={X} label={'Take out ' + (names.sections.get(r.id)?.title || 'the category')} onClick={() => onChange({ sections: picked.filter(x => x !== r.id) })} />}
               </div>
             )} />
           {rest.length > 0 && (
-            <label className="flex items-center gap-2">
-              <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
-              <select className={cn(inputCls, 'flex-1')} value="" onChange={e => e.target.value && onChange({ sections: [...picked, e.target.value] })} aria-label="Add a category" data-testid="tl-add-section">
-                <option value="">Add a category…</option>
-                {menus.map(m => (
-                  <optgroup key={m.id} label={m.name}>
-                    {rest.filter(s => s.menu_id === m.id).map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+            <Pick value="" label="Add a category" className="w-full" data-testid="tl-add-section" onChange={v => v && onChange({ sections: [...picked, v] })}>
+              <option value="">Add a category…</option>
+              {menus.map(m => (
+                <optgroup key={m.id} label={m.name}>
+                  {rest.filter(s => s.menu_id === m.id).map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+                </optgroup>
+              ))}
+            </Pick>
           )}
         </>
       )}
@@ -1882,9 +1878,9 @@ function CategoriesPicker({ zone, ctx, canManage, onChange }) {
 
 /** What a Categories zone lists, in a few words: Every category, or the first ones picked. */
 function catsSummary(zone, names) {
-  if (!zone.sections) return 'Every category'
+  if (!zone.sections) return 'every category'
   const titles = zone.sections.map(id => names.sections.get(id)?.title).filter(Boolean)
-  if (!titles.length) return 'No categories picked'
+  if (!titles.length) return 'no categories picked'
   return titles.slice(0, 2).join(', ') + (titles.length > 2 ? ' and ' + (titles.length - 2) + ' more' : '')
 }
 
@@ -1895,26 +1891,14 @@ function catsSummary(zone, names) {
 function FollowsPicker({ zone, ctx, onChange }) {
   const { layout, names } = ctx
   const cats = layout.zones.filter(z => z.type === 'categories')
-  if (!cats.length) {
-    return <p className="text-xs text-muted-foreground" data-testid="tl-follows-hint">No Categories zone on this layout: it shows every dish, in menu order.</p>
-  }
+  if (!cats.length) return <Says testid="tl-follows-hint">There is no Categories zone on this layout, so it shows every dish, in menu order.</Says>
   if (cats.length === 1) return null
   const on = categoriesZoneOf(layout, zone)
   return (
-    <>
-      <Field group label="Follows">
-        <div className="grid grid-cols-2 gap-2" data-testid="tl-follows">
-          {cats.map(c => (
-            <button key={c.id} type="button" aria-pressed={on?.id === c.id} data-zone-id={c.id} onClick={() => on?.id !== c.id && onChange({ follows: c.id })}
-              className={cn('min-h-[48px] px-2 py-1 rounded-lg border text-sm text-left touch-manipulation', on?.id === c.id ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-              <span className="block font-medium truncate">{zoneName(c, layout, names)}</span>
-              <span className={cn('block text-xs truncate', on?.id === c.id ? 'opacity-80' : 'text-muted-foreground')}>{catsSummary(c, names)}</span>
-            </button>
-          ))}
-        </div>
-      </Field>
-      <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-follows-hint">It shows the dishes of the category open in that zone. Each Categories zone keeps its own category open on the till.</p>
-    </>
+    <Field label="It shows the dishes of the category open in" hint="Each Categories zone keeps its own category open on the till.">
+      <Pick value={on?.id || ''} label="Follows" className="w-full" data-testid="tl-follows" onChange={v => on?.id !== v && onChange({ follows: v })}
+        options={cats.map(c => ({ value: c.id, label: zoneName(c, layout, names) + ': ' + catsSummary(c, names) }))} />
+    </Field>
   )
 }
 
@@ -1930,29 +1914,17 @@ function FollowedBy({ zone, ctx, canManage, onPick, onPatchZone }) {
   const others = dishes.filter(z => !mine.includes(z))
   return (
     <div className="space-y-2" data-testid="tl-followed-by">
-      <p className="text-xs font-medium text-muted-foreground">Its dishes show in</p>
+      <p className="text-sm font-medium">Its dishes show in</p>
       {mine.length
-        ? mine.map(z => (
-          // Not a <button>: View users (a disabled fieldset) can still go to it.
-          <div key={z.id} role="button" tabIndex={0} onClick={() => onPick(z.id)}
-            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(z.id) } }}
-            data-testid="tl-follower" data-zone-id={z.id}
-            className="w-full min-h-[48px] flex items-center gap-2 px-3 rounded-lg border bg-background hover:bg-muted text-left text-sm cursor-pointer touch-manipulation">
-            <span className="flex-1 min-w-0 truncate">{zoneName(z, layout, names)}</span>
-            <span className="text-xs text-muted-foreground shrink-0">Open</span>
-          </div>
-        ))
-        : <p className="text-xs rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2" data-testid="tl-no-follower">No Dishes zone follows it, so its categories show no dishes on the till.</p>}
-      {mine.length > 1 && (
-        <p className="text-xs text-muted-foreground" data-testid="tl-followers-same">They show the dishes of the same category. To show two categories at once, add another Categories zone for one of them to follow.</p>
-      )}
+        ? mine.map(z => <GoRow key={z.id} onGo={() => onPick(z.id)} data-testid="tl-follower" data-zone-id={z.id}><span className="break-words">{zoneName(z, layout, names)}</span></GoRow>)
+        : <Note testid="tl-no-follower">No Dishes zone follows it, so its categories show no dishes on the till.</Note>}
+      {mine.length > 1 && <Says testid="tl-followers-same">They show the dishes of the same category. For two categories at once, add another Categories zone for one of them to follow.</Says>}
       {canManage && others.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {others.map(z => (
-            <button key={z.id} type="button" onClick={() => onPatchZone(z.id, { follows: zone.id })} data-testid="tl-make-follow" data-zone-id={z.id}
-              className="min-h-[48px] px-3 rounded-lg border bg-background hover:bg-muted text-sm inline-flex items-center gap-1.5 touch-manipulation">
+            <Btn key={z.id} onClick={() => onPatchZone(z.id, { follows: zone.id })} data-testid="tl-make-follow" data-zone-id={z.id} className="h-auto min-h-[48px] py-1.5 text-left">
               <Plus className="w-4 h-4 shrink-0" /> Make {zoneName(z, layout, names)} follow it
-            </button>
+            </Btn>
           ))}
         </div>
       )}
@@ -1971,115 +1943,86 @@ function CategoryZoneOptions({ zone, ctx, onChange }) {
   const sections = setup?.sections || []
   const dishes = (setup?.items || []).filter(i => i.section_id === zone.section_id)
   const hidden = new Set(zone.hide_item_ids)
-  const shown = dishes.filter(i => !hidden.has(i.id)).length
+  const shown = dishes.filter(i => !hidden.has(i.id))
   const toggle = id => onChange({ hide_item_ids: hidden.has(id) ? zone.hide_item_ids.filter(x => x !== id) : [...zone.hide_item_ids, id] })
   const known = zone.section_id ? names.sections.get(zone.section_id) : null
   return (
-    <div className="space-y-3" data-testid="tl-category-options">
-      <Field label="Category">
-        <select className={inputCls} value={zone.section_id || ''} data-testid="tl-category-section"
-          onChange={e => onChange({ section_id: e.target.value || null, hide_item_ids: [] })}>
+    <div className="space-y-4" data-testid="tl-category-options">
+      <Field label="Which category" hint="Its dishes are always here, whatever the Categories zone shows. A till without this category shows the zone empty.">
+        <Pick value={zone.section_id || ''} label="Which category" className="w-full" data-testid="tl-category-section" onChange={v => onChange({ section_id: v || null, hide_item_ids: [] })}>
           <option value="">Pick a category…</option>
-          {zone.section_id && !known && <option value={zone.section_id}>A category on another venue's menus</option>}
+          {zone.section_id && !known && <option value={zone.section_id}>A category on another venue&apos;s menus</option>}
           {menus.map(m => (
             <optgroup key={m.id} label={m.name}>
               {sections.filter(x => x.menu_id === m.id).map(x => <option key={x.id} value={x.id}>{x.title}</option>)}
             </optgroup>
           ))}
-        </select>
+        </Pick>
       </Field>
-      <p className="text-xs text-muted-foreground -mt-1">
-        Its dishes are always on screen here, whatever the Categories zone shows. A till whose menus don't have this category shows the zone empty.
-      </p>
-      <Toggle label="Prices on the buttons" checked={zone.price} onChange={v => onChange({ price: v })} />
-      <Field group label="Dish buttons' colour">
-        <ColourPick custom value={zone.button_colour} onChange={v => onChange({ button_colour: v })} testid="tl-category-button-colour" />
-      </Field>
-      <Field group label="Words on the dish buttons">
-        <ColourPick custom swatches={['#ffffff', '#111827']} noneLabel="Auto" value={zone.button_text} onChange={v => onChange({ button_text: v })} testid="tl-category-button-text" />
-      </Field>
-      <p className="text-xs text-muted-foreground -mt-2">
-        None: the till's own look for these dishes. Auto words turn black or white so they read on the colour.
-      </p>
-      <Toggle label="The category's name above the dishes" checked={zone.show_name} onChange={v => onChange({ show_name: v })} testid="tl-category-show-name" />
-      {zone.show_name && (
-        <div className="space-y-3 pl-3 border-l-2" data-testid="tl-category-name-options">
-          <Stepper label="Its text size" value={zone.name_font} min={NAME_FONT.min} max={NAME_FONT.max} step={2} onChange={v => onChange({ name_font: v })} testid="tl-category-name-font" />
-          <Field group label="Its colour">
-            <ColourPick custom value={zone.name_colour} onChange={v => onChange({ name_colour: v })} testid="tl-category-name-colour" />
-          </Field>
-          <p className="text-xs text-muted-foreground -mt-2">None: black, or white on a dark background.</p>
-        </div>
-      )}
       {zone.section_id && known && (
-        <Field group label={`Dishes in it (${shown} of ${dishes.length} shown)`}>
+        <Field group label={'Its dishes, ' + shown.length + ' of ' + dishes.length + ' shown'} hint={dishes.length ? 'Tap one to leave it out of this zone. It stays on the menu everywhere else.' : undefined}>
           {dishes.length ? (
-            <div className="flex flex-wrap gap-1.5" data-testid="tl-category-dishes">
-              {dishes.map(i => {
-                const out = hidden.has(i.id)
-                return (
-                  <button key={i.id} type="button" aria-pressed={!out} data-id={i.id} onClick={() => toggle(i.id)} data-testid="tl-category-dish"
-                    className={cn('min-h-[44px] px-3 rounded-lg border text-sm touch-manipulation inline-flex items-center gap-1.5',
-                      out ? 'bg-background text-muted-foreground line-through hover:bg-muted' : 'bg-primary/10 border-primary/40 hover:bg-primary/15')}>
-                    {out ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />}{i.name}
-                  </button>
-                )
-              })}
+            <div className="space-y-2" data-testid="tl-category-dishes">
+              <Picks value={shown.map(i => i.id)} onToggle={toggle} label="Its dishes" testid="tl-category-dish" options={dishes.map(i => ({ value: i.id, label: i.name, data: { 'data-id': i.id } }))} />
+              {hidden.size > 0 && <Btn kind="quiet" onClick={() => onChange({ hide_item_ids: [] })} data-testid="tl-category-show-all">Show them all</Btn>}
             </div>
-          ) : <p className="text-sm text-muted-foreground">This category has no dishes yet.</p>}
-          <p className="text-xs text-muted-foreground mt-1">
-            Tap a dish to leave it out of this zone (crossed out), and again to put it back. It stays on the menu everywhere else.
-            {hidden.size > 0 && (
-              <> <button type="button" className="underline min-h-[44px] touch-manipulation" onClick={() => onChange({ hide_item_ids: [] })} data-testid="tl-category-show-all">Show them all</button></>
-            )}
-          </p>
+          ) : <p className="text-sm">This category has no dishes yet.</p>}
         </Field>
       )}
+      <div>
+        <Check label="Prices on the buttons" checked={zone.price} onChange={v => onChange({ price: v })} />
+        <Check label="The category's name above the dishes" checked={zone.show_name} onChange={v => onChange({ show_name: v })} testid="tl-category-show-name" />
+      </div>
+      {zone.show_name && (
+        <div className="space-y-3 pl-3 border-l-2" data-testid="tl-category-name-options">
+          <Stepper label="Size of that name" value={zone.name_font} min={NAME_FONT.min} max={NAME_FONT.max} step={2} onChange={v => onChange({ name_font: v })} testid="tl-category-name-font" />
+          <Field group label="Its colour" hint="None: black, or white on a dark background.">
+            <ColourPick custom value={zone.name_colour} onChange={v => onChange({ name_colour: v })} testid="tl-category-name-colour" />
+          </Field>
+        </div>
+      )}
+      <Field group label="Colour of its dish buttons" hint="None: the till's own look.">
+        <ColourPick custom value={zone.button_colour} onChange={v => onChange({ button_colour: v })} testid="tl-category-button-colour" />
+      </Field>
+      <Field group label="Colour of the words on them" hint="Auto: black or white, whichever reads.">
+        <ColourPick custom swatches={['#ffffff', '#111827']} noneLabel="Auto" value={zone.button_text} onChange={v => onChange({ button_text: v })} testid="tl-category-button-text" />
+      </Field>
     </div>
   )
 }
 
+/** The venue's menus as DishPicker's catalog. */
+const catalogOf = setup => ({
+  menus: (setup?.menus || []).map(m => ({
+    id: m.id, name: m.name,
+    sections: (setup.sections || []).filter(s => s.menu_id === m.id).map(s => ({ id: s.id, title: s.title, items: (setup.items || []).filter(i => i.section_id === s.id) })),
+  })).filter(m => m.sections.length),
+})
+
 /**
  * The Dishes zone's dishes left out: never shown in the zone (its search
- * included), picked from the venue's dishes by category.
+ * included), picked from the venue's dishes with a search.
  */
 function LeftOutDishes({ zone, ctx, onChange }) {
   const { setup, names } = ctx
-  const menus = setup?.menus || []
-  const sections = setup?.sections || []
-  const items = setup?.items || []
+  const [open, setOpen] = useState(false)
+  const catalog = useMemo(() => catalogOf(setup), [setup])
   const hidden = zone.hide_item_ids
-  const rest = items.filter(i => !hidden.includes(i.id))
   return (
-    <Field group label="Dishes left out">
+    <Field group label="Dishes left out" hint="They never show in this zone or in its search. They stay on the menu everywhere else.">
       <div className="space-y-2" data-testid="tl-left-out">
-        {!hidden.length && <p className="text-xs text-muted-foreground">None: every dish of the category picked shows.</p>}
         {hidden.map(id => (
-          <div key={id} className="flex items-center gap-2 min-h-[44px]" data-testid="tl-left-out-dish" data-id={id}>
+          <div key={id} className="flex items-center gap-2 min-h-[48px] pl-3 rounded-lg border bg-background" data-testid="tl-left-out-dish" data-id={id}>
             <EyeOff className="w-4 h-4 text-muted-foreground shrink-0" />
-            <span className="flex-1 min-w-0 text-sm truncate">{names.items[id]?.name || 'A dish not on this venue\'s menus'}</span>
-            <button type="button" onClick={() => onChange({ hide_item_ids: hidden.filter(x => x !== id) })} aria-label={'Put back ' + (names.items[id]?.name || 'the dish')}
-              className="w-11 h-11 rounded-lg border bg-background hover:bg-muted flex items-center justify-center touch-manipulation"><X className="w-4 h-4" /></button>
+            <span className="flex-1 min-w-0 text-sm break-words">{names.items[id]?.name || 'A dish not on this venue\'s menus'}</span>
+            <IconBtn icon={X} label={'Put back ' + (names.items[id]?.name || 'the dish')} onClick={() => onChange({ hide_item_ids: hidden.filter(x => x !== id) })} />
           </div>
         ))}
-        {rest.length > 0 && hidden.length < MAX_HIDDEN && (
-          <label className="flex items-center gap-2">
-            <EyeOff className="w-4 h-4 text-muted-foreground shrink-0" />
-            <select className={cn(inputCls, 'flex-1')} value="" aria-label="Leave out a dish" data-testid="tl-leave-out"
-              onChange={e => e.target.value && onChange({ hide_item_ids: [...hidden, e.target.value] })}>
-              <option value="">Leave out a dish…</option>
-              {menus.map(m => sections.filter(x => x.menu_id === m.id).map(x => {
-                const list = rest.filter(i => i.section_id === x.id)
-                return list.length ? (
-                  <optgroup key={x.id} label={m.name + ' · ' + x.title}>
-                    {list.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-                  </optgroup>
-                ) : null
-              }))}
-            </select>
-          </label>
+        <Btn onClick={() => setOpen(true)} data-testid="tl-leave-out"><Plus className="w-4 h-4" /> {hidden.length ? 'Change which are left out' : 'Leave out a dish'}</Btn>
+        {open && (
+          <DishPickerModal catalog={catalog} title="Dishes left out of this zone" itemIds={hidden} sectionIds={[]} onCancel={() => setOpen(false)}
+            onDone={v => { onChange({ hide_item_ids: v.item_ids.slice(0, MAX_HIDDEN) }); setOpen(false) }} />
         )}
-        <p className="text-xs text-muted-foreground">A dish left out never shows in this zone, its search included. It stays on the menu everywhere else.</p>
       </div>
     </Field>
   )
@@ -2096,233 +2039,278 @@ function MenusZoneOptions({ zone, ctx, canManage, onChange }) {
   const rest = menus.filter(m => !(picked || []).includes(m.id))
   const off = menus.filter(m => m.till_times === false)
   return (
-    <div className="space-y-4" data-testid="tl-menus-options">
+    <div className="space-y-5" data-testid="tl-menus-options">
       <div className="space-y-3" data-testid="tl-menus">
-        <Field group label="Which menus">
-          <Segmented value={picked ? 'pick' : 'all'} options={[{ value: 'all', label: 'All of the till\'s menus' }, { value: 'pick', label: 'Pick them' }]}
-            onChange={v => onChange({ menu_ids: v === 'pick' ? menus.filter(m => m.till_times !== false).map(m => m.id).slice(0, MAX_MENUS) : null })} />
+        <Field group label="Which menus" hint={picked ? 'In this order on the till: drag to change it. One the till\'s revenue stream doesn\'t sell doesn\'t show there; with none of these on a till, it shows all of its menus.' : 'Every menu the till\'s revenue stream sells, in menu order.'}>
+          <Segmented value={picked ? 'pick' : 'all'} options={ALL_OR_PICK} label="Which menus"
+            onChange={v => (picked ? 'pick' : 'all') !== v && onChange({ menu_ids: v === 'pick' ? menus.filter(m => m.till_times !== false).map(m => m.id).slice(0, MAX_MENUS) : null })} />
         </Field>
-        {!picked && <p className="text-xs text-muted-foreground">Every menu the till's revenue stream offers, in menu order.</p>}
         {picked && (
           <>
-            <p className="text-xs text-muted-foreground">In this order on the till. Drag to change it. A menu the till's revenue stream doesn't offer doesn't show there; with none of these on a till, it shows all of its menus.</p>
             <SortableRows items={picked.map(id => ({ id }))} locked={!canManage} onReorder={ids => onChange({ menu_ids: ids })}
               renderItem={r => {
                 const m = byId.get(r.id)
                 return (
-                  <div className="flex items-center gap-2 min-h-[44px]" data-testid="tl-menu" data-id={r.id}>
-                    <span className="flex-1 min-w-0 text-sm">
-                      <span className="block truncate">{m?.name || 'A menu this venue doesn\'t have'}</span>
-                      {m && <span className={cn('block text-xs', m.till_times === false ? 'text-amber-700' : 'text-muted-foreground')} data-testid="tl-menu-times">{tillTimesText(m)}</span>}
+                  <div className="flex items-center gap-2 min-h-[48px]" data-testid="tl-menu" data-id={r.id}>
+                    <span className="flex-1 min-w-0 text-sm break-words">
+                      {m?.name || 'A menu this venue doesn\'t have'}
+                      {m && <span className={cn('block', m.till_times === false ? 'text-amber-800' : 'text-muted-foreground')} data-testid="tl-menu-times">{tillTimesText(m)}</span>}
                     </span>
-                    <button type="button" onClick={() => onChange({ menu_ids: picked.filter(x => x !== r.id) })} aria-label={'Take out ' + (m?.name || 'menu')}
-                      className="w-11 h-11 rounded-lg border bg-background hover:bg-muted flex items-center justify-center touch-manipulation"><X className="w-4 h-4" /></button>
+                    {canManage && <IconBtn icon={X} label={'Take out ' + (m?.name || 'the menu')} onClick={() => onChange({ menu_ids: picked.filter(x => x !== r.id) })} />}
                   </div>
                 )
               }} />
             {rest.length > 0 && picked.length < MAX_MENUS && (
-              <label className="flex items-center gap-2">
-                <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
-                <select className={cn(inputCls, 'flex-1')} value="" onChange={e => e.target.value && onChange({ menu_ids: [...picked, e.target.value] })} aria-label="Add a menu" data-testid="tl-add-menu">
-                  <option value="">Add a menu…</option>
-                  {rest.map(m => <option key={m.id} value={m.id}>{m.name}{m.till_times === false ? ' (off on the tills)' : ''}</option>)}
-                </select>
-              </label>
+              <Pick value="" label="Add a menu" className="w-full" data-testid="tl-add-menu" onChange={v => v && onChange({ menu_ids: [...picked, v] })}
+                options={[{ value: '', label: 'Add a menu…' }, ...rest.map(m => ({ value: m.id, label: m.name + (m.till_times === false ? ' (off on the tills)' : '') }))]} />
             )}
           </>
         )}
         {off.length > 0 && (
-          <p className="text-xs rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2" data-testid="tl-menus-off">
-            {off.map(m => m.name).join(', ')} {off.length === 1 ? 'is' : 'are'} off on the tills (Menus → Menu times), so {off.length === 1 ? 'it doesn\'t' : 'they don\'t'} show here.
-          </p>
+          <Note testid="tl-menus-off">
+            {off.map(m => m.name).join(', ')} {off.length === 1 ? 'is' : 'are'} off on the tills (Menu times), so {off.length === 1 ? 'it doesn\'t' : 'they don\'t'} show here.
+          </Note>
         )}
       </div>
       <Field group label="Tapping a menu">
-        <Segmented value={zone.tap} options={MENU_TAPS.map(t => ({ value: t.key, label: t.label }))} onChange={v => onChange({ tap: v })} />
+        <Segmented value={zone.tap} options={asOptions(MENU_TAPS)} label="Tapping a menu" onChange={v => onChange({ tap: v })} />
       </Field>
-      <p className="text-xs text-muted-foreground -mt-2" data-testid="tl-menus-tap-hint">
-        {zone.tap === 'several'
-          ? 'A tap puts the menu on the till or takes it off: several can show at once (their categories one after another). One always stays.'
-          : 'A tap shows just that menu, as picking it in More → Menus does.'}
-        {' '}The pick holds until the menus on now change (lunch ends), then the till follows the menu times again.
-      </p>
-      <div className="space-y-1">
-        <Toggle label="Menu times button first" checked={zone.times_button} onChange={v => onChange({ times_button: v })} />
-        <p className="text-xs text-muted-foreground">Goes back to the menus on now (Menus → Menu times). Lit while the till follows them.</p>
-        <Toggle label="Each menu's times under its name" checked={zone.show_times} onChange={v => onChange({ show_times: v })} />
+      <Says testid="tl-menus-tap-hint">
+        {zone.tap === 'several' ? 'Several menus can show at once, their categories one after another. One always stays.' : 'The same as picking it in More, Menus on the till.'}
+        {' '}The pick holds until the menus on now change, when lunch ends say. Then the till follows the menu times again.
+      </Says>
+      <div>
+        <Check label="Menu times button first" hint="It goes back to the menus on now, and is lit while the till follows them." checked={zone.times_button} onChange={v => onChange({ times_button: v })} />
+        <Check label="Each menu's times under its name" checked={zone.show_times} onChange={v => onChange({ show_times: v })} />
       </div>
     </div>
   )
 }
 
 const ACTION_GROUPS = [...new Set(BUTTON_ACTIONS.map(a => a.group))]
+// Close the pop-up only in a pop-up (a Buttons zone is behind an open one).
+const offeredIn = zone => a => a.key !== 'close_popup' || zone.type === 'popup'
+
+/** A button's words on the till: its own, else what it points at or does. */
+const wordsOf = (b, { names, discounts, tenders, charges, layout }) =>
+  buttonLabel(b, { items: names.items, presets: discounts, tenders, charges, popups: layout.zones.filter(isPopup) })
+
+/** The venue's dishes with a search, by category: `stateOf(id)` says what is beside one (Added), `onPick(id)` takes it. */
+function DishSearch({ ctx, onPick, stateOf = () => null }) {
+  const [q, setQ] = useState('')
+  const { setup } = ctx
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const groups = (setup?.sections || []).map(s => ({
+    ...s, items: (setup.items || []).filter(i => i.section_id === s.id && words.every(w => (i.name + ' ' + s.title).toLowerCase().includes(w))),
+  })).filter(s => s.items.length)
+  return (
+    <div className="space-y-4">
+      <label className="relative block">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+        <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search the dishes" aria-label="Search the dishes" data-testid="tl-dish-search" className={cn(inputCls, 'pl-9')} />
+      </label>
+      {!groups.length && <p className="text-sm">{words.length ? 'No dish is called that. Try another word.' : 'This venue\'s menus have no dishes yet.'}</p>}
+      {groups.map(s => (
+        <section key={s.id}>
+          <h3 className="text-sm font-extrabold mb-1.5">{s.title}</h3>
+          <div className="rounded-xl border divide-y overflow-hidden">
+            {s.items.map(i => {
+              const state = stateOf(i.id)
+              return (
+                // kit-ok: the whole row is one tap target
+                <button key={i.id} type="button" disabled={state?.off} onClick={() => onPick(i.id)} data-testid="tl-dish" data-id={i.id}
+                  className="w-full min-h-[48px] flex items-center gap-3 px-3 py-1.5 bg-background hover:bg-accent disabled:hover:bg-background text-left text-sm touch-manipulation">
+                  <span className="flex-1 min-w-0 break-words font-medium">{i.name}</span>
+                  {i.price_pence != null && <span className="text-muted-foreground tabular-nums">{money(i.price_pence)}</span>}
+                  {state && <Chip tone={state.tone}>{state.text}</Chip>}
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
 
 /** The dish, discount, tender or charge a button points at. */
 function TargetPick({ action, value, ctx, onChange, zoneId = null }) {
-  const { setup, discounts, tenders, charges, layout } = ctx
+  const [open, setOpen] = useState(false)
+  const { names, discounts, tenders, charges, layout } = ctx
+  if (action === 'item') {
+    return (
+      <Field group label="Dish">
+        <div className="flex flex-wrap items-center gap-3">
+          {value && <span className="text-sm break-words">{names.items[value]?.name || 'A dish not on this venue\'s menus'}</span>}
+          <Btn onClick={() => setOpen(true)} data-testid="tl-target">{value ? 'Pick another dish' : 'Pick a dish'}</Btn>
+        </div>
+        {open && (
+          <Modal title="Pick a dish" onClose={() => setOpen(false)} dirty={false}>
+            <DishSearch ctx={ctx} onPick={id => { setOpen(false); onChange(id) }} stateOf={id => (id === value ? { text: 'Picked' } : null)} />
+          </Modal>
+        )}
+      </Field>
+    )
+  }
+  const list = (label, hint, empty, options, disabled) => (
+    <Field label={label} hint={hint}>
+      <Pick value={value || ''} label={label} className="w-full" data-testid="tl-target" disabled={disabled} onChange={v => onChange(v || null)}>
+        <option value="">{empty}</option>
+        {options.map(o => <option key={o.value} value={o.value} disabled={o.off}>{o.label}</option>)}
+      </Pick>
+    </Field>
+  )
   if (action === 'open_popup') {
     // Any of the layout's pop-ups (Pop-up zones, and zones shown as pop-ups) but the one the button is in.
-    const list = layout.zones.filter(z => isPopup(z) && z.id !== zoneId)
-    return (
-      <Field label="Pop-up" hint={list.length
-        ? 'Shows it over its own part of the screen, or the whole screen when it takes it over. From a pop-up, it shows in its place.'
-        : 'No other pop-up yet: add a Pop-up zone, or show a zone (the order, the categories) as a pop-up first.'}>
-        <select className={inputCls} value={value || ''} onChange={e => onChange(e.target.value || null)} data-testid="tl-target" disabled={!list.length}>
-          <option value="">Pick a pop-up…</option>
-          {list.map(z => <option key={z.id} value={z.id}>{popupOption(z)}</option>)}
-        </select>
-      </Field>
-    )
-  }
-  if (action === 'item') {
-    const sections = setup?.sections || []
-    return (
-      <Field label="Dish">
-        <select className={inputCls} value={value || ''} onChange={e => onChange(e.target.value || null)} data-testid="tl-target">
-          <option value="">Pick a dish…</option>
-          {sections.map(s => (
-            <optgroup key={s.id} label={s.title}>
-              {(setup?.items || []).filter(i => i.section_id === s.id).map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
-            </optgroup>
-          ))}
-        </select>
-      </Field>
-    )
+    const pops = layout.zones.filter(z => isPopup(z) && z.id !== zoneId)
+    return list('Pop-up', pops.length ? 'From inside a pop-up, it shows in that one\'s place.' : 'There is no other pop-up yet. Add a Pop-up zone, or make a zone show when a button opens it.',
+      'Pick a pop-up…', pops.map(z => ({ value: z.id, label: popupOption(z) })), !pops.length)
   }
   if (action === 'discount_preset') {
-    return (
-      <Field label="Discount" hint="From the company's list (Store tech → Discounts). One that needs a manager still asks for one.">
-        <select className={inputCls} value={value || ''} onChange={e => onChange(e.target.value || null)} data-testid="tl-target">
-          <option value="">Pick a discount…</option>
-          {discounts.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-      </Field>
-    )
+    return list('Discount', discounts.length ? 'From the list on Discounts. One that needs a manager still asks for one.' : 'There are none yet: add them on Store tech, Discounts.', 'Pick a discount…', discounts.map(d => ({ value: d.id, label: d.name })), !discounts.length)
   }
   if (action === 'tender') {
-    return (
-      <Field label="Pays by" hint="Opens Pay with this one picked.">
-        <select className={inputCls} value={value || ''} onChange={e => onChange(e.target.value || null)} data-testid="tl-target">
-          <option value="">Pick a tender…</option>
-          {tenders.map(t => <option key={t.key} value={t.key} disabled={!t.enabled}>{t.label}{t.enabled ? '' : ' (switched off)'}</option>)}
-        </select>
-      </Field>
-    )
+    return list('Pays by', 'It opens Pay with this one picked.', 'Pick a way to pay…', tenders.map(t => ({ value: t.key, label: t.label + (t.enabled ? '' : ' (switched off)'), off: !t.enabled })))
   }
   if (action === 'charge') {
-    return (
-      <Field label="Charge" hint="From the company's list (Store tech → Charges). Tapped on an order, it goes on (or back on, if it was taken off).">
-        <select className={inputCls} value={value || ''} onChange={e => onChange(e.target.value || null)} data-testid="tl-target">
-          <option value="">Pick a charge…</option>
-          {charges.map(x => <option key={x.id} value={x.id}>{x.name} ({chargeValueText(x)})</option>)}
-        </select>
-      </Field>
-    )
+    return list('Charge', charges.length ? 'From the list on Charges. A tap puts it on the order, or back on if it was taken off.' : 'There are none yet: add them on Store tech, Charges.', 'Pick a charge…', charges.map(x => ({ value: x.id, label: x.name + ' (' + chargeValueText(x) + ')' })), !charges.length)
   }
   return null
 }
 
-function ButtonsEditor({ zone, ctx, canManage, onChange, selB, setSelB }) {
-  const [adding, setAdding] = useState(null)   // { action, target }
-  const { names, discounts, tenders, charges, layout } = ctx
-  const b = zone.buttons.find(x => x.id === selB) || null
-  const popups = layout.zones.filter(isPopup)
-  const label = x => buttonLabel(x, { items: names.items, presets: discounts, tenders, charges, popups })
-  // Close the pop-up only in a pop-up (a Buttons zone is behind an open one).
-  const offered = a => a.key !== 'close_popup' || zone.type === 'popup'
+/** A zone's buttons in their order: drag to change it, tap one for its settings. */
+function ButtonsEditor({ zone, ctx, canManage, onChange, onButton, onAdd }) {
   const setButtons = list => onChange({ buttons: list })
-  const patchB = (bid, patch) => setButtons(zone.buttons.map(x => (x.id === bid ? { ...x, ...patch } : x)))
-  const addButton = (action, target = null) => {
-    const taken = new Set(zone.buttons.map(x => x.id))
-    const bid = freshId(taken, 'b' + (zone.buttons.length + 1))
-    const nb = { id: bid, action, w: 1, h: 1 }
-    if (NEEDS_TARGET[action]) nb[NEEDS_TARGET[action]] = target
-    setButtons([...zone.buttons, nb])
-    setAdding(null)
-    setSelB(bid)
-  }
   return (
     <div className="space-y-3" data-testid="tl-buttons">
-      <p className="text-xs font-medium text-muted-foreground">Buttons, in order (drag to change it)</p>
-      {!zone.buttons.length && <p className="text-sm text-muted-foreground">No buttons yet.</p>}
-      <SortableRows items={zone.buttons} locked={!canManage} onReorder={ids => setButtons(ids.map(i => zone.buttons.find(x => x.id === i)))}
-        renderItem={x => (
-          <button type="button" onClick={() => setSelB(selB === x.id ? null : x.id)} aria-pressed={selB === x.id} data-testid="tl-button" data-id={x.id} data-action={x.action}
-            className={cn('w-full min-h-[44px] flex items-center gap-2 px-2 rounded-lg text-left touch-manipulation', selB === x.id ? 'bg-primary/10 ring-2 ring-primary/40' : 'hover:bg-muted')}>
-            <span className="w-4 h-4 rounded shrink-0 border" style={{ background: x.colour || '#fff' }} />
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm font-medium truncate">{label(x)}</span>
-              <span className="block text-xs text-muted-foreground truncate">{actionOf(x.action)?.label}{x.w > 1 || x.h > 1 ? ' · ' + x.w + ' x ' + x.h : ''}</span>
-            </span>
-          </button>
-        )} />
-      {b && (
-        <div className="rounded-xl border p-3 space-y-3" data-testid="tl-button-edit" data-id={b.id}>
-          <Field label="Does">
-            <select className={inputCls} value={b.action} data-testid="tl-button-action"
-              onChange={e => {
-                const action = e.target.value
-                const keep = { id: b.id, action, label: b.label, colour: b.colour, w: b.w, h: b.h }
-                // A function that needs a dish, discount or tender keeps the old one only if it is the same kind.
-                if (NEEDS_TARGET[action]) keep[NEEDS_TARGET[action]] = action === b.action ? b[NEEDS_TARGET[action]] : null
-                if (NEEDS_TARGET[action] && !keep[NEEDS_TARGET[action]]) return setAdding({ action, target: null, replace: b.id })
-                setButtons(zone.buttons.map(x => (x.id === b.id ? keep : x)))
+      {zone.buttons.length > 0
+        ? <p className="text-sm">{many(zone.buttons.length, 'button')}. Tap one to {canManage ? 'change it, drag to change the order' : 'see it'}.</p>
+        : <p className="text-sm">It has no buttons yet.</p>}
+      {zone.buttons.length > 0 && (
+        <SortableRows items={zone.buttons} locked={!canManage} onReorder={ids => setButtons(ids.map(i => zone.buttons.find(x => x.id === i)))}
+          renderItem={x => (
+            // Not a <button>: people with View (a disabled fieldset) can still open it.
+            <div role="button" tabIndex={0} onClick={() => onButton(x.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onButton(x.id) } }}
+              data-testid="tl-button" data-id={x.id} data-action={x.action}
+              className="w-full min-h-[48px] flex items-center gap-3 px-1 rounded-lg text-left cursor-pointer touch-manipulation hover:bg-accent">
+              <span className="w-4 h-4 rounded shrink-0 border" style={{ background: x.colour || '#fff' }} />
+              <span className="flex-1 min-w-0 text-sm">
+                <span className="block font-medium break-words">{wordsOf(x, ctx)}</span>
+                {wordsOf(x, ctx) !== actionOf(x.action)?.label && <span className="block text-muted-foreground break-words">{actionOf(x.action)?.label}</span>}
+              </span>
+              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+            </div>
+          )} />
+      )}
+      {canManage && (zone.buttons.length < MAX_BUTTONS
+        ? <Btn onClick={onAdd} data-testid="tl-add-button"><Plus className="w-4 h-4" /> Add buttons</Btn>
+        : <Says>A zone can have {MAX_BUTTONS} buttons at most.</Says>)}
+    </div>
+  )
+}
+
+/**
+ * The window that adds buttons to a zone: dishes, as many as are tapped, or
+ * anything else a button can do (one, and then its settings open).
+ */
+function AddButtons({ zone, ctx, onAdd, onClose }) {
+  const [tab, setTab] = useState('dishes')
+  const [adding, setAdding] = useState(null)   // { action, target }: something to point at first
+  const [added, setAdded] = useState([])
+  const here = new Set(zone.buttons.filter(b => b.action === 'item').map(b => b.item_id))
+  const full = zone.buttons.length >= MAX_BUTTONS
+  const pick = key => (NEEDS_TARGET[key] ? setAdding({ action: key, target: null }) : onAdd(key, null, true))
+  return (
+    <Modal title={'Add buttons to ' + zoneName(zone, ctx.layout, ctx.names)} onClose={onClose} dirty={false} testid="tl-add-buttons"
+      footer={adding
+        ? <>
+            <Btn kind="main" disabled={!adding.target} data-testid="tl-adding-ok" onClick={() => onAdd(adding.action, adding.target, true)}>Add it</Btn>
+            <Btn onClick={() => setAdding(null)}>Back</Btn>
+          </>
+        : <><Btn kind="main" onClick={onClose} data-testid="tl-adding-done">Done</Btn>{added.length > 0 && <span className="self-center text-sm" role="status">{many(added.length, 'dish', 'dishes')} added.</span>}</>}>
+      {adding ? (
+        <div className="space-y-3" data-testid="tl-adding">
+          <p className="text-base font-extrabold">{actionOf(adding.action)?.label}</p>
+          <TargetPick action={adding.action} value={adding.target} ctx={ctx} zoneId={zone.id} onChange={v => setAdding(a => ({ ...a, target: v }))} />
+        </div>
+      ) : (
+        <>
+          <Tabs value={tab} onChange={setTab} label="What to add" tabs={[{ key: 'dishes', label: 'Dishes' }, { key: 'more', label: 'Something else' }]} testid="tl-add-tabs" />
+          {full && <Note>A zone can have {MAX_BUTTONS} buttons at most.</Note>}
+          {tab === 'dishes' && (
+            <DishSearch ctx={ctx} onPick={id => { if (full) return; onAdd('item', id, false); setAdded(a => [...a, id]) }}
+              stateOf={id => (added.includes(id) ? { text: 'Added', tone: 'done', off: true } : here.has(id) ? { text: 'Here already', off: full } : full ? { text: 'No room', off: true } : null)} />
+          )}
+          {tab === 'more' && ACTION_GROUPS.map(g => {
+            const list = BUTTON_ACTIONS.filter(a => a.group === g && a.key !== 'item' && offeredIn(zone)(a))
+            return list.length > 0 && (
+              <section key={g}>
+                <h3 className="text-sm font-extrabold mb-1.5">{g}</h3>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {list.map(a => (
+                    <Btn key={a.key} disabled={full} onClick={() => pick(a.key)} data-testid="tl-add-action" data-action={a.key} className="justify-start h-auto min-h-[48px] py-1.5 text-left whitespace-normal">
+                      {a.label}{NEEDS_TARGET[a.key] ? '…' : ''}
+                    </Btn>
+                  ))}
+                </div>
+              </section>
+            )
+          })}
+        </>
+      )}
+    </Modal>
+  )
+}
+
+/** One button's settings: what it does, its words, colour and size. */
+function ButtonPanel({ zone, b, ctx, canManage, onBack, onChange }) {
+  const [to, setTo] = useState(null)   // { action, target }: another action, waiting for what it points at
+  const patch = p => onChange(zone.buttons.map(x => (x.id === b.id ? { ...x, ...p } : x)))
+  // What it did before goes; its words, colour and size stay.
+  const turnInto = (action, target) => onChange(zone.buttons.map(x => (x.id === b.id
+    ? { id: b.id, action, label: b.label, colour: b.colour, w: b.w, h: b.h, ...(NEEDS_TARGET[action] ? { [NEEDS_TARGET[action]]: target } : {}) } : x)))
+  const need = NEEDS_TARGET[b.action]
+  return (
+    <Section title={wordsOf(b, ctx)} hint={'A button in ' + zoneName(zone, ctx.layout, ctx.names) + '.'}
+      actions={<Btn onClick={onBack} data-testid="tl-button-back"><ArrowLeft className="w-4 h-4" /> All its buttons</Btn>}>
+      <ReadOnlyFieldset disabled={!canManage}>
+        <div className="space-y-5" data-testid="tl-button-edit" data-id={b.id}>
+          <Field label="What it does">
+            <Pick value={to ? to.action : b.action} label="What it does" className="w-full" data-testid="tl-button-action"
+              onChange={action => {
+                if (action === b.action) return setTo(null)
+                if (NEEDS_TARGET[action]) return setTo({ action, target: null })
+                setTo(null)
+                turnInto(action)
               }}>
               {ACTION_GROUPS.map(g => (
                 <optgroup key={g} label={g}>
-                  {BUTTON_ACTIONS.filter(a => a.group === g && (offered(a) || a.key === b.action)).map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
+                  {BUTTON_ACTIONS.filter(a => a.group === g && (offeredIn(zone)(a) || a.key === b.action)).map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
                 </optgroup>
               ))}
-            </select>
+            </Pick>
           </Field>
-          {NEEDS_TARGET[b.action] && (
-            <TargetPick action={b.action} value={b[NEEDS_TARGET[b.action]]} ctx={ctx} zoneId={zone.id}
-              onChange={v => v && patchB(b.id, { [NEEDS_TARGET[b.action]]: v })} />
-          )}
-          <Field label="Words on the button" hint="Empty: the dish's or discount's name, or what it does.">
-            <WordsInput key={b.id} value={b.label || ''} placeholder={label({ ...b, label: null })} data-testid="tl-button-label"
-              onChange={v => patchB(b.id, { label: v || null })} />
+          {to ? (
+            <div className="space-y-3 rounded-xl border bg-background p-3" data-testid="tl-adding">
+              <TargetPick action={to.action} value={to.target} ctx={ctx} zoneId={zone.id} onChange={v => setTo(x => ({ ...x, target: v }))} />
+              <div className="flex flex-wrap gap-2">
+                <Btn kind="next" disabled={!to.target} data-testid="tl-adding-ok" onClick={() => { turnInto(to.action, to.target); setTo(null) }}>Change it</Btn>
+                <Btn onClick={() => setTo(null)}>Leave it as it was</Btn>
+              </div>
+            </div>
+          ) : need && <TargetPick action={b.action} value={b[need]} ctx={ctx} zoneId={zone.id} onChange={v => v && patch({ [need]: v })} />}
+          <Field label="Words on it" hint="Empty: the dish's or discount's name, or what it does.">
+            <WordsInput key={b.id} value={b.label || ''} placeholder={wordsOf({ ...b, label: null }, ctx)} data-testid="tl-button-label" onChange={v => patch({ label: v || null })} />
           </Field>
-          <Field group label="Colour"><ColourPick value={b.colour} onChange={v => patchB(b.id, { colour: v })} /></Field>
+          <Field group label="Colour"><ColourPick value={b.colour} onChange={v => patch({ colour: v })} /></Field>
           <div className="grid grid-cols-2 gap-3">
-            <Stepper label="Wide (buttons)" value={b.w} min={1} max={zone.cols} onChange={v => patchB(b.id, { w: v })} testid="tl-button-w" />
-            <Stepper label="High (buttons)" value={b.h} min={1} max={zone.rows} onChange={v => patchB(b.id, { h: v })} testid="tl-button-h" />
+            <Stepper label="Wide" value={b.w} min={1} max={zone.cols} onChange={v => patch({ w: v })} testid="tl-button-w" />
+            <Stepper label="High" value={b.h} min={1} max={zone.rows} onChange={v => patch({ h: v })} testid="tl-button-h" />
           </div>
-          {canManage && <ConfirmDelete label="Take this button out" confirmLabel="Yes, take it out" onConfirm={() => { setButtons(zone.buttons.filter(x => x.id !== b.id)); setSelB(null) }} />}
+          <Says>In buttons of this zone: 2 wide takes the place of two side by side.</Says>
+          {canManage && <ConfirmDelete text="Take this button out" label="Take this button out" confirmLabel="Yes, take it out" onConfirm={() => { onChange(zone.buttons.filter(x => x.id !== b.id)); onBack() }} />}
         </div>
-      )}
-      {canManage && !adding && zone.buttons.length < MAX_BUTTONS && (
-        <label className="flex items-center gap-2">
-          <Plus className="w-4 h-4 text-muted-foreground shrink-0" />
-          <select className={cn(inputCls, 'flex-1')} value="" aria-label="Add a button" data-testid="tl-add-button"
-            onChange={e => { const a = e.target.value; if (!a) return; if (NEEDS_TARGET[a]) setAdding({ action: a, target: null }); else addButton(a) }}>
-            <option value="">Add a button…</option>
-            {ACTION_GROUPS.map(g => (
-              <optgroup key={g} label={g}>
-                {BUTTON_ACTIONS.filter(a => a.group === g && offered(a)).map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-      )}
-      {adding && (
-        <div className="rounded-xl border border-primary/40 p-3 space-y-3" data-testid="tl-adding">
-          <p className="text-sm font-medium">{adding.replace ? 'Change to: ' : 'New button: '}{actionOf(adding.action)?.label}</p>
-          {NEEDS_TARGET[adding.action] && <TargetPick action={adding.action} value={adding.target} ctx={ctx} zoneId={zone.id} onChange={v => setAdding(a => ({ ...a, target: v }))} />}
-          <div className="flex gap-2">
-            <Btn variant="primary" className="flex-1" disabled={!!NEEDS_TARGET[adding.action] && !adding.target} data-testid="tl-adding-ok"
-              onClick={() => {
-                if (adding.replace) {
-                  setButtons(zone.buttons.map(x => (x.id === adding.replace ? { id: x.id, action: adding.action, label: x.label, colour: x.colour, w: x.w, h: x.h, [NEEDS_TARGET[adding.action]]: adding.target } : x)))
-                  setAdding(null)
-                } else addButton(adding.action, adding.target)
-              }}>
-              {adding.replace ? 'Change it' : 'Add it'}
-            </Btn>
-            <Btn onClick={() => setAdding(null)}>Cancel</Btn>
-          </div>
-        </div>
-      )}
-    </div>
+      </ReadOnlyFieldset>
+    </Section>
   )
 }

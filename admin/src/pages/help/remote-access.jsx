@@ -20,7 +20,7 @@ export function Section() {
 
       <H3>Linking a Windows PC</H3>
       <P>
-        On the PC, open the address shown under <strong>Get Macaroonie Remote</strong> (it is{' '}
+        On the PC, open the address shown under <strong>How to add one</strong> (it is{' '}
         <Mono>pos.macaroonie.com/remote</Mono>) and download Macaroonie Remote. Open the file from your downloads;
         if Windows says <em>Windows protected your PC</em>, press <strong>More info</strong> then{' '}
         <strong>Run anyway</strong>, and answer <strong>Yes</strong> when it asks to allow changes. It sets
@@ -55,7 +55,7 @@ export function Section() {
       <H3>Connecting to a device</H3>
       <P>
         Press <strong>Connect</strong> beside an online device, then <strong>Connect</strong> again on its page.
-        Tick <strong>View only</strong> first to see the screen without sending anything. Once connected:
+        Tick <strong>Only watch</strong> first to see the screen without sending anything. Once connected:
       </P>
       <DataTable
         head={['What', 'How']}
@@ -63,35 +63,35 @@ export function Section() {
           ['Click or tap', 'Click the picture. On a tablet, a press and hold is a long press, and dragging is a swipe.'],
           ['Right click, scroll', 'Right mouse button and the mouse wheel (PCs; the wheel scrolls a tablet too).'],
           ['Keys', 'Click the picture first, then type: keys and shortcuts like Ctrl+C go to a PC; on a tablet, letters, Enter and Backspace go into the box that has the focus.'],
-          ['Type text', 'Words sent in one go into the box that has the focus (handy from a phone or tablet, whose own keyboard doesn\'t reach the picture). Tablets also get Enter and Delete buttons here.'],
+          ['Type words', 'Words sent in one go into the box that has the focus (handy from a phone or tablet, whose own keyboard doesn\'t reach the picture). Tablets also get Enter and Delete buttons here.'],
           ['Back, Home, Recent apps, Notifications', 'A tablet\'s own buttons.'],
           ['Ctrl+Alt+Del', 'A PC\'s lock screen or sign-in.'],
-          ['Screen', 'A PC with two screens: which one to see.'],
+          ['Screen 1, Screen 2', 'A PC with two screens: which one to see.'],
           ['Picture', 'Faster, Normal or Sharper: a smaller picture is quicker on a slow connection.'],
           ['Full screen', 'The picture fills the screen. Again to leave.'],
           ['Disconnect', 'Ends the session. Leaving the page ends it too.'],
         ]}
       />
       <InfoBox type="info">
-        One person at a time: while someone is connected, the device&apos;s row says who, and others can&apos;t
+        One person at a time: while someone is connected, the page says who, and others can&apos;t
         connect until they finish. Sign-in screens, user switches and Windows prompts for permission all show and
         can be used, because Macaroonie Remote runs as part of Windows.
       </InfoBox>
 
       <H3>Device settings and removing a device</H3>
       <P>
-        The cog beside a device changes its name and whether it asks first. <strong>Link it again</strong> takes
-        a new code from the same PC or tablet (after it was set up again or disconnected) and keeps its name and
-        settings. <strong>Remove this device</strong> (it asks first) ends its link at once and any session going
-        on; it stays under <em>Removed</em>, where <strong>Link again</strong> brings it back with a new code.
+        <strong>Settings</strong> beside a device changes its name and whether it asks first. <strong>Link it again</strong>{' '}
+        takes a new code from the same PC or tablet (after it was set up again or disconnected) and keeps its name and
+        settings. <strong>Take it off</strong> (it asks first) means nobody can connect to it from then on, and ends any
+        session going on. It is then listed at the end of the page, where it can be linked again with a new code.
       </P>
 
       <H3>The record of remote sessions</H3>
       <P>
-        <strong>Sessions</strong> lists the last 100 at the location: when, who, which device, view only or
-        control, how long, and how it ended (disconnected from here, stopped at the device, not allowed, nobody
-        answered, the connection was lost, the device removed). A session still going shows <strong>End</strong>{' '}
-        for anyone who manages remote access.
+        <strong>Who has looked</strong> lists the last 100 sessions at the venue: when, who, which device, whether they
+        watched it, controlled it or only tried to, how long, and how it ended (disconnected from here, stopped at the
+        device, not allowed, nobody answered, the connection was lost, the device removed). A session still going shows{' '}
+        <strong>End it</strong> for anyone who manages remote access.
       </P>
 
       <H3>Who can use remote access</H3>
@@ -100,7 +100,7 @@ export function Section() {
         rows={[
           ['View', 'See the devices, whether they are online, and the record of sessions.'],
           ['Use', 'Connect to the devices, see and control them.'],
-          ['Manage', 'Also link devices, rename them, decide whether they ask first, remove them, and end someone else\'s session.'],
+          ['Manage', 'Also link devices, rename them, decide whether they ask first, take them off, and end someone else\'s session.'],
         ]}
       />
       <P>

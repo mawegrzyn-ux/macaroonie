@@ -3,290 +3,265 @@
 // Store tech > Venue hub (/pos/hub): the venue's hubs, each a small program
 // on a mini PC on the venue network (hub/; migrations 191, 195, 218). It
 // prints the network printers and the USB printers plugged into it, updates
-// itself, and with Hub first on (pos_settings.hub_first) the location's
-// tills, kiosks, kitchen screens and order ready boards trade through it,
-// with the internet down too (docs/POS.md section 11). Here: link a hub by
-// the code it shows (or bring a removed one back), its state, version and
-// updates, the USB printers it found (Add it opens the printer window from
-// PrintersSection.jsx), the Hub first switch, and how to install one.
+// itself, and with orders going through it (Hub first, pos_settings.hub_first)
+// the location's tills, kiosks, kitchen screens and order ready boards trade
+// through it, with the internet down too (docs/POS.md section 11). Here: how
+// each hub is, its updates, the USB printers it found (Add it opens the
+// printer window from PrintersSection.jsx), whether orders go through it, and
+// how to install one (Link a hub: install, the code it shows, a name).
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus, Loader2, Pencil, Server, Copy, Check, Download, Usb, ExternalLink } from 'lucide-react'
+import { Plus, Download, Usb, ExternalLink } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
-import { Section, Modal, Field, inputCls, ErrorNote, ConfirmDelete, Segmented, Btn, Toggle, ago } from './shared'
-import { ShownCodeField, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, status, ReusePick, defaultReuse, reuseLabel, RemovedDevices } from './TillsSection'
-import { PrinterModal, liveHubs, onHub, TONE } from './PrintersSection'
+import { Btn, Check, Chip, Drawer, ErrorNote, Field, Modal, Note, SaveRow, Section, Segmented, btnCls, inputCls } from '@/components/kit'
+import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Fold } from './shared'
+import { TechPage } from './TechPage'
+import { CodeStep, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices, TakeOff } from './TillsSection'
+import { PrinterModal, liveHubs, onHub } from './PrintersSection'
+import { CopyLine, Facts, Step, Steps, WindowFoot, useLiveSetup, useSetupChanged } from './deviceParts'
+import { agoWords, cap, deviceNow, hubFirstWait, hubSentence, hubTrading, hubUpdate } from './deviceWords'
 
-function HubModal({ venueId, setup, hub, onClose }) {
-  const api = useApi()
-  const qc = useQueryClient()
-  const [code, setCode] = useState('')
-  const [reuseId, setReuseId] = useState(() => hub ? null : defaultReuse(setup, 'hub'))
-  const [name, setName] = useState(hub?.name || 'Venue hub')
-  const [autoUpdate, setAutoUpdate] = useState(hub ? hub.settings?.auto_update !== false : true)
-  const refresh = () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] })
-  const save = useMutation({
-    mutationFn: () => hub
-      ? api.patch(`/pos/devices/${hub.id}`, { name: name.trim(), settings: { ...(hub.settings || {}), auto_update: autoUpdate } })
-      : linkShownCode(api, venueId, 'hub', code, reuseId ? { device_id: reuseId } : { name: name.trim(), settings: { auto_update: autoUpdate } }),
-    onSuccess: () => { refresh(); onClose() },
-  })
-  const remove = useMutation({ mutationFn: () => api.delete(`/pos/devices/${hub.id}`), onSuccess: () => { refresh(); onClose() } })
-  return (
-    <Modal title={hub ? 'Edit ' + hub.name : 'Link a venue hub'} onClose={onClose}
-      footer={<>
-        <Btn variant="primary" className="flex-1" disabled={(!reuseId && !name.trim()) || (!hub && !codeReady(code)) || save.isPending} onClick={() => save.mutate()} data-testid="hub-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} {hub ? 'Save' : reuseId ? reuseLabel(setup, reuseId) : 'Link the hub'}
-        </Btn>
-        {hub && <ConfirmDelete label="Remove hub" confirmLabel="Yes, remove" onConfirm={() => remove.mutate()} disabled={remove.isPending} />}
-      </>}>
-      {!hub && <ShownCodeField setup={setup} kind="hub" value={code} onChange={setCode} autoFocus />}
-      {!hub && <p className="text-xs text-muted-foreground">The code shows when the installer finishes, and on the hub's own page (http://&lt;its address&gt;:9180) with a QR code for the installer app.</p>}
-      {!hub && <ReusePick setup={setup} kind="hub" value={reuseId} onChange={setReuseId} />}
-      {!reuseId && <>
-        <Field label="Name"><input className={inputCls} value={name} maxLength={60} onChange={e => setName(e.target.value)} data-testid="hub-name" /></Field>
-        <Toggle label="Update by itself" hint="It installs a new version at a quiet moment (nothing printing), and goes back to the one before if the new one doesn't run. Off: it waits for Update now." checked={autoUpdate} onChange={setAutoUpdate} />
-      </>}
-      <ErrorNote error={save.error || remove.error} />
-    </Modal>
-  )
-}
+const NAME_HINT = 'Only people in Store tech see it.'
+const AUTO_HINT = 'It installs a new version at a quiet moment, when nothing is printing, and goes back to the one before if the new one doesn\'t run. Off: it waits for Update now.'
 
-/** A copy button that says Copied for two seconds. */
-function CopyButton({ text, title, testid }) {
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* the text is on screen to copy by hand */ }
-  }
-  return <Btn onClick={copy} title={title} data-testid={testid}>{copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}</Btn>
-}
-
-/** How to set up a hub on a mini PC: the address, the downloads and the commands. */
-function InstallCommands({ setup }) {
+/** How to put a hub on a mini PC: an address to open there, or a command to run. */
+function InstallSteps({ setup, children }) {
   const api = (setup.device_urls?.terminal || setup.till_url || '').replace(/\/+$/, '')
   const page = api + '/hub'
   const [os, setOs] = useState('windows')
   const cmd = os === 'linux'
     ? `curl -fsSL ${api}/pos-api/hub/install.sh | sudo sh`
     : `irm ${api}/pos-api/hub/install.ps1 | iex`
-  const link = 'inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg border text-sm hover:bg-accent touch-manipulation'
   return (
-    <div className="rounded-xl border p-3 space-y-3" data-testid="hub-install">
-      <div className="flex items-center gap-3">
-        <Download className="w-4 h-4 shrink-0" />
-        <p className="text-sm font-medium flex-1">Set up a hub on a mini PC</p>
-      </div>
-      <div className="space-y-1.5">
-        <p className="text-xs text-muted-foreground">On the mini PC, with the internet on, open this address in its browser and download the installer:</p>
-        <div className="flex items-stretch gap-2">
-          <code className="flex-1 min-w-0 rounded-lg bg-muted px-3 py-2 text-sm font-mono font-semibold break-all select-all" data-testid="hub-install-page">{page.replace(/^https?:\/\//, '')}</code>
-          <CopyButton text={page} title="Copy the address" testid="hub-install-page-copy" />
-        </div>
-        <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-2">
-          <span>On the mini PC already?</span>
-          <a className={link} href={api + '/pos-api/hub/setup.cmd'} download data-testid="hub-download-windows"><Download className="w-4 h-4" /> Windows installer</a>
-          <a className={link} href={api + '/pos-api/hub/setup.sh'} download data-testid="hub-download-linux"><Download className="w-4 h-4" /> Linux installer</a>
-        </p>
-      </div>
-      <details className="group">
-        <summary className="text-xs text-muted-foreground cursor-pointer touch-manipulation min-h-[32px] flex items-center">Or run a command</summary>
-        <div className="space-y-2 pt-1">
-          <Segmented value={os} options={[{ value: 'windows', label: 'Windows' }, { value: 'linux', label: 'Linux' }]} onChange={setOs} />
-          <p className="text-xs text-muted-foreground">
-            {os === 'linux'
-              ? 'On the mini PC (Ubuntu or Debian), open a terminal and run:'
-              : 'On the mini PC (Windows 10 or 11), open PowerShell as administrator and run:'}
-          </p>
-          <div className="flex items-stretch gap-2">
-            <code className="flex-1 min-w-0 rounded-lg bg-muted px-3 py-2 text-xs font-mono break-all select-all" data-testid="hub-install-command">{cmd}</code>
-            <CopyButton text={cmd} title="Copy the command" testid="hub-install-copy" />
+    <Steps testid="hub-install">
+      <Step title="Pick a mini PC that stays on">
+        <p className="text-sm text-muted-foreground">Windows 10 or 11, Ubuntu or Debian. Connect it to the venue's network, by cable if you can, and to the internet.</p>
+      </Step>
+      <Step title="On that PC, open this address in its browser">
+        <CopyLine text={page} shown={page.replace(/^https?:\/\//, '')} what="the address" testid="hub-install-page" copyTestid="hub-install-page-copy" />
+        <p className="text-sm text-muted-foreground">Download the installer there and run it. When it finishes it shows a code of six letters and numbers. The hub starts by itself whenever the PC does.</p>
+        <Fold id="hub-other-ways" title="Other ways to install it" says="You are on that PC now, or you would rather run a command.">
+          <div className="flex flex-wrap gap-2">
+            <a className={btnCls()} href={api + '/pos-api/hub/setup.cmd'} download data-testid="hub-download-windows"><Download className="w-4 h-4" /> Windows installer</a>
+            <a className={btnCls()} href={api + '/pos-api/hub/setup.sh'} download data-testid="hub-download-linux"><Download className="w-4 h-4" /> Linux installer</a>
           </div>
-        </div>
-      </details>
-      <p className="text-xs text-muted-foreground">
-        It installs the hub as a service that starts with the computer, then shows a code: link it here with Link a hub.
-        Running it again on a hub asks whether to keep it (and update it), link it to another restaurant or venue, or
-        remove it. Help → Set up the venue hub on a mini PC has the details.
-      </p>
-    </div>
+          <Segmented value={os} options={[{ value: 'windows', label: 'Windows' }, { value: 'linux', label: 'Linux' }]} onChange={setOs} label="The mini PC runs" />
+          <p className="text-sm text-muted-foreground">{os === 'linux' ? 'Open a terminal on the mini PC and run this:' : 'Open PowerShell as administrator on the mini PC and run this:'}</p>
+          <CopyLine text={cmd} what="the command" testid="hub-install-command" copyTestid="hub-install-copy" />
+        </Fold>
+      </Step>
+      {children}
+    </Steps>
   )
 }
 
-/** A hub's version and updates, in words: [text, tone]. */
-function updateState(d, latest) {
-  const u = d.info?.update || {}
-  if (!d.app_version) return ['Version not known yet', 'muted']
-  if (!latest || d.app_version === latest) return ['Up to date (' + d.app_version + ')', 'ok']
-  if (u.updates === 'manual') return ['Version ' + d.app_version + ' · ' + latest + ' is out: this copy updates by hand (install it again)', 'warn']
-  if (u.state === 'failed') return ['Update to ' + latest + ' failed: ' + (u.error || 'it tries again in half an hour'), 'bad']
-  if (u.state === 'held_back') return ['Went back to ' + d.app_version + ': ' + latest + ' kept stopping. Update now tries it again', 'bad']
-  if (d.update_requested_at) return ['Updating to ' + latest + ' at the next quiet moment', 'warn']
-  if (d.settings?.auto_update === false) return ['Version ' + d.app_version + ' · ' + latest + ' is out', 'warn']
-  return ['Version ' + d.app_version + ' · updating to ' + latest + ' at the next quiet moment', 'warn']
-}
-
-/**
- * Hub first waits for this hub to be updated (hub_first_from: the version it
- * needs, from the API; hub_first_for 'vouchers' when gift vouchers are all
- * its version lacks, H1): what will update it, in words. The cloud never
- * asks for an update by itself (hubContext()).
- */
-function hubFirstWait(d) {
-  if (!d.hub_first_from) return null
-  const why = d.hub_first_for === 'vouchers' ? ', because this version can\'t check gift vouchers with the cloud' : ''
-  const u = d.info?.update || {}
-  const how = u.updates === 'manual' ? 'install it again on the mini PC'
-    : d.update_requested_at ? 'it updates at its next quiet moment'
-      : u.state === 'held_back' ? 'Update now tries the new version again'
-        : d.settings?.auto_update === false ? 'automatic updates are off on it, so press Update now'
-          : 'it updates by itself at its next quiet moment'
-  return 'Hub first is off on this hub until it runs version ' + d.hub_first_from + ' or later' + why + ': ' + how + '. Devices use the cloud meanwhile; it still prints.'
-}
-
-function HubRow({ venueId, setup, hub: d, canManage, onEdit, onLink, onAddPrinter }) {
+/** Link a hub: how to install it, the code it shows, its name. */
+function AddHub({ venueId, setup, onClose }) {
   const api = useApi()
-  const qc = useQueryClient()
-  const st = status(d)
-  const info = d.info || {}
-  const latest = setup.hub_release?.version || null
-  const [utext, utone] = updateState(d, latest)
-  const update = useMutation({
-    mutationFn: () => api.post(`/pos/devices/${d.id}/update`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
+  const changed = useSetupChanged(venueId)
+  const [code, setCode] = useState('')
+  const [reuseId, setReuseId] = useState(() => defaultReuse(setup, 'hub'))
+  const [name, setName] = useState('Venue hub')
+  const [autoUpdate, setAutoUpdate] = useState(true)
+  const save = useMutation({
+    mutationFn: () => linkShownCode(api, venueId, 'hub', code, reuseId ? { device_id: reuseId } : { name: name.trim(), settings: { auto_update: autoUpdate } }),
+    onSuccess: () => { changed(); onClose() },
   })
+  const ready = codeReady(code) && (reuseId || name.trim())
+  return (
+    <Modal title="Link a venue hub" onClose={onClose}
+      footer={<WindowFoot label={reuseId ? reuseLabel(setup, reuseId) : 'Link the hub'} busy={save.isPending} disabled={!ready} onSave={() => save.mutate()} onCancel={onClose} error={save.error} testid="hub-save" />}>
+      <ReadOnlyFieldset disabled={save.isPending} className="space-y-4">
+        <InstallSteps setup={setup}><CodeStep kind="hub" value={code} onChange={setCode} /></InstallSteps>
+        <ReusePick setup={setup} kind="hub" value={reuseId} onChange={setReuseId} />
+        {!reuseId && (
+          <>
+            <Field label="Name" hint={NAME_HINT}><input className={inputCls} value={name} maxLength={60} onChange={e => setName(e.target.value)} data-testid="hub-name" /></Field>
+            <Check label="It updates by itself" hint={AUTO_HINT} checked={autoUpdate} onChange={setAutoUpdate} />
+          </>
+        )}
+      </ReadOnlyFieldset>
+    </Modal>
+  )
+}
+
+function HubSettings({ venueId, setup, hub, now, onReplace, onClose }) {
+  const api = useApi()
+  const changed = useSetupChanged(venueId)
+  const [start] = useState({ name: hub.name, auto: hub.settings?.auto_update !== false })
+  const [name, setName] = useState(start.name)
+  const [autoUpdate, setAutoUpdate] = useState(start.auto)
+  const dirty = name !== start.name || autoUpdate !== start.auto
+  const save = useMutation({
+    mutationFn: () => api.patch(`/pos/devices/${hub.id}`, { name: name.trim(), settings: { ...(hub.settings || {}), auto_update: autoUpdate } }),
+    onSuccess: () => { changed(); onClose() },
+  })
+  useUnsavedWork(dirty && !save.isSuccess)
+  const st = deviceNow(hub, now)
+  const info = hub.info || {}
+  const plugged = setup.printers.filter(p => p.is_active && onHub(p, setup) && p.device_id === hub.id).map(p => p.name)
+  return (
+    <Drawer title={start.name + ' settings'} onClose={onClose} dirty={dirty}
+      footer={<WindowFoot label="Save changes" busy={save.isPending} disabled={!dirty || !name.trim()} onSave={() => save.mutate()} onCancel={onClose} error={save.error} why={name.trim() ? null : 'Give the hub a name.'} testid="hub-save" />}>
+      <ReadOnlyFieldset disabled={save.isPending} className="space-y-4">
+        <Section title="The hub">
+          <Field label="Name" hint={NAME_HINT}><input className={inputCls} value={name} maxLength={60} onChange={e => setName(e.target.value)} data-testid="hub-name" /></Field>
+          <Check label="It updates by itself" hint={AUTO_HINT} checked={autoUpdate} onChange={setAutoUpdate} />
+        </Section>
+        <Section title="The mini PC it is on">
+          <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone={st.tone}>{st.word}</Chip> {st.todo}</p>
+          <div className="flex flex-wrap gap-2">
+            <LinkDeviceButton device={hub} onClick={onReplace} disabled={dirty} />
+            <TakeOff venueId={venueId} device={hub} disabled={dirty} onGone={onClose}
+              text={(liveHubs(setup).length === 1 ? 'The network printers here stop printing' + (setup.settings?.hub_first !== false ? ', and orders go over the internet' : '') + '. ' : '') + (plugged.length ? plugged.join(' and ') + (plugged.length === 1 ? ', plugged into it, stops too.' : ', plugged into it, stop too.') : '')} />
+          </div>
+          {dirty && <p className="text-sm text-muted-foreground">Save your changes first to replace the PC or take the hub off.</p>}
+          <Fold id="hub-details" title="Technical details">
+            <Facts rows={[
+              ['Short name', hub.short_code], ['Computer', info.hostname], ['Runs', [info.os, info.arch].filter(Boolean).join(', ')], ['Hub version', hub.app_version],
+              ['Addresses', (info.addresses || []).join(', ')], ['Last seen', cap(agoWords(hub.last_seen_at, now))], ['Last report', hub.info_at ? cap(agoWords(hub.info_at, now)) : ''],
+            ]} />
+          </Fold>
+        </Section>
+      </ReadOnlyFieldset>
+    </Drawer>
+  )
+}
+
+const TONE = { done: 'text-emerald-700', due: 'text-amber-800', late: 'text-red-700' }
+
+function HubTile({ venueId, setup, hub: d, now, canManage, onSettings, onLink, onAddPrinter }) {
+  const api = useApi()
+  const changed = useSetupChanged(venueId)
+  const st = deviceNow(d, now)
+  const info = d.info || {}
+  const hubFirst = setup.settings?.hub_first !== false
+  const latest = setup.hub_release?.version || null
+  const [update, tone] = hubUpdate(d, latest)
+  const go = useMutation({ mutationFn: () => api.post(`/pos/devices/${d.id}/update`, {}), onSuccess: changed })
   const found = info.local_printers || []
-  const setUp = new Set(setup.printers.filter(p => onHub(p, setup) && p.device_id === d.id).map(p => p.local_id))
+  const setUp = new Map(setup.printers.filter(p => onHub(p, setup) && p.device_id === d.id).map(p => [p.local_id, p.name]))
   const pages = info.status_port ? (info.addresses || []).map(a => `http://${a}:${info.status_port}`) : []
   const canUpdate = latest && d.app_version && d.app_version !== latest && info.update?.updates !== 'manual' && !d.update_requested_at
+  const wait = hubFirst && hubFirstWait(d)
+  const m = info.mirror
   return (
-    <div className="px-3 py-2 space-y-2" data-testid="hub-row">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="w-11 h-11 rounded-lg bg-muted flex items-center justify-center text-xs font-semibold shrink-0">{d.short_code}</span>
-        <div className="flex-1 min-w-[160px]">
-          <p className="text-sm font-medium">{d.name}</p>
-          <p className={cn('text-xs', st.tone === 'ok' ? 'text-green-700' : 'text-amber-700')}>{st.text}</p>
-          <p className={cn('text-xs', TONE[utone])} data-testid="hub-update">{utext}</p>
-          {setup.settings?.hub_first !== false && hubFirstWait(d) && (
-            <p className="text-xs text-amber-700" data-testid="hub-first-update">{hubFirstWait(d)}</p>
-          )}
-        </div>
-        {canManage && canUpdate && (
-          <Btn onClick={() => update.mutate()} disabled={update.isPending} data-testid="hub-update-now">
-            {update.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Update now
-          </Btn>
-        )}
-        <LinkDeviceButton device={d} onClick={onLink} />
-        <Btn onClick={onEdit} title={'Edit ' + d.name}><Pencil className="w-4 h-4" /></Btn>
-      </div>
-      {d.info && (
-        <div className="pl-14 space-y-1 text-xs text-muted-foreground" data-testid="hub-info">
-          <p>{[info.hostname, info.os, info.arch].filter(Boolean).join(' · ')}{d.info_at ? ' · reported ' + ago(d.info_at) : ''}</p>
-          {!!pages.length && (
-            <p className="flex flex-wrap gap-x-3 gap-y-1">
-              <span>Its page (on the venue's network):</span>
-              {pages.map(u => <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline text-foreground" data-testid="hub-page">{u.replace('http://', '')}<ExternalLink className="w-3 h-3" /></a>)}
-            </p>
-          )}
-          {info.mirror && (!d.hub_first_from || setup.settings?.hub_first === false) && <HubFirstLine m={info.mirror} hubFirst={setup.settings?.hub_first !== false} />}
-          <p>{found.length ? 'USB printers plugged into it:' : 'No USB printers plugged into it.'}</p>
-          {found.map(p => (
-            <div key={p.id} className="flex flex-wrap items-center gap-2" data-testid="hub-found-printer">
-              <Usb className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-foreground">{p.name}</span>
-              {setUp.has(p.id)
-                ? <span className="text-green-700">set up</span>
-                : canManage && <button type="button" onClick={() => onAddPrinter({ connection: 'hub_usb', device_id: d.id, local_id: p.id, name: p.name })}
-                    className="h-9 px-3 rounded-lg border text-xs font-medium bg-background hover:bg-muted touch-manipulation" data-testid="hub-found-add">Add it</button>}
-            </div>
-          ))}
+    <Section testid="hub-row" title={<span className="flex flex-wrap items-center gap-2">{d.name} <Chip tone={st.tone}>{st.word}</Chip></span>}
+      actions={<>
+        {st.tone !== 'done' && <LinkDeviceButton device={d} onClick={onLink} />}
+        <Btn onClick={onSettings} title={'Settings for ' + d.name} data-testid="hub-settings">Settings</Btn>
+      </>}>
+      {st.todo && <p className="text-sm">{st.todo}</p>}
+      {d.app_version && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm flex-1 min-w-[14rem]"><span className="font-semibold">Updates.</span> <span className={TONE[tone]} data-testid="hub-update">{update}</span></p>
+          {canManage && canUpdate && <Btn busy={go.isPending} onClick={() => go.mutate()} data-testid="hub-update-now"><Download className="w-4 h-4" /> Update now</Btn>}
         </div>
       )}
-      <ErrorNote error={update.error} />
-    </div>
+      <ErrorNote error={go.error} />
+      {wait && <Note testid="hub-first-update">{wait}</Note>}
+      {d.info && (
+        <div className="space-y-3 text-sm" data-testid="hub-info">
+          {m && !wait && (
+            <div className="space-y-1">
+              <p data-testid="hub-first-state"><span className="font-semibold">Orders.</span> {hubTrading(m, hubFirst, now)}</p>
+              {hubFirst && m.on && m.conflicts > 0 && <Note tone="late" testid="hub-first-conflicts">{m.conflicts === 1 ? '1 change wasn\'t' : m.conflicts + ' changes weren\'t'} saved. Each till lists its own under Not saved, and Till reports lists them all under Not saved.</Note>}
+              {hubFirst && m.on && m.error && <p className="text-amber-800">Its last problem: {m.error}</p>}
+            </div>
+          )}
+          <div>
+            <p className="font-semibold">Printers plugged into it</p>
+            {!found.length && <p className="text-muted-foreground">None. One plugged into its USB port shows here within a minute.</p>}
+            {!!found.length && (
+              <div className="rounded-xl border bg-background divide-y mt-2">
+                {found.map(p => (
+                  <div key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 min-h-[52px]" data-testid="hub-found-printer">
+                    <Usb className="w-4 h-4 shrink-0 text-muted-foreground" />
+                    <span className="flex-1 min-w-[8rem] font-medium break-words">{p.name}</span>
+                    {setUp.has(p.id) ? <span className="text-muted-foreground">Set up as {setUp.get(p.id)}</span>
+                      : canManage && <Btn onClick={() => onAddPrinter({ connection: 'hub_usb', device_id: d.id, local_id: p.id, name: p.name })} title={'Add ' + p.name} data-testid="hub-found-add">Add it</Btn>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {!!pages.length && (
+            <p className="text-muted-foreground flex flex-wrap items-center gap-x-3">
+              <span>Its own page, from a computer on the venue's network:</span>
+              {pages.map(u => <a key={u} href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 min-h-[48px] underline text-foreground touch-manipulation" data-testid="hub-page">{u.replace('http://', '')}<ExternalLink className="w-3.5 h-3.5" /></a>)}
+            </p>
+          )}
+        </div>
+      )}
+    </Section>
   )
 }
 
-// Hub first (migration 218, docs/POS.md section 11): what the hub's copy of
-// the venue is doing, from its last report.
-function HubFirstLine({ m, hubFirst }) {
-  // The switch wins: the hub's report may be up to a minute old.
-  if (!hubFirst) return <p data-testid="hub-first-state">Hub first is off: devices send to the cloud, the hub only prints.</p>
-  if (!m.on) return <p data-testid="hub-first-state">Hub first: standing by (another hub takes the venue&apos;s events, or it hasn&apos;t loaded the venue yet).</p>
-  const parts = [
-    m.devices + (m.devices === 1 ? ' device' : ' devices') + ' using it',
-    m.to_send ? m.to_send + ' changes waiting to go to the cloud' : 'everything sent to the cloud',
-  ]
-  if (m.last_upload_at) parts.push('last sent ' + ago(m.last_upload_at))
-  return (
-    <>
-      <p data-testid="hub-first-state" className="text-foreground">Hub first: takes the venue&apos;s events · {parts.join(' · ')}</p>
-      {m.conflicts > 0 && <p className="text-red-700" data-testid="hub-first-conflicts">{m.conflicts} change{m.conflicts === 1 ? '' : 's'} the cloud refused. A till lists its own under Not saved; Till reports, Not saved lists the tills&apos; and a kitchen screen&apos;s switch of the kitchen flow.</p>}
-      {m.error && <p className="text-amber-700">Last problem: {m.error}</p>}
-    </>
-  )
-}
-
-/** The location's Hub first switch, with its own Save. */
-function HubFirstSetting({ venueId, setup, canManage }) {
+/** Whether the location's orders go through its hub (Hub first), with its own Save. */
+function HubFirst({ venueId, setup, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
   const saved = setup.settings?.hub_first !== false
-  const [on, setOn] = useState(saved)
+  const [pick, setPick] = useState(null)
+  const on = pick ?? saved
   const save = useMutation({
-    mutationFn: () => api.patch(`/pos/venues/${venueId}/settings`, { hub_first: on }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }),
+    mutationFn: v => api.patch(`/pos/venues/${venueId}/settings`, { hub_first: v }),
+    // Until the fresh copy is in, the choice just saved is what shows.
+    onSuccess: async (_, v) => { await qc.invalidateQueries({ queryKey: ['pos-setup', venueId] }); setPick(p => (p === v ? null : p)) },
   })
   return (
-    <div className="rounded-xl border p-3 space-y-2" data-testid="hub-first">
-      <Toggle checked={on} disabled={!canManage} onChange={setOn}
-        label="Hub first: tills, kiosks, kitchen screens and order ready boards use the hub"
-        hint="They send their orders to the hub on the venue network and the hub sends everything to the cloud, so the location keeps trading, printing and sharing orders between devices with the internet down. Needs the Macaroonie Android app on the devices (a browser can't call the hub from a secure page). Off: every device uses the cloud and the hub only prints." />
-      {canManage && on !== saved && (
-        <div className="flex gap-2">
-          <Btn variant="primary" onClick={() => save.mutate()} disabled={save.isPending} data-testid="hub-first-save">
-            {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-          </Btn>
-          <Btn onClick={() => setOn(saved)}>Cancel</Btn>
-        </div>
-      )}
-      <ErrorNote error={save.error} />
-    </div>
+    <Section title="When the internet is down" testid="hub-first">
+      <Check checked={on} disabled={!canManage || save.isPending} onChange={setPick} label="Send orders through the hub, so the venue keeps trading (Hub first)"
+        hint="Tills, kiosks, kitchen screens and order ready boards share orders and print over the venue's own network, and the hub sends everything to Macaroonie. The devices need the Macaroonie Android app for this. Off: they all use the internet, and the hub only prints." />
+      {canManage && <SaveRow dirty={on !== saved} mutation={save} onSave={() => save.mutate(on)} testid="hub-first-save" />}
+    </Section>
   )
 }
 
-export default function HubSection({ venueId, setup, canManage }) {
-  const [hubEditing, setHubEditing] = useState(null)
-  const [linking, setLinking] = useState(null)
+function Hub({ venueId, setup: read, canManage }) {
+  const { setup, now } = useLiveSetup(venueId, read)
+  const [open, setOpen] = useState(null)       // { add } | { settings: id } | { replace: id }
   const [printer, setPrinter] = useState(null)
   const hubs = liveHubs(setup)
+  const at = id => setup.devices.find(d => d.id === id)
+  const close = () => setOpen(null)
   const needsHub = setup.printers.some(p => p.is_active && p.connection !== 'device')
-  return (
-    <Section title="Venue hub"
-      hint="A small program on a mini PC on the venue's network. It prints to the network printers and the USB printers plugged into it, tells you how they are, and updates itself. With Hub first on, the location's tills, kiosks, kitchen screens and order ready boards also trade through it, so the venue keeps going with the internet down. Install it as shown below; it shows a six-letter code: link it here."
-      actions={<Btn variant="primary" onClick={() => setHubEditing('new')} data-testid="hub-add"><Plus className="w-4 h-4" /> Link a hub</Btn>}>
-      {!hubs.length && (
-        <div className={cn('text-sm flex items-start gap-3', needsHub ? 'text-amber-700' : 'text-muted-foreground')}>
-          <Server className="w-5 h-5 shrink-0 mt-0.5" />
-          <p>{needsHub ? 'Network printers print only through a venue hub: tickets for them wait until one is linked.' : 'No hub yet. Needed for network printers, USB printers by a mini PC, and for trading with the internet down (Hub first).'}</p>
-        </div>
-      )}
-      {!!hubs.length && (
-        <div className="rounded-xl border divide-y">
-          {hubs.map(d => (
-            <HubRow key={d.id} venueId={venueId} setup={setup} hub={d} canManage={canManage}
-              onEdit={() => setHubEditing(d)} onLink={() => setLinking(d)}
-              onAddPrinter={setPrinter} />
-          ))}
-        </div>
-      )}
-      <HubFirstSetting key={String(setup.settings?.hub_first !== false)} venueId={venueId} setup={setup} canManage={canManage} />
-      <RemovedDevices devices={setup.devices.filter(d => d.kind === 'hub' && d.revoked_at)} onBringBack={setLinking} />
-      <InstallCommands setup={setup} />
-      {hubEditing && <HubModal venueId={venueId} setup={setup} hub={hubEditing === 'new' ? null : hubEditing} onClose={() => setHubEditing(null)} />}
-      {linking && <LinkDeviceModal venueId={venueId} setup={setup} device={linking} onClose={() => setLinking(null)} />}
-      {printer && <PrinterModal venueId={venueId} setup={setup} printer={null} preset={printer} onClose={() => setPrinter(null)} />}
-    </Section>
+  const last = (
+    <Step title="Link it here">
+      <p className="text-sm text-muted-foreground">Press Link a hub, at the top of this page, and type the code.</p>
+    </Step>
   )
+  return (
+    <TechPage says={hubSentence(hubs, { needsHub, hubFirst: setup.settings?.hub_first !== false }, now)}
+      tools={canManage && <Btn kind={hubs.length ? 'plain' : 'main'} onClick={() => setOpen({ add: true })} data-testid="hub-add"><Plus className="w-4 h-4" /> Link a hub</Btn>}>
+      {hubs.map(d => (
+        <HubTile key={d.id} venueId={venueId} setup={setup} hub={d} now={now} canManage={canManage}
+          onSettings={() => setOpen({ settings: d.id })} onLink={() => setOpen({ replace: d.id })} onAddPrinter={setPrinter} />
+      ))}
+      {!hubs.length && (
+        <Section title="Set one up" hint="A venue hub is a small program on a mini PC at the venue. It prints on the network printers and on the printers plugged into it, and keeps the venue trading when the internet is down. It updates itself.">
+          <InstallSteps setup={setup}>{last}</InstallSteps>
+        </Section>
+      )}
+      <HubFirst venueId={venueId} setup={setup} canManage={canManage} />
+      {!!hubs.length && (
+        <Fold id="hub-install-again" title="Install another hub, or this one again" says="For a new mini PC, or to move the hub to another venue.">
+          <InstallSteps setup={setup}>{last}</InstallSteps>
+          <p className="text-sm text-muted-foreground">Run on a PC that is a hub already, the installer asks whether to keep it and update it, link it to another restaurant or venue, or remove it. Help has the details, under Set up the venue hub on a mini PC.</p>
+        </Fold>
+      )}
+      <RemovedDevices devices={setup.devices.filter(d => d.kind === 'hub' && d.revoked_at)} onBringBack={d => setOpen({ replace: d.id })} />
+      {open?.add && <AddHub venueId={venueId} setup={setup} onClose={close} />}
+      {at(open?.settings) && <HubSettings key={open.settings} venueId={venueId} setup={setup} hub={at(open.settings)} now={now} onReplace={() => setOpen({ replace: open.settings })} onClose={close} />}
+      {at(open?.replace) && <LinkDeviceModal venueId={venueId} setup={setup} device={at(open.replace)} onClose={close} />}
+      {printer && <PrinterModal venueId={venueId} setup={setup} printer={null} preset={printer} onClose={() => setPrinter(null)} />}
+    </TechPage>
+  )
+}
+
+export default function HubSection(props) {
+  return <Hub key={props.venueId} {...props} />
 }

@@ -1,0 +1,52 @@
+// Undo and Redo in the designers (admin/src/components/layout/undoRule.js):
+// what is one step, where it goes, and which keys it leaves alone.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { MAX_STEPS, RUN_MS, emptyHistory, noted, stepBack, stepForward, undoKey } from '../../admin/src/components/layout/undoRule.js'
+
+const d = n => ({ n })
+
+test('a run of quick changes is one step, a pause starts another', () => {
+  let h = noted(emptyHistory(), d(0), d(1), 1000)
+  h = noted(h, d(1), d(2), 1000 + RUN_MS - 1)
+  assert.equal(h.past.length, 1, 'typing goes back in one')
+  h = noted(h, d(2), d(3), 5000)
+  assert.deepEqual(h.past, [d(0), d(2)])
+})
+
+test('the same content twice is no step, and nothing loaded yet is none', () => {
+  const h = noted(emptyHistory(), d(0), d(1), 1000)
+  assert.equal(noted(h, d(1), { n: 1 }, 9000), h)
+  assert.equal(noted(h, null, d(1), 9000), h)
+})
+
+test('back and forward again, and a new change ends the way forward', () => {
+  let h = noted(noted(emptyHistory(), d(0), d(1), 0), d(1), d(2), 5000)
+  const one = stepBack(h, d(2))
+  assert.deepEqual(one.draft, d(1))
+  const two = stepBack(one.history, one.draft)
+  assert.deepEqual(two.draft, d(0))
+  assert.equal(stepBack(two.history, two.draft), null)
+  assert.deepEqual(stepForward(two.history, two.draft).draft, d(1))
+  // A change straight after an undo is a step of its own, however quick.
+  h = noted(one.history, one.draft, d(9), 5001)
+  assert.deepEqual([h.past, h.future], [[d(0), d(1)], []])
+})
+
+test('it keeps the last ' + MAX_STEPS + ' steps', () => {
+  let h = emptyHistory()
+  for (let i = 0; i < MAX_STEPS + 20; i++) h = noted(h, d(i), d(i + 1), i * 10_000)
+  assert.equal(h.past.length, MAX_STEPS)
+  assert.deepEqual(h.past[0], d(20))
+})
+
+test('the keys: never in a box that has an undo of its own', () => {
+  const key = (k, tagName, more = {}) => undoKey({ key: k, ctrlKey: true, target: { tagName, ...more } })
+  assert.equal(key('z', 'DIV'), 'undo')
+  assert.equal(key('y', 'BUTTON'), 'redo')
+  assert.equal(undoKey({ key: 'Z', metaKey: true, shiftKey: true, target: { tagName: 'BODY' } }), 'redo')
+  assert.equal(key('z', 'INPUT', { type: 'range' }), 'undo')
+  assert.equal(key('z', 'INPUT', { type: 'text' }), null)
+  assert.equal(key('z', 'TEXTAREA'), null)
+  assert.equal(undoKey({ key: 'z', target: { tagName: 'DIV' } }), null)
+})

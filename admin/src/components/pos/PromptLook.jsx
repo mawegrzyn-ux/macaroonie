@@ -1,9 +1,9 @@
 // src/components/pos/PromptLook.jsx
 //
 // An order flow prompt's look in the designer (ask.look, shared/pos/
-// orderFlows.js): the Look panel, which edits one channel at a time (the
-// header, the background, the dishes, the colours), and the preview drawn
-// in that channel's look. Each channel the flow runs on has a look of its
+// orderFlows.js): the Look step, which edits one channel at a time (the
+// top, the background, the dishes, the colours), and the preview drawn
+// in that channel's look, as staff or guests see it. Each channel the flow runs on has a look of its
 // own: tills, kiosks and online ordering look different, so one prompt can
 // be a band of the brand colour on the website and plain on the till.
 //
@@ -17,7 +17,8 @@
 import { useEffect, useState } from 'react'
 import { Check, Copy, RotateCcw, MessageSquarePlus } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Section, Field, Segmented, Toggle, Btn, inputCls, money } from '@/components/pos/shared'
+import { Btn, Check as Tick, Field, Pick, Section, Segmented, inputCls } from '@/components/kit'
+import { Fold, money } from '@/components/pos/shared'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { PicturePick } from '@/components/media/PicturePick'
 import { CHECKER, inkOn } from '@/components/ColourPicker'
@@ -42,8 +43,10 @@ const DISHES = [
   { value: 'cards', label: 'Cards' },
   { value: 'rows', label: 'Rows' },
 ]
-const HEADER_WORDS = { plain: 'plain header', band: 'a band of colour', picture: 'a picture on top' }
+const HEADER_WORDS = { plain: 'a plain top', band: 'a band of colour', picture: 'a picture on top' }
 const lower = s => s.charAt(0).toLowerCase() + s.slice(1)
+/** On which screens, in a sentence: "on tills", "on kiosks", "online". */
+const onWords = app => ({ till: 'on tills', kiosk: 'on kiosks', online: 'online' })[app]
 
 /** The channels whose look can be set: the ones the flow runs on (all three while none is picked). */
 export const lookApps = f => (f?.apps?.length ? f.apps : FLOW_APPS)
@@ -76,12 +79,12 @@ export function channelTheme(app, themes, kioskId = null) {
 /** The Look box's lines: each channel's look in words. */
 export function lookLines(f) {
   return lookApps(f).map(app => {
-    if (!hasOwnLook(f, app)) return APP_NAMES[app] + ': the standard look'
+    if (!hasOwnLook(f, app)) return APP_NAMES[app] + ': the standard look.'
     const l = promptLook(f, app)
-    const bits = [HEADER_WORDS[l.header.style], l.dishes === 'cards' ? 'dishes as cards' : 'dishes in rows', l.pictures ? 'with pictures' : 'no pictures']
+    const bits = [HEADER_WORDS[l.header.style], (l.dishes === 'cards' ? 'dishes as cards' : 'dishes in rows') + (l.pictures ? ' with pictures' : ', no pictures')]
     if (l.background.image_url) bits.push('a picture behind')
     else if (l.colours.window) bits.push('its own background')
-    return APP_NAMES[app] + ': ' + bits.join(', ')
+    return APP_NAMES[app] + ': ' + bits.join(', ') + '.'
   })
 }
 
@@ -89,17 +92,7 @@ export function lookLines(f) {
 export function ChannelSwitch({ f, app, setApp, testid = 'look-app' }) {
   const apps = lookApps(f)
   if (apps.length < 2) return null
-  return (
-    <div className="inline-flex flex-wrap rounded-lg border overflow-hidden" role="group" aria-label="Channel" data-testid={testid}>
-      {apps.map(a => (
-        <button key={a} type="button" aria-pressed={app === a} onClick={() => setApp(a)} data-app={a}
-          className={cn('h-12 px-3 text-sm font-medium touch-manipulation transition-colors',
-            app === a ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
-          {APP_NAMES[a]}
-        </button>
-      ))}
-    </div>
-  )
+  return <Segmented value={app} onChange={setApp} label="Where it shows" testid={testid} options={apps.map(a => ({ value: a, label: APP_NAMES[a] }))} />
 }
 
 /** Which kiosk design's colours the swatches and the preview show (several designs). */
@@ -108,17 +101,15 @@ export function KioskDesignPick({ themes, kioskId, setKioskId }) {
   if (list.length < 2) return null
   const value = list.some(d => d.id === kioskId) ? kioskId : list[0].id
   return (
-    <label className="block">
-      <span className="block text-xs font-medium text-muted-foreground mb-1">Kiosk design to show</span>
-      <select className={cn(inputCls, 'h-12')} value={value || ''} onChange={e => setKioskId(e.target.value || null)} data-testid="look-kiosk-design">
+    <Field label="Shown in the kiosk design" hint="Each kiosk takes the theme's colours from its own design.">
+      <Pick className="w-full" value={value || ''} onChange={v => setKioskId(v || null)} data-testid="look-kiosk-design">
         {list.map(d => (
           <option key={d.id || 'standard'} value={d.id || ''}>
             {d.name}{d.used_by ? ' (' + d.used_by + ' kiosk' + (d.used_by === 1 ? '' : 's') + ')' : ''}
           </option>
         ))}
-      </select>
-      <span className="block text-[11px] text-muted-foreground mt-1">Each kiosk shows theme colours from its own design.</span>
-    </label>
+      </Pick>
+    </Field>
   )
 }
 
@@ -129,43 +120,41 @@ function LookColour({ label, value, onChange, theme, standardLabel = 'Standard',
   useEffect(() => { setText(custom || '') }, [custom])
   return (
     <div role="group" aria-label={label} data-testid={testid}>
-      <p className="text-xs font-medium text-muted-foreground mb-1">
-        {label}: <span className="text-foreground" data-testid={testid + '-value'}>{value == null ? standardLabel : promptColourText(value)}</span>
+      <p className="text-sm font-medium mb-1">
+        {label}: <span className="font-normal text-muted-foreground" data-testid={testid + '-value'}>{value == null ? standardLabel : promptColourText(value)}</span>
       </p>
       <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" aria-pressed={value == null} onClick={() => onChange(null)} data-testid={testid + '-standard'}
-          className={cn('h-12 px-3 rounded-lg border text-xs font-medium touch-manipulation',
-            value == null ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-          {standardLabel}
-        </button>
+        <Btn aria-pressed={value == null} onClick={() => onChange(null)} data-testid={testid + '-standard'}
+          className={cn(value == null && 'bg-foreground text-background border-foreground hover:bg-foreground office:hover:bg-foreground')}>{standardLabel}</Btn>
         {PROMPT_ROLES.map(r => {
           const hex = isHex(theme?.[r]) ? theme[r].toLowerCase() : null
           const on = value === r
           return (
+            // kit-ok: a colour is its own button
             <button key={r} type="button" aria-pressed={on} onClick={() => onChange(r)} data-testid={testid + '-' + r}
               aria-label={PROMPT_ROLE_NAMES[r]} title={PROMPT_ROLE_NAMES[r] + (hex ? ' (' + hex + ')' : ' (see-through)')}
               className={cn('relative w-12 h-12 rounded-lg border touch-manipulation flex items-center justify-center shrink-0',
-                on ? 'ring-2 ring-primary ring-offset-1' : 'hover:ring-1 hover:ring-primary/40')}
+                on ? 'ring-2 ring-foreground ring-offset-2' : 'hover:ring-1 hover:ring-foreground/40')}
               style={{ background: hex || CHECKER }}>
               {on && <Check className="w-4 h-4" style={{ color: hex ? inkOn(hex) : '#000000' }} />}
             </button>
           )
         })}
-        <span className={cn('relative shrink-0 rounded-lg', custom && 'ring-2 ring-primary ring-offset-1')}>
+        <span className={cn('relative shrink-0 rounded-lg', custom && 'ring-2 ring-foreground ring-offset-2')}>
           <input type="color" value={custom || '#000000'} onChange={e => onChange(e.target.value.toLowerCase())}
             aria-label={label + ': a colour of its own'} title="A colour of its own" data-testid={testid + '-custom'}
             className="block w-12 h-12 rounded-lg border bg-background p-1 cursor-pointer touch-manipulation" />
         </span>
         <input value={text} maxLength={7} spellCheck={false} placeholder="#rrggbb" aria-label={label + ' code'} data-testid={testid + '-code'}
           onChange={e => { const t = e.target.value.trim(); setText(t); if (isHex(t)) onChange(t.toLowerCase()) }}
-          className="w-24 h-12 rounded-lg border bg-background px-2 text-sm font-mono touch-manipulation" />
+          className={cn(inputCls, 'w-28 px-2 font-mono')} />
       </div>
     </div>
   )
 }
 
 /**
- * The Look panel: one channel's look at a time (app). set: the designer's
+ * The Look step: one channel's look at a time (app). set: the designer's
  * patch setter; the draft is normalised on every change, so a look put back
  * to the channel's standard one stops being stored by itself.
  */
@@ -180,84 +169,83 @@ export function LookPanel({ f, set, app, setApp, themes, kioskId, setKioskId, re
   const background = patch => change({ background: { ...l.background, ...patch } })
   const colour = k => v => change({ colours: { ...l.colours, [k]: v } })
   const others = apps.filter(a => a !== app)
-  const name = lower(APP_NAMES[app])
+  const on = onWords(app)
+  const picked = list => list.filter(([, v]) => v != null).length
+  const words = [['The question', l.colours.title], ['Words', l.colours.text], ['Dishes', l.colours.cards], ['No thanks', l.colours.button]]
   return (
-    <Section title={'Look on ' + name} hint="How the prompt looks. Each channel it runs on has a look of its own.">
-      <div className="space-y-3">
-        <ChannelSwitch f={f} app={app} setApp={setApp} testid="look-panel-app" />
-        {app === 'kiosk' && <KioskDesignPick themes={themes} kioskId={kioskId} setKioskId={setKioskId} />}
-        <p className={cn('text-sm rounded-lg px-3 py-2', own ? 'bg-rose-50 text-rose-900' : 'bg-muted/50 text-muted-foreground')} data-testid="look-state" data-own={own ? '1' : '0'}>
-          {own
-            ? 'This prompt has its own look on ' + name + '.'
-            : 'The standard look on ' + name + '. Change anything below to give this prompt its own.'}
-        </p>
-      </div>
+    <div className="space-y-4">
+      <ChannelSwitch f={f} app={app} setApp={setApp} testid="look-panel-app" />
+      {app === 'kiosk' && <KioskDesignPick themes={themes} kioskId={kioskId} setKioskId={setKioskId} />}
+      <p className="text-sm text-muted-foreground" data-testid="look-state" data-own={own ? '1' : '0'}>
+        {own ? 'It has a look of its own ' + on + '.' : 'It has the standard look ' + on + '. Change anything below to give it one of its own.'}
+      </p>
       <ReadOnlyFieldset disabled={readOnly}>
         <div className="space-y-4">
-          <Field group label="Header">
-            <Segmented value={l.header.style} options={HEADERS} onChange={v => header({ style: v })} className="flex-wrap" />
+          <Field group label="At the top">
+            <Segmented value={l.header.style} options={HEADERS} onChange={v => header({ style: v })} label="At the top" />
           </Field>
           {l.header.style === 'picture' && (
             <div className="flex items-center gap-3" data-testid="look-header-picture">
               <PicturePick url={l.header.image_url} onChange={v => header({ image_url: v || null })} scope="order-flows" size="wide" label="header picture" />
-              <span className="text-xs text-muted-foreground">
-                {l.header.image_url ? 'Across the top, three times as wide as it is tall.' : 'Pick a picture: until then the prompt has a plain header.'}
+              <span className="text-sm text-muted-foreground">
+                {l.header.image_url ? 'Three times as wide as it is tall.' : 'Pick a picture. Until then the top is plain.'}
               </span>
             </div>
           )}
           {l.header.style === 'band' && (
             <LookColour label="The band" value={l.colours.header} onChange={colour('header')} theme={theme} standardLabel="Main colour" testid="look-colour-header" />
           )}
-          <Field group label="The question and the line under it">
-            <Segmented value={l.header.align} options={ALIGNS} onChange={v => header({ align: v })} />
+          <Field group label="The question sits">
+            <Segmented value={l.header.align} options={ALIGNS} onChange={v => header({ align: v })} label="The question sits" />
           </Field>
+          <Field group label="The dishes are">
+            <Segmented value={l.dishes} options={DISHES} onChange={v => change({ dishes: v })} label="The dishes are" />
+          </Field>
+          <Tick label="Show the dishes' pictures" checked={l.pictures} onChange={v => change({ pictures: v })}
+            hint={l.dishes === 'cards' ? 'Big, on top of each card.' : 'Small, beside each name.'} />
 
-          <LookColour label="Background" value={l.colours.window} onChange={colour('window')} theme={theme} testid="look-colour-window" />
-          <div className="flex items-center gap-3" data-testid="look-background-picture">
-            <PicturePick url={l.background.image_url} onChange={v => background({ image_url: v || null })} scope="order-flows" size="wide" label="background picture" />
-            <span className="text-xs text-muted-foreground">
-              {l.background.image_url ? 'Behind the prompt, under a veil of its background colour.' : 'A picture behind the prompt (optional).'}
-            </span>
-          </div>
-          {l.background.image_url && (
-            <label className="block" data-testid="look-shade">
-              <span className="block text-xs font-medium text-muted-foreground mb-1">
-                The background colour over the picture: <span className="text-foreground tabular-nums">{l.background.shade}%</span>
+          <Fold id="look-background" title="Background" says={l.background.image_url ? 'A picture behind it.' : l.colours.window ? promptColourText(l.colours.window) : 'Standard.'}>
+            <LookColour label="Colour" value={l.colours.window} onChange={colour('window')} theme={theme} testid="look-colour-window" />
+            <div className="flex items-center gap-3" data-testid="look-background-picture">
+              <PicturePick url={l.background.image_url} onChange={v => background({ image_url: v || null })} scope="order-flows" size="wide" label="background picture" />
+              <span className="text-sm text-muted-foreground">
+                {l.background.image_url ? 'Behind the question, with its background colour laid over it.' : 'A picture behind the question, if you like.'}
               </span>
-              <input type="range" min={0} max={PROMPT_SHADE_MAX} step={5} value={l.background.shade}
-                onChange={e => background({ shade: Number(e.target.value) })} aria-label="The background colour over the picture"
-                className="w-full h-12 touch-manipulation" />
-              <span className="block text-[11px] text-muted-foreground">More keeps the words readable; 0 shows the picture as it is.</span>
-            </label>
-          )}
+            </div>
+            {l.background.image_url && (
+              <label className="block" data-testid="look-shade">
+                <span className="block text-sm font-medium mb-1">
+                  The colour over the picture: <span className="font-normal text-muted-foreground tabular-nums">{l.background.shade}%</span>
+                </span>
+                <input type="range" min={0} max={PROMPT_SHADE_MAX} step={5} value={l.background.shade}
+                  onChange={e => background({ shade: Number(e.target.value) })} aria-label="The background colour over the picture"
+                  className="w-full h-12 touch-manipulation accent-[hsl(var(--primary-ink,var(--primary)))]" />
+                <span className="block text-sm text-muted-foreground">More keeps the words easy to read. At 0 the picture shows as it is.</span>
+              </label>
+            )}
+          </Fold>
 
-          <Field group label="Dishes">
-            <Segmented value={l.dishes} options={DISHES} onChange={v => change({ dishes: v })} />
-          </Field>
-          <Toggle label="The dishes' pictures" checked={l.pictures} onChange={v => change({ pictures: v })}
-            hint={l.dishes === 'cards' ? 'On top of each card, big.' : 'Small, beside each name.'} />
-
-          <LookColour label="The question" value={l.colours.title} onChange={colour('title')} theme={theme} testid="look-colour-title" />
-          <LookColour label="Words" value={l.colours.text} onChange={colour('text')} theme={theme} testid="look-colour-text" />
-          <LookColour label="Dishes" value={l.colours.cards} onChange={colour('cards')} theme={theme} testid="look-colour-cards" />
-          <LookColour label="No thanks / Done" value={l.colours.button} onChange={colour('button')} theme={theme} testid="look-colour-button" />
-          <p className="text-xs text-muted-foreground">
-            Theme colours come from {source} and follow it when it changes. Words on a colour are picked to read well.
+          <Fold id="look-colours" title="Colours of the words, dishes and button" says={picked(words) ? words.filter(([, v]) => v != null).map(([k, v]) => k + ' ' + lower(promptColourText(v))).join(', ') + '.' : 'All standard.'}>
+            <LookColour label="The question" value={l.colours.title} onChange={colour('title')} theme={theme} testid="look-colour-title" />
+            <LookColour label="Words" value={l.colours.text} onChange={colour('text')} theme={theme} testid="look-colour-text" />
+            <LookColour label="Dishes" value={l.colours.cards} onChange={colour('cards')} theme={theme} testid="look-colour-cards" />
+            <LookColour label="No thanks" value={l.colours.button} onChange={colour('button')} theme={theme} testid="look-colour-button" />
+          </Fold>
+          <p className="text-sm text-muted-foreground">
+            The swatches come from {source}, and follow it when it changes. Words on a colour turn dark or light to stay easy to read.
           </p>
 
-          {!readOnly && (own || others.length > 0) && (
+          {!readOnly && own && (
             <div className="flex flex-wrap gap-2">
-              {own && (
-                <Btn onClick={() => put(app, null)} data-testid="look-standard"><RotateCcw className="w-4 h-4" /> Standard look</Btn>
-              )}
-              {own && others.map(a => (
-                <Btn key={a} onClick={() => put(a, l)} data-testid={'look-copy-' + a}><Copy className="w-4 h-4" /> Same look on {lower(APP_NAMES[a])}</Btn>
+              <Btn onClick={() => put(app, null)} data-testid="look-standard"><RotateCcw className="w-4 h-4" /> Back to the standard look</Btn>
+              {others.map(a => (
+                <Btn key={a} onClick={() => put(a, l)} data-testid={'look-copy-' + a}><Copy className="w-4 h-4" /> Same look {onWords(a)}</Btn>
               ))}
             </div>
           )}
         </div>
       </ReadOnlyFieldset>
-    </Section>
+    </div>
   )
 }
 
@@ -287,7 +275,7 @@ export function PromptPreview({ f, names, app, setApp, themes, kioskId, setKiosk
     </div>
   )
   return (
-    <Section title="The prompt" hint={'How it looks on ' + lower(APP_NAMES[app]) + ' (near enough: each has its own fonts and sizes).'}>
+    <Section title={app === 'till' ? 'What staff see' : 'What guests see'} hint={'Near enough: letters and sizes differ a little ' + onWords(app) + '.'}>
       {/* In the body, not the header's actions: on a phone the header would squeeze the title into a sliver. */}
       <ChannelSwitch f={f} app={app} setApp={setApp} testid="preview-app" />
       {app === 'kiosk' && <KioskDesignPick themes={themes} kioskId={kioskId} setKioskId={setKioskId} />}
@@ -334,13 +322,13 @@ export function PromptPreview({ f, names, app, setApp, themes, kioskId, setKiosk
           </div>
         </div>
       </div>
-      <p className="text-xs text-muted-foreground" data-testid="preview-hint">
+      <p className="text-sm text-muted-foreground" data-testid="preview-hint">
         {f.ask.pick === 'several' && dishes.length > 1
-          ? 'Each tap adds one of that dish (the count shows on it); No thanks becomes Done once one is added.'
-          : 'Tapping a dish adds it and closes the prompt.'}
+          ? 'Each tap adds one of that dish. No thanks turns into Done once one is added.'
+          : 'A tap on a dish adds it and closes the question.'}
       </p>
-      <p className="text-xs text-muted-foreground" data-testid="preview-theme">
-        Theme colours here come from {source}{app !== 'kiosk' ? '; a location with its own Brand & theme uses its own' : ''}.
+      <p className="text-sm text-muted-foreground" data-testid="preview-theme">
+        The colours come from {source}{app !== 'kiosk' ? '. A venue with a Brand & theme of its own uses that' : ''}.
       </p>
     </Section>
   )

@@ -1,7 +1,7 @@
 // First start on a device. The device shows a code of its own with a QR code
 // to the installer app (installer.{root}, migration 184): someone signed in
 // scans it with a phone, or types the code in Store tech (Add a till, Add a
-// screen, Add a kiosk) or the installer, and the device sets itself up. That
+// kitchen screen, Add a kiosk) or the installer, and the device sets itself up. That
 // is the one way a till, kitchen screen or kiosk is set up. Each kind of
 // device has its own address (lib/appHost.js): pos. for tills, kitchen. for
 // kitchen screens, kiosk. for kiosks, and a code shown on one can only become
@@ -20,7 +20,7 @@ import { IN_APP, tellApp } from '../lib/nativeApp.js'
 
 const TITLES = { terminal: 'Set up this till', kds: 'Set up this kitchen screen', kiosk: 'Set up this kiosk' }
 const SECTIONS = { terminal: 'Tills', kds: 'Kitchen screens', kiosk: 'Kiosks' }
-const ADD_BUTTONS = { terminal: 'Add a till', kds: 'Add a screen', kiosk: 'Add a kiosk' }
+const ADD_BUTTONS = { terminal: 'Add a till', kds: 'Add a kitchen screen', kiosk: 'Add a kiosk' }
 const POLL_MS = 4000
 const RETRY_MS = 10000
 const ON_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')

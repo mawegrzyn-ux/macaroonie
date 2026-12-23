@@ -19,18 +19,21 @@ export function Section() {
         <Mono>/screens/walls</Mono>, all <Mono>pages/Screens.jsx</Mono> with a <Mono>page</Mono>{' '}
         prop). A <strong>board</strong> (<Mono>screen_designs</Mono>) is a canvas
         of a fixed size in pixels with positioned blocks; a <strong>playlist</strong> rotates boards
-        with optional times of day; a <strong>screen</strong> is a paired device showing a board or
+        with optional times of day; a <strong>screen</strong> is a linked device showing a board or
         a playlist. The player is a plain-files PWA on <Mono>screens.&lt;root&gt;</Mono>; boards are
         drawn by one renderer, <Mono>shared/screenLayout.js</Mono>, in the player and in the admin
         designer. Prices are the <strong>live</strong> menus (<Mono>menu_releases</Mono>), so a
         publish changes every screen; sold out comes from <Mono>ordering_item_availability</Mono>.
-        Boards and playlists are tenant-wide (every location uses them; each screen shows its own
+        Boards and playlists are tenant-wide (every venue uses them; each screen shows its own
         venue&apos;s sold out dishes and order ready board); screens and walls have a{' '}
-        <Mono>venue_id</Mono>. The Location picker (on the Menu screens and Screen walls pages,{' '}
-        <Mono>useScreensPlace()</Mono>, localStorage <Mono>maca_screens_venue</Mono>, empty = every
-        location) only filters what is shown and sets the location a new screen or wall starts at;
-        reordering one location&apos;s screens sends the whole order with the others in place
-        (<Mono>mergeOrder()</Mono>). No API change.
+        <Mono>venue_id</Mono>. Menu screens and Screen walls work at the venue of the bar at the top (
+        <Mono>usePageVenue()</Mono>, Navigation), which filters what is shown and is where a new screen or wall
+        is made; dragging one venue&apos;s screens sends the whole order with the others in place
+        (<Mono>mergeOrder()</Mono>). The pages&apos; sentences are{' '}
+        <Mono>components/screens/screenWords.js</Mono> (no React, tested by{' '}
+        <Mono>api/test/screens-office-pages.test.mjs</Mono>); a playlist&apos;s and a wall&apos;s form keeps what was
+        typed while a save runs (<Mono>useForm()</Mono> in <Mono>Screens.jsx</Mono>). The interface calls a
+        board&apos;s block a <strong>part</strong>.
       </P>
       <DataTable
         head={['Table', 'Purpose']}
@@ -204,10 +207,10 @@ export function Section() {
         <Mono>WallPreview</Mono> and the designer pass it as <Mono>tech</Mono>, with the same venue&apos;s sold out
         (<Mono>useScreenData({'{ venueId }'})</Mono>): a wall its <Mono>venue_id</Mono>; a playlist the venue of the
         screens and walls showing it (<Mono>venuesShowing()</Mono> in <Mono>shared/screenLayout.js</Mono>, an As at select when
-        several, defaulting to the Screens page location <Mono>maca_screens_venue</Mono>, else the first by name; the
+        several, defaulting to <Mono>useSeenAt()</Mono>&apos;s, else the first by name; the
         company&apos;s only venue when on none); the designer its As at pick (the only venue, or the one venue
-        showing the board, until someone picks); Board designer&apos;s cards the only venue or{' '}
-        <Mono>maca_screens_venue</Mono>. Only boards with a Store status block read it (<Mono>hasTechBlock()</Mono>).
+        showing the board, until someone picks); Screen board designer&apos;s cards the venue the office works at
+        (<Mono>useSeenAt()</Mono>: the bar&apos;s, else the only one). Only boards with a Store status block read it (<Mono>hasTechBlock()</Mono>).
       </P>
       <H3>Player (screen/, routes/screenSite.js)</H3>
       <P>
@@ -346,7 +349,7 @@ export function Section() {
           ['assistBoxes(layout, { scope, blockId, fillEmpty, menus })', 'The refs Pepper may write: an empty box only for a block asked for on its own with one box, or with fill_empty (emptyAllowed()).'],
           ['applyWords(layout, answer, input, opts)', 'The keep rule (applyBoxes()): facts from the boxes\' words, the listed names, the board\'s name, the brand and the brief; allergen and diet words from the box and the brief. Sets only the changed keys on a copy of normalizeBoard(draft), then wordsOnly() checks nothing else differs. wroteWords(changed) is the strip\'s line.'],
           ['WORD_LIMITS (shared/screenLayout.js)', 'heading, text and ticker text 500; menu title 120; price from_text 20; order status titles 40. normalizeBoard() cuts a longer string (a missing key stays missing), so PUT /designs/:id holds them too; the designer\'s boxes take the same maxLength.'],
-          ['ScreenDesigner.jsx', 'Write with Pepper in the top bar (canAsk: screens manage and useAiStatus().can_chat), Write this with Pepper under a word block\'s words (BlockPepper, between BlockPanel\'s two fieldsets so Stop waiting stays live). canEdit = canManage and not writing: drags, keys, drops, the tray and both panels are read only while Pepper writes. loadKey is the board id, set where the board loads; Save calls pepper.close(). The strip\'s save line counts the venues showing the board (venuesShowing()).'],
+          ['ScreenDesigner.jsx', 'Write the words with Pepper in the side panel while no part is picked (board-pepper-open; canAsk: screens manage and useAiStatus().can_chat), Write this with Pepper under a word block\'s words (BlockPepper, between BlockPanel\'s two fieldsets so Stop waiting stays live). canEdit = canManage and not writing: drags, keys, drops, the tray and both panels are read only while Pepper writes. loadKey is the board id, set where the board loads; Save calls pepper.close(). Undo and Redo go over the name and the layout (useUndo()). The strip\'s save line counts the venues showing the board (venuesShowing()).'],
         ]}
       />
     </section>

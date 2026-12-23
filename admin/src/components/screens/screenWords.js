@@ -1,0 +1,140 @@
+// The menu screens' pages in words: the screens, the boards, the playlists
+// and the walls. Relative imports only, no React:
+// api/test/screens-office-pages.test.mjs reads this file. Whether a screen is
+// working is shared/techBoard.js's answer; here it is only said.
+
+import { SCREEN_ONLINE_MS, seenState } from '../../../../shared/techBoard.js'
+import { isScheduled } from '../../../../shared/menuSchedule.js'
+import { agoWords } from '../pos/deviceWords.js'
+import { scheduleWords } from '../orders/promotionWords.js'
+
+const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
+const unit = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+
+// ── A screen ──────────────────────────────────────────
+
+/** How a menu screen stands now: { word, tone } for its Chip, and `todo` when it isn't working. */
+export function screenNow(s, now = Date.now()) {
+  if (!s.paired) return { word: 'Not linked', tone: 'due', todo: 'No screen is using it. Link one to start.' }
+  const state = seenState(s.last_seen_at, SCREEN_ONLINE_MS, { now })
+  if (state === 'never') return { word: 'Not seen yet', tone: 'due', todo: 'It hasn\'t been heard from since it was linked.' }
+  if (state === 'offline') return { word: 'Last seen ' + agoWords(s.last_seen_at, now), tone: 'late', todo: 'Check it is switched on and on the internet.' }
+  if (s.status?.error) return { word: 'Needs a look', tone: 'due', todo: 'It says: ' + s.status.error }
+  return { word: 'Working', tone: 'done', todo: '' }
+}
+
+/** What a screen shows: "Shows Dinner board now, from the playlist Weekday menus." */
+export function screenShows(s, now = Date.now()) {
+  const on = seenState(s.last_seen_at, SCREEN_ONLINE_MS, { linked: !!s.paired, now }) === 'online'
+  const showing = on ? s.status?.showing?.name : null
+  if (!s.shows?.name) return showing ? 'Shows ' + showing + ' now.' : 'Nothing is picked for it to show yet.'
+  const from = s.shows.kind === 'playlist' ? 'the playlist ' + s.shows.name : s.shows.name
+  const part = s.wall ? 'its part of ' : ''
+  if (showing && showing !== s.shows.name) return 'Shows ' + part + showing + ' now, from ' + from + '.'
+  return (on ? 'Shows ' : 'Set to show ') + part + from + '.'
+}
+
+const COL_NAMES = n => (n === 2 ? ['left', 'right'] : n === 3 ? ['left', 'middle', 'right'] : null)
+const ROW_NAMES = n => (n === 2 ? ['top', 'bottom'] : n === 3 ? ['top', 'middle', 'bottom'] : null)
+/** A screen's place in a wall: "left", "top right", "row 2 screen 3". */
+export function placeName({ cols, rows, col, row }) {
+  const c = cols > 1 ? (COL_NAMES(cols)?.[col] || `screen ${col + 1}`) : ''
+  const r = rows > 1 ? (ROW_NAMES(rows)?.[row] || `row ${row + 1}`) : ''
+  return [r, c].filter(Boolean).join(' ') || 'the whole wall'
+}
+
+/** The rest of a screen's row: its wall. */
+export const screenWall = s => (s.wall ? 'In the wall ' + s.wall.name + ', ' + placeName(s.wall) + '.' : '')
+
+/** The page's sentence: "3 menu screens, 2 working. Window was last seen 3 hours ago." */
+export function screensSentence(screens, now = Date.now()) {
+  const n = screens.length
+  if (!n) return 'No menu screens here yet.'
+  const bad = screens.filter(s => screenNow(s, now).tone !== 'done')
+  if (!bad.length) return n === 1 ? screens[0].name + ' is working.' : (n === 2 ? 'Both' : 'All ' + n) + ' menu screens are working.'
+  const head = n === 1 ? '' : n + ' menu screens, ' + (n - bad.length || 'none') + ' working. '
+  if (bad.length > 2) return head + bad.length + ' need a look.'
+  const how = s => (!s.paired ? 'isn\'t linked' : !s.last_seen_at ? 'hasn\'t been heard from yet'
+    : seenState(s.last_seen_at, SCREEN_ONLINE_MS, { now }) === 'online' ? 'needs a look' : 'was last seen ' + agoWords(s.last_seen_at, now))
+  return head + list(bad.map(s => s.name + ' ' + how(s))) + '.'
+}
+
+/**
+ * A new order of the screens shown (one venue's) as an order of all of them:
+ * the others keep their places, the shown ones take theirs in turn.
+ */
+export function mergeOrder(all, shownIds) {
+  const shown = new Set(shownIds)
+  const next = [...shownIds]
+  return all.map(s => (shown.has(s.id) ? next.shift() : s.id))
+}
+
+// ── Boards ────────────────────────────────────────────
+
+/** Where a board or a playlist is used: "On 2 screens, 1 playlist and 1 wall." */
+export function usedOn({ screen_count = 0, playlist_count = 0, wall_count = 0 }) {
+  const parts = [screen_count && unit(screen_count, 'screen'), playlist_count && unit(playlist_count, 'playlist'), wall_count && unit(wall_count, 'wall')].filter(Boolean)
+  return parts.length ? 'On ' + list(parts) + '.' : 'Not used yet.'
+}
+
+export function boardsSentence(boards) {
+  if (!boards.length) return 'A board is what a menu screen shows.'
+  const idle = boards.filter(b => !(b.screen_count + b.playlist_count + (b.wall_count || 0)))
+  const head = unit(boards.length, 'board') + '. '
+  if (!idle.length) return head + (boards.length === 1 ? 'It is on a screen, a playlist or a wall.' : 'Every one is on a screen, a playlist or a wall.')
+  return head + (idle.length === boards.length ? (boards.length === 1 ? 'It isn\'t used yet.' : 'None is used yet.') : idle.length > 2 ? idle.length + ' aren\'t used yet.' : list(idle.map(b => b.name)) + (idle.length === 1 ? ' isn\'t' : ' aren\'t') + ' used yet.')
+}
+
+// ── Playlists ─────────────────────────────────────────
+
+const sameDays = (a, b) => a.length === b.length && a.every(d => b.includes(d))
+
+/**
+ * What a playlist does, in a sentence: "Lunch board until 15:00, then Dinner
+ * board until 23:00." for boards that hand over on the same days, "Lunch
+ * board and Offers take turns." for boards on all the time, else each with
+ * its own times. nameOf(design_id) names a board.
+ */
+export function playlistSays(items, nameOf, today = null) {
+  if (!items?.length) return 'No boards in it yet, so its screens show nothing.'
+  const timed = items.filter(i => isScheduled(i.schedule))
+  if (!timed.length) return items.length === 1 ? nameOf(items[0].design_id) + ', all the time.' : list(items.map(i => nameOf(i.design_id))) + ' take turns.'
+  // One stretch of the day each, on the same days, none over another.
+  const one = items.map(i => ({ i, s: i.schedule, t: i.schedule?.times?.length === 1 ? i.schedule.times[0] : null }))
+  if (one.every(x => x.t && !x.s.from && !x.s.until && sameDays(x.t.days, one[0].t.days))) {
+    const day = [...one].sort((a, b) => a.t.start.localeCompare(b.t.start))
+    if (day.every((x, n) => !n || x.t.start >= day[n - 1].t.end)) {
+      const said = day.map((x, n) => nameOf(x.i.design_id) + (!n || x.t.start === day[n - 1].t.end ? '' : ' from ' + x.t.start) + ' until ' + x.t.end)
+      const every = one[0].t.days.length === 7
+      const days = every ? '' : ' ' + scheduleWords({ times: [one[0].t] }, today).replace(/ \d\d:\d\d.*$/, '') + ' only.'
+      return said[0].replace(' until ', ' from ' + day[0].t.start + ' until ') + (said.length > 1 ? ', then ' + said.slice(1).join(', then ') : '') + '.' + days
+    }
+  }
+  return items.map(i => nameOf(i.design_id) + ' ' + (isScheduled(i.schedule) ? scheduleWords(i.schedule, today).replace(/^(Every|Until|From)\b/, w => w.toLowerCase()) : 'all the time')).join('. ') + '.'
+}
+
+export function playlistsSentence(playlists) {
+  if (!playlists.length) return 'Boards that take turns on a screen, or change with the time of day.'
+  const idle = playlists.filter(p => !(p.screen_count + (p.wall_count || 0)))
+  return unit(playlists.length, 'playlist') + '. ' + (!idle.length ? (playlists.length === 1 ? 'It is on a screen.' : 'Every one is on a screen.')
+    : idle.length === playlists.length ? (playlists.length === 1 ? 'It isn\'t on a screen yet.' : 'None is on a screen yet.')
+      : list(idle.slice(0, 3).map(p => p.name)) + (idle.length > 3 ? ' and more' : '') + (idle.length === 1 ? ' isn\'t' : ' aren\'t') + ' on a screen yet.')
+}
+
+// ── Walls ─────────────────────────────────────────────
+
+/** A wall's row: "2 across, 1 down. 1 of 2 places has a screen." */
+export function wallSays(w) {
+  const n = w.cols * w.rows, on = w.places.length
+  return w.cols + ' across, ' + w.rows + ' down. ' + (on === n ? 'Every place has a screen.' : !on ? 'No screens in it yet.' : on + ' of ' + n + ' places ' + (on === 1 ? 'has' : 'have') + ' a screen.')
+}
+
+export function wallsSentence(walls) {
+  if (!walls.length) return 'Several screens side by side that show one picture between them.'
+  const gaps = walls.filter(w => w.places.length < w.cols * w.rows)
+  const bare = walls.filter(w => !w.shows)
+  const head = unit(walls.length, 'wall') + '. '
+  if (gaps.length) return head + (gaps.length === 1 ? gaps[0].name + ' has places with no screen.' : gaps.length + ' have places with no screen.')
+  if (bare.length) return head + (bare.length === 1 ? bare[0].name + ' has nothing to show yet.' : bare.length + ' have nothing to show yet.')
+  return head + (walls.length === 1 ? 'It is all set.' : 'They are all set.')
+}

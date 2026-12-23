@@ -1,18 +1,19 @@
 // src/components/pos/DeviceUpdatesSection.jsx
 //
-// Store tech > Device updates (migration 216): how often this location's
-// tills, kiosks, kitchen screens and menu screens ask the server for
+// Store tech > Device updates (/pos/updates, migration 216): how often this
+// venue's tills, kiosks, kitchen screens and menu screens ask the server for
 // changes. Pushes bring most changes at once; these asks are the safety net,
 // so asking less often eases the load on the server and a weak connection.
-// One explicit Save; Use these at every location copies them to the rest.
+// One explicit Save; Use these at every venue copies what is saved to the rest.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
-import { PULL_TIMES, PULL_PRESETS, pullTimes, presetOf, asksPerHour, pullText } from '@shared/pos/pullTimes.js'
-import { Section, ErrorNote, Btn } from './shared'
+import { PULL_TIMES, PULL_PRESETS, pullTimes, presetOf, asksPerHour } from '@shared/pos/pullTimes.js'
+import { Ask, Btn, Field, Note, Pick, SaveRow, Section, Segmented } from '@/components/kit'
+import { useDraft } from './shared'
+import { TechPage } from './TechPage'
+import { everyWords, list, updatesSentence } from './deviceWords'
 
 // The choices each time offers (seconds), always including its default.
 const CHOICES = {
@@ -21,17 +22,19 @@ const CHOICES = {
   screen: [30, 60, 120, 300, 600, 900, 1800, 3600],
   board: [5, 10, 15, 30, 60, 120, 300],
 }
-const short = secs => (!secs ? 'Off' : secs < 60 ? secs + ' s' : secs % 3600 === 0 ? secs / 3600 + ' h' : Math.round(secs / 60) + ' min')
+const PRESET_HINTS = {
+  standard: 'A change shows within a minute or two, even on a device that missed being told.',
+  lighter: 'A change a device missed can take a few minutes to show.',
+  lightest: 'For a weak connection. Prices and sold out dishes reach a device only when it is told.',
+}
+const words = secs => (!secs ? 'Only when told of a change' : 'E' + everyWords(secs).slice(1))
 
-export function DeviceUpdatesSection({ venueId, setup, canManage }) {
+function Updates({ venueId, setup, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
   const saved = useMemo(() => pullTimes(setup.settings?.pull), [setup.settings?.pull])
-  const [form, setForm] = useState(saved)
-  useEffect(() => setForm(saved), [saved])
-  const [confirmAll, setConfirmAll] = useState(false)
-  const [doneAll, setDoneAll] = useState(null)
-  const dirty = JSON.stringify(form) !== JSON.stringify(saved)
+  const { form, set, dirty, reset } = useDraft(saved)
+  const [asking, setAsking] = useState(false)
 
   const save = useMutation({
     mutationFn: pull => api.patch(`/pos/venues/${venueId}/settings`, { pull }),
@@ -39,14 +42,11 @@ export function DeviceUpdatesSection({ venueId, setup, canManage }) {
   })
   const everywhere = useMutation({
     mutationFn: pull => api.post('/pos/pull-times/everywhere', { pull }),
-    onSuccess: r => {
-      setConfirmAll(false)
-      setDoneAll(r.venues)
-      qc.invalidateQueries({ queryKey: ['pos-setup'] })
-    },
+    onSuccess: () => { setAsking(false); qc.invalidateQueries({ queryKey: ['pos-setup'] }) },
   })
+  const change = patch => { set(patch); everywhere.reset() }
 
-  // Menu screens of this location, for the estimate (needs Menu screens view;
+  // Menu screens of this venue, for the estimate (needs Menu screens view;
   // without it the estimate leaves them out).
   const screens = useQuery({
     queryKey: ['screens-list'],
@@ -63,95 +63,53 @@ export function DeviceUpdatesSection({ venueId, setup, canManage }) {
     { one: 'kitchen screen', many: 'kitchen screens', n: count('kds'), kind: 'kds' },
     ...(screens.data ? [{ one: 'menu screen', many: 'menu screens', n: venueScreens, kind: 'screen' }] : []),
   ].filter(r => r.n > 0)
-  const perHour = pull => rows.reduce((sum, r) => sum + r.n * asksPerHour(pull, r.kind), 0)
+  const perHour = pull => Math.round(rows.reduce((sum, r) => sum + r.n * asksPerHour(pull, r.kind), 0)).toLocaleString('en-GB')
   const preset = presetOf(form)
 
   return (
-    <Section title="Checking for changes" hint="How often this location's devices ask Macaroonie for changes.">
-      <p className="text-sm text-muted-foreground">
-        Devices are told about a change the moment it happens (a menu published, a dish sold out, a setting saved).
-        They also ask now and then, in case they missed being told. Asking less often eases the load on the
-        server and on a weak connection; a change they missed then takes longer to show.
-      </p>
-
-      <div>
-        <p className="text-sm font-medium mb-2">Start from</p>
-        <div className="grid sm:grid-cols-3 gap-2" role="group" aria-label="Start from">
-          {PULL_PRESETS.map(p => (
-            <button key={p.key} type="button" aria-pressed={preset === p.key} data-testid={'pull-preset-' + p.key}
-              onClick={() => setForm({ ...p.values })}
-              className={cn('text-left rounded-xl border p-3 min-h-[48px] touch-manipulation',
-                preset === p.key ? 'border-primary ring-2 ring-primary/30 bg-primary/5' : 'hover:bg-muted')}>
-              <span className="block font-medium">{p.label}</span>
-              <span className="block text-xs text-muted-foreground mt-0.5">{p.hint}</span>
-            </button>
-          ))}
+    <TechPage says={updatesSentence(saved)}>
+      <Section title="How often devices check" hint="A menu published, a dish sold out, a setting saved: devices are told as it happens. They also check now and then, in case they missed it.">
+        <Field group label="Check" hint={PRESET_HINTS[preset] || 'Your own times, picked below.'}>
+          <Segmented value={preset} onChange={k => change({ ...PULL_PRESETS.find(p => p.key === k).values })} label="How often devices check"
+            options={PULL_PRESETS.map(p => ({ value: p.key, label: p.label, testid: 'pull-preset-' + p.key }))} />
+        </Field>
+        <div className="grid sm:grid-cols-2 gap-x-4 gap-y-4">
+          {PULL_TIMES.map(def => {
+            const opts = [...new Set([...CHOICES[def.key], def.default, form[def.key]])].sort((a, b) => a - b)
+            return (
+              <div key={def.key} data-testid={'pull-' + def.key}>
+                <Field label={def.label} hint={def.devices}>
+                  <Pick className="w-full" label={def.label} value={form[def.key]} onChange={v => change({ [def.key]: Number(v) })}
+                    options={opts.map(v => ({ value: v, label: words(v) + (v === def.default ? ' (standard)' : '') }))} />
+                </Field>
+              </div>
+            )
+          })}
         </div>
-        {!preset && <p className="text-xs text-muted-foreground mt-1">Your own times.</p>}
-      </div>
-
-      <div className="rounded-xl border divide-y">
-        {PULL_TIMES.map(def => {
-          const opts = [...new Set([...CHOICES[def.key], def.default, form[def.key]])].sort((a, b) => a - b)
-          return (
-            <div key={def.key} className="p-3 space-y-2" data-testid={'pull-' + def.key}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <span className="font-medium">{def.label}</span>
-                <span className="text-xs text-muted-foreground">{def.devices}</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label={def.label}>
-                {opts.map(v => (
-                  <button key={v} type="button" aria-pressed={form[def.key] === v}
-                    onClick={() => setForm(f => ({ ...f, [def.key]: v }))}
-                    className={cn('min-h-[44px] min-w-[56px] px-3 rounded-lg border text-sm touch-manipulation',
-                      form[def.key] === v ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
-                    {short(v)}{v === def.default ? ' *' : ''}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {form[def.key] === 0
-                  ? 'Off: prices and sold out reach these devices when they are told of a change, and with the whole menu.'
-                  : 'Every ' + pullText(form[def.key]) + '.'}
-              </p>
-            </div>
-          )
-        })}
-      </div>
-      <p className="text-xs text-muted-foreground">* the standard time.</p>
-
-      {rows.length > 0 && (
-        <div className="rounded-xl bg-muted/50 p-3 text-sm" data-testid="pull-estimate">
-          <p>
-            This location's {rows.map(r => r.n + ' ' + (r.n === 1 ? r.one : r.many)).join(', ')}{' '}
-            ask about <b>{Math.round(perHour(form)).toLocaleString('en-GB')}</b> times an hour
-            {dirty && <> (now {Math.round(perHour(saved)).toLocaleString('en-GB')})</>}.
+        {rows.length > 0 && (
+          <p className="text-sm" data-testid="pull-estimate">
+            The {list(rows.map(r => r.n + ' ' + (r.n === 1 ? r.one : r.many)))} here check about <b>{perHour(form)}</b> times an hour in all
+            {perHour(form) !== perHour(saved) && <>, and {perHour(saved)} now</>}. Orders, payments and kitchen taps go at once and aren't counted.
           </p>
-          <p className="text-xs text-muted-foreground mt-1">Not counting what they are told without asking, or orders, payments and kitchen taps, which go at once.</p>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-3 pt-2 border-t">
-        <Btn variant="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate(form)} data-testid="pull-save">
-          {save.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Save
-        </Btn>
-        {dirty && <Btn onClick={() => setForm(saved)}>Discard</Btn>}
-        {canManage && !dirty && !confirmAll && (
-          <Btn onClick={() => { setDoneAll(null); setConfirmAll(true) }} data-testid="pull-everywhere">Use these at every location</Btn>
         )}
-        {confirmAll && (
-          <span className="flex flex-wrap items-center gap-2 text-sm">
-            Set every location's devices to these times?
-            <Btn variant="primary" disabled={everywhere.isPending} onClick={() => everywhere.mutate(saved)} data-testid="pull-everywhere-yes">
-              {everywhere.isPending && <Loader2 className="w-4 h-4 animate-spin" />} Yes, every location
-            </Btn>
-            <Btn onClick={() => setConfirmAll(false)}>Cancel</Btn>
-          </span>
+        {canManage && (
+          <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(form)} testid="pull-save">
+            {dirty && <Btn onClick={reset} disabled={save.isPending}>Undo changes</Btn>}
+            {!dirty && !asking && <Btn onClick={() => { everywhere.reset(); setAsking(true) }} data-testid="pull-everywhere">Use these at every venue</Btn>}
+          </SaveRow>
         )}
-        {doneAll != null && <span className="text-sm text-muted-foreground" data-testid="pull-everywhere-done">Done: {doneAll} {doneAll === 1 ? 'location' : 'locations'}.</span>}
-        <ErrorNote error={save.error || everywhere.error} />
-      </div>
-      <p className="text-xs text-muted-foreground">Devices pick a change up the next time they hear from Macaroonie (straight away when they are online).</p>
-    </Section>
+        {asking && !dirty && (
+          <Ask title="Use these times at every venue?" text="The tills, kiosks, kitchen screens and menu screens at every venue change to them. Any times of their own are replaced."
+            yes="Yes, every venue" danger={false} busy={everywhere.isPending} error={everywhere.error} onYes={() => everywhere.mutate(saved)} onNo={() => setAsking(false)} testid="pull-everywhere" />
+        )}
+        {everywhere.isSuccess && !dirty && (
+          <Note tone="done" testid="pull-everywhere-done">{everywhere.data.venues === 1 ? 'Saved at the one venue you have.' : 'Saved at all ' + everywhere.data.venues + ' venues.'}</Note>
+        )}
+      </Section>
+    </TechPage>
   )
+}
+
+export function DeviceUpdatesSection(props) {
+  return <Updates key={props.venueId} {...props} />
 }

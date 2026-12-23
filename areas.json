@@ -663,7 +663,9 @@
     "shared/kioskText.js",
     "shared/test/kiosk.test.mjs",
     "shared/test/kioskAssist.test.mjs",
-    "shared/test/kioskJourney.test.mjs"
+    "shared/test/kioskJourney.test.mjs",
+    "admin/src/components/pos/kioskSetupWords.js",
+    "api/test/kiosk-setup-pages.test.mjs"
    ],
    "public": [
     "admin/src/components/media/PicturePick.jsx",
@@ -732,7 +734,11 @@
     "shared/pos/test/kitchenShared.test.mjs",
     "shared/pos/test/kitchenTimers.test.mjs",
     "shared/pos/test/kitchenTimes.test.mjs",
-    "shared/pos/test/kitchenTogether.test.mjs"
+    "shared/pos/test/kitchenTogether.test.mjs",
+    "admin/src/components/pos/KitchenFlowPanels.jsx",
+    "admin/src/components/pos/KitchenStation.jsx",
+    "admin/src/components/pos/kitchenWords.js",
+    "api/test/kitchen-office-pages.test.mjs"
    ],
    "public": [
     "api/src/services/kitchenSvc.js",
@@ -1506,7 +1512,8 @@
     "shared/screenLayout.js",
     "shared/test/orderInfo.test.mjs",
     "shared/test/screenAssist.test.mjs",
-    "shared/test/screenLayout.test.mjs"
+    "shared/test/screenLayout.test.mjs",
+    "api/test/screens-office-pages.test.mjs"
    ],
    "public": [
     "admin/src/components/screens/shared.jsx",
@@ -1634,7 +1641,8 @@
     "api/test/shell-office-look.test.mjs",
     "admin/src/components/settings/**",
     "api/test/shell-business-details.test.mjs",
-    "api/test/shell-leave-guard.test.mjs"
+    "api/test/shell-leave-guard.test.mjs",
+    "api/test/shell-designer-undo.test.mjs"
    ],
    "public": [
         "admin/src/components/kit/**",
@@ -1663,7 +1671,8 @@
     "shared/nav/sections.js",
     "shared/nav/shell.js",
     "shared/navSearch.js",
-    "shared/todayTasks.js"
+    "shared/todayTasks.js",
+        "admin/src/components/layout/designer.jsx"
    ]
   },
   "sim": {
@@ -1983,7 +1992,17 @@
     "shared/test/guestFlows.test.mjs",
     "shared/test/qr.test.mjs",
     "shared/test/techBoard.test.mjs",
-    "shared/test/techHex.test.mjs"
+    "shared/test/techHex.test.mjs",
+    "admin/src/components/pos/TechPage.jsx",
+    "admin/src/components/pos/deviceParts.jsx",
+    "admin/src/components/pos/deviceWords.js",
+    "admin/src/components/pos/flowParts.jsx",
+    "admin/src/components/pos/orderFlowWords.js",
+    "admin/src/components/pos/printDesignWords.js",
+    "admin/src/components/pos/tillWords.js",
+    "api/test/till-device-pages.test.mjs",
+    "api/test/till-order-flows-words.test.mjs",
+    "api/test/till-setup-pages.test.mjs"
    ],
    "public": [
     "admin/src/components/pos/shared.jsx",
@@ -2057,7 +2076,13 @@
     "shared/qr.js",
     "shared/tax.js",
     "shared/techBoard.js",
-    "shared/techHex.js"
+    "shared/techHex.js",
+    "admin/src/components/pos/TechPage.jsx",
+    "admin/src/components/pos/deviceParts.jsx",
+    "admin/src/components/pos/deviceWords.js",
+    "admin/src/components/pos/flowParts.jsx",
+    "admin/src/components/pos/orderFlowWords.js",
+    "admin/src/components/pos/tillWords.js"
    ]
   },
   "vouchers": {

@@ -35,7 +35,7 @@ export function Section() {
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Install the app on the tablet (above).</li>
         <li>Open it and pick what the tablet is: <strong>Till</strong>, <strong>Kitchen screen</strong>, <strong>Self-order kiosk</strong> or <strong>Menu screen</strong>.</li>
-        <li>It shows a six-letter code and a QR code. Link it as any other device: scan the QR code with your phone (the installer app), or type the code in Store tech (<strong>Add a till</strong>, <strong>Add a screen</strong>, <strong>Add a kiosk</strong>) or, for a menu screen, on the Menu screens page (<strong>Add screen</strong>).</li>
+        <li>It shows a six-letter code and a QR code. Link it as any other device: scan the QR code with your phone (the installer app), or type the code in Store tech (<strong>Add a till</strong>, <strong>Add a kitchen screen</strong>, <strong>Add a kiosk</strong>) or, for a menu screen, on the Menu screens page (<strong>Add a menu screen</strong>).</li>
         <li>From then on the tablet opens that app every time it starts.</li>
       </ol>
 

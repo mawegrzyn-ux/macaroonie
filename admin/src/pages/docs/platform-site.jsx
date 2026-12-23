@@ -135,7 +135,7 @@ export function Section() {
         The demo is the office&apos;s own code built twice more, never a copy. <Mono>admin/vite.demo.config.js</Mono> builds{' '}
         <Mono>admin/demo-kiosk.html</Mono> (<Mono>src/demo/kiosk/main.jsx</Mono>): <Mono>pages/KioskDesigner.jsx</Mono> with its
         panels, <Mono>MediaLibraryModal</Mono>, <Mono>PicturePick</Mono> and the theme maker, under a{' '}
-        <Mono>MemoryRouter</Mono> and a <Mono>QueryClient</Mono>, with no Auth0. A small Vite plugin resolves every import of{' '}
+        <Mono>MemoryRouter</Mono>, a <Mono>QueryClient</Mono> and the leave question (<Mono>LeaveGuardProvider</Mono>), with no Auth0. A small Vite plugin resolves every import of{' '}
         <Mono>src/lib/api.js</Mono> to <Mono>src/demo/kiosk/demoApi.js</Mono>: the same exports, and a <Mono>useApi()</Mono>{' '}
         that answers the designer&apos;s routes in the browser (<Mono>/me</Mono> as Manage, <Mono>/venues</Mono>,{' '}
         <Mono>/pos/venues/:id/setup</Mono>, <Mono>/pos/kiosk-designs</Mono> GET, POST and PUT through{' '}
@@ -182,7 +182,7 @@ export function Section() {
         modules it loaded) builds Harbour &amp; Co&apos;s kitchen as a real flow of 15 boxes (a Splitter with a
         split-above rule, a Sleeper, a Setter, two printers, a ready board, the Pass, Packing with the packing
         check, the Floor runner screen) and three flow timers. <Mono>play(n)</Mono> replays steps 1 to n from nothing on{' '}
-        <Mono>createBench()</Mono> (<Mono>shared/pos/kitchenBench.js</Mono>, the office&apos;s Test the kitchen) with a
+        <Mono>createBench()</Mono> (<Mono>shared/pos/kitchenBench.js</Mono>, the office&apos;s test kitchen) with a
         scripted clock: orders from the till (tables with held courses, an allergy flag), the kiosk (meal deals),
         the website (one for later) and GloriaFood, then the screens&apos; bumps, ticks, a recall, a remake, a fired
         course and a collection, each through the bench as a kitchen screen or till would send it. Printing runs{' '}

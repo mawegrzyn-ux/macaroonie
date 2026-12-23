@@ -8,7 +8,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - With the internet down a kiosk pauses new orders (the hub would keep it trading); only a card order already paid is kept and sent later.
 - No promo codes, vouchers, loyalty or logins on the kiosk (automatic offers only); no age check; no upsize prompts beyond automatic combos and "Anything else?".
 - Translations are tenant-wide (one Spanish name for a dish at every venue); AI suggestions need the assistant key and count towards the monthly AI allowance.
-- The design editor has no undo beyond Discard; designs aren't versioned.
+- ~~The design editor has no undo beyond Discard~~ done 23 Dec 2026 (Counter step 11: Undo and Redo since the design was opened). Earlier versions: item 722.
 - Not tried on a real kiosk screen, with a real card terminal, with a screen reader, or in Chrome kiosk mode / Fully Kiosk.
 - Offline: ~~pictures and videos on another origin, the heartbeat on tills and kitchen screens, the pause during a deploy~~ done 23 Dec 2026 (`docs/claude/areas/kiosk.md`, Any screen, online or off). What is left is in item 700.
 - Words-only choices (19 Oct 2026) show the description on cards only (no room in a circle, an oval or a hexagon); a long choice name is cut after three lines. Centred applies to grids and honeycombs only: the list fills the width and the slider and wheel are centred anyway.
@@ -83,7 +83,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The Visits tab still counts every visit in the days for its total and shows at most the newest 200.
 
 **722. Copies of kiosk designs have no screen yet** *(noted 23 Dec 2026, for `kiosk.design-undo`)*
-- `kiosk_design_versions` holds every saved state of a design since migration 401 (and each design as it was then), with who saved it and when. No route lists them, and the designer has no undo or earlier versions: that story's to build. A renamed design leaves a copy too. A deleted design's copies no longer say which design they were (`design_id` is null).
+- `kiosk_design_versions` holds every saved state of a design since migration 401 (and each design as it was then), with who saved it and when. No route lists them: the designer's Undo (23 Dec 2026) goes back only to when the design was opened, and earlier versions are that story's to build. A renamed design leaves a copy too. A deleted design's copies no longer say which design they were (`design_id` is null).
 
 **723. Kiosk visits on a real kiosk, and the playback with a screen reader: not tried** *(from item 33, 23 Dec 2026)*
 - A real kiosk for a full day. 1: pick a kiosk at a busy location, note its free storage (the device's settings) at opening. 2: let guests use it all day; at about noon switch its Wi-Fi off for 30 minutes, then on. 3: at closing, compare Kiosk analytics (Today, that kiosk) with the kiosk's own orders in Till reports: the ordered visits should match. Without a venue hub a kiosk takes no new orders while its Wi-Fi is off; visits made then wait on it (up to 40; more are dropped, oldest first) and are sent once it is back. 4: note the free storage again. 5: open three visits, one from around the time the Wi-Fi was off, and play them back; check Screen under This visit against the kiosk's data sheet.

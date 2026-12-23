@@ -11,10 +11,12 @@ import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ColourPicker } from '@/components/ColourPicker'
+import { useOfficeVenue } from '@/components/layout/venue'
+import { errorText, inputCls } from '@/components/kit'
 import { SCREEN_LAYOUT_CSS, boardContext, renderBoardHtml, screenFontsUrl, boardFonts, blockTech } from '@shared/screenLayout.js'
 import { nextTileChange } from '@shared/techBoard.js'
 
-export const errorText = e => e?.body?.error || e?.message || 'Something went wrong'
+export { errorText }
 
 // The renderer's CSS, once, while any board is on the page.
 let cssUsers = 0
@@ -66,10 +68,12 @@ export function useScreenData({ version = 'live', venueId = '' } = {}) {
   })
 }
 
-/** The location picked on the Menu screens and Screen walls pages ('' = every location), remembered per browser. */
+/** Where a venue picked outside the office (no bar above the page there) is kept in this browser. */
 export const SCREENS_PLACE_KEY = 'maca_screens_venue'
-export function rememberedPlace() {
-  try { return localStorage.getItem(SCREENS_PLACE_KEY) || '' } catch { return '' }
+/** The venue a board or a playlist, which every venue shares, is drawn as at: the one the office works at. */
+export function useSeenAt(venues) {
+  const office = useOfficeVenue()
+  return venues.find(v => v.id === office?.venueId) || (venues.length === 1 ? venues[0] : null)
 }
 
 /** Does any of these layouts have a Store status block? */
@@ -129,11 +133,11 @@ export function usePreviewTech(venueId, { example = null } = {}) {
  * kit on its screens; the marked example when the read failed.
  */
 export function previewTechWords(tech) {
-  if (tech?.failed) return 'in Store status blocks, example kit, marked as such: its kit couldn\'t be read just now'
+  if (tech?.failed) return 'in Store status, example kit, marked as such: its kit couldn\'t be read just now'
   if (tech?.kit === false) {
-    return 'in Store status blocks, its menu screens; your role can\'t see the tills and other kit (Store tech), so a block that shows them on its screens draws example kit here, marked as such'
+    return 'in Store status, its menu screens; your role can\'t see the tills and other kit (Store tech), so a board that shows them on its screens draws example kit here, marked as such'
   }
-  return 'in Store status blocks, its kit as Store tech > Device status shows it'
+  return 'in Store status, its kit as Store tech > Device status shows it'
 }
 
 /**
@@ -163,17 +167,6 @@ export function BoardPreview({ design, data, tech = null, width = 240, className
   )
 }
 
-export function relTime(iso) {
-  if (!iso) return 'never'
-  const secs = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
-  if (secs < 60) return 'just now'
-  const mins = Math.round(secs / 60)
-  if (mins < 60) return `${mins} min ago`
-  const hrs = Math.round(mins / 60)
-  if (hrs < 48) return `${hrs} h ago`
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
-
 /** Re-render every `ms` (online state, clocks). */
 export function useTick(ms = 30_000) {
   const [, set] = useState(0)
@@ -182,15 +175,15 @@ export function useTick(ms = 30_000) {
 
 export const ROTATIONS = [
   { value: 0, label: 'Upright' },
-  { value: 90, label: 'Turned right' },
+  { value: 90, label: 'On its side, turned right' },
   { value: 180, label: 'Upside down' },
-  { value: 270, label: 'Turned left' },
+  { value: 270, label: 'On its side, turned left' },
 ]
 
 export const FITS = [
-  { value: 'contain', label: 'Fit (bars if the shape differs)' },
-  { value: 'cover', label: 'Fill (crop the edges)' },
-  { value: 'stretch', label: 'Stretch' },
+  { value: 'contain', label: 'Show all of it, with bars' },
+  { value: 'cover', label: 'Fill the screen, losing the edges' },
+  { value: 'stretch', label: 'Stretch it to fit' },
 ]
 
 /** A board colour: the website theme's colours, then a custom one; `optional` allows none (null), `clear` See-through. */
@@ -205,7 +198,7 @@ export function PxBox({ label, value, onChange, min = 0, max = 10000, suffix = '
   useEffect(() => { if (!focused) setText(value == null ? '' : String(value)) }, [value, focused])
   return (
     <label className={cn('block', className)}>
-      {label && <span className="block text-[11px] text-muted-foreground mb-0.5">{label}</span>}
+      {label && <span className="block text-sm font-medium mb-1">{label}</span>}
       <span className="flex items-center gap-1">
         <input inputMode="numeric" value={text}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
@@ -215,8 +208,8 @@ export function PxBox({ label, value, onChange, min = 0, max = 10000, suffix = '
             const n = Number(t)
             if (t !== '' && t !== '-' && Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))))
           }}
-          className="w-full min-w-0 h-10 rounded-md border bg-background px-2 text-sm tabular-nums touch-manipulation" />
-        {suffix && <span className="text-xs text-muted-foreground">{suffix}</span>}
+          className={cn(inputCls, 'min-w-0 px-2 tabular-nums')} />
+        {suffix && <span className="text-sm text-muted-foreground">{suffix}</span>}
       </span>
     </label>
   )

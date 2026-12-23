@@ -251,9 +251,9 @@ const CODE_APPS = [...DEVICE_APPS, 'hub']
 
 async function requireDevice(req, reply) {
   const m = /^Device ([0-9a-f-]{36})\.([A-Za-z0-9_-]{20,})$/i.exec(req.headers.authorization || '')
-  if (!m) return reply.code(401).send({ error: 'This till isn\'t paired', code: 'not_paired' })
+  if (!m) return reply.code(401).send({ error: 'This till isn\'t linked', code: 'not_paired' })
   const d = await verifyDevice(m[1], m[2])
-  if (!d) return reply.code(401).send({ error: 'This till isn\'t paired (or was removed)', code: 'not_paired' })
+  if (!d) return reply.code(401).send({ error: 'This till isn\'t linked (or was removed)', code: 'not_paired' })
   if (!d.pos_enabled) return reply.code(403).send({ error: 'The till is switched off for this restaurant', code: 'pos_off' })
   // A kiosk is a public screen: it reads its own config and sends its own
   // orders, nothing else (no other checks, reports, print queue or sold out).

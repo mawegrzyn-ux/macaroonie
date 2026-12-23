@@ -18,10 +18,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Play, Pause, SkipForward, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { Btn, Pick } from '@/components/kit'
 import {
   boardContext, renderBoardHtml, transitionFrames, startBoardMotion, wallRegion, TRANSITIONS, DEFAULT_TRANSITION_MS,
 } from '@shared/screenLayout.js'
-import { useScreenCss, useBoardFonts, useScreenData, BoardPreview, usePreviewTech, hasTechBlock, rememberedPlace, previewTechWords } from './shared'
+import { useScreenCss, useBoardFonts, useScreenData, BoardPreview, usePreviewTech, hasTechBlock, previewTechWords, useSeenAt } from './shared'
 
 const PREVIEW_SECS = 5
 
@@ -47,8 +48,9 @@ export function PlaylistPreview({ items, shownAt = [], onlyVenue = null, width =
   const { data: designs, isLoading } = useFullDesigns(items.map(i => i.design_id))
   const choices = shownAt.length ? shownAt : onlyVenue ? [onlyVenue] : []
   const [picked, setPicked] = useState('')
+  const here = useSeenAt(choices)
   const venueId = choices.some(v => v.id === picked) ? picked
-    : (choices.find(v => v.id === rememberedPlace()) || choices[0])?.id || ''
+    : (here || choices[0])?.id || ''
   const venueName = choices.find(v => v.id === venueId)?.name
   const withTech = hasTechBlock(...(designs || []).filter(Boolean).map(d => d.layout))
   const tech = usePreviewTech(withTech ? venueId : '')
@@ -122,42 +124,30 @@ export function PlaylistPreview({ items, shownAt = [], onlyVenue = null, width =
 
   const transitionLabel = TRANSITIONS.find(t => t.key === (item?.transition || 'fade'))?.label
   return (
-    <div className="rounded-lg border p-3 space-y-2" data-testid="playlist-preview">
+    <div className="space-y-2" data-testid="playlist-preview">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-medium flex-1 min-w-[140px]">Preview</p>
-        <button type="button" onClick={() => setPlaying(p => !p)} disabled={items.length < 2}
-          className={cn('inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border text-sm touch-manipulation disabled:opacity-50',
-            playing ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted')}>
-          {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />} {playing ? 'Pause' : 'Play'}
-        </button>
-        <button type="button" onClick={() => setStep(x => x + 1)} disabled={items.length < 2} title="Next board"
-          className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border text-sm hover:bg-muted touch-manipulation disabled:opacity-50">
-          <SkipForward className="w-4 h-4" /> Next
-        </button>
+        <Btn onClick={() => setPlaying(p => !p)} disabled={items.length < 2}>{playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />} {playing ? 'Pause' : 'Play'}</Btn>
+        <Btn onClick={() => setStep(x => x + 1)} disabled={items.length < 2}><SkipForward className="w-4 h-4" /> Next board</Btn>
         {choices.length > 1 && (
-          <label className="inline-flex items-center gap-1.5 text-sm">
-            <span className="text-muted-foreground">As at</span>
-            <select value={venueId} onChange={e => setPicked(e.target.value)} data-testid="playlist-preview-venue" aria-label="Show the preview as at"
-              className="h-12 rounded-lg border bg-background px-2 text-sm touch-manipulation max-w-[180px]">
-              {choices.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
+          <label className="inline-flex items-center gap-2 text-sm">As at
+            <Pick value={venueId} onChange={setPicked} label="Show the preview as at" data-testid="playlist-preview-venue" className="max-w-[180px]" options={choices.map(v => ({ value: v.id, label: v.name }))} />
           </label>
         )}
       </div>
-      <div className="flex justify-center">
+      <div>
         <div ref={boxRef} className="relative overflow-hidden rounded-md bg-black" style={{ width: boxW, height: boxH }} aria-hidden>
           {isLoading && <div className="absolute inset-0 flex items-center justify-center text-white/60"><Loader2 className="w-4 h-4 animate-spin" /></div>}
         </div>
       </div>
       <p className="text-xs text-muted-foreground" data-testid="playlist-preview-label">
         Board {index + 1} of {items.length}{byId[item?.design_id] ? `: ${byId[item.design_id].name}` : ''}
-        {step > 0 && transitionLabel ? ` · came on with ${transitionLabel.toLowerCase()}` : ''}.
-        {' '}The preview shows each board for up to {PREVIEW_SECS} seconds; screens use the times you set.
+        {step > 0 && transitionLabel ? `, came on with ${transitionLabel.toLowerCase()}` : ''}.
+        {' '}Each shows for up to {PREVIEW_SECS} seconds here. Screens keep the times you set.
       </p>
       <p className="text-xs text-muted-foreground" data-testid="playlist-preview-venue-note">
         {venueName
-          ? (choices.length > 1 ? 'Shown as at the location picked: ' : 'Shown as at ' + venueName + ': ') + 'its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) : '') + '.'
-          : 'Not on a screen yet' + (withTech ? ': Store status blocks show example kit, marked as such.' : '.')}
+          ? 'As at ' + venueName + ', with its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) : '') + '.'
+          : 'Not on a screen yet' + (withTech ? ', so Store status parts show example kit, marked as such.' : '.')}
       </p>
     </div>
   )
@@ -182,7 +172,7 @@ export function WallPreview({ design, venueId = '', cols, rows, gap, labels = {}
         return (
           <div key={col + ':' + row} className="absolute flex items-start justify-start p-1"
             style={{ left: r.x * s, top: r.y * s, width: r.w * s, height: r.h * s, outline: '2px dashed rgba(255,196,0,0.9)', outlineOffset: -1 }}>
-            <span className={cn('rounded px-1.5 py-0.5 text-[11px] font-medium', label ? 'bg-black/75 text-amber-300' : 'bg-black/50 text-white/70')}>
+            <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', label ? 'bg-black/75 text-amber-300' : 'bg-black/50 text-white/70')}>
               {label || 'No screen'}
             </span>
           </div>

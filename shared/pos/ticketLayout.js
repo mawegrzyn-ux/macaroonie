@@ -91,7 +91,7 @@ export const BLOCK_TYPES = {
   },
   receipt: {
     logo: { label: 'Logo', hint: 'A picture from the Media library, printed in black and white.', opts: { media_url: null, width_mm: 40, align: 'center', dither: true, bitmap: null } },
-    venue: { label: 'Location name and address', hint: 'From Store tech > Receipts and payments: receipt name, address and VAT number.', opts: { name: true, address: true, vat: true, size: 'big' } },
+    venue: { label: 'Venue name and address', hint: 'From Store tech > Receipts and payments: receipt name, address and VAT number.', opts: { name: true, address: true, vat: true, size: 'big' } },
     heading: { label: 'Receipt or bill heading', hint: 'Words over the details, different on a bill and a receipt.', opts: { receipt_text: '', bill_text: 'BILL - NOT A RECEIPT', size: 'normal' } },
     title: { label: 'Order title', hint: 'A big order number, tent or table, for counter and kiosk orders.', opts: { main: 'auto', size: 'big', invert: false } },
     details: { label: 'Details', hint: 'Table, check, server, covers, order type, tent, date and time.', opts: { fields: ['where', 'check', 'server', 'covers', 'type', 'tent', 'date'] } },

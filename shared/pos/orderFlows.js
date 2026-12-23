@@ -412,7 +412,7 @@ export function flowProblems(f) {
   if (!f.apps.length) out.push({ code: 'apps', message: 'Pick where the flow runs: tills, kiosks or online ordering' })
   if (f.till_ids && !f.till_ids.length) out.push({ code: 'tills', message: 'Pick at least one till, or let it run on every till' })
   if (f.kiosk_ids && !f.kiosk_ids.length) out.push({ code: 'kiosks', message: 'Pick at least one kiosk, or let it run on every kiosk' })
-  if (f.venue_ids && !f.venue_ids.length) out.push({ code: 'venues', message: 'Pick at least one location, or let it run everywhere' })
+  if (f.venue_ids && !f.venue_ids.length) out.push({ code: 'venues', message: 'Pick at least one venue, or let it run everywhere' })
   if (f.kind === 'ask') {
     if (!f.ask?.title) out.push({ code: 'ask_title', message: 'The prompt needs a question, e.g. "Add a drink?"' })
     if (!f.ask?.item_ids?.length) out.push({ code: 'ask_choices', message: 'Pick the dishes the prompt offers' })
@@ -455,20 +455,20 @@ export function flowWarnings(f, { channels = null, tills = null, kiosks = null, 
     for (const n of m.stream_names) {
       const at = channels[channelKey(n)] || []
       if (!at.some(v => f.venue_ids == null || f.venue_ids.includes(v))) {
-        out.push({ code: 'no_channel', message: 'No location it runs at has a channel called ' + n })
+        out.push({ code: 'no_channel', message: 'No venue it runs at has a revenue stream called ' + n })
       }
     }
   }
   if (tills && f.till_ids && f.venue_ids) {
     const away = f.till_ids.filter(id => tills[id] && !f.venue_ids.includes(tills[id]))
     if (away.length) {
-      out.push({ code: 'tills_elsewhere', message: (away.length === 1 ? 'A till it names is' : away.length + ' tills it names are') + ' at a location it doesn\'t run at' })
+      out.push({ code: 'tills_elsewhere', message: (away.length === 1 ? 'A till it names is' : away.length + ' tills it names are') + ' at a venue it doesn\'t run at' })
     }
   }
   if (kiosks && f.kiosk_ids && f.venue_ids) {
     const away = f.kiosk_ids.filter(id => kiosks[id] && !f.venue_ids.includes(kiosks[id]))
     if (away.length) {
-      out.push({ code: 'kiosks_elsewhere', message: (away.length === 1 ? 'A kiosk it names is' : away.length + ' kiosks it names are') + ' at a location it doesn\'t run at' })
+      out.push({ code: 'kiosks_elsewhere', message: (away.length === 1 ? 'A kiosk it names is' : away.length + ' kiosks it names are') + ' at a venue it doesn\'t run at' })
     }
   }
   if (f.kind === 'add' && choices) {
@@ -888,9 +888,9 @@ export function flowAppsText(f) {
  * till · every kiosk · online ordering".
  */
 export function flowWhereText(f, names = {}) {
-  const places = f.venue_ids == null ? 'Every location' : f.venue_ids.length
-    ? orList(f.venue_ids.map(id => nameOf(names, 'venues', id, 'a location no longer there')), 'and')
-    : 'No location'
+  const places = f.venue_ids == null ? 'Every venue' : f.venue_ids.length
+    ? orList(f.venue_ids.map(id => nameOf(names, 'venues', id, 'a venue no longer there')), 'and')
+    : 'No venue'
   const parts = []
   if (f.apps.includes('till')) {
     parts.push(f.till_ids == null ? 'every till' : f.till_ids.length

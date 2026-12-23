@@ -16,6 +16,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { installDropGuard } from '@/lib/fileDrop'
 import KioskDesigner from '@/pages/KioskDesigner'
+import { LeaveGuardProvider, useLeaveGuardRoot } from '@/components/layout/leaveGuard'
 import { getDemo } from './demoStore.js'
 import { startKioskBridge } from './bridge.js'
 import { picturesReady } from './demoPictures.js'
@@ -43,8 +44,11 @@ const queryClient = new QueryClient({
 // and its media picker are made for 1015 px and up.
 function Demo() {
   const phone = usePhone()
+  // The question before leaving a design that isn't saved, which the office's shell asks there.
+  const { ask, question } = useLeaveGuardRoot()
   if (phone) return <PhoneDemo />
   return (
+    <LeaveGuardProvider value={ask}>
     <div className="h-full flex flex-col">
       <DemoBar />
       <div className="flex-1 min-h-0">
@@ -54,6 +58,8 @@ function Demo() {
         </Routes>
       </div>
     </div>
+    {question}
+    </LeaveGuardProvider>
   )
 }
 

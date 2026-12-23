@@ -758,7 +758,7 @@ export function Section() {
       <P>
         <strong>Make a theme</strong> builds a whole look (colours, fonts, corners and capitals)
         from a picture and a few words. It is on the Brand &amp; theme page (Theme ideas),
-        in the kiosk designer (Brand), in the menu screen designer (Board &gt; Theme maker) and
+        in the kiosk designer (Colours, logo and fonts), in the menu screen designer (Board settings) and
         in the printed menu designer (Page setup &gt; Colours). You need Manage on that page.
       </P>
       <DataTable
