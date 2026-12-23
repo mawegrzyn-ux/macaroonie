@@ -141,6 +141,33 @@ export function unitNameProblem(name, item, { except = null } = {}) {
 }
 
 /**
+ * The units recipe lines use that their item has no size for (inventory.item-sizes-in-bulk), each
+ * item and unit once: [{ item_id, item, base_unit, unit, recipes: [names], lines }], the most lines
+ * first. recipes: Map or object of recipes with lines; items: Map or object id -> item with units.
+ * What toBase() can't turn into the base unit is a gap in every recipe costed from it.
+ */
+export function missingSizes(recipes, items) {
+  const out = new Map()
+  const all = recipes instanceof Map ? [...recipes.values()] : Object.values(recipes || {})
+  for (const r of all) {
+    if (r.is_active === false) continue
+    for (const l of r.lines || []) {
+      if (!l.item_id) continue
+      const item = get(items, l.item_id)
+      if (!item) continue
+      const conv = toBase(l.qty ?? 1, l.unit, item)
+      if (!conv.problem || !String(l.unit || '').trim()) continue
+      const unit = String(l.unit).trim()
+      const k = item.id + '|' + unit.toLowerCase()
+      const hit = out.get(k) || out.set(k, { item_id: item.id, item: item.name, base_unit: item.base_unit, unit, recipes: [], lines: 0 }).get(k)
+      hit.lines++
+      if (!hit.recipes.includes(r.name)) hit.recipes.push(r.name)
+    }
+  }
+  return [...out.values()].sort((a, b) => b.lines - a.lines || a.item.localeCompare(b.item) || a.unit.localeCompare(b.unit))
+}
+
+/**
  * A quantity in a unit as the item's base unit. A standard unit of the same
  * kind converts by its factor (2 kg = 2000 g); otherwise the item's own unit
  * of that name (1 slice = 20 g; "each" for an item kept in grams). Anything
@@ -177,7 +204,9 @@ export const asBought = (usable, yieldPct) => round6(num(usable) / (num(yieldPct
  * quote_id, supplier_name, pack_label, pack_price, pack_base_qty, at,
  * received, problem }. problem: 'no_price' (standard: no supplier price),
  * 'no_receipts' (last, average: nothing received there in the item's base
- * unit) or 'no_recent' (average: nothing received there in the last
+ * unit), 'old_unit' (inventory.recipe-page-tidy: none in its base unit, but
+ * deliveries booked in before it changed, data.old_units: item -> units;
+ * old_units on the answer) or 'no_recent' (average: nothing received there in the last
  * AVERAGE_DAYS days, only before). With data.paid (a venue's stock ledger,
  * inventory.paid-cost-follows-stock) last and average at a venue are read
  * from it: the weighted average carried through the ledger and the last paid
@@ -193,24 +222,27 @@ export function itemCost(item, venueId, data = {}, basis = 'standard') {
   })
   if (!item) return out(null)
   if (basis === 'last' || basis === 'average') {
+    // inventory.recipe-page-tidy: nothing paid in the item's base unit, but deliveries in an old one (data.old_units).
+    const oldUnits = get(data.old_units, item.id) || []
+    const none = () => out(null, oldUnits.length ? { problem: 'old_unit', old_units: oldUnits } : {})
     // At a venue, what was paid carried through its stock ledger (data.paid: venue|item ->
     // paidLedger()'s reading, loaded by costingSvc's loadCosting()): the weighted average, following
     // transfers in and returns as credited, and the last paid (a delivery's or a transfer in's).
     const led = venueId != null && data.paid ? get(data.paid, venueId + '|' + item.id) : undefined
     if (led !== undefined) {
-      if (!led) return out(null)
+      if (!led) return none()
       if (basis === 'last') {
-        if (led.last == null) return out(null)
+        if (led.last == null) return none()
         return out(led.last, { how: led.last_from === 'transfer_in' ? 'transfer' : 'last', at: led.last_at ?? null, received: 1 })
       }
-      if (led.average == null) return out(null)
+      if (led.average == null) return none()
       return out(led.average, { how: 'average', received: 1 })
     }
     // A pack size in another unit (booked in before the item's base unit changed) is no price per base unit.
     const all = (get(data.receipts, item.id) || []).filter(r => num(r.packs) > 0 && num(r.pack_base_qty) > 0
       && (r.base_unit == null || r.base_unit === item.base_unit))
     const here = venueId != null ? all.filter(r => r.venue_id === venueId) : all
-    if (!here.length) return out(null)
+    if (!here.length) return none()
     const time = r => new Date(r.at).getTime()
     if (basis === 'last') {
       const last = here.reduce((a, r) => (time(r) > time(a) ? r : a))
@@ -277,6 +309,7 @@ const FIX = {
   no_price: n => 'Add a supplier price for ' + n + ' on the Inventory page.',
   no_receipts: n => 'Nothing of ' + n + ' has been booked in here yet: cost it at the standard price, or book a delivery in.',
   no_recent: n => 'Nothing of ' + n + ' has been booked in here in the last ' + AVERAGE_DAYS + ' days: cost it on last paid or the standard price, or book a delivery in.',
+  old_unit: (n, units, item) => 'The deliveries of ' + n + ' here were booked in ' + ((units || []).join(' or ') || 'another unit') + ', before it was counted in ' + (item?.base_unit || 'its unit now') + ': cost it at the standard price until a delivery is booked in ' + (item?.base_unit || 'its unit now') + '.',
   no_unit: (n, unit, item) => 'Give ' + n + ' a size for ' + unit + ' (its units on the Inventory page), or use ' + (unitChoices(item).join(', ') || 'its own unit') + '.',
   sub_unit: (n, unit, sub) => 'Use ' + n + ' in ' + (recipeUnitChoices(sub).join(', ') || 'what it is made in') + '.',
   missing: () => 'Take the line out, or pick what it should be.',
@@ -293,6 +326,7 @@ const NO_COST = {
   no_price: (n, venueId) => n + ' has no supplier price' + (venueId ? ' here' : ''),
   no_receipts: n => 'Nothing of ' + n + ' has been booked in here yet',
   no_recent: n => 'Nothing of ' + n + ' has been booked in here in the last ' + AVERAGE_DAYS + ' days',
+  old_unit: n => 'Nothing of ' + n + ' has been booked in here in its unit now: its deliveries were in another unit',
 }
 
 // Who writes the drafts that wait for a person's check (recipes.source, migration 304).
@@ -377,7 +411,7 @@ export function recipeCost(recipe, ctx = {}, state = null) {
       row.source = c
       if (c.per_base == null) {
         row.problem = c.problem
-        gaps.push(gap(l, i, c.problem, NO_COST[c.problem](item.name, venueId), FIX[c.problem](item.name)))
+        gaps.push(gap(l, i, c.problem, NO_COST[c.problem](item.name, venueId), FIX[c.problem](item.name, c.old_units, item)))
         return row
       }
       row.per_base = c.per_base
@@ -1833,7 +1867,12 @@ export function soldState(sold, ctx = {}) {
     else if (g.option_id) add({ kind: 'option', option_id: g.option_id, text: g.text + '. ' + g.fix })
     else add({ kind: 'recipe', recipe_id: g.recipe_id ?? null, text: g.text + '. ' + g.fix })
   }
+  // inventory.coverage-by-picks: what was picked with the sale (a till's option ids, an online order's by
+  // their words), when known. An option nobody picked with it is no gap of the sale; a dish's own one-off
+  // option (matched by its label) still counts as offered.
+  const picked = pickedOf(sold, dish)
   for (const o of optionGaps(dish, ctx)) {
+    if (picked && ownOptionLabel(o.option_id) == null && !picked.has(o.option_id)) continue
     add({ kind: 'option', option_id: o.option_id, text: (o.group ? o.group + ': ' : '') + o.label + ' needs a rule (' + o.text.charAt(0).toLowerCase() + o.text.slice(1) + '). Give it one on the Recipes page, Options tab.' })
   }
   // Nothing in it could be costed, with no gap to say why (a meal deal none of whose choices is found).
@@ -1846,6 +1885,24 @@ export function soldState(sold, ctx = {}) {
   if (!fixes.length) return { state: 'costed', reason: null, why: dc.why, recipe, fixes }
   return { state: 'uncosted', reason: fixes[0].kind, why: dc.why, recipe, fixes }
 }
+
+/**
+ * The options picked with a sold dish (inventory.coverage-by-picks): a Set of
+ * option ids, from the till's (sold.picked) or an online order's words
+ * (sold.picked_labels, matched as matchOptions() matches them), or null when
+ * the sale doesn't say (another till's line), so every offered option counts.
+ */
+export function pickedOf(sold, dish) {
+  if (Array.isArray(sold?.picked)) return new Set(sold.picked)
+  if (Array.isArray(sold?.picked_labels)) {
+    // An option whose words match nothing now (renamed, taken off): not known, so every offered option counts.
+    const m = matchOptions(dish, sold.picked_labels)
+    return m.unmatched.length ? null : new Set(m.options.map(o => o.option_id))
+  }
+  return null
+}
+// What a sale's picks are, in a key: sales that picked the same are judged once.
+const pickedKey = r => (Array.isArray(r.picked) ? 'p:' + r.picked.join(',') : Array.isArray(r.picked_labels) ? 'l:' + r.picked_labels.map(x => (x.group || '') + '|' + x.label).sort().join(',') : '')
 
 const emptySums = () => ({ total_pence: 0, costed_pence: 0, uncosted_pence: 0, left_out_pence: 0, qty: 0 })
 /** The share costed, in percent to one place: the item mapping's coverage rule. */
@@ -1879,7 +1936,7 @@ export function salesCoverage(rows, ctxFor, { judged = null } = {}) {
     const qty = num(r.qty)
     // A line with no dish by its name: another till's (to map) apart from our own open items (left out).
     const dishKey = r.dish_id || (r.channel === 'imported' ? 'name:' : 'open:') + lower(r.name)
-    const key = [dishKey, r.venue_id, r.revenue_stream_id, r.order_type_id, r.dish_id ? '' : r.mapping].join('|')
+    const key = [dishKey, r.venue_id, r.revenue_stream_id, r.order_type_id, r.dish_id ? '' : r.mapping, pickedKey(r)].join('|')
     let st = seen.get(key)
     if (!st) {
       const ctx = ctxFor(r.venue_id ?? null)

@@ -38,11 +38,16 @@ export function Section() {
         &quot;free from&quot;: the row says so in amber.
       </P>
       <P>
-        With Pepper switched on, <strong>Read the spec sheet</strong> takes a PDF or a photo of the sheet or the label.
+        With Pepper switched on, <strong>Read the spec sheet</strong> takes a PDF, a photo of the sheet or the label, a Word
+        file (.docx) or a spreadsheet (Excel or CSV).
         Pepper answers each of the 14 with contains, may contain, free from or not said, with the words it read. Tap{' '}
         <strong>Use this reading</strong> to put it in the form, check it against the sheet (anything the sheet
         didn&apos;t mention is set to No: look at those), then Save. Nothing is saved until you do, and the file isn&apos;t
         kept. Putting allergens in needs Purchasing setup manage, and Pepper offers to read a sheet only to people who have it.
+        When the sheet has a nutrition table, Pepper also reads the energy (kcal per 100 g, per 100 ml, or each): tick{' '}
+        <strong>Also save ... as the item&apos;s energy</strong> and it is saved on the inventory item with the allergens, for
+        the calorie check. It is ticked when the item has no energy yet, and offered only when the sheet&apos;s figure fits how
+        the item is counted.
       </P>
       <H3>The Allergens tab</H3>
       <P>

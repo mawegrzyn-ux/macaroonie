@@ -1090,6 +1090,13 @@ export function bundleLayout(parts, { aspect = 4 / 3, inset = 0 } = {}) {
   }))
 }
 
+// A picture's or video's absolute address, or null when it isn't one (http, https).
+function mediaUrl(u, origin) {
+  let url
+  try { url = new URL(u, origin) } catch { return null }
+  return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+}
+
 // Below the kiosk-images cache's maxEntries (pos/vite.config.js), so saving
 // every picture never pushes out the ones saved first.
 export const MAX_SAVED_PICTURES = 1800
@@ -1099,16 +1106,15 @@ export const MAX_SAVED_PICTURES = 1800
  * (pos/src/kiosk/photos.js): the logo, start screen pictures (not videos),
  * and every image_url / logo_url / photo_url anywhere in the config (dishes, sections,
  * option and combo choices, banners, featured tiles, section tiles, order
- * type cards). Absolute URLs on the kiosk's own origin only (the service
- * worker keeps only those), each once, design first, at most MAX_SAVED_PICTURES.
+ * type cards). Absolute http(s) URLs, on the kiosk's own origin and on others
+ * (cloud storage), each once, design first, at most MAX_SAVED_PICTURES.
  */
 export function configImages(config, origin) {
   const out = new Set()
   const add = u => {
     if (typeof u !== 'string' || !u || u.startsWith('data:')) return
-    let url
-    try { url = new URL(u, origin) } catch { return }
-    if (url.origin === origin) out.add(url.href)
+    const url = mediaUrl(u, origin)
+    if (url) out.add(url)
   }
   const walk = (v, depth) => {
     if (!v || typeof v !== 'object' || depth > 12) return
@@ -1132,9 +1138,9 @@ export const MAX_SAVED_VIDEOS = 22
 /**
  * The videos a kiosk design plays (start screen, the reach band and the
  * home page's banners), for keeping them on the device
- * (pos/src/kiosk/photos.js, the kiosk-videos cache): absolute URLs on the
- * kiosk's own origin only, each once, in the design's order, at most
- * MAX_SAVED_VIDEOS.
+ * (pos/src/kiosk/photos.js, the kiosk-videos cache): absolute http(s) URLs,
+ * on the kiosk's own origin and on others (cloud storage), each once, in the
+ * design's order, at most MAX_SAVED_VIDEOS.
  */
 export function configVideos(config, origin) {
   const out = new Set()
@@ -1142,12 +1148,29 @@ export function configVideos(config, origin) {
   const list = [...(d?.start?.media || []), ...(d?.behaviour?.reach_media || [])].filter(m => m?.type === 'video').map(m => m.url)
   for (const b of d?.menu?.banners || []) if (b?.type === 'video') list.push(b.video_url)
   for (const u of list) {
-    if (typeof u !== 'string' || !u) continue
-    let url
-    try { url = new URL(u, origin) } catch { continue }
-    if (url.origin === origin) out.add(url.href)
+    const url = typeof u === 'string' && u ? mediaUrl(u, origin) : null
+    if (url) out.add(url)
   }
   return [...out].slice(0, MAX_SAVED_VIDEOS)
+}
+
+// A kiosk keeps each video whole (up to 150 MB each in Media, 22 a design),
+// so they get a budget, and some of the browser's storage is left alone for
+// the menu, its pictures and orders waiting to be sent.
+export const MAX_SAVED_VIDEO_BYTES = 1024 * 1024 * 1024
+export const SPARE_STORAGE_BYTES = 200 * 1024 * 1024
+
+/**
+ * How many bytes a kiosk may still use for a video: what is left of the
+ * budget once `kept` bytes of videos are on the device, and of what the
+ * browser allows this address ({ quota, usage } from
+ * navigator.storage.estimate(); unknown: the budget alone).
+ */
+export function videoRoom(kept = 0, estimate = null) {
+  const budget = MAX_SAVED_VIDEO_BYTES - (Number(kept) || 0)
+  const quota = Number(estimate?.quota) || 0
+  const free = quota > 0 ? quota - (Number(estimate.usage) || 0) - SPARE_STORAGE_BYTES : budget
+  return Math.max(0, Math.min(budget, free))
 }
 
 // ── The kiosk on a screen unlike the design's ────────────────────
@@ -1155,7 +1178,7 @@ export function configVideos(config, origin) {
 // shape the kiosk keeps the design's shape, as big as fits and centred, with
 // bars at the sides or above and below (kioskBox()), unless the design says
 // to fill the screen. On a screen of another size the page is zoomed (the
-// viewport tag, pos/src/kiosk/viewport.js) so the kiosk is laid out at the
+// viewport tag, or CSS where a browser ignores it: pos/src/kiosk/viewport.js) so the kiosk is laid out at the
 // design's size and shown smaller or bigger (kioskZoom()): kiosk.css sizes
 // follow the kiosk's own box (cqmin) with finger-sized minimums and caps, so
 // without the zoom a phone would look zoomed in and a big screen sparse.
@@ -1421,7 +1444,8 @@ export function kioskLine(config, entry, check, id, ctx = null) {
  *   preview's pretend reader), lines.sent, check.closed; for pay at the
  *   counter: lines.sent only when the design sends counter orders straight
  *   away (send).
- * opts: { device, checkId, newId(), at, order_type_id, name, tent,
+ * opts: { device, checkId, newId(), at, start (the events of an earlier try at
+ * this same order: used as they are), order_type_id, name, tent,
  *         number, order_no (the kiosk's own, shared/pos/numbers.js), payment: { id?, card_payment_id?, ref, label } | null, send, receipt,
  *         voucher: { hold_id, payment_id, amount, label } | null (a gift voucher held for this check: it pays
  *         first; a card payment pays what is left, and an order without one closes only when the voucher covers it),
@@ -1435,23 +1459,27 @@ export function kioskOrder(config, basket, opts) {
   const ev = (type, payload) => ({ ...base, id: newId(), type, payload })
   const streamId = config.stream?.id || null
   const off = opts.flows_off && Object.keys(opts.flows_off).length ? opts.flows_off : null
-  const opened = ev('check.opened', {
+  // The same order tried before and maybe on the till already (opts.start, its
+  // events): the same events again, never the dishes a second time, and what
+  // comes after them.
+  const start = asList(opts.start)
+  const opened = start.length ? null : ev('check.opened', {
     mode: 'counter', revenue_stream_id: streamId, order_type_id: opts.order_type_id || null,
     tab_name: text(opts.name, 80), tent: text(opts.tent, 20),
     number: opts.number ?? null, order_no: opts.order_no ?? null, number_code: device.short_code || null,
     ...(off ? { flows_off: off } : {}),
   })
-  const events = [opened]
+  const events = start.length ? [...start] : [opened]
   const check = { id: checkId, revenue_stream_id: streamId, order_type_id: opts.order_type_id || null }
   const ctx = comboCtx(config)
-  for (const [index, entry] of asList(basket).entries()) {
+  for (const [index, entry] of (start.length ? [] : asList(basket)).entries()) {
     const r = kioskLine(config, entry, check, newId(), ctx)
     if (!r.ok) return { ok: false, error: r.error, index }
     events.push(ev('line.added', { line: r.line }))
   }
   // Order flows: their charges, and the prompts the guest answered.
-  for (const x of opts.charges || []) events.push(ev('charge.added', { charge: x }))
-  for (const [flowId, a] of Object.entries(opts.asked || {})) {
+  for (const x of (start.length ? [] : opts.charges || [])) events.push(ev('charge.added', { charge: x }))
+  for (const [flowId, a] of (start.length ? [] : Object.entries(opts.asked || {}))) {
     events.push(ev('check.flow_asked', { flow_id: flowId, answer: a.answer === 'added' ? 'added' : 'declined', item_ids: (a.item_ids || []).slice(0, 24) }))
   }
   // The venue's settings: its order flows and charges list judge the flows' charges.
@@ -1462,7 +1490,7 @@ export function kioskOrder(config, basket, opts) {
   }
   let state = run()
   if (state.error) return { ok: false, error: state.error }
-  const offers = checkOffers(state.check, config)
+  const offers = start.length ? null : checkOffers(state.check, config)
   if (offers && offers.payload.promotions.length) {
     events.push(ev('promotions.set', offers.payload))
     state = run()
@@ -1473,7 +1501,7 @@ export function kioskOrder(config, basket, opts) {
   // [{ redemption_id, reward }] }). A reward that no longer fits the basket is
   // left off (skipped) and goes back to the guest when the order closes.
   const skipped = []
-  if (opts.loyalty?.member?.id) {
+  if (opts.loyalty?.member?.id && !start.length) {
     events.push(ev('check.member_set', { member: opts.loyalty.member }))
     state = run()
     if (state.error) return { ok: false, error: state.error }
@@ -1486,7 +1514,7 @@ export function kioskOrder(config, basket, opts) {
     }
   }
   const totals = checkTotals(state.check)
-  const sendAll = () => events.push(ev('lines.sent', { send_id: newId(), line_ids: state.check.lines.map(l => l.id), held_course_ids: [] }))
+  const sendAll = () => !start.some(e => e.type === 'lines.sent') && events.push(ev('lines.sent', { send_id: newId(), line_ids: state.check.lines.map(l => l.id), held_course_ids: [] }))
   if (opts.payment || opts.voucher) {
     const v = totals.total > 0 ? opts.voucher : null
     if (v) {
@@ -1513,6 +1541,21 @@ export function kioskOrder(config, basket, opts) {
   state = run()
   if (state.error) return { ok: false, error: state.error }
   return { ok: true, events, check: state.check, totals: checkTotals(state.check), skipped }
+}
+
+/**
+ * kioskOrder() for an order tried before at the counter and paid for now
+ * (opts.start: the try's events, or null). The try may be on the till
+ * already, so its own events go again with the payment after them; but only
+ * when they come to what the order comes to now, which is what the guest was
+ * asked to pay. A price or an offer changed since: built afresh, or the
+ * payment wouldn't match the order it is for.
+ */
+export function kioskOrderAgain(config, basket, opts) {
+  const fresh = kioskOrder(config, basket, { ...opts, start: null })
+  if (!asList(opts.start).length || !fresh.ok) return fresh
+  const again = kioskOrder(config, basket, opts)
+  return again.ok && again.totals.total === fresh.totals.total ? again : fresh
 }
 
 // ── Order flows on a kiosk (shared/pos/orderFlows.js) ──────────────

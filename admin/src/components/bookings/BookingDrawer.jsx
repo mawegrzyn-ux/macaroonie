@@ -7,7 +7,7 @@
 //   Pills  : [Start date & time] → [End time]   (click to expand editor below)
 //   Row    : − covers + · [Table ▾]             (covers triggers guest edit; table opens picker)
 //   Notes  : guest note (read-only) · operator notes (click to edit)
-//   Status : pill buttons
+//   Status : pill buttons (Cancelled asks first, statusAsk() in statuses.js)
 //   Payment: if applicable
 //   Delete : destructive confirmation
 //
@@ -43,7 +43,8 @@ import {
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { cn, STATUS_LABELS, STATUS_COLOURS } from '@/lib/utils'
-import { statusChoices } from '@/components/bookings/statuses'
+import { statusChoices, statusAsk } from '@/components/bookings/statuses'
+import AskFirst from '@/components/bookings/AskFirst'
 import { safeZone, venueClock, venueTime, venueInstantIso, venueDay } from '@/components/bookings/venueTime'
 import { useLimits, LimitsBox, EmailTick } from '@/components/bookings/LimitsBox'
 import { pickerLines } from '@/components/bookings/pickerLines'
@@ -244,6 +245,14 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
     mutationFn: (status) => api.patch(`/bookings/${booking.id}/status`, { status }),
     onSuccess:  onUpdated,
   })
+  // The status tapped that asks first; the question follows the booking as it is now.
+  const [askStatus, setAskStatus] = useState(null)
+  const statusQuestion = canManage && askStatus ? statusAsk(booking, askStatus) : null
+  function pickStatus(s) {
+    if (statusAsk(booking, s)) { setAskStatus(s); return }
+    setAskStatus(null)
+    statusMutation.mutate(s)
+  }
 
   const notesMutation = useMutation({
     mutationFn: () => api.patch(`/bookings/${booking.id}/notes`, { operator_notes: notes }),
@@ -747,7 +756,7 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                   return (
                     <button
                       key={s}
-                      onClick={() => !isActive && statusMutation.mutate(s)}
+                      onClick={() => !isActive && pickStatus(s)}
                       disabled={statusMutation.isPending || (!canManage && !isActive)}
                       className={cn(
                         'flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold touch-manipulation transition-all disabled:opacity-50',
@@ -765,6 +774,10 @@ export default function BookingDrawer({ booking, onClose, onUpdated, panelMode =
                   )
                 })}
               </div>
+              {statusQuestion && (
+                <AskFirst ask={statusQuestion} testid="drawer-status-ask" className="mt-3"
+                  onYes={() => { setAskStatus(null); statusMutation.mutate(askStatus) }} onNo={() => setAskStatus(null)} />
+              )}
               {statusMutation.isError && (
                 <p className="text-xs text-destructive mt-2">
                   {statusMutation.error?.message ?? 'Failed to update status'}

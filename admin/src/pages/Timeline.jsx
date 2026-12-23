@@ -3,7 +3,8 @@
 //  - Rows = tables (grouped by section)
 //  - Columns = time slots across the selected day
 //  - Bookings rendered as draggable cards positioned by time
-//  - Drag to new slot or new table → PATCH booking (admin override)
+//  - Drag to new slot or new table → PATCH booking (admin override); what a drag
+//    saves, the words on the dragged tile and the Undo: components/bookings/timelineDrag.js
 //  - Click booking → detail drawer
 //  - Live WS updates via useRealtimeBookings
 //
@@ -21,7 +22,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, subDays, parseISO, startOfDay } from 'date-fns'
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, useSensor, useSensors, useDroppable, useDraggable } from '@dnd-kit/core'
 import { restrictToWindowEdges } from '@dnd-kit/modifiers'
-import { ChevronLeft, ChevronRight, Plus, TriangleAlert, Phone, Info, Lock } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, TriangleAlert, Phone, Info, Lock, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { useRealtimeBookings } from '@/hooks/useRealtimeBookings'
 import { usePermission } from '@/hooks/usePermission'
@@ -29,6 +30,7 @@ import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS, openPicker } from '@/lib
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { tableRuns } from '@/components/bookings/tableRuns'
+import { DRAG_AUTO_SCROLL, dragMinutes, dropOf, dropWords, movedWords, sameDrop, sideScroll, undoMove } from '@/components/bookings/timelineDrag'
 import { WalkInChip } from '@/components/bookings/walkIn'
 import { venueHours, venueTime, venueToday } from '@/components/bookings/venueTime'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
@@ -53,6 +55,7 @@ const END_HOUR     = 24     // timeline ends at 24:00
 const TOTAL_HOURS  = END_HOUR - START_HOUR
 const TOTAL_WIDTH  = TOTAL_HOURS * HOUR_WIDTH
 const LABEL_WIDTH  = 80    // px — must match .timeline-grid { grid-template-columns: 80px 1fr }
+const MOVED_LINE_MS = 30_000  // how long "Moved ... Undo" stays after a drag
 
 // The x of a moment on the venue's clock (tz: the venue's zone).
 function timeToX(iso, hw = HOUR_WIDTH, sh = START_HOUR, tz) {
@@ -458,6 +461,11 @@ export default function Timeline() {
   const [resizeState,     setResizeState]   = useState(null)  // { bookingId, startX, originalEndMs, originalStartMs }
   const [resizePreviewMs, setResizePreviewMs] = useState(null) // ms timestamp for live preview
   const [relocateError,  setRelocateError]  = useState(null)   // message | null
+  const [drop,  setDrop]  = useState(null)  // while dragging: what letting go now saves (dropOf()); the tile shows it, the drop saves it
+  const [edge,  setEdge]  = useState(0)     // while dragging: the way the grid scrolls sideways (sideScroll())
+  const [moved, setMoved] = useState(null)  // the line after a drag: { text, undo: what undoMove() takes | null }
+  const gridRef = useRef(null)              // the scrolling grid
+  const dragRef = useRef(null)              // while dragging: { pressX, sideways }
   const [newBookingPrefill, setNewBookingPrefill] = useState(null) // { time, tableId } | null
   const [panelWidth,       setPanelWidth]       = useState(420)    // px — resizable when docked
   const [nowMs,            setNowMs]            = useState(() => Date.now())
@@ -821,43 +829,70 @@ export default function Timeline() {
   }, [resizeState, hourWidth])
 
   // ── Drag handlers ─────────────────────────────────────────
+  // The day's bookings, and the tables (the Unallocated table may have been made).
+  function refreshMoves() {
+    queryClient.invalidateQueries({ queryKey: ['bookings', venueId, date] })
+    queryClient.invalidateQueries({ queryKey: ['tables', venueId] })
+  }
+
+  // Say what a drag (or its Undo) saved. `change` is what undoMove() takes, and
+  // `others`, the bookings moved to make room as they are now. Each is read
+  // again for its joined tables, which the save's answer hasn't; not from the
+  // day's list, whose refetch a live update can cancel, leaving the old places.
+  async function sayMoved(change, back = false) {
+    setRelocateError(null)
+    refreshMoves()
+    const rows = back ? [change.before, ...change.displaced] : [change.after, ...change.others]
+    const [booking, ...others] = await Promise.all(rows.map(b => api.get(`/bookings/${b.id}`).catch(() => b)))
+    setMoved({
+      text: movedWords({ booking, others, back }, tables, at => venueTime(at, tz)),
+      // Someone moved whose old place isn't known (another day's booking): no Undo.
+      undo: back || change.displaced.length < change.others.length ? null : change,
+    })
+  }
+  // Refused: say why, and refresh so the Timeline shows what the server has.
+  function sayRefused(text) {
+    setMoved(null)
+    setRelocateError(text)
+    refreshMoves()
+  }
+
+  useEffect(() => {
+    if (!moved) return
+    const id = setTimeout(() => setMoved(null), MOVED_LINE_MS)
+    return () => clearTimeout(id)
+  }, [moved])
+  useEffect(() => { setMoved(null) }, [venueId, date])
+
   // PATCH /move  — same-table time-only shift (lightweight, no conflict cascade)
   const moveMutation = useMutation({
-    mutationFn: ({ bookingId, tableId, startsAt }) =>
-      api.patch(`/bookings/${bookingId}/move`, { table_id: tableId, starts_at: startsAt }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['bookings', venueId, date] })
-    },
-    onError: (err) => {
-      // Surface the conflict message and force a data refresh so the
-      // Timeline shows the actual server state (avoids repeated 409s on stale positions)
-      const msg = err?.response?.data?.message ?? err?.message ?? 'Could not move booking'
-      setRelocateError(msg)
-      queryClient.invalidateQueries({ queryKey: ['bookings', venueId, date] })
-    },
+    mutationFn: ({ drop: d }) =>
+      // always the canonical table_id, not a secondary member
+      api.patch(`/bookings/${d.booking.id}/move`, { table_id: d.booking.table_id, starts_at: d.startsAt }),
+    onSuccess: (row, { drop: d }) => sayMoved({ before: d.booking, after: row, displaced: [], others: [] }),
+    onError: err => sayRefused(err?.message ?? 'Could not move booking'),
   })
 
   // PATCH /relocate — cross-table drop (finds best allocation, cascades conflicts)
   const relocateMutation = useMutation({
-    mutationFn: ({ bookingId, targetTableId, startsAt, manual }) =>
-      api.patch(`/bookings/${bookingId}/relocate`, {
-        target_table_id: targetTableId,
-        ...(startsAt ? { starts_at: startsAt } : {}),
-        ...(manual    ? { manual_mode: true }   : {}),
+    mutationFn: ({ drop: d, manual }) =>
+      api.patch(`/bookings/${d.booking.id}/relocate`, {
+        target_table_id: d.tableIds[0],
+        starts_at:       d.startsAt,
+        ...(manual ? { manual_mode: true } : {}),
       }),
-    onSuccess: () => {
-      // Refresh bookings AND tables (Unallocated table may have been auto-created)
-      queryClient.invalidateQueries({ queryKey: ['bookings', venueId, date] })
-      queryClient.invalidateQueries({ queryKey: ['tables', venueId] })
-      setRelocateError(null)
-    },
-    onError: (err) => {
-      // Surface the API error message so the operator knows what to fix
-      const msg = err?.response?.data?.message ?? err?.message ?? 'Could not relocate booking'
-      setRelocateError(msg)
-      // Also refresh to make sure the UI is in sync with server state
-      queryClient.invalidateQueries({ queryKey: ['bookings', venueId, date] })
-    },
+    // `day`: the bookings before the move, for putting back whoever made room.
+    onSuccess: (res, { drop: d, day }) => sayMoved({
+      before: d.booking, after: res.moved, others: res.displaced,
+      displaced: res.displaced.map(o => day.find(b => b.id === o.id)).filter(Boolean),
+    }),
+    onError: err => sayRefused(err?.message ?? 'Could not relocate booking'),
+  })
+
+  const undoMutation = useMutation({
+    mutationFn: change => undoMove(api, change),
+    onSuccess: (_, change) => sayMoved(change, true),
+    onError: err => sayRefused(`Could not put everything back as it was: ${err?.message ?? 'try again'}`),
   })
 
   // B2: Quick-confirm unconfirmed booking
@@ -869,51 +904,47 @@ export default function Timeline() {
     },
   })
 
-  function handleDragStart({ active }) {
+  function handleDragStart({ active, activatorEvent }) {
+    dragRef.current = { pressX: (activatorEvent.touches?.[0] ?? activatorEvent).clientX, sideways: false }
     setActiveId(active.id)
+    setDrop(dropOf({ booking: active.data.current.booking }))
   }
 
-  function handleDragEnd({ active, over, delta }) {
+  // Also on drag over: the row under the tile is only known then.
+  function handleDragMove({ active, over, delta }) {
+    const { initial, translated } = active.rect.current
+    if (!dragRef.current || !initial || !translated) return
+    // The pointer's own travel; `delta` has what the grid scrolled on top.
+    const travel = translated.left - initial.left
+    const { mins, sideways } = dragMinutes({ travel, scrolled: delta.x - travel, sideways: dragRef.current.sideways, hourWidth })
+    dragRef.current.sideways = sideways
+    const next = dropOf({ booking: active.data.current.booking, row: over?.data.current ?? null, mins })
+    setDrop(d => (sameDrop(d, next) ? d : next))
+    const grid = gridRef.current.getBoundingClientRect()
+    setEdge(sideScroll({ travel, x: dragRef.current.pressX + travel, left: grid.left + LABEL_WIDTH, right: grid.right }))
+  }
+
+  function endDrag() {
+    dragRef.current = null
     setActiveId(null)
-    if (!over) return
-
-    const booking = active.data.current.booking
-
-    // Never allow dropping onto the Unallocated row (pick-up only)
-    if (over.data.current?.isUnallocated) return
-
-    const targetTableId = over.data.current?.tableId ?? booking.table_id
-
-    // Determine all table IDs currently occupied by this booking
-    // (combo bookings have multiple member tables — any of them is "same table")
-    const currentTableIds = Array.isArray(booking.member_table_ids) && booking.member_table_ids.length > 0
-      ? booking.member_table_ids
-      : [booking.table_id]
-
-    const tableChanged = !currentTableIds.includes(targetTableId)
-
-    // Calculate new start time from horizontal delta (snapped to 15 min)
-    const deltaMins = Math.round((delta.x / hourWidth) * 60 / 15) * 15
-    const newStart  = new Date(parseISO(booking.starts_at).getTime() + deltaMins * 60_000)
-
-    if (tableChanged) {
-      // Cross-table drop → smart relocate (or direct move in manual mode)
-      relocateMutation.mutate({
-        bookingId:     booking.id,
-        targetTableId,
-        startsAt: deltaMins !== 0 ? newStart.toISOString() : undefined,
-        manual:   manualMode,
-      })
-    } else {
-      // Same-table drop → simple time shift
-      if (deltaMins === 0) return
-      moveMutation.mutate({
-        bookingId: booking.id,
-        tableId:   booking.table_id,   // always canonical table_id, not a secondary member
-        startsAt:  newStart.toISOString(),
-      })
-    }
+    setDrop(null)
+    setEdge(0)
   }
+
+  // The drop saves what the tile said, nothing worked out again.
+  function handleDragEnd() {
+    endDrag()
+    if (!drop?.saves) return
+    if (drop.newTable) relocateMutation.mutate({ drop, manual: manualMode, day: bookingsRes })
+    else moveMutation.mutate({ drop })
+  }
+
+  // A steady sideways scroll while a tile is held at the edge: about 3 hours a second.
+  useEffect(() => {
+    if (!edge) return
+    const id = setInterval(() => gridRef.current?.scrollBy(edge * 4, 0), 16)
+    return () => clearInterval(id)
+  }, [edge])
 
   // ── Click on empty canvas slot → open new booking at that time ─
   function handleCanvasClick(e, table) {
@@ -1145,8 +1176,26 @@ export default function Timeline() {
         </div>
       )}
 
+      {/* What the last drag saved, with Undo: over the grid, so no row moves under a finger */}
+      {moved && !activeId && (
+        <div role="status" data-testid="moved-line"
+          className={cn('absolute bottom-6 left-4 z-30 flex items-center gap-1 rounded-lg border bg-background pl-4 pr-1 py-1 text-sm shadow-xl', panelMode ? 'right-4' : 'right-24')}>
+          <p className="flex-1 min-w-0">{moved.text}</p>
+          {moved.undo && (
+            <button type="button" disabled={undoMutation.isPending} onClick={() => undoMutation.mutate(moved.undo)}
+              className="min-w-[48px] min-h-[48px] px-4 rounded-lg font-semibold text-primary hover:bg-accent disabled:opacity-50 touch-manipulation">
+              Undo
+            </button>
+          )}
+          <button type="button" aria-label="Close" onClick={() => setMoved(null)}
+            className="min-w-[48px] min-h-[48px] flex items-center justify-center rounded-lg text-muted-foreground hover:bg-accent touch-manipulation">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Timeline */}
-      <div className="flex-1 overflow-auto">
+      <div ref={gridRef} className="flex-1 overflow-auto">
         {isLoading ? (
           <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
             Loading…
@@ -1156,9 +1205,12 @@ export default function Timeline() {
           <TimelineZone.Provider value={tz}>
           <DndContext
             sensors={sensors}
-            modifiers={[restrictToWindowEdges]}
+            autoScroll={DRAG_AUTO_SCROLL}
             onDragStart={handleDragStart}
+            onDragMove={handleDragMove}
+            onDragOver={handleDragMove}
             onDragEnd={handleDragEnd}
+            onDragCancel={endDrag}
           >
             <div className="relative" style={{ minWidth: 160 + totalWidth, ...backgroundStyle }}>
               {/* ── Session-start vertical lines ─────────────────────
@@ -1299,11 +1351,20 @@ export default function Timeline() {
               )}
             </div>
 
-            {/* Drag overlay — ghost card while dragging (explicit z-index beats sticky headers) */}
-            <DragOverlay style={{ zIndex: 999 }}>
+            {/* Drag overlay — ghost card while dragging (explicit z-index beats sticky headers).
+                Kept inside the window here, not on the DndContext: there it also changed the
+                drag's travel, so a tile cut off by the window's edge changed its time. */}
+            <DragOverlay style={{ zIndex: 999 }} modifiers={[restrictToWindowEdges]}>
               {activeBooking && (
                 <div className={cn('timeline-slot w-36 shadow-xl', activeBooking.status)}
                   style={{ height: rowHeight - 4 }}>
+                  {/* What letting go saves: above the tile, clear of the finger, and out of
+                      its box, which decides the row under it */}
+                  {drop && (
+                    <div data-testid="drag-says" className="absolute bottom-full -left-[3px] right-0 mb-0.5 rounded bg-foreground text-background px-1.5 py-1 text-xs font-semibold tabular-nums shadow-lg">
+                      {dropWords(drop, tables, at => venueTime(at, tz))}
+                    </div>
+                  )}
                   {tileMode === 'extensive' ? (
                     <div className="flex flex-col justify-center h-full pl-2 pr-2 py-1 gap-[3px] min-w-0">
                       <div className="flex items-center gap-1 min-w-0">

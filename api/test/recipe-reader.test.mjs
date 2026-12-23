@@ -154,7 +154,7 @@ test('a spreadsheet is read as rows; photos and PDFs as files; anything else ref
   const zip = Buffer.from('MZ not a photo').toString('base64')
   const bad = await owner.post('/api/ai/recipes/read', { files: [{ name: 'thing.exe', data: zip }] })
   assert.equal(bad.status, 422)
-  assert.match(bad.json.error, /isn't a photo, a PDF or a spreadsheet/)
+  assert.match(bad.json.error, /isn't a photo, a PDF, a Word file or a spreadsheet/)
   assert.equal((await owner.post('/api/ai/recipes/read', {})).status, 400, 'nothing to read')
   assert.equal(claude.requests.length, before, 'no model call for a refusal')
 })

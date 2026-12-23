@@ -35,6 +35,7 @@ import {
   KITCHEN_FLOW_SWITCH, kitchenEventProblem, screenFlow, waitingFlowSwitch, flowNoticeStep, flowBeforeSync, FLOW_SWITCH_OFF, flowEmptyText,
 } from '@shared/pos/kitchen.js'
 import { ulid } from '@shared/pos/ids.js'
+import { createDeviceLink, TRY_TIMEOUT_MS } from '@shared/pos/deviceLink.js'
 import * as idb from '../lib/idb.js'
 import { createTransport, OfflineError } from '../lib/transport.js'
 import { startDevicePrinting, hasOwnPrinter } from '../lib/devicePrint.js'
@@ -66,7 +67,8 @@ let state = {
   seqSource: null,        // 'cloud' or the venue hub ('hub:<id>'): another source starts the cursor again
   flow: null,             // the kitchen flow in use, from the last kitchen sync: { id, switched_at, switched_by }
   hub: null,              // the venue hub (hub first): true in use, false not answering, null none
-  online: navigator.onLine,
+  online: true,           // the cloud answers (link isn't 'down'); on the venue hub the screen works without it
+  link: 'up',             // 'up' | 'checking' (trying the server again) | 'down' (shared/pos/deviceLink.js)
   socket: 'closed',
   syncing: false,
   lastSync: null,
@@ -197,10 +199,11 @@ export async function loadConfig() {
     const res = await api.get('/pos-api/config' + (v ? '?version=' + encodeURIComponent(v) : ''))
     if (!res.unchanged) {
       await keep.set(CONFIG_KEY, res)
-      setState({ config: res, online: true })
+      setState({ config: res })
+      serverAnswered()
       pulls?.check()
     } else {
-      setState({ online: true })
+      serverAnswered()
       // The venue hub's address travels with every reply (hub first).
       if ('hub' in res && JSON.stringify(res.hub ?? null) !== JSON.stringify(state.config?.hub ?? null)) {
         const next = { ...state.config, hub: res.hub ?? null }
@@ -306,7 +309,7 @@ function flowNotice(prev, next, { from, to } = {}) {
 }
 
 function handleError(err) {
-  if (err instanceof OfflineError || err?.offline) { setState({ online: false }); return }
+  if (err instanceof OfflineError || err?.offline) { if (bench) setState({ online: false }); else link.trouble(); return }
   if (err?.status === 401) { forget('This screen was removed in Store tech. Link it again with the code it shows.'); return }
   if (err?.status === 403 && err.code === 'pos_off') { toast(err.message, 'bad', 8000); return }
   console.warn(err)
@@ -417,8 +420,6 @@ export const collected = orderId => kitchen('kitchen.collected', { order_id: ord
 let flushTimer = null
 let flushing = false
 let pollTimer = null
-let socket = null
-let socketRetry = 1000
 let pulling = null
 let started = false
 
@@ -450,8 +451,9 @@ export async function flush() {
       toast('Kitchen flow now: ' + (flowNames()[e.payload.flow_id] || 'the new flow'), 'ok')
     }
     const outbox = state.outbox.filter(e => !answered.has(e.id))
+    setState({ confirmed, outbox })
     // Through the venue hub the cloud may still be out of reach.
-    setState({ confirmed, outbox, ...(String(res.source || '').startsWith('hub:') ? {} : { online: true }) })
+    if (!String(res.source || '').startsWith('hub:')) serverAnswered()
     await keep.set(OUTBOX_KEY, outbox)
     await pull()
   } catch (err) {
@@ -512,7 +514,8 @@ export async function pull() {
       const prevFlow = flowBeforeSync({ first: !state.lastSync, started: startFlow, now: flowNow() })
       const flow = 'flow' in res ? (res.flow || null) : state.flow
       const from = state.seqSource || 'cloud'
-      setState({ confirmed, seq: res.seq, seqSource: source, offset, lastSync: Date.now(), alerts, flow, ...(source === 'cloud' ? { online: true } : {}) })
+      setState({ confirmed, seq: res.seq, seqSource: source, offset, lastSync: Date.now(), alerts, flow })
+      if (source === 'cloud') serverAnswered()
       flowNotice(prevFlow, flow?.id ? flow : prevFlow, { from, to: source })
       if (arrivals.length) chime()
       saveSnapshot()
@@ -538,29 +541,40 @@ function onMessage(m) {
   else if (m.type === 'pos.revoked' && m.device_id === state.device?.id) forget('This screen was removed in Store tech.')
 }
 
-function connectSocket() {
-  if (bench) {
-    // The bench tells its screens about changes straight away.
-    bench.subscribe(onMessage)
-    setState({ socket: 'open' })
-    return
-  }
-  const url = api.socketUrl()
-  if (!url || socket) return
-  try { socket = new WebSocket(url) } catch { socket = null; return }
-  setState({ socket: 'connecting' })
-  socket.onopen = () => { socketRetry = 1000; setState({ socket: 'open' }); pull() }
-  socket.onmessage = msg => {
-    let m
-    try { m = JSON.parse(msg.data) } catch { return }
-    onMessage(m)
-  }
-  socket.onclose = () => {
-    socket = null
-    setState({ socket: 'closed' })
-    if (state.device && started) setTimeout(connectSocket, socketRetry = Math.min(socketRetry * 2, 30000))
-  }
-  socket.onerror = () => { try { socket?.close() } catch { /* ignore */ } }
+// The live link, its heartbeat and the tries that decide whether the screen
+// is online (shared/pos/deviceLink.js, the same as the till's and the
+// kiosk's). The test bench and the live view have a link of their own.
+const link = createDeviceLink({
+  reach: async () => {
+    try {
+      // The cloud itself, never the venue hub: online means the cloud answers.
+      await api.get('/pos-api/me', { timeoutMs: TRY_TIMEOUT_MS, via: 'cloud' })
+      return true
+    } catch (err) {
+      if (err?.offline || err?.status >= 500) return false
+      handleError(err)
+      return true
+    }
+  },
+  socketUrl: () => api.socketUrl(),
+  onLink: l => setState({ link: l, online: l !== 'down' }),
+  onBack: () => { tick(); loadConfig() },
+  onSocket: socket => setState({ socket }),
+  onOpen: () => pull(),
+  onMessage,
+})
+
+/** The server answered. */
+function serverAnswered() {
+  if (!bench) link.ok()
+  else if (!state.online) setState({ online: true })
+}
+
+function connect() {
+  if (!bench) return link.start()
+  // The bench tells its screens about changes straight away.
+  bench.subscribe(onMessage)
+  setState({ socket: 'open' })
 }
 
 function tick() {
@@ -574,16 +588,20 @@ function tick() {
 let devicePrinting = null
 let pulls = null
 
+const onBrowserOnline = () => { if (bench || !link.checkNow()) tick() }
+const onBrowserOffline = () => { if (!bench) link.trouble() }
+const onVisible = () => { if (!document.hidden) { tick(); loadConfig() } }
+
 function startSync() {
   if (started) return
   started = true
   if (!bench && !devicePrinting) {
     devicePrinting = startDevicePrinting({ post: (p, b, o) => api.post(p, b, o), onHub: () => api.onHub?.() }, () => hasOwnPrinter(state.config, state.device?.id))
   }
-  window.addEventListener('online', () => { setState({ online: true }); tick() })
-  window.addEventListener('offline', () => setState({ online: false }))
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); loadConfig() } })
-  connectSocket()
+  window.addEventListener('online', onBrowserOnline)
+  window.addEventListener('offline', onBrowserOffline)
+  document.addEventListener('visibilitychange', onVisible)
+  connect()
   const loop = () => {
     // On the venue hub ask it every 2 s (it has no push); without the
     // socket ask every 3 s; with it every 20 s as a check.
@@ -599,13 +617,15 @@ function startSync() {
 
 function stopSync() {
   started = false
+  window.removeEventListener('online', onBrowserOnline)
+  window.removeEventListener('offline', onBrowserOffline)
+  document.removeEventListener('visibilitychange', onVisible)
   devicePrinting?.stop()
   devicePrinting = null
   clearTimeout(pollTimer)
   pulls?.stop()
   pulls = null
-  try { socket?.close() } catch { /* ignore */ }
-  socket = null
+  link.stop()
 }
 
 // ── Sound ────────────────────────────────────────────────────────

@@ -13,8 +13,8 @@ export function Section() {
     <section id="schedule" data-help="">
       <H2>Setting Your Schedule</H2>
       <P>
-        The schedule controls when guests can book. It has three layers, each overriding the one below:
-        date overrides → weekly template → nothing (closed).
+        The schedule controls when guests can book: your usual week, and schedule exceptions that
+        override it for the dates they cover. A day with neither is closed.
       </P>
 
       <H3>Weekly template</H3>
@@ -22,6 +22,18 @@ export function Section() {
         Go to <strong>Schedule</strong> in the sidebar. The 7-day grid shows Monday through Sunday.
         For each day you open, add one or more <strong>sittings</strong>.
       </P>
+
+      <H3>Opening or closing a day of the week</H3>
+      <P>
+        The switch beside a day opens or closes it <strong>every week</strong>. Switching a day off asks
+        first: guests can&apos;t book that day until you switch it back on, except on dates in a schedule
+        exception with its own times for it. Bookings already made stay as they are, and the
+        day&apos;s sittings are kept for when you switch it back on. Switching on saves at one tap.
+      </P>
+      <InfoBox type="warn">
+        To close one date (a bank holiday, a private event), leave the switch on and add a schedule
+        exception lower on the page: see Schedule Exceptions.
+      </InfoBox>
 
       <H3>Sittings</H3>
       <P>
@@ -109,17 +121,10 @@ export function Section() {
         Tuesday through Friday.
       </P>
 
-      <H3>Date overrides</H3>
+      <H3>Closing or changing one date</H3>
       <P>
-        A date override replaces the weekly template for a specific date. Use it to:
-      </P>
-      <ul className="list-disc list-inside text-sm text-muted-foreground ml-2 mb-4 space-y-1">
-        <li>Close on a bank holiday — mark the date as <strong>Closed</strong>.</li>
-        <li>Run a different schedule on a special event day — add custom sittings for that date.</li>
-      </ul>
-      <P>
-        Date overrides are added from the Schedule page by clicking the calendar icon on the
-        relevant day.
+        Use a schedule exception, below the week on the same page: closed for a bank holiday, or
+        with its own sittings for a special day. See Schedule Exceptions.
       </P>
     </section>
   )

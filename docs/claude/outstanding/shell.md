@@ -301,6 +301,10 @@ Below `lg` on a screen without touch, `AppShell.jsx`'s floating menu button (`fi
 - A mistyped address (`/purchasing/inventory`) gives a blank page with no menu and no message.
 - Bookings, the Timeline, Customers and the Rota show a View-only sign-in live-looking controls that do nothing, with no notice (Schedule and Booking rules do it properly with `ReadOnlyNotice`). Team opened by address by a role without it says "0 active members" and "No team members yet." instead of saying the role can't see the team.
 
+**753. Leaving a role, the menu editor or the rota by a menu link dropped work not saved** *(found 23 Dec 2026 by the office UX deep dive; fixed the same day, "fix the damaging faults first")*
+- ~~A link in the menu, or a page picked in the search, left at once and the work was gone.~~ The shell asks "Leave without saving?" (`admin/src/components/layout/leaveGuard.jsx`) whenever the page holds a `beforeunload` listener that cancels: the menu editor, the rota and the role editor through `useUnsavedWork()`, and the report, voucher, kitchen screen and website designers through the listeners they had. Switching restaurant and signing out ask before anything changes, also about a rota draft kept from another week.
+- Left: the browser's own Back leaves without asking (the router has no blocker), and so do links in Pepper's replies (`ChatView.jsx`, the pepper area's), Back to a report from a record it opened, the Mobile view button, and Access's Modules tab with a role open. A website page's details and its new page form ask only for moves inside the Website page.
+
 **759. The shared window doesn't close on Escape or a tap outside, and Help is one very long page** *(noted 23 Dec 2026, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
 - ~~`Modal` (121 uses) closes only by its own button and doesn't keep the keyboard inside.~~ Done 23 Dec 2026, Counter step 2: the kit's `Modal` and `Drawer`. The 97 windows drawn by hand in 59 files keep the old behaviour until they are moved onto it (steps 4 to 11).
 - Help is one page of about 363,000 px with no search of its own.

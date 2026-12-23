@@ -26,6 +26,7 @@ import { useQuery } from '@tanstack/react-query'
 import { MoreVertical, Lock, UserRound, Tablet, ArrowLeftRight, Bell, LogOut, ChevronRight, ShieldCheck, ExternalLink, UserX } from 'lucide-react'
 import { useApi, setSelectedTenant } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { goNow } from '@/components/layout/leaveGuard'
 import { privacyHref, deleteAccountHref } from '@/lib/hosts'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 import { MOBILE_MODULES } from '@/mobile/registry'
@@ -74,10 +75,10 @@ export default function MobileMenu({ className }) {
   function switchTenant(id) {
     if (!id) return
     if (id === tenant?.id) { setSwitching(false); return }
-    setSelectedTenant(id)
     const isHub = location.pathname === '/mobile' || location.pathname === '/mobile/'
     const active = MOBILE_MODULES.find(m => location.pathname.startsWith(m.path))
-    window.location.assign(isHub ? '/mobile' : (active?.path ?? '/mobile'))
+    // goNow(): a Cancel to the browser's question must never leave this page open in the other restaurant.
+    goNow(() => { setSelectedTenant(id); window.location.assign(isHub ? '/mobile' : (active?.path ?? '/mobile')) })
   }
 
   const who = me?.full_name || me?.email

@@ -1529,7 +1529,7 @@ function ScreenPanel({ d, set }) {
           </div>
         </Field>
       )}
-      <Note>On a screen of another size, a phone's or tablet's browser shows the kiosk zoomed so it's laid out at this size and looks the same, only smaller or bigger (not for a difference under 10%). A computer's browser (Chrome on Windows, say) can't be zoomed by the page: set the screen's display scaling so it reports close to this size. Try on, above the preview, shows other screens.</Note>
+      <Note>On a screen of another size the kiosk is laid out at this size and looks the same, only smaller or bigger (not for a difference under 10%), on phones, tablets and computers alike: there is nothing to set on the screen. Try on, above the preview, shows other screens.</Note>
     </>
   )
 }
@@ -1622,7 +1622,7 @@ function Preview({ designId, design, venueId, setup, streams, stream, onStream, 
   const tryNote = dev
     ? 'On a ' + dev.label.toLowerCase() + ' (' + devW + ' x ' + devH + '): '
       + [zoom !== 1 ? 'zoomed to ' + Math.round(zoom * 100) + '%' : 'shown as it is', fit.bars ? (fit.w < W ? 'bars at the sides' : 'bars above and below') : sc.shape === 'fill' ? 'filling the screen' : 'the same shape'].join(', ')
-      + '. Phones and tablets only: a computer\'s browser isn\'t zoomed.'
+      + '.'
     : 'The screen this design is made for: ' + W + ' x ' + H + '.'
   const box = useRef(null)
   const [scale, setScale] = useState(0.3)

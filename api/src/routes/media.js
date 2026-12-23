@@ -36,7 +36,8 @@ async function loadSharp() {
   return _sharp
 }
 import { withTenant } from '../config/db.js'
-import { requireAuth, requireAnyPermission } from '../middleware/auth.js'
+import { requireAuth, requireAnyPermission, permissionLevels } from '../middleware/auth.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { getStorage } from '../services/storageSvc.js'
 import { ICON_MIME, mayBeIcon, isIcon, iconSize } from '../utils/icon.js'
@@ -46,7 +47,20 @@ import { ICON_MIME, mayBeIcon, isIcon, iconSize } from '../utils/icon.js'
 // email designer's pictures and logo) all build with Media pictures (and
 // videos): changes need manage on any of them.
 // Browsing stays open to every member of the tenant.
-const PERM = { manage: requireAnyPermission(['website', 'menus', 'screens', 'pos_setup', 'vouchers', 'email_templates'], 'manage') }
+const MEDIA_MODULES = ['website', 'menus', 'screens', 'pos_setup', 'vouchers', 'email_templates']
+const PERM = {
+  manage: requireAnyPermission(MEDIA_MODULES, 'manage'),
+  // inventory.recipe-page-tidy: a cook with Recipes manage uploads a recipe's photo (into the recipes
+  // scope only, nothing else in Media), though no module that manages Media.
+  upload: requireAnyPermission([...MEDIA_MODULES, 'recipes'], 'manage'),
+}
+
+/** Whether the caller manages Media (any of its modules at manage), rather than only uploading recipe photos. */
+async function managesMedia(req) {
+  if (req.isPlatformAdmin && !req.acting) return true
+  const levels = await permissionLevels(req, MEDIA_MODULES)
+  return MEDIA_MODULES.some(m => permissionAtLeast(levels[m], 'manage'))
+}
 
 const IMAGE_MIMES = new Set([
   'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml',
@@ -250,7 +264,7 @@ export default async function mediaRoutes(app) {
 
   // ── Items: upload ────────────────────────────────────────
   // Form fields: file, scope (default 'shared'), category_id (optional)
-  app.post('/items/upload', { preHandler: PERM.manage}, async (req, reply) => {
+  app.post('/items/upload', { preHandler: PERM.upload }, async (req, reply) => {
     if (!req.tenantId) throw httpError(400, 'No tenant context')
     if (!req.isMultipart()) throw httpError(400, 'Expected multipart/form-data')
 
@@ -267,6 +281,8 @@ export default async function mediaRoutes(app) {
       }
     }
     if (!fileData) throw httpError(400, 'No file provided')
+    // Recipes manage alone: a recipe photo, in the recipes scope with no category.
+    if (!(await managesMedia(req))) { scope = 'recipes'; categoryId = null }
 
     // Validate category belongs to this tenant
     if (categoryId) {

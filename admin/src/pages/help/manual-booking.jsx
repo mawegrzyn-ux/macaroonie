@@ -91,6 +91,11 @@ export function Section() {
         The booking is made at once, already Seated, named Walk In, with no guest details needed.
         On a Free if others move time, Walk In moves the bookings in the way too, and the window then
         says who was moved before you tap <strong>Done</strong>.
+        A walk-in is someone at the door now, so a time more than 30 minutes from now, either way, asks
+        first: <strong>Yes, seat them</strong> makes the booking, <strong>Back</strong> makes nothing.
+        To book a guest for later, use <strong>Continue</strong>.
+      </P>
+      <P>
         It is marked as a walk-in: a green <strong>Walk-in</strong> label shows by it on the Timeline,
         the Bookings list, the drawer and the phone, and it stays a walk-in if you then add the
         guest&apos;s name. Its status can be updated as normal. A walk-in has no email, so it gets

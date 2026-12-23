@@ -34,6 +34,24 @@ export function Section() {
         a page renamed in the Navigation designer is still found by its old words. When nothing fits, or you
         would rather ask, press Enter and Pepper takes the words (see Home, The ask bar).
       </P>
+      <H3>Leaving a page with changes not saved</H3>
+      <P>
+        Open another page from the sidebar or the search while the one you are on has changes not saved,
+        and Macaroonie asks <strong>Leave without saving?</strong> first. To stay, tap{' '}
+        <strong>Keep editing</strong>: it closes the question and leaves everything as it was, so you can press
+        Save. <strong>Leave without saving</strong> drops the changes and opens the page you picked.
+        With nothing to save, links open at once.
+      </P>
+      <P>
+        It asks in the menu editor, the rota, a role&apos;s details and permissions (Access), the report
+        builder and report pages, the kitchen screen designer, gift voucher designs and settings, and the
+        website&apos;s page builder. <strong>All menus</strong>, at the top of the menu editor, asks too.
+        Reloading or closing the browser tab shows your browser&apos;s own question.
+      </P>
+      <InfoBox type="warn">
+        Your browser&apos;s Back button doesn&apos;t ask, and nor does a link in one of Pepper&apos;s
+        answers. Press Save before you use them.
+      </InfoBox>
       <H3>What each menu entry is for</H3>
       <P>
         Every entry in the menu has a short description: a sentence or two, 260 characters at
