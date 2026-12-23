@@ -65,10 +65,11 @@ const auth = createAuth({
 })
 
 /**
- * Saves a file the page made: written to the app's own cache folder (the
- * last one replaced, so the folder never grows) and handed to the share
- * sheet, where the person saves it to their files or Drive or sends it on.
- * Resolves true once the sheet has been shown.
+ * Saves a file the page made: written to the app's own cache folder (a file
+ * of the same name replaced; earlier ones stay until the phone clears the
+ * cache, as the app the person shared to may read one after the sheet has
+ * closed) and handed to the share sheet, where the person saves it to their
+ * files or Drive or sends it on. Resolves true once the sheet has been shown.
  */
 async function saveFile(args) {
   const f = cleanSave(args)
@@ -76,8 +77,7 @@ async function saveFile(args) {
     throw new Error('This phone can\'t save files from the app. Open Macaroonie in your browser to download it.')
   }
   const dir = new Directory(Paths.cache, 'saved')
-  if (dir.exists) dir.delete()
-  dir.create({ intermediates: true })
+  if (!dir.exists) dir.create({ intermediates: true })
   const file = new File(dir, f.name)
   file.create({ overwrite: true })
   file.write(f.data, { encoding: 'base64' })

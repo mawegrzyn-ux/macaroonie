@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils'
 import ChatView from './ChatView'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { chatExportName, cleanTitle, chatSearchWords, TITLE_MAX } from '@shared/chatExport.js'
+import { appSaid } from '@/lib/officeApp'
 
 const KEY = 'maca_ai_conversation'
 
@@ -84,7 +85,7 @@ export function ConversationList({ activeId, onPick, className }) {
     try {
       await api.download('/ai/conversations/' + c.id + '/export', chatExportName(c.title))
     } catch (err) {
-      setProblem({ id: c.id, text: err?.body?.error || 'Couldn\'t export this chat. Try again.' })
+      setProblem({ id: c.id, text: appSaid(err) || err?.body?.error || 'Couldn\'t export this chat. Try again.' })
     } finally {
       setExporting(null)
     }

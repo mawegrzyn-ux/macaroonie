@@ -20,6 +20,7 @@ import ChatView, { useAiStatus } from '@/components/ai/ChatView'
 import { ConversationList, useRememberedConversation } from '@/components/ai/AssistantDrawer'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { CHANNEL_LABELS, ACTION_LABELS as TOOL_LABELS } from '@shared/pepperActions.js'
+import { PICTURE_WINDOW_MINUTES, PICTURES_PER_PERSON_MAX, PICTURES_PER_DAY_MAX } from '@shared/imageMakers.js'
 
 export default function AiAssistant() {
   const api = useApi()
@@ -408,13 +409,13 @@ function SettingsTab({ info }) {
           {showSearches && <Stat label="Web searches" value={u.web_searches || 0} testId="ai-web-searches" />}
           {showPictures && (
             <Stat label="Pictures" value={u.pictures} testId="ai-pictures"
-              note={'About $' + (u.picture_cost || 0).toFixed(2) + ' at the makers\' prices'} />
+              note={'About $' + (u.picture_cost || 0).toFixed(2) + ' this month'} />
           )}
         </div>
         {showPictures && (
           <p className="text-xs text-muted-foreground">
             Pictures are paid for by your group&apos;s own account with each image maker, so they don&apos;t use the chat allowance.
-            Their cost is an estimate at the makers&apos; list prices ({(u.picture_units || 0).toLocaleString()} units).
+            Their cost is an estimate at the makers&apos; list prices; the maker&apos;s own bill has the real figure.
           </p>
         )}
         {mcpCalls === 0 && <p className="text-xs text-muted-foreground">No calls from AI apps yet this month.</p>}
@@ -462,8 +463,9 @@ function PeopleCard({ people, limit, share }) {
 
 const SHARE_CHOICES = [[null, 'No daily limit'], [10, '10% a day'], [25, '25% a day'], [50, '50% a day']]
 const KEEP_CHOICES = [[30, '30 days'], [90, '90 days'], [180, '180 days'], [365, '1 year']]
-const PERSON_PICTURE_CHOICES = [5, 10, 20, 50]
-const DAY_PICTURE_CHOICES = [25, 50, 100, 250, 500, 1000]
+// Inside PICTURES_PER_PERSON_MAX and PICTURES_PER_DAY_MAX (shared/imageMakers.js), as the API takes.
+const PERSON_PICTURE_CHOICES = [5, 10, 20, 50].filter(v => v <= PICTURES_PER_PERSON_MAX)
+const DAY_PICTURE_CHOICES = [25, 50, 100, 250, 500, 1000].filter(v => v <= PICTURES_PER_DAY_MAX)
 /** The choices, with the group's own number among them when it was set some other way. */
 const withOwn = (list, v) => (v == null || list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
 const FAIR_USE = ['person_daily_pct', 'chat_retention_days', 'pictures_per_person', 'pictures_per_day']
@@ -519,12 +521,12 @@ function FairUseCard({ settings, canManage }) {
         <span className="flex-1">
           <span className="block text-sm font-medium">Pictures each person can ask for</span>
           <span className="block text-xs text-muted-foreground">
-            In any 10 minutes, from your image makers. Each picture is charged to your group&apos;s own account with the maker.
+            In any {PICTURE_WINDOW_MINUTES} minutes, from your image makers. Each picture is charged to your group&apos;s own account with the maker.
           </span>
         </span>
         <select className={select} disabled={!canManage} value={current.pictures_per_person} data-testid="ai-pictures-per-person"
           onChange={e => setDraft({ ...current, pictures_per_person: Number(e.target.value) })}>
-          {withOwn(PERSON_PICTURE_CHOICES, current.pictures_per_person).map(v => <option key={v} value={v}>{v} in 10 minutes</option>)}
+          {withOwn(PERSON_PICTURE_CHOICES, current.pictures_per_person).map(v => <option key={v} value={v}>{v} in {PICTURE_WINDOW_MINUTES} minutes</option>)}
         </select>
       </label>
       <label className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">

@@ -111,8 +111,8 @@ export function Section() {
         phone&apos;s share menu: save the file to the phone or Drive, or send it. A table&apos;s or
         chart&apos;s downloads and a chat&apos;s export work the same way. On a copy of the app
         installed before 23 Dec 2026 the card says{' '}
-        <strong>To download this deck, open Macaroonie in your browser.</strong> Update the app
-        to save files there. Full screen works there, with the slide on its side (above).
+        <strong>To download this deck, update the Macaroonie Office app, or open Macaroonie in your
+        browser.</strong> Full screen works there, with the slide on its side (above).
       </InfoBox>
 
       <H3>Your colours, logo and fonts on the slides</H3>

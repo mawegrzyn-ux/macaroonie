@@ -699,7 +699,8 @@ export function Section() {
         than the ones the list shows. A chat you never named is found by the words of its first
         message, which is its name. Tap the cross, or press Escape, to see the whole list again.
         If nothing matches, the list says <strong>No chat has a name with those words.</strong>{' '}
-        The search looks at names only, not at what was said in the chat.
+        It shows the newest 30 that match: add a word to narrow it. The search looks at names
+        only, not at what was said in the chat.
       </P>
       <H3>Naming and exporting a chat</H3>
       <P>

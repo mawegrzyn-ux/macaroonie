@@ -327,7 +327,7 @@ Built: custom fields on customers, staff members, suppliers and inventory items 
 
 **661. Picture limits and costs, follow-ups** *(noted 23 Dec 2026, Pepper session C, migration 396)*
 - The cost is an estimate from list prices written in `shared/imageMakers.js` (`prices`, `notSquare`), for the quality Pepper asks for: they go stale when a maker changes its prices, and a model typed on the Platform page is costed as the maker's default model. The group's own bill at the maker is the real figure.
-- Only pictures the maker made are counted (as soon as it answered, a picture that then failed to save included); refused or failed attempts are logged in `ai_images` only, and still count against the limits.
+- Only pictures the maker made are counted (as soon as it answered, a picture that then failed to save included); refused or failed attempts are logged in `ai_images` only, and still count against the limits. So Settings' Pictures (`ai_usage.pictures`) can be above the Platform page's "made this month" (`ai_images` with `ok`) by the pictures that couldn't be saved.
 - The month's count and cost only: no picture count per person in Settings' "Who uses it", no cost on the Platform page's picture row, and the report subject has pictures by month only (`pepper.usage`). Picture units never count in a person's daily share or the chat allowance, by design.
 - The choices are fixed lists (5 to 50 per person, 25 to 1,000 a day); the API takes any whole number in 1 to 100 and 1 to 1,000.
 - The window is the last 24 hours, not the venue's trading day.

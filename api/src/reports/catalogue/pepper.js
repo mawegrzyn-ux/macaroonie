@@ -49,6 +49,9 @@ export const decisions = {
   },
 }
 
+// The Pictures row (migration 396) is a cost, not model use: measures of the allowance leave it out.
+const NOT_PICTURES = "{t}.channel <> 'pictures'"
+
 export const subjects = [
   subject({
     key: 'pepper.usage',
@@ -65,7 +68,7 @@ export const subjects = [
       month: date('month', { label: 'Month', about: 'The first day of the month (UTC).' }),
       channel: choice('channel', CHANNEL_LABELS, { label: 'Where' }),
       requests: number('requests', { label: 'Requests', adds: true, about: 'Calls to the model: a chat message can take several when ' + ASSISTANT_NAME + ' uses tools.' }),
-      units: number('units', { label: 'Units', adds: true, about: 'What the monthly allowance counts: tokens weighted by the model and their kind, and 2,500 for each web search.' }),
+      units: number('units', { label: 'Units', adds: true, about: 'Tokens weighted by the model and their kind, and 2,500 for each web search; on the Pictures row, what the pictures cost at the makers\' list prices, which the allowance doesn\'t count.' }),
       input_tokens: number('input_tokens', { label: 'Tokens in', adds: true, about: 'What ' + ASSISTANT_NAME + ' was sent: the chat so far, files and tools.' }),
       output_tokens: number('output_tokens', { label: 'Tokens out', adds: true, about: 'What ' + ASSISTANT_NAME + ' wrote, its thinking included.' }),
       cache_read_tokens: number('cache_read_tokens', { label: 'Tokens from the cache', adds: true, about: 'Parts of a chat sent again and read from the cache, which counts for far less.' }),
@@ -74,9 +77,10 @@ export const subjects = [
       pictures: number('pictures', { label: 'Pictures', adds: true, about: 'Pictures the group\'s image makers made (the Pictures row). Their units are what they cost at the makers\' list prices, and never count in the chat allowance.' }),
     },
     measures: {
-      total_requests: sum('requests', { label: 'Requests' }),
+      total_requests: sum('requests', { label: 'Requests', where: NOT_PICTURES, about: 'Calls to the model and from AI apps; pictures are counted on their own.' }),
       total_pictures: sum('pictures', { label: 'Pictures' }),
-      total_units: sum('units', { label: 'Units', about: 'What the monthly allowance counts: tokens weighted by the model and their kind, and 2,500 for each web search.' }),
+      total_units: sum('units', { label: 'Units', where: NOT_PICTURES, about: 'What the monthly allowance counts: tokens weighted by the model and their kind, and 2,500 for each web search. Pictures are left out (Picture units).' }),
+      picture_units: sum('units', { label: 'Picture units', where: "{t}.channel = 'pictures'", about: 'What the pictures cost at the makers\' list prices, in units. Outside the allowance: the group\'s own account with each maker pays.' }),
       total_input: sum('input_tokens', { label: 'Tokens in' }),
       total_output: sum('output_tokens', { label: 'Tokens out' }),
       total_searches: sum('web_searches', { label: 'Web searches' }),

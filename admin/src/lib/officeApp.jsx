@@ -88,6 +88,9 @@ export const canScan = () => !!officeBridge()?.scanner?.scan
 // there, and a page says to download in the browser where it can.
 export const canSaveInApp = () => typeof officeBridge()?.files?.save === 'function'
 
+/** The app's own words when it refused a file (too big, a phone that can't share): saveFile()'s error carries them. */
+export const appSaid = err => (err?.fromApp && typeof err.message === 'string' && err.message) || null
+
 /** A Blob's bytes as base64 (no data: prefix). */
 function blobBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -99,7 +102,8 @@ function blobBase64(blob) {
 }
 
 /**
- * Saves a file the page made: in a browser the usual download (a link with
+ * Saves a file the page made (a refusal by the app rejects with
+ * { fromApp: true, message }: appSaid()): in a browser the usual download (a link with
  * `download`, the address let go of a little later); in the Office app, the
  * app's share sheet. `appType`: the type the app is told when the Blob's own
  * type is there only to stop a browser opening it (a slide deck's .html).
@@ -108,7 +112,14 @@ function blobBase64(blob) {
 export async function saveFile(blob, name, { appType } = {}) {
   if (canSaveInApp()) {
     const dataBase64 = await blobBase64(blob)
-    await officeBridge().files.save({ name, type: appType || blob.type || '', dataBase64 })
+    try {
+      await officeBridge().files.save({ name, type: appType || blob.type || '', dataBase64 })
+    } catch (err) {
+      // The app's message is a sentence for the person (office-app/saveCore.js).
+      const e = new Error(err?.message || 'The app couldn\'t save the file.')
+      e.fromApp = true
+      throw e
+    }
     return
   }
   const url = URL.createObjectURL(blob)

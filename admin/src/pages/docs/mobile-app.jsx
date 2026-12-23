@@ -399,7 +399,7 @@ export function Section() {
         at most <Mono>SAVE_MAX_BYTES</Mono> 20 MB, checked before the data is read; <Mono>saveName()</Mono>: no
         folders, no hidden name, 120 characters with the extension kept; <Mono>saveType()</Mono>: a known type
         without parameters, else <Mono>application/octet-stream</Mono>), and <Mono>saveFile()</Mono> in{' '}
-        <Mono>App.js</Mono>: the folder <Mono>saved</Mono> in the app&apos;s cache is emptied, the file written with{' '}
+        <Mono>App.js</Mono>: the file is written to the folder <Mono>saved</Mono> in the app&apos;s cache (a file of the same name replaced, others left for the phone to clear) with{' '}
         <Mono>expo-file-system</Mono> and handed to <Mono>expo-sharing</Mono>&apos;s share sheet. A build of the app
         from before this has no <Mono>files</Mono> part: <Mono>canSaveInApp()</Mono> is false and the deck card
         says to download in the browser. Tests: <Mono>office-app/test/save.test.mjs</Mono>. Needs a new build of

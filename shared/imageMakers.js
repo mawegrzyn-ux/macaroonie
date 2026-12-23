@@ -77,6 +77,12 @@ export const IMAGE_SHAPES = {
 export const REFERENCES_MAX = 3
 export const takesReferences = key => isImageMaker(key) && !!IMAGE_MAKERS[key].references
 
+// The group's picture limits (ai_settings, migration 396): one person in any
+// PICTURE_WINDOW_MINUTES, the whole group in any 24 hours, each at most these.
+export const PICTURE_WINDOW_MINUTES = 10
+export const PICTURES_PER_PERSON_MAX = 100
+export const PICTURES_PER_DAY_MAX = 1000
+
 export const PROMPT_MIN = 10
 export const PROMPT_MAX = 2000   // what a card field can hold (routes/ai.js confirm values)
 export const MODEL_MAX = 80

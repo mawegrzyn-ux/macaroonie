@@ -20,6 +20,7 @@
 
 import { withTenant } from '../config/db.js'
 import { usageMonth, usageDay, unitsCost } from './context.js'
+import { PICTURE_WINDOW_MINUTES, PICTURES_PER_PERSON_MAX, PICTURES_PER_DAY_MAX } from '../../../shared/imageMakers.js'
 
 export { chatConfigured } from './apiKey.js'
 
@@ -36,10 +37,8 @@ export const DEFAULTS = {
   pictures_per_day:    100,
 }
 
-// The choices Settings offers, and what the API takes (SettingsBody in routes/ai.js).
-export const PICTURE_WINDOW_MINUTES = 10
-export const PICTURES_PER_PERSON_MAX = 100
-export const PICTURES_PER_DAY_MAX = 1000
+// What the API takes (SettingsBody in routes/ai.js): shared/imageMakers.js.
+export { PICTURE_WINDOW_MINUTES, PICTURES_PER_PERSON_MAX, PICTURES_PER_DAY_MAX }
 
 export async function getAiSettings(tenantId) {
   if (!tenantId) return { ...DEFAULTS }

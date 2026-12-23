@@ -21,7 +21,7 @@ import { Download, Maximize2, X, Image as ImageIcon, ChevronLeft, ChevronRight, 
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { useApi } from '@/lib/api'
-import { inOfficeApp, canSaveInApp, saveFile } from '@/lib/officeApp'
+import { inOfficeApp, canSaveInApp, saveFile, appSaid } from '@/lib/officeApp'
 import { Go } from '@/components/forms/FormSheet'
 import ReportChart, { useBrandColour } from '@/components/reports/ReportChart'
 import { chartModel, drawChart } from '@shared/reports/chart.js'
@@ -93,7 +93,7 @@ function Downloads({ list, testid }) {
   const [failed, setFailed] = useState(null)
   const run = async d => {
     setBusy(d.label); setFailed(null)
-    try { await d.run() } catch { setFailed(d.label) } finally { setBusy(null) }
+    try { await d.run() } catch (err) { setFailed(appSaid(err) ? { label: d.label, said: appSaid(err) } : d.label) } finally { setBusy(null) }
   }
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid={testid}>
@@ -106,7 +106,7 @@ function Downloads({ list, testid }) {
       ))}
       {failed && (
         <span role="status" className="text-sm text-destructive" data-testid="artifact-download-failed">
-          {failed === 'PNG' ? 'Couldn\'t make the PNG: it may be too big for this browser. Try SVG.' : 'Couldn\'t download it. Try again.'}
+          {failed?.said || (failed === 'PNG' ? 'Couldn\'t make the PNG: it may be too big for this browser. Try SVG.' : 'Couldn\'t download it. Try again.')}
         </span>
       )}
     </div>
@@ -425,6 +425,7 @@ const deckWord = deck => (deck?.kind === 'handout' ? 'handout' : 'deck')
  */
 function deckProblem(err, deck, doing = 'loaded') {
   const word = deckWord(deck)
+  if (appSaid(err)) return appSaid(err)
   if (err?.status === 404) return 'This ' + word + ' is no longer kept.'
   const said = typeof err?.body?.error === 'string' ? err.body.error.trim() : ''
   if (said && err.status < 500) return /[.!?]$/.test(said) ? said : said + '.'
@@ -568,7 +569,7 @@ function DeckDownload({ deck, quiet = false }) {
     if (quiet) return null
     return (
       <p className="text-sm text-muted-foreground" data-testid="deck-office-note">
-        To download this {deck.kind === 'handout' ? 'handout' : 'deck'}, open Macaroonie in your browser.
+        To download this {deck.kind === 'handout' ? 'handout' : 'deck'}, update the Macaroonie Office app, or open Macaroonie in your browser.
       </p>
     )
   }
