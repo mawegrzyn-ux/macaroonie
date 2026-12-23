@@ -8,5 +8,4 @@
 - Going to another page or tab with work not saved asks first.
 - With one venue's figures on the page, the bar at the top says that venue.
 - Home's card about best sellers with no recipe, and Pepper's answer on what can be costed, open **What to fix** instead of the list.
-- Fixed: a recipe saved while one venue's costs were shown could put its old lines back if you then changed the venue and saved again within half a minute.
 - Fixed: Every venue on Menu margins was lost when the page was opened again.

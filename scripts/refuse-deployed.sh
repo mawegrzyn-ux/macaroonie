@@ -9,8 +9,9 @@
 #
 # refuse_deployed <checkout> <what> exits 2, saying why, when the checkout
 # looks like the live server's. The signs:
-#   - the checkout is /home/ubuntu/app or inside it, as given or with its
-#     links resolved (the deploy's folder, docs/claude/areas/infra.md);
+#   - the checkout is /home/ubuntu/app or /home/ubuntu/app-next (the live app
+#     and the folder the deploy builds in, docs/claude/areas/infra.md) or
+#     inside one, as given or with its links resolved;
 #   - its api/.env sets NODE_ENV=production;
 #   - pm2 knows an app named macaroonie-api (its saved list, or a daemon that
 #     is already running: the check never starts one).
@@ -21,8 +22,8 @@
 refuse_deployed() {
   local root="$1" what="${2:-this script}" real why=""
   real="$(cd "$root" 2>/dev/null && pwd -P)" || real="$root"
-  if [[ "$root" == /home/ubuntu/app || "$root" == /home/ubuntu/app/* || "$real" == /home/ubuntu/app || "$real" == /home/ubuntu/app/* ]]; then
-    why="this checkout is /home/ubuntu/app, the live server's"
+  if [[ "$root/" == /home/ubuntu/app/* || "$real/" == /home/ubuntu/app/* || "$root/" == /home/ubuntu/app-next/* || "$real/" == /home/ubuntu/app-next/* ]]; then
+    why="this checkout is in /home/ubuntu/app or app-next, the live server's"
   elif [[ -f "$root/api/.env" ]] && grep -Eq '^[[:space:]]*(export[[:space:]]+)?NODE_ENV[[:space:]]*=[[:space:]]*["'"'"']?production' "$root/api/.env"; then
     why="api/.env sets NODE_ENV=production"
   elif refuse_deployed_pm2_runs_api; then

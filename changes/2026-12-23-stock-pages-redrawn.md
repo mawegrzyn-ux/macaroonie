@@ -7,5 +7,4 @@
 - **Settings** is six parts, each with its own Save.
 - The phone's count, waste and transfer pages use the same words.
 - On every page, a question such as "Delete this?" takes the keyboard as it opens. Escape says no, and the keyboard goes back to the button that asked.
-- Fixed: if saving a line of a count had failed, the count could be sent in with the old figure. Sending now tries those lines again, and stops if one still can't be saved.
 - Fixed: typing in one part of Settings was lost when another part was saved.

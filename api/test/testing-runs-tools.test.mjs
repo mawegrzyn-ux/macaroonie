@@ -84,8 +84,8 @@ test('the deploy\'s builds job does what the deploy builds, with no secrets', ()
   assert.match(job, /working-directory: pos\n\s+run: \|\n\s+npm install --no-audit --no-fund\n\s+npm run build/)
   assert.doesNotMatch(job, /secrets\.|\$\{\{/)
   const deploy = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/deploy.yml'), 'utf8')
-  assert.match(deploy, /cd \$APP\/admin && npm install --silent && npm run build/)
-  assert.match(deploy, /cd \$APP\/pos && npm install --silent && npm run build/)
+  assert.match(deploy, /cd \$NEXT\/admin && npm install --silent && npm run build/)
+  assert.match(deploy, /cd \$NEXT\/pos && npm install --silent && npm run build/)
 })
 
 test('job names and Run workflow buttons are read from a workflow\'s text', () => {

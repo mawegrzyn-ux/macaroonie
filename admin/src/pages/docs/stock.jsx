@@ -129,8 +129,8 @@ export function Section() {
         The count sheet saves each line as it is typed (debounced, about a second) instead of a Save button: the one
         place Standard Design Rule 5 gives way, so two people can count two areas at once and a sleeping phone loses
         nothing. The sheet fetches the count every few seconds while it is a draft. <Mono>useLineSaver()</Mono>{' '}
-        (<Mono>components/stock/lineSaver.js</Mono>) sends one line&apos;s saves one after the other, so the last typed
-        is what stays; cancels a fetch of the count that was asked for before a line was saved; shows the
+        (<Mono>components/stock/lineSaver.js</Mono>, over <Mono>lineSaves()</Mono> in <Mono>shared/stock.js</Mono>, which
+        sends one line&apos;s saves one after the other and remembers one that failed) cancels a fetch of the count that was asked for before a line was saved; shows the
         server&apos;s line again once it holds what was typed; and keeps a line that failed in memory
         (<Mono>UNSAVED</Mono>, for the life of the app), sent again on <Mono>online</Mono>, Try again and before a
         submit. Sending the count in awaits <Mono>flush()</Mono>, true only when no line is waiting, saving or
