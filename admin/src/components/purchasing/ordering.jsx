@@ -2038,7 +2038,7 @@ function PoDetail({ poId, meta, phone, onBack, onOpenPo }) {
             <button type="button" className={btn.outline} onClick={() => setSplitting(true)}><Scissors className="w-4 h-4" />Split for another day</button>
           )}
           {canApprove && (
-            <Btn onClick={() => setMoving(true)} data-testid="po-move-supplier"><Truck className="w-4 h-4" />Order part elsewhere</Btn>
+            <Btn className="min-h-[48px]" onClick={() => setMoving(true)} data-testid="po-move-supplier"><Truck className="w-4 h-4" />Order part elsewhere</Btn>
           )}
           {po.status === 'sent' && po.supplier_email && (
             <button type="button" className={btn.outline} disabled={send.isPending || emailMoving(po) || emailLate(po)} onClick={() => setAgain(true)}><Repeat className="w-4 h-4" />Email again</button>
