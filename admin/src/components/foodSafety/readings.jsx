@@ -13,7 +13,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useFormFill, FilledMark, FILLED_CLASS } from '@/components/forms/fill'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Btn, Chip, ErrorNote, IconBtn, errorText } from '@/components/kit'
+import { Btn, Chip, ErrorNote, IconBtn, Note, errorText } from '@/components/kit'
 import { ReadingShown, Spinner, StateWord, TempBox, useFoodSafetyReadOnly } from './parts'
 import { boxValue, degrees, rangeWords, readingFor, readingState, sameReading, taken, timeLabel } from './safetyWords'
 
@@ -148,15 +148,18 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
   // { body, error }. A later save of the same one takes the place of the first.
   const [work, setWork] = useState({})
   const keyOf = body => body[k.day] + ':' + body[k.place] + ':' + (body.capture_time_id ?? '')
-  const settle = (body, next) => setWork(w => {
-    if (w[keyOf(body)]?.body !== body) return w
+  // Done with one, unless a later reading of it has taken its place. `error`: it stays, as failed.
+  const settle = (body, error) => setWork(w => {
+    const was = w[keyOf(body)]
+    if (was?.body !== body) return w
     const rest = { ...w }
-    if (next) rest[keyOf(body)] = next
+    if (error) rest[keyOf(body)] = { ...was, error }
     else delete rest[keyOf(body)]
     return rest
   })
   const failed = Object.values(work).filter(w => w.error)
-  useUnsavedWork(failed.length > 0)
+  const forget = () => setWork(w => Object.fromEntries(Object.entries(w).filter(([, x]) => !x.error)))
+  useUnsavedWork(failed.length > 0, forget)
   // The day the save was for, not the one on screen when it comes back.
   const dayLogs = body => [k.logs[0], body.venue_id, body[k.day]]
   // One save at a time for each reading, in the order they were made. The
@@ -175,7 +178,8 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
   }
   const log = useMutation({
     mutationFn: send,
-    onMutate: body => setWork(w => ({ ...w, [keyOf(body)]: { body } })),
+    // With its place's name: a failed one is still named after another venue or day is picked.
+    onMutate: body => setWork(w => ({ ...w, [keyOf(body)]: { body, name: places.find(p => p.id === body[k.place])?.name || 'A reading' } })),
     onSuccess: async (_, body) => {
       const place = places.find(p => p.id === body[k.place])
       fill?.saved((place?.name || 'Reading') + ' ' + body.temperature_c + '°C')
@@ -186,7 +190,7 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
       // The answer can be lost and the reading kept: the record says which.
       await qc.invalidateQueries({ queryKey: dayLogs(body) })
       const now = readingFor(qc.getQueryData(dayLogs(body)) ?? [], k.place, body[k.place], body.capture_time_id)
-      settle(body, sameReading(now?.temperature_c, body.temperature_c) ? null : { body, error })
+      settle(body, sameReading(now?.temperature_c, body.temperature_c) ? null : error)
     },
   })
 
@@ -195,20 +199,34 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
   if (error) return <ErrorNote error={error} />
   if (!places.length) return emptyState ?? <p className="text-sm text-muted-foreground py-6">{k.none}</p>
 
-  const here = failed.filter(w => w.body[k.day] === date)
+  // This venue's: a reading that failed at another is said there, where its fridge has a name.
+  const isHere = w => w.body[k.day] === date && w.body.venue_id === venueId
+  const here = failed.filter(isHere), away = failed.filter(w => !isHere(w))
+  const lostWords = list => list.map(w => w.name + ' at ' + degrees(w.body.temperature_c)).join(', ') + (list.length === 1 ? " wasn't saved." : " weren't saved.")
   return (
     <div className="space-y-3">
       {here.length > 0 && (
-        <ErrorNote error={here.map(w => places.find(p => p.id === w.body[k.place])?.name + ' at ' + degrees(w.body.temperature_c)).join(', ')
-          + (here.length === 1 ? " wasn't saved. " : " weren't saved. ") + errorText(here[0].error)} />
+        <ErrorNote error={lostWords(here) + ' ' + errorText(here[0].error)} />
+      )}
+      {away.length > 0 && (
+        <Note tone="late" testid="readings-away">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="flex-1 min-w-[14rem]">
+              {lostWords(away)} {away.some(w => w.body.venue_id !== venueId) ? (away.length === 1 ? 'It is' : 'They are') + ' from another venue' : (away.length === 1 ? 'It is' : 'They are') + ' from another day'}: go back there to try again.
+            </span>
+            <Btn onClick={forget}>Leave {away.length === 1 ? 'it' : 'them'} out</Btn>
+          </span>
+        </Note>
       )}
       {/* One tile for each check time set up (H&S settings); with none, one for the day. A narrow one
-          (a dashboard's one column of four) gives its sides to the 156 px minus, figure and plus need. */}
+          (a dashboard's one column of four) gives its sides to the 156 px minus, figure and plus need: a
+          percentage, never a container query, as Safari before 18.4 places the keypad's fixed window
+          against a container and the next tile then covers its keys. */}
       <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))]">
         {(times.length ? times : [null]).map(t => {
           const round = taken({ places, times: t ? [t] : [], logs, key: k.place })
           return (
-            <section key={t?.id ?? 'day'} className="rounded-xl border bg-background [container-type:inline-size]" data-testid="reading-tile">
+            <section key={t?.id ?? 'day'} className="rounded-xl border bg-background" data-testid="reading-tile">
               <header className="flex items-center gap-2 px-3 py-2.5 border-b">
                 <h3 className="flex-1 min-w-0 text-sm font-semibold break-words">
                   {t ? t.label : 'Once a day'}{t && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{timeLabel(t.time_of_day)}</span>}
@@ -222,7 +240,7 @@ function ReadingTiles({ kind, venueId, date, emptyState, showType }) {
                   const kindOf = showType ? TYPE_LABELS[p[k.type]] : '', range = rangeWords(p.min_temp_c, p.max_temp_c)
                   const base = { venue_id: p.venue_id, [k.place]: p.id, capture_time_id: t?.id ?? null, [k.day]: date }
                   return (
-                    <li key={p.id + date} className="px-[clamp(4px,calc(50cqw_-_78px),12px)] py-2.5 flex flex-wrap items-start gap-x-2 gap-y-1" data-testid="reading">
+                    <li key={p.id + date} className="px-[clamp(4px,calc(50%_-_78px),12px)] py-2.5 flex flex-wrap items-start gap-x-2 gap-y-1" data-testid="reading">
                       <div className="flex-1 min-w-[6rem] pt-1.5">
                         <p className="text-sm font-semibold break-words leading-snug">{p.name}</p>
                         <p className="text-[13px] text-muted-foreground leading-snug">

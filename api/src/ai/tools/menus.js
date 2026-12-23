@@ -45,7 +45,7 @@
 // No one-off options are made: the Menus page no longer keeps them.
 
 import { z } from 'zod'
-import { cleanItemType, menuWord } from '../../../../shared/catalogue.js'
+import { cleanItemType, itemType, menuWord, needsAllergens } from '../../../../shared/catalogue.js'
 import { randomUUID } from 'node:crypto'
 import { withTenant } from '../../config/db.js'
 import { ToolError, callApi, audit, requireStaffPermission, staffPermissionLevel, levelAtLeast } from '../context.js'
@@ -53,7 +53,7 @@ import { menuSaveBody } from '../../routes/menus.js'
 import { stepRule } from '../../../../shared/combos.js'
 import { changedPrice } from '../../../../shared/scenarios.js'
 import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant, touchesAllergens, capSides } from './util.js'
-import { norm, sameName, money, findTag, dishTags, dishOptions, matchDish } from './dishSearch.js'
+import { norm, sameName, money, findTag, dishTags, allergensKnown, dishOptions, matchDish } from './dishSearch.js'
 
 // Dishes per create_menu / add_dishes call. A whole menu read from a photo is
 // one tool input the model writes in a single reply (chat.js MAX_TOKENS), so
@@ -111,6 +111,7 @@ const Rounding = {
 
 const VIS_TEXT = { show: 'everywhere', website_hidden: 'printed menus only (hidden on the website and online ordering)', hidden: 'nowhere (hidden on the website and in print)' }
 const MAX_LINES = 40
+const SIDE_MAX = 20   // dishes named beside find_dishes' answer (nothing recorded, combos)
 
 const pence = p => (p == null ? null : Math.round(Number(p) * 100))
 const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
@@ -734,7 +735,9 @@ export const menuTools = [
       'Finds dishes across menus by name (search: words in a dish\'s name, description, or its option and choice ' +
       'names, e.g. "tofu" finds a curry with a Tofu choice, named in matching_option), and/or by tags: has (dishes with all of these allergens or dietary ' +
       'tags) and free_from (dishes without these allergens; a dish where the allergen can be left out on request is ' +
-      'included, marked "ask for it without"; "may contain" counts as having it). Searches the live menus (what ' +
+      'included, marked "ask for it without"; "may contain" counts as having it; a dish nobody recorded allergens on ' +
+      'is listed apart, never as free from anything). A combo is made of other dishes: a question by tags leaves ' +
+      'combos out and names them, so check the dishes in one. Searches the live menus (what ' +
       'guests are served) shown to guests, unless include_unpublished (also menus hidden from guests, and drafts of ' +
       'menus never published) or version: "draft". Use it for allergy questions.',
     // Allergy answers are open to the Allergen lookup as well as Menus
@@ -771,7 +774,8 @@ export const menuTools = [
         throw new ToolError('No tag called ' + unknown.join(', ') + '. Tags: ' + tags.map(t => t.label).join(', ') + '.', 404)
       }
       const words = norm(input.search || '').split(' ').filter(Boolean)
-      const hits = []
+      const byTags = has.length > 0 || free.length > 0
+      const hits = [], noInfo = [], combos = []
       let looked = 0
       for (const m of pool) {
         if (looked >= 20) break
@@ -783,14 +787,21 @@ export const menuTools = [
         for (const s of full.sections || []) {
           for (const it of s.items || []) {
             // The one dish search (dishSearch.js), shared with the guests' find_dishes.
-            const hit = matchDish(it, s, full, { words, has, free })
+            // A combo's own tags say nothing about its dishes: it answers no question by tags itself.
+            const combo = it.kind === 'combo'
+            const hit = matchDish(it, s, full, combo ? { words, foodOnly: byTags } : { words, has, free })
             if (!hit) continue
+            const where = { name: it.name, menu: menuLabel(m) }
+            if (combo && byTags) { combos.push(where); continue }
+            if (free.length && !allergensKnown(tags, it)) { noInfo.push(where); continue }
             const tg = dishTags(tags, it)
             hits.push({
               name: it.name, menu: menuLabel(m), section: s.title,
               price: it.price_pence != null ? money(it.price_pence) : (it.variant_groups?.length || it.variants?.length) ? 'by option' : 'no price',
               ...(hit.options.length ? { matching_option: hit.options } : {}),
-              ...(tg.allergens.length ? { allergens: tg.allergens } : {}),
+              ...(combo ? { combo: 'Made of other dishes: check the allergens of each one' }
+                : tg.allergens.length ? { allergens: tg.allergens }
+                  : needsAllergens(itemType(it, s, full)) ? { allergens: 'none recorded: check before saying it is free from anything' } : {}),
               ...(tg.dietary.length ? { dietary: tg.dietary } : {}),
               ...(hit.ask.length ? { ask_for_it_without: hit.ask } : {}),
               ...(s.visibility === 'hidden' ? { section_hidden: true } : {}),
@@ -803,6 +814,14 @@ export const menuTools = [
         matched: hits.length,
         ...(hits.length > 60 ? { showing: 60, note: 'Narrow the search to see the rest.' } : {}),
         dishes: hits.slice(0, 60),
+        ...(noInfo.length ? {
+          no_allergens_recorded: noInfo.slice(0, SIDE_MAX), no_allergens_recorded_total: noInfo.length,
+          no_allergens_recorded_note: 'Nobody has recorded allergens on these, so they are not free from anything: say to check with the kitchen.',
+        } : {}),
+        ...(combos.length ? {
+          combos_left_out: combos.slice(0, SIDE_MAX), combos_left_out_total: combos.length,
+          combos_left_out_note: 'A combo is as safe as every dish in it. Search the dishes themselves, or open the Allergy check page, which works each combo out.',
+        } : {}),
         searched: useDraft ? 'drafts' : 'live menus',
         note_on_allergens: 'From the allergen tags on the ' + (useDraft ? 'draft' : 'live') + ' menus. Always check with the kitchen for a serious allergy.',
       }
