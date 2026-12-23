@@ -66,7 +66,7 @@ import { openDatesOrNull }              from '../services/openDays.js'
 import { reconLinks }                   from '../services/reconLinks.js'
 import { linkedSources, retrieveDays, AUTO_FILL_DAYS } from '../services/reconRetrieve.js'
 import { loadCashDays }                 from '../services/cashReconSvc.js'
-import { cashWeek }                     from '../../../shared/cashRecon.js'
+import { cashWeek, dayHasFigures, weekSubmitPlan, DAY_SUBMITTED } from '../../../shared/cashRecon.js'
 
 // Cash reconciliation permission: view reads, manage changes. Settings and
 // unsubmitting a day also stay owner / admin (operators have manage by default).
@@ -267,13 +267,16 @@ function toMondayStr(dateStr) {
  */
 async function assertVenueOwnership(tx, tenantId, venueId) {
   const [venue] = await tx`
-    SELECT id FROM venues
+    SELECT id, timezone FROM venues
      WHERE id        = ${venueId}
        AND tenant_id = ${tenantId}
   `
   if (!venue) throw httpError(404, 'Venue not found')
   return venue
 }
+
+/** The venue's calendar day now, 'YYYY-MM-DD': the last day Submit week sends. */
+const venueDay = venue => new Intl.DateTimeFormat('en-CA', { timeZone: venue?.timezone || 'Europe/London' }).format(new Date())
 
 // Per-venue Cash Recon settings (cash_venue_settings), with the defaults for
 // a venue that has no row yet.
@@ -292,18 +295,17 @@ export async function venueSettings(tx, tenantId, venueId) {
 }
 
 /**
- * Submits a week (Mon-Sun) in one go: every day with figures that isn't
+ * Submits a week (Mon-Sun) in one go: every day with a report that isn't
  * submitted, and with allow_bulk_submit also the days with none (an empty
  * day is made and submitted), up to `lastDay` (the venue's today: a day
  * that hasn't happened isn't submitted). Days the venue is closed with no
- * figures are left alone. One transaction: all or nothing.
+ * report are left alone. Which days is weekSubmitPlan()'s to say
+ * (shared/cashRecon.js): the page asks from the same rule before it calls
+ * this. One transaction: all or nothing.
  */
-async function submitWeek(tx, tenantId, venueId, monday, { by, lastDay }) {
+export async function submitWeek(tx, tenantId, venueId, monday, { by, lastDay }) {
   const settings = await venueSettings(tx, tenantId, venueId)
-  const dates = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + i)
-    return d.toISOString().slice(0, 10)
-  }).filter(d => d <= lastDay)
+  const dates = weekDatesOf(monday).filter(d => d <= lastDay)
   if (!dates.length) throw httpError(422, 'This week hasn\'t started yet.')
   const rows = await tx`
     SELECT id, report_date::text AS date, status FROM cash_daily_reports
@@ -312,13 +314,16 @@ async function submitWeek(tx, tenantId, venueId, monday, { by, lastDay }) {
      FOR UPDATE`
   const byDate = Object.fromEntries(rows.map(r => [r.date, r]))
   const open = settings.allow_bulk_submit ? await openDatesOrNull(tx, tenantId, venueId, dates) : null
-  const submitted = [], already = [], skipped = []
-  for (const date of dates) {
-    const r = byDate[date]
-    if (r?.status === 'submitted') { already.push(date); continue }
-    let id = r?.id
+  const plan = weekSubmitPlan({
+    days: dates.map(date => ({ date, status: byDate[date]?.status ?? null })),
+    today: lastDay, bulk: settings.allow_bulk_submit, openDates: open,
+  })
+  if (!plan.submit.length) {
+    throw httpError(422, plan.already.length ? 'Every day of this week with figures is already submitted.' : 'No day of this week has figures to submit yet.')
+  }
+  for (const date of plan.submit) {
+    let id = byDate[date]?.id
     if (!id) {
-      if (!settings.allow_bulk_submit || (open && !open.includes(date))) { skipped.push(date); continue }
       ;[{ id }] = await tx`
         INSERT INTO cash_daily_reports (tenant_id, venue_id, report_date)
         VALUES (${tenantId}, ${venueId}, ${date}::date)
@@ -329,12 +334,8 @@ async function submitWeek(tx, tenantId, venueId, monday, { by, lastDay }) {
       UPDATE cash_daily_reports
          SET status = 'submitted', submitted_at = now(), submitted_by = ${by}, updated_at = now()
        WHERE id = ${id} AND tenant_id = ${tenantId}`
-    submitted.push(date)
   }
-  if (!submitted.length) {
-    throw httpError(422, already.length ? 'Every day of this week with figures is already submitted.' : 'No day of this week has figures to submit yet.')
-  }
-  return { week_start: monday, submitted, already_submitted: already, skipped }
+  return { week_start: monday, submitted: plan.submit, already_submitted: plan.already, skipped: plan.skipped }
 }
 
 // Ids a day or a wage week points at must be this venue's own: income
@@ -1076,7 +1077,7 @@ export default async function cashReconRoutes(app) {
     }
 
     return withTenant(req.tenantId, async tx => {
-      await assertVenueOwnership(tx, req.tenantId, venueId)
+      const venue = await assertVenueOwnership(tx, req.tenantId, venueId)
 
       // The week's reported days, worked out by the one rule in
       // shared/cashRecon.js (services/cashReconSvc.js): day variance =
@@ -1095,6 +1096,7 @@ export default async function cashReconRoutes(app) {
         return {
           date,
           status:         r.status,
+          has_figures:    dayHasFigures(r),
           total_income:   r.income,
           total_other_in: r.other_in,
           total_takings:  r.takings,
@@ -1128,9 +1130,12 @@ export default async function cashReconRoutes(app) {
         : { total_wages: 0, total_cash_wages: 0, unassigned_cash_wages: 0 }
 
       // How the venue submits (migration 259): the Today feed and the phone's
-      // Cash Up list read it here.
-      const { submit_mode } = await venueSettings(tx, req.tenantId, venueId)
-      return { days, wages, submit_mode }
+      // Cash Up list read it here. The rest is what submitWeek() goes by, so
+      // the page can say what it will send (weekSubmitPlan()): the bulk
+      // setting, the venue's today and its open days (null: no schedule).
+      const { submit_mode, allow_bulk_submit } = await venueSettings(tx, req.tenantId, venueId)
+      const open_dates = await openDatesOrNull(tx, req.tenantId, venueId, weekDates)
+      return { days, wages, submit_mode, allow_bulk_submit, today: venueDay(venue), open_dates }
     })
   })
 
@@ -1304,7 +1309,7 @@ export default async function cashReconRoutes(app) {
 
       // Block writes to submitted reports
       if (report.status === 'submitted') {
-        throw httpError(422, 'Cannot edit a submitted report — unsubmit first')
+        throw httpError(422, DAY_SUBMITTED)
       }
 
       // Replace income entries (DELETE + INSERT)
@@ -1544,10 +1549,8 @@ export default async function cashReconRoutes(app) {
     parseDate(req.params.week_start)
     const monday = toMondayStr(req.params.week_start)
     return withTenant(req.tenantId, async tx => {
-      await assertVenueOwnership(tx, req.tenantId, venueId)
-      const [venue] = await tx`SELECT timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId}`
-      const lastDay = new Intl.DateTimeFormat('en-CA', { timeZone: venue?.timezone || 'Europe/London' }).format(new Date())
-      return submitWeek(tx, req.tenantId, venueId, monday, { by: req.user.sub, lastDay })
+      const venue = await assertVenueOwnership(tx, req.tenantId, venueId)
+      return submitWeek(tx, req.tenantId, venueId, monday, { by: req.user.sub, lastDay: venueDay(venue) })
     })
   })
 

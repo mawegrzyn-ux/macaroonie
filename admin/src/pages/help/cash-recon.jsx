@@ -56,6 +56,12 @@ export function Section() {
         can&apos;t be added, changed or deleted (on the page, the phone or by Pepper) until an
         owner or admin unsubmits the day. A receipt photo can still be attached.
       </P>
+      <P>
+        A submitted day&apos;s boxes can&apos;t be typed in: a line at the top says the day is submitted.
+        An owner or admin presses <strong>Unsubmit</strong> to change it, then submits it again. If a figure
+        can&apos;t be saved, the page says <strong>Save failed</strong> and why, and the boxes turn red
+        until a save goes through: what they show is not saved yet.
+      </P>
       <H3>Week view / spreadsheet view</H3>
       <P>
         Toggle between a card-based week overview and a dense <strong>spreadsheet
@@ -224,16 +230,25 @@ export function Section() {
         factored into the Variance line. You can always come back and set the effects once
         you've worked out how that particular charge flows through your till.
       </InfoBox>
+      <H3>Submit week asks first</H3>
+      <P>
+        <strong>Submit week</strong> (on the grid and the cards) sends nothing until you answer. It says how
+        many days it will submit and for which venue, how many have figures, and names the days that have
+        nothing entered and will be submitted with no takings. If no day has anything entered, it says that
+        first. Press <strong>Yes, submit the week</strong> or <strong>Cancel</strong>. When it is done the
+        page says how many days were submitted. Days after today are never sent. Days with nothing entered
+        are sent only with <strong>Allow bulk week submission</strong> on (Settings → General), and never on
+        a day the venue is closed. A day someone opened and saved with nothing but zeros is sent either way.
+      </P>
       <H3>Submitting once a week</H3>
       <P>
         In <strong>Settings → General → How days are submitted</strong> (owners and admins) a venue can
         choose <strong>Once a week</strong> instead of <strong>Each day</strong>. Days are then filled in
         and saved as you go, and the whole week is submitted in one go with <strong>Submit week</strong> on
         the week (the grid or the cards) or the phone&apos;s Cash Up list; a day can&apos;t be submitted on
-        its own. Submit week takes every day up to today that has figures (and, with Allow bulk week
-        submission on, the open days with none). Home counts a day with figures as done and,
+        its own. Submit week asks first, as above. Home counts a day with figures as done and,
         from the Monday, asks for last week to be submitted (late from the Tuesday). Owners and admins can
-        <strong> Unsubmit week</strong>. Pepper can submit a week too (&ldquo;submit last week&rsquo;s cash-up&rdquo;).
+        <strong> Unsubmit week</strong>, which asks first too. Pepper can submit a week too (&ldquo;submit last week&rsquo;s cash-up&rdquo;).
       </P>
       <H3>Retrieve from your till systems</H3>
       <P>
