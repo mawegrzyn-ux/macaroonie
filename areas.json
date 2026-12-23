@@ -1658,6 +1658,7 @@
     "admin/src/pages/help/stock.jsx",
     "admin/src/pages/mobile/MobileStockCount.jsx",
     "admin/src/pages/mobile/MobileStockWaste.jsx",
+    "admin/src/pages/mobile/MobileStockTransfers.jsx",
     "api/src/ai/tools/stock.js",
     "api/src/jobs/cost-targets.js",
     "api/src/jobs/stock-usage.js",
