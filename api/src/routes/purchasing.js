@@ -8,7 +8,7 @@
 //           submitted: split into one purchase order per supplier, each with
 //           its delivery date. Filling in and sending for approval need
 //           Purchasing Use or more (canDraft, 29 Nov 2026); placing needs
-//           Purchasing approval, or Manage up to the group's value
+//           Order approval, or Manage up to the group's value
 //           (place_up_to, migration 408). Others send the order for
 //           approval instead (status requested, migration 180; requested_by
 //           is the PIN person on a shared device): a second person changes
@@ -19,11 +19,11 @@
 //           split into a second order for another day, receive (quantities,
 //           shortages, temperatures), which writes the H&S delivery check.
 //           Changing what is ordered (quantities, cancel, split) needs
-//           Purchasing approval. Receiving can apply an invoice Pepper read
+//           Order approval. Receiving can apply an invoice Pepper read
 //           (migration 197, routes/documentRead.js): invoice prices on the
 //           lines, lines added for what arrived but wasn't ordered; then
 //           POST /pos/:id/price-list updates the supplier prices from it
-//           (Purchasing setup manage).
+//           (Supplier orders setup manage).
 //   no order  a delivery booked in without a purchase order (POST
 //           /venues/:venueId/deliveries, migration 238), when Purchasing
 //           settings (GET / PUT /settings) let the caller: a purchase order
@@ -136,7 +136,7 @@ async function accessOf(req) {
   }
 }
 
-const NOT_APPROVER = 'Only someone with Purchasing approval can do that. Send the order for approval instead.'
+const NOT_APPROVER = 'Only someone with Order approval can do that. Send the order for approval instead.'
 
 async function checkVenues(tx, tenantId, ids) {
   if (!ids?.length) return
@@ -179,7 +179,7 @@ function assertEditable(order, who) {
     return
   }
   if (order.status === 'requested') {
-    if (!who.approve) throw httpError(403, 'This order is waiting for approval: only someone with Purchasing approval can change it')
+    if (!who.approve) throw httpError(403, 'This order is waiting for approval: only someone with Order approval can change it')
     return
   }
   throw httpError(409, 'This order has already been sent to suppliers')
@@ -1344,19 +1344,44 @@ export default async function purchasingRoutes(app) {
   firesCostAlerts(app)
 
   // ── Order lists ──
+  // ?venue_id=: the lists of one venue that are in use, each with the suppliers its
+  // items would come from there and when they next deliver, the soonest first
+  // (`suppliers`, no prices), and the venue's `timezone`.
   app.get('/lists', { preHandler: canRead }, async req => {
     const venueId = req.query.venue_id || null
-    const rows = await withTenant(req.tenantId, tx => tx`
-      SELECT l.id, l.name, l.notes, l.is_active, l.sort_order, l.updated_at,
-             COALESCE(array_agg(lv.venue_id) FILTER (WHERE lv.venue_id IS NOT NULL), '{}') AS venue_ids,
-             (SELECT count(*)::int FROM order_list_items li WHERE li.list_id = l.id AND li.tenant_id = ${req.tenantId}) AS item_count
-        FROM order_lists l
-        LEFT JOIN order_list_venues lv ON lv.list_id = l.id AND lv.tenant_id = ${req.tenantId}
-       WHERE l.tenant_id = ${req.tenantId}
-       GROUP BY l.id
-       ORDER BY l.sort_order, lower(l.name)
-    `)
-    return venueId ? rows.filter(l => l.is_active && l.venue_ids.includes(venueId)) : rows
+    return withTenant(req.tenantId, async tx => {
+      const rows = await tx`
+        SELECT l.id, l.name, l.notes, l.is_active, l.sort_order, l.updated_at,
+               COALESCE(array_agg(lv.venue_id) FILTER (WHERE lv.venue_id IS NOT NULL), '{}') AS venue_ids,
+               (SELECT count(*)::int FROM order_list_items li WHERE li.list_id = l.id AND li.tenant_id = ${req.tenantId}) AS item_count
+          FROM order_lists l
+          LEFT JOIN order_list_venues lv ON lv.list_id = l.id AND lv.tenant_id = ${req.tenantId}
+         WHERE l.tenant_id = ${req.tenantId}
+         GROUP BY l.id
+         ORDER BY l.sort_order, lower(l.name)
+      `
+      if (!venueId) return rows
+      const lists = rows.filter(l => l.is_active && l.venue_ids.includes(venueId))
+      if (!lists.length) return []
+      const venue = await loadVenue(tx, req.tenantId, venueId)
+      const items = await tx`
+        SELECT li.list_id, li.item_id FROM order_list_items li
+          JOIN inv_items i ON i.id = li.item_id AND i.tenant_id = ${req.tenantId} AND i.is_active
+         WHERE li.tenant_id = ${req.tenantId} AND li.list_id = ANY(${lists.map(l => l.id)}::uuid[])
+      `
+      const { picks } = await resolveQuotes(tx, req.tenantId, venue.id, [...new Set(items.map(i => i.item_id))])
+      const from = new Map(lists.map(l => [l.id, new Set()]))
+      for (const i of items) { const q = picks.get(i.item_id)?.quote; if (q) from.get(i.list_id).add(q.supplier_id) }
+      const ids = [...new Set([...from.values()].flatMap(set => [...set]))]
+      const suppliers = ids.length ? await loadSuppliersForVenue(tx, req.tenantId, venue, ids) : {}
+      return lists.map(l => ({
+        ...l,
+        timezone: venue.timezone,
+        suppliers: [...from.get(l.id)].map(id => suppliers[id]).filter(Boolean)
+          .map(({ id, name, next_delivery, cutoff_time, lead_days }) => ({ id, name, next_delivery, cutoff_time, lead_days }))
+          .sort((a, b) => String(a.next_delivery ?? '9').localeCompare(String(b.next_delivery ?? '9')) || a.name.localeCompare(b.name)),
+      }))
+    })
   })
 
   app.get('/lists/:id', { preHandler: canSetupView }, async req =>
@@ -2074,7 +2099,7 @@ export default async function purchasingRoutes(app) {
   // lines to it (not once sent) or place a separate order. Suppliers that
   // take orders by email are emailed straight after (an order added to is
   // emailed whole), in the background; the rest wait in "To send". Needs
-  // Purchasing approval, or Purchasing Manage and an order up to the group's
+  // Order approval, or Purchasing Manage and an order up to the group's
   // value (place_up_to; 403 needs_approval over it).
   app.post('/orders/:id/submit', { preHandler: canDraftOrApprove }, async req => {
     const b = SubmitBody.parse(req.body || {})
@@ -2610,7 +2635,7 @@ export default async function purchasingRoutes(app) {
   })
 
   // Book in a delivery that has no purchase order (migration 238), when
-  // Purchasing settings allow the caller: a purchase order is made for it
+  // Supplier orders settings allow the caller: a purchase order is made for it
   // (no_order, never sent), received at once with what arrived as its
   // lines. An invoice read for it before saving (purchase_invoices with this
   // venue and supplier, no order yet) is joined to it.
@@ -2793,7 +2818,7 @@ export default async function purchasingRoutes(app) {
 
   // ── Settings (migration 238) ──
   // The group's purchasing settings: who may book in a delivery without an
-  // order. Read by anyone in purchasing, changed with Purchasing setup.
+  // order. Read by anyone in purchasing, changed with Supplier orders setup.
   app.get('/settings', { preHandler: canRead }, async req =>
     withTenant(req.tenantId, tx => loadPurchasingSettings(tx, req.tenantId)))
 
@@ -2803,7 +2828,7 @@ export default async function purchasingRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       // Setting how much goes without approval is approving: not for someone who would then stop asking.
       if (b.place_up_to !== undefined && approve !== 'manage' && b.place_up_to !== (await loadPurchasingSettings(tx, req.tenantId)).place_up_to) {
-        throw httpError(403, 'Only someone with Purchasing approval can change the amount placed without approval')
+        throw httpError(403, 'Only someone with Order approval can change the amount placed without approval')
       }
       await tx`
         INSERT INTO purchasing_settings (tenant_id, receive_without_order, place_up_to, updated_by, updated_at)

@@ -144,7 +144,7 @@ export const starters = [
   starter({
     key: 'items_with_unknown_allergens',
     name: 'Items with unknown allergens',
-    about: 'What the allergen check can\'t know at each venue, by ingredient: a supplier product whose allergens nobody has put in, an item with no supplier product, a substitute delivered, and the dishes each holds up. Worked out now by the Recipes page\'s own rule, at the products each venue orders. Put them in on the Inventory page from the product\'s spec sheet, or have Pepper read the sheet.',
+    about: 'What the allergen check can\'t know at each venue, by ingredient: a supplier product whose allergens nobody has put in, an item with no supplier product, a substitute delivered, and the dishes each holds up. Worked out now by the Recipes page\'s own rule, at the products each venue orders. Put them in on the Items and prices page from the product\'s spec sheet, or have Pepper read the sheet.',
     period: false,
     spec: {
       subject: 'recipes.allergen_gaps',
@@ -184,11 +184,11 @@ export const starters = [
       sort: [{ by: 'dish', dir: 'asc' }],
     },
   }),
-  // From Inventory items (Purchasing setup view): the gaps in the calorie check.
+  // From Inventory items (Supplier orders setup view): the gaps in the calorie check.
   starter({
     key: 'items_with_no_energy',
     name: 'Items with no energy figure',
-    about: 'Inventory items in use, in a recipe, with no energy (kcal per 100 g, per 100 ml, or each). A dish using one has no suggested calories until it is put in, from the item\'s label, its spec sheet or a food table, on the Inventory page.',
+    about: 'Stock items in use, in a recipe, with no energy (kcal per 100 g, per 100 ml, or each). A dish using one has no suggested calories until it is put in, from the item\'s label, its spec sheet or a food table, on the Items and prices page.',
     period: false,
     venues: false,
     spec: {

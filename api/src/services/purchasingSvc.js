@@ -346,8 +346,8 @@ export function mayReceiveWithoutOrder(setting, lv) {
 /** The refusal when the setting doesn't let them. */
 export function withoutOrderRefusal(setting) {
   return setting === 'approvers'
-    ? httpError(403, 'Only someone with Purchasing approval can book in a delivery without an order')
-    : httpError(403, 'Booking in a delivery without an order is switched off (Purchasing settings)')
+    ? httpError(403, 'Only someone with Order approval can book in a delivery without an order')
+    : httpError(403, 'Booking in a delivery without an order is switched off (Supplier orders settings)')
 }
 
 // ── Venues and suppliers ─────────────────────────────────────────

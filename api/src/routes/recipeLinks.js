@@ -466,7 +466,7 @@ export default async function recipeLinkRoutes(app) {
       await ownDishes(tx, req.tenantId, b.dishes.map(d => d.dish_id))
       const itemIds = [...new Set(b.dishes.map(d => d.item_id))]
       const items = await loadCostItems(tx, req.tenantId, itemIds)
-      if (items.size !== itemIds.length) throw httpError(404, 'Inventory item not found')
+      if (items.size !== itemIds.length) throw httpError(404, 'Item not found')
       const menus = await menusFor(tx, req.tenantId, 'draft')
       const dishes = dishMap([...menus, ...(await menusFor(tx, req.tenantId, 'live'))])
       await lockRecipes(tx, req.tenantId)

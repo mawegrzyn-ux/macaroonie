@@ -10,7 +10,7 @@ const item = (name, on_hand, low = false) => ({ item_id: name, name, base_unit: 
 
 test('On hand says how many items, what they are worth and what is below par', () => {
   assert.equal(w.onHandSays(null), '')
-  assert.equal(w.onHandSays({ items: [] }), 'No items in use yet. Add them on the Inventory page.')
+  assert.equal(w.onHandSays({ items: [] }), 'No items in use yet. Add them on the Items and prices page.')
   assert.equal(w.onHandSays({ items: [item('Rice', null), item('Oil', null)] }), '2 items, none of them counted yet. Start with a full count.')
   assert.equal(w.onHandSays({ total_value: 12.5, items: [item('Rice', 100, true), item('Oil', 5)] }), '2 items, worth £12.50. 1 is below par.')
   assert.equal(w.onHandSays({ items: [item('Rice', 100), item('Oil', null)] }), '2 items. Nothing is below par.', 'an item this venue never keeps is no news')

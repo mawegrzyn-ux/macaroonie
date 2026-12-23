@@ -252,7 +252,7 @@ test('the Captures paragraph is in the chat\'s instructions only', () => {
   assert.match(chat, /a delivery \(receive_delivery, log_delivery\) and an expense \(add_expense\) take that day as their date/)
   assert.match(chat, /log_waste and add_hs_action can only record today, so say that it is recorded today, and never put the capture's day in an H&S action's due date/)
   assert.doesNotMatch(chat, /so what it records belongs to that day/)
-  assert.match(chat, /offer Purchasing \(open_page with page "purchasing"\), where Book in delivery on its supplier order reads the invoice/)
+  assert.match(chat, /offer Supplier orders \(open_page with page "purchasing"\), where Book in delivery on its supplier order reads the invoice/)
   // open_page's search finds that page by the word the paragraph gives it (its search on the menu, tools/general.js).
   assert.equal(searchNavTree(DEFAULT_NAV_TREE, 'purchasing')[0]?.route, '/purchasing')
   const connector = staffInstructions({ chat: false })

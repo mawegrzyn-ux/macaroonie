@@ -220,7 +220,7 @@ async function checkRecipe(tx, tenantId, id, b, all) {
   const itemIds = [...new Set(b.lines.map(l => l.item_id).filter(Boolean))]
   if (itemIds.length) {
     const found = await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${itemIds}::uuid[])`
-    if (found.length !== itemIds.length) throw httpError(404, 'Inventory item not found')
+    if (found.length !== itemIds.length) throw httpError(404, 'Item not found')
   }
   for (const l of b.lines.filter(x => x.sub_recipe_id)) {
     const sub = all.get(l.sub_recipe_id)
@@ -490,7 +490,7 @@ export default async function recipeRoutes(app) {
       if (b.id && !all.has(b.id)) throw httpError(404, 'Recipe not found')
       const itemIds = [...new Set(b.lines.map(l => l.item_id).filter(Boolean))]
       const found = itemIds.length ? await tx`SELECT id FROM inv_items WHERE tenant_id = ${req.tenantId} AND id = ANY(${itemIds}::uuid[])` : []
-      if (found.length !== itemIds.length) throw httpError(404, 'Inventory item not found')
+      if (found.length !== itemIds.length) throw httpError(404, 'Item not found')
       if (b.lines.some(l => l.sub_recipe_id && !all.has(l.sub_recipe_id))) throw httpError(404, 'Recipe not found')
       const nesting = nestingProblem(b.id || null, b.lines, all, b.name)
       const id = b.id || '00000000-0000-0000-0000-000000000000'
@@ -560,7 +560,7 @@ export default async function recipeRoutes(app) {
   })
 
   // inventory.item-sizes-in-bulk: every unit recipe lines use that their item has no size for, to give
-  // each a size in one place (the own unit is saved through the Inventory page's route).
+  // each a size in one place (the own unit is saved through the Items and prices page's route).
   app.get('/missing-sizes', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => {
     const recipes = await loadRecipes(tx, req.tenantId)
     const itemIds = [...new Set([...recipes.values()].flatMap(r => r.lines.map(l => l.item_id).filter(Boolean)))]

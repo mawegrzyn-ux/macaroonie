@@ -320,28 +320,28 @@ export const MODULES = [
   },
   {
     key:    'purchasing',
-    label:  'Purchasing',
+    label:  'Supplier orders',
     group:  'purchasing',
     description: 'Ordering from suppliers, booking deliveries in and sending goods back.',
     // Use (inventory phase 9b, migration 321): start a return to the supplier from a delivery. Since
     // 29 Nov 2026 (the owner's decision) Use also fills in orders and sends them for approval, and takes
-    // back the person's own request; placing stays Purchasing approval, and sending purchase orders,
+    // back the person's own request; placing stays Order approval, and sending purchase orders,
     // booking deliveries in and the rest of the purchase-order side stay Manage.
-    use: 'Fill in orders and send them for approval, and return goods from a booked-in delivery. Sending purchase orders and booking deliveries in need Manage. Placing an order (Manage may place small ones when Purchasing settings give an amount), sending a return and recording its credit note need Purchasing approval.',
+    use: 'Fill in orders and send them for approval, and return goods from a booked-in delivery. Sending purchase orders and booking deliveries in need Manage. Placing an order (Manage may place small ones when Supplier orders settings give an amount), sending a return and recording its credit note need Order approval.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
   },
   {
     key:    'purchasing_setup',
-    label:  'Purchasing setup',
+    label:  'Supplier orders setup',
     group:  'purchasing',
-    description: 'Inventory items, suppliers, prices and order lists. View also shows prices when ordering.',
+    description: 'Items and prices, suppliers and order lists. View also shows prices when ordering.',
     default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
   },
   {
     key:    'purchasing_approve',
-    label:  'Purchasing approval',
+    label:  'Order approval',
     group:  'purchasing',
-    description: 'Manage: change and place orders, change, split or cancel purchase orders, and send returns to the supplier and record their credit notes. People who can order but not approve send their orders for approval, or only those over the amount in Purchasing settings.',
+    description: 'Manage: change and place orders, change, split or cancel purchase orders, and send returns to the supplier and record their credit notes. People who can order but not approve send their orders for approval, or only those over the amount in Supplier orders settings.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'none' },
   },
   // Recipes and costing (inventory phase 1, migration 299): recipes are a
@@ -560,8 +560,8 @@ export const MODULE_GROUPS = [
   },
   {
     key:    'purchasing',
-    label:  'Purchasing',
-    description: 'Inventory, suppliers and orders to them.',
+    label:  'Supplier orders',
+    description: 'Orders to suppliers, what you buy from them and what it costs.',
     moduleKeys: ['purchasing', 'purchasing_setup', 'purchasing_approve'],
   },
   {

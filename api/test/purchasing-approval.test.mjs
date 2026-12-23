@@ -1,5 +1,5 @@
-// Purchasing approval and splitting (migration 180). Someone who can order
-// but has no Purchasing approval sends an order for approval (status
+// Order approval and splitting (migration 180). Someone who can order
+// but has no Order approval sends an order for approval (status
 // requested, with the days wanted); a second person with approval changes
 // it, places it, splits it into a second request for another day or sends
 // it back. A placed purchase order can be split into a second order for
@@ -263,7 +263,7 @@ test('Purchasing Use: a supervisor starts, fills in and sends an order for appro
   assert.equal(draft.created_by, SUPERVISOR + '@test.local')
   assert.deepEqual([draft.can_edit, draft.can_request, draft.can_place, draft.can_delete], [true, true, false, true])
   assert.equal(draft.show_prices, false)
-  assert.ok(draft.items.every(i => i.quote && !('price' in i.quote)), 'no prices without Purchasing setup view')
+  assert.ok(draft.items.every(i => i.quote && !('price' in i.quote)), 'no prices without Supplier orders setup view')
 
   await ok(supervisor.put(`/api/purchasing/orders/${draft.id}/lines`, { lines: [{ item_id: rice.id, qty: 2 }, { item_id: oil.id, qty: 1 }] }), 'fill in')
   await ok(supervisor.patch(`/api/purchasing/orders/${draft.id}`, { notes: 'For the weekend' }), 'notes')
@@ -274,10 +274,10 @@ test('Purchasing Use: a supervisor starts, fills in and sends an order for appro
   assert.equal(suggest.status, 403)
   assert.match(suggest.json.error, /Stock view/, 'past the order guard: Suggest itself needs Stock view')
 
-  // Placing is Purchasing approval's.
+  // Placing is Order approval's.
   const place = await supervisor.post(`/api/purchasing/orders/${draft.id}/submit`, {})
   assert.equal(place.status, 403)
-  assert.equal(place.json.error, 'Only someone with Purchasing approval can do that. Send the order for approval instead.')
+  assert.equal(place.json.error, 'Only someone with Order approval can do that. Send the order for approval instead.')
 
   const asked = await ok(supervisor.post(`/api/purchasing/orders/${draft.id}/request`, { suppliers: { [supplier.id]: { delivery_date: day(12) } }, note: 'Please check the rice' }), 'send for approval')
   assert.equal(asked.status, 'requested')
@@ -311,7 +311,7 @@ test('Purchasing Use: a supervisor starts, fills in and sends an order for appro
   const placed = await ok(owner.post(`/api/purchasing/orders/${draft.id}/submit`, {}), 'placed by the approver')
   const po = placed.purchase_orders[0]
   assert.equal(po.requested_by, SUPERVISOR + '@test.local')
-  const words = 'Your role can use Purchasing, but this needs Purchasing or Purchasing approval at Manage.'
+  const words = 'Your role can use Supplier orders, but this needs Supplier orders or Order approval at Manage.'
   for (const [what, res] of [
     ['send', await supervisor.post(`/api/purchasing/pos/${po.id}/send`, {})],
     ['mark sent', await supervisor.post(`/api/purchasing/pos/${po.id}/mark-sent`, { via: 'phone' })],
@@ -338,7 +338,7 @@ test('the words: the Access page\'s Purchasing Use line, and Use can\'t mark a p
   const purchasing = (await ok(owner.get('/api/access/modules'))).find(m => m.key === 'purchasing')
   assert.equal(purchasing.use, 'Fill in orders and send them for approval, and return goods from a booked-in delivery. '
     + 'Sending purchase orders and booking deliveries in need Manage. '
-    + 'Placing an order (Manage may place small ones when Purchasing settings give an amount), sending a return and recording its credit note need Purchasing approval.', 'the credit note is recorded, not sent')
+    + 'Placing an order (Manage may place small ones when Supplier orders settings give an amount), sending a return and recording its credit note need Order approval.', 'the credit note is recorded, not sent')
   // Help says marking a price out of stock needs Manage on one of the three modules: not Use.
   const meta = await ok(supervisor.get('/api/purchasing/meta'))
   assert.deepEqual([meta.can_draft, meta.can_mark_stock], [true, false])

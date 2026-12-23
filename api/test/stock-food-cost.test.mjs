@@ -370,7 +370,7 @@ test('Today: the dishes over their cost target (the Menu margins figure, at the 
   // A gap's path is a menu page, its tab apart (Home matches the page against the person's menu).
   assert.deepEqual(feed.gaps.filter(g => g.module !== 'food_safety').map(g => [g.module, g.path, g.tab || null]).sort(),
     [['purchasing_setup', '/inventory', null], ['recipes', '/recipes', null], ['stock', '/stock', 'settings']])
-  // Home shows them (review fixes: the levels Home filters by hold Recipes and Purchasing setup, and the
+  // Home shows them (review fixes: the levels Home filters by hold Recipes and Supplier orders setup, and the
   // paths are the menu's), to someone who manages the three, with links that open the page at the venue
   // (Inventory sits under Purchasing in the menu, so Purchasing view is needed to reach it at all).
   const stockKeys = ['setup:items_no_price', 'setup:no_stock_areas:' + soho, 'setup:top_sellers_no_recipe:' + soho]

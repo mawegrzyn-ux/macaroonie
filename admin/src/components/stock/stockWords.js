@@ -23,7 +23,7 @@ export const daysWords = (from, to) => (from === to ? dayName(from) : dayName(fr
 export function onHandSays(data) {
   if (!data) return ''
   const items = data.items || []
-  if (!items.length) return 'No items in use yet. Add them on the Inventory page.'
+  if (!items.length) return 'No items in use yet. Add them on the Items and prices page.'
   const never = items.filter(i => i.on_hand == null).length
   const low = items.filter(i => i.low).length
   if (never === items.length) return count(items.length, 'item') + ', none of them counted yet. Start with a full count.'

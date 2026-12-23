@@ -303,7 +303,7 @@ function rollUp(entries, venueId, ctx, venueName) {
     // The product the venue orders and (phase 8b) what a delivery brought instead lately: both may be in the kitchen.
     const products = []
     if (p.quote) products.push({ quote: p.quote, allergens: p.allergens, sub: null })
-    else gaps.push(gapAt({ ...line, reason: 'no_product', fix: 'Add a supplier price for ' + item.name + ' with its allergens on the Inventory page.' }, venues))
+    else gaps.push(gapAt({ ...line, reason: 'no_product', fix: 'Add a supplier price for ' + item.name + ' with its allergens on the Items and prices page.' }, venues))
     for (const s of substitutesAt(e.item_id, venueId, ctx)) {
       if (s.known && s.quote) {
         if (!p.quote || s.quote.id !== p.quote.id) products.push({ quote: s.quote, allergens: quoteAllergens(s.quote), sub: s })
@@ -322,7 +322,7 @@ function rollUp(entries, venueId, ctx, venueName) {
         ...(pr.sub ? { substitute: { day: pr.sub.day ?? null } } : {}),
       }
       if (!pr.allergens.known) {
-        gaps.push(gapAt({ ...line, ...product, reason: 'unknown', fix: 'Add the allergens of ' + (product.supplier ? product.supplier + '\'s ' : '') + product.product + ' on the Inventory page (from its spec sheet).' }, venues))
+        gaps.push(gapAt({ ...line, ...product, reason: 'unknown', fix: 'Add the allergens of ' + (product.supplier ? product.supplier + '\'s ' : '') + product.product + ' on the Items and prices page (from its spec sheet).' }, venues))
         continue
       }
       for (const [key, lvl] of Object.entries(pr.allergens.levels)) {

@@ -17,7 +17,7 @@
 import { bankHolidayOn } from './holidays.js'
 
 // Who sees purchasing prices (quotes, order totals, invoice prices): anyone
-// with at least View on Purchasing setup. The one rule (rule 12): the
+// with at least View on Supplier orders setup. The one rule (rule 12): the
 // purchasing routes strip money with it, and a rule's notice leaves an
 // order's total out for people it says no to (Pepper-first step 9a).
 export const PRICES_MODULE = 'purchasing_setup'

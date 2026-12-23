@@ -15,7 +15,7 @@
 //        lines matched to the order's lines (match.line_id) or to the
 //        supplier's other products (match.quote_id, listed in catalogue).
 //        Prices only for people who see purchasing prices.
-//                                  Purchasing or Purchasing approval manage + Pepper
+//                                  Purchasing or Order approval manage + Pepper
 //   POST /receipts/read  { venue_id, file: { name?, data } }
 //        A petty cash receipt: { merchant, description, date, amount,
 //        vat_amount, paid_by_card, category_id, notes }. Nothing is saved.

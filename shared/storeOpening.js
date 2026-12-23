@@ -74,7 +74,7 @@ export const OPENING_AREAS = [
     about: 'Opening, closing, cleaning and other checklists with their tasks.' },
   { key: 'dashboards',    label: 'Dashboards',               icon: 'LayoutGrid',        modules: ['hs_dashboard', 'cash_dashboard', 'rota_dashboard', 'custom_dashboard'], any: true, modes: ['copy', 'skip'],
     about: 'The location\'s H&S, cash, rota and other dashboards with their widgets.' },
-  { key: 'purchasing',    label: 'Purchasing',               icon: 'ShoppingCart',      modules: ['purchasing_setup'],   modes: ['copy', 'skip'],
+  { key: 'purchasing',    label: 'Suppliers and order lists', icon: 'ShoppingCart',      modules: ['purchasing_setup'],   modes: ['copy', 'skip'],
     about: 'Suppliers\' delivery days and cutoffs, order lists and pars, prices for this location.' },
   { key: 'staff',         label: 'Team',                     icon: 'UsersRound',        modules: ['staff'],              modes: ['new', 'skip'],
     about: 'The people who will work there, with their role and pay.' },

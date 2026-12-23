@@ -170,7 +170,7 @@ export function Section() {
           ['Order from...', 'You fill in orders, today is the last day to order for their next delivery, and they usually deliver to this venue that weekday. It goes once the order is placed or sent for approval'],
           ['Change the order sent back', 'A manager sent an order back: change it and ask again'],
           ['Supplier orders waiting for approval', 'Someone asked for an order and you can approve orders'],
-          ['Chase the credit note from...', 'Goods went back to a supplier 14 or more days ago and their credit note hasn\'t come (Late; recording it needs Purchasing approval)'],
+          ['Chase the credit note from...', 'Goods went back to a supplier 14 or more days ago and their credit note hasn\'t come (Late; recording it needs Order approval)'],
           ['Today\'s cash-up', 'The venue is open today; due when it closes (the latest doors close, else last orders, on the booking schedule). It goes once the day is sent in'],
           ['Cash-up for ... not sent in', 'Yesterday\'s cash-up isn\'t sent in (and the venue was open). Earlier days of the last week too, once the venue uses Cash-up: a cash-up started or sent in on any day of this week or last'],
           ['Wages to pay for the week of ...', 'Last week\'s cash wages aren\'t all paid: what is due in cash (each total less what goes by bank) is more than what has been marked paid'],

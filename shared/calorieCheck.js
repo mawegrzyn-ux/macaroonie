@@ -120,7 +120,7 @@ function energyOfEntries(entries, ctx) {
         noted.add(item.id)
         gaps.push({
           reason: 'no_energy', item_id: item.id, item: item.name,
-          text: item.name + ' has no energy figure', fix: 'Put in its kcal per ' + en.per + ' on the Inventory page (from its label or spec sheet).',
+          text: item.name + ' has no energy figure', fix: 'Put in its kcal per ' + en.per + ' on the Items and prices page (from its label or spec sheet).',
         })
       }
       continue

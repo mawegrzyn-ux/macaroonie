@@ -93,7 +93,7 @@ export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
       </StockHead>
       <ErrorNote error={error} />
       {isLoading ? <Spinner /> : data && !items.length ? (
-        <EmptyPage icon={Boxes} title="No items yet" text="Stock is kept for the items on the Inventory page. Add what you buy there, then count it here." />
+        <EmptyPage icon={Boxes} title="No items yet" text="Stock is kept for the items on the Items and prices page. Add what you buy there, then count it here." />
       ) : data && (
         <>
           <ToDo rows={stockToDo({ counts, transfers, items, can })} onGo={onGo} onLow={() => { setSearch(''); setOnly('low') }} />

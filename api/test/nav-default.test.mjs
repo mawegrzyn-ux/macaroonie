@@ -1,4 +1,4 @@
-// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406): the migrations' tree is the
+// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409): the migrations' tree is the
 // same as DEFAULT_NAV_TREE, every page in the route catalogue is in it once,
 // and a new tenant gets it through /api/me. Migration 241 gave the designers
 // their own links and every entry a description: its SQL is run here on
@@ -38,8 +38,9 @@ const BLOCK_241 = noLauncher(SQL_241.match(/DO \$\$[\s\S]*?END \$\$;/)[0])
 // Migration 243: the statement that puts the Reports link into a menu.
 const SQL_243 = fs.readFileSync(new URL('../../migrations/243_reports.sql', import.meta.url), 'utf8')
 const MENU_243 = noLauncher(SQL_243.match(/WITH anchors AS \([\s\S]*?route = '\/reports'\);/)[0])
-// Migration 403: the plainer names, [route, the name it had, the name now].
-const SQL_403 = fs.readFileSync(new URL('../../migrations/403_shell_plain_names.sql', import.meta.url), 'utf8')
+// Migrations 403 and 409: the plainer names, [route, the name it had, the name now].
+const SQL_403 = ['403_shell_plain_names', '409_shell_supplier_orders_names']
+  .map(f => fs.readFileSync(new URL('../../migrations/' + f + '.sql', import.meta.url), 'utf8')).join('\n')
 const NAMES_403 = [...SQL_403.matchAll(/\('(\/[^']+)', '([^']+)', '([^']+)'\)/g)].map(m => m.slice(1, 4))
 const named = (route, label) => NAMES_403.find(([r, was]) => r === route && was === label)?.[2] || label
 // Migration 406: Translations is Menu translations, as its page says.
@@ -62,7 +63,7 @@ async function storedTree(tenantId) {
 
 // Migration 196's tree with 202's change applied: Till setup (and its Floor
 // plan) and Menu screens out, the Store tech section in after Venues.
-test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 hold the same tree as DEFAULT_NAV_TREE', () => {
+test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 hold the same tree as DEFAULT_NAV_TREE', () => {
   const read = f => fs.readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8').match(/\$nav\$([\s\S]*?)\$nav\$/)[1]
   const drop = nodes => nodes.filter(n => !['/pos', '/pos/floor', '/screens'].includes(n.route))
     .map(n => (n.children ? { ...n, children: drop(n.children) } : n))
@@ -165,8 +166,8 @@ test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230
   // 352: Forecast straight after Till reports (the sales forecast, step F2).
   money.children.splice(money.children.findIndex(n => n.route === '/pos/reports') + 1, 0,
     { label: 'Forecast', icon: 'TrendingUp', route: '/forecast', module: 'forecast' })
-  // 403: plainer names.
-  assert.ok(NAMES_403.length >= 23, 'read ' + NAMES_403.length + ' names')
+  // 403 and 409: plainer names.
+  assert.ok(NAMES_403.length >= 25, 'read ' + NAMES_403.length + ' names')
   const rename = list => list.forEach(n => { if (n.route) n.label = named(n.route, n.label); rename(n.children || []) })
   rename(tree)
   // 406: Menu translations.
@@ -523,7 +524,7 @@ test('a menu link is a page of the app: another site\'s address is refused, adde
 })
 
 // The SQL on real rows: tenant A has every old name back, tenant B a name of its own.
-test('migration 403 gives a saved menu the plainer names, and leaves a name a group typed itself', async () => {
+test('migrations 403 and 409 give a saved menu the plainer names, and leave a name a group typed itself', async () => {
   const ids = await resetAndSeed()
   const label = async (t, route) => (await sql`SELECT label FROM nav_items WHERE tenant_id = ${t} AND route = ${route}`)[0].label
   for (const [route, was] of NAMES_403) await sql`UPDATE nav_items SET label = ${was} WHERE tenant_id = ${ids.a} AND route = ${route}`

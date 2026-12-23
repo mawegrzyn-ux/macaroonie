@@ -384,7 +384,7 @@ test('people told: an approver when asked, the person who asked when it is place
   } finally { Object.assign(pushSenders, was) }
 })
 
-test('files: no prices without Purchasing setup view, on every kind; the supplier\'s emailed copy keeps them', async () => {
+test('files: no prices without Supplier orders setup view, on every kind; the supplier\'s emailed copy keeps them', async () => {
   mails = []
   const p = await placed([[chicken, brakes, 2]], day(20))
   const file = async (who, format) => {

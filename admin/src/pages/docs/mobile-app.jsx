@@ -211,12 +211,12 @@ export function Section() {
         entries wholesale from the request body, so a caller that only wants to add one
         expense would need to round-trip the entire day's state first to avoid wiping it.
       </InfoBox>
-      <H3>Mobile Purchasing</H3>
+      <H3>Supplier orders on the phone</H3>
       <P>
         <Mono>admin/src/pages/mobile/MobilePurchasing.jsx</Mono> (replaced Mobile Order Sheets): a venue
         picker over the same <Mono>PurchasingApp</Mono> as the desktop page with <Mono>phone</Mono> set
         (single column, smaller padding). The order form's header and totals bar are sticky inside
-        <Mono> MobileShell</Mono>'s scrolling main. See the Purchasing section.
+        <Mono> MobileShell</Mono>'s scrolling main. See the Supplier orders section.
       </P>
       <H3>Suggesting the mobile view from desktop</H3>
       <P>

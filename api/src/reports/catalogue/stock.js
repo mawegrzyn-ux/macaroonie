@@ -14,7 +14,7 @@
 // paid), and need Costing view: a value tells what suppliers charge. A
 // delivery's own value (Paid: what was received at its supplier's price)
 // is that supplier's price and line total, so it needs purchasing prices
-// (Purchasing setup), as the purchasing subjects' money does. Phase 4b
+// (Supplier orders setup), as the purchasing subjects' money does. Phase 4b
 // (migrations 308 and 309): waste (logged, and the till's voids marked
 // wasted, broken into items through the recipe; test till sales left out)
 // and transfers between venues (sent, received, lost in transit), both

@@ -308,7 +308,7 @@ const NO_DISH = {
   gloriafood: { reason: 'gloriafood', text: 'A GloriaFood order names its dishes only, so no recipe can be found for it', fix: 'GloriaFood orders aren\'t mapped to menu dishes yet: their sales take nothing off stock.' },
   gone: { reason: 'gone', text: 'No longer on a menu, and no recipe is linked to it: its sales take nothing off stock', fix: null },
 }
-const NO_COST = name => ({ reason: 'no_cost', text: name + ' has no price here: nothing paid at this venue and no supplier price', fix: 'Add a supplier price for ' + name + ' on the Inventory page, or book a delivery in.' })
+const NO_COST = name => ({ reason: 'no_cost', text: name + ' has no price here: nothing paid at this venue and no supplier price', fix: 'Add a supplier price for ' + name + ' on the Items and prices page, or book a delivery in.' })
 
 // ── The lines a day was worked out from (inventory.late-sales-apart) ──
 

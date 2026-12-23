@@ -140,6 +140,21 @@ test('delivery details per venue: saved, refused when wrong, used for days, the 
   for (const f of ['pdf', 'xlsx']) assert.equal((await owner.get(`/api/purchasing/pos/${po.id}/file?format=${f}`)).status, 200, f)
 })
 
+test('a venue\'s lists say who delivers what is on them and when next, the soonest first; no prices', async () => {
+  const both = await listOf('Both suppliers', [oil, rice])
+  const none = await listOf('Nothing on it', [])
+  const lists = await ok(operator.get('/api/purchasing/lists?venue_id=' + V))
+  const l = lists.find(x => x.id === both.id)
+  assert.equal(l.timezone, 'Europe/London')
+  assert.deepEqual(l.suppliers, [
+    { id: farm.id, name: 'Ref Farm', next_delivery: day(1), cutoff_time: null, lead_days: 1 },
+    { id: jj.id, name: 'JJ Foodservice', next_delivery: day(2), cutoff_time: null, lead_days: 2 },
+  ], 'JJ with this venue\'s two days')
+  assert.deepEqual(lists.find(x => x.id === none.id).suppliers, [])
+  assert.equal((await ok(owner.get('/api/purchasing/lists'))).find(x => x.id === both.id).suppliers, undefined, 'the set-up page\'s lists are every venue\'s')
+  if (otherV) await failed(owner.get('/api/purchasing/lists?venue_id=' + otherV), 404)
+})
+
 test('a note never written takes the driver instructions; one cleared stays empty, through approval too', async () => {
   // Placed with a note cleared on purpose.
   const a = await orderOf([[oil, 1, jj.id]])

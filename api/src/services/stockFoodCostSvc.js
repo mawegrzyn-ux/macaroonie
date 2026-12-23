@@ -295,7 +295,7 @@ export const GAP_MODULES = ['stock', 'recipes', 'purchasing_setup']
  * offers each to whoever manages its module): no storage areas (Stock, once
  * the group has inventory items), best sellers of the last TOP_SELLER_DAYS days
  * with no recipe (Recipes, from usage from sales), inventory items used in
- * recipes with no price (Purchasing setup: as the cost engine prices them, an
+ * recipes with no price (Supplier orders setup: as the cost engine prices them, an
  * active supplier price from an active supplier, or a delivery received in
  * the item's base unit). modules: only the gaps of these (the caller's, by the
  * route), so a best seller's name reaches only someone who manages Recipes.

@@ -152,7 +152,7 @@ export default async function recipeOptionRoutes(app) {
       const v = ruleValues(b)
       const itemIds = [...new Set(ruleThings(v).map(t => t.item_id).filter(Boolean))]
       const items = await loadCostItems(tx, req.tenantId, itemIds)
-      if (items.size !== itemIds.length) throw httpError(404, 'Inventory item not found')
+      if (items.size !== itemIds.length) throw httpError(404, 'Item not found')
       // Each line it also adds: the group's prep recipes, units spelled as the item or recipe spells them.
       const alsoSubs = [...new Set(v.also.map(l => l.sub_recipe_id).filter(Boolean))]
       const subs = alsoSubs.length ? await tx`SELECT id, name, kind, yield_unit FROM recipes WHERE tenant_id = ${req.tenantId} AND id = ANY(${alsoSubs}::uuid[])` : []

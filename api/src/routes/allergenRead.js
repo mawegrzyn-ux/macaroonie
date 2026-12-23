@@ -10,7 +10,7 @@
 //                product_name, notes, said, quote: { id, item, supplier,
 //                product } }. Nothing is saved: the person checks the reading
 //                and saves it with PUT /api/inventory/quotes/:id/allergens.
-//                The file isn't kept.          Purchasing setup manage + Pepper
+//                The file isn't kept.          Supplier orders setup manage + Pepper
 //
 // Photos up to 5 MB each, PDFs up to 10 MB (checked from their first bytes),
 // up to 4 files and 20 MB together.

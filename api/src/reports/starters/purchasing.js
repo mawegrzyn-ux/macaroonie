@@ -4,7 +4,7 @@
 // spent with each supplier and on what, how deliveries came, invoices
 // against the prices ordered at, price changes and what is out of stock.
 // Spend leaves out cancelled orders and counts deliveries booked in without
-// an order. Money needs Purchasing setup: people without it see the counts,
+// an order. Money needs Supplier orders setup: people without it see the counts,
 // with a note saying what was left out.
 
 import { starter, m, share } from './define.js'
@@ -99,7 +99,7 @@ export const starters = [
   starter({
     key: 'purchasing_invoice_prices',
     name: 'Invoices above the price ordered',
-    about: 'Each supplier\'s lines whose invoice price per pack was above the price they were ordered at, and what the invoices came to over the orders. Needs Purchasing setup to see prices.',
+    about: 'Each supplier\'s lines whose invoice price per pack was above the price they were ordered at, and what the invoices came to over the orders. Needs Supplier orders setup to see prices.',
     period: 'last_month',
     spec: {
       subject: 'purchasing.order_lines',
@@ -127,7 +127,7 @@ export const starters = [
   starter({
     key: 'purchasing_credits_owed',
     name: 'Credits still owed',
-    about: 'Each supplier\'s returns still waiting for a credit note (open or sent), how many have waited 14 days or more, and the credit expected for them (the price paid, before VAT). Money needs Purchasing setup: without it the counts show.',
+    about: 'Each supplier\'s returns still waiting for a credit note (open or sent), how many have waited 14 days or more, and the credit expected for them (the price paid, before VAT). Money needs Supplier orders setup: without it the counts show.',
     // Whenever the goods went back: a credit owed is owed until it comes.
     period: false,
     spec: {

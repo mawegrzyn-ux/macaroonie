@@ -1,6 +1,6 @@
 // Deliveries booked in without a purchase order (migration 238): the
 // Purchasing setting that allows them (off, anyone who books deliveries in,
-// only people with Purchasing approval), booking one in (a purchase order
+// only people with Order approval), booking one in (a purchase order
 // made received at once, its lines what arrived, its totals what arrived,
 // the H&S delivery check), correcting it later (quantities follow, a line at
 // 0 comes off, lines added), reading its invoice before it has an order
@@ -61,13 +61,13 @@ test.before(async () => {
 })
 test.after(async () => { await claude.close(); await closeApp() })
 
-test('the setting: off at first; only Purchasing setup changes it; meta says who may book in without an order', async () => {
+test('the setting: off at first; only Supplier orders setup changes it; meta says who may book in without an order', async () => {
   assert.deepEqual(await ok(owner.get('/api/purchasing/settings')), { receive_without_order: 'off', place_up_to: null })
   let meta = await ok(operator.get('/api/purchasing/meta'))
   assert.equal(meta.receive_without_order, 'off')
   assert.equal(meta.can_receive_without_order, false)
 
-  assert.equal((await operator.put('/api/purchasing/settings', { receive_without_order: 'anyone' })).status, 403, 'operators have no Purchasing setup')
+  assert.equal((await operator.put('/api/purchasing/settings', { receive_without_order: 'anyone' })).status, 403, 'operators have no Supplier orders setup')
   assert.equal((await viewer.put('/api/purchasing/settings', { receive_without_order: 'anyone' })).status, 403)
   assert.equal((await owner.put('/api/purchasing/settings', { receive_without_order: 'always' })).status, 400)
 
@@ -214,7 +214,7 @@ test('correcting it: quantities follow, a line at 0 comes off, lines can be adde
   assert.equal(res.status, 422)
 })
 
-test('only people with Purchasing approval, when the setting says so', async () => {
+test('only people with Order approval, when the setting says so', async () => {
   await setting('approvers')
   const roles = await ok(owner.get('/api/access/roles'))
   const op = roles.find(r => r.key === 'operator')
@@ -223,7 +223,7 @@ test('only people with Purchasing approval, when the setting says so', async () 
     assert.equal((await ok(operator.get('/api/purchasing/meta'))).can_receive_without_order, false)
     const res = await deliver(operator, { supplier_id: sup.id, lines: [{ item_id: items.cups.id, quote_id: quotes.cups.id, received_qty: 1 }], check: CHECK })
     assert.equal(res.status, 403)
-    assert.match(res.json.error, /Purchasing approval/)
+    assert.match(res.json.error, /Order approval/)
     assert.equal((await ok(owner.get('/api/purchasing/meta'))).can_receive_without_order, true)
   } finally {
     await ok(owner.patch(`/api/access/roles/${op.id}`, { permissions: { purchasing_approve: 'manage' } }))

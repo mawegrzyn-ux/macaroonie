@@ -1127,7 +1127,7 @@ const STATUS_WORDS = {
 }
 const LIABILITY = 'The declaration on the menu is what guests are told, and the food business is responsible for it: this is a check, only as good as the supplier data under it. Accepting or dismissing is the person\'s step on the Recipes page, Allergens tab.'
 
-/** A supplier product of an item by name (and its supplier's), through the Inventory page's routes. */
+/** A supplier product of an item by name (and its supplier's), through the Items and prices page's routes. */
 async function productFor(ctx, itemText, supplierText) {
   const items = await callApi(ctx, 'GET', '/api/inventory/items')
   const item = pickByName(items, itemText, i => i.name, 'inventory item', 'The inventory is empty.')
@@ -1159,7 +1159,7 @@ function specPlan(read) {
       ...ALLERGEN_KEYS.filter(k => read.allergens[k]?.words && ['contains', 'may_contain'].includes(read.allergens[k].level)).map(k => ALLERGEN_LABELS[k] + ': "' + read.allergens[k].words + '"'),
     ],
     warnings: [
-      ...(notSaid.length ? ['The sheet doesn\'t say about ' + names(notSaid) + ': saved as not containing them. Check the sheet, or change them on the Inventory page.'] : []),
+      ...(notSaid.length ? ['The sheet doesn\'t say about ' + names(notSaid) + ': saved as not containing them. Check the sheet, or change them on the Items and prices page.'] : []),
       ...(read.notes ? [read.notes] : []),
     ],
   }
@@ -1236,15 +1236,15 @@ export const allergenChangeTools = [
     title: 'Read a product\'s allergens',
     activity: 'Read a product\'s allergens off its spec sheet',
     section: 'recipes',
-    // It saves on a supplier price: Purchasing setup manage, which its run checks (never its area's Recipes).
+    // It saves on a supplier price: Supplier orders setup manage, which its run checks (never its area's Recipes).
     modules: ['purchasing_setup'],
     description:
       'Reads a supplier product\'s allergens off its spec sheet or label attached in this chat (a PDF or photos): which ' +
       'of the 14 allergens it contains and may contain, with the words read. The card shows the reading; confirming saves ' +
-      'them on that supplier price (the Inventory page), where the Recipes page\'s allergen check reads them. It never ' +
+      'them on that supplier price (the Items and prices page), where the Recipes page\'s allergen check reads them. It never ' +
       'changes what a dish declares. item: the inventory item; supplier: whose product it is, when the item has several ' +
       'prices; attached_files: the files\' names as attached (leave out with from_chat true for every file attached). ' +
-      'Purchasing setup manage.',
+      'Supplier orders setup manage.',
     input: z.object({
       item: z.string().trim().min(1).max(200).describe('The inventory item'),
       supplier: z.string().trim().max(200).optional().describe('The supplier, when the item has several prices'),
@@ -1282,7 +1282,7 @@ export const allergenChangeTools = [
           message: 'Saved the allergens of ' + quote.supplier_name + '\'s ' + (quote.product_name || item.name) + ': ' + levelsText(Object.fromEntries([
             ...input.reading.may_contain.map(k => [k, 'may_contain']), ...input.reading.contains.map(k => [k, 'contains']),
           ])) + '. The Recipes page\'s Allergens tab shows any dish whose declaration differs.',
-          // The Inventory page searched by the item's name (?q=): never an id (rule 19).
+          // The Items and prices page searched by the item's name (?q=): never an id (rule 19).
           page: '/inventory?q=' + encodeURIComponent(item.name),
         }
       })

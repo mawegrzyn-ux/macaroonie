@@ -107,11 +107,11 @@ export const AREAS = {
   vouchers: 'vouchers',
 }
 
-// Tasks whose work is Purchasing approval's, whatever their area: orders to approve, and credit
+// Tasks whose work is Order approval's, whatever their area: orders to approve, and credit
 // notes to chase (inventory phase 9b: recording a credit note is an approver's).
 const APPROVE_KINDS = new Set(['orders_to_approve', 'credit_overdue'])
 
-/** The module a task belongs to: its area's, or Purchasing approval for orders to approve and credits to chase. */
+/** The module a task belongs to: its area's, or Order approval for orders to approve and credits to chase. */
 export const moduleOf = t => (APPROVE_KINDS.has(t.kind) ? 'purchasing_approve' : AREAS[t.area])
 
 // Tasks that need Manage on their module even where the module offers Use: Purchasing's Use fills in

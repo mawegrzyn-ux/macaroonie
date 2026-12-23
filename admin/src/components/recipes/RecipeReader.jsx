@@ -10,7 +10,7 @@
 //   2. Check what it read: each recipe with its lines, each line's match
 //      (matched, suggested, not found) with the words read. The person
 //      accepts a suggestion or picks an item or prep recipe, adds a missing
-//      item to the inventory in place (Purchasing setup manage), leaves a line
+//      item to the inventory in place (Supplier orders setup manage), leaves a line
 //      out, unticks a recipe, and adds the drafts (POST /api/recipes/drafts).
 //      Nothing is guessed: a line not matched goes into the recipe's notes in
 //      the words read. Drafts Pepper read are costed as partly costed ("not
@@ -491,7 +491,7 @@ function ReadLine({ l, own, pickers, canAddItem, tap, onChange, onNewItem }) {
         {change}
       </div>}
       {!done && !canAddItem && (
-        <p className="text-sm text-muted-foreground" data-testid="reader-ask">Not in the inventory? Ask someone with Purchasing setup to add it, then pick it here, or leave the line out.</p>
+        <p className="text-sm text-muted-foreground" data-testid="reader-ask">Not in the inventory? Ask someone with Supplier orders setup to add it, then pick it here, or leave the line out.</p>
       )}
       {picking && (
         <PickThing items={items} preps={preps} own={own} start={l.what} onPick={x => tap(() => pick(x))()} onCancel={() => setPicking(false)} />
@@ -540,7 +540,7 @@ function PickThing({ items, preps, own, start, onPick, onCancel }) {
   )
 }
 
-/** A missing item added to the inventory in place (Purchasing setup manage): its name and what it is kept in. */
+/** A missing item added to the inventory in place (Supplier orders setup manage): its name and what it is kept in. */
 function AddItem({ what, unit, onAdded, onCancel }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -575,7 +575,7 @@ function AddItem({ what, unit, onAdded, onCancel }) {
         <Btn kind="next" busy={saving} onClick={save} disabled={!name.trim()} data-testid="reader-add-save">Add to the inventory</Btn>
         <Btn kind="quiet" onClick={onCancel}>Cancel</Btn>
       </div>
-      <p className="text-sm text-muted-foreground">Its supplier prices are added on the Inventory page. Until then the line has no cost.</p>
+      <p className="text-sm text-muted-foreground">Its supplier prices are added on the Items and prices page. Until then the line has no cost.</p>
       <ErrorNote error={error} />
     </div>
   )

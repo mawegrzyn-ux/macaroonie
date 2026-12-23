@@ -16,7 +16,7 @@
 //   useCustomFields(objectKey)       the group's definitions for one object
 //   CustomFieldInputs({ defs, form, onChange, problems, showProblems })
 //                                    the fields themselves, for a form that makes
-//                                    a row (the Inventory page's New item, step 9d)
+//                                    a row (the Items and prices page's New item, step 9d)
 //                                    and for the card; required ones are marked
 //   newRowCustom(defs, form)         -> { custom, problems }: what a new row sends
 //                                    (only filled fields; the API needs the

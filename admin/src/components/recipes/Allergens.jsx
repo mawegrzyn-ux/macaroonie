@@ -167,7 +167,7 @@ export default function AllergenChecks({ canManage, openId, onOpen, onClose, sta
       <Fold id="allergens-how" title="How this is worked out" says="From the allergens of the products each venue orders.">
         <p className="text-sm">
           Each dish&apos;s declared allergens against what its recipes hold: the allergens of the supplier products each venue orders,
-          through its prep recipes and what its options add. Put each product&apos;s allergens in on the Inventory page.
+          through its prep recipes and what its options add. Put each product&apos;s allergens in on the Items and prices page.
         </p>
         <p className="text-sm">
           A product whose allergens nobody has put in is not known, and a dish with one can&apos;t be confirmed: it says {CHECK_STATES.incomplete}, never {CHECK_STATES.agree}.

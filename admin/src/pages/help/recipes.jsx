@@ -43,7 +43,7 @@ export function Section() {
         Open a recipe and type in the box under <strong>Ingredients</strong> to add an inventory
         item or a prep recipe. Give each one how much and in which unit: the standard units for what it is
         (g or kg, ml, cl or l, each), or one of the item&apos;s own units, such as a slice of cheese or a portion
-        of chips (set on the Inventory page, see below). Tap the arrow at the end of an ingredient for a note (diced, to garnish) and
+        of chips (set on the Items and prices page, see below). Tap the arrow at the end of an ingredient for a note (diced, to garnish) and
         for how much of it is <strong>usable</strong>, when this recipe trims it harder than usual. Drag the grip on the left to
         change the order. While you change the ingredients the cost follows straight away, marked{' '}
         <strong>with your changes</strong>; nothing is kept until you press <strong>Save</strong> under them. Leaving with
@@ -94,7 +94,7 @@ export function Section() {
       <P>
         A line that can&apos;t be costed is left out of the cost, marked in yellow and listed under What it costs with how to fix it, so a
         cost is never a confident wrong number. The usual reasons: an item with <strong>no supplier
-        price</strong> (add one on the Inventory page), an item with <strong>no size for a unit</strong>{' '}
+        price</strong> (add one on the Items and prices page), an item with <strong>no size for a unit</strong>{' '}
         (&ldquo;Cheddar has no size for a tbsp&rdquo;: give Cheddar a tbsp among its units, or use grams), a prep
         recipe with nothing in it or that doesn&apos;t say what it makes, or, on Last paid and Average paid,
         something never booked in at that venue (or sent to it from another venue).
@@ -105,12 +105,12 @@ export function Section() {
       </P>
       <H3>Units and yield on inventory items</H3>
       <P>
-        On the <strong>Inventory</strong> page, an item&apos;s drawer has a <strong>Units and yield</strong> card:
+        On the <strong>Items and prices</strong> page, an item&apos;s drawer has a <strong>Units and yield</strong> card:
         its yield (what is left after trimming: an onion about 88%), the unit recipes usually use it in and the
         unit it is usually counted in, and its own units, each as so much of what it is counted in (1 slice = 20
         g, 1 each = 150 g for an item kept in grams, 1 tbsp = 15 ml). A unit a recipe uses can&apos;t be deleted
         (the page names the recipes); renaming it renames it in those recipes too. Changing units needs
-        Purchasing setup.
+        Supplier orders setup.
       </P>
       <P>
         On <strong>What to fix</strong> (at the top of the Recipes page, see below), <strong>Units without a size</strong> lists every unit a recipe gives an item in that
@@ -130,7 +130,7 @@ export function Section() {
       />
       <P>
         Owners and admins have both; operators read recipes without costs; viewers have neither. Supplier names
-        and pack prices in the explanation also need Purchasing setup.
+        and pack prices in the explanation also need Supplier orders setup.
       </P>
       <H3>Linking dishes to their recipes</H3>
       <P>
@@ -307,7 +307,7 @@ export function Section() {
         When you check it, each line shows what it was matched to, with the words that were read under it. A line found by Pepper, by the
         item&apos;s code or by its name just says so; one marked <strong>Suggested</strong> waits for you to tap <strong>Use</strong> if it is
         right, and one marked <strong>Not found</strong> matches nothing. For a line not found, <strong>Pick one</strong> from your items
-        and prep recipes, or <strong>Add to the inventory</strong> (people with Purchasing setup access; others
+        and prep recipes, or <strong>Add to the inventory</strong> (people with Supplier orders setup access; others
         are told to ask). Fix a quantity or unit, <strong>Leave out</strong> a line, or untick a recipe you don&apos;t
         want. A recipe that uses another one read from the same file (a burger and its sauce) is linked to it.
         <strong> Add 3 draft recipes</strong> (the button counts the ticked ones) saves them all at once. Going

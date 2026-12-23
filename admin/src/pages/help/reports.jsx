@@ -84,7 +84,7 @@ export function Section() {
         none of it counts for that figure (a time of day whose only booking was a no-show has 0
         guests). A report of the top 25 of something can end with a row for everything else. A
         note under the bar tells you when a column was left out because your role can't see it,
-        and a figure worked out from it goes with it: without Purchasing setup, Spend by
+        and a figure worked out from it goes with it: without Supplier orders setup, Spend by
         supplier shows each supplier's orders without the money or each one's share of it.
       </P>
       <H3>Charts</H3>
@@ -220,7 +220,7 @@ export function Section() {
         it; a member erased for GDPR has their points taken to nothing without a line in their
         history, so their history no longer adds up to their points. Supplier orders sit on the
         day they are delivered, cancelled orders are left out of spend, and deliveries booked in
-        without an order count with the rest; prices and money need Purchasing setup, as on the
+        without an order count with the rest; prices and money need Supplier orders setup, as on the
         purchasing pages. A reading out of range with nothing written in its corrective action is
         unresolved, the rule the Overview's H&amp;S cards use, and a checklist sits on the first
         day of its day, week or month.
@@ -484,7 +484,7 @@ export function Section() {
           ['Self-order kiosks', 'Kiosk visits and orders by day; Where kiosk guests gave up.'],
           ['Loyalty', 'Members joined by week; Points given and spent; Rewards used; Stamp cards: stamps and cards filled.'],
           ['Gift vouchers', 'Outstanding vouchers; Vouchers sold and redeemed by venue; Cross-venue voucher settlement; Vouchers expiring in the next 30 days; Expired voucher value by month; Website voucher sales; Item vouchers redeemed.'],
-          ['Purchasing', 'Spend by supplier; Spend by month; Spend by category; Delivery problems by supplier; Orders sent late; Invoices above the price ordered; Price changes; Credits still owed; Products out of stock; Items with no energy figure.'],
+          ['Supplier orders', 'Spend by supplier; Spend by month; Spend by category; Delivery problems by supplier; Orders sent late; Invoices above the price ordered; Price changes; Credits still owed; Products out of stock; Items with no energy figure.'],
           ['Recipes and costing', 'Recipes not fully costed; Dishes over the target cost %; Dishes with no recipe; Menu engineering this month; Recipe cost by venue; Dishes that crossed the cost limit; Dishes with allergen differences; Items with unknown allergens; Allergen checks by venue; Dishes with calorie differences.'],
           ['Stock', 'Last count\'s differences; Waste by reason this week; Transfers in transit; Theoretical food cost by week; Variance by item; Theoretical against actual food cost by week; How good are the suggested orders; Uncosted dishes by sales.'],
           ['Food safety and H&S', 'Fridge and freezer readings out of range; Hot and cold hold readings out of range; Cooking checks out of range; Delivery checks failed; Checklists done; Open H&S actions by age; H&S status by day; Food safety checks missed by venue; Food safety days needing action.'],
@@ -504,7 +504,7 @@ export function Section() {
         Online orders for online orders, Bookings for bookings, Cash-up for cash
         days, weeks, expenses and wages, Rota for hours on the rota and time off (Rota pay to see
         pay, Rota tips for tips and tip pots, and Cash-up for the wage list beside
-        the rota), Loyalty members for loyalty, Purchasing for supplier orders (and Purchasing
+        the rota), Loyalty members for loyalty, Supplier orders for orders and deliveries (and Supplier orders
         setup for prices, price changes and what is out of stock), and Food safety,
         Checklists or the Action log for theirs (H&amp;S days need Food safety, and
         Checklists as well for their colour and anything that counts checklists), Gift vouchers for

@@ -3,7 +3,7 @@
 // Returns to the supplier and their credit notes (inventory phase 9b,
 // migration 321; docs/INVENTORY.md 6.4), plain ESM for the API, the admin,
 // Pepper and reports. One implementation (CLAUDE.md rule 12): the routes
-// (api/src/routes/purchaseReturns.js), the Purchasing page's returns
+// (api/src/routes/purchaseReturns.js), the Supplier orders page's returns
 // (admin/src/components/purchasing/returns.jsx), Pepper's start_return and
 // Today all call these functions.
 //
@@ -186,7 +186,7 @@ export function returnTotals(lines = []) {
 
 /**
  * What may be done with a return now (the API's checks and the page's
- * buttons): canStart is Purchasing Use, canApprove Purchasing approval
+ * buttons): canStart is Purchasing Use, canApprove Order approval
  * Manage. Sending (email, or marked sent), the credit note and refused are
  * an approver's; an open return can be cancelled by whoever may start one,
  * a sent one by an approver. A credit note can be recorded again (a

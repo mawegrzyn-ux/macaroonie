@@ -190,7 +190,7 @@ test('the catalogue check: one code on two products, items with one name, items 
   const noCode = r.no_code.find(s => s.supplier_id === brakes.id)
   assert.ok(noCode.items.includes('Napkins'), JSON.stringify(r.no_code))
 
-  // Purchasing setup view needed; another group sees its own.
+  // Supplier orders setup view needed; another group sees its own.
   await failed(viewer.get('/api/inventory/check'), 403)
   const theirs = await ok(otherOwner.get('/api/inventory/check'))
   assert.ok(!JSON.stringify(theirs).includes(wings.id), 'another group sees none of this group\'s')

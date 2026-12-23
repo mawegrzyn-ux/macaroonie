@@ -5,7 +5,7 @@
 // suppliers, inventory items, supplier prices and their changes.
 //
 // Purchasing keeps money in pounds. Prices are shown only to people who see
-// purchasing prices on its pages (Purchasing setup, View): every money field
+// purchasing prices on its pages (Supplier orders setup, View): every money field
 // and figure here needs that module too. A line's amounts follow
 // lineAmounts() in shared/procurement.js (price times packs, rounded to the
 // penny; VAT on that, rounded), so a supplier order's lines add up to its
@@ -217,7 +217,7 @@ export const subjects = [
     },
     links: {
       order: one('purchasing.orders', 'po_id', { label: 'Order' }),
-      item: one('purchasing.items', 'item_id', { label: 'Inventory item' }),
+      item: one('purchasing.items', 'item_id', { label: 'Stock item' }),
       price_row: one('purchasing.prices', 'quote_id', { label: 'Supplier price' }),
       invoice: one('purchasing.invoices', 'invoice_id', { label: 'Invoice' }),
     },
@@ -378,7 +378,7 @@ export const subjects = [
     links: {
       ret: one('purchasing.returns', 'return_id', { label: 'Return' }),
       order_line: one('purchasing.order_lines', 'po_line_id', { label: 'Delivery line' }),
-      item: one('purchasing.items', 'item_id', { label: 'Inventory item' }),
+      item: one('purchasing.items', 'item_id', { label: 'Stock item' }),
     },
     list: ['date', 'ret.number', 'ret.supplier.name', 'item_name', 'pack_label', 'qty', 'reason', 'expected_value'],
     sort: [{ by: 'date', dir: 'desc' }],
@@ -482,7 +482,7 @@ export const subjects = [
 
   subject({
     key: 'purchasing.items',
-    label: 'Inventory items',
+    label: 'Stock items',
     one: 'item',
     area: 'purchasing',
     module: 'purchasing_setup',
@@ -524,7 +524,7 @@ export const subjects = [
 
   subject({
     key: 'purchasing.categories',
-    label: 'Inventory categories',
+    label: 'Stock item categories',
     one: 'category',
     area: 'purchasing',
     module: 'purchasing_setup',

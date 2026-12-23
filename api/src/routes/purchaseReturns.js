@@ -12,12 +12,12 @@
 //                                 ?venue_id= &status= &owed=1 &overdue=1 &at= &supplier_id=
 //   GET  /returns/:id             one return with its lines
 //   GET  /returns/:id/file        the supplier's copy: ?format=pdf | html
-//   POST /returns/:id/send        email it to the supplier, with the PDF (Purchasing approval)
-//   POST /returns/:id/mark-sent   MarkSentBody: told the supplier another way (Purchasing approval)
-//   POST /returns/:id/credit      CreditBody: their credit note came (Purchasing approval)
-//   POST /returns/:id/refuse      RefuseBody: the supplier won't credit it (Purchasing approval)
+//   POST /returns/:id/send        email it to the supplier, with the PDF (Order approval)
+//   POST /returns/:id/mark-sent   MarkSentBody: told the supplier another way (Order approval)
+//   POST /returns/:id/credit      CreditBody: their credit note came (Order approval)
+//   POST /returns/:id/refuse      RefuseBody: the supplier won't credit it (Order approval)
 //   POST /returns/:id/cancel      CancelBody: not returned after all (an open one: whoever may
-//                                 start a return; a sent one: Purchasing approval)
+//                                 start a return; a sent one: Order approval)
 //
 // Starting a return takes the stock out of the venue at once (a 'return' move
 // on the ledger, read by the stock area's loadStockMoves(); variance's returns
@@ -90,12 +90,12 @@ async function returnAccess(req) {
   }
 }
 
-/** Starting a return (and cancelling an open one): Purchasing Use, or Purchasing approval Manage. */
+/** Starting a return (and cancelling an open one): Purchasing Use, or Order approval Manage. */
 async function canStart(req, reply) {
   if (req.isPlatformAdmin && !req.acting) return
   if (!req.tenantId) return reply.code(400).send({ error: 'No tenant context' })
   const a = await returnAccess(req)
-  if (!a.canStart) return reply.code(403).send({ error: 'Your role can\'t return goods to a supplier: it needs Purchasing (Use) or Purchasing approval.' })
+  if (!a.canStart) return reply.code(403).send({ error: 'Your role can\'t return goods to a supplier: it needs Supplier orders (Use) or Order approval.' })
 }
 
 async function ownPo(tx, tenantId, id, { lock = false } = {}) {
@@ -317,7 +317,7 @@ export default async function purchaseReturnRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const ret = await loadReturn(tx, req.tenantId, req.params.id, { lock: true })
       if (ret.status === 'sent' && !access.canApprove) {
-        throw httpError(403, 'This return has gone to the supplier: only someone with Purchasing approval can cancel it', { code: 'approval' })
+        throw httpError(403, 'This return has gone to the supplier: only someone with Order approval can cancel it', { code: 'approval' })
       }
       mustAllow(ret, access, 'can_cancel', 'cancelled')
       await tx`

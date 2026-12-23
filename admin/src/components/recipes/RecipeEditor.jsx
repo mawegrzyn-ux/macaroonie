@@ -527,7 +527,7 @@ function AddLine({ pickers, recipeId, onAdd }) {
       </div>
       {words.length > 0 && (
         <div className="rounded-lg border divide-y overflow-hidden bg-background" data-testid="recipe-add-results">
-          {!hits.length && <p className="p-3 text-sm text-muted-foreground">Nothing is called that. Items are added on the <Link to="/inventory" className="underline">Inventory page</Link>.</p>}
+          {!hits.length && <p className="p-3 text-sm text-muted-foreground">Nothing is called that. Items are added on the <Link to="/inventory" className="underline">Items and prices page</Link>.</p>}
           {hits.map(x => (
             // kit-ok: the whole row is one tap target
             <button key={x.kind + x.id} type="button" onClick={() => pick(x)} data-testid="recipe-add-hit" className={rowCls}>
@@ -658,7 +658,7 @@ function Costs({ recipe, live, costs, changed, previewed, working, error, venueI
               <li key={i} className="px-3 py-2 text-sm bg-background space-y-1">
                 <p className="font-semibold">{g.text}</p>
                 <p className="text-muted-foreground">{g.fix}</p>
-                {FIX_ITEM[g.reason] && l?.item_id && <Link to={'/inventory?item=' + l.item_id} className="inline-flex items-center min-h-[48px] font-medium underline touch-manipulation">Open it on the Inventory page</Link>}
+                {FIX_ITEM[g.reason] && l?.item_id && <Link to={'/inventory?item=' + l.item_id} className="inline-flex items-center min-h-[48px] font-medium underline touch-manipulation">Open it on the Items and prices page</Link>}
                 {FIX_RECIPE[g.reason] && l?.sub_recipe_id && <Btn onClick={() => onOpen(l.sub_recipe_id)}>Open {l.name}</Btn>}
               </li>
             )

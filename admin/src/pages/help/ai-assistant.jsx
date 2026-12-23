@@ -96,7 +96,7 @@ export function Section() {
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
-          ['Purchasing', '"Order 3 boxes of tomatoes and fill the rest to par", "Which deliveries are due today?"', 'Purchasing, Purchasing setup'],
+          ['Supplier orders', '"Order 3 boxes of tomatoes and fill the rest to par", "Which deliveries are due today?"', 'Supplier orders, Supplier orders setup'],
           ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Which menu screens are offline?"', 'Website, Promotions, Menu screens, Guest emails'],
           ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
@@ -293,7 +293,7 @@ export function Section() {
         head={['Item', 'To go ahead', 'To change it first', 'To say no']}
         rows={[
           ['Pepper\'s card', 'Approve runs it, the same as its Confirm (type its word first for a card that needs one)', 'Change it in the chat opens the chat it came from', 'Reject asks first: nothing changes'],
-          ['Supplier order', 'Check and approve opens it on the Purchasing page', 'The same page', 'Send back: say why, and it goes back as a draft'],
+          ['Supplier order', 'Check and approve opens it on the Supplier orders page', 'The same page', 'Send back: say why, and it goes back as a draft'],
           ['Invoice read', 'Book the delivery in opens the delivery with the invoice', '', ''],
           ['Capture', 'Open in Pepper: a new chat with the photo or the words, for Pepper to read', '', 'Dismiss: off the list, nothing else changes'],
         ]}
@@ -401,7 +401,7 @@ export function Section() {
         so you can add the corrective action. What it can do follows your permissions for
         Checklists, Food safety and the Action log.
       </P>
-      <H3>Purchasing by chat</H3>
+      <H3>Supplier orders by chat</H3>
       <P>
         Ask things like <em>"What's on the Daily order for Ware?"</em>,{' '}
         <em>"Order 3 boxes of tomatoes and fill the rest to par"</em>,{' '}
@@ -414,31 +414,31 @@ export function Section() {
       <DataTable
         head={['You can', 'Who', 'Notes']}
         rows={[
-          ['Search the inventory', 'Purchasing setup', 'By name, our code or a supplier\'s product code ("what is MEA161?"). Each item with its supplier prices (pack, price ex VAT, price per kg, litre or each), venue prices, which supplier is chosen, and recent price changes.'],
-          ['Add or change items', 'Purchasing setup', 'Name, category, storage, code, notes, switch off. A new item can come with its first supplier prices.'],
-          ['Add or change supplier prices', 'Purchasing setup', 'Price per pack, pack, VAT, supplier code, the supplier\'s product name (a brand), minimum and steps, a venue\'s own price, and which supplier an item is ordered from (for every venue or one).'],
-          ['Add or change suppliers', 'Purchasing setup', 'Contact details, how orders reach them, cutoff, delivery days, minimum order, delivery charge, whether marking an order sent needs their reference, and one venue\'s own account number, days, cutoff, days\' notice, delivery phone, slot and driver instructions.'],
-          ['Make and change order lists, set pars', 'Purchasing setup', 'Pars are in packs unless you give kg, litres or each.'],
-          ['Import a price list', 'Purchasing setup', 'Attach a CSV with the import headings, or a PDF, photo or email of the supplier\'s list: Pepper reads the products out of it. The card shows what would be added and changed, and any rows it would skip, before anything is saved.'],
-          ['Update a supplier\'s prices by their codes', 'Purchasing setup', 'Attach their new prices as a CSV (code and price), or a PDF, photo or email Pepper reads them from, or say them ("Brakes: MEA161 is now £31.50"). The card lists each change with the old and new price (changes of 20% or more marked) and the codes it couldn\'t use. Only prices change.'],
-          ['Check the catalogue', 'Purchasing setup', 'Codes on two products, two items in use with one name, items nobody sells and prices without a code ("is the catalogue tidy?").'],
-          ['Switch several items off or on', 'Purchasing setup', 'Up to 50 at a time, by name or code. The card says which are on open orders, and switching on is refused for a code another item already uses.'],
-          ['See and fill in an order', 'Purchasing (Use or Manage)', 'The venue\'s draft for a list: quantities, pars, last ordered, other suppliers, and each supplier\'s quick order codes. Quantities are packs (cases, bags), as on the Purchasing page. An item can be named by a supplier\'s product code: "order 20 MEA161" orders it from that supplier. Nothing is sent until you place it.'],
-          ['Bring a supplier\'s basket into an order', 'Purchasing, Use or Manage (an order waiting for approval: Purchasing approval)', 'After ordering on a supplier\'s website: attach their basket as a CSV or text file, or paste the codes and quantities ("Brakes basket: MEA161 20, POR106 7"). The card lists every line added, changed and taken off, and the codes not found here, before the order changes. Nothing goes to the supplier.'],
-          ['Mark a supplier price out of stock', 'Manage on Purchasing, Purchasing approval or Purchasing setup (not Purchasing Use)', '"Brakes is out of MEA161 until Friday": the first day it can be delivered again, with what they said. Orders for a day before it say so, and placing an order warns about it. "MEA161 is back in stock" clears it. Nothing moves to another supplier by itself.'],
-          ['Send an order for approval', 'Purchasing (Use or Manage)', 'For people without Purchasing approval (a supervisor with Purchasing Use, for example): the card lists the lines and the day wanted from each supplier, and you can add a note for the manager.'],
+          ['Search the inventory', 'Supplier orders setup', 'By name, our code or a supplier\'s product code ("what is MEA161?"). Each item with its supplier prices (pack, price ex VAT, price per kg, litre or each), venue prices, which supplier is chosen, and recent price changes.'],
+          ['Add or change items', 'Supplier orders setup', 'Name, category, storage, code, notes, switch off. A new item can come with its first supplier prices.'],
+          ['Add or change supplier prices', 'Supplier orders setup', 'Price per pack, pack, VAT, supplier code, the supplier\'s product name (a brand), minimum and steps, a venue\'s own price, and which supplier an item is ordered from (for every venue or one).'],
+          ['Add or change suppliers', 'Supplier orders setup', 'Contact details, how orders reach them, cutoff, delivery days, minimum order, delivery charge, whether marking an order sent needs their reference, and one venue\'s own account number, days, cutoff, days\' notice, delivery phone, slot and driver instructions.'],
+          ['Make and change order lists, set pars', 'Supplier orders setup', 'Pars are in packs unless you give kg, litres or each.'],
+          ['Import a price list', 'Supplier orders setup', 'Attach a CSV with the import headings, or a PDF, photo or email of the supplier\'s list: Pepper reads the products out of it. The card shows what would be added and changed, and any rows it would skip, before anything is saved.'],
+          ['Update a supplier\'s prices by their codes', 'Supplier orders setup', 'Attach their new prices as a CSV (code and price), or a PDF, photo or email Pepper reads them from, or say them ("Brakes: MEA161 is now £31.50"). The card lists each change with the old and new price (changes of 20% or more marked) and the codes it couldn\'t use. Only prices change.'],
+          ['Check the catalogue', 'Supplier orders setup', 'Codes on two products, two items in use with one name, items nobody sells and prices without a code ("is the catalogue tidy?").'],
+          ['Switch several items off or on', 'Supplier orders setup', 'Up to 50 at a time, by name or code. The card says which are on open orders, and switching on is refused for a code another item already uses.'],
+          ['See and fill in an order', 'Supplier orders (Use or Manage)', 'The venue\'s draft for a list: quantities, pars, last ordered, other suppliers, and each supplier\'s quick order codes. Quantities are packs (cases, bags), as on the Supplier orders page. An item can be named by a supplier\'s product code: "order 20 MEA161" orders it from that supplier. Nothing is sent until you place it.'],
+          ['Bring a supplier\'s basket into an order', 'Supplier orders, Use or Manage (an order waiting for approval: Order approval)', 'After ordering on a supplier\'s website: attach their basket as a CSV or text file, or paste the codes and quantities ("Brakes basket: MEA161 20, POR106 7"). The card lists every line added, changed and taken off, and the codes not found here, before the order changes. Nothing goes to the supplier.'],
+          ['Mark a supplier price out of stock', 'Manage on Supplier orders, Order approval or Supplier orders setup (not Supplier orders Use)', '"Brakes is out of MEA161 until Friday": the first day it can be delivered again, with what they said. Orders for a day before it say so, and placing an order warns about it. "MEA161 is back in stock" clears it. Nothing moves to another supplier by itself.'],
+          ['Send an order for approval', 'Supplier orders (Use or Manage)', 'For people without Order approval (a supervisor with Supplier orders Use, for example): the card lists the lines and the day wanted from each supplier, and you can add a note for the manager.'],
           ['See the orders waiting for approval', 'Any purchasing access', 'Who asked and when, the days wanted, each line with what was asked for, and drafts that were sent back with the reason.'],
-          ['Place an order', 'Purchasing approval', 'Your draft, or an order waiting for approval. The card lists each supplier with its delivery date (the day asked for, if any), how the order gets to them and the lines, and warns about rounded-up quantities or a small order. A day the supplier can\'t make (not one of their delivery days, or too late for their cutoff) is refused unless you say it was agreed with them; a line whose price was switched off has to be changed or taken off first. The note to each supplier starts as the venue\'s driver instructions. When the venue already has an order from a supplier for that day, Pepper asks whether to add to it or place a separate one. Lines a supplier said are out of stock for that day are flagged on the card.'],
-          ['Change, split or send back an order waiting for approval', 'Purchasing approval', 'Change quantities, move part of it to a second order for another day, or send it back with the reason.'],
-          ['Send, change, split or cancel a purchase order', 'Purchasing Manage (send, date, reference); Purchasing approval (quantities, split, cancel)', 'Email it, or mark it sent by printout, PDF, Excel, phone or their website, with the supplier\'s order reference (needed for suppliers set to need it) and, if it went earlier, when. Quantities can change while it is waiting to be sent (lines and products to add can be named by their product code); the date and notes until it is received; the supplier\'s reference any time. A split moves part of it to a second order for another day. Asking for a purchase order gives its quick order codes ("MEA161:20,POR106:7") for the supplier\'s website, and an order can be found by a product code on it.'],
+          ['Place an order', 'Order approval', 'Your draft, or an order waiting for approval. The card lists each supplier with its delivery date (the day asked for, if any), how the order gets to them and the lines, and warns about rounded-up quantities or a small order. A day the supplier can\'t make (not one of their delivery days, or too late for their cutoff) is refused unless you say it was agreed with them; a line whose price was switched off has to be changed or taken off first. The note to each supplier starts as the venue\'s driver instructions. When the venue already has an order from a supplier for that day, Pepper asks whether to add to it or place a separate one. Lines a supplier said are out of stock for that day are flagged on the card.'],
+          ['Change, split or send back an order waiting for approval', 'Order approval', 'Change quantities, move part of it to a second order for another day, or send it back with the reason.'],
+          ['Send, change, split or cancel a purchase order', 'Supplier orders Manage (send, date, reference); Order approval (quantities, split, cancel)', 'Email it, or mark it sent by printout, PDF, Excel, phone or their website, with the supplier\'s order reference (needed for suppliers set to need it) and, if it went earlier, when. Quantities can change while it is waiting to be sent (lines and products to add can be named by their product code); the date and notes until it is received; the supplier\'s reference any time. A split moves part of it to a second order for another day. Asking for a purchase order gives its quick order codes ("MEA161:20,POR106:7") for the supplier\'s website, and an order can be found by a product code on it.'],
           ['Find orders running late', 'Any purchasing access', 'Orders still to send after their cutoff and deliveries never booked in after their day ("which orders are late?"). Also in the day briefing. A purchase order can be found by the supplier\'s reference.'],
-          ['Book a delivery in', 'Purchasing Manage', 'Say what was short or missing and the probe temperatures; everything else counts as arrived. This also saves the delivery check in Food safety.'],
-          ['Return goods to the supplier', 'Purchasing (Use) or Purchasing approval', '"Send back the two crushed cases of chicken from today\'s Brakes delivery": the return against the delivery that was booked in, with why. The card shows what goes back (and the credit expected, if you see prices); it comes off stock at once. Say nothing about the lines to return what was booked in as damaged. Emailing it to the supplier and recording their credit note are on the Purchasing page (Returns).'],
+          ['Book a delivery in', 'Supplier orders Manage', 'Say what was short or missing and the probe temperatures; everything else counts as arrived. This also saves the delivery check in Food safety.'],
+          ['Return goods to the supplier', 'Supplier orders (Use) or Order approval', '"Send back the two crushed cases of chicken from today\'s Brakes delivery": the return against the delivery that was booked in, with why. The card shows what goes back (and the credit expected, if you see prices); it comes off stock at once. Say nothing about the lines to return what was booked in as damaged. Emailing it to the supplier and recording their credit note are on the Supplier orders page (Returns).'],
         ]}
       />
       <P>
         Every change shows a card first, as with bookings. Prices only show to people who can
-        see Purchasing setup; restaurant staff ordering without it see packs and quantities
+        see Supplier orders setup; restaurant staff ordering without it see packs and quantities
         but no prices, in the chat and on the cards.
       </P>
       <InfoBox type="info">
@@ -851,7 +851,7 @@ export function Section() {
         temperature from a picture, and to ask you for them. That is how Pepper is instructed, not a check the
         app makes: a value read off a picture can still reach a card, and a delivery check left out shows as
         OK. So read the card before you tap Confirm: what it shows is what is recorded. An invoice can&apos;t be
-        booked from the chat, so Pepper says what it read and links <strong>Purchasing</strong>, where{' '}
+        booked from the chat, so Pepper says what it read and links <strong>Supplier orders</strong>, where{' '}
         <strong>Book in delivery</strong> on the supplier order reads the invoice. An expense or H&amp;S action
         Pepper adds doesn&apos;t keep the photo; Pepper says so and offers the page where you can add it.
       </P>
@@ -952,7 +952,7 @@ export function Section() {
         <strong>Settings</strong> under <strong>Your own fields</strong>: a name, and what it holds (text, a number,
         yes or no, a date, or one of a list you give). Tick <strong>Needed on a new one</strong> to have the new
         supplier and new staff forms ask for it. You need Manage on the area the field belongs to (Customers, Staff,
-        or Purchasing setup). A field&apos;s name and choices can change later; what it holds can&apos;t (add a new
+        or Supplier orders setup). A field&apos;s name and choices can change later; what it holds can&apos;t (add a new
         field instead). Deleting a field takes its value off every row, after a second tap.
       </P>
       <DataTable
@@ -960,9 +960,9 @@ export function Section() {
         rows={[
           ['The supplier, item, customer or staff member\'s own page', 'A Your own fields card with its own Save.'],
           ['The New supplier and Add staff forms', 'Drawn after the usual fields; Pepper can fill them in for you to check.'],
-          ['Reports', 'A field of the thing the report is about, by the name you gave it (Suppliers, Inventory items, Customers, Staff).'],
+          ['Reports', 'A field of the thing the report is about, by the name you gave it (Suppliers, Stock items, Customers, Staff).'],
           ['Pepper', '"Set Fresh Co\'s payment terms to 30 days": the change tools take them by name. Pepper knows your fields\' names from the start of a chat.'],
-          ['The Inventory page\'s New item', 'Drawn under the item\'s details; a field marked needed must be filled before Create.'],
+          ['The Items and prices page\'s New item', 'Drawn under the item\'s details; a field marked needed must be filled before Create.'],
           ['The inventory import and the customer CSV import', 'A column headed with the field\'s name (any capitals) fills it. A wrong value is left out and listed with its row; a needed field isn\'t needed on an import (the result counts the new rows without it).'],
         ]}
       />
@@ -1010,7 +1010,7 @@ export function Section() {
       </P>
       <P>
         A notice that carries an order&apos;s total (<em>{'{total}'}</em> in its text) goes without the amount to
-        people who can&apos;t see purchasing prices (they have no View on Purchasing setup): they read{' '}
+        people who can&apos;t see purchasing prices (they have no View on Supplier orders setup): they read{' '}
         <em>(amount not shown)</em> where the total would be.
       </P>
       <H3>Using your own AI app</H3>

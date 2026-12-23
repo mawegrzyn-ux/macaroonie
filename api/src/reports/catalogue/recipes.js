@@ -147,7 +147,7 @@ export const subjects = [
     open: 'recipe',
     fields: {
       what: text({ sql: "COALESCE((SELECT i.name FROM inv_items i WHERE i.id = {t}.item_id AND i.tenant_id = {t}.tenant_id), (SELECT r.name FROM recipes r WHERE r.id = {t}.sub_recipe_id AND r.tenant_id = {t}.tenant_id))" }, { label: 'What it uses', synonyms: ['ingredient', 'ingredients', 'what goes into it'] }),
-      line_kind: choice({ sql: "(CASE WHEN {t}.sub_recipe_id IS NOT NULL THEN 'prep' ELSE 'item' END)" }, { item: 'Inventory item', prep: 'Prep recipe' }, { label: 'Item or prep' }),
+      line_kind: choice({ sql: "(CASE WHEN {t}.sub_recipe_id IS NOT NULL THEN 'prep' ELSE 'item' END)" }, { item: 'Stock item', prep: 'Prep recipe' }, { label: 'Item or prep' }),
       qty: number('qty', { label: 'Quantity' }),
       unit: text('unit'),
       yield_pct: percent('yield_pct', { label: 'Line yield', about: 'The usable share for this line, when it differs from the item\'s own.' }),
@@ -159,7 +159,7 @@ export const subjects = [
     },
     links: {
       recipe: one('recipes.recipes', 'recipe_id', { label: 'Recipe' }),
-      item: one('purchasing.items', 'item_id', { label: 'Inventory item' }),
+      item: one('purchasing.items', 'item_id', { label: 'Stock item' }),
       prep: one('recipes.recipes', 'sub_recipe_id', { label: 'Prep recipe' }),
     },
     list: ['recipe.name', 'position', 'what', 'qty', 'unit', 'yield_pct', 'note'],

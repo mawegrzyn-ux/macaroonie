@@ -70,7 +70,7 @@ export function Section() {
           ['Food safety', 'Fridges and freezers, hold stations, check times, cooking sessions and dishes', 'The equipment and check times Pepper wrote down, or a starting set: Fridge 1, Freezer 1, checks at 09:00 and 16:00'],
           ['Checklists', 'Every checklist with its tasks', 'The lists Pepper wrote down, or a starting set: Opening (5 tasks) and Closing (6 tasks), daily'],
           ['Dashboards', 'H&S, cash, rota and other dashboards with their widgets', ''],
-          ['Purchasing', 'Suppliers\' delivery days and cutoffs, order lists, pars (scaled if trade will differ), its own prices', ''],
+          ['Suppliers and order lists', 'Suppliers\' delivery days and cutoffs, order lists, pars (scaled if trade will differ), its own prices', ''],
           ['Team', '', 'The people you named, with their role and pay'],
         ]}
       />

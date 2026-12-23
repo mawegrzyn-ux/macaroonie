@@ -23,11 +23,11 @@ export function Section() {
       <DataTable
         head={['A price changes when you', 'Where']}
         rows={[
-          ['Add or edit a supplier price (its price or its pack size)', 'Inventory, an item\'s supplier prices'],
-          ['Give a venue its own price, or take it away', 'Inventory, an item\'s venue prices'],
-          ['Import a supplier\'s price list by product code', 'Inventory, Update prices'],
-          ['Import the inventory with prices', 'Inventory, Import'],
-          ['Apply an invoice\'s prices after a delivery (for every venue or this venue)', 'Purchasing, a delivery\'s Update the price list from the invoice'],
+          ['Add or edit a supplier price (its price or its pack size)', 'Items and prices, an item\'s supplier prices'],
+          ['Give a venue its own price, or take it away', 'Items and prices, an item\'s venue prices'],
+          ['Import a supplier\'s price list by product code', 'Items and prices, Update prices'],
+          ['Import items with their prices', 'Items and prices, Import'],
+          ['Apply an invoice\'s prices after a delivery (for every venue or this venue)', 'Supplier orders, a delivery\'s Update the price list from the invoice'],
         ]}
       />
       <P>

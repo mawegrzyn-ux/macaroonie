@@ -108,7 +108,7 @@ export function Section() {
 
       <H3>Use: the checks without the setup</H3>
       <P>
-        Checklists, Food safety, the Action log, Cash-up, the Sales forecast, Reports, Purchasing, Stock,
+        Checklists, Food safety, the Action log, Cash-up, the Sales forecast, Reports, Supplier orders, Stock,
         Gift vouchers and Remote access have a fourth level between View and Manage: <strong>Use</strong>. It is for people who do
         the everyday work but shouldn&apos;t change how it is set up, such as a supervisor who completes the
         checklists, logs the temperature checks and fills in the supplier order for a manager to place, or a
@@ -122,13 +122,13 @@ export function Section() {
           ['Food safety', 'Log and correct temperature, hold, cooking and delivery checks, and write corrective actions', 'Everything in H&S settings (the units, check times, hold stations, cooking sessions and dishes), and deleting a cooking reading'],
           ['Action log', 'Log actions, change them and tick them off', 'Deleting an action and changing the categories'],
           ['Cash-up', 'Fill in days and send them in, add, change and delete expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and change the week\'s wage list and what was paid, wherever they show: Cash-up, the Cash dashboard, Home and the phone. This is what each person was paid: someone who shouldn\'t see that needs None', 'Cash-up settings (sources, channels, categories, staff), Set as default on a wage list, opening a day again once it is sent in (also owner or admin) and linking Loyverse or GloriaFood'],
-          ['Purchasing', 'Start an order, fill it in and send it for approval, and take your own request back to change it (the Order tab, the phone, or Pepper); return goods to the supplier from a delivery that was booked in, and cancel a return not sent yet', 'Sending purchase orders and booking deliveries in. Placing an order, sending a return and recording its credit note need Purchasing approval'],
+          ['Supplier orders', 'Start an order, fill it in and send it for approval, and take your own request back to change it (the Order tab, the phone, or Pepper); return goods to the supplier from a delivery that was booked in, and cancel a return not sent yet', 'Sending purchase orders and booking deliveries in. Placing an order, sending a return and recording its credit note need Order approval'],
         ]}
       />
       <P>
         For a supervisor, make a role (for example Supervisor) with Use on the pages they work in
-        (Checklists, Food safety and the Action log; Purchasing too if they order from
-        suppliers, with Purchasing approval left at None so their orders go to a manager) and View on
+        (Checklists, Food safety and the Action log; Supplier orders too if they order from
+        suppliers, with Order approval left at None so their orders go to a manager) and View on
         the H&amp;S dashboard: they open the dashboards and fill in their cards but can&apos;t
         change the layout. On <strong>Home</strong> they get each check&apos;s own button instead
         of View, and Pepper logs readings, ticks checklists and logs actions for them too. The

@@ -562,10 +562,10 @@ export function Section() {
         type where each is worst): the dearest first, and how many are over the limit. It opens Menu margins at the
         venue. Home suggests the set-up still missing to whoever manages it: no storage areas at a venue (Stock, opening
         Stock&apos;s Settings), best sellers with no recipe (Recipes, opening the Recipes page on what isn&apos;t costed),
-        and inventory items used in recipes with no supplier price (Purchasing setup, opening Inventory). An item counts
+        and inventory items used in recipes with no supplier price (Supplier orders setup, opening Items and prices). An item counts
         as having no price when it has no supplier price that is switched on from a supplier that is switched on, and
-        no delivery booked in: the same test Menu margins costs by. Someone who manages Purchasing setup is offered it
-        even when they can&apos;t open Purchasing, the page Inventory sits under in the menu.
+        no delivery booked in: the same test Menu margins costs by. Someone who manages Supplier orders setup is offered it
+        even when they can&apos;t open Supplier orders, the page Items and prices sits under in the menu.
       </P>
       <H3>Rules on food cost and waste</H3>
       <P>
@@ -604,7 +604,7 @@ export function Section() {
         doesn&apos;t change it.
       </P>
       <P>
-        <strong>Suggest</strong> on the order form (Purchasing, see Purchasing in this guide) uses it: for each line from
+        <strong>Suggest</strong> on the order form (see Supplier orders in this guide) uses it: for each line from
         a supplier, the forecast until the <em>delivery after this one</em> (the order arrives on the supplier&apos;s next
         delivery, or the day you pick, and has to last until the one after), plus the <strong>buffer</strong>, less what is
         on hand and what is on its way in time, placed orders and transfers in, in whole packs up to the supplier&apos;s minimum. An item sales
@@ -625,7 +625,7 @@ export function Section() {
       </InfoBox>
       <H3>Goods returned to the supplier</H3>
       <P>
-        A return to the supplier (Purchasing, a delivery&apos;s <strong>Return items</strong>: see Purchasing, Returns to
+        A return to the supplier (Supplier orders, a delivery&apos;s <strong>Return items</strong>: see Supplier orders, Returns to
         the supplier and credit notes) takes the goods off stock at the venue the moment it is made, or at the
         delivery&apos;s time when they went back with the driver. The item&apos;s page on On hand says what was <em>returned to
         suppliers</em> since its count, its history shows the return (valued at what was paid, for people who see purchasing prices), a count&apos;s expected

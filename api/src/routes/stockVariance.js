@@ -174,7 +174,7 @@ export default async function stockVarianceRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const venueId = req.params.venueId
       const [item] = await tx`SELECT id, name, base_unit FROM inv_items WHERE id = ${req.params.itemId} AND tenant_id = ${req.tenantId}`
-      if (!item) throw httpError(404, 'Inventory item not found')
+      if (!item) throw httpError(404, 'Item not found')
       const p = await pickPeriod(tx, req.tenantId, venueId, q.period)
       // A closed period's row is its frozen one; the evidence is read now.
       let row = p.status === 'closed' && p.figures ? (p.figures.rows || []).find(r => r.item_id === item.id) : null
@@ -236,7 +236,7 @@ export default async function stockVarianceRoutes(app) {
     const which = q.which || 'latest'
     return withTenant(req.tenantId, async tx => {
       const [item] = await tx`SELECT id, name, base_unit FROM inv_items WHERE id = ${q.item} AND tenant_id = ${req.tenantId}`
-      if (!item) throw httpError(404, 'Inventory item not found')
+      if (!item) throw httpError(404, 'Item not found')
       const venues = await tx`SELECT id, name FROM venues WHERE tenant_id = ${req.tenantId} AND is_active ORDER BY lower(name)`
       const settings = await loadBand(tx, req.tenantId)
       const out = []
@@ -341,7 +341,7 @@ export default async function stockVarianceRoutes(app) {
       const problem = venueProblem(req, p.venue_id)
       if (problem) throw httpError(403, problem)
       const [item] = await tx`SELECT id FROM inv_items WHERE id = ${req.params.itemId} AND tenant_id = ${req.tenantId}`
-      if (!item) throw httpError(404, 'Inventory item not found')
+      if (!item) throw httpError(404, 'Item not found')
       if (b.reviewed) {
         const [r] = await tx`
           INSERT INTO stock_variance_reviews (tenant_id, period_id, item_id, reviewed_by, reviewed_at, note)

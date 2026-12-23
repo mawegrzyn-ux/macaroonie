@@ -79,7 +79,7 @@ async function checkItems(tx, tenantId, ids) {
   if (new Set(ids).size !== ids.length) throw httpError(422, 'An item is in the list twice', { code: 'twice' })
   if (!ids.length) return
   const got = await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
-  if (got.length !== ids.length) throw httpError(404, 'Inventory item not found')
+  if (got.length !== ids.length) throw httpError(404, 'Item not found')
 }
 
 async function loadArea(tx, tenantId, id) {
@@ -351,7 +351,7 @@ export default async function stockSetupRoutes(app) {
     }
     const row = await withTenant(req.tenantId, async tx => {
       const item = (await loadCountItems(tx, req.tenantId, [b.item_id])).get(b.item_id)
-      if (!item) throw httpError(404, 'Inventory item not found')
+      if (!item) throw httpError(404, 'Item not found')
       const r = entriesToBase([{ qty: Math.abs(b.qty), unit: b.unit }], item.count_units, item)
       if (r.problem) throw httpError(422, r.problem, { code: 'unit' })
       const sign = b.qty < 0 ? -1 : 1
