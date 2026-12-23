@@ -10,6 +10,9 @@
 
 export const ASSISTANT_NAME = 'Pepper'
 
+/** What asking Pepper answers (503) while no AI key is saved. Only Macaroonie's own people can save one (the Platform page), so nobody is sent there. */
+export const NOT_SET_UP = ASSISTANT_NAME + ' isn\'t set up yet. Ask Macaroonie support.'
+
 /** The chat's longest message: POST /api/ai/chat's ChatBody and the chat's message box. */
 export const MESSAGE_MAX = 2000
 

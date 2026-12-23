@@ -3,145 +3,79 @@
 // Register-interest forms from the platform page (macaroonie.com, apex;
 // api/src/routes/platformSite.js, table platform_interest, migration 138).
 // Platform admins only: GET/PATCH/DELETE /api/platform/interest[/:id].
-// Status (new / contacted / closed) saves on tap; notes have their own Save;
-// delete asks first.
+// Status (new / contacted / closed) saves on tap, with any note typed and not
+// saved yet (Closed takes the row off the Open list); notes have their own
+// Save; delete asks first.
 
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { format, parseISO } from 'date-fns'
-import { Loader2, Mail, Phone, Trash2, Check } from 'lucide-react'
+import { Mail, Phone, Users } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { cn } from '@/lib/utils'
-
-const STATUSES = [
-  { value: 'new',       label: 'New' },
-  { value: 'contacted', label: 'Contacted' },
-  { value: 'closed',    label: 'Closed' },
-]
+import { useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Btn, ConfirmDelete, EmptyPage, ErrorNote, Field, Segmented, btnCls, inputCls } from '@/components/kit'
+import { Spinner } from './parts'
+import { INTEREST_STATUS, interestLine } from './platformWords'
 
 function InterestRow({ row }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [notes, setNotes] = useState(row.notes ?? '')
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  // null until someone types here: the box shows the saved notes, another admin's newer ones too, and nothing is sent.
+  const [notes, setNotes] = useState(null)
+  const typed = notes?.trim() || null
+  const dirty = notes !== null && typed !== (row.notes || null)
+  useUnsavedWork(dirty)
   const refresh = () => qc.invalidateQueries({ queryKey: ['platform-interest'] })
-
   const patch = useMutation({
     mutationFn: body => api.patch(`/platform/interest/${row.id}`, body),
-    onSuccess: refresh,
+    onSuccess: (r, body) => {
+      if ('notes' in body) setNotes(n => ((n?.trim() || null) === body.notes ? null : n))   // typed on meanwhile: kept
+      qc.setQueryData(['platform-interest'], list => list?.map(x => (x.id === r.id ? { ...x, ...r } : x)))
+      refresh()
+    },
   })
-  const remove = useMutation({
-    mutationFn: () => api.delete(`/platform/interest/${row.id}`),
-    onSuccess: refresh,
-  })
-  const notesDirty = notes !== (row.notes ?? '')
+  const remove = useMutation({ mutationFn: () => api.delete(`/platform/interest/${row.id}`), onSuccess: refresh })
 
   return (
-    <div className="px-5 py-4 space-y-3">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+    <div className="p-4 space-y-3" data-testid="interest-row">
+      <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1 min-w-[12rem]">
-          <p className="text-sm font-semibold">
-            {row.name}{row.company ? <span className="font-normal text-muted-foreground"> · {row.company}</span> : null}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            {format(parseISO(row.created_at), 'd MMM yyyy, HH:mm')}
-            {row.sites ? ` · ${row.sites} site${row.sites === '1' ? '' : 's'}` : ''}
-          </p>
+          <h3 className="text-base font-bold break-words">{row.name}{row.company ? <span className="font-normal">, {row.company}</span> : null}</h3>
+          <p className="text-sm text-muted-foreground">{interestLine(row)}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <a href={`mailto:${row.email}`}
-            className="h-11 px-3 rounded-lg border text-sm inline-flex items-center gap-1.5 hover:bg-muted touch-manipulation">
-            <Mail className="w-4 h-4" /> {row.email}
-          </a>
-          {row.phone && (
-            <a href={`tel:${row.phone}`}
-              className="h-11 px-3 rounded-lg border text-sm inline-flex items-center gap-1.5 hover:bg-muted touch-manipulation">
-              <Phone className="w-4 h-4" /> {row.phone}
-            </a>
-          )}
-        </div>
+        <a href={`mailto:${row.email}`} className={btnCls('plain', 'max-w-full')}><Mail className="w-4 h-4" /> <span className="truncate">{row.email}</span></a>
+        {row.phone && <a href={`tel:${row.phone}`} className={btnCls()}><Phone className="w-4 h-4" /> {row.phone}</a>}
       </div>
-
-      {row.message && <p className="text-sm whitespace-pre-wrap bg-muted/40 rounded-lg px-3 py-2">{row.message}</p>}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border overflow-hidden">
-          {STATUSES.map(s => (
-            <button key={s.value} type="button" disabled={patch.isPending}
-              onClick={() => row.status !== s.value && patch.mutate({ status: s.value })}
-              className={cn(
-                'h-11 px-3 text-sm font-medium touch-manipulation transition-colors',
-                row.status === s.value ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted',
-              )}>
-              {s.label}
-            </button>
-          ))}
-        </div>
-        <div className="ml-auto">
-          {confirmDelete ? (
-            <span className="inline-flex gap-1">
-              <button type="button" onClick={() => remove.mutate()} disabled={remove.isPending}
-                className="h-11 px-3 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
-                Yes, delete
-              </button>
-              <button type="button" onClick={() => setConfirmDelete(false)}
-                className="h-11 px-3 rounded-lg border text-sm touch-manipulation hover:bg-muted">Cancel</button>
-            </span>
-          ) : (
-            <button type="button" onClick={() => setConfirmDelete(true)} aria-label={`Delete ${row.name}`}
-              className="w-11 h-11 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation">
-              <Trash2 className="w-4 h-4" />
-            </button>
-          )}
-        </div>
+      {row.message && <p className="text-base whitespace-pre-wrap break-words">{row.message}</p>}
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Notes" className="flex-1 min-w-[16rem]">
+          <input value={notes ?? row.notes ?? ''} onChange={e => setNotes(e.target.value === (row.notes ?? '') ? null : e.target.value)} placeholder="Who called, and what happens next" aria-label={`Notes for ${row.name}`} className={inputCls} />
+        </Field>
+        {dirty && <Btn kind="main" busy={patch.isPending} onClick={() => patch.mutate({ notes: typed })}>Save the notes</Btn>}
       </div>
-
-      <div className="flex gap-2">
-        <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Notes (who called, next step…)"
-          aria-label={`Notes for ${row.name}`}
-          className="h-11 flex-1 min-w-0 rounded-lg border bg-background px-3 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
-        {notesDirty && (
-          <button type="button" onClick={() => patch.mutate({ notes: notes.trim() || null })} disabled={patch.isPending}
-            className="h-11 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 inline-flex items-center gap-1.5">
-            {patch.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Save
-          </button>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented value={row.status} options={INTEREST_STATUS} disabled={patch.isPending} label={'Where ' + row.name + ' stands'}
+          onChange={status => row.status !== status && patch.mutate({ status, ...(dirty ? { notes: typed } : {}) })} />
+        <ConfirmDelete label={`Delete ${row.name}`} confirmLabel="Yes, delete" disabled={remove.isPending} onConfirm={() => remove.mutate()} />
       </div>
-      {(patch.error || remove.error) && (
-        <p className="text-xs text-red-700">{(patch.error || remove.error).message}</p>
-      )}
+      <ErrorNote error={patch.error || remove.error} />
     </div>
   )
 }
 
-export default function InterestPanel({ rows, isLoading }) {
+export default function InterestPanel({ rows, isLoading, error }) {
   const [show, setShow] = useState('open')
-  if (isLoading) {
-    return <div className="flex justify-center py-12"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
-  }
+  if (isLoading) return <Spinner />
+  if (error) return <ErrorNote error={error} />
   const list = show === 'open' ? rows.filter(r => r.status !== 'closed') : rows
+  if (!rows.length) return <EmptyPage icon={Users} title="Nobody has registered interest yet" text="When someone fills in the form on macaroonie.com, they show here." />
   return (
-    <div className="border rounded-xl overflow-hidden bg-background">
-      <div className="px-5 py-3 section-head flex flex-wrap items-center gap-3">
-        <h2 className="text-sm font-semibold">Registered interest</h2>
-        <span className="text-xs text-muted-foreground">From the form on the platform page</span>
-        <div className="ml-auto inline-flex rounded-lg border overflow-hidden">
-          {[['open', 'Open'], ['all', 'All']].map(([v, l]) => (
-            <button key={v} type="button" onClick={() => setShow(v)}
-              className={cn('h-11 px-3 text-sm touch-manipulation', show === v ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-muted')}>
-              {l}
-            </button>
-          ))}
-        </div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">From the form on macaroonie.com.</p>
+        <Segmented value={show} onChange={setShow} label="Which to show" options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} />
       </div>
-      <div className="divide-y">
-        {list.map(r => <InterestRow key={r.id} row={r} />)}
-        {list.length === 0 && (
-          <p className="text-sm text-muted-foreground text-center py-8">
-            {rows.length === 0 ? 'Nobody has registered interest yet.' : 'Nothing open.'}
-          </p>
-        )}
-      </div>
+      {list.length ? <div className="rounded-xl border bg-background divide-y">{list.map(r => <InterestRow key={r.id} row={r} />)}</div>
+        : <p className="text-sm text-muted-foreground">Nothing open. All of them are closed.</p>}
     </div>
   )
 }

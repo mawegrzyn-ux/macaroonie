@@ -263,7 +263,7 @@ export function Section() {
           ['Gateway', "paymentGateways/stripe.js: isAvailable = tenant.stripe_ready (account linked and charges_enabled, platform ready). start() makes a PaymentIntent on the account (automatic_payment_methods, metadata.order_id / tenant_id / venue_id / order_number, application fee) and returns client { type: 'stripe', publishable_key, account, client_secret, amount_pence, currency }. confirmFromClient() reads the PaymentIntent back (never the browser's word; an order_id that differs = failed). piStatus(): succeeded, canceled -> cancelled, requires_payment_method with last_payment_error -> failed, else pending. refund() with refund_application_fee and an idempotency key per payment, refunded so far and amount; cancel() cancels the intent."],
           ['Webhook', "Connect endpoint on the platform account, address POST /webhooks/payments/stripe, events payment_intent.succeeded / payment_failed / canceled, account.updated, account.application.deauthorized. parseWebhook() checks Stripe-Signature (t=, v1= HMAC-SHA256 of t.body with the webhook secret, 300 s tolerance; verifySignature()), applies account events to the tenant (applyAccountEvent()), hands booking deposits (metadata.kind deposit) to depositWebhook() in services/depositSvc.js, and passes only PaymentIntents with metadata.order_id on as order payments (card machine sales come to the same endpoint). applyPaymentResult() is idempotent, so a webhook after the page confirmed does nothing."],
           ['Guest page', "views/site/shared/ordering.eta: when the payment's client.type is stripe, draw() hands over to showStripe(), which loads https://js.stripe.com/v3/ once (loadStripeJs()), mounts the Payment Element once per payment (draw() never redraws it, or what the guest typed is lost) with colorPrimary from --c-primary, and confirmPayment({ redirect: 'if_required', return_url: status page ?pay=<payment id> }). Success or processing: POST .../payments/:id/confirm, then the status page. A bank redirect comes back to the status page, which confirms the ?pay= payment, cleans the address and loads. The status page offers the same form while an order is still pending_payment."],
-          ['Admin', "components/orders/StripeAccountCard.jsx (useStripeAccount(); Connect / Continue on Stripe, Check again (automatic when over 5 minutes old and after ?stripe=return), Stripe dashboard, Unlink with a confirm; the platform-not-ready note): in Online ordering setup under Payment methods, in Store tech > Card machines' account window and (migration 332) in Gift vouchers > Settings (public in areas.json for it). In own mode it draws OwnAccount (below)."],
+          ['Admin', "components/orders/StripeAccountCard.jsx (useStripeAccount(); Connect / Continue on Stripe, Check again (automatic when over 5 minutes old and after ?stripe=return), Stripe dashboard, Unlink with a confirm; the platform-not-ready note): in Online ordering setup under Payment, in Store tech > Card machines' account window and (migration 332) in Gift vouchers > Settings (public in areas.json for it). In own mode it draws OwnAccount (below)."],
         ]}
       />
       <H3>A group&apos;s own Stripe account (own mode)</H3>
@@ -364,8 +364,17 @@ export function Section() {
       </P>
       <H3>Admin</H3>
       <P>
-        <Mono>pages/Orders.jsx</Mono> (board, report, transactions), <Mono>pages/OrderingSettings.jsx</Mono>,{' '}
-        <Mono>pages/mobile/MobileOrders.jsx</Mono>, all built on{' '}
+        <Mono>pages/OrderingSettings.jsx</Mono> (Online ordering setup, Counter step 8): four parts in the address
+        (<Mono>?part=</Mono> hours, payment, messages; <Mono>?stripe=</Mono>, the way back from Stripe, opens
+        payment), one Save. <Mono>components/orders/setupWords.js</Mono> says what stops a guest
+        (<Mono>whatStops()</Mono>), what a save would be refused for (<Mono>setupProblem()</Mono>) and what is sent:{' '}
+        <Mono>PUT /settings/:venueId</Mono> replaces the whole row, so Save reads it again and{' '}
+        <Mono>keepChanges()</Mono> puts only this page&apos;s changes on top (a pause made on the board meanwhile
+        stays). Tests: <Mono>api/test/ordering-setup-words.test.mjs</Mono>.
+      </P>
+      <P>
+        <Mono>pages/Orders.jsx</Mono> (board, report, transactions) and{' '}
+        <Mono>pages/mobile/MobileOrders.jsx</Mono> are built on{' '}
         <Mono>components/orders/shared.jsx</Mono>: OrderBoard, OrderDetailModal,
         AvailabilityModal, PauseButton, useRealtimeOrders (the venue&apos;s orders room, /ws?venue=&amp;topic=orders: order.*, ordering.availability and ordering.settings refetch the board; Online orders at View, not retried after 4003; Services, WebSocket server), printTicket
         (80mm browser print). Menus.jsx sends is_orderable / vat_rate_* in its save payload;

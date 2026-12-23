@@ -31,7 +31,7 @@ export function Section() {
       <H3>Module groups</H3>
       <P>
         <Mono>MODULE_GROUPS</Mono> in <Mono>modules.js</Mono> bundles tightly-coupled
-        modules under one master switch. The Modules tab in <Mono>/access</Mono> toggles
+        modules under one master switch. Areas on or off (<Mono>/access?tab=areas</Mono>) toggles
         GROUPS, not individual modules — so disabling Bookings hides every booking-related
         nav entry at once. Switching a group off asks first, inline in its row;{' '}
         <Mono>switchAsk()</Mono> in <Mono>admin/src/lib/accessAsks.js</Mono> (pure) says when and in what

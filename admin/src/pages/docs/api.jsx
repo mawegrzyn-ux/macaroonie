@@ -220,7 +220,7 @@ export function Section() {
           ['/api/backlog PATCH /:id', 'platform admin', 'Update item fields.'],
           ['/api/backlog DELETE /:id', 'platform admin', 'Delete item.'],
           ['/api/backlog PATCH /:id/move', 'platform admin', 'Move item to a new status column (Kanban drag).'],
-          ['/api/issues GET /', 'tenant', 'List issues for tenant. A platform admin in a tenant\'s view sees that tenant\'s issues like everyone else; ?scope=all (the page\'s All restaurant groups button, platform admins only) or no tenant lists every tenant\'s, with tenant_name. scope is ignored for anyone else.'],
+          ['/api/issues GET /', 'tenant', 'List issues for tenant, newest first, 50 unless ?limit= asks for more (the page asks for 200 and says so when there are that many); ?status, ?category, ?priority, ?offset. A platform admin in a tenant\'s view sees that tenant\'s issues like everyone else; ?scope=all (the page\'s All restaurant groups button, platform admins only) or no tenant lists every tenant\'s, with tenant_name. scope is ignored for anyone else.'],
           ['/api/issues POST /', 'tenant', 'Create issue. Priority auto-derived from impact × urgency matrix.'],
           ['/api/issues PATCH /:id', 'tenant / platform', 'Update issue. Platform admin can update status, resolution_notes, promoted_to_backlog_id.'],
           ['/api/issues POST /:id/promote', 'platform admin', 'Promote issue to backlog — creates a backlog_item and links it.'],
@@ -233,9 +233,18 @@ export function Section() {
           ['/api/changelog POST /', 'platform admin', 'Create a changelog entry (draft by default).'],
           ['/api/changelog PATCH /:id', 'platform admin', 'Update entry fields.'],
           ['/api/changelog DELETE /:id', 'platform admin', 'Delete entry.'],
-          ['/api/changelog PATCH /:id/publish', 'platform admin', 'Publish or unpublish a changelog entry.'],
+          ['/api/changelog PATCH /:id/publish', 'platform admin', 'Publish a changelog entry (published_at stays what it was the first time). Taking one down is PATCH /:id { is_published: false }.'],
         ]}
       />
+      <P>
+        The pages: <Mono>pages/IssueLog.jsx</Mono>, <Mono>FeatureRequests.jsx</Mono>, <Mono>Changelog.jsx</Mono> and{' '}
+        <Mono>Backlog.jsx</Mono>, with their words in <Mono>components/platform/feedbackWords.js</Mono> (Counter
+        step 8). The lists are read whole and sorted into tabs in the browser. An entry&apos;s text is cut into
+        blocks by <Mono>blocksOf()</Mono> and drawn as React elements, never as HTML. A drop on the Backlog sends{' '}
+        <Mono>movesFor()</Mono>&apos;s moves one after another: the move route takes a sort order, not a place, and
+        items often share one, so a place between two of them takes a few. Neither issues nor feature requests
+        hold a picture. Tests: <Mono>api/test/core-feedback-words.test.mjs</Mono>.
+      </P>
     </section>
   )
 }

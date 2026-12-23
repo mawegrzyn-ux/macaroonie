@@ -1,184 +1,119 @@
 // src/pages/LegacyImport.jsx
 //
-// One-off tool: upload the legacy spreadsheet (checklists + food-safety
-// history) straight from the browser instead of needing shell/SSH access
-// to the server. Backed by POST /api/legacy-import, which shares its
-// mapping logic with scripts/import-legacy-checklists.js (see
-// api/src/services/legacyImportSvc.js). Owner/admin only, pre-prod tool —
-// same bar as Test data.
+// Import old records (/legacy-import, module test_data): one spreadsheet of
+// the old checklists and food safety logs, into the venue in the bar above.
+// Three steps: choose the file, check it (the same run as the import, undone
+// at the end: nothing is written), then add what it found, asked once more
+// with the venue and the count. The answer on screen always belongs to this
+// venue and this file. POST /api/legacy-import (services/legacyImportSvc.js,
+// shared with scripts/import-legacy-checklists.js); the words are
+// components/foodSafety/oldRecordsWords.js.
 
 import { useState } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
-import { FileSpreadsheet, Upload, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { FileSpreadsheet } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
-import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
+import { inRole } from '@/components/InRole'
+import { usePageVenue } from '@/components/layout/venue'
+import { importSentence, missingWords, newEquipment, newTimes, recordsIn, sheetName, sheetWords } from '@/components/foodSafety/oldRecordsWords'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Note, PageHeader, Section, ViewOnly, btnCls } from '@/components/kit'
 
-const SHEET_LABELS = {
-  KitchenDayChecklist: 'Kitchen Day Checklist',
-  KitchenDayClosingChecklist: 'Kitchen Day Closing Checklist',
-  KitchenWeekChecklist: 'Kitchen Week Checklist',
-  KitchenMonthChecklist: 'Kitchen Month Checklist',
-  MonthlyAudit: 'Monthly Health & Safety Audit',
-  FridgeFreezerChecks: 'Fridge/Freezer Checks (AM+PM)',
-  HotFoodCheck: 'Hot Food Check',
-  DeliveryCheck: 'Delivery Check',
-}
+const records = n => n.toLocaleString('en-GB') + (n === 1 ? ' record' : ' records')
 
-export default function LegacyImport() {
+function LegacyImport() {
   const api = useApi()
-  // Even the preview runs through the import route, which needs Test data manage.
-  const { canManage } = usePermission('test_data')
-  const [venueId, setVenueId] = useState('')
+  const qc = useQueryClient()
+  // Even the check runs through the import route, which needs Manage on Test data.
+  const perm = usePermission('test_data')
+  const { data: venues = [], isSuccess } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [venueId] = usePageVenue(venues)
+  const venue = venues.find(v => v.id === venueId)
   const [file, setFile] = useState(null)
-  const [report, setReport] = useState(null)
-  const [committed, setCommitted] = useState(false)
-  const [confirmingCommit, setConfirmingCommit] = useState(false)
-
-  const { data: venues = [] } = useQuery({
-    queryKey: ['venues'],
-    queryFn: () => api.get('/venues'),
-  })
-  const selectedVenue = venueId || venues[0]?.id || ''
+  const [asking, setAsking] = useState(null)   // the venue asked about
 
   const run = useMutation({
-    mutationFn: ({ commit }) => api.upload('/legacy-import', file, { venue_id: selectedVenue, commit }),
-    onSuccess: (data) => {
-      setReport(data.report)
-      setCommitted(data.committed)
-      setConfirmingCommit(false)
+    mutationFn: v => api.upload('/legacy-import', v.file, { venue_id: v.venueId, commit: v.commit }),
+    onSuccess: (r, v) => {
+      setAnswer({ venueId: v.venueId, file: v.file, report: r.report, done: !!r.committed })
+      if (v.commit) qc.invalidateQueries()
     },
-    onError: () => setConfirmingCommit(false),
+    onSettled: () => setAsking(null),
   })
-
-  function handleFile(e) {
-    const f = e.target.files?.[0] ?? null
-    setFile(f)
-    setReport(null)
-    setCommitted(false)
-    setConfirmingCommit(false)
-  }
-
-  function preview() {
-    setConfirmingCommit(false)
-    run.mutate({ commit: false })
-  }
-
-  function commit() {
-    if (!confirmingCommit) { setConfirmingCommit(true); return }
-    run.mutate({ commit: true })
-  }
-
-  const canRun = canManage && !!file && !!selectedVenue && !run.isPending
+  // An answer about another venue, or another file, is not this one's. The last one stays while the
+  // records are being added, and after adding them failed: it says what is being added.
+  const [answer, setAnswer] = useState(null)   // { venueId, file, report, done }
+  const mine = run.variables?.venueId === venueId && run.variables?.file === file
+  const said = answer?.venueId === venueId && answer.file === file ? answer : null
+  const report = said?.report ?? null
+  const done = !!said?.done
+  const n = recordsIn(report)
+  const equipment = newEquipment(report), times = newTimes(report)
+  const adds = n > 0 || equipment.length > 0 || times.length > 0
+  const what = n ? records(n) : 'the fridges, freezers and check times'
+  const start = commit => run.mutate({ file, venueId, commit })
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between px-6 h-14 border-b shrink-0 bg-background">
-        <div>
-          <h1 className="font-semibold flex items-center gap-2">
-            <FileSpreadsheet className="w-4 h-4" /> Import old records
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            One-off: import historical checklists and food-safety logs from a spreadsheet. Pre-prod only.
-          </p>
-        </div>
-        {venues.length > 1 && (
-          <select value={selectedVenue} onChange={e => setVenueId(e.target.value)}
-            className="text-sm border rounded-md px-3 py-2 bg-background min-h-[40px] touch-manipulation">
-            {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
-        )}
-      </div>
-
-      <div className="flex-1 overflow-y-auto p-6 space-y-6 max-w-2xl">
-        {!canManage && <ReadOnlyNotice what="this page" />}
-        <div className="border rounded-xl p-5 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Upload the spreadsheet. This first runs a <strong>preview</strong> (nothing is
-            written) so you can check the counts before committing. Matches
-            checklist sheets to the checklist templates you've already
-            created, and creates fridge/freezer equipment + AM/PM capture
-            times automatically if they don't already exist. Re-running is
-            safe — it only fills in gaps, never duplicates or overwrites.
-          </p>
-
-          <div>
-            <label className="block text-sm font-medium mb-1">Spreadsheet (.xlsx)</label>
-            <input type="file" accept=".xlsx" onChange={handleFile}
-              className="w-full text-sm border rounded-md px-3 py-2 bg-background min-h-[44px] touch-manipulation file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-primary file:text-primary-foreground file:text-sm" />
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={preview} disabled={!canRun}
-              className="inline-flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation">
-              {run.isPending && !committed ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              Preview (dry run)
-            </button>
-            {report && !committed && (
-              <button type="button" onClick={commit} disabled={!canRun}
-                className={cn(
-                  'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation',
-                  confirmingCommit ? 'bg-red-600 text-white hover:bg-red-700' : 'border hover:bg-accent',
-                )}>
-                {confirmingCommit ? 'Click again to confirm — this writes live data' : 'Commit import'}
-              </button>
-            )}
-          </div>
-
-          {run.isError && (
-            <p className="text-sm text-red-600">{run.error?.body?.error || run.error?.message || 'Import failed'}</p>
+    <div className="h-full flex flex-col overflow-hidden">
+      <PageHeader title="Import old records" says={venue ? importSentence({ venue: venue.name, file, report, done, adding: mine && run.isPending && !!run.variables.commit }) : ' '}><ViewOnly perm={perm} /></PageHeader>
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-4xl space-y-4">
+          {isSuccess && !venues.length && <EmptyPage icon={FileSpreadsheet} title="Add a venue first" text="Old records are brought in to a venue." />}
+          {venue && (
+            <>
+              <Note testid="import-warning">
+                <span className="flex items-start gap-3"><FileSpreadsheet className="w-5 h-5 shrink-0 mt-0.5" />
+                  <span><strong>This is done once for a venue, and can&apos;t be taken back here.</strong> The records join {venue.name}&apos;s own checklists and food safety logs. Nothing already there is changed, so the same spreadsheet twice does no harm.</span></span>
+              </Note>
+              <Section title="1. The spreadsheet" hint="An Excel file (.xlsx) with the old sheets in it. Make the venue's checklists on Checklists first: the old ones are matched to them by their tasks.">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className={cn(btnCls(file ? 'plain' : 'main'), 'relative', perm.canManage && !run.isPending ? 'cursor-pointer' : 'opacity-50')}>
+                    {file ? 'Choose another file' : 'Choose the file'}
+                    <input type="file" accept=".xlsx" aria-label="Choose the spreadsheet" disabled={!perm.canManage || run.isPending} data-testid="import-file"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-default"
+                      onChange={e => { const f = e.target.files?.[0]; if (f) { setFile(f); setAsking(null); run.reset() } e.target.value = '' }} />
+                  </span>
+                  {file && <span className="text-base break-all">{file.name}</span>}
+                </div>
+              </Section>
+              {file && (
+                <Section title="2. Check it" hint={'Reads the spreadsheet against ' + venue.name + ' and says what would be added. Nothing is added.'}>
+                  <Btn kind={report ? 'plain' : 'main'} busy={run.isPending && !run.variables?.commit} disabled={!perm.canManage || run.isPending} onClick={() => start(false)} data-testid="import-check">Check the spreadsheet</Btn>
+                  {mine && !run.variables?.commit && <ErrorNote error={run.error} />}
+                </Section>
+              )}
+              {report && (
+                <Section title={done ? 'What was added' : '3. Add them to ' + venue.name} testid="import-report">
+                  {done && <Note tone="done" testid="import-done">{n ? records(n) + ' added to ' + venue.name + '.' : 'Nothing was added.'} You can find them on Checklists and Food safety, on their own days.</Note>}
+                  <div className="divide-y border-y empty:hidden">
+                    {Object.entries(report).filter(([, s]) => !s.missingSheet).map(([sheet, s]) => {
+                      const w = sheetWords(s, done)
+                      return (
+                        <div key={sheet} className="py-3">
+                          <p className="text-base font-semibold flex flex-wrap items-center gap-2">{sheetName(sheet)} {w.skipped && <Chip tone={s.noConfidentTemplate ? 'due' : 'plain'}>{done ? 'Left out' : 'Nothing to add'}</Chip>}</p>
+                          {w.lines.map(l => <p key={l} className="text-sm text-muted-foreground break-words">{l}</p>)}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {missingWords(report) && <p className="text-sm text-muted-foreground">{missingWords(report)}</p>}
+                  {(equipment.length > 0 || times.length > 0) && (
+                    <p className="text-sm">{done ? 'It also set up ' : 'It would also set up '}{[equipment.length && 'the fridges and freezers ' + equipment.join(', '), times.length && 'the check times ' + times.join(', ')].filter(Boolean).join(', and ')} for {venue.name}.</p>
+                  )}
+                  {!done && adds && (asking === venueId ? (
+                    <Ask danger={false} title={'Add ' + what + ' to ' + venue.name + '?'} text="They join the venue's own records, and there is no button that takes them out again."
+                      yes="Yes, add them" busy={run.isPending} onYes={() => start(true)} onNo={() => setAsking(null)} testid="import-ask" />
+                  ) : <Btn kind="main" disabled={!perm.canManage || run.isPending} onClick={() => setAsking(venueId)} data-testid="import-add">Add {what}</Btn>)}
+                  {mine && run.variables?.commit && <ErrorNote error={run.error} />}
+                </Section>
+              )}
+            </>
           )}
         </div>
-
-        {report && (
-          <div className="border rounded-xl overflow-hidden">
-            <div className={cn(
-              'px-5 py-3 border-b flex items-center gap-2 text-sm font-medium',
-              committed ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800',
-            )}>
-              {committed ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
-              {committed ? 'Committed — these rows have been written.' : 'Preview only — nothing has been written yet.'}
-            </div>
-            <div className="divide-y">
-              {Object.entries(report).map(([sheet, s]) => (
-                <div key={sheet} className="px-5 py-3 text-sm">
-                  <p className="font-medium">{SHEET_LABELS[sheet] ?? sheet}</p>
-                  {s.missingSheet ? (
-                    <p className="text-muted-foreground text-xs mt-1">Sheet not found in the workbook — skipped.</p>
-                  ) : s.noConfidentTemplate ? (
-                    <p className="text-amber-700 text-xs mt-1">
-                      No confident checklist match{s.candidates?.length ? ` (checked against: ${s.candidates.join(', ')})` : ''} — skipped.
-                    </p>
-                  ) : (
-                    <>
-                      {s.matchedTemplate && (
-                        <p className="text-xs text-muted-foreground mt-0.5">Matched template: "{s.matchedTemplate}"</p>
-                      )}
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {s.read} rows read · {s.imported} {committed ? 'imported' : 'would import'} · {s.skippedExisting} already existed · {s.skippedFuture} future/junk dates · {s.skippedBlank} blank
-                      </p>
-                      {s.unmatched?.length > 0 && (
-                        <p className="text-xs text-amber-700 mt-0.5">Unmatched columns: {s.unmatched.join(' | ')}</p>
-                      )}
-                      {s.createdEquipment?.length > 0 && (
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {committed ? 'Created' : 'Would create'} equipment: {s.createdEquipment.join(', ')}
-                        </p>
-                      )}
-                      {s.createdCaptureTimes?.length > 0 && (
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          {committed ? 'Created' : 'Would create'} capture times: {s.createdCaptureTimes.join(', ')}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   )
 }
+
+export default inRole('test_data', 'Import old records', LegacyImport)

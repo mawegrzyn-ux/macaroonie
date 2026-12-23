@@ -26,7 +26,7 @@ import { detectFile } from '../ai/attachments.js'
 import { makeContext, ToolError, staffAuthOf, staffPrincipalOf } from '../ai/context.js'
 import { createMenuFromSections, ImportSectionIn, MAX_IMPORT_DISHES } from '../ai/tools/menus.js'
 import { readMenu } from '../services/menuReadAi.js'
-import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { ASSISTANT_NAME, NOT_SET_UP } from '../../../shared/assistant.js'
 
 const MAX_FILES = 10
 const MAX_IMAGE = 5 * 1024 * 1024
@@ -74,7 +74,7 @@ export default async function menuImportRoutes(app) {
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
   }, async req => {
     const body = ReadBody.parse(req.body)
-    if (!(await chatConfigured())) throw httpError(503, ASSISTANT_NAME + ' isn\'t set up on this server: a platform admin adds the AI key on the Platform page.')
+    if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP)
     if (!(await getAiSettings(req.tenantId)).staff_enabled) throw httpError(403, ASSISTANT_NAME + ' is switched off for your group (' + ASSISTANT_NAME + ' > Settings).')
 
     let total = 0

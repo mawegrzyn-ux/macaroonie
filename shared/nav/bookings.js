@@ -52,12 +52,12 @@ export const pages = [
     section: 'Admin', order: 50, catalogOrder: 850,
     asks: ['widget test'],
     keywords: 'widget test booking widget try reservations preview',
-    description: 'Try the booking widget and send a test email without making a real booking.',
+    description: 'Book as a guest would, on the page guests see, and send yourself a test email.',
   },
   {
     path: '/test-data', label: 'Test data', icon: 'FlaskConical', module: 'test_data',
     section: 'Admin', order: 60, catalogOrder: 860,
     keywords: 'test data dummy bookings generate clear qa pretend',
-    description: 'Make pretend bookings and health and safety records for testing, and clear them again.',
+    description: 'Made-up bookings, till sales and food safety records to try things out with, and deleting them again.',
   },
 ]
