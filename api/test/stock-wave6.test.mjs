@@ -297,3 +297,33 @@ test('a new venue copies the stock set-up, its own recipe links and its prices\'
   const [link] = await sql`SELECT recipe_id FROM recipe_links WHERE dish_id = ${dishId} AND venue_id = ${york}`
   assert.equal(link.recipe_id, r.id)
 })
+
+test('an approval undone: back to waiting for approval, on hand without it, its open periods joined up; refused while a period is closed', async () => {
+  const york = (await ok(owner.post('/api/venues', { name: 'Bath', slug: 'bath-w6', timezone: 'Europe/London', currency: 'GBP' }))).id
+  const full = async (kg, daysAgo) => {
+    const c = await ok(owner.post(`/api/stock/venues/${york}/counts`, { kind: 'full', counted_at: new Date(Date.now() - daysAgo * 86400000).toISOString() }))
+    await ok(owner.put(`/api/stock/counts/${c.id}/lines`, { item_id: rice.id, area_id: null, entries: [{ qty: kg, unit: 'kg' }] }))
+    await ok(owner.post(`/api/stock/counts/${c.id}/submit`, { all_zero: true }))
+    return ok(owner.post(`/api/stock/counts/${c.id}/approve`, {}))
+  }
+  const a = await full(10, 6)
+  const b = await full(8, 4)
+  const c = await full(5, 2)
+  const periods = async () => (await sql`SELECT opening_count_id, closing_count_id FROM stock_periods WHERE venue_id = ${york} ORDER BY from_at`).map(p => [p.opening_count_id, p.closing_count_id])
+  assert.deepEqual(await periods(), [[a.id, b.id], [b.id, c.id]])
+  assert.equal((await operator.post(`/api/stock/counts/${b.id}/undo-approval`, { note: 'x' })).status, 403, 'Stock manage only')
+  assert.equal((await owner.post(`/api/stock/counts/${b.id}/undo-approval`, {})).status, 400, 'says why')
+  const undone = await ok(owner.post(`/api/stock/counts/${b.id}/undo-approval`, { note: 'Approved the wrong count' }))
+  assert.deepEqual([undone.status, undone.approved_by, undone.approval_undos.map(u => u.note), undone.can_approve], ['submitted', null, ['Approved the wrong count'], true])
+  assert.deepEqual(await periods(), [[a.id, c.id]], 'the counts either side make one period')
+  // Undo the latest one: on hand goes back to the count before it.
+  await ok(owner.post(`/api/stock/counts/${c.id}/undo-approval`, { note: 'Not finished' }))
+  assert.equal((await onHand(york))['Rice'].on_hand, 10000)
+  assert.deepEqual(await periods(), [], 'no period runs to a count waiting for approval')
+  // A closed period is frozen on its counts: reopen it first.
+  await ok(owner.post(`/api/stock/counts/${c.id}/approve`, {}))
+  const [p] = await sql`SELECT id FROM stock_periods WHERE venue_id = ${york} AND closing_count_id = ${c.id}`
+  await ok(owner.post(`/api/stock/periods/${p.id}/close`, { note: 'Checked' }))
+  const refused = await owner.post(`/api/stock/counts/${c.id}/undo-approval`, { note: 'Again' })
+  assert.deepEqual([refused.status, refused.json.code], [409, 'period_closed'])
+})

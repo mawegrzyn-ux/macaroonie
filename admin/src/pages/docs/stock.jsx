@@ -733,6 +733,16 @@ export function Section() {
         when the stream was copied); and an <Mono>inv_price_history</Mono> row for each venue price it copies.
         Tests: <Mono>api/test/stock-wave6.test.mjs</Mono>.
       </P>
+      <P>
+        <strong>An approval undone</strong> (inventory.count-undo, migration 404). <Mono>POST /counts/:id/undo-approval</Mono>{' '}
+        (Stock manage, never a till PIN person; <Mono>{'{ note }'}</Mono> needed) sends an approved count back to{' '}
+        <Mono>submitted</Mono> and appends <Mono>{'{ by, ref, at, note }'}</Mono> to <Mono>stock_counts.approval_undos</Mono>{' '}
+        (the view gives <Mono>by</Mono>, <Mono>at</Mono>, <Mono>note</Mono> and <Mono>can_undo_approval</Mono>). Refused
+        (409 <Mono>period_closed</Mono>) while a closed period opens or closes on it (<Mono>undoApprovalProblem()</Mono>);
+        else <Mono>unmakePeriods()</Mono> (<Mono>services/stockVarianceSvc.js</Mono>) deletes its open periods, frees their
+        late sales and runs <Mono>periodsForCount()</Mono> for the full count before it, which joins up to the next one
+        and takes them.
+      </P>
     </section>
   )
 }

@@ -35,6 +35,9 @@
 //   POST /counts/:id/areas/:areaId      { done }: an area finished (or not)
 //   POST /counts/:id/submit             { zero_item_ids?, all_zero? }: a full count names
 //                                       what it confirms as zero (422 not_counted lists the rest)
+//   POST /counts/:id/undo-approval      Manage, { note } (wave 6, inventory.count-undo): an approved
+//                                       count back to waiting for approval; refused (409
+//                                       period_closed) while a period it opens or closes is closed
 //   POST /counts/:id/approve            Manage; approvalProblem() (the second person setting);
 //                                       a full count makes the stock period since the
 //                                       previous approved full count (phase 6a: periods_made,
@@ -66,7 +69,7 @@ import {
   loadStockOnHand, loadCountItems, loadStockSettings, loadVenueSettings, countScope, itemCostsAt,
 } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, who } from './stock.js'
-import { periodsForCount, toReview } from '../services/stockVarianceSvc.js'
+import { periodsForCount, toReview, undoApprovalProblem, unmakePeriods } from '../services/stockVarianceSvc.js'
 
 // Wave 6 (inventory.stock-person): a till PIN is enough to count on a shared device (start a
 // count, its lines, an area done, submit it); approving, reopening and cancelling still need an
@@ -217,6 +220,10 @@ async function countView(tx, req, c, access, mine) {
       category_name: i.category_name, units: i.count_units, default_unit: i.default_unit,
     }])),
     lines: lines.map(({ counted_ref, ...l }) => l),
+    // Wave 6 (inventory.count-undo): Stock manage may undo an approval (never a till PIN person).
+    can_undo_approval: access.can_manage && !tillPerson(req) && c.status === 'approved',
+    approval_undos: ((await tx`SELECT approval_undos FROM stock_counts WHERE id = ${c.id} AND tenant_id = ${tenantId}`)[0]?.approval_undos || [])
+      .map(u => ({ by: u.by, at: u.at, note: u.note })),
     not_counted: missing,
     later_count: later || null,
     expected,
@@ -452,6 +459,27 @@ export default async function stockCountRoutes(app) {
       const [row] = await tx`UPDATE stock_counts SET status = 'draft', submitted_by = NULL, submitted_ref = NULL, submitted_at = NULL, updated_at = now()
                               WHERE id = ${c.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(SHOWN_COLS)}`
       return countView(tx, req, row, access, ids)
+    })
+  })
+
+  // Wave 6 (inventory.count-undo): an approval undone, by Stock manage with an office PIN or their
+  // own login. Back to waiting for approval; its open periods go and the counts either side join up.
+  app.post('/counts/:id/undo-approval', { preHandler: canManage }, async req => {
+    const b = z.object({ note: z.string().trim().min(1).max(500) }).strict().parse(req.body || {})
+    const access = await stockAccess(req)
+    const { by, ref, ids } = await stockPerson(req)
+    return withTenant(req.tenantId, async tx => {
+      const c = await loadCount(tx, req.tenantId, req.params.id, 'update')
+      mustBe(c, 'approved', 'only an approved count\'s approval can be undone')
+      const [{ approval_undos: undos }] = await tx`SELECT approval_undos FROM stock_counts WHERE id = ${c.id} AND tenant_id = ${req.tenantId}`
+      const why = await undoApprovalProblem(tx, req.tenantId, c)
+      if (why) throw httpError(409, why.message, { code: why.code, period_id: why.period_id ?? null })
+      const [row] = await tx`
+        UPDATE stock_counts SET status = 'submitted', approved_by = NULL, approved_ref = NULL, approved_at = NULL,
+               approval_undos = ${tx.json([...(undos || []), { by, ref, at: new Date().toISOString(), note: b.note }])}, updated_at = now()
+         WHERE id = ${c.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(SHOWN_COLS)}`
+      const joined = await unmakePeriods(tx, req.tenantId, c)
+      return { ...(await countView(tx, req, row, access, ids)), period_joined: joined?.id ?? null }
     })
   })
 
