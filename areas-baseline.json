@@ -36,7 +36,6 @@
     "admin/src/pages/Dashboard.jsx -> admin/src/components/menus/AllergenMatrix.jsx",
     "admin/src/pages/Dashboards.jsx -> admin/src/pages/HSDashboard.jsx",
     "admin/src/pages/HSDashboard.jsx -> admin/src/components/dashboards/RoleVisibilityModal.jsx",
-    "admin/src/pages/HSDashboard.jsx -> admin/src/components/dashboards/TitleRename.jsx",
     "admin/src/pages/HSDashboard.jsx -> admin/src/components/dashboards/nav.jsx",
     "admin/src/pages/HSDashboard.jsx -> admin/src/components/dashboards/widgetTypes.jsx",
     "admin/src/pages/HSDashboard.jsx -> admin/src/components/staff/rota.jsx",
