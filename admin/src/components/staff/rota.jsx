@@ -30,6 +30,7 @@ import { format, parseISO, subWeeks } from 'date-fns'
 import { Loader2, Plus, Minus, Trash2, Copy, Check, AlertTriangle, ArrowRight, RotateCcw, Wallet, Printer, ImageDown, ChevronDown, Eraser, UserMinus, UserPlus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { keptWork, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import { tipsLeftText } from '@shared/tipPots.js'
 import {
@@ -222,6 +223,8 @@ function entryMinutes(e, shiftById) {
 
 // Unsaved drafts survive week / venue switching within the session.
 const draftCache = new Map()
+// Another restaurant or signing out loses them all (components/layout/leaveGuard.jsx).
+keptWork(() => (draftCache.size ? 'The rota' : null))
 
 // Hatching for days a person is off the rota (left, or an off-rota period).
 const AWAY_STYLE = { backgroundImage: 'repeating-linear-gradient(135deg, rgba(0,0,0,0.07) 0 6px, transparent 6px 12px)' }
@@ -271,7 +274,9 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   function setDraft(next) {
     setDraftRaw(prev => {
       const value = typeof next === 'function' ? next(prev ?? []) : next
-      draftCache.set(`${cacheKey}|${mode}`, value)
+      // Changed back to what is saved: nothing to keep.
+      if (signature(value) === signature(serverEntries)) draftCache.delete(`${cacheKey}|${mode}`)
+      else draftCache.set(`${cacheKey}|${mode}`, value)
       return value
     })
   }
@@ -291,7 +296,8 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   function setRemoved(next) {
     setRemovedRaw(prev => {
       const value = next(prev ?? serverRemoved)
-      draftCache.set(`${cacheKey}|removed`, value)
+      if (idsSig(value) === idsSig(serverRemoved)) draftCache.delete(`${cacheKey}|removed`)
+      else draftCache.set(`${cacheKey}|removed`, value)
       return value
     })
   }
@@ -301,6 +307,14 @@ export function RotaGrid({ venueId, weekStart, canEdit, selectedDay, onSelectDay
   const removedSet = useMemo(() => new Set(removedIds), [removedIds])
   const dirty = (draft != null && signature(draft) !== signature(serverEntries))
     || idsSig(removedIds) !== idsSig(serverRemoved)
+  // The shell asks before it leaves these (components/layout/leaveGuard.jsx).
+  // Only with the week loaded: until then `dirty` compares the week before with
+  // nothing. Leaving without saving drops this week's kept draft, as Discard
+  // changes does, or it would come back with the week.
+  useUnsavedWork(canEdit && dirty && !!week, () => {
+    draftCache.delete(`${cacheKey}|${mode}`)
+    draftCache.delete(`${cacheKey}|removed`)
+  })
 
   // staff id -> { date: off } for days they're off the rota (Staff page).
   const offById = useMemo(() => new Map((week?.staff ?? []).map(s => [s.id, s.off_days ?? {}])), [week])

@@ -94,8 +94,9 @@ function EnergyForm({ item, canEdit, onSaved }) {
   )
 }
 
-const yieldOfItem = i => ({ yield_pct: i.yield_pct ?? 100, recipe_unit: i.recipe_unit || '', count_unit: i.count_unit || '' })
-const yieldDiffers = (a, b) => Number(a.yield_pct) !== Number(b.yield_pct) || a.recipe_unit !== b.recipe_unit || a.count_unit !== b.count_unit
+// yield_source (inventory.yield-from-pepper-marked): 'pepper' while the yield is Pepper's suggestion as it was.
+const yieldOfItem = i => ({ yield_pct: i.yield_pct ?? 100, yield_source: i.yield_source ?? null, recipe_unit: i.recipe_unit || '', count_unit: i.count_unit || '' })
+const yieldDiffers = (a, b) => Number(a.yield_pct) !== Number(b.yield_pct) || a.yield_source !== b.yield_source || a.recipe_unit !== b.recipe_unit || a.count_unit !== b.count_unit
 
 function YieldForm({ item, canEdit, onSaved }) {
   const api = useApi()
@@ -112,7 +113,7 @@ function YieldForm({ item, canEdit, onSaved }) {
   const wrong = f.yield_pct == null || f.yield_pct < 1 || f.yield_pct > 100
   const save = useMutation({
     mutationFn: () => api.patch('/inventory/items/' + item.id, {
-      yield_pct: Number(f.yield_pct), recipe_unit: f.recipe_unit || null, count_unit: f.count_unit || null,
+      yield_pct: Number(f.yield_pct), yield_source: f.yield_source, recipe_unit: f.recipe_unit || null, count_unit: f.count_unit || null,
     }),
     onSuccess: saved => { setF(yieldOfItem(saved)); setWas(yieldOfItem(saved)); onSaved(saved) },
   })
@@ -120,7 +121,7 @@ function YieldForm({ item, canEdit, onSaved }) {
     <div className="p-4 space-y-3 border-b" data-testid="inv-yield">
       <div className="grid sm:grid-cols-3 gap-3">
         <Field label="Yield (usable %)" hint={wrong ? 'Between 1 and 100' : 'What is left after trimming: an onion about 88'}>
-          <NumInput value={f.yield_pct} disabled={!canEdit} onChange={v => setF(x => ({ ...x, yield_pct: v }))}
+          <NumInput value={f.yield_pct} disabled={!canEdit} onChange={v => setF(x => ({ ...x, yield_pct: v, yield_source: null }))}
             className={cn(wrong && 'border-destructive')} data-testid="inv-yield-pct" />
         </Field>
         <Field label="Used in recipes in">
@@ -137,7 +138,12 @@ function YieldForm({ item, canEdit, onSaved }) {
           </select>
         </Field>
       </div>
-      {canEdit && <YieldSuggestion item={item} onUse={pct => setF(x => ({ ...x, yield_pct: pct }))} />}
+      {f.yield_source === 'pepper' && (
+        <p className="text-xs text-sky-900" data-testid="inv-yield-from-pepper">
+          {ASSISTANT_NAME}&apos;s suggestion, not weighed here. Weigh one before and after trimming, and put in what you find.
+        </p>
+      )}
+      {canEdit && <YieldSuggestion item={item} onUse={pct => setF(x => ({ ...x, yield_pct: pct, yield_source: 'pepper' }))} />}
       {Number(f.yield_pct) < 100 && !wrong && (
         <p className="text-xs text-muted-foreground">
           A recipe using {fmtNum(100)} {baseLabel(item.base_unit)} needs {fmtNum(asBought(100, Number(f.yield_pct)))} {baseLabel(item.base_unit)} bought.

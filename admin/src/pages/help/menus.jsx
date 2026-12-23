@@ -137,7 +137,15 @@ export function Section() {
         Tap a dish to edit it in the panel on the right. Tap a section's heading to edit the
         section there too: its title, subtitle, small icon, <strong>Highlight</strong>, print
         options and tax. The section heading shows badges for what is set
-        (Highlight, Tax, New page…). Deleting a section is in its panel and asks you to confirm.
+        (Highlight, Tax, New page…).
+      </P>
+      <P>
+        <strong>Deleting asks first.</strong> The bin on a dish&apos;s row, or in its panel, asks
+        &ldquo;Delete Pad Thai?&rdquo; with <strong>Yes, delete</strong> and <strong>Cancel</strong>.
+        A section&apos;s bin is in its panel and says how many dishes go with it; a footer note&apos;s
+        bin asks too. <strong>Detach</strong> on a dish&apos;s option group asks when you changed
+        prices for this dish, because they go with it. After Yes it comes off the draft straight
+        away; guests see the change only once you save the menu and publish it.
       </P>
       <P>
         Deleting a whole menu also takes it off <strong>Ordering setup</strong> (with its menu

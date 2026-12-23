@@ -158,10 +158,20 @@ export function Section() {
         <Mono>shared/test/dealOptions.test.mjs</Mono>.
       </P>
       <P>
+        <strong>What asks before it is removed.</strong>{' '}
+        <Mono>admin/src/components/menus/removeAsk.js</Mono> decides it and words it (<Mono>dishAsk()</Mono>,{' '}
+        <Mono>sectionAsk()</Mono>, <Mono>noteAsk()</Mono>, <Mono>groupAsk()</Mono>; each gives question, detail, yes
+        and no, and ends with <Mono>WHEN</Mono>), and <Mono>RemoveAsk</Mono> in Menus.jsx draws it under the bin.
+        A dish, a section and a footer note always ask. <Mono>groupAsk()</Mono> gives null, no question, when the
+        dish has no prices of its own on the group. A picture's cross and Reset on an option's price don't ask.
+        Test: <Mono>api/test/menus-remove-asks.test.mjs</Mono>.
+      </P>
+      <P>
         <strong>Phone layout.</strong> A dish row's name has <Mono>min-w-[7rem]</Mono> and a section heading's title{' '}
         <Mono>min-w-[8rem]</Mono> in rows that wrap (<Mono>flex-wrap</Mono>), with the badges, price and buttons in one
         group (<Mono>ml-auto</Mono>): where the row is too narrow for both (a phone, a tablet with a panel open), the
-        group goes onto a second line instead of squeezing the name to nothing. The dish and section panels
+        group goes onto a second line instead of squeezing the name to nothing (a dish row's group wraps too, when it
+        is wider than the row). The dish and section panels
         (<Mono>SIDE_PANEL</Mono>) sit beside the list from md up and are full-screen sheets below
         (<Mono>max-md:fixed inset-0 z-50</Mono>). The top bar wraps, its buttons are icons only below sm
         (<Mono>TOP_BTN</Mono>) and the top Save is hidden there (the bottom bar saves). The menus{' '}
@@ -275,7 +285,7 @@ export function Section() {
       </P>
       <P>
         <strong>The kiosk</strong> (<Mono>pos/src/kiosk/store.js</Mono>): <Mono>state.menuIds</Mono> holds the
-        visit&apos;s menus (null = every menu: previews, share links and replays), set at boot,{' '}
+        visit&apos;s menus (null = every menu: previews, share links and replays of visits recorded without theirs), set at boot,{' '}
         <Mono>startOrder()</Mono> and <Mono>restart()</Mono> from <Mono>menusOnNowFor(config, preview)</Mono>;{' '}
         <Mono>refreshMenus()</Mono> runs every 30 s and after a new config, on the start screen only, so a guest
         mid-order keeps their menus. <Mono>kioskSections(config, menuIds = state.menuIds)</Mono>,{' '}
@@ -285,7 +295,7 @@ export function Section() {
         in Start.jsx shows the <Mono>k-closed</Mono> card with <Mono>data-why=&quot;menus&quot;</Mono>) and{' '}
         <Mono>nextMenuAt(config)</Mono> says when it opens; words <Mono>no_menu_title</Mono>,{' '}
         <Mono>no_menu_back_at</Mono>, <Mono>no_menu_later</Mono> in the nine languages. A journey&apos;s playback
-        uses <Mono>kioskSections(config, null)</Mono>.
+        shows the menus the visit recorded (its view&apos;s <Mono>menus</Mono>), or every menu for one without them.
       </P>
       <P>
         <strong>Admin</strong>: <Mono>MenuTimes.jsx</Mono> keeps the whole venue as a draft (venue in{' '}

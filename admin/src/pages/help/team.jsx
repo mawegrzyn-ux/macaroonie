@@ -21,18 +21,27 @@ export function Section() {
       <DataTable
         head={['Role', 'What they can do']}
         rows={[
-          ['Owner',    'Full access. Manage team, billing, brand defaults, all settings. Can invite other owners.'],
-          ['Admin',    'Manage venues, rules, website, emails, schedule. Cannot manage team or billing.'],
-          ['Operator', 'Front-of-house. Manage bookings, view timeline, handle walk-ins.'],
-          ['Viewer',   'Read-only access to bookings and timeline. Cannot make changes.'],
+          ['Owner',    'Everything, and only an owner can invite people, change roles and switch areas on or off.'],
+          ['Admin',    'Changes everything except the team, roles and Navigation (how the menu is laid out).'],
+          ['Operator', 'Runs the day: changes bookings, Cash Recon, the rota, online orders, purchasing and the health and safety checks, and can see customers, venues, tables, the schedule and menus.'],
+          ['Viewer',   'Can see bookings, customers, menus, the rota and the health and safety pages. Can\'t change anything.'],
         ]}
       />
+      <P>
+        That is how the four roles start; an owner can change what each one can do on{' '}
+        <strong>Access</strong>, under Roles, and make roles of your own. The Team page always says what a
+        role can do today, in <strong>Role permissions</strong> at the foot of the page and under the role
+        list when you invite someone: how many areas it can change, use and see, and the first few by name.
+      </P>
 
       <H3>Inviting a team member</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Go to <strong>Team</strong> in the sidebar.</li>
         <li>Click <strong>Invite</strong> (top right). Only owners see this button.</li>
-        <li>Enter the team member's email, optional full name, and choose a role.</li>
+        <li>
+          Enter the team member's email, optional full name, and choose a role. The line under the
+          role says what it can do; <strong>The full list is on Access, under Roles</strong> opens it.
+        </li>
         <li>Click <strong>Send invite</strong>.</li>
         <li>
           The team member receives an email with a link to set their password and
@@ -49,8 +58,10 @@ export function Section() {
 
       <H3>Changing a role</H3>
       <P>
-        Owners can change any team member's role using the dropdown next to their name.
-        The change takes effect immediately for in-app permissions. A Timeline or Online orders
+        Owners can change any team member's role using the list next to their name. Picking
+        another role asks first, under the person: it names both roles and says in how many areas they
+        will be able to do more or less. <strong>Yes, change the role</strong> does it; keeping the old
+        role leaves everything as it was. The change takes effect immediately for in-app permissions. A Timeline or Online orders
         board they already have open keeps its live updates for up to an hour, then follows the new
         role. The next time the user signs in, their session also reflects the new role at the Auth0
         level. You cannot change your own role.
@@ -66,13 +77,12 @@ export function Section() {
 
       <H3>Deactivating a member</H3>
       <P>
-        Click the <strong>X</strong> button next to a member to deactivate them. They are
-        immediately removed from your restaurant's Auth0 organisation, so even an existing
-        login session can no longer access the admin portal. The one thing that can last a little
+        Tap the <strong>X</strong> next to a member to deactivate them. It asks first:{' '}
+        <strong>Yes, deactivate</strong>, or <strong>Keep them active</strong>. They can&apos;t get into
+        your restaurant any more, even if they are signed in now. The one thing that can last a little
         longer: live updates on a Timeline or Online orders board they already have open stop within
-        the hour. Their record is kept, and you
-        can reactivate them later from the "Deactivated" section at the bottom — they
-        will need to be re-invited so they get a fresh login link.
+        the hour. Nothing they did is deleted. To let them back in, tap <strong>Reactivate</strong> in
+        the "Deactivated" section at the bottom: they have the role they had before, with no new invite.
       </P>
 
       <H3>Switching between tenants</H3>

@@ -1052,6 +1052,12 @@ and the ConnectSmart Kitchen guide.
 - A card payment that went through when the order can't be sent is kept in the kiosk's outbox and
   sent again until accepted; the guest gets the order number at once, since the kiosk numbers its
   own orders (section 8.4; it was a provisional `KS1-0012` before migration 217).
+- At a hub-first location the hub can turn a payment away only for the moment (the internet down, or
+  the order's own events still on their way up). It says so (`retry: true`) and answers the rest of
+  that kiosk order the same way, except sending the dishes to the kitchen: decided on its own, the
+  close would be refused for good as still to pay. The kiosk keeps the order and sends it again, 3 to
+  30 s apart, until every event is in or one is refused for good and none waits
+  (`shared/pos/orderOutbox.js`, 23 Dec 2026).
 - A pay-at-counter order whose reply was lost is sent again with the same events; the server skips
   event ids it already has and returns the order number, so the till never gets it twice.
 - Noticing (19 Oct 2026): the live link carries a heartbeat (a ping every 15 s, 6 s for the pong),
@@ -1059,10 +1065,13 @@ and the ConnectSmart Kitchen guide.
   closes. Any sign of trouble (link closed or silent, a request with no reply, the browser's
   offline event) gets two quick tries (after 1 s and 2 s) before ordering pauses; then a try
   every 5 s until the server answers. A server restart shorter than the quick tries never pauses
-  ordering.
+  ordering. Tills and kitchen screens notice the same way since 23 Dec 2026, from the same code
+  (`shared/pos/deviceLink.js`). A deploy's reload, one worker at a time, measured with a kiosk
+  behind nginx: Checking for a second when its worker stops, never paused.
 - Pictures: every picture in the config is loaded into the service worker's picture cache after
   each menu change (`pos/src/kiosk/photos.js`), so a guest mid-order sees the whole menu offline.
-  Start screen videos aren't kept.
+  The design's videos are kept whole. Pictures and videos in cloud storage (another address) are
+  kept too, once the storage's CORS setting allows it (`docs/claude/areas/kiosk.md`).
 - With the hub (later), kiosks get `device.hub_url` like tills and keep taking orders with the
   internet down.
 

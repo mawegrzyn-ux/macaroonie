@@ -49,7 +49,7 @@ export function Section() {
         head={['Method', 'Path', 'Role', 'Purpose']}
         rows={[
           ['GET',    '/api/team',                          'admin',  'List members'],
-          ['GET',    '/api/team/roles',                    'any',    'Role catalogue with descriptions'],
+          ['GET',    '/api/team/roles',                    'any',    'Role catalogue: value (a built-in key or a custom role\'s id) and label. Its fixed description is not shown anywhere: see below.'],
           ['GET',    '/api/team/auth0-status',             'any',    'Feature flags (mgmt configured / invitations ready)'],
           ['POST',   '/api/team/invite',                   'owner',  'Create local row + send Auth0 invitation email'],
           ['PATCH',  '/api/team/:userId',                  'owner',  'Change role/name/active. Role syncs to Auth0 app_metadata.'],
@@ -57,6 +57,17 @@ export function Section() {
           ['POST',   '/api/team/:userId/reset-password',   'owner',  'Trigger Auth0 password change email'],
         ]}
       />
+      <P>
+        What a role can do, in words, comes from its real permissions:{' '}
+        <Mono>roleSummary(role, modules)</Mono> and <Mono>roleChange(from, to, modules)</Mono> in{' '}
+        <Mono>admin/src/lib/roleSummary.js</Mono> (pure) read <Mono>GET /api/access/roles</Mono> (the level that
+        applies on every module) and <Mono>GET /api/access/modules</Mono>, rank a level by its place in the
+        module&apos;s own <Mono>levels</Mono>, and leave out modules switched off. The Team page uses them for
+        the invite form&apos;s hint, the Role permissions table and the question before a role change.
+        Picking another role and Deactivate ask first (<Mono>roleAsk()</Mono>, <Mono>deactivateAsk()</Mono> in{' '}
+        <Mono>lib/accessAsks.js</Mono>); the page&apos;s Deactivate and Reactivate are the PATCH with{' '}
+        <Mono>is_active</Mono>, which leaves the Auth0 organisation alone, not the DELETE.
+      </P>
 
       <H3>Platform API</H3>
       <DataTable

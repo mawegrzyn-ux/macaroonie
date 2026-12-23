@@ -33,7 +33,7 @@ export function Section() {
           ['components/bookings/walkIn.jsx', 'isWalkIn(booking) (source === walk_in) and WalkInChip, the green Walk-in chip on the timeline tiles, the Bookings list, the phone list and sheet and the drawer header (R13). Screens read the source, never the name.'],
           ['components/bookings/venueTime.js', 'Booking times on the venue\'s clock (venues.timezone), built on localDateTime() and zonedInstant() from shared/localInfo.js. See Venue time below.'],
           ['components/bookings/tableRuns.js', 'tableRuns(tableIds, rowIndex): a booking\'s tables as runs of rows next to each other in the list as drawn (sort order, hidden rows left out), [{ start, ids }] top to bottom; tableIdsOf(booking). The one rule for a spanning card: the office Timeline\'s comboSpanMap and the phone timeline\'s boxes. phone.jsx adds useVenueTables() (query key [\'tables\', venue]) and tableText(booking, tables), which names a combination by its tables\' labels (its own name is free text), for the guest list and the sheet.'],
-          ['components/bookings/statuses.js', 'SELECTABLE_STATUSES, statusChoices(rules, current) and INACTIVE_STATUSES: the one rule for which statuses a venue offers (enable_unconfirmed_flow, enable_reconfirmed_status, enable_arrived_status), used by BookingDrawer, the Bookings page and the phone.'],
+          ['components/bookings/statuses.js', 'SELECTABLE_STATUSES, statusChoices(rules, current) and INACTIVE_STATUSES: the one rule for which statuses a venue offers (enable_unconfirmed_flow, enable_reconfirmed_status, enable_arrived_status), used by BookingDrawer, the Bookings page and the phone. statusAsk(booking, next): the question the office asks before a status change, or null; see Asking first.'],
           ['components/bookings/PhoneBadge.jsx', 'TodayBookingsBadge: the Guest list tile\'s count of today\'s bookings still on (public in areas.json; the registry\'s Badge, drawn by MobileHub when the Today feed gives the tile no badge).'],
         ]}
       />
@@ -362,6 +362,24 @@ export function Section() {
         <Mono>confirmDisplaceMutation</Mono>, the public <Mono>/venues/:id/slots</Mono> read) is gone.
         Manual allocation is unchanged (its own table list with Booked marks).
       </P>
+
+      <H3>Asking first (AskFirst.jsx)</H3>
+      <P>
+        Three office controls do damage at one tap and ask first, in the page. When to ask and in what
+        words is a pure rule that answers <Mono>{'{ title, text, yes, no }'}</Mono> or null (go at one tap);
+        <Mono>components/bookings/AskFirst.jsx</Mono> draws it and ignores taps in its first 400 ms, since it
+        can open under the finger that asked. The API is unchanged and takes each at once.
+      </P>
+      <DataTable
+        head={['Rule', 'Asks', 'Where']}
+        rows={[
+          ['walkInAsk({ date, time, startMs, today, nowMs }) in walkInAsk.js', 'Walk In for a time more than 30 minutes (WALK_IN_NOW_MINS) from now, either way', 'NewBookingModal: the slot step and Manual allocation'],
+          ['statusAsk(booking, next) in statuses.js', 'Cancelled only. PATCH /bookings/:id/status then queues the cancellation email (none with no guest_email), frees the table, cancels an open deposit request and refunds nothing', 'BookingDrawer (the Bookings page, the Timeline, Pepper\'s booking form) and the Bookings list\'s row menu. The phone has its own second tap for Cancelled and No show'],
+          ['dayOffAsk({ day, dow, isOpen, exceptions, today }) in scheduleAsk.js', 'Switching a weekday off (PUT /venues/:id/schedule/template/:dow). Names an exception that keeps the day open', 'Schedule: DayCard'],
+          ['exceptionDayOffAsk({ day, isOpen, name }) in scheduleAsk.js', 'Switching an exception\'s day off: a closed exception day does not fall back to the weekly template', 'Schedule: ExceptionDayCard'],
+        ]}
+      />
+      <P>Test: <Mono>api/test/bookings-one-tap.test.mjs</Mono> (the rules, and that their words are what the server does).</P>
 
       <H3>Bookings with no email (migration 344)</H3>
       <P>

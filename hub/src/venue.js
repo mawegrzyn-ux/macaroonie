@@ -36,7 +36,17 @@
 // hub sends what waits first, then this one, and answers with the cloud's
 // result. With the cloud not answering it refuses in that kind's words
 // (NEEDS_INTERNET); with the cloud answering but that order's own changes
-// still on their way up, as busy (HUB_BUSY).
+// still on their way up, as busy (HUB_BUSY). Both stand only for now and say
+// so (retry: true): nothing was decided, and the same event sent again may be
+// taken.
+//
+// A self-order kiosk sends an order whole, payment and close included, and
+// keeps a paid one until it is taken (shared/pos/orderOutbox.js). So once one
+// of its events is turned away for now, the rest of that order waits with it
+// (takeEvents()): decided on its own, the close would be refused for good
+// ("still to pay"), and that answer kept, so the order could never close.
+// Only sending the dishes of a paid order to the kitchen goes ahead. One to
+// pay at the counter waits whole: the guest is told it wasn't sent.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -44,6 +54,7 @@ import crypto from 'node:crypto'
 import { createMirror, sameFlow } from '../../shared/pos/mirror.js'
 import { deviceEvent } from '../../shared/pos/deviceRules.js'
 import { boardFeed, KITCHEN_FLOW_SWITCH } from '../../shared/pos/kitchen.js'
+import { checksTouched } from '../../shared/pos/checks.js'
 import { ulid } from '../../shared/pos/ids.js'
 
 const SNAPSHOT_V = 1
@@ -55,17 +66,23 @@ const CLAIM_STALE_MS = 2 * 60 * 1000
 // decides it with what it has: the screen gives the hub 2.5 s for a batch
 // (pos/src/lib/transport.js HUB_TIMEOUT_MS) before it asks the cloud instead.
 const SWITCH_SETUP_MS = 1500
+// How long a kiosk's order may wait here for the cloud, all its events
+// together: the same 2.5 s, less a moment for the way back. Past it the kiosk
+// is told to send it again; the cloud's answer to what went up is found then.
+const KIOSK_CLOUD_MS = 2000
 // What the hub says when an event only the cloud decides can't reach it
 // now, by mirror.cloudNeed()'s kind (the sequencer's own words and codes).
+// The cloud refuses with the same codes for good, so `retry` is what says
+// that this one stands only for now.
 export const NEEDS_INTERNET = {
-  card: { error: 'Card machine payments need the internet', code: 'card' },
-  loyalty: { error: 'Loyalty rewards need the internet', code: 'loyalty' },
-  voucher: { error: 'Gift vouchers need the internet', code: 'voucher' },
+  card: { error: 'Card machine payments need the internet', code: 'card', retry: true },
+  loyalty: { error: 'Loyalty rewards need the internet', code: 'loyalty', retry: true },
+  voucher: { error: 'Gift vouchers need the internet', code: 'voucher', retry: true },
 }
 // What it says when the cloud answers but the order's own changes (or a day
 // closed) are still on their way up after two rounds (mirror.toSendBefore()):
 // a moment's wait, not the internet down.
-export const HUB_BUSY = { error: 'The venue hub is still sending this order: try again in a moment', code: 'hub_busy' }
+export const HUB_BUSY = { error: 'The venue hub is still sending this order: try again in a moment', code: 'hub_busy', retry: true }
 
 /** Write a file so that a crash leaves either the old one or the new one. */
 function writeDurable(file, text) {
@@ -313,10 +330,19 @@ export function startVenue({
 
   const kioskIds = () => new Set((lan?.devices || []).filter(d => d.kind === 'kiosk').map(d => d.id))
 
-  /** A device's events (as the cloud's POST /pos-api/events): { results, seq, checks, kitchen, source }. */
+  /**
+   * A device's events (as the cloud's POST /pos-api/events): { results, seq,
+   * checks, kitchen, source }. A result with `retry: true` wasn't decided:
+   * sent again, the same event may be taken.
+   */
   async function takeEvents(device, events) {
     await ready
     const results = []
+    // A kiosk's orders with an event turned away for now: check id -> why.
+    const held = new Map()
+    const kiosk = device.kind === 'kiosk'
+    const cloudBy = Date.now() + KIOSK_CLOUD_MS
+    const paid = new Set(kiosk ? events.filter(e => e?.type === 'payment.added').map(e => e.check_id) : [])
     const checks = {}
     const kitchen = {}
     const kiosks = kioskIds()
@@ -324,9 +350,17 @@ export function startVenue({
       const ruled = deviceEvent(raw, device, lan?.venue_id || raw.venue_id, kiosks)
       if (!ruled.event) { results.push({ id: raw.id, ok: false, error: ruled.error, code: ruled.code }); continue }
       const e = ruled.event
-      const need = mirror.cloudNeed(e)
+      const wait = checksTouched(e).map(id => held.get(id)).find(Boolean)
+      if (wait && !(e.type === 'lines.sent' && paid.has(e.check_id))) { results.push({ id: e.id, ok: false, ...wait }); continue }
+      // One the copy has already (sent again) is answered from it, internet or not.
+      const need = mirror.holds(e.id) ? null : mirror.cloudNeed(e)
       if (need) {
-        results.push(await throughCloud(e, need))
+        const r = kiosk ? await throughCloudBy(cloudBy, e, need) : await throughCloud(e, need)
+        results.push(r)
+        // Turned away for now, or taken by the cloud but not in the copy yet
+        // (following it failed): what comes after it in the order waits.
+        const why = r.retry ? { error: r.error, code: r.code, retry: true } : r.ok && !mirror.holds(e.id) ? HUB_BUSY : null
+        if (kiosk && why) for (const id of checksTouched(e)) held.set(id, why)
         continue
       }
       // A kitchen screen's switch the hub would refuse only for want of a
@@ -388,7 +422,32 @@ export function startVenue({
       kick()
     }
     changed()
+    // Kept on disk before what comes after it is answered: venue.log has only
+    // what the hub decided, so a restart would decide a close again without
+    // the payment the cloud took, and refuse it.
+    if (r.results?.[0]?.ok) await writeSnapshot().catch(err => log('Couldn\'t save the venue copy: ' + err.message))
     return r.results?.[0] || offline
+  }
+
+  /**
+   * throughCloud() for a kiosk, which sends the order again by itself: at
+   * once refused for now while the cloud isn't answering, and never past
+   * `until` (ms), or the kiosk gives up on the hub (HUB_TIMEOUT_MS) and its
+   * next guests' orders miss it too. What was sent up carries on: sent again,
+   * the kiosk finds the cloud's answer.
+   */
+  async function throughCloudBy(until, e, need) {
+    if (state.cloud_ok === false) return { id: e.id, ok: false, ...(NEEDS_INTERNET[need] || NEEDS_INTERNET.card) }
+    const busyNow = { id: e.id, ok: false, ...HUB_BUSY }
+    const ms = until - Date.now()
+    if (ms <= 0) return busyNow
+    let t = null
+    const late = new Promise(resolve => { t = setTimeout(() => resolve(busyNow), ms) })
+    try {
+      return await Promise.race([throughCloud(e, need), late])
+    } finally {
+      clearTimeout(t)
+    }
   }
 
   // Tickets for a printer plugged into a till or kitchen screen: they collect them here.

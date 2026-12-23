@@ -19,8 +19,8 @@
 // Back asks, Copy waits for Save (it copies the saved design), and onDirty
 // tells the page, whose tab buttons ask too (pages/Vouchers.jsx). One
 // question at a time: a tab's question closes this one (tabAsking), and Back
-// closes the tab's (onAsk). The sidebar and the browser's Back don't ask (no
-// router blocker in the app). The card is drawn outside the read-only
+// closes the tab's (onAsk). The sidebar and the search ask through the page's
+// beforeunload; the browser's Back doesn't (no router blocker in the app). The card is drawn outside the read-only
 // fieldset, so a Gift vouchers View role can still tap Look at the card.
 
 import { useEffect, useMemo, useState } from 'react'

@@ -14,7 +14,10 @@
 //                                              nothing that answers, 2 = on a button that is off
 //   swipe   { x, y, x2, y2, ms, el, id }       a drag across the screen
 //   scroll  { s, y, x }                        a scrolling box moved (s: its place in the kiosk)
-//   vp      { w, h }                           the screen's size (also the first event's)
+//   vp      { w, h, b, p, z }                  the screen's size as the kiosk is laid out (also the
+//                                              first event's), the kiosk's box in it, the screen's
+//                                              own size in real pixels [w, h] and the zoom the
+//                                              kiosk is shown at (1 = none)
 //   end     { why }                            the visit ended: done | guest | timeout | left |
 //                                              interrupted | preview
 //
@@ -23,7 +26,8 @@
 // lengths only), detailStep, method, result, error, toast, link, value (the
 // basket's total, pence), and 'ui:<key>' for what a screen keeps to itself
 // (a dish being built, a combo's page, a sheet that is open, the "Are you
-// still there?" countdown). Nothing a guest types is recorded, only how long
+// still there?" countdown); and what of the menu this guest had: menus (the
+// menus on at the time, null = every menu) and off (dishes sold out). Nothing a guest types is recorded, only how long
 // it is; taps on the keyboard are recorded at the keyboard's middle.
 //
 // Everything here is plain functions on that data: the kiosk records it,
@@ -72,6 +76,9 @@ export const SCREEN_LABELS = {
   dish: 'A dish (choosing)',
 }
 
+// What a visit's summary counts as changes of mind (summary.cancels).
+export const CANCEL_KEYS = ['started_again', 'timed_out', 'left_items', 'removed', 'card_declined', 'card_unavailable', 'idle_asked', 'idle_answered', 'restart_asked', 'kept_ordering']
+
 const SECTION_PAGES = { home: 'Home page', tiles: 'Section tiles' }
 
 // A tap followed this soon by a change on screen is what caused it (one step).
@@ -100,8 +107,8 @@ export function diffView(prev, next) {
 
 /**
  * What the kiosk showed at time t (ms into the session): { view, scroll
- * (place -> { x, y }), vp ({ w, h, b: the kiosk's box [x, y, w, h] when
- * recorded }), taps (touches in the last `window` ms,
+ * (place -> { x, y }), vp ({ w, h, and when recorded b: the kiosk's box
+ * [x, y, w, h], p: the screen's real pixels, z: the zoom }), taps (touches in the last `window` ms,
  * with age), v (how many view changes so far: a new number means the view
  * changed) }.
  */
@@ -113,7 +120,7 @@ export function frameAt(events, t, { window: win = 900 } = {}) {
   for (const ev of events || []) {
     if (ev.t > t) break
     if (ev.k === 'v') { view = applyPatch(view, ev); v++ }
-    else if (ev.k === 'vp') vp = ev.b ? { w: ev.w, h: ev.h, b: ev.b } : { w: ev.w, h: ev.h }
+    else if (ev.k === 'vp') { const { t: at, k, ...size } = ev; vp = size }
     else if ((ev.k === 'tap' || ev.k === 'swipe') && t - ev.t <= win) taps.push({ ...ev, age: t - ev.t })
   }
   // A screen change starts its boxes at the top: older scrolls on boxes the
@@ -150,6 +157,32 @@ const builderKey = b => (b ? b.key || b.item_id : null)
 // The screen a guest is on, a dish being built counting as its own ('dish').
 const screenOf = view => (view.builder && view.screen && view.screen !== 'start' ? 'dish' : view.screen || null)
 
+/**
+ * The device's screen in its own pixels (p), turned the way the page is, and
+ * the zoom the kiosk is really shown at (z, 1 = none). w: the browser's window;
+ * kiosk: the zoom the kiosk put on the page (pos/src/kiosk/viewport.js
+ * kioskZoomNow(): { zoom, by: 'tag' | 'css' | null }). A computer's browser can
+ * have a zoom of its own beside it (Ctrl and +): that one shows as a page wider
+ * or narrower than its window and is inside devicePixelRatio, so it is taken
+ * out of the pixels and counts in z. A tablet's zoom ('tag') makes the page
+ * wider than the window too, but isn't in devicePixelRatio, and a CSS zoom is
+ * in neither, so nothing is counted twice.
+ */
+export function screenFacts(w, kiosk = null) {
+  const scale = Number(w.visualViewport?.scale) || 1
+  // The tag's zoom, also in the moment before the kiosk has seen the browser take it.
+  const tag = kiosk?.by === 'tag' || (!kiosk?.by && scale !== 1)
+  const zoom = kiosk?.by ? kiosk.zoom : scale
+  const wide = w.outerWidth && w.innerWidth ? w.outerWidth / w.innerWidth : 1
+  // A few pixels of window frame aren't a zoom.
+  const browser = !tag && Math.abs(wide - 1) > 0.03 ? Math.round(wide * 100) / 100 : 1
+  const dpr = (Number(w.devicePixelRatio) || 1) / browser
+  const side = [w.screen?.width, w.screen?.height].map(n => Math.round((Number(n) || 0) * dpr))
+  // Some tablets give their upright size both ways round.
+  const p = (w.innerWidth > w.innerHeight) === (side[0] > side[1]) ? side : side.reverse()
+  return { ...(p[0] && p[1] ? { p } : {}), z: Math.round(zoom * browser * 1000) / 1000 }
+}
+
 /** The session's length: its last event's time. */
 export const journeyLength = events => (events?.length ? events[events.length - 1].t || 0 : 0)
 
@@ -170,10 +203,14 @@ const nameOf = (names, id, fallback = 'a dish') => (id && names?.[id]) || fallba
 const sectionName = (names, id) => SECTION_PAGES[id] || nameOf(names, id, 'a section')
 const qtyText = (n, name) => (n > 1 ? n + ' x ' : '') + name
 
-/** A basket's entries by key: { key: { item_id, qty } }. */
+/**
+ * A basket's entries by key: { key: { item_id, qty } }. The quantity is made a
+ * whole number: what a kiosk sent is kept as it came, and the report's sums
+ * (services/kioskVisitSql.js) can only add numbers up.
+ */
 function byKey(basket) {
   const m = new Map()
-  for (const e of basket || []) m.set(e.key, e)
+  for (const e of basket || []) m.set(e.key, { ...e, qty: Math.max(0, Math.min(999, Math.round(Number(e.qty) || 0))) })
   return m
 }
 
@@ -329,6 +366,9 @@ function viewSteps(prev, view, changed, names) {
   return out
 }
 
+/** An order's total as the report can add it up: whole pence, or null when it isn't any. */
+const pence = v => (v != null && Number.isFinite(Number(v)) ? Math.max(0, Math.min(1e9, Math.round(Number(v)))) : null)
+
 /**
  * One visit summed up (stored with the session, migration 208): outcome,
  * how far the guest got, where the time went and what they did.
@@ -340,7 +380,7 @@ export function summariseJourney(events, { names = {} } = {}) {
   const sections = {}
   const items = {}
   const reached = new Set(['start'])
-  const cancels = { started_again: 0, timed_out: 0, left_items: 0, removed: 0, card_declined: 0, card_unavailable: 0, idle_asked: 0, idle_answered: 0, restart_asked: 0, kept_ordering: 0 }
+  const cancels = Object.fromEntries(CANCEL_KEYS.map(k => [k, 0]))
   let taps = 0
   let dead = 0
   let swipes = 0
@@ -355,6 +395,7 @@ export function summariseJourney(events, { names = {} } = {}) {
   let orderedAt = null
   let order = null
   let lastScreen = null
+  let lang = null
   let langs = new Set()
   let reach = false
   let allergens = false
@@ -381,6 +422,7 @@ export function summariseJourney(events, { names = {} } = {}) {
       segSection = view.section || null
     }
     if (view.screen && view.screen !== 'start') lastScreen = screenOf(view)
+    if (view.lang && view.screen !== 'start') lang = view.lang
     if (view.screen === 'menu' || view.screen === 'allergens') reached.add('menu')
     if (['basket', 'details', 'pay', 'card', 'voucher', 'placing', 'done', 'failed'].includes(view.screen)) reached.add('basket')
     if (view.screen === 'details') reached.add('details')
@@ -427,7 +469,7 @@ export function summariseJourney(events, { names = {} } = {}) {
     if (ch['ui:card'] === 'declined' && prev['ui:card'] !== 'declined') cancels.card_declined++
     if (ch['ui:card'] === 'unavailable' && prev['ui:card'] !== 'unavailable') cancels.card_unavailable++
     if (ch.result && !prev.result) {
-      order = { order_no: ch.result.order_no ?? null, provisional: ch.result.provisional ?? null, pending: !!ch.result.pending, total: ch.result.total ?? null, check_id: ch.result.check ?? null }
+      order = { order_no: ch.result.order_no ?? null, provisional: ch.result.provisional ?? null, pending: !!ch.result.pending, total: pence(ch.result.total), check_id: ch.result.check ?? null }
       orderedAt = ev.t
       reached.add('ordered')
     }
@@ -456,7 +498,10 @@ export function summariseJourney(events, { names = {} } = {}) {
     dead_taps: dead,
     swipes,
     scrolls,
-    lang: view.lang || null,
+    // The one the guest ordered in: the start screen the kiosk goes back to at
+    // the end is in the menu's own language again. A guest who never left the
+    // start screen: the last they picked there.
+    lang: lang || view.lang || null,
     langs: [...langs],
     reach,
     allergens,
@@ -472,117 +517,128 @@ function lastValue(events) {
 }
 
 const avg = (sum, n) => (n ? Math.round(sum / n) : 0)
+const byKeyOf = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
 /**
- * Many visits summed up for the report. rows: [{ summary, outcome,
- * duration_ms, total_pence, basket_value_pence, device_id, hour (0-23, the
- * venue's time), names }]. Returns the figures the Kiosk analytics page
- * shows.
+ * Many visits added up: everything in the overview that is a plain sum.
+ * rows, newest first: [{ summary, outcome, duration_ms, total_pence,
+ * basket_value_pence, device_id, hour (0-23, the venue's time), names }].
+ * The API adds up the same sums in the database (services/kioskVisitSql.js
+ * overviewSums()), so a new figure goes into both, and
+ * api/test/kiosk-analytics-sums.test.mjs holds them together. Only the keys
+ * the lists above name are added up (SCREEN_LABELS, STAGES, CANCEL_KEYS): a new
+ * screen of the kiosk's goes into SCREEN_LABELS.
+ *   visits, duration_ms, order_ms + order_ms_n (visits that ordered), taps,
+ *   dead_taps, reach, allergens, bounced, left_value + left_n (orders given up)
+ *   outcomes, stages, last (where visits that didn't order ended), cancels,
+ *   langs: { key: visits (cancels: times) }
+ *   screens: { screen: { n, ms } }
+ *   hours: { hour: { n, ordered, revenue } }
+ *   devices: [{ device_id, n, ordered, revenue, duration_ms }]
+ *   items: [{ id, name, sessions, views, view_ms, adds, qty, removed, left }]
  */
-export function aggregateJourneys(rows) {
-  const list = Array.isArray(rows) ? rows : []
-  const outcomes = Object.fromEntries(OUTCOMES.map(o => [o, 0]))
-  const funnel = Object.fromEntries(STAGES.map(s => [s, 0]))
-  const gaveUp = {}
-  const screens = {}
-  const screenVisits = {}
-  const items = {}
-  const cancels = {}
-  const byHour = Array.from({ length: 24 }, (_, h) => ({ hour: h, sessions: 0, ordered: 0, revenue: 0 }))
-  const byDevice = {}
-  const langs = {}
-  const names = {}
-  let ordered = 0
-  let revenue = 0
-  let durationAll = 0
-  let orderMs = 0
-  let orderMsN = 0
-  let abandoned = 0
-  let abandonedValue = 0
-  let abandonedWithBasket = 0
-  let bounced = 0
-  let taps = 0
-  let dead = 0
-  let reach = 0
-  let allergens = 0
-  for (const r of list) {
-    const s = r.summary || {}
-    Object.assign(names, r.names || {})
-    const outcome = r.outcome || s.outcome || 'interrupted'
-    outcomes[outcome] = (outcomes[outcome] || 0) + 1
-    for (const st of s.stages || ['start']) funnel[st] = (funnel[st] || 0) + 1
-    const isOrder = outcome === 'ordered'
-    const total = r.total_pence ?? s.order?.total ?? 0
-    durationAll += r.duration_ms ?? s.duration_ms ?? 0
-    if (isOrder) {
-      ordered++
-      revenue += total || 0
-      if (s.order_ms != null) { orderMs += s.order_ms; orderMsN++ }
-    } else {
-      abandoned++
-      const value = r.basket_value_pence ?? s.basket_value ?? 0
-      if (value > 0) { abandonedValue += value; abandonedWithBasket++ }
-      if (!(s.stages || []).includes('item')) bounced++
-      const at = s.last_screen || 'start'
-      gaveUp[at] = (gaveUp[at] || 0) + 1
-    }
-    for (const [k, ms] of Object.entries(s.screens || {})) {
-      screens[k] = (screens[k] || 0) + ms
-      screenVisits[k] = (screenVisits[k] || 0) + 1
-    }
-    for (const [id, x] of Object.entries(s.items || {})) {
-      const a = (items[id] ||= { id, views: 0, view_ms: 0, adds: 0, qty: 0, removed: 0, left: 0, sessions: 0 })
-      a.views += x.views || 0
-      a.view_ms += x.view_ms || 0
-      a.adds += x.adds || 0
-      a.qty += x.qty || 0
-      a.removed += x.removed || 0
-      a.left += x.left || 0
-      a.sessions++
-    }
-    for (const [k, n] of Object.entries(s.cancels || {})) cancels[k] = (cancels[k] || 0) + (n || 0)
-    if (r.hour != null && byHour[r.hour]) {
-      byHour[r.hour].sessions++
-      if (isOrder) { byHour[r.hour].ordered++; byHour[r.hour].revenue += total || 0 }
-    }
-    const dev = r.device_id || 'unknown'
-    const d = (byDevice[dev] ||= { device_id: r.device_id || null, sessions: 0, ordered: 0, revenue: 0, duration_ms: 0 })
-    d.sessions++
-    d.duration_ms += r.duration_ms ?? s.duration_ms ?? 0
-    if (isOrder) { d.ordered++; d.revenue += total || 0 }
-    taps += s.taps || 0
-    dead += s.dead_taps || 0
-    if (s.reach) reach++
-    if (s.allergens) allergens++
-    for (const l of s.langs || []) langs[l] = (langs[l] || 0) + 1
+export function sumJourneys(rows) {
+  const sums = {
+    visits: 0, duration_ms: 0, order_ms: 0, order_ms_n: 0, taps: 0, dead_taps: 0, reach: 0, allergens: 0, bounced: 0, left_value: 0, left_n: 0,
+    outcomes: {}, stages: {}, last: {}, cancels: {}, langs: {}, screens: {}, hours: {},
   }
-  const n = list.length
+  const devices = new Map()
+  const items = new Map()
+  const add = (map, key, n = 1) => { map[key] = (map[key] || 0) + n }
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const s = r.summary || {}
+    const outcome = r.outcome || s.outcome || 'interrupted'
+    const isOrder = outcome === 'ordered'
+    const total = (isOrder && (r.total_pence ?? s.order?.total)) || 0
+    const ms = r.duration_ms ?? s.duration_ms ?? 0
+    const stages = s.stages || ['start']
+    sums.visits++
+    sums.duration_ms += ms
+    sums.taps += s.taps || 0
+    sums.dead_taps += s.dead_taps || 0
+    if (s.reach) sums.reach++
+    if (s.allergens) sums.allergens++
+    add(sums.outcomes, outcome)
+    for (const st of stages) add(sums.stages, st)
+    for (const l of s.langs || []) add(sums.langs, l)
+    for (const [k, n] of Object.entries(s.cancels || {})) add(sums.cancels, k, n || 0)
+    for (const [k, n] of Object.entries(s.screens || {})) {
+      if (!(k in SCREEN_LABELS)) continue
+      const x = (sums.screens[k] ||= { n: 0, ms: 0 })
+      x.n++
+      x.ms += n
+    }
+    if (isOrder) {
+      if (s.order_ms != null) { sums.order_ms += s.order_ms; sums.order_ms_n++ }
+    } else {
+      const value = r.basket_value_pence ?? s.basket_value ?? 0
+      if (value > 0) { sums.left_value += value; sums.left_n++ }
+      if (!stages.includes('item')) sums.bounced++
+      add(sums.last, s.last_screen || 'start')
+    }
+    if (r.hour != null) {
+      const h = (sums.hours[r.hour] ||= { n: 0, ordered: 0, revenue: 0 })
+      h.n++
+      if (isOrder) { h.ordered++; h.revenue += total }
+    }
+    const id = r.device_id || null
+    if (!devices.has(id)) devices.set(id, { device_id: id, n: 0, ordered: 0, revenue: 0, duration_ms: 0 })
+    const d = devices.get(id)
+    d.n++
+    d.duration_ms += ms
+    if (isOrder) { d.ordered++; d.revenue += total }
+    for (const [key, x] of Object.entries(s.items || {})) {
+      if (!items.has(key)) items.set(key, { id: key, name: null, sessions: 0, views: 0, view_ms: 0, adds: 0, qty: 0, removed: 0, left: 0 })
+      const a = items.get(key)
+      a.sessions++
+      for (const f of ['views', 'view_ms', 'adds', 'qty', 'removed', 'left']) a[f] += x[f] || 0
+      // The newest visit's name for it: a dish renamed since shows as it is called now.
+      a.name ??= r.names?.[key] || null
+    }
+  }
+  return { ...sums, devices: [...devices.values()], items: [...items.values()] }
+}
+
+/**
+ * The figures the Kiosk analytics page shows, from the sums: shares,
+ * averages, labels and the order of every list (a tie goes by its key, so
+ * the same visits always read the same).
+ */
+export function overviewOf(sums) {
+  const n = sums.visits
+  const ordered = sums.outcomes.ordered || 0
+  const revenue = sums.devices.reduce((t, d) => t + d.revenue, 0)
   return {
     sessions: n,
     ordered,
     conversion: n ? ordered / n : 0,
     revenue,
     avg_order: avg(revenue, ordered),
-    avg_duration_ms: avg(durationAll, n),
-    avg_order_ms: avg(orderMs, orderMsN),
-    abandoned,
-    abandoned_value: abandonedValue,
-    abandoned_with_basket: abandonedWithBasket,
-    bounced,
-    outcomes,
-    funnel: STAGES.map(st => ({ stage: st, label: STAGE_LABELS[st], sessions: funnel[st] || 0 })),
-    gave_up: Object.entries(gaveUp).map(([screen, count]) => ({ screen, label: SCREEN_LABELS[screen] || screen, count })).sort((a, b) => b.count - a.count),
-    screens: Object.entries(screens).map(([screen, ms]) => ({ screen, label: SCREEN_LABELS[screen] || screen, visits: screenVisits[screen], avg_ms: avg(ms, screenVisits[screen]), total_ms: ms }))
-      .sort((a, b) => b.total_ms - a.total_ms),
-    items: Object.values(items).map(x => ({ ...x, name: names[x.id] || null, avg_view_ms: avg(x.view_ms, x.views) }))
-      .sort((a, b) => b.views - a.views || b.qty - a.qty),
-    cancels,
-    by_hour: byHour,
-    by_device: Object.values(byDevice).map(d => ({ ...d, avg_duration_ms: avg(d.duration_ms, d.sessions) })).sort((a, b) => b.sessions - a.sessions),
-    taps_per_session: n ? taps / n : 0,
-    dead_tap_share: taps ? dead / taps : 0,
-    reach_sessions: reach,
-    allergen_sessions: allergens,
-    langs,
+    avg_duration_ms: avg(sums.duration_ms, n),
+    avg_order_ms: avg(sums.order_ms, sums.order_ms_n),
+    abandoned: n - ordered,
+    abandoned_value: sums.left_value,
+    abandoned_with_basket: sums.left_n,
+    bounced: sums.bounced,
+    outcomes: Object.fromEntries(OUTCOMES.map(o => [o, sums.outcomes[o] || 0])),
+    funnel: STAGES.map(st => ({ stage: st, label: STAGE_LABELS[st], sessions: sums.stages[st] || 0 })),
+    gave_up: Object.entries(sums.last).map(([screen, count]) => ({ screen, label: SCREEN_LABELS[screen] || screen, count }))
+      .sort((a, b) => b.count - a.count || byKeyOf(a.screen, b.screen)),
+    screens: Object.entries(sums.screens).map(([screen, x]) => ({ screen, label: SCREEN_LABELS[screen] || screen, visits: x.n, avg_ms: avg(x.ms, x.n), total_ms: x.ms }))
+      .sort((a, b) => b.total_ms - a.total_ms || byKeyOf(a.screen, b.screen)),
+    items: sums.items.map(x => ({ ...x, avg_view_ms: avg(x.view_ms, x.views) }))
+      .sort((a, b) => b.views - a.views || b.qty - a.qty || byKeyOf(a.id, b.id)),
+    cancels: Object.fromEntries(CANCEL_KEYS.map(k => [k, sums.cancels[k] || 0])),
+    by_hour: Array.from({ length: 24 }, (_, h) => ({ hour: h, sessions: sums.hours[h]?.n || 0, ordered: sums.hours[h]?.ordered || 0, revenue: sums.hours[h]?.revenue || 0 })),
+    by_device: sums.devices.map(d => ({ device_id: d.device_id, sessions: d.n, ordered: d.ordered, revenue: d.revenue, duration_ms: d.duration_ms, avg_duration_ms: avg(d.duration_ms, d.n) }))
+      .sort((a, b) => b.sessions - a.sessions || byKeyOf(a.device_id || '', b.device_id || '')),
+    taps_per_session: n ? sums.taps / n : 0,
+    dead_tap_share: sums.taps ? sums.dead_taps / sums.taps : 0,
+    reach_sessions: sums.reach,
+    allergen_sessions: sums.allergens,
+    langs: Object.fromEntries(Object.entries(sums.langs).filter(([, c]) => c).sort((a, b) => b[1] - a[1] || byKeyOf(a[0], b[0]))),
   }
 }
+
+/** Visits (newest first, as sumJourneys() takes them) as the overview: the rule the database's sums are checked against. */
+export const aggregateJourneys = rows => overviewOf(sumJourneys(rows))

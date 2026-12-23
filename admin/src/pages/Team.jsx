@@ -2,8 +2,13 @@
 //
 // In-app team management — invite users, set roles, deactivate.
 // RBAC: admin/owner can view; only owner can invite/edit/remove.
+//
+// Picking another role and Deactivate ask first, in the person's row
+// (lib/accessAsks.js); what a role can do is worked out from its real
+// permissions (lib/roleSummary.js), the ones Access shows, never written here.
 
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   UserPlus, Loader2, X, Check, KeyRound, AlertTriangle,
@@ -11,6 +16,8 @@ import {
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { roleAsk, deactivateAsk } from '@/lib/accessAsks'
+import { roleByValue, roleSummary } from '@/lib/roleSummary'
 
 const ROLE_COLOURS = {
   owner:    'bg-purple-100 text-purple-700',
@@ -32,10 +39,14 @@ export default function Team() {
     queryFn:  () => api.get('/team'),
   })
 
-  const { data: roles = [] } = useQuery({
+  const { data: teamRoles = [] } = useQuery({
     queryKey: ['team-roles'],
     queryFn:  () => api.get('/team/roles'),
   })
+  // Each role with its permissions, and the areas they are about: what Access shows.
+  const { data: accessRoles } = useQuery({ queryKey: ['access-roles'], queryFn: () => api.get('/access/roles') })
+  const { data: modules }     = useQuery({ queryKey: ['access-modules'], queryFn: () => api.get('/access/modules') })
+  const roles = teamRoles.map(r => ({ ...roleByValue(accessRoles, r.value), ...r }))
 
   const { data: auth0Status } = useQuery({
     queryKey: ['team-auth0-status'],
@@ -100,7 +111,7 @@ export default function Team() {
           )}
 
           {inviting && (
-            <InviteCard roles={roles} onClose={() => setInviting(false)}
+            <InviteCard roles={roles} modules={modules} onClose={() => setInviting(false)}
               onInvited={() => { setInviting(false); qc.invalidateQueries({ queryKey: ['team'] }) }} />
           )}
 
@@ -116,8 +127,9 @@ export default function Team() {
                 </div>
                 <div className="divide-y">
                   {activeMembers.map(m => (
-                    <MemberRow key={m.id} member={m} roles={roles} isOwner={isOwner}
+                    <MemberRow key={m.id} member={m} roles={roles} modules={modules} isOwner={isOwner}
                       currentSub={me?.auth0_sub}
+                      groupName={me?.current_tenant?.name}
                       canResendInvite={!!auth0Status?.invitations_ready}
                       canResetPassword={!!auth0Status?.invitations_ready}
                       inviteUrl={inviteUrls[m.id]}
@@ -126,8 +138,8 @@ export default function Team() {
                           .then(r => setInviteUrls(prev => ({ ...prev, [m.id]: r.invitation?.url })))
                           .catch(() => {})
                       }
-                      onRoleChange={(role) => updateRole.mutate({ id: m.id, role })}
-                      onDeactivate={() => toggleActive.mutate({ id: m.id, is_active: false })}
+                      onRoleChange={(role) => updateRole.mutateAsync({ id: m.id, role })}
+                      onDeactivate={() => toggleActive.mutateAsync({ id: m.id, is_active: false })}
                       onPermanentDelete={() => permanentDelete.mutate(m.id)}
                       onResetPassword={() => resetPassword.mutate(m.id)}
                       resetPending={resetPassword.isPending && resetPassword.variables === m.id}
@@ -174,7 +186,7 @@ export default function Team() {
                     <thead>
                       <tr className="text-left text-muted-foreground">
                         <th className="pb-2 pr-3">Role</th>
-                        <th className="pb-2 pr-3">Description</th>
+                        <th className="pb-2 pr-3">What it can do</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -185,7 +197,7 @@ export default function Team() {
                               {r.label}
                             </span>
                           </td>
-                          <td className="py-2 text-muted-foreground">{r.description}</td>
+                          <td className="py-2 text-muted-foreground" data-testid="team-role-summary">{roleSummary(r, modules)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -200,8 +212,34 @@ export default function Team() {
   )
 }
 
+// A question in the person's row with its two answers. Yes waits for the
+// change; one the server refuses says why here.
+function RowAsk({ ask, testId, onYes, onNo }) {
+  const [busy, setBusy]   = useState(false)
+  const [error, setError] = useState(null)
+  const yes = () => {
+    setBusy(true)
+    setError(null)
+    onYes().then(onNo, e => { setError(e?.body?.error || e.message); setBusy(false) })
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2" data-testid={testId + '-ask'}>
+      <p className="text-sm w-full"><span className="font-medium">{ask.question}</span> {ask.detail}</p>
+      <button type="button" onClick={yes} disabled={busy} data-testid={testId + '-yes'}
+        className="px-4 rounded-md bg-destructive text-destructive-foreground text-sm font-medium min-h-[48px] disabled:opacity-50 touch-manipulation">
+        {ask.yes}
+      </button>
+      <button type="button" onClick={onNo} disabled={busy} data-testid={testId + '-no'}
+        className="px-4 rounded-md border bg-background text-sm font-medium min-h-[48px] disabled:opacity-50 touch-manipulation">
+        {ask.no}
+      </button>
+      {error && <p className="text-xs text-destructive w-full">{error}</p>}
+    </div>
+  )
+}
+
 function MemberRow({
-  member, roles, isOwner, currentSub, canResendInvite, canResetPassword,
+  member, roles, modules, isOwner, currentSub, groupName, canResendInvite, canResetPassword,
   inviteUrl, onResendInvite, onRoleChange, onDeactivate, onPermanentDelete, onResetPassword, onRemove,
   resetPending, resetSuccess,
 }) {
@@ -212,6 +250,13 @@ function MemberRow({
   const pending = !member.auth0_user_id
   const [copied, setCopied]             = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // What the row is asking: { role: the value picked } or { deactivate: true }.
+  // The role list keeps showing the role the person has until it is changed.
+  const [asking, setAsking] = useState(null)
+  const name     = member.full_name || member.email
+  const roleNow  = member.custom_role_id ?? member.role
+  const roleOf   = value => roles.find(r => r.value === value)
+  const changing = asking?.role && roleAsk({ name, from: roleOf(roleNow), to: roleOf(asking.role), modules })
 
   function copyUrl() {
     navigator.clipboard.writeText(inviteUrl).then(() => {
@@ -221,7 +266,7 @@ function MemberRow({
   }
 
   return (
-    <div className="flex flex-col px-5 py-3 gap-2">
+    <div className="flex flex-col px-5 py-3 gap-2" data-testid="team-member">
       <div className="flex items-center gap-4">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -234,8 +279,8 @@ function MemberRow({
         </div>
 
         {isOwner && !isSelf ? (
-          <select value={member.custom_role_id ?? member.role}
-            onChange={e => onRoleChange(e.target.value)}
+          <select value={roleNow} aria-label={`Role of ${name}`}
+            onChange={e => setAsking({ role: e.target.value })}
             className={cn(
               'rounded-full px-3 py-1 text-xs font-medium border-0 cursor-pointer min-h-[32px] touch-manipulation',
               ROLE_COLOURS[member.role],
@@ -270,8 +315,8 @@ function MemberRow({
         )}
 
         {isOwner && !isSelf && !pending && (
-          <button onClick={onDeactivate} title="Deactivate"
-            className="p-2 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation">
+          <button onClick={() => setAsking({ deactivate: true })} title="Deactivate" aria-label={`Deactivate ${name}`}
+            className="min-w-[48px] min-h-[48px] -m-2 inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 touch-manipulation">
             <X className="w-4 h-4" />
           </button>
         )}
@@ -283,6 +328,15 @@ function MemberRow({
           </button>
         )}
       </div>
+
+      {changing && (
+        <RowAsk key={asking.role} ask={changing} testId="team-role"
+          onYes={() => onRoleChange(asking.role)} onNo={() => setAsking(null)} />
+      )}
+      {asking?.deactivate && (
+        <RowAsk key="deactivate" ask={deactivateAsk({ name, group: groupName })} testId="team-deactivate"
+          onYes={onDeactivate} onNo={() => setAsking(null)} />
+      )}
 
       {/* Permanent delete confirmation */}
       {confirmDelete && (
@@ -317,7 +371,7 @@ function MemberRow({
   )
 }
 
-function InviteCard({ roles, onClose, onInvited }) {
+function InviteCard({ roles, modules, onClose, onInvited }) {
   const api = useApi()
   const [email, setEmail]       = useState('')
   const [name,  setName]        = useState('')
@@ -362,11 +416,13 @@ function InviteCard({ roles, onClose, onInvited }) {
             className="w-full border rounded-md px-3 py-2 text-sm min-h-[44px] bg-background touch-manipulation">
             {roles.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
-          {roles.find(r => r.value === role) && (
-            <p className="text-xs text-muted-foreground mt-1">
-              {roles.find(r => r.value === role).description}
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground mt-1" data-testid="team-invite-hint">
+            {roleSummary(roles.find(r => r.value === role), modules)}
+          </p>
+          <Link to="/access" data-testid="team-invite-access-link"
+            className="inline-flex items-center min-h-[48px] text-xs text-primary underline touch-manipulation">
+            The full list is on Access, under Roles
+          </Link>
         </div>
         {error && <p className="text-xs text-destructive">{error}</p>}
         <div className="flex justify-end gap-2 pt-2 border-t">
