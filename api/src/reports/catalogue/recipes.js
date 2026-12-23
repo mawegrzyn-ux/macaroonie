@@ -18,7 +18,7 @@
 // serving of its recipe (shared/calorieCheck.js), as last worked out.
 // Recipe history (migration 379): what each recipe cost on past days, the
 // recipe as it was then (recipe_versions) at that day's prices.
-// inventory.allergen-reports (23 Dec 2026, migration 397): Allergen checks by
+// inventory.allergen-reports (23 Dec 2026, migration 399): Allergen checks by
 // venue and Allergens unknown by venue, worked out for each run by the
 // Allergens tab's own rule (work/recipes.js, the check's own gaps); Calorie
 // checks' words are stored by the check (calorieWords()), never written again in SQL.
@@ -589,7 +589,7 @@ export const subjects = [
       section: text('section', { label: 'Section' }),
       status: choice('status', CHECK_STATUSES, { label: 'Status', about: 'Open: nobody has decided. Accepted: the suggested figure was written into the menu\'s draft. Dismissed: kept as declared, with a note.' }),
       kind: choice('kind', CALORIE_KIND_LABELS, { label: 'What differs', about: 'No calories declared; the declared figure differs (beyond 10%); or the dish declares less than what is known already comes to.' }),
-      // The words are calorieWords()'s, stored by the check (migration 397): never written again in SQL.
+      // The words are calorieWords()'s, stored by the check (migration 399): never written again in SQL.
       difference: text('difference', {
         label: 'Calories difference', synonyms: ['calorie', 'calories', 'kcal', 'energy'],
         about: 'The difference in words: "The recipe comes to 722 kcal; the dish declares 600 kcal".',

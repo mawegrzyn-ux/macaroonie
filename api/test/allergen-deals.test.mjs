@@ -103,7 +103,7 @@ test('the reports by venue list the deal and the dish sold as a stock item', asy
   // Every product is known here, so no gaps.
   const g = await ok(owner.post('/api/reports/starter:items_with_unknown_allergens/run', { fresh: true }))
   assert.equal(g.rows.length, 0)
-  // The calorie check's words are stored (migration 397): the report reads them.
+  // The calorie check's words are stored (migration 399): the report reads them.
   const cal = await ok(owner.post('/api/reports/starter:dishes_with_calorie_differences/run', { fresh: true }))
   assert.ok(Array.isArray(cal.rows))
 })

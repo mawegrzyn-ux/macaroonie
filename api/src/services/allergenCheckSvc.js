@@ -278,7 +278,7 @@ export async function storeCalorieChecks(tx, tenantId, rows, { cause = null } = 
       menu_id: r.menu_id, dish: r.dish, menu: r.menu, section: r.section, kind: d?.kind ?? null,
       suggested_kcal: d ? d.suggested ?? null : c.suggested, min_kcal: c.min, max_kcal: c.max, declared_kcal: c.declared,
       fingerprint: fp, complete: c.complete, gaps: c.gaps.length, scopes: tx.json(calorieGroupsKept(c.groups)),
-      // inventory.allergen-reports (migration 397): the words the tab says, for the report.
+      // inventory.allergen-reports (migration 399): the words the tab says, for the report.
       difference: d ? calorieWords(d) || null : null,
     }
     const venues = r.venue_ids || []

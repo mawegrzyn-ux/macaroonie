@@ -170,7 +170,7 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   usage, variance and food cost; 8, ordering from suppliers; 9, catalogue, invoices and returns;
   10, Pepper for stock and costing; 11, production and labels; 12, venues per person, central
   kitchen and franchisor recipes. Its numbers: outstanding 533 to 559; migrations take the next
-  number above main's highest (wave 3b: 397, beside the Pepper session's 396). Wave 3b (meal deal
+  number above main's highest (wave 3b: 399; main has 396, Pepper session A 397, kiosk 398). Wave 3b (meal deal
   and stock-item allergen checks, allergen reports by venue; estimate row IF4, outstanding 533) is
   on branch claude/inventory-allergen-deals (session_01N2DW322hosRtqVcm4M2YPp), with
   `inventory.partial-accept-memory`; then wave 4 with `matrix-own-venues` and

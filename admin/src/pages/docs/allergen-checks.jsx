@@ -207,7 +207,7 @@ export function Section() {
         <Mono>api/test/calorie-checks.test.mjs</Mono>.
       </P>
       <P>
-        inventory.allergen-checks-wider and inventory.allergen-reports (23 Dec 2026, migration 397):{' '}
+        inventory.allergen-checks-wider and inventory.allergen-reports (23 Dec 2026, migration 399):{' '}
         <Mono>workOut(bundle, {'{ dishIds, perVenue }'})</Mono> adds each row&apos;s <Mono>kind</Mono> (dish or deal) and, with{' '}
         <Mono>perVenue</Mono>, <Mono>venues: [{'{ venue_id, check }'}]</Mono> (<Mono>dishCheck()</Mono> over that venue&apos;s
         scopes only); <Mono>checkRows()</Mono> passes it on. Report works in <Mono>api/src/reports/work/recipes.js</Mono>{' '}
@@ -215,7 +215,7 @@ export function Section() {
         dish per venue, the state there and the dish&apos;s stored decision; read only, never stored) and{' '}
         <Mono>allergen_gaps</Mono> (subject <Mono>recipes.allergen_gaps</Mono>, one row per gap per dish per venue, from the
         check&apos;s own gaps). Starters: <Mono>allergen_checks_by_venue</Mono>; <Mono>items_with_unknown_allergens</Mono> now
-        reads <Mono>recipes.allergen_gaps</Mono> (reasons unknown, no_product, substitute), Recipes view. Migration 397 adds{' '}
+        reads <Mono>recipes.allergen_gaps</Mono> (reasons unknown, no_product, substitute), Recipes view. Migration 399 adds{' '}
         <Mono>calorie_checks.difference</Mono>: <Mono>storeCalorieChecks()</Mono> writes <Mono>calorieWords()</Mono> there and
         the Calorie checks subject reads it, no longer the words again in SQL. The tab shows <Mono>DEAL_RULE</Mono> on a
         deal&apos;s check (<Mono>checkView().kind</Mono>) and names a group&apos;s source (&quot;from the dishes it holds&quot;,
@@ -223,7 +223,7 @@ export function Section() {
         suggestion carries <Mono>ceiling</Mono> (the strongest any choice holds): <Mono>dishCheck()</Mono> never says
         &quot;stronger&quot; where it is contains, and <Mono>differenceText(..., {'{ deal }'})</Mono> words it as the deal&apos;s
         dishes. A deal has no calorie check (<Mono>checkView().calories</Mono> is null). inventory.partial-accept-memory:{' '}
-        <Mono>allergen_checks.left_unticked</Mono> (migration 397, <Mono>[{'{ key, allergen, by, at }'}]</Mono>) is written
+        <Mono>allergen_checks.left_unticked</Mono> (migration 399, <Mono>[{'{ key, allergen, by, at }'}]</Mono>) is written
         by <Mono>POST /accept</Mono> with the differences not ticked; <Mono>checkView().left</Mono> is{' '}
         <Mono>leftOnPurpose(differences, left_unticked)</Mono> (by <Mono>differenceKey()</Mono>, the fingerprint&apos;s own
         part), and <Mono>CheckDetail</Mono> starts those unticked with who left them (<Mono>allergen-left</Mono>). Tests:{' '}

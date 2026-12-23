@@ -1,4 +1,4 @@
--- 397_recipes_calorie_words.sql
+-- 399_recipes_calorie_words.sql
 --
 -- inventory.allergen-reports (23 Dec 2026): a calorie check keeps its
 -- difference in words (calorieWords() in shared/calorieCheck.js), written by
