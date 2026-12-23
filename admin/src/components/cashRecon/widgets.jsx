@@ -760,7 +760,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
     )
   }
   if (!sources.length) {
-    return <p className="text-sm text-muted-foreground py-4 text-center">Every linked source is left out in this widget&apos;s options.</p>
+    return <p className="text-sm text-muted-foreground py-4 text-center">Every linked source is left out of this card. Turn one back on with Change the layout.</p>
   }
 
   const today = todayStr()

@@ -29,7 +29,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Sun, Sunrise, Moon, RefreshCw, Thermometer, Flame, ListChecks, AlertTriangle, Truck, Send,
   Wallet, ShoppingBag, ClipboardList, CheckCircle2, ExternalLink, ChevronRight, CalendarDays,
-  Users, Loader2, Info, CloudSun, BarChart3, Pin, Sparkles, MailWarning, MessageSquare, Monitor, MonitorSmartphone,
+  Users, Loader2, Info, BarChart3, Sparkles, Store, MailWarning, MessageSquare, Monitor, MonitorSmartphone,
   Ban, CalendarRange, Boxes, BadgePercent, ShieldAlert, ReceiptText, Gift,
 } from 'lucide-react'
 import { format } from 'date-fns'
@@ -44,7 +44,7 @@ import { TaskActions, TaskMoreButton, TaskOwner, SetAside, SkippedToday } from '
 import ReviewSlot from '@/components/ai/ReviewSlot'
 import { useAsk } from '@/components/layout/AskBar'
 import { usePageVenue } from '@/components/layout/venue'
-import { Btn, IconBtn, PageHeader, Section } from '@/components/kit'
+import { Btn, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Section, btnCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
 export { FormSheet }
@@ -154,16 +154,12 @@ export default function Home() {
           {/* Above the store (step 7c): for Manage on Venues with more than one venue. */}
           <Sites current={d?.venue?.id} onPick={pickSite} enabled={canSites && (d?.venues?.length || 0) > 1} />
 
-          {feed.isLoading && (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground py-6 justify-center">
-              <Loader2 className="w-4 h-4 animate-spin" /> Loading today's tasks
-            </div>
-          )}
-          {feed.error && feed.error.status !== 404 && (
-            <Note tone="red">Couldn't load today's tasks: {feed.error.message}</Note>
-          )}
+          {feed.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+          {feed.error?.status !== 404 && <ErrorNote error={feed.error} />}
           {feed.error?.status === 404 && !venueId && (
-            <Note tone="amber">{feed.error.message}. Add a venue first: <Link className="underline" to="/new-location">New venue</Link>.</Note>
+            <EmptyPage icon={Store} title="No venue yet" text="Your day shows here once there is one: what to check, who is on and what is booked.">
+              <Link className={btnCls('main')} to="/new-location">Set up a venue</Link>
+            </EmptyPage>
           )}
 
           {/* What needs doing, before anything else to read (docs/OFFICE_UI.md 5.4). */}
@@ -174,20 +170,16 @@ export default function Home() {
           {ask?.canAskAi && suggestions.length > 0 && (
             <Section title={'Ask ' + ASSISTANT_NAME} testid="home-ask">
               <div className="flex flex-wrap gap-2">
-                {suggestions.map(words => <Btn key={words} onClick={() => ask.askPepper(words)}><Sparkles className="w-4 h-4 text-primary" />{words}</Btn>)}
+                {suggestions.map(words => <Btn key={words} onClick={() => ask.askPepper(words)}><Sparkles className="w-4 h-4" />{words}</Btn>)}
               </div>
             </Section>
           )}
 
-          <section className="rounded-lg border bg-background overflow-hidden" data-testid="home-pins">
-            <div className="section-head px-4 py-2.5 flex items-center gap-2">
-              <Pin className="w-4 h-4 shrink-0" />
-              <h2 className="font-semibold">Your pins</h2>
-            </div>
-            <PinStrip className="p-3" />
+          <Section title="Your pins" testid="home-pins">
+            <PinStrip />
             {/* Suggestions after the pins (step 7a): rules on the server, a reason each. */}
             <Suggestions list={d?.suggestions} onGone={dropSuggestion} />
-          </section>
+          </Section>
 
           {d && <WeekAhead d={d} canSetUp={me?.permissions?.local_info === 'manage'} />}
 
@@ -228,8 +220,8 @@ export function Glance({ d, linkFor }) {
   const b = d.summary?.bookings
   const s = d.summary?.staff
   const chips = []
-  if (d.closed) chips.push({ key: 'closed', Icon: Info, text: 'Closed today: no fridge, hold or cooking checks needed', tone: 'amber' })
-  if (b) chips.push({ key: 'bookings', Icon: CalendarDays, text: b.count + (b.count === 1 ? ' booking' : ' bookings') + ' · ' + b.covers + ' covers', to: '/timeline' })
+  if (d.closed) chips.push({ key: 'closed', Icon: Info, text: 'Closed today, so no fridge, hold or cooking checks', tone: 'amber' })
+  if (b) chips.push({ key: 'bookings', Icon: CalendarDays, text: b.count + (b.count === 1 ? ' booking' : ' bookings') + ', ' + b.covers + (b.covers === 1 ? ' guest' : ' guests'), to: '/timeline' })
   for (const p of b?.big_parties || []) chips.push({ key: 'big' + p.time + p.guest, Icon: Users, text: 'Party of ' + p.party_size + ' at ' + p.time + (p.guest ? ' (' + p.guest + ')' : ''), tone: 'sky', to: '/bookings' })
   if (s) chips.push({ key: 'staff', Icon: Users, text: s.working + (s.working === 1 ? ' person' : ' people') + ' on the rota', to: '/rota' })
   // The day's net sales by till (summary.sales: our till and another till's stored sales, by source).
@@ -237,7 +229,7 @@ export function Glance({ d, linkFor }) {
   if (sales?.sources?.length) {
     const fmt = p => new Intl.NumberFormat('en-GB', { style: 'currency', currency: sales.currency || 'GBP' }).format((p || 0) / 100)
     const only = sales.sources.length === 1 ? sales.sources[0] : null
-    const by = only ? (only.key === 'macaroonie' ? '' : ' on ' + only.label) : ' (' + sales.sources.map(x => x.label + ' ' + fmt(x.net_pence)).join(' · ') + ')'
+    const by = only ? (only.key === 'macaroonie' ? '' : ' on ' + only.label) : ' (' + sales.sources.map(x => x.label + ' ' + fmt(x.net_pence)).join(', ') + ')'
     chips.push({ key: 'sales', Icon: BarChart3, text: fmt(sales.total_pence) + (d.is_today ? ' sales so far' : ' sales') + by, to: '/reports' })
   }
   // The week's theoretical food cost (summary.food_cost: by the recipes of what sold, never what was counted).
@@ -295,17 +287,13 @@ export function WeekAhead({ d, linkFor, canSetUp = false }) {
     : dayLabel(h.starts_on) + ' to ' + dayLabel(h.ends_on)
   const link = 'inline-flex items-center gap-1 min-h-[48px] min-w-[48px] touch-manipulation text-sm text-primary underline underline-offset-2'
   return (
-    <section className="rounded-lg border bg-background overflow-hidden" data-testid="today-week">
-      <div className="section-head px-4 py-1 flex items-center gap-2">
-        <CloudSun className="w-4 h-4 shrink-0" />
-        <h2 className="font-semibold">This week</h2>
-        <Go to="/local-info" linkFor={linkFor} className={cn(link, 'ml-auto justify-end')} data-testid="today-week-open">Local info</Go>
-      </div>
+    <Section title="This week" testid="today-week" bodyClass="p-0 space-y-0 bg-background"
+      actions={<Go to="/local-info" linkFor={linkFor} className={btnCls()} data-testid="today-week-open">Local info</Go>}>
       {empty ? (
         <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="today-week-empty">
-          No weather or local news for this week yet. Set up captures in{' '}
-          <Go to="/local-info" linkFor={linkFor} className="text-primary underline underline-offset-2">Local info</Go>{' '}
-          to see the forecast and what&apos;s on nearby here.
+          No weather or local news yet. Set it up in{' '}
+          <Go to="/local-info" linkFor={linkFor} className="underline underline-offset-2">Local info</Go>{' '}
+          to see the forecast and what&apos;s on nearby.
         </p>
       ) : (
         <>
@@ -319,7 +307,7 @@ export function WeekAhead({ d, linkFor, canSetUp = false }) {
                   <WeatherIcon code={x.code} className="w-6 h-6 text-muted-foreground" />
                   <span className="text-sm font-semibold leading-none" data-testid="today-weather-max">{x.temp_max != null ? Math.round(x.temp_max) + '°' : '–'}</span>
                   <span className="text-xs text-muted-foreground leading-none">{x.temp_min != null ? Math.round(x.temp_min) + '°' : ''}</span>
-                  {(x.precip_mm || 0) >= 1 && <span className="text-[11px] leading-none text-muted-foreground">{Math.round(x.precip_mm)} mm</span>}
+                  {(x.precip_mm || 0) >= 1 && <span className="text-xs leading-none text-muted-foreground">{Math.round(x.precip_mm)} mm</span>}
                   <span className="sr-only">{dayLabel(x.date)}: {x.details || x.title}</span>
                 </div>
               ))}
@@ -343,7 +331,7 @@ export function WeekAhead({ d, linkFor, canSetUp = false }) {
                     </span>
                     <div className="min-w-0 flex-1 py-1">
                       <p className="text-sm font-medium break-words" data-testid="today-headline-title">{h.title}</p>
-                      <p className="text-xs text-muted-foreground" data-testid="today-headline-when">{[when(h), h.time_text, h.place].filter(Boolean).join(' · ')}</p>
+                      <p className="text-sm text-muted-foreground" data-testid="today-headline-when">{[when(h), h.time_text, h.place].filter(Boolean).join(', ')}</p>
                     </div>
                     {h.url && (
                       <a href={h.url} target="_blank" rel="noopener noreferrer" className={cn(link, 'shrink-0 justify-center px-2')} data-testid="today-headline-source">
@@ -363,7 +351,7 @@ export function WeekAhead({ d, linkFor, canSetUp = false }) {
           )}
         </>
       )}
-    </section>
+    </Section>
   )
 }
 
@@ -371,49 +359,46 @@ export function WeekAhead({ d, linkFor, canSetUp = false }) {
 export function TaskBoard({ d, onForm, linkFor }) {
   const total = d.tasks.length
   const urgent = d.counts.late + d.counts.now
+  // The one filled button: the first task the person can do, late before due.
+  const next = GROUPS.flatMap(g => d.tasks.filter(t => t.group === g.key)).find(t => t.can_act)
   return (
     <div className="space-y-4" data-testid="today-tasks">
       {!urgent && (
-        <div className="rounded-lg border bg-background p-4 flex items-center gap-3" data-testid="today-all-done">
-          <CheckCircle2 className="w-6 h-6 text-green-600 shrink-0" />
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 p-4 flex items-center gap-3" data-testid="today-all-done">
+          <CheckCircle2 className="w-6 h-6 shrink-0" />
           <div>
-            <p className="font-medium">{total ? 'Nothing late or due right now' : 'Nothing to do right now'}</p>
-            <p className="text-sm text-muted-foreground">{total ? 'What comes up later today is below.' : 'New tasks show here as their time comes.'}</p>
+            <p className="font-semibold">{total ? 'Nothing late or due right now' : 'Nothing to do right now'}</p>
+            <p className="text-sm">{total ? 'What comes up later today is below.' : 'New tasks show here as their time comes.'}</p>
           </div>
         </div>
       )}
       {GROUPS.filter(g => d.counts[g.key]).map(g => (
-        <section key={g.key} className="rounded-lg border bg-background overflow-hidden" data-testid={'today-group-' + g.key}>
-          <div className="section-head px-4 py-2.5 flex items-center gap-2">
-            <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', g.dot)} />
-            <h2 className="font-semibold">{g.label}</h2>
-            <span className="text-sm opacity-80">{d.counts[g.key]}</span>
-            <span className="ml-auto text-xs opacity-80 hidden sm:inline">{g.note}</span>
-          </div>
-          <ul className="divide-y">
-            {d.tasks.filter(t => t.group === g.key).map(t => <TaskRow key={t.key} t={t} d={d} onForm={onForm} linkFor={linkFor} />)}
+        <Section key={g.key} testid={'today-group-' + g.key} bodyClass="p-0"
+          title={<span className="inline-flex items-center gap-2"><span className={cn('w-2.5 h-2.5 rounded-full shrink-0', g.dot)} />{g.label}: {d.counts[g.key]}</span>}
+          actions={<span className="text-sm text-muted-foreground hidden sm:inline">{g.note}</span>}>
+          <ul className="divide-y bg-background">
+            {d.tasks.filter(t => t.group === g.key).map(t => <TaskRow key={t.key} t={t} d={d} onForm={onForm} linkFor={linkFor} next={t === next} />)}
           </ul>
-        </section>
+        </Section>
       ))}
       <SetAside d={d} />
       {d.not_included?.length > 0 && (
-        <p className="text-xs text-muted-foreground px-1" data-testid="today-not-included">
-          Not shown, as your role can't see them: {d.not_included.map(a => AREA_NAMES[a] || a).join(', ')}.
+        <p className="text-sm text-muted-foreground px-1" data-testid="today-not-included">
+          Not shown, as they aren&apos;t in your role: {d.not_included.map(a => AREA_NAMES[a] || a).join(', ')}.
         </p>
       )}
       {d.errors?.length > 0 && (
-        <Note tone="amber">Couldn't load {d.errors.map(e => AREA_NAMES[e.area] || e.area).join(', ')} just now. The rest is up to date.</Note>
+        <Note>Couldn&apos;t load {d.errors.map(e => AREA_NAMES[e.area] || e.area).join(', ')} just now. The rest is up to date.</Note>
       )}
     </div>
   )
 }
 
-function TaskRow({ t, d, onForm, linkFor }) {
+function TaskRow({ t, d, onForm, linkFor, next }) {
   const [more, setMore] = useState(false)
   const Icon = KIND_ICON[t.kind] || ClipboardList
-  const label = t.can_act ? t.action.label : 'View'
-  const btn = 'shrink-0 inline-flex items-center gap-1.5 min-h-[48px] px-4 rounded-md text-sm font-medium touch-manipulation ' +
-    (t.can_act ? 'bg-primary text-primary-foreground hover:opacity-90' : 'border hover:bg-accent')
+  const label = <>{t.can_act ? t.action.label : 'Look'} <ChevronRight className="w-4 h-4" /></>
+  const kind = next ? 'main' : 'plain'
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-3" data-testid="today-task" data-kind={t.kind} data-group={t.group} data-key={t.key}>
       <div className={cn('w-10 h-10 rounded-full flex items-center justify-center shrink-0',
@@ -421,26 +406,17 @@ function TaskRow({ t, d, onForm, linkFor }) {
         <Icon className="w-5 h-5" />
       </div>
       <div className="flex-1 min-w-[10rem]">
-        <p className="font-medium leading-snug">{t.title}</p>
+        <p className="text-sm font-semibold leading-snug break-words">{t.title}</p>
         <p className="text-sm text-muted-foreground">
-          {t.due && <span className="font-medium text-foreground">{t.due} · </span>}{t.detail}
+          {t.due && <span className="font-medium text-foreground">{t.due}{t.detail ? '. ' : ''}</span>}{t.detail}
         </p>
         <TaskOwner owner={t.owner} />
       </div>
       {t.action.form
-        ? <button type="button" className={btn} onClick={() => onForm(t)} data-testid="today-task-action">{label}<ChevronRight className="w-4 h-4" /></button>
-        : <Go to={t.action.path} linkFor={linkFor} className={btn} data-testid="today-task-action">{label}<ChevronRight className="w-4 h-4" /></Go>}
+        ? <Btn kind={kind} onClick={() => onForm(t)} data-testid="today-task-action">{label}</Btn>
+        : <Go to={t.action.path} linkFor={linkFor} className={btnCls(kind)} data-testid="today-task-action">{label}</Go>}
       {t.can_change && <TaskMoreButton open={more} onToggle={() => setMore(!more)} />}
       {more && <TaskActions t={t} d={d} onClose={() => setMore(false)} />}
     </li>
-  )
-}
-
-export function Note({ tone, children }) {
-  return (
-    <div className={cn('rounded-lg border px-4 py-3 text-sm',
-      tone === 'red' ? 'bg-red-50 border-red-300 text-red-900' : 'bg-amber-50 border-amber-300 text-amber-900')}>
-      {children}
-    </div>
   )
 }

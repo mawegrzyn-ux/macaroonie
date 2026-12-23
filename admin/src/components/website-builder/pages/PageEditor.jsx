@@ -240,7 +240,7 @@ export default function PageEditor({ pageId, venueId = null, venues = NONE, tena
             {canManage && !system && !gone && (inside.length > 0 ? (
               <span className="text-xs text-muted-foreground max-w-[14rem]" data-testid="page-delete-inside">To delete it, move or delete the pages inside first.</span>
             ) : (
-              <ConfirmDelete big text="Delete" label={'Delete this ' + what} confirmLabel={'Yes, delete the ' + what}
+              <ConfirmDelete text="Delete" label={'Delete this ' + what} confirmLabel={'Yes, delete the ' + what}
                 disabled={del.isPending}
                 message="Links to it will go nowhere; the check lists them before you publish."
                 onConfirm={() => del.mutate()} />

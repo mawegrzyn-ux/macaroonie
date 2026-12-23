@@ -17,21 +17,23 @@
 // screen) is DashboardPage, driven by a config object. The H&S Dashboard is
 // one config (below); Cash (CashDashboard.jsx), Rota (RotaDashboard.jsx)
 // and the blank Dashboards page (Dashboards.jsx) are the others. A config
-// only picks the API mount, title, which widget group Add widget lists
+// only picks the API mount, title, which widget group Add a card lists
 // first, and the navigator to show while a dashboard is empty.
 
-import { useState, useEffect, useRef } from 'react'
+import { Fragment, useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
-  Plus, Minus, X, ChevronLeft, ChevronRight, ChevronUp, ChevronDown,
-  Pencil, Trash2, Check, LayoutGrid, Maximize2, Minimize2, Users, EyeOff,
+  ArrowLeft, ArrowRight, Check as Tick, EyeOff, LayoutGrid, Loader2, Maximize2, Minimize2, Pencil, Plus, SlidersHorizontal, Users,
 } from 'lucide-react'
+import { lastTried } from '@/hooks/lastTried'
 import { useApi } from '@/lib/api'
+import { inRole } from '@/components/InRole'
 import { cn } from '@/lib/utils'
 import { MIN_ROWS, MAX_ROWS, rowSpanFor, heightForRows, gridStyle } from '@/lib/dashboardGrid'
 import { ChecklistHeaderAction, FREQUENCY_LABELS } from '@/components/checklists/shared'
-import { TitleRename } from '@/components/dashboards/TitleRename'
-import { RoleVisibilityModal, visibilityText } from '@/components/dashboards/RoleVisibilityModal'
+import { LayoutCard, Steps, growingRows } from '@/components/dashboards/LayoutCard'
+import { RoleVisibilityModal } from '@/components/dashboards/RoleVisibilityModal'
+import { countCards, seenByWords } from '@/components/dashboards/dashboardWords'
 import { HsSettingsButton, ClosedDayNotice } from '@/components/hs/HsSettings'
 import {
   WIDGET_TYPES, WIDGET_TYPE_BY_KEY, WIDGET_GROUPS, canUseWidget, hasHsDayWidget, renderWidget, NoAccess,
@@ -39,50 +41,33 @@ import {
 import { useDashboardNav, navModeFor, DashboardNav } from '@/components/dashboards/nav'
 import { useMe } from '@/components/staff/rota'
 import { usePageVenue } from '@/components/layout/venue'
+import { Ask, Btn, EmptyPage, ErrorNote, Field, Modal, PageHeader, Pick, Switch, Tabs, inputCls } from '@/components/kit'
 
-// ── Add / rename dashboard modal ───────────────────────────────
+// ── A dashboard's name ─────────────────────────────────────────
 
-export function DashboardModal({ initial, onClose, onSave, isSaving }) {
+export function DashboardModal({ initial, onClose, onSave, isSaving, error }) {
   const [name, setName] = useState(initial?.name ?? '')
-
-  function submit(e) {
-    e.preventDefault()
-    if (!name.trim()) return
-    onSave(name.trim())
-  }
-
+  const ready = name.trim() && name.trim() !== initial?.name
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-sm max-h-[85vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">{initial ? 'Rename dashboard' : 'New dashboard'}</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        <form onSubmit={submit} className="space-y-3">
-          <div>
-            <label className="block text-sm font-medium mb-1">Name *</label>
-            <input value={name} onChange={e => setName(e.target.value)} required autoFocus
-              className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]"
-              placeholder="Kitchen" />
-          </div>
-          <div className="flex gap-2 pt-2">
-            <button type="submit" disabled={isSaving || !name.trim()}
-              className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
-              {isSaving ? 'Saving…' : 'Save'}
-            </button>
-            <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px]">Cancel</button>
-          </div>
-        </form>
-      </div>
-    </div>
+    <Modal title={initial ? 'Rename the dashboard' : 'New dashboard'} onClose={onClose} dirty={name !== (initial?.name ?? '')}
+      footer={<>
+        <Btn kind="main" busy={isSaving} disabled={!ready} onClick={() => onSave(name.trim())}>{initial ? 'Save the name' : 'Make the dashboard'}</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <Field label="Name">
+        <input value={name} onChange={e => setName(e.target.value)} autoFocus maxLength={100} className={inputCls} placeholder="Kitchen"
+          onKeyDown={e => { if (e.key === 'Enter' && ready && !isSaving) onSave(name.trim()) }} />
+      </Field>
+      <ErrorNote error={error} />
+    </Modal>
   )
 }
 
-// ── Add widget modal ────────────────────────────────────────────
+// ── Add a card ──────────────────────────────────────────────────
 
-export function AddWidgetModal({ venueId, api, me, primaryGroup, onClose, onSave, isSaving }) {
-  // Every widget type, grouped, with the page's own group first. Types the
-  // person can't see (no view on the widget's module) aren't offered.
+export function AddWidgetModal({ venueId, api, me, primaryGroup, onClose, onSave, isSaving, error }) {
+  // Every kind of card, grouped, with the page's own group first. Kinds the
+  // person can't see (no view on the card's module) aren't offered.
   const groups = [...WIDGET_GROUPS]
     .sort((a, b) => (b.key === primaryGroup) - (a.key === primaryGroup))
     .map(g => ({ ...g, types: WIDGET_TYPES.filter(t => t.group === g.key && canUseWidget(t, me)) }))
@@ -90,7 +75,7 @@ export function AddWidgetModal({ venueId, api, me, primaryGroup, onClose, onSave
   const available = groups.flatMap(g => g.types)
   const hiddenCount = WIDGET_TYPES.length - available.length
 
-  const [widgetType, setWidgetType] = useState(available[0]?.key ?? '')
+  const [widgetType, setWidgetType] = useState('')   // nothing picked: Add it never adds one nobody chose
   const [templateId, setTemplateId] = useState('')
   const [titleOverride, setTitleOverride] = useState('')
   const meta = WIDGET_TYPE_BY_KEY[widgetType]
@@ -102,114 +87,75 @@ export function AddWidgetModal({ venueId, api, me, primaryGroup, onClose, onSave
     enabled: !!venueId && available.some(w => w.needsChecklist),
   })
 
-  useEffect(() => {
-    if (!widgetType && available.length) setWidgetType(available[0].key)
-  }, [available, widgetType])
+  const asksRef = useRef(null)
+  useEffect(() => { asksRef.current?.scrollIntoView({ block: 'nearest' }) }, [widgetType])
 
   useEffect(() => {
     if (needsChecklist && !templateId && templates.length) setTemplateId(templates[0].id)
   }, [needsChecklist, templates, templateId])
 
-  function submit(e) {
-    e.preventDefault()
-    if (!widgetType || (needsChecklist && !templateId)) return
-    onSave({
-      widget_type: widgetType,
-      checklist_template_id: needsChecklist ? templateId : null,
-      title_override: titleOverride.trim() || null,
-    })
-  }
+  const ready = meta && (!needsChecklist || templateId)
+  const save = () => onSave({
+    widget_type: widgetType,
+    checklist_template_id: needsChecklist ? templateId : null,
+    title_override: titleOverride.trim() || null,
+  })
+
+  // What the picked kind asks for, right under it: at the foot of a long list nobody saw it.
+  const asks = meta && (
+    <div ref={asksRef} className="sm:col-span-2 rounded-lg bg-muted px-3 py-3 space-y-3" data-testid="dash-card-asks">
+      {needsChecklist && (
+        <Field label="Which checklist">
+          {templates.length ? <Pick value={templateId} onChange={setTemplateId} className="w-full" options={templates.map(t => ({ value: t.id, label: t.name }))} />
+            : <p className="text-sm">This venue has no checklists yet. Make one on the Checklists page first.</p>}
+        </Field>
+      )}
+      <Field label="A name of your own" hint="Empty: the one shown in grey.">
+        <input value={titleOverride} onChange={e => setTitleOverride(e.target.value)} maxLength={200} className={inputCls}
+          placeholder={needsChecklist ? (templates.find(t => t.id === templateId)?.name ?? '') : meta.defaultTitle} />
+      </Field>
+    </div>
+  )
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Add widget</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        <form onSubmit={submit} className="space-y-4">
-          {available.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              You don't have access to any of the areas widgets show (H&amp;S, menus, cash, rota).
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {groups.map(g => (
-                <div key={g.key}>
-                  <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{g.label}</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {g.types.map(wt => {
-                      const Icon = wt.icon
-                      return (
-                        <button key={wt.key} type="button" onClick={() => setWidgetType(wt.key)}
-                          aria-pressed={widgetType === wt.key}
-                          className={cn(
-                            'w-full flex items-center gap-2.5 border rounded-xl px-3 py-2.5 text-sm font-medium text-left touch-manipulation min-h-[48px]',
-                            widgetType === wt.key ? 'border-primary bg-primary/5 text-primary' : 'hover:bg-accent',
-                          )}>
-                          <Icon className="w-4 h-4 shrink-0" /> <span className="min-w-0">{wt.label}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-              {hiddenCount > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  {hiddenCount === 1 ? 'One widget isn\'t' : `${hiddenCount} widgets aren't`} listed because you don't have access to the area {hiddenCount === 1 ? 'it shows' : 'they show'}.
-                </p>
-              )}
-            </div>
-          )}
-
-          {needsChecklist && (
-            <div>
-              <label className="block text-sm font-medium mb-1">Checklist *</label>
-              {templates.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No checklists set up for this venue yet — create one on the Checklists page first.
-                </p>
-              ) : (
-                <select value={templateId} onChange={e => setTemplateId(e.target.value)}
-                  className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]">
-                  {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </select>
-              )}
-            </div>
-          )}
-
-          {meta && (
-            <div>
-              <label className="block text-sm font-medium mb-1">Card title (optional)</label>
-              <input value={titleOverride} onChange={e => setTitleOverride(e.target.value)}
-                placeholder={needsChecklist
-                  ? (templates.find(t => t.id === templateId)?.name ?? '')
-                  : meta.defaultTitle}
-                className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[44px]" />
-            </div>
-          )}
-
-          <div className="flex gap-2 pt-2">
-            <button type="submit" disabled={isSaving || !meta || (needsChecklist && !templateId)}
-              className="flex-1 bg-primary text-primary-foreground rounded px-4 py-2 text-sm font-medium min-h-[44px] disabled:opacity-50">
-              {isSaving ? 'Adding…' : 'Add widget'}
-            </button>
-            <button type="button" onClick={onClose} className="px-4 py-2 border rounded text-sm min-h-[44px]">Cancel</button>
+    <Modal title="Add a card" onClose={onClose} dirty={false} wide
+      footer={<>
+        {error && <div className="basis-full"><ErrorNote error={error} /></div>}
+        <Btn kind="main" busy={isSaving} disabled={!ready} onClick={save} data-testid="dash-card-add">Add it</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+        {!meta && available.length > 0 && <span className="text-sm text-muted-foreground">Pick a card first.</span>}
+      </>}>
+      {!available.length && <p className="text-sm">Your role doesn&apos;t open any of the areas cards show.</p>}
+      {groups.map(g => (
+        <Field key={g.key} group label={g.label}>
+          <div className="grid sm:grid-cols-2 gap-2 grid-flow-dense">
+            {g.types.map(({ key, label, icon: Icon }) => (
+              <Fragment key={key}>
+                {/* kit-ok: a tile that picks one kind of card */}
+                <button type="button" onClick={() => setWidgetType(key)} aria-pressed={widgetType === key}
+                  className={cn('flex items-center gap-2.5 border rounded-lg px-3 min-h-[48px] text-sm font-medium text-left touch-manipulation',
+                    widgetType === key ? 'bg-foreground text-background border-foreground' : 'bg-background hover:border-foreground/40')}>
+                  <Icon className="w-4 h-4 shrink-0" /> {label}
+                </button>
+                {widgetType === key && asks}
+              </Fragment>
+            ))}
           </div>
-        </form>
-      </div>
-    </div>
+        </Field>
+      ))}
+      {available.length > 0 && hiddenCount > 0 && (
+        <p className="text-sm text-muted-foreground">{hiddenCount} more {hiddenCount === 1 ? 'needs an area' : 'need areas'} your role doesn&apos;t open.</p>
+      )}
+    </Modal>
   )
 }
 
-// ── One widget card ──────────────────────────────────────────────
-
-const MIN_COL_SPAN = 1
+// ── One card ─────────────────────────────────────────────────────
 
 function WidgetCard({
   widget, venueId, ctx, editing, columnCount, me,
   onRemove, onMoveUp, onMoveDown, isFirst, isLast,
-  onResizeWidth, onResizeRows, onSetting, onRename, isRenaming,
+  onResizeWidth, onResizeRows, onSetting, onRename, isRenaming, isNew, isRemoving, removeError, onKeep, isSaving, saveError,
 }) {
   const isChecklist = widget.widget_type === 'checklist'
   const meta  = WIDGET_TYPE_BY_KEY[widget.widget_type] ?? { label: widget.widget_type, icon: LayoutGrid, defaultTitle: widget.widget_type }
@@ -218,8 +164,6 @@ function WidgetCard({
   const allowed = !!me && canUseWidget(meta, me)
   const defaultTitle = isChecklist ? widget.checklist_name : meta.defaultTitle
   const title = widget.title_override || defaultTitle
-  const Icon  = meta.icon
-
   const template = isChecklist
     ? { id: widget.checklist_template_id, name: widget.checklist_name, frequency: widget.checklist_frequency }
     : null
@@ -227,125 +171,45 @@ function WidgetCard({
   // Handed up by ChecklistRunPanel (via its hideHeader mode) so Tick all
   // can live in this card's own title bar (ChecklistHeaderAction).
   const [checklistState, setChecklistState] = useState(null)
+  const [optionsOpen, setOptionsOpen] = useState(false)
 
   const colSpan  = Math.min(widget.col_span ?? 1, columnCount)
   const rows     = rowSpanFor(widget.height_px ?? 480)
 
+  // What this kind of card can show or leave out (meta.options), kept in
+  // hs_dashboard_widgets.settings. In a window: a narrow card has no room for
+  // the words. The whole object is saved, so one switch at a time.
+  const settings = meta.options?.length > 0 && <>
+    <Btn onClick={() => setOptionsOpen(true)} data-testid="dash-card-options"><SlidersHorizontal className="w-4 h-4" /> What it shows</Btn>
+    {optionsOpen && (
+      <Modal title={'What ' + title + ' shows'} onClose={() => setOptionsOpen(false)} dirty={false}
+        footer={<Btn kind="main" onClick={() => setOptionsOpen(false)}>Done</Btn>}>
+        {meta.options.map(opt => (
+          <div key={opt.key} className="flex items-center gap-3">
+            <span className="flex-1 min-w-0 text-sm"><span className="font-medium">{opt.label}</span>{opt.hint && <span className="block text-muted-foreground">{opt.hint}</span>}</span>
+            <Switch words checked={!!widget.settings?.[opt.key]} label={opt.label} disabled={isSaving} onChange={v => onSetting(opt.key, v)} />
+          </div>
+        ))}
+        <ErrorNote error={saveError} />
+      </Modal>
+    )}
+  </>
+
   return (
-    <div
-      style={{ gridColumn: `span ${colSpan}`, gridRow: `span ${rows}` }}
-      className={cn(
-        'border rounded-xl bg-background shadow-sm overflow-hidden flex flex-col',
-        editing && 'ring-1 ring-primary/30 border-dashed',
-      )}>
-      <div className="flex items-center gap-2 px-4 py-3 section-head">
-        <span className="w-8 h-8 shrink-0 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-          <Icon className="w-4 h-4" />
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className="block text-sm font-semibold truncate">{title}</span>
-          {isChecklist && (
-            <span className="block text-xs text-muted-foreground">{FREQUENCY_LABELS[widget.checklist_frequency]}</span>
-          )}
-        </span>
-        {meta.HeaderValue && !editing && allowed && (
-          <meta.HeaderValue widget={widget} venueId={venueId} ctx={ctx} />
-        )}
-        {isChecklist && !editing && allowed && <ChecklistHeaderAction state={checklistState} />}
-        {editing && (
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button type="button" onClick={onMoveUp} disabled={isFirst}
-              className="w-8 h-8 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Move widget earlier">
-              <ChevronUp className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={onMoveDown} disabled={isLast}
-              className="w-8 h-8 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Move widget later">
-              <ChevronDown className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={onRemove}
-              className="w-8 h-8 flex items-center justify-center rounded hover:bg-accent text-destructive touch-manipulation"
-              aria-label="Remove widget">
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {editing && (
-        <TitleRename
-          title={title}
-          defaultTitle={defaultTitle}
-          isCustom={!!widget.title_override}
-          maxLength={200}
-          isSaving={isRenaming}
-          onSave={onRename}
-        />
-      )}
-
-      {editing && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2 border-b bg-muted/10 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground">Width</span>
-            <button type="button" onClick={() => onResizeWidth(-1)} disabled={colSpan <= MIN_COL_SPAN}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Narrower">
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-10 text-center font-medium">{colSpan}/{columnCount}</span>
-            <button type="button" onClick={() => onResizeWidth(1)} disabled={colSpan >= columnCount}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Wider">
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground">Height</span>
-            <button type="button" onClick={() => onResizeRows(rows - 1)} disabled={rows <= MIN_ROWS}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Shorter">
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-16 text-center font-medium">{rows} rows</span>
-            <button type="button" onClick={() => onResizeRows(rows + 1)} disabled={rows >= MAX_ROWS}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Taller">
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Per-type display options (widget type meta `options`, saved to
-          hs_dashboard_widgets.settings). Toggles only for now. */}
-      {editing && meta.options?.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b bg-muted/10">
-          {meta.options.map(opt => {
-            const on = !!widget.settings?.[opt.key]
-            return (
-              <button key={opt.key} type="button" role="switch" aria-checked={on}
-                onClick={() => onSetting(opt.key, !on)}
-                title={opt.hint}
-                className={cn(
-                  'h-9 px-3 rounded-full border text-xs font-medium touch-manipulation transition-colors flex items-center gap-1.5',
-                  on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-accent',
-                )}>
-                {on && <Check className="w-3.5 h-3.5" />}
-                {opt.label}
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      {/* Fills whatever height the card's row span gives it; scrolls inside. */}
-      <div className={cn('flex-1 min-h-0 overflow-auto', !meta.flush && 'p-4')}>
-        {!me ? null
-          : allowed ? renderWidget({ widget, venueId, ctx, template, onChecklistState: setChecklistState, editing, onSetting })
-          : <NoAccess meta={meta} />}
-      </div>
-    </div>
+    <LayoutCard type={widget.widget_type} style={{ gridColumn: `span ${colSpan}`, gridRow: `span ${rows}` }} flush={meta.flush}
+      title={title} says={isChecklist ? FREQUENCY_LABELS[widget.checklist_frequency] : null} defaultTitle={defaultTitle} isCustom={!!widget.title_override}
+      editing={editing} from="this dashboard" isFirst={isFirst} isLast={isLast} colSpan={colSpan} columns={columnCount} rows={rows} isRenaming={isRenaming}
+      isNew={isNew} isRemoving={isRemoving} removeError={removeError} onKeep={onKeep}
+      onRename={onRename} onRemove={onRemove} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onResizeWidth={onResizeWidth} onResizeRows={onResizeRows}
+      actions={allowed && <>
+        {meta.HeaderValue && <meta.HeaderValue widget={widget} venueId={venueId} ctx={ctx} />}
+        {isChecklist && <ChecklistHeaderAction state={checklistState} />}
+      </>}
+      settings={settings}>
+      {!me ? null
+        : allowed ? renderWidget({ widget, venueId, ctx, template, onChecklistState: setChecklistState, editing, onSetting })
+        : <NoAccess meta={meta} />}
+    </LayoutCard>
   )
 }
 
@@ -356,20 +220,17 @@ export const HS_DASHBOARD_CONFIG = {
   keyPrefix:    'hs',
   // Module whose Manage permission lets someone change the layout.
   moduleKey:    'hs_dashboard',
-  title:        'H&S Dashboard',
+  title:        'H&S dashboard',
+  says:         'Checks and checklists on one screen.',
   icon:         LayoutGrid,
   primaryGroup: 'hs',
   defaultNav:   'day',
   // Optional per-config extra in the page header.
   HeaderExtra: HsSettingsButton,
-  // Venue picker only when there's a choice to make (matches Food safety / Checklists).
-  emptyText:   'No dashboards yet. Create one to start adding checklist and temperature-check widgets.',
-  emptyWidgetsText: 'No widgets on this dashboard yet. Add a checklist, the temperature-check grid, or any other widget.',
+  emptyText:   'A dashboard puts the checks you do on one screen: temperatures, checklists and the action log. Make one for the kitchen, one for the bar.',
 }
 
-export default function HSDashboard() {
-  return <DashboardPage config={HS_DASHBOARD_CONFIG} />
-}
+export default inRole('hs_dashboard', HS_DASHBOARD_CONFIG.title, () => <DashboardPage config={HS_DASHBOARD_CONFIG} />)
 
 // ── Generic dashboard page ─────────────────────────────────────
 
@@ -378,7 +239,6 @@ export function DashboardPage({ config }) {
   const qc = useQueryClient()
   const containerRef = useRef(null)
   const { apiBase, keyPrefix } = config
-  const TitleIcon = config.icon
   const nav = useDashboardNav()
   const { data: me } = useMe()
 
@@ -394,6 +254,7 @@ export function DashboardPage({ config }) {
   const [rolesFor, setRolesFor] = useState(null)
   const [confirmDeleteDash, setConfirmDeleteDash] = useState(false)
   const [addWidgetOpen, setAddWidgetOpen] = useState(false)
+  const [newId, setNewId] = useState(null) // the card just added: the page goes to it
   // Full screen: the real Fullscreen API where the browser offers it
   // (webkit-prefixed on iPad Safari), otherwise a "pseudo" full screen that
   // pins the dashboard over the whole app (fixed, above the rail).
@@ -444,7 +305,7 @@ export function DashboardPage({ config }) {
 
   // Editing the layout lists every dashboard (all=1), also those hidden from
   // the editor's own role; otherwise the ones their role sees.
-  const { data: dashboards = [] } = useQuery({
+  const { data: dashboards = [], isFetched, isFetching, error } = useQuery({
     queryKey: [`${keyPrefix}-dashboards`, venueId, editing ? 'all' : 'mine'],
     queryFn: () => api.get(`${apiBase}/dashboards?venue_id=${venueId}${editing ? '&all=1' : ''}`),
     enabled: !!venueId,
@@ -460,13 +321,17 @@ export function DashboardPage({ config }) {
   const roles = allRoles.filter(r => r.is_active !== false)
   const myRoleId = me?.effective_role?.id ?? null
 
+  // The first one, when none is open or the open one has gone. Not while the
+  // list is being read again: after Done it is an older copy for a moment, and
+  // a dashboard just made isn't in it.
   useEffect(() => {
+    if (activeDashboardId && isFetching) return
     if (!dashboards.some(d => d.id === activeDashboardId)) {
       setActiveDashboardId(dashboards[0]?.id ?? '')
     }
-  }, [dashboards, activeDashboardId])
+  }, [dashboards, activeDashboardId, isFetching])
 
-  const { data: widgets = [] } = useQuery({
+  const { data: widgets = [], isFetched: cardsRead, error: cardsError } = useQuery({
     queryKey: [`${keyPrefix}-dashboard-widgets`, activeDashboardId],
     queryFn: () => api.get(`${apiBase}/dashboards/${activeDashboardId}/widgets`),
     enabled: !!activeDashboardId,
@@ -477,15 +342,16 @@ export function DashboardPage({ config }) {
 
   const createDashboard = useMutation({
     mutationFn: name => api.post(`${apiBase}/dashboards`, { venue_id: venueId, name }),
-    onSuccess: (row) => { invalidateDashboards(); setDashModal(null); setActiveDashboardId(row.id) },
+    // Opened once it is in the list: one that isn't sends the page back to the first.
+    onSuccess: async row => { setDashModal(null); await invalidateDashboards(); setActiveDashboardId(row.id) },
   })
   const patchDashboard = useMutation({
     mutationFn: ({ id, ...body }) => api.patch(`${apiBase}/dashboards/${id}`, body),
-    onSuccess: () => { invalidateDashboards(); setDashModal(null); setRolesFor(null) },
+    onSuccess: () => { setDashModal(null); setRolesFor(null); return invalidateDashboards() },
   })
   const deleteDashboard = useMutation({
     mutationFn: id => api.delete(`${apiBase}/dashboards/${id}`),
-    onSuccess: () => { invalidateDashboards(); setConfirmDeleteDash(false); setActiveDashboardId('') },
+    onSuccess: async () => { await invalidateDashboards(); setConfirmDeleteDash(false) },
   })
   const reorderDashboards = useMutation({
     mutationFn: ids => api.put(`${apiBase}/dashboards/reorder`, { venue_id: venueId, ids }),
@@ -494,7 +360,7 @@ export function DashboardPage({ config }) {
 
   const createWidget = useMutation({
     mutationFn: body => api.post(`${apiBase}/dashboards/${activeDashboardId}/widgets`, body),
-    onSuccess: () => { invalidateWidgets(); setAddWidgetOpen(false) },
+    onSuccess: row => { setAddWidgetOpen(false); setNewId(row.id); return invalidateWidgets() },
   })
   const removeWidget = useMutation({
     mutationFn: id => api.delete(`${apiBase}/dashboards/${activeDashboardId}/widgets/${id}`),
@@ -541,231 +407,125 @@ export function DashboardPage({ config }) {
     patchWidget.mutate({ id: widget.id, [field]: value })
   }
 
+  // The last thing tried, when it failed. The windows and the questions say their own.
+  const last = lastTried(reorderDashboards, reorderWidgets, patchWidget, patchDashboard, createDashboard, deleteDashboard, createWidget, removeWidget)
+  const problem = [reorderDashboards, reorderWidgets, patchWidget].includes(last) || (last === patchDashboard && !rolesFor && !dashModal) ? last.error : null
+  // Editing marks the dashboards some roles don't see.
+  const tabs = dashboards.map(d => ({ key: d.id, label: d.name, icon: editing && d.hidden_role_ids?.length ? EyeOff : undefined }))
+  const notMine = !!myRoleId && !!activeDashboard?.hidden_role_ids?.includes(myRoleId)
+  const openDashboard = id => { setActiveDashboardId(id); setConfirmDeleteDash(false) }
+  // One filled button: Done, or adding the first card.
+  const empty = cardsRead && widgets.length === 0
+  const addCard = <Btn kind={empty ? 'main' : 'plain'} onClick={() => { createWidget.reset(); setAddWidgetOpen(true) }} data-testid="dash-add-card"><Plus className="w-4 h-4" /> Add a card</Btn>
+  const newDashboard = kind => <Btn kind={kind} onClick={() => { createDashboard.reset(); setDashModal('new') }} data-testid="dash-new"><Plus className="w-4 h-4" /> New dashboard</Btn>
+
   return (
-    <div
-      ref={containerRef}
-      className={cn(
-        'p-4 md:p-6 bg-page overflow-y-auto',
-        pseudoFullscreen ? 'fixed inset-0 z-50'
-          : nativeFullscreen ? 'w-screen h-screen'
-          : 'h-full w-full',
-      )}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <TitleIcon className="w-6 h-6 text-primary" /> {config.title}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          {canEditLayout && dashboards.length > 0 && (
-            <button type="button" onClick={() => setEditing(e => !e)}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium min-h-[44px] touch-manipulation',
-                editing ? 'bg-primary text-primary-foreground' : 'border hover:bg-accent',
-              )}>
-              {editing ? <Check className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
-              {editing ? 'Done editing' : 'Edit layout'}
-            </button>
-          )}
-          {canEditLayout && venueId && dashboards.length > 0 && (
-            <button type="button" onClick={() => setDashModal('new')}
-              className="inline-flex items-center gap-1.5 rounded-lg border hover:bg-accent px-3 py-2 text-sm font-medium min-h-[44px] touch-manipulation">
-              <Plus className="w-4 h-4" /> New dashboard
-            </button>
-          )}
-          {config.HeaderExtra && <config.HeaderExtra venueId={venueId || null} />}
-          <button type="button" onClick={toggleFullscreen} title={isFullscreen ? 'Exit full screen' : 'Full screen'}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border hover:bg-accent px-3 py-2 text-sm font-medium min-h-[44px] touch-manipulation">
-            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            {isFullscreen ? 'Exit' : 'Full screen'}
-          </button>
+    <div ref={containerRef}
+      className={cn('flex flex-col overflow-hidden bg-page',
+        pseudoFullscreen ? 'fixed inset-0 z-50' : nativeFullscreen ? 'w-screen h-screen' : 'h-full w-full')}>
+      <PageHeader title={config.title} says={editing ? 'Each change is kept as you make it.' : config.says}>
+        {!editing && config.HeaderExtra && <config.HeaderExtra venueId={venueId || null} />}
+        <Btn onClick={toggleFullscreen}>{isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}{isFullscreen ? 'Leave full screen' : 'Full screen'}</Btn>
+        {canEditLayout && dashboards.length > 0 && (editing
+          ? <Btn kind={empty ? 'plain' : 'main'} onClick={() => { setEditing(false); setNewId(null) }} data-testid="dash-edit-done"><Tick className="w-4 h-4" /> Done</Btn>
+          : <Btn onClick={() => setEditing(true)} data-testid="dash-edit"><Pencil className="w-4 h-4" /> Change the layout</Btn>)}
+      </PageHeader>
+
+      {dashboards.length > 0 && (
+        <div className="px-4 sm:px-6 pb-3 shrink-0 flex flex-wrap items-center gap-3">
+          <DashboardNav nav={nav} mode={navModeFor(widgets, WIDGET_TYPE_BY_KEY, config.defaultNav)} />
+          {(tabs.length > 1 || editing) && <Tabs value={activeDashboardId} tabs={tabs} onChange={openDashboard} label="Dashboards" testid="dash-tabs" />}
+          {editing && newDashboard('plain')}
         </div>
-      </div>
+      )}
 
-      {/* Date navigator and dashboard tabs share one row (from sm up). The tabs
-          scroll sideways if they run out of room rather than wrapping below. */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 mb-5">
-        <DashboardNav nav={nav} mode={navModeFor(widgets, WIDGET_TYPE_BY_KEY, config.defaultNav)} />
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10 space-y-4">
+        <ErrorNote error={error || cardsError || problem} />
+        {venueId && !error && !cardsError && (!isFetched || (activeDashboard && !cardsRead)) && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+        {/* Any dashboard with an H&S check on it: say when the venue is closed
+            that day and H&S follows opening days (hs_settings). */}
+        {venueId && hasHsDayWidget(widgets) && <ClosedDayNotice venueId={venueId} date={nav.date} />}
 
-        {dashboards.length > 0 && (
-          <div className="flex-1 flex items-center gap-1 overflow-x-auto min-w-0">
-            {dashboards.map(d => {
-              // Editing: mark the dashboards some roles don't see (and those
-              // hidden from the editor's own role, shown only while editing).
-              const hidden = editing && (d.hidden_role_ids?.length ?? 0) > 0
-              const fromMe = hidden && !!myRoleId && d.hidden_role_ids.includes(myRoleId)
-              return (
-                <button key={d.id} type="button" onClick={() => setActiveDashboardId(d.id)}
-                  data-testid="dash-tab" data-hidden={hidden ? '1' : undefined} data-hidden-from-me={fromMe ? '1' : undefined}
-                  title={d.name + (fromMe ? ' (hidden from your role: you see it while editing the layout)' : hidden ? ' (' + visibilityText(d.hidden_role_ids, roles) + ')' : '')}
-                  className={cn(
-                    'w-36 shrink-0 px-3 py-1.5 rounded-md text-sm font-medium truncate text-center transition-colors touch-manipulation inline-flex items-center justify-center gap-1',
-                    d.id === activeDashboardId ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent',
-                    fromMe && 'opacity-70',
-                  )}>
-                  {hidden && <EyeOff className="w-3.5 h-3.5 shrink-0" />}
-                  <span className="truncate">{d.name}</span>
-                </button>
-              )
-            })}
-            {editing && (
-              <button type="button" onClick={() => setDashModal('new')}
-                className="w-9 h-9 shrink-0 flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent touch-manipulation"
-                aria-label="Add dashboard">
-                <Plus className="w-4 h-4" />
-              </button>
+        {editing && activeDashboard && (
+          <section className="rounded-xl bg-muted px-4 py-3 space-y-2" data-testid="dash-editing">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h2 className="text-base font-extrabold mr-auto">{activeDashboard.name}</h2>
+              <Steps label="Columns" value={columnCount} less="Fewer columns" more="More columns" atLeast={columnCount <= 1} atMost={columnCount >= 6}
+                onLess={() => setColumnCount(-1)} onMore={() => setColumnCount(1)} />
+              {addCard}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Btn onClick={() => { patchDashboard.reset(); setDashModal(activeDashboard) }}><Pencil className="w-4 h-4" /> Rename</Btn>
+              <Btn onClick={() => { patchDashboard.reset(); setRolesFor(activeDashboard) }} data-testid="dash-roles"><Users className="w-4 h-4" /> Seen by: {seenByWords(activeDashboard.hidden_role_ids, roles)}</Btn>
+              {dashboards.length > 1 && <>
+                <Btn onClick={() => moveDashboard(-1)} disabled={activeIdx <= 0}><ArrowLeft className="w-4 h-4" /> Earlier</Btn>
+                <Btn onClick={() => moveDashboard(1)} disabled={activeIdx < 0 || activeIdx >= dashboards.length - 1}>Later <ArrowRight className="w-4 h-4" /></Btn>
+              </>}
+              {!confirmDeleteDash && <Btn kind="quiet" onClick={() => { deleteDashboard.reset(); setConfirmDeleteDash(true) }}>Delete this dashboard</Btn>}
+            </div>
+            {notMine && <p className="text-sm text-amber-800">Your own role doesn&apos;t see this one: it is here because you are changing the layout.</p>}
+            {confirmDeleteDash && (
+              <Ask title={'Delete ' + activeDashboard.name + '?'} text={'It goes for everyone, with ' + countCards(widgets.length) + ' on it. What the cards show is kept.'} yes="Yes, delete it" no="Keep it"
+                busy={deleteDashboard.isPending} error={deleteDashboard.error} onYes={() => deleteDashboard.mutate(activeDashboard.id)} onNo={() => setConfirmDeleteDash(false)} testid="dash-delete-ask" />
             )}
+          </section>
+        )}
+
+        {venueId && isFetched && !error && dashboards.length === 0 && (
+          <EmptyPage icon={config.icon} title="No dashboards yet" text={canEditLayout ? config.emptyText : 'Someone with Manage on this page can make one.'}>
+            {canEditLayout && newDashboard('main')}
+          </EmptyPage>
+        )}
+        {activeDashboard && cardsRead && !cardsError && widgets.length === 0 && (
+          <EmptyPage icon={config.icon} title={'Nothing on ' + activeDashboard.name + ' yet'} text={canEditLayout ? 'Add a card for each thing you want to see here.' : 'Someone with Manage on this page can add cards to it.'}>
+            {canEditLayout && !editing && addCard}
+          </EmptyPage>
+        )}
+        {/* Always exactly column_count columns, shrinking to fit the screen, so
+            the layout somebody built (two half-width cards side by side) is kept
+            on a narrower tablet. Rows are a fixed unit (lib/dashboardGrid.js) and
+            a card spans as many as its height needs, with dense packing so
+            shorter cards fill in beside a tall one. */}
+        {widgets.length > 0 && (
+          <div style={{ ...gridStyle(columnCount), ...(editing && growingRows) }}>
+            {widgets.map((w, idx) => (
+              <WidgetCard
+                key={w.id}
+                widget={w}
+                venueId={venueId}
+                ctx={nav.ctx}
+                editing={editing}
+                columnCount={columnCount}
+                me={me}
+                isFirst={idx === 0}
+                isLast={idx === widgets.length - 1}
+                onMoveUp={() => moveWidget(idx, -1)}
+                onMoveDown={() => moveWidget(idx, 1)}
+                onRemove={() => removeWidget.mutate(w.id)}
+                isNew={w.id === newId}
+                isRemoving={removeWidget.isPending && removeWidget.variables === w.id}
+                removeError={removeWidget.variables === w.id ? removeWidget.error : null}
+                onKeep={removeWidget.reset}
+                isSaving={patchWidget.isPending}
+                saveError={patchWidget.variables?.id === w.id ? patchWidget.error : null}
+                onResizeWidth={delta => resizeWidget(w, 'col_span', Math.min(columnCount, Math.max(1, (w.col_span ?? 1) + delta)))}
+                onResizeRows={rows => resizeWidget(w, 'height_px', heightForRows(Math.min(MAX_ROWS, Math.max(MIN_ROWS, rows))))}
+                onSetting={(key, value) => patchWidget.mutate({ id: w.id, settings: { ...(w.settings ?? {}), [key]: value } })}
+                onRename={title_override => patchWidget.mutate({ id: w.id, title_override })}
+                isRenaming={patchWidget.isPending && patchWidget.variables?.id === w.id && 'title_override' in (patchWidget.variables ?? {})}
+              />
+            ))}
           </div>
         )}
       </div>
 
-      {/* Any dashboard with an H&S check on it: say when the venue is closed
-          that day and H&S follows opening days (hs_settings). */}
-      {venueId && hasHsDayWidget(widgets) && <ClosedDayNotice venueId={venueId} date={nav.date} className="mb-4" />}
-
-      {!venueId ? (
-        <p className="text-muted-foreground text-sm py-12 text-center">Select a venue to begin.</p>
-      ) : dashboards.length === 0 ? (
-        <div className="border rounded-xl p-10 text-center">
-          <TitleIcon className="w-8 h-8 text-muted-foreground mx-auto mb-3" />
-          {canEditLayout ? (
-            <>
-              <p className="text-muted-foreground text-sm mb-4">{config.emptyText}</p>
-              <button type="button" onClick={() => setDashModal('new')}
-                className="inline-flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] touch-manipulation">
-                <Plus className="w-4 h-4" /> Create dashboard
-              </button>
-            </>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              No dashboards here yet. Someone with Manage access to this dashboard can set one up.
-            </p>
-          )}
-        </div>
-      ) : (
-        <>
-          {editing && activeDashboard && (
-            <div className="flex flex-wrap items-center gap-1.5 mb-4 text-xs">
-              <span className="text-muted-foreground mr-1">Editing "{activeDashboard.name}":</span>
-              <button type="button" onClick={() => moveDashboard(-1)} disabled={activeIdx <= 0}
-                className="w-7 h-7 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-                aria-label="Move dashboard earlier">
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <button type="button" onClick={() => moveDashboard(1)} disabled={activeIdx < 0 || activeIdx >= dashboards.length - 1}
-                className="w-7 h-7 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-                aria-label="Move dashboard later">
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-              <button type="button" onClick={() => setDashModal(activeDashboard)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded hover:bg-accent touch-manipulation">
-                <Pencil className="w-3.5 h-3.5" /> Rename
-              </button>
-              <button type="button" onClick={() => setRolesFor(activeDashboard)} data-testid="dash-roles"
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded hover:bg-accent touch-manipulation max-w-[16rem]">
-                <Users className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Seen by: {visibilityText(activeDashboard.hidden_role_ids, roles)}</span>
-              </button>
-              <span className="w-px h-5 bg-border mx-1" />
-              <span className="text-muted-foreground">Columns</span>
-              <button type="button" onClick={() => setColumnCount(-1)} disabled={columnCount <= 1}
-                className="w-7 h-7 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-                aria-label="Fewer columns">
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span className="w-4 text-center font-medium">{columnCount}</span>
-              <button type="button" onClick={() => setColumnCount(1)} disabled={columnCount >= 6}
-                className="w-7 h-7 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-                aria-label="More columns">
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-              <span className="w-px h-5 bg-border mx-1" />
-              {confirmDeleteDash ? (
-                <>
-                  <button type="button" onClick={() => deleteDashboard.mutate(activeDashboard.id)} disabled={deleteDashboard.isPending}
-                    className="px-2.5 py-1.5 bg-destructive text-destructive-foreground rounded font-medium touch-manipulation">
-                    Confirm delete
-                  </button>
-                  <button type="button" onClick={() => setConfirmDeleteDash(false)}
-                    className="px-2.5 py-1.5 border rounded touch-manipulation">Cancel</button>
-                </>
-              ) : (
-                <button type="button" onClick={() => setConfirmDeleteDash(true)}
-                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded hover:bg-accent text-destructive touch-manipulation">
-                  <Trash2 className="w-3.5 h-3.5" /> Delete dashboard
-                </button>
-              )}
-            </div>
-          )}
-
-          {editing && (
-            <div className="flex justify-end mb-3">
-              <button type="button" onClick={() => setAddWidgetOpen(true)}
-                className="inline-flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] touch-manipulation">
-                <Plus className="w-4 h-4" /> Add widget
-              </button>
-            </div>
-          )}
-
-          {widgets.length === 0 ? (
-            <div className="border rounded-xl p-10 text-center">
-              {canEditLayout ? (
-                <>
-                  <p className="text-muted-foreground text-sm mb-4">
-                    {config.emptyWidgetsText}
-                  </p>
-                  <button type="button" onClick={() => setAddWidgetOpen(true)}
-                    className="inline-flex items-center gap-2 bg-primary text-primary-foreground rounded-lg px-4 py-2 text-sm font-medium min-h-[44px] touch-manipulation">
-                    <Plus className="w-4 h-4" /> Add widget
-                  </button>
-                </>
-              ) : (
-                <p className="text-muted-foreground text-sm">
-                  Nothing on this dashboard yet. Someone with Manage access to this dashboard can add widgets.
-                </p>
-              )}
-            </div>
-          ) : (
-            <div>
-              {/* Always exactly column_count columns, shrinking to fit the
-                  screen, so the layout the operator built (e.g. two
-                  half-width widgets side by side) is kept on a narrower
-                  tablet. Rows are a fixed unit (lib/dashboardGrid.js) and
-                  a widget spans as many as its height needs, with dense
-                  packing so shorter widgets fill in beside a tall one. */}
-              <div style={gridStyle(columnCount)}>
-                {widgets.map((w, idx) => (
-                  <WidgetCard
-                    key={w.id}
-                    widget={w}
-                    venueId={venueId}
-                    ctx={nav.ctx}
-                    editing={editing}
-                    columnCount={columnCount}
-                    me={me}
-                    isFirst={idx === 0}
-                    isLast={idx === widgets.length - 1}
-                    onMoveUp={() => moveWidget(idx, -1)}
-                    onMoveDown={() => moveWidget(idx, 1)}
-                    onRemove={() => removeWidget.mutate(w.id)}
-                    onResizeWidth={delta => resizeWidget(w, 'col_span', Math.min(columnCount, Math.max(1, (w.col_span ?? 1) + delta)))}
-                    onResizeRows={rows => resizeWidget(w, 'height_px', heightForRows(Math.min(MAX_ROWS, Math.max(MIN_ROWS, rows))))}
-                    onSetting={(key, value) => patchWidget.mutate({ id: w.id, settings: { ...(w.settings ?? {}), [key]: value } })}
-                    onRename={title_override => patchWidget.mutate({ id: w.id, title_override })}
-                    isRenaming={patchWidget.isPending && patchWidget.variables?.id === w.id && 'title_override' in (patchWidget.variables ?? {})}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </>
-      )}
-
       {rolesFor && (
         <RoleVisibilityModal
-          title="Who can see this dashboard"
-          hint={'Untick a role to hide "' + rolesFor.name + '" from it. A role made later sees it until it is unticked here.'}
-          note="People who can edit this page's layout still see every dashboard while editing. Hiding a dashboard doesn't take away the widgets' data: each widget still needs its own area's access."
+          title={'Who can see ' + rolesFor.name}
+          note="People who can change the layout still see every dashboard while they do. A card also needs its own area: hiding the dashboard doesn't take that away."
           hiddenRoleIds={rolesFor.hidden_role_ids}
           roles={roles}
+          error={patchDashboard.error}
           onClose={() => setRolesFor(null)}
           onSave={hidden_role_ids => patchDashboard.mutate({ id: rolesFor.id, hidden_role_ids })}
           isSaving={patchDashboard.isPending}
@@ -776,6 +536,7 @@ export function DashboardPage({ config }) {
         <DashboardModal
           initial={dashModal === 'new' ? null : dashModal}
           isSaving={createDashboard.isPending || patchDashboard.isPending}
+          error={dashModal === 'new' ? createDashboard.error : patchDashboard.error}
           onClose={() => setDashModal(null)}
           onSave={name => dashModal === 'new'
             ? createDashboard.mutate(name)
@@ -790,6 +551,7 @@ export function DashboardPage({ config }) {
           me={me}
           primaryGroup={config.primaryGroup}
           isSaving={createWidget.isPending}
+          error={createWidget.error}
           onClose={() => setAddWidgetOpen(false)}
           onSave={body => createWidget.mutate(body)}
         />

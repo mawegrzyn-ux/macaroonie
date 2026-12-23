@@ -14,11 +14,13 @@
 
 import { useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
-import { paramWords, filterValueOk, blankValue as blank } from '@shared/reports/build.js'
-import { Modal } from '@/components/staff/shared'
+import { inputLabel, paramWords, filterValueOk, blankValue as blank } from '@shared/reports/build.js'
+import { Btn, Modal } from '@/components/kit'
 import PeriodPicker from '@/components/reports/PeriodPicker'
 import VenuesPicker from '@/components/reports/VenuesPicker'
 import ValueInput from '@/components/reports/ValueInput'
+import { ChoiceButton } from '@/components/reports/shared'
+import { capital } from '@/components/reports/reportWords'
 
 // A filter that asks each time: a button saying what it is set to, and a
 // window to change it. Nothing picked means every row.
@@ -34,32 +36,18 @@ function ValueChoice({ catalogue, input, value, onChange, currency }) {
   const ok = blank(draft) || filterValueOk(type, input.bucket, input.op, draft)
   return (
     <>
-      <button type="button" onClick={show} aria-label={input.label + ': ' + words} data-testid="value-choice-button" data-key={input.key}
-        className="inline-flex items-center gap-2 min-h-[48px] px-3 py-1.5 rounded-lg border bg-background text-sm text-left touch-manipulation hover:bg-muted max-w-full">
-        <SlidersHorizontal className="w-4 h-4 text-muted-foreground shrink-0" />
-        <span className="min-w-0">
-          <span className="block text-[11px] leading-tight text-muted-foreground">{input.label}</span>
-          <span className="block font-medium leading-tight break-words">{words}</span>
-        </span>
-      </button>
+      <ChoiceButton icon={SlidersHorizontal} label={input.label} words={capital(words)} onClick={show} data-testid="value-choice-button" data-key={input.key} />
       {open && (
-        <Modal title={input.label} onClose={() => setOpen(false)}
+        <Modal title={input.label} onClose={() => setOpen(false)} dirty={JSON.stringify(draft) !== JSON.stringify(value)}
           footer={(
             <>
-              <button type="button" disabled={!ok} onClick={() => { onChange(blank(draft) ? null : draft); setOpen(false) }} data-testid="value-choice-apply"
-                className="h-12 px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
-                Show
-              </button>
-              {!blank(value) && (
-                <button type="button" onClick={() => { onChange(null); setOpen(false) }} data-testid="value-choice-clear"
-                  className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation hover:bg-muted">
-                  Show everything
-                </button>
-              )}
+              <Btn kind="main" disabled={!ok} onClick={() => { onChange(blank(draft) ? null : draft); setOpen(false) }} data-testid="value-choice-apply">Show</Btn>
+              {!blank(value) && <Btn onClick={() => { onChange(null); setOpen(false) }} data-testid="value-choice-clear">Show everything</Btn>}
+              <Btn kind="quiet" onClick={() => setOpen(false)}>Cancel</Btn>
             </>
           )}>
           <ValueInput kind={input.kind} shape={input.shape} type={type} labels={input.field?.labels} value={draft} onChange={setDraft} label={input.label} />
-          <p className="text-[11px] text-muted-foreground">Leave it empty to show everything.</p>
+          <p className="text-sm text-muted-foreground">Leave it empty to show everything.</p>
         </Modal>
       )}
     </>
@@ -67,18 +55,14 @@ function ValueChoice({ catalogue, input, value, onChange, currency }) {
 }
 
 export default function ParamInputs({ catalogue, inputs, values, onChange, venues = [], today, currency }) {
-  // A report's one period is "Period" and its venues "Venues"; a name of its
-  // own, or the field's when there are two, says which is which.
-  const count = type => inputs.filter(i => i.type === type).length
-  const labelOf = (i, usual) => (i.named || count(i.type) > 1 ? i.label : usual)
   return (
     <>
       {inputs.map(i => {
         const value = values[i.key]
-        if (i.type === 'period') return <PeriodPicker key={i.key} label={labelOf(i, 'Period')} value={value} today={today} onChange={v => onChange(i.key, v)} />
+        if (i.type === 'period') return <PeriodPicker key={i.key} label={inputLabel(inputs, i)} value={value} today={today} onChange={v => onChange(i.key, v)} />
         if (i.type === 'venues') {
           if (venues.length < 2) return null
-          return <VenuesPicker key={i.key} label={labelOf(i, 'Venues')} venues={venues} value={value} onChange={v => onChange(i.key, v)} />
+          return <VenuesPicker key={i.key} label={inputLabel(inputs, i)} venues={venues} value={value} onChange={v => onChange(i.key, v)} />
         }
         if (!catalogue || !i.subject) return null
         return <ValueChoice key={i.key} catalogue={catalogue} input={i} value={value} onChange={v => onChange(i.key, v)} currency={currency} />

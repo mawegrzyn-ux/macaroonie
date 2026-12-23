@@ -21,9 +21,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, X, Loader2 } from 'lucide-react'
+import { ExternalLink, Loader2 } from 'lucide-react'
 import { format, parseISO } from 'date-fns'
-import { cn } from '@/lib/utils'
+import { Btn, Modal, btnCls } from '@/components/kit'
 import { usePermission } from '@/hooks/usePermission'
 import { TempChecksTable, HoldChecksTable, CookingChecksPanel, DeliveryChecksPanel, CorrectiveActionsPanel } from '@/components/foodSafety/shared'
 import { ChecklistRunPanel } from '@/components/checklists/shared'
@@ -140,29 +140,46 @@ export function FormSheet({ form, venueId, date, onClose, onSaved, linkFor }) {
     if (wagesDirty.current && !wages.dirty && !wages.saving) addSaved('Wages saved', 'wages')
     wagesDirty.current = !!wages.dirty
   }, [form.form, wages, addSaved])
-  const close = () => (unsaved ? setAsking(true) : finish())
+  const close = () => {
+    // Escape leaves the cursor in its box, and a cash-up figure is saved as its box is left.
+    document.activeElement?.blur?.()
+    if (unsaved) setAsking(true)
+    else finish()
+  }
   const saveAndClose = async () => { if (await wages.save()) finish() }
-  const footBtn = 'min-h-[48px] px-5 rounded-md font-medium touch-manipulation disabled:opacity-50'
+  const foot = asking ? (
+    <>
+      <p className="basis-full text-sm font-semibold" data-testid="today-unsaved">The changes to the wages aren&apos;t saved.</p>
+      <Btn kind="main" onClick={saveAndClose} busy={wages?.saving} data-testid="today-unsaved-save">Save and close</Btn>
+      <Btn onClick={() => setAsking(false)} data-testid="today-unsaved-stay">Keep editing</Btn>
+      <Btn kind="quiet" onClick={finish} data-testid="today-unsaved-discard">Close without saving</Btn>
+    </>
+  ) : (
+    <>
+      {cashUp && !day.isSubmitted && day.canSubmit
+        ? <><Btn kind="main" onClick={day.submit} busy={day.submitPending} data-testid="today-cash-submit">Send in</Btn><Btn onClick={close} data-testid="today-form-done">Done</Btn></>
+        : <Btn kind="main" onClick={close} data-testid="today-form-done">Done</Btn>}
+      {cashUp && day.isSubmitted && day.canUnsubmit && <Btn onClick={day.unsubmit} busy={day.submitPending} data-testid="today-cash-unsubmit">Open it again</Btn>}
+      {cashUp && (
+        <span className="flex items-center gap-2 min-w-0" data-testid="today-cash-state" data-status={day.status}>
+          <StatusBadge status={day.status} />
+          <SaveIndicator saving={day.saving} saved={day.saved} error={day.saveErr} />
+        </span>
+      )}
+      {cashUp && !day.isSubmitted && day.weekly && <span className="text-sm text-muted-foreground" data-testid="today-cash-weekly">The whole week is sent in at once.</span>}
+      <Go to={page.to} linkFor={page.linkFor} className={btnCls('quiet', 'ml-auto')} data-testid="today-form-page">Open the page <ExternalLink className="w-4 h-4" /></Go>
+    </>
+  )
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={close} data-testid="today-form" data-form={form.form}>
-      <div className="bg-background w-full sm:max-w-4xl max-h-[85vh] overflow-y-auto rounded-t-xl sm:rounded-xl shadow-xl"
-        onClick={e => e.stopPropagation()} role="dialog" aria-label={title}>
-        <div className="sticky top-0 z-10 bg-background border-b px-4 h-14 flex items-center gap-2">
-          <h2 className="font-semibold truncate" data-testid="today-form-title">{title}</h2>
-          <Go to={page.to} linkFor={page.linkFor} className="ml-auto shrink-0 inline-flex items-center gap-1 text-sm text-primary min-h-[48px] px-2 touch-manipulation" data-testid="today-form-page">
-            Open the full page <ExternalLink className="w-3.5 h-3.5" />
-          </Go>
-          <button type="button" onClick={close} aria-label="Close" data-testid="today-form-close"
-            className="w-12 h-12 rounded-md flex items-center justify-center hover:bg-accent touch-manipulation">
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    // Closing with wages not saved asks in the foot, with Save and close: never the window's own question.
+    <Modal title={title} onClose={close} dirty={false} wide footer={foot} testid="today-form">
+      <div data-form={form.form}>
         <FormFillProvider values={usedUp ? NO_VALUES : draft.values} marked={draft.marked}
           onChange={draft.on ? draft.change : undefined} onSaved={panelSaved}>
         {!draft.ready ? (
-          <div className="p-8 flex justify-center" data-testid="today-form-draft-loading"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+          <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" data-testid="today-form-draft-loading" />
         ) : (
-        <div className="p-3 sm:p-4">
+        <div>
           {form.form === 'temps' && <TempChecksTable venueId={venueId} date={date} />}
           {form.form === 'holds' && <HoldChecksTable venueId={venueId} date={date} />}
           {form.form === 'cooking' && <CookingChecksPanel venueId={venueId} date={date} />}
@@ -184,49 +201,8 @@ export function FormSheet({ form, venueId, date, onClose, onSaved, linkFor }) {
         </div>
         )}
         </FormFillProvider>
-        <div className="sticky bottom-0 bg-background border-t px-4 py-3 flex flex-wrap items-center justify-end gap-2">
-          {asking ? (
-            <>
-              <p className="mr-auto text-sm font-medium" data-testid="today-unsaved">The changes to the wages aren't saved.</p>
-              <button type="button" onClick={() => setAsking(false)} data-testid="today-unsaved-stay"
-                className={cn(footBtn, 'border hover:bg-accent')}>Keep editing</button>
-              <button type="button" onClick={finish} data-testid="today-unsaved-discard"
-                className={cn(footBtn, 'border text-destructive hover:bg-destructive/10')}>Close without saving</button>
-              <button type="button" onClick={saveAndClose} disabled={wages?.saving} data-testid="today-unsaved-save"
-                className={cn(footBtn, 'bg-primary text-primary-foreground')}>
-                {wages?.saving ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Save and close'}
-              </button>
-            </>
-          ) : (
-            <>
-              {cashUp && (
-                <div className="mr-auto flex items-center gap-2 min-w-0" data-testid="today-cash-state" data-status={day.status}>
-                  <StatusBadge status={day.status} />
-                  <SaveIndicator saving={day.saving} saved={day.saved} error={day.saveErr} />
-                </div>
-              )}
-              {cashUp && !day.isSubmitted && day.weekly && (
-                <span className="text-xs text-muted-foreground" data-testid="today-cash-weekly">Saved. The whole week is sent in at once.</span>
-              )}
-              {cashUp && !day.isSubmitted && day.canSubmit && (
-                <button type="button" onClick={day.submit} disabled={day.submitPending} data-testid="today-cash-submit"
-                  className={cn(footBtn, 'bg-green-600 text-white hover:bg-green-700')}>
-                  {day.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Send in'}
-                </button>
-              )}
-              {cashUp && day.isSubmitted && day.canUnsubmit && (
-                <button type="button" onClick={day.unsubmit} disabled={day.submitPending} data-testid="today-cash-unsubmit"
-                  className={cn(footBtn, 'border hover:bg-accent')}>
-                  {day.submitPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Open it again'}
-                </button>
-              )}
-              <button type="button" onClick={close} data-testid="today-form-done"
-                className="min-h-[48px] px-6 rounded-md bg-primary text-primary-foreground font-medium touch-manipulation">Done</button>
-            </>
-          )}
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -273,12 +249,9 @@ function BookingChangeWindow({ form, venueId, date, onClose, onSaved }) {
   if (!booking) {
     if (!bookings && !isError) return null
     return (
-      <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-        <div className="bg-background rounded-xl shadow-xl p-5 max-w-sm space-y-3" onClick={e => e.stopPropagation()} data-testid="booking-change-missing">
-          <p className="text-sm">That booking isn&apos;t on {day} any more. It may have been moved or cancelled.</p>
-          <button type="button" onClick={onClose} className="min-h-[48px] px-5 rounded-md bg-primary text-primary-foreground font-medium touch-manipulation">Close</button>
-        </div>
-      </div>
+      <Modal title="It isn't there any more" onClose={onClose} dirty={false} testid="booking-change-missing" footer={<Btn kind="main" onClick={onClose}>Close</Btn>}>
+        <p className="text-sm">That booking isn&apos;t on {day} now. It may have been moved or cancelled.</p>
+      </Modal>
     )
   }
   return (

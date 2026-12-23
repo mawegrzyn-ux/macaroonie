@@ -10,6 +10,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Link2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { isSales } from '@shared/cashRecon.js'
+import { rateKeys } from '@shared/amounts.js'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
@@ -54,7 +55,7 @@ const LISTS = {
     Form: ({ vals, set }) => (
       <>
         <Type vals={vals} set={set} types={INCOME_TYPES} />
-        <Field label="VAT, %"><TextInput value={String(vals.vat_rate ?? '0')} onChange={v => set({ vat_rate: v.replace(/[^0-9.]/g, '') })} className="w-28 text-right" /></Field>
+        <Field label="VAT, %"><TextInput value={String(vals.vat_rate ?? '0')} onChange={v => set({ vat_rate: rateKeys(v) })} className="w-28 text-right" /></Field>
         {parseNum(vals.vat_rate) > 0 && <Check checked={!!vals.vat_inclusive} onChange={v => set({ vat_inclusive: v })} label="The figure includes its VAT" />}
         <Check checked={!vals.exclude_from_recon} onChange={v => set({ exclude_from_recon: !v })} label="Counts in the cash-up" hint="Off, it is written down on the day and left out of every total." />
         {!vals.exclude_from_recon && (

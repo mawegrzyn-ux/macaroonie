@@ -258,7 +258,7 @@ test('search capture: the web search through Claude, only dated findings kept, d
   assert.equal((await ok(owner.get(SRC(V)))).sources.find(s => s.id === eventsS).running, true)
   const busy = await owner.post('/api/local-info/sources/' + eventsS + '/run')
   assert.equal(busy.status, 409)
-  assert.match(busy.json.error, /already running/)
+  assert.match(busy.json.error, /already looking this up/)
   await sql`UPDATE local_info_sources SET running_until = NULL WHERE id = ${eventsS}`
 
   const FOUND = [
@@ -369,11 +369,11 @@ test('typed-in events: whole group or one venue, edited and deleted; captured it
   const captured = (await items(owner, '?venue_id=' + V)).find(i => i.source_id)
   const edit = await owner.patch('/api/local-info/items/' + captured.id, { title: 'Nope' })
   assert.equal(edit.status, 422)
-  assert.match(edit.json.error, /hide it/)
+  assert.match(edit.json.error, /Hide it/)
   assert.equal((await owner.patch('/api/local-info/items/' + captured.id, { hidden: true, title: 'Nope' })).status, 422, 'hidden rides alone')
   const del = await owner.delete('/api/local-info/items/' + captured.id)
   assert.equal(del.status, 422)
-  assert.match(del.json.error, /hide it instead/)
+  assert.match(del.json.error, /Hide it instead/)
   await ok(owner.delete('/api/local-info/items/' + G))
 
   // The default range is a week back to two months ahead; asking further works, silly ranges do not.
@@ -481,7 +481,7 @@ test('an icon per capture (migration 350): saved, checked, dropped for weather, 
   // Weather takes none: a new one, a change to one, and a capture turned into one with an icon.
   const wx = await owner.post(SRC(V2), { kind: 'weather', place: 'Hertford', icon: 'storm' })
   assert.equal(wx.status, 422)
-  assert.match(wx.json.error, /weather capture has no icon/)
+  assert.match(wx.json.error, /Weather has no icon of its own/)
   const wxS = (await ok(owner.post(SRC(V2), { kind: 'weather', place: 'Hertford', enabled: false, icon: null }))).source
   assert.equal(wxS.icon, null)
   assert.equal((await owner.patch('/api/local-info/sources/' + wxS.id, { icon: 'storm' })).status, 422)

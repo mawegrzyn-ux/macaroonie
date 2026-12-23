@@ -1,6 +1,6 @@
 // The kit's list that can be put in another order (design rule 3).
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   DndContext, closestCenter, KeyboardSensor, PointerSensor, TouchSensor, useSensor, useSensors,
 } from '@dnd-kit/core'
@@ -15,8 +15,9 @@ function SortableRow({ id, children }) {
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }
   return (
     <div ref={setNodeRef} style={style} className="flex items-center gap-2 px-2 py-1.5 bg-background">
+      {/* touch-none: with any other touch-action the browser takes the move for a scroll and ends the drag. */}
       <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder"
-        className="w-11 h-11 office:w-12 office:h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation">
+        className="w-12 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-none">
         <GripVertical className="w-4 h-4" />
       </button>
       <div className="flex-1 min-w-0">{children}</div>
@@ -27,8 +28,10 @@ function SortableRow({ id, children }) {
 /** Drag-reorder list (design rule 3). Calls onReorder(ids) after a drop. */
 // `locked` (View access) shows the rows in order with no dragging.
 export function SortableRows({ items, onReorder, renderItem, locked = false }) {
-  const [order, setOrder] = useState(items)
-  useEffect(() => setOrder(items), [items])
+  // A drop is drawn at once, until the list comes back in its new order. The rows themselves are always the
+  // caller's own: a copy set in an effect is a moment late, and a box in a row then loses its cursor.
+  const [dropped, setDropped] = useState(null)   // { from: the items it was made in, order }
+  const order = dropped?.from === items ? dropped.order : items
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 5 } }),
@@ -37,7 +40,7 @@ export function SortableRows({ items, onReorder, renderItem, locked = false }) {
   function handleDragEnd({ active, over }) {
     if (!over || active.id === over.id) return
     const next = arrayMove(order, order.findIndex(i => i.id === active.id), order.findIndex(i => i.id === over.id))
-    setOrder(next)
+    setDropped({ from: items, order: next })
     onReorder(next.map(i => i.id))
   }
   if (locked) {

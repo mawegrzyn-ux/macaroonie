@@ -87,8 +87,9 @@ export function Section() {
         content leaves blank space instead of collapsing the card. This replaced an explicit{' '}
         <Mono>height: heightPx</Mono> on the body, which in turn had replaced{' '}
         <Mono>maxHeight</Mono> (a max-height let short content shrink the card below the
-        chosen size). The Overview tiles (<Mono>Dashboard.jsx</Mono>'s <Mono>TileCard</Mono>)
-        use the same grid.
+        chosen size). The Overview tiles (<Mono>Dashboard.jsx</Mono>, drawn with <Mono>LayoutCard</Mono>)
+        use the same grid. While the layout is changed the rows may grow (<Mono>growingRows</Mono> in{' '}
+        <Mono>LayoutCard.jsx</Mono>): the card&apos;s tools are extra height over the height it was given.
       </InfoBox>
       <P>
         Each widget's header row has the <Mono>section-head</Mono> class (<Mono>index.css</Mono>),

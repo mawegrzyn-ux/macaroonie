@@ -1,11 +1,12 @@
 // The kit's buttons (docs/OFFICE_UI.md, section 7). Heights come from
-// --control-h, which only the office sets (index.css); elsewhere they are 44 px.
+// --control-h, which only the office sets (index.css); elsewhere they are 48 px too.
 
-import { forwardRef } from 'react'
+import { forwardRef, useRef } from 'react'
 import { Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { answersNow } from './rules'
 
-const BASE = 'inline-flex items-center justify-center gap-2 px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0 h-[var(--control-h,2.75rem)]'
+const BASE = 'inline-flex items-center justify-center gap-2 px-4 rounded-lg text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0 h-[var(--control-h,3rem)]'
 
 const KINDS = {
   // The one thing most people came to do: one a screen.
@@ -20,10 +21,21 @@ const KINDS = {
 /** The classes of a button of this kind, for a link that is drawn as one. */
 export const btnCls = (kind = 'plain', className) => cn(BASE, KINDS[kind] || KINDS.plain, className)
 
-/** A button. `busy` shows a spinner and stops a second tap. */
-export const Btn = forwardRef(function Btn({ kind = 'plain', busy = false, disabled, type = 'button', className, title, children, ...rest }, ref) {
+/**
+ * A button. `busy` shows a spinner and stops a second tap: also the second of
+ * a fast double tap, which lands before the page has drawn it as busy (it
+ * made an event twice). A button that isn't given `busy` answers every tap.
+ */
+export const Btn = forwardRef(function Btn({ kind = 'plain', busy, disabled, type = 'button', className, title, children, onClick, ...rest }, ref) {
+  const at = useRef(0)
+  const once = e => {
+    if (!answersNow(at.current, Date.now())) return e.preventDefault()   // a submit button's second tap too
+    at.current = Date.now()
+    onClick?.(e)
+  }
   return (
-    <button ref={ref} {...rest} type={type} title={title} disabled={disabled || busy}
+    <button ref={ref} {...rest} type={type} title={title} disabled={disabled || !!busy}
+      onClick={busy === undefined ? onClick : once}
       className={btnCls(kind, className)}>
       {busy && <Loader2 className="w-4 h-4 animate-spin" />}
       {children}

@@ -16,6 +16,15 @@ import { webLink } from './links.js'
 
 export const KINDS = ['weather', 'traffic', 'events', 'incidents']
 export const KIND_LABELS = { weather: 'Weather', traffic: 'Traffic', events: 'Events', incidents: 'Incidents' }
+
+const LOOK_UP = { weather: 'Weather for ', traffic: 'Traffic around ', events: 'Events around ', incidents: 'Incidents around ' }
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 3).trimEnd() + '...' : s)
+/**
+ * A look-up's name, on the page and for Pepper: "Weather for Ware", "Events around Ware on
+ * visitherts.co.uk (markets)". The site and the words are in it: two look-ups of one kind at one place
+ * read the same without them, also in the question before one is deleted.
+ */
+export const lookUpName = s => (LOOK_UP[s.kind] || '') + s.place + (s.site ? ' on ' + s.site : '') + (s.query ? ' (' + clip(s.query, 60) + ')' : '')
 export const SEVERITIES = ['info', 'notice', 'warning']
 export const FREQUENCIES = ['daily', 'hours', 'weekly']
 

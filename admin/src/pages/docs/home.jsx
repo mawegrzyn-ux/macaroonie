@@ -223,7 +223,7 @@ export function Section() {
         <Mono>suggestionId</Mono>). Report decisions: both tables are out, with <Mono>home_pins</Mono> (layouts with nothing
         to count).
       </P>
-      <H3>Your sites (step 7c)</H3>
+      <H3>Your venues (step 7c)</H3>
       <P>
         <Mono>GET /api/ops/sites</Mono> (Manage on Venues, the level the report subjects on the task record ask):{' '}
         <Mono>sitesFor(tenantId)</Mono> in <Mono>api/src/services/sites.js</Mono>. Two queries: the group&apos;s active

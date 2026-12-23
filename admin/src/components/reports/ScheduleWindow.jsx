@@ -13,20 +13,28 @@
 // every run. People it is sent to see what is in it, whatever their own
 // access: the window says so beside who gets it.
 //
+// Each says over its parts, in one sentence, who gets what and when, as it
+// is set now (scheduleSentence() in scheduleWords.js). What is rarely needed
+// is folded, with a line that says what it is set to.
+//
 // The next email is worked out here with the server's rule, on the clock of
 // the report's venues (venueScope(), with the venues in the order the server
 // takes them: created first first), so the time shown is the time it sends.
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, X, AlertTriangle, Clock, Users } from 'lucide-react'
+import { CheckCircle2, Loader2, Plus, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { useVenues, Modal, Field, Segmented, TimeSelect, inputCls } from '@/components/staff/shared'
+import { useVenues, TimeSelect } from '@/components/staff/shared'
+import { Btn, Check, Field, IconBtn, Modal, Note, Pick, Segmented, inputCls } from '@/components/kit'
 import ParamInputs, { showsInputs } from '@/components/reports/ParamInputs'
 import { Problems, retryUnlessRefused } from '@/components/reports/shared'
+import { Fold } from '@/components/reports/builder/Fold'
+import { takeOff } from '@/components/reports/builder/once'
+import { browserZone, namesText, ordinal, scheduleSentence, whenText, zoneName } from '@/components/reports/scheduleWords'
 import {
-  normaliseTiming, timingProblem, timingText, nextRunAt, normaliseDelivery, deliveryProblem, deliveryText,
+  normaliseTiming, timingProblem, nextRunAt, normaliseDelivery, deliveryProblem,
   normaliseCondition, conditionProblem, conditionText, recipientsProblem, periodProblem, isEmail,
   ATTACH, ATTACH_LABELS, WEEKS, OP_WORDS, OPS, MAX_RECIPIENTS, DEFAULT_TIME,
 } from '@shared/reports/schedule.js'
@@ -36,68 +44,20 @@ import { todayIn } from '@shared/reports/period.js'
 import { WEEKDAYS, WEEKDAYS_LONG, NUMERIC_TYPES } from '@shared/reports/format.js'
 import { cn } from '@/lib/utils'
 
-const primaryBtn = 'inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation hover:opacity-90 disabled:opacity-50'
-const plainBtn = 'inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg border bg-background text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50'
-const checkRow = 'flex items-center gap-3 min-h-[48px] touch-manipulation cursor-pointer'
-const box = 'w-5 h-5 shrink-0 accent-[hsl(var(--primary))]'
+export { whenText, zoneName }
 
-/* ------------------------------------------------------------------ words */
-
-const browserZone = (() => {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null } catch { return null }
-})()
-
-/** A time zone's place name: "London" for Europe/London. */
-export const zoneName = tz => String(tz || '').split('/').pop().replace(/_/g, ' ')
-
-/**
- * A moment as people read it, on a clock: "Mon 16 Nov at 08:00", with the
- * year when it isn't this year, and the place when the clock isn't the
- * browser's ("Mon 16 Nov at 08:00, London time").
- */
-export function whenText(at, tz) {
-  if (!at) return null
-  const d = at instanceof Date ? at : new Date(at)
-  if (!Number.isFinite(d.getTime())) return null
-  const opts = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }
-  let zone = tz || undefined
-  let parts
-  try { parts = new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: zone }).formatToParts(d) } catch {
-    zone = undefined
-    parts = new Intl.DateTimeFormat('en-GB', opts).formatToParts(d)
-  }
-  const get = (list, t) => list.find(p => p.type === t)?.value || ''
-  let year = ''
-  try {
-    const now = new Intl.DateTimeFormat('en-GB', { year: 'numeric', timeZone: zone }).formatToParts(new Date())
-    if (get(now, 'year') !== get(parts, 'year')) year = ' ' + get(parts, 'year')
-  } catch { /* the year then stays off */ }
-  const text = get(parts, 'weekday') + ' ' + get(parts, 'day') + ' ' + get(parts, 'month') + year + ' at ' + get(parts, 'hour') + ':' + get(parts, 'minute')
-  return zone && browserZone && zone !== browserZone ? text + ', ' + zoneName(zone) + ' time' : text
-}
-
-const ordinal = n => {
-  const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th'
-  return n + s
-}
+const quiet = 'text-sm text-muted-foreground'
+const wide = 'flex w-full [&>button]:flex-1'
 const WEEK_LABELS = { first: 'First', second: 'Second', third: 'Third', fourth: 'Fourth', last: 'Last' }
 const plural = (n, one, many) => (n === 1 ? '1 ' + one : n + ' ' + many)
 
-function Note({ tone = 'amber', children, testid, icon = true }) {
-  return (
-    <p data-testid={testid}
-      className={cn('flex gap-2 rounded-lg px-3 py-2 text-xs',
-        tone === 'amber' ? 'bg-amber-50 text-amber-900 border border-amber-200' : 'bg-muted/50 text-muted-foreground border')}>
-      {icon && <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />}
-      <span>{children}</span>
-    </p>
-  )
-}
+// Something opened under the finger is brought onto the screen.
+const intoView = el => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 
 function Part({ title, children, testid }) {
   return (
     <section className="space-y-2" data-testid={testid}>
-      <h3 className="text-sm font-semibold">{title}</h3>
+      <h3 className="text-base font-extrabold">{title}</h3>
       {children}
     </section>
   )
@@ -131,7 +91,7 @@ const inServerOrder = venues => [...venues]
 
 /* ---------------------------------------------------------------- timing */
 
-function TimingPicker({ timing, onChange, tz, paused }) {
+function TimingPicker({ timing, onChange, tz }) {
   const t = timing
   const every = t.every || 'day'
   const days = Array.isArray(t.days) ? t.days : []
@@ -146,12 +106,11 @@ function TimingPicker({ timing, onChange, tz, paused }) {
   }
   const toggleDay = d => set({ days: days.includes(d) ? days.filter(x => x !== d) : [...days, d].sort((a, b) => a - b) })
   const problem = timingProblem(t)
-  const next = problem ? null : nextRunAt(normaliseTiming(t), new Date(), tz)
   const otherClock = tz && browserZone && tz !== browserZone
 
   return (
-    <Part title="When it sends" testid="sched-timing">
-      <Segmented value={every} onChange={pickEvery} testid="sched-every" className="w-full [&>button]:h-12 [&>button]:flex-1"
+    <Part title="When" testid="sched-timing">
+      <Segmented value={every} onChange={pickEvery} testid="sched-every" label="How often" className={wide}
         options={[{ value: 'day', label: 'Every day' }, { value: 'week', label: 'Chosen days' }, { value: 'month', label: 'Every month' }]} />
 
       {every === 'week' && (
@@ -161,73 +120,56 @@ function TimingPicker({ timing, onChange, tz, paused }) {
               const d = i + 1
               const onIt = days.includes(d)
               return (
+                // kit-ok: a day of the week, on or off; several can be on
                 <button key={d} type="button" onClick={() => toggleDay(d)} aria-pressed={onIt} aria-label={WEEKDAYS_LONG[i]}
                   data-testid="sched-day" data-day={d}
-                  className={cn('h-12 min-w-[48px] px-3 rounded-lg border text-sm font-medium touch-manipulation',
-                    onIt ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')}>
+                  className={cn('h-12 min-w-[52px] px-3 rounded-lg border text-sm font-medium touch-manipulation',
+                    onIt ? 'bg-foreground text-background border-foreground' : 'bg-background hover:bg-accent')}>
                   {w}
                 </button>
               )
             })}
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => set({ days: [1, 2, 3, 4, 5] })} data-testid="sched-weekdays" className={plainBtn}>Weekdays</button>
-            <button type="button" onClick={() => set({ days: [6, 7] })} data-testid="sched-weekends" className={plainBtn}>Weekends</button>
+            <Btn kind="quiet" onClick={() => set({ days: [1, 2, 3, 4, 5] })} data-testid="sched-weekdays">Just weekdays</Btn>
+            <Btn kind="quiet" onClick={() => set({ days: [6, 7] })} data-testid="sched-weekends">Just weekends</Btn>
           </div>
         </div>
       )}
 
       {every === 'month' && (
         <div className="space-y-2">
-          <Segmented value={byWeekday ? 'weekday' : 'date'} testid="sched-month-mode" className="w-full [&>button]:h-12 [&>button]:flex-1"
+          <Segmented value={byWeekday ? 'weekday' : 'date'} testid="sched-month-mode" label="Which day of the month" className={wide}
             onChange={v => set({ on: v === 'weekday' ? { week: 'first', weekday: 1 } : { day: 1 } })}
             options={[{ value: 'date', label: 'On a date' }, { value: 'weekday', label: 'On a weekday' }]} />
           {!byWeekday ? (
             <Field label="Day of the month"
               hint={typeof on.day === 'number' && on.day > 28 ? 'In a month without a ' + ordinal(on.day) + ', it sends on the month\'s last day.' : null}>
-              <select value={String(on.day ?? 1)} onChange={e => set({ on: { day: e.target.value === 'last' ? 'last' : Number(e.target.value) } })}
-                data-testid="sched-month-day" className={cn(inputCls, 'h-12')}>
-                {Array.from({ length: 31 }, (_, i) => <option key={i + 1} value={String(i + 1)}>{ordinal(i + 1)}</option>)}
-                <option value="last">The last day</option>
-              </select>
+              <Pick value={String(on.day ?? 1)} onChange={v => set({ on: { day: v === 'last' ? 'last' : Number(v) } })} data-testid="sched-month-day" className="w-full"
+                options={[...Array.from({ length: 31 }, (_, i) => ({ value: String(i + 1), label: ordinal(i + 1) })), { value: 'last', label: 'The last day' }]} />
             </Field>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               <Field label="Which one">
-                <select value={on.week || 'first'} onChange={e => set({ on: { week: e.target.value, weekday: on.weekday ?? 1 } })}
-                  data-testid="sched-month-week" className={cn(inputCls, 'h-12')}>
-                  {WEEKS.map(w => <option key={w} value={w}>{WEEK_LABELS[w]}</option>)}
-                </select>
+                <Pick value={on.week || 'first'} onChange={v => set({ on: { week: v, weekday: on.weekday ?? 1 } })} data-testid="sched-month-week" className="w-full"
+                  options={WEEKS.map(w => ({ value: w, label: WEEK_LABELS[w] }))} />
               </Field>
               <Field label="Day">
-                <select value={String(on.weekday ?? 1)} onChange={e => set({ on: { week: on.week || 'first', weekday: Number(e.target.value) } })}
-                  data-testid="sched-month-weekday" className={cn(inputCls, 'h-12')}>
-                  {WEEKDAYS_LONG.map((w, i) => <option key={w} value={String(i + 1)}>{w}</option>)}
-                </select>
+                <Pick value={String(on.weekday ?? 1)} onChange={v => set({ on: { week: on.week || 'first', weekday: Number(v) } })} data-testid="sched-month-weekday" className="w-full"
+                  options={WEEKDAYS_LONG.map((w, i) => ({ value: String(i + 1), label: w }))} />
               </Field>
             </div>
           )}
         </div>
       )}
 
-      <Field label="Time" hint={otherClock ? 'On the venue\'s clock: ' + zoneName(tz) + ' time.' : null}>
+      <Field label="At" hint={otherClock ? 'On the venue\'s clock: ' + zoneName(tz) + ' time.' : null}>
         <span data-testid="sched-time" className="block">
           <TimeSelect value={t.time || DEFAULT_TIME} onChange={v => set({ time: v })} label="Time" className="h-12 w-32" />
         </span>
       </Field>
 
-      {problem && <Note testid="sched-timing-problem">{problem}</Note>}
-      {!problem && (
-        <p className="flex items-center gap-2 text-sm" data-testid="sched-next">
-          <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
-          <span>
-            {timingText(normaliseTiming(t))}.{' '}
-            {paused
-              ? 'It is paused: nothing is sent until it is resumed.'
-              : next ? 'Next email ' + whenText(next, tz) + '.' : 'It never comes round.'}
-          </span>
-        </p>
-      )}
+      {problem && <Note testid="sched-timing-problem">{problem}.</Note>}
     </Part>
   )
 }
@@ -239,26 +181,18 @@ function DeliveryPicker({ delivery, onChange, tid }) {
   const set = patch => onChange({ ...d, ...patch })
   const problem = deliveryProblem(d)
   return (
-    <Part title="What the email holds" testid={tid + '-delivery'}>
-      <label className={checkRow}>
-        <input type="checkbox" checked={d.in_message} onChange={e => set({ in_message: e.target.checked })} className={box} data-testid={tid + '-in-message'} />
-        <span className="text-sm">Put the report in the email</span>
-      </label>
-      <Field label="Attach a file" group>
-        <Segmented value={d.attach} testid={tid + '-attach'} className="w-full [&>button]:h-12 [&>button]:flex-1"
+    <Part title="What they get" testid={tid + '-delivery'}>
+      <Check checked={d.in_message} onChange={v => set({ in_message: v })} testid={tid + '-in-message'} label="The report in the email" hint="The first 100 rows, to read as it is." />
+      <Field label="And a file" group>
+        <Segmented value={d.attach} testid={tid + '-attach'} label="And a file" className={wide}
           onChange={v => set({ attach: v, keep_file: v === 'none' ? false : d.keep_file })}
           options={ATTACH.map(a => ({ value: a, label: ATTACH_LABELS[a] }))} />
       </Field>
       {d.attach !== 'none' && (
-        <label className={checkRow}>
-          <input type="checkbox" checked={d.keep_file} onChange={e => set({ keep_file: e.target.checked })} className={box} data-testid={tid + '-keep'} />
-          <span className="text-sm">
-            Keep the file in Past runs
-            <span className="block text-[11px] text-muted-foreground">Kept for you for 30 days, 7 if it holds people's details.</span>
-          </span>
-        </label>
+        <Check checked={d.keep_file} onChange={v => set({ keep_file: v })} testid={tid + '-keep'} label="Keep the file in Past runs too"
+          hint="Kept for you for 30 days, or 7 if it holds people's details." />
       )}
-      {problem && <Note testid={tid + '-delivery-problem'}>{problem}</Note>}
+      {problem && <Note testid={tid + '-delivery-problem'}>{problem}.</Note>}
     </Part>
   )
 }
@@ -291,42 +225,39 @@ function ConditionPicker({ condition, onChange, thanText, setThanText, watch, ki
   const problem = conditionProblem(full, kind, watch)
   const unit = unitOf(type, currency)
   const choices = [
-    { value: 'always', label: 'Every time', hint: 'It sends at every time it comes round.' },
+    { value: 'always', label: 'Every time', hint: 'It sends each time it comes round.' },
     { value: 'rows', label: 'Only when there are rows', hint: 'Nothing to report, nothing sent.' },
-    ...(figureOk || c.when === 'figure' ? [{ value: 'figure', label: 'Only when a figure...', hint: 'Over, under or more than a figure you set.' }] : []),
+    ...(figureOk || c.when === 'figure' ? [{ value: 'figure', label: 'Only when a figure is out of line', hint: 'Over, under or more than a figure you set.' }] : []),
   ]
   return (
-    <Part title="Send it" testid="sched-condition">
-      <div className="space-y-2" role="group" aria-label="Send it" data-testid="sched-when">
+    <div className="space-y-3" data-testid="sched-condition">
+      <div className="space-y-2" role="group" aria-label="Whether it sends" data-testid="sched-when">
         {choices.map(o => (
+          // kit-ok: a choice with its words, the whole row to tap
           <button key={o.value} type="button" onClick={() => pick(o.value)} aria-pressed={c.when === o.value} data-value={o.value}
-            className={cn('w-full min-h-[48px] px-3 py-2 rounded-lg border text-left touch-manipulation',
-              c.when === o.value ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'bg-background hover:bg-muted')}>
+            className={cn('w-full min-h-[48px] px-3 py-2 rounded-lg border bg-background text-left touch-manipulation',
+              c.when === o.value ? 'border-foreground ring-1 ring-foreground' : 'hover:bg-accent')}>
             <span className="block text-sm font-medium">{o.label}</span>
-            <span className="block text-[11px] text-muted-foreground">{o.hint}</span>
+            <span className="block text-sm text-muted-foreground">{o.hint}</span>
           </button>
         ))}
       </div>
       {c.when === 'figure' && (
-        <div className="space-y-2 rounded-lg border p-3" data-testid="sched-figure-part">
+        <div ref={intoView} className="space-y-3 rounded-lg border bg-background p-3" data-testid="sched-figure-part">
           <Field label="The figure">
-            <select value={c.value || ''} onChange={e => onChange({ ...c, value: e.target.value || null })}
-              data-testid="sched-figure" className={cn(inputCls, 'h-12')}>
-              {!watched && <option value="">Pick a figure</option>}
-              {watch.map(w => <option key={w.key} value={w.key}>{w.label}</option>)}
-            </select>
+            <Pick value={c.value || ''} onChange={v => onChange({ ...c, value: v || null })} data-testid="sched-figure" className="w-full"
+              options={[...(!watched ? [{ value: '', label: 'Pick a figure' }] : []), ...watch.map(w => ({ value: w.key, label: w.label }))]} />
           </Field>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="Is">
-              <select value={c.op} onChange={e => onChange({ ...c, op: e.target.value })} data-testid="sched-op" className={cn(inputCls, 'h-12')}>
-                {OPS.map(op => <option key={op} value={op}>{OP_WORDS[op].replace(/^is /, '') + (op === 'outside' ? ' (either way)' : '')}</option>)}
-              </select>
+              <Pick value={c.op} onChange={v => onChange({ ...c, op: v })} data-testid="sched-op" className="w-full"
+                options={OPS.map(op => ({ value: op, label: OP_WORDS[op].replace(/^is /, '') + (op === 'outside' ? ' (either way)' : '') }))} />
             </Field>
             <Field label="Than">
               <span className="flex items-center gap-2">
                 {unit.before && <span className="text-sm text-muted-foreground">{unit.before}</span>}
                 <input type="text" inputMode="decimal" value={thanText} onChange={e => setThanText(e.target.value)}
-                  data-testid="sched-than" className={cn(inputCls, 'h-12')} placeholder="0" />
+                  data-testid="sched-than" className={inputCls} placeholder="0" />
                 {unit.after && <span className="text-sm text-muted-foreground shrink-0">{unit.after}</span>}
               </span>
             </Field>
@@ -334,22 +265,22 @@ function ConditionPicker({ condition, onChange, thanText, setThanText, watch, ki
           {(hasTotal || c.scope === 'total') ? (
             <Field label="Where" group>
               <Segmented value={c.scope === 'total' ? 'total' : 'any'} onChange={v => onChange({ ...c, scope: v })} testid="sched-scope"
-                className="w-full [&>button]:h-12 [&>button]:flex-1"
+                label="Where" className={wide}
                 options={[{ value: 'any', label: 'On any row' }, { value: 'total', label: 'In total' }]} />
             </Field>
           ) : null}
           {!hasTotal && (
-            <p className="text-[11px] text-muted-foreground" data-testid="sched-total-hint">
+            <p className={quiet} data-testid="sched-total-hint">
               {c.scope === 'total'
-                ? 'This report has no total row, so "In total" never matches: pick "On any row", or turn its total on in the builder.'
+                ? 'This report has no total row, so In total never matches. Pick On any row, or put a total on the report.'
                 : 'It watches each row: this report has no total row.'}
             </p>
           )}
           {!problem && <p className="text-sm" data-testid="sched-condition-text">{conditionText(full, watched ? { label: watched.label, type } : null, currency)}.</p>}
         </div>
       )}
-      {problem && <Note testid="sched-condition-problem">{problem}</Note>}
-    </Part>
+      {problem && <Note testid="sched-condition-problem">{problem}.</Note>}
+    </div>
   )
 }
 
@@ -357,9 +288,11 @@ function ConditionPicker({ condition, onChange, thanText, setThanText, watch, ki
 
 /**
  * Who it goes to: people on the team by their user id, and (owners and
- * admins with Manage) addresses outside it. `people` is the list sent.
+ * admins with Manage) addresses outside it. `people` is the list sent;
+ * `typed` an address in the box and not added yet (the window won't save
+ * until it is added or cleared).
  */
-function RecipientsPicker({ rec, people, setPeople, personal, setPersonal, known, tid }) {
+function RecipientsPicker({ rec, people, setPeople, personal, setPersonal, known, typed, setTyped, tid }) {
   const meId = rec.me?.user_id || null
   const max = rec.max || MAX_RECIPIENTS
   const team = useMemo(() => {
@@ -371,7 +304,6 @@ function RecipientsPicker({ rec, people, setPeople, personal, setPersonal, known
   const teamIds = useMemo(() => new Set(team.map(u => u.user_id)), [team])
   const byEmail = useMemo(() => new Map(team.map(u => [u.email, u])), [team])
   const [filter, setFilter] = useState('')
-  const [typed, setTyped] = useState('')
   const [typedProblem, setTypedProblem] = useState(null)
 
   const ids = new Set(people.filter(p => p.user_id).map(p => p.user_id))
@@ -395,18 +327,11 @@ function RecipientsPicker({ rec, people, setPeople, personal, setPersonal, known
     setTyped('')
     setTypedProblem(null)
   }
-  const nameOf = id => {
-    const k = known.get(id)
-    return k ? (k.name || k.email || 'Someone on the team') : 'Someone on the team'
-  }
   const problem = recipientsProblem(people)
 
   return (
     <Part title="Who gets it" testid={tid + '-recipients'}>
-      <p className="flex gap-2 text-xs text-muted-foreground" data-testid={tid + '-who-note'}>
-        <Users className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-        <span>People it's sent to see what is in it, whatever their own access.</span>
-      </p>
+      <p className={quiet} data-testid={tid + '-who-note'}>Whoever gets it sees everything in it, whatever their own access.</p>
 
       {!rec.can_others ? (
         <p className="text-sm" data-testid={tid + '-just-you'}>It goes to you{rec.me?.email ? ' (' + rec.me.email + ')' : ''}.</p>
@@ -414,31 +339,24 @@ function RecipientsPicker({ rec, people, setPeople, personal, setPersonal, known
         <>
           {team.length > 8 && (
             <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="Find someone on the team"
-              aria-label="Find someone on the team" data-testid={tid + '-filter'} className={cn(inputCls, 'h-12')} />
+              aria-label="Find someone on the team" data-testid={tid + '-filter'} className={inputCls} />
           )}
           <div className="max-h-64 overflow-y-auto rounded-lg border divide-y" data-testid={tid + '-team'}>
             {shown.map(u => {
               const checked = ids.has(u.user_id)
               return (
-                <label key={u.user_id} className={cn(checkRow, 'px-3', full && !checked && 'opacity-50')} data-testid={tid + '-person'} data-id={u.user_id}>
-                  <input type="checkbox" checked={checked} disabled={full && !checked} onChange={() => toggle(u)} className={box} />
-                  <span className="min-w-0">
-                    <span className="block text-sm truncate">{u.name || u.email}{u.user_id === meId ? ' (you)' : ''}</span>
-                    {u.name && <span className="block text-[11px] text-muted-foreground truncate">{u.email}</span>}
-                  </span>
-                </label>
+                <div key={u.user_id} data-testid={tid + '-person'} data-id={u.user_id}>
+                  <Check checked={checked} disabled={full && !checked} onChange={() => toggle(u)} className="px-3"
+                    label={(u.name || u.email) + (u.user_id === meId ? ' (you)' : '')} hint={u.name ? u.email : null} />
+                </div>
               )
             })}
-            {!shown.length && <p className="px-3 py-3 text-sm text-muted-foreground">Nobody on the team matches.</p>}
+            {!shown.length && <p className="px-3 py-3 text-sm text-muted-foreground">Nobody on the team is called that.</p>}
           </div>
           {extra.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {extra.map(p => (
-                <span key={p.user_id} className="inline-flex items-center gap-1 rounded-lg border bg-muted/30 pl-3 text-sm" data-testid={tid + '-extra'} data-id={p.user_id}>
-                  {nameOf(p.user_id)}
-                  <button type="button" onClick={() => setPeople(people.filter(x => x.user_id !== p.user_id))} aria-label={'Take ' + nameOf(p.user_id) + ' off'}
-                    className="h-12 min-w-[48px] inline-flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation"><X className="w-4 h-4" /></button>
-                </span>
+                <Person key={p.user_id} name={personName(known, p)} onRemove={() => setPeople(people.filter(x => x.user_id !== p.user_id))} data-testid={tid + '-extra'} data-id={p.user_id} />
               ))}
             </div>
           )}
@@ -446,28 +364,21 @@ function RecipientsPicker({ rec, people, setPeople, personal, setPersonal, known
       )}
 
       {rec.can_outside && (
-        <div className="space-y-1">
-          <span className="block text-xs font-medium text-muted-foreground">An address outside the team</span>
+        <Field label="Someone outside the team" group error={typedProblem ? <span data-testid={tid + '-email-problem'}>{typedProblem}.</span> : null}>
           <div className="flex gap-2">
             <input type="email" value={typed} onChange={e => { setTyped(e.target.value); setTypedProblem(null) }}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
               placeholder="name@example.com" aria-label="An address outside the team" disabled={full}
-              data-testid={tid + '-add-email'} className={cn(inputCls, 'h-12')} />
-            <button type="button" onClick={add} disabled={!typed.trim() || full} data-testid={tid + '-add'} className={plainBtn}>Add</button>
+              data-testid={tid + '-add-email'} className={inputCls} />
+            <Btn onClick={add} disabled={!typed.trim() || full} data-testid={tid + '-add'}><Plus className="w-4 h-4" /> Add</Btn>
           </div>
-          {typedProblem && <p className="text-xs text-red-700" data-testid={tid + '-email-problem'}>{typedProblem}</p>}
-        </div>
+        </Field>
       )}
 
       {outside.length > 0 && (
         <div className="flex flex-wrap gap-2" data-testid={tid + '-outside-list'}>
           {outside.map(p => (
-            <span key={p.email} className="inline-flex items-center gap-1 rounded-lg border bg-muted/30 pl-3 text-sm break-all" data-testid={tid + '-outside'} data-email={p.email}>
-              {p.email}
-              <button type="button" onClick={() => setPeople(people.filter(x => x.email !== p.email))} aria-label={'Take ' + p.email + ' off'}
-                data-testid={tid + '-outside-remove'}
-                className="h-12 min-w-[48px] inline-flex items-center justify-center rounded-lg hover:bg-muted touch-manipulation"><X className="w-4 h-4" /></button>
-            </span>
+            <Person key={p.email} name={p.email} onRemove={() => setPeople(people.filter(x => x.email !== p.email))} data-testid={tid + '-outside'} data-email={p.email} removeTestid={tid + '-outside-remove'} />
           ))}
         </div>
       )}
@@ -477,26 +388,40 @@ function RecipientsPicker({ rec, people, setPeople, personal, setPersonal, known
       )}
 
       {outside.length > 0 && (
-        <label className={cn(checkRow, !rec.can_personal_outside && !personal && 'opacity-50')}>
-          <input type="checkbox" checked={personal} disabled={!rec.can_personal_outside && !personal} onChange={e => setPersonal(e.target.checked)}
-            className={box} data-testid={tid + '-personal'} />
-          <span className="text-sm">
-            Include people's details for addresses outside the team
-            <span className="block text-[11px] text-muted-foreground">
-              When off, copies to addresses outside the team leave out people's details (names, emails, phone numbers), and a report grouped by them isn't sent to those addresses.
-            </span>
-          </span>
-        </label>
+        <Check checked={personal} disabled={!rec.can_personal_outside && !personal} onChange={setPersonal} testid={tid + '-personal'}
+          label="Include people's details for addresses outside the team"
+          hint="Left off, their copies leave out names, emails and phone numbers, and a report split by person isn't sent to them." />
       )}
       {outside.length > 0 && personal && !rec.can_personal_outside && (
-        <Note testid={tid + '-personal-blocked'}>Only an owner or an admin can send people's details outside the team: untick it to save.</Note>
+        <Note testid={tid + '-personal-blocked'}>Only an owner or an admin can send people&apos;s details outside the team: untick it to save.</Note>
       )}
 
-      {full && <p className="text-xs text-muted-foreground" data-testid={tid + '-full'}>It can go to {max} people at most.</p>}
-      {problem && <Note testid={tid + '-recipients-problem'}>{problem}</Note>}
+      {full && <p className={quiet} data-testid={tid + '-full'}>It can go to {max} people at most.</p>}
+      {problem && <Note testid={tid + '-recipients-problem'}>{problem}.</Note>}
     </Part>
   )
 }
+
+// Someone it goes to who isn't ticked in the list above: an address, or a person who has left.
+function Person({ name, onRemove, removeTestid, ...rest }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-lg border bg-background pl-3 text-sm break-all" {...rest}>
+      {name}
+      <IconBtn icon={X} label={'Take ' + name + ' off'} onClick={takeOff(onRemove)} data-testid={removeTestid} />
+    </span>
+  )
+}
+
+const personName = (known, p) => {
+  const k = known.get(p.user_id)
+  return p.email || k?.name || k?.email || 'someone on the team'
+}
+// Who it goes to, for the sentence: the person themselves first, as you.
+const peopleNames = (rec, known, people) => {
+  const me = p => (p.user_id ? p.user_id === rec.me?.user_id : p.email === rec.me?.email)
+  return [...people.filter(me).map(() => 'you'), ...people.filter(p => !me(p)).map(p => personName(known, p))]
+}
+const TYPED = 'An address is typed and not added: press Add, or clear it'
 
 // Who a schedule goes to when the window opens: a new one to the person
 // opening it; an existing one to the people it went to who are still on the
@@ -540,7 +465,7 @@ export function ScheduleWindow({ reportId, schedule = null, given = {}, onSaved,
       <Modal title={title} onClose={onClose}>
         {b.error
           ? <Problems error={b.error} title="The schedule can't be set up" />
-          : <p className="text-sm text-muted-foreground" data-testid="sched-loading">Loading…</p>}
+          : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" data-testid="sched-loading" />}
       </Modal>
     )
   }
@@ -585,12 +510,15 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
     return shown == null ? '' : String(shown)
   })
   const [people, setPeople] = useState(() => start.list)
+  const [typed, setTyped] = useState('')
   const [personal, setPersonal] = useState(() => !!schedule?.personal_outside)
   const [pushUrl, setPushUrl] = useState(() => schedule?.push_url || '')
   const [newSecret, setNewSecret] = useState(false)
   const [secret, setSecret] = useState(null)   // { value, schedule }: shown once after saving
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  // Why it wasn't saved is said until something is changed.
+  useEffect(() => { setError(null) }, [name, message, timing, picked, delivery, condition, thanText, people, personal, pushUrl])
   const pushOn = !!pushUrl.trim()
   const pushProblem = pushOn && !/^https:\/\/[^\s/]+/i.test(pushUrl.trim()) ? 'The web address must start with https://' : null
 
@@ -605,6 +533,8 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
   const noTeam = !rec.me?.user_id
   const paused = !!schedule && !schedule.enabled
 
+  const next = timingProblem(timing) ? null : nextRunAt(normaliseTiming(timing), new Date(), tz)
+
   const problems = [
     noTeam && 'A schedule sends as someone on the group\'s team, and you aren\'t on it',
     timingProblem(timing),
@@ -614,6 +544,7 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
     !((pushOn || delivery.today) && !people.length) && recipientsProblem(people),
     outside.length > 0 && !rec.can_outside && 'Only an owner or an admin can send reports to addresses outside the team',
     outside.length > 0 && personal && !rec.can_personal_outside && 'Only an owner or an admin can send people\'s details outside the team',
+    typed.trim() && TYPED,
     pushProblem,
     pushOn && !rec.can_push && 'Only an owner or an admin with Manage on Reports can post a report to a web address',
   ].filter(Boolean)
@@ -647,17 +578,19 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
     }
   }
 
+  // Copied: closing the window loses nothing. Not allowed to copy (no permission): it still has to be written down.
+  const copySecret = () => navigator.clipboard?.writeText(secret.value).then(() => setSecret(s => ({ ...s, copied: true })), () => {})
   if (secret) {
     return (
-      <Modal title={title} onClose={() => onSaved?.(secret.schedule)}
-        footer={<button type="button" onClick={() => onSaved?.(secret.schedule)} data-testid="sched-secret-done" className={primaryBtn}>Done</button>}>
+      <Modal title="Saved" onClose={() => onSaved?.(secret.schedule)} dirty={!secret.copied} losing="The signing secret isn't shown again. Without it the other app can't check what it is sent."
+        footer={<Btn kind="main" onClick={() => onSaved?.(secret.schedule)} data-testid="sched-secret-done">Done</Btn>}>
         <div className="space-y-3" data-testid="sched-secret">
-          <p className="text-sm font-medium">Saved. Copy the signing secret now: it isn't shown again.</p>
-          <p className="text-xs text-muted-foreground">
-            Each post carries an X-Macaroonie-Signature header: t=the time,v1=an HMAC-SHA256 of the time, a dot and the body, made with this secret. Check it before trusting a post.
+          <p className="text-sm font-semibold">Copy the signing secret now: it isn&apos;t shown again.</p>
+          <p className={quiet}>
+            For whoever looks after the other app. Each post carries an X-Macaroonie-Signature header: t=the time,v1=an HMAC-SHA256 of the time, a dot and the body, made with this secret. Check it before trusting a post.
           </p>
-          <code className="block break-all rounded border bg-background px-2 py-1 text-xs" data-testid="sched-secret-text">{secret.value}</code>
-          <button type="button" onClick={() => navigator.clipboard?.writeText(secret.value).catch(() => {})} data-testid="sched-secret-copy" className={plainBtn}>Copy the secret</button>
+          <code className="block break-all rounded-lg border bg-background px-3 py-2 text-sm" data-testid="sched-secret-text">{secret.value}</code>
+          <Btn onClick={copySecret} data-testid="sched-secret-copy">{secret.copied ? 'Copied' : 'Copy the secret'}</Btn>
         </div>
       </Modal>
     )
@@ -665,26 +598,34 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
 
   const footer = (
     <>
-      {problems.length > 0 && <p className="w-full text-xs text-amber-800" data-testid="sched-blocked">{problems[0]}.</p>}
-      <button type="button" onClick={save} disabled={saving || problems.length > 0} data-testid="sched-save" className={primaryBtn}>
-        {saving ? 'Saving…' : schedule ? 'Save the schedule' : 'Schedule it'}
-      </button>
-      <button type="button" onClick={onClose} data-testid="sched-cancel" className={plainBtn}>Cancel</button>
+      {problems.length > 0 && <p className="w-full text-sm text-amber-800" data-testid="sched-blocked">{problems[0]}.</p>}
+      {error && <div className="w-full"><Problems error={error} title="The schedule wasn't saved" /></div>}
+      <Btn kind="main" onClick={save} busy={saving} disabled={problems.length > 0} data-testid="sched-save">{schedule ? 'Save changes' : 'Schedule it'}</Btn>
+      <Btn onClick={onClose} disabled={saving} data-testid="sched-cancel">Cancel</Btn>
     </>
   )
+  const usualChoices = !Object.keys(picked).length
 
   return (
     <Modal title={title} onClose={onClose} footer={footer}>
-      <div className="space-y-5" data-testid="schedule-window">
-        <p className="text-sm text-muted-foreground">
-          Emails <span className="font-medium text-foreground">{report.name || 'this report'}</span> by itself, with what your role sees in it at the time it sends.
-        </p>
+      {/* What is on screen is what is being saved: nothing changes under it. */}
+      <div className="space-y-5" data-testid="schedule-window" {...(saving ? { inert: '' } : {})}>
+        <div className="rounded-xl bg-muted px-4 py-3 space-y-1">
+          <p className="text-base font-semibold" data-testid="sched-sentence">
+            {scheduleSentence({ report: report.name, names: peopleNames(rec, known, people), timing, condition: fullCondition, delivery, posts: pushOn, currency,
+              figure: watched ? { label: watched.label, type: watched.type } : null })}
+          </p>
+          <p className={quiet} data-testid="sched-next">
+            {paused ? 'It is paused: nothing is sent until it is resumed.' : next ? 'The next goes ' + whenText(next, tz) + '.' : 'Pick when it goes.'}
+            {' '}It holds what your role can see when it is sent.
+          </p>
+        </div>
         {schedule?.takes_over && (
           <Note testid="sched-takes-over">
-            This is {schedule.owner_email || 'someone else'}'s schedule. Saving makes it yours: it then sends what your role sees, from you.
+            This is {schedule.owner_email || 'someone else'}&apos;s schedule. Saving makes it yours: it then sends what your role sees, from you.
           </Note>
         )}
-        {noTeam && <Note testid="sched-no-team">A schedule sends as someone on the group's team, and you aren't on it.</Note>}
+        {noTeam && <Note testid="sched-no-team">A schedule sends as someone on the group&apos;s team, and you aren&apos;t on it.</Note>}
         {start.gone > 0 && (
           <Note testid="sched-dropped-gone">{plural(start.gone, 'person', 'people')} it went to {start.gone === 1 ? 'isn\'t' : 'aren\'t'} on the team any more and {start.gone === 1 ? 'was' : 'were'} taken off.</Note>
         )}
@@ -694,84 +635,82 @@ function ScheduleForm({ report, catalogue, rec, venues, title, reportId, schedul
           </Note>
         )}
 
-        <TimingPicker timing={timing} onChange={setTiming} tz={tz} paused={paused} />
-
-        {showsInputs(inputs, venues) && (
-          <Part title="Its choices" testid="sched-choices-part">
-            <div className="flex flex-wrap items-center gap-2" data-testid="sched-choices">
-              <ParamInputs catalogue={catalogue} inputs={inputs} values={values} venues={venues} today={today} currency={currency}
-                onChange={(key, v) => setPicked(g => ({ ...g, [key]: v }))} />
-              {Object.keys(picked).length > 0 && (
-                <button type="button" onClick={() => setPicked({})} data-testid="sched-choices-reset"
-                  className="h-12 px-3 rounded-lg text-sm text-muted-foreground touch-manipulation hover:bg-muted">
-                  The report's usual choices
-                </button>
-              )}
-            </div>
-            <p className="text-[11px] text-muted-foreground">A period like yesterday or last week moves on with each email.</p>
-            {periodProblem(spec, picked, today) && <Note testid="sched-period-problem">{periodProblem(spec, picked, today)}</Note>}
-          </Part>
-        )}
-
-        <ConditionPicker condition={condition} onChange={setCondition} thanText={thanText} setThanText={setThanText}
-          watch={watch} kind={spec.kind} hasTotal={hasTotal} currency={currency} />
-
+        <TimingPicker timing={timing} onChange={setTiming} tz={tz} />
+        <RecipientsPicker rec={rec} people={people} setPeople={setPeople} personal={personal} setPersonal={setPersonal} known={known} typed={typed} setTyped={setTyped} tid="sched" />
         <DeliveryPicker delivery={delivery} onChange={setDelivery} tid="sched" />
 
-        <Part title="On Today" testid="sched-today-part">
-          <label className={checkRow}>
-            <input type="checkbox" checked={!!delivery.today} onChange={e => setDelivery(d => ({ ...d, today: e.target.checked }))}
-              className={box} data-testid="sched-today" />
-            <span className="text-sm">
-              Also raise a task on Today
-              <span className="block text-[11px] text-muted-foreground">At the report's venues, for everyone who can open the report, until the end of the day it went. With a condition, only when it is met.</span>
-            </span>
-          </label>
-          {delivery.today && !people.length && !pushOn && (
-            <p className="text-[11px] text-muted-foreground" data-testid="sched-today-only">Nobody is emailed: the task on Today is the whole send.</p>
+        <div className="space-y-2">
+          {showsInputs(inputs, venues) && (
+            <Fold id="sched-choices" title="Which days and venues it is for" start={!!periodProblem(spec, picked, today)} says={usualChoices ? 'The report\'s usual ones' : 'Chosen for this schedule'}>
+              <div className="space-y-2" data-testid="sched-choices-part">
+                <div className="flex flex-wrap items-center gap-2" data-testid="sched-choices">
+                  <ParamInputs catalogue={catalogue} inputs={inputs} values={values} venues={venues} today={today} currency={currency}
+                    onChange={(key, v) => setPicked(g => ({ ...g, [key]: v }))} />
+                  {!usualChoices && <Btn kind="quiet" onClick={() => setPicked({})} data-testid="sched-choices-reset">Back to the report&apos;s usual ones</Btn>}
+                </div>
+                <p className={quiet}>Days like yesterday or last week move on with each email.</p>
+                {periodProblem(spec, picked, today) && <Note testid="sched-period-problem">{periodProblem(spec, picked, today)}.</Note>}
+              </div>
+            </Fold>
           )}
-        </Part>
 
-        <RecipientsPicker rec={rec} people={people} setPeople={setPeople} personal={personal} setPersonal={setPersonal} known={known} tid="sched" />
+          <Fold id="sched-condition" title="Whether it sends" says={conditionText(fullCondition, watched ? { label: watched.label, type: watched.type } : null, currency)}>
+            <ConditionPicker condition={condition} onChange={setCondition} thanText={thanText} setThanText={setThanText}
+              watch={watch} kind={spec.kind} hasTotal={hasTotal} currency={currency} />
+          </Fold>
 
-        {(rec.can_push || schedule?.push_url) && (
-          <Part title="Post to a web address" testid="sched-push">
-            <Field label="Web address (optional)" hint="Another app gets the figures as JSON each time it sends, signed so it can check they came from here. Left blank, nothing is posted.">
-              <input type="url" value={pushUrl} onChange={e => setPushUrl(e.target.value)} maxLength={500} placeholder="https://"
-                disabled={!rec.can_push} data-testid="sched-push-url" className={cn(inputCls, 'h-12')} />
-            </Field>
-            {schedule?.push_url && pushOn && rec.can_push && (
-              <label className={checkRow}>
-                <input type="checkbox" checked={newSecret} onChange={e => setNewSecret(e.target.checked)} data-testid="sched-push-new-secret" className="w-5 h-5" />
-                <span className="text-sm">Make a new signing secret (the old one stops working)</span>
-              </label>
-            )}
-            {pushOn && !people.length && <p className="text-[11px] text-muted-foreground" data-testid="sched-push-only">Nobody is emailed: the post is the whole send.</p>}
-            {pushOn && outside.length === 0 && (
-              <label className={cn(checkRow, !rec.can_personal_outside && !personal && 'opacity-50')}>
-                <input type="checkbox" checked={personal} disabled={!rec.can_personal_outside && !personal} onChange={e => setPersonal(e.target.checked)}
-                  data-testid="sched-push-personal" className="w-5 h-5" />
-                <span className="text-sm">Include people's details (names, emails, phones) in the post. A report that shows them can only be posted with this on.</span>
-              </label>
-            )}
-            {pushProblem && <Note testid="sched-push-problem">{pushProblem}</Note>}
-          </Part>
-        )}
+          <Fold id="sched-email" title="Its title and a note" says={name.trim() || message.trim() ? [name.trim() || 'The report\'s name', message.trim() ? 'with a note' : ''].filter(Boolean).join(', ') : 'The report\'s name, and no note'}>
+            <EmailWords name={name} setName={setName} message={message} setMessage={setMessage} reportName={report.name} tid="sched" />
+          </Fold>
 
-        <Part title="The email" testid="sched-email">
-          <Field label="Title of the email" hint="Left blank, it is the report's name.">
-            <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={report.name || ''}
-              data-testid="sched-name" className={cn(inputCls, 'h-12')} />
-          </Field>
-          <Field label="A note at the top of the email">
-            <textarea value={message} onChange={e => setMessage(e.target.value)} maxLength={1000} rows={3}
-              data-testid="sched-message" className={cn(inputCls, 'h-auto py-2 min-h-[96px]')} />
-          </Field>
-        </Part>
+          <Fold id="sched-today" title="A task on Home" says={delivery.today ? 'Yes, each time it sends' : 'No'}>
+            <div data-testid="sched-today-part">
+              <Check checked={!!delivery.today} onChange={v => setDelivery(d => ({ ...d, today: v }))} testid="sched-today" label="Also put a task on Home"
+                hint="On Today on the phone too. At the report's venues, for everyone who can open the report, until the end of the day it went. If it only sends sometimes, only then." />
+              {delivery.today && !people.length && !pushOn && (
+                <p className={quiet} data-testid="sched-today-only">Nobody is emailed: the task on Home is the whole send.</p>
+              )}
+            </div>
+          </Fold>
 
-        <Problems error={error} title="The schedule wasn't saved" />
+          {(rec.can_push || schedule?.push_url) && (
+            <Fold id="sched-push" title="Send the figures to another app" says={pushOn ? 'To ' + pushUrl.trim() : 'No'}>
+              <div className="space-y-3" data-testid="sched-push">
+                <Field label="Web address (optional)" hint="The other app gets the figures as JSON each time it sends, signed so it can check they came from here. Left empty, nothing is sent.">
+                  <input type="url" value={pushUrl} onChange={e => setPushUrl(e.target.value)} maxLength={500} placeholder="https://"
+                    disabled={!rec.can_push} data-testid="sched-push-url" className={inputCls} />
+                </Field>
+                {schedule?.push_url && pushOn && rec.can_push && (
+                  <Check checked={newSecret} onChange={setNewSecret} testid="sched-push-new-secret" label="Make a new signing secret" hint="The old one stops working." />
+                )}
+                {pushOn && !people.length && <p className={quiet} data-testid="sched-push-only">Nobody is emailed: the post is the whole send.</p>}
+                {pushOn && outside.length === 0 && (
+                  <Check checked={personal} disabled={!rec.can_personal_outside && !personal} onChange={setPersonal} testid="sched-push-personal"
+                    label="Include people's details (names, emails, phones)" hint="A report that shows them can only be posted with this on." />
+                )}
+                {pushProblem && <Note testid="sched-push-problem">{pushProblem}.</Note>}
+              </div>
+            </Fold>
+          )}
+        </div>
       </div>
     </Modal>
+  )
+}
+
+// The email's own title and a note over the figures.
+function EmailWords({ name, setName, message, setMessage, reportName, tid }) {
+  return (
+    <div className="space-y-3" data-testid={tid + '-email'}>
+      <Field label="Title of the email" hint="Left empty, it is the report's name.">
+        <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={reportName || ''}
+          data-testid={tid + '-name'} className={inputCls} />
+      </Field>
+      <Field label="A note at the top of the email">
+        <textarea value={message} onChange={e => setMessage(e.target.value)} maxLength={1000} rows={3}
+          data-testid={tid + '-message'} className={cn(inputCls, 'h-auto py-2')} />
+      </Field>
+    </div>
   )
 }
 
@@ -783,7 +722,7 @@ export function SendWindow({ reportId, given = {}, drilled = false, onClose }) {
       <Modal title="Email it now" onClose={onClose}>
         {b.error
           ? <Problems error={b.error} title="It can't be emailed" />
-          : <p className="text-sm text-muted-foreground" data-testid="send-loading">Loading…</p>}
+          : <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" data-testid="send-loading" />}
       </Modal>
     )
   }
@@ -798,10 +737,12 @@ function SendForm({ report, rec, reportId, given, drilled, onClose }) {
   const [message, setMessage] = useState('')
   const [delivery, setDelivery] = useState(() => normaliseDelivery({ in_message: true, attach: 'none' }))
   const [people, setPeople] = useState(() => startingPeople(null, rec).list)
+  const [typed, setTyped] = useState('')
   const [personal, setPersonal] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null)
+  useEffect(() => { setError(null) }, [name, message, delivery, people, personal])
   const outside = people.filter(p => p.email)
 
   const problems = [
@@ -809,6 +750,7 @@ function SendForm({ report, rec, reportId, given, drilled, onClose }) {
     recipientsProblem(people),
     outside.length > 0 && !rec.can_outside && 'Only an owner or an admin can send reports to addresses outside the team',
     outside.length > 0 && personal && !rec.can_personal_outside && 'Only an owner or an admin can send people\'s details outside the team',
+    typed.trim() && TYPED,
   ].filter(Boolean)
 
   const send = async () => {
@@ -834,17 +776,16 @@ function SendForm({ report, rec, reportId, given, drilled, onClose }) {
   if (result) {
     const partly = result.status === 'partly'
     return (
-      <Modal title="Email it now" onClose={onClose}
-        footer={<button type="button" onClick={onClose} data-testid="send-done" className={primaryBtn}>Done</button>}>
+      <Modal title="Email it now" onClose={onClose} dirty={false} footer={<Btn kind="main" onClick={onClose} data-testid="send-done">Done</Btn>}>
         <div className="space-y-3" data-testid="send-result" data-status={result.status}>
-          <p className="flex items-center gap-2 text-sm font-medium" data-testid="send-sent">
-            <CheckCircle2 className={cn('w-5 h-5 shrink-0', partly ? 'text-amber-600' : 'text-green-600')} />
-            {partly ? 'Sent to ' + result.sent + ' of ' + result.to : 'Sent to ' + plural(result.sent, 'person', 'people')}
+          <p className="flex items-center gap-2 text-sm font-semibold" data-testid="send-sent">
+            <CheckCircle2 className={cn('w-5 h-5 shrink-0', partly ? 'text-amber-800' : 'text-emerald-700')} />
+            {partly ? 'Sent to ' + result.sent + ' of ' + result.to + '.' : 'Sent to ' + plural(result.sent, 'person', 'people') + '.'}
           </p>
           {partly && result.error && <Note testid="send-partly">{result.error}</Note>}
-          {result.kept && <p className="text-sm text-muted-foreground" data-testid="send-kept">The file is kept for you on Past runs.</p>}
+          {result.kept && <p className={quiet} data-testid="send-kept">The file is kept for you on Past runs.</p>}
           <Link to={'/reports/runs?report=' + encodeURIComponent(reportId)} data-testid="send-runs-link"
-            className="inline-flex items-center h-12 text-sm font-medium underline underline-offset-2 hover:text-primary touch-manipulation">
+            className="inline-flex items-center h-12 text-sm font-medium underline underline-offset-2 touch-manipulation">
             See it in Past runs
           </Link>
         </div>
@@ -852,36 +793,28 @@ function SendForm({ report, rec, reportId, given, drilled, onClose }) {
     )
   }
 
+  const names = peopleNames(rec, known, people)
   const footer = (
     <>
-      {problems.length > 0 && <p className="w-full text-xs text-amber-800" data-testid="send-blocked">{problems[0]}.</p>}
-      <button type="button" onClick={send} disabled={sending || problems.length > 0} data-testid="send-go" className={primaryBtn}>
-        {sending ? 'Sending…' : 'Send it now'}
-      </button>
-      <button type="button" onClick={onClose} data-testid="send-cancel" className={plainBtn}>Cancel</button>
+      {problems.length > 0 && <p className="w-full text-sm text-amber-800" data-testid="send-blocked">{problems[0]}.</p>}
+      {error && <div className="w-full"><Problems error={error} title="It wasn't sent" /></div>}
+      <Btn kind="main" onClick={send} busy={sending} disabled={problems.length > 0} data-testid="send-go">{sending ? 'Sending' : 'Send it now'}</Btn>
+      <Btn onClick={onClose} disabled={sending} data-testid="send-cancel">Cancel</Btn>
     </>
   )
 
   return (
     <Modal title="Email it now" onClose={onClose} footer={footer}>
-      <div className="space-y-5" data-testid="send-window">
-        <p className="text-sm text-muted-foreground">
-          Emails <span className="font-medium text-foreground">{report.name || 'this report'}</span> once, now, with the choices picked on the page.
+      <div className="space-y-5" data-testid="send-window" {...(sending ? { inert: '' } : {})}>
+        <p className="rounded-xl bg-muted px-4 py-3 text-base font-semibold" data-testid="send-sentence">
+          Emails {report.name || 'this report'} to {names.length ? namesText(names) : 'nobody yet'}, once, with the choices picked on the page.
         </p>
-        {drilled && <Note tone="muted" testid="send-drilled">Rows you opened up aren't sent: it goes with the choices picked on the page.</Note>}
+        {drilled && <Note tone="info" testid="send-drilled">Rows you opened up aren&apos;t sent: it goes with the choices picked on the page.</Note>}
+        <RecipientsPicker rec={rec} people={people} setPeople={setPeople} personal={personal} setPersonal={setPersonal} known={known} typed={typed} setTyped={setTyped} tid="send" />
         <DeliveryPicker delivery={delivery} onChange={setDelivery} tid="send" />
-        <RecipientsPicker rec={rec} people={people} setPeople={setPeople} personal={personal} setPersonal={setPersonal} known={known} tid="send" />
-        <Part title="The email" testid="send-email">
-          <Field label="Title of the email" hint="Left blank, it is the report's name.">
-            <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={120} placeholder={report.name || ''}
-              data-testid="send-name" className={cn(inputCls, 'h-12')} />
-          </Field>
-          <Field label="A note at the top of the email">
-            <textarea value={message} onChange={e => setMessage(e.target.value)} maxLength={1000} rows={3}
-              data-testid="send-message" className={cn(inputCls, 'h-auto py-2 min-h-[96px]')} />
-          </Field>
+        <Part title="Its title and a note" testid="send-email-part">
+          <EmailWords name={name} setName={setName} message={message} setMessage={setMessage} reportName={report.name} tid="send" />
         </Part>
-        <Problems error={error} title="It wasn't sent" />
       </div>
     </Modal>
   )

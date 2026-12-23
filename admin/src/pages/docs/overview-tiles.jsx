@@ -47,7 +47,10 @@ export function Section() {
         CRUD + <Mono>PATCH /reorder</Mono> follow the same shape as every other reorderable
         list in this codebase (fs_hold_stations, hs_action_categories, …).
         <Mono> POST /</Mono> rejects with 422 if the tenant already has that
-        <Mono> tile_type</Mono>.
+        <Mono> tile_type</Mono>. <Mono>TILE_MODULE</Mono> names the module a tile&apos;s figures need
+        (<Mono>stats_today</Mono> and <Mono>upcoming_bookings</Mono>: <Mono>bookings</Mono>), and{' '}
+        <Mono>GET /api/me</Mono> leaves the tile out for a role without it. A tile whose read fails says so in its
+        place (<Mono>ErrorNote</Mono>), never a 0.
       </P>
       <H3>GET /hs-status — the combined status computation</H3>
       <P>
@@ -113,10 +116,10 @@ export function Section() {
       </InfoBox>
       <H3>Responsive layout</H3>
       <P>
-        The tile grid is <Mono>grid-cols-1 sm:grid-cols-2 lg:grid-cols-4</Mono> — it only
-        actually has 4 columns at the <Mono>lg</Mono> breakpoint. Each tile's stored{' '}
+        The tile grid is <Mono>grid-cols-1 sm:grid-cols-2 min-[900px]:grid-cols-4</Mono>: four
+        columns from 900 px, a tablet at 1015 included, so the width a card says is the width it has. Each tile's stored{' '}
         <Mono>col_span</Mono> (1-4 "quarters") maps through a <Mono>SPAN_CLASSES</Mono>{' '}
-        lookup on <Mono>TileCard</Mono> (<Mono>{"{1: 'col-span-1', 2: 'col-span-1 sm:col-span-2', 3: '... lg:col-span-3', 4: '... lg:col-span-4'}"}</Mono>)
+        lookup beside <Mono>LayoutCard</Mono> (<Mono>components/dashboards/LayoutCard.jsx</Mono>, the card every dashboard and the Overview draw) (<Mono>{"{1: 'col-span-1', 2: 'col-span-1 sm:col-span-2', 3: '... min-[900px]:col-span-3', 4: '... min-[900px]:col-span-4'}"}</Mono>)
         instead of a raw <Mono>{"style={{ gridColumn: `span ${colSpan}` }}"}</Mono>, so a
         tile configured 4-wide degrades to full-width on a 1- or 2-column grid rather than
         overflowing it.

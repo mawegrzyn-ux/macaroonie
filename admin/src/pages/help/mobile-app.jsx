@@ -124,7 +124,7 @@ export function Section() {
         camera: the photo shows the full width of the sheet so you can read the receipt, with{' '}
         <strong>Retake</strong> for another and <strong>Remove</strong>). Submitted days are marked and locked. <strong>Purchasing</strong> is the third: pick a
         list, fill in quantities and place the order, then send, print and book in deliveries, the
-        same screens as the desktop Purchasing page. <strong>Cash Up</strong> is the fourth: a plain list of the
+        same screens as the desktop Purchasing page. <strong>Cash-up</strong> is the fourth: a plain list of the
         week's days with status, income and variance at a glance — tap a day to open the
         full declaration, which also lists the <strong>wages paid today</strong> (they count in
         that day's variance; wages with no Paid on day only count in the week).{' '}
@@ -138,8 +138,8 @@ export function Section() {
       <P>
         On the phone the <strong>H&amp;S Dashboard</strong> is for logging checks only: switch
         between your dashboards with the tabs (the small arrows scroll them when there are
-        more), tick checklists and enter temperatures. Adding, removing and arranging widgets
-        and dashboards is done on the H&amp;S Dashboard in the office admin. It shows any widget
+        more), tick checklists and enter temperatures. Adding, removing and arranging cards
+        and dashboards is done on the H&amp;S Dashboard in the office admin. It shows any card
         the dashboard holds, cash and rota ones included, with the same date bar as the desktop.
         The dashboards you make on the Dashboards page aren&apos;t on the phone.
       </P>
@@ -147,7 +147,7 @@ export function Section() {
         <strong>Today</strong> is the first tile: the same list as Home in the office
         (Late, Now, Next, Later) in one column. Fridge, hold, cooking and checklist tasks open
         their form right there; the rest open the phone&apos;s own page (Purchasing on the order,
-        Cash Up, Online orders), or the office site when the phone has no page for it (the H&amp;S
+        Cash-up, Online orders), or the office site when the phone has no page for it (the H&amp;S
         action log). The other tiles show how many things there are to do in their area today:
         a red number when one of them is late, amber otherwise. The numbers are for the venue
         picked on the Today page (its name shows on the Today tile when you have more than one).

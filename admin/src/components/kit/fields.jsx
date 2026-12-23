@@ -7,7 +7,7 @@ import { numberTyped } from './rules'
 import { cn, openPicker } from '@/lib/utils'
 
 /** The classes of a one-line box, a list and, with h-auto py-2, a text area. */
-export const inputCls = 'h-[var(--control-h,2.75rem)] w-full rounded-lg border bg-background px-3 text-sm touch-manipulation disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-primary/40'
+export const inputCls = 'h-[var(--control-h,3rem)] w-full rounded-lg border bg-background px-3 text-sm touch-manipulation disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-primary/40'
 
 /**
  * A labelled form row. Pass `group` when the row holds buttons (choices,
@@ -59,7 +59,7 @@ export function NumberBox({ value, onChange, decimals = 0, min = 0, max = 1e9, c
  */
 export function DateButton({ value, onChange, min, max, label = 'Date', placeholder = 'Pick a date', text, dateFormat = 'EEE d MMM yyyy', className, iconClassName = 'text-muted-foreground', disabled, testid }) {
   return (
-    <span className={cn('relative inline-flex items-center gap-2 h-[var(--control-h,2.75rem)] px-3 rounded-lg border bg-background text-sm touch-manipulation', disabled && 'opacity-60', className)}>
+    <span className={cn('relative inline-flex items-center gap-2 h-[var(--control-h,3rem)] px-3 rounded-lg border bg-background text-sm touch-manipulation', disabled && 'opacity-60', className)}>
       <CalendarDays className={cn('w-4 h-4 shrink-0', iconClassName)} />
       <span className={cn('tabular-nums truncate', !value && !text && 'text-muted-foreground')}>
         {text ?? (value ? format(parseISO(String(value).slice(0, 10)), dateFormat) : placeholder)}

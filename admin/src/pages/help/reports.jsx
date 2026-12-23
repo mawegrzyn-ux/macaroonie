@@ -14,12 +14,12 @@ export function Section() {
     <section id="reports" data-help="">
       <H2>Reports</H2>
       <P>
-        <strong>Reports</strong> (main menu, under Dashboards) answers questions about your own
+        <strong>Reports</strong> (under Home in the menu) answers questions about your own
         figures: till sales, online orders, table bookings, cash reconciliation, staff, the rota
-        with its pay and tips, the kitchen screens, self-order kiosk visits, loyalty, purchasing,
+        with its pay and tips, the kitchen screens, self-order kiosk visits, loyalty, gift vouchers,
+        purchasing, recipes and what dishes cost, stock,
         food safety, checklists and the H&S action log, menus, reviews and the website, local news
-        and the weather, and Store tech&apos;s tills, card machines, printers and menu screens,
-        with the rest to follow. It comes with over a hundred starter reports, such as Sales by day (and Sales by day, every till, with another till such as Loyverse), Payments by tender, No-shows and
+        and the weather, and Store tech&apos;s tills, card machines, printers and menu screens. It comes with over a hundred starter reports, such as Sales by day (and Sales by day, every till, with another till such as Loyverse), Payments by tender, No-shows and
         cancellations, Cash variance by day, Hours and pay by person, Ticket times by station and
         Spend by supplier, and you can build your own. A report can be
         drawn as a chart above its table, opened up row by row down to the check, order or
@@ -29,25 +29,32 @@ export function Section() {
       </P>
       <H3>Finding a report</H3>
       <P>
-        The page lists <strong>Starred</strong> reports first, then <strong>Your reports</strong> and{' '}
+        Type what you want to know in the box at the top, in your own words: tips, no-shows, best
+        sellers, who was off sick, sales last week. The reports that fit show as you type, the closest first. Words
+        about when are put aside, because you pick the dates once the report is open. When no
+        report has every word, the page says so and shows the closest.
+      </P>
+      <P>
+        Under the box are your <strong>Starred</strong> reports, then <strong>Your reports</strong> and{' '}
         <strong>From your team</strong> (once there are any), then the <strong>Starter reports</strong>{' '}
-        an area at a time: Till sales, Online orders, Bookings, Cash-up, Staff and rota,
-        Kitchen, Self-order kiosks, Loyalty, Purchasing, Food safety and H&amp;S. Type in{' '}
-        <strong>Find a report</strong>{' '}
-        to search names and descriptions, or tap an area button to see just that area. The star on a
-        report keeps it at the top for you only. A starter shown faded with <strong>Needs Online
-        orders</strong> (or another area) is one your role can't run; an owner or admin can give
-        access on the Roles and access page. <strong>New report</strong> (top right, with Use or Manage on
-        Reports) starts one of your own.
+        as the parts of the business they are about: Till sales, Online orders, Bookings, Cash-up,
+        Staff and rota, Kitchen and so on, each with how many there are. Tap one to see its
+        reports, and <strong>All reports</strong> to go back. The star on a report keeps it at the
+        top for you only. A starter marked <strong>Needs Online orders</strong> (or another area) is
+        one your role can't run; an owner or admin can give access on the Roles and access page.{' '}
+        <strong>New report</strong> (top right, with Use or Manage on Reports) starts one of your
+        own. The arrow beside a report's name goes back to the list as you left it.
       </P>
       <H3>Opening a report</H3>
       <P>
         A report opens with its usual period, for example last week. Tap <strong>Period</strong> to
-        pick another: today or yesterday, this or last week, month, quarter or year, the last 7, 14,
-        28 or 90 days (or any number of days up to yesterday), the days coming up (for bookings and
-        orders ahead), or two dates of your own. A named period moves on with the calendar; your own
+        pick another. <strong>Up to now</strong> has today or yesterday, this or last week, month,
+        quarter or year, and the last 7, 14, 28 or 90 days (or any number of days up to
+        yesterday); <strong>Coming up</strong> has the days ahead, for bookings and orders;{' '}
+        <strong>Your own dates</strong> takes two dates. A named period moves on with the calendar; your own
         dates stay as picked. With more than one venue, tap <strong>Venues</strong> for every venue
-        or just the ones you tick.
+        or just the ones you tick. Another report opens with its own usual choices, never with
+        the ones you picked on the last.
       </P>
       <P>
         A report can ask for more than its period and venues, for example which server or which
@@ -82,7 +89,7 @@ export function Section() {
       </P>
       <H3>Charts</H3>
       <P>
-        A report can have a chart above its table. Eleven of the starter reports open with one
+        A report can have a chart above its table. Many of the starter reports open with one
         (Sales by day as bars, Sales by section as parts of a whole, Guests by day and time as
         a heat table), and you choose one for a report of your own in the builder. The chart
         draws the same figures as the table, for the period, venues and other choices showing.{' '}
@@ -215,7 +222,7 @@ export function Section() {
         day they are delivered, cancelled orders are left out of spend, and deliveries booked in
         without an order count with the rest; prices and money need Purchasing setup, as on the
         purchasing pages. A reading out of range with nothing written in its corrective action is
-        unresolved, the rule the Overview's H&amp;S tiles use, and a checklist sits on the first
+        unresolved, the rule the Overview's H&amp;S cards use, and a checklist sits on the first
         day of its day, week or month.
       </P>
       <H3>Reports on menus, the website and Store tech</H3>
@@ -228,7 +235,7 @@ export function Section() {
         rows={[
           ['Menu publishes, option groups and options, allergens and dietary tags, which dishes carry which, dish option groups and prices, dishes\' own options, tax rates', 'Menus', 'The menus as they are being edited, as the Menus pages show them; guests see the published version, and Menu publishes says when each went live (Live, Earlier, Scheduled or Cancelled). A tax rate shows its usual %: a location or order type may have its own.'],
           ['Reviews, website pages and modals, Media library files and categories', 'Website', 'Reviews as the Reviews page holds them, on the day written (else the day they reached us), checked or still in the To check inbox; average stars leave out reviews without stars. Pages are as being edited, with their address on the site. A review or page not tied to a location shows only with every venue picked.'],
-          ['Local news and events, Local info captures', 'Local info', 'What the captures found and what staff typed in, without what someone hid; weather forecasts are in Weather. A capture says how often it runs, when it last ran and any problem.'],
+          ['Local news and events, Local info look-ups', 'Local info', 'What Pepper found and what staff typed in, without what someone hid; weather forecasts are in Weather. A look-up says how often it runs, when it last ran and any problem.'],
           ['Menu screens, screen boards, playlists and walls', 'Menu screens', 'What each screen shows (its wall\'s board or playlist when it is in a wall) and whether it talked to us in the last two and a half minutes, as on the Menu screens page.'],
           ['Devices (tills, kitchen screens, kiosks, venue hubs), card machines, printers, print jobs, till roles, floor areas', 'Store tech', 'Store tech\'s own lists; a removed device stays, so its sales keep a name. A print job says when it printed, how long it waited, or that it failed.'],
           ['Till activity, changes refused, card machine payments, kiosk receipts by link', 'Till reports', 'Every change made on a till or kiosk, when it was made and when it reached us (later when the till or the venue was offline); the changes the cloud refused, sorted out or not; every card machine sale and refund, declines included, and any approved but never put on a bill; how often each kiosk receipt was opened and emailed (no addresses).'],
@@ -264,8 +271,9 @@ export function Section() {
       </P>
       <H3>Downloading a file</H3>
       <P>
-        <strong>CSV</strong> and <strong>Excel</strong> (top right, with Use or Manage on Reports)
-        download the report for the period, venues and other choices showing. A list comes in
+        <strong>Download</strong> (top right, with Use or Manage on Reports) offers{' '}
+        <strong>Excel</strong>, <strong>PDF</strong> and <strong>CSV</strong>, for the period, venues
+        and other choices showing. A list comes in
         full, not just the rows on the page. Numbers stay numbers: money in pounds, percentages as
         percent, lengths of time in seconds, with the unit in the heading (Net sales (GBP), No-show
         rate (%)). The Excel file has an About sheet saying which report it is, the period, the
@@ -293,9 +301,9 @@ export function Section() {
       </P>
       <H3>Keep a file</H3>
       <P>
-        <strong>More</strong> (top right of a report), then <strong>Keep a CSV file</strong> or{' '}
-        <strong>Keep an Excel file</strong> (with Use or Manage on Reports), makes the same file a
-        download would, for the period, venues and other choices showing and the rows you opened
+        <strong>Download</strong> (top right of a report), then <strong>Keep an Excel file</strong>,{' '}
+        <strong>Keep a PDF</strong> or <strong>Keep a CSV file</strong> under Or keep it for later
+        (with Use or Manage on Reports), makes the same file a download would, for the period, venues and other choices showing and the rows you opened
         up, and keeps it on <strong>Past runs</strong> to download later: on another device, or
         once you are back at a desk. A note says where it is, with <strong>Open Past runs</strong>.
         A file is kept for 30 days, or 7 days when it lists people&apos;s names, emails or phone
@@ -314,9 +322,10 @@ export function Section() {
       <P>
         <strong>Past runs</strong> (top of the Reports page, or More on a report, then{' '}
         <strong>Past runs of this report</strong>) lists the reports you ran on screen,
-        downloaded, printed or kept a file of, newest first: what was done and when, the report,
+        downloaded, printed or kept a file of, newest first: the report, what was done and when,
         the period, venues and other choices it was run for, how many rows it had, how long it
-        took, and <strong>By Pepper</strong> when Pepper ran it for you. Words typed into a
+        took, and <strong>By Pepper</strong> when Pepper ran it for you. One that went wrong is
+        marked <strong>It failed</strong> (or <strong>Not sent</strong>), with why. Words typed into a
         filter show as set, never the words themselves. <strong>Kept files</strong> shows only the
         runs that kept a file, each with <strong>Download</strong>; <strong>Show older runs</strong>{' '}
         at the foot goes further back, up to 400 days. With Manage on Reports,{' '}
@@ -327,16 +336,23 @@ export function Section() {
       <H3>Scheduling a report</H3>
       <P>
         Open a report, tap <strong>More</strong>, then <strong>Schedule this report</strong> (you need
-        Use or Manage on Reports). Choose <strong>when</strong>: every day, the weekdays you tick, or
-        once a month (a day such as the 1st, the last day, or the first Monday), at a time on the
-        venue&apos;s clock; the window shows when it next sends. Choose <strong>whether it sends</strong>:
-        every time, only when the report has rows, or only when a figure is over or under an amount
-        you set (net sales under £500 on any row, say). Choose <strong>what is sent</strong>: the
-        figures in the message (the first 100 rows), a CSV or Excel file attached, or both, and
-        whether the file is also kept in Past runs. Choose <strong>who gets it</strong>: with Use,
-        just you; with Manage, people on your team; an owner or admin can also add outside
-        addresses, and decide whether people&apos;s details may go to them (they are left out
-        otherwise). Give it a name and a line to go with it, then <strong>Save</strong>.
+        Use or Manage on Reports). The window says at the top, in one sentence, who gets what and
+        when, and it changes as you choose. Under it: <strong>When</strong> (every day, the days of
+        the week you tick, or once a month: a day such as the 1st, the last day, or the first
+        Monday), at a time on the venue&apos;s clock; <strong>Who gets it</strong> (with Use, just
+        you; with Manage, people on your team; an owner or admin can also add someone outside the
+        team, and decide whether people&apos;s details may go to them: they are left out
+        otherwise); and <strong>What they get</strong> (the figures in the email, the first 100
+        rows, a CSV, Excel or PDF file, or both, and whether the file is also kept in Past runs).
+        Then <strong>Schedule it</strong>.
+      </P>
+      <P>
+        What is needed less often is folded at the foot, each with a line that says how it
+        stands: <strong>Which days and venues it is for</strong>, <strong>Whether it sends</strong>{' '}
+        (every time, only when the report has rows, or only when a figure is over or under an
+        amount you set: net sales under £500 on any row, say), <strong>Its title and a
+        note</strong>, <strong>A task on Home</strong> and, for owners and admins with Manage,{' '}
+        <strong>Send the figures to another app</strong>.
       </P>
       <P>
         A schedule always covers a moving period (yesterday, last week, this month so far), never
@@ -352,9 +368,10 @@ export function Section() {
       </P>
       <P>
         <strong>Schedules</strong> (top of the Reports page, or More on a report, then{' '}
-        <strong>Schedules of this report</strong>) lists yours, or everyone&apos;s with Manage: when
-        each next sends, what happened last time, and <strong>Edit</strong>, <strong>Pause</strong> or{' '}
-        <strong>Resume</strong>, <strong>Send now</strong> (once, whatever its condition),{' '}
+        <strong>Schedules of this report</strong>) lists yours, or everyone&apos;s with Manage,
+        in a sentence each, with when the next one goes and what happened last time, and{' '}
+        <strong>Change</strong>, <strong>Pause</strong> or <strong>Resume</strong>,{' '}
+        <strong>Send now</strong> (once, whatever its condition),{' '}
         <strong>Past runs</strong> and delete. Changing someone else&apos;s schedule makes it yours
         from then on. Past runs marks each one <strong>Sent by a schedule</strong> or{' '}
         <strong>Skipped by a schedule</strong>, with how many people it went to. Pepper can do all
@@ -362,10 +379,10 @@ export function Section() {
       </P>
       <H3>Emailing a report now</H3>
       <P>
-        <strong>More</strong>, then <strong>Email it now</strong>, sends the report once as it is on
-        screen, with the period, venues and other choices you picked and any rows you opened up:
-        in the message, as a CSV or Excel file, or both, to the same people a schedule could go
-        to. It shows in Past runs as <strong>Emailed</strong>.
+        <strong>More</strong>, then <strong>Email it now</strong>, sends the report once, with the
+        period, venues and other choices you picked on the page (rows you opened up aren&apos;t
+        sent): in the email, as a CSV, Excel or PDF file, or both, to the same people a schedule
+        could go to. It shows in Past runs as <strong>Emailed</strong>.
       </P>
       <H3>Data links: figures for other apps</H3>
       <P>
@@ -378,53 +395,54 @@ export function Section() {
         time it is read, stops when they leave or lose Manage, keeps to its calls an hour, and can
         stop on a last day. People&apos;s details are left out unless an owner allows them. Switch a
         link off, give it a <strong>New key</strong> (the old one stops) or delete it from the same
-        window. Past runs shows each read as <strong>Read by a data link</strong>.
+        window; each asks first, as the apps reading it stop at once. Past runs shows each read as <strong>Read by a data link</strong>.
       </P>
       <H3>Posting a report to a web address</H3>
       <P>
         A schedule can also post the report, as JSON, to a web address of your own each time it
-        sends (owners and admins with Manage): fill in <strong>Post to a web address</strong> in the
-        schedule window. With nobody to email, the post is the whole send. After saving, the window
+        sends (owners and admins with Manage): open <strong>Send the figures to another app</strong> in
+        the schedule window and give the address. With nobody to email, the post is the whole send. After saving, the window
         shows a signing secret once: the receiving app checks each post&apos;s{' '}
         <Mono>X-Macaroonie-Signature</Mono> header with it. Addresses must start with https:// and be
         on the public internet.
       </P>
-      <H3>Reports on dashboards, the phone, the menu search and Today</H3>
+      <H3>Reports on dashboards, the phone, the search and Home</H3>
       <P>
-        <strong>On a dashboard:</strong> in <strong>Edit layout</strong>, <strong>Add widget</strong>,{' '}
-        <strong>A report</strong> (under Reports), then pick the report in the widget. It shows the
+        <strong>On a dashboard:</strong> in <strong>Change the layout</strong>, <strong>Add a card</strong>,{' '}
+        <strong>A report</strong> (under Reports), then pick the report in the card. It shows the
         report&apos;s chart and table as you would see them, refreshed every few minutes, with{' '}
         <strong>Open the report</strong> for the rest. Its options <strong>Chart only</strong> and <strong>Table only</strong> leave the other
         out. People who open the dashboard see it with their own access.
       </P>
       <P>
         <strong>On the phone:</strong> the <strong>Reports</strong> tile lists your starred reports, your
-        own and your team&apos;s, and the starters, with a search. Tap one to see it with its period;
+        own and your team&apos;s, and the starters by area, with the same search as the office. Tap one to see it with its period;
         building, sharing and schedules stay on the office pages.
       </P>
       <P>
-        <strong>In the ask bar:</strong> typing in the ask bar (on Home, or Search or ask at the top of
-        the menu) also lists reports you can run whose name or description has your words, under{' '}
+        <strong>In the search:</strong> typing in <strong>Find a page or ask Pepper</strong>, in the bar at
+        the top, also lists reports you can run whose name or description has your words, under{' '}
         <strong>Saved reports</strong>: your own and your team&apos;s, and the starters you have starred.
       </P>
       <P>
-        <strong>On Today:</strong> tick <strong>Also raise a task on Today</strong> in a schedule&apos;s window and
-        each time it sends (only when its condition is met, if it has one) the venue&apos;s Today page
-        shows a task with the report&apos;s name, opening the report. A schedule can do just that, with
+        <strong>On Home:</strong> tick <strong>Also put a task on Home</strong> (under A task on Home) in a schedule&apos;s window and
+        each time it sends (only when its condition is met, if it has one) Home shows a task with the
+        report&apos;s name, opening the report, and so does Today on the phone. A schedule can do just that, with
         nobody to email. The task shows for the venues the report covers, to people who can open
         the report.
       </P>
       <H3>How reports look on paper</H3>
       <P>
-        <strong>Reports</strong>, then <strong>Layouts</strong>, lists your group&apos;s layouts. A layout
+        <strong>Layouts: how they look on paper</strong>, at the foot of the Reports page under{' '}
+        <strong>On paper</strong>, lists your group&apos;s layouts. A layout
         says how a report prints and how its PDF looks: the paper (the printer&apos;s own, A4 or Letter),
         which way round, the margins, what goes at the top of the first sheet (logo, group name, the
         report&apos;s description, the period, venues and rows, when it was read), the foot of every sheet
         (page numbers and your own words), the style (your brand colour, compact or roomy rows, stripes,
-        how negative figures show) and a front page with a paragraph of your own. Tick{' '}
-        <strong>The group&apos;s default</strong> and every report prints with it unless it picks
-        another. <strong>Show the preview</strong> draws one of your reports with the layout before you
-        save. Making and changing layouts needs Manage on Reports.
+        how figures below zero show) and a front page with a paragraph of your own. Tick{' '}
+        <strong>Use it for every report</strong> and reports print with it unless they pick
+        another. <strong>Show it</strong> draws one of your reports with the layout before you
+        save it with <strong>Save the layout</strong>. Making and changing layouts needs Manage on Reports.
       </P>
       <P>
         A report picks its layout in <strong>More</strong>, <strong>How it looks on paper</strong> (anyone
@@ -432,11 +450,14 @@ export function Section() {
       </P>
       <H3>A page of reports</H3>
       <P>
-        <strong>New page</strong> on the Reports page puts several saved or starter reports on one page,
+        <strong>Put several reports on one page</strong>, at the foot of the Reports page under{' '}
+        <strong>On paper</strong>, puts saved or starter reports together on one page,
         in the order you drag them into, with headings, words of your own and page breaks between them.
-        Each report can show its chart and table, the chart only or the table only. A page can have its
-        own period and venues, which every report on it then uses (people looking can change them for
-        their visit), or leave each report its own.
+        Under <strong>What is on it</strong>, <strong>Add a report</strong>, <strong>Add words</strong> or{' '}
+        <strong>Start a new sheet</strong>. Each report can show its chart and table, the chart only or
+        the table only. Under <strong>Which days and venues</strong>, <strong>The same for all</strong> has every
+        report on the page use one period or the same venues (people looking can change them for
+        their visit); <strong>Each report&apos;s own</strong> leaves them as they are.
       </P>
       <P>
         Each report on the page is worked out for the person looking, with what their role may see: a
@@ -446,15 +467,15 @@ export function Section() {
       </P>
       <H3>PDFs</H3>
       <P>
-        <strong>PDF</strong> beside CSV and Excel downloads the report as it prints, with its layout. More,{' '}
-        <strong>Keep a PDF</strong> keeps one in Past runs, and a schedule can attach one. The server
+        <strong>PDF</strong> under Download downloads the report as it prints, with its layout, and{' '}
+        <strong>Keep a PDF</strong> there keeps one in Past runs, and a schedule can attach one. The server
         makes one PDF at a time, so at a busy moment it can take a little longer.
       </P>
       <H3>The starter reports</H3>
       <DataTable
         head={['Area', 'Reports']}
         rows={[
-          ['Till sales', 'Sales by day; Sales by hour and weekday; Sales by dish; Sales by section; Sales by server; Sales by order type and revenue stream; Payments by tender; Discounts and comps, by whom and why; Voids, by whom and why; Cancelled orders, by whom and why; Charges added and taken off; Tips, by who took the payment; Average spend per check and per guest; VAT by rate; Trading days: cash counted against expected; Sales against the weather; Sales, labour and bookings by venue.'],
+          ['Till sales', 'Sales by day; Sales by hour and weekday; Sales by dish; Sales by section; Sales by day, every till; Sales by till; Dishes sold, every till; Sales by section, every till; Payments by tender, every till; Items still to map; Sales by server; Sales by order type and revenue stream; Payments by tender; Discounts and comps, by whom and why; Voids, by whom and why; Cancelled orders, by whom and why; Charges added and taken off; Tips, by who took the payment; Average spend per check and per guest; VAT by rate; Trading days: cash counted against expected; Sales against the weather; Sales, labour and bookings by venue; Till activity by person; Till activity by till; Till buttons tapped.'],
           ['Online orders', 'Online orders and sales by day and channel; Top dishes online; Promotions used online; Online orders: time to accept and to get ready; Online refunds; GloriaFood beside your own ordering.'],
           ['Bookings', 'Guests by day and time; Bookings by source; No-shows and cancellations; How far ahead people book; Party sizes; Deposits taken and refunded; New and returning guests; Emails sent and failed.'],
           ['Cash-up', 'Cash variance by day; Cash variance by week; Cash variance by venue; Days the cash was short; Income against takings; Takings by payment channel; Expenses by category; Wages by week.'],
@@ -462,16 +483,18 @@ export function Section() {
           ['Kitchen', 'Ticket times by station; Dish times by station; Ticket times by hour; Remakes and why; Kitchen screens: taps by screen.'],
           ['Self-order kiosks', 'Kiosk visits and orders by day; Where kiosk guests gave up.'],
           ['Loyalty', 'Members joined by week; Points given and spent; Rewards used; Stamp cards: stamps and cards filled.'],
-          ['Purchasing', 'Spend by supplier; Spend by month; Spend by category; Delivery problems by supplier; Orders sent late; Invoices above the price ordered; Price changes; Products out of stock.'],
+          ['Gift vouchers', 'Outstanding vouchers; Vouchers sold and redeemed by venue; Cross-venue voucher settlement; Vouchers expiring in the next 30 days; Expired voucher value by month; Website voucher sales; Item vouchers redeemed.'],
+          ['Purchasing', 'Spend by supplier; Spend by month; Spend by category; Delivery problems by supplier; Orders sent late; Invoices above the price ordered; Price changes; Credits still owed; Products out of stock; Items with no energy figure.'],
+          ['Recipes and costing', 'Recipes not fully costed; Dishes over the target cost %; Dishes with no recipe; Menu engineering this month; Recipe cost by venue; Dishes that crossed the cost limit; Dishes with allergen differences; Items with unknown allergens; Allergen checks by venue; Dishes with calorie differences.'],
+          ['Stock', 'Last count\'s differences; Waste by reason this week; Transfers in transit; Theoretical food cost by week; Variance by item; Theoretical against actual food cost by week; How good are the suggested orders; Uncosted dishes by sales.'],
           ['Food safety and H&S', 'Fridge and freezer readings out of range; Hot and cold hold readings out of range; Cooking checks out of range; Delivery checks failed; Checklists done; Open H&S actions by age; H&S status by day; Food safety checks missed by venue; Food safety days needing action.'],
           ['Customers', 'Newsletter sign-ups by month.'],
           ['Menus', 'Dishes with no photo, price or allergens; Allergens by dish; Price list; Publishing history.'],
           ['Website and reviews', 'Reviews by rating, site and month.'],
           ['Local info', 'Local events and incidents coming up; Weather by the hour.'],
           ['Store tech', 'Card machine payments by machine; Tickets printed by printer; Menu screens offline.'],
-          ['Till activity', 'Till activity by person; Till activity by till; Till buttons tapped.'],
-          ['Pepper', 'Pepper\'s use by month; Pepper\'s use by person; Pepper\'s changes.'],
-          ['Your group', 'Team sign-ins; Issues by priority.'],
+          ['Pepper', 'Pepper\'s use by month; Pepper\'s cost by model; Pepper\'s use by person; Pepper\'s changes; Pepper\'s cards: approved, changed and turned down.'],
+          ['Your group', 'Last sign-ins; Issues by priority; Pages opened; Menu searches by week.'],
         ]}
       />
       <P>
@@ -484,12 +507,14 @@ export function Section() {
         the rota), Loyalty members for loyalty, Purchasing for supplier orders (and Purchasing
         setup for prices, price changes and what is out of stock), and Food safety,
         Checklists or the Action log for theirs (H&amp;S days need Food safety, and
-        Checklists as well for their colour and anything that counts checklists). The newer
-        ones need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
+        Checklists as well for their colour and anything that counts checklists), Gift vouchers for
+        vouchers, Recipes for recipes and allergens (Costing as well for what a dish costs) and
+        Stock for counts, waste, transfers and variance. The rest need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
         menus, Website for reviews, Local info, Till reports for card machine payments,
-        Store tech for printed tickets, Menu screens for screens offline, Logins for team
+        Store tech for printed tickets, Menu screens for screens offline, Logins for last
         sign-ins, Reported problems for issues, and Pepper for Pepper&apos;s use by month
-        (Manage on it for use by person and for Pepper&apos;s changes). A figure
+        and its cost (Manage on it for use by person, Pepper&apos;s changes and its cards), and Side menu
+        for pages opened and menu searches. A figure
         your role can't see is left out of the report with a note saying so, and so are the
         figures a starter takes from another area (the weather, bookings, the rota) when your
         role can't see that area.
@@ -497,7 +522,7 @@ export function Section() {
       <P>
         Cash variance, rota pay and tips and each venue's H&amp;S day are worked out each time a
         report runs, by the same rules as the Cash-up page, the Rota page and the Overview's
-        H&amp;S tiles, so a report always shows what those pages show. Pay belongs to the week
+        H&amp;S cards, so a report always shows what those pages show. Pay belongs to the week
         (Hours on the rota by day shows hours only), and each week is worked out with the tip and
         pay rules in force that week: a rate, a role's tip points or a shift's hours changed from a
         week changes that week and later ones, never the weeks before it, in reports as on the
@@ -507,8 +532,8 @@ export function Section() {
       </P>
       <H3>Asking Pepper to build a report</H3>
       <P>
-        With Use or Manage on Reports and access to Pepper, the New report page starts with{' '}
-        <strong>Describe it to Pepper</strong>. Say what the report should show in your own words
+        With Use or Manage on Reports and access to Pepper, the New report page starts with a box
+        under <strong>What do you want to know?</strong> Say it in your own words
         ("net sales by dish last month at Ware, the top 20"), tap one of the examples, or add a
         photo or PDF of a report you use now (<strong>Add a photo or PDF</strong>, or{' '}
         <strong>Take a photo</strong> on a tablet or phone: photos up to 5 MB, PDFs up to 10 MB,
@@ -525,14 +550,14 @@ export function Section() {
         asks, and a tap on a choice changes the report straight away; answering a second
         question keeps the first answer. Ask about what is so now (H&amp;S actions still open,
         the points members hold) and the report covers every day instead of a period. When
-        nothing the reports hold can show it (stock on the shelf, recipe costs), Pepper says so,
+        nothing the reports hold can show it (your electricity bill, say), Pepper says so,
         and <strong>Ask in other words</strong> puts your words back in the box.
       </P>
       <P>
         Then <strong>Save it</strong> (its name and what it is for are filled in for you),{' '}
         <strong>Change it</strong> (say what to change: "only Fridays", "add guests", "as a line
         chart"), <strong>Open in the builder</strong> to carry on by hand (Back in the builder
-        comes back to Pepper's answer) or <strong>Start again</strong>. Nothing is saved until you
+        comes back to Pepper's answer) or <strong>Start again</strong>, which asks first. Nothing is saved until you
         save it; going back and reloading the page keep the answer. Pepper is only shown the
         names of the figures and fields your role can see, never your figures, and builds only
         what the builder could have made; the report runs as you. Each build counts towards the
@@ -564,8 +589,8 @@ export function Section() {
         finds the cash variance. The figures people ask about most (sales, covers, tips, discounts, voids,
         no-shows, dishes sold, wages, variance, food safety readings) carry these other words, a note on
         using them right (most questions about sales mean net sales; guests booked and guests who ate are
-        different figures) and example questions. The search in the report builder&apos;s Data panel finds a
-        figure by these words too.
+        different figures) and example questions. The search on the New report page and the one in{' '}
+        <strong>Add a figure</strong> find a figure by these words too.
       </P>
       <P>
         When something isn&apos;t in the reports at all (<em>&ldquo;what was our carbon footprint?&rdquo;</em>),
@@ -574,64 +599,68 @@ export function Section() {
       </P>
       <H3>Building a report of your own</H3>
       <P>
-        With Use or Manage on Reports, tap <strong>New report</strong> on the Reports page and
-        pick what the report is about (under <strong>Or build it yourself</strong> when Pepper is
-        on): checks, dishes sold, payments, online orders, bookings and
-        so on. Each report counts one kind of thing, and what belongs to it (its venue, its
-        server, its dishes) can be used in the report too. Only the areas your role can see are
-        offered. To begin with a report that is close to what you want instead, open it and tap{' '}
+        With Use or Manage on Reports, tap <strong>New report</strong> on the Reports page. Under{' '}
+        <strong>What do you want to know?</strong> (or <strong>Or start from a question</strong> when
+        Pepper is on) tap the question nearest to yours: Which dishes sold best? How did people pay?
+        The report opens with the answer, ready to change. For anything else, search or open an
+        area under <strong>Something else</strong> and pick what to count: checks, dishes sold,
+        payments, bookings and so on. Each report counts one kind of thing, and what belongs to it
+        (its venue, its server, its dishes) can be in the report too. Only what your role can see
+        is offered. To begin with a report that is close to what you want instead, open it and tap{' '}
         <strong>Customise</strong>.
       </P>
       <P>
-        The builder has three parts. <strong>Data</strong> lists everything that can go in the
-        report: Figures (ready-made sums such as Net sales), the fields of the thing itself, and
-        under Linked the things it belongs to, each opening to its own fields.{' '}
-        <strong>Set up</strong> is the report: what its rows are, what is added up, which rows
-        count. <strong>Preview</strong> shows the report as it stands (the first 200 rows), and
-        redraws a moment after every change. On a wide screen the three sit side by side; on a
-        tablet held upright or a phone they are three tabs.
+        On the left the report reads as a sentence, a line at a time: <strong>Show these
+        figures</strong>, <strong>With a row for each</strong> day, dish or server,{' '}
+        <strong>For these days and venues</strong>, <strong>Counting</strong> all of them or only
+        some. Each line has a button to add to it; tap something in it to change it, and the cross
+        takes it off. On the right is the report as it stands (the first 200 rows), under one
+        sentence that says what it shows. It redraws a moment after every change. On a tablet held
+        upright or a phone the two are parts to switch between: <strong>Set up</strong> and{' '}
+        <strong>The report</strong>.
       </P>
       <P>
-        Tap a field in Data and choose what it should be: <strong>Group by</strong>,{' '}
-        <strong>Across the top</strong>, <strong>Add as a value</strong> (a figure as it is; a
-        number as its Total, Average, Smallest or Largest; anything else as How many different)
-        or <strong>Filter</strong>. In a list the choice is <strong>Add as a column</strong>.
-        Side by side you can also drag a field by its grip onto Rows, Across the top, Values or
-        Filters. A field already in the report is ticked, one marked{' '}
-        <strong>Personal details</strong> holds a guest's name, email or phone, and{' '}
-        <strong>Find a field</strong> searches the whole list. The builder only offers what will
-        work: a field that can't be added up isn't offered as a total.
+        Under those lines, <strong>How it looks</strong> and <strong>If you need more</strong> hold
+        the settings most reports never need. Each is folded, with a line that says how it is set
+        now (Order: Net sales, high to low); tap it to change it.
+      </P>
+      <P>
+        Like to see everything at once? <strong>Show every field, to drag in</strong> at the foot
+        opens a list of all that can be in the report. Drag one by its grip onto a line, or tap it
+        and choose: <strong>A row for each</strong>, <strong>A column for each</strong>,{' '}
+        <strong>Add the figure</strong> (a number as its Total, Average, Smallest or Largest;
+        anything else as How many different) or <strong>Count only some</strong>. One already in the
+        report is ticked, and one marked <strong>Personal details</strong> holds a guest's name,
+        email or phone. Only what will work is offered: something that can't be added up isn't
+        offered as a total.
       </P>
       <H3>Rows, values and filters</H3>
       <DataTable
-        head={['In Set up', 'What it does']}
+        head={['On the left', 'What it does']}
         rows={[
-          ['Kind of report', 'Summary: figures added up, by whatever you group them by. List: one row for each check, order or booking, with the columns you pick. Switching keeps what the other kind had while the builder is open.'],
-          ['Rows', 'What each row is: a day, a dish, a server. Several groupings nest (dish within section). Tap one to change its heading, group its days by day, week, month, quarter, year or day of the week (a time also by hour), put a subtotal after each, move it across the top or take it off. Drag by the grip to change the order. In a list this is Columns, left to right.'],
-          ['Across the top', 'Each grouping here becomes a set of columns, to compare side by side (sales by dish down the side and by hour across). Two at most.'],
-          ['Values', 'What is added up in each row. Tap one for its heading, how it is shown (as it comes, a number, money, a percentage, time taken) and its decimal places.'],
-          ['Calculation', 'A value worked out from the report\'s other values, written with their short names and + - * / and brackets. total(x) is x for the whole report, so net_sales / total(net_sales) is each row\'s share. Tap a value to put its name in. A value needed only for a calculation can be marked Only for calculations, so it isn\'t a column.'],
-          ['Filters', 'Which rows count: a server, an order type, checks over an amount, a period. Each filter is either fixed, or ticked Ask each time the report is opened, which makes it a choice at the top of the report that whoever opens it can change. For text the window offers the values found in your data to tap.'],
-          ['Sort', 'By a grouping or a value, low to high or high to low, three levels at most.'],
-          ['Show', 'Every row, or only the top or bottom few by one of the values (the top 10 dishes), with an optional row for everything else.'],
-          ['Totals', 'A total row at the bottom. A subtotal after each group is set from the grouping itself.'],
-          ['Compare with', 'The period before, or the same dates last year: each value gets the earlier period beside it and the change.'],
-          ['Chart', 'For a summary or a table across: Table only, or a chart drawn above the table (Bars, Lines, Area, Bars with a line, Parts of a whole, Figures, Heat table). A kind the report doesn\'t fit says why when tapped and changes nothing. Then what the chart draws: the values (one, several, or the line and the bars), which grouping runs along the bottom when there are two, bars stacked or sideways, and whether the table shows under the chart to begin with.'],
-          ['Tap a row: break it down by', 'For a summary: the fields a tapped row can be broken down by, in the order they are offered (a dish, a server, the hour). Up to 8. A day or a time can be grouped by week, month, quarter, year or day of the week (a time also by hour). A field the report is grouped by already stays on the list but isn\'t offered on a tap.'],
-          ['Tap a row: show the rows', 'The columns of the list behind a tapped row. Left alone, the usual columns for that kind of row are used. Choose starts from them, and you can then add, take off and reorder columns (30 at most). Back to the usual columns undoes it.'],
-          ['Tap a row: open it', 'For a list: what a tapped row opens on its own page in the app. The usual one (the check for dishes sold, the booking for deposits), something the row belongs to (its trading day, the dish, its section, the menu, the customer), or Nothing. Only what has a page in the app is offered.'],
-          ['Rows a tapped row lists: open', 'For a summary: the same choice for the rows listed behind a tapped row.'],
+          ['Summary or List', 'Summary: figures added up, by day, by dish, by anything. List: one row for each check, order or booking, with the columns you pick. Switching keeps what the other had while the page is open.'],
+          ['Show these figures', 'What is added up in each row. Tap one for its heading, how it is shown (as it comes, a number, money, a percentage, a length of time) and its decimal places. In a list the line is Show these columns, left to right.'],
+          ['With a row for each', 'What each row is: a day, a dish, a server. Split it further to nest them (dish within section). Tap one to put its days together by week, month, quarter, year or day of the week (a time also by hour), change its heading, have a total after each, put it across the top or take it off. Drag by the grip to change the order.'],
+          ['For these days and venues', 'What the report opens with; whoever opens it can pick others. Always these days, or ask? fixes the days instead. The cross takes them off, so every day counts.'],
+          ['Counting', 'All of them, or with Count only some: a server, an order type, checks over an amount. Each is either fixed, or ticked Ask each time the report is opened, which makes it a choice at the top of the report. For words the window offers the ones found in your data to tap.'],
+          ['Chart', 'The table only, or a chart above it (Bars, Lines, Area, Bars with a line, Parts of a whole, Figures, Heat table). One that is struck through doesn\'t fit the report: tap it to read why. Then what it draws, what runs along the bottom when there are two kinds of row, bars stacked or sideways, and whether the table shows under it to begin with.'],
+          ['Order', 'By a row or a figure (oldest or newest first, A to Z, low to high), three deep at most.'],
+          ['How many rows', 'Every row, or only the top or bottom few by one of the figures (the top 10 dishes), with an optional last row for everything else.'],
+          ['Totals', 'A total row at the bottom. A total after each day or section is set by tapping it under With a row for each.'],
+          ['Columns across the top', 'A column for each of something, to compare side by side (dishes down the side and hours across). Two at most.'],
+          ['Compare with before', 'The period before, or the same dates last year: each figure gets the earlier one beside it and the change.'],
+          ['Worked-out figures', 'A figure made from the report\'s others, written with their short names and + - * / and brackets. total(x) is x for the whole report, so net_sales / total(net_sales) is each row\'s share. Tap a figure to put its name in. One that is only needed for this can be marked Only to work others out, so it isn\'t a column.'],
+          ['Figures from other subjects', 'See below.'],
+          ['Tapping a row', 'What a row of the finished report opens. Split a tapped row by: what its figures can be broken down by (a dish, a server, the hour), up to 8, each used once on the way down. Then the columns of the rows listed behind it (the usual ones unless you Choose the columns, 30 at most), and what tapping one of those opens on its own page in the app. For a list: what a row opens (the check, the booking, the dish, the customer), or Nothing.'],
         ]}
       />
       <P>
-        When something is missing the preview says <strong>Not ready to show yet</strong> and why.
-        Above the preview, the report's choices (its period, venues and anything it asks each
-        time) set what it starts with; whoever opens it can pick something else. A report takes
-        up to 8 groupings (30 columns in a list), 2 across the top, 20 values, 30 filters and 12
-        choices.
+        When something is missing the report says <strong>There is nothing to show yet</strong> and
+        what to add. A report takes up to 8 kinds of row (30 columns in a list), 2 across the top,
+        20 figures, 30 ways to narrow it down and 12 choices.
       </P>
       <P>
-        The preview's rows can be tapped the way the saved report's can, to try what a row
+        The rows on the right can be tapped the way the saved report's can, to try what a row
         opens into; a trail shows above it. Any change to the report goes back to the report
         itself.
       </P>
@@ -639,29 +668,29 @@ export function Section() {
       <P>
         A summary can put figures from up to three other subjects beside its own: the hours and
         pay on the rota beside the till's sales, the guests booked beside the guests served, or
-        the weather beside each day's sales. In Set up, under{' '}
-        <strong>Figures from other subjects</strong>, tap <strong>Add</strong> and pick one.
+        the weather beside each day's sales. Open <strong>Figures from other subjects</strong>{' '}
+        (under If you need more), tap <strong>Add another subject</strong> and pick one.
         Subjects that can't line up with the report's rows as they are now say why (the rota
-        can't be lined up by dish). Then add its figures: <strong>Figure</strong> on its card,
-        or pick it in the list at the top of the Data panel and tap a figure there. Another
-        subject's fields can be values or filters, never rows.
+        can't be lined up by dish). Then add its figures, now or later with{' '}
+        <strong>Add a figure</strong> on its card. Another subject can add figures and be narrowed
+        down, never decide the rows.
       </P>
       <P>
         Each subject is counted on its own, and its figures go beside the row they belong to:
         the same day (or week, month and so on), the same venue, or the same thing both lead to
         (a server, a dish). Nothing is counted twice. The report's period and venues apply to
-        every subject. <strong>Filter</strong> on a subject's card picks which of its rows count,
+        every subject. <strong>Count only some</strong> on a subject's card picks which of its rows count,
         with a fixed value (it can't be asked each time, and it can't be on the day or the venue,
         which the report decides). Rota weeks run Monday to Sunday, so beside a report by day
         they line up only by week or longer: group the days by week and pick whole weeks. A row
         where a subject has nothing shows nothing for its figures.
       </P>
       <P>
-        The box at the top of a subject's card is what it is called in the report (Rota,
+        <strong>Called in the report</strong> on a subject's card is its name there (Rota,
         Bookings), and its figures' headings say so. <strong>Take it out</strong> removes its
-        figures; the card names any calculation that uses them, which stops working. A table
-        across can't have figures from other subjects. When the rows change so that a subject
-        can't line up any more, its card says why, the preview leaves its figures out with a
+        figures; the card names any worked-out figure that uses them, which stops working. A report
+        with columns across the top can't have figures from other subjects. When the rows change so that a subject
+        can't line up any more, its card says why, its figures are left out with a
         note, and <strong>Save</strong> waits until you change the rows or take it out.
       </P>
       <P>
@@ -669,7 +698,7 @@ export function Section() {
         behind one of another subject's figures are that subject's (<strong>The rota weeks behind
         Hours worked</strong>). Someone whose role can't see a subject sees the
         report without its figures, with a note saying so. The <strong>Weather</strong> subject
-        (under Local info) is one row per venue and day from the weather capture on the Local
+        (under Local info) is one row per venue and day from the weather Pepper looks up on the Local
         info page: once the day is over, the weather that was recorded; before that, the latest
         forecast. <strong>Recorded</strong> says which, and the forecast fields (<strong>Weather
         forecast</strong>, <strong>Forecast highest</strong>, <strong>Forecast rain and snow</strong>) keep
@@ -678,13 +707,13 @@ export function Section() {
       </P>
       <H3>Saving and changing a report</H3>
       <P>
-        Type a name at the top (and, under <strong>Details</strong>, what the report is for) and
-        press <strong>Save</strong>. Nothing is kept until you do: the line under the buttons says{' '}
-        <strong>Not saved yet</strong>, <strong>Changes not saved</strong> or{' '}
-        <strong>Nothing to save</strong>, and Back asks before leaving with changes not saved.{' '}
-        <strong>Save as</strong> keeps the report as it was and saves what you see as a new one
-        under another name. <strong>View</strong> opens the saved report. Each person can keep up
-        to 300 reports.
+        Press <strong>Save</strong>. A report with no name is asked for one, with a name ready to
+        take, and what it is for if you want to say; <strong>Name</strong> at the top changes both
+        later. Nothing is kept until you save: the line under the name says <strong>Not saved
+        yet</strong>, <strong>Your changes aren&apos;t saved yet</strong> or <strong>Saved</strong>, and
+        leaving with changes not saved asks first. <strong>Save as a copy</strong> keeps the report
+        as it was and saves what you see as a new one under another name. <strong>Open the
+        report</strong> shows the saved report. Each person can keep up to 300 reports.
       </P>
       <P>
         On a report of your own, <strong>Edit</strong> (top right of the report) opens it in the
@@ -695,7 +724,7 @@ export function Section() {
       </P>
       <H3>Copying, renaming, sharing and deleting a report</H3>
       <P>
-        The <strong>More</strong> button (three dots, top right of a saved report) has the rest.{' '}
+        The <strong>More</strong> button (top right of a saved report) has the rest.{' '}
         <strong>Make a copy</strong> saves a report of your own set up the same way and opens it.{' '}
         <strong>Name and details</strong> renames it. <strong>Delete this report</strong> asks
         first (Yes, delete it / Keep it); stars on it go with it.
@@ -703,7 +732,8 @@ export function Section() {
       <P>
         <strong>Share</strong> (with Manage on Reports) sets who else can open it:{' '}
         <strong>Only me</strong>, <strong>Some roles</strong> (tick them) or{' '}
-        <strong>Everyone</strong> whose role has Reports. <strong>Offer it to the team as a
+        <strong>Everyone</strong> whose role has Reports. The line under the report&apos;s name says who can
+        open it now (<strong>Only you can open it</strong>, <strong>Shared with everyone</strong>). <strong>Offer it to the team as a
         starter report</strong> opens it to everyone with Reports, whatever is picked above, to
         run and to make their own from; they find it under From your team. Sharing a report
         shares how it is set up, never the figures: each person who opens it sees only what
@@ -724,9 +754,9 @@ export function Section() {
         and a guest's customer record needs Customers access as well.
       </P>
       <InfoBox>
-        A page of reports can&apos;t be kept as a file or scheduled yet. The builder has no undo (leaving without
-        saving goes back to the last save), and filters made of several parts, which a few
-        starter reports use, can be taken off but not changed on screen. The Till reports page,
+        A page of reports can&apos;t be kept as a file or scheduled yet. There is no undo while making a report
+        (leaving without saving goes back to the last save), and a few starter reports narrow
+        themselves down in several parts at once, which can be taken off but not changed on screen. The Till reports page,
         the Online orders report and the Kitchen report stay where they are.
       </InfoBox>
     </section>

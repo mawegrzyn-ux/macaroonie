@@ -859,7 +859,7 @@ export const menuTools = [
       return {
         title: 'Create the menu ' + input.name + '?',
         lines: cut([
-          (p.venue ? p.venue.name : 'All venues') + ', ' + (input.published ? 'shown to guests once published' : 'hidden from guests') + '; not live until published',
+          (p.venue ? p.venue.name : 'Every venue') + ', ' + (input.published ? 'shown to guests once published' : 'hidden from guests') + '; not live until published',
           ...(input.tagline ? ['Tagline: ' + input.tagline] : []),
           ...(input.service_times ? ['Served: ' + input.service_times] : []),
           ...(p.add ? [plural(p.add.added, 'dish', 'dishes') + ' in ' + plural(p.body.sections.length, 'section'), ...p.add.lines] : ['No sections yet']),

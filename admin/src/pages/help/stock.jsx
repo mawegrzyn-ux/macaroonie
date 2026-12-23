@@ -488,8 +488,8 @@ export function Section() {
       </P>
       <H3>Food cost week by week</H3>
       <P>
-        The <strong>Food cost</strong> widget on a dashboard (Add widget, Stock and costing) shows it a week at a time
-        (for people with Costing view and Till reports view). Cash Recon shows the cash only, not food cost. <strong>Theoretical, this week</strong> is what the week&apos;s sales should have used
+        The <strong>Food cost</strong> card on a dashboard (Add a card, Stock and costing) shows it a week at a time
+        (for people with Costing view and Till reports view). Cash-up shows the cash only, not food cost. <strong>Theoretical, this week</strong> is what the week&apos;s sales should have used
         by their recipes, as a share of its net food sales; dishes sold without a full recipe make it read low, and so
         do open items and dishes no longer on a menu (their sales count, with nothing to cost them by): the card says
         how many of each. <strong>Counted</strong> needs a full count at both ends, and a week rarely starts and
@@ -519,10 +519,10 @@ export function Section() {
       </P>
       <H3>On dashboards and the Overview</H3>
       <P>
-        <strong>Add widget</strong> on any dashboard has a <strong>Stock and costing</strong> group:
+        <strong>Add a card</strong> on any dashboard has a <strong>Stock and costing</strong> group:
       </P>
       <DataTable
-        head={['Widget', 'Shows', 'Needs']}
+        head={['Card', 'Shows', 'Needs']}
         rows={[
           ['Food cost % actual and theoretical', 'The week\'s food and drink cost with its estimate, and the latest closed periods\' actual against theoretical', 'Costing view and Till reports view'],
           ['Waste this week by reason', 'The dashboard week\'s waste by reason, till voids included', 'Stock view (values with Costing view)'],
@@ -531,19 +531,19 @@ export function Section() {
         ]}
       />
       <P>
-        While the dashboard is on today, these widgets show the venue&apos;s trading week: between midnight and the day
-        start on a Monday that is still last week, and each widget names its week.
+        While the dashboard is on today, these cards show the venue&apos;s trading week: between midnight and the day
+        start on a Monday that is still last week, and each card names its week.
       </P>
       <P>
-        Today shows the week&apos;s theoretical food cost (and drinks) among the day&apos;s figures at the top, to people with
+        Home shows the week&apos;s theoretical food cost (and drinks) among the day&apos;s figures at the top, to people with
         Costing view and Till reports view. It opens the Sold tab.
       </P>
       <P>
-        The Overview has a <strong>Stock</strong> tile (Customise layout, Add tile): each venue in a line with what
+        The Overview has a <strong>Stock</strong> card (Change the layout, Add a card): each venue in a line with what
         waits (counts to approve, transfers to receive, flagged items to review), when it was last fully counted and,
         with Costing view and Till reports view, this week&apos;s theoretical food cost and the latest actual.
         This week is the venue&apos;s trading week: a trading day runs from the till&apos;s day start (04:00 when
-        the venue has no till settings) to the next, so between midnight and the day start on a Monday the tile
+        the venue has no till settings) to the next, so between midnight and the day start on a Monday the card
         still shows last week, which that night&apos;s sales and waste belong to.
       </P>
       <H3>Dishes over their cost target, and set-up gaps</H3>

@@ -8,6 +8,6 @@ export const pages = [
     path: '/local-info', label: 'Local info', icon: 'CloudSun', module: 'local_info',
     section: 'Home', order: 20, catalogOrder: 20,
     keywords: 'local info information weather forecast traffic roadworks road closures events incidents news area calendar what is on happening nearby',
-    description: 'Weather, traffic, events and incidents around each venue on a calendar, with events you add yourself and captures that run by themselves.',
+    description: 'Weather, traffic, events and incidents around each venue on a calendar: what Pepper looks up for you, and the events you add yourself.',
   },
 ]

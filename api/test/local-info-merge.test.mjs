@@ -384,7 +384,7 @@ test('a report inside an entry is changed through the entry, and bulk delete han
   assert.match(r.json.error, /part of another entry/)
   r = await owner.delete(ITEM(copy))
   assert.equal(r.status, 422)
-  assert.match(r.json.error, /hide it instead/)
+  assert.match(r.json.error, /Hide it instead/)
 
   // A venue's entries deleted by their words take the reports in them along.
   r = await ok(owner.post(DELETE, { venue_id: V, words: 'quiz league', dry_run: true }))
@@ -417,7 +417,7 @@ test('a report inside an entry is changed through the entry, and bulk delete han
   const chat = await ok(owner.post('/api/ai/chat', { message: 'Clear what the Hertford events capture found' }))
   const [card] = await sql`SELECT card FROM ai_pending_actions WHERE conversation_id = ${chat.conversation_id} AND tool = 'delete_local_info'`
   assert.ok(card, 'a card')
-  assert.match(card.card.lines.join('\n'), /1 entry was also found by another capture: that report stays on the calendar instead\./)
+  assert.match(card.card.lines.join('\n'), /1 entry was also found by another look-up: that report stays on the calendar instead\./)
   assert.deepEqual(shape(await db()), before, 'a card changes nothing')
   r = await ok(owner.post(DELETE, { source_id: S2 }))
   assert.equal(r.handed_over, 1)

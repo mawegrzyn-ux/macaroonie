@@ -13,28 +13,39 @@ export function Section() {
     <section id="local-info" data-help="">
       <H2>Local Info</H2>
       <P>
-        <strong>Local info</strong> (main menu, under Today) collects what's happening around your
-        venues — the weather, roadworks and traffic, local events, and incidents — so a manager
-        planning the week ahead (or looking back over last week) can see it in one place. Some of it
-        is captured automatically on a schedule; anything else your team types in by hand.
+        <strong>Local info</strong> (under Home in the menu) says what is coming up around your venue: the
+        weather, roadworks and traffic, local events, and incidents, so you can see whether it matters for
+        how many people you need. Pepper looks most of it up by itself on a schedule; anything else your
+        team types in by hand.
+      </P>
+      <H3>What is coming up</H3>
+      <P>
+        The line under the page&apos;s name is about the next seven days. Warnings come first (&ldquo;Warning: heavy rain
+        on Thursday&rdquo;), then what else is on nearby. A calm week says so. Ordinary weather isn&apos;t mentioned
+        there, only weather that stands out. An amber or blue line below it shows when something Pepper looks up
+        didn&apos;t work last time, or when nothing is set up for the venue yet or all of it is switched off, with a button that takes you there (<strong>See why</strong>,{' '}
+        <strong>Set it up</strong> or <strong>Switch it on</strong>).
       </P>
       <H3>The calendar and the list</H3>
       <P>
-        The page shows a month calendar. Each day shows its weather as the condition&apos;s icon (sun,
-        cloud, rain, snow and so on) with the high and low: filled once the day is recorded, a dashed
-        outline while it is a forecast, and red for a weather warning (heavy rain or snow, a storm, strong
-        wind), amber for weather worth knowing (fog, drizzle, rain or snow, a strong breeze), grey otherwise. Under it each entry
-        shows its icon (see <strong>Icons</strong> below) and title, in red for a warning, amber for worth
-        knowing and grey for info, up to three a day and then how many more. When the calendar is too
-        narrow for titles, each day shows the icons alone: one for each icon its entries use (entries with
-        the same icon share one), with how many when there is room, then + and the number of entries that
-        don&apos;t fit. Tap a day to see everything on it —
-        weather first, then incidents, traffic and events, loudest first. Switch to <strong>List</strong> for
-        the same items day by day. Pick a venue at the top right, or <strong>Every venue</strong> to see
-        the whole group; an item saved for every venue shows everywhere. Use the arrows to move
-        between months and <strong>Today</strong> to come back: in the list it also scrolls to today.
-        The list opens at today, and while you use the app the page remembers the month and where you
-        had scrolled to, so coming back from another page lands where you were.
+        The page shows a month calendar and opens at this week. Each day shows its weather as the
+        condition&apos;s icon (sun, cloud, rain, snow and so on) with the high and low: filled once the day is
+        recorded, a dashed outline while it is a forecast, and red for a weather warning (heavy rain or snow, a
+        storm, strong wind), amber for weather worth knowing (fog, drizzle, rain or snow, a strong breeze), grey
+        otherwise. Under it each entry shows its icon (see <strong>Icons</strong> below) and title, in red for a
+        warning, amber for worth knowing and grey for info, up to three a day and then how many more. When the
+        calendar is too narrow for titles, each day shows the icons alone: one for each icon its entries use
+        (entries with the same icon share one), with how many when there is room, then + and the number of
+        entries that don&apos;t fit. Tap a day to see everything on it, weather first, then incidents, traffic and
+        events, loudest first, and to add an event on that day. Switch to <strong>List</strong> for the same
+        entries day by day.
+      </P>
+      <P>
+        The page shows the venue picked in the bar at the top, with the events saved for every venue. Tick{' '}
+        <strong>Every venue</strong> to see all your venues together (the bar then says Every venue; untick it to
+        go back to one). The arrows move between months and <strong>Today</strong> brings you back to today. The
+        page remembers the month and where you had scrolled to while you use the app, so coming back from another
+        page lands where you were. Today is the venue&apos;s own day, whatever the clock on your device says.
       </P>
       <H3>Sales on the calendar</H3>
       <P>
@@ -51,84 +62,97 @@ export function Section() {
         where entered, else Pepper&apos;s (marked with Pepper&apos;s sparkle), in grey italics, to people
         who may see the forecast (see Sales forecast). Tap a day and its window
         starts with <strong>Sales</strong>: each channel&apos;s figure, the total, what is still waiting and why,
-        and with <strong>Every venue</strong> each venue&apos;s figure. With Every venue the calendar shows the
-        group&apos;s total, unless your venues use more than one currency: then it asks you to pick a venue (the
+        and with <strong>Every venue</strong> each venue&apos;s figure. With Every venue ticked the calendar shows the
+        group&apos;s total, unless your venues use more than one currency: then it asks you to untick it (the
         day window still lists each venue in its own money).
       </P>
       <P>
-        <strong>Sales shown</strong> beside Calendar and List hides the figures on the calendar (it reads{' '}
-        <strong>Show sales</strong> then; this browser remembers your choice); the day window keeps them. Tips,
+        Untick <strong>Sales</strong> beside Calendar and List to hide the figures on the calendar (this browser
+        remembers your choice); the day window keeps them. Tips,
         service charges, delivery fees and gift vouchers sold are not sales, and refunds are not taken off, so
         the figure can differ from Cash-up or the Online orders page. While Macaroonie is being tested the
         figures include the till&apos;s test sales (made on the Test data page), and the day window says so. If
         you see no figures, your role has none of Till reports, Online orders and Cash-up; with only some of
         them you see those channels, and the day window says it shows only the channels you may see.
       </P>
-      <H3>Captures</H3>
+      <H3>What Pepper looks up</H3>
       <P>
-        <strong>Captures</strong> sets up the automatic part, per venue. A <strong>Weather</strong> capture
-        needs only a place ("Ware, Hertfordshire") and fills the next seven days from the Open-Meteo
-        forecast, day by day and hour by hour — no account or key needed. Once a day or an hour has passed,
-        the capture records the weather it had (Open-Meteo&apos;s figures for the venue&apos;s spot, from
-        weather models run on what was observed, not a weather station on the street) and keeps what was
-        forecast for it; each run reads the last seven days again too, so a weekly capture still records
-        every day. A weather entry says <strong>Forecast</strong> until its day is over, then{' '}
+        <strong>What Pepper looks up</strong> at the top lists what is looked up for the venue, each one a sentence
+        (&ldquo;Weather for Ware, every day&rdquo;) with when it last looked, when it looks again, and whether it is switched off or
+        didn&apos;t work. Tap one to open it: <strong>Look now</strong> looks straight away and shows what it found on the
+        calendar in a minute or two, <strong>Change</strong> changes what it looks for, where and how often, and{' '}
+        <strong>Switch off</strong> stops it and keeps what it found. What Pepper learned from your team and{' '}
+        <strong>Delete future entries</strong> are folded below, each with a line that says how it stands. At the end,{' '}
+        <strong>Stop looking this up and delete it</strong> takes away everything it found as well, past days
+        included; it asks first. <strong>Add something to look up</strong> adds another. When the page shows every
+        venue, pick the venue at the top of the list.
+      </P>
+      <P>
+        The <strong>Weather</strong> needs only a place (&ldquo;Ware, Hertfordshire&rdquo;) and fills the next seven days from the
+        Open-Meteo forecast, day by day and hour by hour, with no account or key needed. Once a day or an hour has
+        passed, the weather it had is recorded (Open-Meteo&apos;s figures for the venue&apos;s spot, from
+        weather models run on what was observed, not a weather station on the street) with what was
+        forecast for it kept beside it; each look reads the last seven days again too, so one that looks every week
+        still records every day. A weather entry says <strong>Forecast</strong> until its day is over, then{' '}
         <strong>Recorded</strong> with <strong>Forecast was</strong> underneath, and{' '}
         <strong>By the hour</strong> opens its hours: recorded hours grey, forecast hours dashed with the
-        chance of rain. A capture that runs every few hours keeps today&apos;s hours freshest. <strong>Traffic</strong>, <strong>Events</strong> and{' '}
-        <strong>Incidents</strong> captures use Pepper's web search: give them a place, optionally one
-        website to search (like your local paper) and words to look for, and they store what they find
-        with a link to the source. Each capture runs once a day (in the early morning), every few hours,
-        or once a week — your choice — and <strong>Run now</strong> runs it in the background straight
-        away. If a run fails (a place the map doesn't know, or the search couldn't run), the reason shows
-        on the capture's row and it tries again at its next scheduled time.
+        chance of rain. Looking every few hours keeps today&apos;s hours freshest.
+      </P>
+      <P>
+        For <strong>Traffic</strong>, <strong>Events</strong> and <strong>Incidents</strong> Pepper searches the web
+        around a place you give. You can add words in <strong>Also look for</strong> (markets, football matches) and
+        keep it to one website, like your local paper. What it finds is kept with a link to where it was found. Each
+        one looks every day (early in the morning), every few hours, or every week (early on Mondays). If a look
+        fails (a place the map doesn&apos;t know, or the search couldn&apos;t run), it says <strong>Didn&apos;t
+        work</strong>, the reason is there when you open it, and it tries again at its next time.
       </P>
       <H3>Icons</H3>
       <P>
-        Each Traffic, Events or Incidents capture has an <strong>Icon</strong>: open{' '}
-        <strong>Captures</strong>, change the capture and tap one (a music note for gigs, a trophy for
-        football, roadworks, a flood and so on), then <strong>Save</strong>. Everything that capture
-        finds shows that icon on the calendar, the list, a day&apos;s window and Today&apos;s week ahead, so
-        set up one capture per kind of event (one for gigs, one for football) to tell them apart at a
-        glance. When two captures find the same thing and Pepper puts their reports together (see The
-        same event found more than once), the entry shows the icon of the capture whose report is kept on
-        show; the other capture&apos;s icon shows beside its report under it. <strong>Default</strong> uses
+        Traffic, Events and Incidents each show an icon, which you can change: open{' '}
+        <strong>What Pepper looks up</strong>, tap the one you mean, then <strong>Change</strong> and{' '}
+        <strong>Pick another</strong> (a music note for gigs, a trophy for football, roadworks, a flood and so on),
+        and <strong>Save changes</strong>. Everything it finds shows that icon on the calendar, the list, a day&apos;s
+        window and Home&apos;s week ahead, so add one for each kind of event (one for gigs, one for football) to tell
+        them apart at a glance. When two of them find the same thing and Pepper puts their reports together (see
+        The same event found more than once), the entry shows the icon of the one whose report is kept on
+        show; the other&apos;s icon shows beside its report under it. <strong>The usual one</strong> is
         the kind&apos;s own icon: a cone for traffic, a calendar for events, a warning sign for incidents.
         Entries you type in yourself show their kind&apos;s icon (a cone for a traffic entry, a warning sign
-        for an incident). A Weather capture has no icon to pick: each day shows its own weather.
+        for an incident). The weather has no icon to pick: each day shows its own weather.
       </P>
       <H3>Your own events</H3>
       <P>
         <strong>Add an event</strong> records anything you know is coming: a street market, a festival,
-        a planned road closure, an inspection. Give it a day (or a first and last day), an optional time,
-        place, link (a web address starting with https://) and severity, and choose one venue or every venue. Typed-in events can be edited and
-        deleted; captured items can't be edited — <strong>hide</strong> one instead and it stays hidden even
-        when the capture runs again. <strong>Show hidden</strong> brings hidden items back into view so you
-        can unhide them.
+        a planned road closure, an inspection. Give it a day (or a first and last day), say how much it matters
+        (info, worth knowing or a warning) and, if you like, a time, a place, details and a link (a web address,
+        such as www.example.com). It is for the venue you are at unless you pick another or every venue. An event
+        you typed in can be changed and deleted. What Pepper found can&apos;t be changed: <strong>Hide</strong> it
+        instead, and it stays hidden even when it is found again. Tick <strong>Hidden</strong> to see hidden ones
+        too, with <strong>Show</strong> to bring one back.
       </P>
       <H3>Deleting entries in bulk</H3>
       <P>
-        Each capture in <strong>Captures</strong> has <strong>Delete future entries</strong>. Pick the first day
-        (today at the earliest) and, if you like, a last day; leave it at <strong>No end</strong> for
-        everything from that day on. Before you delete it counts what that capture found in those days: the
-        entries that will be deleted, the ones people flagged as relevant or not (these are hidden instead, so
-        Pepper keeps learning from the flags), and the ones someone already hid (these stay hidden, so the
-        capture doesn't add them again). An entry counts by the day it starts. Tap <strong>Delete N
-        entries</strong>, then <strong>Yes, delete</strong>. Past days are never touched. The capture's next run
-        can find some of the same things again: turn the capture off first if you want them to stay gone.
-        If another capture found the same event too (see The same event found more than once), deleting this
-        capture's entry leaves the other capture's report on the calendar in its place, and the count says how
-        many; this capture's reports that sit under another capture's entry are left as they are.
+        In <strong>What Pepper looks up</strong>, open one and tap <strong>Delete future entries</strong> (its line
+        says how many there are from today on). Pick the first day (today at the earliest) and, if you like, a last
+        day; leave it at <strong>No end</strong> for everything from that day on. Before you delete it counts what
+        was found in those days: the entries that will be deleted, the ones people flagged as relevant or not (these
+        are hidden instead, so Pepper keeps learning from the flags), and the ones someone already hid (these stay
+        hidden, so they aren&apos;t added again). An entry counts by the day it starts. Tap <strong>Delete N
+        entries</strong>, then <strong>Yes, delete</strong>. Past days are never touched. Some of the same things can
+        be found again at the next look: switch it off first if you want them to stay gone.
+        If another search found the same event too (see The same event found more than once), its report stays on
+        the calendar in its place, and the count says how many; reports that sit under another entry are left as
+        they are.
         You can also ask Pepper, for example "delete the traffic entries for Ware from next Monday" or
         "clear everything mentioning the marathon": it can pick a venue (or only the events saved for every
-        venue), a capture, typed-in or captured entries, kinds, severities, words and days, and shows a card
+        venue), what one search found, typed-in entries or found ones, kinds, severities, words and days, and shows a card
         with how many and the first few before anything is deleted.
       </P>
       <H3>Relevant or not relevant</H3>
       <P>
-        Everything a capture found (not the events you type in) has two buttons on its row: a thumbs up
+        Everything Pepper looked up (not the events you type in) has two buttons on its row: a thumbs up
         for <strong>Relevant</strong> and a thumbs down for <strong>Not relevant</strong>, each with how many of
-        your team picked it. They're on the list, in the day window and on the dashboard widget; on a phone
+        your team picked it. They're on the list, in the day window and on the dashboard card, where
         they show as the thumbs and their counts. Tap one to add your flag, tap it again to take it off, or
         tap the other to change your mind. Everyone has their own flag, so the counts are the team's view: a
         road closure across town that five people marked not relevant probably isn't. A flag changes nothing
@@ -149,31 +173,31 @@ export function Section() {
       </P>
       <H3>Pepper learns from the flags</H3>
       <P>
-        For a <strong>Traffic</strong>, <strong>Events</strong> or <strong>Incidents</strong> capture, Pepper reads
-        the flags on what it found and works out what its search should look for and what it should leave
-        out (say, farmers markets in Ware yes, events in London no). It does this before the capture's next
-        run whenever a flag was added, changed or taken off since it last learned, and the search then uses
-        those words beside your own <strong>Also look for</strong> words, which always stay. In{' '}
-        <strong>Captures</strong> each capture shows its flags and what Pepper learned (<strong>Looks
-        for</strong>, <strong>Leaves out</strong>, and a sentence on why). <strong>Learn now</strong> does it
-        straight away instead of waiting for the next run, and <strong>Forget what Pepper learned</strong>{' '}
-        (it asks first) puts the search back to your own words until new flags come in. To keep a
-        capture's search exactly as you set it, switch <strong>Learn from staff flags</strong> off in its
-        Edit: the flags still show. If every flag on a capture is taken off, it forgets what it learned at
-        its next run, and changing a capture's kind starts afresh. A weather forecast has no search to tune,
+        For <strong>Traffic</strong>, <strong>Events</strong> and <strong>Incidents</strong>, Pepper reads
+        the flags on what was found and works out what the search should look for and what it should leave
+        out (say, farmers markets in Ware yes, events in London no). It does this before the next
+        look whenever a flag was added, changed or taken off since it last learned, and the search then uses
+        those words beside your own <strong>Also look for</strong> words, which always stay. Open one in{' '}
+        <strong>What Pepper looks up</strong> and tap <strong>What Pepper learned from your team</strong> to see the
+        flags and what Pepper learned (<strong>Looks for</strong>, <strong>Leaves out</strong>, and a sentence on
+        why). <strong>Learn now</strong> does it straight away instead of waiting for the next look, and{' '}
+        <strong>Forget what Pepper learned</strong> (it asks first) puts the search back to your own words until new
+        flags come in. To keep a search exactly as you set it, untick <strong>Learn from your team&apos;s flags</strong>{' '}
+        under Change: the flags still show. If every flag is taken off, it forgets what it learned at
+        its next look, and changing it to another kind starts afresh. A weather forecast has no search to tune,
         so flags on the weather are only shown. Pepper reads the 60 most recently flagged findings; learning
-        counts towards the group's Pepper allowance like the searches do (Learn now also towards your own
-        daily share). If it couldn't learn before a run, the reason shows on the capture and the run goes
+        counts towards the group&apos;s Pepper allowance like the searches do (Learn now also towards your own
+        daily share). If it couldn&apos;t learn before a look, the reason shows there and the look goes
         ahead with what it learned before.
       </P>
       <H3>The same event found more than once</H3>
       <P>
         Different searches and websites often report the same thing in other words: "Ware Christmas lights
         switch-on", "Christmas lights in Ware" and "Festive lights night" can all be one evening. After each
-        run of a <strong>Traffic</strong>, <strong>Events</strong> or <strong>Incidents</strong> capture (Run now
-        included), Pepper compares what was just found with what the venue's captures of that kind already
-        hold around the same days, and puts the reports of one event or incident together into one entry. The
-        entry shows once on the calendar, the list, the widget and Home, with <strong>2 other reports
+        look for <strong>Traffic</strong>, <strong>Events</strong> or <strong>Incidents</strong> (Look now
+        included), Pepper compares what was just found with what the venue already has of that kind
+        around the same days, and puts the reports of one event or incident together into one entry. The
+        entry shows once on the calendar, the list, the dashboard card and Home, with <strong>2 other reports
         of this</strong> under it: tap that to see each report as it was found, with its days, place and source
         link. Things that are only alike stay apart (two different markets, a quiz night held every week, two
         events at the same place), and so does anything more than a day apart.
@@ -181,33 +205,32 @@ export function Section() {
       <P>
         The report kept on show is the loudest (a warning before a notice), then the one that runs longest, then
         the first found. If someone hid one of the reports, the whole entry stays hidden. Flags on the reports
-        move to the entry (each person's latest flag counts), and every capture with a report in it learns from
+        move to the entry (each person's latest flag counts), and every search with a report in it learns from
         them. A report shown under an entry can't be hidden, flagged or deleted on its own: change the entry
         instead. If Pepper put two different things together, open the reports and tap <strong>Not the
         same</strong> on the one that doesn't belong, then <strong>Yes, on its own</strong>: it becomes an entry
         of its own again and is never put together with anything after that (people with Local info Manage can
-        do this). In <strong>Captures</strong>, each capture says how many of its findings sit under another
-        entry; if Pepper couldn't compare after a run, the reason shows there, the run itself still counts, and
-        whatever wasn't compared is looked at after the next run. Weather is never merged (each day's forecast
+        do this). In <strong>What Pepper looks up</strong>, each one says how many things it found sit under another
+        entry; if Pepper couldn't compare them, the reason shows there, what was found still counts, and
+        whatever wasn't compared is looked at after the next look. Weather is never merged (each day's forecast
         is one entry already), and neither are the events you type in. Comparing counts towards the group's
         Pepper allowance like the searches do.
       </P>
       <H3>On dashboards</H3>
       <P>
-        The <strong>Local info</strong> widget (Add widget, under Local info) shows the week ahead from the
+        The <strong>Local info</strong> card (Add a card, under Local info) shows the week ahead from the
         dashboard's selected day. Its options can flip it to <strong>Look back</strong> (the week up to the
-        selected day — handy on a retrospective dashboard next to the cash and rota widgets) and hide any
-        of the four kinds. The <strong>Today</strong> page shows the coming week for its venue under the
-        greeting (see Today: This week). You can also ask Pepper things like "what's on around Ware this
-        weekend?" — it reads the same items — or tell it to run a capture.
+        selected day, handy next to the cash and rota cards) and hide any of the four kinds.{' '}
+        <strong>Home</strong> shows the coming week for its venue (see Home: This week). You can also ask
+        Pepper things like "what's on around Ware this weekend?": it reads the same entries, or tell it to look something up now.
       </P>
       <H3>Who can do what</H3>
       <P>
-        Local info is its own module in Roles and access. <strong>View</strong> sees the calendar, list and widget and
-        can flag what the captures found as relevant or not; <strong>Manage</strong> adds events, hides items,
-        sets up captures, uses Learn now and Forget, and deletes entries in bulk. Captured searches count
+        Local info is its own module in Roles and access. <strong>View</strong> sees the calendar, the list and the card and
+        can flag what was found as relevant or not; <strong>Manage</strong> adds events, hides entries,
+        sets up what Pepper looks up, uses Learn now and Forget, and deletes entries in bulk. Pepper&apos;s searches count
         towards the group's monthly Pepper allowance (what Pepper reads and writes, plus 2,500 units for
-        each web search it makes, up to five a run); the weather doesn't. The sales on the calendar follow
+        each web search it makes, up to five a look); the weather doesn't. The sales on the calendar follow
         Till reports, Online orders and Cash-up, not Local info (see Sales on the calendar).
       </P>
     </section>

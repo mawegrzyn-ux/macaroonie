@@ -8,13 +8,13 @@
 
 import { useState } from 'react'
 import { Building2 } from 'lucide-react'
-import { Modal } from '@/components/staff/shared'
-import { cn } from '@/lib/utils'
+import { Btn, Check, Modal } from '@/components/kit'
+import { ChoiceButton } from '@/components/reports/shared'
 
 export function venuesText(venues, value) {
-  if (value === 'all' || !Array.isArray(value)) return 'All venues'
+  if (value === 'all' || !Array.isArray(value)) return 'Every venue'
   const names = value.map(id => venues.find(v => v.id === id)?.name).filter(Boolean)
-  if (!names.length) return 'All venues'
+  if (!names.length) return 'Every venue'
   if (names.length <= 2) return names.join(' and ')
   return names.length + ' venues'
 }
@@ -25,12 +25,14 @@ export default function VenuesPicker({ venues, value, onChange, label = 'Venues'
   const [ticked, setTicked] = useState([])
   // Opening the window starts from the venues showing: set with the tap that
   // opens it, so it never shows the last visit's ticks first.
+  const showing = Array.isArray(value) ? value.filter(id => venues.some(v => v.id === id)) : []
   const show = () => {
-    const ids = Array.isArray(value) ? value.filter(id => venues.some(v => v.id === id)) : []
-    setAll(!ids.length)
-    setTicked(ids)
+    setAll(!showing.length)
+    setTicked(showing)
     setOpen(true)
   }
+  // Ticks changed and not shown yet: closing asks.
+  const changed = all ? showing.length > 0 : ticked.length !== showing.length || ticked.some(id => !showing.includes(id))
 
   const toggle = id => {
     setAll(false)
@@ -44,46 +46,24 @@ export default function VenuesPicker({ venues, value, onChange, label = 'Venues'
     setOpen(false)
   }
 
-  const row = 'flex items-center gap-3 min-h-[48px] px-3 rounded-lg border touch-manipulation cursor-pointer'
-
   return (
     <>
-      <button type="button" onClick={show} aria-label={label + ': ' + venuesText(venues, value)} data-testid="venues-button"
-        className="inline-flex items-center gap-2 min-h-[48px] px-3 py-1.5 rounded-lg border bg-background text-sm text-left touch-manipulation hover:bg-muted max-w-full">
-        <Building2 className="w-4 h-4 text-muted-foreground shrink-0" />
-        <span className="min-w-0">
-          <span className="block text-[11px] leading-tight text-muted-foreground">{label}</span>
-          <span className="block font-medium leading-tight break-words">{venuesText(venues, value)}</span>
-        </span>
-      </button>
+      <ChoiceButton icon={Building2} label={label} words={venuesText(venues, value)} onClick={show} data-testid="venues-button" />
 
       {open && (
-        <Modal title={label} onClose={() => setOpen(false)}
+        <Modal title={label} onClose={() => setOpen(false)} dirty={changed}
           footer={(
             <>
-              <button type="button" onClick={apply} disabled={!ok} data-testid="venues-apply"
-                className="h-12 px-5 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
-                Show
-              </button>
-              {!ok && <span className="self-center text-xs text-muted-foreground">Tick at least one venue.</span>}
+              <Btn kind="main" onClick={apply} disabled={!ok} data-testid="venues-apply">Show</Btn>
+              <Btn onClick={() => setOpen(false)}>Cancel</Btn>
+              {!ok && <span className="self-center text-sm text-amber-800" role="status">Tick at least one venue.</span>}
             </>
           )}>
-          <label className={cn(row, all ? 'bg-primary/10 border-primary' : 'bg-background hover:bg-muted')}>
-            <input type="checkbox" checked={all} onChange={e => { setAll(e.target.checked); if (e.target.checked) setTicked([]) }}
-              className="w-5 h-5 shrink-0" />
-            <span className="text-sm font-medium">All venues</span>
-          </label>
-          <div className="space-y-2" role="group" aria-label="Only these venues">
-            <p className="text-xs font-medium text-muted-foreground">Or only these</p>
-            {venues.map(v => {
-              const on = !all && ticked.includes(v.id)
-              return (
-                <label key={v.id} className={cn(row, on ? 'bg-primary/10 border-primary' : 'bg-background hover:bg-muted')}>
-                  <input type="checkbox" checked={on} onChange={() => toggle(v.id)} className="w-5 h-5 shrink-0" />
-                  <span className="text-sm break-words min-w-0">{v.name}</span>
-                </label>
-              )
-            })}
+          <div className="rounded-xl border divide-y overflow-hidden" role="group" aria-label={label}>
+            <Check className="px-4" label="Every venue" checked={all} onChange={on => { setAll(on); if (on) setTicked([]) }} testid="venues-all" />
+            {venues.map(v => (
+              <Check key={v.id} className="px-4" label={v.name} checked={!all && ticked.includes(v.id)} onChange={() => toggle(v.id)} testid="venues-one" />
+            ))}
           </div>
         </Modal>
       )}

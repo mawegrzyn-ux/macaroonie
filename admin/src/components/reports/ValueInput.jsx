@@ -19,7 +19,7 @@ import { useEffect, useState } from 'react'
 import { X, Plus } from 'lucide-react'
 import { WEEKDAYS_LONG } from '@shared/reports/format.js'
 import { shownNumber, storedNumber } from '@shared/reports/build.js'
-import { Segmented, DateButton, inputCls } from '@/components/staff/shared'
+import { Btn, DateButton, IconBtn, Pick, Segmented, inputCls, pickedCls } from '@/components/kit'
 import PeriodPicker from '@/components/reports/PeriodPicker'
 import { cn } from '@/lib/utils'
 
@@ -50,7 +50,7 @@ function NumberBox({ type, value, onChange, label, testId }) {
             const n = storedNumber(type, typed)
             onChange(n == null && typed.trim() !== '' ? NaN : n)
           }}
-          className={cn(inputCls, 'h-12 w-32 tabular-nums', type === 'money' && 'pl-7', unit && 'pr-12', bad && 'border-red-400')} />
+          className={cn(inputCls, 'w-32 tabular-nums', type === 'money' && 'pl-7', unit && 'pr-12', bad && 'border-red-400')} />
         {unit && <span className="absolute right-3 text-xs text-muted-foreground pointer-events-none">{unit}</span>}
       </span>
       {bad && <span className="text-xs text-red-700" role="alert" data-testid="value-not-number">Type a number</span>}
@@ -64,31 +64,27 @@ function One({ kind, type, labels, value, onChange, label, testId }) {
   if (kind === 'yesno') {
     return (
       <Segmented value={value === true ? 'yes' : value === false ? 'no' : ''} onChange={v => onChange(v === 'yes')}
-        options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} className="[&>button]:h-12 [&>button]:px-5" />
+        options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} label={label} />
     )
   }
-  if (kind === 'day') return <DateButton value={typeof value === 'string' ? value : ''} onChange={onChange} label={label} className="h-12" />
+  if (kind === 'day') return <DateButton value={typeof value === 'string' ? value : ''} onChange={onChange} label={label} />
   if (kind === 'choice' || kind === 'weekday' || kind === 'hour') {
     const options = kind === 'choice' ? Object.entries(labels || {}).map(([v, l]) => ({ v, l }))
       : kind === 'weekday' ? WEEKDAYS_LONG.map((l, i) => ({ v: i + 1, l }))
         : HOURS.map(h => ({ v: h, l: hourText(h) }))
     const pick = raw => onChange(kind === 'choice' ? (raw || null) : raw === '' ? null : Number(raw))
     return (
-      <select value={value ?? ''} onChange={e => pick(e.target.value)} aria-label={label} data-testid={testId}
-        className={cn(inputCls, 'h-12 w-auto min-w-[10rem] max-w-full')}>
-        <option value="">Pick one</option>
-        {options.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
-      </select>
+      <Pick value={value ?? ''} onChange={pick} label={label} data-testid={testId} className="min-w-[10rem] max-w-full"
+        options={[{ value: '', label: 'Pick one' }, ...options.map(o => ({ value: o.v, label: o.l }))]} />
     )
   }
   return (
     <input type="text" value={typeof value === 'string' ? value : ''} onChange={e => onChange(e.target.value)} aria-label={label} data-testid={testId}
-      maxLength={200} className={cn(inputCls, 'h-12')} />
+      maxLength={200} className={inputCls} />
   )
 }
 
-const chip = on => cn('min-h-[48px] px-3 py-1.5 rounded-lg border text-sm text-left touch-manipulation break-words',
-  on ? 'bg-primary text-primary-foreground border-primary' : 'bg-background hover:bg-muted')
+const chip = on => cn('h-auto min-h-[48px] max-w-full shrink px-3 py-1.5 text-left break-words', on && pickedCls)
 
 // Several values: ticked from a short list, or typed one at a time.
 function Many({ kind, type, labels, value, onChange, label, suggestions }) {
@@ -105,8 +101,8 @@ function Many({ kind, type, labels, value, onChange, label, suggestions }) {
     return (
       <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
         {options.map(o => (
-          <button key={o.v} type="button" onClick={() => toggle(o.v)} aria-pressed={list.includes(o.v)} data-testid="value-choice" data-value={o.v}
-            className={chip(list.includes(o.v))}>{o.l}</button>
+          <Btn key={o.v} onClick={() => toggle(o.v)} aria-pressed={list.includes(o.v)} data-testid="value-choice" data-value={o.v}
+            className={chip(list.includes(o.v))}>{o.l}</Btn>
         ))}
       </div>
     )
@@ -128,10 +124,9 @@ function Many({ kind, type, labels, value, onChange, label, suggestions }) {
       {list.length > 0 && (
         <ul className="flex flex-wrap gap-2" aria-label={label + ': chosen'}>
           {list.map(v => (
-            <li key={String(v)} className="inline-flex items-center rounded-lg border bg-primary/10 border-primary/40 text-sm" data-testid="value-picked">
+            <li key={String(v)} className="inline-flex items-center rounded-lg border bg-muted text-sm" data-testid="value-picked">
               <span className="pl-3 py-1.5 break-words">{numeric ? shownNumber(type, v) : String(v)}</span>
-              <button type="button" onClick={() => onChange(list.filter(x => x !== v))} aria-label={'Take ' + v + ' off'}
-                className="w-12 h-12 flex items-center justify-center text-muted-foreground touch-manipulation"><X className="w-4 h-4" /></button>
+              <IconBtn icon={X} label={'Take ' + (numeric ? shownNumber(type, v) : v) + ' off'} onClick={() => onChange(list.filter(x => x !== v))} />
             </li>
           ))}
         </ul>
@@ -140,23 +135,18 @@ function Many({ kind, type, labels, value, onChange, label, suggestions }) {
         {numeric
           ? <NumberBox key={list.length} type={type} value={draft} onChange={setDraft} label={label + ': another value'} testId="value-add-box" />
           : <input type="text" value={text} onChange={e => setText(e.target.value)} aria-label={label + ': another value'} placeholder="Type a value"
-              maxLength={200} data-testid="value-add-box" className={cn(inputCls, 'h-12')} />}
-        <button type="submit" disabled={!canAdd} data-testid="value-add"
-          className="inline-flex items-center gap-1.5 h-12 px-4 rounded-lg border bg-background text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 shrink-0">
-          <Plus className="w-4 h-4" /> Add
-        </button>
+              maxLength={200} data-testid="value-add-box" className={inputCls} />}
+        <Btn type="submit" disabled={!canAdd} data-testid="value-add"><Plus className="w-4 h-4" /> Add</Btn>
       </form>
       {shownOffers.length > 0 && (
         <div>
-          <p className="text-[11px] text-muted-foreground mb-1.5">Found in the data (tap to pick)</p>
+          <p className="text-sm text-muted-foreground mb-1.5">Found in your figures. Tap to pick.</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label={label + ': found in the data'}>
             {shownOffers.map(s => (
-              <button key={s} type="button" onClick={() => toggle(s)} aria-pressed={list.includes(s)} data-testid="value-offer" className={chip(list.includes(s))}>{s}</button>
+              <Btn key={s} onClick={() => toggle(s)} aria-pressed={list.includes(s)} data-testid="value-offer" className={chip(list.includes(s))}>{s}</Btn>
             ))}
             {offered.length > shownOffers.length && (
-              <button type="button" onClick={() => setAll(true)} className="min-h-[48px] px-3 rounded-lg text-sm text-muted-foreground touch-manipulation hover:bg-muted">
-                Show {offered.length - shownOffers.length} more
-              </button>
+              <Btn kind="quiet" onClick={() => setAll(true)}>Show {offered.length - shownOffers.length} more</Btn>
             )}
           </div>
         </div>
@@ -187,7 +177,7 @@ export default function ValueInput({ kind, shape, type, labels, value, onChange,
       {offered.length > 0 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label={label + ': found in the data'}>
           {offered.map(s => (
-            <button key={s} type="button" onClick={() => onChange(s)} aria-pressed={value === s} data-testid="value-offer" className={chip(value === s)}>{s}</button>
+            <Btn key={s} onClick={() => onChange(s)} aria-pressed={value === s} data-testid="value-offer" className={chip(value === s)}>{s}</Btn>
           ))}
         </div>
       )}

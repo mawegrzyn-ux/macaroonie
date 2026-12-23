@@ -1,7 +1,7 @@
 // src/components/reports/SmartBuild.jsx
 //
-// The smart builder on the New report page (docs/REPORTS.md 10): say what
-// the report should show, or add a photo or PDF of a report used now, and
+// The smart builder on the New report page (docs/REPORTS.md 10): what do you
+// want to know? Say what the report should show, or add a photo or PDF of a report used now, and
 // Pepper builds it (POST /api/ai/reports/build, up to a minute). The answer
 // shows with real data, says what it shows in one sentence
 // (shared/reports/describe.js), what was assumed and what couldn't be done.
@@ -20,21 +20,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import {
-  AlertTriangle, Camera, FileBarChart, FileText, Info, Loader2, Pencil, RotateCcw, Save, SlidersHorizontal, Sparkles, Upload, X,
-} from 'lucide-react'
+import { Camera, FileText, Loader2, Pencil, RotateCcw, SlidersHorizontal, Sparkles, Upload, X } from 'lucide-react'
 import { applyChange } from '@shared/reports/choices.js'
 import { describeReport } from '@shared/reports/describe.js'
 import { reportProblems, LIMITS } from '@shared/reports/spec.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { FileDropArea } from '@/components/FileDropArea'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { prepareFile, sizeText } from '@/components/ai/attachments'
-import { useVenues, Modal, Field, PageHeader, inputCls } from '@/components/staff/shared'
+import { useVenues } from '@/components/staff/shared'
+import { Ask, Btn, Field, IconBtn, Modal, Note, PageHeader, Section, btnCls, inputCls } from '@/components/kit'
 import ResultCard from '@/components/reports/ResultCard'
 import { Problems, reportPath } from '@/components/reports/shared'
+import { takeOff } from '@/components/reports/builder/once'
 import { photoCapture } from '../../lib/officeApp'
 
 const IS_TOUCH = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0
@@ -43,10 +44,6 @@ const MAX_FILES = 10
 const MAX_WORDS = 2000         // what the route takes for a request
 const KEEP_REQUESTS = 10       // earlier requests sent with a change
 const PREVIEW_ROWS = 200
-
-const btn = 'inline-flex items-center justify-center gap-2 h-12 min-w-[48px] px-3 rounded-lg border bg-background text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 shrink-0'
-const primaryBtn = 'inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0'
-const areaCls = 'w-full rounded-lg border bg-background px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40'
 
 // Ways to start, for the areas the person's role can report on.
 const EXAMPLES = [
@@ -139,6 +136,9 @@ export function DescribeCard({ catalogue }) {
   const areas = useMemo(() => new Set(Object.values(catalogue.subjects).filter(s => s.base).map(s => s.area)), [catalogue])
   const examples = EXAMPLES.filter(x => areas.has(x.area)).slice(0, 4)
 
+  // What was typed, a file added or an answer on its way is asked about before leaving; an example alone isn't work.
+  useUnsavedWork(busy || files.length > 0 || (!!text.trim() && !EXAMPLES.some(x => x.text === text)))
+
   if (!ai?.can_chat || !areas.size) return null
 
   const add = async list => {
@@ -161,46 +161,31 @@ export function DescribeCard({ catalogue }) {
   }
 
   return (
-    <section className="rounded-xl border bg-background" data-testid="smart-describe">
-      <div className="section-head px-4 py-3 rounded-t-xl flex items-center gap-2">
-        <Sparkles className="w-4 h-4 shrink-0" />
-        <h2 className="text-sm font-semibold">Describe it to {ASSISTANT_NAME}</h2>
-      </div>
-      <div className="p-4 space-y-3">
-        <p className="text-sm text-muted-foreground">
-          Say what the report should show, in your own words, or add a photo or PDF of a report you use now.
-          {' '}{ASSISTANT_NAME} builds it and shows it with your figures. Nothing is saved until you save it.
-        </p>
+    <Section title="What do you want to know?" testid="smart-describe" bodyClass="p-4 space-y-3"
+      hint={'Say it in your own words, or add a photo or PDF of a report you use now. ' + ASSISTANT_NAME + ' builds it and shows it with your figures.'}>
         <FileDropArea onFiles={add} onRefused={setFileNote} disabled={busy} kinds={['image', 'pdf']} label="Drop to add">
           <textarea value={text} onChange={e => setText(e.target.value.slice(0, MAX_WORDS))} rows={3} disabled={busy}
             onKeyDown={e => { if (!IS_TOUCH && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
             placeholder="e.g. Net sales by dish last month at each venue, the top 20" aria-label="What the report should show"
-            data-testid="smart-request" className={areaCls} />
+            data-testid="smart-request" className={cn(inputCls, 'h-auto py-2')} />
         </FileDropArea>
 
         {!text.trim() && !files.length && examples.length > 0 && (
           <div className="flex flex-wrap gap-2" data-testid="smart-examples">
             {examples.map(x => (
-              <button key={x.text} type="button" onClick={() => setText(x.text)} disabled={busy} data-testid="smart-example" data-text={x.text}
-                className="min-h-[48px] px-3 rounded-full border bg-background text-sm text-left touch-manipulation hover:bg-muted disabled:opacity-50">
-                {x.text}
-              </button>
+              <Btn key={x.text} onClick={() => setText(x.text)} disabled={busy} data-testid="smart-example" data-text={x.text} className="h-auto min-h-[48px] py-2 text-left font-normal">{x.text}</Btn>
             ))}
           </div>
         )}
 
         {files.length > 0 && (
-          <ul className="divide-y rounded-lg border" data-testid="smart-files">
+          <ul className="divide-y rounded-lg border bg-background" data-testid="smart-files">
             {files.map(f => (
               <li key={f.key} className="flex items-center gap-2 pl-3" data-testid="smart-file" data-name={f.file.name}>
                 <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
                 <span className="flex-1 min-w-0 truncate text-sm">{f.file.name}</span>
                 <span className="text-xs text-muted-foreground shrink-0">{sizeText(f.file.size)}</span>
-                <button type="button" onClick={() => setFiles(fs => fs.filter(x => x.key !== f.key))} disabled={busy}
-                  aria-label={'Remove ' + f.file.name} data-testid="smart-file-remove"
-                  className="w-12 h-12 shrink-0 flex items-center justify-center text-muted-foreground touch-manipulation hover:bg-muted rounded-lg disabled:opacity-50">
-                  <X className="w-4 h-4" />
-                </button>
+                <IconBtn icon={X} label={'Take ' + f.file.name + ' off'} onClick={takeOff(() => setFiles(fs => fs.filter(x => x.key !== f.key)))} disabled={busy} data-testid="smart-file-remove" />
               </li>
             ))}
           </ul>
@@ -211,25 +196,17 @@ export function DescribeCard({ catalogue }) {
         <input ref={camRef} type="file" accept="image/*" capture={photoCapture()} className="sr-only"
           onChange={e => { const l = [...(e.target.files || [])]; e.target.value = ''; add(l) }} />
         <div className="relative flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} data-testid="smart-add-file" className={btn}>
-            <Upload className="w-4 h-4" /> Add a photo or PDF
-          </button>
-          {IS_TOUCH && (
-            <button type="button" onClick={() => camRef.current?.click()} disabled={busy} data-testid="smart-camera" className={btn}>
-              <Camera className="w-4 h-4" /> Take a photo
-            </button>
-          )}
-          <span className="flex-1" />
-          <button type="button" onClick={submit} disabled={busy || !words} data-testid="smart-build" className={primaryBtn}>
+          <Btn kind="main" onClick={submit} disabled={busy || !words} data-testid="smart-build">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            {busy ? 'Building it… ' + elapsed + 's' : 'Build it'}
-          </button>
+            {busy ? 'Building it, ' + elapsed + 's' : 'Build it'}
+          </Btn>
+          <Btn onClick={() => fileRef.current?.click()} disabled={busy} data-testid="smart-add-file"><Upload className="w-4 h-4" /> Add a photo or PDF</Btn>
+          {IS_TOUCH && <Btn onClick={() => camRef.current?.click()} disabled={busy} data-testid="smart-camera"><Camera className="w-4 h-4" /> Take a photo</Btn>}
         </div>
-        {busy && <p className="text-xs text-muted-foreground text-right" data-testid="smart-building">{ASSISTANT_NAME} works out the report and runs it on your figures. It can take a minute.</p>}
-        {fileNote && <p className="text-sm text-destructive" role="alert" data-testid="smart-file-note">{fileNote}</p>}
+        {busy && <p className="text-sm text-muted-foreground" role="status" data-testid="smart-building">{ASSISTANT_NAME} works out the report and runs it on your figures. It can take a minute.</p>}
+        {fileNote && <p className="text-sm text-red-700" role="alert" data-testid="smart-file-note">{fileNote}</p>}
         {error && <div data-testid="smart-error"><Problems error={error} title={ASSISTANT_NAME + ' couldn\'t build it'} /></div>}
-      </div>
-    </section>
+    </Section>
   )
 }
 
@@ -237,14 +214,13 @@ export function DescribeCard({ catalogue }) {
 
 function Notes({ title, items, warn, testid }) {
   if (!items?.length) return null
-  const Icon = warn ? AlertTriangle : Info
   return (
-    <div className={cn('rounded-lg border px-3 py-2 text-sm', warn ? 'border-amber-200 bg-amber-50 text-amber-900' : 'bg-muted/30')} data-testid={testid}>
-      <p className="font-medium flex items-center gap-1.5"><Icon className="w-4 h-4 shrink-0" />{title}</p>
+    <Note tone={warn ? 'due' : 'info'} testid={testid}>
+      <p className="font-semibold">{title}</p>
       <ul className={cn('mt-1', items.length > 1 && 'list-disc pl-5')}>
         {items.map((x, i) => <li key={i}>{x}</li>)}
       </ul>
-    </div>
+    </Note>
   )
 }
 
@@ -252,6 +228,7 @@ function SaveWindow({ catalogue, smart, venues, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const alive = useAlive()
   const [name, setName] = useState((smart.name || '').slice(0, LIMITS.name))
   // What it is for: the report in words, without the dates the period comes to today.
   const [description, setDescription] = useState(() => describeReport(catalogue, smart.spec, { venues }).slice(0, 1000))
@@ -266,8 +243,8 @@ function SaveWindow({ catalogue, smart, venues, onClose }) {
       const out = await api.post('/reports', { name: name.trim(), description: description.trim() || null, spec: smart.spec })
       qc.setQueryData(['report', out.report.id], { report: out.report })
       qc.invalidateQueries({ queryKey: ['reports'] })
-      // Saved: the report's own page takes the answer's place.
-      navigate(reportPath(out.report.id), { replace: true })
+      // Saved: the report's own page takes the answer's place (not the page somebody has gone on to).
+      if (alive.current) navigate(reportPath(out.report.id), { replace: true })
     } catch (e) {
       setError(e)
       setSaving(false)
@@ -275,16 +252,21 @@ function SaveWindow({ catalogue, smart, venues, onClose }) {
   }
   return (
     <Modal title="Save the report" onClose={onClose}
-      footer={<button type="button" disabled={!ok} onClick={save} data-testid="smart-save-go" className={primaryBtn}><Save className="w-4 h-4" />{saving ? 'Saving…' : 'Save'}</button>}>
+      footer={(
+        <>
+          <Btn kind="main" disabled={!ok} busy={saving} onClick={save} data-testid="smart-save-go">Save the report</Btn>
+          <Btn onClick={onClose} disabled={saving}>Cancel</Btn>
+        </>
+      )}>
       <form onSubmit={e => { e.preventDefault(); save() }} className="space-y-4">
         <Field label="Name">
-          <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={LIMITS.name} data-testid="smart-save-name" className={cn(inputCls, 'h-12')} />
+          <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={LIMITS.name} data-testid="smart-save-name" className={inputCls} />
         </Field>
-        <Field label="What the report is for" hint="Shown under its name on the Reports page and when it is opened.">
-          <textarea value={description} onChange={e => setDescription(e.target.value)} rows={4} maxLength={1000} data-testid="smart-save-description" className={areaCls} />
+        <Field label="What it is for" hint="Shown under its name on the Reports page and when it is opened.">
+          <textarea value={description} onChange={e => setDescription(e.target.value)} rows={4} maxLength={1000} data-testid="smart-save-description" className={cn(inputCls, 'h-auto py-2')} />
         </Field>
       </form>
-      <p className="text-xs text-muted-foreground">Only you see it until you share it. You can change it in the builder any time.</p>
+      <p className="text-sm text-muted-foreground">Only you see it until you share it. You can change it any time.</p>
       <Problems error={error} title="The report wasn't saved" />
     </Modal>
   )
@@ -303,7 +285,11 @@ export function SmartAnswer({ catalogue, smart }) {
   const [changing, setChanging] = useState(false)
   const [changeText, setChangeText] = useState('')
   const [saving, setSaving] = useState(false)
+  const [asking, setAsking] = useState(false)     // Start again: are you sure?
   const elapsed = useElapsed(busy || choosing)
+  // An answer on its way is lost by leaving, and so is a change typed and not sent.
+  useUnsavedWork(busy || (changing && !!changeText.trim()))
+  const { link: leaveLink } = useShellLeave()
 
   const requests = Array.isArray(smart.requests) ? smart.requests : []
   const spec = smart.spec || null
@@ -372,33 +358,25 @@ export function SmartAnswer({ catalogue, smart }) {
 
   return (
     <div className="flex flex-col h-full overflow-hidden" data-testid="smart-answer">
-      <PageHeader icon={FileBarChart} title="New report">
-        <Link to="/reports" className={btn}>Back to Reports</Link>
+      <PageHeader title={<span data-testid={spec ? 'smart-name' : undefined}>{spec ? smart.name || subject?.label : 'New report'}</span>}
+        says={spec ? 'Built by ' + ASSISTANT_NAME + '. Nothing is kept until you save it.' : ASSISTANT_NAME + ' couldn\'t build it. Say it another way, or build it yourself.'}>
+        <Link to="/reports" onClick={leaveLink('/reports')} className={btnCls()}>Back to Reports</Link>
+        {spec && (
+          <Btn kind="main" onClick={() => setSaving(true)} disabled={!canSave} data-testid="smart-save" title={canSave ? 'Save the report' : 'It can be saved once it shows'}>Save it</Btn>
+        )}
       </PageHeader>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-4 sm:p-6 max-w-5xl space-y-4">
-          <section className="rounded-xl border bg-background" data-testid="smart-card" data-working={working ? '1' : '0'}>
-            <div className="section-head px-4 py-3 rounded-t-xl flex items-center gap-2">
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <h2 className="text-sm font-semibold flex-1 min-w-0">{spec ? 'Built by ' + ASSISTANT_NAME : ASSISTANT_NAME + ' couldn\'t build it'}</h2>
-            </div>
-            <div className="p-4 space-y-3">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
+        <div className="max-w-5xl space-y-4">
+          <div data-testid="smart-card" data-working={working ? '1' : '0'}>
+            <Section bodyClass="p-4 space-y-3" title={spec ? 'What this shows' : 'You asked'}>
+              {spec && smart.about && <p className="text-base" data-testid="smart-about">{smart.about}</p>}
               {requests.length > 0 && (
                 <div className="text-sm text-muted-foreground" data-testid="smart-asked">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide">You asked</p>
-                  <ul className="mt-1 space-y-0.5">
+                  {spec && <p>You asked:</p>}
+                  <ul className="space-y-0.5">
                     {requests.map((r, i) => <li key={i} className="break-words">&ldquo;{r}&rdquo;</li>)}
                   </ul>
-                  {smart.files > 0 && <p className="text-xs mt-1">With {smart.files} {smart.files === 1 ? 'file' : 'files'}.</p>}
-                </div>
-              )}
-
-              {spec && (
-                <div>
-                  <p className="text-base font-semibold break-words" data-testid="smart-name">{smart.name || subject?.label}</p>
-                  {smart.about && (
-                    <p className="text-sm mt-1" data-testid="smart-about"><span className="font-medium">What this shows:</span> {smart.about}</p>
-                  )}
+                  {smart.files > 0 && <p className="mt-1">With {smart.files} {smart.files === 1 ? 'file' : 'files'}.</p>}
                 </div>
               )}
 
@@ -411,48 +389,34 @@ export function SmartAnswer({ catalogue, smart }) {
               )}
 
               {(smart.questions || []).map((q, qi) => (
-                <div key={qi + ':' + q.question} className="rounded-lg border px-3 py-2" data-testid="smart-question" data-question={q.question}>
-                  <p className="text-sm font-medium">{q.question}</p>
+                <div key={qi + ':' + q.question} className="rounded-lg border bg-background px-3 py-3" data-testid="smart-question" data-question={q.question}>
+                  <p className="text-sm font-semibold">{q.question}</p>
                   <div className="flex flex-wrap gap-2 mt-2">
                     {q.choices.map(c => (
-                      <button key={c.label} type="button" onClick={() => choose(qi, q, c)} disabled={working}
-                        data-testid="smart-choice" data-label={c.label} data-kind={c.change ? 'change' : 'words'}
-                        className="min-h-[48px] px-3 rounded-lg border bg-background text-sm text-left touch-manipulation hover:bg-muted disabled:opacity-50">
-                        {c.label}
-                      </button>
+                      <Btn key={c.label} onClick={() => choose(qi, q, c)} disabled={working} className="h-auto min-h-[48px] py-2 text-left"
+                        data-testid="smart-choice" data-label={c.label} data-kind={c.change ? 'change' : 'words'}>{c.label}</Btn>
                     ))}
                   </div>
                 </div>
               ))}
 
-              <div className="flex flex-wrap items-center gap-2 pt-1" data-testid="smart-actions">
-                {spec && (
-                  <button type="button" onClick={() => setSaving(true)} disabled={!canSave} data-testid="smart-save" className={primaryBtn}
-                    title={canSave ? 'Save the report' : 'It can be saved once it shows'}>
-                    <Save className="w-4 h-4" /> Save it
-                  </button>
-                )}
-                {spec ? (
-                  <button type="button" onClick={() => setChanging(c => !c)} disabled={working} aria-expanded={changing}
-                    data-testid="smart-change-open" className={btn}>
-                    <Pencil className="w-4 h-4" /> Change it
-                  </button>
-                ) : (
-                  // Back to the box with the words in it, to say it another way (or add a file).
-                  <button type="button" onClick={() => startAgain(requests[requests.length - 1] || '')} disabled={working}
-                    data-testid="smart-ask-again" className={btn}>
-                    <Pencil className="w-4 h-4" /> Ask in other words
-                  </button>
-                )}
-                {spec && subject?.base && (
-                  <button type="button" onClick={openInBuilder} disabled={!canBuild} data-testid="smart-open-builder" className={btn}>
-                    <SlidersHorizontal className="w-4 h-4" /> Open in the builder
-                  </button>
-                )}
-                <button type="button" onClick={() => startAgain(null)} disabled={working} data-testid="smart-start-again" className={btn}>
-                  <RotateCcw className="w-4 h-4" /> Start again
-                </button>
-              </div>
+              {asking ? (
+                <Ask title="Start again?" text={spec ? 'This report isn\'t saved, so it is lost.' : 'What you asked is cleared.'} yes="Yes, start again" no="Keep it"
+                  onYes={() => startAgain(null)} onNo={() => setAsking(false)} testid="smart-start-ask" />
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 pt-1" data-testid="smart-actions">
+                  {spec ? (
+                    <Btn onClick={() => setChanging(c => !c)} disabled={working} aria-expanded={changing} data-testid="smart-change-open"><Pencil className="w-4 h-4" /> Change it</Btn>
+                  ) : (
+                    // Back to the box with the words in it, to say it another way (or add a file).
+                    <Btn kind="main" onClick={() => startAgain(requests[requests.length - 1] || '')} disabled={working} data-testid="smart-ask-again"><Pencil className="w-4 h-4" /> Ask in other words</Btn>
+                  )}
+                  {spec && subject?.base && (
+                    <Btn onClick={openInBuilder} disabled={!canBuild} data-testid="smart-open-builder"><SlidersHorizontal className="w-4 h-4" /> Open in the builder</Btn>
+                  )}
+                  <Btn onClick={() => setAsking(true)} disabled={working} data-testid="smart-start-again"><RotateCcw className="w-4 h-4" /> Start again</Btn>
+                </div>
+              )}
 
               {changing && spec && (
                 <form onSubmit={e => { e.preventDefault(); sendChange() }} className="space-y-2" data-testid="smart-change-form">
@@ -460,13 +424,11 @@ export function SmartAnswer({ catalogue, smart }) {
                     <textarea value={changeText} onChange={e => setChangeText(e.target.value.slice(0, MAX_WORDS))} rows={2} autoFocus={!IS_TOUCH}
                       onKeyDown={e => { if (!IS_TOUCH && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChange() } }}
                       placeholder="e.g. Only Fridays, add guests, as a line chart"
-                      data-testid="smart-change" className={areaCls} />
+                      data-testid="smart-change" className={cn(inputCls, 'h-auto py-2')} />
                   </Field>
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <button type="button" onClick={() => { setChanging(false); setChangeText('') }} data-testid="smart-change-cancel" className={btn}>Cancel</button>
-                    <button type="submit" disabled={!changeText.trim() || working} data-testid="smart-change-send" className={primaryBtn}>
-                      <Sparkles className="w-4 h-4" /> Change it
-                    </button>
+                  <div className="flex flex-wrap gap-2">
+                    <Btn type="submit" kind="next" disabled={!changeText.trim() || working} data-testid="smart-change-send"><Sparkles className="w-4 h-4" /> Ask {ASSISTANT_NAME} to change it</Btn>
+                    <Btn onClick={() => { setChanging(false); setChangeText('') }} data-testid="smart-change-cancel">Cancel</Btn>
                   </div>
                 </form>
               )}
@@ -474,13 +436,13 @@ export function SmartAnswer({ catalogue, smart }) {
               {working && (
                 <p className="text-sm text-muted-foreground flex items-center gap-2" role="status" data-testid="smart-busy">
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  {busy ? ASSISTANT_NAME + ' is changing the report… ' + elapsed + 's' : 'Running it again…'}
+                  {busy ? ASSISTANT_NAME + ' is changing the report, ' + elapsed + 's' : 'Running it again...'}
                 </p>
               )}
               {error && <div data-testid="smart-error"><Problems error={error} title={ASSISTANT_NAME + ' couldn\'t change it'} /></div>}
               {chooseError && <div data-testid="smart-choice-error"><Problems error={chooseError} title="That can't be shown" /></div>}
-            </div>
-          </section>
+            </Section>
+          </div>
 
           {spec && smart.result && (
             <div data-testid="smart-result">

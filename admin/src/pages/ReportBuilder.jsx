@@ -2,19 +2,23 @@
 //
 // The report builder (docs/REPORTS.md 9):
 //
-//   /reports/new                 what the report is about
+//   /reports/new                 what do you want to know? (a question to
+//                                start from, or what the report is about)
 //   /reports/new?subject=<key>   a new report about that
 //   /reports/new?from=<id>       a new report that starts as a copy of one
 //                                (a starter, or a report the person can't change)
 //   /reports/:id/edit            a saved report
 //
-// Three parts: the Data panel (everything a report about its subject can
-// use), the preview (the report as it runs now, a moment after each change),
-// and Set up (its shelves and the rest). Wide enough, they sit side by side
-// and fields drag from the Data panel onto the shelves; narrower, they are
-// three tabs and fields are added with a tap. The preview can be tapped into
-// the way the saved report can (components/reports/drill.jsx), so what a
-// tapped row opens is tried here before it is saved.
+// Set up says the report a line at a time (show these figures, with a row
+// for each, for these days, counting these), with what is rarely needed
+// folded under it; the preview beside it is the report as it runs now, a
+// moment after each change, with its sentence (shared/reports/describe.js)
+// over it. The Data panel (everything a report about its subject can use)
+// is put away until asked for: fields drag from it onto the lines. With less
+// room the three are parts to switch between, and fields are added with a
+// tap. The preview can be tapped into the way the saved report can
+// (components/reports/drill.jsx), so what a tapped row opens is tried here
+// before it is saved.
 //
 // A summary can also put figures from other subjects beside its own (sales
 // beside the hours on the rota, or the weather): Set up adds one, and the
@@ -23,7 +27,8 @@
 //
 // The builder never writes a definition by hand: every change is an edit in
 // shared/reports/build.js, which gives back a whole checked definition.
-// Nothing is saved until Save.
+// Nothing is saved until Save, which asks for a name when there is none. The
+// page's words are components/reports/builderWords.js.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -32,35 +37,36 @@ import {
   DndContext, DragOverlay, PointerSensor, TouchSensor, KeyboardSensor, useSensor, useSensors, pointerWithin, closestCenter,
 } from '@dnd-kit/core'
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
-import { ChevronLeft, Save, CopyPlus, Eye, FileText, PanelLeftClose, PanelLeftOpen, ChevronRight, FileBarChart, Search } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check as Tick, CopyPlus, Eye, FileBarChart, LayoutGrid, Loader2, Pencil, Search, X } from 'lucide-react'
 import {
   dataTree, startReport, paramInputs, setParamDefault, setKind, addRow, addColumn, addValue, addFilter,
   moveRow, moveColumn, moveValue, roomLeft, addDrillLevel, moveDrillLevel, setDrillRows,
-  addAlso, alsoChoices, alsoProblems,
+  addAlso, alsoChoices, alsoProblems, treeNodes,
 } from '@shared/reports/build.js'
 import { normaliseReport, reportProblems, rowId, LIMITS } from '@shared/reports/spec.js'
+import { describeReport } from '@shared/reports/describe.js'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { usePepperPage } from '@/lib/pepperPage'
-import { useVenues, Modal, Field, PageHeader, inputCls } from '@/components/staff/shared'
+import { useVenues } from '@/components/staff/shared'
+import { inRole } from '@/components/InRole'
+import { useLeaveQuestion, useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
+import { Ask, Btn, EmptyPage, Field, IconBtn, Modal, Note, PageHeader, PageLink, Pick, Section, Segmented, btnCls, inputCls } from '@/components/kit'
 import ResultCard from '@/components/reports/ResultCard'
 import { DrillTrail, DrillWindow, drillBody, drillChoices, stepOf } from '@/components/reports/drill'
-import ParamInputs, { showsInputs } from '@/components/reports/ParamInputs'
 import DataPanel from '@/components/reports/builder/DataPanel'
 import SetUp, { accepts, alsoName } from '@/components/reports/builder/SetUp'
+import { Fold } from '@/components/reports/builder/Fold'
 import { RowWindow, ValueWindow, FilterWindow } from '@/components/reports/builder/Windows'
 import { Problems, reportPath, editPath, retryUnlessRefused } from '@/components/reports/shared'
 import { DescribeCard, SmartAnswer } from '@/components/reports/SmartBuild'
+import { areaSays, areasOf, findSubjects, lowerFirst, plainly, questionsFor, saveSays, suggestName } from '@/components/reports/builderWords'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { cn } from '@/lib/utils'
 
-const WIDE = 860          // the three parts side by side from this much room
-const ROOMY = 1000        // the Data panel open to begin with from this much
+const WIDE = 860          // Set up and the report side by side from this much room
 const PREVIEW_ROWS = 200
 const PREVIEW_WAIT = 600  // ms after the last change before the preview runs
-
-const btn = 'inline-flex items-center justify-center gap-2 h-12 min-w-[48px] px-3 rounded-lg border bg-background text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 shrink-0'
-const primaryBtn = 'inline-flex items-center gap-2 h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0'
 
 // The room the page has (the app's own menu takes some), not the window's.
 function useWidth() {
@@ -80,6 +86,7 @@ function useWidth() {
 const shelfOf = id => {
   const s = String(id)
   if (s.startsWith('shelf:')) return s.slice(6)
+  if (s.startsWith('fold:')) return s.slice(5)
   if (s.startsWith('row:')) return 'rows'
   if (s.startsWith('col:')) return 'columns'
   if (s.startsWith('val:')) return 'values'
@@ -87,6 +94,8 @@ const shelfOf = id => {
   if (s.startsWith('drillrow:')) return 'drillrows'
   return null
 }
+// The shelf itself (or the fold it is put away in), rather than one of its entries.
+const isShelf = id => /^(shelf|fold):/.test(String(id))
 // The two lists that say what a tapped row opens into.
 const drillShelf = shelf => shelf === 'drill' || shelf === 'drillrows'
 const NO_STEPS = []
@@ -96,81 +105,117 @@ const NO_STEPS = []
 const collide = args => {
   const hits = pointerWithin(args)
   if (!hits.length) return closestCenter(args)
-  const entries = hits.filter(h => !String(h.id).startsWith('shelf:'))
+  const entries = hits.filter(h => !isShelf(h.id))
   return entries.length ? entries : hits
 }
 
 const SHELF_TITLES = {
-  rows: 'Add a grouping', columns: 'Put a grouping across the top', values: 'Add a value', filters: 'Add a filter',
-  drill: 'Break a tapped row down by', drillrows: 'A column of the rows behind a tapped row',
+  rows: 'A row for each', columns: 'A column for each', values: 'Add a figure', filters: 'Count only some',
+  drill: 'Split a tapped row by', drillrows: 'A column of the rows behind a tapped row',
 }
-const lowerFirst = s => (s && /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s)
-const ACROSS_ALSO = 'A table across can\'t have figures from other subjects. Take them out of the report first'
+const ACROSS_ALSO = 'A report with figures from other subjects can\'t have columns across the top. Take them out of the report first'
 
-// ── What the report is about ─────────────────────────────────
+// ── What do you want to know? ────────────────────────────────
+
+const page = 'flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10'
+
+// A thing to tap that opens a report about it.
+function Choice({ to, state, title, about, onGo, ...rest }) {
+  return (
+    // kit-ok: the whole tile is one tap target
+    <Link to={to} state={state} onClick={e => onGo(e, to, state)} {...rest}
+      className="flex items-center gap-3 min-h-[56px] rounded-lg border bg-background px-4 py-2.5 touch-manipulation hover:bg-accent">
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-semibold leading-tight">{title}</span>
+        {about && <span className="block text-sm text-muted-foreground mt-0.5 leading-snug">{about}</span>}
+      </span>
+      <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
+    </Link>
+  )
+}
 
 function SubjectPicker({ catalogue }) {
   const location = useLocation()
+  const navigate = useNavigate()
+  const leave = useLeaveQuestion()
+  const { link: leaveLink } = useShellLeave()
   const { data: ai } = useAiStatus()
-  const groups = catalogue.areas
-    .map(a => ({ ...a, subjects: Object.values(catalogue.subjects).filter(s => s.base && s.area === a.key) }))
-    .filter(g => g.subjects.length)
+  const [q, setQ] = useState('')
+  const areas = useMemo(() => areasOf(catalogue), [catalogue])
+  const questions = useMemo(() => questionsFor(catalogue), [catalogue])
+  const found = useMemo(() => (q.trim() ? findSubjects(catalogue, q) : null), [catalogue, q])
   // What Pepper built: kept in this page's history entry (SmartBuild.jsx).
   const smart = location.state?.smart
   if (smart && typeof smart === 'object') return <SmartAnswer catalogue={catalogue} smart={smart} />
-  const pepper = !!ai?.can_chat && groups.length > 0
+  const pepper = !!ai?.can_chat && areas.length > 0
+  // Words typed to Pepper and not sent are asked about first.
+  const onGo = (e, to, state) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return
+    e.preventDefault()
+    leave(() => navigate(to, { state }))
+  }
+  const subjectTile = s => (
+    <Choice key={s.key} to={'/reports/new?subject=' + encodeURIComponent(s.key)} title={s.label} about={s.about} onGo={onGo}
+      data-testid="report-new-subject" data-subject={s.key} />
+  )
   return (
     <div className="flex flex-col h-full overflow-hidden" data-testid="report-new">
-      <PageHeader icon={FileBarChart} title="New report">
-        <Link to="/reports" className={btn}>Back to Reports</Link>
+      <PageHeader title="New report" says="Say what you want to know, and change the answer until it is right. Nothing is kept until you save it.">
+        <Btn onClick={() => leave(() => navigate('/reports'))}>Back to Reports</Btn>
       </PageHeader>
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-4 sm:p-6 max-w-5xl space-y-6">
-          {pepper && <DescribeCard catalogue={catalogue} />}
-          <div>
-            <h2 className="text-base font-semibold">{pepper ? 'Or build it yourself: what is the report about?' : 'What is the report about?'}</h2>
-            <p className="text-sm text-muted-foreground mt-1">
-              Each report counts one kind of thing. Pick it here; what belongs to it (its venue, its server, its dishes) can be used in the report too.
-            </p>
-          </div>
-          {!groups.length && (
-            <p className="rounded-xl border bg-background px-4 py-3 text-sm text-muted-foreground" data-testid="report-new-none">
-              Your role can't see any of the areas reports are made from. An owner or admin can give access on the Roles and access page.
-            </p>
+      <div className={page}>
+        <div className="max-w-4xl space-y-4">
+          {!areas.length && (
+            <EmptyPage icon={FileBarChart} title="Nothing to report on yet" testid="report-new-none"
+              text="Your role can't see any of the areas reports are made from. An owner or admin can give access on the Roles and access page." />
           )}
-          {groups.map(g => (
-            <section key={g.key} data-testid="report-new-area" data-area={g.key}>
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">{g.label}</h3>
-              <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
-                {g.subjects.map(s => (
-                  <Link key={s.key} to={'/reports/new?subject=' + encodeURIComponent(s.key)} data-testid="report-new-subject" data-subject={s.key}
-                    className="flex items-start gap-2 min-h-[72px] rounded-xl border bg-background px-4 py-3 touch-manipulation hover:border-primary/60 hover:bg-muted/40">
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-sm font-medium leading-tight">{s.label}</span>
-                      {s.about && <span className="block text-xs text-muted-foreground mt-1 leading-snug">{s.about}</span>}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
-                  </Link>
+          {pepper && <DescribeCard catalogue={catalogue} />}
+          {questions.length > 0 && (
+            <Section title={pepper ? 'Or start from a question' : 'What do you want to know?'} testid="report-new-questions">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {questions.map(x => (
+                  <Choice key={x.key} to={'/reports/new?subject=' + encodeURIComponent(x.subject)} state={{ draft: { spec: x.spec, name: '', description: '' } }}
+                    title={x.ask} onGo={onGo} data-testid="report-new-question" data-key={x.key} />
                 ))}
               </div>
-            </section>
-          ))}
-          <p className="text-sm text-muted-foreground">
-            Or begin with one that is close to what you want: open a report on the <Link to="/reports" className="underline">Reports page</Link> and choose Customise.
-          </p>
+            </Section>
+          )}
+          {areas.length > 0 && (
+            <Section title={questions.length ? 'Something else' : 'What is the report about?'} hint="Pick what to count. What belongs to it (its venue, its server, its dishes) can be in the report too.">
+              <label className="relative block">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+                <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search: voids, no-shows, fridge checks" aria-label="Search what a report can be about"
+                  data-testid="report-new-search" className={cn(inputCls, 'pl-9')} />
+              </label>
+              {found && (
+                <div className="space-y-2" data-testid="report-new-found">
+                  {found.slice(0, 20).map(subjectTile)}
+                  {!found.length && <p className="text-sm text-muted-foreground">Nothing here is about &ldquo;{q.trim()}&rdquo;. Try another word, or open an area below.</p>}
+                </div>
+              )}
+              {(!found || !found.length) && areas.map(a => (
+                <div key={a.key} data-testid="report-new-area" data-area={a.key}>
+                  <Fold id={'area-' + a.key} title={a.label} says={areaSays(a)} className="bg-background border">
+                    <div className="grid gap-2 sm:grid-cols-2">{a.subjects.map(subjectTile)}</div>
+                  </Fold>
+                </div>
+              ))}
+            </Section>
+          )}
+          <PageLink to="/reports" onClick={leaveLink('/reports')} title="There may be one already" label="See the reports">Open one that is close and choose Customise to make your own from it.</PageLink>
         </div>
       </div>
     </div>
   )
 }
 
-function Note({ children, back = '/reports' }) {
+function Cant({ children, back = '/reports' }) {
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader icon={FileBarChart} title="Report builder">
-        <Link to={back} className={btn}>Back</Link>
+      <PageHeader title="Reports">
+        <Link to={back} className={btnCls()}><ArrowLeft className="w-4 h-4" /> Back</Link>
       </PageHeader>
-      <div className="p-4 sm:p-6 space-y-3 max-w-3xl">{children}</div>
+      <div className={page}><div className="max-w-3xl space-y-3">{children}</div></div>
     </div>
   )
 }
@@ -215,11 +260,10 @@ function Builder({ catalogue, id, from, initial }) {
   // leaves their figures out with a note, and saving is refused.
   const unlined = useMemo(() => alsoProblems(catalogue, spec), [catalogue, spec])
 
-  // ── Layout: side by side with room, tabs without ──
+  // ── Layout: side by side with room, a part at a time without ──
   const [boxRef, width] = useWidth()
   const wide = width >= WIDE
-  const [dataOpen, setDataOpen] = useState(null)     // null: as the room allows
-  const showData = dataOpen ?? width >= ROOMY
+  const [showData, setShowData] = useState(false)
   const [tab, setTab] = useState('setup')
 
   // ── A line said for a moment (a drop that can't go there) ──
@@ -269,7 +313,7 @@ function Builder({ catalogue, id, from, initial }) {
     const next = addAlso(spec, key)
     if (next === spec) {
       setWin(null)
-      say('A report takes ' + LIMITS.also + ' other subjects at most')
+      say('A report takes figures from ' + LIMITS.also + ' other subjects at most')
       return
     }
     const had = new Set((spec.also || []).map(a => a.key))
@@ -287,35 +331,35 @@ function Builder({ catalogue, id, from, initial }) {
       const next = addRow(spec, a.ref)
       if (next === spec) {
         const there = spec.rows.some(r => rowId(r) === rowId(a.ref))
-        return { ok: false, text: there ? 'It is in the report already' : list ? 'A list takes ' + LIMITS.list_columns + ' columns at most' : 'A report takes ' + LIMITS.rows + ' groupings at most' }
+        return { ok: false, text: there ? 'It is in the report already' : list ? 'A list takes ' + LIMITS.list_columns + ' columns at most' : 'A report can be split ' + LIMITS.rows + ' ways at most' }
       }
       change(next)
-      return { ok: true, text: list ? 'Added as a column' : 'The report is grouped by it' }
+      return { ok: true, text: list ? 'Added as a column' : 'The report has a row for each' }
     }
     if (a.type === 'column') {
       if ((spec.also || []).length) return { ok: false, text: ACROSS_ALSO }
       const next = addColumn(spec, a.ref)
       if (next === spec) {
         const there = spec.columns.some(r => rowId(r) === rowId(a.ref))
-        return { ok: false, text: there ? 'It is across the top already' : 'Across the top takes ' + LIMITS.columns + ' at most' }
+        return { ok: false, text: there ? 'It is across the top already' : 'Two at most can go across the top' }
       }
       change(next)
-      return { ok: true, text: 'Put across the top' }
+      return { ok: true, text: 'The report has a column for each' }
     }
     if (a.type === 'value') {
       const next = addValue(spec, a.value)
-      if (next === spec) return { ok: false, text: roomLeft(spec).values <= 0 ? 'A report takes ' + LIMITS.values + ' values at most' : 'That value is in the report already' }
+      if (next === spec) return { ok: false, text: roomLeft(spec).values <= 0 ? 'A report takes ' + LIMITS.values + ' figures at most' : 'That figure is in the report already' }
       change(next)
-      return { ok: true, text: 'Added as a value' }
+      return { ok: true, text: 'Added' }
     }
     if (a.type === 'drill') {
       const next = addDrillLevel(spec, a.ref)
       if (next === spec) {
         const there = (spec.drill?.down || []).some(x => rowId(x) === rowId(a.ref))
-        return { ok: false, text: there ? 'A tapped row can be broken down by it already' : 'A row can be broken down by ' + LIMITS.drill_down + ' fields at most' }
+        return { ok: false, text: there ? 'A tapped row can be split by it already' : 'A tapped row can be split ' + LIMITS.drill_down + ' ways at most' }
       }
       change(next)
-      return { ok: true, text: 'A tapped row can now be broken down by it' }
+      return { ok: true, text: 'A tapped row can now be split by it' }
     }
     if (a.type === 'drillrow') return addDrillRow(node)
     if (a.type === 'filter' && a.also) {
@@ -327,7 +371,7 @@ function Builder({ catalogue, id, from, initial }) {
       if (node.uses.filter === 'venues') {
         if (spec.filters.some(f => f.field === node.path)) return { ok: false, text: 'The report already asks which venues' }
         const next = addFilter(spec, { field: node.path, op: 'in' }, { ask: true, venues: true })
-        if (next === spec) return { ok: false, text: 'There is no room for another filter' }
+        if (next === spec) return { ok: false, text: 'A report can be narrowed down ' + LIMITS.filters + ' ways at most' }
         change(next)
         return { ok: true, text: 'The report now asks which venues' }
       }
@@ -351,11 +395,11 @@ function Builder({ catalogue, id, from, initial }) {
   const dropAlsoNode = (node, shelf, overId, also) => {
     if (!accepts(node, shelf, spec, also)) {
       say(shelf === 'values' ? node.full + ' can\'t be added up'
-        : 'Figures from ' + lowerFirst(also.label) + ' go on Values. Its own filters are set on its card in Set up')
+        : 'Figures from ' + lowerFirst(also.label) + ' go under Show these figures. To count only some of it, use its card under Figures from other subjects')
       return
     }
     let next = addValue(spec, { ...node.uses.values[0], from: also.key })
-    if (next === spec) { say(roomLeft(spec).values <= 0 ? 'A report takes ' + LIMITS.values + ' values at most' : 'That value is in the report already'); return }
+    if (next === spec) { say(roomLeft(spec).values <= 0 ? 'A report takes ' + LIMITS.values + ' figures at most' : 'That figure is in the report already'); return }
     if (overId.startsWith('val:')) {
       const to = next.values.findIndex(v => 'val:' + v.key === overId)
       if (to !== -1) next = moveValue(next, next.values.length - 1, to)
@@ -367,11 +411,11 @@ function Builder({ catalogue, id, from, initial }) {
     if (also) { dropAlsoNode(node, shelf, overId, also); return }
     if (!accepts(node, shelf, spec)) {
       if (shelf === 'columns' && (spec.also || []).length && node.uses.group) { say(ACROSS_ALSO); return }
-      say(shelf === 'values' ? (list ? 'A list has no values: make it a summary to add things up' : node.full + ' can\'t be added up')
-        : shelf === 'filters' ? node.full + ' can\'t be filtered by'
-          : shelf === 'drill' ? 'A row can\'t be broken down by ' + node.full + ': it is a figure'
+      say(shelf === 'values' ? (list ? 'A list adds nothing up: choose Summary for that' : node.full + ' can\'t be added up')
+        : shelf === 'filters' ? 'The report can\'t be narrowed down by ' + node.full
+          : shelf === 'drill' ? 'A row can\'t be split by ' + node.full + ': it is a figure'
             : shelf === 'drillrows' ? node.full + ' can\'t be a column of the rows behind a row'
-              : list ? node.full + ' can\'t be a column of a list' : node.full + ' can\'t be grouped by: it is a figure, so add it as a value')
+              : list ? node.full + ' can\'t be a column of a list' : 'There can\'t be a row for each ' + node.full + ': it is a figure, so drop it under Show these figures')
       return
     }
     if (shelf === 'drill') {
@@ -408,7 +452,7 @@ function Builder({ catalogue, id, from, initial }) {
     }
     if (shelf === 'values') {
       let next = addValue(spec, node.uses.values[0])
-      if (next === spec) { say(roomLeft(spec).values <= 0 ? 'A report takes ' + LIMITS.values + ' values at most' : 'That value is in the report already'); return }
+      if (next === spec) { say(roomLeft(spec).values <= 0 ? 'A report takes ' + LIMITS.values + ' figures at most' : 'That figure is in the report already'); return }
       if (overId.startsWith('val:')) {
         const to = next.values.findIndex(v => 'val:' + v.key === overId)
         if (to !== -1) next = moveValue(next, next.values.length - 1, to)
@@ -434,7 +478,7 @@ function Builder({ catalogue, id, from, initial }) {
     }
     const home = shelfOf(a)
     if (home === target && drillShelf(home)) {
-      if (a === o || o.startsWith('shelf:')) return
+      if (a === o || isShelf(o)) return
       if (home === 'drill') {
         const ids = (spec.drill?.down || []).map(x => 'drill:' + rowId(x))
         change(moveDrillLevel(spec, ids.indexOf(a), ids.indexOf(o)))
@@ -450,13 +494,13 @@ function Builder({ catalogue, id, from, initial }) {
     }
     // What a tapped row opens into is its own two lists: nothing moves between them and the report.
     if (drillShelf(home) || drillShelf(target)) {
-      say(drillShelf(home) && drillShelf(target) ? 'Those are two lists. Add the field to the other one with its own Add button'
-        : drillShelf(home) ? 'That list is for tapped rows. To use the field in the report itself, add it from the Data panel'
-          : 'To set what a tapped row opens into, add a field there from the Data panel')
+      say(drillShelf(home) && drillShelf(target) ? 'Those are two lists. Add it to the other one with its own button'
+        : drillShelf(home) ? 'That list is for tapped rows. To have it in the report itself, add it there'
+          : 'To set what a tapped row opens into, add it there with its own button')
       return
     }
     if (home === target) {
-      if (a === o || o.startsWith('shelf:')) return
+      if (a === o || isShelf(o)) return
       const ids = home === 'rows' ? spec.rows.map(r => 'row:' + rowId(r)) : home === 'columns' ? spec.columns.map(r => 'col:' + rowId(r)) : spec.values.map(v => 'val:' + v.key)
       const at = ids.indexOf(a)
       const to = ids.indexOf(o)
@@ -468,18 +512,18 @@ function Builder({ catalogue, id, from, initial }) {
     if (home === 'rows' && target === 'columns') {
       const entry = spec.rows.find(r => 'row:' + rowId(r) === a)
       const next = entry ? addColumn(spec, entry) : spec
-      if (next === spec) say((spec.also || []).length ? ACROSS_ALSO : 'Across the top takes ' + LIMITS.columns + ' at most')
+      if (next === spec) say((spec.also || []).length ? ACROSS_ALSO : 'Two at most can go across the top')
       else change(next)
       return
     }
     if (home === 'columns' && target === 'rows') {
       const entry = spec.columns.find(r => 'col:' + rowId(r) === a)
       const next = entry ? addRow(spec, entry) : spec
-      if (next === spec) say('A report takes ' + LIMITS.rows + ' groupings at most')
+      if (next === spec) say('A report can be split ' + LIMITS.rows + ' ways at most')
       else change(next)
       return
     }
-    say(home === 'values' ? 'A value stays in Values. To group by something, add it from the Data panel' : 'A grouping can\'t be a value. Add a figure from the Data panel')
+    say(home === 'values' ? 'A figure stays with the figures. To split the report by something, add it there' : 'That isn\'t a figure. Use Add a figure to add one')
   }
 
   // ── The preview: the report as it is, a moment after the last change ──
@@ -528,8 +572,15 @@ function Builder({ catalogue, id, from, initial }) {
   const starts = Object.fromEntries(spec.params.map(p => [p.key, p.default]))
 
   // ── Saving ──
+  const alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(null)
+  // Why it wasn't saved is said until something is changed.
+  // Behind a window that says nothing about it, it waits: taking what the window changed doesn't count as seen.
+  const errorSeen = useRef(false)
+  useEffect(() => { if (errorSeen.current) setSaveError(null) }, [spec, name, description])
+  useEffect(() => { errorSeen.current = !!saveError && (errorSeen.current || !win || win.what === 'details' || win.what === 'saveas') }, [saveError, win])
   const [justSaved, setJustSaved] = useState(!!location.state?.saved)
   useEffect(() => {
     if (!justSaved) return undefined
@@ -537,33 +588,39 @@ function Builder({ catalogue, id, from, initial }) {
     return () => clearTimeout(t)
   }, [justSaved])
 
-  const whyNot = !name.trim() ? 'Name the report to save it'
-    : problems.length ? 'It can\'t be saved yet: see what the preview says'
-      : unlined.length ? 'It can\'t be saved yet: ' + lowerFirst(unlined[0]).replace(/\.$/, '')
-        : null
+  const whyNot = problems.length ? 'It can\'t be saved until something is added: the report says what.'
+    : unlined.length ? 'It can\'t be saved yet: ' + lowerFirst(plainly(unlined[0])).replace(/\.$/, '') + '.'
+      : null
   const canSave = !whyNot && !saving && (!id || dirty)
 
-  const save = async ({ asNew = false, newName = null } = {}) => {
+  // `called`: { name, description } from the window that asks for them.
+  const save = async ({ asNew = false, newName = null, called = null } = {}) => {
+    const sent = { spec, name: called?.name ?? name, description: called?.description ?? description }
+    if (called) { setName(called.name); setDescription(called.description) }
     setSaving(true)
     setSaveError(null)
     try {
-      const body = { name: (newName ?? name).trim(), description: description.trim() || null, spec }
+      const body = { name: (newName ?? sent.name).trim(), description: sent.description.trim() || null, spec }
       if (id && !asNew) {
         const out = await api.put('/reports/' + encodeURIComponent(id), body)
         qc.setQueryData(['report', id], { report: out.report })
         qc.invalidateQueries({ queryKey: ['reports'] })
         qc.removeQueries({ queryKey: ['report-run', id] })
         const kept = normaliseReport(out.report.spec)
-        setSpec(kept)
-        setSaved(snapshot(name, description, kept))
+        // Changed while it was being saved: that stays, not saved yet.
+        setSpec(now => (now === sent.spec ? kept : now))
+        setSaved(snapshot(sent.name, sent.description, kept))
         setJustSaved(true)
+        // Only the window that asked for the name: another opened meanwhile stays.
+        setWin(w => (w?.what === 'details' ? null : w))
       } else {
         const out = await api.post('/reports', { ...body, ...(!asNew && initial.starterKey ? { starter_key: initial.starterKey } : {}) })
         qc.setQueryData(['report', out.report.id], { report: out.report })
         qc.invalidateQueries({ queryKey: ['reports'] })
+        if (!alive.current) return
         setWin(null)
         // Saved: nothing here is unsaved any more, so the page may be left.
-        setSaved(snapshot(name, description, spec))
+        setSaved(snapshot(sent.name, sent.description, spec))
         navigate(editPath(out.report.id), { replace: !id, state: { saved: true } })
       }
     } catch (error) {
@@ -572,16 +629,13 @@ function Builder({ catalogue, id, from, initial }) {
       setSaving(false)
     }
   }
+  // A report with no name is asked for one, with a name ready to take.
+  const pressSave = () => { setSaveError(null); if (name.trim()) save(); else setWin({ what: 'details', save: true }) }
 
-  // ── Leaving with changes not saved ──
+  // ── Leaving with changes not saved: the page's own Back asks here, the rest of the office through the leave guard ──
   const [leaving, setLeaving] = useState(null)
   const go = to => (dirty ? setLeaving(to) : navigate(to))
-  useEffect(() => {
-    if (!dirty) return undefined
-    const warn = e => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  useUnsavedWork(dirty)
   // A report Pepper built goes back to its answer (the page before), still there.
   const backTo = id ? reportPath(id) : from ? reportPath(from) : initial.fromSmart ? -1 : '/reports'
 
@@ -590,11 +644,8 @@ function Builder({ catalogue, id, from, initial }) {
     <div className="h-full flex flex-col min-h-0">
       {others.length > 0 && (
         <div className="px-2 pt-2 shrink-0">
-          <select value={dataAlso?.key || ''} onChange={e => setDataSubject(e.target.value || null)} aria-label="Whose data to show"
-            data-testid="data-subject" className={cn(inputCls, 'h-12 w-full text-sm')}>
-            <option value="">{subject?.label}: the report&apos;s own</option>
-            {others.map(a => <option key={a.key} value={a.key}>{alsoName(catalogue, a)}</option>)}
-          </select>
+          <Pick value={dataAlso?.key || ''} onChange={v => setDataSubject(v || null)} label="Whose fields to show" data-testid="data-subject" className="w-full"
+            options={[{ value: '', label: subject?.label + ': the report\'s own' }, ...others.map(a => ({ value: a.key, label: alsoName(catalogue, a) }))]} />
         </div>
       )}
       <div className="flex-1 min-h-0">
@@ -603,41 +654,37 @@ function Builder({ catalogue, id, from, initial }) {
       </div>
     </div>
   )
+  // The venues, for a report that doesn't ask for them (any more).
+  const venueNode = useMemo(() => treeNodes(tree).find(n => n.uses.filter === 'venues' && n.trail.length <= 1) || null, [tree])
+  const askVenues = venueNode && !spec.filters.some(f => f.field === venueNode.path) ? () => { const said = act({ type: 'filter', node: venueNode }); if (said && !said.ok) say(said.text) } : null
   const setupPart = (
     <SetUp catalogue={catalogue} spec={spec} onChange={change} onOpen={setWin} onAdd={(mode, also) => setWin({ what: 'add', mode, also: also || null })} onKind={switchKind}
-      venues={venues} currency={currency} dragNode={dragNode} dragAlso={dragAlso} overShelf={overShelf} />
+      venues={venues} currency={currency} today={today} inputs={inputs} starts={starts} onStart={(key, value) => change(setParamDefault(spec, key, value))} onVenues={askVenues}
+      dragNode={dragNode} dragAlso={dragAlso} overShelf={overShelf} className={wide ? null : 'max-w-2xl'}
+      foot={wide && !showData && (
+        <Btn kind="quiet" onClick={() => setShowData(true)} data-testid="builder-data-show"><LayoutGrid className="w-4 h-4" /> Show every field, to drag in</Btn>
+      )} />
   )
+  const about = describeReport(catalogue, spec, { venues, currency, periodText: result && !waiting && !steps.length ? result.meta?.period?.text : null })
   const previewPart = (
-    <div className="p-3 sm:p-4 space-y-3" data-testid="builder-preview" data-waiting={waiting ? '1' : '0'}>
-      {showsInputs(inputs, venues) && (
-        <div data-testid="builder-starts">
-          <p className="text-[11px] text-muted-foreground mb-1.5">What the report starts with. Whoever opens it can pick something else.</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <ParamInputs catalogue={catalogue} inputs={inputs} values={starts} venues={venues} today={today} currency={currency}
-              onChange={(key, value) => change(setParamDefault(spec, key, value))} />
-          </div>
-        </div>
-      )}
-
-      {problems.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status" data-testid="builder-problems">
-          <p className="font-medium">Not ready to show yet</p>
-          <ul className={cn('mt-1', problems.length > 1 && 'list-disc pl-5')}>
-            {problems.map((p, i) => <li key={i}>{p}</li>)}
-          </ul>
-        </div>
-      )}
+    <div className="p-3 space-y-3" data-testid="builder-preview" data-waiting={waiting ? '1' : '0'}>
+      {problems.length > 0 ? (
+        <Note testid="builder-problems">
+          <p className="font-semibold">There is nothing to show yet</p>
+          {problems.map((p, i) => <p key={i}>{plainly(p)}.</p>)}
+        </Note>
+      ) : <p className="text-base" data-testid="builder-says">{about}</p>}
 
       {steps.length > 0 && (
         <div data-testid="builder-drilled">
-          <p className="text-[11px] text-muted-foreground mb-1.5">What a tapped row opens. All goes back to the report; so does any change to it.</p>
+          <p className="text-sm text-muted-foreground mb-1.5">What a tapped row opens. All goes back to the report, and so does any change to it.</p>
           <DrillTrail steps={steps} onGo={backToStep} />
         </div>
       )}
 
       {!problems.length && previewQ.error && !previewQ.isFetching && <Problems error={previewQ.error} title={steps.length ? 'That can\'t be shown' : 'This report can\'t be shown'} />}
 
-      {!problems.length && !result && previewQ.isFetching && <p className="text-sm text-muted-foreground" data-testid="report-loading">Working it out…</p>}
+      {!problems.length && !result && previewQ.isFetching && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" data-testid="report-loading" aria-label="Working it out" />}
 
       {result && !(previewQ.error && !previewQ.isFetching) && (
         <ResultCard result={result} fetching={previewQ.isFetching} stale={waiting || problems.length > 0} onRefresh={problems.length ? null : refresh} onTap={onTap}
@@ -650,95 +697,71 @@ function Builder({ catalogue, id, from, initial }) {
   // Adding to one of the report's other subjects (gone meanwhile: nothing to add to).
   const addingAlso = adding && win.also ? others.find(a => a.key === win.also) || null : null
   const addingTitle = addingAlso
-    ? (adding === 'values' ? 'Add a figure from ' : 'Add a filter to ') + lowerFirst(alsoName(catalogue, addingAlso))
+    ? (adding === 'values' ? 'Add a figure from ' : 'Count only some of ') + lowerFirst(alsoName(catalogue, addingAlso))
     : list && adding === 'rows' ? 'Add a column' : SHELF_TITLES[adding]
   const filterAlso = win?.what === 'filter' && win.also ? (spec.also || []).find(a => a.key === win.also) || null : null
 
   return (
     <div className="relative flex flex-col h-full overflow-hidden" data-testid="report-builder" data-layout={wide ? 'wide' : 'tabs'} data-dirty={dirty ? '1' : '0'}>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b shrink-0 min-h-[56px] bg-background">
-        <button type="button" onClick={() => go(backTo)} aria-label="Back" title="Back"
-          className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation shrink-0">
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-        <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={LIMITS.name} placeholder="Name the report" aria-label="The report's name"
-          data-testid="builder-name" className={cn(inputCls, 'h-12 flex-1 min-w-[11rem] font-semibold')} />
-        <button type="button" onClick={() => setWin({ what: 'details' })} data-testid="builder-details" className={btn} title="What the report is for">
-          <FileText className="w-4 h-4" /><span className="hidden sm:inline">Details</span>
-        </button>
+      <PageHeader title={<span className="inline-flex items-start gap-1"><IconBtn icon={ArrowLeft} label="Back" onClick={() => go(backTo)} className="-ml-3 -my-2" /><span>{name.trim() || 'New report'}</span></span>}
+        says={(
+          <span data-testid="builder-save-note" role="status" className={cn(justSaved && !dirty && 'text-emerald-700')}>
+            {justSaved && !dirty && <Tick className="w-4 h-4 inline -mt-0.5 mr-1" />}{saveSays({ id, dirty, saving, why: whyNot })}
+          </span>
+        )}>
+        <Btn onClick={() => setWin({ what: 'details' })} disabled={saving} data-testid="builder-details"><Pencil className="w-4 h-4" /> Name</Btn>
+        {id && <Btn onClick={() => go(reportPath(id))} data-testid="builder-view"><Eye className="w-4 h-4" /> Open the report</Btn>}
         {id && (
-          <button type="button" onClick={() => go(reportPath(id))} data-testid="builder-view" className={btn} title="Open the report">
-            <Eye className="w-4 h-4" /><span className="hidden sm:inline">View</span>
-          </button>
+          <Btn onClick={() => { setSaveError(null); setWin({ what: 'saveas' }) }} disabled={!!problems.length || !!unlined.length || saving} data-testid="builder-save-as">
+            <CopyPlus className="w-4 h-4" /> Save as a copy
+          </Btn>
         )}
-        {id && (
-          <button type="button" onClick={() => setWin({ what: 'saveas' })} disabled={!!problems.length || !!unlined.length || saving} data-testid="builder-save-as" className={btn} title="Save as a new report">
-            <CopyPlus className="w-4 h-4" /><span className="hidden sm:inline">Save as</span>
-          </button>
-        )}
-        <button type="button" onClick={() => save()} disabled={!canSave} data-testid="builder-save" className={primaryBtn}>
-          <Save className="w-4 h-4" />{saving ? 'Saving…' : 'Save'}
-        </button>
-        {/* Always a line, so the bar keeps its height as the report changes. */}
-        <p className={cn('basis-full text-right text-[11px] leading-tight', justSaved && !dirty ? 'text-emerald-700' : 'text-muted-foreground')} data-testid="builder-save-note">
-          {justSaved && !dirty ? 'Saved' : whyNot || (!id ? 'Not saved yet' : dirty ? 'Changes not saved' : 'Nothing to save')}
-        </p>
-      </div>
+        <Btn kind="main" onClick={pressSave} busy={saving} disabled={!canSave} data-testid="builder-save">{id ? 'Save changes' : 'Save'}</Btn>
+      </PageHeader>
 
       {leaving && (
-        <div className="px-4 py-2 border-b bg-amber-50 flex flex-wrap items-center gap-2 text-sm text-amber-900 shrink-0" role="alert" data-testid="builder-leave">
-          <span className="flex-1 min-w-[12rem]">Leave without saving your changes?</span>
-          <button type="button" onClick={() => navigate(leaving)} data-testid="builder-leave-yes" className="h-12 px-4 rounded-lg bg-amber-600 text-white text-sm font-medium touch-manipulation">Leave</button>
-          <button type="button" onClick={() => setLeaving(null)} data-testid="builder-leave-no" className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation">Stay</button>
+        <div className="px-4 sm:px-6 pb-3 shrink-0">
+          <Ask title="Leave without saving?" text={id ? 'What you changed in this report is lost.' : 'This report isn\'t kept.'} yes="Leave without saving" no="Keep editing"
+            onYes={() => navigate(leaving)} onNo={() => setLeaving(null)} testid="builder-leave" />
         </div>
       )}
-      {saveError && <div className="px-4 pt-3 shrink-0"><Problems error={saveError} title="The report wasn't saved" /></div>}
+      {saveError && !win && <div className="px-4 sm:px-6 pb-3 shrink-0"><Problems error={saveError} title="The report wasn't saved" /></div>}
 
       <DndContext sensors={sensors} collisionDetection={collide}
         onDragStart={({ active }) => { setDragNode(active.data.current?.node || null); setDragAlso(active.data.current?.also || null) }}
         onDragOver={({ over }) => setOverShelf(over ? shelfOf(over.id) : null)}
         onDragEnd={onDragEnd} onDragCancel={endDrag}>
-        <div ref={boxRef} className="flex-1 min-h-0 flex flex-col">
+        {/* A new report moves to its own page as it is saved: nothing is typed into this one meanwhile. */}
+        <div ref={boxRef} className="flex-1 min-h-0 flex flex-col" {...(saving && !id ? { inert: '' } : {})}>
           {!wide && (
-            <div className="flex border-b bg-background shrink-0" role="tablist" aria-label="Parts of the builder">
-              {[['data', 'Data'], ['setup', 'Set up'], ['preview', 'Preview']].map(([key, label]) => (
-                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} data-testid={'builder-tab-' + key}
-                  className={cn('flex-1 h-12 text-sm font-medium touch-manipulation border-b-2', tab === key ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted')}>
-                  {label}
-                  {key === 'preview' && problems.length > 0 && <span className="ml-1.5 inline-block w-2 h-2 rounded-full bg-amber-500 align-middle" aria-label="Not ready" />}
-                </button>
-              ))}
+            <div className="px-3 pb-2 shrink-0">
+              <Segmented value={tab} onChange={setTab} label="Parts of the builder"
+                options={[
+                  { value: 'setup', label: 'Set up', testid: 'builder-tab-setup' },
+                  { value: 'preview', testid: 'builder-tab-preview', label: <>The report{problems.length > 0 && <span className="ml-1.5 inline-block w-2 h-2 rounded-full bg-amber-500 align-middle" role="img" aria-label="Nothing to show yet" />}</> },
+                  { value: 'data', label: 'Every field', testid: 'builder-tab-data' },
+                ]} />
             </div>
           )}
 
           {wide ? (
             <div className="flex-1 min-h-0 flex">
-              {showData ? (
-                <aside className="w-60 shrink-0 border-r bg-background flex flex-col min-h-0" data-testid="builder-data">
-                  <div className="flex items-center gap-1 pl-3 pr-1 pt-1 shrink-0">
-                    <h2 className="flex-1 text-xs font-semibold">Data: {dataAlso ? alsoName(catalogue, dataAlso) : subject?.label}</h2>
-                    <button type="button" onClick={() => setDataOpen(false)} aria-label="Hide the Data panel" title="Hide the Data panel" data-testid="builder-data-hide"
-                      className="w-12 h-12 flex items-center justify-center rounded-lg text-muted-foreground touch-manipulation hover:bg-muted">
-                      <PanelLeftClose className="w-4 h-4" />
-                    </button>
+              {showData && (
+                <aside className="w-60 shrink-0 border-r flex flex-col min-h-0" data-testid="builder-data">
+                  <div className="flex items-center gap-1 pl-3 pr-1 shrink-0">
+                    <h2 className="flex-1 text-sm font-extrabold">{dataAlso ? alsoName(catalogue, dataAlso) : subject?.label}</h2>
+                    <IconBtn icon={X} label="Put the fields away" onClick={() => setShowData(false)} data-testid="builder-data-hide" />
                   </div>
                   <div className="flex-1 min-h-0">{dataPart}</div>
                 </aside>
-              ) : (
-                <div className="shrink-0 border-r bg-background">
-                  <button type="button" onClick={() => setDataOpen(true)} aria-label="Show the Data panel" title="Show the Data panel" data-testid="builder-data-show"
-                    className="w-12 h-12 m-1 flex items-center justify-center rounded-lg text-muted-foreground touch-manipulation hover:bg-muted">
-                    <PanelLeftOpen className="w-4 h-4" />
-                  </button>
-                </div>
               )}
+              <aside className={cn('shrink-0 overflow-y-auto', width >= 1000 ? 'w-[24rem]' : 'w-[20.5rem]')} data-testid="builder-setup">{setupPart}</aside>
               <main className="flex-1 min-w-0 overflow-y-auto">{previewPart}</main>
-              <aside className="w-[19rem] shrink-0 border-l bg-background overflow-y-auto" data-testid="builder-setup">{setupPart}</aside>
             </div>
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto" data-testid={'builder-part-' + tab}>
-              {tab === 'data' && <div className="h-full bg-background">{dataPart}</div>}
-              {tab === 'setup' && <div className="bg-background min-h-full">{setupPart}</div>}
+              {tab === 'data' && <div className="h-full">{dataPart}</div>}
+              {tab === 'setup' && setupPart}
               {tab === 'preview' && previewPart}
             </div>
           )}
@@ -763,9 +786,10 @@ function Builder({ catalogue, id, from, initial }) {
       )}
 
       {adding && (!win.also || addingAlso) && (
-        <Modal title={addingTitle} onClose={() => setWin(null)}>
+        <Modal title={addingTitle} onClose={() => setWin(null)} dirty={false}
+          footer={<Btn kind="main" onClick={() => setWin(null)} data-testid="adding-done">Done</Btn>}>
           <DataPanel key={addingAlso?.key || 'main'} tree={addingAlso ? treeOf(addingAlso.subject) : tree} spec={spec} mode={adding} also={panelAlso(addingAlso)}
-            onAct={act} autoFocus={false} className="h-[60vh] -m-2" />
+            onAct={act} autoFocus={false} className="h-[56vh] -m-2" />
         </Modal>
       )}
       {win?.what === 'also' && <AlsoWindow catalogue={catalogue} spec={spec} onPick={pickAlso} onClose={() => setWin(null)} />}
@@ -777,16 +801,9 @@ function Builder({ catalogue, id, from, initial }) {
           also={filterAlso?.key || null} today={today} onApply={apply} onClose={() => setWin(null)} />
       )}
       {win?.what === 'details' && (
-        <Modal title="Details" onClose={() => setWin(null)}
-          footer={<button type="button" onClick={() => setWin(null)} className={primaryBtn}>Done</button>}>
-          <Field label="What the report is for" hint="Shown under its name on the Reports page and when it is opened.">
-            <textarea value={description} onChange={e => setDescription(e.target.value)} rows={4} maxLength={1000} data-testid="builder-description"
-              className="w-full rounded-lg border bg-background px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
-          </Field>
-          <p className="text-xs text-muted-foreground">
-            About: {subject?.label}. {subject?.about}
-          </p>
-        </Modal>
+        <DetailsWindow name={name} description={description} suggested={suggestName(catalogue, spec)} forSave={!!win.save} saving={saving} error={saveError}
+          about={subject ? 'It is about ' + lowerFirst(subject.label) + '. ' + (subject.about || '') : ''} onClose={() => setWin(null)}
+          onDone={called => { if (win.save) save({ called }); else { setName(called.name); setDescription(called.description); setWin(null) } }} />
       )}
       {win?.what === 'saveas' && <SaveAsWindow name={name} saving={saving} error={saveError} onSave={newName => save({ asNew: true, newName })} onClose={() => setWin(null)} />}
     </div>
@@ -809,27 +826,28 @@ function AlsoWindow({ catalogue, spec, onPick, onClose }) {
   return (
     <Modal title="Figures from another subject" onClose={onClose}>
       <p className="text-sm text-muted-foreground">
-        Its figures sit beside the report&apos;s own, lined up by the report&apos;s rows. The report&apos;s period and venues apply to them too.
+        Its figures sit beside the report&apos;s own, on the row they belong to. The report&apos;s days and venues apply to them too.
       </p>
       <label className="relative block">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
         <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search" aria-label="Search the subjects"
-          data-testid="also-search" className={cn(inputCls, 'h-12 pl-9 w-full')} />
+          data-testid="also-search" className={cn(inputCls, 'pl-9')} />
       </label>
-      {!groups.length && <p className="text-sm text-muted-foreground" data-testid="also-none">Nothing matches.</p>}
+      {!groups.length && <p className="text-sm text-muted-foreground" data-testid="also-none">Nothing is about that. Try another word.</p>}
       {groups.map(g => (
         <section key={g.key} data-testid="also-area" data-area={g.key}>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-1.5">{g.label}</h3>
+          <h3 className="text-sm font-extrabold mb-1.5">{g.label}</h3>
           <div className="space-y-1.5">
             {g.choices.map(c => (
+              // kit-ok: the whole row is one tap target
               <button key={c.key} type="button" disabled={!c.ok} onClick={() => onPick(c.key)} data-testid="also-choice" data-subject={c.key} data-ok={c.ok ? '1' : '0'}
-                className="w-full min-h-[48px] rounded-lg border bg-background px-3 py-2 text-left touch-manipulation hover:border-primary/60 hover:bg-muted/40 disabled:opacity-60 disabled:hover:border-border disabled:hover:bg-background">
-                <span className="block text-sm font-medium leading-tight">
-                  {c.label}{c.key === spec.subject ? ' (again, with filters of its own)' : ''}
+                className="w-full min-h-[48px] rounded-lg border bg-background px-3 py-2 text-left touch-manipulation hover:bg-accent disabled:hover:bg-background">
+                <span className={cn('block text-sm font-medium leading-tight', !c.ok && 'text-muted-foreground')}>
+                  {c.label}{c.key === spec.subject ? ' (again, counting only some)' : ''}
                 </span>
                 {c.ok
-                  ? catalogue.subjects[c.key]?.about && <span className="block text-xs text-muted-foreground mt-0.5 leading-snug">{catalogue.subjects[c.key].about}</span>
-                  : <span className="block text-xs text-amber-800 mt-0.5 leading-snug" data-testid="also-why">{c.why}</span>}
+                  ? catalogue.subjects[c.key]?.about && <span className="block text-sm text-muted-foreground mt-0.5 leading-snug">{catalogue.subjects[c.key].about}</span>
+                  : <span className="block text-sm text-amber-800 mt-0.5 leading-snug" data-testid="also-why">{c.why}</span>}
               </button>
             ))}
           </div>
@@ -839,18 +857,54 @@ function AlsoWindow({ catalogue, spec, onPick, onClose }) {
   )
 }
 
+// What the report is called and what it is for. Opened by Save for one with
+// no name yet, it has a name ready and saves (`forSave`); opened by its own
+// button it only changes them.
+function DetailsWindow({ name, description, suggested, forSave, saving, error, about, onDone, onClose }) {
+  const [text, setText] = useState(name || (forSave ? suggested : ''))
+  const [what, setWhat] = useState(description)
+  const ok = !saving && (!forSave || !!text.trim())
+  const done = () => { if (ok) onDone({ name: text, description: what }) }
+  return (
+    <Modal title={forSave ? 'What is the report called?' : 'Name and what it is for'} onClose={onClose} testid="builder-name-window"
+      footer={(
+        <>
+          <Btn kind="main" onClick={done} busy={saving} disabled={!ok} data-testid="builder-details-done">{forSave ? 'Save the report' : 'Done'}</Btn>
+          <Btn onClick={onClose} disabled={saving}>Cancel</Btn>
+        </>
+      )}>
+      <form onSubmit={e => { e.preventDefault(); e.stopPropagation(); done() }}>
+        <Field label="Name">
+          <input type="text" value={text} onChange={e => setText(e.target.value)} maxLength={LIMITS.name} placeholder={suggested} data-testid="builder-name" className={inputCls} />
+        </Field>
+      </form>
+      <Field label="What it is for (optional)" hint="Shown under its name on the Reports page and when it is opened.">
+        <textarea value={what} onChange={e => setWhat(e.target.value)} rows={3} maxLength={1000} data-testid="builder-description" className={cn(inputCls, 'h-auto py-2')} />
+      </Field>
+      {about && <p className="text-sm text-muted-foreground">{about}</p>}
+      {!forSave && <p className="text-sm text-muted-foreground">Nothing is kept until you save the report.</p>}
+      <Problems error={error} title="The report wasn't saved" />
+    </Modal>
+  )
+}
+
 function SaveAsWindow({ name, saving, error, onSave, onClose }) {
   const [text, setText] = useState((name.trim() || 'Report') + ' (copy)')
   const ok = !!text.trim() && !saving
   return (
-    <Modal title="Save as a new report" onClose={onClose}
-      footer={<button type="button" disabled={!ok} onClick={() => onSave(text)} data-testid="save-as-go" className={primaryBtn}>{saving ? 'Saving…' : 'Save as a new report'}</button>}>
+    <Modal title="Save as a copy" onClose={onClose}
+      footer={(
+        <>
+          <Btn kind="main" busy={saving} disabled={!ok} onClick={() => onSave(text)} data-testid="save-as-go">Save as a copy</Btn>
+          <Btn onClick={onClose} disabled={saving}>Cancel</Btn>
+        </>
+      )}>
       <p className="text-sm text-muted-foreground">
-        The report as it is now, with any changes you haven't saved, becomes a new report of yours. The one you opened stays as it was last saved.
+        The report as you see it now, with any changes you haven&apos;t saved, becomes a new report of yours. The one you opened stays as it was last saved.
       </p>
       <form onSubmit={e => { e.preventDefault(); e.stopPropagation(); if (ok) onSave(text) }}>
-        <Field label="Name of the new report">
-          <input type="text" value={text} onChange={e => setText(e.target.value)} maxLength={LIMITS.name} data-testid="save-as-name" className={cn(inputCls, 'h-12')} />
+        <Field label="Name of the copy">
+          <input type="text" value={text} onChange={e => setText(e.target.value)} maxLength={LIMITS.name} data-testid="save-as-name" className={inputCls} />
         </Field>
       </form>
       <Problems error={error} title="The report wasn't saved" />
@@ -860,7 +914,7 @@ function SaveAsWindow({ name, saving, error, onSave, onClose }) {
 
 // ── The page: what to build on ───────────────────────────────
 
-export default function ReportBuilder() {
+function ReportBuilder() {
   const { id } = useParams()
   const [query] = useSearchParams()
   const from = id ? null : query.get('from')
@@ -906,22 +960,24 @@ export default function ReportBuilder() {
 
   if (loaded && !canUse) return <Navigate replace to={id ? reportPath(id) : '/reports'} />
   if (catQ.error || reportQ.error) {
-    return <Note back={id ? reportPath(id) : '/reports'}><Problems error={catQ.error || reportQ.error} title="The builder couldn't open" /></Note>
+    return <Cant back={id ? reportPath(id) : '/reports'}><Problems error={catQ.error || reportQ.error} title="The report can't be opened to change" /></Cant>
   }
-  if (!loaded || !catalogue || (source && !report)) return <div className="p-6 text-sm text-muted-foreground" data-testid="builder-loading">Loading…</div>
+  if (!loaded || !catalogue || (source && !report)) return <div className="p-6" data-testid="builder-loading"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
 
   // A starter, or someone else's report: build on a copy of it.
   if (id && (report.kind === 'starter' || !report.can_edit)) return <Navigate replace to={'/reports/new?from=' + encodeURIComponent(id)} />
   if (!source && !subjectKey) return <SubjectPicker catalogue={catalogue} />
   if (!initial || !catalogue.subjects[initial.spec.subject]?.base) {
     return (
-      <Note back={source ? reportPath(source) : '/reports/new'}>
-        <p className="rounded-xl border bg-background px-4 py-3 text-sm text-muted-foreground" data-testid="builder-cant">
+      <Cant back={source ? reportPath(source) : '/reports/new'}>
+        <p className="text-sm" data-testid="builder-cant">
           {source ? 'This report is about something your role can\'t see, so it can\'t be changed here.' : 'Your role can\'t make a report about that.'}
           {' '}An owner or admin can give access on the Roles and access page.
         </p>
-      </Note>
+      </Cant>
     )
   }
   return <Builder key={source || subjectKey} catalogue={catalogue} id={id || null} from={from} initial={initial} />
 }
+
+export default inRole('reports', 'Reports', ReportBuilder)

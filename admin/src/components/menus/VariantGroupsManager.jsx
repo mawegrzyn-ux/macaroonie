@@ -138,7 +138,7 @@ function OptionRow({ o, groups, draftId, readOnly, onPatch, onRemove }) {
       <div className="flex items-center gap-2">
         {/* kit-ok: the grip of a list whose rows open, which SortableRows can't hold */}
         <button type="button" {...attributes} {...listeners} aria-label="Drag to reorder"
-          className="w-11 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-manipulation">
+          className="w-11 h-12 shrink-0 flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing touch-none">
           <GripVertical className="w-4 h-4" />
         </button>
         <input value={o.label} onChange={e => onPatch({ label: e.target.value })} placeholder="e.g. Chicken" aria-label="Option" className={cn(inputCls, 'flex-1 min-w-0')} />
@@ -352,7 +352,7 @@ function OptionGroupEditor({ start, groups, canManage, perm, onClose, onDeleted 
                 refused={dirty && problem ? <span className="text-amber-800">{problem}</span> : null} testid="vg-save" />
               {draft.id && (
                 <span className="ml-auto">
-                  <ConfirmDelete big text="Delete this group" confirmLabel="Yes, delete it" disabled={del.isPending} onConfirm={() => del.mutate()} message="Every dish that has it loses it." />
+                  <ConfirmDelete text="Delete this group" confirmLabel="Yes, delete it" disabled={del.isPending} onConfirm={() => del.mutate()} message="Every dish that has it loses it." />
                 </span>
               )}
             </div>

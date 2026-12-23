@@ -37,6 +37,7 @@ import { keptWork, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useFormFill, FILLED_CLASS } from '@/components/forms/fill'
 import { fmt, getMonday } from '@/pages/CashRecon'
 import { tipsLeftText } from '@shared/tipPots.js'
+import { amountKeys, readAmount } from '@shared/amounts.js'
 import {
   Modal, TimeSelect, ErrorNote, hhmm, toMin, rangeMinutes, fmtHours, inputCls, useVenues, Segmented, ConfirmDelete,
   fmtDay, offDayText, wcText, thisMonday,
@@ -918,11 +919,11 @@ function AdjustmentLine({ a, canEdit, busy, onSave, onDelete }) {
         <div className="text-xs font-medium">{ADJ_LABEL[a.kind]}</div>
         <div className="flex gap-2">
           <input className={cn(inputCls, 'w-28')} inputMode="decimal" value={amount} aria-label="Amount"
-            onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+            onChange={e => setAmount(moneyInput(e.target.value))} />
           <input className={inputCls} value={note} placeholder="Note" aria-label="Note" onChange={e => setNote(e.target.value)} />
         </div>
         <div className="flex gap-2">
-          <Btn kind="main" disabled={busy || !(Number(amount) > 0)} onClick={() => onSave({ amount: Number(amount), note: note.trim() || null }, () => setEditing(false))}>Save</Btn>
+          <Btn kind="main" disabled={busy || !(readAmount(amount) > 0)} onClick={() => onSave({ amount: readAmount(amount), note: note.trim() || null }, () => setEditing(false))}>Save</Btn>
           <Btn onClick={() => { setEditing(false); setAmount(String(a.amount)); setNote(a.note ?? '') }}>Cancel</Btn>
         </div>
       </div>
@@ -956,7 +957,7 @@ function PayAdjustModal({ venueId, weekStart, row, canEdit, setPay, onClose }) {
   const [note, setNote] = useState('')
   const base = `/rota/venues/${venueId}/weeks/${weekStart}/pay-adjustments`
   const add = useMutation({
-    mutationFn: () => api.post(base, { staff_id: row.staff_id, kind, amount: Number(amount), note: note.trim() || null }),
+    mutationFn: () => api.post(base, { staff_id: row.staff_id, kind, amount: readAmount(amount), note: note.trim() || null }),
     onSuccess: d => { setPay(d); setAmount(''); setNote('') },
   })
   const patch = useMutation({
@@ -1017,13 +1018,13 @@ function PayAdjustModal({ venueId, weekStart, row, canEdit, setPay, onClose }) {
             <label className="flex items-center gap-1 h-11 w-32 shrink-0 rounded-lg border bg-background px-2 text-sm focus-within:ring-2 focus-within:ring-primary/40">
               <span className="text-muted-foreground">£</span>
               <input inputMode="decimal" value={amount} placeholder="0.00" aria-label="Amount"
-                onChange={e => setAmount(e.target.value.replace(/[^0-9.]/g, ''))}
+                onChange={e => setAmount(moneyInput(e.target.value))}
                 className="w-full min-w-0 bg-transparent text-right tabular-nums outline-none touch-manipulation" />
             </label>
             <input className={inputCls} value={note} placeholder="Note (optional)" aria-label="Note" onChange={e => setNote(e.target.value)} />
           </div>
           <p className="text-[11px] text-muted-foreground">{hint}</p>
-          <Btn kind="main" busy={add.isPending} onClick={() => add.mutate()} disabled={busy || !(Number(amount) > 0)} className="w-full">
+          <Btn kind="main" busy={add.isPending} onClick={() => add.mutate()} disabled={busy || !(readAmount(amount) > 0)} className="w-full">
             {!add.isPending && <Plus className="w-4 h-4" />} Add {ADJ_KINDS.find(k => k.value === kind).label.toLowerCase()}
           </Btn>
         </div>
@@ -1040,8 +1041,8 @@ function MoneyEdit({ value, onSave, onClear, saving, placeholder }) {
     <span className="inline-flex items-center gap-1">
       <input className={cn(inputCls, 'w-24 text-right tabular-nums')}
         inputMode="decimal" value={v} placeholder={placeholder} autoFocus
-        onChange={e => setV(e.target.value.replace(/[^0-9.]/g, ''))} />
-      <Btn kind="main" onClick={() => onSave(v === '' ? null : Number(v))} disabled={saving}>Save</Btn>
+        onChange={e => setV(moneyInput(e.target.value))} />
+      <Btn kind="main" onClick={() => onSave(/\d/.test(v) ? readAmount(v) : null)} disabled={saving}>Save</Btn>
       {onClear && (
         <Btn onClick={onClear} disabled={saving}>Use the worked out pay</Btn>
       )}
@@ -1367,13 +1368,13 @@ export function TipsLeftNote({ data, className }) {
 }
 
 function moneyInput(v) {
-  return v.replace(/[^0-9.]/g, '')
+  return amountKeys(v, { minus: false })
 }
 
 /** Like moneyInput but keeps a leading minus (pot lines can be deductions). */
 function signedInput(v) {
   const neg = v.trim().startsWith('-')
-  const n = v.replace(/[^0-9.]/g, '')
+  const n = moneyInput(v)
   return neg ? `-${n}` : n
 }
 
@@ -1395,15 +1396,14 @@ function PotCard({ pot, data, canEdit, base, setPay, onEditManual, onPickPayees 
   useEffect(() => setDraft(saved), [saved])
   const dirty = pot.lines.some(l => (draft[l.id] ?? '') !== (saved[l.id] ?? ''))
   const lineProblem = pot.lines.find(l => {
-    const n = Number(draft[l.id])
-    return l.kind === 'percent' && draft[l.id] && !Number.isNaN(n) && (n < -100 || n > 100)
+    const n = readAmount(draft[l.id])
+    return l.kind === 'percent' && (n < -100 || n > 100)
   })
   const saveLines = useMutation({
     mutationFn: () => api.put(`${base}/pot-lines`, {
       amounts: pot.lines.map(l => {
         const v = draft[l.id]
-        const n = v === '' || v === '-' || v == null ? null : Number(v)
-        return { line_id: l.id, amount: n == null || Number.isNaN(n) ? null : n }
+        return { line_id: l.id, amount: /\d/.test(v ?? '') ? readAmount(v) : null }
       }),
     }),
     onSuccess: setPay,
@@ -1531,11 +1531,11 @@ function ManualShareModal({ pot, data, base, setPay, onClose }) {
     const v = r.pot_shares[pot.id]
     return [r.staff_id, v ? String(v) : '']
   })))
-  const total = Object.values(amounts).reduce((s, v) => s + (Number(v) || 0), 0)
+  const total = Object.values(amounts).reduce((s, v) => s + readAmount(v), 0)
   const left = Math.round((pot.total - total) * 100) / 100
   const save = useMutation({
     mutationFn: () => api.put(`${base}/pots/${pot.id}/manual`, {
-      amounts: Object.entries(amounts).map(([staff_id, v]) => ({ staff_id, amount: v === '' ? null : Number(v) })),
+      amounts: Object.entries(amounts).map(([staff_id, v]) => ({ staff_id, amount: /\d/.test(v) ? readAmount(v) : null })),
     }),
     onSuccess: d => { setPay(d); onClose() },
   })
@@ -1595,7 +1595,7 @@ function ManualShareModal({ pot, data, base, setPay, onClose }) {
 // final amounts per recipient, in hundredths, so the lines always add up to
 // exactly what the giver loses.
 
-const toHundredths = v => Math.round(Number(v || 0) * 100)
+const toHundredths = v => Math.round(readAmount(v) * 100)
 
 /** Split `total` into `n` parts (hundredths), remainder to the first parts. */
 export function splitEvenly(total, n) {
@@ -1608,7 +1608,7 @@ export function splitEvenly(total, n) {
 /** Split `total` by percentages (should add up to 100); rounding lands on the largest share. */
 export function splitByPercent(total, pcts) {
   const t = toHundredths(total)
-  const raw = pcts.map(p => Math.floor((t * Number(p || 0)) / 100))
+  const raw = pcts.map(p => Math.floor((t * readAmount(p)) / 100))
   const diff = t - raw.reduce((s, v) => s + v, 0)
   if (raw.length && diff !== 0) {
     const i = raw.indexOf(Math.max(...raw))
@@ -1654,7 +1654,7 @@ function TipMoveModal({ data, base, setPay, hasPoints, onClose }) {
     return to.map(id => ({ to_staff_id: id, amount: toHundredths(amounts[id]) / 100 }))
   }, [to, split, total, amounts, pcts])
   const sum = lines.reduce((s, l) => s + toHundredths(l.amount), 0) / 100
-  const pctSum = to.reduce((s, id) => s + Number(pcts[id] || 0), 0)
+  const pctSum = to.reduce((s, id) => s + readAmount(pcts[id]), 0)
 
   const shortRow = action === 'remove'
     ? lines.map(l => data.rows.find(r => r.staff_id === l.to_staff_id)).find((r, i) => r && lines[i].amount > valueOf(r) + 1e-9)
@@ -2016,7 +2016,7 @@ export function RotaTipsTable({ venueId, weekStart, canEdit, sections = ALL_TIP_
   const onPointsNudge = (staff_id, direction) => pointsNudge.mutate({ staff_id, direction })
 
   if (!sections.pots && !sections.shares && !sections.moves) {
-    return <p className="text-sm text-muted-foreground py-4 text-center">Every part of this widget is hidden. Turn one back on in Edit layout.</p>
+    return <p className="text-sm text-muted-foreground py-4 text-center">Every part of this card is hidden. Turn one back on with Change the layout.</p>
   }
 
   return (

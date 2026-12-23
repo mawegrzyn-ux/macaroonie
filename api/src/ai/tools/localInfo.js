@@ -20,7 +20,7 @@
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { plural, audited, venueFor, venueToday, VenueText, tenantVenueList, pickByName } from './util.js'
-import { KINDS, KIND_LABELS, SEVERITIES, frequencyText, addDays, weatherText, weatherSummary, hourText } from '../../../../shared/localInfo.js'
+import { KINDS, KIND_LABELS, SEVERITIES, lookUpName, frequencyText, addDays, weatherText, weatherSummary, hourText } from '../../../../shared/localInfo.js'
 
 const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD')
 
@@ -91,9 +91,8 @@ function captureView(s) {
     + (s.merge_error ? ' · couldn\'t put the same events together after its last run: ' + s.merge_error : '')
 }
 
-/** A capture in words, as the Captures list shows it (for picking one by name). */
-const captureName = (s, venueName) => KIND_LABELS[s.kind] + ': ' + s.place
-  + (s.site ? ' on ' + s.site : '') + (s.query ? ' (' + s.query + ')' : '') + (venueName ? ' at ' + venueName : '')
+/** A capture in words (for picking one by name): what Pepper looks up, as the Local info page lists it. */
+const captureName = (s, venueName) => lookUpName(s) + (venueName ? ' at ' + venueName : '')
 
 /** The capture named (or pinned by id), among one venue's captures or every venue's. */
 async function captureFor(ctx, venue, input) {
@@ -105,11 +104,11 @@ async function captureFor(ctx, venue, input) {
   }
   if (input.source_id) {
     const pinned = all.find(s => s.id === input.source_id)
-    if (!pinned) throw new ToolError('That capture is gone. The Local info page has the list.', 404)
+    if (!pinned) throw new ToolError('That look-up is gone. The Local info page has the list.', 404)
     return pinned
   }
-  return pickByName(all, input.capture, s => captureName(s, venue ? null : s.venue_name), 'capture',
-    'There are no captures set up: they are set up on the Local info page (/local-info).')
+  return pickByName(all, input.capture, s => captureName(s, venue ? null : s.venue_name), 'look-up',
+    'Nothing is set up for me to look up: that is done on the Local info page (/local-info).')
 }
 
 /** What delete_local_info sends, worked out the same way for the card and the run. */
@@ -136,12 +135,12 @@ async function deletePlan(ctx, input) {
 
 /** Which entries a plan covers, in words. */
 function deleteScope(plan, input, out) {
-  const where = plan.source ? 'What the capture ' + captureName(plan.source, plan.venue ? null : plan.source.venue_name) + ' found'
+  const where = plan.source ? 'What the look-up ' + captureName(plan.source, plan.venue ? null : plan.source.venue_name) + ' found'
     : plan.venue ? 'Entries for ' + plan.venue.name + ' (not the whole group\'s)'
     : input.group_wide ? 'Entries for the whole group'
     : 'Entries at every venue and for the whole group'
   const which = [
-    input.origin === 'typed' ? 'typed in by staff' : input.origin === 'captured' ? 'found by captures' : null,
+    input.origin === 'typed' ? 'typed in by staff' : input.origin === 'captured' ? 'found by me' : null,
     input.kinds?.length ? 'of kind ' + input.kinds.map(k => KIND_LABELS[k].toLowerCase()).join(' or ') : null,
     input.severities?.length ? 'marked ' + input.severities.join(' or ') : null,
     input.words ? 'mentioning "' + input.words + '"' : null,
@@ -176,7 +175,7 @@ export const localInfoTools = [
       'What’s happening around a venue (or the whole group) on the days asked: the captured weather (a forecast, ' +
       'recorded once the day is over with what was forecast beside it; hour by hour when up to three days are asked), ' +
       'road closures and traffic, local events and incidents, plus events staff typed in — from the Local info page ' +
-      '(/local-info), where captures are set up. Days default to today up to two weeks ahead; ask for past days for a ' +
+      '(/local-info), where the button What Pepper looks up sets the captures up. Days default to today up to two weeks ahead; ask for past days for a ' +
       'retrospective. Use it with the bookings and rota tools to weigh a day up (a big event + a thin rota, rain on a ' +
       'busy Saturday).',
     input: z.object({
@@ -205,7 +204,7 @@ export const localInfoTools = [
         ...(out.items.length ? { items: out.items.map(it => itemView(it, venueNames, { withHours: addDays(from, HOURS_UP_TO_DAYS - 1) >= to })) }
           : { items: 'nothing held for those days' }),
         ...(sources && !sources.length ? {
-          note: 'This venue has no captures set up yet: only typed-in events can show. Captures are set up on the Local info page (/local-info).',
+          note: 'Nothing is set up to look up for this venue yet, so only typed-in events can show. It is set up on the Local info page (/local-info), under What Pepper looks up.',
         } : {}),
         ...(sources?.length ? {
           captures: sources.map(captureView),
@@ -278,11 +277,11 @@ export const localInfoTools = [
     name: 'run_local_capture',
     class: 'reversible',
     section: 'local_info',
-    title: 'Run a local info capture now',
+    title: 'Look up local info now',
     description:
-      'Runs a venue’s Local info captures of one kind (weather, traffic, events or incidents) now, outside their ' +
-      'schedule — a fresh forecast or search on demand. The capture runs in the background: read local_info again a ' +
-      'minute later for what it found. Captures themselves are set up on the Local info page.',
+      'Runs a venue’s Local info look-ups (captures) of one kind (weather, traffic, events or incidents) now, outside their ' +
+      'schedule — a fresh forecast or search on demand. It runs in the background: read local_info again a ' +
+      'minute later for what it found. They are set up on the Local info page, under What Pepper looks up.',
     input: z.object({
       venue: VenueText,
       kind: z.enum(KINDS),
@@ -296,11 +295,11 @@ export const localInfoTools = [
       const mine = sources.filter(s => s.kind === input.kind)
       if (!mine.length) {
         throw new ToolError(venue.name + ' has no ' + KIND_LABELS[input.kind].toLowerCase()
-          + ' capture set up. Add one on the Local info page (/local-info).', 404)
+          + ' look-up set up. Add one on the Local info page (/local-info).', 404)
       }
       return {
-        title: 'Run the ' + KIND_LABELS[input.kind].toLowerCase() + ' capture for ' + venue.name + ' now?',
-        lines: [plural(mine.length, 'capture') + ': ' + mine.map(s => '"' + s.place + '"' + (s.site ? ' on ' + s.site : '')).join('; ') + '.'],
+        title: 'Look up ' + KIND_LABELS[input.kind].toLowerCase() + ' for ' + venue.name + ' now?',
+        lines: [plural(mine.length, 'look-up') + ': ' + mine.map(s => '"' + s.place + '"' + (s.site ? ' on ' + s.site : '')).join('; ') + '.'],
         confirmLabel: 'Run it',
         pin: { venue: venue.id, source_ids: mine.map(s => s.id) },
       }
@@ -311,7 +310,7 @@ export const localInfoTools = [
       const { sources } = await callApi(ctx, 'GET', '/api/local-info/venues/' + venue.id + '/sources')
       const wanted = input.source_ids?.length ? sources.filter(s => input.source_ids.includes(s.id))
         : sources.filter(s => s.kind === input.kind)
-      if (!wanted.length) throw new ToolError('That capture is gone. The Local info page has the list.', 404)
+      if (!wanted.length) throw new ToolError('That look-up is gone. The Local info page has the list.', 404)
       return audited(ctx, 'run_local_capture', { venue: venue.name, kind: input.kind }, async () => {
         const started = [], busy = []
         for (const s of wanted) {
@@ -349,7 +348,7 @@ export const localInfoTools = [
       venue: VenueText.optional().describe('One venue’s own entries; leave out for every venue'),
       group_wide: z.boolean().optional().describe('true: only entries for the whole group, not one venue'),
       capture: z.string().trim().max(200).optional()
-        .describe('What one capture found: its kind, place, site or words as on the Captures list'),
+        .describe('What one capture found: its kind, place, site or words, as listed under What Pepper looks up'),
       origin: z.enum(['any', 'typed', 'captured']).default('any')
         .describe('typed: events staff typed in; captured: what captures found'),
       kinds: z.array(z.enum(KINDS)).max(KINDS.length).optional(),
@@ -380,10 +379,10 @@ export const localInfoTools = [
           ...(out.hidden ? [plural(out.hidden, 'finding') + ' people flagged will be hidden instead, so Pepper keeps learning from the flags.'] : []),
           ...(out.kept ? [plural(out.kept, 'finding') + ' someone hid ' + (out.kept === 1 ? 'stays as it is.' : 'stay as they are.')] : []),
           ...(out.handed_over ? [plural(out.handed_over, 'entry', 'entries') + (out.handed_over === 1 ? ' was' : ' were')
-            + ' also found by another capture: ' + (out.handed_over === 1 ? 'that report stays' : 'those reports stay')
+            + ' also found by another look-up: ' + (out.handed_over === 1 ? 'that report stays' : 'those reports stay')
             + ' on the calendar instead.'] : []),
           (n > out.examples.length ? 'The first ' + out.examples.length + ': ' : '') + out.examples.map(example).join('; ') + '.',
-          ...(out.examples.some(it => it.captured) ? ['A later run of a capture can find some of them again.'] : []),
+          ...(out.examples.some(it => it.captured) ? ['A later look-up can find some of them again.'] : []),
         ],
         confirmLabel: 'Delete them',
         pin: { from: out.from, venue: plan.venue ? plan.venue.id : undefined, source_id: plan.source ? plan.source.id : undefined },

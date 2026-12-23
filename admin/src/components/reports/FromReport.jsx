@@ -14,7 +14,8 @@
 // it) it opens the report again with the visit it was left with.
 
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ChevronLeft, BarChart3 } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
+import { Btn } from '@/components/kit'
 
 export default function FromReport() {
   const location = useLocation()
@@ -30,13 +31,11 @@ export default function FromReport() {
   }
 
   return (
-    <div className="shrink-0 border-b bg-background px-4 flex items-center gap-2 min-h-[48px]" data-testid="from-report">
-      <button type="button" onClick={back} data-testid="from-report-back"
-        className="inline-flex items-center gap-2 min-h-[48px] min-w-[48px] px-3 -ml-3 rounded-lg text-sm font-medium touch-manipulation hover:bg-muted max-w-full">
+    <div className="shrink-0 border-b bg-background px-4 flex items-center min-h-[48px]" data-testid="from-report">
+      <Btn kind="quiet" onClick={back} data-testid="from-report-back" className="-ml-3 h-12 min-w-0 max-w-full shrink">
         <ChevronLeft className="w-4 h-4 shrink-0" />
-        <BarChart3 className="w-4 h-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">Back to the report{from.name ? ': ' + from.name : ''}</span>
-      </button>
+      </Btn>
     </div>
   )
 }

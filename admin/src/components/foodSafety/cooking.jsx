@@ -138,7 +138,7 @@ function CookingEntryModal({ target, venueId, date, sessions, defaultSessionId, 
       footer={<>
         <Btn kind="main" disabled={saving || unnamed} onClick={finish}>{saving ? 'Saving' : checkId ? 'Done' : 'Log it'}</Btn>
         {!checkId && !saving && <Btn onMouseDown={e => e.preventDefault()} onClick={leave}>Don&apos;t log it</Btn>}
-        {checkId && onDelete && <span className="ml-auto"><ConfirmDelete big label="Delete this reading" text="Delete this reading" onConfirm={() => onDelete(checkId)} disabled={isDeleting} /></span>}
+        {checkId && onDelete && <span className="ml-auto"><ConfirmDelete label="Delete this reading" text="Delete this reading" onConfirm={() => onDelete(checkId)} disabled={isDeleting} /></span>}
       </>}>
       {sessions.length > 0 && (
         <Field group label="Session">

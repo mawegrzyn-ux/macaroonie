@@ -12,64 +12,47 @@ import { lazy, Suspense, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays } from 'date-fns'
-import * as LucideIcons from 'lucide-react'
-import {
-  CalendarDays, Users, CreditCard, Clock, Building2, Plus, X, Pencil, Check, ChevronUp, ChevronDown, Minus, Trash2, Loader2,
-} from 'lucide-react'
+import { Check as Tick, Loader2, Pencil, Plus, Store, Users } from 'lucide-react'
+import { lastTried } from '@/hooks/lastTried'
 import { useApi } from '@/lib/api'
+import { inRole } from '@/components/InRole'
 import { cn, formatTime, STATUS_COLOURS, STATUS_LABELS } from '@/lib/utils'
 import { MIN_ROWS, MAX_ROWS, rowSpanFor, heightForRows, gridStyle } from '@/lib/dashboardGrid'
-import { TitleRename } from '@/components/dashboards/TitleRename'
+import { LayoutCard, growingRows } from '@/components/dashboards/LayoutCard'
+import { seenByWords } from '@/components/dashboards/dashboardWords'
 import { RoleVisibilityModal } from '@/components/dashboards/RoleVisibilityModal'
+import { NoAccess } from '@/components/dashboards/widgetTypes'
 import { AllergenLookup } from '@/components/menus/AllergenMatrix'
 import PinStrip from '@/components/home/Pins'
+import { Btn, Chip, EmptyPage, ErrorNote, Modal, PageHeader } from '@/components/kit'
 
 // The stock tile (inventory phase 6b, stock's): its code loads only when the Overview has it.
 const StockOverviewTile = lazy(() => import('@/components/stock/OverviewTile'))
-
-function resolveIcon(name) {
-  return LucideIcons[name] || LucideIcons.Circle
-}
 
 // Client-side mirror of the server's TILE_CATALOG defaults, used as a
 // fallback for label/icon/sizing before the catalog query resolves (and
 // for viewers who can't call the manage-only /dashboard-tiles/catalog
 // endpoint at all).
 const TILE_META = {
-  quick_access:      { label: 'Your pins',              icon: 'Pin',            default_col_span: 4, default_height_px: 200 },
-  stats_today:       { label: "Today's stats",          icon: 'BarChart3',    default_col_span: 4, default_height_px: 180 },
-  upcoming_bookings: { label: 'Upcoming bookings',      icon: 'CalendarClock', default_col_span: 2, default_height_px: 420 },
-  venues_status:     { label: 'Venues status',          icon: 'Building2',    default_col_span: 2, default_height_px: 280 },
-  hs_today_status:   { label: 'H&S checks today',       icon: 'ShieldCheck',  default_col_span: 2, default_height_px: 240 },
-  hs_week_status:    { label: "Week's H&S status",      icon: 'CalendarCheck', default_col_span: 2, default_height_px: 240 },
-  allergen_lookup:   { label: 'Allergy check',        icon: 'Grid3x3',      default_col_span: 2, default_height_px: 480 },
-  stock_status:      { label: 'Stock',                  icon: 'Boxes',        default_col_span: 2, default_height_px: 320 },
-}
-
-// ── Stat card ─────────────────────────────────────────────────────────────────
-
-function StatCard({ icon: Icon, label, value, sub, colour }) {
-  return (
-    <div className="border rounded-lg p-4">
-      <div className={cn('w-9 h-9 rounded-lg flex items-center justify-center mb-3', colour)}>
-        <Icon className="w-4 h-4" />
-      </div>
-      <p className="text-2xl font-bold">{value}</p>
-      <p className="text-sm font-medium mt-0.5">{label}</p>
-      {sub && <p className="text-xs text-muted-foreground mt-0.5">{sub}</p>}
-    </div>
-  )
+  quick_access:      { label: 'Your pins', default_col_span: 4, default_height_px: 200 },
+  stats_today:       { label: 'Bookings today', default_col_span: 4, default_height_px: 180 },
+  upcoming_bookings: { label: 'Next to arrive', default_col_span: 2, default_height_px: 420 },
+  venues_status:     { label: 'Venues', default_col_span: 2, default_height_px: 280 },
+  hs_today_status:   { label: 'H&S checks today', default_col_span: 2, default_height_px: 240 },
+  hs_week_status:    { label: 'H&S checks this week', default_col_span: 2, default_height_px: 240 },
+  allergen_lookup:   { label: 'Allergy check', default_col_span: 2, default_height_px: 480 },
+  stock_status:      { label: 'Stock', default_col_span: 2, default_height_px: 320 },
 }
 
 // ── H&S status helpers ───────────────────────────────────────────────────────
 
-const HS_STATUS_STYLES = {
-  green:    { dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-700', label: 'All clear' },
-  amber:    { dot: 'bg-amber-500',   badge: 'bg-amber-100 text-amber-700',   label: 'Attention needed' },
-  red:      { dot: 'bg-red-500',     badge: 'bg-red-100 text-red-700',       label: 'Needs action' },
-  grey:     { dot: 'bg-gray-300',    badge: 'bg-gray-100 text-gray-500',     label: 'Nothing configured' },
-  upcoming: { dot: 'bg-gray-100 border border-dashed border-gray-300', badge: 'bg-gray-50 text-gray-400', label: 'Upcoming' },
-  closed:   { dot: 'bg-slate-400',   badge: 'bg-slate-100 text-slate-500',   label: 'Closed' },
+const HS_STATUS = {
+  green:    { dot: 'bg-emerald-600', tone: 'done', label: 'All done' },
+  amber:    { dot: 'bg-amber-500',   tone: 'due',  label: 'Some to do' },
+  red:      { dot: 'bg-red-600',     tone: 'late', label: 'Late or out of range' },
+  grey:     { dot: 'bg-gray-300',    tone: 'plain', label: 'Nothing set up' },
+  upcoming: { dot: 'border border-gray-400', tone: 'plain', label: 'To come' },
+  closed:   { dot: 'bg-slate-400',   tone: 'plain', label: 'Closed' },
 }
 
 function mondayOfWeek(dateStr) {
@@ -80,190 +63,90 @@ function mondayOfWeek(dateStr) {
   return d.toISOString().slice(0, 10)
 }
 
-// ── Tile shell — header (icon/title + edit controls) + scrollable body ──────
-
-// The 4-column grid only exists at the lg breakpoint — below that the page
-// falls back to 2 columns (sm) or a single column (phone width), so a
-// tile's colSpan is capped to however many columns actually exist at each
-// breakpoint rather than overflowing the grid or forcing a horizontal
-// scroll strip.
+// Four columns from 900 px, a tablet on its side included, so a card's width is
+// what its layout says it is. Under that the page has 2 (sm) or one, and a card
+// spans no more columns than there are.
+const COLUMNS = 'grid-cols-1 sm:grid-cols-2 min-[900px]:grid-cols-4'
 const SPAN_CLASSES = {
   1: 'col-span-1',
   2: 'col-span-1 sm:col-span-2',
-  3: 'col-span-1 sm:col-span-2 lg:col-span-3',
-  4: 'col-span-1 sm:col-span-2 lg:col-span-4',
+  3: 'col-span-1 sm:col-span-2 min-[900px]:col-span-3',
+  4: 'col-span-1 sm:col-span-2 min-[900px]:col-span-4',
 }
 
-function TileCard({
-  icon: Icon, title, defaultTitle, isCustomTitle, onRename, isRenaming,
-  editing, colSpan, height,
-  onRemove, onMoveUp, onMoveDown, isFirst, isLast, onResizeWidth, onResizeRows,
-  headerExtra, children,
-}) {
-  // Height snaps to whole grid rows (lib/dashboardGrid.js): a tall tile
-  // spans several rows and shorter tiles pack in beside it.
-  const rows = rowSpanFor(height)
-  return (
-    <div
-      style={{ gridRow: `span ${rows}` }}
-      className={cn(
-        SPAN_CLASSES[colSpan] ?? 'col-span-1',
-        'border rounded-xl bg-background shadow-sm overflow-hidden flex flex-col',
-        editing && 'ring-1 ring-primary/30 border-dashed',
-      )}>
-      <div className="flex items-center gap-2 px-4 py-3 section-head">
-        <span className="w-8 h-8 shrink-0 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-          <Icon className="w-4 h-4" />
-        </span>
-        <span className="flex-1 min-w-0 text-sm font-semibold truncate">{title}</span>
-        {headerExtra}
-        {editing && (
-          <div className="flex items-center gap-0.5 shrink-0">
-            <button type="button" onClick={onMoveUp} disabled={isFirst}
-              className="w-8 h-8 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Move tile earlier">
-              <ChevronUp className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={onMoveDown} disabled={isLast}
-              className="w-8 h-8 flex items-center justify-center rounded hover:bg-accent disabled:opacity-30 touch-manipulation"
-              aria-label="Move tile later">
-              <ChevronDown className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={onRemove}
-              className="w-8 h-8 flex items-center justify-center rounded hover:bg-accent text-destructive touch-manipulation"
-              aria-label="Remove tile">
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {editing && onRename && (
-        <TitleRename
-          title={title}
-          defaultTitle={defaultTitle}
-          isCustom={isCustomTitle}
-          maxLength={100}
-          isSaving={isRenaming}
-          onSave={onRename}
-        />
-      )}
-
-      {editing && (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2 border-b bg-muted/10 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground">Width</span>
-            <button type="button" onClick={() => onResizeWidth(-1)} disabled={colSpan <= 1}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation">
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-10 text-center font-medium">{colSpan}/4</span>
-            <button type="button" onClick={() => onResizeWidth(1)} disabled={colSpan >= 4}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation">
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-muted-foreground">Height</span>
-            <button type="button" onClick={() => onResizeRows(rows - 1)} disabled={rows <= MIN_ROWS}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation">
-              <Minus className="w-3.5 h-3.5" />
-            </button>
-            <span className="w-16 text-center font-medium">{rows} rows</span>
-            <button type="button" onClick={() => onResizeRows(rows + 1)} disabled={rows >= MAX_ROWS}
-              className="w-7 h-7 flex items-center justify-center rounded border hover:bg-accent disabled:opacity-30 touch-manipulation">
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      <div className="flex-1 min-h-0 p-4 overflow-y-auto">
-        {children}
-      </div>
-    </div>
-  )
-}
+const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
 
 // ── Tile bodies ──────────────────────────────────────────────────────────────
 
-function StatsTodayBody({ todaysBookings, totalCovers, totalRevenue, upcoming }) {
+function StatsTodayBody({ bookings, covers, paid, upcoming }) {
+  const stat = (label, value) => (
+    <div className="rounded-lg border bg-background px-4 py-3">
+      <p className="text-2xl font-extrabold tabular-nums">{value}</p>
+      <p className="text-sm">{label}</p>
+    </div>
+  )
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      <StatCard icon={CalendarDays} label="Bookings today"
-        value={todaysBookings.length} colour="bg-blue-50 text-blue-600" />
-      <StatCard icon={Users} label="Covers today"
-        value={totalCovers} colour="bg-green-50 text-green-600" />
-      <StatCard icon={CreditCard} label="Deposit revenue"
-        value={totalRevenue > 0 ? `£${totalRevenue.toFixed(2)}` : '—'}
-        colour="bg-amber-50 text-amber-600" />
-      <StatCard icon={Clock} label="Upcoming today"
-        value={upcoming.length} sub="from now"
-        colour="bg-purple-50 text-purple-600" />
+      {stat(bookings === 1 ? 'booking' : 'bookings', bookings)}
+      {stat(covers === 1 ? 'guest' : 'guests', covers)}
+      {stat('still to come', upcoming)}
+      {stat('paid in deposits', '£' + paid.toFixed(2))}
     </div>
   )
 }
 
 function UpcomingBookingsBody({ upcoming }) {
-  if (upcoming.length === 0) return <p className="text-sm text-muted-foreground">No upcoming bookings for today.</p>
+  if (!upcoming.length) return <p className="text-sm text-muted-foreground">Nobody else is booked today.</p>
   return (
-    <div className="border rounded-lg overflow-hidden">
-      {upcoming.map((b, i) => (
-        <div key={b.id} className={cn('flex items-center gap-4 px-4 py-3', i !== 0 && 'border-t')}>
-          <div className="w-14 text-center">
-            <p className="text-sm font-bold">{formatTime(b.starts_at)}</p>
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium">{b.guest_name}</p>
-            <p className="text-xs text-muted-foreground">
-              {b.covers} covers · {b.venue_name} / {b.table_label}
-            </p>
-          </div>
-          <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', STATUS_COLOURS[b.status])}>
-            {STATUS_LABELS[b.status]}
+    <ul className="rounded-lg border bg-background divide-y overflow-hidden">
+      {upcoming.map(b => (
+        <li key={b.id} className="flex items-center gap-4 px-4 py-3">
+          <span className="w-12 text-sm font-extrabold tabular-nums">{formatTime(b.starts_at)}</span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-semibold break-words">{b.guest_name}, {b.covers}</span>
+            <span className="block text-sm text-muted-foreground break-words">{[b.venue_name, b.table_label].filter(Boolean).join(', ')}</span>
           </span>
-        </div>
+          <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', STATUS_COLOURS[b.status])}>{STATUS_LABELS[b.status]}</span>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
 
 function VenuesStatusBody({ venues }) {
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <ul className="rounded-lg border bg-background divide-y overflow-hidden">
       {venues.map(v => (
-        <div key={v.id} className="border rounded-lg px-4 py-3 flex items-center gap-3">
-          <div className={cn('w-2 h-2 rounded-full', v.is_active ? 'bg-green-500' : 'bg-gray-300')} />
-          <div className="min-w-0">
-            <p className="text-sm font-medium truncate">{v.name}</p>
-            <p className="text-xs text-muted-foreground">{v.table_count} tables</p>
-          </div>
-        </div>
+        <li key={v.id} className="px-4 py-3 flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-semibold break-words">{v.name}</span>
+          <span className="text-muted-foreground">{Number(v.table_count) === 1 ? '1 table' : (v.table_count || 0) + ' tables'}</span>
+          {!v.is_active && <Chip tone="due">Hidden from guests</Chip>}
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
 
 function HsTodayStatusBody({ api }) {
   const today = format(new Date(), 'yyyy-MM-dd')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard-hs-status-today', today],
     queryFn: () => api.get(`/dashboard-tiles/hs-status?from=${today}&to=${today}&today=${today}`),
   })
 
-  if (isLoading) return <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+  if (isLoading) return <Spinner />
+  if (error) return <ErrorNote error={error} />
   const day = data?.days?.[0]
   if (!day) return null
-  const style = HS_STATUS_STYLES[day.status]
+  const style = HS_STATUS[day.status]
   const multiVenue = day.venues.length > 1
 
   return (
     <div className="space-y-3">
-      <div className={cn('inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium', style.badge)}>
-        <span className={cn('w-2.5 h-2.5 rounded-full', style.dot)} />
-        {style.label}
-        {day.expected > 0 && <span className="opacity-70">· {day.completed}/{day.expected} checks complete</span>}
-      </div>
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <Chip tone={style.tone}>{style.label}</Chip>
+        {day.expected > 0 && <span>{day.completed} of {day.expected} checks done</span>}
+      </p>
       <div className="space-y-3">
         {day.venues.map(v => {
           const checklists = v.checklists ?? []
@@ -272,27 +155,25 @@ function HsTodayStatusBody({ api }) {
           return (
             <div key={v.venue_id} className="space-y-1">
               {multiVenue && (
-                <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide truncate">
-                  {v.venue_name}{v.closed ? ' · Closed' : ''}
-                </p>
+                <p className="text-sm font-semibold break-words">{v.venue_name}{v.closed ? ', closed' : ''}</p>
               )}
               {!multiVenue && v.closed && (
-                <p className="text-xs text-muted-foreground">Closed today: daily checks aren't needed.</p>
+                <p className="text-xs text-muted-foreground">Closed today, so the daily checks aren&apos;t needed.</p>
               )}
               {checklists.map(c => (
                 <div key={c.id} className={cn('flex items-center gap-2 text-sm', c.not_required && !c.completed && 'opacity-60')}>
                   <span className={cn('w-2 h-2 rounded-full shrink-0', c.completed ? 'bg-emerald-500' : 'bg-gray-300')} />
-                  <span className="flex-1 min-w-0 truncate">{c.name}</span>
-                  <span className="text-xs text-muted-foreground shrink-0">{c.completed ? 'Done' : c.not_required ? 'Not needed' : 'Not done'}</span>
+                  <span className="flex-1 min-w-0 break-words">{c.name}</span>
+                  <span className="text-sm text-muted-foreground shrink-0">{c.completed ? 'Done' : c.not_required ? 'Not needed' : 'Not done'}</span>
                 </div>
               ))}
               {categories.map(cat => {
-                const cStyle = HS_STATUS_STYLES[cat.status]
+                const cStyle = HS_STATUS[cat.status]
                 return (
                   <div key={cat.key} className="flex items-center gap-2 text-sm">
                     <span className={cn('w-2 h-2 rounded-full shrink-0', cStyle.dot)} />
-                    <span className="flex-1 min-w-0 truncate">{cat.label}</span>
-                    <span className="text-xs text-muted-foreground shrink-0">{cat.summary ?? `${cat.completed}/${cat.expected}`}</span>
+                    <span className="flex-1 min-w-0 break-words">{cat.label}</span>
+                    <span className="text-sm text-muted-foreground shrink-0">{cat.summary ?? cat.completed + ' of ' + cat.expected}</span>
                   </div>
                 )
               })}
@@ -309,67 +190,52 @@ function HsWeekStatusBody({ api }) {
   const weekStart = mondayOfWeek(today)
   const weekEnd = addDays(new Date(weekStart + 'T00:00:00Z'), 6).toISOString().slice(0, 10)
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard-hs-status-week', weekStart],
     queryFn: () => api.get(`/dashboard-tiles/hs-status?from=${weekStart}&to=${weekEnd}&today=${today}`),
   })
 
-  if (isLoading) return <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+  if (isLoading) return <Spinner />
+  if (error) return <ErrorNote error={error} />
   const days = data?.days ?? []
   const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
   return (
-    <div className="grid grid-cols-7 gap-2">
+    // 24 px a day: the whole week fits the card at the height it comes with.
+    <ul>
       {days.map((day, i) => {
-        const style = HS_STATUS_STYLES[day.status]
+        const style = HS_STATUS[day.status]
         return (
-          <div key={day.date} className="flex flex-col items-center gap-1.5"
-            title={`${day.date}: ${style.label}${day.expected > 0 ? ` (${day.completed}/${day.expected})` : ''}`}>
-            <span className="text-[11px] text-muted-foreground font-medium">{dayLabels[i]}</span>
-            <div className={cn('w-full aspect-square rounded-lg flex items-center justify-center', style.badge)}>
-              <span className={cn('w-2.5 h-2.5 rounded-full', style.dot)} />
-            </div>
-          </div>
+          <li key={day.date} className="h-6 flex items-center gap-3 text-sm" data-testid="hs-week-day">
+            <span className="w-10 font-semibold">{dayLabels[i]}</span>
+            <span className={cn('w-2.5 h-2.5 rounded-full shrink-0', style.dot)} />
+            <span className="flex-1 min-w-0 truncate">{style.label}</span>
+            {day.expected > 0 && <span className="text-muted-foreground tabular-nums whitespace-nowrap">{day.completed} of {day.expected}</span>}
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }
 
-// ── Add-tile modal ───────────────────────────────────────────────────────────
+// ── Add a card ──────────────────────────────────────────────────
 
-function AddTileModal({ catalog, existingTypes, onClose, onAdd, isSaving }) {
+function AddTileModal({ catalog, existingTypes, onClose, onAdd, isSaving, error }) {
   const available = catalog.filter(t => !existingTypes.includes(t.tile_type))
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-background rounded-xl shadow-xl w-full max-w-sm max-h-[85vh] overflow-y-auto p-6" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">Add tile</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded hover:bg-accent"><X className="w-4 h-4" /></button>
-        </div>
-        {available.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-4">Every tile is already on the Overview page.</p>
-        ) : (
-          <div className="space-y-1.5">
-            {available.map(t => {
-              const Icon = resolveIcon(t.icon)
-              return (
-                <button key={t.tile_type} type="button" disabled={isSaving} onClick={() => onAdd(t.tile_type)}
-                  className="w-full flex items-center gap-2.5 border rounded-xl px-3 py-2.5 text-sm font-medium touch-manipulation min-h-[48px] hover:bg-accent disabled:opacity-50">
-                  <Icon className="w-4 h-4 shrink-0" /> {t.label}
-                </button>
-              )
-            })}
-          </div>
-        )}
+    <Modal title="Add a card" onClose={onClose} dirty={false}>
+      {!available.length && <p className="text-sm">Every card is on the Overview already.</p>}
+      <div className="grid gap-2">
+        {available.map(t => <Btn key={t.tile_type} className="justify-start" disabled={isSaving} onClick={() => onAdd(t.tile_type)}>{TILE_META[t.tile_type]?.label ?? t.label}</Btn>)}
       </div>
-    </div>
+      <ErrorNote error={error} />
+    </Modal>
   )
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-export default function Dashboard() {
+function Dashboard() {
   const api = useApi()
   const qc  = useQueryClient()
   const navigate = useNavigate()
@@ -378,18 +244,22 @@ export default function Dashboard() {
   const [editing, setEditing] = useState(false)
   const [addTileOpen, setAddTileOpen] = useState(false)
   const [visibilityFor, setVisibilityFor] = useState(null) // tile row or null
+  const [newId, setNewId] = useState(null) // the card just added: the page goes to it
 
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
   const canManage = me?.permissions?.dashboard === 'manage' || me?.is_platform_admin
+  // The two cards about bookings read a route of the Bookings area.
+  const seesBookings = !!me?.is_platform_admin || (me?.permissions?.bookings ?? 'none') !== 'none'
 
-  const { data: venues = [], isSuccess: venuesLoaded } = useQuery({
+  const { data: venues = [], isSuccess: venuesLoaded, error: venuesError } = useQuery({
     queryKey: ['venues'],
     queryFn:  () => api.get('/venues'),
   })
 
-  const { data: todaysBookings = [] } = useQuery({
+  const { data: todaysBookings = [], isSuccess: bookingsRead, error: bookingsError } = useQuery({
     queryKey: ['bookings-today', today],
     queryFn:  () => api.get(`/bookings?date=${today}&status=confirmed&limit=200`),
+    enabled:  !!me && seesBookings,
   })
 
   const { data: catalog = [] } = useQuery({
@@ -397,7 +267,7 @@ export default function Dashboard() {
     queryFn:  () => api.get('/dashboard-tiles/catalog'),
     enabled:  canManage,
   })
-  const { data: fullTiles = [] } = useQuery({
+  const { data: fullTiles = [], isSuccess: tilesRead, error: tilesError } = useQuery({
     queryKey: ['dashboard-tiles'],
     queryFn:  () => api.get('/dashboard-tiles'),
     enabled:  canManage && editing,
@@ -410,13 +280,15 @@ export default function Dashboard() {
 
   const tiles = editing && canManage ? fullTiles : (me?.dashboard_tiles ?? [])
 
+  // Handed back, so a change is busy until the page has read it again: a
+  // second tap on "Yes, take it off" would ask for a card that has gone.
   const invalidateTiles = () => {
-    qc.invalidateQueries({ queryKey: ['dashboard-tiles'] })
     qc.invalidateQueries({ queryKey: ['me'] })
+    return qc.invalidateQueries({ queryKey: ['dashboard-tiles'] })
   }
   const addTile = useMutation({
     mutationFn: (tile_type) => api.post('/dashboard-tiles', { tile_type }),
-    onSuccess: () => { invalidateTiles(); setAddTileOpen(false) },
+    onSuccess: row => { setAddTileOpen(false); setNewId(row.id); return invalidateTiles() },
   })
   const removeTile = useMutation({
     mutationFn: (id) => api.delete(`/dashboard-tiles/${id}`),
@@ -424,7 +296,7 @@ export default function Dashboard() {
   })
   const patchTile = useMutation({
     mutationFn: ({ id, ...body }) => api.patch(`/dashboard-tiles/${id}`, body),
-    onSuccess: () => { invalidateTiles(); setVisibilityFor(null) },
+    onSuccess: () => { setVisibilityFor(null); return invalidateTiles() },
   })
   const reorderTiles = useMutation({
     mutationFn: (ids) => api.patch('/dashboard-tiles/reorder', { ids }),
@@ -443,17 +315,21 @@ export default function Dashboard() {
   // payment_amount is a numeric, sent as a string in pounds: added as text it
   // made '025.00' and toFixed() then threw.
   const totalRevenue = todaysBookings.reduce((s, b) => s + (Number(b.payment_amount) || 0), 0)
-  const upcoming = useMemo(() => todaysBookings
+  const stillToCome = useMemo(() => todaysBookings
     .filter(b => new Date(b.starts_at) > new Date())
-    .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at))
-    .slice(0, 8), [todaysBookings])
+    .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)), [todaysBookings])
 
   function renderTileBody(tileType) {
+    if (tileType === 'stats_today' || tileType === 'upcoming_bookings') {
+      if (me && !seesBookings) return <NoAccess meta={{ module: 'bookings' }} />
+      if (bookingsError) return <ErrorNote error={bookingsError} />
+      if (!bookingsRead) return <Spinner />
+    }
     switch (tileType) {
       case 'quick_access':      return <PinStrip />
-      case 'stats_today':       return <StatsTodayBody todaysBookings={todaysBookings} totalCovers={totalCovers} totalRevenue={totalRevenue} upcoming={upcoming} />
-      case 'upcoming_bookings': return <UpcomingBookingsBody upcoming={upcoming} />
-      case 'venues_status':     return <VenuesStatusBody venues={venues} />
+      case 'stats_today':       return <StatsTodayBody bookings={todaysBookings.length} covers={totalCovers} paid={totalRevenue} upcoming={stillToCome.length} />
+      case 'upcoming_bookings': return <UpcomingBookingsBody upcoming={stillToCome.slice(0, 8)} />
+      case 'venues_status':     return venuesError ? <ErrorNote error={venuesError} /> : venuesLoaded ? <VenuesStatusBody venues={venues} /> : <Spinner />
       case 'hs_today_status':   return <HsTodayStatusBody api={api} />
       case 'hs_week_status':    return <HsWeekStatusBody api={api} />
       case 'allergen_lookup':   return <AllergenLookup storeKey="maca_allergen_lookup_overview" />
@@ -462,114 +338,65 @@ export default function Dashboard() {
     }
   }
 
+  // The last thing tried, when it failed. Adding a card and taking one off say so in their own window and question.
+  const last = lastTried(reorderTiles, patchTile, addTile, removeTile)
+  const problem = (editing ? tilesError : null) ?? (last === reorderTiles || (last === patchTile && !visibilityFor) ? last.error : null)
+  // One filled button: Done, or adding the first card.
+  const empty = tilesRead && tiles.length === 0
+  const addCard = <Btn kind={empty ? 'main' : 'plain'} onClick={() => { addTile.reset(); setAddTileOpen(true) }}><Plus className="w-4 h-4" /> Add a card</Btn>
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-4 sm:px-6 h-14 border-b shrink-0 bg-background">
-        <div className="min-w-0">
-          <h1 className="font-semibold truncate">Overview</h1>
-          <p className="text-xs text-muted-foreground truncate">{format(new Date(), 'EEEE d MMMM yyyy')}</p>
-        </div>
-        {canManage && (
-          editing ? (
-            <button onClick={() => setEditing(false)}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-primary touch-manipulation min-h-[40px] px-3 py-2 rounded-md hover:bg-primary/10 shrink-0">
-              <Check className="w-4 h-4" /> Done
-            </button>
-          ) : (
-            <button onClick={() => setEditing(true)}
-              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground touch-manipulation min-h-[40px] px-3 py-2 rounded-md hover:bg-accent hover:text-foreground shrink-0">
-              <Pencil className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Customise layout</span>
-              <span className="sm:hidden">Customise</span>
-            </button>
-          )
-        )}
-      </div>
+      <PageHeader title="Overview" says={editing ? 'Each change is kept as you make it, for everyone.' : format(new Date(), 'EEEE d MMMM')}>
+        {canManage && (editing
+          ? <>{addCard}<Btn kind={empty ? 'plain' : 'main'} onClick={() => { setEditing(false); setNewId(null) }}><Tick className="w-4 h-4" /> Done</Btn></>
+          : <Btn onClick={() => setEditing(true)}><Pencil className="w-4 h-4" /> Change the layout</Btn>)}
+      </PageHeader>
 
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10 space-y-4">
+        <ErrorNote error={problem} />
         {venuesLoaded && venues.length === 0 && (me?.is_platform_admin || me?.permissions?.venues === 'manage') && (
-          <div className="mb-4 rounded-xl border bg-background p-4 flex flex-wrap items-center gap-3" data-testid="overview-first-venue">
-            <LucideIcons.Store className="w-6 h-6 text-primary shrink-0" />
-            <div className="flex-1 min-w-[220px]">
-              <p className="font-semibold">Set up your first venue</p>
-              <p className="text-sm text-muted-foreground">Step by step: the venue, your brand and theme, the menu from photos or a PDF, opening hours and tables.</p>
-            </div>
-            <button type="button" onClick={() => navigate('/new-location')}
-              className="min-h-[44px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation">Start</button>
-          </div>
+          <EmptyPage icon={Store} title="Set up your first venue" testid="overview-first-venue"
+            text="Step by step: the venue, your brand and theme, the menu from photos or a PDF, opening hours and tables.">
+            <Btn kind="main" onClick={() => navigate('/new-location')}>Start</Btn>
+          </EmptyPage>
         )}
-        {tiles.length === 0 && !editing && (
-          <p className="text-sm text-muted-foreground text-center py-12">
-            {canManage ? 'No tiles on this page yet — click "Customise layout" to add some.' : 'Nothing to show here yet.'}
-          </p>
-        )}
-        <div className="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" style={gridStyle()}>
+        {tiles.length === 0 && !editing && me && <p className="text-sm text-muted-foreground">Nothing here yet.{canManage && ' Tap Change the layout to add cards.'}</p>}
+        <div className={COLUMNS} style={{ ...gridStyle(), ...(editing && growingRows) }}>
           {tiles.map((tile, i) => {
             const meta = TILE_META[tile.tile_type]
             if (!meta) return null
+            const colSpan = Math.min(tile.col_span ?? meta.default_col_span, 4), rows = rowSpanFor(tile.height_px ?? meta.default_height_px)
+            const patch = body => patchTile.mutate({ id: tile.id, ...body })
             return (
-              <TileCard
-                key={tile.id}
-                icon={resolveIcon(meta.icon)}
-                title={tile.title_override || meta.label}
-                defaultTitle={meta.label}
-                isCustomTitle={!!tile.title_override}
-                onRename={title_override => patchTile.mutate({ id: tile.id, title_override })}
-                isRenaming={patchTile.isPending && patchTile.variables?.id === tile.id && 'title_override' in (patchTile.variables ?? {})}
-                editing={editing}
-                colSpan={Math.min(tile.col_span ?? meta.default_col_span, 4)}
-                height={tile.height_px ?? meta.default_height_px}
-                isFirst={i === 0}
-                isLast={i === tiles.length - 1}
-                onMoveUp={() => moveTile(i, -1)}
-                onMoveDown={() => moveTile(i, 1)}
-                onRemove={() => removeTile.mutate(tile.id)}
-                onResizeWidth={(delta) => patchTile.mutate({ id: tile.id, col_span: Math.min(4, Math.max(1, (tile.col_span ?? meta.default_col_span) + delta)) })}
-                onResizeRows={(rows) => patchTile.mutate({ id: tile.id, height_px: heightForRows(Math.min(MAX_ROWS, Math.max(MIN_ROWS, rows))) })}
-                headerExtra={editing && (
-                  <button type="button" onClick={() => setVisibilityFor(tile)}
-                    className="text-[11px] text-muted-foreground hover:text-foreground shrink-0 touch-manipulation px-1.5 py-1 rounded hover:bg-accent">
-                    {tile.hidden_role_ids?.length ? `Hidden from ${tile.hidden_role_ids.length}` : 'Visible to all'}
-                  </button>
-                )}
-              >
+              <LayoutCard key={tile.id} type={tile.tile_type} className={SPAN_CLASSES[colSpan]} style={{ gridRow: `span ${rows}` }}
+                title={tile.title_override || meta.label} defaultTitle={meta.label} isCustom={!!tile.title_override} maxLength={100}
+                editing={editing} from="the Overview" isFirst={i === 0} isLast={i === tiles.length - 1} colSpan={colSpan} columns={4} rows={rows}
+                isNew={tile.id === newId}
+                isRemoving={removeTile.isPending && removeTile.variables === tile.id} removeError={removeTile.variables === tile.id ? removeTile.error : null} onKeep={removeTile.reset}
+                isRenaming={patchTile.isPending && patchTile.variables?.id === tile.id && 'title_override' in patchTile.variables}
+                onRename={title_override => patch({ title_override })}
+                onMoveUp={() => moveTile(i, -1)} onMoveDown={() => moveTile(i, 1)} onRemove={() => removeTile.mutate(tile.id)}
+                onResizeWidth={delta => patch({ col_span: Math.min(4, Math.max(1, colSpan + delta)) })}
+                onResizeRows={n => patch({ height_px: heightForRows(Math.min(MAX_ROWS, Math.max(MIN_ROWS, n))) })}
+                settings={<Btn onClick={() => { patchTile.reset(); setVisibilityFor(tile) }}><Users className="w-4 h-4" /> Seen by: {seenByWords(tile.hidden_role_ids, roles)}</Btn>}>
                 {renderTileBody(tile.tile_type)}
-              </TileCard>
+              </LayoutCard>
             )
           })}
-
-          {editing && (
-            <button onClick={() => setAddTileOpen(true)}
-              style={{ gridRow: `span ${MIN_ROWS}` }}
-              className="col-span-1 sm:col-span-2 border-2 border-dashed rounded-xl flex flex-col items-center justify-center gap-2 py-10 text-muted-foreground hover:border-primary/40 hover:bg-accent touch-manipulation">
-              <Plus className="w-6 h-6" />
-              <span className="text-sm font-medium">Add tile</span>
-            </button>
-          )}
         </div>
       </div>
 
       {addTileOpen && (
-        <AddTileModal
-          catalog={catalog}
-          existingTypes={fullTiles.map(t => t.tile_type)}
-          onClose={() => setAddTileOpen(false)}
-          onAdd={(tile_type) => addTile.mutate(tile_type)}
-          isSaving={addTile.isPending}
-        />
+        <AddTileModal catalog={catalog} existingTypes={fullTiles.map(t => t.tile_type)} onClose={() => setAddTileOpen(false)}
+          onAdd={tile_type => addTile.mutate(tile_type)} isSaving={addTile.isPending} error={addTile.error} />
       )}
-
       {visibilityFor && (
-        <RoleVisibilityModal
-          hint="Untick a role to hide this tile from it."
-          hiddenRoleIds={visibilityFor.hidden_role_ids}
-          roles={roles}
-          onClose={() => setVisibilityFor(null)}
-          onSave={(hidden_role_ids) => patchTile.mutate({ id: visibilityFor.id, hidden_role_ids })}
-          isSaving={patchTile.isPending}
-        />
+        <RoleVisibilityModal title={'Who can see ' + (visibilityFor.title_override || TILE_META[visibilityFor.tile_type]?.label)}
+          hiddenRoleIds={visibilityFor.hidden_role_ids} roles={roles} error={patchTile.error} isSaving={patchTile.isPending}
+          onClose={() => setVisibilityFor(null)} onSave={hidden_role_ids => patchTile.mutate({ id: visibilityFor.id, hidden_role_ids })} />
       )}
     </div>
   )
 }
 
+export default inRole('dashboard', 'Overview', Dashboard)

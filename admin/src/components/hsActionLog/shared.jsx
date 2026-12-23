@@ -77,7 +77,7 @@ function EntryModal({ initial, venueId, categories, onClose, onSave, onDelete, i
       footer={readOnly ? <Btn onClick={onClose}>Close</Btn> : <>
         <Btn kind="main" busy={isSaving} disabled={!task.trim()} onClick={submit} data-testid="hs-action-save">Save</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
-        {initial && onDelete && <span className="ml-auto"><ConfirmDelete big label="Delete this job" onConfirm={() => onDelete(initial.id)} /></span>}
+        {initial && onDelete && <span className="ml-auto"><ConfirmDelete label="Delete this job" onConfirm={() => onDelete(initial.id)} /></span>}
       </>}>
       <form onSubmit={submit} className="space-y-4">
         <ReadOnlyFieldset disabled={readOnly} className="space-y-4">

@@ -39,6 +39,7 @@ import {
   wcText, RuleWeekField, useRuleSave, RuleSaveButtons, DeleteButton, RuleDelete, datedQuery, listText, NO_POT_TEXT,
 } from '@/components/staff/shared'
 import { cleanSurcharges } from '@shared/tipPots.js'
+import { rateKeys } from '@shared/amounts.js'
 import { Btn, IconBtn, Check } from '@/components/kit'
 
 export const POT_DISTRIBUTIONS = [
@@ -150,11 +151,11 @@ function PotLines({ pot }) {
                 <Btn onClick={() => switchOn.mutate(l.id)} disabled={switchOn.isPending}>Switch on</Btn>
               </>
             ) : l.has_amounts ? (
-              <ConfirmDelete big text="Switch off" onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending}
+              <ConfirmDelete text="Switch off" onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending}
                 label={`Switch off ${l.name}`} confirmLabel="Yes, switch off"
                 message="Weeks that have amounts on it keep them; new weeks don't show it." />
             ) : (
-              <ConfirmDelete big onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending} label={`Delete ${l.name}`} />
+              <ConfirmDelete onConfirm={() => remove.mutate(l.id)} disabled={remove.isPending} label={`Delete ${l.name}`} />
             )}
           </div>
         )} />
@@ -326,7 +327,7 @@ function PotForm({ pot, pots, names, thisWeek, onClose, onCreated }) {
                   <div className="relative w-24 shrink-0">
                     <input className={cn(inputCls, 'pr-7 text-right', bad && 'border-red-400')} type="text" inputMode="decimal"
                       aria-label="Fee percentage" value={f.pct} placeholder="0"
-                      onChange={e => setFee(f.id, { pct: e.target.value.replace(/[^0-9.]/g, '') })} />
+                      onChange={e => setFee(f.id, { pct: rateKeys(e.target.value) })} />
                     <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground pointer-events-none">%</span>
                   </div>
                   <IconBtn icon={X} label={`Remove ${f.name || 'fee'}`} onClick={() => { setFees(list => list.filter(x => x.id !== f.id)); rs.cancel() }} />

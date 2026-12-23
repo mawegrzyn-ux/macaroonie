@@ -235,7 +235,7 @@ function ChecklistDrawer({ template, departments, onChanged, onClose }) {
           <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(form)} disabled={!form.name.trim()} />
         </section>
         <section className="border-t pt-5 space-y-2">
-          <ConfirmDelete big text="Delete this checklist" onConfirm={() => remove.mutate()} disabled={remove.isPending} message="It goes from every day's list." />
+          <ConfirmDelete text="Delete this checklist" onConfirm={() => remove.mutate()} disabled={remove.isPending} message="It goes from every day's list." />
           <ErrorNote error={remove.error} />
         </section>
       </div>

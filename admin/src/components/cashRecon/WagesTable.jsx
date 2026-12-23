@@ -107,7 +107,7 @@ function MoneyField({ value, onChange, label, placeholder = '0.00', className })
         aria-label={label}
         value={value ?? ''}
         placeholder={placeholder}
-        onChange={e => onChange(amountKeys(e.target.value).replace(/-/g, ''))}
+        onChange={e => onChange(amountKeys(e.target.value, { minus: false }))}
         className="w-full min-w-0 bg-transparent text-right tabular-nums outline-none touch-manipulation" // kit-ok: inside the money box above
       />
     </label>

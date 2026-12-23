@@ -22,8 +22,8 @@ export function Section() {
       <P>
         Everyone who signs in has Home, whatever their role: each person sees the tasks of the areas their
         role can open (the rest are named under the tasks, so nobody is told something is fine when it simply
-        isn&apos;t theirs to see). The tiles that used to be the home page are on the <strong>Overview</strong>{' '}
-        page (Home section of the menu), and an old link to the Today page opens Home.
+        isn&apos;t theirs to see). The <strong>Overview</strong>{' '}
+        page, also under Home in the menu, has the cards your whole group shares.
       </P>
       <H3>The ask bar</H3>
       <P>
@@ -60,16 +60,16 @@ export function Section() {
       <H3>Your pins</H3>
       <P>
         Pins are your own shortcuts: the pages you open most, one tap away. Tap <strong>Pin a page</strong> (or{' '}
-        <strong>Edit pins</strong> once you have some), then tap a page under <strong>Add a page</strong>; type a
-        few letters in <strong>Find a page</strong> to narrow the list. You can pin up to 12 pages, and only pages
+        <strong>Change your pins</strong> once you have some), then tap a page under <strong>Add a page</strong>; type a
+        few letters to narrow the list. You can pin up to 12 pages, and only pages
         in your own menu.
       </P>
       <P>
         A pin can open its page at one venue, and on pages with tabs at one tab: Rota at Ware, or Food safety on
-        its Holds tab. Pick them in the pin&apos;s row; <strong>Any venue</strong> and <strong>First tab</strong>{' '}
-        leave the page as it opens normally. Give a pin a name of your own in its <strong>Own name</strong> box, or
-        leave it empty to use the page&apos;s name. Drag a row by its grip (the six dots) to change the order, and
-        tap the cross to take a pin off. Nothing changes until you tap <strong>Save pins</strong>; Cancel leaves
+        its Holds tab. Pick them in the pin&apos;s row; leave them
+        as they are and the page opens as it normally does. Give a pin a name of your own, or
+        leave the box empty to use the page&apos;s name. Drag a row by its grip (the six dots) to change the order, and
+        tap the cross to take a pin off. Nothing changes until you tap <strong>Save your pins</strong>; Cancel leaves
         your pins as they were.
       </P>
       <InfoBox type="info">
@@ -105,7 +105,7 @@ export function Section() {
       <P>
         If you can manage the menu (<strong>Side menu</strong>, an owner by default), you can point a team at a
         page: on the <strong>Side menu</strong> page, under <strong>Suggested to roles</strong>, tap{' '}
-        <strong>Suggest a page</strong>; or in <strong>Edit pins</strong> on Home, tap the megaphone on a pin&apos;s
+        <strong>Suggest a page</strong>; or in <strong>Your pins</strong> on Home, tap the megaphone on a pin&apos;s
         row. Pick the page, the venue and tab it should open at (where the page has them), the role, and a short
         note (140 characters at most), and whether it is signed with your name or your role. Everyone in that
         role sees it on Home as <strong>Suggested by</strong> you, with your note, until they pin the page or
@@ -113,21 +113,20 @@ export function Section() {
         its role description, each with a short note; once you confirm its card they show the same way, signed
         with your name (Help, Pepper, Role descriptions and pages suggested to a role).
       </P>
-      <H3>Your sites</H3>
+      <H3>Your venues</H3>
       <P>
         If you look after more than one venue and have Manage on <strong>Venues</strong> (owners and admins by
-        default), Home has <strong>Your sites</strong> above the tasks: every venue, the one that needs someone most
+        default), Home has <strong>Your venues</strong> above the tasks: every venue, the one that needs someone most
         first. The chips say why: tasks late, checks out of range, a cash-up missing, devices offline, tasks
         skipped today. Beside each venue, <strong>today</strong> and <strong>week</strong> are the share of its
         tasks done in time (finished before they went late, out of those that were due); a dash means nothing was
-        due yet. The figure at the top is the same for all your sites together. Tap a venue to work there: Home and
+        due yet. The figure at the top is the same for all of them together. Tap a venue to work there: Home and
         every other page go to it.
       </P>
       <P>
         The figures come from the record Macaroonie keeps of each venue&apos;s tasks every five minutes, so they can
-        be a few minutes behind the venue&apos;s own list. They are by site and never by person. The order is
-        stated: late tasks and checks out of range count 3 each, a missing cash-up and a device offline 2, a skip
-        1; ties go to the site with less done in time today.
+        be a few minutes behind the venue&apos;s own list. They are by venue and never by person. The order: late tasks and checks out of range count 3 each, a missing cash-up and a device offline 2, a skip
+        1; ties go to the venue with less done in time today.
       </P>
       <H3>This week: weather and local news</H3>
       <P>
@@ -146,8 +145,8 @@ export function Section() {
         evening.
       </P>
       <P>
-        The forecast comes from the venue&apos;s Weather capture; the news from its other captures and the
-        events your team types in, including those saved for every venue (Local info → Captures, Add an
+        The forecast and the news come from what Pepper looks up for the venue, and from the events your
+        team types in, including those saved for every venue (Local info, What Pepper looks up and Add an
         event). The card shows for people whose role can see Local info. When nothing is held for the week,
         people who can manage Local info get a line pointing at it and everyone else sees nothing. On the
         phone, the Today page shows the same card under the greeting.
@@ -202,26 +201,26 @@ export function Section() {
       <P>
         Each task has one button. Fridge, hold and cooking checks, checklists, cash-ups and wages open
         right on the page, the same forms as the Food safety, Checklists and Cash-up pages: type the
-        readings, tick the tasks or fill the day in, then tap <strong>Done</strong>. <strong>Open the full
+        readings, tick the tasks or fill the day in, then tap <strong>Done</strong>. <strong>Open the
         page</strong> takes you to the page itself. Other tasks (a supplier order, online orders) open their
-        page. If your role can only view an area, the button says <strong>View</strong> and the form is read
-        only.
+        page. If your role can only view an area, the button says <strong>Look</strong> and nothing in the form
+        can be changed.
       </P>
-      <H3>Assign, snooze or skip a task</H3>
+      <H3>Give a task to someone, put it off or skip it</H3>
       <P>
         The <strong>...</strong> button beside a task opens what else you can do with it, each saved on its own:
       </P>
       <DataTable
         head={['Action', 'What it does']}
         rows={[
-          ['Assign', 'Pick who does it: only people whose role can do the task are listed. Their name (or You) shows on the task. Pick Nobody to clear it'],
-          ['Snooze', 'Hide it from today\'s list for 30 minutes, 1, 2 or 4 hours, or until a time you pick. It comes back by itself (and sends no notices meanwhile)'],
-          ['Skip', 'Take it off the list for the rest of the day. A reason is required: pick one or type your own. Skips and their reasons are kept and shown to the managers'],
+          ['Give it to someone', 'Pick who does it: only people whose role can do the task are listed. Their name (or You) shows on the task. Pick Nobody to clear it'],
+          ['Later', 'Take it off the list for 30 minutes, 1, 2 or 4 hours, or until a time you pick. It comes back by itself (and sends no notices meanwhile)'],
+          ['Skip today', 'Take it off the list for the rest of the day. A reason is required: pick one or type your own. Skips and their reasons are kept and shown to the managers'],
           ['Mark done', 'Only for tasks the list can\'t see finish (a report alert, a failed email, kit offline): off the list for the day'],
         ]}
       />
       <P>
-        Whatever was snoozed, skipped or marked done shows under the tasks in <strong>Off today&apos;s list</strong>,
+        Whatever was put off, skipped or marked done shows under the tasks in <strong>Off today&apos;s list</strong>,
         with the reason or the time it comes back; <strong>Bring back</strong> puts it on the list again. You can
         change a task where your role can do the everyday work of its area (Use, or View where the area has no Use).
         Every change is kept in the task&apos;s history. When part of the list couldn&apos;t be loaded (Home says
@@ -230,7 +229,7 @@ export function Section() {
       <H3>Skipped today and For review</H3>
       <P>
         If you manage an area, <strong>Skipped today</strong> under the tasks lists the day&apos;s skips at each of
-        your sites with their reasons, by site and never by person. The report subjects <strong>Today tasks by
+        your venues with their reasons, never by person. The report subjects <strong>Today tasks by
         site</strong> and <strong>Today task changes</strong> (Reports, Your group) count what was finished, went
         late or was skipped, venue by venue. Under the week, <strong>For review</strong> says how many things are
         waiting for you (Pepper&apos;s cards, orders to approve, invoices to book in) and opens the For review page.
@@ -253,8 +252,8 @@ export function Section() {
         cash wage is paid.
       </P>
       <P>
-        On the phone, the Today page does the same, and <strong>Open the full page</strong> goes to the phone&apos;s
-        Cash Up and Wages pages. The Cash Up and Wages tiles on the phone show how many of these are waiting.
+        On the phone, the Today page does the same, and <strong>Open the page</strong> goes to the phone&apos;s
+        Cash-up and Wages pages. The Cash-up tile on the phone shows how many of these are waiting.
         Doing a cash-up or paying wages needs Manage on Cash-up; with View you can look but not
         change anything.
       </P>

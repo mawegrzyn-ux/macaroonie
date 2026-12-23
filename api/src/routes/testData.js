@@ -122,7 +122,7 @@ export default async function testDataRoutes(app) {
 
     const dateFrom = new Date(body.date_from + 'T00:00:00Z')
     const dateTo   = new Date(body.date_to   + 'T00:00:00Z')
-    if (dateTo < dateFrom) throw httpError(422, 'date_to must be on or after date_from')
+    if (dateTo < dateFrom) throw httpError(422, 'The last day must be on or after the first')
     const dayCount = Math.round((dateTo - dateFrom) / DAY_MS) + 1
     if (dayCount > MAX_RANGE_DAYS) throw httpError(422, `Range too large — max ${MAX_RANGE_DAYS} days at a time`)
 
@@ -275,7 +275,7 @@ export default async function testDataRoutes(app) {
       SELECT id, timezone FROM venues WHERE id = ${req.params.venueId} AND tenant_id = ${req.tenantId}
     `
     if (!venue) throw httpError(404, 'Venue not found')
-    if (body.date_to < body.date_from) throw httpError(422, 'date_to must be on or after date_from')
+    if (body.date_to < body.date_from) throw httpError(422, 'The last day must be on or after the first')
     const today = localParts(new Date(), venue.timezone || 'UTC').date
     if (body.date_to > today) throw httpError(422, 'Only past dates (up to today) can be filled')
     const days = Math.round((Date.parse(body.date_to) - Date.parse(body.date_from)) / DAY_MS) + 1
@@ -319,7 +319,7 @@ export default async function testDataRoutes(app) {
     if (!body.dry_run && body.confirm !== true) {
       throw httpError(422, 'confirm must be true to delete (or use dry_run to preview)')
     }
-    if (body.date_to < body.date_from) throw httpError(422, 'date_to must be on or after date_from')
+    if (body.date_to < body.date_from) throw httpError(422, 'The last day must be on or after the first')
 
     return withTenant(req.tenantId, async tx => {
       const [venue] = await tx`SELECT id FROM venues WHERE id = ${req.params.venueId} AND tenant_id = ${req.tenantId}`
@@ -375,7 +375,7 @@ export default async function testDataRoutes(app) {
     const from = body.all ? '1900-01-01' : body.date_from
     const to = body.all ? '2999-12-31' : body.date_to
     if (!from || !to) throw httpError(422, 'Give date_from and date_to, or all')
-    if (to < from) throw httpError(422, 'date_to must be on or after date_from')
+    if (to < from) throw httpError(422, 'The last day must be on or after the first')
 
     return withTenant(req.tenantId, tx => clearTillSales(tx, req.tenantId, req.params.venueId, {
       dateFrom: from, dateTo: to, dryRun: body.dry_run,

@@ -1,6 +1,7 @@
 // The Menus page in words. Relative imports only: api/test reads this file.
 
 import { CHANNELS, channelTimes } from '../../../../shared/menuTimes.js'
+import { readAmount } from '../../../../shared/amounts.js'
 import { PLACES } from './menuTimesWords.js'
 
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
@@ -64,8 +65,7 @@ export function liveWords(venues, { hidden = false, published = true } = {}) {
 
 /** What was typed as a price, in pence; null when there is no number. "8,5" is £8.50 and "1,250" is £1,250. */
 export function parsePrice(str) {
-  const n = parseFloat(String(str ?? '').replace(/[£\s]/g, '').replace(/^([^.,]*),(\d{1,2})$/, '$1.$2').replace(/,/g, ''))
-  return Number.isNaN(n) ? null : Math.round(n * 100)
+  return /\d/.test(String(str ?? '')) ? Math.round(readAmount(str) * 100) : null
 }
 
 /** A menu's web address from its name: lower case, digits and hyphens. */

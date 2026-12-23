@@ -21,6 +21,7 @@ import { useState, useMemo, useCallback } from 'react'
 import { format, addDays, addWeeks, parseISO } from 'date-fns'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { cn, openPicker } from '@/lib/utils'
+import { Btn, IconBtn } from '@/components/kit'
 import { getMonday, isoWeekDates } from '@/pages/CashRecon'
 
 function todayStr() {
@@ -65,26 +66,17 @@ export function navModeFor(widgets, typeByKey, fallback = 'day') {
   return fallback
 }
 
-function ArrowButton({ onClick, label, children }) {
-  return (
-    <button type="button" onClick={onClick} aria-label={label} title={label}
-      className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg border hover:bg-accent touch-manipulation">
-      {children}
-    </button>
-  )
-}
-
 function weekLabel(weekStart) {
-  return `${format(parseISO(weekStart), 'd MMM')} – ${format(addDays(parseISO(weekStart), 6), 'd MMM yyyy')}`
+  return `${format(parseISO(weekStart), 'd MMM')} to ${format(addDays(parseISO(weekStart), 6), 'd MMM yyyy')}`
 }
 
-// Shorter, for the second line in 'both' mode: "5 – 11 Oct", "28 Sep – 4 Oct".
+// Shorter, for the second line in 'both' mode: "5 to 11 Oct", "28 Sep to 4 Oct".
 function shortWeekLabel(weekStart) {
   const start = parseISO(weekStart)
   const end = addDays(start, 6)
   return start.getMonth() === end.getMonth()
-    ? `${format(start, 'd')} – ${format(end, 'd MMM')}`
-    : `${format(start, 'd MMM')} – ${format(end, 'd MMM')}`
+    ? `${format(start, 'd')} to ${format(end, 'd MMM')}`
+    : `${format(start, 'd MMM')} to ${format(end, 'd MMM')}`
 }
 
 export function DashboardNav({ nav, mode, mobile = false }) {
@@ -101,14 +93,14 @@ export function DashboardNav({ nav, mode, mobile = false }) {
     <div className={cn('relative', mobile ? 'flex-1 min-w-0' : 'shrink-0')}>
       <div className={cn(
         'px-3 rounded-lg text-center whitespace-nowrap overflow-hidden touch-manipulation flex flex-col justify-center',
-        mobile ? 'w-full min-h-[44px] border' : 'w-52 min-h-[44px] hover:bg-accent',
+        mobile ? 'w-full min-h-[48px] border' : 'w-52 min-h-[48px] border bg-background hover:bg-accent',
       )}>
         {mode === 'week' ? (
           <span className="text-sm font-medium truncate">{weekLabel(weekStart)}</span>
         ) : mode === 'both' ? (
           <>
             <span className="text-sm font-medium leading-tight truncate">{dayText}</span>
-            <span className="text-[11px] text-muted-foreground leading-tight truncate">Week {shortWeekLabel(weekStart)}</span>
+            <span className="text-xs text-muted-foreground leading-tight truncate">Week {shortWeekLabel(weekStart)}</span>
           </>
         ) : (
           <span className="text-sm font-medium truncate">{dayText}</span>
@@ -123,28 +115,23 @@ export function DashboardNav({ nav, mode, mobile = false }) {
   return (
     <div className={cn('flex items-center gap-1.5', mobile ? 'w-full' : 'shrink-0')}>
       {mode === 'both' && (
-        <ArrowButton onClick={() => stepWeek(-1)} label="Previous week"><ChevronsLeft className="w-5 h-5" /></ArrowButton>
+        <IconBtn icon={ChevronsLeft} className="border bg-background" label="Previous week" onClick={() => stepWeek(-1)} />
       )}
       {mode === 'week' ? (
-        <ArrowButton onClick={() => stepWeek(-1)} label="Previous week"><ChevronLeft className="w-5 h-5" /></ArrowButton>
+        <IconBtn icon={ChevronLeft} className="border bg-background" label="Previous week" onClick={() => stepWeek(-1)} />
       ) : (
-        <ArrowButton onClick={() => stepDay(-1)} label="Previous day"><ChevronLeft className="w-5 h-5" /></ArrowButton>
+        <IconBtn icon={ChevronLeft} className="border bg-background" label="Previous day" onClick={() => stepDay(-1)} />
       )}
       {label}
       {mode === 'week' ? (
-        <ArrowButton onClick={() => stepWeek(1)} label="Next week"><ChevronRight className="w-5 h-5" /></ArrowButton>
+        <IconBtn icon={ChevronRight} className="border bg-background" label="Next week" onClick={() => stepWeek(1)} />
       ) : (
-        <ArrowButton onClick={() => stepDay(1)} label="Next day"><ChevronRight className="w-5 h-5" /></ArrowButton>
+        <IconBtn icon={ChevronRight} className="border bg-background" label="Next day" onClick={() => stepDay(1)} />
       )}
       {mode === 'both' && (
-        <ArrowButton onClick={() => stepWeek(1)} label="Next week"><ChevronsRight className="w-5 h-5" /></ArrowButton>
+        <IconBtn icon={ChevronsRight} className="border bg-background" label="Next week" onClick={() => stepWeek(1)} />
       )}
-      {showReset && (
-        <button type="button" onClick={goToday}
-          className={cn('shrink-0 text-xs px-2.5 rounded-lg border hover:bg-accent touch-manipulation min-h-[44px]', !mobile && 'ml-1')}>
-          {resetText}
-        </button>
-      )}
+      {showReset && <Btn kind="quiet" onClick={goToday}>{resetText}</Btn>}
     </div>
   )
 }

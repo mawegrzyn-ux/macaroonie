@@ -37,30 +37,37 @@
 // editor), Print, a PDF and the More a report has, but no run, file or
 // schedule of its own. A PDF and a report's layout (how it looks on paper:
 // More → Layout) come with phase 4 (docs/REPORTS.md 11, 13).
+//
+// Every file is behind one button, Download: its window says what each kind is
+// for and can keep one on Past runs instead. What went well or wrong with a
+// file, a print, a schedule or a copy is said between the bar and the page, so
+// it is on screen however far down the report somebody is.
+//
+// The page is made afresh for each report (`key`, at the foot): the dates,
+// venues and rows opened up on one never carry over to the next.
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
-import { ChevronLeft, Download, Lock, Pencil, Copy, Share2, Trash2, MoreHorizontal, Type, Printer, History, FileSpreadsheet, CheckCircle2, X, CalendarClock, Mail, CalendarDays, LayoutTemplate, Link2 } from 'lucide-react'
+import { ChevronLeft, Download, FileText, Pencil, Copy, Share2, Trash2, MoreHorizontal, Type, Printer, History, FileSpreadsheet, Loader2, Rows3, X, CalendarClock, Mail, CalendarDays, LayoutTemplate, Link2 } from 'lucide-react'
 import { paramInputs } from '@shared/reports/build.js'
 import { normaliseReport, LIMITS } from '@shared/reports/spec.js'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { usePepperPage } from '@/lib/pepperPage'
-import { useVenues, Modal, Field, inputCls } from '@/components/staff/shared'
+import { useVenues } from '@/components/staff/shared'
+import { inRole } from '@/components/InRole'
+import { Ask, Btn, Check, ErrorNote, Field, IconBtn, Modal, Note, PageHeader, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
 import ResultCard from '@/components/reports/ResultCard'
 import ParamInputs, { showsInputs } from '@/components/reports/ParamInputs'
 import { DrillTrail, DrillWindow, drillBody, drillChoices, stepOf } from '@/components/reports/drill'
-import { StarButton, Problems, retryUnlessRefused, reportPath, editPath, customisePath } from '@/components/reports/shared'
+import { ActionList, ActionRow, StarButton, Problems, retryUnlessRefused, reportPath, editPath, customisePath } from '@/components/reports/shared'
 import { ScheduleWindow, SendWindow, whenText } from '@/components/reports/ScheduleWindow'
 import PageBody, { pageChoiceOf } from '@/components/reports/PageBody'
 import { LayoutPickWindow } from '@/components/reports/LayoutPick'
 import { DataLinksWindow } from '@/components/reports/DataLinks'
+import { FILES, whoseSentence } from '@/components/reports/reportWords'
 import { cn } from '@/lib/utils'
-
-const btn = 'inline-flex items-center gap-2 h-12 px-3 rounded-lg border bg-background text-sm font-medium touch-manipulation hover:bg-muted disabled:opacity-50 shrink-0'
-const primaryBtn = 'inline-flex items-center gap-2 h-12 px-4 rounded-lg bg-primary text-primary-foreground text-sm font-medium touch-manipulation disabled:opacity-50 shrink-0'
-const rowBtn = 'w-full flex items-center gap-3 min-h-[56px] px-3 py-2 rounded-lg border bg-background text-left touch-manipulation hover:bg-muted disabled:opacity-50'
 
 // ── The report's name and what it is for ─────────────────────
 
@@ -81,15 +88,18 @@ function RenameWindow({ report, onSaved, onClose }) {
       setBusy(false)
     }
   }
+  const dirty = name.trim() !== report.name || description.trim() !== (report.description || '')
   return (
-    <Modal title="Name and details" onClose={onClose}
-      footer={<button type="button" onClick={save} disabled={busy || !name.trim()} data-testid="rename-save" className={primaryBtn}>{busy ? 'Saving…' : 'Save'}</button>}>
-      <Field label="Name">
-        <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={LIMITS.name} data-testid="rename-name" className={cn(inputCls, 'h-12')} />
+    <Modal title="Name and details" onClose={onClose} dirty={dirty}
+      footer={<>
+        <Btn kind="main" onClick={save} busy={busy} disabled={!name.trim() || !dirty} data-testid="rename-save">Save changes</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <Field label="Name" error={!name.trim() && 'Give the report a name.'}>
+        <input type="text" value={name} onChange={e => setName(e.target.value)} maxLength={LIMITS.name} disabled={busy} data-testid="rename-name" className={inputCls} />
       </Field>
-      <Field label="What the report is for" hint="Shown under its name on the Reports page and when it is opened.">
-        <textarea value={description} onChange={e => setDescription(e.target.value)} rows={4} maxLength={1000} data-testid="rename-description"
-          className="w-full rounded-lg border bg-background px-3 py-2 text-sm touch-manipulation focus:outline-none focus:ring-2 focus:ring-primary/40" />
+      <Field label="What the report is for" hint="Shown beside its name on the Reports page and when it is opened.">
+        <textarea value={description} onChange={e => setDescription(e.target.value)} rows={4} maxLength={1000} disabled={busy} data-testid="rename-description" className={cn(inputCls, 'h-auto py-2')} />
       </Field>
       <Problems error={error} title="The report wasn't saved" />
     </Modal>
@@ -100,15 +110,22 @@ function RenameWindow({ report, onSaved, onClose }) {
 
 function ShareWindow({ report, onSaved, onClose }) {
   const api = useApi()
-  const { data: roles = [] } = useQuery({ queryKey: ['access-roles'], queryFn: () => api.get('/access/roles') })
+  const rolesQ = useQuery({ queryKey: ['access-roles'], queryFn: () => api.get('/access/roles') })
   const [shared, setShared] = useState(report.shared || 'private')
   const [roleIds, setRoleIds] = useState(report.shared_role_ids || [])
   const [starter, setStarter] = useState(!!report.is_starter)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const active = roles.filter(r => r.is_active !== false)
+  const active = (rolesQ.data || []).filter(r => r.is_active !== false)
   const picked = roleIds.filter(id => active.some(r => r.id === id))
   const needsRole = shared === 'roles' && !picked.length
+  const was = { shared: report.shared || 'private', starter: !!report.is_starter, roles: report.shared_role_ids || [] }
+  const dirty = shared !== was.shared || starter !== was.starter || (shared === 'roles' && [...roleIds].sort().join() !== [...was.roles].sort().join())
+  const WHO = [
+    { value: 'private', label: report.mine ? 'Only me' : 'Only its maker', hint: 'People with Manage on Reports can open every report too.' },
+    { value: 'roles', label: 'Some roles', hint: 'Everyone whose role is ticked here.' },
+    { value: 'everyone', label: 'Everyone', hint: 'Everyone whose role has Reports.' },
+  ]
 
   const save = async () => {
     setBusy(true)
@@ -122,51 +139,38 @@ function ShareWindow({ report, onSaved, onClose }) {
       setBusy(false)
     }
   }
-  const choice = (value, label, hint) => (
-    <button key={value} type="button" onClick={() => setShared(value)} aria-pressed={shared === value} data-testid="share-choice" data-value={value}
-      className={cn('w-full text-left min-h-[56px] px-3 py-2 rounded-lg border touch-manipulation', shared === value ? 'border-primary bg-primary/5' : 'bg-background hover:bg-muted')}>
-      <span className="block text-sm font-medium">{label}</span>
-      <span className="block text-[11px] text-muted-foreground mt-0.5">{hint}</span>
-    </button>
-  )
   return (
-    <Modal title="Share this report" onClose={onClose}
-      footer={<button type="button" onClick={save} disabled={busy || needsRole} data-testid="share-save" className={primaryBtn}>{busy ? 'Saving…' : 'Save'}</button>}>
-      <div className="space-y-2" role="group" aria-label="Who can open it">
-        {choice('private', report.mine ? 'Only me' : 'Only the person who made it', 'People with Manage on Reports can open every report.')}
-        {choice('roles', 'Some roles', 'Everyone whose role is ticked below.')}
-        {choice('everyone', 'Everyone', 'Everyone whose role has Reports.')}
-      </div>
+    <Modal title="Share this report" onClose={onClose} dirty={dirty}
+      footer={<>
+        <Btn kind="main" onClick={save} busy={busy} disabled={!dirty || needsRole} data-testid="share-save">Save changes</Btn>
+        <Btn onClick={onClose}>Cancel</Btn>
+      </>}>
+      <Field group label="Who can open it" hint={WHO.find(w => w.value === shared)?.hint}>
+        <Segmented value={shared} onChange={setShared} disabled={busy} label="Who can open it" options={WHO.map(({ value, label }) => ({ value, label, testid: 'share-choice' }))} />
+      </Field>
 
       {shared === 'roles' && (
-        <div className="rounded-lg border divide-y" data-testid="share-roles">
-          {active.map(r => {
-            const none = r.permissions?.reports === 'none'
-            return (
-              <label key={r.id} className="flex items-center gap-3 min-h-[48px] px-3 py-1.5 cursor-pointer touch-manipulation" data-testid="share-role" data-role-id={r.id}>
-                <input type="checkbox" className="w-5 h-5 shrink-0" checked={roleIds.includes(r.id)}
-                  onChange={e => setRoleIds(ids => (e.target.checked ? [...ids, r.id] : ids.filter(x => x !== r.id)))} />
-                <span className="min-w-0">
-                  <span className="block text-sm">{r.label}</span>
-                  {none && <span className="block text-[11px] text-amber-800">This role has no access to Reports yet, so it won't see it.</span>}
-                </span>
-              </label>
-            )
-          })}
-          {!active.length && <p className="px-3 py-3 text-sm text-muted-foreground">Loading the roles…</p>}
-        </div>
+        <>
+          <ErrorNote error={rolesQ.error} />
+          {rolesQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading the roles" />}
+          {active.length > 0 && (
+            <div className="rounded-xl border divide-y overflow-hidden" data-testid="share-roles">
+              {active.map(r => (
+                <div key={r.id} data-testid="share-role" data-role-id={r.id}>
+                  <Check className="px-4" label={r.label} checked={roleIds.includes(r.id)} disabled={busy}
+                    hint={r.permissions?.reports === 'none' && <span className="text-amber-800">This role has no access to Reports yet, so it won't see it.</span>}
+                    onChange={on => setRoleIds(ids => (on ? [...ids, r.id] : ids.filter(x => x !== r.id)))} />
+                </div>
+              ))}
+            </div>
+          )}
+          {needsRole && rolesQ.data && <p className="text-sm text-amber-800" role="status">Tick at least one role.</p>}
+        </>
       )}
-      {needsRole && <p className="text-xs text-red-700" role="alert">Tick at least one role.</p>}
 
-      <label className="flex items-start gap-3 min-h-[48px] py-1.5 cursor-pointer touch-manipulation">
-        <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0" checked={starter} onChange={e => setStarter(e.target.checked)} data-testid="share-starter" />
-        <span>
-          <span className="block text-sm">Offer it to the team as a starter report</span>
-          <span className="block text-[11px] text-muted-foreground mt-0.5">Everyone with Reports can open it, whatever is picked above, and make their own from it.</span>
-        </span>
-      </label>
-
-      <p className="text-[11px] text-muted-foreground">
+      <Check checked={starter} onChange={setStarter} disabled={busy} testid="share-starter" label="Offer it to the team as a starter report"
+        hint="Everyone with Reports can open it, whatever is picked above, and make their own from it." />
+      <p className="text-sm text-muted-foreground">
         Sharing a report shares how it is set up, never figures: each person sees what their own role may see when they open it.
       </p>
       <Problems error={error} title="The sharing wasn't saved" />
@@ -174,14 +178,47 @@ function ShareWindow({ report, onSaved, onClose }) {
   )
 }
 
-export default function ReportView() {
+// ── Its files: download one now, or keep one for later ───────
+
+const FILE_ICONS = { xlsx: FileSpreadsheet, pdf: FileText, csv: Rows3 }
+
+function DownloadWindow({ title, formats, holds, file, onDownload, keeping, onKeep, onClose }) {
+  const kinds = FILES.filter(f => formats.includes(f.format))
+  return (
+    <Modal title={title} onClose={onClose} dirty={false}>
+      <p className="text-sm text-muted-foreground">{holds}</p>
+      <ActionList testid="report-download-list">
+        {kinds.map(f => (
+          <ActionRow key={f.format} icon={FILE_ICONS[f.format]} title={f.label} hint={f.hint} busy={file.busy === f.format} disabled={!!file.busy}
+            onClick={() => onDownload(f.format)} data-testid={'report-download-' + f.format} />
+        ))}
+      </ActionList>
+      <Problems error={file.error} title="The file wasn't made" />
+      {onKeep && (
+        <section className="space-y-2" data-testid="more-keep">
+          <h3 className="text-sm font-semibold">Or keep it for later</h3>
+          <p className="text-sm text-muted-foreground">Kept on Past runs for 30 days, or 7 if it holds people's details. Only you can download it.</p>
+          <div className="flex flex-wrap gap-2">
+            {kinds.map(f => (
+              <Btn key={f.format} busy={keeping.busy === f.format} disabled={!!keeping.busy} onClick={() => onKeep(f.format)} data-testid={'more-keep-' + f.format}>{f.keep}</Btn>
+            ))}
+          </div>
+          <Problems error={keeping.error} title="The file wasn't kept" />
+        </section>
+      )}
+    </Modal>
+  )
+}
+
+function ReportView() {
   const { id } = useParams()
   const ref = encodeURIComponent(id)
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
-  const { canUse, canManage, isOwnerOrAdmin } = usePermission('reports')
+  const perm = usePermission('reports')
+  const { canUse, canManage, isOwnerOrAdmin } = perm
   const { data: venues = [] } = useVenues()
   // Back from a record a row opened: the visit as it was left (openRecord()).
   const visit = location.state?.visit?.id === id ? location.state.visit : null
@@ -262,6 +299,7 @@ export default function ReportView() {
       const body = isPage ? { format, ...pageAsked } : { format, params: given, ...(drill.length ? { drill } : {}) }
       await api.postDownload('/reports/' + ref + '/export', body, 'report.' + format)
       setFile({ busy: null, error: null })
+      setWin(w => (w === 'files' ? null : w))
     } catch (error) {
       setFile({ busy: null, error })
     }
@@ -277,7 +315,7 @@ export default function ReportView() {
       setKeeping({ busy: null, error: null })
       setKept(out.file)
       qc.invalidateQueries({ queryKey: ['report-runs'] })
-      closeWin()
+      setWin(w => (w === 'files' ? null : w))
     } catch (error) {
       setKeeping({ busy: null, error })
     }
@@ -314,32 +352,40 @@ export default function ReportView() {
   const [scheduled, setScheduled] = useState(null)   // the schedule just saved
 
   // ── More: copy, rename, share, delete ──
-  const [win, setWin] = useState(null)          // 'more' | 'rename' | 'share' | 'schedule' | 'send'
-  const [asking, setAsking] = useState(false)   // delete: are you sure?
+  // The list this was opened from, as it was left (Reports.jsx).
+  const back = '/reports' + (location.state?.list ? '?' + location.state.list : '')
+  const [win, setWin] = useState(null)          // 'more' | 'files' | 'rename' | 'share' | 'layout' | 'links' | 'schedule' | 'send'
+  const [asking, setAsking] = useState(null)    // delete: { error? } while it asks
   const [busy, setBusy] = useState(null)
   const [failed, setFailed] = useState(null)    // { title, error }
-  const closeWin = () => { setWin(null); setAsking(false); setKeeping(k => (k.busy ? k : { busy: null, error: null })) }
+  const openWin = name => { setAsking(null); setWin(name) }
+  const closeWin = () => {
+    openWin(null)
+    setKeeping(k => (k.busy ? k : { busy: null, error: null }))
+    setFile(f => (f.busy ? f : { busy: null, error: null }))
+  }
+  // An answer that comes once the person has gone to another page takes them nowhere.
+  const here = useRef(false)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   const remove = async () => {
     setBusy('delete')
     try {
       await api.delete('/reports/' + ref)
       qc.invalidateQueries({ queryKey: ['reports'] })
-      navigate('/reports')
+      if (here.current) navigate(back)
     } catch (error) {
       setBusy(null)
-      closeWin()
-      setFailed({ title: 'The report wasn\'t deleted', error })
+      setAsking({ error })
     }
   }
   const copy = async () => {
     setBusy('copy')
+    setFailed(null)
     try {
       const out = await api.post('/reports/' + ref + '/copy', {})
       qc.setQueryData(['report', out.report.id], { report: out.report })
       qc.invalidateQueries({ queryKey: ['reports'] })
-      setBusy(null)
-      closeWin()
-      navigate(reportPath(out.report.id))
+      if (here.current) navigate(reportPath(out.report.id))
     } catch (error) {
       setBusy(null)
       closeWin()
@@ -364,15 +410,10 @@ export default function ReportView() {
   const canEmail = !!report?.runs && canUse && !isPage
   // PDFs need a browser on the server (can_pdf); a page downloads as a PDF only.
   const formats = isPage ? (report?.can_pdf ? ['pdf'] : []) : report?.can_pdf ? ['csv', 'xlsx', 'pdf'] : ['csv', 'xlsx']
-  const keepFormats = formats.filter(f => f !== 'pdf' || report?.can_pdf)
   // How it looks on paper: whoever may change it picks its layout.
   const canLayout = canEdit
   // Data links: owners and admins with Manage on Reports (the API decides again).
   const canLink = !!report?.runs && canManage && isOwnerOrAdmin && !isPage
-  // Past runs and the schedules of this report are there for anyone who can open it.
-  const hasMore = !!report
-  const moreLabel = 'More: ' + [canEmail && 'schedule', canEmail && 'email it now', !isPage && 'schedules', !isPage && 'past runs', canKeep && 'keep a file', canLayout && 'layout', canLink && 'data links', canCopy && 'copy', canEdit && 'rename', canShare && 'share', canDelete && 'delete'].filter(Boolean).join(', ')
-
   const values = Object.fromEntries((spec?.params || []).map(p => [p.key, p.key in given ? given[p.key] : p.default]))
   const set = (key, value) => setGiven(g => ({ ...g, [key]: value }))
   const picked = Object.keys(given).length > 0
@@ -387,144 +428,95 @@ export default function ReportView() {
     label: report?.name,
   })
 
+  // What a file or a print holds: the report as it is on this page.
+  const holds = isPage ? 'Every report on the page, for the dates and venues picked on it.'
+    : 'As it is on this page: ' + [meta?.period?.text || 'every date', steps.length ? 'opened up at ' + steps[steps.length - 1].label : ''].filter(Boolean).join(', ') + '.'
+
   return (
-    <div className="flex flex-col h-full overflow-hidden" data-testid="report-view">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b shrink-0 min-h-[56px] bg-background">
-        <Link to="/reports" aria-label="Back to Reports" title="Back to Reports"
-          className="w-12 h-12 -ml-2 flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted touch-manipulation shrink-0">
-          <ChevronLeft className="w-5 h-5" />
+    <div className="h-full flex flex-col overflow-hidden" data-testid="report-view">
+      <div className="shrink-0 flex items-start">
+        <Link to={back} aria-label="Back to Reports" title="Back to Reports" data-testid="report-back" className={btnCls('quiet', 'mt-3 ml-2 -mr-3 h-12 w-12 px-0 text-muted-foreground')}>
+          <ChevronLeft className="w-6 h-6" />
         </Link>
-        <h1 className="font-semibold text-sm flex-1 min-w-[8rem] leading-tight line-clamp-2 break-words" title={report?.name} data-testid="report-name">
-          {report?.name || (reportQ.isLoading ? 'Loading…' : 'Report')}
-        </h1>
-        {report && <StarButton report={report} />}
-        {canEdit && (
-          <Link to={isPage ? '/reports/' + ref + '/page' : editPath(id)} data-testid="report-edit" className={btn} title="Change this report in the builder">
-            <Pencil className="w-4 h-4" /> Edit
-          </Link>
-        )}
-        {canCustomise && (
-          <Link to={customisePath(id)} data-testid="report-customise" className={btn} title="Make a report of your own that starts as this one">
-            <Pencil className="w-4 h-4" /> Customise
-          </Link>
-        )}
-        {report?.runs && (
-          <button type="button" onClick={print} disabled={printing.busy || (!isPage && (!result || !!runQ.error || runQ.isPlaceholderData))} data-testid="report-print" className={btn}
-            title="Open this report as a page to print, as it is shown here">
-            <Printer className="w-4 h-4" />
-            {printing.busy ? 'Opening…' : 'Print'}
-          </button>
-        )}
-        {report?.runs && canUse && (
-          <>
-            {formats.map(format => (
-              <button key={format} type="button" onClick={() => download(format)} disabled={!!file.busy} data-testid={'report-download-' + format} className={btn}>
-                <Download className="w-4 h-4" />
-                {file.busy === format ? 'Making the file…' : format === 'csv' ? 'CSV' : format === 'pdf' ? 'PDF' : 'Excel'}
-              </button>
-            ))}
-          </>
-        )}
-        {hasMore && (
-          <button type="button" onClick={() => setWin('more')} aria-label={moreLabel} title="More" data-testid="report-more"
-            className="w-12 h-12 flex items-center justify-center rounded-lg border bg-background text-muted-foreground touch-manipulation hover:bg-muted shrink-0">
-            <MoreHorizontal className="w-5 h-5" />
-          </button>
-        )}
+        <div className="flex-1 min-w-0">
+          <PageHeader title={<span data-testid="report-name">{report?.name || (reportQ.isLoading ? 'Opening the report' : 'Report')}</span>}
+            says={report && <span data-testid="report-whose">{whoseSentence(report, { canCustomise })}</span>}>
+            <ViewOnly perm={perm} level="canUse" />
+            {report && <StarButton report={report} onError={error => setFailed(error && { title: 'The star wasn\'t kept', error })} />}
+            {canEdit && <Link to={isPage ? '/reports/' + ref + '/page' : editPath(id)} data-testid="report-edit" className={btnCls()} title="Change how this report is made"><Pencil className="w-4 h-4" /> Edit</Link>}
+            {canCustomise && <Link to={customisePath(id)} data-testid="report-customise" className={btnCls()} title="Make a report of your own that starts as this one"><Pencil className="w-4 h-4" /> Customise</Link>}
+            {report?.runs && (
+              <Btn onClick={print} busy={printing.busy} disabled={!isPage && (!result || !!runQ.error || runQ.isPlaceholderData)} data-testid="report-print" title="Open this report as a page to print, as it is shown here" aria-label="Print">
+                {!printing.busy && <Printer className="w-4 h-4" />} Print
+              </Btn>
+            )}
+            {report && <Btn onClick={() => openWin('more')} data-testid="report-more"><MoreHorizontal className="w-4 h-4" /> More</Btn>}
+            {report?.runs && canUse && formats.length > 0 && (
+              <Btn kind="main" onClick={() => openWin('files')} data-testid="report-download"><Download className="w-4 h-4" /> Download</Btn>
+            )}
+          </PageHeader>
+        </div>
       </div>
 
-      <div ref={pageRef} className="flex-1 overflow-y-auto" data-testid="report-page-scroll">
-        <div className="p-4 sm:p-6 space-y-4">
-          <Problems error={reportQ.error} />
-          <Problems error={file.error} title="The file wasn't made" />
-          <Problems error={printing.error} title="The print page wasn't made" />
+      {(printing.error || failed || kept || scheduled || (win !== 'files' && (file.error || keeping.error))) && (
+        <div className="shrink-0 max-h-[40vh] overflow-y-auto px-4 sm:px-6 pb-3 space-y-2" data-testid="report-news">
+          {printing.error && <News tone="late" onClose={() => setPrinting({ busy: false, error: null })}><Problems error={printing.error} title="The print page wasn't made" plain /></News>}
+          {win !== 'files' && file.error && <News tone="late" onClose={() => setFile({ busy: null, error: null })}><Problems error={file.error} title="The file wasn't made" plain /></News>}
+          {win !== 'files' && keeping.error && <News tone="late" onClose={() => setKeeping({ busy: null, error: null })}><Problems error={keeping.error} title="The file wasn't kept" plain /></News>}
+          {failed && <News tone="late" onClose={() => setFailed(null)}><Problems error={failed.error} title={failed.title} plain /></News>}
           {kept && (
-            <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900 flex flex-wrap items-center gap-x-3 gap-y-2" role="status" data-testid="report-kept">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="flex-1 min-w-[12rem]">
-                File kept: <span className="font-medium break-all">{kept.name}</span>. It is on Past runs until {new Date(kept.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{kept.personal ? ' (it holds people\'s details, so 7 days)' : ''}. Only you can download it.
-              </span>
-              <Link to={'/reports/runs?file=' + encodeURIComponent(kept.id)} data-testid="report-kept-open"
-                className="inline-flex items-center gap-2 h-12 px-3 rounded-lg border border-green-300 bg-white text-sm font-medium touch-manipulation hover:bg-green-100 shrink-0">
-                <History className="w-4 h-4" /> Open Past runs
-              </Link>
-              <button type="button" onClick={() => setKept(null)} aria-label="Close this note" data-testid="report-kept-close"
-                className="w-12 h-12 flex items-center justify-center rounded-lg text-green-900 hover:bg-green-100 touch-manipulation shrink-0">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <News tone="done" testid="report-kept" onClose={() => setKept(null)}
+              link={<Link to={'/reports/runs?file=' + encodeURIComponent(kept.id)} data-testid="report-kept-open" className={btnCls('plain', 'text-foreground')}><History className="w-4 h-4" /> Open Past runs</Link>}>
+              File kept: <span className="font-medium break-all">{kept.name}</span>. It is on Past runs until {new Date(kept.expires_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{kept.personal ? ' (it holds people\'s details, so 7 days)' : ''}. Only you can download it.
+            </News>
           )}
           {scheduled && (
-            <div className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-900 flex flex-wrap items-center gap-x-3 gap-y-2" role="status" data-testid="report-scheduled">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span className="flex-1 min-w-[12rem]">
-                Scheduled: {scheduled.timing_text}.{' '}
-                {scheduled.enabled && scheduled.next_run_at
-                  ? 'Next email ' + whenText(scheduled.next_run_at, scheduled.time_zone) + '.'
-                  : scheduled.enabled ? '' : 'It is paused, so nothing is sent until it is resumed.'}
-              </span>
-              <Link to={'/reports/schedules?report=' + encodeURIComponent(id)} data-testid="report-scheduled-open"
-                className="inline-flex items-center gap-2 h-12 px-3 rounded-lg border border-green-300 bg-white text-sm font-medium touch-manipulation hover:bg-green-100 shrink-0">
-                <CalendarDays className="w-4 h-4" /> Its schedules
-              </Link>
-              <button type="button" onClick={() => setScheduled(null)} aria-label="Close this note" data-testid="report-scheduled-close"
-                className="w-12 h-12 flex items-center justify-center rounded-lg text-green-900 hover:bg-green-100 touch-manipulation shrink-0">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <News tone="done" testid="report-scheduled" onClose={() => setScheduled(null)}
+              link={<Link to={'/reports/schedules?report=' + encodeURIComponent(id)} data-testid="report-scheduled-open" className={btnCls('plain', 'text-foreground')}><CalendarDays className="w-4 h-4" /> Its schedules</Link>}>
+              Scheduled: {scheduled.timing_text}.{' '}
+              {scheduled.enabled && scheduled.next_run_at
+                ? 'Next email ' + whenText(scheduled.next_run_at, scheduled.time_zone) + '.'
+                : scheduled.enabled ? '' : 'It is paused, so nothing is sent until it is resumed.'}
+            </News>
           )}
-          <Problems error={failed?.error} title={failed?.title} />
+        </div>
+      )}
 
-          {report && (
+      <div ref={pageRef} className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10" data-testid="report-page-scroll">
+        <div className="space-y-4">
+          <Problems error={reportQ.error} title="This report can't be opened" />
+          {reportQ.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
+
+          {report?.description && <p className="max-w-4xl text-sm" data-testid="report-about">{report.description}</p>}
+
+          {report && !report.runs && !isPage && (
+            <Note testid="report-needs" className="max-w-3xl">
+              {report.needs ? 'This report needs ' + report.needs + ', which your role doesn\'t have.' : 'Your role can\'t run this report.'}
+              {' '}An owner or admin can give access on the Roles and access page.
+            </Note>
+          )}
+
+          {report && isPage && <PageBody report={report} choice={choice} onChoice={setChoice} />}
+
+          {report?.runs && !isPage && (
             <>
-              <div className="max-w-4xl">
-                {report.description && <p className="text-sm text-muted-foreground" data-testid="report-about">{report.description}</p>}
-                <p className="text-[11px] text-muted-foreground mt-1" data-testid="report-whose">
-                  {isPage ? (report.mine ? 'Your page of reports. ' : 'A page of reports by ' + (report.owner_email || 'someone in your team') + '. ') + 'Each report on it shows what your role may see.'
-                    : report.kind === 'starter' ? 'Starter report. It comes with Macaroonie and stays as it is.'
-                    : report.mine ? 'Your report.' : 'By ' + (report.owner_email || 'someone in your team') + '.'}
-                  {canCustomise ? ' Customise makes a report of your own from it.' : ''}
-                </p>
-              </div>
-
-              {!report.runs && !isPage && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex gap-2" data-testid="report-needs">
-                  <Lock className="w-4 h-4 mt-0.5 shrink-0" />
-                  <span>
-                    {report.needs ? 'This report needs ' + report.needs + ', which your role doesn\'t have.' : 'Your role can\'t run this report.'}
-                    {' '}An owner or admin can give access on the Roles and access page.
-                  </span>
+              {showsInputs(inputs, venues) && (
+                <div className="flex flex-wrap items-center gap-2" data-testid="report-choices">
+                  <ParamInputs catalogue={catQ.data || null} inputs={inputs} values={values} venues={venues} today={meta?.today} currency={meta?.currency} onChange={set} />
+                  {picked && <Btn kind="quiet" onClick={() => setGiven({})} data-testid="report-choices-reset">Back to the report's usual choices</Btn>}
                 </div>
               )}
 
-              {isPage && <PageBody report={report} choice={choice} onChoice={setChoice} />}
+              <DrillTrail steps={steps} onGo={backTo} />
 
-              {report.runs && !isPage && (
-                <>
-                  {showsInputs(inputs, venues) && (
-                    <div className="flex flex-wrap items-center gap-2" data-testid="report-choices">
-                      <ParamInputs catalogue={catQ.data || null} inputs={inputs} values={values} venues={venues} today={meta?.today} currency={meta?.currency} onChange={set} />
-                      {picked && (
-                        <button type="button" onClick={() => setGiven({})} data-testid="report-choices-reset"
-                          className="h-12 px-3 rounded-lg text-sm text-muted-foreground touch-manipulation hover:bg-muted">
-                          Back to the report's usual choices
-                        </button>
-                      )}
-                    </div>
-                  )}
+              <Problems error={runQ.error} title={steps.length ? 'That can\'t be shown' : 'This report can\'t be shown'} />
 
-                  <DrillTrail steps={steps} onGo={backTo} />
+              {runQ.isLoading && !result && <p className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="report-loading"><Loader2 className="w-5 h-5 animate-spin" /> Working it out</p>}
 
-                  <Problems error={runQ.error} title={steps.length ? 'That can\'t be shown' : 'This report can\'t be shown'} />
-
-                  {runQ.isLoading && !result && <p className="text-sm text-muted-foreground" data-testid="report-loading">Working it out…</p>}
-
-                  {result && !runQ.error && (
-                    <ResultCard result={result} fetching={runQ.isFetching} stale={runQ.isPlaceholderData} onRefresh={refresh} onTap={onTap} tableRef={tableShown} hiddenRef={seriesOff}
-                      onOpen={openRecord} startAt={restored.current ? null : visit?.table || null} scrollerRef={tableScroll}
-                      more={canUse ? 'Download the file for all of them.' : 'Pick a shorter period to see fewer.'} />
-                  )}
-                </>
+              {result && !runQ.error && (
+                <ResultCard result={result} fetching={runQ.isFetching} stale={runQ.isPlaceholderData} onRefresh={refresh} onTap={onTap} tableRef={tableShown} hiddenRef={seriesOff}
+                  onOpen={openRecord} startAt={restored.current ? null : visit?.table || null} scrollerRef={tableScroll}
+                  more={canUse ? 'Download the file for all of them.' : 'Pick a shorter period to see fewer.'} />
               )}
             </>
           )}
@@ -535,129 +527,42 @@ export default function ReportView() {
         <DrillWindow result={result} target={tapped} onPick={choice => openInto(tapped, choice)} onClose={() => setTapped(null)} />
       )}
 
+      {win === 'files' && report && (
+        <DownloadWindow title={isPage ? 'Download this page' : 'Download this report'} formats={formats} holds={holds} file={file} onDownload={download} keeping={keeping} onKeep={canKeep ? keep : null} onClose={closeWin} />
+      )}
       {win === 'more' && report && (
-        <Modal title={report.name} onClose={closeWin}>
-          <div className="space-y-2" data-testid="report-more-list">
-            {canEmail && (
-              <button type="button" onClick={() => { setAsking(false); setWin('schedule') }} data-testid="more-schedule" className={rowBtn}>
-                <CalendarClock className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>
-                  <span className="block text-sm font-medium">Schedule this report</span>
-                  <span className="block text-[11px] text-muted-foreground">Emailed by itself every day, on chosen days or every month.</span>
-                </span>
-              </button>
+        <Modal title={report.name} onClose={closeWin} dirty={false}>
+          <div className="space-y-5" data-testid="report-more-list">
+            {!isPage && (
+              <ActionList title="Send it and look back">
+                {canEmail && <ActionRow icon={Mail} title="Email it now" hint="Once, with the choices picked here." onClick={() => openWin('send')} data-testid="more-send" />}
+                {canEmail && <ActionRow icon={CalendarClock} title="Schedule this report" hint="Emailed by itself every day, on chosen days or every month." onClick={() => openWin('schedule')} data-testid="more-schedule" />}
+                <ActionRow icon={CalendarDays} title="Schedules of this report" hint="When it is emailed and who gets it." to={'/reports/schedules?report=' + encodeURIComponent(id)} data-testid="more-schedules" />
+                <ActionRow icon={History} title="Past runs of this report" hint="When you ran, downloaded, printed or kept a file of it." to={'/reports/runs?report=' + encodeURIComponent(id)} data-testid="more-runs" />
+              </ActionList>
             )}
-            {canEmail && (
-              <button type="button" onClick={() => { setAsking(false); setWin('send') }} data-testid="more-send" className={rowBtn}>
-                <Mail className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>
-                  <span className="block text-sm font-medium">Email it now</span>
-                  <span className="block text-[11px] text-muted-foreground">Once, with the choices picked here.</span>
-                </span>
-              </button>
-            )}
-            {!isPage && <Link to={'/reports/schedules?report=' + encodeURIComponent(id)} data-testid="more-schedules" className={rowBtn}>
-              <CalendarDays className="w-4 h-4 text-muted-foreground shrink-0" />
-              <span>
-                <span className="block text-sm font-medium">Schedules of this report</span>
-                <span className="block text-[11px] text-muted-foreground">When it is emailed and who gets it.</span>
-              </span>
-            </Link>}
-            {canKeep && (
-              <div className="rounded-lg border bg-background px-3 py-2" data-testid="more-keep">
-                <div className="flex items-start gap-3">
-                  <FileSpreadsheet className="w-4 h-4 mt-1 text-muted-foreground shrink-0" />
-                  <span className="flex-1">
-                    <span className="block text-sm font-medium">Keep a file to download later</span>
-                    <span className="block text-[11px] text-muted-foreground">
-                      The report as it is shown here, kept on Past runs for 30 days (7 if it holds people's details). Only you can download it.
-                    </span>
-                  </span>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {keepFormats.map(format => (
-                    <button key={format} type="button" onClick={() => keep(format)} disabled={!!keeping.busy} data-testid={'more-keep-' + format} className={btn}>
-                      <FileSpreadsheet className="w-4 h-4" />
-                      {keeping.busy === format ? 'Keeping the file…' : (format === 'csv' ? 'Keep a CSV file' : format === 'pdf' ? 'Keep a PDF' : 'Keep an Excel file')}
-                    </button>
-                  ))}
-                </div>
-                <Problems error={keeping.error} title="The file wasn't kept" className="mt-2" />
-              </div>
-            )}
-            {!isPage && <Link to={'/reports/runs?report=' + encodeURIComponent(id)} data-testid="more-runs" className={rowBtn}>
-              <History className="w-4 h-4 text-muted-foreground shrink-0" />
-              <span>
-                <span className="block text-sm font-medium">Past runs of this report</span>
-                <span className="block text-[11px] text-muted-foreground">When you ran, downloaded, printed or kept a file of it.</span>
-              </span>
-            </Link>}
-            {canLayout && (
-              <button type="button" onClick={() => { setAsking(false); setWin('layout') }} data-testid="more-layout" className={rowBtn}>
-                <LayoutTemplate className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>
-                  <span className="block text-sm font-medium">How it looks on paper</span>
-                  <span className="block text-[11px] text-muted-foreground">The layout it prints and makes PDFs with.</span>
-                </span>
-              </button>
-            )}
-            {canLink && (
-              <button type="button" onClick={() => { setAsking(false); setWin('links') }} data-testid="more-links" className={rowBtn}>
-                <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>
-                  <span className="block text-sm font-medium">Data links</span>
-                  <span className="block text-[11px] text-muted-foreground">An address other apps read its figures from.</span>
-                </span>
-              </button>
-            )}
-            {canCopy && (
-              <button type="button" onClick={copy} disabled={!!busy} data-testid="more-copy" className={rowBtn}>
-                <Copy className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>
-                  <span className="block text-sm font-medium">{busy === 'copy' ? 'Making the copy…' : 'Make a copy'}</span>
-                  <span className="block text-[11px] text-muted-foreground">A report of your own, set up the same way.</span>
-                </span>
-              </button>
-            )}
-            {canEdit && (
-              <button type="button" onClick={() => { setAsking(false); setWin('rename') }} data-testid="more-rename" className={rowBtn}>
-                <Type className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>
-                  <span className="block text-sm font-medium">Name and details</span>
-                  <span className="block text-[11px] text-muted-foreground">What it is called and what it is for.</span>
-                </span>
-              </button>
-            )}
-            {canShare && (
-              <button type="button" onClick={() => { setAsking(false); setWin('share') }} data-testid="more-share" className={rowBtn}>
-                <Share2 className="w-4 h-4 text-muted-foreground shrink-0" />
-                <span>
-                  <span className="block text-sm font-medium">Share</span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {report.is_starter ? 'Offered to the team as a starter report.'
+            {(canEdit || canShare || canCopy || canLayout || canLink) && (
+              <ActionList title="Set it up">
+                {canEdit && <ActionRow icon={Type} title="Name and details" hint="What it is called and what it is for." onClick={() => openWin('rename')} data-testid="more-rename" />}
+                {canShare && (
+                  <ActionRow icon={Share2} title="Share" onClick={() => openWin('share')} data-testid="more-share"
+                    hint={report.is_starter ? 'Offered to the team as a starter report.'
                       : report.shared === 'everyone' ? 'Everyone with Reports can open it.'
                         : report.shared === 'roles' ? 'Some roles can open it.'
-                          : report.mine ? 'Only you can open it.' : 'Not shared.'}
-                  </span>
-                </span>
-              </button>
+                          : report.mine ? 'Only you can open it.' : 'Not shared.'} />
+                )}
+                {canCopy && <ActionRow icon={Copy} title="Make a copy" hint="A report of your own, set up the same way." busy={busy === 'copy'} disabled={!!busy} onClick={copy} data-testid="more-copy" />}
+                {canLayout && <ActionRow icon={LayoutTemplate} title="How it looks on paper" hint="The layout it prints and makes PDFs with." onClick={() => openWin('layout')} data-testid="more-layout" />}
+                {canLink && <ActionRow icon={Link2} title="Data links" hint="An address other apps read its figures from." onClick={() => openWin('links')} data-testid="more-links" />}
+              </ActionList>
             )}
             {canDelete && !asking && (
-              <button type="button" onClick={() => setAsking(true)} data-testid="more-delete" className={cn(rowBtn, 'text-red-700')}>
-                <Trash2 className="w-4 h-4 shrink-0" />
-                <span className="block text-sm font-medium">Delete this report</span>
-              </button>
+              <ActionList><ActionRow danger icon={Trash2} title="Delete this report" onClick={() => setAsking({})} data-testid="more-delete" /></ActionList>
             )}
             {canDelete && asking && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-3 space-y-2" role="alert" data-testid="more-delete-ask">
-                <p className="text-sm text-red-800">Delete “{report.name}”? It goes for everyone it is shared with, and can't be brought back.</p>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={remove} disabled={!!busy} data-testid="more-delete-yes"
-                    className="h-12 px-4 rounded-lg bg-destructive text-destructive-foreground text-sm font-medium touch-manipulation disabled:opacity-50">
-                    {busy === 'delete' ? 'Deleting…' : 'Yes, delete it'}
-                  </button>
-                  <button type="button" onClick={() => setAsking(false)} data-testid="more-delete-no" className="h-12 px-4 rounded-lg border bg-background text-sm touch-manipulation">Keep it</button>
-                </div>
+              <div data-testid="more-delete-ask">
+                <Ask testid="more-delete" title={'Delete “' + report.name + '”?'} text="It goes for everyone it is shared with, and can't be brought back." yes="Yes, delete it" no="Keep it"
+                  busy={busy === 'delete'} error={asking.error} onYes={remove} onNo={() => setAsking(null)} />
               </div>
             )}
           </div>
@@ -675,3 +580,24 @@ export default function ReportView() {
     </div>
   )
 }
+
+// What came of something asked for in the bar, over the page until it is closed.
+function News({ tone, testid, link, onClose, children }) {
+  return (
+    <Note tone={tone} testid={testid} className="max-w-4xl py-1 pr-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" role="status">
+        <div className="flex-1 min-w-[12rem] py-1">{children}</div>
+        {link}
+        <IconBtn icon={X} label="Close this note" onClick={onClose} data-testid={testid && testid + '-close'} />
+      </div>
+    </Note>
+  )
+}
+
+/** Another report is another page: nothing picked, opened up or said on the one before stays. */
+function OneReport() {
+  const { id } = useParams()
+  return <ReportView key={id} />
+}
+
+export default inRole('reports', 'Reports', OneReport)

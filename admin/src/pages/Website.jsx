@@ -2774,7 +2774,7 @@ function SortableGalleryCard({ image, onCaptionChange, onRemove, dirty }) {
     <div ref={setNodeRef} style={style}
       className="border rounded-lg overflow-hidden bg-background relative group">
       <button type="button" {...attributes} {...listeners}
-        className="absolute top-2 left-2 z-10 bg-black/55 text-white p-1.5 rounded-md cursor-grab active:cursor-grabbing touch-manipulation"
+        className="absolute top-2 left-2 z-10 bg-black/55 text-white p-1.5 rounded-md cursor-grab active:cursor-grabbing touch-none"
         aria-label="Drag to reorder">
         <GripVertical className="w-3.5 h-3.5" />
       </button>

@@ -23,6 +23,7 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react'
 import { Sparkles, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Btn } from '@/components/kit'
 
 const FillContext = createContext(null)
 
@@ -64,12 +65,9 @@ export function FilledMark({ fill, k, has = true, onAccept, className }) {
 /** The mark itself, for a panel that keeps Pepper's values its own way (an order's quantities). */
 export function PepperMark({ k, onAccept, className }) {
   return (
-    <span className={cn('inline-flex items-center gap-1 text-[11px] font-medium text-violet-700', className)} data-testid="pepper-filled" data-key={k}>
-      <Sparkles className="w-3 h-3" /> Filled by Pepper
-      <button type="button" onClick={onAccept} data-testid="pepper-filled-ok"
-        className="ml-1 inline-flex items-center justify-center gap-0.5 rounded border border-violet-300 bg-background px-3 min-h-[48px] min-w-[48px] text-violet-700 hover:bg-violet-100 touch-manipulation">
-        <Check className="w-3 h-3" /> OK
-      </button>
+    <span className={cn('inline-flex items-center gap-1 text-xs font-medium text-violet-700', className)} data-testid="pepper-filled" data-key={k}>
+      <Sparkles className="w-3.5 h-3.5" /> Filled by Pepper
+      <Btn onClick={onAccept} data-testid="pepper-filled-ok" className="h-12 ml-1 border-violet-300 text-violet-700"><Check className="w-3.5 h-3.5" /> OK</Btn>
     </span>
   )
 }

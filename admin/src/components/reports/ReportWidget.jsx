@@ -14,9 +14,10 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { ExternalLink } from 'lucide-react'
+import { ExternalLink, Loader2 } from 'lucide-react'
 import { shownResult } from '@shared/reports/page.js'
 import { useApi } from '@/lib/api'
+import { btnCls, inputCls } from '@/components/kit'
 import ResultCard from '@/components/reports/ResultCard'
 import { Problems, retryUnlessRefused, reportPath } from '@/components/reports/shared'
 import { cn } from '@/lib/utils'
@@ -41,7 +42,7 @@ export function ReportPicker({ value, onChange, testid = 'report-pick' }) {
   return (
     <select value={value || ''} onChange={e => onChange(e.target.value || null)} disabled={isLoading} data-testid={testid}
       aria-label="Which report"
-      className="h-12 w-full rounded-lg border bg-background px-3 text-sm touch-manipulation">
+      className={cn(inputCls, 'h-12')}>
       <option value="">{isLoading ? 'Loading reports…' : 'Pick a report…'}</option>
       {own.length > 0 && (
         <optgroup label="Saved reports">{own.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
@@ -68,14 +69,14 @@ export function ReportPeek({ reportRef, params = {}, show = 'both', queryKey, cl
   return (
     <div className={cn('space-y-2', className)} data-testid="report-peek">
       <Problems error={q.error} title="This report can't be shown" />
-      {q.isLoading && <p className="text-sm text-muted-foreground">Working it out…</p>}
+      {q.isLoading && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Working it out" />}
       {q.data && !q.error && (
         <ResultCard result={shownResult(q.data, show)} fetching={q.isFetching} stale={q.isPlaceholderData}
           onRefresh={() => q.refetch()} more="Open the report for all of them." />
       )}
       {linkTo !== false && reportRef && (
         <Link to={linkTo || reportPath(reportRef)} data-testid="report-peek-open"
-          className="inline-flex items-center gap-1.5 h-12 px-3 rounded-lg text-sm text-muted-foreground hover:bg-muted touch-manipulation">
+          className={btnCls('quiet', 'h-12')}>
           <ExternalLink className="w-4 h-4" /> Open the report
         </Link>
       )}
@@ -95,7 +96,7 @@ export function ReportWidget({ widget, editing, onSetting, phone = false }) {
         <ReportPicker value={null} onChange={v => v && onSetting('report', v)} />
       </div>
     ) : (
-      <p className="text-sm text-muted-foreground" data-testid="report-widget-none">No report picked yet. Pick one in Edit layout.</p>
+      <p className="text-sm text-muted-foreground" data-testid="report-widget-none">No report picked yet. Pick one with Change the layout.</p>
     )
   }
   return (

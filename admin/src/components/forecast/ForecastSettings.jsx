@@ -167,7 +167,7 @@ function PartsSection({ venueId, data, canManage }) {
                 <TimeSelect value={p.ends_at} onChange={v => edit(p.id, { ends_at: v })} step={30} label={`${p.name || 'Part'} ends`} className="h-12" />
               </span>
               {canManage && (
-                <ConfirmDelete big label={`Delete ${p.name || 'this part'}`} onConfirm={() => change(list.filter(x => x.id !== p.id))}
+                <ConfirmDelete label={`Delete ${p.name || 'this part'}`} onConfirm={() => change(list.filter(x => x.id !== p.id))}
                   message="Gone from the list when you save; its figures stay." />
               )}
             </div>

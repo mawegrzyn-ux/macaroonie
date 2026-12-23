@@ -13,8 +13,8 @@ export function Section() {
       <H2>Local info</H2>
       <P>
         Migration 240. Weather, traffic, events and incidents around the venues, captured on a schedule or
-        typed in, shown on a month calendar or list at <Mono>/local-info</Mono> (main menu under Today), on a
-        dashboard widget, and read by Pepper. Three tables, all with forced RLS: <Mono>local_info_sources</Mono>
+        typed in, shown on a month calendar or list at <Mono>/local-info</Mono> (the menu&apos;s Home section), on a
+        dashboard card, and read by Pepper. Three tables, all with forced RLS: <Mono>local_info_sources</Mono>
         (a capture: venue, kind, place, site, query, frequency daily | hours | weekly with{' '}
         <Mono>every_hours</Mono>, <Mono>next_run_at</Mono>, <Mono>running_until</Mono> claim,{' '}
         <Mono>last_run_at</Mono> / <Mono>last_error</Mono>, the geocode cache <Mono>lat</Mono> /{' '}
@@ -74,16 +74,42 @@ export function Section() {
         date columns read back through <Mono>dayOf()</Mono> — the date-column trap; a <Mono>url</Mono> must pass{' '}
         <Mono>webLink()</Mono>, since Zod&apos;s <Mono>url()</Mono> alone accepts javascript: and data: links).
         Admin:{' '}
-        <Mono>pages/LocalInfo.jsx</Mono> (calendar from <Mono>monthGrid()</Mono>, day modal, list, Add an
-        event, Captures window with Run now polling every 4 s) and{' '}
-        <Mono>components/localInfo/shared.jsx</Mono> (<Mono>useLocalInfoItems()</Mono>,{' '}
+        <Mono>pages/LocalInfo.jsx</Mono> and its parts in <Mono>components/localInfo/</Mono> (The page in the
+        office, below), and <Mono>components/localInfo/shared.jsx</Mono> (<Mono>useLocalInfoItems()</Mono>,{' '}
         <Mono>ItemRow</Mono>, which links only what <Mono>webLink()</Mono> passes, <Mono>DayGroups</Mono>,{' '}
         <Mono>LocalInfoWidget</Mono>); the event window says why a link is refused (<Mono>li-ev-url-problem</Mono>)
-        and keeps Add it off until it is a web address. The widget type{' '}
+        and keeps Add this event off until it is a web address. The widget type{' '}
         <Mono>local_info</Mono> (group Local info, nav day) shows the week from the dashboard's selected day,
         with options look_back and hide per kind. Pepper: <Mono>ai/tools/localInfo.js</Mono> —{' '}
         <Mono>local_info</Mono> (read, two weeks ahead by default), <Mono>add_local_event</Mono> (confirm
         card) and <Mono>run_local_capture</Mono>; all on the staff connector too.
+      </P>
+      <H3>The page in the office (Counter step 9)</H3>
+      <P>
+        <Mono>pages/LocalInfo.jsx</Mono> holds the venue, the month and what is open. Its parts:{' '}
+        <Mono>Calendar.jsx</Mono> (<Mono>MonthCalendar</Mono>, <Mono>DayWindow</Mono>),{' '}
+        <Mono>EventWindow.jsx</Mono>, <Mono>LookUps.jsx</Mono> (the drawer What Pepper looks up: what the API calls
+        captures, as a list; one open at a time in <Mono>LookUp.jsx</Mono>; the form in{' '}
+        <Mono>LookUpForm.jsx</Mono>; the captures read every 4 s while it is open) and{' '}
+        <Mono>localInfoWords.js</Mono> (every sentence, no React, tested by{' '}
+        <Mono>api/test/local-info-page-words.test.mjs</Mono>). A person never reads the word capture: the test ids
+        keep it (<Mono>li-captures</Mono>, <Mono>li-cap-row</Mono>, <Mono>li-cap-open</Mono> the one open,{' '}
+        <Mono>li-cap-back</Mono>, <Mono>li-cap-delete-open</Mono>, <Mono>li-cap-delete-yes</Mono> / <Mono>-no</Mono>).
+      </P>
+      <P>
+        The venue is the office&apos;s (<Mono>usePageVenue()</Mono> in <Mono>components/layout/venue.jsx</Mono>, held by{' '}
+        <Mono>AtOneVenue</Mono>, which is on the page only while it shows one venue). The Every venue tick (
+        <Mono>li-venue</Mono>, localStorage <Mono>maca_local_info_every</Mono>) takes it off, so the bar says Every venue
+        too; the drawer then picks its own venue (<Mono>li-cap-venue</Mono>). The sentence (<Mono>li-ahead</Mono>,{' '}
+        <Mono>aheadSentence()</Mono>) reads its own seven days from today at the venue, whatever month is shown.{' '}
+        <Mono>li-set-up</Mono> (<Mono>setUpWords()</Mono>, Manage, one venue) says when nothing is set up, all of it is
+        off, or one failed last time.
+      </P>
+      <P>
+        Asking before work is lost: a flag&apos;s note typed and not saved (<Mono>FlagButtons</Mono> through{' '}
+        <Mono>useUnsavedWork()</Mono>, and <Mono>onHolds</Mono> for the day window&apos;s <Mono>dirty</Mono>), the
+        event window and the look-up form. <Mono>useOneTap()</Mono> in <Mono>shared.jsx</Mono> stops the second tap of
+        a double tap where the first adds something, turns the button into its opposite, or takes the row away.
       </P>
       <H3>Relevant or not relevant, and learning from the flags</H3>
       <P>
@@ -99,14 +125,13 @@ export function Section() {
         PUT&apos;s answer). <Mono>sourcesOf()</Mono> gives each capture <Mono>flags</Mono> (its own kind&apos;s
         findings only) and <Mono>flags_changed</Mono> (<Mono>hasNewFlags()</Mono>&apos;s rule written in SQL).
         Admin: <Mono>FlagButtons</Mono> / <Mono>useItemFlag()</Mono> in <Mono>components/localInfo/shared.jsx</Mono>{' '}
-        on every <Mono>ItemRow</Mono> (list, day window, widget; <Mono>li-flags</Mono> <Mono>data-mine</Mono>,{' '}
+        on every <Mono>ItemRow</Mono> (list, day window, dashboard card; <Mono>li-flags</Mono> <Mono>data-mine</Mono>,{' '}
         <Mono>li-flag-yes</Mono> / <Mono>li-flag-no</Mono> with <Mono>aria-pressed</Mono> and{' '}
-        <Mono>data-count</Mono>, <Mono>li-flag-error</Mono>), and on each capture in the Captures window its
-        flags and what was learned (<Mono>li-cap-flags</Mono>, <Mono>li-cap-learned</Mono>,{' '}
+        <Mono>data-count</Mono>, <Mono>li-flag-error</Mono>), and on each capture opened in What Pepper looks up, folded under{' '}
+        <Mono>li-cap-learned-open</Mono>, its flags and what was learned (<Mono>li-cap-flags</Mono>, <Mono>li-cap-learned</Mono>,{' '}
         <Mono>li-cap-learned-what</Mono>, <Mono>li-cap-learned-nothing</Mono>, <Mono>li-cap-new-flags</Mono>,{' '}
         <Mono>li-cap-learn-error</Mono>, <Mono>li-cap-learn-off</Mono>), Learn now (<Mono>li-cap-learn</Mono>),
-        Forget asking first (<Mono>li-cap-forget</Mono>, <Mono>-yes</Mono>, <Mono>-no</Mono>), the Edit
-        window&apos;s Learn from staff flags (<Mono>li-cap-learn-auto</Mono>) and View&apos;s note{' '}
+        Forget asking first (<Mono>li-cap-forget</Mono>, <Mono>-yes</Mono>, <Mono>-no</Mono>), the form&apos;s Learn from your team&apos;s flags (<Mono>li-cap-learn-auto</Mono>) and View&apos;s note{' '}
         <Mono>li-flag-note</Mono>.
       </P>
       <P>
@@ -130,7 +155,7 @@ export function Section() {
         <Mono>li-why-count</Mono>, <Mono>li-why-save</Mono>, <Mono>li-why-cancel</Mono>,{' '}
         <Mono>li-why-mine</Mono>, <Mono>li-why-list</Mono> with <Mono>data-count</Mono>,{' '}
         <Mono>li-why-item</Mono> with <Mono>data-relevant</Mono>, <Mono>li-why-more</Mono>); its text box is{' '}
-        <Mono>flex-[1_1_12rem] min-w-0</Mono> so it shrinks to a narrow dashboard widget. Tests: the notes
+        <Mono>flex-[1_1_12rem] min-w-0</Mono> so it shrinks to a narrow dashboard card. Tests: the notes
         test in <Mono>api/test/local-info-flags.test.mjs</Mono>, notes through a merge in{' '}
         <Mono>local-info-merge.test.mjs</Mono>, <Mono>shared/test/localInfo.test.mjs</Mono>; the fixtures
         send a note, so the tenant sweep replays it.
@@ -193,8 +218,8 @@ export function Section() {
         (<Mono>handed_over</Mono>: the entries whose other reports stay), the first{' '}
         <Mono>DELETE_EXAMPLES</Mono> (10) entries that change with their <Mono>action</Mono>. A capture
         deleted entries can find again on its next run (the next weather run fills its days in again).
-        Admin: each capture&apos;s <Mono>Delete future entries</Mono> in the Captures window
-        (<Mono>ClearFuturePart</Mono> in <Mono>pages/LocalInfo.jsx</Mono>: <Mono>li-cap-clear</Mono>,{' '}
+        Admin: each capture&apos;s Delete future entries, folded under a line that counts them
+        (<Mono>ClearFuture</Mono> in <Mono>components/localInfo/LookUp.jsx</Mono>: <Mono>li-cap-clear</Mono>,{' '}
         <Mono>li-cap-clear-panel</Mono>, <Mono>li-cap-clear-from</Mono> (today at the venue at the earliest),{' '}
         <Mono>li-cap-clear-until</Mono> / <Mono>li-cap-clear-no-end</Mono>, a dry run on every change{' '}
         (<Mono>staleTime: 0</Mono>) into <Mono>li-cap-clear-count</Mono> <Mono>data-deleted</Mono>{' '}
@@ -249,7 +274,7 @@ export function Section() {
         severity); the sources route&apos;s flag counts go through the entries and add{' '}
         <Mono>merged</Mono> (how many of the capture&apos;s findings sit in another entry);{' '}
         <Mono>learnFromFlags()</Mono> reads each finding&apos;s entry&apos;s flags; the weather subject, Today
-        and the dashboard widget read through <Mono>listItems()</Mono> or leave copies out. A copy refuses PATCH,
+        and the dashboard card read through <Mono>listItems()</Mono> or leave copies out. A copy refuses PATCH,
         flags and DELETE (422, <Mono>MERGED_COPY</Mono>: change the entry, or say it isn&apos;t the same).{' '}
         <Mono>POST /api/local-info/items/:id/separate</Mono> (Local info Manage) makes a copy its own entry
         again: <Mono>merged_into</Mono> null, <Mono>keep_separate</Mono> true, looked at now; the flags stay on
@@ -258,8 +283,8 @@ export function Section() {
         list and in the day window (<Mono>li-also</Mono> <Mono>data-count</Mono>, <Mono>li-also-toggle</Mono>{' '}
         <Mono>aria-expanded</Mono>, <Mono>li-also-list</Mono>, <Mono>li-also-item</Mono> <Mono>data-id</Mono>,
         with <Mono>canSeparate</Mono>: <Mono>li-also-separate</Mono>, <Mono>li-also-sure</Mono>,{' '}
-        <Mono>li-also-separate-yes</Mono> / <Mono>-no</Mono>, <Mono>li-also-error</Mono>), the widget&apos;s count
-        (<Mono>li-also-count</Mono>), and in the Captures window <Mono>li-cap-merged</Mono>{' '}
+        <Mono>li-also-separate-yes</Mono> / <Mono>-no</Mono>, <Mono>li-also-error</Mono>), the dashboard card&apos;s count
+        (<Mono>li-also-count</Mono>), and on an opened capture <Mono>li-cap-merged</Mono>{' '}
         <Mono>data-count</Mono> and <Mono>li-cap-merge-error</Mono>. Pepper: <Mono>local_info</Mono> gives an
         entry&apos;s <Mono>also_reported_as</Mono> (up to five: title, day, url) and a capture&apos;s merge
         problem. Reports: <Mono>local.items</Mono> lists entries only, with <Mono>other_reports</Mono> (Other
@@ -297,14 +322,16 @@ export function Section() {
         sit inside another capture&apos;s entry. Merging is tested only against a stand-in Claude: first live
         use, run two captures of one kind at a venue and look at what was put together.
       </InfoBox>
-      <H3>The list: Today and the kept place</H3>
+      <H3>Today and the kept place</H3>
       <P>
         <Mono>LocalInfo.jsx</Mono> keeps the month (<Mono>maca_local_info_month</Mono>) and the scroll place
         (<Mono>maca_local_info_scroll</Mono>, with its month and view) in sessionStorage: the visit only. The pane{' '}
-        (<Mono>li-pane</Mono>) is restored once per mount, after the items and the permissions load (the View
-        notice above the list goes when they do, and scroll anchoring would move the place by its height); a
-        clamp is retried a few frames while saving is held off. <Mono>li-today</Mono> goes to this month and, in
-        the list, scrolls to the first day on or after today; another month starts at the top.
+        (<Mono>li-pane</Mono>, only the month: the header and the tools above it stay put) is restored once per mount,
+        after the items load, and when Every venue or Hidden is ticked; a clamp is retried a few frames while saving is
+        held off. With no place kept, the calendar and the list both open at today;{' '}
+        <Mono>li-today</Mono> goes there from anywhere, and another month starts at the top. Today is the
+        venue&apos;s own day (<Mono>venueToday()</Mono>), passed to every part as <Mono>today</Mono>; the dashboard card
+        falls back to the device&apos;s.
       </P>
       <H3>Icons: weather by condition, one per capture (migration 350)</H3>
       <P>
@@ -320,7 +347,7 @@ export function Section() {
         joins each item&apos;s capture for <Mono>icon</Mono> (null when typed in; a merged entry&apos;s is its kept
         report&apos;s capture, <Mono>pickKeeper()</Mono>), and each{' '}
         <Mono>also</Mono> report carries its capture&apos;s <Mono>kind</Mono> and <Mono>icon</Mono>;{' '}
-        <Mono>weekAhead()</Mono> passes <Mono>icon</Mono> to the Today headlines.
+        <Mono>weekAhead()</Mono> passes <Mono>icon</Mono> to Home&apos;s headlines.
       </P>
       <P>
         Admin: <Mono>components/localInfo/icons.jsx</Mono> maps each key to a lucide icon and draws{' '}
@@ -334,8 +361,9 @@ export function Section() {
         (<Mono>data-code</Mono>, <Mono>data-recorded</Mono>, <Mono>data-severity</Mono>; filled recorded, dashed
         forecast, red or amber by the item&apos;s <Mono>severity</Mono> from <Mono>weatherSeverity()</Mono>, as
         every other entry). Each cell&apos;s <Mono>aria-label</Mono> says the day, the weather with its severity
-        and the first three titles. The Captures form&apos;s
+        and the first three titles. The form&apos;s
         picker: <Mono>li-cap-icon</Mono> (<Mono>data-value</Mono>), <Mono>li-cap-icon-name</Mono>,{' '}
+        <Mono>li-cap-icon-open</Mono> (shows the icons),{' '}
         <Mono>li-cap-icon-default</Mono> and <Mono>li-cap-icon-option</Mono> (<Mono>data-key</Mono>,{' '}
         <Mono>aria-pressed</Mono>, 48 px), hidden for weather; each capture row shows{' '}
         <Mono>li-cap-row-icon</Mono>, and <Mono>ItemRow</Mono> <Mono>li-item-icon</Mono>. Saving a capture
@@ -356,8 +384,8 @@ export function Section() {
         otherwise) last in each cell, <Mono>cellWords()</Mono> adds <Mono>salesWords()</Mono> to the
         cell&apos;s <Mono>aria-label</Mono>, and the day window starts with <Mono>&lt;DaySales&gt;</Mono>{' '}
         (<Mono>day-sales</Mono>: each channel, the total, the waiting reasons, each venue with Every venue).{' '}
-        <Mono>li-grid</Mono> carries <Mono>data-sales</Mono>. The Sales switch (<Mono>li-sales-switch</Mono>,{' '}
-        <Mono>aria-pressed</Mono>, 48 px, calendar view only) hides the cells&apos; line and is kept in
+        <Mono>li-grid</Mono> carries <Mono>data-sales</Mono>. The Sales tick (<Mono>li-sales-switch</Mono>,
+        calendar view only) hides the cells&apos; line and is kept in
         localStorage as <Mono>maca_local_info_sales</Mono> (<Mono>&apos;0&apos;</Mono> off); the day window keeps
         the sales. With Every venue and more than one currency the route&apos;s <Mono>currency</Mono> is null:
         no cell totals and <Mono>li-sales-currency</Mono> above the grid; a failed read shows{' '}

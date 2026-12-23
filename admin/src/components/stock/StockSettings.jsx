@@ -45,7 +45,7 @@ function ItemsEditor({ title, subtitle, venueId, initial, name, onSave, saving, 
           {saving && <Loader2 className="w-4 h-4 animate-spin" />}Save
         </button>
         <button type="button" className={cn(btn.outline, 'h-12')} onClick={onClose}>Close</button>
-        {onDelete && <span className="ml-auto"><ConfirmDelete onConfirm={onDelete} label="Delete this list" big /></span>}
+        {onDelete && <span className="ml-auto"><ConfirmDelete onConfirm={onDelete} label="Delete this list" /></span>}
       </>}>
       <ReadOnlyFieldset disabled={!canManage} className="space-y-3">
         {label !== null && (
