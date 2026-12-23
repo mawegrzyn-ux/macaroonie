@@ -95,9 +95,11 @@ export async function fill(ctx) {
           check: { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true },
         }))
       }
-      // Suggest (inventory phase 9a, migration 320): the list's draft with the supplier's lines worked
-      // out from the forecast (the rice up to its par: no sales history yet), kept on each line beside
+      // Suggest (inventory phase 9a; kept in supply_order_suggestions, migration 407): the list's draft with the supplier's lines worked
+      // out from the forecast (the rice up to its par: no sales history yet), kept beside
       // what is ordered; the quantities themselves stay as they were until someone OKs them.
+      // Closed days (migration 407): far off, so no delivery day a test works out moves.
+      if (supplier) await step('supplier closed days', () => put(`/api/suppliers/${supplier.id}/closures`, { closures: [{ date_from: '2031-12-24', date_to: '2032-01-02', note: mark + ' Christmas' }] }))
       const draft = await step('order to suggest for', () => post('/api/purchasing/orders', { venue_id: V, list_id: list.id }))
       if (draft && supplier) await step('order suggest', () => post(`/api/purchasing/orders/${draft.id}/suggest`, { supplier_id: supplier.id }))
     }
